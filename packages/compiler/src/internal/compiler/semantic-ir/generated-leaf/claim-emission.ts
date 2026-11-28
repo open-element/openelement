@@ -45,6 +45,10 @@ import {
   CLAIM_PARENT,
   MOUNT_PROPS,
   fragmentLineCount,
+  emitComponentRefProps,
+  externalComponentContextOf,
+  externalComponentOf,
+  registerExternalComponentUse,
 } from './emission.ts';
 import {
   declaredStaticLiteral,
@@ -1320,7 +1324,7 @@ function emitClaimInto(
       return;
     }
     if (node.kind === 'component-ref') {
-      emitClaimComponentRef(state, node, records, parentExpr, collect);
+      emitClaimComponentRef(state, node, records, parentExpr, collect, cursor);
       return;
     }
     if (node.kind === 'text') {
@@ -1584,6 +1588,77 @@ function emitClaimChildrenProjection(
 }
 
 /**
+ * Claim one CROSS-MODULE component reference (B2 / ADR-0185 D-4).
+ *
+ * The imported entry's claim cannot share this module's claim globals, so the
+ * parent passes its OWN live cursor position and the entry returns the
+ * continuation: `claim(scope, props, host, parent, start) → [nodes, next]`.
+ * Everything else is the module-local claim's contract — fresh child scope,
+ * per-read props, `dispose(false)` on a throwing claim so borrowed DOM stays,
+ * range cleanup registered on the child scope — with one difference stated
+ * here: the entry owns and drains its own module's activation queue for the
+ * range before returning, so the parent's queue never names a child-module
+ * binding.
+ */
+function emitClaimExternalComponentRef(
+  state: EmitState,
+  node: FunctionModelComponentRef,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  parentExpr: string,
+  collect: boolean,
+  cursor: string,
+): void {
+  const span: IrSpan = node.span;
+  const external = externalComponentOf(state.component, node.name);
+  if (external === undefined) {
+    diag(
+      state,
+      'OEIR_LEAF_UNKNOWN_COMPONENT',
+      `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
+      span,
+    );
+    return;
+  }
+  if (node.childrenRecipeId !== null) {
+    diag(
+      state,
+      'OEIR_LEAF_UNSUPPORTED_CHILDREN',
+      `children on cross-module component '<${node.name}>' are outside the B2 slice: the children recipe's renderer channel across modules is PR3 ABI work`,
+      span,
+    );
+    return;
+  }
+  const props = emitComponentRefProps(state, node, records, state.hostVar);
+  if (props === null) return;
+  registerExternalComponentUse(state.component, external);
+  const id = state.counter.value++;
+  const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
+  const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
+  const nodesVar = `${INTERNAL_PREFIX}childNodes${id}`;
+  const resultVar = `${INTERNAL_PREFIX}childClaimResult${id}`;
+  push(
+    state,
+    `const ${hostVar} = { bindings: ${state.hostVar}.bindings, propDeps: ${props.depList} };`,
+    span,
+  );
+  push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
+  push(state, `let ${nodesVar};`);
+  push(state, 'try {');
+  state.indent += 1;
+  push(
+    state,
+    `const ${resultVar} = ${external.alias}.claim(${scopeVar}, ${props.propsExpr}, ${hostVar}, ${parentExpr}, ${cursor}.node);`,
+    span,
+  );
+  push(state, `${nodesVar} = ${resultVar}[0];`);
+  push(state, `${cursor}.node = ${resultVar}[1];`);
+  state.indent -= 1;
+  push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
+  push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  emitClaimCollectedList(state, nodesVar, collect);
+}
+
+/**
  * Claim one component reference in authored position. Mirrors the mount's
  * child scope and per-read props, but adopts existing nodes and rolls a
  * throwing claim back with `dispose(false)` so borrowed DOM stays.
@@ -1594,8 +1669,18 @@ function emitClaimComponentRef(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   parentExpr: string,
   collect: boolean,
+  cursor: string,
 ): void {
   const span: IrSpan = node.span;
+  const target = state.componentByName.get(node.name);
+  if (target === undefined) {
+    // A tag resolved to a host-admitted recipe module is the B2 cross-module
+    // reference; a tag that is neither local nor resolved keeps its authored
+    // refusal here (the claimability walk already returned false for it, so
+    // this is the defensive path for a malformed model).
+    emitClaimExternalComponentRef(state, node, records, parentExpr, collect, cursor);
+    return;
+  }
   const childrenRecipeVar =
     node.childrenRecipeId === null ? null : (state.recipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
@@ -1753,6 +1838,24 @@ function emitClaimComponentRef(
 }
 
 /**
+ * The claimability context for one component body. It reads the module-wide
+ * cross-module table the generator registered (B2), so an imported reference is
+ * claimable on the same terms a module-local one is and no call site has to
+ * thread a new parameter through the emitter signatures.
+ */
+function claimContextFor(
+  component: FunctionModelComponent,
+  componentByName: ReadonlyMap<string, FunctionModelComponent>,
+): ClaimContext {
+  const external = externalComponentContextOf(component);
+  return {
+    componentByName,
+    stack: new Set(),
+    ...(external === undefined ? {} : { externalComponents: external.byName }),
+  };
+}
+
+/**
  * Claim-time recipes. The mount-time recipe's definition owner is the mount
  * scope, which claim disposes before adoption, so lineage would reject it.
  * These objects exist only so `claimRecipe` can open an independent projection;
@@ -1765,7 +1868,7 @@ function emitClaimTimeRecipes(
 ): void {
   const referenced = referencedRecipeIds(state.component);
   if (referenced.size === 0) return;
-  const ctx: ClaimContext = { componentByName: state.componentByName, stack: new Set() };
+  const ctx: ClaimContext = claimContextFor(state.component, state.componentByName);
   for (const recipe of state.component.recipes) {
     if (state.diagnostics.length > 0) return;
     if (!referenced.has(recipe.id)) continue;
@@ -1881,7 +1984,7 @@ export function emitClaimFunction(
   retention: RetentionPlan | null,
   claimStyleLinkPrefix: boolean,
 ): ClaimEmission | null {
-  const ctx: ClaimContext = { componentByName, stack: new Set() };
+  const ctx: ClaimContext = claimContextFor(component, componentByName);
   if (!componentClaimable(component, ctx)) return null;
   const useShared = sharedClaimCursor && !isDirectoryRootComponent(component);
   const projectsChildren = componentProjectsChildren(component);

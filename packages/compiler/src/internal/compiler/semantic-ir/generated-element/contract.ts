@@ -276,7 +276,108 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
   CLIENT_STYLES_UNWIRED: 'OEIR_GENERATED_ELEMENT_CLIENT_STYLES_UNWIRED',
   /** The appended tail did not parse (an emitter invariant, not author input). */
   INVALID_ARTIFACT: 'OEIR_GENERATED_ELEMENT_INVALID_ARTIFACT',
+  /**
+   * ADR-0185 D-2/D-6: a JSX tag resolved to a static import, but the host
+   * resolver did not answer the authored specifier with a module this build
+   * compiles. The lane refuses at the authored tag instead of emitting an import
+   * the graph cannot honour (a missing entry would only surface as a bundler
+   * "missing export", and the failure would not name the authored location).
+   */
+  COMPONENT_MODULE_UNRESOLVED: 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED',
+  /**
+   * ADR-0185 D-6: the resolved module does not admit the imported NAME as a
+   * cross-module function component (a const, a class, a helper, or a component
+   * shape the recipe lane refused). Refused at the authored tag, never left to
+   * a bundler missing-export.
+   */
+  COMPONENT_EXPORT_REFUSED: 'OEIR_GENERATED_ELEMENT_COMPONENT_EXPORT_REFUSED',
+  /**
+   * ADR-0185 D-1/D-6: the import form cannot supply a `(module, export)`
+   * identity — a default import is the module's role slot, a namespace member
+   * has no static local binding, and a re-export's defining module is a PR3
+   * concern. The slice admits static named imports only.
+   */
+  COMPONENT_IMPORT_FORM: 'OEIR_GENERATED_ELEMENT_COMPONENT_IMPORT_FORM',
+  /**
+   * ADR-0185 D-2/D-6: one module was admitted in two composition roles — a
+   * resolved target that the host also compiled as an island (it would export a
+   * CE class, not a recipe entry), or a module resolving to itself. Composition
+   * roles are exclusive; the lane refuses instead of shipping an import whose
+   * target cannot be honoured.
+   */
+  MODULE_ROLE_CONFLICT: 'OEIR_GENERATED_ELEMENT_MODULE_ROLE_CONFLICT',
+  /**
+   * ADR-0185 D-2: a module the host marked as a recipe module failed recipe
+   * admission — no admitted named function-component export, or a component
+   * shape outside the B2 static leaf grammar (own signal/computed/local/ref/
+   * context resource, lifecycle hook, JSX children projection, condition, list,
+   * reusable JSX value or nested component reference).
+   */
+  RECIPE_COMPONENT_UNSUPPORTED: 'OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED',
+  /**
+   * ADR-0185 D-2: the named export the host admitted is not a function component
+   * of the module (an `export function` whose body returns JSX), so no frozen
+   * entry can name it.
+   */
+  RECIPE_EXPORT_MISSING: 'OEIR_GENERATED_ELEMENT_RECIPE_EXPORT_MISSING',
 } as const;
+
+/**
+ * ADR-0185 D-2: the compiler-private frozen entry a recipe module exports for
+ * one admitted component. ONE name, one identity, one module instance.
+ *
+ * The parent imports exactly the entries its JSX references; the entry names the
+ * SAME phase functions a module-local reference calls. The entry is a compiler
+ * artifact, not a public API and not a frozen ABI (PR3 owns the freeze): the
+ * prefix is compiler-private, so an authored export cannot collide with it.
+ */
+export const GENERATED_RECIPE_ENTRY_PREFIX = '__oe_component_';
+
+/** The frozen entry name for one admitted named export. */
+export function recipeEntryName(exportName: string): string {
+  return `${GENERATED_RECIPE_ENTRY_PREFIX}${exportName}`;
+}
+
+/**
+ * ADR-0185 D-1: the host-supplied fact that resolves one authored specifier to a
+ * recipe module in THIS build. `moduleId` is the host's stable (project-relative
+ * POSIX) module id — the identity anchor, never the authored specifier — and
+ * `components` lists the named function-component exports the recipe lane
+ * admitted for it. The compiler never reads the filesystem and never guesses
+ * that a file is a recipe module; a missing/refusing fact fails closed at the
+ * authored tag.
+ */
+export interface GeneratedComponentModuleFact {
+  /** Stable project-relative module id (the dedupe identity anchor). */
+  readonly moduleId: string;
+  /** Named function-component exports admitted by the recipe lane. */
+  readonly components: readonly string[];
+  /**
+   * True when the host ALSO admitted this module as a generated element island.
+   * Composition roles are exclusive (ADR-0185 D-2): the island module exports a
+   * CE class/default export, not recipe entries, so the lane refuses the pair.
+   */
+  readonly island?: boolean;
+}
+
+/** Host hook resolving a component specifier; null/undefined keeps it refused. */
+export type GeneratedComponentModuleResolver = (
+  specifier: string,
+  importerModuleId: string,
+) => GeneratedComponentModuleFact | null | undefined;
+
+/**
+ * ADR-0185 D-2: the host fact that admits one module to the RECIPE lane. The
+ * lane compiles the module to a content-only leaf plus one frozen entry per
+ * admitted component — no shell import, no descriptor, no default export and no
+ * `customElements.define` — so the parent's static import can call its phases.
+ *
+ * `components` restricts admission to the host's list (the components this build
+ * will reference); omitted means "every exported named function component".
+ */
+export interface GeneratedRecipeModuleAdmission {
+  readonly components?: readonly string[] | null;
+}
 
 /**
  * The function lane's import classifier: the canonical core factories the

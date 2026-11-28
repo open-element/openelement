@@ -180,6 +180,80 @@ export function importContextOf(
   return importContexts.get(component);
 }
 
+// ─── Cross-module component targets (B2 / ADR-0185 D-1..D-4) ────────────────
+
+/**
+ * One function component resolved across module boundaries.
+ *
+ * The parent's emitted module imports exactly ONE frozen compiler-private entry
+ * per referenced `(stable module id, named export)` identity and calls the SAME
+ * phase functions a module-local reference calls:
+ *
+ *   `Child__mount(scope, props, host)`     — mount, unchanged contract;
+ *   `<entry>.claim(scope, props, host, parent, start)` — claim with the
+ *       explicit cursor position; returns `[adoptedNodes, continuation]`;
+ *   `Child__ssr(props, host)`              — content-only SSR bytes.
+ *
+ * The identity is the resolved id + export name, never the authored specifier:
+ * two spellings that resolve to one module dedupe to one import row, and a
+ * module listed twice cannot emit two child module copies.
+ */
+export interface ExternalComponentTarget {
+  /** `<stable module id>#<named export>`; the dedupe key. */
+  readonly identity: string;
+  /** The frozen entry the child recipe module exports (`__oe_component_<Name>`). */
+  readonly entryName: string;
+  /** The emitted local import binding the parent call sites use. */
+  readonly alias: string;
+  /** The authored specifier the one static import is emitted through. */
+  readonly specifier: string;
+  /** The admitted component's own name (diagnostics and source identity). */
+  readonly componentName: string;
+}
+
+/**
+ * The module-wide cross-module table, registered per component in a WeakMap so
+ * every `EmitState` construction site keeps its shape (the same channel the
+ * authored import table uses). `byName` is keyed by the authored JSX tag (the
+ * import local), `used` collects the entries whose call sites were emitted so
+ * the module header emits one static import per referenced identity.
+ *
+ * The entry is per-EMISSION state: `generateLeafModule` clears it when a call
+ * passes no table, so a model generated more than once never leaks a previous
+ * call's targets (which would emit a call site without its import row, F2).
+ */
+export interface ExternalComponentContext {
+  readonly byName: ReadonlyMap<string, ExternalComponentTarget>;
+  readonly used: Set<ExternalComponentTarget>;
+}
+
+export const externalComponentContexts = new WeakMap<
+  FunctionModelComponent,
+  ExternalComponentContext
+>();
+
+export function externalComponentContextOf(
+  component: FunctionModelComponent,
+): ExternalComponentContext | undefined {
+  return externalComponentContexts.get(component);
+}
+
+/** The cross-module target a JSX tag in this component names, if any. */
+export function externalComponentOf(
+  component: FunctionModelComponent,
+  name: string,
+): ExternalComponentTarget | undefined {
+  return externalComponentContextOf(component)?.byName.get(name);
+}
+
+/** Record that one emitted call site references the target (header import input). */
+export function registerExternalComponentUse(
+  component: FunctionModelComponent,
+  target: ExternalComponentTarget,
+): void {
+  externalComponentContextOf(component)?.used.add(target);
+}
+
 export interface EmitState {
   readonly component: FunctionModelComponent;
   /**
@@ -845,6 +919,111 @@ export function componentPropAdmitted(
     return false;
   }
   return true;
+}
+
+/** One emitted component-reference props record. */
+export interface EmittedComponentRefProps {
+  /** The `__oe_childProps<n>` variable, or `{}` for a prop-less reference. */
+  readonly propsExpr: string;
+  /** `[<defining-scope signal names>, ...__oe_host.propDeps]` for the child host. */
+  readonly depList: string;
+}
+
+/**
+ * Emit the per-read props record of one component reference.
+ *
+ * This helper is the module-local call site's exact shape, extracted for the
+ * cross-module call sites so both sides pass the child the same object: a fresh
+ * `{ get name() { return <lowered record>; } }` record built at the reference,
+ * never a cached value. The returned `depList` is the defining-scope signal list
+ * the child instance refreshes its prop-dependent slots through
+ * (`host.propDeps`); it is empty for a static-only reference.
+ *
+ * `childrenRecipeId` is not handled here: every cross-module reference refuses
+ * JSX children in this slice (`props.children` projection is PR3 ABI work), and
+ * the module-local emitters keep their own children-aware record.
+ */
+export function emitComponentRefProps(
+  state: EmitState,
+  node: FunctionModelComponentRef,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  hostExpr: string,
+): EmittedComponentRefProps | null {
+  const span: IrSpan = node.span;
+  // Pass 1: admit the prop DOM channels. `key` is list identity, consumed by the
+  // enclosing list emitter and never a DOM write or a child prop.
+  let refused = false;
+  const admitted: FunctionModelAttribute[] = [];
+  for (const attribute of node.props) {
+    if (attribute.name === 'key') continue;
+    if (attribute.name === 'children') {
+      diag(
+        state,
+        'OEIR_LEAF_UNSUPPORTED_COMPONENT',
+        `'children' on component '<${node.name}>' must be authored as JSX children, not a prop value: it is the recipe projection channel (JSX value model §4.4)`,
+        span,
+      );
+      refused = true;
+      continue;
+    }
+    if (!componentPropAdmitted(state, attribute, node.name, span)) {
+      refused = true;
+      continue;
+    }
+    admitted.push(attribute);
+  }
+  if (refused) return null;
+
+  // Pass 2: resolve the dynamic prop expressions (prologue reads + the defining
+  // scope dependencies the child refreshes through) before emitting the record.
+  const propDeps = new Set<string>();
+  let needsParentProps = false;
+  const resolved: Array<
+    | { readonly kind: 'static'; readonly name: string; readonly value: string }
+    | {
+        readonly kind: 'dynamic';
+        readonly name: string;
+        readonly record: LoweredExpressionRecord;
+        readonly span: SpanLike;
+      }
+  > = [];
+  for (const prop of admitted) {
+    if (prop.kind === 'static') {
+      resolved.push(prop);
+      continue;
+    }
+    const record = recordFor(state, prop.expression, records);
+    if (record === null || !declareReads(state, record)) return null;
+    const dependencies = dependencyNames(state, record);
+    if (dependencies === null) return null;
+    for (const dependency of dependencies) {
+      if (dependency.fromProps) needsParentProps = true;
+      else propDeps.add(dependency.name);
+    }
+    resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
+  }
+  const id = state.counter.value++;
+  const propsVar = `${INTERNAL_PREFIX}childProps${id}`;
+  if (resolved.length > 0) {
+    push(state, `const ${propsVar} = {`, span);
+    state.indent += 1;
+    for (const prop of resolved) {
+      const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
+      if (prop.kind === 'static') {
+        push(state, `${key}: ${JSON.stringify(prop.value)},`);
+        continue;
+      }
+      pushParts(state, [`get ${key}() { return (`, { record: prop.record }, '); },'], prop.span);
+    }
+    state.indent -= 1;
+    push(state, '};');
+  }
+  const depParts = [...propDeps];
+  if (needsParentProps) depParts.push(`...${hostExpr}.propDeps`);
+  return {
+    propsExpr: resolved.length > 0 ? propsVar : '{}',
+    depList: `[${depParts.join(', ')}]`,
+  };
 }
 
 /**

@@ -29,8 +29,10 @@ import type { IrDiagnostic } from '../types.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
   GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+  type GeneratedComponentModuleResolver,
   type GeneratedElementSite,
 } from './contract.ts';
+import { resolveExternalComponents } from './component-modules.ts';
 import { generateElementModule } from './emit.ts';
 import {
   admitGeneratedElementSite,
@@ -115,7 +117,7 @@ function componentUsesBlocks(component: FunctionModelComponent): boolean {
   return found;
 }
 
-function toCompilerDiagnostic(diagnostic: IrDiagnostic): ElementCompilerDiagnostic {
+export function toCompilerDiagnostic(diagnostic: IrDiagnostic): ElementCompilerDiagnostic {
   return {
     code: diagnostic.code,
     message: diagnostic.message,
@@ -151,10 +153,66 @@ function notAComponent(componentName: string, moduleFile: string): IrDiagnostic 
  * generation → bindings requirement. The final emitter step is append-only over the leaf text, so
  * every refusal happens before a half-built module can be returned.
  */
+/**
+ * Compile one module through the generated native element lane when — and only
+ * when — the host supplied a site fact for it.
+ *
+ * This is the PUBLIC admission entry: the released interface snapshot pins its
+ * signature, so it does not accept a cross-module resolver. The internal
+ * cross-module entry below is the same compile plus that host fact.
+ */
 export function compileGeneratedElementIfAdmitted(
   code: string,
   id: string,
   options: CompileGeneratedElementOptions,
+): CompiledGeneratedElement | null {
+  return compileGeneratedElement(code, id, options, null);
+}
+
+/**
+ * ADR-0185 D-2 — the internal CROSS-MODULE admission of the generated-element
+ * lane: the public compile plus the host resolver that turns an imported JSX tag
+ * into a static import of a child recipe module's frozen entry.
+ *
+ * It is a separate internal entry (never re-exported from `compiler.ts`) because
+ * the public `CompileGeneratedElementOptions` type is pinned by the released
+ * interface snapshot; the facade delta is the ABI-freeze PR's decision
+ * (ADR-0185 D-7).
+ */
+export interface CompileGeneratedElementCrossModuleOptions {
+  /** The host's site fact; null keeps the lane inert. */
+  readonly site: GeneratedElementSite | null;
+  /** The authored source for the emitted module's source map. */
+  readonly authoredSource?: string;
+  /** The host's cross-module component module resolver (ADR-0185 D-1). */
+  readonly componentModules: GeneratedComponentModuleResolver | null;
+}
+
+/** Internal cross-module entry; see {@link CompileGeneratedElementCrossModuleOptions}. */
+export function compileGeneratedElementCrossModuleIfAdmitted(
+  code: string,
+  id: string,
+  options: CompileGeneratedElementCrossModuleOptions,
+): CompiledGeneratedElement | null {
+  return compileGeneratedElement(code, id, options, options.componentModules);
+}
+
+function compileGeneratedElement(
+  code: string,
+  id: string,
+  options: CompileGeneratedElementOptions,
+  /**
+   * ADR-0185 D-1: the host's resolver for imported component modules, or null
+   * when this build does not participate in cross-module composition.
+   *
+   * It is a PARAMETER of the internal entry rather than a field on
+   * `CompileGeneratedElementOptions` on purpose: the public facade type is
+   * pinned by the released interface snapshot, and widening it is a release
+   * delta this slice does not own (ADR-0185 D-7 leaves the facade item to the
+   * ABI-freeze PR). The lane behavior is identical — the publics just always
+   * pass null.
+   */
+  componentModules: GeneratedComponentModuleResolver | null,
 ): CompiledGeneratedElement | null {
   if (options.site === null) return null;
   // The site predicate is a host decision, but the lane never parses a
@@ -209,6 +267,17 @@ export function compileGeneratedElementIfAdmitted(
     throw new CompiledElementError(propsDiagnostics.map(toCompilerDiagnostic));
   }
 
+  // ADR-0185 D-1/D-6: resolve imported JSX targets BEFORE emission. Every
+  // resolution refusal therefore lands at the authored tag and no half-built
+  // module can exist; a module with no cross-module reference keeps today's
+  // bytes because the generator receives no table at all.
+  const resolvedComponents = resolveExternalComponents(frontend.module, id, componentModules);
+  if (resolvedComponents.diagnostics.length > 0) {
+    throw new CompiledElementError(resolvedComponents.diagnostics.map(toCompilerDiagnostic));
+  }
+  const externalComponents =
+    resolvedComponents.targets.size === 0 ? undefined : resolvedComponents.targets;
+
   const emitted = generateElementModule(frontend.module, options.site, {
     rootComponent: root.name,
     // Unlike the lowered props name, this AST fact also detects destructuring.
@@ -248,6 +317,7 @@ export function compileGeneratedElementIfAdmitted(
     clientOnly: admission.clientOnly,
     ...(admission.declaresStyles ? { styles: admission.styles } : {}),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
+    ...(externalComponents === undefined ? {} : { externalComponents }),
   });
   if (emitted.diagnostics.length > 0) {
     throw new CompiledElementError(emitted.diagnostics.map(toCompilerDiagnostic));
