@@ -13,8 +13,10 @@ packages:
   # workspace member (url-pattern-list:provenance installs it standalone).
   - '!tests/fixtures/url-pattern-list-audit'
   # Harness-only fixture tree (build-fixture.ts + run-consumer.ts + app source)
-  # whose packages are staged into a temp consumer app; it has no root manifest
-  # and is never a workspace member, so the tests/fixtures/* glob must skip it.
+  # that stages a component package and a consumer app into temporary
+  # directories; it is never installed as a workspace member, so the
+  # tests/fixtures/* glob must skip it (its standing task is `typecheck`, which
+  # the fixture-typecheck inventory reads from its own manifest).
   - '!tests/fixtures/abi-package'
   # Shared script library consumed by path from tools/repo+tools/release; no
   # manifest of its own (it was never a Deno workspace member either).

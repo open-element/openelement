@@ -150,7 +150,7 @@ export function buildFixturePackage(outputDir: string): StagedFixturePackage {
   mkdirSync(join(packageRoot, 'styles'), { recursive: true });
 
   const elementVersion = readJson(ELEMENT_PACKAGE_JSON).version;
-  const rows: StagedFixturePackage['manifest']['components'] = [];
+  const rows: Array<StagedFixturePackage['manifest']['components'][number]> = [];
   for (const component of COMPONENTS) {
     const label = `${PACKAGE_NAME}#${component.exportName}`;
     const source = readFileSync(join(FIXTURE_DIR, 'leaf-kit', component.sourceFile), 'utf8');

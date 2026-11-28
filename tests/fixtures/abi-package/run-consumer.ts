@@ -96,7 +96,7 @@ interface CheckRecord {
   readonly detail: string;
 }
 
-interface MutationRecord {
+interface ProbeMutationRecord {
   readonly row: string;
   readonly expected: string;
   readonly observed: string;
@@ -105,7 +105,7 @@ interface MutationRecord {
 }
 
 const checks: CheckRecord[] = [];
-const mutations: MutationRecord[] = [];
+const mutations: ProbeMutationRecord[] = [];
 const failures: string[] = [];
 
 function record(name: string, detail = ''): void {
@@ -254,12 +254,14 @@ async function runBuild(appRoot: string, spec: BuildSpec): Promise<BuildResult> 
     },
   };
   const plugins: Plugin[] = [
-    compiler.compiledElementPlugin({
-      workspaceRoot: appRoot,
-      generatedElementSite: (moduleId: string) =>
-        moduleId === 'island.tsx' ? { tag: 'x-abi-root' } : null,
-      generatedComponentModule: adapter,
-    }),
+    ...([
+      compiler.compiledElementPlugin({
+        workspaceRoot: appRoot,
+        generatedElementSite: (moduleId: string) =>
+          moduleId === 'island.tsx' ? { tag: 'x-abi-root' } : null,
+        generatedComponentModule: adapter,
+      }),
+    ] as Plugin[]),
     capture,
   ];
   if (spec.boundary) plugins.push(browserEntryBoundaryPlugin());
@@ -1570,7 +1572,7 @@ function expectBuildFailure(
       mutations.push({ row, expected, observed: 'build succeeded', status: 'FAIL', detail: '' });
       fail(row, `build succeeded; expected ${expected}`);
     }
-    const tokens = outcome.message.match(/OE_[A-Z_]+|OEIR_[A-Z_]+/g) ?? [];
+    const tokens: string[] = outcome.message.match(/OE_[A-Z_]+|OEIR_[A-Z_]+/g) ?? [];
     const observed = tokens.includes(expected)
       ? expected
       : (tokens[0] ?? outcome.message.slice(0, 240).replace(/\s+/g, ' '));

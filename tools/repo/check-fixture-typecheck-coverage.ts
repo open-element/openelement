@@ -62,6 +62,14 @@ export const COVERAGE_WAIVERS: Record<string, { directory: string; reason: strin
       '(lit, fast-element, ionic) via import maps; only qualify.ts and the ' +
       'vitest qualification test typecheck',
   },
+  'abi-package': {
+    directory: 'app',
+    reason:
+      'the app/ source is a consumer harness materialized into a temporary ' +
+      'directory by run-consumer.ts, where the packaged component tarballs are ' +
+      'installed; a standing typecheck task cannot resolve those installed ' +
+      'packages, and the harness typechecks the materialized app itself',
+  },
 };
 
 export interface FixtureCoverage {
