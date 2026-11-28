@@ -3,13 +3,17 @@
 Proves the package-boundary half of TSX-21 for PR3 (ADR-0186): a REAL component
 package tarball, installed into a FRESH app outside the repository, composed
 through the compiler plugin's host adapter and exercised SSR -> claim -> mount ->
-update -> dispose in Chromium, plus the C3 mismatch matrix (each row on a
+update -> dispose in Chromium, including claim-then-update on the claimed
+projection and disconnect/reconnect retention (rows C3-16/C3-17), plus the C3
+mismatch matrix (each row on a
 mutated installed copy in a fresh process, green control first and nothing
 emitted on failure) and the C4 TSX-21 row (all phases with runtime probe
 cleanup counts, engine honesty, C3 negatives by reference).
 
 This is fixture-local qualification, not a supported publishing pipeline
-(ADR-0186 R4); it claims no ABI freeze (ADR-0186 stays DRAFT).
+(ADR-0186 R4); it qualifies the ACCEPTED package-boundary contract at fixture
+scope (ADR-0186 status C6, clean harness commit `64f9a859d`) and claims no
+publication, registry or distribution support.
 
 ## Layout
 

@@ -28,7 +28,8 @@
  *   node tests/fixtures/abi-package/run-consumer.ts [--keep] [--evidence <path>]
  *
  * This is fixture-local qualification, not a supported publishing pipeline
- * (ADR-0186 R4); it claims no ABI freeze (ADR-0186 stays DRAFT).
+ * (ADR-0186 R4); it qualifies the ACCEPTED package-boundary contract at fixture
+ * scope and claims no publication, registry or distribution support.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
