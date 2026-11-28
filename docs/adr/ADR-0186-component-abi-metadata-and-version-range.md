@@ -47,9 +47,9 @@
 | --- | --- |
 | commit | `64f9a859da1e871dc3a758a4bfd88faf259b4e2b` |
 | status | clean (`git status --porcelain` empty) in `.codex-alpha17/pr3-final2` at the cited commit, recorded in the evidence JSON (`commit`, `worktree`, `dirtyFiles: []`) |
-| command | `node tests/fixtures/abi-package/run-consumer.ts --evidence /Users/zhengzhi/Documents/projects/openelement/.codex-alpha17/team-pr3/c6-clean-evidence.json` (cwd the worktree above) |
+| command | `node tests/fixtures/abi-package/run-consumer.ts --evidence <evidence-dir>/c6-clean-evidence.json`, cwd the clean worktree at the commit above |
 | result | exit 0; `C2/C3 summary: 17 PASS, 17/17 C3 rows PASS, 1 extra row(s) PASS, 0 UNRUN, 0 FAIL`; Chromium `147.0.7727.15` (Playwright LOCAL), Node `v24.18.0` |
-| provenance | LOCAL `/Users/zhengzhi/Documents/projects/openelement/.codex-alpha17/pr3-final2` (clean worktree at the cited commit) |
+| provenance | LOCAL clean worktree at the cited commit (evidence JSON and run log held outside the repository) |
 
 Evidence file `team-pr3/c6-clean-evidence.json` (sha256 `4fc561fbeb4944c5ae27892361961158bfbab64af0b0a8bcf6e43e21b7034822`): 17 checks PASS, 17/17 C3 rows PASS, 1 extra row PASS, `failures: []`, the two new claim-lifetime rows present. The run re-executes the C2 fixture/fresh-app/build/types/CSS/runtime checks, the whole C3 matrix and the C4 TSX-21 row. Packed digests reproduce C5 exactly — element `e8036dfac786…`, protocol `9f52e695dc8d…`, compiler `c91313fefbfe…`, fixture `@acme/leaf-kit` `94df1ccd1161…`.
 
