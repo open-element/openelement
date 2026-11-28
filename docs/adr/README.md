@@ -48,6 +48,7 @@ annotation.
 - [ADR-0182-function-component-capability-api.md](./ADR-0182-function-component-capability-api.md) — AMENDED: 2026-11-20 remediation amendments — approved carrier (execution-plan §18), the two public subpaths, the open-button/open-input migration records, the JSON seed identity/wire, the dropdown Correction 3 correction, `useHost` FUTURE/OWED, the `provideContext` accepted ambiguity, the `16b-EB` delivery truth and the client-JS SLO ratification
 - [ADR-0183-one-reactive-contract.md](./ADR-0183-one-reactive-contract.md)
 - [ADR-0185-cross-module-function-component-recipes.md](./ADR-0185-cross-module-function-component-recipes.md)
+- [ADR-0186-component-abi-metadata-and-version-range.md](./ADR-0186-component-abi-metadata-and-version-range.md)
 
 ## Decisions in Git history
 
