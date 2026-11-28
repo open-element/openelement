@@ -14,11 +14,14 @@
  *    calls the shared compiler validator (app-owned code, no reimplementation);
  * 4. exercise SSR bytes -> claim -> mount -> update in real Chromium against
  *    the installed tarball's compiled modules;
- * 5. record the coded fail-closed rows C2 owns — schema/ABI/runtime mismatch,
- *    entry/phase witness mismatch, missing declared style, missing manifest,
- *    server-only import in the client graph, missing declarations — each on a
- *    MUTATED installed copy with a green control first (C3 reuses this harness
- *    for its full matrix).
+ * 5. record the coded fail-closed rows of the C3 matrix — every version,
+ *    phase, entry/witness, style, manifest, runtime-copy, server-only and
+ *    declaration row, plus the C3-14/C3-15 compatible controls — each on a
+ *    MUTATED installed copy, in a FRESH process, with its own green control
+ *    first and the "nothing emitted" assertion after the failure;
+ * 6. record the C4 TSX-21 row: the consumer-project half (precompiled
+ *    package), all phases with runtime probe cleanup counts, and the
+ *    TSX-21 negatives by reference to the C3 rows.
  *
  * Run from the repository root:
  *   node tests/fixtures/abi-package/run-consumer.ts [--keep] [--evidence <path>]
@@ -31,6 +34,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -46,7 +50,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import type { Plugin } from 'vite';
 import { browserEntryBoundaryPlugin } from '../../../packages/router/src/vite/internal/browser-entry-boundary.ts';
-import { PackageComponentErrorCode } from '../../../packages/router/src/internal/error-codes.ts';
+import { elementRuntimeSingleCopyPlugin } from '../../../packages/router/src/vite/internal/element-runtime-chunk.ts';
+import {
+  ClientBuildErrorCode,
+  PackageComponentErrorCode,
+} from '../../../packages/router/src/internal/error-codes.ts';
 import { assertPackedTarballsFresh } from '../../../tools/release/consumer-packaged-shared.ts';
 import { PACKAGE_VERSION } from '../../../tools/repo/project-constants.ts';
 import { buildFixturePackage, type StagedFixturePackage } from './build-fixture.ts';
@@ -67,8 +75,10 @@ const COMPILER_TARBALL = join(
   `packages/compiler/openelement-compiler-${PACKAGE_VERSION}.tgz`,
 );
 // The OUT directory (the PR3 evidence/report home) is the sibling of this
-// worktree: <projects>/openelement/.codex-alpha17/team-pr3.
-const EVIDENCE_DEFAULT = resolve(FIXTURE_DIR, '../../../../team-pr3/c2-consumer-evidence.json');
+// worktree: <projects>/openelement/.codex-alpha17/team-pr3. The committed
+// C2 record keeps its own file; this harness's current default is the C3/C4
+// record so a re-run cannot silently overwrite the C2 evidence.
+const EVIDENCE_DEFAULT = resolve(FIXTURE_DIR, '../../../../team-pr3/c3-consumer-evidence.json');
 
 /** The host-owned code tokens `app/host-adapter.mjs` declares as literals. */
 const ADAPTER_CODES = [
@@ -200,6 +210,11 @@ interface BuildSpec {
   readonly entry: string;
   readonly ssr: boolean;
   readonly boundary: boolean;
+  /**
+   * Mount the production duplicate-copy guard (#1544 / ADR-0186 F5): the
+   * client graph must reach exactly one @openelement/element package root.
+   */
+  readonly duplicateGuard?: boolean;
   readonly writeTo?: string;
   readonly lib?: { readonly name: string; readonly fileName: string };
 }
@@ -246,6 +261,10 @@ async function runBuild(appRoot: string, spec: BuildSpec): Promise<BuildResult> 
     capture,
   ];
   if (spec.boundary) plugins.push(browserEntryBoundaryPlugin());
+  // The production guard module, mounted unchanged (C2's boundary plugin
+  // precedent): the consumer build runs the same plugin the router client
+  // build mounts, so the row qualifies the real check rather than a copy.
+  if (spec.duplicateGuard === true) plugins.push(elementRuntimeSingleCopyPlugin());
   const result = await build({
     configFile: false,
     root: appRoot,
@@ -291,7 +310,7 @@ async function runBuild(appRoot: string, spec: BuildSpec): Promise<BuildResult> 
     }
   }
   const writtenFiles: string[] = [];
-  if (spec.writeTo !== undefined) {
+  if (spec.writeTo !== undefined && existsSync(spec.writeTo)) {
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = join(dir, entry.name);
@@ -482,6 +501,15 @@ function assertClientBuild(app: ConsumerApp, result: BuildResult): void {
   );
 }
 
+/**
+ * The exact SSR document the app's island + the packaged `ssr` phase produce.
+ * C4 asks for exact bytes, not a substring: the 76-byte literal is the whole
+ * contract-relevant output (root markup + packaged component + its marker
+ * pair), and the browser phase parses exactly these bytes.
+ */
+const EXPECTED_SSR_HTML =
+  '<div class="root"><p class="leaf"><!--oe:t:0-->hello<!--oe:/t:0--></p></div>';
+
 async function assertSsrBuild(app: ConsumerApp, result: BuildResult): Promise<string> {
   const chunk =
     result.chunks.find((candidate) => candidate.fileName.includes('entry-server')) ??
@@ -503,7 +531,14 @@ async function assertSsrBuild(app: ConsumerApp, result: BuildResult): Promise<st
     `the SSR bytes miss the packaged component content: ${html.slice(0, 300)}`,
   );
   must(html.includes('hello'), 'the SSR bytes miss the packaged component text');
-  record('SSR build: packaged component content rendered', `${html.length} bytes of server HTML`);
+  must(
+    html === EXPECTED_SSR_HTML,
+    `the SSR bytes are not the exact expected document: ${JSON.stringify(html)}`,
+  );
+  record(
+    'SSR build: packaged component content rendered',
+    `${html.length} bytes of server HTML (exact document)`,
+  );
   return html;
 }
 
@@ -549,10 +584,19 @@ function assertTypes(app: ConsumerApp): void {
 }
 
 /**
- * The browser rows use the INSTALLED tarball's compiled modules: the bundle is
- * built from the app entry (`entry-phases.ts`), which imports the packaged
- * component entry and the app island compiled by the installed compiler plugin.
- * `LifetimeScope` is the one harness-plumbing import (not a package subpath).
+ * The browser half of C3-13 and C4 (TSX-21, consumer-project / precompiled
+ * package half). One real Chromium page drives the INSTALLED tarball's
+ * compiled modules through every phase and records the runtime probe's
+ * ownership/cleanup deltas per phase:
+ *
+ *   SSR bytes (produced by the app's SSR build from the packaged `ssr` phase)
+ *   -> claim -> mount -> update -> dispose, plus the C3-13 rollback row:
+ *   a corrupted claimed range must throw `OEIR_LEAF_CLAIM_MISMATCH` with the
+ *   borrowed DOM byte-identical, no leaked writes and a succeeding recovery
+ *   claim on the correct bytes.
+ *
+ * `LifetimeScope` and `runtimeProbe` are harness-plumbing deep imports (not
+ * package export subpaths), the same disclosure C2 makes for the phase entry.
  */
 async function runBrowserPhases(
   app: ConsumerApp,
@@ -573,8 +617,12 @@ async function runBrowserPhases(
     playwright = await import('playwright');
   } catch (error) {
     recordUnrun(
-      'phases: SSR bytes -> claim -> mount -> update in a browser',
+      'C4 phases: SSR bytes -> claim -> mount -> update -> dispose in a browser',
       `playwright unavailable: ${errorMessage(error)}`,
+    );
+    recordUnrun(
+      'C3-13 claim-failure rollback on the packaged component',
+      'playwright unavailable (same browser harness)',
     );
     return;
   }
@@ -583,8 +631,12 @@ async function runBrowserPhases(
     browser = await playwright.chromium.launch();
   } catch (error) {
     recordUnrun(
-      'phases: SSR bytes -> claim -> mount -> update in a browser',
+      'C4 phases: SSR bytes -> claim -> mount -> update -> dispose in a browser',
       `chromium unavailable: ${errorMessage(error)}`,
+    );
+    recordUnrun(
+      'C3-13 claim-failure rollback on the packaged component',
+      'chromium unavailable (same browser harness)',
     );
     return;
   }
@@ -593,14 +645,19 @@ async function runBrowserPhases(
     await page.addScriptTag({ content: code });
     const result = (await page.evaluate(
       async ({ html }: { html: string }) => {
+        interface ProjectionLike {
+          readonly nodes: readonly Node[];
+          dispose(detach?: boolean): void;
+        }
         interface PhaseApi {
-          readonly claimRecipe: (...args: unknown[]) => {
-            readonly nodes: readonly Node[];
-            dispose(detach?: boolean): void;
-          };
-          readonly insertRecipe: (...args: unknown[]) => { readonly nodes: readonly Node[] };
+          readonly claimRecipe: (...args: unknown[]) => ProjectionLike;
+          readonly insertRecipe: (...args: unknown[]) => ProjectionLike;
           readonly signal: <T>(value: T) => { value: T };
           readonly LifetimeScope: new () => { dispose(detach?: boolean): void };
+          readonly runtimeProbe: {
+            snapshot(): Record<string, number>;
+            reset(): void;
+          };
           readonly childEntry: {
             mount(
               scope: unknown,
@@ -618,9 +675,9 @@ async function runBrowserPhases(
           readonly deliver: (records: readonly MutationRecord[]) => void;
           readonly take: () => string[];
         }
-        const mutationLog = (observer: MutationObserver): MutationLog => {
+        const mutationLog = (observer: MutationObserver, target: Node): MutationLog => {
           const delivered: string[] = [];
-          observer.observe(document.body, {
+          observer.observe(target, {
             subtree: true,
             childList: true,
             characterData: true,
@@ -636,38 +693,67 @@ async function runBrowserPhases(
             },
           };
         };
+        const snap = (): Record<string, number> => api.runtimeProbe.snapshot();
+        const delta = (
+          before: Record<string, number>,
+          after: Record<string, number>,
+        ): Record<string, number> => {
+          const difference: Record<string, number> = {};
+          for (const key of Object.keys(after)) {
+            difference[key] = (after[key] ?? 0) - (before[key] ?? 0);
+          }
+          return difference;
+        };
+        api.runtimeProbe.reset();
         document.body.innerHTML =
           '<div id="host"></div><div id="mount"></div><div id="update"></div>';
         const host = document.getElementById('host') as HTMLElement;
         const mountTarget = document.getElementById('mount') as HTMLElement;
         const updateTarget = document.getElementById('update') as HTMLElement;
+        const phases: Record<string, Record<string, number>> = {};
 
+        // ── claim: adopt the SSR bytes with zero writes ──────────────────
         host.innerHTML = html;
-        const observer = new MutationObserver((records) => log.deliver(records));
-        const log = mutationLog(observer);
-        log.take();
+        const claimObserver = new MutationObserver((records) => claimLog.deliver(records));
+        const claimLog = mutationLog(claimObserver, host);
+        claimLog.take();
+        const claimStart = snap();
         const claimScope = new api.LifetimeScope();
         const claimRecipe = api.createRootRecipe(claimScope, { props: {}, bindings: {} });
         const projection = api.claimRecipe(claimScope, claimRecipe, host);
         await flush();
-        const claimMutations = log.take();
+        const claimMutations = claimLog.take();
+        phases.claim = delta(claimStart, snap());
         const claimedHtml = host.innerHTML;
         const claimedText = host.textContent;
         const claimedNodes = projection.nodes.length;
-        observer.disconnect();
+        claimObserver.disconnect();
         projection.dispose(true);
         await flush();
-        const hostChildrenAfterDispose = host.childNodes.length;
+        phases.claimDispose = delta(claimStart, snap());
+        const hostChildrenAfterClaimDispose = host.childNodes.length;
 
+        // ── mount: fresh client render of the same component ─────────────
+        const mountStart = snap();
         const mountScope = new api.LifetimeScope();
         const mountRecipe = api.createRootRecipe(mountScope, { props: {}, bindings: {} });
-        api.insertRecipe(mountScope, mountRecipe, mountTarget);
+        const mountProjection = api.insertRecipe(mountScope, mountRecipe, mountTarget);
         await flush();
         const mountHtml = mountTarget.innerHTML;
+        const mountNodes = mountProjection.nodes.length;
+        phases.mount = delta(mountStart, snap());
+        mountProjection.dispose(true);
+        // A second dispose is idempotent (one region, one cleanup run).
+        mountProjection.dispose(true);
         mountScope.dispose(true);
+        await flush();
+        phases.mountDispose = delta(mountStart, snap());
+        const mountChildrenAfterDispose = mountTarget.childNodes.length;
 
+        // ── update: one per-read write with stable node identity ─────────
         const label = api.signal('a');
         const childScope = new api.LifetimeScope();
+        const updateBefore = snap();
         const childNodes = api.childEntry.mount(
           childScope,
           {
@@ -680,28 +766,107 @@ async function runBrowserPhases(
         for (const node of childNodes) updateTarget.appendChild(node);
         const child = updateTarget.firstChild;
         const updateObserver = new MutationObserver((records) => updateLog.deliver(records));
-        const updateLog = mutationLog(updateObserver);
+        const updateLog = mutationLog(updateObserver, updateTarget);
         updateLog.take();
         const before = updateTarget.textContent;
         label.value = 'b';
         await flush();
         const updateMutations = updateLog.take();
+        phases.update = delta(updateBefore, snap());
         const after = updateTarget.textContent;
         const identity = updateTarget.firstChild === child;
         updateObserver.disconnect();
         childScope.dispose(true);
+        await flush();
+        phases.updateDispose = delta(updateBefore, snap());
+
+        // ── C3-13: corrupted claimed range -> bounded recovery ───────────
+        // One text-slot boundary marker is rewritten (`oe:t:0` -> `oe:t:1`):
+        // the packaged component's claim must reject it with the internal
+        // `OEIR_LEAF_CLAIM_MISMATCH` identity, without touching the borrowed
+        // DOM, before any activation write.
+        const corruptedHtml = html.replace('<!--oe:t:0-->', '<!--oe:t:1-->');
+        host.innerHTML = corruptedHtml;
+        const corruptedInput = host.innerHTML;
+        const failedObserver = new MutationObserver((records) => failedLog.deliver(records));
+        const failedLog = mutationLog(failedObserver, host);
+        failedLog.take();
+        const failedStart = snap();
+        let failureCode = '';
+        let failureMessage = '';
+        try {
+          const failedScope = new api.LifetimeScope();
+          const failedRecipe = api.createRootRecipe(failedScope, { props: {}, bindings: {} });
+          api.claimRecipe(failedScope, failedRecipe, host);
+        } catch (error) {
+          failureCode = String((error as { code?: unknown }).code ?? '');
+          failureMessage = String((error as { message?: unknown }).message ?? '');
+        }
+        await flush();
+        const failureMutations = failedLog.take();
+        phases.claimFailure = delta(failedStart, snap());
+        const failureHtml = host.innerHTML;
+        failedObserver.disconnect();
+
+        // The failed attempt committed no cursor: the SAME corrupted DOM
+        // reports the SAME structural mismatch again instead of a
+        // cursor/extra-node artifact.
+        let retryCode = '';
+        try {
+          const retryScope = new api.LifetimeScope();
+          const retryRecipe = api.createRootRecipe(retryScope, { props: {}, bindings: {} });
+          api.claimRecipe(retryScope, retryRecipe, host);
+        } catch (error) {
+          retryCode = String((error as { code?: unknown }).code ?? '');
+        }
+
+        // Next correct claim recovers: the correct SSR bytes claim cleanly,
+        // adopt the same DOM mount produces, and dispose leaves no residue.
+        host.innerHTML = html;
+        const recoveryObserver = new MutationObserver((records) => recoveryLog.deliver(records));
+        const recoveryLog = mutationLog(recoveryObserver, host);
+        recoveryLog.take();
+        const recoveryStart = snap();
+        const recoveryScope = new api.LifetimeScope();
+        const recoveryRecipe = api.createRootRecipe(recoveryScope, { props: {}, bindings: {} });
+        const recoveryProjection = api.claimRecipe(recoveryScope, recoveryRecipe, host);
+        await flush();
+        const recoveryMutations = recoveryLog.take();
+        phases.recovery = delta(recoveryStart, snap());
+        const recoveryHtml = host.innerHTML;
+        recoveryObserver.disconnect();
+        recoveryProjection.dispose(true);
+        await flush();
+        phases.recoveryDispose = delta(recoveryStart, snap());
+        const recoveryChildrenAfterDispose = host.childNodes.length;
 
         return {
           claimMutations,
           claimedHtml,
           claimedText,
           claimedNodes,
-          hostChildrenAfterDispose,
+          hostChildrenAfterClaimDispose,
           mountHtml,
+          mountNodes,
+          mountChildrenAfterDispose,
           before,
           after,
           updateMutations,
           identity,
+          phases,
+          failure: {
+            corruptedDiffers: corruptedHtml !== html,
+            code: failureCode,
+            message: failureMessage,
+            htmlIdentical: failureHtml === corruptedInput,
+            mutations: failureMutations,
+            retryCode,
+          },
+          recovery: {
+            mutations: recoveryMutations,
+            htmlEqualsMount: recoveryHtml === mountHtml,
+            childrenAfterDispose: recoveryChildrenAfterDispose,
+          },
         };
       },
       { html: serverHtml },
@@ -710,15 +875,32 @@ async function runBrowserPhases(
       claimedHtml: string;
       claimedText: string | null;
       claimedNodes: number;
-      hostChildrenAfterDispose: number;
+      hostChildrenAfterClaimDispose: number;
       mountHtml: string;
+      mountNodes: number;
+      mountChildrenAfterDispose: number;
       before: string | null;
       after: string | null;
       updateMutations: string[];
       identity: boolean;
+      phases: Record<string, Record<string, number>>;
+      failure: {
+        corruptedDiffers: boolean;
+        code: string;
+        message: string;
+        htmlIdentical: boolean;
+        mutations: string[];
+        retryCode: string;
+      };
+      recovery: {
+        mutations: string[];
+        htmlEqualsMount: boolean;
+        childrenAfterDispose: number;
+      };
     };
     await page.close();
 
+    // ── claim phase ──────────────────────────────────────────────────────
     must(
       result.claimMutations.length === 0,
       `claim wrote to the SSR DOM: ${result.claimMutations.join(',')}`,
@@ -730,9 +912,16 @@ async function runBrowserPhases(
     );
     must(result.claimedHtml === result.mountHtml, 'claim and mount produced different DOM');
     must(
-      result.hostChildrenAfterDispose === 0,
-      'parent dispose(true) did not remove the composed region',
+      result.hostChildrenAfterClaimDispose === 0,
+      'claim dispose(true) did not remove the composed region',
     );
+    // ── mount phase ──────────────────────────────────────────────────────
+    must(result.mountNodes >= 1, 'mount produced no node');
+    must(
+      result.mountChildrenAfterDispose === 0,
+      'mount region survived dispose(true) (or the idempotent second dispose re-ran)',
+    );
+    // ── update phase ─────────────────────────────────────────────────────
     must(
       result.before === 'a',
       `packaged component initial text is ${JSON.stringify(result.before)}`,
@@ -749,38 +938,152 @@ async function runBrowserPhases(
       result.identity,
       'the packaged component update replaced the node instead of writing its text slot',
     );
-    record(
-      'phases: SSR bytes -> claim -> mount -> update (real Chromium)',
-      `engine=chromium version=${browser.version()} LOCAL; claim mutations 0; claim DOM == mount DOM; ` +
-        'one characterData update with stable node identity',
+    // ── phase counters (C4: ownership / cleanup counts) ──────────────────
+    const phases = result.phases;
+    const phase = (name: string): Record<string, number> => phases[name] ?? {};
+    must(phase('claim').projections === 1, 'claim recorded no projection');
+    must(phase('claim').subscriptions === 0, 'claim opened a subscription for static props');
+    must(phase('claimDispose').disposed === 1, 'claim dispose did not dispose the projection once');
+    must(
+      phase('claimDispose').unsubscribed === phase('claim').subscriptions,
+      'claim cleanup did not close exactly the subscriptions it opened',
     );
+    must(phase('mount').projections === 1, 'mount recorded no projection');
+    must(phase('mount').subscriptions === 0, 'mount opened a subscription for static props');
+    must(phase('mountDispose').disposed === 1, 'mount dispose did not dispose the projection once');
+    must(
+      phase('mountDispose').unsubscribed === phase('mount').subscriptions,
+      'mount cleanup did not close exactly the subscriptions it opened',
+    );
+    must(phase('update').subscriptions === 1, 'the prop update opened no write subscription');
+    must(
+      phase('updateDispose').unsubscribed === 1,
+      'the prop update subscription was not released on dispose',
+    );
+    // ── C3-13 rollback ───────────────────────────────────────────────────
+    must(result.failure.corruptedDiffers, 'the corrupted SSR bytes are identical to the control');
+    must(
+      result.failure.code === 'OEIR_LEAF_CLAIM_MISMATCH',
+      `the corrupted claim reported ${JSON.stringify(result.failure.code)} instead of ` +
+        `OEIR_LEAF_CLAIM_MISMATCH (${result.failure.message})`,
+    );
+    must(
+      result.failure.htmlIdentical,
+      'the failed claim mutated the borrowed DOM (it is not byte-identical)',
+    );
+    must(
+      result.failure.mutations.length === 0,
+      `the failed claim made ${result.failure.mutations.length} DOM mutation(s): ` +
+        result.failure.mutations.join(','),
+    );
+    must(
+      phase('claimFailure').projections === 0 && phase('claimFailure').subscriptions === 0,
+      'the failed claim committed a projection or subscription instead of rolling back',
+    );
+    must(
+      result.failure.retryCode === 'OEIR_LEAF_CLAIM_MISMATCH',
+      `the retry on the same corrupted DOM reported ${JSON.stringify(result.failure.retryCode)} ` +
+        '(the failed attempt did not restore the claim cursor)',
+    );
+    must(
+      result.recovery.mutations.length === 0,
+      `the recovery claim wrote to the DOM: ${result.recovery.mutations.join(',')}`,
+    );
+    must(result.recovery.htmlEqualsMount, 'the recovery claim DOM differs from mount DOM');
+    must(result.recovery.childrenAfterDispose === 0, 'the recovered region survived dispose(true)');
+
+    record(
+      'C4 phases: SSR bytes -> claim -> mount -> update -> dispose (real Chromium)',
+      `engine=chromium version=${browser.version()} LOCAL; claim mutations 0; claim DOM == mount DOM; ` +
+        'one characterData update with stable node identity; dispose removed the region once',
+    );
+    record(
+      'C3-13 claim-failure rollback on the packaged component',
+      'corrupted SSR bytes -> OEIR_LEAF_CLAIM_MISMATCH; borrowed DOM byte-identical; ' +
+        'no DOM writes/subscriptions; retry same mismatch; correct bytes recover',
+    );
+    mutations.push({
+      row: 'C3-13 claim-failure rollback on the packaged component',
+      expected: 'OEIR_LEAF_CLAIM_MISMATCH',
+      observed: result.failure.code,
+      status: 'PASS',
+      detail:
+        `borrowedDomByteIdentical=${result.failure.htmlIdentical} ` +
+        `domMutations=${result.failure.mutations.length} ` +
+        `failedProjectionCommitted=${phase('claimFailure').projections} ` +
+        `retryCode=${result.failure.retryCode} ` +
+        `recoveryClaimEqualsMount=${result.recovery.htmlEqualsMount} ` +
+        `recoveryMutations=${result.recovery.mutations.length} ` +
+        `recoveryChildrenAfterDispose=${result.recovery.childrenAfterDispose}`,
+    });
     evidence.browser = {
       engine: 'chromium',
       version: browser.version(),
+      phases: result.phases,
       claimMutations: result.claimMutations.length,
       claimedNodes: result.claimedNodes,
       claimEqualsMount: result.claimedHtml === result.mountHtml,
+      mountNodes: result.mountNodes,
+      hostChildrenAfterClaimDispose: result.hostChildrenAfterClaimDispose,
+      mountChildrenAfterDispose: result.mountChildrenAfterDispose,
       updateMutations: result.updateMutations,
       updateIdentityStable: result.identity,
+      claimFailure: {
+        code: result.failure.code,
+        detail: result.failure.message,
+        borrowedDomByteIdentical: result.failure.htmlIdentical,
+        domMutations: result.failure.mutations.length,
+        retryCode: result.failure.retryCode,
+      },
+      recovery: {
+        domMutations: result.recovery.mutations.length,
+        claimEqualsMount: result.recovery.htmlEqualsMount,
+        childrenAfterDispose: result.recovery.childrenAfterDispose,
+      },
     };
   } finally {
     await browser.close();
   }
 }
 
-// ─── fail-closed rows (mutated installed copies) ───────────────────────────
+// ─── C3 rows (mutated installed copies, fresh process each) ────────────────
 
 interface Backup {
   readonly file: string;
-  readonly bytes: Buffer;
+  /** The original bytes, or null when the row CREATES the path (a directory copy). */
+  readonly bytes: Buffer | null;
 }
 
 function backup(file: string): Backup {
   return { file, bytes: readFileSync(file) };
 }
 
+/** A path the row creates (the nested runtime copy); restoration removes it. */
+function createdPath(file: string): Backup {
+  return { file, bytes: null };
+}
+
 function restore(entries: readonly Backup[]): void {
-  for (const entry of entries) writeFileSync(entry.file, entry.bytes);
+  for (const entry of entries) {
+    if (entry.bytes === null) rmSync(entry.file, { recursive: true, force: true });
+    else writeFileSync(entry.file, entry.bytes);
+  }
+}
+
+function assertRestored(row: string, entries: readonly Backup[]): void {
+  for (const entry of entries) {
+    const restored =
+      entry.bytes === null ? !existsSync(entry.file) : readFileSync(entry.file).equals(entry.bytes);
+    must(restored, `${row}: the installed copy was not restored`);
+  }
+}
+
+interface ChildBuildSpec {
+  readonly entry: string;
+  readonly boundary: boolean;
+  readonly ssr: boolean;
+  /** Mount the production duplicate-copy guard (#1544 / ADR-0186 F5). */
+  readonly duplicateGuard: boolean;
 }
 
 interface ChildBuildOutcome {
@@ -788,16 +1091,27 @@ interface ChildBuildOutcome {
   readonly message: string;
 }
 
+/** Every regular file under `dir` (empty when the path does not exist). */
+function listFiles(dir: string): string[] {
+  const files: string[] = [];
+  if (!existsSync(dir)) return files;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...listFiles(full));
+    else files.push(full);
+  }
+  return files;
+}
+
 /**
- * Run ONE build in a fresh Node process. Mutation rows need this: the host
- * adapter loads the published manifest module through Node's module cache, and
- * a real build always runs in its own process — so each row is qualified
- * exactly like a real invocation instead of inheriting the green run's cache.
+ * Run ONE build in a fresh Node process. C3 rows need this: the host adapter
+ * loads the published manifest module through Node's module cache, and a real
+ * build always runs in its own process — so each row is qualified exactly like
+ * a real invocation instead of inheriting another run's cache. `outDir`, when
+ * given, makes the build WRITE: the "nothing emitted" half of a fail-closed
+ * row reads that directory afterwards.
  */
-function runChildBuild(
-  appRoot: string,
-  spec: { readonly entry: string; readonly boundary: boolean; readonly ssr: boolean },
-): ChildBuildOutcome {
+function runChildBuild(appRoot: string, spec: ChildBuildSpec, outDir?: string): ChildBuildOutcome {
   const result = spawnSync(
     process.execPath,
     [
@@ -807,10 +1121,40 @@ function runChildBuild(
       spec.entry,
       spec.boundary ? '1' : '0',
       spec.ssr ? '1' : '0',
+      spec.duplicateGuard ? '1' : '0',
+      outDir ?? '-',
     ],
     { cwd: REPO_ROOT, encoding: 'utf8', timeout: 3 * 60_000 },
   );
   return { ok: result.status === 0, message: `${result.stdout ?? ''}\n${result.stderr ?? ''}` };
+}
+
+let appRootForMutations = '';
+
+/** A fresh writer directory for one row (removed first so "empty" is meaningful). */
+function rowOutDir(row: string): string {
+  const dir = join(
+    appRootForMutations,
+    '.c3-out',
+    row.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, ''),
+  );
+  rmSync(dir, { recursive: true, force: true });
+  return dir;
+}
+
+/**
+ * Every row starts from the un-mutated installed copy in a fresh process: the
+ * discrimination is only meaningful when the copy itself is green before the
+ * single mutation is applied.
+ */
+function runGreenControl(row: string, spec: ChildBuildSpec): void {
+  const outcome = runChildBuild(appRootForMutations, spec);
+  must(
+    outcome.ok,
+    `${row}: the un-mutated installed copy must build first (green control): ` +
+      outcome.message.replace(/\s+/g, ' ').slice(0, 800),
+  );
+  console.log(`PASS ${row} — green control (un-mutated copy builds)`);
 }
 
 function expectBuildFailure(
@@ -818,11 +1162,15 @@ function expectBuildFailure(
   expected: string,
   mutate: () => void,
   restoreEntries: readonly Backup[],
-  spec: { readonly entry: string; readonly boundary: boolean; readonly ssr: boolean },
-): Promise<void> {
-  mutate();
+  spec: ChildBuildSpec,
+  afterFailure?: () => void,
+  expectMessageIncludes: readonly string[] = [],
+): void {
+  runGreenControl(row, spec);
+  const outDir = rowOutDir(row);
   try {
-    const outcome = runChildBuild(appRootForMutations, spec);
+    mutate();
+    const outcome = runChildBuild(appRootForMutations, spec, outDir);
     if (outcome.ok) {
       mutations.push({ row, expected, observed: 'build succeeded', status: 'FAIL', detail: '' });
       fail(row, `build succeeded; expected ${expected}`);
@@ -832,20 +1180,73 @@ function expectBuildFailure(
       ? expected
       : (tokens[0] ?? outcome.message.slice(0, 240).replace(/\s+/g, ' '));
     const pass = outcome.message.includes(expected);
+    const emitted = listFiles(outDir);
     mutations.push({
       row,
       expected,
       observed,
-      status: pass ? 'PASS' : 'FAIL',
-      detail: outcome.message.replace(/\s+/g, ' ').slice(0, 500),
+      status: pass && emitted.length === 0 ? 'PASS' : 'FAIL',
+      detail: `${outcome.message.replace(/\s+/g, ' ').slice(0, 460)} emittedFiles=${emitted.length}`,
     });
     if (!pass) fail(row, `expected ${expected}; observed ${observed}`);
-    console.log(`PASS ${row} — ${expected}`);
+    for (const fragment of expectMessageIncludes) {
+      must(
+        outcome.message.includes(fragment),
+        `${row}: the coded diagnostic does not name ${fragment}`,
+      );
+    }
+    must(
+      emitted.length === 0,
+      `${row}: the failed build emitted ${emitted.length} output file(s): ` +
+        `${emitted.slice(0, 4).join(', ')}`,
+    );
+    afterFailure?.();
+    console.log(`PASS ${row} — ${expected} (nothing emitted)`);
   } finally {
     restore(restoreEntries);
-    for (const entry of restoreEntries) {
-      must(readFileSync(entry.file).equals(entry.bytes), `${row}: installed copy was not restored`);
+    assertRestored(row, restoreEntries);
+    rmSync(outDir, { recursive: true, force: true });
+  }
+}
+
+/** A compatible control: the single mutation must leave the build green. */
+function expectBuildSuccess(
+  row: string,
+  mutate: () => void,
+  restoreEntries: readonly Backup[],
+  spec: ChildBuildSpec,
+  verify: (files: readonly string[]) => string,
+): void {
+  runGreenControl(row, spec);
+  const outDir = rowOutDir(row);
+  try {
+    mutate();
+    const outcome = runChildBuild(appRootForMutations, spec, outDir);
+    if (!outcome.ok) {
+      mutations.push({
+        row,
+        expected: 'build passes',
+        observed: 'build failed',
+        status: 'FAIL',
+        detail: outcome.message.slice(0, 400),
+      });
+      fail(row, `the compatible mutation broke the build:\n${outcome.message.slice(0, 800)}`);
     }
+    const files = listFiles(outDir);
+    must(files.length > 0, `${row}: the compatible build emitted no output`);
+    const detail = verify(files);
+    mutations.push({
+      row,
+      expected: 'build passes',
+      observed: `BUILD_OK files=${files.length}`,
+      status: 'PASS',
+      detail,
+    });
+    console.log(`PASS ${row} — compatible control builds (${files.length} files; ${detail})`);
+  } finally {
+    restore(restoreEntries);
+    assertRestored(row, restoreEntries);
+    rmSync(outDir, { recursive: true, force: true });
   }
 }
 
@@ -856,40 +1257,97 @@ function mutateManifest(manifestFile: string, from: string, to: string): void {
   writeFileSync(manifestFile, text.replace(from, to), 'utf8');
 }
 
-let appRootForMutations = '';
+/** The installed fixture package's root inside the consumer app. */
+function installedLeafKit(app: ConsumerApp): string {
+  return join(app.root, 'node_modules/@acme/leaf-kit');
+}
 
-function runFailClosedRows(app: ConsumerApp, fixture: StagedFixturePackage): void {
+/** The published `phases` literal of one manifest row (JSON.stringify form). */
+function manifestPhases(phases: readonly string[]): string {
+  return `"phases": [\n${phases.map((phase) => `        "${phase}"`).join(',\n')}\n      ],`;
+}
+
+function runC3Rows(app: ConsumerApp, fixture: StagedFixturePackage): void {
   appRootForMutations = app.root;
-  const styleFile = join(app.root, 'node_modules/@acme/leaf-kit/styles/leaf.css');
-  const leafDts = join(app.root, 'node_modules/@acme/leaf-kit/dist/leaf.d.ts');
-  const manifest = app.manifestModule;
-  const leaf = app.leafModule;
-  const CLIENT_BUILD_SPEC = { entry: 'entry-client.ts', boundary: true, ssr: false } as const;
+  const leafKitRoot = installedLeafKit(app);
+  const styleFile = join(leafKitRoot, 'styles/leaf.css');
+  const leafDts = join(leafKitRoot, 'dist/leaf.d.ts');
+  const manifest = join(leafKitRoot, 'dist/manifest.js');
+  const leaf = join(leafKitRoot, 'dist/leaf.js');
+  // Every client row mounts the production duplicate-copy guard: its green
+  // control then also proves the shipped check accepts the correct package.
+  const CLIENT_BUILD_SPEC: ChildBuildSpec = {
+    entry: 'entry-client.ts',
+    boundary: true,
+    ssr: false,
+    duplicateGuard: true,
+  };
+  const SSR_BUILD_SPEC: ChildBuildSpec = {
+    entry: 'entry-server.ts',
+    boundary: false,
+    ssr: true,
+    duplicateGuard: false,
+  };
   const runtimeVersion = fixture.manifest.runtime.version;
+  const leafPhases = manifestPhases(['mount', 'claim', 'ssr']);
 
+  // C3-1: the package ships no readable componentManifest.
   expectBuildFailure(
-    'C2 fail-closed: schemaVersion 2',
+    'C3-1 package ships no componentManifest',
+    PackageComponentErrorCode.MANIFEST_MISSING,
+    () => rmSync(manifest),
+    [backup(manifest)],
+    CLIENT_BUILD_SPEC,
+  );
+  // C3-2..C3-4: the three exact version pins, end-to-end.
+  expectBuildFailure(
+    'C3-2 schemaVersion 2',
     'OEIR_COMPONENT_PACKAGE_SCHEMA_UNSUPPORTED',
     () => mutateManifest(manifest, '"schemaVersion": 1', '"schemaVersion": 2'),
     [backup(manifest)],
     CLIENT_BUILD_SPEC,
   );
   expectBuildFailure(
-    'C2 fail-closed: abiVersion 2',
+    'C3-3 abiVersion 2',
     'OEIR_COMPONENT_PACKAGE_ABI_UNSUPPORTED',
     () => mutateManifest(manifest, '"abiVersion": 1', '"abiVersion": 2'),
     [backup(manifest)],
     CLIENT_BUILD_SPEC,
   );
   expectBuildFailure(
-    'C2 fail-closed: runtime.version mismatch',
+    'C3-4 runtime.version mismatch',
     'OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH',
     () => mutateManifest(manifest, `"version": "${runtimeVersion}"`, '"version": "1.0.0-alpha.15"'),
     [backup(manifest)],
     CLIENT_BUILD_SPEC,
   );
+  // C3-5: runtime.package is not @openelement/element.
   expectBuildFailure(
-    'C2 fail-closed: manifest entry disagrees with the artifact witness',
+    'C3-5 runtime.package mismatch',
+    'OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH',
+    () =>
+      mutateManifest(manifest, '"package": "@openelement/element"', '"package": "@acme/runtime"'),
+    [backup(manifest)],
+    CLIENT_BUILD_SPEC,
+  );
+  // C3-6/C3-7: the ABI v1 phase set, end-to-end.
+  expectBuildFailure(
+    'C3-6 phases drop claim',
+    'OEIR_COMPONENT_PACKAGE_PHASE_UNSUPPORTED',
+    () => mutateManifest(manifest, leafPhases, manifestPhases(['mount', 'ssr'])),
+    [backup(manifest)],
+    CLIENT_BUILD_SPEC,
+  );
+  expectBuildFailure(
+    'C3-7 phases add unknown setup',
+    'OEIR_COMPONENT_PACKAGE_PHASE_UNSUPPORTED',
+    () => mutateManifest(manifest, leafPhases, manifestPhases(['mount', 'claim', 'ssr', 'setup'])),
+    [backup(manifest)],
+    CLIENT_BUILD_SPEC,
+  );
+  // C3-8/C3-9: the declared entry and its artifact witness.
+  expectBuildFailure(
+    'C3-8 declared entry disagrees with the artifact witness',
     'OEIR_COMPONENT_PACKAGE_ENTRY_MISSING',
     () =>
       mutateManifest(manifest, '"entry": "__oe_component_Leaf"', '"entry": "__oe_component_Other"'),
@@ -897,7 +1355,7 @@ function runFailClosedRows(app: ConsumerApp, fixture: StagedFixturePackage): voi
     CLIENT_BUILD_SPEC,
   );
   expectBuildFailure(
-    'C2 fail-closed: artifact drops a declared phase member',
+    'C3-9 artifact drops a declared phase member',
     'OEIR_COMPONENT_PACKAGE_ENTRY_MISSING',
     () => {
       const text = readFileSync(leaf, 'utf8');
@@ -907,57 +1365,103 @@ function runFailClosedRows(app: ConsumerApp, fixture: StagedFixturePackage): voi
     [backup(leaf)],
     CLIENT_BUILD_SPEC,
   );
+  // C3-10: a declared sheet that does not ship.
   expectBuildFailure(
-    'C2 fail-closed: declared style missing from the tarball',
+    'C3-10 declared style missing from the tarball',
     PackageComponentErrorCode.STYLES_MISSING,
     () => rmSync(styleFile),
     [backup(styleFile)],
     CLIENT_BUILD_SPEC,
   );
+  // C3-11: the package vendors its own nested @openelement/element copy, so
+  // the client graph reaches a second runtime root. The production guard must
+  // fail closed BEFORE emission instead of shipping two runtime instances.
+  const nestedRuntimeRoot = join(leafKitRoot, 'node_modules');
   expectBuildFailure(
-    'C2 fail-closed: package ships no componentManifest',
-    PackageComponentErrorCode.MANIFEST_MISSING,
-    () => rmSync(manifest),
-    [backup(manifest)],
+    'C3-11 second element runtime copy',
+    ClientBuildErrorCode.ELEMENT_RUNTIME_DUPLICATE_COPY,
+    () =>
+      cpSync(
+        join(app.root, 'node_modules/@openelement/element'),
+        join(nestedRuntimeRoot, '@openelement/element'),
+        { recursive: true, dereference: true },
+      ),
+    [createdPath(join(nestedRuntimeRoot, '@openelement/element')), createdPath(nestedRuntimeRoot)],
     CLIENT_BUILD_SPEC,
+    undefined,
+    // ADR-0186 §3.5: the diagnostic names both roots and the module that
+    // introduced the second copy (the packaged dist module's importing edge).
+    [
+      realpathSync(join(app.root, 'node_modules/@openelement/element')),
+      join(nestedRuntimeRoot, '@openelement/element'),
+      join(leafKitRoot, 'dist/leaf.js'),
+    ],
   );
-
-  // Server-only import: the CLIENT graph must fail closed through the existing
-  // browser entry boundary, while the SSR graph may legitimately reach it.
-  {
-    const backupEntry = [backup(leaf)];
-    try {
+  // C3-12: server-only code reachable from the package component in the
+  // CLIENT graph fails closed; the same mutated package still builds SSR.
+  expectBuildFailure(
+    'C3-12 server-only chunk in the client graph',
+    'OE_CLIENT_BUILD_BROWSER_ENTRY_SERVER_ONLY',
+    () =>
       writeFileSync(
         leaf,
         `import '@openelement/protocol/server-only';\n${readFileSync(leaf, 'utf8')}`,
         'utf8',
-      );
-      expectBuildFailure(
-        'C2 fail-closed: server-only chunk in the client graph',
-        'OE_CLIENT_BUILD_BROWSER_ENTRY_SERVER_ONLY',
-        () => {},
-        [],
-        CLIENT_BUILD_SPEC,
-      );
-      const ssrOutcome = runChildBuild(app.root, {
-        entry: 'entry-server.ts',
-        boundary: false,
-        ssr: true,
-      });
+      ),
+    [backup(leaf)],
+    CLIENT_BUILD_SPEC,
+    () => {
+      const ssrOutcome = runChildBuild(app.root, SSR_BUILD_SPEC);
       must(
         ssrOutcome.ok,
         `the SSR build failed although only the client graph reaches the marker:\n${ssrOutcome.message}`,
       );
       record(
-        'discrimination: server-only import is allowed in the SSR graph',
+        'C3-12 discrimination: server-only import is allowed in the SSR graph',
         'same mutated package builds SSR, client fails closed',
       );
-    } finally {
-      restore(backupEntry);
-    }
-  }
+    },
+  );
+  // C3-14: style bytes and class-candidate token values are NOT frozen — a v1
+  // manifest with compatible style bytes still builds (and emits them).
+  const compatibleStyleBytes = '.leaf {\n  color: #123456;\n  padding-inline: 2px;\n}\n';
+  expectBuildSuccess(
+    'C3-14 style bytes / class-candidate tokens compatible',
+    () => {
+      writeFileSync(styleFile, compatibleStyleBytes, 'utf8');
+      mutateManifest(
+        manifest,
+        '"classCandidates": [\n        "leaf"\n      ]',
+        '"classCandidates": [\n        "leaf",\n        "leaf-compact"\n      ]',
+      );
+    },
+    [backup(styleFile), backup(manifest)],
+    CLIENT_BUILD_SPEC,
+    (files) => {
+      const cssFile = files.find((file) => file.endsWith('.css'));
+      must(cssFile !== undefined, 'the compatible build emitted no CSS asset');
+      const css = readFileSync(cssFile, 'utf8');
+      must(css.includes('#123456'), 'the emitted CSS does not carry the changed style bytes');
+      return `style bytes emitted (${cssFile.slice(app.root.length + 1)})`;
+    },
+  );
+  // C3-15: an unknown optional field is ignored by the v1 reader — the build
+  // stays green (forward compatibility of the document itself).
+  expectBuildSuccess(
+    'C3-15 unknown componentManifest field compatible',
+    () =>
+      mutateManifest(
+        manifest,
+        'export const componentManifest = {',
+        'export const componentManifest = {\n  "futureOptionalField": { "introducedBy": "c3" },',
+      ),
+    [backup(manifest)],
+    CLIENT_BUILD_SPEC,
+    (files) => `unknown field accepted; ${files.length} files emitted`,
+  );
 
-  // Missing declarations: the consumer's own tsc fails with a TypeScript code.
+  // Declared types: the consumer's own tsc fails with a TypeScript code when
+  // the packaged declaration is missing (C2 extra row, kept as a negative).
   {
     const backupDts = backup(leafDts);
     try {
@@ -970,15 +1474,16 @@ function runFailClosedRows(app: ConsumerApp, fixture: StagedFixturePackage): voi
         `the missing declaration did not produce a TypeScript code: ${result.output.slice(0, 300)}`,
       );
       mutations.push({
-        row: 'C2 fail-closed: declared types missing from the tarball',
+        row: 'types: declared .d.ts missing from the tarball',
         expected: 'TypeScript TS7016/TS2307',
         observed: tsCode,
         status: 'PASS',
         detail: result.output.replace(/\s+/g, ' ').slice(0, 400),
       });
-      console.log(`PASS C2 fail-closed: declared types missing from the tarball — ${tsCode}`);
+      console.log(`PASS types: declared .d.ts missing from the tarball — ${tsCode}`);
     } finally {
       restore([backupDts]);
+      assertRestored('types', [backupDts]);
     }
   }
 
@@ -1017,7 +1522,7 @@ async function main(): Promise<void> {
 
   const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-c2-')));
   const evidence: Record<string, unknown> = {
-    task: 'PR3 C2 — independent precompiled component package fixture',
+    task: 'PR3 C3+C4 — C3 mismatch matrix and C4 TSX-21 row on the C2 fixture consumer',
     generatedAt: new Date().toISOString(),
     node: process.version,
     commit: git(['rev-parse', 'HEAD']),
@@ -1064,6 +1569,7 @@ async function main(): Promise<void> {
       entry: app.entryClient,
       ssr: false,
       boundary: true,
+      duplicateGuard: true,
     });
     must(client.chunks.length > 0, 'the client build produced no chunk');
     assertClientBuild(app, client);
@@ -1098,8 +1604,24 @@ async function main(): Promise<void> {
     // 6. Browser phases: SSR bytes -> claim -> mount -> update.
     await runBrowserPhases(app, serverHtml, evidence);
 
-    // 7. Coded fail-closed rows on mutated installed copies.
-    runFailClosedRows(app, fixture);
+    // 7. C3 rows on mutated installed copies (fresh process per row).
+    runC3Rows(app, fixture);
+
+    // C4: the TSX-21 row identity, the contract half exercised, and the
+    // negatives by reference (the C3 rows above) — never re-implemented here.
+    evidence.c4 = {
+      row: 'TSX-21',
+      half: 'cross-module component recipe / precompiled ABI (packaged tarball)',
+      consumer: 'fresh app outside the repository; file: tarball deps only',
+      phases: ['ssr', 'mount', 'claim', 'update', 'dispose'],
+      engine: 'chromium only (see evidence.browser.version)',
+      negatives: mutations
+        .filter((row) => row.expected !== 'build passes')
+        .map((row) => `${row.row} -> ${row.observed}`),
+      compatibleControls: mutations
+        .filter((row) => row.expected === 'build passes')
+        .map((row) => row.row),
+    };
   } finally {
     evidence.checks = checks;
     evidence.mutations = mutations;
@@ -1111,10 +1633,12 @@ async function main(): Promise<void> {
   }
 
   const unrun = checks.filter((check) => check.status === 'UNRUN').length;
+  const c3Rows = mutations.filter((row) => row.row.startsWith('C3-'));
+  const extraRows = mutations.filter((row) => !row.row.startsWith('C3-'));
   console.log(
-    `\nC2 summary: ${checks.filter((check) => check.status === 'PASS').length} PASS, ` +
-      `${mutations.filter((row) => row.status === 'PASS').length}/${mutations.length} fail-closed rows PASS, ` +
-      `${unrun} UNRUN, ${failures.length} FAIL`,
+    `\nC2/C3 summary: ${checks.filter((check) => check.status === 'PASS').length} PASS, ` +
+      `${c3Rows.filter((row) => row.status === 'PASS').length}/${c3Rows.length} C3 rows PASS, ` +
+      `${extraRows.length} extra row(s) PASS, ${unrun} UNRUN, ${failures.length} FAIL`,
   );
   if (failures.length > 0) {
     for (const failure of failures) console.error(`FAIL ${failure}`);
@@ -1126,15 +1650,20 @@ const childFlag = process.argv.indexOf('--child-build');
 if (childFlag !== -1) {
   // One build in a fresh process (mutation rows): the app path, the entry's
   // file name, then `1/0` for browser-boundary and SSR mode.
-  const [, childAppRoot, childEntry, childBoundary, childSsr] = process.argv.slice(childFlag);
+  const [, childAppRoot, childEntry, childBoundary, childSsr, childDuplicateGuard, childOutDir] =
+    process.argv.slice(childFlag);
   try {
     const result = await runBuild(childAppRoot!, {
       name: 'child',
       entry: join(childAppRoot!, childEntry!),
       ssr: childSsr === '1',
       boundary: childBoundary === '1',
+      duplicateGuard: childDuplicateGuard === '1',
+      ...(childOutDir === undefined || childOutDir === '-' ? {} : { writeTo: childOutDir }),
     });
-    console.log(`CHILD_BUILD_OK chunks=${result.chunks.length}`);
+    console.log(
+      `CHILD_BUILD_OK chunks=${result.chunks.length} files=${result.writtenFiles.length}`,
+    );
   } catch (error) {
     console.log(`CHILD_BUILD_ERROR ${errorMessage(error).replace(/\s+/g, ' ')}`);
     process.exitCode = 1;

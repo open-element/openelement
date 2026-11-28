@@ -18,6 +18,7 @@ import { resolvePageDocument } from '../src/document.ts';
 import type { PagePropsContext } from '../src/index.ts';
 import { packageIslandIdentity } from '../src/cli/build-client.ts';
 import {
+  elementRuntimeSingleCopyPlugin,
   requireElementRuntimeChunk,
   requireEntryStaticGraphFreeOfRuntime,
   resolveElementRuntimeIdentity,
@@ -306,7 +307,7 @@ test('error codes: manifest entry cardinality and tag ownership report build-pha
   expect(unmapped.phase).toEqual('build');
 });
 
-test('error codes: the client island build reports build-phase codes', () => {
+test('error codes: the client island build reports build-phase codes', async () => {
   // A package island whose declared specifier the client build's identity
   // pass never resolved fails chunk grouping instead of grouping on the raw
   // specifier (OE_CLIENT_BUILD_PACKAGE_IDENTITY_UNRESOLVED).
@@ -386,6 +387,56 @@ test('error codes: the client island build reports build-phase codes', () => {
   );
   expect(entryGraphError.code).toEqual(ClientBuildErrorCode.ENTRY_STATIC_GRAPH_REACHES_RUNTIME);
   expect(entryGraphError.phase).toEqual('build');
+
+  // #1544 / ADR-0186 F5: a graph reaching two @openelement/element package
+  // roots fails closed and names both roots plus the introducing import
+  // (one raiser: the plugin's moduleParsed hook).
+  const duplicateRoot = await mkdtemp(join(tmpdir(), 'oe-error-codes-duplicate-'));
+  try {
+    const writeElementCopy = async (packageRoot: string): Promise<void> => {
+      const dir = join(duplicateRoot, packageRoot);
+      await mkdir(join(dir, 'src'), { recursive: true });
+      await writeFile(
+        join(dir, 'package.json'),
+        JSON.stringify({ name: '@openelement/element', version: '0.0.0' }),
+      );
+      await writeFile(join(dir, 'src/index.js'), 'export const x = 1;\n');
+    };
+    await writeElementCopy('node_modules/@openelement/element');
+    await writeElementCopy('node_modules/@acme/leaf-kit/node_modules/@openelement/element');
+    const plugin = elementRuntimeSingleCopyPlugin();
+    const parsed = plugin.moduleParsed as unknown as (info: {
+      id: string;
+      importers: readonly string[];
+    }) => void;
+    const primary = join(duplicateRoot, 'node_modules/@openelement/element/src/index.js');
+    const nested = join(
+      duplicateRoot,
+      'node_modules/@acme/leaf-kit/node_modules/@openelement/element/src/index.js',
+    );
+    const introducing = join(duplicateRoot, 'node_modules/@acme/leaf-kit/dist/leaf.js');
+    parsed.call({}, { id: primary, importers: [] });
+    const duplicateRootError = assertThrowsIncludes(
+      () =>
+        (
+          plugin.buildEnd as unknown as (this: {
+            getModuleIds(): Iterable<string>;
+            getModuleInfo(id: string): { importers: readonly string[] } | null;
+          }) => void
+        ).call({
+          getModuleIds: () => [primary, nested],
+          getModuleInfo: (id: string) => ({
+            importers: id === nested ? [introducing] : [],
+          }),
+        }),
+      OpenElementError,
+      'more than one package root',
+    );
+    expect(duplicateRootError.code).toEqual(ClientBuildErrorCode.ELEMENT_RUNTIME_DUPLICATE_COPY);
+    expect(duplicateRootError.phase).toEqual('build');
+  } finally {
+    await rm(duplicateRoot, { recursive: true, force: true });
+  }
 });
 
 /** The minimal delivery entry the raiser proofs above need. */

@@ -254,6 +254,17 @@ export const ClientBuildErrorCode = {
    * component's sheet can never use).
    */
   STYLE_ASSET_UNREGISTERED: 'OE_CLIENT_BUILD_STYLE_ASSET_UNREGISTERED',
+  /**
+   * The reachable client graph resolves `@openelement/element` under more
+   * than one package root (a package vendoring its own nested runtime copy,
+   * or a second install reached through the graph) — #1544's single-runtime
+   * guarantee. Two roots mean two runtime instances ship: module state
+   * (lifetimes, caches, claim cursors) splits between them and composition
+   * across the boundary breaks in ways no later guard can see. Fail closed
+   * before emission; the message names both roots and the module that
+   * introduced the second one.
+   */
+  ELEMENT_RUNTIME_DUPLICATE_COPY: 'OE_CLIENT_BUILD_ELEMENT_RUNTIME_DUPLICATE_COPY',
 } as const;
 
 export const BrowserEntryBoundaryErrorCode = {

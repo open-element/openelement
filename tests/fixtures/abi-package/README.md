@@ -1,9 +1,12 @@
-# C2 — independent precompiled component package fixture
+# C2/C3/C4 — independent precompiled component package fixture
 
 Proves the package-boundary half of TSX-21 for PR3 (ADR-0186): a REAL component
 package tarball, installed into a FRESH app outside the repository, composed
 through the compiler plugin's host adapter and exercised SSR -> claim -> mount ->
-update in Chromium — plus the coded fail-closed rows C2 owns.
+update -> dispose in Chromium, plus the C3 mismatch matrix (each row on a
+mutated installed copy in a fresh process, green control first and nothing
+emitted on failure) and the C4 TSX-21 row (all phases with runtime probe
+cleanup counts, engine honesty, C3 negatives by reference).
 
 This is fixture-local qualification, not a supported publishing pipeline
 (ADR-0186 R4); it claims no ABI freeze (ADR-0186 stays DRAFT).
@@ -19,7 +22,7 @@ This is fixture-local qualification, not a supported publishing pipeline
 | `app/island.tsx` | the fresh app's one island root; it composes `@acme/leaf-kit/leaf` by JSX (no library TSX ships) |
 | `app/host-adapter.mjs` | the consumer host adapter: package I/O + the shared compiler validator + style resolution (ADR-0186 §2.3) |
 | `app/entry-*.ts` | SSR entry, client entry and the phase-harness bundle entry |
-| `run-consumer.ts` | the harness: install, green builds, tsc, browser phases, mutated fail-closed rows, evidence JSON |
+| `run-consumer.ts` | the harness: install, green builds, tsc, all browser phases, the C3 rows, evidence JSON |
 
 ## Run
 
@@ -30,10 +33,14 @@ node tests/fixtures/abi-package/run-consumer.ts
 Requires the release tarballs for `@openelement/element`,
 `@openelement/protocol` and `@openelement/compiler` to be packed (and newer than
 `HEAD`) in `packages/*/`; the harness fails loudly otherwise. It writes
-`.codex-alpha17/team-pr3/c2-consumer-evidence.json` and prints a PASS/UNRUN
-summary. A temp app is created under the OS temp dir and removed on success
-(`--keep` retains it; `--evidence <path>` redirects the JSON).
+`.codex-alpha17/team-pr3/c3-consumer-evidence.json` and prints a PASS/UNRUN
+summary. The committed C2 record keeps `c2-consumer-evidence.json`; a C3/C4 run
+must not overwrite it. A temp app is created under the OS temp dir and removed
+on success (`--keep` retains it; `--evidence <path>` redirects the JSON).
 
-The fail-closed rows mutate the INSTALLED copy under the temp app (never this
-fixture, never the repository) and run each build in a fresh process, so a green
-control is always qualified first.
+The C3 rows mutate the INSTALLED copy under the temp app (never this fixture,
+never the repository) and run each build in a fresh process. Every row runs its
+own un-mutated green control first, then asserts both the coded diagnostic and
+that the failed build wrote no output; the C3-14/C3-15 compatible rows assert
+the build stays green. C3-11 mounts the production duplicate-runtime guard
+(`elementRuntimeSingleCopyPlugin`, router source) in the consumer build.

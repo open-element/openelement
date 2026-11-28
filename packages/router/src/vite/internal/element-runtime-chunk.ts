@@ -24,6 +24,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'pathe';
+import type { Plugin } from 'vite';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import type { ClientBuildChunk } from '../client-asset-manifest.ts';
@@ -55,8 +56,49 @@ export interface ElementRuntimeIdentity {
  * make every later match a guess.
  */
 export function resolveElementRuntimeIdentity(resolvedEntryId: string): ElementRuntimeIdentity {
-  let dir = dirname(normalizeSeparators(resolvedEntryId.split('?', 1)[0]));
+  const packageRoot = elementPackageRootOf(resolvedEntryId);
+  if (packageRoot !== null) return { packageRoot };
+  throw buildError(
+    ClientBuildErrorCode.ELEMENT_RUNTIME_IDENTITY_UNRESOLVED,
+    `The client build resolved ${ELEMENT_RUNTIME_ENTRY_SPECIFIER} to ${resolvedEntryId}, ` +
+      `but no ancestor directory carries a package.json naming ` +
+      `"${ELEMENT_RUNTIME_ENTRY_SPECIFIER}" — the element package root cannot be anchored, ` +
+      `so the shared runtime chunk would group by guessing`,
+  );
+}
+
+/**
+ * The {@linkcode ELEMENT_RUNTIME_ENTRY_SPECIFIER} package root an absolute
+ * module id belongs to, or null when the id is not under a copy of the
+ * package. This is the same package.json-name walk
+ * {@linkcode resolveElementRuntimeIdentity} anchors the shared chunk on,
+ * reused per graph module by {@linkcode elementRuntimeSingleCopyPlugin} —
+ * workspace layouts and installed ones anchor identically because the walk
+ * reads the manifest, never a path shape.
+ *
+ * `cache` memoizes one build's directory walks (`null` = no element package
+ * at or above that directory), so the cost stays proportional to the
+ * distinct directories of the graph rather than its module count.
+ */
+export function elementPackageRootOf(
+  moduleId: string,
+  cache?: Map<string, string | null>,
+): string | null {
+  // A virtual (\0-prefixed) id is not a file and can never sit under an
+  // installed package root; skip it before any filesystem walk.
+  if (moduleId.startsWith('\0')) return null;
+  let dir = dirname(normalizeSeparators(moduleId.split('?', 1)[0]));
+  const visited: string[] = [];
+  const found = (root: string | null): string | null => {
+    if (cache !== undefined) for (const visitedDir of visited) cache.set(visitedDir, root);
+    return root;
+  };
   for (;;) {
+    if (cache !== undefined) {
+      const cached = cache.get(dir);
+      if (cached !== undefined) return found(cached);
+    }
+    visited.push(dir);
     const manifestPath = join(dir, 'package.json');
     if (existsSync(manifestPath)) {
       let name: unknown;
@@ -65,18 +107,10 @@ export function resolveElementRuntimeIdentity(resolvedEntryId: string): ElementR
       } catch {
         // A malformed manifest is not the anchor; keep walking.
       }
-      if (name === ELEMENT_RUNTIME_ENTRY_SPECIFIER) return { packageRoot: dir };
+      if (name === ELEMENT_RUNTIME_ENTRY_SPECIFIER) return found(dir);
     }
     const parent = dirname(dir);
-    if (parent === dir) {
-      throw buildError(
-        ClientBuildErrorCode.ELEMENT_RUNTIME_IDENTITY_UNRESOLVED,
-        `The client build resolved ${ELEMENT_RUNTIME_ENTRY_SPECIFIER} to ${resolvedEntryId}, ` +
-          `but no ancestor directory carries a package.json naming ` +
-          `"${ELEMENT_RUNTIME_ENTRY_SPECIFIER}" — the element package root cannot be anchored, ` +
-          `so the shared runtime chunk would group by guessing`,
-      );
-    }
+    if (parent === dir) return found(null);
     dir = parent;
   }
 }
@@ -190,6 +224,86 @@ export function requireElementRuntimeChunk(
         `runtime floor rides an unrelated island chunk and moves with it instead`,
     );
   }
+}
+
+/**
+ * #1544's single-runtime rule over the whole reachable graph, as a client
+ * build plugin: at most ONE `@openelement/element` package root may be
+ * reachable (ADR-0186 F5). The chunk guards above prove the runtime the
+ * generated entry imports is homed correctly; they cannot see a package that
+ * vendored its own nested runtime copy — that copy's modules are grouped by
+ * their own root and ship a second runtime instance with its own module state
+ * (lifetimes, claim cursors, signal caches). Composition across the boundary
+ * then breaks at runtime with no build signal.
+ *
+ * The verdict is made in `buildEnd` over the graph Rolldown actually parsed:
+ * `moduleParsed` records the first-reached root (the primary), and `buildEnd`
+ * scans every module for a second root and locates the importing edge that
+ * introduced it. Failing in `buildEnd` is before output generation, so a
+ * rejected graph writes nothing; the diagnostic names both roots and the
+ * introducing module. `applyToEnvironment` keeps the check on the browser
+ * environment: the SSR bundle may legitimately carry a second copy for its
+ * own use, and F5 is a client-build guarantee.
+ *
+ * Cost: one package.json-name walk per distinct directory (memoized), never a
+ * copy of the graph and never a package import.
+ */
+export function elementRuntimeSingleCopyPlugin(): Plugin {
+  const rootCache = new Map<string, string | null>();
+  let primary: { readonly packageRoot: string; readonly moduleId: string } | null = null;
+  return {
+    name: 'open:element-runtime-single-copy',
+    applyToEnvironment: (environment) => environment.config.consumer === 'client',
+    moduleParsed(info) {
+      if (primary !== null) return;
+      const packageRoot = elementPackageRootOf(info.id, rootCache);
+      if (packageRoot !== null) primary = { packageRoot, moduleId: info.id };
+    },
+    buildEnd() {
+      const primaryRoot = primary;
+      if (primaryRoot === null) return;
+      const moduleIds = [...this.getModuleIds()];
+      const foreign = moduleIds.filter((moduleId) => {
+        const packageRoot = elementPackageRootOf(moduleId, rootCache);
+        return packageRoot !== null && packageRoot !== primaryRoot.packageRoot;
+      });
+      if (foreign.length === 0) return;
+      // The introducing edge is the first import crossing INTO the foreign
+      // copy from a module outside it — in practice the component package's
+      // compiled module importing its vendored runtime.
+      let introducing: { readonly moduleId: string; readonly importer: string } | null = null;
+      for (const moduleId of [...foreign].sort()) {
+        const packageRoot = elementPackageRootOf(moduleId, rootCache);
+        const importer = this.getModuleInfo(moduleId)?.importers.find(
+          (candidate) => elementPackageRootOf(candidate, rootCache) !== packageRoot,
+        );
+        if (importer !== undefined) {
+          introducing = { moduleId, importer };
+          break;
+        }
+      }
+      const foreignRoots = [
+        ...new Set(
+          foreign
+            .map((moduleId) => elementPackageRootOf(moduleId, rootCache))
+            .filter((root): root is string => root !== null),
+        ),
+      ].sort();
+      throw buildError(
+        ClientBuildErrorCode.ELEMENT_RUNTIME_DUPLICATE_COPY,
+        `[${ClientBuildErrorCode.ELEMENT_RUNTIME_DUPLICATE_COPY}] The client graph resolves ` +
+          `${ELEMENT_RUNTIME_ENTRY_SPECIFIER} under more than one package root: ` +
+          `${primaryRoot.packageRoot} (first reached by ${primaryRoot.moduleId}) and ` +
+          `${foreignRoots.join(', ')}` +
+          (introducing === null
+            ? ''
+            : ` (module ${introducing.moduleId} imported by ${introducing.importer})`) +
+          `. Exactly one copy may be reachable, or two runtime instances ship and module state ` +
+          `(lifetimes, claim cursors, signal caches) splits across them. Dedupe the dependency ` +
+          `(one install of ${ELEMENT_RUNTIME_ENTRY_SPECIFIER}) and rebuild.`,
+      );
+    },
+  };
 }
 
 /**
