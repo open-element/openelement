@@ -66,6 +66,23 @@ export {
   type GeneratedComponentModuleAnalysis,
 } from './internal/compiler/semantic-ir/generated-element/component-modules.ts';
 export { compileGeneratedRecipeModuleIfAdmitted } from './internal/compiler/semantic-ir/generated-element/recipe-module.ts';
+// ADR-0186 (PR3 C2): the consumer-side validator for a package's
+// `componentManifest` (protocol manifest types + the two frozen constants).
+// A host that consumes PRECOMPILED component packages reads the package's
+// manifest value and the resolved module's static text and calls this ONE
+// implementation, instead of re-implementing schema/ABI/runtime matching and
+// the artifact witness per host (ADR-0186 §2.3/§3.5). Build-time only: it
+// imports no runtime and reads no filesystem (the host owns package I/O).
+export {
+  COMPONENT_ABI_DIAGNOSTIC,
+  componentManifestRows,
+  readComponentManifest,
+  validateComponentPackage,
+  witnessComponentEntry,
+  type ComponentAbiDiagnosticCode,
+  type ComponentPackageFacts,
+  type ComponentPackageValidationInput,
+} from './internal/compiler/semantic-ir/generated-element/component-package.ts';
 export type {
   GeneratedComponentModuleFact,
   GeneratedComponentModuleResolver,

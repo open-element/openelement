@@ -436,6 +436,33 @@ export const PackageAdmissionErrorCode = {
 } as const;
 
 /**
+ * Stable codes for the PRECOMPILED-component package consumer host
+ * (`vite/internal/ssg/`, ADR-0186 §3.5). Phase `build`.
+ *
+ * These are the host-owned half of the component-package contract: the
+ * compiler's `COMPONENT_ABI_DIAGNOSTIC` family reports what is wrong with a
+ * package's `componentManifest`, and this family reports package I/O the
+ * compiler must not perform (reading the manifest, resolving declared sheets).
+ * Fired by the consumer build BEFORE any import row is emitted.
+ */
+export const PackageComponentErrorCode = {
+  /**
+   * A resolved package module carries the frozen recipe entry pattern but its
+   * package ships no `componentManifest` (or ships a value without the declared
+   * row), so the consumer cannot prove its ABI/runtime compatibility.
+   * Rebuild the package so its `./manifest` module exports `componentManifest`.
+   */
+  MANIFEST_MISSING: 'OE_PACKAGE_COMPONENT_MANIFEST_MISSING',
+  /**
+   * A `componentManifest` row declares a sheet that does not resolve inside the
+   * installed package. The style bytes/token values are not frozen, but a
+   * DECLARED sheet must ship in the tarball; a missing one would render the
+   * component unstyled with no build signal.
+   */
+  STYLES_MISSING: 'OE_PACKAGE_COMPONENT_STYLES_MISSING',
+} as const;
+
+/**
  * Stable codes for the buildStart scan lane's structured reporting
  * (`vite/plugin-scanners.ts` and the scanners under `vite/internal/ssg/`).
  * Phase `build`.
