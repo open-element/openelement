@@ -486,7 +486,7 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts#ComponentPackageValidationInput", "宿主校验所需的已安装包事实：清单模块、解析后的模块说明以及声明的样式文件。"],
   ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts#readComponentManifest", "读取并检查组件包清单的结构，然后与消费者比对版本。"],
   ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts#validateComponentPackage", "校验已安装的组件包：版本、组件行、声明入口与解析产物的对照、声明样式以及单运行时规则。"],
-  ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-modules.ts#analyzeGeneratedComponentModule", "读取一个 JSX 模块，报告它导出的函数组件以及它以标签形式渲染的导入组件。"],
+  ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-modules.ts#analyzeGeneratedComponentModule", "读取一个 JSX 模块，报告它导出的函数组件以及它以标签形式渲染的导入组件；宿主据此判断哪些模块成为配方模块。"],
   ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/compile.ts#compileGeneratedElementCrossModuleIfAdmitted", "编译会渲染导入组件的岛组件，通过宿主提供的组件模块解析器解析每个导入标签。"],
   ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/recipe-module.ts#compileGeneratedRecipeModuleIfAdmitted", "把被标记的模块编译成只含内容的配方模块：每个被允许的命名组件导出对应一个冻结的挂载、接管与服务端渲染函数入口。"],
   ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-modules.ts#GeneratedComponentImportRef", "模块渲染的一个导入组件：作者写的模块说明、导入名、本地名以及它解析到的导出。"],

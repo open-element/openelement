@@ -809,9 +809,22 @@ export function dependencyNames(
     // props read nor a host binding. It still refreshes through the ordinary
     // `bindSignalWrites` subscription below — the signal protocol is the same
     // one every other dependency uses.
-    const local = state.component.resources.some(
-      (resource) => resource.kind === 'context' && resource.name === read.name,
-    );
+    //
+    // ADR-0183 D-4, SSR only: the element-root producer CREATES the root's own
+    // `signal`/`computed` resources (`elementRootBinding`, set by
+    // `emitDynamicSsrFunction` and by nothing else). A dependency on one is a
+    // closure capture over that local, never a host-binding demand — demanding
+    // it would emit `const x = __oe_requireBinding("x")` next to the local
+    // `const x = signal(...)` and produce an invalid module. Mount/claim never
+    // set this flag: they alias the retained `createInstance` record and
+    // legitimately demand the same name through the bindings record.
+    const elementRootLocal =
+      state.elementRootBinding === true && state.localResources.has(read.name);
+    const local =
+      elementRootLocal ||
+      state.component.resources.some(
+        (resource) => resource.kind === 'context' && resource.name === read.name,
+      );
     if (local) {
       // Already a declared local (the setup factory emitted it); nothing to add.
     } else if (fromProps) {

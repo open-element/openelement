@@ -242,6 +242,17 @@ export function islandsMightUseBlocks(input: IslandsBlocksScanInput): boolean {
       // nothing" posture the class pass had.
       const reading = readComponentDeclaration(source, seedTags.get(file));
       if (reading.kind === 'declared' && reading.declaration.tag !== undefined) {
+        // B5/F5 — RECORDED CONSERVATIVE FALLBACK, not a silent skip. Neither
+        // caller can supply the cross-module recipe facts here: `build-client.ts`
+        // asks this scan BEFORE the Vite plugin list is assembled (the recipe
+        // graph is resolver-driven and only exists after a plugin `buildStart`),
+        // and the dev entry generator reuses this same producer. A module that
+        // composes an imported component is therefore refused by the
+        // single-module compile and lands in the catch below, whose answer is
+        // `true` ("might use blocks"). That is the scan's documented safe
+        // direction for every inconclusive module — the builders-carrying
+        // element entry stays — so the composing island is conservatively kept,
+        // never dropped; the transform compiles it with the real facts.
         const compiled = compileGeneratedElementIfAdmitted(
           source,
           stableModuleId(file, input.root),
