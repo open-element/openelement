@@ -434,7 +434,8 @@ jobs:
         # is the other browser surface with a Playwright config. It keeps
         # retry traces (`retries: CI ? 2 : 0` + `trace: 'on-first-retry'`), but
         # nothing uploaded them; on a failure this carries the first-attempt
-        # screenshots/error-context plus any retry trace. The `pack` job is
+        # screenshots/error-context plus any retry trace (the archive action
+        # excludes dotfiles, so `.last-run.json` is not in it). The `pack` job is
         # where this suite runs (the `e2e-full` leg never starts the packed
         # starter), and the outputDir is the package default.
         if: failure()
@@ -558,10 +559,12 @@ jobs:
           # A failing gate stops at the first failing fixture, so at most one
           # results dir carries a non-empty `failedTests` list; re-run that
           # suite (its dist build already succeeded inside the failed gate
-          # step). The only skip is the exact empty-list encoding Playwright
-          # writes (`"failedTests": []`, pinned 1.59.1); any other content
-          # re-runs, which is the safe direction — an extra passing re-run is
-          # harmless, a missing trace is not. `--output` keeps the re-run out
+          # step). Two shapes are skipped: Playwright 1.59.1 writes
+          # `"failedTests": []` both for a fully green run and for a run that
+          # failed before any test started (e.g. webServer boot), and in either
+          # case there is no failing test to trace. Everything else re-runs,
+          # which is the safe direction — an extra passing re-run is harmless,
+          # a missing trace is not. `--output` keeps the re-run out
           # of `test-results`, so the original failure screenshots and
           # error-context files stay intact for the upload step.
           for results in tests/fixtures/*/test-results tests/fixtures/*/e2e/test-results; do
