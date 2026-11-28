@@ -12,6 +12,10 @@ packages:
   # Own npm ci + audit-signature universe with its own package-lock; never a
   # workspace member (url-pattern-list:provenance installs it standalone).
   - '!tests/fixtures/url-pattern-list-audit'
+  # Harness-only fixture tree (build-fixture.ts + run-consumer.ts + app source)
+  # whose packages are staged into a temp consumer app; it has no root manifest
+  # and is never a workspace member, so the tests/fixtures/* glob must skip it.
+  - '!tests/fixtures/abi-package'
   # Shared script library consumed by path from tools/repo+tools/release; no
   # manifest of its own (it was never a Deno workspace member either).
   - '!tools/lib'
