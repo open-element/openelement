@@ -257,6 +257,26 @@ export default function Root() {
     // The child text write reads the props getter afresh on every refresh.
     expect(recipe.code).toMatch(/displayValue\(\(props \. label\)\)/);
   });
+
+  test('the SSR producer creates the root signal locally instead of demanding it', () => {
+    // B5: the SSR producer of an element root CREATES the root instance's
+    // signal per render (ADR-0183 D-4), so a dependency on it (here through the
+    // imported child's props record) is a closure capture, never a host-binding
+    // demand. Demanding it emitted BOTH `const count =
+    // __oe_requireBinding("count")` and `const count = signal((0))` in the same
+    // function — an invalid module the browser SSR→claim row could not load.
+    const code = parent!.code;
+    const ssrStart = code.indexOf('function __oe_ssrComponent_Root');
+    const ssrEnd = code.indexOf('export function Root__ssr');
+    expect(ssrStart).toBeGreaterThan(-1);
+    expect(ssrEnd).toBeGreaterThan(ssrStart);
+    const ssr = code.slice(ssrStart, ssrEnd);
+    expect(ssr.match(/const count = /g) ?? []).toHaveLength(1);
+    expect(ssr).toContain('const count = signal((0));');
+    expect(ssr).not.toContain('__oe_requireBinding("count")');
+    // Mount/claim keep the retained-instance contract: the name IS a binding.
+    expect(code).toMatch(/const count = __oe_requireBinding\("count"\);/);
+  });
 });
 
 describe('identity dedupe: resolved module id + named export', () => {

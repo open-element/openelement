@@ -1098,6 +1098,12 @@ async function buildClient(
           ctx.phase1.staticComponents,
           ctx.phase1.ssrAdmissionPlan?.renderableTags,
         ),
+        // B5/F5: the server-rendered style discovery compiles the same generated
+        // islands this build transforms. Give it the SAME authoritative recipe
+        // facts (the scan plugin above ran its `buildStart` first), so a composing
+        // island's class tokens reach the component sheet instead of being
+        // skipped by the single-module entry.
+        () => recipeModuleGraph.current?.resolve ?? null,
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never

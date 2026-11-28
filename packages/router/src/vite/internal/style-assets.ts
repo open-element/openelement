@@ -64,12 +64,14 @@ import { BuildEnvironment, createIdResolver, type Plugin, type ViteDevServer } f
 import {
   analyzeModuleSemantics,
   type ClassCandidateRegistry,
+  compileGeneratedElementCrossModuleIfAdmitted,
   compileGeneratedElementIfAdmitted,
   compileServerComponentIfAdmitted,
   prepareServerComponentImports,
   readCompiledArtifactStyles,
   getStyleRequest,
   hasStyleImporter,
+  type GeneratedComponentModuleResolver,
   type RegisteredStyleRequest,
   registerStyleEdges,
   stableModuleId,
@@ -621,6 +623,16 @@ export function serverRenderedStyleEdgesPlugin(
    * `__ssr` for exactly this set.
    */
   serverComponentTags: readonly string[] = [],
+  /**
+   * The client build's authoritative cross-module recipe facts (B5/F5), read
+   * lazily at discovery time: the recipe scan is another plugin's `buildStart`
+   * and the caller mounts it before this pass, so its holder is populated by
+   * then. Absent (or answering `null`) means this host supplied no facts and the
+   * generated-element compile keeps the single-module entry (whose refusal for
+   * an imported-component reference is the pre-slice behavior; the transform
+   * reports it).
+   */
+  componentModules: () => GeneratedComponentModuleResolver | null = () => null,
 ): Plugin {
   let admitted = false;
   let edges: Map<string, RegisteredStyleRequest> | undefined;
@@ -678,6 +690,7 @@ export function serverRenderedStyleEdgesPlugin(
         admissionMode,
         serverComponentTags,
         serverResolver ?? this,
+        componentModules,
       );
     },
     // The module-LOADING phase: reaching a sheet's text through Vite's `?inline`
@@ -721,6 +734,17 @@ async function discoverServerRenderedModules(
   /** The admitted static component tags the server function component lane routes through `__ssr`. */
   serverComponentTags: readonly string[] = [],
   resolver: ModuleWalkResolver = this,
+  /**
+   * The SSR build's authoritative cross-module recipe facts (B5/F5). Lazy
+   * because the recipe scan runs in another plugin's `buildStart` AFTER this
+   * plugin was constructed but BEFORE this discovery `buildStart` (the caller
+   * mounts the scan plugin first, so the getter is populated by the time this
+   * pass reads it). `null` means this build supplied no recipe facts: the
+   * generated-element compile then keeps the single-module entry, whose refusal
+   * for an imported-component reference is the pre-slice behavior (reported by
+   * the transform).
+   */
+  componentModules: () => GeneratedComponentModuleResolver | null = () => null,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
   // is their ONE producer, and this pass is the ONE consumer that turns a
@@ -805,26 +829,46 @@ async function discoverServerRenderedModules(
     const declared = generatedSites.get(file) ?? pageLocalGeneratedSite(source);
     const generatedSite = declared;
     if (generatedSite !== undefined) {
+      // The compiler's stable module id for this module. The registration KEY
+      // below and the cross-module resolver's IMPORTER key must be this same
+      // identity: the transform normalizes with the same anchors, and the recipe
+      // graph table is keyed by `stableModuleId`. The walk's id is absolute, so
+      // compiling with it asked the resolver for a key the graph can never hold
+      // (B5r/F1: the composing island stayed unresolved and its class tokens
+      // never reached the sheet).
+      const compilerModuleId = stableModuleId(file, effectiveRoot, workspaceRoot);
       let generated: ReturnType<typeof compileGeneratedElementIfAdmitted> = null;
       try {
-        generated = compileGeneratedElementIfAdmitted(source, file, {
-          site: { tag: generatedSite.tagName },
-        });
+        // B5/F5: a generated island that composes an IMPORTED component is
+        // refused by the single-module entry (no host fact). The SSR build has
+        // the authoritative recipe facts (the scan plugin's `buildStart` runs
+        // before this discovery), so the module takes the same cross-module
+        // entry the transform will compile it through and its class tokens reach
+        // the component sheet; without facts the single-module compile keeps the
+        // pre-slice behavior and its refusal is the transform's to report.
+        const recipeFacts = componentModules();
+        generated =
+          recipeFacts === null
+            ? compileGeneratedElementIfAdmitted(source, file, {
+                site: { tag: generatedSite.tagName },
+              })
+            : compileGeneratedElementCrossModuleIfAdmitted(source, compilerModuleId, {
+                site: { tag: generatedSite.tagName },
+                componentModules: recipeFacts,
+              });
       } catch {
         // The authoritative transform reports the authored diagnostic.
         continue;
       }
       if (generated !== null) {
-        // KEY = the compiler's stable module id. The P-1b lookup normalizes the
+        // KEY = `compilerModuleId` (see above). The P-1b lookup normalizes the
         // island declaration's absolute path through the SAME function, so the
         // two spellings converge on one key; registering the raw absolute path
         // registered a fact no lookup could find (measured: 15 tokens in the
         // registry, 0 for the declaration's module).
-        candidates.register(
-          stableModuleId(file, effectiveRoot, workspaceRoot),
-          generated.classCandidates,
-          { shadow: generatedSite.root === 'shadow' },
-        );
+        candidates.register(compilerModuleId, generated.classCandidates, {
+          shadow: generatedSite.root === 'shadow',
+        });
         elementFiles.push(file);
         continue;
       }
