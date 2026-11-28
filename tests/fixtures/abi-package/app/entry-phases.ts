@@ -10,7 +10,12 @@
  * island gets its scope from the element shell in a real app). `runtimeProbe`
  * supplies the C4 phase ownership/cleanup counts.
  */
-import { claimRecipe, insertRecipe, signal } from '@openelement/element/internal/compiled/leaf-runtime';
+import {
+  claimRecipe,
+  createRecipe,
+  insertRecipe,
+  signal,
+} from '@openelement/element/internal/compiled/leaf-runtime';
 import { LifetimeScope } from './node_modules/@openelement/element/src/internal/compiled/lifetime-scope.js';
 import { runtimeProbe } from './node_modules/@openelement/element/src/internal/compiled/runtime/observability.js';
 import { __oe_component_Leaf } from '@acme/leaf-kit/leaf';
@@ -18,6 +23,7 @@ import { createRootRecipe, Root__ssr } from './island.tsx';
 
 const api = {
   claimRecipe,
+  createRecipe,
   insertRecipe,
   signal,
   LifetimeScope,

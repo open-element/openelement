@@ -13,7 +13,8 @@
  *    `generatedComponentModule` adapter that reads the package manifest and
  *    calls the shared compiler validator (app-owned code, no reimplementation);
  * 4. exercise SSR bytes -> claim -> mount -> update in real Chromium against
- *    the installed tarball's compiled modules;
+ *    the installed tarball's compiled modules, including claim-then-update on
+ *    the CLAIMED projection and disconnect/reconnect retention;
  * 5. record the coded fail-closed rows of the C3 matrix — every version,
  *    phase, entry/witness, style, manifest, runtime-copy, server-only and
  *    declaration row, plus the C3-14/C3-15 compatible controls — each on a
@@ -584,16 +585,19 @@ function assertTypes(app: ConsumerApp): void {
 }
 
 /**
- * The browser half of C3-13 and C4 (TSX-21, consumer-project / precompiled
- * package half). One real Chromium page drives the INSTALLED tarball's
- * compiled modules through every phase and records the runtime probe's
- * ownership/cleanup deltas per phase:
+ * The browser half of C3-13/C3-16/C3-17 and C4 (TSX-21, consumer-project /
+ * precompiled package half). One real Chromium page drives the INSTALLED
+ * tarball's compiled modules through every phase and records the runtime
+ * probe's ownership/cleanup deltas per phase:
  *
  *   SSR bytes (produced by the app's SSR build from the packaged `ssr` phase)
- *   -> claim -> mount -> update -> dispose, plus the C3-13 rollback row:
- *   a corrupted claimed range must throw `OEIR_LEAF_CLAIM_MISMATCH` with the
- *   borrowed DOM byte-identical, no leaked writes and a succeeding recovery
- *   claim on the correct bytes.
+ *   -> claim -> mount -> update -> dispose; claim-then-update on the CLAIMED
+ *   projection (one characterData write, stable node identity, no
+ *   re-adoption); disconnect/reconnect retention (a detached claimed region
+ *   keeps its scope + subscription, updates, and is re-inserted unchanged);
+ *   plus the C3-13 rollback row: a corrupted claimed range must throw
+ *   `OEIR_LEAF_CLAIM_MISMATCH` with the borrowed DOM byte-identical, no
+ *   leaked writes and a succeeding recovery claim on the correct bytes.
  *
  * `LifetimeScope` and `runtimeProbe` are harness-plumbing deep imports (not
  * package export subpaths), the same disclosure C2 makes for the phase entry.
@@ -624,6 +628,14 @@ async function runBrowserPhases(
       'C3-13 claim-failure rollback on the packaged component',
       'playwright unavailable (same browser harness)',
     );
+    recordUnrun(
+      'C3-16 claim-then-update on the claimed projection',
+      'playwright unavailable (same browser harness)',
+    );
+    recordUnrun(
+      'C3-17 disconnect/reconnect retention',
+      'playwright unavailable (same browser harness)',
+    );
     return;
   }
   let browser: import('playwright').Browser;
@@ -636,6 +648,14 @@ async function runBrowserPhases(
     );
     recordUnrun(
       'C3-13 claim-failure rollback on the packaged component',
+      'chromium unavailable (same browser harness)',
+    );
+    recordUnrun(
+      'C3-16 claim-then-update on the claimed projection',
+      'chromium unavailable (same browser harness)',
+    );
+    recordUnrun(
+      'C3-17 disconnect/reconnect retention',
       'chromium unavailable (same browser harness)',
     );
     return;
@@ -652,6 +672,17 @@ async function runBrowserPhases(
         interface PhaseApi {
           readonly claimRecipe: (...args: unknown[]) => ProjectionLike;
           readonly insertRecipe: (...args: unknown[]) => ProjectionLike;
+          /** Claim-only recipe wrapper, the compiled parent's generated call site. */
+          readonly createRecipe: (options: {
+            readonly definitionOwner: unknown;
+            readonly source: string;
+            readonly createProps: () => Record<string, unknown>;
+            readonly claim: (
+              scope: unknown,
+              props: Record<string, unknown>,
+              parent: Node,
+            ) => readonly Node[];
+          }) => unknown;
           readonly signal: <T>(value: T) => { value: T };
           readonly LifetimeScope: new () => { dispose(detach?: boolean): void };
           readonly runtimeProbe: {
@@ -664,6 +695,14 @@ async function runBrowserPhases(
               props: Record<string, unknown>,
               host: Record<string, unknown>,
             ): readonly Node[];
+            claim(
+              scope: unknown,
+              props: Record<string, unknown>,
+              host: Record<string, unknown>,
+              parent: Node,
+              start: Node | null,
+            ): readonly [readonly Node[], Node | null];
+            ssr(props: Record<string, unknown>, host: Record<string, unknown>): string;
           };
           readonly createRootRecipe: (owner: unknown, host: unknown) => unknown;
         }
@@ -703,6 +742,58 @@ async function runBrowserPhases(
             difference[key] = (after[key] ?? 0) - (before[key] ?? 0);
           }
           return difference;
+        };
+        /**
+         * The packaged component's own `ssr` bytes for ONE reactive label, in a
+         * freshly attached host: the entry's `ssr` phase renders the signal's
+         * current value into its text-slot markers.
+         */
+        const claimHost = (label: { value: string }): HTMLElement => {
+          const element = document.createElement('div');
+          element.innerHTML = api.childEntry.ssr(
+            {
+              get label() {
+                return label.value;
+              },
+            },
+            { bindings: {} },
+          );
+          document.body.appendChild(element);
+          return element;
+        };
+        /**
+         * Claim a rendered packaged region through the PACKAGED entry's frozen
+         * `claim` — the same call a compiled parent makes: child scope, per-read
+         * props record, defining-scope dependency list, parent node and the
+         * parent's cursor position. The recipe wrapper stands in for the
+         * compiled parent's generated call site; the runtime primitive
+         * (`claimRecipe`) owns the projection and its dispose.
+         */
+        const claimPackaged = (
+          label: { value: string },
+          hostElement: HTMLElement,
+          log: MutationLog,
+        ): ProjectionLike => {
+          const scope = new api.LifetimeScope();
+          const recipe = api.createRecipe({
+            definitionOwner: scope,
+            source: 'abi-consumer:claimed-region',
+            createProps: () => ({
+              get label() {
+                return label.value;
+              },
+            }),
+            claim: (claimScope, props, parent) =>
+              api.childEntry.claim(
+                claimScope,
+                props,
+                { bindings: {}, propDeps: [label] },
+                parent,
+                parent.firstChild,
+              )[0],
+          });
+          log.take();
+          return api.claimRecipe(scope, recipe, hostElement);
         };
         api.runtimeProbe.reset();
         document.body.innerHTML =
@@ -779,6 +870,89 @@ async function runBrowserPhases(
         childScope.dispose(true);
         await flush();
         phases.updateDispose = delta(updateBefore, snap());
+
+        // ── C3-16: claim-then-update ON the claimed projection ───────────
+        // The packaged entry's own `ssr` bytes are rendered from a REACTIVE
+        // prop and adopted by the entry's own `claim`; writing the signal
+        // AFTER the claim must write the claimed text slot in place: one
+        // characterData record, stable node identity, no second
+        // projection/region (no re-adoption/re-claim).
+        const claimedLabel = api.signal('a');
+        const claimedHost = claimHost(claimedLabel);
+        const claimedObserver = new MutationObserver((records) => claimedLog.deliver(records));
+        const claimedLog = mutationLog(claimedObserver, claimedHost);
+        const claimedStart = snap();
+        const claimedProjection = claimPackaged(claimedLabel, claimedHost, claimedLog);
+        await flush();
+        const claimedClaimMutations = claimedLog.take();
+        const claimedElement = claimedProjection.nodes[0] as Element;
+        const claimedSlot = claimedElement.childNodes[1] as CharacterData;
+        const claimedTextBefore = claimedSlot.nodeValue;
+        const claimedAfterClaim = delta(claimedStart, snap());
+        claimedLabel.value = 'b';
+        await flush();
+        const claimedUpdateMutations = claimedLog.take();
+        const claimedAfterUpdate = delta(claimedStart, snap());
+        const claimedTextAfter = claimedSlot.nodeValue;
+        const claimedIdentity =
+          claimedHost.firstChild === claimedElement &&
+          claimedProjection.nodes[0] === claimedElement &&
+          claimedElement.childNodes[1] === claimedSlot;
+        claimedObserver.disconnect();
+        claimedProjection.dispose(true);
+        await flush();
+        const claimedAfterDispose = delta(claimedStart, snap());
+        const claimedChildrenAfterDispose = claimedHost.childNodes.length;
+
+        // ── C3-17: disconnect/reconnect RETENTION ────────────────────────
+        // Claim the packaged region, DETACH it (DOM disconnected while the
+        // scope and its write subscription stay live), write the signal while
+        // detached, re-insert the SAME node, keep updating, then dispose
+        // exactly once (an idempotent second dispose runs no cleanup again).
+        const retainedLabel = api.signal('a');
+        const retainedHost = claimHost(retainedLabel);
+        const retainedObserver = new MutationObserver((records) => retainedLog.deliver(records));
+        const retainedLog = mutationLog(retainedObserver, retainedHost);
+        const retainedStart = snap();
+        const retainedProjection = claimPackaged(retainedLabel, retainedHost, retainedLog);
+        await flush();
+        const retainedClaimMutations = retainedLog.take();
+        const retainedElement = retainedProjection.nodes[0] as Element;
+        const retainedText = retainedElement.childNodes[1] as CharacterData;
+        const retainedTextBefore = retainedText.nodeValue;
+        retainedHost.removeChild(retainedElement);
+        const retainedHostAfterDetach = retainedHost.childNodes.length;
+        const retainedDetachMutations = retainedLog.take();
+        // The region is out of the observed subtree now: observe it directly
+        // so a write while detached is recorded.
+        retainedObserver.observe(retainedElement, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+        retainedLabel.value = 'b';
+        await flush();
+        const retainedDetachedMutations = retainedLog.take();
+        const retainedDetachedText = retainedElement.textContent;
+        const retainedAfterDetachedWrite = delta(retainedStart, snap());
+        retainedHost.appendChild(retainedElement);
+        const retainedReattachMutations = retainedLog.take();
+        const retainedIdentity =
+          retainedHost.firstChild === retainedElement &&
+          retainedProjection.nodes[0] === retainedElement &&
+          retainedElement.childNodes[1] === retainedText;
+        retainedLabel.value = 'c';
+        await flush();
+        const retainedReattachedMutations = retainedLog.take();
+        const retainedTextAfterReattach = retainedElement.textContent;
+        retainedObserver.disconnect();
+        retainedProjection.dispose(true);
+        await flush();
+        const retainedAfterFirstDispose = delta(retainedStart, snap());
+        const retainedChildrenAfterFirstDispose = retainedHost.childNodes.length;
+        retainedProjection.dispose(true);
+        await flush();
+        const retainedAfterSecondDispose = delta(retainedStart, snap());
 
         // ── C3-13: corrupted claimed range -> bounded recovery ───────────
         // One text-slot boundary marker is rewritten (`oe:t:0` -> `oe:t:1`):
@@ -867,6 +1041,34 @@ async function runBrowserPhases(
             htmlEqualsMount: recoveryHtml === mountHtml,
             childrenAfterDispose: recoveryChildrenAfterDispose,
           },
+          claimThenUpdate: {
+            claimMutations: claimedClaimMutations,
+            textBefore: claimedTextBefore,
+            textAfter: claimedTextAfter,
+            updateMutations: claimedUpdateMutations,
+            adoptedNodes: claimedProjection.nodes.length,
+            identity: claimedIdentity,
+            afterClaim: claimedAfterClaim,
+            afterUpdate: claimedAfterUpdate,
+            afterDispose: claimedAfterDispose,
+            childrenAfterDispose: claimedChildrenAfterDispose,
+          },
+          reconnect: {
+            claimMutations: retainedClaimMutations,
+            textBefore: retainedTextBefore,
+            hostChildrenAfterDetach: retainedHostAfterDetach,
+            detachMutations: retainedDetachMutations,
+            detachedMutations: retainedDetachedMutations,
+            detachedText: retainedDetachedText,
+            detachedDelta: retainedAfterDetachedWrite,
+            identity: retainedIdentity,
+            reattachMutations: retainedReattachMutations,
+            reattachedMutations: retainedReattachedMutations,
+            textAfterReattach: retainedTextAfterReattach,
+            afterFirstDispose: retainedAfterFirstDispose,
+            afterSecondDispose: retainedAfterSecondDispose,
+            childrenAfterFirstDispose: retainedChildrenAfterFirstDispose,
+          },
         };
       },
       { html: serverHtml },
@@ -896,6 +1098,34 @@ async function runBrowserPhases(
         mutations: string[];
         htmlEqualsMount: boolean;
         childrenAfterDispose: number;
+      };
+      claimThenUpdate: {
+        claimMutations: string[];
+        textBefore: string | null;
+        textAfter: string | null;
+        updateMutations: string[];
+        adoptedNodes: number;
+        identity: boolean;
+        afterClaim: Record<string, number>;
+        afterUpdate: Record<string, number>;
+        afterDispose: Record<string, number>;
+        childrenAfterDispose: number;
+      };
+      reconnect: {
+        claimMutations: string[];
+        textBefore: string | null;
+        hostChildrenAfterDetach: number;
+        detachMutations: string[];
+        detachedMutations: string[];
+        detachedText: string | null;
+        detachedDelta: Record<string, number>;
+        identity: boolean;
+        reattachMutations: string[];
+        reattachedMutations: string[];
+        textAfterReattach: string | null;
+        afterFirstDispose: Record<string, number>;
+        afterSecondDispose: Record<string, number>;
+        childrenAfterFirstDispose: number;
       };
     };
     await page.close();
@@ -937,6 +1167,116 @@ async function runBrowserPhases(
     must(
       result.identity,
       'the packaged component update replaced the node instead of writing its text slot',
+    );
+    // ── C3-16 claim-then-update on the claimed projection ────────────────
+    const claimed = result.claimThenUpdate;
+    must(
+      claimed.claimMutations.length === 0,
+      `the claim of the reactive-prop SSR range wrote ${claimed.claimMutations.join(',')}`,
+    );
+    must(
+      claimed.textBefore === 'a',
+      `the claimed projection text before the write is ${JSON.stringify(claimed.textBefore)}`,
+    );
+    must(
+      claimed.updateMutations.length === 1 && claimed.updateMutations[0] === 'characterData',
+      `the claimed projection update produced ${JSON.stringify(claimed.updateMutations)}`,
+    );
+    must(
+      claimed.textAfter === 'b',
+      `the claimed projection text after the write is ${JSON.stringify(claimed.textAfter)}`,
+    );
+    must(
+      claimed.identity,
+      'the claimed-projection update replaced/re-adopted the node instead of writing its text slot',
+    );
+    must(
+      claimed.adoptedNodes === 1,
+      `the claim adopted ${claimed.adoptedNodes} node(s) instead of the one packaged region`,
+    );
+    must(
+      claimed.afterClaim.projections === 1 && claimed.afterClaim.regions === 1,
+      'the claimed projection was not committed exactly once',
+    );
+    must(
+      claimed.afterClaim.subscriptions === 1,
+      'the claimed projection opened no write subscription for the reactive prop',
+    );
+    must(
+      claimed.afterUpdate.projections === claimed.afterClaim.projections &&
+        claimed.afterUpdate.regions === claimed.afterClaim.regions &&
+        claimed.afterUpdate.nodes === claimed.afterClaim.nodes,
+      'the prop write re-adopted/re-claimed the region (a new projection/region/node appeared)',
+    );
+    must(
+      claimed.afterDispose.disposed === 1 && claimed.afterDispose.unsubscribed === 1,
+      'the claimed projection dispose did not run exactly once ' +
+        `(disposed=${claimed.afterDispose.disposed}, unsubscribed=${claimed.afterDispose.unsubscribed})`,
+    );
+    must(
+      claimed.childrenAfterDispose === 0,
+      'the claimed projection region survived dispose(true)',
+    );
+    // ── C3-17 disconnect/reconnect retention ─────────────────────────────
+    const retained = result.reconnect;
+    must(
+      retained.claimMutations.length === 0,
+      `the claim of the reconnect region wrote ${retained.claimMutations.join(',')}`,
+    );
+    must(
+      retained.textBefore === 'a',
+      `the reconnect region text before disconnect is ${JSON.stringify(retained.textBefore)}`,
+    );
+    must(retained.hostChildrenAfterDetach === 0, 'the claimed region was not detached');
+    must(
+      retained.detachMutations.length === 1 && retained.detachMutations[0] === 'childList',
+      `detaching the claimed region produced ${JSON.stringify(retained.detachMutations)}`,
+    );
+    must(
+      retained.detachedMutations.length === 1 && retained.detachedMutations[0] === 'characterData',
+      `the write while detached produced ${JSON.stringify(retained.detachedMutations)}`,
+    );
+    must(
+      retained.detachedText === 'b',
+      `the detached region text is ${JSON.stringify(retained.detachedText)}`,
+    );
+    must(
+      retained.detachedDelta.disposed === 0 && retained.detachedDelta.unsubscribed === 0,
+      'the detached claimed region was disposed/unsubscribed instead of retained',
+    );
+    must(
+      retained.detachedDelta.projections === 1 &&
+        retained.detachedDelta.regions === 1 &&
+        retained.detachedDelta.nodes === 1 &&
+        retained.detachedDelta.subscriptions === 1,
+      'the detached write created/rebound the projection instead of reusing the claim ' +
+        `(${JSON.stringify(retained.detachedDelta)})`,
+    );
+    must(retained.identity, 'the re-inserted region is not the same claimed node tree');
+    must(
+      retained.reattachMutations.length === 1 && retained.reattachMutations[0] === 'childList',
+      `re-inserting the claimed region produced ${JSON.stringify(retained.reattachMutations)}`,
+    );
+    must(
+      retained.reattachedMutations.length === 1 &&
+        retained.reattachedMutations[0] === 'characterData',
+      `the first write after reattach produced ${JSON.stringify(retained.reattachedMutations)}`,
+    );
+    must(
+      retained.textAfterReattach === 'c',
+      `the reattached region text is ${JSON.stringify(retained.textAfterReattach)}`,
+    );
+    must(
+      retained.afterFirstDispose.disposed === 1 &&
+        retained.afterFirstDispose.unsubscribed === 1 &&
+        retained.childrenAfterFirstDispose === 0,
+      'the reconnected region dispose(true) did not remove the region exactly once ' +
+        `(${JSON.stringify(retained.afterFirstDispose)}, children=${retained.childrenAfterFirstDispose})`,
+    );
+    must(
+      retained.afterSecondDispose.disposed === retained.afterFirstDispose.disposed &&
+        retained.afterSecondDispose.unsubscribed === retained.afterFirstDispose.unsubscribed,
+      'the idempotent second dispose ran the retention cleanup again',
     );
     // ── phase counters (C4: ownership / cleanup counts) ──────────────────
     const phases = result.phases;
@@ -1002,6 +1342,18 @@ async function runBrowserPhases(
       'corrupted SSR bytes -> OEIR_LEAF_CLAIM_MISMATCH; borrowed DOM byte-identical; ' +
         'no DOM writes/subscriptions; retry same mismatch; correct bytes recover',
     );
+    record(
+      'C3-16 claim-then-update on the claimed projection (real Chromium)',
+      'the packaged entry claim adopted its reactive-prop SSR bytes with 0 writes; one prop write ' +
+        '-> exactly one characterData on the claimed text node, same adopted node identity, ' +
+        'no second projection/adoption; dispose removed the claimed region once',
+    );
+    record(
+      'C3-17 disconnect/reconnect retention (real Chromium)',
+      'the detached claimed region kept its scope and write subscription; the while-detached write ' +
+        'updated the SAME text node; re-insert kept node identity; the post-reattach write updated ' +
+        'it again; dispose(true) ran exactly once and the idempotent second dispose ran no cleanup',
+    );
     mutations.push({
       row: 'C3-13 claim-failure rollback on the packaged component',
       expected: 'OEIR_LEAF_CLAIM_MISMATCH',
@@ -1016,6 +1368,46 @@ async function runBrowserPhases(
         `recoveryMutations=${result.recovery.mutations.length} ` +
         `recoveryChildrenAfterDispose=${result.recovery.childrenAfterDispose}`,
     });
+    mutations.push({
+      row: 'C3-16 claim-then-update on the claimed projection',
+      expected: 'one characterData mutation on the claimed text node, stable identity',
+      observed:
+        `mutations=${claimed.updateMutations.join(',')} identity=${claimed.identity} ` +
+        `text=${JSON.stringify(claimed.textBefore)}->${JSON.stringify(claimed.textAfter)}`,
+      status: 'PASS',
+      detail:
+        `claimMutations=${claimed.claimMutations.length} adoptedNodes=${claimed.adoptedNodes} ` +
+        `afterClaimProjections=${claimed.afterClaim.projections} ` +
+        `afterUpdateProjections=${claimed.afterUpdate.projections} ` +
+        `afterUpdateRegions=${claimed.afterUpdate.regions} ` +
+        `subscriptions=${claimed.afterClaim.subscriptions} ` +
+        `disposed=${claimed.afterDispose.disposed} ` +
+        `unsubscribed=${claimed.afterDispose.unsubscribed} ` +
+        `childrenAfterDispose=${claimed.childrenAfterDispose}`,
+    });
+    mutations.push({
+      row: 'C3-17 disconnect/reconnect retention',
+      expected: 'detached writes retained, same identity, reattach updates, cleanups once',
+      observed:
+        `detach=${retained.detachMutations.join(',')} detachedWrite=` +
+        `${retained.detachedMutations.join(',')} identity=${retained.identity} ` +
+        `reattach=${retained.reattachMutations.join(',')} reattachedWrite=` +
+        `${retained.reattachedMutations.join(',')} text=` +
+        `${JSON.stringify(retained.textBefore)}->${JSON.stringify(retained.detachedText)}->` +
+        `${JSON.stringify(retained.textAfterReattach)}`,
+      status: 'PASS',
+      detail:
+        `claimMutations=${retained.claimMutations.length} ` +
+        `hostChildrenAfterDetach=${retained.hostChildrenAfterDetach} ` +
+        `detachedProjections=${retained.detachedDelta.projections} ` +
+        `detachedSubscriptions=${retained.detachedDelta.subscriptions} ` +
+        `detachedDisposed=${retained.detachedDelta.disposed} ` +
+        `detachedUnsubscribed=${retained.detachedDelta.unsubscribed} ` +
+        `firstDispose=${retained.afterFirstDispose.disposed} ` +
+        `secondDispose=${retained.afterSecondDispose.disposed} ` +
+        `unsubscribed=${retained.afterFirstDispose.unsubscribed} ` +
+        `childrenAfterDispose=${retained.childrenAfterFirstDispose}`,
+    });
     evidence.browser = {
       engine: 'chromium',
       version: browser.version(),
@@ -1028,6 +1420,8 @@ async function runBrowserPhases(
       mountChildrenAfterDispose: result.mountChildrenAfterDispose,
       updateMutations: result.updateMutations,
       updateIdentityStable: result.identity,
+      claimThenUpdate: claimed,
+      reconnect: retained,
       claimFailure: {
         code: result.failure.code,
         detail: result.failure.message,
@@ -1613,7 +2007,15 @@ async function main(): Promise<void> {
       row: 'TSX-21',
       half: 'cross-module component recipe / precompiled ABI (packaged tarball)',
       consumer: 'fresh app outside the repository; file: tarball deps only',
-      phases: ['ssr', 'mount', 'claim', 'update', 'dispose'],
+      phases: [
+        'ssr',
+        'mount',
+        'claim',
+        'update',
+        'dispose',
+        'claim-then-update',
+        'disconnect/reconnect',
+      ],
       engine: 'chromium only (see evidence.browser.version)',
       negatives: mutations
         .filter((row) => row.expected !== 'build passes')
