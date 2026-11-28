@@ -1,8 +1,8 @@
 # ADR-0185: Cross-module function-component recipes in the generated-element lane
 
-- Status: **DRAFT**
+- Status: **ACCEPTED** (2026-11-29; implementation landed in PR #1828 and verified there)
 - Date: 2026-11-29
-- Owner authorization: none claimed. This is the PR2 decision carrier of the three-PR Alpha17 delivery (PR1 #1824, PR2 this record, PR3 the ABI qualification/freeze). A DRAFT claims no implementation, gate, release, ABI freeze, publication or milestone.
+- Owner authorization: the repository owner directed the three-PR Alpha17 delivery on 2026-11-28; this record is the PR2 decision carrier (PR1 #1824, PR2 this record, PR3 the ABI qualification/freeze). Acceptance covers the in-build composition decision only: no release, ABI freeze, publication or milestone claim is created here (PR3 owns the freeze, ADR-0186).
 - Amends: nothing.
 - Number: 0185. ADR-0184 is owned by PR #1824 in the integration worktree (`.codex-alpha17/integration`); renumber only if that PR changes it.
 - Related: [ADR-0173](./ADR-0173-component-execution-and-composition.md) (composition); [ADR-0174](./ADR-0174-generated-code-runtime-and-compatibility.md) (narrow generated-module ABI, deliberately not frozen); [ADR-0180](./ADR-0180-function-component-lifecycle-intrinsics.md), [ADR-0181](./ADR-0181-generated-element-ssr-and-retention.md), [ADR-0182](./ADR-0182-function-component-capability-api.md), [ADR-0183](./ADR-0183-one-reactive-contract.md); [TSX author contract](../architecture/tsx-author-candidate-contract.md) (TSX-09 `cross-module value (OPEN, Alpha17)`, TSX-21 scope boundary); [Compiler IR and ABI boundary](../architecture/compiler-ir-and-abi-boundary.md) §16 (`Cross-module recipe distribution — Alpha17`); [Product model](../architecture/product-model.md) (Alpha17 owns cross-module recipes).
@@ -39,6 +39,30 @@
 2. **Compile-time cost.** Identity resolution, import emission, export-entry synthesis and the graph check are build work; runtime cost is one static import and the same three generated calls the module-local path makes.
 3. **SSR.** Synchronous string composition; the child renders content only, the per-render no-graph contract is unchanged, and no rendered value or scope is shared across requests.
 4. **Prior art and deliberate difference.** React/Vue/Solid imported components are resolved statically across files; this decision keeps that property. The deliberate difference is that each component body is compiled per module into explicit mount/claim/SSR functions with an ownership ledger and a `(resolved module, export)` identity, instead of a runtime component registry or an inlined expansion.
+
+## Implementation record (2026-11-29, PR #1828)
+
+The decision is implemented and verified in the same PR; this section records the evidence carrier
+without repeating test output:
+
+- **D-1/D-2** — the recipe lane (`semantic-ir/generated-element/recipe-module.ts`) compiles a
+  host-marked module to a content-only leaf plus one frozen entry per admitted named export, and the
+  parent emits one static import per resolved identity (`component-modules.ts`).
+- **D-3** — the plugin passes the host facts (`generatedRecipeModule` / `generatedComponentModule`)
+  and refuses a module marked in both roles; the Router derives the module set from each island's
+  static import graph through the bundler resolver (`recipe-module-graph.ts`) and wires it into
+  `build-client`, `build-ssg` and the dev transform.
+- **D-4** — the claim crosses the module boundary through the explicit cursor handoff
+  (`claim-emission.ts`), exercised in Chromium for claim-then-update, disconnect/reconnect,
+  claim-failure rollback, two isolated parent instances and one shared child behind light and shadow
+  parents.
+- **D-6** — each fail-closed row has a coded diagnostic and a test: unresolved specifier, non-admitted
+  export, non-static import form, two-role module, cross-module cycle
+  (`OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_CYCLE`), unsupported child shape, children on a
+  cross-module reference.
+- Scope of the evidence: the browser matrix ran on Chromium, Firefox and WebKit; dedicated
+  byte-identity pins cover non-composing modules. The limits listed under "What this record does not
+  prove" remain in force.
 
 ## Consequences
 
