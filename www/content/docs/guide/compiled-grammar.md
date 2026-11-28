@@ -19,7 +19,7 @@ Every compiled component is one module that default-exports a function component
 | Module scope is imports, the sidecar and the component | imports, `export const openElement`, the default export | a module-local `const` or `function` the component body reads (`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`) |
 | Setup declares state, one return | `signal(...)`, `computed(...)`, `const` bindings, arrow helpers, intrinsic calls, one final `return` | a nested `function` declaration, an `if` statement or a second `return` (`OEC9041`) |
 | The body returns one JSX element | exactly one returned JSX element | a string or other non-JSX return (`OEC9040`) |
-| JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module | a component imported from another module (`OEIR_LEAF_UNKNOWN_COMPONENT`) |
+| JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module, and a NAMED function-component import from a module this build compiled as a component recipe module (ADR-0185) | a component imported through a default/namespace/dynamic import, from a module this build does not compile, or as an export the child module did not admit (`OEIR_LEAF_UNKNOWN_COMPONENT`, `OEIR_GENERATED_ELEMENT_COMPONENT_*`) |
 | Attributes are JSX expressions | literal values, and dynamic `attribute` / `boolean` / `property` / `event` / `ref` channels | a spread (`OEC9042`); a dynamic `class` or `style` channel (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`) |
 | Branches are JSX or null | `{cond ? <b/> : <i/>}` and `{cond ? <b/> : null}` | a text branch, a nested ternary (`OEC9042`) |
 | `innerHTML` is out of this lane | nothing — see below | any `innerHTML` sink (`OEC9044`) |
@@ -247,7 +247,9 @@ Note what is *not* restricted here: a `const` computed from props before the ret
 
 ## JSX composes by tag
 
-Markup names HTML tags, custom-element hosts and same-module components. A custom-element host is looked up by its registered tag, so the host module imports the child's module to register it; a sibling component declared in the same file is admitted by identifier. A component imported from *another* module is not: cross-module component composition is outside this slice.
+Markup names HTML tags, custom-element hosts and same-module components. A custom-element host is looked up by its registered tag, so the host module imports the child's module to register it; a sibling component declared in the same file is admitted by identifier.
+
+A component imported from *another* module composes through the cross-module function-component slice (ADR-0185): the import must be a static NAMED import of a named function-component export, and the child module must be one this build compiles as a component recipe module. The child module then exports frozen mount/claim/SSR entries and no element class — the island module stays the one owner of the custom element. The child itself stays inside the static leaf grammar: a named props parameter, primitive text and attribute slots; no own `signal`/`computed`/`local`/`ref`/`context` resources, conditions, lists, lifecycle intrinsics or `props.children` projection. Default/namespace/dynamic imports, an unresolved module, a non-admitted export, JSX children on a cross-module reference and a module admitted in two roles all fail closed at the authored tag.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -271,10 +273,21 @@ export default function MyDashboard(props: { label: string }) {
 ```
 
 ```text
-// rejected: a component imported from another module used as a tag —
-// OEIR_LEAF_UNKNOWN_COMPONENT (declare it here, or host it as <my-child-card>)
+// child-card.tsx — the child module: one NAMED function-component export and no
+// element class. The compiler emits its frozen recipe entry.
+export function ChildCard(props) { return <p class="card">{props.label}</p>; }
+
+// admitted: a named import of that export. The island emits ONE static import of
+// the frozen entry and calls its mount/claim/SSR phases.
 import { ChildCard } from './child-card.tsx';
-export default function MyDashboard() { return <div><ChildCard /></div>; }
+export default function MyDashboard() { return <div><ChildCard label="x" /></div>; }
+
+// rejected: an import shape with no cross-module identity —
+// OEIR_GENERATED_ELEMENT_COMPONENT_IMPORT_FORM (default import shown; the
+// default slot is the module's role slot), …_MODULE_UNRESOLVED (the build does
+// not compile that module), …_EXPORT_REFUSED (the child did not admit the name).
+import ChildCard from './child-card.tsx';
+export default function MyDashboard() { return <div><ChildCard label="x" /></div>; }
 ```
 
 ## `innerHTML` is out of this lane
