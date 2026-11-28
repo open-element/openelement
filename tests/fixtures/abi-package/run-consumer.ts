@@ -82,7 +82,7 @@ const COMPILER_TARBALL = join(
 // record so a re-run cannot silently overwrite the C2 evidence.
 const EVIDENCE_DEFAULT = resolve(FIXTURE_DIR, '../../../../team-pr3/c3-consumer-evidence.json');
 
-/** The host-owned code tokens `app/host-adapter.mjs` declares as literals. */
+/** The host-owned code tokens `app/host-adapter.js` declares as literals. */
 const ADAPTER_CODES = [
   'OE_PACKAGE_COMPONENT_MANIFEST_MISSING',
   'OE_PACKAGE_COMPONENT_STYLES_MISSING',
@@ -197,7 +197,7 @@ function loadAdapter(appRoot: string): Promise<ComponentResolver> {
   if (cached !== undefined) return cached;
   const load = (async (): Promise<ComponentResolver> => {
     const namespace = (await import(
-      pathToFileURL(join(appRoot, 'host-adapter.mjs')).href
+      pathToFileURL(join(appRoot, 'host-adapter.js')).href
     )) as HostAdapterModule;
     return namespace.createComponentPackageAdapter({ appRoot });
   })();
@@ -1883,7 +1883,7 @@ function runC3Rows(app: ConsumerApp, fixture: StagedFixturePackage): void {
   }
 
   // Host-code identity: the app-owned literals must equal the router family.
-  const adapterText = readFileSync(join(app.root, 'host-adapter.mjs'), 'utf8');
+  const adapterText = readFileSync(join(app.root, 'host-adapter.js'), 'utf8');
   const declared = new Set(adapterText.match(/OE_PACKAGE_COMPONENT_[A-Z_]+/g) ?? []);
   const expected = new Set([
     PackageComponentErrorCode.MANIFEST_MISSING,

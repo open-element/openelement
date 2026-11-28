@@ -24,7 +24,7 @@ publication, registry or distribution support.
 | `leaf-kit/declarations/` | hand-authored published `.d.ts` for the hardened fixture |
 | `build-fixture.ts` | stages `dist/*.js` from the branch recipe lane, generates `componentManifest` from the compiler's return values, writes the package manifest and `npm pack`s the tarball |
 | `app/island.tsx` | the fresh app's one island root; it composes `@acme/leaf-kit/leaf` by JSX (no library TSX ships) |
-| `app/host-adapter.mjs` | the consumer host adapter: package I/O + the shared compiler validator + style resolution (ADR-0186 §2.3) |
+| `app/host-adapter.js` | the consumer host adapter: package I/O + the shared compiler validator + style resolution (ADR-0186 §2.3) |
 | `app/entry-*.ts` | SSR entry, client entry and the phase-harness bundle entry |
 | `run-consumer.ts` | the harness: install, green builds, tsc, all browser phases, the C3 rows, evidence JSON |
 
