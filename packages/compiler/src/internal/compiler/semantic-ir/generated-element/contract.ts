@@ -320,6 +320,15 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
    * entry can name it.
    */
   RECIPE_EXPORT_MISSING: 'OEIR_GENERATED_ELEMENT_RECIPE_EXPORT_MISSING',
+  /**
+   * ADR-0185 D-6: the host's import-graph scan found a cycle among the recipe
+   * modules this build composes (A imports a component of B, B imports one of
+   * A). The refusal is reported at the authored `import` declaration of the
+   * consumer-side edge this module contributes to the cycle; a cycle would
+   * recurse forever at render time, and the generated recipe modules are
+   * content-only leaves with no runtime recursion guard.
+   */
+  COMPONENT_MODULE_CYCLE: 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_CYCLE',
 } as const;
 
 /**
@@ -367,6 +376,26 @@ export type GeneratedComponentModuleResolver = (
 ) => GeneratedComponentModuleFact | null | undefined;
 
 /**
+ * ADR-0185 D-5: the descriptor root kind of one importing root. A recipe
+ * module's static class tokens belong to the sheet scope of EACH root kind that
+ * imports it (a shadow root reads the component sheet, a light root the
+ * document sheet), so the host states the importing roots' kinds as a fact.
+ */
+export type GeneratedRecipeRootKind = 'light' | 'shadow';
+
+/**
+ * ADR-0185 D-6: the host graph scan's cycle fact for ONE module. `specifier` and
+ * `imported` identify the authored import declaration this module contributes to
+ * the cycle (the lane locates it in its own parsed source); `chain` is the
+ * cycle's stable module ids in order, for the message only.
+ */
+export interface GeneratedRecipeCycleFact {
+  readonly specifier: string;
+  readonly imported: string;
+  readonly chain: readonly string[];
+}
+
+/**
  * ADR-0185 D-2: the host fact that admits one module to the RECIPE lane. The
  * lane compiles the module to a content-only leaf plus one frozen entry per
  * admitted component — no shell import, no descriptor, no default export and no
@@ -374,9 +403,24 @@ export type GeneratedComponentModuleResolver = (
  *
  * `components` restricts admission to the host's list (the components this build
  * will reference); omitted means "every exported named function component".
+ * `consumers`/`cycle` are host GRAPH facts (B4): they describe how this module
+ * is reached, not what it contains.
  */
 export interface GeneratedRecipeModuleAdmission {
   readonly components?: readonly string[] | null;
+  /**
+   * The descriptor root kinds of the roots whose import closure reaches this
+   * module. The plugin registers the module's class tokens once per kind (D-5);
+   * omitted/empty means the host stated no consumer, so no candidates are
+   * registered.
+   */
+  readonly consumers?: readonly GeneratedRecipeRootKind[] | null;
+  /**
+   * Set when this module's outgoing component import is part of a recipe cycle
+   * (D-6 row 5). The lane refuses at the authored import before any admission
+   * or emission, so a cyclic graph never ships.
+   */
+  readonly cycle?: GeneratedRecipeCycleFact | null;
 }
 
 /**

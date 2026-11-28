@@ -14,15 +14,20 @@
  * that arrived after generation started.
  */
 
-import type {
-  FunctionModelComponentRef,
-  FunctionModelModule,
-  FunctionModelNode,
+import ts from 'typescript';
+import {
+  compileFunctionModule,
+  type FunctionModelComponentRef,
+  type FunctionModelModule,
+  type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
+import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
+import { typescriptParser } from '../../semantic-core/parse-module.ts';
 import type { IrDiagnostic } from '../types.ts';
 import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
+  GENERATED_ELEMENT_IMPORT_CLASSIFIER,
   type GeneratedComponentModuleFact,
   type GeneratedComponentModuleResolver,
   recipeEntryName,
@@ -57,7 +62,7 @@ function refusal(
 }
 
 /** Collect every component-ref node of a tree in authored order. */
-function collectComponentRefs(
+export function collectComponentRefs(
   nodes: readonly FunctionModelNode[],
   into: FunctionModelComponentRef[],
 ): void {
@@ -77,6 +82,129 @@ function collectComponentRefs(
     }
     if (node.kind === 'list') collectComponentRefs(node.template, into);
   }
+}
+
+/**
+ * The module's exported NAMED function declarations / function-valued consts.
+ *
+ * This is the export-shape question only (an `export function`/`export const`
+ * with a function value, no default export): whether the function is a COMPONENT
+ * is the function frontend's decision (`isComponentShape`), so the recipe lane
+ * and the graph analysis never carry a second component-shape authority. The
+ * server lane's `isExportedServerComponentDeclaration` is deliberately NOT
+ * reused: it narrows the body to exactly one statement, which would hide a
+ * component that declares a local from the recipe lane's own refusal (the wrong
+ * diagnostic for the author).
+ */
+export function exportedFunctionNames(sourceFile: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []) : [];
+    const exported = modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
+    const isDefault = modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword);
+    if (!exported || isDefault) continue;
+    if (ts.isFunctionDeclaration(statement) && statement.name !== undefined) {
+      names.add(statement.name.text);
+      continue;
+    }
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const initializer = declaration.initializer;
+      if (
+        ts.isIdentifier(declaration.name) &&
+        initializer !== undefined &&
+        (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
+      ) {
+        names.add(declaration.name.text);
+      }
+    }
+  }
+  return names;
+}
+
+/** One imported JSX tag a module statically names through an import binding. */
+export interface GeneratedComponentImportRef {
+  /** The authored JSX tag (the import's local name). */
+  readonly local: string;
+  /** The imported export name (`default`/`*` for the refused forms). */
+  readonly imported: string;
+  /** The authored specifier the binding was imported from. */
+  readonly specifier: string;
+  /** The static import form; only `named` carries a usable identity (D-1). */
+  readonly form: 'named' | 'default' | 'namespace';
+}
+
+/**
+ * The per-module facts the HOST's recipe import-graph scan needs (ADR-0185
+ * D-1/D-2, PR2 B4), answered from the ONE function frontend the recipe lane
+ * consumes — no second parser and no second component-shape authority:
+ *
+ * - `components` are the module's exported NAMED function components (shape
+ *   only; whether the recipe lane ADMITS one is the lane's decision);
+ * - `imports` are the static import bindings the module uses as JSX component
+ *   tags, in authored reference order, so the host can resolve each one through
+ *   the bundler and build the authoritative recipe-module edge set.
+ *
+ * Null means the module could not be analyzed (syntax error or a frontend
+ * refusal): the transform that owns the module reports the authored diagnostic,
+ * so a scan never invents a second one.
+ */
+export interface GeneratedComponentModuleAnalysis {
+  readonly components: readonly string[];
+  readonly imports: readonly GeneratedComponentImportRef[];
+}
+
+/**
+ * Analyze ONE authored module for the host's cross-module recipe graph.
+ *
+ * The lifecycle admission matches the generated lanes (`admission: 'module'`):
+ * an island root may legitimately carry lifecycle intrinsics and still export
+ * the components its importers compose with; the module-level admission keeps
+ * the model readable for this fact projection. The frontend's own diagnostics
+ * are discarded (null) because the transform is their authoritative reporter.
+ */
+export function analyzeGeneratedComponentModule(
+  code: string,
+  id: string,
+): GeneratedComponentModuleAnalysis | null {
+  if (!isJsxModuleId(id)) return null;
+  const parsed = typescriptParser.parseModule(code, id);
+  if (parsed.syntaxDiagnostics.length > 0) return null;
+  const frontend = compileFunctionModule(code, id, {
+    importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+    lifecycleAdmission: { admission: 'module' },
+  });
+  if (frontend.module === null) return null;
+  const module = frontend.module;
+  const localComponents = new Set(module.components.map((component) => component.name));
+  const exported = exportedFunctionNames(parsed.sourceFile);
+  const components = module.components
+    .map((component) => component.name)
+    .filter((name) => exported.has(name))
+    .sort();
+  const importsByLocal = new Map((module.imports ?? []).map((entry) => [entry.local, entry]));
+  // Refs are collected in authored order; a binding used twice is ONE import
+  // edge, so the analysis keeps one entry per local name.
+  const refs: FunctionModelComponentRef[] = [];
+  for (const component of module.components) {
+    collectComponentRefs(component.roots, refs);
+    for (const recipe of component.recipes) collectComponentRefs([recipe.target], refs);
+  }
+  const imports: GeneratedComponentImportRef[] = [];
+  const seen = new Set<string>();
+  for (const ref of refs) {
+    if (localComponents.has(ref.name) || seen.has(ref.name)) continue;
+    const binding = importsByLocal.get(ref.name);
+    if (binding === undefined) continue;
+    seen.add(ref.name);
+    imports.push({
+      local: binding.local,
+      imported: binding.imported,
+      specifier: binding.specifier,
+      form: binding.form,
+    });
+  }
+  return { components, imports };
 }
 
 /**

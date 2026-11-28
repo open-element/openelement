@@ -371,13 +371,18 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
               shadow: generatedSiteRootIsShadow(site),
             });
           } else if (recipe !== null) {
-            // ADR-0185 D-5: a recipe module's static class tokens belong to the
-            // importing island ROOT's sheet, and one recipe module may be
-            // imported by roots of different kinds. The registry is keyed by
-            // module with no root attribution yet (B4 owns the import-graph
-            // aggregation), so register "none" instead of guessing a scope: a
-            // wrong scope would emit @scoped CSS no root can use.
-            options.candidates.register(id, [], { shadow: false });
+            // ADR-0185 D-5: a recipe module has NO root of its own — its static
+            // class tokens belong to the sheet scope of each importing root
+            // kind, and one module may be imported by shadow- and light-root
+            // islands alike. The host's graph scan states the consumer kinds
+            // (`consumers`), so the tokens are registered once per kind with
+            // identity dedupe instead of a guessed scope (B4 closes the B2c
+            // `[]` placeholder).
+            options.candidates.registerRootKinds(
+              id,
+              recipe.classCandidates,
+              recipeModule?.consumers ?? [],
+            );
           } else {
             // An already-compiled artifact (a shipped package module): its
             // candidates were proven at pack time and travel in the module

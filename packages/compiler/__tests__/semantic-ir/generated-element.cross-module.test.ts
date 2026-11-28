@@ -32,6 +32,7 @@ import {
   type GeneratedComponentModuleResolver,
   type GeneratedElementSite,
 } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
+import { analyzeGeneratedComponentModule } from '../../src/internal/compiler/semantic-ir/generated-element/component-modules.ts';
 import { generateElementModule } from '../../src/internal/compiler/semantic-ir/generated-element/emit.ts';
 
 const CHILD_FILE = '/proj/app/islands/child.tsx';
@@ -626,5 +627,125 @@ export default function Root() {
     expect(bare.diagnostics).toEqual([
       expect.objectContaining({ code: 'OEIR_LEAF_UNKNOWN_COMPONENT' }),
     ]);
+  });
+});
+
+/**
+ * B4 — the HOST-side graph facts the compiler now exposes.
+ *
+ * `analyzeGeneratedComponentModule` is the fact projection the Router's
+ * recipe import-graph scan consumes: exported named function components (shape
+ * only — lane admission stays the lane's decision) and the static import
+ * bindings a module uses as JSX tags. These cases pin the fact surface the host
+ * derivation relies on, not a second component-shape authority.
+ */
+describe('B4 host graph analysis: component exports + imported JSX bindings', () => {
+  test('reports exported named components and the JSX import bindings, in authored order', () => {
+    const analysis = analyzeGeneratedComponentModule(
+      `import { Child as Body } from './child.tsx';
+import { helper } from './helper';
+export function Card(props) {
+  return <Body label={helper} />;
+}
+function NotExported() { return <p />; }
+export const Arrow = () => <span />;
+export default function Page() { return <div><Body /></div>; }
+`,
+      'app/components/parent.tsx',
+    );
+    expect(analysis).not.toBeNull();
+    // Default export is the module's role slot, never a cross-module entry.
+    expect(analysis!.components).toEqual(['Arrow', 'Card']);
+    // One entry per binding, alias preserved, authored specifier verbatim; a
+    // non-JSX import is not a component reference.
+    expect(analysis!.imports).toEqual([
+      { local: 'Body', imported: 'Child', specifier: './child.tsx', form: 'named' },
+    ]);
+  });
+
+  test('a default-exported island root contributes its refs but no component export', () => {
+    const analysis = analyzeGeneratedComponentModule(
+      `import { Card } from '../components/card.tsx';
+export default function Root() { return <div><Card label="x" /></div>; }
+`,
+      'app/islands/root.tsx',
+    );
+    expect(analysis!.components).toEqual([]);
+    expect(analysis!.imports).toEqual([
+      { local: 'Card', imported: 'Card', specifier: '../components/card.tsx', form: 'named' },
+    ]);
+  });
+
+  test('unanalyzable / non-JSX modules answer null (their transform reports)', () => {
+    expect(analyzeGeneratedComponentModule('export const x = 1;', 'app/helper.ts')).toBeNull();
+    expect(
+      analyzeGeneratedComponentModule('export function broken( {', 'app/broken.tsx'),
+    ).toBeNull();
+  });
+});
+
+/**
+ * B4 — the host graph cycle fact (ADR-0185 D-6 row 5).
+ *
+ * Detection is the host's (it owns the import graph); the REFUSAL is the
+ * recipe lane's, and it locates the authored import in its own source so the
+ * diagnostic is authored-located and independent of any host line number.
+ */
+describe('B4 recipe cycle refusal', () => {
+  const CYCLE_SOURCE = `import { Other } from './other.tsx';
+
+export function Child(props) {
+  return <p class="child">{props.label}</p>;
+}
+`;
+
+  function compileWithCycle() {
+    return compileGeneratedRecipeModuleIfAdmitted(CYCLE_SOURCE, '/proj/app/components/child.tsx', {
+      recipeModule: {
+        components: ['Child'],
+        cycle: {
+          specifier: './other.tsx',
+          imported: 'Other',
+          chain: ['app/components/a.tsx', 'app/components/b.tsx', 'app/components/a.tsx'],
+        },
+      },
+    });
+  }
+
+  test('refuses at the authored import with the coded cycle diagnostic', () => {
+    let thrown: unknown;
+    try {
+      compileWithCycle();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(CompiledElementError);
+    const diagnostics = (thrown as CompiledElementError).diagnostics;
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]).toMatchObject({
+      code: GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_MODULE_CYCLE,
+      file: '/proj/app/components/child.tsx',
+      line: 1,
+      character: 1,
+    });
+    expect(diagnostics[0]!.message).toContain(
+      'app/components/a.tsx -> app/components/b.tsx -> app/components/a.tsx',
+    );
+    expect(diagnostics[0]!.message).toContain('imports \'Other\' from "./other.tsx"');
+  });
+
+  test('the cycle check precedes admission: a shape-refused component still reports the cycle', () => {
+    // A nested component reference is outside the B2 static leaf grammar, but the
+    // cycle is the graph-level reason this module can never ship — the host fact
+    // wins, deterministically, before the shape refusal.
+    expect(() => compileWithCycle()).toThrowError(CompiledElementError);
+    try {
+      compileWithCycle();
+    } catch (error) {
+      const codes = (error as CompiledElementError).diagnostics.map(
+        (diagnostic) => diagnostic.code,
+      );
+      expect(codes).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_MODULE_CYCLE]);
+    }
   });
 });

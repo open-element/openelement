@@ -53,6 +53,26 @@ export {
 // the shell will adopt); it is a host capability, never author syntax.
 export { compileGeneratedElementIfAdmitted } from './internal/compiler/semantic-ir/generated-element/compile.ts';
 export type { GeneratedElementSite } from './internal/compiler/semantic-ir/generated-element/contract.ts';
+// ADR-0185 D-1/D-2 (PR2 B4): the host-side cross-module recipe seam. The two
+// lane entries and the graph-analysis fact projection are INTERNAL compiler
+// entries — they ride this facade because the Router's dev transform
+// (`vite/plugin-hmr.ts`) binds through `@openelement/compiler` and is not the
+// Vite plugin. No export subpath and no ABI version are added: the seam is the
+// unsnapshotted lane contract ADR-0185 D-7 keeps internal until PR3 freezes it.
+export { compileGeneratedElementCrossModuleIfAdmitted } from './internal/compiler/semantic-ir/generated-element/compile.ts';
+export {
+  analyzeGeneratedComponentModule,
+  type GeneratedComponentImportRef,
+  type GeneratedComponentModuleAnalysis,
+} from './internal/compiler/semantic-ir/generated-element/component-modules.ts';
+export { compileGeneratedRecipeModuleIfAdmitted } from './internal/compiler/semantic-ir/generated-element/recipe-module.ts';
+export type {
+  GeneratedComponentModuleFact,
+  GeneratedComponentModuleResolver,
+  GeneratedRecipeCycleFact,
+  GeneratedRecipeModuleAdmission,
+  GeneratedRecipeRootKind,
+} from './internal/compiler/semantic-ir/generated-element/contract.ts';
 // The ONE diagnostic projection every host of the compiler reports through
 // (the standalone Vite plugin and the Router's `open:core` transform): a
 // structured `{id, loc, frame, diagnostics}` record, so a consumer reads the

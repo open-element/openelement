@@ -32,6 +32,7 @@ import {
   type CompiledElementPluginOptions,
 } from '../../src/internal/compiler/plugin.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
+import { createClassCandidateRegistry } from '../../src/internal/compiler/tailwind-candidates.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 const SIDECAR = `import { defineIslandConfig } from '@openelement/router';
@@ -324,4 +325,72 @@ describe('B2c end-to-end build: the real plugin path compiles the child recipe m
     expect(child!).not.toContain('export default');
     expect(child!).not.toContain('customElements.define');
   }, 120_000);
+});
+
+/**
+ * B4 — class-candidate attribution for a multi-consumer recipe module
+ * (ADR-0185 D-5).
+ *
+ * A recipe module has no root of its own, so its static class tokens belong to
+ * the sheet scope of EACH importing root kind the host's import-graph scan
+ * reports (`consumers`). The registry row is per (module identity, root kind):
+ * two importer islands of one kind are ONE row, and a module imported by a
+ * shadow and a light root contributes to BOTH sheets. The B2c placeholder that
+ * registered `[]` is gone: a recipe module with tokens now registers them.
+ */
+describe('B4 class-candidate attribution: recipe module consumers', () => {
+  const CLASSED_CHILD = `export function Child(props) {
+  return <p class="child-token">{props.label}</p>;
+}
+`;
+
+  function factOptions(
+    registry: ReturnType<typeof createClassCandidateRegistry>,
+    consumers: readonly ('light' | 'shadow')[],
+  ): CompiledElementPluginOptions {
+    return {
+      workspaceRoot: '/proj',
+      candidates: registry,
+      generatedRecipeModule: (moduleId) =>
+        moduleId === 'app/components/child.tsx' ? { components: ['Child'], consumers } : null,
+    };
+  }
+
+  test('a shadow+light consumer registers the tokens in BOTH root-kind views, once each', async () => {
+    const registry = createClassCandidateRegistry();
+    const result = await transformHook(factOptions(registry, ['light', 'shadow']))(
+      CLASSED_CHILD,
+      CHILD_ID,
+    );
+    expect(result).not.toBeNull();
+    expect(registry.allShadow()).toContain('child-token');
+    expect(registry.allLight()).toContain('child-token');
+    // Identity dedupe: one row per kind, one copy of the token in the union.
+    expect(registry.forModule(CHILD_ID).filter((token) => token === 'child-token')).toHaveLength(1);
+    expect(registry.all().filter((token) => token === 'child-token')).toHaveLength(1);
+  });
+
+  test('a single shadow consumer contributes to the component sheet only', async () => {
+    const registry = createClassCandidateRegistry();
+    await transformHook(factOptions(registry, ['shadow']))(CLASSED_CHILD, CHILD_ID);
+    expect(registry.allShadow()).toContain('child-token');
+    expect(registry.allLight()).not.toContain('child-token');
+  });
+
+  test('re-registration is authoritative: a dropped consumer kind drops its row', async () => {
+    const registry = createClassCandidateRegistry();
+    await transformHook(factOptions(registry, ['light', 'shadow']))(CLASSED_CHILD, CHILD_ID);
+    expect(registry.allShadow()).toContain('child-token');
+    // The same module is re-compiled with no shadow-root consumer left.
+    await transformHook(factOptions(registry, ['light']))(CLASSED_CHILD, CHILD_ID);
+    expect(registry.allShadow()).not.toContain('child-token');
+    expect(registry.allLight()).toContain('child-token');
+  });
+
+  test('no consumer kind registers no candidates at all (no `[]` placeholder)', async () => {
+    const registry = createClassCandidateRegistry();
+    await transformHook(factOptions(registry, []))(CLASSED_CHILD, CHILD_ID);
+    expect(registry.has()).toBe(false);
+    expect(registry.all()).toEqual([]);
+  });
 });

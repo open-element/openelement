@@ -15,7 +15,8 @@ import type { Plugin } from 'vite';
 import {
   CompiledElementError,
   compiledArtifactClassCandidates,
-  compileGeneratedElementIfAdmitted,
+  compileGeneratedElementCrossModuleIfAdmitted,
+  compileGeneratedRecipeModuleIfAdmitted,
   compileServerComponentIfAdmitted,
   diagnosticPluginError,
   isJsxModuleId,
@@ -28,10 +29,7 @@ import {
   styleRequestFile,
   styleRequestModuleId,
 } from '@openelement/compiler';
-import {
-  collectPackageIslandModuleSites,
-  createGeneratedElementSiteResolver,
-} from './generated-element-site.ts';
+import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
 import { styleAssetGraphId } from './internal/style-assets.ts';
 import { devClientModulePath } from './internal/dev-client-path.ts';
 import {
@@ -57,43 +55,19 @@ export function createCompilerHooks(
   // resolved islands dir — the same invariant the island transform plugin
   // captures. The generated lane needs the tag the island pipeline will
   // register; the compiler transform runs before the island transform, so the
-  // host supplies it (M09-1b).
-  // Package islands ride the same site fact: the declaration list comes from
-  // the phase-1 scan, and the dev host re-reads it lazily because a package
-  // module can be transformed after the scan populated the context. The map is
-  // cached by declaration-array identity (the scan replaces the array only when
-  // it runs).
-  let packageSiteDecls: unknown;
-  let packageSites: ReadonlyMap<string, string> = new Map();
-  const generatedElementSite = createGeneratedElementSiteResolver(
-    state.resolvedOptions.islandsDir!,
-    () => {
-      const decls = state.ctx.phase1.packageIslandDecls;
-      if (decls !== packageSiteDecls) {
-        packageSiteDecls = decls;
-        packageSites = collectPackageIslandModuleSites(decls, {
-          root: state.viteRoot ?? process.cwd(),
-          workspaceRoot: state.workspaceRoot,
-        });
-      }
-      return packageSites;
-    },
-    // The declared-tag provider (alpha16 tag-source slice): the dev host reads
-    // the Phase 1 scan's map lazily because the scan runs in `buildStart` while
-    // this closure is built at plugin creation, and the island rescan replaces
-    // the map — reading it per call keeps the dev transform on the current
-    // facts instead of a snapshot taken before the first scan.
-    () => state.ctx.phase1.declaredElementTags,
-    // An .mdx route's tag derives from its route-relative path, so the dev host
-    // needs the same directory the lowering gets.
-    state.resolvedOptions.routesDir,
-  );
+  // host supplies it (M09-1b). The SAME closure feeds the recipe graph scan's
+  // root-kind facts (see plugin-scanners.ts `scanRecipeModuleGraphInto`).
+  const generatedElementSite = createStateGeneratedElementSiteResolver(state);
 
   // A generated module's emitted text IS the shape: any edit re-evaluates the
   // class construction and the appended tail, and an already-upgraded element
   // keeps the constructor it was defined with, so a changed generated module
-  // takes the bounded full-reload path (M09-1b).
+  // takes the bounded full-reload path (M09-1b). A recipe module is the other
+  // generated shape (content-only leaf + frozen entries): its importers hold the
+  // frozen entries by binding, so a changed recipe module takes the same bounded
+  // path rather than an in-place patch.
   const generatedShape = (code: string): string => JSON.stringify({ generatedElement: code });
+  const recipeShape = (code: string): string => JSON.stringify({ generatedRecipe: code });
 
   return {
     async transform(code, id) {
@@ -105,8 +79,23 @@ export function createCompilerHooks(
         // at `customElements.define`. The site closure is the host's admission
         // decision and the only one the lane has.
         const site = generatedElementSite(moduleId);
+        // ADR-0185 D-2 (PR2 B4): the RECIPE lane is asked BEFORE the server
+        // function lane, with the admission fact the buildStart recipe-graph scan
+        // derived from the island entries' import closure. A marked module is a
+        // content-only generated leaf plus its frozen entries, never a page; a
+        // module marked in BOTH roles fails closed with the coded role conflict.
+        const recipeModule = state.recipeModuleGraph?.modules.get(moduleId) ?? null;
+        const recipeResult =
+          recipeModule === null
+            ? null
+            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, { recipeModule, site });
         const generatedResult =
-          site === null ? null : compileGeneratedElementIfAdmitted(code, moduleId, { site });
+          recipeResult === null && site !== null
+            ? compileGeneratedElementCrossModuleIfAdmitted(code, moduleId, {
+                site,
+                componentModules: state.recipeModuleGraph?.resolve ?? null,
+              })
+            : null;
         // The server function component lane (alpha15): when the generated lane
         // declined, a route module carrying an exported JSX-returning function
         // compiles into `__h`/`__t`/`__ssr` constructors. Nested composition
@@ -114,13 +103,13 @@ export function createCompilerHooks(
         // filesystem); the tags the render can expand — renderable islands plus
         // static compiled components — route nested hosts through `__ssr`.
         const resolveModule =
-          generatedResult === null
+          generatedResult === null && recipeResult === null
             ? await prepareServerComponentImports(code, moduleId, (specifier) =>
                 resolveViteServerComponentSource(specifier, (target) => this.resolve(target, id)),
               )
             : undefined;
         const serverResult =
-          generatedResult === null
+          generatedResult === null && recipeResult === null
             ? compileServerComponentIfAdmitted(code, moduleId, {
                 ...(resolveModule === undefined ? {} : { resolveModule }),
                 compiledTags: serverComponentAdmissionTags(
@@ -134,7 +123,9 @@ export function createCompilerHooks(
         // same style edges — recovered through the artifact read so dev admits
         // the packed form exactly as the build does (#1558/KR-10).
         const artifact =
-          generatedResult || serverResult ? undefined : readCompiledArtifactStyles(code, id);
+          generatedResult || recipeResult || serverResult
+            ? undefined
+            : readCompiledArtifactStyles(code, id);
         // This hook is the style-edge registry's dev writer (element's
         // compiledElementPlugin is the build binding), so the registration
         // travels with it; the dev plugin's intercept answers from this
@@ -166,7 +157,17 @@ export function createCompilerHooks(
         // leaving a stale candidate in the served sheet (defect C). The
         // registry belongs to this plugin instance (one dev server), so a
         // second project in the same process never inherits these facts.
-        if (generatedResult !== null) {
+        if (recipeResult !== null) {
+          // ADR-0185 D-5: a recipe module has no root of its own, so its class
+          // tokens belong to the sheet scope of EACH importing root kind the
+          // recipe-graph scan recorded — registered once per kind with identity
+          // dedupe instead of the B2c `[]` placeholder.
+          state.classCandidates.registerRootKinds(
+            id,
+            recipeResult.classCandidates,
+            recipeModule?.consumers ?? [],
+          );
+        } else if (generatedResult !== null) {
           // A generated Native Custom Element (P-1 / P-1c, 2026-11-21). The lane
           // collects its static class tokens and the host's site fact names the
           // descriptor root, so the scope is a real fact: a shadow root's classes
@@ -189,6 +190,11 @@ export function createCompilerHooks(
           state.classCandidates.register(id, compiledArtifactClassCandidates(code, id) ?? [], {
             shadow: true,
           });
+        }
+        if (recipeResult !== null) {
+          // Same shape as the build host: the content-only leaf plus its frozen
+          // entries, unchanged map.
+          return { code: recipeResult.code, map: recipeResult.map };
         }
         if (generatedResult !== null) {
           // Same shape as the build host: the leaf's unchanged map, no authored
@@ -265,17 +271,31 @@ export function createCompilerHooks(
       }
       try {
         const moduleId = stableModuleId(hmr.file, state.viteRoot, state.workspaceRoot);
-        // The generated lane is part of the dev transform (M09-1b), so the HMR
-        // comparison must see the same module: its emitted text is its shape,
-        // because a changed class construction is unsafe to patch in place.
+        // The generated and recipe lanes are part of the dev transform (M09-1b,
+        // ADR-0185), so the HMR comparison must see the same module: its emitted
+        // text is its shape, because a changed class construction (island) or a
+        // changed frozen entry (recipe) is unsafe to patch in place.
         const site = generatedElementSite(moduleId);
+        const recipeModule = state.recipeModuleGraph?.modules.get(moduleId) ?? null;
+        const recipeResult =
+          recipeModule === null
+            ? null
+            : compileGeneratedRecipeModuleIfAdmitted(source, moduleId, { recipeModule, site });
         const generatedResult =
-          site === null ? null : compileGeneratedElementIfAdmitted(source, moduleId, { site });
-        if (generatedResult === null) {
+          recipeResult === null && site !== null
+            ? compileGeneratedElementCrossModuleIfAdmitted(source, moduleId, {
+                site,
+                componentModules: state.recipeModuleGraph?.resolve ?? null,
+              })
+            : null;
+        if (recipeResult === null && generatedResult === null) {
           generatedModuleShapes.delete(hmr.file);
           return;
         }
-        const nextShape = generatedShape(generatedResult.code);
+        const nextShape =
+          recipeResult !== null
+            ? recipeShape(recipeResult.code)
+            : generatedShape(generatedResult!.code);
         const previousShape = generatedModuleShapes.get(hmr.file);
         generatedModuleShapes.set(hmr.file, nextShape);
         if (previousShape !== undefined && previousShape !== nextShape) {

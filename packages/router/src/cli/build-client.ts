@@ -78,6 +78,11 @@ import {
 import { browserEntryBoundaryPlugin } from '../vite/internal/browser-entry-boundary.ts';
 import { browserEntryGraphPlugin } from '../vite/internal/browser-entry-graph.ts';
 import {
+  createRecipeModuleGraphHost,
+  recipeModuleGraphPlugin,
+  type RecipeModuleIslandSeed,
+} from '../vite/internal/recipe-module-graph.ts';
+import {
   analyzeModuleSemantics,
   clearStyleRequests,
   compiledElementPlugin,
@@ -799,6 +804,45 @@ async function buildClient(
     });
   };
 
+  // ADR-0185 D-1/D-2/D-5 (PR2 B4): this build's authoritative cross-module
+  // recipe graph. The scan itself is resolver-driven and runs in the plugin's
+  // `buildStart` (which Vite executes before the first transform), so the holder
+  // is created here and read through closures by the compiler plugin: an island
+  // that references an imported component compiles that child module as a recipe
+  // module and resolves the parent's tag through the same graph — no guessed
+  // predicate, no second resolution source.
+  const recipeModuleGraph = createRecipeModuleGraphHost();
+  const recipeModuleWorkspaceRoot = findBuildWorkspaceRootOrUndefined(root);
+  // The generated-element site resolver is built ONCE: the generated lane's site
+  // fact and the recipe scan's root-kind fact must come from the same closure.
+  const generatedElementSite = createGeneratedElementSiteResolver(
+    islandsDir,
+    collectPackageIslandModuleSites(ctx.phase1.packageIslandDecls, {
+      root,
+      workspaceRoot: recipeModuleWorkspaceRoot,
+    }),
+    // The sidecar-declared tags the Phase 1 scan read (alpha16 tag-source
+    // slice): the second source, after package manifests and before the
+    // islands-directory convention.
+    ctx.phase1.declaredElementTags,
+    // An .mdx route's tag derives from its route-relative path; the resolver is
+    // the only place that can answer its virtual module id.
+    ctx.phase3.routesDir || 'app/routes',
+  );
+  const recipeIslandSeeds = (): readonly RecipeModuleIslandSeed[] =>
+    selectedLocalTags.map((tagName, index) => {
+      const file = resolve(
+        root,
+        islandsDir,
+        selectedLocalFiles[index] ? selectedLocalFiles[index]! : `${tagName}.ts`,
+      );
+      const site = generatedElementSite(stableModuleId(file, root, recipeModuleWorkspaceRoot));
+      // Same root-kind rule the generated lane's class-candidate registration
+      // uses (`generatedSiteRootIsShadow`): only an open shadow root reads the
+      // component sheet; closed/light/absent stay on the document sheet.
+      return { file, rootKind: site?.root === 'shadow' ? 'shadow' : 'light' };
+    });
+
   // Restore RegExp from serialized noExternal patterns
   const noExternalPatterns = (ctx.phase3.ssrNoExternal || []).map((item) => {
     if (typeof item === 'string') return item;
@@ -1005,6 +1049,19 @@ async function buildClient(
       // The engine's graph half (stage 2B): the document entry module and the
       // official peer that compiles it, both inert until the entry is reached.
       ...styleGraphPlugins,
+      // ADR-0185 D-1/D-2: the authoritative cross-module recipe module set for
+      // this build. Mounted before the two passes below — Vite runs every
+      // `buildStart` hook before the first `transform`, so the facts the
+      // compiler plugin's options read are complete when the first island is
+      // compiled.
+      recipeModuleGraphPlugin({
+        root,
+        ...(recipeModuleWorkspaceRoot === undefined
+          ? {}
+          : { workspaceRoot: recipeModuleWorkspaceRoot }),
+        host: recipeModuleGraph,
+        islandSeeds: recipeIslandSeeds,
+      }),
       // S-C1.4 (#1609) + defect B: the sources the SERVER renders are part of the
       // same asset build. The pass walks their static module graph through this
       // build's resolver, asks the compiler for each module's admission facts —
@@ -1082,23 +1139,18 @@ async function buildClient(
         // whose tag the island pipeline already decided admits the lane, so a
         // local default-exported function component ships as a real
         // constructor for the existing entry-driven registration. The same
-        // resolver is the dev host's and the SSG host's (one tag source).
-        generatedElementSite: createGeneratedElementSiteResolver(
-          islandsDir,
-          collectPackageIslandModuleSites(ctx.phase1.packageIslandDecls, {
-            root,
-            workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
-          }),
-          // The sidecar-declared tags the Phase 1 scan read (alpha16
-          // tag-source slice): the second source, after package manifests and
-          // before the islands-directory convention. A page-local component
-          // under `app/site-ui/` has no convention of its own, so its own
-          // sidecar `tag` is the only thing that admits it to the lane.
-          ctx.phase1.declaredElementTags,
-          // An .mdx route's tag derives from its route-relative path; the resolver
-          // is the only place that can answer its virtual module id.
-          ctx.phase3.routesDir || 'app/routes',
-        ),
+        // resolver is the dev host's and the SSG host's (one tag source), and
+        // the recipe scan's root-kind fact reads the SAME closure.
+        generatedElementSite,
+        // ADR-0185 D-1/D-2 (PR2 B4): the recipe module set + the parent-side
+        // resolver derived from the `buildStart` import-graph scan. Both read the
+        // holder the scan plugin above fills before any module is transformed;
+        // with no facts (a build with no islands) the lanes keep their pre-slice
+        // bytes and refusals.
+        generatedRecipeModule: (moduleId) =>
+          recipeModuleGraph.current?.modules.get(moduleId) ?? null,
+        generatedComponentModule: (specifier, importer) =>
+          recipeModuleGraph.current?.resolve(specifier, importer) ?? null,
       }),
       // intercepts the compiled modules' authored `.css` imports before
       // vite's CSS plugin, emits the real `.css` assets, and hands the sheet

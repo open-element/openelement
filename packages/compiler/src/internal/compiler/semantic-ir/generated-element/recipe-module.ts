@@ -33,7 +33,10 @@
  */
 
 import ts from 'typescript';
-import { CompiledElementError } from '../../semantic-core/compiler-diagnostics.ts';
+import {
+  CompiledElementError,
+  type ElementCompilerDiagnostic,
+} from '../../semantic-core/compiler-diagnostics.ts';
 import {
   compileFunctionModule,
   type FunctionModelComponent,
@@ -53,11 +56,13 @@ import {
   type ClaimContext,
 } from '../generated-leaf/structure.ts';
 import { toCompilerDiagnostic } from './compile.ts';
+import { exportedFunctionNames } from './component-modules.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
   GENERATED_ELEMENT_IMPORT_CLASSIFIER,
   recipeEntryName,
   type GeneratedElementSite,
+  type GeneratedRecipeCycleFact,
   type GeneratedRecipeModuleAdmission,
 } from './contract.ts';
 
@@ -116,43 +121,6 @@ function componentDiagnostic(
     span: { ...component.span, file: moduleFile },
     origin: 'ir-object',
   };
-}
-
-/**
- * The module's exported NAMED function declarations / function-valued consts.
- *
- * This is the export-shape question only (an `export function`/`export const`
- * with a function value, no default export): whether the function is a COMPONENT
- * is the function frontend's decision (`isComponentShape`), so this lane never
- * carries a second component-shape authority. The server lane's
- * `isExportedServerComponentDeclaration` is deliberately NOT reused: it narrows
- * the body to exactly one statement, which would hide a component that declares a
- * local from this lane's own refusal (the wrong diagnostic for the author).
- */
-function exportedFunctionNames(sourceFile: ts.SourceFile): Set<string> {
-  const names = new Set<string>();
-  for (const statement of sourceFile.statements) {
-    const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []) : [];
-    const exported = modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
-    const isDefault = modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword);
-    if (!exported || isDefault) continue;
-    if (ts.isFunctionDeclaration(statement) && statement.name !== undefined) {
-      names.add(statement.name.text);
-      continue;
-    }
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      const initializer = declaration.initializer;
-      if (
-        ts.isIdentifier(declaration.name) &&
-        initializer !== undefined &&
-        (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
-      ) {
-        names.add(declaration.name.text);
-      }
-    }
-  }
-  return names;
 }
 
 /** Fail-closed parse check of one emitted module text (no execution). */
@@ -271,6 +239,61 @@ function emitClaimEntry(componentName: string, functionName: string): string[] {
 }
 
 /**
+ * The authored-import diagnostic for a host graph cycle fact (ADR-0185 D-6 row
+ * 5). The host's import-graph scan owns DETECTION; the compiler owns the
+ * authored LOCATION, so it finds the import declaration the fact names in its
+ * own parsed source instead of trusting a host line number.
+ */
+function cycleAdmissionDiagnostic(
+  id: string,
+  sourceFile: ts.SourceFile,
+  cycle: GeneratedRecipeCycleFact,
+): ElementCompilerDiagnostic {
+  const message =
+    `cross-module component recipe cycle: this module imports '${cycle.imported}' from ` +
+    `${JSON.stringify(cycle.specifier)}, and the generated recipe modules form an import cycle ` +
+    `(${cycle.chain.join(' -> ')}); a cyclic recipe graph would recurse forever at render time, ` +
+    'so it is refused at the authored import';
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+      continue;
+    }
+    if (statement.moduleSpecifier.text !== cycle.specifier) continue;
+    const clause = statement.importClause;
+    const named = clause?.namedBindings;
+    if (named !== undefined && ts.isNamedImports(named)) {
+      const matches = named.elements.some(
+        (element) => (element.propertyName ?? element.name).text === cycle.imported,
+      );
+      if (!matches) continue;
+    }
+    const start = statement.getStart(sourceFile);
+    const position = sourceFile.getLineAndCharacterOfPosition(start);
+    return {
+      code: GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_MODULE_CYCLE,
+      message,
+      file: id,
+      line: position.line + 1,
+      character: position.character + 1,
+      start,
+      end: statement.getEnd(),
+    };
+  }
+  // The fact named an import this source does not spell: an internal host
+  // inconsistency, never author input. Fail with a module-located record rather
+  // than silently admitting the cyclic module.
+  return {
+    code: GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_MODULE_CYCLE,
+    message,
+    file: id,
+    line: 1,
+    character: 1,
+    start: 0,
+    end: 0,
+  };
+}
+
+/**
  * Compile one host-admitted recipe module. Returns null for a module this lane
  * does not own (no host fact); every refusal the lane DOES own is thrown as a
  * `CompiledElementError` with an authored span, before any module is returned.
@@ -307,6 +330,14 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   }
   const parsed = typescriptParser.parseModule(code, id);
   if (parsed.syntaxDiagnostics.length > 0) return null;
+  // ADR-0185 D-6 row 5: the host's recipe import graph proved a cycle through
+  // this module's outgoing component import. Refused BEFORE admission/emission so
+  // a cyclic graph never produces bytes; the diagnostic lands on the authored
+  // import declaration.
+  const cycle = options.recipeModule.cycle ?? null;
+  if (cycle !== null) {
+    throw new CompiledElementError([cycleAdmissionDiagnostic(id, parsed.sourceFile, cycle)]);
+  }
   const frontend = compileFunctionModule(code, id, {
     importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
     // `16b-LC`: admit lifecycle intrinsics into the model so `recipeShapeRefusal`
