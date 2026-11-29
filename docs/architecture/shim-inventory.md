@@ -74,7 +74,7 @@ adapter / compat / fallback / 退役 / "Delete when" / deno；再对每处命中
 | 24 | `OE_ISLAND_STYLE_SHADOW_UNWIRED` 拒绝（ADR-0181） | `packages/router/src/vite/internal/ssg/island-scanner.ts` | 条件到即删（2026-11-20 已按书面条件退役一次：shadow 载体落地后范围收窄为 server-rendered 且无 producer 的诚实情形；client-only 半边随后也放开。剩余情形的删除条件：server-rendered 生成岛全部获得 producer） |
 | 26 | rolldown-vite `buildStart` 诊断面 workaround（#1616 报告先行契约） | `packages/router/src/vite/internal/build-diagnostics.ts`（"The interim contract, until the bundler is fixed"，条目引用 `:91`） | 条件到即删（rolldown-vite 修复对应缺陷后删除） |
 | 27 | #1558 前已发布产物的样式边兼容读 | ~~compiled-artifact-style-requests.ts~~ | **已删（Alpha17）** |
-| 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~packages/ui/src/register.ts~~ | **已删（1.0.0-alpha.16；该 shim 写的 breaking-alpha 条件已满足）** |
+| 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~packages/ui/src/register.ts~~ | **已删（Alpha16 线；该 shim 写的 breaking-alpha 条件已满足）** |
 
 没有"现在删"项：扫描发现的文本级残余（脚本头部陈旧的 `deno run` 用法
 散文）已在 alpha8/alpha10 清理；其余命中要么已含书面退役条件，要么是
@@ -501,8 +501,8 @@ native 选择缝是主产物，不再作为垫片登记。）
   `registerOpenUi` 导出及其 `register.ts` 实现）。
 - 退役条件：`@openelement/ui` 不再发布该 export / 全部消费方改用 generated entry，
   **或**随下一次 breaking alpha 删除（该 export 属 experience-edition 面，不需要
-  兼容适配器）。**条件已满足**：`1.0.0-alpha.16` 就是那次 breaking alpha。
-- **退役动作**：`1.0.0-alpha.16`（本条线）。~~packages/ui/src/register.ts~~ 删除，根
+  兼容适配器）。**条件已满足**：Alpha16 线就是那次 breaking alpha。
+- **退役动作**：Alpha16 线（本条线）。~~packages/ui/src/register.ts~~ 删除，根
   导出与模块文档示例同步移除，packaged-consumer harness 不再调用它。
 - **依据**：该 shim 自己写的第二个退役条件——"或随下一次 breaking alpha 删除（该
   export 属 experience-edition 面，不需要兼容适配器）"。alpha.16 是那次 breaking
