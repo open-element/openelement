@@ -27,6 +27,7 @@
     "docs-index:write": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/docs-index.ts --write",
     "test:coverage:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-coverage.ts --threshold 81 --branch-threshold 74 --function-threshold 81",
     "component-abi:check": "node ../../tools/repo/run-in.ts --root ../.. -- vitest run --project compiler packages/compiler/__tests__/semantic-ir/component-package.test.ts packages/compiler/__tests__/semantic-ir/generated-element.component-abi-freeze.test.ts",
+    "component-abi:consumer:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tests/fixtures/abi-package/run-consumer.ts --evidence .tmp/component-abi-evidence.json",
     "gate:ts7:shadow": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/ts7-shadow-gate.ts",
     "validation:boundary-check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-validation-boundary.ts",
     "vp:selector-flags:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-vp-selector-flags.ts",

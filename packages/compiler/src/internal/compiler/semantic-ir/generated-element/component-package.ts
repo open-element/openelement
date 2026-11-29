@@ -14,8 +14,10 @@
  * - the bytes bind the runtime this build resolves (`runtime.package` identity
  *   and `runtime.version` exact equality);
  * - the declared identity resolves to a row of THIS module and the declared
- *   `entry` is statically present in the resolved compiled module, exposing
- *   every declared phase member (the artifact witness).
+ *   `entry` is statically present in the resolved compiled module as the frozen
+ *   ABI v1 entry: an exported `const` bound to `Object.freeze({ ... })` whose
+ *   members are exactly the declared phases plus the `source` label, each phase
+ *   naming a statically declared function value (the artifact witness).
  *
  * The checks are deliberately build-time and host-driven: this module never
  * reads the filesystem, never imports the package and never guesses a module —
@@ -58,6 +60,8 @@ export const COMPONENT_ABI_DIAGNOSTIC = {
   PHASE_UNSUPPORTED: 'OEIR_COMPONENT_PACKAGE_PHASE_UNSUPPORTED',
   /** The declared `entry` is not statically present in the compiled module (or misses a declared phase member). */
   ENTRY_MISSING: 'OEIR_COMPONENT_PACKAGE_ENTRY_MISSING',
+  /** The declared `entry` is present but not the frozen ABI v1 shape: wrapper, binding kind, member set or callable phase targets. */
+  ENTRY_SHAPE: 'OEIR_COMPONENT_PACKAGE_ENTRY_SHAPE',
 } as const;
 
 /** One token of {@link COMPONENT_ABI_DIAGNOSTIC}. */
@@ -66,6 +70,9 @@ export type ComponentAbiDiagnosticCode =
 
 /** The exact phase members ABI v1 freezes, in the declared order. */
 const V1_PHASES: readonly ComponentManifestPhase[] = ['mount', 'claim', 'ssr'];
+
+/** The one member ABI v1 freezes beside the phases: the entry's diagnostic `source` label. */
+const V1_ENTRY_SOURCE_MEMBER = 'source';
 
 /** The one runtime package compiled recipe bytes import. */
 const RUNTIME_PACKAGE = '@openelement/element';
@@ -328,12 +335,20 @@ export function componentManifestRows(
   return manifest.components.filter((row) => row.module === moduleSpecifier);
 }
 
-/** The object literal an entry may be declared with (optionally wrapped in `Object.freeze(...)`). */
-function frozenObjectLiteral(
+/**
+ * The object literal a frozen ABI v1 entry is declared with: exactly
+ * `Object.freeze({ ... })` with one object-literal argument.
+ *
+ * Returns the literal for the canonical frozen shape, `'unfrozen'` when the
+ * initializer is a bare object literal (present but not frozen) and `null` when
+ * it is not statically an object literal at all (a reference, an arbitrary
+ * call): that last case keeps the existing "not statically present" diagnostic.
+ */
+function frozenEntryLiteral(
   initializer: ts.Expression | undefined,
-): ts.ObjectLiteralExpression | null {
+): ts.ObjectLiteralExpression | 'unfrozen' | null {
   if (initializer === undefined) return null;
-  if (ts.isObjectLiteralExpression(initializer)) return initializer;
+  if (ts.isObjectLiteralExpression(initializer)) return 'unfrozen';
   if (
     ts.isCallExpression(initializer) &&
     ts.isPropertyAccessExpression(initializer.expression) &&
@@ -348,20 +363,93 @@ function frozenObjectLiteral(
   return null;
 }
 
-function propertyName(node: ts.ObjectLiteralElementLike): string | null {
-  if (!ts.isPropertyAssignment(node) && !ts.isMethodDeclaration(node)) return null;
+/**
+ * One statically named entry member. `null` means the member cannot be
+ * witnessed: a spread, a computed name, a shorthand or method form has no
+ * statically declarable frozen value.
+ */
+function entryMember(
+  node: ts.ObjectLiteralElementLike,
+): { readonly name: string; readonly assignment: ts.PropertyAssignment } | null {
+  if (!ts.isPropertyAssignment(node)) return null;
   const name = node.name;
-  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
-  return null;
+  if (!ts.isIdentifier(name) && !ts.isStringLiteral(name)) return null;
+  return { name: name.text, assignment: node };
 }
 
 /**
- * The artifact witness (ADR-0186 F3): the declared `entry` must be statically
- * present in the resolved compiled module's static text as an exported binding
- * whose object literal exposes every declared phase member. This proves
- * presence and shape, not behavior — it turns a mismatch into a coded,
- * authored-package diagnostic before any import row is emitted, instead of a
- * bundler "missing export" far from the cause.
+ * The module-scope declarations that statically name a function value: a
+ * function declaration, or a variable initialised with a function/arrow
+ * expression. Aliases are deliberately not followed, so a target that is not
+ * decidable here fails closed at the witness.
+ */
+function callableDeclarations(sourceFile: ts.SourceFile): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement)) {
+      if (statement.name !== undefined) names.add(statement.name.text);
+      continue;
+    }
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name)) continue;
+      const { initializer } = declaration;
+      if (
+        initializer !== undefined &&
+        (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
+      ) {
+        names.add(declaration.name.text);
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * The exported binding the row declares as its entry, when the module has one:
+ * the declaration plus whether its declaration list is `const`. The frozen ABI
+ * entry is always an exported `const`; a mutable binding fails the witness.
+ */
+function findEntryDeclaration(
+  sourceFile: ts.SourceFile,
+  entryName: string,
+): { readonly initializer: ts.Expression | undefined; readonly declaredWithConst: boolean } | null {
+  for (const statement of sourceFile.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    const exported = statement.modifiers?.some(
+      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+    );
+    if (exported !== true) continue;
+    const declaredWithConst = (statement.declarationList.flags & ts.NodeFlags.Const) !== 0;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name) || declaration.name.text !== entryName) continue;
+      return { initializer: declaration.initializer, declaredWithConst };
+    }
+  }
+  return null;
+}
+
+/** One coded ENTRY_SHAPE failure: the entry is present but not the frozen ABI v1 shape. */
+function entryShapeFailure(identity: string, file: string, message: string): never {
+  fail(
+    COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    `component "${identity}": ${message} Rebuild the package with the recipe lane that emits ` +
+      'the frozen ABI v1 entry.',
+    file,
+  );
+}
+
+/**
+ * The artifact witness (ADR-0186 D-4/D-7): the declared `entry` must be
+ * statically present in the resolved compiled module's static text as an
+ * exported `const` bound to exactly `Object.freeze({ ... })`, whose members are
+ * exactly the declared phase members plus the `source` label; every phase value
+ * must name a module-scope function declaration or function-valued binding.
+ * This proves the frozen ABI v1 entry wrapper, binding kind, member set and the
+ * statically decidable callability of the phase targets — not behavior or
+ * runtime signatures. It turns a mismatch into a coded authored-package
+ * diagnostic before any import row is emitted, instead of a bundler "missing
+ * export" far from the cause.
  */
 export function witnessComponentEntry(
   moduleText: string,
@@ -371,27 +459,8 @@ export function witnessComponentEntry(
   const file = moduleSpecifier;
   const identity = `${row.module}#${row.export}`;
   const sourceFile = ts.createSourceFile(file, moduleText, ts.ScriptTarget.Latest, true);
-  let found = false;
-  let members: Set<string> | null = null;
-  for (const statement of sourceFile.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    const exported = statement.modifiers?.some(
-      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-    );
-    if (exported !== true) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      if (!ts.isIdentifier(declaration.name) || declaration.name.text !== row.entry) continue;
-      found = true;
-      const literal = frozenObjectLiteral(declaration.initializer);
-      if (literal === null) continue;
-      members = new Set<string>();
-      for (const property of literal.properties) {
-        const name = propertyName(property);
-        if (name !== null) members.add(name);
-      }
-    }
-  }
-  if (!found) {
+  const entry = findEntryDeclaration(sourceFile, row.entry);
+  if (entry === null) {
     fail(
       COMPONENT_ABI_DIAGNOSTIC.ENTRY_MISSING,
       `component "${identity}" declares entry "${row.entry}" but the resolved module ` +
@@ -400,7 +469,16 @@ export function witnessComponentEntry(
       file,
     );
   }
-  if (members === null) {
+  if (!entry.declaredWithConst) {
+    entryShapeFailure(
+      identity,
+      file,
+      `entry "${row.entry}" is declared with a mutable binding; the frozen ABI v1 entry must be ` +
+        'an exported `const`.',
+    );
+  }
+  const literal = frozenEntryLiteral(entry.initializer);
+  if (literal === null) {
     fail(
       COMPONENT_ABI_DIAGNOSTIC.ENTRY_MISSING,
       `component "${identity}" entry "${row.entry}" in module "${moduleSpecifier}" is not an ` +
@@ -408,6 +486,34 @@ export function witnessComponentEntry(
         'with the recipe lane that emits the frozen entry.',
       file,
     );
+  }
+  if (literal === 'unfrozen') {
+    entryShapeFailure(
+      identity,
+      file,
+      `entry "${row.entry}" is a plain object literal; the frozen ABI v1 entry must be exactly ` +
+        '`Object.freeze({ ... })` with one object-literal argument.',
+    );
+  }
+  const members = new Map<string, ts.PropertyAssignment>();
+  for (const property of literal.properties) {
+    const member = entryMember(property);
+    if (member === null) {
+      entryShapeFailure(
+        identity,
+        file,
+        `entry "${row.entry}" has a member that is not a statically named property assignment; ` +
+          'the frozen member set cannot be witnessed.',
+      );
+    }
+    if (members.has(member.name)) {
+      entryShapeFailure(
+        identity,
+        file,
+        `entry "${row.entry}" declares member "${member.name}" more than once.`,
+      );
+    }
+    members.set(member.name, member.assignment);
   }
   const missing = row.phases.filter((phase) => !members.has(phase));
   if (missing.length > 0) {
@@ -418,6 +524,51 @@ export function witnessComponentEntry(
         `${JSON.stringify(missing)}. Rebuild the package; the shipped entry shape does not ` +
         'match the declared metadata.',
       file,
+    );
+  }
+  const frozenMembers = [...row.phases, V1_ENTRY_SOURCE_MEMBER];
+  for (const name of members.keys()) {
+    if (!frozenMembers.includes(name)) {
+      entryShapeFailure(
+        identity,
+        file,
+        `entry "${row.entry}" exposes member ${JSON.stringify(name)}, which ABI v1 does not ` +
+          `freeze (expected exactly ${JSON.stringify(frozenMembers)}). Adding a phase member ` +
+          'requires a new ABI generation (ADR-0186 D-4), not an additive field.',
+      );
+    }
+  }
+  const callable = callableDeclarations(sourceFile);
+  for (const phase of row.phases) {
+    const target = members.get(phase)!.initializer;
+    // A property-access target is a reference this static witness cannot
+    // resolve; the frozen emitter uses bare identifiers, so only identifiers
+    // are resolved and any other non-reference initializer fails closed.
+    if (ts.isPropertyAccessExpression(target)) continue;
+    if (!ts.isIdentifier(target) || !callable.has(target.text)) {
+      entryShapeFailure(
+        identity,
+        file,
+        `entry "${row.entry}" phase "${phase}" is not a reference to a module-scope function ` +
+          `declaration or function-valued binding in module "${moduleSpecifier}".`,
+      );
+    }
+  }
+  const source = members.get(V1_ENTRY_SOURCE_MEMBER);
+  if (source === undefined) {
+    entryShapeFailure(
+      identity,
+      file,
+      `entry "${row.entry}" has no "${V1_ENTRY_SOURCE_MEMBER}" label; the frozen ABI v1 entry ` +
+        `carries exactly ${JSON.stringify(frozenMembers)}.`,
+    );
+  }
+  if (!ts.isStringLiteral(source.initializer) || source.initializer.text.length === 0) {
+    entryShapeFailure(
+      identity,
+      file,
+      `entry "${row.entry}" member "${V1_ENTRY_SOURCE_MEMBER}" is not a non-empty string ` +
+        'literal, so the shipped label cannot be read statically.',
     );
   }
 }

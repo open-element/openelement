@@ -18,14 +18,28 @@ import {
   witnessComponentEntry,
 } from '../../src/internal/compiler/semantic-ir/generated-element/component-package.ts';
 
-/** The emitted recipe entry shape (PR2 `recipe-module.ts:420-425`). */
-const LEAF_MODULE = `export const __oe_component_Leaf = Object.freeze({
+/**
+ * The emitted recipe entry shape (PR2 `recipe-module.ts:450-458`): an exported
+ * `const` bound to the frozen four-member entry. The phase functions are
+ * module-scope declarations, which the hardened witness resolves statically.
+ */
+const PHASE_DECLARATIONS = `function Leaf__mount() {}
+function __oe_recipeClaim_Leaf() {}
+export function Leaf__ssr() {}
+`;
+const FROZEN_ENTRY = `export const __oe_component_Leaf = Object.freeze({
   mount: Leaf__mount,
   claim: __oe_recipeClaim_Leaf,
   ssr: Leaf__ssr,
   source: "src/leaf.tsx#Leaf",
 });
 `;
+const LEAF_MODULE = `${PHASE_DECLARATIONS}${FROZEN_ENTRY}`;
+
+/** The canonical module with only its entry replaced (the declarations stay). */
+function withEntry(entry: string): string {
+  return `${PHASE_DECLARATIONS}${entry}`;
+}
 
 const MODULE = '@acme/leaf-kit/leaf';
 const PACKAGE = '@acme/leaf-kit';
@@ -124,11 +138,6 @@ describe('component-package validator: green control', () => {
         leafManifest({ futureField: { nested: true }, components: [leafRow({ future: 1 })] }),
       ),
     ).toHaveLength(1);
-  });
-
-  test('a plain object literal (no Object.freeze wrapper) is a witnessable entry', () => {
-    const plain = 'export const __oe_component_Leaf = { mount: a, claim: b, ssr: c };\n';
-    expect(() => validate(leafManifest(), { moduleText: plain })).not.toThrow();
   });
 });
 
@@ -245,6 +254,109 @@ describe('component-package validator: artifact witness', () => {
       phases: ['mount', 'claim', 'ssr'],
     } as const;
     expect(() => witnessComponentEntry(LEAF_MODULE, MODULE, row)).not.toThrow();
+  });
+});
+
+describe('component-package validator: frozen ABI entry witness', () => {
+  test('a plain object literal without Object.freeze is ENTRY_SHAPE', () => {
+    const entry = `export const __oe_component_Leaf = {
+  mount: Leaf__mount,
+  claim: __oe_recipeClaim_Leaf,
+  ssr: Leaf__ssr,
+  source: "src/leaf.tsx#Leaf",
+};
+`;
+    expect(rejection(leafManifest(), { moduleText: withEntry(entry) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('frozen entries with literal phase values are ENTRY_SHAPE (the auditor case)', () => {
+    const numbers = FROZEN_ENTRY.replace('mount: Leaf__mount', 'mount: 0')
+      .replace('claim: __oe_recipeClaim_Leaf', 'claim: 0')
+      .replace('ssr: Leaf__ssr', 'ssr: 0');
+    expect(rejection(leafManifest(), { moduleText: withEntry(numbers) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+    const strings = FROZEN_ENTRY.replace('mount: Leaf__mount', 'mount: "Leaf__mount"');
+    expect(rejection(leafManifest(), { moduleText: withEntry(strings) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('a phase identifier with no module-scope function declaration is ENTRY_SHAPE', () => {
+    const entry = FROZEN_ENTRY.replace('mount: Leaf__mount', 'mount: Leaf__unknown');
+    expect(rejection(leafManifest(), { moduleText: withEntry(entry) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('a phase target bound to a non-function value is ENTRY_SHAPE', () => {
+    const declarations = `const Leaf__mount = 0;\nfunction __oe_recipeClaim_Leaf() {}\nexport function Leaf__ssr() {}\n`;
+    expect(rejection(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('an extra setup member is ENTRY_SHAPE (the phase set is not additive)', () => {
+    const entry = FROZEN_ENTRY.replace('  source:', '  setup: Leaf__setup,\n  source:');
+    expect(rejection(leafManifest(), { moduleText: withEntry(entry) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('a duplicate phase member is ENTRY_SHAPE', () => {
+    const entry = FROZEN_ENTRY.replace(
+      '  mount: Leaf__mount,\n',
+      '  mount: Leaf__mount,\n  mount: Leaf__mount,\n',
+    );
+    expect(rejection(leafManifest(), { moduleText: withEntry(entry) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('an exported let entry binding is ENTRY_SHAPE (the frozen entry is a const)', () => {
+    const entry = FROZEN_ENTRY.replace('export const', 'export let');
+    expect(rejection(leafManifest(), { moduleText: withEntry(entry) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('Object.freeze of a non-literal reference stays ENTRY_MISSING', () => {
+    const entry = 'export const __oe_component_Leaf = Object.freeze(LeafEntry);\n';
+    expect(rejection(leafManifest(), { moduleText: withEntry(entry) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_MISSING,
+    );
+  });
+
+  test('a missing source label is ENTRY_SHAPE', () => {
+    const entry = FROZEN_ENTRY.replace('  source: "src/leaf.tsx#Leaf",\n', '');
+    expect(rejection(leafManifest(), { moduleText: withEntry(entry) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('a non-literal source label is ENTRY_SHAPE', () => {
+    const entry = FROZEN_ENTRY.replace('source: "src/leaf.tsx#Leaf"', 'source: LEAF_SOURCE');
+    expect(rejection(leafManifest(), { moduleText: withEntry(entry) })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('arrow and function-expression phase bindings are callable-looking and accepted', () => {
+    const declarations = `const Leaf__mount = () => {};
+const __oe_recipeClaim_Leaf = function () {};
+export function Leaf__ssr() {}
+`;
+    expect(() =>
+      validate(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` }),
+    ).not.toThrow();
+  });
+
+  test('a property-access phase target is accepted as an unresolvable static reference', () => {
+    const declarations = `const phases = { mount() {} };\n${PHASE_DECLARATIONS}`;
+    const entry = FROZEN_ENTRY.replace('mount: Leaf__mount', 'mount: phases.mount');
+    expect(() => validate(leafManifest(), { moduleText: `${declarations}${entry}` })).not.toThrow();
   });
 });
 

@@ -13,7 +13,7 @@
 
 **2. PR2 qualified the lane but froze nothing.** ADR-0185 shipped the in-build recipe lane: a host-marked module compiles to a content-only leaf plus one frozen compiler-private entry per admitted named function-component export, and a parent island imports that entry and calls the same mount/claim/SSR phases (ADR-0185 D-2/D-4). Its D-7 says explicitly that the emitted entry is a compiler-private inter-module contract, that no `COMPILED_MODULE_ABI_VERSION` is frozen, that no metadata/version range is declared, and that PR3 "may revise, rename or replace this internal entry behind its version metadata" (ADR-0185:34).
 
-**3. What ships today is smaller than the decision prose.** The shipped entry is `Object.freeze({ mount, claim, ssr, source })` with unconditional phases; there is no `setup`, `classCandidates` or `styles` member, no version field and no version constant anywhere in generated modules (PR2 reports `b2-report.md:9`, `:55`; the compiler fails closed unless all three phase functions exist, `recipe-module.ts:399-417`). Style and class facts are returned out of band at compile time only, and the existing compiled-artifact readers are keyed on the retired `__partProgram` marker a recipe module never emits — a shipped recipe module therefore carries no recoverable style/class facts today (`compiled-artifact-style-requests.ts:38-52`).
+**3. What ships today is smaller than the decision prose.** The shipped entry is `Object.freeze({ mount, claim, ssr, source })` with unconditional phases; there is no `setup`, `classCandidates` or `styles` member, no version field and no version constant anywhere in generated modules (PR2 reports `b2-report.md:9`, `:55`; the compiler fails closed unless all three phase functions exist, `recipe-module.ts:433-448`). Style and class facts are returned out of band at compile time only, and the existing compiled-artifact readers are keyed on the retired `__partProgram` marker a recipe module never emits — a shipped recipe module therefore carries no recoverable style/class facts today (`compiled-artifact-style-requests.ts:38-52`).
 
 **4. A package channel exists but cannot carry components.** Packages already ship a compiled `./manifest` module that the consumer build loads with anchored, compiled-JS rules, and the existing manifest type records CE declarations only (`island-scanner.ts:1616-1722`, `:1739-1803`; `packages/protocol/src/manifest.ts:129-138`). A recipe-only package is classified invalid because the loader requires `declarations` (`island-scanner.ts:1661-1668`).
 
@@ -66,6 +66,36 @@ Also green before acceptance (unchanged by C6): the freeze pin test (6 tests; in
 What this acceptance records as landed: `packages/protocol/src/manifest.ts` (schema types + `COMPONENT_MANIFEST_SCHEMA_VERSION`/`COMPONENT_ABI_VERSION`), the compiler validator/artifact witness (`.../component-package.ts`) and its additive facade export, the router host/duplicate-copy code families and guards, the fixture package + fresh consumer app + harness (`tests/fixtures/abi-package/`), this record, and the C5 freeze pin test + release-gate member.
 
 What is deliberately not landed: a supported in-tree packaging/publishing pipeline (staging is fixture-local, `tests/fixtures/abi-package/build-fixture.ts`; a package build must copy the compiler's returned `entryName`/`classCandidates` verbatim), stock router auto-discovery of package components (the consumer host adapter supplies the facts; only the duplicate-runtime guard is mounted in the production client build), any range/multi-generation support, and any registry/signing/provenance mechanism.
+
+## Delivered surface (2026-11-29, PR #1832)
+
+The decision and gate text above is the accepted build-time contract; this section is the exact
+delivery split, so contract and delivery are not read as one. It restates the "deliberately not
+landed" list above as an explicit three-way split.
+
+- **Implemented.** The frozen build-time package-boundary contract stated above: the
+  `componentManifest` schema types and `COMPONENT_MANIFEST_SCHEMA_VERSION`/`COMPONENT_ABI_VERSION`
+  in `@openelement/protocol`, the compiler-side validator/artifact witness
+  (`packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts`)
+  with its coded mismatch diagnostics and additive facade export, the router host error families
+  and the duplicate-runtime guard, the `@acme/leaf-kit` fixture package with a fresh consumer app
+  and the `run-consumer.ts` harness under `tests/fixtures/abi-package/`, and the
+  `component-abi:check` task (validator suite plus freeze pin) wired into `gate:release`. The
+  evidence is the fixture-only, Chromium-only C6 record above.
+- **Accepted, not delivered.** Stock router auto-discovery of package components: a consumer
+  supplies the component-module facts through its own host adapter (as the fixture app does), and
+  only the duplicate-runtime guard is mounted in the production client build. A supported in-tree
+  package build/publish toolchain: staging is fixture-local
+  (`tests/fixtures/abi-package/build-fixture.ts`), and a package build must copy the compiler's
+  returned `entryName`/`classCandidates` verbatim. A publication/version-compatibility policy: no
+  registry, signing, provenance, npm-publish or package-semver policy is delivered — the delivered
+  compatibility policy is the exact `schemaVersion`/`abiVersion`/`runtime.version` pin plus a
+  repack per element release. Range/multi-generation support is likewise not delivered, and
+  automatic multi-root class-candidate attribution is not promised.
+- **Rejected or deferred.** The alternatives rejected above (a semver range first, a runtime ABI
+  check in shipped bytes, styles/class facts in the entry, relying on the bundler's missing-export
+  error, library-TSX recompilation or a runtime registry); a measured successor record may add an
+  optional range later (D-6).
 
 ## Consequences
 
