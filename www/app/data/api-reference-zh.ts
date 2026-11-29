@@ -440,4 +440,11 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/ui/src/open-input.tsx#default', '可与表单关联的文本输入组件，提供标签、错误插槽和原生有效性检查。'],
   ['packages/ui/src/open-input.tsx#OpenInput', '可与表单关联的文本输入组件，提供标签、错误插槽和原生有效性检查。'],
   ['packages/ui/src/open-theme-toggle.tsx#openElement', '生成主题开关元素使用的配置，声明代理焦点的 Shadow Root、样式表和 theme 属性。'],
+  ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-modules.ts#analyzeGeneratedComponentModule", "读取一个 JSX 模块，报告它导出的函数组件以及它以标签形式渲染的导入组件；宿主据此判断哪些模块成为配方模块。"],
+  ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/compile.ts#compileGeneratedElementCrossModuleIfAdmitted", "编译会渲染导入组件的岛组件，通过宿主提供的组件模块解析器解析每个导入标签。"],
+  ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/recipe-module.ts#compileGeneratedRecipeModuleIfAdmitted", "把被标记的模块编译成只含内容的配方模块：每个被允许的命名组件导出对应一个冻结的挂载、接管与服务端渲染函数入口。"],
+  ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-modules.ts#GeneratedComponentImportRef", "模块渲染的一个导入组件：作者写的模块说明、导入名、本地名以及它解析到的导出。"],
+  ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts#GeneratedComponentModuleResolver", "宿主查找函数：按作者写的模块说明与导入方模块 id 找到导入目标对应的已编译组件模块。"],
+  ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts#GeneratedRecipeModuleAdmission", "宿主对一个配方模块的准入信息：它包含的组件、消费它的根类型以及导入环事实。"],
+  ["packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts#GeneratedRecipeRootKind", "消费该岛的根类型；它决定配方模块的类名候选注册到哪个样式表作用域。"],
 ]);

@@ -1,10 +1,14 @@
 /**
  * @openelement/element — open:compiled-element v1 plugin (#1160).
  *
- * Vite integration boundary for the generated Native Custom Element and
- * server function component lanes. Both are ADMISSION bridges with their own
- * predicate, so this transform asks each lane in turn and a module no lane
- * owns passes through untouched.
+ * Vite integration boundary for the generated Native Custom Element, generated
+ * component-recipe and server function component lanes. All are ADMISSION
+ * bridges with their own predicate, so this transform asks each lane in turn
+ * and a module no lane owns passes through untouched. The recipe lane is asked
+ * before the server function lane (a marked component-recipe module is content
+ * an island imports, never a page), and the generated island and recipe roles
+ * are exclusive: one module marked in both fails closed with the coded role
+ * conflict.
  *
  * Packed generated modules supply class candidates recorded at pack time.
  * The Router registers generated styles through the island declaration.
@@ -19,8 +23,13 @@ import {
   prepareServerComponentImports,
   type ResolvedServerComponentSource,
 } from './semantic-core/server-component.ts';
-import { compileGeneratedElementIfAdmitted } from './semantic-ir/generated-element/compile.ts';
-import type { GeneratedElementSite } from './semantic-ir/generated-element/contract.ts';
+import { compileGeneratedElementCrossModuleIfAdmitted } from './semantic-ir/generated-element/compile.ts';
+import { compileGeneratedRecipeModuleIfAdmitted } from './semantic-ir/generated-element/recipe-module.ts';
+import type {
+  GeneratedComponentModuleResolver,
+  GeneratedElementSite,
+  GeneratedRecipeModuleAdmission,
+} from './semantic-ir/generated-element/contract.ts';
 import {
   diagnosticPluginError,
   recordCompilerDiagnostics,
@@ -148,6 +157,41 @@ export interface CompiledElementPluginOptions {
    * closed on a props parameter or a required host binding.
    */
   generatedElementSite?: (moduleId: string) => GeneratedElementSite | null;
+  /**
+   * Host fact marking one module as a component-recipe module (ADR-0185 D-2):
+   * answer the module's recipe admission (`{ components }`, or `{}` for every
+   * exported named function component), and null for every other module.
+   *
+   * A marked module is compiled by the RECIPE lane, before the server function
+   * lane: it is content an island imports, never a page. The emitted module is
+   * the content-only leaf plus one frozen compiler-private `__oe_component_<Name>`
+   * entry per admitted export — no shell import, no descriptor, no default export
+   * and no `customElements.define`; exactly one module (the island root) owns the
+   * element class. Omitting the option keeps the lane inert (the pre-slice paths
+   * are byte-identical), and a module marked in BOTH composition roles (this fact
+   * and {@link generatedElementSite}) fails closed with
+   * `OEIR_GENERATED_ELEMENT_MODULE_ROLE_CONFLICT`.
+   *
+   * The host owns the set: the compiler never reads the filesystem and never
+   * guesses that a JSX module is a recipe module — only modules this build
+   * compiles are composable.
+   */
+  generatedRecipeModule?: (moduleId: string) => GeneratedRecipeModuleAdmission | null;
+  /**
+   * Host capability resolving an island's imported JSX tag to the recipe module
+   * this build compiled for it (ADR-0185 D-1), mirroring
+   * {@link resolveServerComponentModule}: given the authored specifier and the
+   * importing module's stable id, answer the resolved module's stable id plus the
+   * named function-component exports its recipe lane admitted, or null.
+   *
+   * Omitting it (or answering null) keeps an imported tag on the pre-slice
+   * refusal path (`OEIR_LEAF_UNKNOWN_COMPONENT`), exactly as before; with it, a
+   * resolved reference emits ONE static import of the child entry from the
+   * authored specifier. The host must keep this answer consistent with
+   * {@link generatedRecipeModule}: a resolver that names an unmarked module emits
+   * an import the child lane never produces.
+   */
+  generatedComponentModule?: GeneratedComponentModuleResolver;
 }
 
 /**
@@ -173,13 +217,15 @@ export function registerStyleEdges(
 /**
  * The `open:compiled-element` Vite plugin: runs at `enforce: 'pre'` so the
  * compiler sees authored TSX before Vite's own TS/JSX lowering, compiles every
- * module one of the two admission lanes owns, and leaves all other modules
+ * module one of the admission lanes owns, and leaves all other modules
  * untouched. `workspaceRoot` anchors generated source-map ids for linked
  * workspace packages.
  *
- * The generated-element site option is a host capability (M09-1b): hosts that
- * resolve islands before the compiler transform supply the tag fact; hosts
- * that do not (a plain standalone build) omit it and the lane stays inert.
+ * Every lane's admission is a host capability: hosts that resolve islands
+ * before the compiler transform supply the generated-element site fact
+ * (M09-1b); hosts that know this build's component-recipe modules supply the
+ * recipe fact and the importing resolver (ADR-0185); hosts that do neither (a
+ * plain standalone build) omit them and those lanes stay inert.
  */
 export function compiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {
   return createCompiledElementPlugin(options);
@@ -201,19 +247,42 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
     async transform(code, id) {
       try {
         const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
-        // The generated Native Custom Element lane (M09-1) runs first: a
-        // module it admits is a generated component, never a server component.
-        // A host without a site fact (a standalone build) keeps this lane
-        // inert; the router passes its island closure (M09-1b).
+        // The generated Native Custom Element site fact (M09-1b): a module the
+        // host resolved as an island is a generated component, never a recipe
+        // module (roles are exclusive) and never a server component. A host
+        // without the fact (a standalone build) keeps the lane inert.
+        const site =
+          options.generatedElementSite === undefined
+            ? null
+            : options.generatedElementSite(moduleId);
+        // ADR-0185 D-2: the RECIPE module lane is admitted BEFORE the server
+        // function lane. A host-marked component-recipe module is content an
+        // island imports, never a page. It is asked before the island lane too,
+        // so a module the host marked in BOTH roles fails closed with the coded
+        // role conflict instead of silently shipping as an island.
+        const recipeModule =
+          options.generatedRecipeModule === undefined
+            ? null
+            : options.generatedRecipeModule(moduleId);
+        const recipe =
+          recipeModule === null
+            ? null
+            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, { recipeModule, site });
+        // The generated island lane (M09-1) runs on the host's site fact. The
+        // cross-module entry is the same compile plus the host resolver that
+        // turns an imported JSX tag into a static import of the child entry; a
+        // host that supplies no resolver passes null and the lane keeps the
+        // pre-cross-module bytes exactly.
         const generated =
-          options.generatedElementSite !== undefined
-            ? compileGeneratedElementIfAdmitted(code, moduleId, {
-                site: options.generatedElementSite(moduleId),
+          recipe === null && site !== null
+            ? compileGeneratedElementCrossModuleIfAdmitted(code, moduleId, {
+                site,
+                componentModules: options.generatedComponentModule ?? null,
               })
             : null;
         const resolveServerModule = options.resolveServerComponentModule;
         const resolveModule =
-          generated === null && resolveServerModule !== undefined
+          generated === null && recipe === null && resolveServerModule !== undefined
             ? await prepareServerComponentImports(
                 code,
                 moduleId,
@@ -224,8 +293,8 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
               )
             : undefined;
         // The server function component lane (alpha15) answers for what the
-        // generated lane declined: an exported JSX-returning function the
-        // compiler lowers into __h/__t/__ssr constructors. The class
+        // generated and recipe lanes declined: an exported JSX-returning function
+        // the compiler lowers into __h/__t/__ssr constructors. The class
         // candidates a function module proves are LIGHT-root facts (no
         // element class, no shadow root). Style edges are honestly
         // SKIPPED: a function page owns no element to hang the DSD
@@ -233,7 +302,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // orphan CSS asset (the demand-shape discipline the style pipeline
         // documents).
         const serverCompiled =
-          generated === null
+          generated === null && recipe === null
             ? compileServerComponentIfAdmitted(code, moduleId, {
                 ...(resolveModule === undefined ? {} : { resolveModule }),
                 ...(options.compiledTags === undefined
@@ -266,13 +335,23 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
             // registered "none" because the frontend carried no collector — that
             // is why a migrated shadow island painted unstyled.
             options.candidates.register(id, generated.classCandidates, {
-              // The transform's site fact is optional (a host may not ask), and
-              // "no fact" means the lane kept its pre-P-1 light assumption.
-              shadow:
-                options.generatedElementSite === undefined
-                  ? false
-                  : generatedSiteRootIsShadow(options.generatedElementSite(moduleId)),
+              // The site fact is optional (a host may not ask), and "no fact"
+              // means the lane kept its pre-P-1 light assumption.
+              shadow: generatedSiteRootIsShadow(site),
             });
+          } else if (recipe !== null) {
+            // ADR-0185 D-5: a recipe module has NO root of its own — its static
+            // class tokens belong to the sheet scope of each importing root
+            // kind, and one module may be imported by shadow- and light-root
+            // islands alike. The host's graph scan states the consumer kinds
+            // (`consumers`), so the tokens are registered once per kind with
+            // identity dedupe instead of a guessed scope (B4 closes the B2c
+            // `[]` placeholder).
+            options.candidates.registerRootKinds(
+              id,
+              recipe.classCandidates,
+              recipeModule?.consumers ?? [],
+            );
           } else {
             // An already-compiled artifact (a shipped package module): its
             // candidates were proven at pack time and travel in the module
@@ -290,6 +369,13 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // M09-1b adds to the packed manifest.
         if (generated !== null) {
           return { code: generated.code, map: generated.map };
+        }
+        // The recipe module is the content-only leaf plus its frozen entries:
+        // it ships as a plain module a parent island imports, so the transform
+        // is the same `{ code, map }` shape. No type-check lane yet (B4 owns the
+        // emitted graph check); a recipe module carries no element tail to strip.
+        if (recipe !== null) {
+          return { code: recipe.code, map: recipe.map };
         }
         if (serverCompiled !== null) {
           if (options.typeCheckEmitted) {

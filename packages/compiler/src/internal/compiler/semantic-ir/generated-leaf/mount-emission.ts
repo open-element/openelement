@@ -38,6 +38,9 @@ import {
   ATTRIBUTE_PATTERN,
   ADMITTED_ATTRIBUTE_CHANNELS,
   componentPropAdmitted,
+  emitComponentRefProps,
+  externalComponentOf,
+  registerExternalComponentUse,
   MOUNT_SUFFIX,
   MOUNT_SCOPE,
   TAG_PATTERN,
@@ -852,6 +855,83 @@ function attributeAdmitted(
 }
 
 /**
+ * B2 / ADR-0185 D-2/D-4 — one CROSS-MODULE function-component reference.
+ *
+ * The parent imports the child recipe module's frozen entry and calls the SAME
+ * mount phase a module-local reference calls, with the same ownership mapping:
+ * a fresh child scope parented on the current one, the parent-provided bindings
+ * plus the defining-scope dependency list on the host record, the range cleanup
+ * registered before the nodes are appended, and `dispose(true)` on a throwing
+ * child before the original error escapes. Nothing is retained here: the child's
+ * resources are its own module's business and the B2 slice admits only the
+ * static leaf grammar.
+ *
+ * The identity (resolved module id + export name) is the host resolver's fact;
+ * this emitter only records the use, so the module header emits one import row.
+ */
+function emitExternalComponentRef(
+  state: EmitState,
+  node: FunctionModelComponentRef,
+  sink: SinkEntry[],
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+): void {
+  const span: IrSpan = node.span;
+  const external = externalComponentOf(state.component, node.name);
+  if (external === undefined) {
+    diag(
+      state,
+      'OEIR_LEAF_UNKNOWN_COMPONENT',
+      `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
+      span,
+    );
+    return;
+  }
+  if (node.childrenRecipeId !== null) {
+    diag(
+      state,
+      'OEIR_LEAF_UNSUPPORTED_CHILDREN',
+      `children on cross-module component '<${node.name}>' are outside the B2 slice: the children recipe's renderer channel across modules is PR3 ABI work`,
+      span,
+    );
+    return;
+  }
+  if (state.recipeDepth > 0) {
+    diag(
+      state,
+      'OEIR_LEAF_UNSUPPORTED_COMPONENT',
+      `cross-module component '<${node.name}>' inside a reusable JSX value body is outside the B2 slice`,
+      span,
+    );
+    return;
+  }
+  const props = emitComponentRefProps(state, node, records, state.hostVar);
+  if (props === null) return;
+  registerExternalComponentUse(state.component, external);
+  const id = state.counter.value++;
+  const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
+  const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
+  const nodesVar = `${INTERNAL_PREFIX}childNodes${id}`;
+  push(
+    state,
+    `const ${hostVar} = { bindings: ${state.hostVar}.bindings, propDeps: ${props.depList} };`,
+    span,
+  );
+  push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
+  push(state, `let ${nodesVar};`);
+  push(state, 'try {');
+  state.indent += 1;
+  push(
+    state,
+    `${nodesVar} = ${external.alias}.mount(${scopeVar}, ${props.propsExpr}, ${hostVar});`,
+    span,
+  );
+  state.indent -= 1;
+  push(state, `} catch (error) { ${scopeVar}.dispose(true); throw error; }`);
+  push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  sink.push({ kind: 'spread', name: nodesVar });
+}
+
+/**
  * Emit one module-local component-reference instance (M06b1a-1).
  *
  * The child body is the module-level `<Child>__mount`, so one component body is
@@ -882,12 +962,11 @@ function emitComponentRef(
   }
   const target = state.componentByName.get(node.name);
   if (target === undefined) {
-    diag(
-      state,
-      'OEIR_LEAF_UNKNOWN_COMPONENT',
-      `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
-      span,
-    );
+    // A tag that resolves to a static import of a host-resolved recipe module is
+    // a CROSS-MODULE reference (B2); every other unresolved tag keeps the
+    // pre-existing refusal (a dynamic alias, a namespace member, an unmarked
+    // module).
+    emitExternalComponentRef(state, node, sink, records);
     return;
   }
   if (target.propsParam === null) {

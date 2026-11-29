@@ -70,11 +70,16 @@ import {
   generateCustomElementsPolyfill,
   generateSsrPolyfillBanner,
 } from '../vite/internal/ssg/index.ts';
-import { clearStyleRequests, compiledElementPlugin } from '@openelement/compiler';
+import { clearStyleRequests, compiledElementPlugin, stableModuleId } from '@openelement/compiler';
 import {
   collectPackageIslandModuleSites,
   createGeneratedElementSiteResolver,
 } from '../vite/generated-element-site.ts';
+import {
+  createRecipeModuleGraphHost,
+  recipeModuleGraphPlugin,
+  type RecipeModuleIslandSeed,
+} from '../vite/internal/recipe-module-graph.ts';
 import { serverStyleAssetPlugin } from '../vite/internal/style-assets.ts';
 import {
   resolveViteServerComponentSource,
@@ -638,6 +643,42 @@ async function buildSSG(
       );
     }
 
+    // ADR-0185 D-1/D-2/D-5 (PR2 B4): the SSR half of the cross-module recipe
+    // graph. The SSR entry imports the island modules, and an island's emitted
+    // module statically imports its child recipe modules — so this build must
+    // compile them through the recipe lane and resolve the parent's tags through
+    // the same authoritative facts the client half derived. The scan plugin's
+    // `buildStart` runs before the first transform, exactly as in the client
+    // build; the site resolver is built once and shared by both facts.
+    const recipeModuleGraph = createRecipeModuleGraphHost();
+    const recipeModuleWorkspaceRoot = findBuildWorkspaceRootOrUndefined(root);
+    const generatedElementSite = createGeneratedElementSiteResolver(
+      islandsDir,
+      // Admission facts for the SSR compile come from the manifest set, not
+      // from the client build's delivery narrowing: the generated entry pairs
+      // an SSR-admitted package host producer regardless of whether a page uses
+      // the tag, so every package module it may import must be admitted here or
+      // the import cannot resolve.
+      collectPackageIslandModuleSites(buildPackageIslandDecls(ctx.phase1.packageManifests ?? []), {
+        root,
+        workspaceRoot: recipeModuleWorkspaceRoot,
+      }),
+      // The same declared-tag provider the client and dev hosts pass (alpha16
+      // tag-source slice): the SSR half must lower the very modules the client
+      // half compiled, so the source order is shared.
+      ctx.phase1.declaredElementTags,
+      // An .mdx route's tag derives from its route-relative path.
+      routesDir,
+    );
+    const recipeIslandSeeds = (): readonly RecipeModuleIslandSeed[] =>
+      ssgIslandTagNames.map((tagName, index) => {
+        const file = resolve(root, islandsDir, ssgIslandFiles[index] ?? `${tagName}.ts`);
+        const site = generatedElementSite(stableModuleId(file, root, recipeModuleWorkspaceRoot));
+        // Same root-kind rule the generated lane's class-candidate
+        // registration uses: only an open shadow root reads the component sheet.
+        return { file, rootKind: site?.root === 'shadow' ? 'shadow' : 'light' };
+      });
+
     await viteBuild({
       configFile: false,
       root,
@@ -716,6 +757,18 @@ async function buildSSG(
         // emits the compiled page module source, so it must run BEFORE the
         // compiler (both are enforce:'pre'; array order decides).
         mdxPlugin({ routesDir }),
+        // ADR-0185 D-1/D-2: the same authoritative recipe graph the client build
+        // derives, scanned from the SSR build's own island entries and resolver.
+        // Mounted before the compiler so its `buildStart` facts are complete
+        // before the first transform.
+        recipeModuleGraphPlugin({
+          root,
+          ...(recipeModuleWorkspaceRoot === undefined
+            ? {}
+            : { workspaceRoot: recipeModuleWorkspaceRoot }),
+          host: recipeModuleGraph,
+          islandSeeds: recipeIslandSeeds,
+        }),
         // Keep SSR lowering identical to the outer Vite and client builds;
         // this inline build has its own plugin list. The compiled modules
         // here register the same `.css` style edges the client build
@@ -739,28 +792,16 @@ async function buildSSG(
           compiledTags: ssrRenderableTags,
           // The generated Native Custom Element site (M09-1b): the SSR build
           // must lower an admitted island's function default export to the
-          // same generated class the client build emits.
-          generatedElementSite: createGeneratedElementSiteResolver(
-            islandsDir,
-            // Admission facts for the SSR compile come from the manifest set,
-            // not from the client build's delivery narrowing: the generated
-            // entry pairs an SSR-admitted package host producer regardless of
-            // whether a page uses the tag, so every package module it may
-            // import must be admitted here or the import cannot resolve.
-            collectPackageIslandModuleSites(
-              buildPackageIslandDecls(ctx.phase1.packageManifests ?? []),
-              {
-                root,
-                workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
-              },
-            ),
-            // The same declared-tag provider the client and dev hosts pass
-            // (alpha16 tag-source slice): the SSR half must lower the very
-            // modules the client half compiled, so the source order is shared.
-            ctx.phase1.declaredElementTags,
-            // An .mdx route's tag derives from its route-relative path.
-            routesDir,
-          ),
+          // same generated class the client build emits. The SAME closure feeds
+          // the recipe graph scan's root-kind facts.
+          generatedElementSite,
+          // ADR-0185 D-1/D-2 (PR2 B4): the recipe set + parent-side resolver
+          // derived from the buildStart scan above; with no islands both stay
+          // empty and the lanes keep their pre-slice refusals.
+          generatedRecipeModule: (moduleId) =>
+            recipeModuleGraph.current?.modules.get(moduleId) ?? null,
+          generatedComponentModule: (specifier, importer) =>
+            recipeModuleGraph.current?.resolve(specifier, importer) ?? null,
         }),
         // serves the server half of the style edge protocol — the
         // sheet adapter embeds the authored .css file's bytes, the same bytes

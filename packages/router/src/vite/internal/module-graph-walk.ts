@@ -154,6 +154,18 @@ export interface ModuleGraphFacts {
     readonly importer: string;
     readonly specifier: string;
   }>;
+  /**
+   * Per-importer specifier → RESOLVED module id pairs, in resolution order and
+   * deduplicated by (specifier, id). `edges` deliberately keeps only identities;
+   * a consumer that must answer "which module does THIS authored specifier
+   * resolve to" (the cross-module recipe resolver, ADR-0185 D-1) needs the
+   * specifier binding, and re-resolving outside the walk would be a second
+   * resolution source. Empty when the walk recorded no graph facts.
+   */
+  readonly resolvedEdges: ReadonlyMap<
+    string,
+    ReadonlyArray<{ readonly specifier: string; readonly id: string }>
+  >;
 }
 
 const SOURCE_FILE_RE = /\.(ts|tsx|js|jsx|mts|mjs|cts|cjs)$/;
@@ -184,6 +196,10 @@ export async function walkModuleGraph(
   const queue: string[] = [];
   const edges = options.recordGraph === true ? new Map<string, string[]>() : undefined;
   const referencedTags = options.recordGraph === true ? new Map<string, string[]>() : undefined;
+  const resolvedEdges =
+    options.recordGraph === true
+      ? new Map<string, Array<{ specifier: string; id: string }>>()
+      : undefined;
   const unresolvedEdges =
     options.recordGraph === true
       ? ([] as Array<{ importer: string; specifier: string }>)
@@ -252,6 +268,8 @@ export async function walkModuleGraph(
       referencedTags.set(file, [...analysis.referencedTags]);
     }
     const edgeTargets: string[] | undefined = edges === undefined ? undefined : [];
+    const specifierTargets: Array<{ specifier: string; id: string }> | undefined =
+      resolvedEdges === undefined ? undefined : [];
     for (const specifier of analysis.specifiers) {
       let resolved: { id: string; external?: boolean | 'absolute' | 'relative' } | null;
       try {
@@ -282,11 +300,27 @@ export async function walkModuleGraph(
         continue;
       }
       edgeTargets?.push(id);
+      specifierTargets?.push({ specifier, id });
       enqueue(id);
     }
     if (edges !== undefined && edgeTargets !== undefined) {
       // Deduplicate the edge list without changing resolution order.
       edges.set(file, [...new Set(edgeTargets)]);
+    }
+    if (resolvedEdges !== undefined && specifierTargets !== undefined) {
+      // Deduplicate by (specifier, id) without changing resolution order: two
+      // spellings of one target stay two pairs (a resolver keyed by the authored
+      // specifier must answer both), while a repeated specifier collapses.
+      const seen = new Set<string>();
+      resolvedEdges.set(
+        file,
+        specifierTargets.filter((pair) => {
+          const key = `${pair.specifier}\u0000${pair.id}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }),
+      );
     }
   }
 
@@ -298,6 +332,7 @@ export async function walkModuleGraph(
             edges: edges!,
             referencedTags: referencedTags!,
             unresolvedEdges: unresolvedEdges!,
+            resolvedEdges: resolvedEdges!,
           },
         }
       : {}),

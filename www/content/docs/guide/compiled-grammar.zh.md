@@ -19,7 +19,7 @@ section: 'Core'
 | 模块作用域只有 import、sidecar 和组件 | import、`export const openElement`、默认导出 | 组件正文会读取的模块局部 `const` 或 `function`（`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`） |
 | setup 声明状态，只有一个 return | `signal(...)`、`computed(...)`、`const` 绑定、箭头辅助函数、内置调用、最终唯一一个 `return` | 嵌套的 `function` 声明、`if` 语句或第二个 `return`（`OEC9041`） |
 | 正文返回一个 JSX 元素 | 恰好一个被返回的 JSX 元素 | 字符串或其它非 JSX 返回值（`OEC9040`） |
-| JSX 按标签组合 | 内置标签、自定义元素宿主、同一模块内声明的组件 | 从其它模块导入的组件（`OEIR_LEAF_UNKNOWN_COMPONENT`） |
+| JSX 按标签组合 | 内置标签、自定义元素宿主、同一模块内声明的组件，以及从本次构建编译为组件配方模块的模块里**具名**导入的函数组件（ADR-0185） | 通过默认/命名空间/动态导入的组件、来自本次构建未编译模块的组件，或子模块未承认的导出（`OEIR_LEAF_UNKNOWN_COMPONENT`、`OEIR_GENERATED_ELEMENT_COMPONENT_*`） |
 | 属性是 JSX 表达式 | 字面量值，以及动态的 `attribute` / `boolean` / `property` / `event` / `ref` 通道 | 展开（`OEC9042`）；动态的 `class` 或 `style` 通道（`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`） |
 | 分支是 JSX 或 null | `{cond ? <b/> : <i/>}` 与 `{cond ? <b/> : null}` | 文本分支、嵌套三元（`OEC9042`） |
 | `innerHTML` 不在本范式内 | 什么都不承认——见下文 | 任何 `innerHTML` sink（`OEC9044`） |
@@ -247,7 +247,9 @@ export default function MyProfile() { return 'hello'; }
 
 ## JSX 按标签组合
 
-标记里写的是 HTML 标签、自定义元素宿主和同模块组件。自定义元素宿主按它注册的标签查找，所以宿主模块要导入子组件的模块来完成注册；同一文件里声明的兄弟组件按标识符被承认。但从*另一个*模块导入的组件不被承认：跨模块的组件组合不在这一片之内。
+标记里写的是 HTML 标签、自定义元素宿主和同模块组件。自定义元素宿主按它注册的标签查找，所以宿主模块要导入子组件的模块来完成注册；同一文件里声明的兄弟组件按标识符被承认。
+
+从*另一个*模块导入的组件走跨模块函数组件这一片（ADR-0185）：导入必须是静态的**具名**导入，指向一个具名函数组件的导出，并且该子模块必须是本次构建编译的组件配方模块。子模块随后导出冻结的 mount/claim/SSR 条目，且没有元素类——自定义元素的唯一所有者仍然是岛模块。子组件本身留在静态叶子语法内：具名 props 形参、原语文本与属性槽；没有自己的 `signal`/`computed`/`local`/`ref`/`context` 资源、条件、列表、生命周期内置调用或 `props.children` 投射。默认/命名空间/动态导入、未解析的模块、未被承认的导出、跨模块引用上的 JSX children，以及一个模块被承认为两种角色，都会在创作位置以编码诊断失败关闭。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -271,10 +273,20 @@ export default function MyDashboard(props: { label: string }) {
 ```
 
 ```text
-// 拒绝：把从另一个模块导入的组件当作标签 ——
-// OEIR_LEAF_UNKNOWN_COMPONENT（在这里声明它，或以 <my-child-card> 承载它）
+// child-card.tsx —— 子模块：一个**具名**函数组件导出，没有元素类。
+// 编译器为它发出冻结的配方条目。
+export function ChildCard(props) { return <p class="card">{props.label}</p>; }
+
+// 承认：对该导出的具名导入。岛模块发出**一条**静态 import，并调用条目的
+// mount/claim/SSR 阶段函数。
 import { ChildCard } from './child-card.tsx';
-export default function MyDashboard() { return <div><ChildCard /></div>; }
+export default function MyDashboard() { return <div><ChildCard label="x" /></div>; }
+
+// 拒绝：没有跨模块身份的导入形态 ——
+// OEIR_GENERATED_ELEMENT_COMPONENT_IMPORT_FORM（这里示出默认导入；默认槽是模块的角色槽）、
+// …_MODULE_UNRESOLVED（本次构建未编译该模块）、…_EXPORT_REFUSED（子模块未承认该名字）。
+import ChildCard from './child-card.tsx';
+export default function MyDashboard() { return <div><ChildCard label="x" /></div>; }
 ```
 
 ## `innerHTML` 不在本范式内

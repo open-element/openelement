@@ -11,6 +11,7 @@ import type { Plugin } from 'vite';
 import type { OpenElementPackageManifest, RouteEntry } from './framework.ts';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import { createLogger, formatError, OpenElementError } from '@openelement/element';
+import { stableModuleId } from '@openelement/compiler';
 import { join, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR, DEFAULT_ROUTES_DIR } from './internal/paths.ts';
 import {
@@ -47,7 +48,9 @@ import {
 import { devAuthoredIslandStyleUrls } from './internal/style-assets.ts';
 import { resolveIslandDeliveryTags } from './internal/ssg/delivery.ts';
 import type { OpenPluginState } from './plugin-config.ts';
+import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
+import { scanRecipeModuleGraph } from './internal/recipe-module-graph.ts';
 import { collectShadowClassCandidates } from './internal/collect-shadow-candidates.ts';
 import { serverComponentAdmissionTags } from './internal/server-component-host.ts';
 import { scanDeclaredElementTags } from './internal/ssg/declared-element-tags.ts';
@@ -429,6 +432,70 @@ async function scanDeclaredTagsInto(
   }
 }
 
+/**
+ * Derive this plugin instance's authoritative cross-module recipe graph
+ * (ADR-0185 D-1/D-2/D-5, PR2 B4).
+ *
+ * The DEV transform calls the compiler lane entries directly (`plugin-hmr.ts`),
+ * so it needs the same two host facts the inline build hosts pass to
+ * `compiledElementPlugin`: which modules are component-recipe modules (and which
+ * exports), and what an authored specifier resolves to. This scan is their one
+ * producer: it walks the island entries' static import graph through the
+ * captured bundler resolver, asks the compiler for the per-module component
+ * facts, and records the consumer root kinds the class-candidate channel needs.
+ *
+ * Runs after the declared-tag scan (the site closure's root-kind facts read the
+ * same declarations) and before any transform can ask the compiler. An island
+ * rescan re-runs it: adding/removing an island changes the entry set.
+ */
+export async function scanRecipeModuleGraphInto(state: OpenPluginState): Promise<void> {
+  const resolve = state.resolveModule;
+  const root = state.viteRoot ?? process.cwd();
+  if (resolve === undefined) {
+    // A scan path that never captured the bundler resolver keeps the pre-slice
+    // behavior: no recipe facts, so an imported JSX tag still refuses with the
+    // compiler's authored diagnostic instead of a guessed resolution.
+    state.recipeModuleGraph = null;
+    return;
+  }
+  const islandsDir = state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR;
+  const generatedElementSite = createStateGeneratedElementSiteResolver(state);
+  const islandSeeds = (state.ctx.phase1.islandFiles ?? []).map((file) => {
+    const absolute = join(root, islandsDir, file);
+    const site = generatedElementSite(stableModuleId(absolute, root, state.workspaceRoot));
+    // The same root-kind rule the generated lane's class-candidate registration
+    // uses: only an open shadow root reads the component sheet.
+    return {
+      file: absolute,
+      rootKind: site?.root === 'shadow' ? ('shadow' as const) : ('light' as const),
+    };
+  });
+  const scan = await scanRecipeModuleGraph({
+    root,
+    ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
+    resolve,
+    islandSeeds,
+  });
+  state.recipeModuleGraph = scan;
+  for (const note of scan.notes) {
+    const envelope = {
+      code: note.code,
+      severity: 'warning',
+      phase: 'build',
+      message: note.message,
+      ...(note.file !== undefined ? { file: note.file } : {}),
+    } as const;
+    recordBuildDiagnostic(envelope);
+    log.warn(formatDiagnosticLine(envelope));
+  }
+  if (scan.recipeModuleCount > 0) {
+    log.info(
+      `Cross-module recipe graph: ${scan.recipeModuleCount} recipe module(s) reached from ` +
+        `${scan.islandSeedCount} island(s)`,
+    );
+  }
+}
+
 /** Rescan the islands dir into ctx; returns the islands root for later reuse. */
 async function scanIslandsIntoCtx(state: OpenPluginState): Promise<string> {
   // The islands dir is a convention of the PROJECT root, and the project root is
@@ -534,6 +601,9 @@ export async function rescanIslands(state: OpenPluginState): Promise<void> {
   // page-local component the route graph now reaches) has to replace the stale
   // map, exactly as `islandMeta` is replaced.
   await scanDeclaredTagsInto(state, state.ctx.phase1.cachedRoutes || []);
+  // The island ENTRY set changed, so the cross-module recipe graph rooted at
+  // those entries is re-derived in the same pass (ADR-0185 D-1; B4).
+  await scanRecipeModuleGraphInto(state);
   await deriveDevRouteDocumentStyleLinks(state);
   syncEntryDescriptor(state, state.ctx.phase1.cachedRoutes || []);
 }
@@ -873,6 +943,12 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // after the island scan so its seeds include the island files, and
         // before any transform can ask the resolver for a site fact.
         await scanDeclaredTagsInto(state, routes);
+
+        // ADR-0185 D-1/D-2 (PR2 B4): the dev host's authoritative cross-module
+        // recipe graph. After the declared-tag scan (its root-kind facts read
+        // the same declarations) and before the first transform can ask the
+        // compiler for an imported component module.
+        await scanRecipeModuleGraphInto(state);
 
         // Auto admission derives the package set from the scanned graph, so
         // the admission scan runs on EVERY build now — the value may be an

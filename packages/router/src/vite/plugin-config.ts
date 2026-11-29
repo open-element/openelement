@@ -25,6 +25,7 @@ import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
 import { type ClassCandidateRegistry, createClassCandidateRegistry } from '@openelement/compiler';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
+import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
 import { hasInlineFrameworkOptions } from '../config.ts';
 import { normalizeViteAliases } from './alias-utils.ts';
 import { detectAppConfigFile, resolveAppConfig } from './app-config.ts';
@@ -181,6 +182,14 @@ export interface OpenPluginState {
    * imports, alias (defect B) — both on the first scan and on a dev rescan.
    */
   resolveModule?: ModuleWalkResolver;
+  /**
+   * The authoritative cross-module recipe graph for THIS plugin instance
+   * (ADR-0185 D-1/D-2/D-5, PR2 B4). Filled by the buildStart scan and refreshed
+   * by every island rescan (an island add/remove changes the island entry set);
+   * the dev transform reads it for both the recipe-module admission and the
+   * parent-side resolver. Null until the first scan.
+   */
+  recipeModuleGraph: RecipeModuleGraphScan | null;
   /**
    * The RESOLVED Vite config, captured in `configResolved`. The scan-time
    * package admission derivation runs AFTER this hook returned (in
@@ -379,6 +388,7 @@ export function createOpenPluginState(
     workspaceRoot,
     entryDescriptor: null,
     classCandidates: createClassCandidateRegistry(),
+    recipeModuleGraph: null,
   };
 }
 
