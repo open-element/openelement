@@ -7,7 +7,8 @@ update -> dispose in Chromium, including claim-then-update on the claimed
 projection and disconnect/reconnect retention (rows C3-16/C3-17), plus the C3
 mismatch matrix (each row on a
 mutated installed copy in a fresh process, green control first and nothing
-emitted on failure), the hardened frozen-entry shape rows C3-18…C3-21, and the
+emitted on failure), the hardened frozen-entry shape rows C3-18…C3-24, the
+loop-head compatible control C3-25 (25 C3 rows total), and the
 C4 TSX-21 row (all phases with runtime probe cleanup counts, engine honesty, C3
 negatives by reference).
 
@@ -57,3 +58,10 @@ injected `setup` member and an `export let` binding — and assert
 metadata-side entry rows C3-8/C3-9: the witness checks the frozen wrapper, the
 binding kind, the exact member set and the statically decidable phase targets,
 not only presence.
+
+The non-declaration write rows C3-22…C3-24 prepend a `for…of`/`for…in`
+assignment head to the installed module instead: those heads write their target
+on each iteration without being a binary assignment, so they could reassign a
+phase target or the `Object.freeze` wrapper. The C3-25 compatible control
+prepends a normal loop declaration and asserts the build stays green. The C3
+matrix is 25 rows (21 through C3-21, plus C3-22…C3-25).

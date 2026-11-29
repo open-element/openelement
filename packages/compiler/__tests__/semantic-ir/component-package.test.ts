@@ -424,6 +424,68 @@ export function Leaf__ssr() {}
     }
   });
 
+  test('a non-declaration for…of/for…in head that writes a phase target is ENTRY_SHAPE', () => {
+    // Closure F2: an assignment is not the only way to write a binding. The
+    // assignment form of a loop head (`for (target of …)` / `for (target in …)`)
+    // writes the target on every iteration, including through a destructuring
+    // pattern, so it can replace the phase function the frozen entry captured.
+    for (const mutation of [
+      'for (Leaf__mount of []) {}',
+      'for (Leaf__mount in {}) {}',
+      'for ([Leaf__mount] of []) {}',
+      'for ([, Leaf__mount] of []) {}',
+      'for ({ a: Leaf__mount } of []) {}',
+    ]) {
+      const declarations = `function Leaf__mount() {}\n${mutation}\nfunction __oe_recipeClaim_Leaf() {}\nexport function Leaf__ssr() {}\n`;
+      expect(
+        rejection(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` }),
+        mutation,
+      ).toBe(COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE);
+    }
+  });
+
+  test('a non-declaration loop head that writes the frozen wrapper is ENTRY_SHAPE', () => {
+    // Closure F2: the same assignment form can write `Object`/`Object.freeze`,
+    // so a loop head must not slip past the wrapper guard either.
+    for (const mutation of [
+      'for (Object of []) {}',
+      'for (Object.freeze of []) {}',
+      'for (Object["freeze"] in {}) {}',
+      'for ({ freeze: Object.freeze } of []) {}',
+    ]) {
+      const declarations = `${mutation}\n${PHASE_DECLARATIONS}`;
+      expect(
+        rejection(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` }),
+        mutation,
+      ).toBe(COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE);
+    }
+  });
+
+  test('loop declarations and loop writes to non-target bindings still pass', () => {
+    // The assignment form is only refused when it can reach a phase target or
+    // the wrapper: normal loop declarations and writes to leaf-local or other
+    // module-scope bindings are not this witness's concern.
+    const declarations = `function Leaf__mount() {
+  for (const node of []) { node; }
+  for (const key in {}) { key; }
+  for (let index = 0; index < 1; index += 1) { index; }
+  let state = 0;
+  for (state of [1]) {}
+  for (state in { a: 1 }) {}
+  return Object.assign({}, { state });
+}
+function __oe_recipeClaim_Leaf() {}
+export function Leaf__ssr() {}
+let counter = 0;
+for (counter of [1, 2]) {}
+for (counter in { a: 1 }) {}
+for (const Leaf__mount of []) { Leaf__mount; }
+`;
+    expect(() =>
+      validate(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` }),
+    ).not.toThrow();
+  });
+
   test('leaf code assignments and Object calls unrelated to the witness still pass', () => {
     const declarations = `function Leaf__mount() {
   let state = 0;

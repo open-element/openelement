@@ -412,11 +412,12 @@ function callableDeclarations(sourceFile: ts.SourceFile): ReadonlySet<string> {
 }
 
 /**
- * The targets an assignment or increment/decrement in the module text writes,
- * with destructuring patterns flattened to the identifiers and member
- * expressions they write. Nested bodies are included: a helper the module calls
- * before the entry is created can still tamper. The witness rejects a write that
- * could replace the intrinsic `Object.freeze` wrapper or reassign a phase target.
+ * The targets an assignment, increment/decrement or non-declaration `for…of`/
+ * `for…in` head in the module text writes, with destructuring patterns flattened
+ * to the identifiers and member expressions they write. Nested bodies are
+ * included: a helper the module calls before the entry is created can still
+ * tamper. The witness rejects a write that could replace the intrinsic
+ * `Object.freeze` wrapper or reassign a phase target.
  */
 function writtenExpressions(sourceFile: ts.SourceFile): readonly ts.Expression[] {
   const written: ts.Expression[] = [];
@@ -448,6 +449,11 @@ function writtenExpressions(sourceFile: ts.SourceFile): readonly ts.Expression[]
         node.operator === ts.SyntaxKind.MinusMinusToken)
     ) {
       collect(node.operand);
+    } else if (ts.isForOfStatement(node) || ts.isForInStatement(node)) {
+      // The assignment form `for (target of …)` / `for (target in …)` writes the
+      // target on each iteration; only the declaration form (`for (const x of …)`)
+      // introduces a new binding. The target can also be a destructuring pattern.
+      if (!ts.isVariableDeclarationList(node.initializer)) collect(node.initializer);
     }
     ts.forEachChild(node, visit);
   };

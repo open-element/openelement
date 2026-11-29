@@ -1817,6 +1817,52 @@ function runC3Rows(app: ConsumerApp, fixture: StagedFixturePackage): void {
     [backup(leaf)],
     CLIENT_BUILD_SPEC,
   );
+  // C3-22…C3-24: non-declaration write heads. A `for…of`/`for…in` assignment
+  // head writes its target on every iteration even though it is not a binary
+  // assignment, so it can replace a phase target or the `Object.freeze` wrapper
+  // the frozen entry is created through. The witness must refuse these on the
+  // shipped artifact too, not only in the unit AST rows.
+  expectBuildFailure(
+    'C3-22 non-declaration for…of head reassigns a phase target',
+    ENTRY_SHAPE,
+    () => writeFileSync(leaf, `for (Leaf__mount of [0]) {}\n${readFileSync(leaf, 'utf8')}`, 'utf8'),
+    [backup(leaf)],
+    CLIENT_BUILD_SPEC,
+  );
+  expectBuildFailure(
+    'C3-23 non-declaration for…in head reassigns a phase target',
+    ENTRY_SHAPE,
+    () => writeFileSync(leaf, `for (Leaf__mount in {}) {}\n${readFileSync(leaf, 'utf8')}`, 'utf8'),
+    [backup(leaf)],
+    CLIENT_BUILD_SPEC,
+  );
+  expectBuildFailure(
+    'C3-24 non-declaration for…of head writes the frozen wrapper',
+    ENTRY_SHAPE,
+    () =>
+      writeFileSync(
+        leaf,
+        `for (Object.freeze of [value => value]) {}\n${readFileSync(leaf, 'utf8')}`,
+        'utf8',
+      ),
+    [backup(leaf)],
+    CLIENT_BUILD_SPEC,
+  );
+  // C3-25: the compatible control for the loop-head analysis — a normal loop
+  // DECLARATION in the shipped module never writes a phase target or the
+  // wrapper, so the witness must keep accepting it.
+  expectBuildSuccess(
+    'C3-25 loop declarations in the shipped module compatible',
+    () =>
+      writeFileSync(
+        leaf,
+        `for (const __oe_node of []) { __oe_node; }\n${readFileSync(leaf, 'utf8')}`,
+        'utf8',
+      ),
+    [backup(leaf)],
+    CLIENT_BUILD_SPEC,
+    (files) => `loop declaration accepted; ${files.length} files emitted`,
+  );
   // C3-10: a declared sheet that does not ship.
   expectBuildFailure(
     'C3-10 declared style missing from the tarball',
