@@ -81,6 +81,23 @@ The C6 gate status above is the historical acceptance record at `64f9a859d`; it 
 
 This record re-executes the C2 fixture/fresh-app/build/types/CSS/runtime checks, the whole 25-row C3 matrix (including C3-18…C3-21) and the C4 TSX-21 row. It was evidence-current for the union tree before the release-closure walker/ABI hardening; the release-candidate re-record below supersedes it, and the C6 record above remains the historical gate-closing record.
 
+## Release-candidate re-record (2026-11-29, `1.0.0-alpha.17`)
+
+The release-closure round hardened the walker and the entry witness (non-declaration `for…of` /
+`for…in` heads) and stamped the tree at `1.0.0-alpha.17`; this is the evidence record for the release
+candidate. Five fields:
+
+| Field | Record |
+| --- | --- |
+| commit | `2ef7b0b75712ff398acfbf225c2bcbcb64c57069` |
+| status | clean release-candidate tree; the dispatch is SHA-bound by `sha-guard` (`expected_sha=2ef7b0b75…`) and every job checks out `github.sha`; qualification writes only git-ignored tarballs/`.tmp` |
+| command | `gh workflow run "AutoFlow CI" -f full_qualification=true -f expected_sha=2ef7b0b75…`; ABI step: `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check` running `node tests/fixtures/abi-package/run-consumer.ts --evidence .tmp/component-abi-evidence.json` |
+| result | run conclusion success, **13/13 job instances success**; the ABI step executed in `packed-consumer-matrix (ubuntu-24.04)` and reported `C2/C3 summary: 17 PASS, 25/25 C3 rows PASS, 1 extra row(s) PASS, 0 UNRUN, 0 FAIL` |
+| provenance | [AutoFlow CI run 46234995207](https://github.com/open-element/openelement/actions/runs/46234995207), ABI step in job [141258973383](https://github.com/open-element/openelement/actions/runs/46234995207/job/141258973383); validator/freeze-pin suites in the `test` job. The harness evidence file is git-ignored, so the job log is the durable record. |
+
+This supersedes the integration-tip record above for the delivered release candidate. The C6 record
+stays the historical gate-closing record; the contract (D-1…D-8) is unchanged by this round.
+
 ## Delivered surface (2026-11-29, PR #1832)
 
 The decision and gate text above is the accepted build-time contract; this section is the exact
