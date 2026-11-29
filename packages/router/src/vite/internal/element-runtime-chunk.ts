@@ -298,10 +298,11 @@ export function elementRuntimeSingleCopyPlugin(): Plugin {
  * chunk that imports it.
  *
  * Static only, by construction: the walk follows `OutputChunk.imports` and
- * never `dynamicImports`, so the entry's own lazy `import()` of the selected
- * `element-services-*` surface — and every island chunk behind it — is
- * invisible here, which is the point. A closure that reaches the runtime
- * statically is a page floor, and fails.
+ * never `dynamicImports`, so the entry's own lazy `import()` of each island
+ * activation chunk — and the runtime behind it — is invisible here, which is
+ * the point. The eagerly installed document-services surface cannot add a
+ * static hop either: its closure is excluded from the runtime identity.
+ * A closure that reaches the runtime statically is a page floor, and fails.
  *
  * Fail-closed on the guard's own inputs: a build whose entry chunk cannot be
  * identified fails rather than passing vacuously, because "no entry found" and
