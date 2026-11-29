@@ -1654,6 +1654,20 @@ function mutateManifest(manifestFile: string, from: string, to: string): void {
   writeFileSync(manifestFile, text.replace(from, to), 'utf8');
 }
 
+/** Mutate only the installed frozen entry block; `edit` receives its exact text. */
+function mutateFrozenEntry(leafFile: string, edit: (entry: string) => string): void {
+  const header = 'export const __oe_component_Leaf = Object.freeze({';
+  const text = readFileSync(leafFile, 'utf8');
+  const start = text.indexOf(header);
+  must(start >= 0, 'the installed leaf does not carry the frozen entry header');
+  const end = text.indexOf('});', start);
+  must(end >= 0, 'the installed leaf does not close the frozen entry');
+  const entry = text.slice(start, end + 3);
+  const mutated = edit(entry);
+  must(mutated !== entry, 'the frozen entry mutation changed nothing');
+  writeFileSync(leafFile, `${text.slice(0, start)}${mutated}${text.slice(end + 3)}`, 'utf8');
+}
+
 /** The installed fixture package's root inside the consumer app. */
 function installedLeafKit(app: ConsumerApp): string {
   return join(app.root, 'node_modules/@acme/leaf-kit');
@@ -1759,6 +1773,47 @@ function runC3Rows(app: ConsumerApp, fixture: StagedFixturePackage): void {
       must(text.includes('  ssr: Leaf__ssr,\n'), 'compiled entry does not expose the ssr member');
       writeFileSync(leaf, text.replace('  ssr: Leaf__ssr,\n', ''), 'utf8');
     },
+    [backup(leaf)],
+    CLIENT_BUILD_SPEC,
+  );
+  // C3-18…C3-21: the hardened artifact witness, end-to-end on the installed
+  // tarball (the unit negatives exist; these prove the coded refusal and the
+  // no-emission half through the consumer build).
+  const ENTRY_SHAPE = 'OEIR_COMPONENT_PACKAGE_ENTRY_SHAPE';
+  expectBuildFailure(
+    'C3-18 frozen entry replaced by a bare object literal',
+    ENTRY_SHAPE,
+    () =>
+      mutateFrozenEntry(leaf, (entry) =>
+        entry.replace('Object.freeze({', '{').replace(/\}\);$/, '};'),
+      ),
+    [backup(leaf)],
+    CLIENT_BUILD_SPEC,
+  );
+  expectBuildFailure(
+    'C3-19 phase target replaced by a non-callable literal',
+    ENTRY_SHAPE,
+    () => mutateFrozenEntry(leaf, (entry) => entry.replace('  mount: Leaf__mount,', '  mount: 0,')),
+    [backup(leaf)],
+    CLIENT_BUILD_SPEC,
+  );
+  expectBuildFailure(
+    'C3-20 injected setup member on the frozen entry',
+    ENTRY_SHAPE,
+    () =>
+      mutateFrozenEntry(leaf, (entry) =>
+        entry.replace('  ssr: Leaf__ssr,', '  ssr: Leaf__ssr,\n  setup: Leaf__ssr,'),
+      ),
+    [backup(leaf)],
+    CLIENT_BUILD_SPEC,
+  );
+  expectBuildFailure(
+    'C3-21 frozen entry exported as let',
+    ENTRY_SHAPE,
+    () =>
+      mutateFrozenEntry(leaf, (entry) =>
+        entry.replace('export const __oe_component_Leaf =', 'export let __oe_component_Leaf ='),
+      ),
     [backup(leaf)],
     CLIENT_BUILD_SPEC,
   );

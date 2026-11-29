@@ -629,6 +629,17 @@ jobs:
         # qualifyPackedAppLeg runs walkRouterDeclarations and
         # assertPackedElementLeavesKernelFree for the packed app consumer.
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
+      - name: Component ABI consumer proof (tarball harness)
+        # PR3 #1832: the independent package-consumer harness (fresh npm install
+        # from the packed tarballs, Chromium phases, the C3 mismatch matrix).
+        # Network + browser shaped, so it rides this heavy qualification job and
+        # never a hermetic base job or gate; the `pack:dry-run` step above has
+        # already refreshed the tarballs this harness asserts fresh. Ubuntu only:
+        # the proof is Chromium-only (fixture scope) and the macOS leg already
+        # carries the slower half of this matrix.
+        if: matrix.os == 'ubuntu-24.04'
+        timeout-minutes: 15
+        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
 
   fresh-install:
     needs: [sha-guard]

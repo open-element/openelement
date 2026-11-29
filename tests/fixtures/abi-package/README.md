@@ -7,8 +7,9 @@ update -> dispose in Chromium, including claim-then-update on the claimed
 projection and disconnect/reconnect retention (rows C3-16/C3-17), plus the C3
 mismatch matrix (each row on a
 mutated installed copy in a fresh process, green control first and nothing
-emitted on failure) and the C4 TSX-21 row (all phases with runtime probe
-cleanup counts, engine honesty, C3 negatives by reference).
+emitted on failure), the hardened frozen-entry shape rows C3-18…C3-21, and the
+C4 TSX-21 row (all phases with runtime probe cleanup counts, engine honesty, C3
+negatives by reference).
 
 This is fixture-local qualification, not a supported publishing pipeline
 (ADR-0186 R4); it qualifies the ACCEPTED package-boundary contract at fixture
@@ -48,3 +49,11 @@ own un-mutated green control first, then asserts both the coded diagnostic and
 that the failed build wrote no output; the C3-14/C3-15 compatible rows assert
 the build stays green. C3-11 mounts the production duplicate-runtime guard
 (`elementRuntimeSingleCopyPlugin`, router source) in the consumer build.
+
+The hardened artifact-witness negatives C3-18…C3-21 mutate the installed frozen
+entry block itself — an unfrozen object literal, a non-callable phase target, an
+injected `setup` member and an `export let` binding — and assert
+`OEIR_COMPONENT_PACKAGE_ENTRY_SHAPE` with nothing emitted. They complement the
+metadata-side entry rows C3-8/C3-9: the witness checks the frozen wrapper, the
+binding kind, the exact member set and the statically decidable phase targets,
+not only presence.

@@ -353,10 +353,91 @@ export function Leaf__ssr() {}
     ).not.toThrow();
   });
 
-  test('a property-access phase target is accepted as an unresolvable static reference', () => {
-    const declarations = `const phases = { mount() {} };\n${PHASE_DECLARATIONS}`;
+  test('a property-access phase target is unresolved and ENTRY_SHAPE', () => {
+    // B1 R2-B1-F7: a property access used to be skipped, so `mount: phases.mount`
+    // was accepted even when `phases.mount` is not a function. The frozen
+    // emitter emits bare identifiers only, so the witness now fails closed.
+    const declarations = `const phases = { mount: 0 };\n${PHASE_DECLARATIONS}`;
     const entry = FROZEN_ENTRY.replace('mount: Leaf__mount', 'mount: phases.mount');
-    expect(() => validate(leafManifest(), { moduleText: `${declarations}${entry}` })).not.toThrow();
+    expect(rejection(leafManifest(), { moduleText: `${declarations}${entry}` })).toBe(
+      COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE,
+    );
+  });
+
+  test('module text that shadows the intrinsic Object is ENTRY_SHAPE', () => {
+    // B1 R2-B1-F5: `Object.freeze` was matched syntactically, so a shadowing
+    // module-scope binding accepted an entry that is not frozen at runtime.
+    for (const declaration of [
+      'const Object = { freeze: (value) => value };',
+      'var Object = { freeze: (value) => value };',
+      'function Object() {}',
+      'class Object {}',
+    ]) {
+      const declarations = `${declaration}\n${PHASE_DECLARATIONS}`;
+      expect(
+        rejection(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` }),
+        declaration,
+      ).toBe(COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE);
+    }
+  });
+
+  test('module text that reassigns Object.freeze is ENTRY_SHAPE', () => {
+    for (const mutation of [
+      'Object.freeze = (value) => value;',
+      'Object["freeze"] = (value) => value;',
+      '(Object.freeze) = (value) => value;',
+      '({ x: Object.freeze } = { x: (value) => value });',
+    ]) {
+      const declarations = `${mutation}\n${PHASE_DECLARATIONS}`;
+      expect(
+        rejection(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` }),
+        mutation,
+      ).toBe(COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE);
+    }
+  });
+
+  test('mutable phase bindings are ENTRY_SHAPE (only a const can prove callability)', () => {
+    for (const declaration of ['let Leaf__mount = () => {};', 'var Leaf__mount = () => {};']) {
+      const declarations = `${declaration}\nfunction __oe_recipeClaim_Leaf() {}\nexport function Leaf__ssr() {}\n`;
+      expect(
+        rejection(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` }),
+        declaration,
+      ).toBe(COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE);
+    }
+  });
+
+  test('a phase target the module text reassigns is ENTRY_SHAPE', () => {
+    // B1 R2-B1-F6: function declarations are mutable bindings, so a later
+    // assignment (direct or destructured) can make the frozen member non-callable.
+    for (const mutation of [
+      'Leaf__mount = 0;',
+      'Leaf__mount += 1;',
+      'Leaf__mount++;',
+      '[Leaf__mount] = [0];',
+      '({ Leaf__mount } = { Leaf__mount: 0 });',
+    ]) {
+      const declarations = `function Leaf__mount() {}\n${mutation}\nfunction __oe_recipeClaim_Leaf() {}\nexport function Leaf__ssr() {}\n`;
+      expect(
+        rejection(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` }),
+        mutation,
+      ).toBe(COMPONENT_ABI_DIAGNOSTIC.ENTRY_SHAPE);
+    }
+  });
+
+  test('leaf code assignments and Object calls unrelated to the witness still pass', () => {
+    const declarations = `function Leaf__mount() {
+  let state = 0;
+  state = 1;
+  return Object.assign({}, { state });
+}
+function __oe_recipeClaim_Leaf() {}
+export function Leaf__ssr() {}
+`;
+    // A write to some other expression, and a call through Object, do not weaken
+    // the wrapper or a phase target: the witness only refuses writes that can.
+    expect(() =>
+      validate(leafManifest(), { moduleText: `${declarations}${FROZEN_ENTRY}` }),
+    ).not.toThrow();
   });
 });
 

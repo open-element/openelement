@@ -15,9 +15,11 @@
  *   and `runtime.version` exact equality);
  * - the declared identity resolves to a row of THIS module and the declared
  *   `entry` is statically present in the resolved compiled module as the frozen
- *   ABI v1 entry: an exported `const` bound to `Object.freeze({ ... })` whose
- *   members are exactly the declared phases plus the `source` label, each phase
- *   naming a statically declared function value (the artifact witness).
+ *   ABI v1 entry: an exported `const` bound to the intrinsic
+ *   `Object.freeze({ ... })` whose members are exactly the declared phases plus
+ *   the `source` label, each phase naming an immutable statically declared
+ *   function value, and with no module text that could shadow `Object` or
+ *   reassign the wrapper or a phase target (the artifact witness).
  *
  * The checks are deliberately build-time and host-driven: this module never
  * reads the filesystem, never imports the package and never guesses a module —
@@ -60,7 +62,7 @@ export const COMPONENT_ABI_DIAGNOSTIC = {
   PHASE_UNSUPPORTED: 'OEIR_COMPONENT_PACKAGE_PHASE_UNSUPPORTED',
   /** The declared `entry` is not statically present in the compiled module (or misses a declared phase member). */
   ENTRY_MISSING: 'OEIR_COMPONENT_PACKAGE_ENTRY_MISSING',
-  /** The declared `entry` is present but not the frozen ABI v1 shape: wrapper, binding kind, member set or callable phase targets. */
+  /** The declared `entry` is present but not the frozen ABI v1 shape: wrapper, binding kind, member set, callable phase targets, or module text that could replace the wrapper's `Object.freeze` or reassign a phase target. */
   ENTRY_SHAPE: 'OEIR_COMPONENT_PACKAGE_ENTRY_SHAPE',
 } as const;
 
@@ -337,7 +339,9 @@ export function componentManifestRows(
 
 /**
  * The object literal a frozen ABI v1 entry is declared with: exactly
- * `Object.freeze({ ... })` with one object-literal argument.
+ * `Object.freeze({ ... })` with one object-literal argument. This is the
+ * syntactic wrapper match; the witness separately refuses module text that can
+ * make that `Object`/`Object.freeze` reference non-intrinsic.
  *
  * Returns the literal for the canonical frozen shape, `'unfrozen'` when the
  * initializer is a bare object literal (present but not frozen) and `null` when
@@ -378,10 +382,11 @@ function entryMember(
 }
 
 /**
- * The module-scope declarations that statically name a function value: a
- * function declaration, or a variable initialised with a function/arrow
- * expression. Aliases are deliberately not followed, so a target that is not
- * decidable here fails closed at the witness.
+ * The module-scope declarations that statically name an immutable function
+ * value: a function declaration, or a `const` binding initialised with a
+ * function/arrow expression. A `let`/`var` binding is mutable, so it cannot
+ * prove callability. Aliases are deliberately not followed, so a target that is
+ * not decidable here fails closed at the witness.
  */
 function callableDeclarations(sourceFile: ts.SourceFile): ReadonlySet<string> {
   const names = new Set<string>();
@@ -391,6 +396,7 @@ function callableDeclarations(sourceFile: ts.SourceFile): ReadonlySet<string> {
       continue;
     }
     if (!ts.isVariableStatement(statement)) continue;
+    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name)) continue;
       const { initializer } = declaration;
@@ -403,6 +409,105 @@ function callableDeclarations(sourceFile: ts.SourceFile): ReadonlySet<string> {
     }
   }
   return names;
+}
+
+/**
+ * The targets an assignment or increment/decrement in the module text writes,
+ * with destructuring patterns flattened to the identifiers and member
+ * expressions they write. Nested bodies are included: a helper the module calls
+ * before the entry is created can still tamper. The witness rejects a write that
+ * could replace the intrinsic `Object.freeze` wrapper or reassign a phase target.
+ */
+function writtenExpressions(sourceFile: ts.SourceFile): readonly ts.Expression[] {
+  const written: ts.Expression[] = [];
+  const collect = (target: ts.Expression): void => {
+    if (ts.isParenthesizedExpression(target)) collect(target.expression);
+    else if (ts.isObjectLiteralExpression(target)) {
+      for (const property of target.properties) {
+        if (ts.isPropertyAssignment(property)) collect(property.initializer);
+        else if (ts.isShorthandPropertyAssignment(property)) written.push(property.name);
+        else if (ts.isSpreadAssignment(property)) collect(property.expression);
+      }
+    } else if (ts.isArrayLiteralExpression(target)) {
+      for (const element of target.elements) {
+        if (ts.isOmittedExpression(element)) continue;
+        collect(ts.isSpreadElement(element) ? element.expression : element);
+      }
+    } else written.push(target);
+  };
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ) {
+      collect(node.left);
+    } else if (
+      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
+      (node.operator === ts.SyntaxKind.PlusPlusToken ||
+        node.operator === ts.SyntaxKind.MinusMinusToken)
+    ) {
+      collect(node.operand);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return written;
+}
+
+/** Whether this expression is the intrinsic `Object` reference, modulo parentheses. */
+function isObjectReference(node: ts.Node): boolean {
+  const inner = ts.isParenthesizedExpression(node) ? node.expression : node;
+  return ts.isIdentifier(inner) && inner.text === 'Object';
+}
+
+/** Whether writing this target can replace the intrinsic `Object` or its `freeze`. */
+function replacesObjectFreeze(target: ts.Expression): boolean {
+  if (ts.isIdentifier(target)) return target.text === 'Object';
+  if (ts.isPropertyAccessExpression(target)) {
+    return target.name.text === 'freeze' && isObjectReference(target.expression);
+  }
+  // `Object[...] = …` cannot be proven to write a different member, so a
+  // computed write through `Object` fails closed too.
+  return ts.isElementAccessExpression(target) && isObjectReference(target.expression);
+}
+
+/** Whether a binding pattern introduces the name `Object`. */
+function bindsObjectName(name: ts.BindingName): boolean {
+  if (ts.isIdentifier(name)) return name.text === 'Object';
+  return name.elements.some(
+    (element) => !ts.isOmittedExpression(element) && bindsObjectName(element.name),
+  );
+}
+
+/** Whether this top-level statement declares a module-scope `Object` binding. */
+function declaresObject(statement: ts.Statement): boolean {
+  if (ts.isImportDeclaration(statement)) {
+    const clause = statement.importClause;
+    if (clause === undefined) return false;
+    if (clause.name?.text === 'Object') return true;
+    const bindings = clause.namedBindings;
+    if (bindings === undefined) return false;
+    return ts.isNamespaceImport(bindings)
+      ? bindings.name.text === 'Object'
+      : bindings.elements.some((element) => element.name.text === 'Object');
+  }
+  if (ts.isImportEqualsDeclaration(statement)) return statement.name.text === 'Object';
+  if (ts.isVariableStatement(statement)) {
+    return statement.declarationList.declarations.some((declaration) =>
+      bindsObjectName(declaration.name),
+    );
+  }
+  if (
+    ts.isFunctionDeclaration(statement) ||
+    ts.isClassDeclaration(statement) ||
+    ts.isEnumDeclaration(statement) ||
+    ts.isModuleDeclaration(statement)
+  ) {
+    const name = statement.name;
+    return name !== undefined && ts.isIdentifier(name) && name.text === 'Object';
+  }
+  return false;
 }
 
 /**
@@ -442,12 +547,17 @@ function entryShapeFailure(identity: string, file: string, message: string): nev
 /**
  * The artifact witness (ADR-0186 D-4/D-7): the declared `entry` must be
  * statically present in the resolved compiled module's static text as an
- * exported `const` bound to exactly `Object.freeze({ ... })`, whose members are
- * exactly the declared phase members plus the `source` label; every phase value
- * must name a module-scope function declaration or function-valued binding.
- * This proves the frozen ABI v1 entry wrapper, binding kind, member set and the
- * statically decidable callability of the phase targets — not behavior or
- * runtime signatures. It turns a mismatch into a coded authored-package
+ * exported `const` bound to the intrinsic `Object.freeze({ ... })`, whose
+ * members are exactly the declared phase members plus the `source` label; every
+ * phase value must name an immutable module-scope function declaration or
+ * `const` function-valued binding. Module text that could neutralize the
+ * wrapper (a module-scope `Object` binding, or a write to `Object` or
+ * `Object.freeze`) or reassign a phase target is refused, and a property-access
+ * phase target is not resolvable and fails closed. This proves the frozen ABI v1
+ * entry wrapper, binding kind, member set and the statically decidable
+ * callability of the phase targets — not behavior or runtime signatures. An
+ * alias of `Object` and reflective tampering are residuals this syntactic
+ * witness does not follow. It turns a mismatch into a coded authored-package
  * diagnostic before any import row is emitted, instead of a bundler "missing
  * export" far from the cause.
  */
@@ -495,6 +605,16 @@ export function witnessComponentEntry(
         '`Object.freeze({ ... })` with one object-literal argument.',
     );
   }
+  const written = writtenExpressions(sourceFile);
+  if (sourceFile.statements.some(declaresObject) || written.some(replacesObjectFreeze)) {
+    entryShapeFailure(
+      identity,
+      file,
+      `entry "${row.entry}" is created through a module-scope \`Object\`/\`Object.freeze\` that ` +
+        'the module text can shadow or reassign; the frozen ABI v1 entry must be exactly the ' +
+        'intrinsic `Object.freeze({ ... })`.',
+    );
+  }
   const members = new Map<string, ts.PropertyAssignment>();
   for (const property of literal.properties) {
     const member = entryMember(property);
@@ -539,18 +659,37 @@ export function witnessComponentEntry(
     }
   }
   const callable = callableDeclarations(sourceFile);
+  const reassigned = new Set(
+    written
+      .filter((target): target is ts.Identifier => ts.isIdentifier(target))
+      .map((target) => target.text),
+  );
   for (const phase of row.phases) {
     const target = members.get(phase)!.initializer;
-    // A property-access target is a reference this static witness cannot
-    // resolve; the frozen emitter uses bare identifiers, so only identifiers
-    // are resolved and any other non-reference initializer fails closed.
-    if (ts.isPropertyAccessExpression(target)) continue;
-    if (!ts.isIdentifier(target) || !callable.has(target.text)) {
+    // The frozen emitter emits bare identifiers; a property-access target is a
+    // reference this static witness cannot prove callable, so it fails closed.
+    if (!ts.isIdentifier(target)) {
+      entryShapeFailure(
+        identity,
+        file,
+        `entry "${row.entry}" phase "${phase}" is not a bare identifier; the frozen ABI v1 ` +
+          `witness resolves only module-scope phase targets in module "${moduleSpecifier}".`,
+      );
+    }
+    if (reassigned.has(target.text)) {
+      entryShapeFailure(
+        identity,
+        file,
+        `entry "${row.entry}" phase "${phase}" names "${target.text}", which the module text ` +
+          'reassigns; the frozen ABI v1 entry must name immutable phase functions.',
+      );
+    }
+    if (!callable.has(target.text)) {
       entryShapeFailure(
         identity,
         file,
         `entry "${row.entry}" phase "${phase}" is not a reference to a module-scope function ` +
-          `declaration or function-valued binding in module "${moduleSpecifier}".`,
+          `declaration or const function-valued binding in module "${moduleSpecifier}".`,
       );
     }
   }
