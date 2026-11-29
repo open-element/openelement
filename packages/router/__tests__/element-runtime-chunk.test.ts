@@ -25,6 +25,8 @@ import {
   elementRuntimeChunkName,
   collectElementRuntimeChunks,
   elementRuntimePreloads,
+  elementPackageRootOf,
+  elementRuntimeSingleCopyPlugin,
   requireEntryStaticGraphFreeOfRuntime,
   resolveElementRuntimeIdentity,
 } from '../src/vite/internal/element-runtime-chunk.ts';
@@ -405,4 +407,139 @@ test('requireEntryStaticGraphFreeOfRuntime finds the runtime behind an island re
     'statically reaches the shared element runtime',
   );
   expect(error.code).toEqual(ClientBuildErrorCode.ENTRY_STATIC_GRAPH_REACHES_RUNTIME);
+});
+
+// ─── F5: ONE element package root in the reachable client graph ─────────
+//
+// #1544's emitted-chunk guards prove the runtime the generated entry imports
+// is homed in the shared chunk. They cannot see a package that vendored its
+// own nested runtime copy: that copy groups by its own root and ships a
+// second runtime instance. The plugin hook runs on the parsed graph and fails
+// closed on the second root, naming both roots and the introducing import.
+
+type ModuleParsedInfo = { id: string; importers: readonly string[] };
+type BuildEndContext = {
+  getModuleIds(): Iterable<string>;
+  getModuleInfo(id: string): { importers: readonly string[] } | null;
+};
+
+function parsed(plugin: ReturnType<typeof elementRuntimeSingleCopyPlugin>, info: ModuleParsedInfo) {
+  (plugin.moduleParsed as unknown as (this: unknown, info: ModuleParsedInfo) => void).call(
+    {},
+    info,
+  );
+}
+
+/** Drive the plugin's graph verdict over a fake Rollup module graph. */
+function completed(
+  plugin: ReturnType<typeof elementRuntimeSingleCopyPlugin>,
+  ids: readonly string[],
+  importers: Record<string, readonly string[]> = {},
+): void {
+  const context: BuildEndContext = {
+    getModuleIds: () => ids,
+    getModuleInfo: (id) => ({ importers: importers[id] ?? [] }),
+  };
+  (plugin.buildEnd as unknown as (this: BuildEndContext) => void).call(context);
+}
+
+async function writeElementCopyTrees(root: string): Promise<void> {
+  await writeTree(root, {
+    'package.json': JSON.stringify({ name: 'abi-consumer-app' }),
+    'src/island.tsx': 'export const x = 1;\n',
+    // The primary install, and the copy a component package vendored.
+    'node_modules/@openelement/element/package.json': JSON.stringify({
+      name: '@openelement/element',
+      version: '1.0.0',
+    }),
+    'node_modules/@openelement/element/src/index.js': 'export const x = 1;\n',
+    'node_modules/@acme/leaf-kit/package.json': JSON.stringify({ name: '@acme/leaf-kit' }),
+    'node_modules/@acme/leaf-kit/dist/leaf.js': 'export const x = 1;\n',
+    'node_modules/@acme/leaf-kit/node_modules/@openelement/element/package.json': JSON.stringify({
+      name: '@openelement/element',
+      version: '1.0.0',
+    }),
+    'node_modules/@acme/leaf-kit/node_modules/@openelement/element/src/index.js':
+      'export const x = 1;\n',
+    // A near-miss package whose name merely starts with the same string.
+    'node_modules/@openelement/element-next/package.json': JSON.stringify({
+      name: '@openelement/element-next',
+      version: '1.0.0',
+    }),
+    'node_modules/@openelement/element-next/src/index.js': 'export const x = 1;\n',
+  });
+}
+
+test('elementPackageRootOf anchors installed, nested and workspace copies; null elsewhere', async () => {
+  const root = await realpathTemp(mkdtemp(join(tmpdir(), 'oe-element-runtime-')));
+  await writeElementCopyTrees(root);
+  const primary = join(root, 'node_modules/@openelement/element/src/index.js');
+  const nested = join(
+    root,
+    'node_modules/@acme/leaf-kit/node_modules/@openelement/element/src/index.js',
+  );
+  expect(elementPackageRootOf(primary)).toEqual(join(root, 'node_modules/@openelement/element'));
+  expect(elementPackageRootOf(nested)).toEqual(
+    join(root, 'node_modules/@acme/leaf-kit/node_modules/@openelement/element'),
+  );
+  // Query suffixes are not part of the identity.
+  expect(elementPackageRootOf(`${primary}?v=1`)).toEqual(
+    join(root, 'node_modules/@openelement/element'),
+  );
+  // Neither the near-miss package nor plain app source anchors a root.
+  expect(
+    elementPackageRootOf(join(root, 'node_modules/@openelement/element-next/src/index.js')),
+  ).toBeNull();
+  expect(elementPackageRootOf(join(root, 'src/island.tsx'))).toBeNull();
+  // A workspace layout anchors by the manifest name, not the path shape.
+  await writeTree(root, {
+    'packages/element/package.json': JSON.stringify({ name: '@openelement/element' }),
+    'packages/element/src/index.js': 'export const x = 1;\n',
+  });
+  expect(elementPackageRootOf(join(root, 'packages/element/src/index.js'))).toEqual(
+    join(root, 'packages/element'),
+  );
+});
+
+test('elementRuntimeSingleCopyPlugin accepts a graph with exactly one element package root', async () => {
+  const root = await realpathTemp(mkdtemp(join(tmpdir(), 'oe-element-runtime-')));
+  await writeElementCopyTrees(root);
+  const plugin = elementRuntimeSingleCopyPlugin();
+  expect(plugin.name).toEqual('open:element-runtime-single-copy');
+  const primary = join(root, 'node_modules/@openelement/element/src/index.js');
+  const runtime = join(
+    root,
+    'node_modules/@openelement/element/src/internal/compiled/leaf-runtime.js',
+  );
+  const nearMiss = join(root, 'node_modules/@openelement/element-next/src/index.js');
+  parsed(plugin, { id: join(root, 'src/island.tsx'), importers: [] });
+  parsed(plugin, { id: primary, importers: [join(root, 'src/island.tsx')] });
+  expect(() =>
+    completed(plugin, [join(root, 'src/island.tsx'), primary, runtime, nearMiss], {
+      [runtime]: [primary],
+    }),
+  ).not.toThrow();
+});
+
+test('elementRuntimeSingleCopyPlugin fails closed on a second element package root', async () => {
+  const root = await realpathTemp(mkdtemp(join(tmpdir(), 'oe-element-runtime-')));
+  await writeElementCopyTrees(root);
+  const primary = join(root, 'node_modules/@openelement/element/src/index.js');
+  const nestedRoot = join(root, 'node_modules/@acme/leaf-kit/node_modules/@openelement/element');
+  const nested = join(nestedRoot, 'src/index.js');
+  const introducing = join(root, 'node_modules/@acme/leaf-kit/dist/leaf.js');
+  const plugin = elementRuntimeSingleCopyPlugin();
+  parsed(plugin, { id: primary, importers: [] });
+  const error = assertThrowsIncludes(
+    () => completed(plugin, [primary, nested], { [nested]: [introducing] }),
+    OpenElementError,
+    'more than one package root',
+  );
+  expect(error.code).toEqual(ClientBuildErrorCode.ELEMENT_RUNTIME_DUPLICATE_COPY);
+  expect(error.phase).toEqual('build');
+  // Both roots and the introducing edge are named, so the failure is
+  // actionable without a rebuild-and-diff loop.
+  expect(error.message).toContain(join(root, 'node_modules/@openelement/element'));
+  expect(error.message).toContain(nestedRoot);
+  expect(error.message).toContain(introducing);
 });

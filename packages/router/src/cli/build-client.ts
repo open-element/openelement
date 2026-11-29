@@ -69,6 +69,7 @@ import {
   elementRuntimeChunkName,
   collectElementRuntimeChunks,
   elementRuntimePreloads,
+  elementRuntimeSingleCopyPlugin,
   requireEntryStaticGraphFreeOfRuntime,
   resolveElementRuntimeIdentity,
 } from '../vite/internal/element-runtime-chunk.ts';
@@ -1102,6 +1103,13 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
       // vite's CSS plugin, emits the real `.css` assets, and hands the sheet
       // adapters back to the module graph.
       styleAssetEmission,
+      // #1544 / ADR-0186 F5: ONE @openelement/element package root in the
+      // client graph. The emitted-chunk guards below prove the runtime the
+      // generated entry imports is homed in the shared chunk; this hook runs
+      // on the PARSED graph, so a package that vendored a nested runtime copy
+      // is refused before any output is written instead of shipping a second
+      // runtime instance. A graph with one root (or none) passes untouched.
+      elementRuntimeSingleCopyPlugin(),
       {
         name: 'open:exclude-preact-rts',
         resolveId(id: string) {

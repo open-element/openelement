@@ -254,6 +254,17 @@ export const ClientBuildErrorCode = {
    * component's sheet can never use).
    */
   STYLE_ASSET_UNREGISTERED: 'OE_CLIENT_BUILD_STYLE_ASSET_UNREGISTERED',
+  /**
+   * The reachable client graph resolves `@openelement/element` under more
+   * than one package root (a package vendoring its own nested runtime copy,
+   * or a second install reached through the graph) — #1544's single-runtime
+   * guarantee. Two roots mean two runtime instances ship: module state
+   * (lifetimes, caches, claim cursors) splits between them and composition
+   * across the boundary breaks in ways no later guard can see. Fail closed
+   * before emission; the message names both roots and the module that
+   * introduced the second one.
+   */
+  ELEMENT_RUNTIME_DUPLICATE_COPY: 'OE_CLIENT_BUILD_ELEMENT_RUNTIME_DUPLICATE_COPY',
 } as const;
 
 export const BrowserEntryBoundaryErrorCode = {
@@ -409,6 +420,33 @@ export const PackageAdmissionErrorCode = {
    * `packageIslands` when certainty matters more than the bound.
    */
   MODULE_BOUND_EXCEEDED: 'OE_PACKAGE_ADMISSION_MODULE_BOUND_EXCEEDED',
+} as const;
+
+/**
+ * Stable codes for the PRECOMPILED-component package consumer host
+ * (`vite/internal/ssg/`, ADR-0186 §3.5). Phase `build`.
+ *
+ * These are the host-owned half of the component-package contract: the
+ * compiler's `COMPONENT_ABI_DIAGNOSTIC` family reports what is wrong with a
+ * package's `componentManifest`, and this family reports package I/O the
+ * compiler must not perform (reading the manifest, resolving declared sheets).
+ * Fired by the consumer build BEFORE any import row is emitted.
+ */
+export const PackageComponentErrorCode = {
+  /**
+   * A resolved package module carries the frozen recipe entry pattern but its
+   * package ships no `componentManifest` (or ships a value without the declared
+   * row), so the consumer cannot prove its ABI/runtime compatibility.
+   * Rebuild the package so its `./manifest` module exports `componentManifest`.
+   */
+  MANIFEST_MISSING: 'OE_PACKAGE_COMPONENT_MANIFEST_MISSING',
+  /**
+   * A `componentManifest` row declares a sheet that does not resolve inside the
+   * installed package. The style bytes/token values are not frozen, but a
+   * DECLARED sheet must ship in the tarball; a missing one would render the
+   * component unstyled with no build signal.
+   */
+  STYLES_MISSING: 'OE_PACKAGE_COMPONENT_STYLES_MISSING',
 } as const;
 
 /**

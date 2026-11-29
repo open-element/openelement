@@ -506,6 +506,7 @@ export const runtimeStages: Readonly<Record<string, keyof typeof stages>> = {
   IslandEntryErrorCode: 'islands',
   MdxErrorCode: 'mdx',
   PackageAdmissionErrorCode: 'islands',
+  PackageComponentErrorCode: 'islands',
   PackageIslandErrorCode: 'islands',
   PageErrorCode: 'routing',
   PresetErrorCode: 'styles',
