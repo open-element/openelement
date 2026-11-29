@@ -17,6 +17,12 @@
  * the #1826 `data:` navigation vector (a static policy claim, not tokenizer
  * truth). The suite skips cleanly when the Playwright Chromium build is not
  * installed; CI installs browsers before the router project runs.
+ *
+ * It also pins the foreign-content integration points: the browser parses the
+ * children of an SVG `title`/`desc`/`foreignObject`, a MathML text integration
+ * point or an HTML-encoding `annotation-xml` as HTML, so an `iframe` there is
+ * a real frame and the walk must keep it visible (or fail closed where the
+ * integration point's close cannot be followed).
  */
 import { existsSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -119,7 +125,6 @@ describe.skipIf(!chromiumInstalled)('rendered-HTML walker vs Chromium parser (#1
     for (const html of [
       `<svg><style><p>${SRCDOC_FRAME}</p></style></svg>`,
       `<svg><title><p>${SRCDOC_FRAME}</p></title></svg>`,
-      `<svg><title>${SRCDOC_FRAME}</title></svg>`,
       `<math><style><p>${SRCDOC_FRAME}</p></style></math>`,
       `<math></svg><style><p>${SRCDOC_FRAME}</p></style></math>`,
       `<svg></math><style><p>${SRCDOC_FRAME}</p></style></svg>`,
@@ -169,6 +174,78 @@ describe.skipIf(!chromiumInstalled)('rendered-HTML walker vs Chromium parser (#1
     }
   });
 
+  test('HTML integration point children are parsed as HTML and the frame stays visible', async () => {
+    const app = makeApp();
+    // Chromium proves the children of these foreign elements are HTML: the
+    // srcdoc script runs and reaches this document. The walk must visit the
+    // frame (and keep the bootstrap) instead of skipping the region as foreign
+    // markup; `complete` stays true because the iframe raw text is skipped the
+    // same way the browser skips it.
+    for (const html of [
+      `<svg><foreignObject>${SRCDOC_FRAME}</foreignObject></svg>`,
+      `<svg><desc>${SRCDOC_FRAME}</desc></svg>`,
+      `<svg><title>${SRCDOC_FRAME}</title></svg>`,
+      `<math><mtext>${SRCDOC_FRAME}</mtext></math>`,
+      `<math><annotation-xml encoding="text/html">${SRCDOC_FRAME}</annotation-xml></math>`,
+      `<math><annotation-xml encoding="APPLICATION/XHTML+XML">${SRCDOC_FRAME}</annotation-xml></math>`,
+    ]) {
+      const parsed = await parseMarkup(html, true);
+      expect(parsed.frames, html).toBe(1);
+      expect(parsed.scriptRan, html).toBe(true);
+      const { complete, tags } = visit(html);
+      expect(complete, html).toBe(true);
+      expect(
+        tags.some((tag) => tag.name === 'iframe'),
+        html,
+      ).toBe(true);
+      expect(app.clientScriptDescriptors(html), html).toHaveLength(1);
+    }
+  });
+
+  test('an integration point close the walk cannot follow keeps the bootstrap', async () => {
+    const app = makeApp();
+    // Chromium: the HTML `<p>` inside the integration point is still open when
+    // `</svg>`/`</math>` arrives, so that end tag follows the HTML rules and is
+    // ignored; after `</p>` the integration point closes and the later `<style>`
+    // is foreign markup again, whose `<p>` breakout builds a real frame. A
+    // namespace-blind walk claims zero-JS here; the walk must fail closed.
+    for (const html of [
+      `<svg><desc><p></svg></p></desc><style><p>${SRCDOC_FRAME}</p></style></svg>`,
+      `<svg><foreignObject><p></svg></p></foreignObject><style><p>${SRCDOC_FRAME}</p></style></svg>`,
+      `<math><mtext><p></math></p></mtext><style><p>${SRCDOC_FRAME}</p></style></math>`,
+      `<math><annotation-xml encoding="text/html"><p></math></p></annotation-xml><style><p>${SRCDOC_FRAME}</p></style></math>`,
+      // A character reference in the deciding `encoding` value can decode to
+      // `text/html`; Chromium treats it as an integration point.
+      `<math><annotation-xml encoding="text&#47;html">${SRCDOC_FRAME}</annotation-xml></math>`,
+      // An `svg` start tag inside a MathML `annotation-xml` is routed through
+      // the HTML rules (unlike `<math><svg>`, which stays MathML), so the SVG
+      // integration points below it are real HTML containers. Chromium builds
+      // the frame after ignoring `</svg>`/`</math>` while an HTML `<p>` is
+      // open; the walk cannot prove that namespace and must keep the bootstrap.
+      `<math><annotation-xml><svg><desc><p></svg></math></p></desc><style><p>${SRCDOC_FRAME}</p></style></math>`,
+    ]) {
+      const parsed = await parseMarkup(html, true);
+      expect(parsed.frames, html).toBe(1);
+      expect(parsed.scriptRan, html).toBe(true);
+      expect(visit(html).complete, html).toBe(false);
+      expect(app.clientScriptDescriptors(html), html).toHaveLength(1);
+    }
+  });
+
+  test('a self-closing integration point stays foreign and cannot hide a frame', async () => {
+    const app = makeApp();
+    // The self-closing flag is honored on foreign elements, so `<title/>` is an
+    // empty SVG element and the HTML `<iframe>` after `</svg>` is a real frame.
+    const html = `<svg><title/></svg>${SRCDOC_FRAME}`;
+    const parsed = await parseMarkup(html, true);
+    expect(parsed.frames).toBe(1);
+    expect(parsed.scriptRan).toBe(true);
+    const { complete, tags } = visit(html);
+    expect(complete).toBe(true);
+    expect(tags.some((tag) => tag.name === 'iframe')).toBe(true);
+    expect(app.clientScriptDescriptors(html)).toHaveLength(1);
+  });
+
   test('a quoted > in a raw-text end tag is not treated as the close', async () => {
     const app = makeApp();
     // An end tag carries attributes, so the `>` inside `a=">"` does not end it.
@@ -186,12 +263,17 @@ describe.skipIf(!chromiumInstalled)('rendered-HTML walker vs Chromium parser (#1
     expect(app.clientScriptDescriptors(html)).toHaveLength(1);
   });
 
-  test('corpus-shaped inline SVG stays confidently complete and zero-JS', async () => {
+  test('corpus-shaped inline SVG and MathML stay confidently complete and zero-JS', async () => {
     const app = makeApp();
     for (const html of [
+      // The built Site brand logo and its plain SVG/P MathML siblings: static
+      // foreign content with no integration point or frame keeps the zero-JS
+      // decision.
       '<svg class="h-8 w-8" viewBox="0 0 32 32"><path d="M0 0"/></svg><p>Copy</p>',
+      '<svg viewBox="0 0 32 32"><rect x="1" y="1" width="8" height="8"/><path d="M0 0"/></svg><p>Copy</p>',
       '<svg><title>Logo</title><path d="M0 0"/></svg><p>Copy</p>',
       '<svg><style>.logo{fill:red}</style><path d="M0 0"/></svg><p>Copy</p>',
+      '<math><mi>x</mi><mo>+</mo><mn>1</mn></math><p>Copy</p>',
     ]) {
       const parsed = await parseMarkup(html, false);
       expect(parsed.frames, html).toBe(0);

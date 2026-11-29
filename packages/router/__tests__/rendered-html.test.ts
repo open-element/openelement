@@ -17,6 +17,13 @@
  * frame would ship zero-JS over authored script with parent access. These
  * tests pin the fail-closed direction for each family plus the corpus-shaped
  * inline SVG that must stay confidently complete.
+ *
+ * The last round covers the foreign-content integration points: the SVG
+ * `title`/`desc`/`foreignObject` elements, the MathML text integration points
+ * and an HTML-encoding `annotation-xml` parse their children as HTML. An
+ * `iframe` there is a real frame, so it must stay visible to the walk, and an
+ * integration-point close the scan cannot follow must keep the bootstrap
+ * (§Chromium oracle rows in rendered-html.browser.test.ts).
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createGeneratedApp } from '../src/vite/internal/server-runtime/app.ts';
@@ -130,11 +137,84 @@ test('foreign-content raw-text spellings fail closed instead of hiding authored 
     `<svg><style><p>${SRCDOC_FRAME}</p></style></svg>`,
     '<svg><style><p><iframe src="/same-origin"></iframe></p></style></svg>',
     `<svg><title><p>${SRCDOC_FRAME}</p></title></svg>`,
-    `<svg><title>${SRCDOC_FRAME}</title></svg>`,
+    `<svg><desc><p>${SRCDOC_FRAME}</p></desc></svg>`,
     `<math><style><p>${SRCDOC_FRAME}</p></style></math>`,
+    // A nested `math` inside `svg` keeps the SVG namespace, so its `mtext` is
+    // not a MathML text integration point and its children are foreign markup.
+    `<svg><math><mtext><style><p>${SRCDOC_FRAME}</p></style></mtext></math></svg>`,
   ]) {
     expect(visit(html).complete, html).toBe(false);
     expect(app.clientScriptDescriptors(html), html).toHaveLength(1);
+  }
+});
+
+test('HTML integration point children are scanned as HTML and a real frame is visited', () => {
+  const app = makeApp();
+  // The SVG HTML integration points, the MathML text integration points and an
+  // HTML-encoding `annotation-xml` parse their children as HTML: an `iframe`
+  // written there is a real same-origin frame, so the walk must not hide it.
+  for (const html of [
+    `<svg><foreignObject>${SRCDOC_FRAME}</foreignObject></svg>`,
+    `<svg><desc>${SRCDOC_FRAME}</desc></svg>`,
+    `<svg><title>${SRCDOC_FRAME}</title></svg>`,
+    `<math><mtext>${SRCDOC_FRAME}</mtext></math>`,
+    `<math><annotation-xml encoding="text/html">${SRCDOC_FRAME}</annotation-xml></math>`,
+    `<math><annotation-xml encoding="APPLICATION/XHTML+XML">${SRCDOC_FRAME}</annotation-xml></math>`,
+  ]) {
+    const { complete, tags } = visit(html);
+    expect(complete, html).toBe(true);
+    expect(
+      tags.some((tag) => tag.name === 'iframe'),
+      html,
+    ).toBe(true);
+    expect(app.clientScriptDescriptors(html), html).toHaveLength(1);
+  }
+});
+
+test('integration point markup the scan cannot follow fails closed', () => {
+  const app = makeApp();
+  for (const html of [
+    // An HTML child of the integration point can still be open when `</svg>`
+    // arrives, so the browser ignores that end tag and processes it with the
+    // HTML rules while later markup parses as foreign again. The walk cannot
+    // prove the namespace, so it must keep the bootstrap rather than claim
+    // zero-JS over the frame the browser parses (real Chromium row in the
+    // browser suite).
+    `<svg><desc><p></svg></p></desc><style><p>${SRCDOC_FRAME}</p></style></svg>`,
+    `<svg><foreignObject><p></svg></p></foreignObject><style><p>${SRCDOC_FRAME}</p></style></svg>`,
+    `<math><mtext><p></math></p></mtext><style><p>${SRCDOC_FRAME}</p></style></math>`,
+    `<math><annotation-xml encoding="text/html"><p></math></p></annotation-xml><style><p>${SRCDOC_FRAME}</p></style></math>`,
+    // Even without a second foreign region the close is unprovable: the `<p>`
+    // can still be open when `</desc>` arrives.
+    `<svg><desc><p>Copy</p></desc><p>Copy</p></svg>`,
+    // A character reference in the deciding `encoding` value can decode to
+    // `text/html`, so the integration point cannot be ruled out.
+    `<math><annotation-xml encoding="text&#47;html">${SRCDOC_FRAME}</annotation-xml></math>`,
+    // An `svg` start tag inside a MathML `annotation-xml` is the one parser
+    // case that gives a foreign root a namespace other than its parent's. The
+    // scan cannot tell whether the parent is that annotation-xml, so the SVG
+    // integration points inside are unreadable: a namespace-blind walk hides
+    // the frame the browser builds after the ignored `</svg>`/`</math>`.
+    `<math><annotation-xml><svg><desc><p></svg></math></p></desc><style><p>${SRCDOC_FRAME}</p></style></math>`,
+  ]) {
+    expect(visit(html).complete, html).toBe(false);
+    expect(app.clientScriptDescriptors(html), html).toHaveLength(1);
+  }
+});
+
+test('a self-closing integration point is empty and opens no HTML child region', () => {
+  const app = makeApp();
+  // The self-closing flag is honored on foreign elements, so `<title/>` and
+  // friends take no children: later markup is still foreign and the walk keeps
+  // scanning instead of skipping to a later integration point close.
+  for (const html of [
+    '<svg><title/></svg><p>Copy</p>',
+    '<svg><desc/></svg><p>Copy</p>',
+    '<svg><foreignObject/></svg><p>Copy</p>',
+    '<math><mi/></math><p>Copy</p>',
+  ]) {
+    expect(visit(html).complete, html).toBe(true);
+    expect(app.clientScriptDescriptors(html), html).toEqual([]);
   }
 });
 
@@ -200,12 +280,17 @@ test('a foreign root closes only on its own end tag', () => {
   }
 });
 
-test('corpus-shaped inline SVG stays confidently complete and zero-JS', () => {
+test('corpus-shaped inline SVG and MathML stay confidently complete and zero-JS', () => {
   const app = makeApp();
   for (const html of [
+    // The built Site brand logo and its plain SVG/P MathML siblings: static
+    // foreign content with no integration point or frame must keep the zero-JS
+    // decision (the site corpus is the release payload gate for this walk).
     '<svg class="h-8 w-8" viewBox="0 0 32 32"><path d="M0 0"/></svg><p>Copy</p>',
+    '<svg viewBox="0 0 32 32"><rect x="1" y="1" width="8" height="8"/><path d="M0 0"/></svg><p>Copy</p>',
     '<svg><title>Logo</title><path d="M0 0"/></svg><p>Copy</p>',
     '<svg><style>.logo{fill:red}</style><path d="M0 0"/></svg><p>Copy</p>',
+    '<math><mi>x</mi><mo>+</mo><mn>1</mn></math><p>Copy</p>',
   ]) {
     expect(visit(html).complete, html).toBe(true);
     expect(app.clientScriptDescriptors(html), html).toEqual([]);

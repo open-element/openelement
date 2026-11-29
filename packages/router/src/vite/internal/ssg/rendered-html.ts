@@ -6,8 +6,9 @@
  * The walk is a scan, not a tokenizer. Wherever it cannot prove which token
  * region the browser is in, it returns false so the bootstrap caller keeps
  * the client instead of shipping zero-JS over authored script: comment ends,
- * foreign content (SVG/MathML) raw-text spellings, CDATA sections, and
- * script-data escaped states.
+ * foreign content (SVG/MathML) raw-text spellings, CDATA sections,
+ * script-data escaped states, and the HTML child regions of foreign-content
+ * integration points (see below).
  */
 
 const RAW_TEXT_TAGS = new Set([
@@ -24,6 +25,71 @@ const RAW_TEXT_TAGS = new Set([
 
 /** SVG and MathML roots: inside them the raw-text spellings above are markup. */
 const FOREIGN_CONTENT_ROOTS = new Set(['svg', 'math']);
+
+/**
+ * Foreign elements whose children the parser processes as HTML again: the SVG
+ * HTML integration points and the MathML text integration points. An embedded
+ * document written inside one of these is a real browsing context (the frame's
+ * `iframe` is an HTML element), so the walk must scan the children with HTML
+ * rules instead of skipping them as foreign markup.
+ */
+const SVG_INTEGRATION_POINTS = new Set(['title', 'desc', 'foreignobject']);
+const MATHML_TEXT_INTEGRATION_POINTS = new Set(['mi', 'mo', 'mn', 'ms', 'mtext']);
+
+/**
+ * The only `annotation-xml` encodings the parser treats as an HTML integration
+ * point. It compares the attribute after character-reference decoding, so a
+ * value carrying a reference is unreadable from a plain scan.
+ */
+const HTML_INTEGRATION_POINT_ENCODINGS = new Set(['text/html', 'application/xhtml+xml']);
+
+/**
+ * HTML elements that never take children. They keep an integration point's
+ * child region provable because the browser closes them at the start tag.
+ */
+const HTML_VOID_ELEMENTS = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
+
+type ForeignNamespace = 'svg' | 'math';
+
+/**
+ * One open foreign root. In foreign content a nested `math` inside `svg` stays
+ * SVG-namespaced (the parser gives a foreign element the adjusted current
+ * node's namespace), so the tag name alone does not say which integration
+ * points its children have.
+ */
+interface ForeignRoot {
+  name: string;
+  namespace: ForeignNamespace;
+}
+
+/**
+ * The HTML child region of one open integration point. `depth` is the foreign
+ * root count when the region opened: a new `svg`/`math` inside the region
+ * starts a foreign subtree, and only when that subtree closes does the browser
+ * route tokens back through the region's HTML rules. `unprovable` records that
+ * the region contains markup whose close a linear scan cannot follow, so the
+ * region's own close cannot be proven either.
+ */
+interface HtmlRegion {
+  tag: string;
+  depth: number;
+  unprovable: boolean;
+}
 
 function readTagName(html: string, start: number): { name: string; end: number } | undefined {
   let end = start;
@@ -123,6 +189,27 @@ function readCommentEnd(html: string, start: number): number | undefined {
 }
 
 /**
+ * Classify a foreign element against the parser's integration points (#1825
+ * follow-up). `html` means its children are parsed as HTML and a real
+ * `iframe`/`frame`/`object`/`embed` written there must stay visible to the
+ * walk; `unprovable` means a character reference in the deciding `encoding`
+ * attribute could still turn the element into one, so the caller fails closed.
+ */
+function integrationPoint(
+  name: string,
+  attributes: ReadonlyMap<string, string>,
+  namespace: ForeignNamespace,
+): 'html' | 'none' | 'unprovable' {
+  if (namespace === 'svg') return SVG_INTEGRATION_POINTS.has(name) ? 'html' : 'none';
+  if (MATHML_TEXT_INTEGRATION_POINTS.has(name)) return 'html';
+  if (name !== 'annotation-xml') return 'none';
+  const encoding = attributes.get('encoding');
+  if (encoding === undefined) return 'none';
+  if (encoding.includes('&')) return 'unprovable';
+  return HTML_INTEGRATION_POINT_ENCODINGS.has(encoding.toLowerCase()) ? 'html' : 'none';
+}
+
+/**
  * Return false when authored markup cannot be read confidently. The
  * bootstrap caller can retain the client for that document; the manifest
  * caller keeps the definite tags it already observed.
@@ -134,9 +221,34 @@ export function visitRenderedTags(
   let index = 0;
   const templates: Array<'inert' | 'open' | 'closed'> = [];
   let inertTemplates = 0;
-  const foreignRoots: string[] = [];
+  const foreignRoots: ForeignRoot[] = [];
+  const htmlRegions: HtmlRegion[] = [];
   let openRoots = 0;
   let closedRoots = 0;
+  /**
+   * Whether the browser parses the next token with the HTML rules: outside
+   * foreign content, or inside an integration point's child region that is not
+   * currently superseded by a nested foreign subtree.
+   */
+  const htmlContent = () =>
+    htmlRegions.length === 0
+      ? foreignRoots.length === 0
+      : foreignRoots.length === htmlRegions[htmlRegions.length - 1]!.depth;
+  const closeTemplate = () => {
+    const mode = templates.pop();
+    if (mode === 'inert') inertTemplates--;
+    if (mode === 'open') openRoots--;
+    if (mode === 'closed') closedRoots--;
+  };
+  /** Drop regions that were nested inside foreign roots that just closed. */
+  const popDetachedRegions = () => {
+    while (
+      htmlRegions.length > 0 &&
+      htmlRegions[htmlRegions.length - 1]!.depth > foreignRoots.length
+    ) {
+      htmlRegions.pop();
+    }
+  };
   while (index < html.length) {
     const start = html.indexOf('<', index);
     if (start < 0) break;
@@ -148,12 +260,12 @@ export function visitRenderedTags(
     }
     const next = html[start + 1];
     if (next === '!' || next === '?') {
-      // A CDATA section is recognized only in foreign content, and only while
-      // the adjusted current node is not an HTML element; after a breakout the
-      // same bytes are a bogus comment ending at the first `>`. This scan does
-      // not track that namespace history, so the region is unreadable either
-      // way: fail closed. Every DOCTYPE and bogus-comment state ends at the
-      // first `>`.
+      // A CDATA section is recognized only while the adjusted current node is
+      // not an HTML element; after a breakout the same bytes are a bogus
+      // comment ending at the first `>`, after which markup is live. This scan
+      // does not track that namespace history, so the region is unreadable
+      // either way: fail closed. Every DOCTYPE and bogus-comment state ends at
+      // the first `>`.
       if (html.startsWith('<![CDATA[', start)) return false;
       const end = html.indexOf('>', start + 2);
       if (end < 0) return false;
@@ -172,18 +284,49 @@ export function visitRenderedTags(
     const { name } = tag;
     const { attributes } = parsed;
     index = parsed.end;
+    const htmlRules = htmlContent();
     if (closing) {
-      // Only the innermost open foreign root can end here; a mismatched end
-      // tag (or one the browser ignores) leaves the stack unchanged, which
-      // only makes the walk more conservative. An unclosed root fails closed
-      // below.
-      if (foreignRoots.at(-1) === name) foreignRoots.pop();
-      if (name === 'template') {
-        const mode = templates.pop();
-        if (mode === 'inert') inertTemplates--;
-        if (mode === 'open') openRoots--;
-        if (mode === 'closed') closedRoots--;
+      if (htmlRules) {
+        if (htmlRegions.length > 0) {
+          const region = htmlRegions[htmlRegions.length - 1]!;
+          // Inside an integration point's HTML children the browser routes end
+          // tags through the HTML rules, where `</svg>`/`</math>` is ignored or
+          // pops only HTML elements. The one provable case is the region's own
+          // close: the integration point is the adjusted current node (not an
+          // HTML element), so a matching `</svg>`/`</math>` runs the foreign
+          // end-tag loop and pops the region and the root.
+          if (FOREIGN_CONTENT_ROOTS.has(name)) {
+            const root = foreignRoots[foreignRoots.length - 1];
+            // An open child of the region would make the browser ignore the
+            // root close; nested foreign subtrees or markup the scan cannot
+            // follow leave the state unreadable.
+            if (region.unprovable || root === undefined || root.name !== name) return false;
+            htmlRegions.pop();
+            foreignRoots.pop();
+            popDetachedRegions();
+            continue;
+          }
+          if (region.tag === name) {
+            // The integration point closes only when no child markup could
+            // still be open and no nested foreign root is still open above it.
+            if (region.unprovable || foreignRoots.length !== region.depth) return false;
+            htmlRegions.pop();
+          }
+          continue;
+        }
+        if (name === 'template') closeTemplate();
+        continue;
       }
+      // An end tag naming an open integration point pops through the nested
+      // foreign elements above it (the parser's foreign end-tag loop), which
+      // the scan does not model, so the region states are unreadable.
+      for (const region of htmlRegions) if (region.tag === name) return false;
+      const root = foreignRoots[foreignRoots.length - 1];
+      if (root !== undefined && root.name === name) {
+        foreignRoots.pop();
+        popDetachedRegions();
+      }
+      if (name === 'template') closeTemplate();
       continue;
     }
     if (
@@ -192,11 +335,6 @@ export function visitRenderedTags(
     ) {
       return true;
     }
-    // A self-closing foreign root (`<svg/>`, `<math/>`) is an empty foreign
-    // element: the browser honors the flag in foreign content, so later markup
-    // is HTML again. HTML elements ignore the flag, so only foreign roots skip
-    // the push.
-    if (FOREIGN_CONTENT_ROOTS.has(name) && !parsed.selfClosing) foreignRoots.push(name);
     if (name === 'template') {
       // A template inside foreign content is an ordinary foreign element with
       // no inert contents, so its children are readable markup and the HTML
@@ -214,15 +352,68 @@ export function visitRenderedTags(
         if (mode === 'open') openRoots++;
         else closedRoots++;
       }
+      continue;
+    }
+    const root = foreignRoots[foreignRoots.length - 1];
+    const foreignContent = !htmlRules && root !== undefined;
+    if (foreignContent) {
+      const point = integrationPoint(name, attributes, root.namespace);
+      if (point === 'unprovable') return false;
+      if (point === 'html') {
+        // A self-closing integration point is empty; its children region never
+        // opens, so later markup is still foreign.
+        if (!parsed.selfClosing) {
+          htmlRegions.push({ tag: name, depth: foreignRoots.length, unprovable: false });
+        }
+        continue;
+      }
+      // A self-closing foreign element takes no children, so no content region
+      // exists to skip as raw text.
+      if (parsed.selfClosing) continue;
+    }
+    if (FOREIGN_CONTENT_ROOTS.has(name)) {
+      // An HTML-context foreign root honors the self-closing flag too, so
+      // `<svg/>`/`<math/>` take no children and leave the scan in HTML content.
+      if (parsed.selfClosing) continue;
+      // The parser keeps a foreign element in the adjusted current node's
+      // namespace, with one exception: an `svg` start tag whose adjusted
+      // current node is a MathML `annotation-xml` is routed through the HTML
+      // rules and becomes SVG. The scan does not track element nesting, so it
+      // cannot tell whether that annotation-xml is the parent; treating the
+      // subtree as MathML (`<math><svg>`) would misread its SVG integration
+      // points, so the subtree is unreadable. Every other cross-namespace root
+      // keeps the enclosing namespace and is modelled correctly.
+      if (foreignContent && name === 'svg' && root!.namespace === 'math') return false;
+      // A foreign element inherits the adjusted current node's namespace; an
+      // HTML-created root takes its tag name's namespace.
+      const namespace: ForeignNamespace = foreignContent
+        ? root!.namespace
+        : (name as ForeignNamespace);
+      foreignRoots.push({ name, namespace });
+      // A nested foreign subtree is markup whose structure the region's close
+      // cannot prove anymore.
+      if (htmlRules && htmlRegions.length > 0) {
+        htmlRegions[htmlRegions.length - 1]!.unprovable = true;
+      }
+      continue;
     }
     // PLAINTEXT is an HTML parser state. Inside foreign content the element is
     // an ordinary foreign element and later markup is still parsed, so the walk
     // keeps scanning instead of stopping here.
-    if (name === 'plaintext' && foreignRoots.length === 0) return true;
-    if (!RAW_TEXT_TAGS.has(name)) continue;
+    if (name === 'plaintext' && !foreignContent) return true;
+    if (!RAW_TEXT_TAGS.has(name)) {
+      // A child element whose close the scan cannot follow may still be open
+      // when the integration point's end tag arrives, so that close is not
+      // provable. Void elements cannot be open and raw-text ones are skipped
+      // below, so both keep the region provable.
+      if (htmlRules && htmlRegions.length > 0 && !HTML_VOID_ELEMENTS.has(name)) {
+        htmlRegions[htmlRegions.length - 1]!.unprovable = true;
+      }
+      continue;
+    }
     const raw = readRawText(html, index, name);
     if (raw === undefined) return false;
-    if (foreignRoots.length > 0) {
+    if (foreignContent) {
       // In foreign content these spellings are ordinary foreign elements whose
       // children the browser parses as markup, so the scan may only skip a
       // region that cannot contain a tag.
@@ -234,8 +425,8 @@ export function visitRenderedTags(
     }
     index = raw.end;
   }
-  // An unclosed foreign-content region leaves the namespace of later markup
-  // unprovable.
+  // An unclosed foreign-content (or integration point child) region leaves the
+  // namespace of later markup unprovable.
   if (foreignRoots.length > 0) return false;
   return templates.length === 0;
 }
