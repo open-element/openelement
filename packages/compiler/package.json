@@ -1,6 +1,6 @@
 {
   "name": "@openelement/compiler",
-  "version": "1.0.0-alpha.16",
+  "version": "1.0.0-alpha.17",
   "description": "Build-time compiler for OpenElement function components. Generates custom elements and server rendering code from JSX and TSX.",
   "type": "module",
   "license": "MIT",

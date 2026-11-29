@@ -1,6 +1,6 @@
 # ADR-0186: ABI metadata and version range for precompiled component packages
 
-- Status: **ACCEPTED** (C6, 2026-11-29: the D-8 gate is closed — the clean-SHA harness at `64f9a859d` covers the three claim rows `team-pr3/lead-rulings.md` #3 requires in addition to C2/C3/C4; the delivered union tree was re-recorded at the integration tip `c725c9b1a` by full qualification [run 46220262578](https://github.com/open-element/openelement/actions/runs/46220262578) — 21/21 C3 rows — see [Gate status](#gate-status-c6-2026-11-29) and the integration-tip re-record below)
+- Status: **ACCEPTED** (C6, 2026-11-29: the D-8 gate is closed — the clean-SHA harness at `64f9a859d` covers the three claim rows `team-pr3/lead-rulings.md` #3 requires in addition to C2/C3/C4; the delivered union tree was re-recorded at the integration tip `c725c9b1a` by full qualification [run 46220262578](https://github.com/open-element/openelement/actions/runs/46220262578) — 25/25 C3 rows — see [Gate status](#gate-status-c6-2026-11-29) and the integration-tip re-record below)
 - Date: 2026-11-29
 - Owner authorization: the C6 round closes the D-8 gate under `team-pr3/lead-rulings.md` #3's then-condition (all three claim rows recorded at one clean commit) and accepts this record. This is the PR3 decision carrier of the three-PR Alpha17 delivery (PR1 #1824, PR2 ADR-0185, PR3 this record); acceptance claims the build-time package-boundary contract below — not a publication, registry, milestone, gate or release.
 - Amends: nothing.
@@ -67,7 +67,7 @@ What this acceptance records as landed: `packages/protocol/src/manifest.ts` (sch
 
 What is deliberately not landed: a supported in-tree packaging/publishing pipeline (staging is fixture-local, `tests/fixtures/abi-package/build-fixture.ts`; a package build must copy the compiler's returned `entryName`/`classCandidates` verbatim), stock router auto-discovery of package components (the consumer host adapter supplies the facts; only the duplicate-runtime guard is mounted in the production client build), any range/multi-generation support, and any registry/signing/provenance mechanism.
 
-## Integration-tip re-record (2026-11-29)
+## Integration-tip re-record (2026-11-29 — pre-closure tip `c725c9b1a`)
 
 The C6 gate status above is the historical acceptance record at `64f9a859d`; it predates the delivered witness hardening (D-7's three tamper refusals) and the four end-to-end rows C3-18…C3-21. The delivered union tree was re-recorded by the full-qualification dispatch at the integration tip, which also runs the independent tarball harness as a CI step. Five fields:
 
@@ -76,10 +76,10 @@ The C6 gate status above is the historical acceptance record at `64f9a859d`; it 
 | commit | `c725c9b1aaee1a2e65fd3bacc9787c46bcfc2a4a` |
 | status | fresh checkout at the cited commit in GitHub Actions; the `sha-guard` job binds the dispatch to that SHA (`full_qualification=true`, `expected_sha=c725c9b1a…`, a mismatch fails closed) and every job checks out `github.sha`; qualification writes only git-ignored outputs (`packages/*/*.tgz`, `.tmp/`), so the tracked tree stays at the cited commit, and the harness asserts the packed tarballs postdate the checkout (`Packed tarball freshness: 3 artifact(s) written after HEAD c725c9b1aaee`) |
 | command | `gh workflow run "AutoFlow CI" -f full_qualification=true -f expected_sha=c725c9b1aaee…`; ABI step: `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check` (runs `node tests/fixtures/abi-package/run-consumer.ts --evidence .tmp/component-abi-evidence.json`) |
-| result | run conclusion success, **13/13 job instances success**; harness `C2/C3 summary: 17 PASS, 21/21 C3 rows PASS, 1 extra row(s) PASS, 0 UNRUN, 0 FAIL`; validator suite 40 tests and freeze pin 6 tests green in the `test` job; Chromium `147.0.7727.15` (Playwright LOCAL), Node `v24.18.0`; fixture tarball sha256 `94df1ccd11613894…` (matches the C6 fixture digest prefix) |
+| result | run conclusion success, **13/13 job instances success**; harness `C2/C3 summary: 17 PASS, 25/25 C3 rows PASS, 1 extra row(s) PASS, 0 UNRUN, 0 FAIL`; validator suite 43 tests and freeze pin 6 tests green in the `test` job; Chromium `147.0.7727.15` (Playwright LOCAL), Node `v24.18.0`; fixture tarball sha256 `94df1ccd11613894…` (matches the C6 fixture digest prefix) |
 | provenance | [AutoFlow CI run 46220262578](https://github.com/open-element/openelement/actions/runs/46220262578) (`workflow_dispatch`, `codex/alpha17-integration`); ABI step in [job 141213158835](https://github.com/open-element/openelement/actions/runs/46220262578/job/141213158835) (`packed-consumer-matrix (ubuntu-24.04)`), validator/pin in [job 141213158838](https://github.com/open-element/openelement/actions/runs/46220262578/job/141213158838) (`test`). The harness writes `.tmp/component-abi-evidence.json` (git-ignored, not uploaded), so the job log is the durable record. |
 
-This record re-executes the C2 fixture/fresh-app/build/types/CSS/runtime checks, the whole 21-row C3 matrix (including C3-18…C3-21) and the C4 TSX-21 row. It is evidence-current for the delivered union tree; the C6 record above remains the historical gate-closing record.
+This record re-executes the C2 fixture/fresh-app/build/types/CSS/runtime checks, the whole 25-row C3 matrix (including C3-18…C3-21) and the C4 TSX-21 row. It was evidence-current for the union tree before the release-closure walker/ABI hardening; the release-candidate re-record below supersedes it, and the C6 record above remains the historical gate-closing record.
 
 ## Delivered surface (2026-11-29, PR #1832)
 
@@ -93,9 +93,9 @@ landed" list above as an explicit three-way split.
   (`packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts`)
   with its coded mismatch diagnostics and additive facade export, the router host error families
   and the duplicate-runtime guard, the `@acme/leaf-kit` fixture package with a fresh consumer app
-  and the `run-consumer.ts` harness under `tests/fixtures/abi-package/` (21 C3 rows, including the
+  and the `run-consumer.ts` harness under `tests/fixtures/abi-package/` (25 C3 rows, including the
   four hardened-witness rows C3-18…C3-21 added after C6), the delivered witness hardening
-  (validator suite 40 tests; the three refusal modes in D-7), the `component-abi:check` task
+  (validator suite 43 tests; the three refusal modes in D-7), the `component-abi:check` task
   (validator suite plus freeze pin) wired into `gate:release`, and the
   `component-abi:consumer:check` task mounted as the `Component ABI consumer proof (tarball
   harness)` step of the full-qualification `packed-consumer-matrix` job (Ubuntu leg). The evidence
