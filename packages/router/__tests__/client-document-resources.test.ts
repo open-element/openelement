@@ -176,7 +176,6 @@ test('trusted JavaScript navigation carries late activations even before the fir
     '<a href="/help#javascript:">Help</a>',
     '<a href="javascript://[">Invalid navigation URL</a>',
     '<a href="data:text/plain,Reference">Reference document</a>',
-    '<iframe src="data:text/plain,Reference"></iframe>',
     '<a href="vbscript:">Legacy protocol</a>',
     '<button is="native-button">More</button>',
   ]) {
@@ -205,6 +204,15 @@ test('script-capable embedded documents retain the client bootstrap', () => {
     // An absolute URL is not provably cross-origin without the document URL.
     '<iframe src="https://embedded.example.test/frame"></iframe>',
     '<iframe src="//embedded.example.test/frame"></iframe>',
+    // A plain `data:` document is opaque for its initial document only (#1826):
+    // a parent form/link `target` or the frame's own navigation can later load
+    // a same-origin page whose script reaches this document, so it is not
+    // provable isolation and keeps the bootstrap.
+    '<iframe src="data:text/html,<p>Reference</p>"></iframe>',
+    '<iframe src="DATA:text/html,<p>Reference</p>"></iframe>',
+    '<iframe src="&#100;ata:text/html,<p>Reference</p>"></iframe>',
+    '<object data="data:text/html,<p>Reference</p>"></object>',
+    '<embed src="data:text/html,<p>Reference</p>">',
     // allow-scripts + allow-same-origin makes the sandbox removable.
     '<iframe sandbox="allow-scripts allow-same-origin" src="/embedded"></iframe>',
     '<iframe sandbox="ALLOW-SCRIPTS ALLOW-SAME-ORIGIN" srcdoc="<p>Embedded</p>"></iframe>',
@@ -226,7 +234,9 @@ test('provably isolated embedded documents stay zero-JS', () => {
   const app = makeApp('/client/islands/client.js');
   expect(app.clientScriptDescriptors('<p>A static route</p>')).toEqual([]);
   for (const html of [
-    // No script, or an opaque origin that cannot reach this document.
+    // No script, or a sandbox that cannot run authored script with parent
+    // access. A plain `data:` document is not here: its isolation covers the
+    // initial document only (#1826).
     '<iframe sandbox src="/embedded"></iframe>',
     '<iframe sandbox="allow-same-origin" src="/embedded"></iframe>',
     '<iframe sandbox="allow-scripts" src="/embedded"></iframe>',
@@ -237,16 +247,6 @@ test('provably isolated embedded documents stay zero-JS', () => {
     '<iframe sandbox="allow-scripts" srcdoc="<script>mount()</script>" src="data:text/html,<p>Embedded</p>"></iframe>',
     // A javascript: navigation is isolated by the sandbox too.
     '<iframe sandbox="allow-scripts allow-forms" src="javascript:mount()"></iframe>',
-    // A data: document is an opaque origin, so its own script cannot reach
-    // this document. Isolation is initial-document only: a parent form/link
-    // with `target` (or the frame navigating itself) can later load a
-    // same-origin page whose script reaches the parent. Recorded residual
-    // (round2-review R2-2); the static decision cannot see that navigation.
-    '<iframe src="data:text/html,<p>Reference</p>"></iframe>',
-    '<iframe src="DATA:text/html,<p>Reference</p>"></iframe>',
-    '<iframe src="&#100;ata:text/html,<p>Reference</p>"></iframe>',
-    '<object data="data:text/html,<p>Reference</p>"></object>',
-    '<embed src="data:text/html,<p>Reference</p>">',
   ]) {
     expect(app.clientScriptDescriptors(html)).toEqual([]);
   }

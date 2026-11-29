@@ -2,6 +2,12 @@
  * Read opening tags from serialized HTML. The build's island manifest and
  * the document bootstrap both consume this walk, including the contents of
  * declarative shadow roots. It does not run a second render.
+ *
+ * The walk is a scan, not a tokenizer. Wherever it cannot prove which token
+ * region the browser is in, it returns false so the bootstrap caller keeps
+ * the client instead of shipping zero-JS over authored script: comment ends,
+ * foreign content (SVG/MathML) raw-text spellings, CDATA sections, and
+ * script-data escaped states.
  */
 
 const RAW_TEXT_TAGS = new Set([
@@ -16,6 +22,9 @@ const RAW_TEXT_TAGS = new Set([
   'xmp',
 ]);
 
+/** SVG and MathML roots: inside them the raw-text spellings above are markup. */
+const FOREIGN_CONTENT_ROOTS = new Set(['svg', 'math']);
+
 function readTagName(html: string, start: number): { name: string; end: number } | undefined {
   let end = start;
   while (end < html.length && /[A-Za-z0-9:._-]/.test(html[end])) end++;
@@ -23,13 +32,27 @@ function readTagName(html: string, start: number): { name: string; end: number }
   return { name: html.slice(start, end).toLowerCase(), end };
 }
 
-function skipThroughClosingTag(html: string, from: number, tagName: string): number {
+/**
+ * Locate a raw-text element's close and report the content the scan would
+ * skip. `undefined` means the close cannot be proven, so the caller fails
+ * closed instead of guessing where the browser resumes.
+ *
+ * The end tag carries attributes like any other tag, so a quoted value can
+ * hold `>` (`</style a=">">`). The close is therefore the attribute parse's
+ * end, not the first `>` after the name.
+ */
+function readRawText(
+  html: string,
+  from: number,
+  tagName: string,
+): { contentStart: number; closeStart: number; end: number } | undefined {
   const close = new RegExp(`</${tagName}(?=[\\t\\n\\f\\r />])`, 'gi');
   close.lastIndex = from;
   const match = close.exec(html);
-  if (!match) return html.length;
-  const end = html.indexOf('>', close.lastIndex);
-  return end < 0 ? html.length : end + 1;
+  if (!match) return undefined;
+  const parsed = readAttributes(html, close.lastIndex);
+  if (!parsed) return undefined;
+  return { contentStart: from, closeStart: match.index, end: parsed.end };
 }
 
 export interface RenderedTag {
@@ -98,6 +121,7 @@ export function visitRenderedTags(
   let index = 0;
   const templates: Array<'inert' | 'open' | 'closed'> = [];
   let inertTemplates = 0;
+  const foreignRoots: string[] = [];
   let openRoots = 0;
   let closedRoots = 0;
   while (index < html.length) {
@@ -111,6 +135,13 @@ export function visitRenderedTags(
     }
     const next = html[start + 1];
     if (next === '!' || next === '?') {
+      // A CDATA section is recognized only in foreign content, and only while
+      // the adjusted current node is not an HTML element; after a breakout the
+      // same bytes are a bogus comment ending at the first `>`. This scan does
+      // not track that namespace history, so the region is unreadable either
+      // way: fail closed. Every DOCTYPE and bogus-comment state ends at the
+      // first `>`.
+      if (html.startsWith('<![CDATA[', start)) return false;
       const end = html.indexOf('>', start + 2);
       if (end < 0) return false;
       index = end + 1;
@@ -129,6 +160,11 @@ export function visitRenderedTags(
     const { attributes } = parsed;
     index = parsed.end;
     if (closing) {
+      // Only the innermost open foreign root can end here; a mismatched end
+      // tag (or one the browser ignores) leaves the stack unchanged, which
+      // only makes the walk more conservative. An unclosed root fails closed
+      // below.
+      if (foreignRoots.at(-1) === name) foreignRoots.pop();
       if (name === 'template') {
         const mode = templates.pop();
         if (mode === 'inert') inertTemplates--;
@@ -143,7 +179,12 @@ export function visitRenderedTags(
     ) {
       return true;
     }
+    if (FOREIGN_CONTENT_ROOTS.has(name)) foreignRoots.push(name);
     if (name === 'template') {
+      // A template inside foreign content is an ordinary foreign element with
+      // no inert contents, so its children are readable markup and the HTML
+      // template bookkeeping below does not apply. Fail closed.
+      if (foreignRoots.length > 0) return false;
       const value = attributes.get('shadowrootmode')?.toLowerCase();
       // HTML decodes character references before testing this enumerated
       // attribute. Treat entity-bearing modes as potentially open.
@@ -157,8 +198,27 @@ export function visitRenderedTags(
         else closedRoots++;
       }
     }
-    if (name === 'plaintext') return true;
-    if (RAW_TEXT_TAGS.has(name)) index = skipThroughClosingTag(html, index, name);
+    // PLAINTEXT is an HTML parser state. Inside foreign content the element is
+    // an ordinary foreign element and later markup is still parsed, so the walk
+    // keeps scanning instead of stopping here.
+    if (name === 'plaintext' && foreignRoots.length === 0) return true;
+    if (!RAW_TEXT_TAGS.has(name)) continue;
+    const raw = readRawText(html, index, name);
+    if (raw === undefined) return false;
+    if (foreignRoots.length > 0) {
+      // In foreign content these spellings are ordinary foreign elements whose
+      // children the browser parses as markup, so the scan may only skip a
+      // region that cannot contain a tag.
+      if (html.slice(raw.contentStart, raw.closeStart).includes('<')) return false;
+    } else if (name === 'script') {
+      // `<!--` enters the script-data escaped (then double-escaped) states, so
+      // the first `</script` is not necessarily the browser's close.
+      if (html.slice(raw.contentStart, raw.closeStart).includes('<!--')) return false;
+    }
+    index = raw.end;
   }
+  // An unclosed foreign-content region leaves the namespace of later markup
+  // unprovable.
+  if (foreignRoots.length > 0) return false;
   return templates.length === 0;
 }

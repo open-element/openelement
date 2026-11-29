@@ -215,11 +215,6 @@ function isJavaScriptUrl(value: string | undefined): boolean {
   return readUrlProtocol(value) === 'javascript:';
 }
 
-/** A `data:` document has an opaque origin, so its scripts cannot reach this document. */
-function isDataUrl(value: string | undefined): boolean {
-  return readUrlProtocol(value) === 'data:';
-}
-
 function hasJavaScriptNavigation({ name, attributes }: RenderedTag): boolean {
   switch (name) {
     case 'a':
@@ -261,18 +256,17 @@ function sandboxNotProvablyIsolated(value: string): boolean {
  * bootstrap. Passing the document URL into this decision would be a later
  * refinement, out of scope here.
  *
- * Only a `data:` document is provably opaque, and only an iframe `sandbox`
- * without both tokens is provably isolated (`sandbox` is inert on object and
- * embed). `srcdoc` wins over `src` (HTML spec), so its presence is authored
- * content even when `src` is a `data:` document.
+ * A `data:` document is not a proof of isolation (#1826). Its opaque origin
+ * covers the initial document only: a parent form/link `target` navigation or
+ * the frame's own navigation can later load a same-origin document whose
+ * script reaches this one. The only provably isolated embedded document is an
+ * iframe `sandbox` without both tokens (`sandbox` is inert on object and
+ * embed), so every other frame retains the bootstrap.
  */
 function canFrameRunAuthoredScript({ name, attributes }: RenderedTag): boolean {
-  const urlAttribute = FRAME_URL_ATTRIBUTES.get(name);
-  if (urlAttribute === undefined) return false;
-  if (name === 'iframe' && attributes.has('sandbox')) {
-    return sandboxNotProvablyIsolated(attributes.get('sandbox') ?? '');
-  }
-  return attributes.has('srcdoc') || !isDataUrl(attributes.get(urlAttribute));
+  if (!FRAME_URL_ATTRIBUTES.has(name)) return false;
+  if (name !== 'iframe' || !attributes.has('sandbox')) return true;
+  return sandboxNotProvablyIsolated(attributes.get('sandbox') ?? '');
 }
 
 /** Whether this tag can execute authored script with access to this document. */
