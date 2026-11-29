@@ -66,11 +66,11 @@ Non-interactive runs (CI, packed consumers) behave identically.
 npx @openelement/create my-app --no-install --no-git -t showcase
 ```
 
-`npm create @openelement` resolves the npm `latest` tag. To scaffold with the
-Alpha16 version of the CLI, pin it explicitly.
+`npm create @openelement` resolves the npm `latest` tag. To pin the CLI
+version explicitly, name it:
 
 ```bash
-npm create @openelement@1.0.0-alpha.16 my-app
+npm create @openelement@1.0.0-alpha.17 my-app
 ```
 
 The starter writes caret ranges for the OpenElement packages based on the
