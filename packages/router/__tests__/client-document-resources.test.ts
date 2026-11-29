@@ -225,6 +225,14 @@ test('script-capable embedded documents retain the client bootstrap', () => {
     '<object data="/embedded.html"></object>',
     '<object sandbox data="/embedded.html"></object>',
     '<embed src="/embedded.html">',
+    // A `frame` in a `frameset` is an ordinary embedded browsing context with
+    // same-origin access to this document (#1824 R2-B1-F1), and `sandbox` is
+    // inert on it. A frameset page used to ship zero-JS while the child script
+    // read and rewrote this document, so every frame retains the bootstrap.
+    '<frameset cols="100%"><frame src="/child"></frameset>',
+    '<frame src="javascript:mount()">',
+    '<frameset><frame src="javascript:parent.__frameParentAccess=1"></frameset>',
+    '<frameset><frame sandbox src="/child"></frameset>',
   ]) {
     expect(app.clientScriptDescriptors(html)).toHaveLength(1);
   }

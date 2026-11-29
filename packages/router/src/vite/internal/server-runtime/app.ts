@@ -183,11 +183,17 @@ function canRunAuthoredScript({ name, attributes }: RenderedTag): boolean {
   return false;
 }
 
-/** Embedded documents: the attribute that loads each element's content. */
+/**
+ * Embedded documents: the attribute that loads each element's content. A
+ * `frame` inside a `frameset` is an ordinary embedded browsing context with
+ * same-origin access to this document, and `sandbox` is iframe-only, so it can
+ * never be provably isolated.
+ */
 const FRAME_URL_ATTRIBUTES = new Map([
   ['iframe', 'src'],
   ['object', 'data'],
   ['embed', 'src'],
+  ['frame', 'src'],
 ]);
 // The rendered-tag walker reads raw attribute text. Only the references that
 // can contribute to a URL scheme or its URL whitespace matter.

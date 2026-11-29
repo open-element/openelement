@@ -214,6 +214,31 @@ test('corpus-shaped inline SVG stays confidently complete and zero-JS', () => {
   expect(visit('<svg><path d="M0 0"/>').complete).toBe(false);
 });
 
+test('a self-closing foreign root is empty and does not unbalance the walk', () => {
+  const app = makeApp();
+  // Chromium honors the self-closing flag on foreign elements, so markup after
+  // `<svg/>`/`<math/>` is HTML again. Treating the root as unclosed failed the
+  // walk closed and cost a legitimate static page its zero-JS guarantee.
+  for (const html of [
+    '<p>Copy</p><svg/>',
+    '<svg viewBox="0 0 1 1" />',
+    '<math/>',
+    '<svg a/>',
+    '<svg a="b"/><p>Copy</p>',
+    '<template><svg/></template><p>Copy</p>',
+  ]) {
+    expect(visit(html).complete, html).toBe(true);
+    expect(app.clientScriptDescriptors(html), html).toEqual([]);
+  }
+  // The `/` is not the self-closing flag when it ends an unquoted value or is
+  // followed by whitespace: Chromium keeps later markup in the SVG namespace,
+  // so the walk keeps failing closed on the still-open root.
+  for (const html of ['<svg href=x/>', '<svg / >', '<svg a/ >']) {
+    expect(visit(html).complete, html).toBe(false);
+    expect(app.clientScriptDescriptors(html), html).toHaveLength(1);
+  }
+});
+
 test('HTML-only parser states are not applied inside foreign content', () => {
   const app = makeApp();
   // `<plaintext>` is an HTML parser state: in SVG/MathML it is an ordinary

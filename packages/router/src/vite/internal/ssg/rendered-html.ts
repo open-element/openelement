@@ -61,11 +61,16 @@ export interface RenderedTag {
   inOpenShadow: boolean;
 }
 
-/** Attribute names are ASCII-case-insensitive, and a duplicate keeps its first value. */
+/**
+ * The attributes of one tag (names ASCII-case-insensitive, a duplicate keeps
+ * its first value) plus where its `>` ends it and whether that `>` carried the
+ * self-closing flag. The flag is tokenizer state, not a suffix test: a `/`
+ * before whitespace, or inside an unquoted value, does not self-close the tag.
+ */
 function readAttributes(
   html: string,
   from: number,
-): { attributes: Map<string, string>; end: number } | undefined {
+): { attributes: Map<string, string>; end: number; selfClosing: boolean } | undefined {
   const token =
     /[\t\n\f\r /]*([^\t\n\f\r "'<>/=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]+)))?/y;
   const attributes = new Map<string, string>();
@@ -75,7 +80,15 @@ function readAttributes(
     const match = token.exec(html);
     if (!match) {
       const closing = /^[\t\n\f\r /]*>/.exec(html.slice(index));
-      return closing ? { attributes, end: index + closing[0].length } : undefined;
+      if (!closing) return undefined;
+      return {
+        attributes,
+        end: index + closing[0].length,
+        // Only a `/` immediately before `>` enters the self-closing start tag
+        // state: `<svg a="b"/>` and `<svg a/>` self-close, while `<svg / >`
+        // and `<svg href=x/>` do not (Chromium keeps later markup foreign).
+        selfClosing: closing[0].endsWith('/>'),
+      };
     }
     const name = match[1].toLowerCase();
     if (!attributes.has(name)) attributes.set(name, match[2] ?? match[3] ?? match[4] ?? '');
@@ -179,7 +192,11 @@ export function visitRenderedTags(
     ) {
       return true;
     }
-    if (FOREIGN_CONTENT_ROOTS.has(name)) foreignRoots.push(name);
+    // A self-closing foreign root (`<svg/>`, `<math/>`) is an empty foreign
+    // element: the browser honors the flag in foreign content, so later markup
+    // is HTML again. HTML elements ignore the flag, so only foreign roots skip
+    // the push.
+    if (FOREIGN_CONTENT_ROOTS.has(name) && !parsed.selfClosing) foreignRoots.push(name);
     if (name === 'template') {
       // A template inside foreign content is an ordinary foreign element with
       // no inert contents, so its children are readable markup and the HTML
