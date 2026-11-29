@@ -9,6 +9,7 @@ import {
 } from '../../semantic-core/function-frontend.ts';
 import {
   type EmitState,
+  type ExternalComponentTarget,
   diag,
   TAG_PATTERN,
   ATTRIBUTE_PATTERN,
@@ -654,6 +655,12 @@ export interface ClaimContext {
   readonly componentByName: ReadonlyMap<string, FunctionModelComponent>;
   /** Components currently being tested, so a reference cycle fails closed. */
   readonly stack: Set<string>;
+  /**
+   * B2 / ADR-0185: host-resolved cross-module targets, keyed by the authored JSX
+   * tag. A module without this table keeps the pre-cross-module claimability
+   * answer exactly (`undefined` ⇒ an unknown tag is not claimable).
+   */
+  readonly externalComponents?: ReadonlyMap<string, ExternalComponentTarget>;
 }
 
 export function recipeMap(component: FunctionModelComponent): Map<string, FunctionModelRecipe> {
@@ -784,7 +791,18 @@ export function nodeClaimable(
       const props = node.props.filter((prop) => prop.name !== 'key');
       if (!attributesClaimable(props)) return false;
       const target = ctx.componentByName.get(node.name);
-      if (target === undefined || target.propsParam === null) return false;
+      if (target === undefined) {
+        // B2 / ADR-0185: a host-resolved cross-module reference is claimable on
+        // the same terms as a module-local depth-1 reference. The child lane
+        // admits only the static leaf grammar, which the recipe module's own
+        // admission enforces, so a listed target needs no second walk here; a
+        // reference with JSX children stays out of this slice (the children
+        // recipe's renderer channel across modules is PR3 ABI work).
+        const external = ctx.externalComponents?.get(node.name);
+        if (external === undefined) return false;
+        return node.childrenRecipeId === null;
+      }
+      if (target.propsParam === null) return false;
       if (componentOwnsReactiveResources(target)) return false;
       // The directory parent would be the shared sibling list, which the
       // consumer rejects unless it is exactly one directory. Not this slice.
@@ -877,8 +895,13 @@ function treeHasList(nodes: readonly FunctionModelNode[]): boolean {
 export function moduleUsesSharedClaimCursor(
   module: FunctionModelModule,
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
+  externalComponents?: ReadonlyMap<string, ExternalComponentTarget>,
 ): boolean {
-  const ctx: ClaimContext = { componentByName, stack: new Set() };
+  const ctx: ClaimContext = {
+    componentByName,
+    stack: new Set(),
+    ...(externalComponents === undefined ? {} : { externalComponents }),
+  };
   return module.components.some(
     (component) => componentClaimable(component, ctx) && treeHasComposition(component.roots),
   );

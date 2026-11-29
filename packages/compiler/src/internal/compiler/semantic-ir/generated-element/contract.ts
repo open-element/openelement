@@ -53,11 +53,7 @@
  *   `createInstance: __oe_rootInstance,` exactly when the generator reports
  *   that factory, so the shell creates the element/island-lifetime instance
  *   once and the root mount/claim alias its returned bindings record. A root
- *   with no setup snapshot emits neither, and the shell's
- *   `createBindings?.() ?? {}` path stays in force.
- * - `createBindings` — never emitted by the generated lane (the M09-1a
- *   bindings gate fails closed before the tail is built, and T3 does not add a
- *   binding source).
+ *   with no setup snapshot emits neither and receives an empty bindings record.
  *
  * The emitted tail executes no `customElements.define`; registration remains
  * the router entry's decision and belongs to M09-1b.
@@ -276,7 +272,152 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
   CLIENT_STYLES_UNWIRED: 'OEIR_GENERATED_ELEMENT_CLIENT_STYLES_UNWIRED',
   /** The appended tail did not parse (an emitter invariant, not author input). */
   INVALID_ARTIFACT: 'OEIR_GENERATED_ELEMENT_INVALID_ARTIFACT',
+  /**
+   * ADR-0185 D-2/D-6: a JSX tag resolved to a static import, but the host
+   * resolver did not answer the authored specifier with a module this build
+   * compiles. The lane refuses at the authored tag instead of emitting an import
+   * the graph cannot honour (a missing entry would only surface as a bundler
+   * "missing export", and the failure would not name the authored location).
+   */
+  COMPONENT_MODULE_UNRESOLVED: 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED',
+  /**
+   * ADR-0185 D-6: the resolved module does not admit the imported NAME as a
+   * cross-module function component (a const, a class, a helper, or a component
+   * shape the recipe lane refused). Refused at the authored tag, never left to
+   * a bundler missing-export.
+   */
+  COMPONENT_EXPORT_REFUSED: 'OEIR_GENERATED_ELEMENT_COMPONENT_EXPORT_REFUSED',
+  /**
+   * ADR-0185 D-1/D-6: the import form cannot supply a `(module, export)`
+   * identity — a default import is the module's role slot, a namespace member
+   * has no static local binding, and a re-export's defining module is a PR3
+   * concern. The slice admits static named imports only.
+   */
+  COMPONENT_IMPORT_FORM: 'OEIR_GENERATED_ELEMENT_COMPONENT_IMPORT_FORM',
+  /**
+   * ADR-0185 D-2/D-6: one module was admitted in two composition roles — a
+   * resolved target that the host also compiled as an island (it would export a
+   * CE class, not a recipe entry), or a module resolving to itself. Composition
+   * roles are exclusive; the lane refuses instead of shipping an import whose
+   * target cannot be honoured.
+   */
+  MODULE_ROLE_CONFLICT: 'OEIR_GENERATED_ELEMENT_MODULE_ROLE_CONFLICT',
+  /**
+   * ADR-0185 D-2: a module the host marked as a recipe module failed recipe
+   * admission — no admitted named function-component export, or a component
+   * shape outside the B2 static leaf grammar (own signal/computed/local/ref/
+   * context resource, lifecycle hook, JSX children projection, condition, list,
+   * reusable JSX value or nested component reference).
+   */
+  RECIPE_COMPONENT_UNSUPPORTED: 'OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED',
+  /**
+   * ADR-0185 D-2: the named export the host admitted is not a function component
+   * of the module (an `export function` whose body returns JSX), so no frozen
+   * entry can name it.
+   */
+  RECIPE_EXPORT_MISSING: 'OEIR_GENERATED_ELEMENT_RECIPE_EXPORT_MISSING',
+  /**
+   * ADR-0185 D-6: the host's import-graph scan found a cycle among the recipe
+   * modules this build composes (A imports a component of B, B imports one of
+   * A). The refusal is reported at the authored `import` declaration of the
+   * consumer-side edge this module contributes to the cycle; a cycle would
+   * recurse forever at render time, and the generated recipe modules are
+   * content-only leaves with no runtime recursion guard.
+   */
+  COMPONENT_MODULE_CYCLE: 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_CYCLE',
 } as const;
+
+/**
+ * ADR-0185 D-2: the compiler-private frozen entry a recipe module exports for
+ * one admitted component. ONE name, one identity, one module instance.
+ *
+ * The parent imports exactly the entries its JSX references; the entry names the
+ * SAME phase functions a module-local reference calls. The entry is a compiler
+ * artifact, not a public API and not a frozen ABI (PR3 owns the freeze): the
+ * prefix is compiler-private, so an authored export cannot collide with it.
+ */
+export const GENERATED_RECIPE_ENTRY_PREFIX = '__oe_component_';
+
+/** The frozen entry name for one admitted named export. */
+export function recipeEntryName(exportName: string): string {
+  return `${GENERATED_RECIPE_ENTRY_PREFIX}${exportName}`;
+}
+
+/**
+ * ADR-0185 D-1: the host-supplied fact that resolves one authored specifier to a
+ * recipe module in THIS build. `moduleId` is the host's stable (project-relative
+ * POSIX) module id — the identity anchor, never the authored specifier — and
+ * `components` lists the named function-component exports the recipe lane
+ * admitted for it. The compiler never reads the filesystem and never guesses
+ * that a file is a recipe module; a missing/refusing fact fails closed at the
+ * authored tag.
+ */
+export interface GeneratedComponentModuleFact {
+  /** Stable project-relative module id (the dedupe identity anchor). */
+  readonly moduleId: string;
+  /** Named function-component exports admitted by the recipe lane. */
+  readonly components: readonly string[];
+  /**
+   * True when the host ALSO admitted this module as a generated element island.
+   * Composition roles are exclusive (ADR-0185 D-2): the island module exports a
+   * CE class/default export, not recipe entries, so the lane refuses the pair.
+   */
+  readonly island?: boolean;
+}
+
+/** Host hook resolving a component specifier; null/undefined keeps it refused. */
+export type GeneratedComponentModuleResolver = (
+  specifier: string,
+  importerModuleId: string,
+) => GeneratedComponentModuleFact | null | undefined;
+
+/**
+ * ADR-0185 D-5: the descriptor root kind of one importing root. A recipe
+ * module's static class tokens belong to the sheet scope of EACH root kind that
+ * imports it (a shadow root reads the component sheet, a light root the
+ * document sheet), so the host states the importing roots' kinds as a fact.
+ */
+export type GeneratedRecipeRootKind = 'light' | 'shadow';
+
+/**
+ * ADR-0185 D-6: the host graph scan's cycle fact for ONE module. `specifier` and
+ * `imported` identify the authored import declaration this module contributes to
+ * the cycle (the lane locates it in its own parsed source); `chain` is the
+ * cycle's stable module ids in order, for the message only.
+ */
+export interface GeneratedRecipeCycleFact {
+  readonly specifier: string;
+  readonly imported: string;
+  readonly chain: readonly string[];
+}
+
+/**
+ * ADR-0185 D-2: the host fact that admits one module to the RECIPE lane. The
+ * lane compiles the module to a content-only leaf plus one frozen entry per
+ * admitted component — no shell import, no descriptor, no default export and no
+ * `customElements.define` — so the parent's static import can call its phases.
+ *
+ * `components` restricts admission to the host's list (the components this build
+ * will reference); omitted means "every exported named function component".
+ * `consumers`/`cycle` are host GRAPH facts (B4): they describe how this module
+ * is reached, not what it contains.
+ */
+export interface GeneratedRecipeModuleAdmission {
+  readonly components?: readonly string[] | null;
+  /**
+   * The descriptor root kinds of the roots whose import closure reaches this
+   * module. The plugin registers the module's class tokens once per kind (D-5);
+   * omitted/empty means the host stated no consumer, so no candidates are
+   * registered.
+   */
+  readonly consumers?: readonly GeneratedRecipeRootKind[] | null;
+  /**
+   * Set when this module's outgoing component import is part of a recipe cycle
+   * (D-6 row 5). The lane refuses at the authored import before any admission
+   * or emission, so a cyclic graph never ships.
+   */
+  readonly cycle?: GeneratedRecipeCycleFact | null;
+}
 
 /**
  * The function lane's import classifier: the canonical core factories the

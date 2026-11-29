@@ -34,7 +34,7 @@ Follow the [first app tutorial](https://openelement.org/guide/tutorial/) to add 
 
 ## Preview the source checkout
 
-This checkout previews `1.0.0-alpha.16` from source. To test local source changes, build the packages from this checkout and install them into a temporary starter app. [Release state](./docs/release/release-state.json)
+This checkout previews `1.0.0-alpha.17` from source. To test local source changes, build the packages from this checkout and install them into a temporary starter app. [Release state](./docs/release/release-state.json)
 
 ```sh
 pnpm install --frozen-lockfile

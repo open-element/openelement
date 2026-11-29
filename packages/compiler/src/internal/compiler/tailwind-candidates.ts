@@ -44,8 +44,10 @@
  */
 
 interface RegisteredCandidates {
-  readonly shadow: boolean;
-  readonly tokens: readonly string[];
+  /** Tokens attributed to a SHADOW root consumer of this module. */
+  readonly shadow?: readonly string[];
+  /** Tokens attributed to a LIGHT root consumer of this module. */
+  readonly light?: readonly string[];
 }
 
 /**
@@ -60,6 +62,20 @@ export interface ClassCandidateRegistry {
    * rather than left to inflate the next stylesheet.
    */
   register(moduleId: string, candidates: readonly string[], options: { shadow: boolean }): void;
+  /**
+   * Register ONE module's candidates for EACH importing root kind (ADR-0185
+   * D-5): a recipe module has no root of its own, so its tokens belong to the
+   * sheet scope of every root that imports it — a shadow root reads the
+   * component sheet, a light root the document sheet. Calling this is
+   * authoritative for the module across BOTH kinds: a kind no longer listed
+   * drops its previous tokens, and one module contributes one row per kind
+   * (identity dedupe), never a duplicate per consumer.
+   */
+  registerRootKinds(
+    moduleId: string,
+    candidates: readonly string[],
+    rootKinds: readonly ('light' | 'shadow')[],
+  ): void;
   /** Forget one module (a deleted file, a module that left the graph). */
   remove(moduleId: string): void;
   /** The candidates one module contributed, or an empty list. */
@@ -86,11 +102,15 @@ export interface ClassCandidateRegistry {
 /** Create one owner's registry (see the lifetime note above). */
 export function createClassCandidateRegistry(): ClassCandidateRegistry {
   const byModule = new Map<string, RegisteredCandidates>();
+  /** First-seen ordered union over the registered token rows (both root kinds). */
   const union = (include: (entry: RegisteredCandidates) => boolean): readonly string[] => {
     const seen = new Set<string>();
     for (const entry of byModule.values()) {
       if (!include(entry)) continue;
-      for (const candidate of entry.tokens) seen.add(candidate);
+      for (const tokens of [entry.shadow, entry.light]) {
+        if (tokens === undefined) continue;
+        for (const candidate of tokens) seen.add(candidate);
+      }
     }
     return [...seen];
   };
@@ -101,22 +121,40 @@ export function createClassCandidateRegistry(): ClassCandidateRegistry {
         byModule.delete(id);
         return;
       }
-      byModule.set(id, { shadow: options.shadow, tokens: [...candidates] });
+      byModule.set(id, options.shadow ? { shadow: [...candidates] } : { light: [...candidates] });
+    },
+    registerRootKinds(moduleId, candidates, rootKinds) {
+      const id = cleanModuleId(moduleId);
+      const kinds = new Set(rootKinds);
+      if (candidates.length === 0 || kinds.size === 0) {
+        byModule.delete(id);
+        return;
+      }
+      byModule.set(id, {
+        ...(kinds.has('shadow') ? { shadow: [...candidates] } : {}),
+        ...(kinds.has('light') ? { light: [...candidates] } : {}),
+      });
     },
     remove(moduleId) {
       byModule.delete(cleanModuleId(moduleId));
     },
     forModule(moduleId) {
-      return byModule.get(cleanModuleId(moduleId))?.tokens ?? [];
+      const entry = byModule.get(cleanModuleId(moduleId));
+      if (entry === undefined) return [];
+      const seen = new Set<string>();
+      for (const tokens of [entry.shadow, entry.light]) {
+        for (const candidate of tokens ?? []) seen.add(candidate);
+      }
+      return [...seen];
     },
     all() {
       return union(() => true);
     },
     allShadow() {
-      return union((entry) => entry.shadow);
+      return union((entry) => entry.shadow !== undefined);
     },
     allLight() {
-      return union((entry) => !entry.shadow);
+      return union((entry) => entry.light !== undefined);
     },
     has() {
       return byModule.size > 0;

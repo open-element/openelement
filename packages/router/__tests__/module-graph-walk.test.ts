@@ -37,6 +37,8 @@ interface WalkOutcome {
   relativeOnly: string[];
   skipped: { external: number; virtual: number; nonSource: number; unresolved: number };
   truncated: boolean;
+  /** The `recordGraph` specifier binding: importer → authored specifier → id. */
+  resolvedEdges: Array<{ importer: string; specifier: string; id: string }>;
 }
 
 let outcome: WalkOutcome;
@@ -125,12 +127,23 @@ beforeAll(async () => {
     name: 'probe-module-walk',
     async buildStart() {
       const seeds = [join(FIXTURE, 'app/components/page-probe.tsx')];
-      const result = await walkModuleGraph(this, seeds);
+      const result = await walkModuleGraph(this, seeds, { recordGraph: true });
+      const resolvedEdges: WalkOutcome['resolvedEdges'] = [];
+      for (const [importer, pairs] of result.graph!.resolvedEdges) {
+        for (const pair of pairs) {
+          resolvedEdges.push({
+            importer: importer.replace(`${FIXTURE}/`, ''),
+            specifier: pair.specifier,
+            id: pair.id.replace(`${FIXTURE}/`, ''),
+          });
+        }
+      }
       outcome = {
         files: result.files.map((file) => file.replace(`${FIXTURE}/`, '')),
         relativeOnly: await relativeOnlyWalk(this, seeds),
         skipped: result.skipped,
         truncated: result.truncated,
+        resolvedEdges,
       };
     },
   };
@@ -306,5 +319,40 @@ test('an analysis failure is reported with its code, never swallowed as "no edge
     expect(cleanResult.skipped.analysisFailed).toEqual(0);
   } finally {
     warn.mockRestore();
+  }
+});
+
+test('the graph facts bind each authored specifier to its resolved module (recordGraph)', () => {
+  const pageEdges = outcome.resolvedEdges.filter(
+    (edge) => edge.importer === 'app/components/page-probe.tsx',
+  );
+  // The three non-relative forms the walk exists for answer by SPECIFIER, which
+  // is what a graph-derived consumer (the cross-module recipe resolver) needs.
+  expect(pageEdges).toContainEqual({
+    importer: 'app/components/page-probe.tsx',
+    specifier: '#site-ui/open-artifact-panel.tsx',
+    id: 'app/site-ui/open-artifact-panel.tsx',
+  });
+  expect(pageEdges).toContainEqual({
+    importer: 'app/components/page-probe.tsx',
+    specifier: '@app/aliased.ts',
+    id: 'app/aliased.ts',
+  });
+  expect(pageEdges).toContainEqual({
+    importer: 'app/components/page-probe.tsx',
+    specifier: '@probe/ui/panel',
+    id: 'packages/probe-ui/dist/panel.js',
+  });
+  // Two spellings of ONE module stay two specifier bindings (a resolver keyed by
+  // the authored specifier must answer both) while the identity is one.
+  expect(
+    pageEdges
+      .filter((edge) => edge.id === 'app/components/shared.ts')
+      .map((edge) => edge.specifier),
+  ).toEqual(['./shared.ts', '../components/shared.ts']);
+  // Every bound target is a walked source module: the map never names a module
+  // the walk deliberately did not follow (`.css`, virtual, external).
+  for (const edge of outcome.resolvedEdges) {
+    expect(outcome.files, `${edge.id} from ${edge.specifier}`).toContain(edge.id);
   }
 });

@@ -18,7 +18,8 @@ import { resolvePageDocument } from '../src/document.ts';
 import type { PagePropsContext } from '../src/index.ts';
 import { packageIslandIdentity } from '../src/cli/build-client.ts';
 import {
-  requireElementRuntimeChunk,
+  collectElementRuntimeChunks,
+  elementRuntimeSingleCopyPlugin,
   requireEntryStaticGraphFreeOfRuntime,
   resolveElementRuntimeIdentity,
 } from '../src/vite/internal/element-runtime-chunk.ts';
@@ -38,6 +39,7 @@ import {
   IslandEntryErrorCode,
   IslandErrorCode,
   MdxErrorCode,
+  PackageComponentErrorCode,
   PackageIslandErrorCode,
   PageErrorCode,
   RendererErrorCode,
@@ -48,7 +50,6 @@ import {
   SsgDynamicErrorCode,
   SsgHygieneErrorCode,
   SsgRenderErrorCode,
-  StreamErrorCode,
   UNPRINTABLE_ERROR,
   WorkspaceAnchorErrorCode,
 } from '../src/internal/error-codes.ts';
@@ -60,7 +61,6 @@ import { buildPackageIslandDecls } from '../src/vite/internal/ssg/island-scanner
 import { scanRoutes } from '../src/vite/internal/ssg/index.ts';
 import { resolveDynamicRoutePath } from '../src/vite/internal/ssg/ssg-helpers.ts';
 import { mdxToCompiledPageSource } from '../src/vite/plugin-mdx-lower.ts';
-import { streamFields } from '../src/vite/internal/server-runtime/stream-runtime.ts';
 import { createNativePageRenderer } from '../src/vite/internal/server-runtime/renderer-runtime.ts';
 import {
   buildClientAssetManifest,
@@ -69,7 +69,7 @@ import {
 } from '../src/vite/client-asset-manifest.ts';
 import { islandChunkMapFromAssetManifest } from '../src/vite/internal/ssg/build-postprocess.ts';
 import type { ClientIslandDeliveryEntry } from '../src/vite/internal/ssg/delivery.ts';
-import type { SsgRenderOptions, SsrBundle, StreamRouteManifest } from '@openelement/protocol/ssg';
+import type { SsgRenderOptions, SsrBundle } from '@openelement/protocol/ssg';
 
 const TABLES = {
   AdapterErrorCode,
@@ -83,9 +83,9 @@ const TABLES = {
   ClientBuildErrorCode,
   SsgRenderErrorCode,
   DocumentErrorCode,
-  StreamErrorCode,
   RendererErrorCode,
   MdxErrorCode,
+  PackageComponentErrorCode,
   PackageIslandErrorCode,
   RouteScanErrorCode,
   ScanSurfaceErrorCode,
@@ -128,7 +128,7 @@ test('error codes: the factories carry the phase their surface implies', () => {
   // buildError preserves the wrapped cause for diagnostics.
   const cause = new Error('inner');
   expect(buildError(DeliveryErrorCode.TAGS, 'boom', { cause }).cause).toEqual(cause);
-  const serve = serveError(StreamErrorCode.DEFERRED_TIMEOUT, 'boom');
+  const serve = serveError(ServeErrorCode.MODE, 'boom');
   expect([serve.phase, serve.severity, serve.recoverable]).toEqual(['ssr', 'error', false]);
   // serveError and the optional-peer adapters preserve the wrapped cause too.
   const serveCause = new Error('serve inner');
@@ -304,7 +304,7 @@ test('error codes: manifest entry cardinality and tag ownership report build-pha
   expect(unmapped.phase).toEqual('build');
 });
 
-test('error codes: the client island build reports build-phase codes', () => {
+test('error codes: the client island build reports build-phase codes', async () => {
   // A package island whose declared specifier the client build's identity
   // pass never resolved fails chunk grouping instead of grouping on the raw
   // specifier (OE_CLIENT_BUILD_PACKAGE_IDENTITY_UNRESOLVED).
@@ -328,9 +328,9 @@ test('error codes: the client island build reports build-phase codes', () => {
   expect(identityError.code).toEqual(ClientBuildErrorCode.ELEMENT_RUNTIME_IDENTITY_UNRESOLVED);
   expect(identityError.phase).toEqual('build');
   const chunkError = assertThrowsIncludes(
-    () => requireElementRuntimeChunk([], { packageRoot: '/nowhere/packages/element' }),
+    () => collectElementRuntimeChunks([], { packageRoot: '/nowhere/packages/element' }),
     OpenElementError,
-    'shared element-runtime chunk never fired',
+    'has no runtime module',
   );
   expect(chunkError.code).toEqual(ClientBuildErrorCode.ELEMENT_RUNTIME_CHUNK_MISSING);
   expect(chunkError.phase).toEqual('build');
@@ -384,37 +384,62 @@ test('error codes: the client island build reports build-phase codes', () => {
   );
   expect(entryGraphError.code).toEqual(ClientBuildErrorCode.ENTRY_STATIC_GRAPH_REACHES_RUNTIME);
   expect(entryGraphError.phase).toEqual('build');
+
+  // #1544 / ADR-0186 F5: a graph reaching two @openelement/element package
+  // roots fails closed and names both roots plus the introducing import
+  // (one raiser: the plugin's moduleParsed hook).
+  const duplicateRoot = await mkdtemp(join(tmpdir(), 'oe-error-codes-duplicate-'));
+  try {
+    const writeElementCopy = async (packageRoot: string): Promise<void> => {
+      const dir = join(duplicateRoot, packageRoot);
+      await mkdir(join(dir, 'src'), { recursive: true });
+      await writeFile(
+        join(dir, 'package.json'),
+        JSON.stringify({ name: '@openelement/element', version: '0.0.0' }),
+      );
+      await writeFile(join(dir, 'src/index.js'), 'export const x = 1;\n');
+    };
+    await writeElementCopy('node_modules/@openelement/element');
+    await writeElementCopy('node_modules/@acme/leaf-kit/node_modules/@openelement/element');
+    const plugin = elementRuntimeSingleCopyPlugin();
+    const parsed = plugin.moduleParsed as unknown as (info: {
+      id: string;
+      importers: readonly string[];
+    }) => void;
+    const primary = join(duplicateRoot, 'node_modules/@openelement/element/src/index.js');
+    const nested = join(
+      duplicateRoot,
+      'node_modules/@acme/leaf-kit/node_modules/@openelement/element/src/index.js',
+    );
+    const introducing = join(duplicateRoot, 'node_modules/@acme/leaf-kit/dist/leaf.js');
+    parsed.call({}, { id: primary, importers: [] });
+    const duplicateRootError = assertThrowsIncludes(
+      () =>
+        (
+          plugin.buildEnd as unknown as (this: {
+            getModuleIds(): Iterable<string>;
+            getModuleInfo(id: string): { importers: readonly string[] } | null;
+          }) => void
+        ).call({
+          getModuleIds: () => [primary, nested],
+          getModuleInfo: (id: string) => ({
+            importers: id === nested ? [introducing] : [],
+          }),
+        }),
+      OpenElementError,
+      'more than one package root',
+    );
+    expect(duplicateRootError.code).toEqual(ClientBuildErrorCode.ELEMENT_RUNTIME_DUPLICATE_COPY);
+    expect(duplicateRootError.phase).toEqual('build');
+  } finally {
+    await rm(duplicateRoot, { recursive: true, force: true });
+  }
 });
 
 /** The minimal delivery entry the raiser proofs above need. */
 function islandEntry(): ClientIslandDeliveryEntry {
   return { tagName: 'open-counter', modulePath: '/app/islands/counter.ts', strategy: 'idle' };
 }
-
-/** The minimal stream manifest the front-gate raiser proof needs. */
-function streamManifest(): StreamRouteManifest {
-  return {
-    program: { version: 1, tag: 'oe-unit', sha256: 'a'.repeat(64) },
-    fields: [],
-  };
-}
-
-test('error codes: the streaming pump reports ssr-phase codes', () => {
-  // The front gate rejects non-object loader data (LOADER_NOT_OBJECT)…
-  const loader = assertThrowsIncludes(
-    () => streamFields('nope', streamManifest()),
-    OpenElementError,
-    'stream loader must return one object',
-  );
-  expect(loader.code).toEqual(StreamErrorCode.LOADER_NOT_OBJECT);
-  expect(loader.phase).toEqual('ssr');
-  // …and the message text is unchanged — clients may match on it.
-  expect(loader.message).toEqual('stream loader must return one object');
-
-  // The deferred-shell gate's ROUTE_PROGRAM_MISMATCH arm retired with the
-  // class lane's Part-Program read (C10, 2026-11-24): the gate itself is gone,
-  // so there is no code path left to report it. The pump codes above stay.
-});
 
 test('error codes: the dispatch guards and the renderer seam report ssr-phase codes', () => {
   const renderer = createNativePageRenderer({

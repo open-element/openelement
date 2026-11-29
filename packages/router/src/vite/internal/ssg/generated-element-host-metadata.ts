@@ -175,9 +175,8 @@ export interface ResolveGeneratedElementHostInput {
   /** The authored module source the scan already read. */
   readonly source: string;
   /**
-   * The compiler module id: `stableModuleId(absolutePath, projectRoot)`, the
-   * same project-anchored identity `island-blocks-scan` uses. It is never the
-   * machine path, so a carried refusal diagnostic cannot leak one.
+   * The project-anchored compiler id from `stableModuleId(absolutePath, projectRoot)`.
+   * Refusal diagnostics carry that id so they cannot leak the machine path.
    */
   readonly moduleId: string;
   /** The islands-dir-relative path; its extension is the lane's own gate. */
@@ -218,6 +217,29 @@ export function resolveGeneratedElementHost(
   }
   let compiled: ReturnType<typeof compileGeneratedElementIfAdmitted>;
   try {
+    // B5/F5 — RECORDED CONSERVATIVE FALLBACK, not a silent skip. This scan
+    // cannot supply the cross-module recipe facts: they are produced by a Vite
+    // host's `buildStart` recipe scan from Phase 1 facts — the declared-tag map
+    // (`generated-element-site-state.ts:53-57`, filled by
+    // `scanDeclaredElementTags` at `plugin-scanners.ts:428`) plus the package
+    // declarations (`build-client.ts:818-831`) — and the bundler resolver, so
+    // that scan necessarily runs after this pass (and the standalone SSG scan
+    // runs before any Vite plugin exists at all). A module that composes an
+    // imported component is therefore refused by this single-module compile; the
+    // refusal is carried as `lane-refused` with the compiler's own diagnostics
+    // (never an omitted record, never an invented lane/producer).
+    //
+    // The consequence is a LANE-FACT DISAGREEMENT, not a refusal: `lane-refused`
+    // is not an owned kind, so `client-island-entries.ts:65` omits
+    // `generatedLane` and `entry-client-codegen.ts:67-84` emits the legacy
+    // class-lane factory for the island (it loads `__loadElementRuntime()` and
+    // counts the island as runtime-needing at `:493-499`) while the transform
+    // emits the generated lane — an extra runtime load, never a dropped island.
+    // It stays conservative because it records the REAL single-module answer as
+    // data: no generated-lane claim is manufactured from missing facts, the
+    // class lane keeps the delivery (the pre-slice behavior), and a host that
+    // has the facts compiles the module through the cross-module entry instead
+    // (`dev-style-components.ts`, `style-assets.ts`).
     compiled = compileGeneratedElementIfAdmitted(input.source, input.moduleId, {
       site: input.site,
     });

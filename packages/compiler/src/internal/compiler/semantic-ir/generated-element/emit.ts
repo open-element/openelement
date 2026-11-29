@@ -58,7 +58,11 @@
 import ts from 'typescript';
 import type { RootMode } from '@openelement/protocol/part-program';
 import { generateLeafModule, type GeneratedLeafModule } from '../generated-leaf/generate.ts';
-import { CLAIM_SUFFIX, MOUNT_SUFFIX } from '../generated-leaf/emission.ts';
+import {
+  CLAIM_SUFFIX,
+  MOUNT_SUFFIX,
+  type ExternalComponentTarget,
+} from '../generated-leaf/emission.ts';
 import { quoteGeneratedJavaScriptValue } from '../generated-leaf/codegen-literals.ts';
 import type {
   FunctionModelModule,
@@ -150,6 +154,13 @@ export interface GenerateElementModuleOptions {
   readonly properties?: readonly GeneratedElementPlatformProperty[];
   /** The authored source for the leaf source map (required for `sourcesContent`). */
   readonly authoredSource?: string;
+  /**
+   * B2 / ADR-0185 D-2: the host-resolved cross-module component targets this
+   * module's JSX references, keyed by the authored import local. Passed straight
+   * through to the leaf generator, which owns the import row and the call-site
+   * branches. Omitted keeps every byte of a non-composing module exactly.
+   */
+  readonly externalComponents?: ReadonlyMap<string, ExternalComponentTarget>;
   /**
    * M09-2e / #1803 compiler-private marker: the authored sidecar declares
    * `styles` for a SHADOW root. The producer forwards the runtime `styleLinks`
@@ -543,6 +554,11 @@ export function generateElementModule(
     // them. A shadow root distributes its light children through the platform
     // and a hostless module is not a host, so both keep the pre-slice bytes.
     ...(templateRoot === null ? { lightRoot: true } : {}),
+    // B2: host-resolved cross-module targets pass straight through; omitted for
+    // every non-composing module (the header/emitters then keep today's bytes).
+    ...(options.externalComponents === undefined
+      ? {}
+      : { externalComponents: options.externalComponents }),
   });
   const leafText = leaf.module;
   if (leafText === null) {
@@ -738,8 +754,7 @@ export function generateElementModule(
   // T3 / 16b-LC-1: the descriptor row is driven by the leaf generator's OWN
   // emission decision (`rootInstanceFactory` is non-null exactly when the
   // factory declaration was written), never by scanning the emitted text. A
-  // root with no local setup snapshot keeps today's descriptor bytes (and the
-  // shell's `createBindings?.() ?? {}` path); the compiler-owned name is
+  // root with no local setup snapshot has an empty bindings record; the compiler-owned name is
   // deliberately absent from the tail collision list above.
   const rootInstanceFactory = leaf.rootInstanceFactory;
 
@@ -787,8 +802,7 @@ export function generateElementModule(
       : [`  createRecipe: create${rootName}Recipe,`]),
     // T3 / 16b-LC-1: the root setup factory is the descriptor's call-once
     // retained setup site (compiler-private member the shell already owns from
-    // LC-0). Emitted only when the leaf declared it; `createBindings` remains
-    // never emitted.
+    // LC-0). Emitted only when the leaf declared it.
     ...(rootInstanceFactory === null ? [] : [`  createInstance: ${rootInstanceFactory},`]),
     // A LIGHT (or absent) descriptor root serializes its own children, so its
     // SSR entry point is the leaf's parameterless `<Name>__ssr` — the shadow

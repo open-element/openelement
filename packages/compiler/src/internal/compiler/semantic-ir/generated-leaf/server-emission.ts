@@ -48,6 +48,9 @@ import {
   diag,
   type SpanLike,
   componentPropAdmitted,
+  emitComponentRefProps,
+  externalComponentOf,
+  registerExternalComponentUse,
   INTERNAL_PREFIX,
   IDENTIFIER_PATTERN,
   SSR_HELPER_PREFIX,
@@ -400,6 +403,50 @@ function emitSsrDynamicAttribute(
  * child that ignores them passes no renderer, exactly like mount's unused
  * children channel.
  */
+/**
+ * B2 / ADR-0185 D-4 — one CROSS-MODULE component reference in the SSR producer.
+ *
+ * The child's content-only `<Name>__ssr(props, host)` bytes are pushed
+ * synchronously into the parent's output; the parent owns composition of the
+ * returned string. No host tag, DSD template, stylesheet link or shell byte
+ * crosses the boundary, and the child's per-render contract (no reactive graph,
+ * no cross-request state) is unchanged. The reference is mounted/claimed by the
+ * parent's own phase functions, so a child that emitted no `__ssr` is refused by
+ * the recipe-module admission before this site is reached.
+ */
+function emitSsrExternalComponentRef(
+  state: EmitState,
+  node: FunctionModelComponentRef,
+  outVar: string,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+): boolean {
+  const span: IrSpan = node.span;
+  const external = externalComponentOf(state.component, node.name);
+  if (external === undefined) {
+    diag(
+      state,
+      'OEIR_LEAF_UNKNOWN_COMPONENT',
+      `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
+      span,
+    );
+    return false;
+  }
+  if (node.childrenRecipeId !== null) {
+    diag(
+      state,
+      'OEIR_LEAF_UNSUPPORTED_CHILDREN',
+      `children on cross-module component '<${node.name}>' are outside the B2 slice: the children recipe's renderer channel across modules is PR3 ABI work`,
+      span,
+    );
+    return false;
+  }
+  const props = emitComponentRefProps(state, node, records, state.hostVar);
+  if (props === null) return false;
+  registerExternalComponentUse(state.component, external);
+  push(state, `${outVar}.push(${external.alias}.ssr(${props.propsExpr}, ${state.hostVar}));`, span);
+  return true;
+}
+
 function emitSsrComponentRef(
   state: EmitState,
   node: FunctionModelComponentRef,
@@ -418,13 +465,10 @@ function emitSsrComponentRef(
   }
   const target = state.componentByName.get(node.name);
   if (target === undefined) {
-    diag(
-      state,
-      'OEIR_LEAF_UNKNOWN_COMPONENT',
-      `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
-      span,
-    );
-    return false;
+    // A host-resolved imported tag is the B2 cross-module reference (the child's
+    // exported `<Name>__ssr` producer is called through the frozen entry); any
+    // other unresolved tag keeps the authored refusal.
+    return emitSsrExternalComponentRef(state, node, outVar, records);
   }
   if (target.propsParam === null) {
     diag(

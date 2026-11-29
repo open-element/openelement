@@ -49,7 +49,12 @@ import {
 } from './internal/island-style-declarations.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { devAuthoredIslandStyleUrls } from './internal/style-assets.ts';
-import { compileGeneratedElementIfAdmitted, isJsxModuleId } from '@openelement/compiler';
+import {
+  compileGeneratedElementCrossModuleIfAdmitted,
+  compileGeneratedElementIfAdmitted,
+  isJsxModuleId,
+  stableModuleId,
+} from '@openelement/compiler';
 import { readFileSync } from 'node:fs';
 import type { DevStyleSession } from './internal/dev-style-session.ts';
 import { reportRecoveryFailure } from './internal/build-diagnostics.ts';
@@ -195,15 +200,46 @@ function devIslandStyleFacts(root: string, state: OpenPluginState): DevIslandSty
 }
 
 /** Whether one island's authored source statically admits any class token. */
-function islandSourceHasClassTokens(moduleId: string, tagName: string): boolean {
+function islandSourceHasClassTokens(
+  moduleId: string,
+  tagName: string,
+  state: OpenPluginState,
+): boolean {
   try {
     const source = readFileSync(moduleId, 'utf8');
     // The same compile the transform runs: the module's own sidecar is the root
     // fact, so a class-only shadow island's utility channel is emitted exactly as
     // the SSR module was emitted (the `site` fact names the tag only).
-    const compiled = compileGeneratedElementIfAdmitted(source, moduleId, {
-      site: { tag: tagName },
-    });
+    //
+    // B5/F5: a module that composes an IMPORTED component is refused by the
+    // single-module entry (no host fact ⇒ the legacy unknown-component verdict),
+    // and catching that refusal here silently dropped the island's
+    // component-sheet link from the first paint. When this dev plugin instance
+    // has scanned the recipe graph (the same facts the dev transform compiles
+    // with), the compile takes the cross-module entry with the parent-side
+    // resolver; with no graph — a scan path that never captured the bundler
+    // resolver — the single-module compile keeps the pre-slice behavior.
+    //
+    // B5r/F1: the resolver takes the compiler's STABLE module id as the importer
+    // key (the recipe graph table is built from `stableModuleId`), and the dev
+    // transform compiles with exactly that normalized id (`plugin-hmr.ts:75`).
+    // This module is known here by its ABSOLUTE path, so the cross-module
+    // compile is handed the normalized id; the single-module entry never
+    // consults a resolver and keeps its pre-slice id.
+    const componentModules = state.recipeModuleGraph?.resolve ?? null;
+    const compiled =
+      componentModules === null
+        ? compileGeneratedElementIfAdmitted(source, moduleId, {
+            site: { tag: tagName },
+          })
+        : compileGeneratedElementCrossModuleIfAdmitted(
+            source,
+            stableModuleId(moduleId, state.viteRoot, state.workspaceRoot),
+            {
+              site: { tag: tagName },
+              componentModules,
+            },
+          );
     return compiled !== null && compiled.classCandidates.length > 0;
   } catch {
     return false;
@@ -223,7 +259,7 @@ function generatedIslandHasClasses(moduleId: string, state: OpenPluginState): bo
   if (state.classCandidates.forModule(moduleId).length > 0) return true;
   const declaration = islandStyleDeclarationFor(moduleId);
   if (declaration === undefined) return false;
-  return islandSourceHasClassTokens(declaration.moduleId, declaration.tagName);
+  return islandSourceHasClassTokens(declaration.moduleId, declaration.tagName, state);
 }
 
 export function devStyleComponentsPlugin(state: OpenPluginState, session: DevStyleSession): Plugin {
@@ -501,7 +537,7 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
           }
           const hasClasses =
             facts.declaration === undefined
-              ? islandSourceHasClassTokens(facts.moduleId, facts.tagName)
+              ? islandSourceHasClassTokens(facts.moduleId, facts.tagName, state)
               : generatedIslandHasClasses(facts.moduleId, state);
           // A scan-only fact exists because the island is NOT in the carrier, and
           // its only possible URL is the shared component sheet. A LIGHT root's
