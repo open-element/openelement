@@ -34,259 +34,56 @@
  *   pnpm --dir tools/release run pack:dry-run
  *   node tests/fixtures/abi-package/run-stock-consumer.ts [--keep] [--evidence <path>]
  *
- * This harness qualifies the CONSUMER half only, through the stock app fixture
- * in `app/` (the story a real application follows). It makes no claim about
- * style DELIVERY (I3) or type delivery (I4). The independent ABI proof
- * (`run-consumer.ts`) keeps its own harness-owned host-contract simulator under
- * `harness/`; that file is not a consumer requirement and not part of `app/`.
+ * This harness qualifies the package-boundary CONSUMER half through the stock
+ * app fixture in `app/` (the story a real application follows); the A18-04 I3
+ * style-DELIVERY row set (`stock-style-delivery.ts`) runs over the SAME app in
+ * the same pass. It makes no claim about type delivery (I4). The independent
+ * ABI proof (`run-consumer.ts`) keeps its own harness-owned host-contract
+ * simulator under `harness/`; that file is not a consumer requirement and not
+ * part of `app/`.
  */
 
-import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { createServer } from 'node:net';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve, sep } from 'node:path';
 import { assertPackedTarballsFresh } from '../../../tools/release/consumer-packaged-shared.ts';
-import { PACKAGE_VERSION } from '../../../tools/repo/project-constants.ts';
 import { buildFixturePackage } from './build-fixture.ts';
-
-const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = resolve(FIXTURE_DIR, '../../..');
-
-const TARBALLS = {
-  element: join(REPO_ROOT, `packages/element/openelement-element-${PACKAGE_VERSION}.tgz`),
-  protocol: join(REPO_ROOT, `packages/protocol/openelement-protocol-${PACKAGE_VERSION}.tgz`),
-  compiler: join(REPO_ROOT, `packages/compiler/openelement-compiler-${PACKAGE_VERSION}.tgz`),
-  router: join(REPO_ROOT, `packages/router/openelement-router-${PACKAGE_VERSION}.tgz`),
-} as const;
-
-const EVIDENCE_DEFAULT = join(REPO_ROOT, '.tmp/component-abi-stock-evidence.json');
-
-// ─── evidence bookkeeping ──────────────────────────────────────────────────
-
-interface CheckRecord {
-  readonly name: string;
-  readonly status: 'PASS' | 'FAIL';
-  readonly detail: string;
-}
-
-interface RowRecord {
-  readonly row: string;
-  readonly expected: string;
-  readonly observed: string;
-  readonly status: 'PASS' | 'FAIL';
-  readonly detail: string;
-}
-
-const checks: CheckRecord[] = [];
-const rows: RowRecord[] = [];
-const failures: string[] = [];
-
-function record(name: string, detail = ''): void {
-  checks.push({ name, status: 'PASS', detail });
-  console.log(`PASS ${name}${detail === '' ? '' : ` — ${detail}`}`);
-}
-
-function fail(name: string, detail: string): never {
-  checks.push({ name, status: 'FAIL', detail });
-  failures.push(`${name}: ${detail}`);
-  throw new Error(`${name}: ${detail}`);
-}
-
-function must(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    failures.push(message);
-    throw new Error(message);
-  }
-}
-
-function recordRow(
-  row: string,
-  expected: string,
-  observed: string,
-  status: 'PASS' | 'FAIL',
-  detail = '',
-): void {
-  rows.push({ row, expected, observed, status, detail });
-  console.log(
-    `${status} ${row} — expected ${expected}, observed ${observed}${detail === '' ? '' : ` (${detail})`}`,
-  );
-}
-
-// ─── generic helpers ───────────────────────────────────────────────────────
-
-function sha256File(file: string): string {
-  return createHash('sha256').update(readFileSync(file)).digest('hex');
-}
-
-function readJson<T>(file: string): T {
-  return JSON.parse(readFileSync(file, 'utf8')) as T;
-}
-
-function writeFile(file: string, content: string): void {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content, 'utf8');
-}
-
-function listFiles(dir: string): string[] {
-  const files: string[] = [];
-  if (!existsSync(dir)) return files;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...listFiles(full));
-    else files.push(full);
-  }
-  return files;
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, rejectPort) => {
-    const probe = createServer();
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      probe.close(() => {
-        if (address === null || typeof address === 'string') {
-          rejectPort(new Error('could not allocate a free TCP port'));
-          return;
-        }
-        resolvePort(address.port);
-      });
-    });
-    probe.on('error', rejectPort);
-  });
-}
-
-async function httpGet(url: string): Promise<{ readonly status: number; readonly body: string }> {
-  try {
-    const response = await fetch(url, { redirect: 'manual' });
-    return { status: response.status, body: await response.text() };
-  } catch (error) {
-    return { status: 0, body: `${(error as Error).message}` };
-  }
-}
-
-async function waitFor<T>(
-  label: string,
-  probe: () => Promise<T | null> | T | null,
-  timeoutMs = 60_000,
-  intervalMs = 250,
-): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  let last: unknown;
-  for (;;) {
-    try {
-      const answer = await probe();
-      if (answer !== null && answer !== undefined && answer !== false) return answer;
-    } catch (error) {
-      last = error;
-    }
-    if (Date.now() > deadline) {
-      throw new Error(
-        `timed out waiting for ${label} after ${timeoutMs} ms` +
-          (last === undefined ? '' : ` (last error: ${String(last)})`),
-      );
-    }
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, intervalMs));
-  }
-}
-
-// ─── fresh app ─────────────────────────────────────────────────────────────
-
-interface StockApp {
-  readonly root: string;
-  readonly routeFile: string;
-  readonly islandFile: string;
-  readonly leafKitRoot: string;
-  readonly leafModuleFile: string;
-  readonly leafManifestFile: string;
-  readonly leafStyleFile: string;
-}
-
-/**
- * The stock consumer app fixture being qualified. It is a plain application
- * project (`vite.config.ts`, `routes/`, `islands/`) copied into the temp app;
- * the harness supplies the tarball dependency manifest because `file:` paths
- * are machine-relative.
- */
-const APP_SOURCE_DIR = join(FIXTURE_DIR, 'app');
-/** The pristine island source; the dev rows write a label-edited copy into the temp app. */
-const APP_ISLAND_SOURCE = join(APP_SOURCE_DIR, 'islands/stock-card.tsx');
-
-/** Rewrite the temp app's island prop label (dev update rows). */
-function setIslandLabel(islandFile: string, label: string): void {
-  writeFile(
-    islandFile,
-    readFileSync(APP_ISLAND_SOURCE, 'utf8').replace('label="hello"', `label="${label}"`),
-  );
-}
-
-function writeStockApp(appRoot: string, fixtureTarball: string): StockApp {
-  mkdirSync(appRoot, { recursive: true });
-  writeFile(
-    join(appRoot, 'package.json'),
-    `${JSON.stringify(
-      {
-        name: 'stock-component-consumer',
-        private: true,
-        type: 'module',
-        dependencies: {
-          '@openelement/element': `file:${TARBALLS.element}`,
-          '@openelement/protocol': `file:${TARBALLS.protocol}`,
-          '@openelement/compiler': `file:${TARBALLS.compiler}`,
-          '@openelement/router': `file:${TARBALLS.router}`,
-          '@acme/leaf-kit': `file:${fixtureTarball}`,
-          vite: '8.1.6',
-        },
-        devDependencies: {
-          '@hono/vite-dev-server': '0.25.3',
-          hono: '4.12.0',
-        },
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  cpSync(APP_SOURCE_DIR, appRoot, { recursive: true });
-  const routeFile = join(appRoot, 'routes/index.tsx');
-  const islandFile = join(appRoot, 'islands/stock-card.tsx');
-  return {
-    root: appRoot,
-    routeFile,
-    islandFile,
-    leafKitRoot: join(appRoot, 'node_modules/@acme/leaf-kit'),
-    leafModuleFile: join(appRoot, 'node_modules/@acme/leaf-kit/dist/leaf.js'),
-    leafManifestFile: join(appRoot, 'node_modules/@acme/leaf-kit/dist/manifest.js'),
-    leafStyleFile: join(appRoot, 'node_modules/@acme/leaf-kit/styles/leaf.css'),
-  };
-}
-
-function installApp(appRoot: string): void {
-  const started = Date.now();
-  const install = spawnSync(
-    'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1'],
-    { cwd: appRoot, encoding: 'utf8', timeout: 5 * 60_000 },
-  );
-  if (install.status !== 0) {
-    fail(
-      'fresh app: install',
-      `npm install failed (${String(install.status)})\n${install.stdout}\n${install.stderr}`,
-    );
-  }
-  record('fresh app: tarball install', `npm install exit 0 in ${Date.now() - started} ms`);
-}
+import { runStockStyleDeliveryRows } from './stock-style-delivery.ts';
+import {
+  APP_SOURCE_DIR,
+  EVIDENCE_DEFAULT,
+  REPO_ROOT,
+  TARBALLS,
+  backupInstalledPackage,
+  checks,
+  clientChunkText,
+  errorMessage,
+  failures,
+  fail,
+  freePort,
+  httpGet,
+  installApp,
+  leafRow,
+  listFiles,
+  mutateInstalledPackage,
+  must,
+  readJson,
+  record,
+  recordRow,
+  restoreInstalledPackage,
+  rows,
+  runStockBuild,
+  setIslandLabel,
+  sha256File,
+  startDevServer,
+  waitFor,
+  writeEvidence,
+  writeFile,
+  writeStockApp,
+  type MutationTarget,
+  type StockApp,
+} from './stock-consumer-support.ts';
 
 /** Every framework/component dependency resolves inside the fresh app, never into the repo. */
 function assertInstallBoundary(app: StockApp): void {
@@ -381,31 +178,6 @@ function assertNoHandWrittenAdapter(app: StockApp): void {
   );
 }
 
-// ─── stock build ───────────────────────────────────────────────────────────
-
-interface BuildOutcome {
-  readonly ok: boolean;
-  readonly output: string;
-}
-
-/** Run the INSTALLED Router's own build CLI in the app (one process per run). */
-function runStockBuild(appRoot: string): BuildOutcome {
-  const result = spawnSync(
-    process.execPath,
-    [join(appRoot, 'node_modules/@openelement/router/src/cli/build.js')],
-    { cwd: appRoot, encoding: 'utf8', timeout: 4 * 60_000 },
-  );
-  return { ok: result.status === 0, output: `${result.stdout ?? ''}\n${result.stderr ?? ''}` };
-}
-
-function clientChunkText(appRoot: string): string {
-  const clientDir = join(appRoot, 'dist/client');
-  return listFiles(clientDir)
-    .filter((file) => file.endsWith('.js'))
-    .map((file) => readFileSync(file, 'utf8'))
-    .join('\n');
-}
-
 function assertGreenBuild(app: StockApp): void {
   rmSync(join(app.root, 'dist'), { recursive: true, force: true });
   const outcome = runStockBuild(app.root);
@@ -479,76 +251,6 @@ function assertDeclaredEntryRow(app: StockApp, backup: string): void {
     'the package exports only __oe_component_Leaf_v2 and the consumer imported it',
   );
   restoreInstalledPackage(app, backup);
-}
-
-// ─── installed-copy mutation plumbing ─────────────────────────────────────
-
-function backupInstalledPackage(app: StockApp, backupDir: string): void {
-  rmSync(backupDir, { recursive: true, force: true });
-  cpSync(app.leafKitRoot, backupDir, { recursive: true });
-}
-
-function restoreInstalledPackage(app: StockApp, backupDir: string): void {
-  rmSync(app.leafKitRoot, { recursive: true, force: true });
-  cpSync(backupDir, app.leafKitRoot, { recursive: true });
-}
-
-interface PackageMutator {
-  manifest(
-    change: (
-      manifest: { components: Array<Record<string, unknown>> } & Record<string, unknown>,
-    ) => void,
-  ): void;
-  manifestRaw(content: string): void;
-  moduleText(change: (text: string) => string): void;
-}
-
-interface MutationTarget {
-  readonly manifestFile: string;
-  readonly moduleFile: string;
-}
-
-/**
- * The manifest row for the composed component. The producer sorts rows by
- * export name (`Badge` before `Leaf`), so a mutation must select the row by the
- * consumer's identity, never by array index.
- */
-function leafRow(manifest: {
-  components: Array<Record<string, unknown>>;
-}): Record<string, unknown> {
-  const row = manifest.components.find((candidate) => candidate.export === 'Leaf');
-  must(row !== undefined, 'the installed componentManifest declares no Leaf row');
-  return row;
-}
-
-/** Apply mutations to one installed copy; the caller restores it afterwards. */
-function mutateInstalledPackage(
-  target: MutationTarget,
-  mutate: (mutator: PackageMutator) => void,
-): void {
-  const mutator: PackageMutator = {
-    manifest(change) {
-      const text = readFileSync(target.manifestFile, 'utf8');
-      const start = text.indexOf('{');
-      const end = text.lastIndexOf('}');
-      must(start !== -1 && end !== -1, 'the installed manifest module carries no document');
-      const value = JSON.parse(text.slice(start, end + 1)) as {
-        components: Array<Record<string, unknown>>;
-      } & Record<string, unknown>;
-      change(value);
-      writeFile(
-        target.manifestFile,
-        `export const componentManifest = ${JSON.stringify(value)};\n`,
-      );
-    },
-    manifestRaw(content) {
-      writeFile(target.manifestFile, content);
-    },
-    moduleText(change) {
-      writeFile(target.moduleFile, change(readFileSync(target.moduleFile, 'utf8')));
-    },
-  };
-  mutate(mutator);
 }
 
 // ─── fail-closed matrix ────────────────────────────────────────────────────
@@ -760,53 +462,6 @@ function assertUnusedBrokenPackageRow(app: StockApp): void {
 
 // ─── dev server ────────────────────────────────────────────────────────────
 
-interface DevServer {
-  readonly child: ReturnType<typeof spawn>;
-  readonly output: () => string;
-  readonly stop: () => Promise<void>;
-}
-
-function startDevServer(appRoot: string, port: number): DevServer {
-  const child = spawn(
-    process.execPath,
-    [
-      join(appRoot, 'node_modules/@openelement/router/src/cli/dev.js'),
-      '--port',
-      String(port),
-      '--host',
-      '127.0.0.1',
-      '--strictPort',
-    ],
-    { cwd: appRoot, stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  let output = '';
-  child.stdout?.on('data', (chunk: Buffer) => {
-    output += chunk.toString();
-  });
-  child.stderr?.on('data', (chunk: Buffer) => {
-    output += chunk.toString();
-  });
-  return {
-    child,
-    output: () => output,
-    async stop() {
-      if (child.exitCode !== null) return;
-      child.kill('SIGTERM');
-      await new Promise<void>((resolveStop) => {
-        const timer = setTimeout(() => {
-          child.kill('SIGKILL');
-          resolveStop();
-        }, 5000);
-        child.on('exit', () => {
-          clearTimeout(timer);
-          resolveStop();
-        });
-      });
-    },
-  };
-}
-
-/** The dev server's transformed island module: what the browser/SSR actually gets. */
 async function devIslandModule(baseUrl: string): Promise<string> {
   const answer = await httpGet(`${baseUrl}/islands/stock-card.tsx`);
   return answer.status === 200 ? answer.body : '';
@@ -976,16 +631,6 @@ function assertDevColdStartRow(app: StockApp, backup: string): void {
 
 // ─── main ──────────────────────────────────────────────────────────────────
 
-function writeEvidence(path: string, evidence: Record<string, unknown>): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, 'utf8');
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.stack ?? error.message;
-  return String(error);
-}
-
 async function main(): Promise<void> {
   const keep = process.argv.includes('--keep');
   const evidenceFlag = process.argv.indexOf('--evidence');
@@ -996,7 +641,7 @@ async function main(): Promise<void> {
 
   const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-stock-')));
   const evidence: Record<string, unknown> = {
-    task: 'A18-04 I2/I6 — stock Router consumes a precompiled component package; the fixture app is the stock story (no adapter, no alias)',
+    task: 'A18-04 I2/I3/I6 — stock Router consumes a precompiled component package; the fixture app is the stock story (no adapter, no alias)',
     generatedAt: new Date().toISOString(),
     node: process.version,
     commit: spawnSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], {
@@ -1051,6 +696,11 @@ async function main(): Promise<void> {
     // 3. Green stock build.
     assertGreenBuild(app);
 
+    // 3b. A18-04 I3: the composed package sheets' delivery (asset/link/manifest,
+    // shadow DSD link, local non-regression, coded refusals, browser pre/post
+    // claim, dev resources).
+    await runStockStyleDeliveryRows(app, backup, fixture.packageRoot);
+
     // 4. ADR-0186 D-3: the declared entry is what the consumer imports.
     assertDeclaredEntryRow(app, backup);
 
@@ -1083,7 +733,7 @@ async function main(): Promise<void> {
 
   const passedRows = rows.filter((row) => row.status === 'PASS').length;
   console.log(
-    `\nA18-04 I2 stock summary: ${checks.filter((check) => check.status === 'PASS').length} PASS, ` +
+    `\nA18-04 I2/I3 stock summary: ${checks.filter((check) => check.status === 'PASS').length} PASS, ` +
       `${passedRows}/${rows.length} row(s) PASS, ${failures.length} FAIL`,
   );
   if (failures.length > 0) {

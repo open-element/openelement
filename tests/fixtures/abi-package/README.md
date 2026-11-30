@@ -35,11 +35,13 @@ negatives by reference).
 | `leaf-kit/tsconfig.json` | the author config the declaration emit honors |
 | `leaf-kit/src/` | authored typed recipe modules (`Leaf`, `Badge`) plus their side-effect `.css` sheets |
 | `build-fixture.ts` | calls `buildComponentPackage({ root: leaf-kit, outDir })` (the supported producer entry, ADR-0187) and `npm pack`s the staged tarball |
-| `app/` | the STOCK consumer app: `vite.config.ts` mounts `openElement()` from `@openelement/router/vite`; `routes/index.tsx` hosts the island; `islands/stock-card.tsx` composes `@acme/leaf-kit/leaf` by JSX (no library TSX ships, no adapter, no alias) |
+| `app/` | the STOCK consumer app: `vite.config.ts` mounts `openElement()` from `@openelement/router/vite`; `routes/index.tsx` hosts the LIGHT island `islands/stock-card.tsx` (composes `@acme/leaf-kit/leaf` by JSX) and the non-composing local island `islands/local-card.tsx` (its own `local-card.css`); `routes/shadow.tsx` hosts the CLIENT-ONLY shadow island `islands/stock-shadow.tsx` (composes `@acme/leaf-kit/badge`). No library TSX ships, no adapter, no alias |
 | `harness/app/` | the INDEPENDENT harness's own app workload: its island plus the SSR/client/phase entries and the declaration type-check; materialized into the temp app only by `run-consumer.ts` |
 | `harness/host-contract.js` | the harness-owned HOST-CONTRACT SIMULATOR: package I/O + the shared compiler validator + style resolution (ADR-0186 §2.3). Not a consumer requirement — it exists so the compiler/validator proof does not trust the Router |
 | `run-consumer.ts` | the independent harness: install, green builds, tsc, all browser phases, the C3 rows, evidence JSON |
 | `run-stock-consumer.ts` | the stock consumer harness: install, green build, declared-entry row, fail-closed matrix and dev rows through the installed Router CLI |
+| `stock-consumer-support.ts` | the fresh-app/build/mutation plumbing the two stock row sets share (evidence bookkeeping, tarball app, installed-copy mutators) |
+| `stock-style-delivery.ts` | the A18-04 I3 delivery row set over the same fresh app: light `@scope` asset + one document link, client-only shadow adoption, local non-regression, coded refusals (escape/refusal/unused), Chromium before/after claim, dev resources |
 
 ## Run
 
