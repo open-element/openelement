@@ -530,17 +530,29 @@ describe('generated-element early-return guards (Chromium)', () => {
             label: string;
             rows: Array<{ id: string; label: string }>;
           },
-        ): Promise<GuardHost> => {
+        ): Promise<{ host: GuardHost; serverNodes: Record<string, Node | null> }> => {
           const frame = document.createElement('div');
           frame.setHTMLUnsafe(html);
           const host = frame.firstElementChild as GuardHost;
+          // Capture the authored server nodes from the declarative shadow root
+          // BEFORE the upgrade, so the claim can be asserted to ADOPT them
+          // (identity), not re-mount an equivalent tree. `setHTMLUnsafe` runs DSD
+          // parsing immediately, so the nodes already live in `host.shadowRoot`
+          // (the platform attached it for the still-unupgraded host).
+          const serverContent = host.shadowRoot;
+          const serverNodes = {
+            empty: serverContent?.querySelector('#empty') ?? null,
+            denied: serverContent?.querySelector('#denied') ?? null,
+            list: serverContent?.querySelector('#rows') ?? null,
+            entry: serverContent?.querySelector('#rows li[data-id]') ?? null,
+          };
           host.denied = props.denied;
           host.empty = props.empty;
           host.label = props.label;
           host.rows = props.rows;
           document.body.append(frame);
           await win.__oeTick();
-          return host;
+          return { host, serverNodes };
         };
         const state = (host: GuardHost): BranchState & { live: number } => {
           const shadow = host.shadowRoot!;
@@ -559,32 +571,55 @@ describe('generated-element early-return guards (Chromium)', () => {
         };
 
         // 1. Empty server branch claims by adopting the authored `<p>` in place.
-        const emptyHost = await claim(emptyHtml, {
+        const emptyClaim = await claim(emptyHtml, {
           denied: false,
           empty: true,
           label: 'A',
           rows: [],
         });
+        const emptyHost = emptyClaim.host;
         const emptyState = state(emptyHost);
+        const emptyAdoption = {
+          sameNode: emptyHost.shadowRoot!.querySelector('#empty') === emptyClaim.serverNodes.empty,
+          connected:
+            emptyClaim.serverNodes.empty !== null &&
+            emptyHost.shadowRoot!.contains(emptyClaim.serverNodes.empty),
+        };
         // 2. Populated server branch claims the keyed list entries in place.
-        const populatedHost = await claim(populatedHtml, {
+        const populatedClaim = await claim(populatedHtml, {
           denied: false,
           empty: false,
           label: 'A',
           rows: populatedRows,
         });
+        const populatedHost = populatedClaim.host;
         const populatedState = state(populatedHost);
         const populatedShadow = populatedHost.shadowRoot!;
         const serverList = populatedShadow.querySelector('#rows');
         const serverEntry = populatedShadow.querySelector('#rows li[data-id]');
+        const populatedAdoption = {
+          listSame: serverList === populatedClaim.serverNodes.list,
+          entrySame: serverEntry === populatedClaim.serverNodes.entry,
+          listConnected:
+            populatedClaim.serverNodes.list !== null &&
+            populatedShadow.contains(populatedClaim.serverNodes.list),
+          entryConnected:
+            populatedClaim.serverNodes.entry !== null &&
+            populatedShadow.contains(populatedClaim.serverNodes.entry),
+        };
         // 3. Permission server branch.
-        const deniedHost = await claim(deniedHtml, {
+        const deniedClaim = await claim(deniedHtml, {
           denied: true,
           empty: false,
           label: 'A',
           rows: [],
         });
+        const deniedHost = deniedClaim.host;
         const deniedState = state(deniedHost);
+        const deniedAdoption = {
+          sameNode:
+            deniedHost.shadowRoot!.querySelector('#denied') === deniedClaim.serverNodes.denied,
+        };
 
         // 4. Claim → flip populated -> denied -> populated -> empty on the
         //    populated host, tracking branch identity and live subscriptions.
@@ -630,6 +665,11 @@ describe('generated-element early-return guards (Chromium)', () => {
             populated: populatedState,
             denied: deniedState,
           },
+          adoption: {
+            empty: emptyAdoption,
+            populated: populatedAdoption,
+            denied: deniedAdoption,
+          },
           flips,
           liveBeforeFlips,
           afterPopulatedFlips,
@@ -656,6 +696,18 @@ describe('generated-element early-return guards (Chromium)', () => {
       expect(populatedHtml).not.toContain('none');
       expect(deniedHtml).toContain('denied:A:0');
       expect(deniedHtml).not.toContain('data-id');
+      // The claim ADOPTS the authored server nodes by identity (in-place
+      // adoption), not by re-mounting an equivalent tree.
+      expect(result.adoption).toEqual({
+        empty: { sameNode: true, connected: true },
+        populated: {
+          listSame: true,
+          entrySame: true,
+          listConnected: true,
+          entryConnected: true,
+        },
+        denied: { sameNode: true },
+      });
       // The claim adopts the authored server branch, not a re-mount.
       expect(result.states.empty).toMatchObject({
         denied: false,
