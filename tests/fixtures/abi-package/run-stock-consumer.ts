@@ -1,5 +1,5 @@
 /**
- * A18-04 I2 — the STOCK Router consumes a PRECOMPILED component package.
+ * A18-04 I2/I6 — the STOCK Router consumes a PRECOMPILED component package.
  *
  * Proves the product path, not the fixture-adapter path: a fresh app outside
  * the repository, installed from PACKED tarballs only, with
@@ -34,9 +34,11 @@
  *   pnpm --dir tools/release run pack:dry-run
  *   node tests/fixtures/abi-package/run-stock-consumer.ts [--keep] [--evidence <path>]
  *
- * This harness qualifies the consumer half only. It makes no claim about style
- * DELIVERY (I3) or type delivery (I4); the fixture `app/host-adapter.js` stays
- * harness-local for the independent ABI proof (`run-consumer.ts`) until I6.
+ * This harness qualifies the CONSUMER half only, through the stock app fixture
+ * in `app/` (the story a real application follows). It makes no claim about
+ * style DELIVERY (I3) or type delivery (I4). The independent ABI proof
+ * (`run-consumer.ts`) keeps its own harness-owned host-contract simulator under
+ * `harness/`; that file is not a consumer requirement and not part of `app/`.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -212,53 +214,23 @@ interface StockApp {
   readonly leafStyleFile: string;
 }
 
-const ROUTE_SOURCE = `import { defineIslandConfig, definePage } from '@openelement/router';
+/**
+ * The stock consumer app fixture being qualified. It is a plain application
+ * project (`vite.config.ts`, `routes/`, `islands/`) copied into the temp app;
+ * the harness supplies the tarball dependency manifest because `file:` paths
+ * are machine-relative.
+ */
+const APP_SOURCE_DIR = join(FIXTURE_DIR, 'app');
+/** The pristine island source; the dev rows write a label-edited copy into the temp app. */
+const APP_ISLAND_SOURCE = join(APP_SOURCE_DIR, 'islands/stock-card.tsx');
 
-export const openElement = defineIslandConfig({ tag: 'stock-home', root: 'light' });
-
-export function Home() {
-  return (
-    <main class="home">
-      <stock-card></stock-card>
-    </main>
+/** Rewrite the temp app's island prop label (dev update rows). */
+function setIslandLabel(islandFile: string, label: string): void {
+  writeFile(
+    islandFile,
+    readFileSync(APP_ISLAND_SOURCE, 'utf8').replace('label="hello"', `label="${label}"`),
   );
 }
-
-export default definePage(Home, { head: { title: 'stock consumer' } });
-`;
-
-function islandSource(label: string): string {
-  return `import { Leaf } from '@acme/leaf-kit/leaf';
-import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({ root: 'light', ssr: true });
-
-export default function StockCard() {
-  return (
-    <div class="card">
-      <Leaf label="${label}" />
-    </div>
-  );
-}
-`;
-}
-
-const VITE_CONFIG = `import { openElement } from '@openelement/router/vite';
-import { defineConfig } from 'vite';
-
-export default defineConfig({
-  base: '/',
-  oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
-  plugins: [
-    ...openElement({
-      routesDir: 'app/routes',
-      islandsDir: 'app/islands',
-      layout: false,
-      head: { title: 'stock consumer' },
-    }),
-  ],
-});
-`;
 
 function writeStockApp(appRoot: string, fixtureTarball: string): StockApp {
   mkdirSync(appRoot, { recursive: true });
@@ -286,11 +258,9 @@ function writeStockApp(appRoot: string, fixtureTarball: string): StockApp {
       2,
     )}\n`,
   );
-  writeFile(join(appRoot, 'vite.config.ts'), VITE_CONFIG);
-  const routeFile = join(appRoot, 'app/routes/index.tsx');
-  writeFile(routeFile, ROUTE_SOURCE);
-  const islandFile = join(appRoot, 'app/islands/stock-card.tsx');
-  writeFile(islandFile, islandSource('hello'));
+  cpSync(APP_SOURCE_DIR, appRoot, { recursive: true });
+  const routeFile = join(appRoot, 'routes/index.tsx');
+  const islandFile = join(appRoot, 'islands/stock-card.tsx');
   return {
     root: appRoot,
     routeFile,
@@ -361,12 +331,19 @@ function assertInstallBoundary(app: StockApp): void {
   );
 }
 
-/** The consumer supplies NO package I/O: no adapter file and no validator call in app code. */
+/**
+ * The consumer supplies NO package I/O: no adapter file, no validator call and
+ * no package-manifest read in app code. This is the I6 retirement assertion:
+ * the same must hold for the fixture source itself (`app/`), not only for the
+ * copy installed into the temp app.
+ */
 function assertNoHandWrittenAdapter(app: StockApp): void {
-  must(
-    !existsSync(join(app.root, 'host-adapter.js')),
-    'the stock consumer must not ship a host adapter file',
-  );
+  for (const root of [APP_SOURCE_DIR, app.root]) {
+    must(
+      !existsSync(join(root, 'host-adapter.js')) && !existsSync(join(root, 'host-contract.js')),
+      `the stock consumer must not ship a host adapter/host-contract file (${root})`,
+    );
+  }
   const appSources = listFiles(app.root).filter(
     (file) =>
       (file.endsWith('.ts') ||
@@ -379,9 +356,10 @@ function assertNoHandWrittenAdapter(app: StockApp): void {
   for (const file of appSources) {
     const source = readFileSync(file, 'utf8');
     for (const forbidden of [
-      'createComponentPackageAdapter',
+      'createHostContractResolver',
       'validateComponentPackage',
       'componentManifest',
+      'host-contract',
       'host-adapter',
     ]) {
       must(
@@ -398,7 +376,8 @@ function assertNoHandWrittenAdapter(app: StockApp): void {
   );
   record(
     'consumer: no hand-written adapter, no workspace alias',
-    `${appSources.length} app source file(s) carry no package I/O; vite.config.ts declares no alias`,
+    `${appSources.length} app source file(s) carry no package I/O; the fixture app/ source ` +
+      'ships no adapter file; vite.config.ts declares no alias',
   );
 }
 
@@ -829,7 +808,7 @@ function startDevServer(appRoot: string, port: number): DevServer {
 
 /** The dev server's transformed island module: what the browser/SSR actually gets. */
 async function devIslandModule(baseUrl: string): Promise<string> {
-  const answer = await httpGet(`${baseUrl}/app/islands/stock-card.tsx`);
+  const answer = await httpGet(`${baseUrl}/islands/stock-card.tsx`);
   return answer.status === 200 ? answer.body : '';
 }
 
@@ -868,7 +847,7 @@ async function runDevRows(app: StockApp, backup: string): Promise<{ readonly por
 
     // Island update: the same page re-renders the composed package component
     // with the edited props.
-    writeFile(app.islandFile, islandSource('updated-dev'));
+    setIslandLabel(app.islandFile, 'updated-dev');
     await waitFor(
       'the dev page to carry the updated island prop',
       async () => (await httpGet(`${baseUrl}/`)).body.includes('updated-dev'),
@@ -897,7 +876,7 @@ async function runDevRows(app: StockApp, backup: string): Promise<{ readonly por
         });
       },
     );
-    writeFile(app.islandFile, islandSource('updated-dev-2'));
+    setIslandLabel(app.islandFile, 'updated-dev-2');
     await waitFor(
       'the dev scan refresh to pick up the changed manifest',
       async () => (await devIslandModule(baseUrl)).includes('__oe_component_Leaf_v2'),
@@ -920,7 +899,7 @@ async function runDevRows(app: StockApp, backup: string): Promise<{ readonly por
         });
       },
     );
-    writeFile(app.islandFile, islandSource('broken-dev'));
+    setIslandLabel(app.islandFile, 'broken-dev');
     await waitFor(
       'the dev server to report the coded broken-manifest diagnostic',
       () => (server.output().includes('OEIR_COMPONENT_PACKAGE_ENTRY_MISSING') ? true : null),
@@ -1017,7 +996,7 @@ async function main(): Promise<void> {
 
   const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-stock-')));
   const evidence: Record<string, unknown> = {
-    task: 'A18-04 I2 — stock Router consumes a precompiled component package (no adapter, no alias)',
+    task: 'A18-04 I2/I6 — stock Router consumes a precompiled component package; the fixture app is the stock story (no adapter, no alias)',
     generatedAt: new Date().toISOString(),
     node: process.version,
     commit: spawnSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], {

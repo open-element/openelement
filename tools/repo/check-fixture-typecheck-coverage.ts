@@ -65,10 +65,12 @@ export const COVERAGE_WAIVERS: Record<string, { directory: string; reason: strin
   'abi-package': {
     directory: 'app',
     reason:
-      'the app/ source is a consumer harness materialized into a temporary ' +
-      'directory by run-consumer.ts, where the packaged component tarballs are ' +
-      'installed; a standing typecheck task cannot resolve those installed ' +
-      'packages, and the harness typechecks the materialized app itself',
+      'the stock consumer app/ and the independent harness sources ' +
+      '(harness/app) are materialized into temporary directories by ' +
+      'run-stock-consumer.ts / run-consumer.ts, where the packaged component ' +
+      'tarballs are installed; a standing typecheck task cannot resolve those ' +
+      'installed packages, and run-consumer.ts typechecks the materialized ' +
+      'harness app itself',
   },
 };
 
