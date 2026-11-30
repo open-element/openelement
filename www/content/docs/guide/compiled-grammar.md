@@ -207,9 +207,22 @@ function helper(): string { return 'a'; }
 
 The second half of that rule is about *reads*. A module-local declaration the component body never touches is inert and harmless; the build only refuses an identifier the body actually reaches.
 
-## Setup declares state, one return
+## Setup declares state, early-return guards, one final output
 
-The component body is a setup function, not a general method. It may declare `signal` and `computed` values, plain `const` bindings, arrow helpers, and the lifecycle intrinsics — then it ends with one `return` of one JSX element. A nested `function` declaration, an `if` statement, or an early return are outside the admitted statement grammar.
+The component body is a setup function, not a general method. It may declare `signal` and `computed` values, plain `const` bindings, arrow helpers, and the lifecycle intrinsics. Then it either ends with one `return` of one JSX element — or it spells the early-return shape a business component usually needs:
+
+```tsx
+export default function CustomerList(props: { denied: boolean; empty: boolean; label: string }) {
+  const label = props.label;
+  if (props.denied) return <p class="denied">No access</p>;
+  if (props.empty) return <p class="empty">None yet</p>;
+  return <p class="full">{label}</p>;
+}
+```
+
+Each `if (<condition>) return <JSX/>;` is a guard: the condition is evaluated in authored order, the first true one renders its branch, and the final `return` is the fall-through branch. An `else if` / `else return <JSX/>` chain is admitted too, and the chain may be total (no final `return`) when every path returns; a one-return block (`if (x) { return <jsx/>; }`) is the same shape with braces. Guards are lowered to the same conditional block an inline `{cond ? <A/> : <B/>}` already produces, so SSR renders the authored branch, the claim adopts it in place, and a later condition change replaces the branch and releases the previous branch's DOM and subscriptions.
+
+The boundaries: a derived local stays a SNAPSHOT (a `const` read of props is evaluated once per setup, not re-run on update — use `computed` for a reactive derivation); a declaration or side effect after the first guard is refused; a guard branch must be exactly one `return <JSX/>`; and a `return` after a total chain is refused as unreachable. A nested `function` declaration is outside the admitted statement grammar, and a component-guard `if` cannot appear inside JSX (only expressions can).
 
 ```tsx
 import { computed, signal } from '@openelement/element';
@@ -236,14 +249,17 @@ export default function MyProfile(props: { name: string }) {
 // rejected: a nested function declaration — OEC9041
 export default function MyProfile() { function fmt(v: number) { return String(v); } return <p>{fmt(1)}</p>; }
 
-// rejected: control flow before the return — OEC9041
-export default function MyProfile() { if (ready) return <b>a</b>; return <i>b</i>; }
+// rejected: a declaration after the first guard — OEC9041
+export default function P(props: { ok: boolean }) { if (props.ok) return <b>a</b>; const x = props.ok; return <p>{x}</p>; }
+
+// rejected: a side effect in a guard branch — OEC9041 (a branch is one return)
+export default function P(props: { ok: boolean }) { if (props.ok) { props.ok; return <b>a</b>; } return <i>b</i>; }
 
 // rejected: no JSX return at all — OEC9040
 export default function MyProfile() { return 'hello'; }
 ```
 
-Note what is *not* restricted here: a `const` computed from props before the return is admitted (`const text = props.label + '!'`), and an arrow helper is admitted where a `function` declaration is not. The two lanes differ on purpose — the function frontend admits expression-shaped setup, not statement-shaped setup.
+Note what is *not* restricted here: a `const` computed from props before the guards is admitted (`const text = props.label + '!'`), and an arrow helper is admitted where a `function` declaration is not. The two lanes differ on purpose — the function frontend admits expression-shaped setup, not statement-shaped setup.
 
 ## JSX composes by tag
 

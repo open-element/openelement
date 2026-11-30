@@ -207,9 +207,22 @@ function helper(): string { return 'a'; }
 
 这条法则的后半段讲的是*读取*。组件正文从不触碰的模块局部声明是惰性的、无害的；构建只拒绝正文真正读到的标识符。
 
-## setup 声明状态，只有一个 return
+## setup 声明状态、提前 return 守卫，最后只有一个输出
 
-组件正文是一个 setup 函数，而不是一个通用方法。它可以声明 `signal` 与 `computed` 值、普通 `const` 绑定、箭头辅助函数，以及生命周期内置函数——然后以一个 `return` 结束，返回一个 JSX 元素。嵌套的 `function` 声明、`if` 语句或提前 return，都在被承认的语句文法之外。
+组件正文是一个 setup 函数，而不是一个通用方法。它可以声明 `signal` 与 `computed` 值、普通 `const` 绑定、箭头辅助函数，以及生命周期内置函数。然后它要么以一个 `return` 结束、返回一个 JSX 元素，要么写出业务组件常见的提前 return 形态：
+
+```tsx
+export default function CustomerList(props: { denied: boolean; empty: boolean; label: string }) {
+  const label = props.label;
+  if (props.denied) return <p class="denied">No access</p>;
+  if (props.empty) return <p class="empty">None yet</p>;
+  return <p class="full">{label}</p>;
+}
+```
+
+每个 `if (<条件>) return <JSX/>;` 都是一个守卫：条件按书写顺序求值，第一个为真的守卫渲染自己的分支，最后的 `return` 是兜底分支。`else if` / `else return <JSX/>` 链同样被承认；当所有路径都 return 时，链可以是完备的（不再需要最后的 `return`）；只含一个 return 的块（`if (x) { return <jsx/>; }`）是同一种形态加了花括号。守卫会被降级为内联 `{cond ? <A/> : <B/>}` 已经在用的同一个条件块，因此 SSR 渲染出所书写的分支，claim 原地接管它，之后条件变化会替换分支并释放前一个分支的 DOM 与订阅。
+
+边界：派生的局部值仍然是**快照**（对 props 的 `const` 读取在每次 setup 中只求值一次，更新时不会重跑——需要响应式派生请用 `computed`）；第一个守卫之后的声明或副作用会被拒绝；守卫分支必须恰好是一个 `return <JSX/>`；完备链之后的 `return` 会被当作不可达而拒绝。嵌套的 `function` 声明仍在被承认的语句文法之外，组件守卫式的 `if` 不能写进 JSX 内部（JSX 里只承认表达式）。
 
 ```tsx
 import { computed, signal } from '@openelement/element';
@@ -236,14 +249,17 @@ export default function MyProfile(props: { name: string }) {
 // 拒绝：嵌套的函数声明 —— OEC9041
 export default function MyProfile() { function fmt(v: number) { return String(v); } return <p>{fmt(1)}</p>; }
 
-// 拒绝：return 之前的控制流 —— OEC9041
-export default function MyProfile() { if (ready) return <b>a</b>; return <i>b</i>; }
+// 拒绝：第一个守卫之后的声明 —— OEC9041
+export default function P(props: { ok: boolean }) { if (props.ok) return <b>a</b>; const x = props.ok; return <p>{x}</p>; }
+
+// 拒绝：守卫分支里的副作用 —— OEC9041（分支就是一个 return）
+export default function P(props: { ok: boolean }) { if (props.ok) { props.ok; return <b>a</b>; } return <i>b</i>; }
 
 // 拒绝：根本没有 JSX 返回 —— OEC9040
 export default function MyProfile() { return 'hello'; }
 ```
 
-注意这里*没有*被限制的东西：return 之前由 props 算出的 `const` 是被承认的（`const text = props.label + '!'`），箭头辅助函数也被承认，而 `function` 声明不被承认。两条前端在这里是有意不同的——函数前端承认表达式形态的 setup，而不是语句形态的 setup。
+注意这里*没有*被限制的东西：守卫之前由 props 算出的 `const` 是被承认的（`const text = props.label + '!'`），箭头辅助函数也被承认，而 `function` 声明不被承认。两条前端在这里是有意不同的——函数前端承认表达式形态的 setup，而不是语句形态的 setup。
 
 ## JSX 按标签组合
 
