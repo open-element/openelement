@@ -137,7 +137,7 @@ landed" list above as an explicit three-way split.
 ## Delivered surface amendment (2026-12-01)
 
 This section amends the 2026-11-29 delivered-surface snapshot above without rewriting it: the A18-04
-component-package productization lane (I1/I2/I6) changed the split it recorded.
+component-package productization lane (I1/I2/I3/I6) changed the split it recorded.
 
 - **Delivered since that snapshot.** The supported programmatic producer entry
   `@openelement/compiler/package` (`buildComponentPackage`, ADR-0187) replaced fixture-local staging
@@ -156,11 +156,27 @@ component-package productization lane (I1/I2/I6) changed the split it recorded.
   independent harness's host-contract simulator
   (`tests/fixtures/abi-package/harness/host-contract.js`): it feeds the compiler's host capability by
   hand so the compiler/validator proof does not trust the Router. It is not a consumer requirement.
-- **Accepted, still not delivered by that lane.** CSS asset delivery for packaged components (I3),
-  package `.d.ts` consumption in the stock path (I4), and the three-browser stock-path end-to-end
-  proof SSR → claim → update → dispose (I5). The delivered stock-path evidence is build + dev
-  render/update at fixture scale; Chromium was not exercised on the stock path (the 25-row browser
-  matrix is the independent harness path). Publication/registry/signing/provenance, a package SemVer
+- **CSS asset delivery for packaged components (I3, 2026-12-01).** A consumed package component's
+  `componentManifest`-declared sheets ride the SHIPPED style pipeline as if the consuming island's
+  authored `openElement.styles` list had declared them (one carrier, one Vite-CSS-processed,
+  content-addressed `.css` asset, no second emitter/hash/manifest): a LIGHT root gets the native
+  `@scope (<island-tag>)` projection and exactly one document `<link>`; a CLIENT-ONLY SHADOW root gets
+  the compiler-emitted module-graph import the shell adopts into the shadow root it creates; a
+  SERVER-RENDERED composing shadow root has no compiler-proven DSD host producer, so the existing
+  coded shadow-carrier refusal (`OE_ISLAND_STYLE_SHADOW_UNWIRED`) refuses instead of silently
+  dropping the sheet. Declared sheets are resolved inside the installed package (real path), and a
+  missing or escaping sheet fails closed with the existing `OE_PACKAGE_COMPONENT_STYLES_MISSING`
+  family; an installed package nothing composes is still never read. Local (non-composing) island
+  sheets and the declared class-candidate admission are unchanged. Evidence: stock-consumer harness
+  rows `I3-*` (packed-tarball fresh app, no adapter/alias: asset + manifest record + exactly-one
+  document link, client-only shadow adoption, local non-regression, coded refusals, dev resources)
+  and Chromium styling before/after claim on the stock path; the independent harness stays at 25/25
+  C3 rows.
+- **Accepted, still not delivered by that lane.** Package `.d.ts` consumption in the stock path (I4),
+  and the three-browser stock-path end-to-end proof SSR → claim → update → dispose with independent
+  instances, disconnect/reconnect and claim-failure rollback (I5). I3 added Chromium styling
+  before/after claim on the stock path, not the I5 lifecycle matrix (the 25-row browser matrix
+  remains the independent harness path). Publication/registry/signing/provenance, a package SemVer
   policy and range/multi-generation support remain not delivered.
 - **Rejected or deferred.** Unchanged from the list above.
 
