@@ -82,6 +82,46 @@ test('stableModuleId: paths outside any known root pass through unchanged', () =
   );
 });
 
+test('stableModuleId: win32 Vite ids anchor to the same project-relative POSIX id', () => {
+  // Vite normalizes module ids to forward slashes but keeps the drive letter
+  // (`C:/...`), while a caller-supplied anchor may still be the native `\`
+  // spelling. Before this, the `/`-only absolute check returned every Windows
+  // id absolute, hosts keyed by the project-relative identity never admitted
+  // the module, and the Windows ABI gate's island never reached the compiler
+  // lane (authored component import survived to Rolldown as MISSING_EXPORT).
+  const root = 'C:\\Users\\runneradmin\\AppData\\Local\\Temp\\oe-abi-c2\\app';
+  const rootPosix = 'C:/Users/runneradmin/AppData/Local/Temp/oe-abi-c2/app';
+  expect(
+    stableModuleId('C:/Users/runneradmin/AppData/Local/Temp/oe-abi-c2/app/island.tsx', rootPosix),
+  ).toEqual('island.tsx');
+  expect(
+    stableModuleId(
+      'C:/Users/runneradmin/AppData/Local/Temp/oe-abi-c2/app/island.tsx',
+      undefined,
+      root,
+    ),
+  ).toEqual('island.tsx');
+  // A native-separator id and root are the same module.
+  expect(stableModuleId(`${root}\\island.tsx`, root)).toEqual('island.tsx');
+  // Drive-letter casing is not significant on win32.
+  expect(
+    stableModuleId('c:/Users/runneradmin/AppData/Local/Temp/oe-abi-c2/app/island.tsx', root),
+  ).toEqual('island.tsx');
+});
+
+test('stableModuleId: win32 paths outside every known root pass through unchanged', () => {
+  // No correct relative form exists: the id is returned as handed in.
+  expect(stableModuleId('D:/checkouts/other/app/island.tsx', 'C:/project')).toEqual(
+    'D:/checkouts/other/app/island.tsx',
+  );
+});
+
+test('stableModuleId: POSIX anchoring stays case-sensitive (the win32 fold is win32 only)', () => {
+  // On a case-sensitive filesystem two casings are two files; folding them
+  // would make identity lie about which module was compiled.
+  expect(stableModuleId('/srv/App/island.tsx', '/srv/app')).toEqual('/srv/App/island.tsx');
+});
+
 test('stableModuleId: non-path ids pass through unchanged', () => {
   expect(stableModuleId('virtual:island', undefined)).toEqual('virtual:island');
   expect(stableModuleId('virtual:island?x=1', undefined)).toEqual('virtual:island');

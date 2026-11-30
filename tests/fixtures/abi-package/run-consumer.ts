@@ -69,6 +69,7 @@ import {
 import { assertPackedTarballsFresh } from '../../../tools/release/consumer-packaged-shared.ts';
 import { PACKAGE_VERSION } from '../../../tools/repo/project-constants.ts';
 import { buildFixturePackage, type StagedFixturePackage } from './build-fixture.ts';
+import { moduleIdentity, toPosixPath } from './harness/module-identity.ts';
 
 const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(FIXTURE_DIR, '../../..');
@@ -253,7 +254,9 @@ async function runBuild(appRoot: string, spec: BuildSpec): Promise<BuildResult> 
     enforce: 'pre',
     transform(code, id) {
       const moduleId = cleanId(id);
-      captured.set(moduleId, code);
+      // Capture keys are looked up with filesystem paths; identity-canonicalize
+      // them so a win32 native/`realpath` spelling still finds its module.
+      captured.set(moduleIdentity(moduleId), code);
       moduleIds.push(moduleId);
       return null;
     },
@@ -444,13 +447,14 @@ const CHILD_IMPORT_ROW =
   /^import \{ __oe_component_Leaf as __oe_extComponent\d+ \} from "@acme\/leaf-kit\/leaf";$/m;
 
 function moduleRoot(id: string, packageName: string): string | null {
+  const posixId = toPosixPath(id);
   const marker = `/node_modules/${packageName}/`;
-  const index = id.indexOf(marker);
-  return index === -1 ? null : id.slice(0, index + marker.length - 1);
+  const index = posixId.indexOf(marker);
+  return index === -1 ? null : posixId.slice(0, index + marker.length - 1);
 }
 
 function assertClientBuild(app: ConsumerApp, result: BuildResult): void {
-  const island = result.captured.get(app.island);
+  const island = result.captured.get(moduleIdentity(app.island));
   must(island !== undefined, 'the client build did not transform the app island');
   must(
     CHILD_IMPORT_ROW.test(island),
@@ -460,7 +464,7 @@ function assertClientBuild(app: ConsumerApp, result: BuildResult): void {
   const childRows = importRows.filter((row) => row.includes('@acme/leaf-kit/leaf'));
   must(childRows.length === 1, `expected one child import row, found ${childRows.length}`);
   const installedLeaf = readFileSync(app.leafModule, 'utf8');
-  const capturedLeaf = result.captured.get(realpathSync(app.leafModule));
+  const capturedLeaf = result.captured.get(moduleIdentity(app.leafModule));
   must(capturedLeaf !== undefined, 'the client build did not load the installed packaged module');
   must(
     capturedLeaf.trim() === installedLeaf.trim(),
@@ -487,11 +491,18 @@ function assertClientBuild(app: ConsumerApp, result: BuildResult): void {
     'no node: builtin, no browser-external stub, no server-only marker',
   );
 
-  const repoPackageMarker = `${sep}packages${sep}compiler${sep}src${sep}`;
+  // Module ids are POSIX on every platform, so the markers are too: a native
+  // `path.sep` marker would never match on Windows and the check would pass
+  // vacuously.
+  const repoPackageMarker = '/packages/compiler/src/';
   for (const id of result.moduleIds) {
-    must(!id.includes(repoPackageMarker), `the client graph read workspace compiler source: ${id}`);
+    const posixId = toPosixPath(id);
     must(
-      !id.includes(`${sep}.codex-alpha17${sep}pr3${sep}packages${sep}`),
+      !posixId.includes(repoPackageMarker),
+      `the client graph read workspace compiler source: ${id}`,
+    );
+    must(
+      !posixId.includes('/.codex-alpha17/pr3/packages/'),
       `the client graph read a worktree package: ${id}`,
     );
   }
@@ -505,9 +516,15 @@ function assertClientBuild(app: ConsumerApp, result: BuildResult): void {
     `the client graph resolves ${runtimeRoots.size} element package roots`,
   );
   record('client build: single element runtime root', [...runtimeRoots][0] ?? '');
-  const tsxModules = result.moduleIds.filter((id) => id.endsWith('.tsx') && id.startsWith('/'));
+  // Authored app modules are absolute filesystem ids in the graph; compare them
+  // against the app root in the same canonical identity, since a win32 id is
+  // `C:/...` rather than a POSIX `/...` path.
+  const appRootIdentity = moduleIdentity(app.root);
+  const tsxModules = result.moduleIds
+    .map((id) => moduleIdentity(id))
+    .filter((id) => id.endsWith('.tsx') && (id.startsWith('/') || /^[a-z]:\//u.test(id)));
   must(
-    tsxModules.every((id) => id.startsWith(app.root)),
+    tsxModules.every((id) => id.startsWith(`${appRootIdentity}/`)),
     `a packaged module arrived as TSX (library TSX is forbidden): ${tsxModules.join(', ')}`,
   );
   record(
@@ -1576,6 +1593,32 @@ function runGreenControl(row: string, spec: ChildBuildSpec): void {
   console.log(`PASS ${row} — green control (un-mutated copy builds)`);
 }
 
+/**
+ * True when a child build's diagnostic NAMES `file`. The diagnostic spells its
+ * paths from the bundler module ids it was derived from (POSIX, and on win32
+ * possibly the short `RUNNER~1` form of a temp path), while the harness holds
+ * native `join()`/`realpath()` spellings. Every equivalent spelling counts:
+ * the row is about the diagnostic naming the offending path, not about which
+ * of win32's two spellings of one directory it chose.
+ */
+function diagnosticNamesFile(message: string, file: string): boolean {
+  const spellings = new Set([file, toPosixPath(file)]);
+  try {
+    const real = realpathSync(file);
+    spellings.add(real);
+    spellings.add(toPosixPath(real));
+  } catch {
+    // A mutation may have removed the path; the given spellings still count.
+  }
+  const win32 = process.platform === 'win32';
+  const haystack = win32 ? toPosixPath(message).toLowerCase() : toPosixPath(message);
+  for (const spelling of spellings) {
+    const needle = win32 ? spelling.toLowerCase() : spelling;
+    if (haystack.includes(needle)) return true;
+  }
+  return false;
+}
+
 function expectBuildFailure(
   row: string,
   expected: string,
@@ -1610,7 +1653,7 @@ function expectBuildFailure(
     if (!pass) fail(row, `expected ${expected}; observed ${observed}`);
     for (const fragment of expectMessageIncludes) {
       must(
-        outcome.message.includes(fragment),
+        diagnosticNamesFile(outcome.message, fragment),
         `${row}: the coded diagnostic does not name ${fragment}`,
       );
     }

@@ -100,6 +100,20 @@ function transformHook(options: CompiledElementPluginOptions): TransformHook {
   );
 }
 
+/**
+ * A transform hook whose Vite project root is resolved, the shape a real build
+ * has: the plugin anchors `stableModuleId` on `config.root` first. Tests that
+ * only pass `workspaceRoot` never exercise that anchor.
+ */
+function transformHookAtRoot(options: CompiledElementPluginOptions, root: string): TransformHook {
+  const plugin = compiledElementPlugin(options) as unknown as {
+    configResolved(config: { root: string }): void;
+    transform: TransformHook;
+  };
+  plugin.configResolved({ root });
+  return plugin.transform.bind(transformContext);
+}
+
 /** Run a transform that is expected to throw, and return the reported record. */
 async function refuses(
   hook: TransformHook,
@@ -183,6 +197,80 @@ describe('B2c plugin wiring: recipe lane before the server function lane', () =>
     expect(reported.diagnostics?.map((diagnostic) => diagnostic.code)).toContain(
       GENERATED_ELEMENT_DIAGNOSTIC.MODULE_ROLE_CONFLICT,
     );
+  });
+});
+
+describe('Windows module identity: the generated lane admits a win32 Vite id', () => {
+  // The C2 harness (tests/fixtures/abi-package/run-consumer.ts) hand-writes the
+  // site fact keyed by the documented compiler identity and feeds it Vite's
+  // win32 id spelling. Before the identity fix, `stableModuleId` only anchored
+  // ids starting with `/`, so every Windows id stayed absolute, the harness's
+  // site predicate missed, the generated lane went inert, and the AUTHORED
+  // cross-module import (`import { Leaf } from '@acme/leaf-kit/leaf'`) reached
+  // Rolldown — the Windows ABI gate's `[MISSING_EXPORT] "Leaf"`.
+  const WIN_ROOT = 'C:/Users/RUNNER~1/AppData/Local/Temp/oe-abi-c2/app';
+  // A caller-supplied anchor may still be the native spelling.
+  const WIN_ROOT_NATIVE = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\oe-abi-c2\\app';
+
+  const WINDOWS_ISLAND_SOURCE = `import { Leaf } from '@acme/leaf-kit/leaf';
+
+function defineIslandConfig<T>(config: T): T {
+  return config;
+}
+
+export const openElement = defineIslandConfig({ root: 'light', ssr: true });
+
+export default function Root() {
+  return (
+    <div class="root">
+      <Leaf label="hello" />
+    </div>
+  );
+}
+`;
+
+  test('the C2 harness host facts see the documented project-relative id', async () => {
+    const siteIds: string[] = [];
+    const importerIds: string[] = [];
+    const hook = transformHookAtRoot(
+      {
+        workspaceRoot: WIN_ROOT_NATIVE,
+        // Exactly the C2 harness's hand-written fact: the documented identity.
+        generatedElementSite: (moduleId) => {
+          siteIds.push(moduleId);
+          return moduleId === 'island.tsx' ? { tag: 'x-abi-root' } : null;
+        },
+        // The harness's host-contract simulator answers the packaged module's
+        // admitted component; the declared entry is the convention name here,
+        // so the fact carries no `entries` map (same shape as the harness).
+        generatedComponentModule: (specifier, importerModuleId) => {
+          importerIds.push(importerModuleId);
+          return specifier === '@acme/leaf-kit/leaf'
+            ? { moduleId: 'node_modules/@acme/leaf-kit/dist/leaf.js', components: ['Leaf'] }
+            : null;
+        },
+      },
+      WIN_ROOT,
+    );
+
+    const result = await hook(WINDOWS_ISLAND_SOURCE, `${WIN_ROOT}/island.tsx`);
+
+    // The module is owned by the generated lane: it is rewritten, not passed
+    // through to the bundler with the authored named import intact.
+    expect(result).not.toBeNull();
+    const externalImports = importRows(result!.code).filter((row) =>
+      row.includes('from "@acme/leaf-kit/leaf"'),
+    );
+    expect(externalImports).toEqual([
+      'import { __oe_component_Leaf as __oe_extComponent0 } from "@acme/leaf-kit/leaf";',
+    ]);
+    expect(importRows(result!.code).some((row) => /\{\s*Leaf\s*\}/.test(row))).toBe(false);
+
+    // Both host facts are keyed by the project-relative POSIX identity, exactly
+    // as documented — that is what makes the hand-written harness resolver and
+    // the Router's production resolver agree on Windows.
+    expect(siteIds).toContain('island.tsx');
+    expect(importerIds).toEqual(['island.tsx']);
   });
 });
 

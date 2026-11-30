@@ -39,6 +39,21 @@ import { compiledArtifactClassCandidates } from './compiled-artifact-class-candi
 import { registerStyleRequest, styleRequestFile, styleRequestModuleId } from './style-requests.ts';
 import { type ClassCandidateRegistry } from './tailwind-candidates.ts';
 
+/** The POSIX spelling of a module path (`\` is a separator on win32 only). */
+function toPosixModulePath(value: string): string {
+  return value.replaceAll('\\', '/');
+}
+
+/**
+ * True for the absolute spellings a bundler module id can carry: POSIX
+ * (`/x`), win32 drive (`C:/x`), and UNC (`//server/share`, already
+ * POSIX-leading). Vite normalizes ids to forward slashes but keeps the drive
+ * letter, so `startsWith('/')` alone misses every Windows id.
+ */
+function isAbsoluteModulePath(path: string): boolean {
+  return path.startsWith('/') || /^[A-Za-z]:\//u.test(path);
+}
+
 /**
  * Compile-time source identity for a module: absolute Vite ids are converted
  * to project-relative POSIX paths so Part Program `metadata.sourceFile` and
@@ -54,6 +69,16 @@ import { type ClassCandidateRegistry } from './tailwind-candidates.ts';
  * correct relative form to invent, and the library boundary must not reject
  * paths it cannot anchor. This module stays runtime-neutral: resolving a
  * workspace root from disk is the caller's job.
+ *
+ * Windows is the reason the anchor comparison is not string equality: Vite
+ * normalizes ids to `C:/...` while a caller-supplied root may still be the
+ * native `C:\...`, and drive-letter casing is not significant on win32.
+ * Comparing the POSIX, case-folded forms (win32 only; POSIX stays exact) is
+ * what makes a Windows id anchor at all — without it every win32 id is
+ * returned absolute, so hosts keyed by the documented project-relative
+ * identity never admit the module (the Windows ABI gate's island never
+ * reached the generated lane and the authored component import survived to
+ * the bundler).
  */
 export function stableModuleId(
   file: string,
@@ -61,11 +86,16 @@ export function stableModuleId(
   workspaceRoot?: string,
 ): string {
   const clean = file.split('?', 1)[0];
-  if (!clean.startsWith('/')) return clean;
+  const posix = toPosixModulePath(clean);
+  if (!isAbsoluteModulePath(posix)) return clean;
+  const win32 = /^[A-Za-z]:\//u.test(posix);
+  const fold = win32 ? (value: string): string => value.toLowerCase() : (value: string) => value;
+  const id = fold(posix);
   for (const base of [root, workspaceRoot]) {
     if (!base) continue;
-    const prefix = base.endsWith('/') ? base : `${base}/`;
-    if (clean.startsWith(prefix)) return clean.slice(prefix.length);
+    const anchor = fold(toPosixModulePath(base));
+    const prefix = anchor.endsWith('/') ? anchor : `${anchor}/`;
+    if (id.startsWith(prefix)) return posix.slice(prefix.length);
   }
   return clean;
 }
