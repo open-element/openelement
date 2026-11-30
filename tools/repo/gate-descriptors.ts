@@ -108,6 +108,12 @@ const RELEASE = {
         '@openelement/www#check:retired-url',
         '@openelement/tools-repo#component-package:build:check',
         '@openelement/tools-repo#component-abi:check',
+        // A18-04 I3: the stock consumer harness is load-bearing evidence (the
+        // no-adapter stock path exercises precompiled component packages end to
+        // end); a regression there must turn the release gate red, not wait for
+        // a manual run. Its tarball freshness check is the same one the packed
+        // consumers use.
+        '@openelement/tools-repo#component-abi:stock-consumer:check',
         '@openelement/tools-repo#test:coverage:check',
       ],
     },
