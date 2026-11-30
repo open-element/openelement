@@ -70,20 +70,20 @@ jobs:
         timeout-minutes: 15
         run: node node_modules/playwright/cli.js install chromium firefox webkit
       - name: Pack the candidate release tarballs
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
       - name: Packed starter consumer (published-shape build path)
         # The alpha.17 Windows failure was the generated starter's client
         # island build; this installs the packed tarballs into a fresh starter
         # and builds it on windows-latest.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
       - name: Packed app consumer (native)
         # Full router/app packed proof: route mode, framework mode and the
         # browser client build from tarballs only.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
       - name: Component ABI consumer (tarball harness)
         # Alpha18 productization gate: the independent package consumer
         # harness, Chromium phases and the C3 mismatch matrix.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
       - name: Archive Windows gate diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
