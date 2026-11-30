@@ -27,10 +27,6 @@
         "lines": 2266
       },
       {
-        "path": "tests/fixtures/abi-package/run-consumer.ts",
-        "lines": 2248
-      },
-      {
         "path": "packages/router/__tests__/client-router.test.ts",
         "lines": 2143
       },
