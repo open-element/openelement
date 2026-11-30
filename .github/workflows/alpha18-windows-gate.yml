@@ -35,9 +35,12 @@ jobs:
   windows-packed-consumer:
     name: Windows packed consumer (A18-01)
     runs-on: windows-latest
-    # 75 minutes: the packed consumers install, build and browser-probe a
-    # starter and an app from tarballs; the cap is a runner-variance guard.
-    timeout-minutes: 75
+    # 150 minutes: the packed consumers install, build and browser-probe a
+    # starter and an app from tarballs on Windows, where a fresh npm install of
+    # the consumer tree is much slower than on ubuntu/macOS (the first full
+    # attempt spent >60 min inside the starter consumer). The cap is a
+    # runner-variance guard, not a correctness gate; consumers still fail closed.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
