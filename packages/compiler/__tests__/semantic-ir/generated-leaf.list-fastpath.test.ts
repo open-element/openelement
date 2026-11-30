@@ -1,0 +1,90 @@
+/**
+ * A18-02 — keyed-list refresh fast paths (compiler-private).
+ *
+ * ONE semantics-preserving optimization is proven here at the emitted-module
+ * level: the ORDER-UNCHANGED TAIL FAST PATH. The item-identity skip was
+ * withdrawn: it necessarily stops same-reference refreshes from repairing
+ * outside DOM edits, which `docs/architecture/m08-list-wire.md` §4 documents
+ * and `benchmarks/micro/generated-table.test.ts` pins. Alpha18 keeps that
+ * guarantee (the target revision is an Owner decision, not a silent semantic
+ * change), so only the placement tail is optimised:
+ *
+ * The placement tail is guarded by an element-wise identity check plus a
+ * node-attachment check, so the `previousNodes` set / tail scan / reconcile call
+ * run only when the order or attachment could actually change.
+ */
+
+import { describe, expect, test } from 'vitest';
+import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
+import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
+import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
+
+const FILE = '/proj/src/leaf-fastpath.tsx';
+
+function generate(source: string): string {
+  const front = compileFunctionModule(source, FILE, { importClassifier: CLASSIFIER });
+  expect(front.diagnostics, front.diagnostics.map((item) => item.message).join('\n')).toEqual([]);
+  const generated = generateLeafModule(front.module!);
+  expect(
+    generated.diagnostics,
+    generated.diagnostics.map((item) => item.message).join('\n'),
+  ).toEqual([]);
+  return generated.module!;
+}
+
+/** The mount chunk before the claim chunk (claim emits its own entry builders). */
+function mountPart(module: string): string {
+  const claimAt = module.search(/function \w+__claim\(/);
+  return claimAt === -1 ? module : module.slice(0, claimAt);
+}
+
+const KEYED_LIST = `import { signal } from '@openelement/element';
+function List(props) {
+  const items = signal([]);
+  return <ul>{items.value.map((item) => <li key={item.id}>{item.label}</li>)}</ul>;
+}
+`;
+
+// A nested list is outside the claim slice, so this module keeps the pure-mount
+// shape (no wire) and therefore the non-wire placement path: previousNodes set
+// + sibling tail scan instead of the fixed each-end tail.
+const NESTED_LIST = `import { signal } from '@openelement/element';
+function List(props) {
+  const items = signal([]);
+  return <ul>{items.value.map((item) => <li>{item.children.map((child) => <b>{child}</b>)}</li>)}</ul>;
+}
+`;
+
+describe('A18-02 — the item-identity skip stays withdrawn (documented repair guarantee)', () => {
+  test('the emitted entry carries no itemOnly fact and every match runs update(item)', () => {
+    const module = generate(KEYED_LIST);
+    expect(module).not.toContain('itemOnly');
+    // Same-reference refreshes must still run the entry update so the
+    // compare-write repair of an outside DOM edit keeps working.
+    expect(module).toContain(
+      'used.add(found); found.item = item; found.update(item); next.push(found);',
+    );
+  });
+});
+
+describe('A18-02 — order-unchanged tail fast path', () => {
+  test('the placement tail is guarded by identity plus node attachment', () => {
+    const mount = mountPart(generate(KEYED_LIST));
+    expect(mount).toContain('let __oe_unchangedOrder = __oe_next.length === __oe_previous.length;');
+    expect(mount).toContain(
+      'if (__oe_entry !== __oe_previous[__oe_index] || __oe_entry.nodes[0]?.parentNode !== __oe_parent) { __oe_unchangedOrder = false; break; }',
+    );
+    const guardAt = mount.indexOf('if (!__oe_unchangedOrder) {');
+    const reconcileAt = mount.indexOf('reconcileEachEntries(');
+    expect(guardAt).toBeGreaterThan(-1);
+    expect(reconcileAt).toBeGreaterThan(guardAt);
+  });
+
+  test('the non-wire placement path (nested list) is inside the same guard', () => {
+    const mount = mountPart(generate(NESTED_LIST));
+    const guardAt = mount.indexOf('if (!__oe_unchangedOrder) {');
+    const previousNodesAt = mount.indexOf('previousNodes');
+    expect(guardAt).toBeGreaterThan(-1);
+    expect(previousNodesAt).toBeGreaterThan(guardAt);
+  });
+});

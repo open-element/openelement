@@ -587,6 +587,39 @@ function emitList(
   push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
   push(state, `if (${INTERNAL_PREFIX}parent !== null) {`);
   state.indent += 1;
+  // A18-02 order-unchanged fast path: when `next` is element-wise identical to
+  // `previous` and every entry's first node is attached to this parent, the
+  // placement outcome is "no moves" by construction — the LIS rule leaves every
+  // attached unchanged entry exactly where it is. Skip ONLY the previousNodes
+  // set / tail scan and the reconcile call; detached nodes, reorders, and
+  // insert/remove fall back to the full placement path below. This is the same
+  // no-op test `reconcileEachEntries` performs first, hoisted so the 1000-entry
+  // set and the helper call disappear from an unchanged refresh.
+  const unchangedOrderVar = `${INTERNAL_PREFIX}unchangedOrder`;
+  push(
+    state,
+    `let ${unchangedOrderVar} = ${INTERNAL_PREFIX}next.length === ${INTERNAL_PREFIX}previous.length;`,
+  );
+  push(state, `if (${unchangedOrderVar}) {`);
+  state.indent += 1;
+  push(
+    state,
+    `for (let ${INTERNAL_PREFIX}index = 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}next.length; ${INTERNAL_PREFIX}index++) {`,
+  );
+  state.indent += 1;
+  push(state, `const ${INTERNAL_PREFIX}entry = ${INTERNAL_PREFIX}next[${INTERNAL_PREFIX}index];`);
+  // `?.` keeps an empty-node entry (no `nodes[0]`) on the conservative path;
+  // the helper never treats such an entry as "unchanged" either.
+  push(
+    state,
+    `if (${INTERNAL_PREFIX}entry !== ${INTERNAL_PREFIX}previous[${INTERNAL_PREFIX}index] || ${INTERNAL_PREFIX}entry.nodes[0]?.parentNode !== ${INTERNAL_PREFIX}parent) { ${unchangedOrderVar} = false; break; }`,
+  );
+  state.indent -= 1;
+  push(state, `}`);
+  state.indent -= 1;
+  push(state, `}`);
+  push(state, `if (!${unchangedOrderVar}) {`);
+  state.indent += 1;
   // Keyed placement: the list owns the siblings AFTER the anchor. Find the tail
   // reference (first following sibling that is not a current entry node), then
   // hand the placement to the ONE leaf-runtime helper. Its LIS rule leaves the
@@ -614,6 +647,8 @@ function emitList(
     state,
     `reconcileEachEntries(${INTERNAL_PREFIX}next, ${INTERNAL_PREFIX}parent, ${INTERNAL_PREFIX}tail, ${INTERNAL_PREFIX}previous);`,
   );
+  state.indent -= 1;
+  push(state, `}`);
   state.indent -= 1;
   push(state, `}`);
   push(state, `${entriesVar} = ${INTERNAL_PREFIX}next;`);
