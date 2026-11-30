@@ -13,7 +13,7 @@ import { GATE_DESCRIPTORS, descriptorPhase, descriptorSteps } from './gate-descr
  * loudly and must re-pin after review — the diff itself shows the change.
  */
 const HISTORICAL_DIGESTS: Readonly<Record<string, string>> = {
-  release: '71e83ae94062e2edc0b01d383fd99036ad3d51dc5121951896f3b48e0e7c84cb',
+  release: 'cc7f32989bffa469ffb4e8217225a3f91830e5a7e4936ff222e44013832134ee',
   source: '7358523b219f4d548ac4c683bb560c24d24de72f9904b5f129140d1c4171876b',
   packed: '2e89afc470edcec9d94d9917b0a623a0ed7aadc1cb327e42e69b4bd07d362d58',
 };

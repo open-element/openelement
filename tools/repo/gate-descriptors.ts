@@ -84,6 +84,7 @@ const RELEASE = {
         '@openelement/tools-repo#output-discipline:check',
         '@openelement/tools-repo#constitution-parity:check',
         '@openelement/tools-repo#validation:boundary-check',
+        'check:file-size',
       ],
     },
     {
