@@ -1,116 +1,34 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { parseGateStep } from './gate.ts';
 import { GATE_DESCRIPTORS, descriptorPhase, descriptorSteps } from './gate-descriptors.ts';
 
 /**
- * The historical package.json gate argv, captured before the descriptor
- * migration (tools/repo@v0.44 baseline). This pin is the migration's proof:
- * moving a gate onto a descriptor must change no command and reorder no step.
- * Update the pin only when the gate list itself intentionally changes.
+ * Migration pin: the digest of each historical package.json gate argv (the
+ * ordered `@pkg#task` list the coordinator received before descriptors).
+ *
+ * The migration's acceptance criterion is "no command changed and no step was
+ * reordered". A digest keeps that proof without duplicating the lists (no
+ * second source of truth), while an intentional gate-list change still fails
+ * loudly and must re-pin after review — the diff itself shows the change.
  */
-const HISTORICAL: Readonly<Record<string, readonly string[]>> = {
-  release: [
-    '@openelement/ui#ui-manifest:check',
-    '@openelement/ui#ui-cem:check',
-    '@openelement/www#check:theme-init',
-    '@openelement/tools-repo#generate:all',
-    '@openelement/www#check:api-reference',
-    '@openelement/www#check:errors',
-    '@openelement/www#check:error-codes',
-    '@openelement/www#check:install-command',
-    '@openelement/www#check:content-data',
-    '@openelement/www#check:article-routes',
-    '@openelement/tools-repo#generator-gates:check',
-    '@openelement/tools-repo#product:classification:check',
-    '@openelement/www#typecheck',
-    '@openelement/tools-release#graph:check',
-    '@openelement/tools-repo#deps:vite-check',
-    '@openelement/tools-repo#esm:boundary-check',
-    '@openelement/tools-repo#export-files:check',
-    '@openelement/tools-repo#url-pattern-list:provenance',
-    '@openelement/tools-repo#release:state-machine:check',
-    '@openelement/tools-release#registry-drift:check',
-    '@openelement/tools-repo#signals:check-protocol-boundary',
-    '@openelement/tools-repo#assets:check-provenance',
-    '@openelement/tools-repo#workspace:links:check',
-    '@openelement/tools-repo#seams:check',
-    '@openelement/tools-repo#output-discipline:check',
-    '@openelement/tools-repo#constitution-parity:check',
-    '@openelement/tools-repo#validation:boundary-check',
-    'build',
-    'site:build',
-    '@openelement/www#check:nav',
-    '@openelement/www#check:links',
-    '@openelement/www#check:machine-paths',
-    '@openelement/www#check:doc-figures',
-    '@openelement/www#check:theme-tokens',
-    '@openelement/www#check:content',
-    '@openelement/www#check:doc-claims',
-    '@openelement/tools-repo#retired-api:check',
-    '@openelement/www#check:retired-url',
-    '@openelement/tools-repo#component-package:build:check',
-    '@openelement/tools-repo#component-abi:check',
-    '@openelement/tools-repo#test:coverage:check',
-    '@openelement/fixture-router-static-only#gate',
-    '@openelement/fixture-router-native-framework#gate',
-    '@openelement/fixture-router-ui-dogfood#gate',
-    '@openelement/fixture-site-light-probe#gate',
-    '@openelement/fixture-web-component-interop#typecheck',
-    '@openelement/fixture-web-component-interop#test',
-    '@openelement/element#browser:gate:full',
-    '@openelement/e2e-starter-smoke#gate',
-    '@openelement/fixture-router-nitro#typecheck',
-    '@openelement/fixture-router-nitro#proof:node',
-    '@openelement/fixture-router-nitro#proof:workers',
-    '@openelement/www#e2e:browsers',
-    '@openelement/tools-release#reference-payload:check',
-  ],
-  source: [
-    '@openelement/www#check:theme-init',
-    '@openelement/tools-repo#generate:all',
-    '@openelement/www#typecheck',
-    '@openelement/tools-repo#typecheck',
-    'check:dep-age',
-    '@openelement/element#test',
-    '@openelement/router#test',
-    '@openelement/tools-repo#lint:markdown',
-    '@openelement/tools-repo#vp:selector-flags:check',
-    '@openelement/tools-repo#seams:check',
-    '@openelement/tools-repo#output-discipline:check',
-    '@openelement/tools-repo#constitution-parity:check',
-    '@openelement/tools-repo#shims:check',
-    '@openelement/tools-repo#adr-index:check',
-    '@openelement/tools-repo#docs-index:check',
-    '@openelement/www#check:content-dates',
-    '@openelement/www#check:doc-claims',
-    '@openelement/tools-repo#interface:snapshot',
-    '@openelement/fixture-router-request-time#gate',
-    '@openelement/fixture-router-base-path#gate',
-    '@openelement/element#browser:gate',
-  ],
-  packed: [
-    '@openelement/tools-repo#generate:all',
-    '@openelement/tools-release#typecheck',
-    '@openelement/tools-release#pack:dry-run',
-    '@openelement/tools-release#package-artifacts:check:prepacked',
-    '@openelement/tools-release#pack-surface:check',
-    '@openelement/tools-release#consumer:packaged',
-    '@openelement/tools-release#consumer:packaged-app',
-    '@openelement/tools-release#consumer:packaged-router',
-    '@openelement/tools-release#consumer:packaged-element',
-    '@openelement/tools-release#consumer:packaged-ui',
-    '@openelement/tools-release#consumer:packaged-unocss',
-    '@openelement/fixture-third-party-web-components#typecheck',
-    '@openelement/fixture-third-party-web-components#smoke',
-  ],
+const HISTORICAL_DIGESTS: Readonly<Record<string, string>> = {
+  release: '71e83ae94062e2edc0b01d383fd99036ad3d51dc5121951896f3b48e0e7c84cb',
+  source: '7358523b219f4d548ac4c683bb560c24d24de72f9904b5f129140d1c4171876b',
+  packed: '2e89afc470edcec9d94d9917b0a623a0ed7aadc1cb327e42e69b4bd07d362d58',
 };
 
-test('every descriptor flattens to the historical ordered gate argv', () => {
-  for (const [name, steps] of Object.entries(HISTORICAL)) {
+function digest(steps: readonly string[]): string {
+  return createHash('sha256').update(steps.join('\n')).digest('hex');
+}
+
+test('every descriptor still expands to the historical gate argv', () => {
+  for (const [name, expected] of Object.entries(HISTORICAL_DIGESTS)) {
     const descriptor = GATE_DESCRIPTORS[name];
     expect(descriptor, `descriptor ${name}`).toBeDefined();
-    // The migration's contract: no command changed, no step reordered.
-    expect(descriptorSteps(descriptor), `descriptor ${name}`).toEqual(steps);
+    expect(digest(descriptorSteps(descriptor)), `descriptor ${name} changed its steps`).toBe(
+      expected,
+    );
   }
 });
 
