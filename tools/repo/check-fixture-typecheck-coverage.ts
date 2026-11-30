@@ -53,7 +53,7 @@ export const COVERAGE_WAIVERS: Record<string, { directory: string; reason: strin
       'the app/ tree hosts the CDN-served third-party corpus (lit, shoelace, ' +
       'material web, fast-element, ionic) through import maps; the dependency ' +
       'universe is intentionally undeclared, so only the node drivers ' +
-      '(qualify.ts, snapshot-prototype.ts) typecheck',
+      '(qualify.ts) typecheck',
   },
   'web-component-interop': {
     directory: 'app',
