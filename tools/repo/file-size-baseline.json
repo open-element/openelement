@@ -91,10 +91,6 @@
         "lines": 1554
       },
       {
-        "path": "www/tools/check-doc-claims.ts",
-        "lines": 1551
-      },
-      {
         "path": "tools/release/consumer-packaged-element.ts",
         "lines": 1478
       },
