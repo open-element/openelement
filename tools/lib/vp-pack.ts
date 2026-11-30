@@ -734,15 +734,21 @@ export function vpStagingCliPath(stagingRoot: string): string {
 }
 
 /**
- * The spawn plan for the staged `vp pack` CLI. A `.cmd` shim cannot be passed
- * to CreateProcess on Windows, so that platform goes through the command
- * interpreter; POSIX spawns the shim directly.
+ * The spawn plan for the staged `vp pack` CLI.
+ *
+ * POSIX spawns the staged extensionless shim directly. Windows cannot: npm's
+ * shim there is `vp.cmd`, and CreateProcess cannot execute a batch file. Passing
+ * it to cmd.exe breaks on the quoting of a path that legitimately mixes `\`
+ * and `/` (the first Windows gate run showed
+ * `'"C:\...\vp.cmd"' is not recognized`), so Windows goes through
+ * `npm exec`, which is already the proven cross-platform launcher in this file
+ * (`installVpStagingWorkspace` spawns `npm` the same way) and resolves the
+ * staging's LOCAL bin first.
  */
 export function vpStagingPackSpawn(stagingRoot: string): { command: string; args: string[] } {
   const cli = vpStagingCliPath(stagingRoot);
   if (process.platform !== 'win32') return { command: cli, args: ['pack'] };
-  const comspec = process.env.ComSpec ?? 'cmd.exe';
-  return { command: comspec, args: ['/d', '/s', '/c', `"${cli}" pack`] };
+  return { command: 'npm', args: ['exec', '--', 'vp', 'pack'] };
 }
 
 /**
