@@ -1,18 +1,29 @@
 /**
- * The C2 consumer host adapter (ADR-0186 §2.3) — app-owned, no workspace
- * imports: it is loaded inside the fresh app, so every bare specifier below
- * resolves from the app's installed tarballs.
+ * The independent harness's HOST-CONTRACT SIMULATOR (ADR-0186 §2.3) — not a
+ * consumer requirement and not part of the fixture app.
  *
- * The adapter implements the package I/O the compiler must not perform and
+ * The stock consumer story (`app/`) never carries a host adapter: the Router's
+ * own build/dev resolver reads the installed package, validates it and answers
+ * the compiler's `generatedComponentModule` capability (A18-04 I2). This file
+ * exists for the INDEPENDENT harness (`run-consumer.ts`), which qualifies the
+ * compiler and the shared validator WITHOUT trusting the Router: it feeds the
+ * compiler's host capability by hand, so a Router regression cannot make the
+ * ABI contract proof pass by construction.
+ *
+ * The simulator implements the package I/O the compiler must not perform and
  * delegates the contract half to the ONE shared compiler validator
  * (`validateComponentPackage`): read the installed package's `componentManifest`,
- * feed it the installed package identity and the runtime version this app
+ * feed it the installed package identity and the runtime version the fresh app
  * resolves, then witness the declared entries in the resolved compiled module's
  * static text. Then it resolves the declared sheets inside the package and
  * answers the compiler's `generatedComponentModule` host capability.
  *
+ * It is copied into the fresh app's `.harness/` directory by `run-consumer.ts`,
+ * so every bare specifier below resolves from the app's installed tarballs and
+ * no workspace import is possible.
+ *
  * The two host-owned code tokens are declared here as literals on purpose: the
- * app must not import router internals, and the production home of these
+ * harness must not import router internals, and the production home of these
  * identities is `packages/router/src/internal/error-codes.ts`
  * (`PackageComponentErrorCode`). The C2 harness cross-checks both literals
  * against that module, so the two can never drift.
@@ -55,7 +66,10 @@ function findInstalledPackage(start, packageName) {
 function splitPackageSpecifier(specifier) {
   const segments = specifier.split('/');
   const packageLength = specifier.startsWith('@') ? 2 : 1;
-  if (segments.length < packageLength || segments.slice(0, packageLength).some((part) => part === '')) {
+  if (
+    segments.length < packageLength ||
+    segments.slice(0, packageLength).some((part) => part === '')
+  ) {
     return null;
   }
   return {
@@ -114,7 +128,8 @@ function resolvePublishedModule(appRoot, specifier) {
   return {
     packageRoot,
     pkg,
-    moduleSpecifier: split.subpath === '' ? split.packageName : `${split.packageName}/${split.subpath}`,
+    moduleSpecifier:
+      split.subpath === '' ? split.packageName : `${split.packageName}/${split.subpath}`,
     moduleFile,
   };
 }
@@ -124,7 +139,7 @@ function resolvePublishedModule(appRoot, specifier) {
  * `appRoot` anchors package resolution (the app's own `node_modules`) and the
  * runtime version is the `@openelement/element` the app installed.
  */
-export function createComponentPackageAdapter({ appRoot }) {
+export function createHostContractResolver({ appRoot }) {
   const runtimeRoot = findInstalledPackage(appRoot, '@openelement/element');
   if (runtimeRoot === null) {
     throw new Error(

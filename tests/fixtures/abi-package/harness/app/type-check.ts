@@ -3,9 +3,10 @@ import { Leaf } from '@acme/leaf-kit/leaf';
 import type { BadgeProps } from '@acme/leaf-kit/badge';
 
 /**
- * The consumer's declaration check: the packaged `Leaf` must be usable from the
- * app's TSX with its published prop type (a missing or source-only declaration
- * fails this file's typecheck, which is the C2 "missing types" closure).
+ * The harness's declaration check: the packaged `Leaf` must be usable from the
+ * fresh app's TSX with its published prop type (a missing or source-only
+ * declaration fails this file's typecheck, which is the C2 "missing types"
+ * closure).
  */
 const typedProps: LeafProps = { label: 'typed' };
 

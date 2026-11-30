@@ -1,17 +1,20 @@
 /**
- * C2 — independent precompiled component package: fresh-consumer harness.
+ * C2/C3/C4 — independent precompiled component package harness.
  *
  * Proves the package-boundary half of TSX-21 with a REAL tarball and a FRESH
- * app outside the repository (ADR-0186 §5.1):
+ * app outside the repository (ADR-0186 §5.1), INDEPENDENTLY of the Router:
  *
  * 1. stage/pack the fixture package (`build-fixture.ts`: branch compiler lane,
  *    generated `componentManifest`, compiled JS + declarations + sheets);
  * 2. create a temp app whose ONLY dependency universe is packed tarballs
  *    (`file:` deps: element/protocol/compiler + `@acme/leaf-kit`), npm-install
  *    it, and assert nothing resolves back into the repository;
- * 3. build SSR + client through the INSTALLED compiler tarball's plugin with a
- *    `generatedComponentModule` adapter that reads the package manifest and
- *    calls the shared compiler validator (app-owned code, no reimplementation);
+ * 3. build SSR + client through the INSTALLED compiler tarball's plugin, feeding
+ *    its `generatedComponentModule` capability from the harness-owned
+ *    host-contract simulator (`harness/host-contract.js`) — hand-written on
+ *    purpose so the compiler/validator contract is proven without trusting the
+ *    Router's own discovery; the simulator reads the package manifest and calls
+ *    the shared compiler validator (no reimplementation);
  * 4. exercise SSR bytes -> claim -> mount -> update in real Chromium against
  *    the installed tarball's compiled modules, including claim-then-update on
  *    the CLAIMED projection and disconnect/reconnect retention;
@@ -23,6 +26,11 @@
  * 6. record the C4 TSX-21 row: the consumer-project half (precompiled
  *    package), all phases with runtime probe cleanup counts, and the
  *    TSX-21 negatives by reference to the C3 rows.
+ *
+ * This harness is NOT the consumer story: the stock consumer app lives in
+ * `app/` and consumes the package through the Router with no adapter
+ * (`run-stock-consumer.ts`). This file owns the fixture package, the fresh app
+ * workload (`harness/app/`) and the host-contract simulator (`harness/`).
  *
  * Run from the repository root:
  *   node tests/fixtures/abi-package/run-consumer.ts [--keep] [--evidence <path>]
@@ -64,7 +72,10 @@ import { buildFixturePackage, type StagedFixturePackage } from './build-fixture.
 
 const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(FIXTURE_DIR, '../../..');
-const APP_SOURCE_DIR = join(FIXTURE_DIR, 'app');
+/** The harness's own app workload: built by this file, never shipped as a consumer app. */
+const HARNESS_APP_DIR = join(FIXTURE_DIR, 'harness/app');
+/** The harness-owned host-contract simulator (copied into the fresh app's `.harness/`). */
+const HOST_CONTRACT_SOURCE = join(FIXTURE_DIR, 'harness/host-contract.js');
 const ELEMENT_TARBALL = join(
   REPO_ROOT,
   `packages/element/openelement-element-${PACKAGE_VERSION}.tgz`,
@@ -83,8 +94,8 @@ const COMPILER_TARBALL = join(
 // record so a re-run cannot silently overwrite the C2 evidence.
 const EVIDENCE_DEFAULT = resolve(FIXTURE_DIR, '../../../../team-pr3/c3-consumer-evidence.json');
 
-/** The host-owned code tokens `app/host-adapter.js` declares as literals. */
-const ADAPTER_CODES = [
+/** The host-owned code tokens `harness/host-contract.js` declares as literals. */
+const HOST_CONTRACT_CODES = [
   'OE_PACKAGE_COMPONENT_MANIFEST_MISSING',
   'OE_PACKAGE_COMPONENT_STYLES_MISSING',
 ];
@@ -181,8 +192,8 @@ function loadInstalledCompiler(appRoot: string): Promise<InstalledCompiler> {
   return load;
 }
 
-interface HostAdapterModule {
-  readonly createComponentPackageAdapter: (options: { appRoot: string }) => ComponentResolver;
+interface HostContractModule {
+  readonly createHostContractResolver: (options: { appRoot: string }) => ComponentResolver;
 }
 
 type ComponentResolver = (
@@ -190,19 +201,19 @@ type ComponentResolver = (
   importerModuleId: string,
 ) => { moduleId: string; components: readonly string[] } | null;
 
-const adapterCache = new Map<string, Promise<ComponentResolver>>();
+const hostContractCache = new Map<string, Promise<ComponentResolver>>();
 
-/** Load the app-owned host adapter (it imports only installed tarballs). */
-function loadAdapter(appRoot: string): Promise<ComponentResolver> {
-  const cached = adapterCache.get(appRoot);
+/** Load the harness-owned host-contract simulator (it imports only installed tarballs). */
+function loadHostContract(appRoot: string): Promise<ComponentResolver> {
+  const cached = hostContractCache.get(appRoot);
   if (cached !== undefined) return cached;
   const load = (async (): Promise<ComponentResolver> => {
     const namespace = (await import(
-      pathToFileURL(join(appRoot, 'host-adapter.js')).href
-    )) as HostAdapterModule;
-    return namespace.createComponentPackageAdapter({ appRoot });
+      pathToFileURL(join(appRoot, '.harness/host-contract.js')).href
+    )) as HostContractModule;
+    return namespace.createHostContractResolver({ appRoot });
   })();
-  adapterCache.set(appRoot, load);
+  hostContractCache.set(appRoot, load);
   return load;
 }
 
@@ -231,9 +242,9 @@ interface BuildResult {
 }
 
 async function runBuild(appRoot: string, spec: BuildSpec): Promise<BuildResult> {
-  const [compiler, adapter] = await Promise.all([
+  const [compiler, hostContract] = await Promise.all([
     loadInstalledCompiler(appRoot),
-    loadAdapter(appRoot),
+    loadHostContract(appRoot),
   ]);
   const captured = new Map<string, string>();
   const moduleIds: string[] = [];
@@ -260,7 +271,7 @@ async function runBuild(appRoot: string, spec: BuildSpec): Promise<BuildResult> 
         workspaceRoot: appRoot,
         generatedElementSite: (moduleId: string) =>
           moduleId === 'island.tsx' ? { tag: 'x-abi-root' } : null,
-        generatedComponentModule: adapter,
+        generatedComponentModule: hostContract,
       }),
     ] as Plugin[]),
     capture,
@@ -341,7 +352,11 @@ interface ConsumerApp {
 }
 
 function writeApp(appRoot: string, fixture: StagedFixturePackage): ConsumerApp {
-  cpSync(APP_SOURCE_DIR, appRoot, { recursive: true });
+  // The harness's own workload goes to the app root; the host-contract
+  // simulator goes to `.harness/` so the app path itself carries no adapter.
+  cpSync(HARNESS_APP_DIR, appRoot, { recursive: true });
+  mkdirSync(join(appRoot, '.harness'), { recursive: true });
+  cpSync(HOST_CONTRACT_SOURCE, join(appRoot, '.harness/host-contract.js'));
   writeFileSync(
     join(appRoot, 'package.json'),
     `${JSON.stringify(
@@ -1508,8 +1523,8 @@ function listFiles(dir: string): string[] {
 }
 
 /**
- * Run ONE build in a fresh Node process. C3 rows need this: the host adapter
- * loads the published manifest module through Node's module cache, and a real
+ * Run ONE build in a fresh Node process. C3 rows need this: the host-contract
+ * simulator loads the published manifest module through Node's module cache, and a real
  * build always runs in its own process — so each row is qualified exactly like
  * a real invocation instead of inheriting another run's cache. `outDir`, when
  * given, makes the build WRITE: the "nothing emitted" half of a fail-closed
@@ -1992,22 +2007,23 @@ function runC3Rows(app: ConsumerApp, fixture: StagedFixturePackage): void {
     }
   }
 
-  // Host-code identity: the app-owned literals must equal the router family.
-  const adapterText = readFileSync(join(app.root, 'host-adapter.js'), 'utf8');
-  const declared = new Set(adapterText.match(/OE_PACKAGE_COMPONENT_[A-Z_]+/g) ?? []);
+  // Host-code identity: the harness simulator's literals must equal the router family.
+  const hostContractText = readFileSync(HOST_CONTRACT_SOURCE, 'utf8');
+  const declared = new Set(hostContractText.match(/OE_PACKAGE_COMPONENT_[A-Z_]+/g) ?? []);
   const expected = new Set([
     PackageComponentErrorCode.MANIFEST_MISSING,
     PackageComponentErrorCode.STYLES_MISSING,
   ]);
   must(
-    declared.size === ADAPTER_CODES.length && ADAPTER_CODES.every((code) => declared.has(code)),
-    `the adapter declares ${[...declared].join(', ')}`,
+    declared.size === HOST_CONTRACT_CODES.length &&
+      HOST_CONTRACT_CODES.every((code) => declared.has(code)),
+    `the host-contract simulator declares ${[...declared].join(', ')}`,
   );
   must(
     [...expected].every((code) => declared.has(code)),
-    `the router PackageComponentErrorCode family does not match the adapter literals: ${[...expected].join(', ')}`,
+    `the router PackageComponentErrorCode family does not match the host-contract literals: ${[...expected].join(', ')}`,
   );
-  record('host codes: adapter literals == router PackageComponentErrorCode family');
+  record('host codes: host-contract literals == router PackageComponentErrorCode family');
 }
 
 // ─── main ──────────────────────────────────────────────────────────────────
