@@ -96,8 +96,8 @@ import { resolvePackageIslandProvider } from '../vite/internal/package-island-pr
 import {
   createRecipeModuleGraphHost,
   recipeModuleGraphPlugin,
-  type RecipeModuleIslandSeed,
 } from '../vite/internal/recipe-module-graph.ts';
+import { recipeIslandPlan, recipeIslandPlanEntries } from '../vite/internal/recipe-island-plan.ts';
 import {
   analyzeModuleSemantics,
   clearStyleRequests,
@@ -795,19 +795,16 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
     // the only place that can answer its virtual module id.
     ctx.phase3.routesDir || 'app/routes',
   );
-  const recipeIslandSeeds = (): readonly RecipeModuleIslandSeed[] =>
-    selectedLocalTags.map((tagName, index) => {
-      const file = resolve(
-        root,
-        islandsDir,
-        selectedLocalFiles[index] ? selectedLocalFiles[index]! : `${tagName}.ts`,
-      );
-      const site = generatedElementSite(stableModuleId(file, root, recipeModuleWorkspaceRoot));
-      // Same root-kind rule the generated lane's class-candidate registration
-      // uses (`generatedSiteRootIsShadow`): only an open shadow root reads the
-      // component sheet; closed/light/absent stay on the document sheet.
-      return { file, rootKind: site?.root === 'shadow' ? 'shadow' : 'light' };
-    });
+  // The islands' scan seeds + (A18-04 I3) their package-sheet delivery
+  // identities: one derivation, so scan and delivery cannot disagree.
+  const recipePlan = recipeIslandPlan({
+    root,
+    islandsDir,
+    workspaceRoot: recipeModuleWorkspaceRoot,
+    islands: recipeIslandPlanEntries(selectedLocalTags, selectedLocalFiles),
+    meta: ctx.phase1.islandMeta,
+    site: generatedElementSite,
+  });
 
   // Restore RegExp from serialized noExternal patterns
   const noExternalPatterns = (ctx.phase3.ssrNoExternal || []).map((item) => {
@@ -1021,7 +1018,8 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
           ? {}
           : { workspaceRoot: recipeModuleWorkspaceRoot }),
         host: recipeModuleGraph,
-        islandSeeds: recipeIslandSeeds,
+        islandSeeds: recipePlan.seeds,
+        onScan: recipePlan.join,
       }),
       // S-C1.4 (#1609) + defect B: the sources the SERVER renders are part of the
       // same asset build. The pass walks their static module graph through this
@@ -1109,7 +1107,9 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
         // constructor for the existing entry-driven registration. The same
         // resolver is the dev host's and the SSG host's (one tag source), and
         // the recipe scan's root-kind fact reads the SAME closure.
-        generatedElementSite,
+        // A18-04 I3: the site fact plus a client-only shadow island's composed
+        // package sheets (its only delivery is the emitted import + adoption).
+        generatedElementSite: recipePlan.siteWithPackageStyles(generatedElementSite),
         // ADR-0185 D-1/D-2 (PR2 B4): the recipe module set + the parent-side
         // resolver derived from the `buildStart` import-graph scan. Both read the
         // holder the scan plugin above fills before any module is transformed;

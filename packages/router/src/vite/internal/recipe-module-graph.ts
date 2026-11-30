@@ -48,13 +48,11 @@ import {
   type ModuleWalkDiagnostic,
   type ModuleWalkResolver,
 } from './module-graph-walk.ts';
-import { owningPackageName } from './package-identity.ts';
-import {
-  cleanResolvedModuleId,
-  loadPackageComponentModule,
-  type PackageComponentModuleFact,
-  type PackageComponentModuleImport,
+import type {
+  PackageComponentModuleFact,
+  PackageComponentSheet,
 } from './package-component-module.ts';
+import { ROOT_KIND_ORDER, scanPackageComponentBoundary } from './recipe-package-components.ts';
 
 /** The descriptor root kind of an importing root (ADR-0185 D-5). */
 export type RecipeRootKind = GeneratedRecipeRootKind;
@@ -170,6 +168,20 @@ export interface RecipeModuleGraphScan {
    * kind (ADR-0185 D-5 / ADR-0186 D-5), exactly like a local recipe module.
    */
   readonly packageConsumerKinds: ReadonlyMap<string, readonly RecipeRootKind[]>;
+  /**
+   * The DECLARED sheets of every precompiled package component an ISLAND's
+   * import closure reaches (A18-04 I3; ADR-0186 D-5), keyed by the island's
+   * STABLE module id (the identity every other fact in this scan uses, so the
+   * host joins on the same spelling the compiler derives).
+   *
+   * The delivery ATTRIBUTION fact: the package module has no root of its own, so
+   * its declared sheets belong to the stylesheet scope of every composing root
+   * (ADR-0185 D-5: the importing root's kind decides the sheet scope). The host
+   * turns this per-island fact into the SAME island style declaration a local
+   * island's authored `openElement.styles` list registers, so the shipped style
+   * pipeline is the only emitter (no second mechanism, no second hash).
+   */
+  readonly packageSheetsByIsland: ReadonlyMap<string, readonly PackageComponentSheet[]>;
 }
 
 /** Reported scan boundaries (never silent, never fatal: a hole fails closed). */
@@ -188,9 +200,6 @@ interface CandidateEdge {
   readonly imported: string;
 }
 
-/** The deterministic root-kind order for consumer sets and registry rows. */
-const ROOT_KIND_ORDER: readonly RecipeRootKind[] = ['light', 'shadow'];
-
 /**
  * Canonical, collision-free serialization of every fact a scan answers. Two
  * scans with the same string are interchangeable for every consumer (the module
@@ -208,6 +217,7 @@ function recipeGraphFactsKey(input: {
   readonly resolutions: ReadonlyArray<readonly [string, string, string]>;
   readonly packageComponents: ReadonlyMap<string, PackageComponentModuleFact>;
   readonly packageConsumerKinds: ReadonlyMap<string, readonly RecipeRootKind[]>;
+  readonly packageSheetsByIsland: ReadonlyMap<string, readonly PackageComponentSheet[]>;
   readonly notes: readonly ModuleWalkDiagnostic[];
 }): string {
   const modules = [...input.modules]
@@ -238,6 +248,15 @@ function recipeGraphFactsKey(input: {
       fact.sheets.map((sheet) => sheet.specifier),
       input.packageConsumerKinds.get(moduleId) ?? [],
     ]);
+  // The package-sheet ATTRIBUTION is a fact like the package set itself: moving
+  // a composing island or editing the declared sheet list changes which root
+  // delivers which sheet, so it participates in the identity the dev watcher
+  // compares. Keyed by the island's STABLE module id (never the machine path),
+  // and only the declared specifiers are encoded — the resolve order is the
+  // manifest's own.
+  const packageSheetsByIsland = [...input.packageSheetsByIsland]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([islandFile, sheets]) => [islandFile, sheets.map((sheet) => sheet.specifier)]);
   return JSON.stringify({
     islandSeeds: input.islandSeeds,
     modules,
@@ -249,6 +268,7 @@ function recipeGraphFactsKey(input: {
     ]),
     resolutions: input.resolutions,
     packageComponents,
+    packageSheetsByIsland,
     notes: input.notes.map((note) => [note.code, note.file ?? null]),
   });
 }
@@ -296,6 +316,7 @@ export async function scanRecipeModuleGraph(
     factConsumerFiles: [],
     packageComponents: new Map(),
     packageConsumerKinds: new Map(),
+    packageSheetsByIsland: new Map(),
     factsKey: recipeGraphFactsKey({
       islandSeeds: [],
       modules: new Map(),
@@ -303,6 +324,7 @@ export async function scanRecipeModuleGraph(
       resolutions: [],
       packageComponents: new Map(),
       packageConsumerKinds: new Map(),
+      packageSheetsByIsland: new Map(),
       notes,
     }),
   });
@@ -436,84 +458,36 @@ export async function scanRecipeModuleGraph(
     if (!changed) break;
   }
 
-  // 4b) PRECOMPILED component packages (A18-04 I2; ADR-0186 D-2/D-3/D-7). The
-  // same reachability that admits LOCAL recipe modules decides which installed
-  // package modules this build COMPOSES: a JSX-used named import whose
-  // bundler-resolved target is not an analyzed JSX module, is owned by a
-  // DIFFERENT installed package than its importer, and is reached from an
-  // island or an already-admitted recipe module. Only then does the host do
-  // package I/O (manifest read, module read, compiler validation, sheet
-  // existence) — an installed package nothing composes is never read, so an
-  // unused package can never fail a build.
-  //
-  // ORDERING (recorded, not incidental): this I/O is ASYNC and happens HERE,
-  // during the scan; the compiler's `generatedComponentModule` capability is
-  // SYNCHRONOUS and is answered later from the cached facts (see `resolve`
-  // below). The compiler transform never reads a file and never waits.
-  const packageFacts = new Map<string, PackageComponentModuleFact>();
-  const packageConsumerKinds = new Map<string, Set<RecipeRootKind>>();
-  {
-    const reachableImporters: string[] = [...islandKindsByFile.keys(), ...recipeFiles];
-    const packageLoadCache = new Map<string, Promise<PackageComponentModuleFact | null>>();
-    const seenReach = new Set<string>();
-    for (const importerFile of reachableImporters) {
-      const analysis = analyses.get(importerFile);
-      if (analysis === undefined) continue;
-      const importerPackage = owningPackageName(importerFile);
-      const bySpecifier = resolved.get(importerFile);
-      if (bySpecifier === undefined) continue;
-      for (const ref of analysis.imports) {
-        if (ref.form !== 'named') continue;
-        const target = bySpecifier.get(ref.specifier);
-        if (target === undefined) continue;
-        const targetFile = cleanResolvedModuleId(target);
-        if (targetFile.startsWith('\0')) continue;
-        if (targetFile === cleanResolvedModuleId(importerFile)) continue;
-        // A JSX module the scan already analyzed is the in-build recipe lane's
-        // target (a local or linked-source module), never package I/O.
-        if (analyses.has(targetFile)) continue;
-        const targetPackage = owningPackageName(targetFile);
-        if (targetPackage === undefined) continue;
-        // Same owning package = ordinary source of the importer's package
-        // (e.g. a plain `.js` helper used as a tag): the compiler's authored
-        // refusal owns it, not the package boundary.
-        if (targetPackage === importerPackage) continue;
-        const reachKey = `${importerFile}\u0000${targetFile}`;
-        if (seenReach.has(reachKey)) continue;
-        seenReach.add(reachKey);
-        const reach: PackageComponentModuleImport = {
-          importerFile,
-          specifier: ref.specifier,
-          imported: ref.imported,
-          resolvedFile: targetFile,
-        };
-        const fact = await loadPackageComponentModule({
-          root: input.root,
-          ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
-          resolve: input.resolve,
-          reach,
-          ...(input.cacheBusting === undefined ? {} : { cacheBusting: input.cacheBusting }),
-          cache: packageLoadCache,
-        });
-        if (fact === null) continue;
-        packageFacts.set(fact.moduleId, fact);
-        const kinds = packageConsumerKinds.get(fact.moduleId) ?? new Set<RecipeRootKind>();
-        for (const kind of consumers.get(importerFile) ?? []) kinds.add(kind);
-        packageConsumerKinds.set(fact.moduleId, kinds);
-      }
-    }
+  // 4b/4c) PRECOMPILED component packages (A18-04 I2/I3; ADR-0186 D-2/D-3/
+  // D-5/D-7). The package boundary is this scan's extracted pass
+  // (`recipe-package-components.ts`): reachability-bounded discovery, the ONE
+  // shared manifest loader + compiler validator + declared-entry witness, the
+  // declared-sheet resolution, and the per-ISLAND sheet attribution the delivery
+  // join consumes (ADR-0185 D-5: the importing root kind decides the scope).
+  const localRecipeImports = new Map<string, string[]>();
+  for (const edge of allEdges) {
+    if (!recipeFiles.has(edge.targetFile)) continue;
+    const list = localRecipeImports.get(edge.importerFile) ?? [];
+    list.push(edge.targetFile);
+    localRecipeImports.set(edge.importerFile, list);
   }
-  const packageComponents = new Map<string, PackageComponentModuleFact>(
-    [...packageFacts].sort(([left], [right]) => left.localeCompare(right)),
-  );
-  const packageConsumerKindsOrdered = new Map<string, readonly RecipeRootKind[]>();
-  for (const moduleId of packageComponents.keys()) {
-    const kinds = packageConsumerKinds.get(moduleId) ?? new Set<RecipeRootKind>();
-    packageConsumerKindsOrdered.set(
-      moduleId,
-      ROOT_KIND_ORDER.filter((kind) => kinds.has(kind)),
-    );
-  }
+  const {
+    packageComponents,
+    packageConsumerKinds: packageConsumerKindsOrdered,
+    packageSheetsByIsland,
+  } = await scanPackageComponentBoundary({
+    root: input.root,
+    ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
+    resolve: input.resolve,
+    ...(input.cacheBusting === undefined ? {} : { cacheBusting: input.cacheBusting }),
+    islandFiles: [...islandKindsByFile.keys()],
+    recipeFiles,
+    analyses,
+    resolved,
+    consumers,
+    localRecipeImports,
+    stableIdOf,
+  });
 
   // 5) Cycles among recipe modules. Each module on a cycle carries the authored
   // import that contributes its edge, so the recipe lane can refuse at THAT
@@ -685,6 +659,7 @@ export async function scanRecipeModuleGraph(
     factConsumerFiles,
     packageComponents,
     packageConsumerKinds: packageConsumerKindsOrdered,
+    packageSheetsByIsland,
     factsKey: recipeGraphFactsKey({
       islandSeeds: islandSeedFacts,
       modules,
@@ -692,6 +667,7 @@ export async function scanRecipeModuleGraph(
       resolutions: resolutionFacts,
       packageComponents,
       packageConsumerKinds: packageConsumerKindsOrdered,
+      packageSheetsByIsland,
       notes,
     }),
   };
@@ -736,6 +712,16 @@ export interface RecipeModuleGraphPluginOptions {
   readonly host: RecipeModuleGraphHost;
   /** The island entries as the same host admits them (files + root kinds). */
   readonly islandSeeds: () => readonly RecipeModuleIslandSeed[];
+  /**
+   * Called once per published scan, after `host.current` holds it.
+   *
+   * The Router's client build is its one consumer (A18-04 I3): the join that
+   * turns the scan's per-island declared package sheets into island style
+   * declarations must run before the same build's style discovery reads the
+   * carrier. A scan the host publishes elsewhere (the dev server's own carrier)
+   * supplies its own join call, so the plugin stays free of style policy.
+   */
+  readonly onScan?: (scan: RecipeModuleGraphScan) => void;
 }
 
 /**
@@ -758,6 +744,7 @@ export function recipeModuleGraphPlugin(options: RecipeModuleGraphPluginOptions)
         islandSeeds: options.islandSeeds(),
       });
       options.host.current = scan;
+      options.onScan?.(scan);
       for (const note of scan.notes) {
         this.warn(
           `[${note.code}] ${note.message}${note.file === undefined ? '' : ` (${note.file})`}`,

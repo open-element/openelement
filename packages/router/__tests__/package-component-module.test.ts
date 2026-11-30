@@ -16,7 +16,7 @@
  * refusals (ADR-0186 D-7), and the dev class-candidate admission ordering.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -534,4 +534,122 @@ describe('package facts in the dev invalidation key', () => {
     registerPackageComponentCandidates(registry, scanResult, fact);
     expect(registry.forModule(fact.moduleId)).toEqual(['leaf']);
   });
+});
+
+// ─── per-island declared-sheet attribution (A18-04 I3) ────────────────────
+
+describe('package sheet attribution', () => {
+  test('an island that composes the package directly owns its declared sheets', async () => {
+    const fixture = createFixture();
+    const result = await scan(fixture);
+    const fact = [...result.packageComponents.values()][0]!;
+    expect([...result.packageSheetsByIsland.keys()]).toEqual(['app/islands/root.tsx']);
+    expect(
+      result.packageSheetsByIsland.get('app/islands/root.tsx')!.map((sheet) => sheet.specifier),
+    ).toEqual(['./styles/leaf.css']);
+    expect(result.packageSheetsByIsland.get('app/islands/root.tsx')![0]!.file).toEqual(
+      fact.sheets[0]!.file,
+    );
+  });
+
+  test('a package reached through a local recipe module is attributed to the island', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'oe-pkg-attribution-'));
+    fixtures.push(root);
+    writeFile(join(root, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }));
+    const islandFile = join(root, 'app/islands/root.tsx');
+    const cardFile = join(root, 'app/components/card.tsx');
+    writeFile(
+      islandFile,
+      `import { Card } from '../components/card';
+export function Root() { return <div class="root"><Card /></div>; }
+export default Root;
+`,
+    );
+    writeFile(
+      cardFile,
+      `import { Leaf } from '${PACKAGE_NAME}/leaf';
+export function Card() { return <Leaf label="x" />; }
+`,
+    );
+    const packageRoot = join(root, 'node_modules', PACKAGE_NAME);
+    const leafModuleFile = join(packageRoot, 'dist/leaf.js');
+    writeFile(leafModuleFile, COMPILED_MODULE);
+    writeFile(
+      join(packageRoot, 'package.json'),
+      JSON.stringify({
+        name: PACKAGE_NAME,
+        version: PACKAGE_VERSION,
+        type: 'module',
+        exports: { './leaf': { default: './dist/leaf.js' }, './manifest': './dist/manifest.js' },
+      }),
+    );
+    writeFile(
+      join(packageRoot, 'dist/manifest.js'),
+      `export const componentManifest = ${JSON.stringify(manifest())};\n`,
+    );
+    writeFile(join(packageRoot, 'styles/leaf.css'), '.leaf{}');
+    writeFile(
+      join(root, 'node_modules/@openelement/element/package.json'),
+      JSON.stringify({ name: '@openelement/element', version: RUNTIME_VERSION }),
+    );
+    const resolve: ModuleWalkResolver = {
+      resolve(specifier) {
+        if (specifier === '../components/card') return { id: cardFile };
+        if (specifier === `${PACKAGE_NAME}/leaf`) return { id: leafModuleFile };
+        return null;
+      },
+    };
+    const result = await scanRecipeModuleGraph({
+      root,
+      resolve,
+      islandSeeds: [{ file: islandFile, rootKind: 'shadow' }],
+    });
+    // One fact, attributed to the ISLAND that reaches it — not to the local
+    // recipe module that authored the import: the island root kind decides the
+    // sheet scope (ADR-0185 D-5).
+    expect([...result.packageSheetsByIsland.keys()]).toEqual(['app/islands/root.tsx']);
+    expect(result.packageSheetsByIsland.get('app/islands/root.tsx')!.map((s) => s.file)).toEqual([
+      join(packageRoot, 'styles/leaf.css'),
+    ]);
+    expect([...result.packageConsumerKinds.values()]).toEqual([['shadow']]);
+  });
+
+  test('the attribution is part of the scan identity the dev watcher compares', async () => {
+    const fixture = createFixture();
+    const first = await scan(fixture, 'scan-a');
+    const second = await scan(fixture, 'scan-b');
+    expect(second.factsKey).toEqual(first.factsKey);
+    // Removing the composing island from the scan drops the attribution.
+    const empty = await scanRecipeModuleGraph({
+      root: fixture.root,
+      resolve: fixture.resolve,
+      islandSeeds: [],
+    });
+    expect(empty.packageSheetsByIsland.size).toEqual(0);
+    expect(empty.factsKey).not.toEqual(first.factsKey);
+  });
+});
+
+// ─── declared sheet containment (A18-04 I3, I2 verifier F4) ────────────────
+
+describe('declared sheet containment', () => {
+  test(
+    'a shipped sheet that symlinks outside the installed package fails closed',
+    { skip: process.platform === 'win32' },
+    async () => {
+      const fixture = createFixture();
+      // The declared specifier is legal (`./styles/leaf.css`); the shipped FILE
+      // is a symlink out of the package. The refusal is about what the
+      // declaration actually resolves to, not its spelling — and the escaped
+      // target exists, so it is not the missing-file row.
+      const escaped = join(fixture.root, 'node_modules/@acme/escape.css');
+      writeFile(escaped, '.leaf { color: red; }');
+      const shipped = join(fixture.root, 'node_modules', PACKAGE_NAME, 'styles/leaf.css');
+      rmSync(shipped, { force: true });
+      writeFile(join(fixture.root, 'node_modules', PACKAGE_NAME, 'styles/placeholder.css'), '');
+      symlinkSync('../../escape.css', shipped);
+      const codes = await rejectionCodes(() => scan(fixture));
+      expect(codes).toContain('OE_PACKAGE_COMPONENT_STYLES_MISSING');
+    },
+  );
 });

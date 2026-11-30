@@ -129,6 +129,20 @@ export function registerIslandStyleDeclaration(declaration: IslandStyleDeclarati
   declarations.set(moduleId, { ...declaration, moduleId });
 }
 
+/**
+ * Drop one record (its module id, separator-normalized).
+ *
+ * The package-sheet delivery join (`ssg/package-island-styles.ts`) owns records
+ * it CREATED for an island that declares no authored sheets; when a re-derivation
+ * stops composing the package, the record must leave the carrier with the fact.
+ * An island-scan-authored record is never removed this way — a rescan already
+ * owns that reset, and a filtered record's remaining authored specifiers are
+ * re-registered by the join instead.
+ */
+export function unregisterIslandStyleDeclaration(moduleId: string): void {
+  declarations.delete(normalizeModuleId(moduleId));
+}
+
 /** Every record, in registration order (the build consumer's iteration source). */
 export function islandStyleDeclarations(): readonly IslandStyleDeclaration[] {
   return [...declarations.values()];

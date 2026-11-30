@@ -26,6 +26,7 @@ import { createLogger } from '@openelement/element';
 import { type ClassCandidateRegistry, createClassCandidateRegistry } from '@openelement/compiler';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
+import type { RecipeIslandPlan } from './internal/recipe-island-plan.ts';
 import { hasInlineFrameworkOptions } from '../config.ts';
 import { normalizeViteAliases } from './alias-utils.ts';
 import { detectAppConfigFile, resolveAppConfig } from './app-config.ts';
@@ -200,6 +201,12 @@ export interface OpenPluginState {
    * parent-side resolver. Null until the first scan.
    */
   recipeModuleGraph: RecipeModuleGraphScan | null;
+  /**
+   * The same scan's island plan (A18-04 I3). The dev transform asks it for a
+   * client-only shadow island's composed package-sheet specifiers, which ride
+   * the compiler's site fact as the module-graph import the shell adopts.
+   */
+  recipeIslandPlan?: RecipeIslandPlan | null;
   /**
    * The RESOLVED Vite config, captured in `configResolved`. The scan-time
    * package admission derivation runs AFTER this hook returned (in

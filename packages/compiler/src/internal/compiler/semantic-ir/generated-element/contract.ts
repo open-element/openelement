@@ -102,6 +102,22 @@ export interface GeneratedElementSite {
    * from the sidecar here — the host owns the site fact.
    */
   readonly root?: 'light' | 'shadow' | 'closed';
+  /**
+   * Declared stylesheets the host resolved for this module from EXTERNAL,
+   * package-declared facts (A18-04 I3; ADR-0186 D-5), as module-graph
+   * specifiers relative to THIS module (the host answers per module, so the
+   * specifier names the installed file).
+   *
+   * The compiler never infers these: a precompiled component package declares
+   * its sheets in `componentManifest` metadata the compiler cannot read, so the
+   * HOST owns the resolution and this is the one hand-off. They are consumed
+   * only for a CLIENT-ONLY SHADOW island: it has no server render and no DSD
+   * template, so the shipped style path is a real module-graph import + shell
+   * adoption into the shadow root. Every other island shape delivers package
+   * sheets through its existing carrier (document link / DSD marked link), so
+   * this fact is ignored when it could only duplicate a delivery.
+   */
+  readonly styles?: readonly string[];
 }
 
 /** Host hook for the site fact; returning null keeps the lane inert. */

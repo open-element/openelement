@@ -1,0 +1,266 @@
+/**
+ * A18-04 I3 — the PRECOMPILED component package's sheet DELIVERY join
+ * (ADR-0186 D-5).
+ *
+ * `applyPackageComponentStyleDeclarations` turns the recipe scan's per-island
+ * declared-package-sheet attribution into island style declarations — the SAME
+ * carrier a local island's authored `openElement.styles` list uses — so the
+ * shipped style pipeline is the only emitter. These rows pin:
+ *
+ * - the light/shadow ROOT scope decision (the carrier record's root is what
+ *   `islandStyleScopeTag` turns into the `@scope (<tag>)` projection or the
+ *   verbatim shadow bytes);
+ * - the SPECIFIER derivation: the registered relative specifier resolves through
+ *   the compiler's own edge-key derivation to exactly the sheet file I2
+ *   validated (no second copy, no package-root convention);
+ * - authored declarations merge instead of being overwritten, and a
+ *   re-derivation replaces (never appends) a previous join;
+ * - a record the join CREATED leaves the carrier when the composition stops;
+ * - a CLIENT-ONLY shadow island is a coded refusal (no DSD template, no
+ *   compiler-emitted import: the sheet could only be dropped silently) while a
+ *   client-only LIGHT island is deliverable through the document link.
+ */
+
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeEach, describe, expect, test } from 'vitest';
+import {
+  clearStyleRequests,
+  registerStyleEdges,
+  styleRequestsForImporter,
+} from '@openelement/compiler';
+import {
+  islandStyleDeclarationFor,
+  islandStyleDeclarations,
+  registerIslandStyleDeclaration,
+  resetIslandStyleDeclarations,
+} from '../src/vite/internal/island-style-declarations.ts';
+import {
+  applyPackageComponentStyleDeclarations,
+  resetPackageComponentStyleDeclarations,
+  type PackageComponentStyleTarget,
+} from '../src/vite/internal/ssg/package-component-styles.ts';
+import { recipeIslandPlan } from '../src/vite/internal/recipe-island-plan.ts';
+import type { RecipeModuleGraphScan } from '../src/vite/internal/recipe-module-graph.ts';
+
+const ROOT = mkdtempSync(join(tmpdir(), 'oe-package-component-styles-'));
+afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
+
+const ISLANDS_DIR = join(ROOT, 'app/islands');
+const ISLAND_FILE = join(ISLANDS_DIR, 'stock-card.tsx');
+const SHEET_FILE = join(ROOT, 'node_modules/@acme/leaf-kit/styles/leaf.css');
+const STABLE_ISLAND = 'app/islands/stock-card.tsx';
+
+/** A scan answering one island's composed package sheet(s). */
+function scanWith(sheets: readonly { specifier: string; file: string }[]): RecipeModuleGraphScan {
+  return {
+    packageSheetsByIsland: sheets.length === 0 ? new Map() : new Map([[STABLE_ISLAND, sheets]]),
+  } as unknown as RecipeModuleGraphScan;
+}
+
+function target(overrides: Partial<PackageComponentStyleTarget> = {}): PackageComponentStyleTarget {
+  return {
+    tagName: 'stock-card',
+    moduleId: ISLAND_FILE,
+    stableModuleId: STABLE_ISLAND,
+    filePath: 'stock-card.tsx',
+    root: 'light',
+    clientOnly: false,
+    ...overrides,
+  };
+}
+
+const SHEET = { specifier: './styles/leaf.css', file: SHEET_FILE };
+
+beforeEach(() => {
+  resetIslandStyleDeclarations();
+  resetPackageComponentStyleDeclarations();
+  clearStyleRequests();
+});
+
+describe('package component sheet delivery join', () => {
+  test('a light island gets a scoped declaration whose specifier names the validated sheet', () => {
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([SHEET]),
+      islands: [target()],
+      islandsDir: ISLANDS_DIR,
+    });
+    const declaration = islandStyleDeclarationFor(ISLAND_FILE);
+    expect(declaration).toBeDefined();
+    expect(declaration).toMatchObject({ tagName: 'stock-card', root: 'light' });
+    expect(declaration!.specifiers).toHaveLength(1);
+    // The authored-form specifier is the sheet file relative to the island
+    // module's directory: the form the compiler's registry turns back into the
+    // exact absolute file (the pipeline's only read source).
+    expect(declaration!.specifiers[0]).toEqual('../../node_modules/@acme/leaf-kit/styles/leaf.css');
+    registerStyleEdges(declaration!.moduleId, declaration!.specifiers, 'stock-card');
+    const requests = styleRequestsForImporter(ISLAND_FILE);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ file: SHEET_FILE, scopeTag: 'stock-card' });
+  });
+
+  test('a client-only shadow island declares the sheet with NO scope', () => {
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([SHEET]),
+      islands: [target({ root: 'shadow', clientOnly: true })],
+      islandsDir: ISLANDS_DIR,
+    });
+    const declaration = islandStyleDeclarationFor(ISLAND_FILE);
+    expect(declaration).toMatchObject({ root: 'shadow' });
+    // A shadow record yields no scope tag, so the sheet ships exactly as
+    // authored (the compiled pipeline's ONE scope decision).
+    registerStyleEdges(declaration!.moduleId, declaration!.specifiers, undefined);
+    expect(styleRequestsForImporter(ISLAND_FILE)[0]!.scopeTag).toBeUndefined();
+  });
+
+  test('an authored declaration is merged, and a re-derivation replaces the join', () => {
+    const ownSheet = join(ISLANDS_DIR, 'card.css');
+    mkdirSync(ISLANDS_DIR, { recursive: true });
+    writeFileSync(ownSheet, '.card{}');
+    // What the island scan authored (`openElement.styles`).
+    registerIslandStyleDeclaration({
+      tagName: 'stock-card',
+      root: 'light',
+      moduleId: ISLAND_FILE,
+      filePath: 'stock-card.tsx',
+      islandsDir: ISLANDS_DIR,
+      specifiers: ['./card.css'],
+    });
+    const joinPackages = (): void =>
+      applyPackageComponentStyleDeclarations({
+        scan: scanWith([SHEET]),
+        islands: [target()],
+        islandsDir: ISLANDS_DIR,
+      });
+    joinPackages();
+    joinPackages();
+    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual([
+      './card.css',
+      '../../node_modules/@acme/leaf-kit/styles/leaf.css',
+    ]);
+    // The composition stops: the authored sheet stays, the join does not.
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([]),
+      islands: [target()],
+      islandsDir: ISLANDS_DIR,
+    });
+    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual(['./card.css']);
+  });
+
+  test('a record the join created leaves the carrier with the composition', () => {
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([SHEET]),
+      islands: [target()],
+      islandsDir: ISLANDS_DIR,
+    });
+    expect(islandStyleDeclarationFor(ISLAND_FILE)).toBeDefined();
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([]),
+      islands: [target()],
+      islandsDir: ISLANDS_DIR,
+    });
+    expect(islandStyleDeclarationFor(ISLAND_FILE)).toBeUndefined();
+    expect(islandStyleDeclarations()).toHaveLength(0);
+  });
+
+  test('a client-only LIGHT island is deliverable (the document link is in the HTML)', () => {
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([SHEET]),
+      islands: [target({ clientOnly: true })],
+      islandsDir: ISLANDS_DIR,
+    });
+    expect(islandStyleDeclarationFor(ISLAND_FILE)).toMatchObject({ root: 'light' });
+  });
+
+  test('a SERVER-RENDERED shadow composite is a coded refusal, never a silent drop', () => {
+    let thrown: unknown;
+    try {
+      applyPackageComponentStyleDeclarations({
+        scan: scanWith([SHEET]),
+        islands: [target({ root: 'shadow', clientOnly: false })],
+        islandsDir: ISLANDS_DIR,
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    // A composing shadow island has no compiler-proven DSD host producer, so the
+    // marked link could never be declared: the existing shadow-carrier family
+    // refuses instead of dropping the sheet.
+    expect((thrown as { code?: string } | undefined)?.code).toEqual(
+      'OE_ISLAND_STYLE_SHADOW_UNWIRED',
+    );
+    expect(islandStyleDeclarationFor(ISLAND_FILE)).toBeUndefined();
+  });
+
+  test('a client-only SHADOW island registers the sheet asset carrier', () => {
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([SHEET]),
+      islands: [target({ root: 'shadow', clientOnly: true })],
+      islandsDir: ISLANDS_DIR,
+    });
+    // The asset is still emitted through the ONE style pipeline (the compiler's
+    // module-graph import the shell adopts resolves to this same edge).
+    expect(islandStyleDeclarationFor(ISLAND_FILE)).toMatchObject({ root: 'shadow' });
+  });
+
+  test('two package sheets are two specifiers in declared order; a shared file is one', () => {
+    const second = join(ROOT, 'node_modules/@acme/leaf-kit/styles/extra.css');
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([SHEET, { specifier: './styles/extra.css', file: second }, SHEET]),
+      islands: [target()],
+      islandsDir: ISLANDS_DIR,
+    });
+    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual([
+      '../../node_modules/@acme/leaf-kit/styles/leaf.css',
+      '../../node_modules/@acme/leaf-kit/styles/extra.css',
+    ]);
+  });
+});
+
+describe('client-only shadow compiler hand-off', () => {
+  test('the plan adds composed package sheets to a client-only shadow site fact only', () => {
+    const plan = recipeIslandPlan({
+      root: ROOT,
+      islandsDir: 'app/islands',
+      islands: [
+        { tagName: 'stock-card', filePath: 'stock-card.tsx' },
+        // The same module, delivered client-only on a shadow root.
+        { tagName: 'stock-shadow', filePath: 'stock-shadow.tsx' },
+      ],
+      meta: {
+        'stock-card': { root: 'light' },
+        'stock-shadow': { root: 'shadow', ssr: false },
+      },
+      site: (moduleId) => ({
+        tag: moduleId,
+        root: moduleId.endsWith('shadow.tsx') ? 'shadow' : 'light',
+      }),
+    });
+    const sheet = { specifier: './styles/badge.css', file: SHEET_FILE };
+    plan.join({
+      packageSheetsByIsland: new Map([
+        ['app/islands/stock-card.tsx', [sheet]],
+        ['app/islands/stock-shadow.tsx', [sheet]],
+      ]),
+    } as unknown as RecipeModuleGraphScan);
+    const site = plan.siteWithPackageStyles((moduleId) => ({ tag: moduleId, root: 'shadow' }));
+    // The client-only SHADOW island is the one shape whose delivery is the
+    // compiler-emitted module-graph import: its site fact carries the sheet.
+    expect(site('app/islands/stock-shadow.tsx')).toEqual({
+      tag: 'app/islands/stock-shadow.tsx',
+      root: 'shadow',
+      styles: ['../../node_modules/@acme/leaf-kit/styles/leaf.css'],
+    });
+    // A server-rendered shadow island (the existing DSD carrier) and a light
+    // island (the document link) keep their site fact byte-identical.
+    expect(site('app/islands/stock-card.tsx')).toEqual({
+      tag: 'app/islands/stock-card.tsx',
+      root: 'shadow',
+    });
+    expect(plan.packageStyles('app/islands/stock-card.tsx')).toBeUndefined();
+    expect(plan.packageStyles('app/islands/stock-shadow.tsx')).toEqual([
+      '../../node_modules/@acme/leaf-kit/styles/leaf.css',
+    ]);
+  });
+});

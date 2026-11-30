@@ -41,8 +41,8 @@
  * `STYLES_MISSING`). No new error family is introduced.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
 import {
   readComponentManifest,
   stableModuleId,
@@ -131,6 +131,15 @@ export interface LoadPackageComponentModuleInput {
 /** Strip a dev cache-busting query suffix from a module id. */
 export function cleanResolvedModuleId(id: string): string {
   return id.split('?', 1)[0] ?? id;
+}
+
+/** The real path of a file/directory, or undefined when it cannot be resolved. */
+function realPathOf(target: string): string | undefined {
+  try {
+    return realpathSync(target);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -372,12 +381,23 @@ async function loadUncached(
     );
   }
 
-  // 4) Every declared sheet must SHIP in the installed package (ADR-0186 D-7:
-  //    a declared sheet that does not resolve renders the component unstyled
-  //    with no build signal). Delivery of the bytes is the style increment's
-  //    half; this existence check is the package contract's.
+  // 4) Every declared sheet must SHIP inside the installed package (ADR-0186
+  //    D-7: a declared sheet that does not resolve renders the component
+  //    unstyled with no build signal; a sheet that resolves OUTSIDE the package
+  //    is not shipped by it at all). Delivery of the bytes is the style
+  //    increment's half; this resolution + containment check is the package
+  //    contract's, and it is the delivery's too: the style pipeline reads the
+  //    file this check approves, so an escaping sheet would be served as app CSS.
+  //
+  //    The manifest validator already refuses a `./../…` spelling (no `..`
+  //    segment is package-relative), so the remaining escape is a SYMLINK: a
+  //    shipped `styles/x.css` that points outside the package. The check is
+  //    therefore on the REAL path (which also catches a permissive validator in
+  //    any future generation), and the coded refusal is the same style family —
+  //    the file the declaration names is not shipped inside the package.
   const sheets: PackageComponentSheet[] = [];
   const seenSheets = new Set<string>();
+  const realPackageRoot = realPathOf(packageRoot);
   for (const row of rows) {
     for (const style of row.styles ?? []) {
       const file = resolvePath(packageRoot, style);
@@ -388,6 +408,29 @@ async function loadUncached(
             `${installedName}@${installedVersion} declares the sheet ${JSON.stringify(style)}, ` +
             'but it does not resolve inside the installed package. Add the sheet to the ' +
             'tarball (or remove the declaration) and rebuild the package.',
+        );
+      }
+      const realFile = realPathOf(file);
+      const fromRealRoot =
+        realPackageRoot === undefined || realFile === undefined
+          ? undefined
+          : relative(realPackageRoot, realFile);
+      if (
+        realPackageRoot !== undefined &&
+        realFile !== undefined &&
+        (fromRealRoot === undefined ||
+          fromRealRoot === '..' ||
+          fromRealRoot.startsWith(`..${sep}`) ||
+          isAbsolute(fromRealRoot))
+      ) {
+        packageIoError(
+          PackageComponentErrorCode.STYLES_MISSING,
+          `component ${JSON.stringify(`${row.module}#${row.export}`)} of package ` +
+            `${installedName}@${installedVersion} declares the sheet ${JSON.stringify(style)}, ` +
+            'which resolves outside the installed package directory. A package sheet must ' +
+            'ship inside the package (a symlink out of the tarball is not shipped by it); ' +
+            'add the file under the package root (or remove the declaration) and rebuild ' +
+            'the package.',
         );
       }
       if (seenSheets.has(style)) continue;

@@ -11,7 +11,6 @@ import type { Plugin } from 'vite';
 import type { OpenElementPackageManifest, RouteEntry } from './framework.ts';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import { createLogger, formatError, OpenElementError } from '@openelement/element';
-import { stableModuleId } from '@openelement/compiler';
 import { join, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR, DEFAULT_ROUTES_DIR } from './internal/paths.ts';
 import {
@@ -33,6 +32,7 @@ import type {
   ForeignTagScanResult,
 } from './internal/ssg/index.ts';
 import { pageUrlCount } from './internal/ssg/page-url-forms.ts';
+import { deriveRecipeModuleGraphScan } from './dev-recipe-scan.ts';
 import {
   buildPackageIslandDecls,
   registerPackageIslandStyleDeclarations,
@@ -48,11 +48,9 @@ import {
 import { devAuthoredIslandStyleUrls } from './internal/style-assets.ts';
 import { resolveIslandDeliveryTags } from './internal/ssg/delivery.ts';
 import type { OpenPluginState } from './plugin-config.ts';
-import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import {
   recipeModuleGraphFactsChanged,
-  scanRecipeModuleGraph,
   type RecipeModuleGraphScan,
 } from './internal/recipe-module-graph.ts';
 import { collectShadowClassCandidates } from './internal/collect-shadow-candidates.ts';
@@ -86,19 +84,6 @@ const log = createLogger('router-vite');
  */
 function isViteOptimizedDepId(id: string): boolean {
   return id.replace(/\\/g, '/').includes('/node_modules/.vite/deps/');
-}
-
-/**
- * Dev scan-refresh manifest cache token (A18-04 I2). A re-scan MUST observe an
- * edited installed package manifest, but Node's ESM loader caches a module by
- * URL forever; a fresh token per re-derivation makes the shared manifest
- * loader import a new URL. Builds scan once, so they pass nothing and pay
- * nothing.
- */
-let recipeScanOrdinal = 0;
-function recipeScanCacheBusting(): string {
-  recipeScanOrdinal += 1;
-  return `${Date.now()}-${recipeScanOrdinal}`;
 }
 
 function buildDescriptor(
@@ -458,47 +443,6 @@ async function scanDeclaredTagsInto(
   if (scanned.tags.size > 0) {
     log.info(`Declared element tags: ${[...scanned.tags.values()].sort().join(', ')}`);
   }
-}
-
-/**
- * Derive the scan this plugin instance's state currently describes, WITHOUT
- * publishing it. Shared by the buildStart/rescan publish path and the dev
- * watcher's re-derive-and-compare path (one producer, ADR-0185 D-1).
- *
- * Returns `null` for a scan path that never captured the bundler resolver: the
- * pre-slice behavior keeps no recipe facts, so an imported JSX tag still refuses
- * with the compiler's authored diagnostic instead of a guessed resolution.
- */
-function deriveRecipeModuleGraphScan(
-  state: OpenPluginState,
-): Promise<RecipeModuleGraphScan | null> {
-  const resolve = state.resolveModule;
-  const root = state.viteRoot ?? process.cwd();
-  if (resolve === undefined) return Promise.resolve(null);
-  const islandsDir = state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR;
-  const generatedElementSite = createStateGeneratedElementSiteResolver(state);
-  const islandSeeds = (state.ctx.phase1.islandFiles ?? []).map((file) => {
-    const absolute = join(root, islandsDir, file);
-    const site = generatedElementSite(stableModuleId(absolute, root, state.workspaceRoot));
-    // The same root-kind rule the generated lane's class-candidate registration
-    // uses: only an open shadow root reads the component sheet.
-    return {
-      file: absolute,
-      rootKind: site?.root === 'shadow' ? ('shadow' as const) : ('light' as const),
-    };
-  });
-  return scanRecipeModuleGraph({
-    root,
-    ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
-    resolve,
-    islandSeeds,
-    // DEV ONLY: every re-derivation re-reads installed package manifests, so an
-    // edited manifest/package is picked up (and refused) on the refresh path
-    // instead of being masked by the ESM module cache. A production build runs
-    // its scans in one pass over one tree, so it keeps the ESM cache and pays
-    // one import (its manifest edits are a rebuild, not an invalidate).
-    ...(state.produceMode === 'serve' ? { cacheBusting: recipeScanCacheBusting() } : {}),
-  });
 }
 
 /** The package modules the PREVIOUS scan published (for the dev sheet's cleanup). */

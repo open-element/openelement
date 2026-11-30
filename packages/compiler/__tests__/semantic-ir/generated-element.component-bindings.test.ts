@@ -118,3 +118,59 @@ export default function Root() { return <div class="root"><Child label="test" />
   expect(compiled!.code).toMatch(/__oe_extComponent0\.ssr\(/);
   expect(compiled!.code).not.toContain('OEIR_LEAF_UNKNOWN_COMPONENT');
 });
+
+// ─── A18-04 I3: host-declared package sheets on a client-only shadow island ──
+
+const PACKAGE_SHEET = '../../node_modules/@acme/kit/styles/leaf.css';
+
+function compileWithSiteStyles(
+  sidecar: string,
+  site: { tag: string; root: 'light' | 'shadow'; styles?: readonly string[] },
+): string {
+  const compiled = compileGeneratedElementCrossModuleIfAdmitted(
+    `${sidecar}import { Child } from './child.tsx';
+export default function Root() { return <div class="root"><Child label="test" /></div>; }`,
+    file,
+    {
+      site,
+      componentModules: childModule,
+    },
+  );
+  expect(compiled).not.toBeNull();
+  return compiled!.code;
+}
+
+test('a client-only shadow island consumes host-declared package sheets as imports', () => {
+  const code = compileWithSiteStyles(
+    `import { defineIslandConfig } from '@openelement/router';\nexport const openElement = defineIslandConfig({ root: 'shadow', ssr: false });\n`,
+    { tag: 'component-binding', root: 'shadow', styles: [PACKAGE_SHEET] },
+  );
+  // The declared sheet is a real module-graph import whose adapter the shell
+  // adopts into the shadow root it creates (the shipped client-only path).
+  expect(code).toContain(`import __oeStyle0 from ${JSON.stringify(PACKAGE_SHEET)};`);
+  expect(code).toContain('styles: [__oeStyle0]');
+});
+
+test('every island shape with an existing sheet carrier ignores the site styles fact', () => {
+  // A client-only LIGHT island delivers through the document link; a
+  // server-rendered SHADOW island through its DSD marked link. Emitting the
+  // import there would be a second delivery of one resource.
+  const light = compileWithSiteStyles(
+    `import { defineIslandConfig } from '@openelement/router';\nexport const openElement = defineIslandConfig({ ssr: false });\n`,
+    {
+      tag: 'component-binding',
+      root: 'light',
+      styles: [PACKAGE_SHEET],
+    },
+  );
+  expect(light).not.toContain(PACKAGE_SHEET);
+  const shadow = compileWithSiteStyles(
+    `import { defineIslandConfig } from '@openelement/router';\nexport const openElement = defineIslandConfig({ root: 'shadow' });\n`,
+    {
+      tag: 'component-binding',
+      root: 'shadow',
+      styles: [PACKAGE_SHEET],
+    },
+  );
+  expect(shadow).not.toContain(PACKAGE_SHEET);
+});
