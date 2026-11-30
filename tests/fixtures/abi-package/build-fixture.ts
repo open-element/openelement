@@ -71,8 +71,12 @@ function tarballFiles(tarball: string): string[] {
   // `spawnSync npm ENOENT` from the raw spawns this replaces).
   const tar = spawnCommandSync('tar', { args: ['-tzf', tarball], stdin: 'null' });
   const listing = new TextDecoder().decode(tar.stdout);
+  // Windows tar emits CRLF; a bare '\n' split leaves a trailing '\r' on every
+  // entry, so `dist/leaf.js\r` never matches the expected `dist/leaf.js` and
+  // the Windows ABI gate failed with 'the fixture tarball misses dist/leaf.js'.
   return listing
-    .split('\n')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\r$/, ''))
     .filter((line) => line.length > 0)
     .map((line) => line.replace(/^package\//, ''))
     .filter((line) => !line.endsWith('/'));
