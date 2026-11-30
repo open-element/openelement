@@ -44,14 +44,27 @@ all, because discovery enumerates the tree through
 
 `tools/repo/file-size-baseline.json` is the committed adoption snapshot. It
 records every file that was already above its category ceiling at adoption and
-the recorded ceiling it may not grow past. It has two provenance groups:
+the recorded ceiling it may not grow past. It records the adoption commit and
+the clean-checkout scan count, and it has two provenance groups:
 
-- `inventory` — the Alpha18 lead's 95-file handwritten inventory, measured at
-  the uniform 800-line inspection line (the lane's measuring line) over the
-  tree at the adoption commit;
-- `adoptionBand` — files that were already above their category ceiling at
-  adoption but below that 800-line line. A 600/1000/500 policy cannot start
-  from an 800-line snapshot without grandfathering them.
+- `inventory` — the Alpha18 lead's 95-file handwritten **code** inventory,
+  measured by a code-only census at the uniform 800-line inspection line (the
+  lane's measuring line) over the tree at the adoption commit. Documentation
+  pages were never in that census;
+- `adoptionBand` — the files that were already above their category ceiling at
+  adoption but outside the inventory snapshot: below its 800-line line, or
+  documentation pages the code census did not measure. For the 500-line docs
+  ceiling that includes pages above 800 lines (three do at adoption), so the
+  band is **not** "everything below 800". A 600/1000/500 policy cannot start
+  from an 800-line code inventory without grandfathering them.
+
+The two group definitions are structural claims, not free-form notes: the
+checker enforces them (`inventory` entries at or above the inventory line and
+code-only; `adoptionBand` entries strictly above their category ceiling). The
+adoption commit and `scannedFiles` are recorded provenance, not live
+invariants — reproduce the count by checking out `adoptionCommit` cleanly and
+running the checker there; the current tree is never compared against it (the
+tree grows as files are added).
 
 The ledger is a ratchet, not an allowlist. The rules are:
 
@@ -70,6 +83,12 @@ The ledger is a ratchet, not an allowlist. The rules are:
 4. **A recorded file must still exist.** A missing path is red until the entry
    is updated or removed; a moved or deleted file is a ledger edit, not a
    silent exception.
+5. **The provenance groups stay truthful.** An `inventory` entry below the
+   inventory line, a documentation page in the inventory, or an `adoptionBand`
+   entry at or below its category ceiling is a malformed baseline and refuses
+   the scan. This is what makes the group definitions machine-checked instead
+   of prose; the adoption commit and the scan count stay recorded provenance
+   (rule 3 accounts for the only legitimate ledger movement).
 
 The ledger itself is a machine-generated config artifact, not handwritten
 source; it is intentionally excluded from the ceilings (JSON is not scanned).
@@ -139,3 +158,7 @@ stdout stays one line, per the constitution's output discipline.
 - It does not retire itself. The ledger shrinks as split phases land,
   and the policy stays; only a later ADR can amend the ceilings, the covered
   roots or the ledger protocol.
+- It does not compare the live tree with the adoption scan count. `scannedFiles`
+  is the clean-checkout measurement at `adoptionCommit`, reproducible there; the
+  tree is expected to grow, so only the ledger entries, never the adoption
+  count, are enforced against today's scan.

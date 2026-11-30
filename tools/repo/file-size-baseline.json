@@ -3,6 +3,7 @@
   "policy": "docs/architecture/file-size-policy.md",
   "adoptionCommit": "c8c28d6c873c5f60d48b489a86a084bd91d7f8d8",
   "inventoryLine": 800,
+  "scannedFiles": 1427,
   "reason": "Grandfather ledger for the Alpha18 file-size ceiling (docs/architecture/file-size-policy.md). Every entry records the ceiling its file may not grow past; new files start under the category ceiling and never enter this ledger. The ledger may only shrink: when a split or deletion brings a file to or below its category ceiling, delete its entry in the same commit. See `inventory` and `adoptionBand` for each group provenance.",
   "generated": [
     {
@@ -15,7 +16,7 @@
     }
   ],
   "inventory": {
-    "reason": "The Alpha18 lead's 95-file handwritten inventory, measured at the uniform 800-line inspection line over the tree at the adoption commit (generated artifacts excluded). This is the lane baseline the first split phase works from.",
+    "reason": "The Alpha18 lead's 95-file handwritten CODE inventory at adoption: the code-only census of files at or above the uniform 800-line inspection line in the adoption tree (documentation pages were never in that census; the code-only inventory holds 93 entries after the first split phase). It is the lane baseline the first split phase works from: a split that brings a file to or below its category ceiling deletes its entry in the same commit, so the group may only shrink. `lines` is each file's adoption size at `adoptionCommit` (recorded, not re-measured against the live tree).",
     "files": [
       {
         "path": "tests/fixtures/web-component-interop/qualify.ts",
@@ -392,7 +393,7 @@
     ]
   },
   "adoptionBand": {
-    "reason": "Files already above their category ceiling at the adoption commit but below the 800-line inspection line. A 600/1000/500 policy cannot start from an 800-line snapshot without grandfathering them, and recording them here is what makes `new-file-over-threshold` meaningful from day one.",
+    "reason": "Files already above their category ceiling at adoption but OUTSIDE the inventory snapshot: below its 800-line inspection line, or documentation pages the code-only census did not measure. Concretely at adoption: 26 source files 603-791 lines (the 600 source ceiling) and 8 documentation pages 508-1434 lines (the 500 docs ceiling) — three of those docs pages are at/above the 800-line line, which the code census never measured, so the band is not 'below 800'. A 600/1000/500 policy cannot start from an 800-line code inventory without grandfathering these. `lines` is each file's adoption size at `adoptionCommit`; a split lowers or deletes the entry in the same commit.",
     "files": [
       {
         "path": "docs/adr/ADR-0182-function-component-capability-api.md",

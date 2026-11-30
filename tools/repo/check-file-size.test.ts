@@ -16,22 +16,24 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
+  discoverScannedFiles,
+  evaluateFileSizes,
+  renderReport,
+  type ScannedFile,
+} from './check-file-size.ts';
+import {
   BASELINE_PATH,
   POLICY_PATH,
   THRESHOLDS,
   classifyPath,
   countLines,
-  discoverScannedFiles,
-  evaluateFileSizes,
   ledgerEntries,
   parseBaseline,
   readBaseline,
-  renderReport,
   selectScannedPaths,
   type FileSizeBaseline,
   type GeneratedExemption,
-  type ScannedFile,
-} from './check-file-size.ts';
+} from './file-size-policy.ts';
 
 const GENERATED: GeneratedExemption[] = [
   { prefix: 'www/app/data/_generated-', reason: 'generated in tests' },
@@ -43,6 +45,7 @@ function baseline(overrides: Partial<FileSizeBaseline> = {}): FileSizeBaseline {
     policy: POLICY_PATH,
     adoptionCommit: 'a'.repeat(40),
     inventoryLine: 800,
+    scannedFiles: 1427,
     reason: 'test ledger',
     generated: GENERATED,
     inventory: { reason: 'test inventory', files: [] },
@@ -56,7 +59,9 @@ function recorded(): FileSizeBaseline {
   return baseline({
     inventory: {
       reason: 'test inventory',
-      files: [{ path: 'packages/compiler/src/big.ts', lines: 700 }],
+      // An inventory entry is a >=inventoryLine code-census record; the
+      // fixture stays consistent with the provenance the checker enforces.
+      files: [{ path: 'packages/compiler/src/big.ts', lines: 900 }],
     },
   });
 }
@@ -159,7 +164,7 @@ describe('the exact-boundary rule', () => {
 describe('the grandfathering ratchet', () => {
   test('a recorded file at exactly its recorded ceiling passes', () => {
     const evaluation = evaluateFileSizes(
-      [scanned('packages/compiler/src/big.ts', 700, 'source')],
+      [scanned('packages/compiler/src/big.ts', 900, 'source')],
       recorded(),
     );
     expect(evaluation.violations).toEqual([]);
@@ -170,13 +175,13 @@ describe('the grandfathering ratchet', () => {
 
   test('a recorded file growing past its recorded ceiling fails', () => {
     const evaluation = evaluateFileSizes(
-      [scanned('packages/compiler/src/big.ts', 701, 'source')],
+      [scanned('packages/compiler/src/big.ts', 901, 'source')],
       recorded(),
     );
     expect(evaluation.violations.map((violation) => violation.kind)).toEqual([
       'grandfathered-growth',
     ]);
-    expect(evaluation.violations[0]!.detail).toContain('recorded ceiling of 700');
+    expect(evaluation.violations[0]!.detail).toContain('recorded ceiling of 900');
     expect(evaluation.violations[0]!.detail).toContain('inventory entry');
   });
 
@@ -200,7 +205,7 @@ describe('the grandfathering ratchet', () => {
       recorded(),
     );
     expect(evaluation.violations).toEqual([]);
-    expect(evaluation.reclaimable).toEqual([{ path: 'packages/compiler/src/big.ts', lines: 700 }]);
+    expect(evaluation.reclaimable).toEqual([{ path: 'packages/compiler/src/big.ts', lines: 900 }]);
   });
 
   test('a ledger entry whose file is gone fails closed', () => {
@@ -239,6 +244,9 @@ describe('the baseline is validated before it is trusted', () => {
     expect(() =>
       parseBaseline(JSON.stringify({ ...recorded(), generated: [{ prefix: 'x/' }] })),
     ).toThrow(/generated\[0\]\.reason/);
+    const noScanCount = JSON.parse(JSON.stringify(recorded())) as Record<string, unknown>;
+    delete noScanCount.scannedFiles;
+    expect(() => parseBaseline(JSON.stringify(noScanCount))).toThrow(/scannedFiles/);
     const duplicate = {
       ...recorded(),
       adoptionBand: {
@@ -278,12 +286,72 @@ describe('the baseline is validated before it is trusted', () => {
   });
 });
 
+describe('the provenance groups are structurally checked', () => {
+  test('an inventory entry below the inventory line is rejected', () => {
+    const parsed = {
+      ...recorded(),
+      inventory: {
+        reason: 'test inventory',
+        files: [{ path: 'packages/compiler/src/big.ts', lines: 700 }],
+      },
+      adoptionBand: {
+        reason: 'test band',
+        files: [{ path: 'packages/element/src/band.ts', lines: 700 }],
+      },
+    };
+    expect(() => parseBaseline(JSON.stringify(parsed))).toThrow(
+      /below the 800-line inventory inspection line/,
+    );
+  });
+
+  test('a documentation page is a code-census violation, never inventory', () => {
+    const parsed = {
+      ...recorded(),
+      inventory: {
+        reason: 'test inventory',
+        files: [{ path: 'docs/architecture/big.md', lines: 900 }],
+      },
+      adoptionBand: {
+        reason: 'test band',
+        files: [{ path: 'packages/element/src/band.ts', lines: 700 }],
+      },
+    };
+    expect(() => parseBaseline(JSON.stringify(parsed))).toThrow(/code-only census/);
+    // The same page is a legitimate adoption-band entry: it was above the docs
+    // ceiling at adoption and outside the code census.
+    const banded = parseBaseline(
+      JSON.stringify({
+        ...recorded(),
+        adoptionBand: {
+          reason: 'test band',
+          files: [{ path: 'docs/architecture/big.md', lines: 900 }],
+        },
+      }),
+    );
+    expect(banded.adoptionBand.files).toEqual([{ path: 'docs/architecture/big.md', lines: 900 }]);
+  });
+
+  test('an adoption-band entry at or below its category ceiling is rejected', () => {
+    for (const [path, lines] of [
+      ['packages/element/src/still-big.ts', THRESHOLDS.source],
+      ['docs/architecture/page.md', THRESHOLDS.docs],
+      ['packages/router/__tests__/big.test.ts', THRESHOLDS.test],
+    ] as const) {
+      const parsed = {
+        ...recorded(),
+        adoptionBand: { reason: 'test band', files: [{ path, lines }] },
+      };
+      expect(() => parseBaseline(JSON.stringify(parsed))).toThrow(/already ABOVE their category/);
+    }
+  });
+});
+
 describe('report mode', () => {
   test('renders the largest files, the ceiling and the recorded entry', () => {
     const report = renderReport(
       evaluateFileSizes(
         [
-          scanned('packages/compiler/src/big.ts', 700, 'source'),
+          scanned('packages/compiler/src/big.ts', 900, 'source'),
           scanned('packages/element/src/small.ts', 10, 'source'),
         ],
         recorded(),
@@ -292,7 +360,7 @@ describe('report mode', () => {
     );
     expect(report).toContain('# File-size report');
     expect(report).toContain('Ceilings: source 600, test 1000, docs 500.');
-    expect(report).toContain('| 700 | 600 | 700 | `packages/compiler/src/big.ts` |');
+    expect(report).toContain('| 900 | 600 | 900 | `packages/compiler/src/big.ts` |');
     expect(report).toContain('Generated exemptions');
     expect(report).toContain('`www/app/data/_generated-` — generated in tests');
   });
@@ -317,8 +385,11 @@ describe('consumer form: the real tree', () => {
     // split removes entries; nothing may add one back.
     expect(ledger.inventory.files.length).toBeLessThanOrEqual(95);
     expect(ledger.adoptionBand.files.length).toBeLessThanOrEqual(34);
-    expect(ledger.adoptionCommit).toBe('7ce12d0583c3d5ad06b5e3e8af767b9c1904a95e');
+    expect(ledger.adoptionCommit).toBe('c8c28d6c873c5f60d48b489a86a084bd91d7f8d8');
     expect(ledger.inventoryLine).toBe(800);
+    // The clean-checkout measurement recorded at the adoption commit; it is
+    // provenance, not a live invariant (the tree grows as files are added).
+    expect(ledger.scannedFiles).toBe(1427);
   });
 
   test('the baseline file is valid JSON shipped from the working tree', async () => {

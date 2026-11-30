@@ -9,9 +9,12 @@
 
 ## Context
 
-**1. The tree carries a large pre-existing inventory.** At integration HEAD
-`7ce12d058`, 95 handwritten files were at or above a uniform 800-line
-inspection line (generated artifacts excluded), led by
+**1. The tree carries a large pre-existing inventory.** At the pre-rebase lane
+base `7ce12d058`, 95 handwritten **code** files were at or above a uniform
+800-line inspection line in a code-only census (generated artifacts excluded;
+documentation pages were not measured by that census). The adoption snapshot was
+later re-anchored to the integration tip `c8c28d6c8` after the lane rebased onto
+it — see D-4 and the amendment. The inventory is led by
 `tests/fixtures/web-component-interop/qualify.ts` (2455 lines),
 `packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/claim-emission.ts`
 (2339), `generated-element/site.ts` (2266) and
@@ -33,11 +36,13 @@ only be advisory, which is the state this record replaces.
 
 **4. The lead inventory is measured at 800 lines and the ceilings are lower.**
 The 95-file inventory is the lane baseline, but a 600-line source ceiling also
-covers files in the 600–799 band that the 800-line census did not record (and
-docs pages above 500 lines). Starting from a 95-entry snapshot alone would make
-those pre-existing files "new violations" and the gate could not pass; the
-ledger therefore records both provenance groups (`inventory` and
-`adoptionBand`) explicitly rather than silently widening the snapshot.
+covers files in the 600–799 source band that the 800-line code census did not
+record, and the 500-line docs ceiling covers every docs page above it — including
+three pages at/above the 800-line line that the code-only census never measured.
+Starting from a 95-entry snapshot alone would make those pre-existing files "new
+violations" and the gate could not pass; the ledger therefore records both
+provenance groups (`inventory` and `adoptionBand`) explicitly rather than
+silently widening the snapshot.
 
 **5. Discovery must not become a second source of truth.** A hand-maintained
 file list would drift immediately (P6). The tree is enumerated through
@@ -76,13 +81,22 @@ checker reports reclaimable entries (files now at or below their ceiling) and
 recorded headroom so the ledger cannot retain silent slack. Adding an entry for
 a file above the ceiling is a policy violation, not a fix.
 
-**D-4. Adoption provenance is explicit and machine-checkable.** The baseline
-carries two groups with reasons — the 95-file lead inventory at the 800-line
-inspection line, and the adoption band of files already above their category
-ceilings but below that line — plus the adoption commit and inspection line.
-The checker validates the schema, the policy path, the commit shape, duplicate
-entries, entries outside the scanned categories, and that every recorded file
-still exists in the scan.
+**D-4. Adoption provenance is explicit; the group definitions are
+machine-checked, the measurement is recorded.** The baseline carries the
+adoption commit, the inventory line, the clean-checkout scan count
+(`scannedFiles`), and two groups with reasons: the code-only 95-file lead
+inventory at the 800-line inspection line, and the adoption band of files
+already above their category ceiling at adoption but outside that census — below
+the inventory line, or documentation pages the code census never measured (so
+the band is not "below 800": three docs pages are above it). The checker
+validates the schema, the policy path, the commit shape, duplicate/overlapping
+entries, entry categories, that every recorded file still exists in the scan,
+that every `inventory` entry is at or above the inventory line and is not a
+documentation page, and that every `adoptionBand` entry is strictly above its
+category ceiling. The adoption commit and scan count are recorded provenance,
+not live invariants: reproduce the count by checking out `adoptionCommit`
+cleanly and running the checker there (the live tree grows, so it is never
+compared to the recorded count).
 
 **D-5. Generated artifacts are exempt by declaration only.** The baseline's
 `generated` entries are repository-relative path prefixes, each with a reason;
@@ -122,3 +136,41 @@ constitution's output discipline.
   uncovered trees are outside the rule until a later amendment widens them.
 - Generated-artifact exemption does not prove the exempted artifacts are
   current; their own generators and `--check` tasks own that.
+
+## Amendment — 2026-12-01 (R12 independent verification)
+
+**Re-anchored adoption snapshot.** The policy commit was authored from lane
+base `7ce12d058`; the lane was then rebased onto the integration tip
+`c8c28d6c8`, where six recorded files had already grown past their recorded
+adoption sizes (`claim-emission.ts` 2339→2340, `generated-element/shell.ts`
+2034→2078, `island-scanner.ts` 1951→2075, `server-emission.ts` 1841→1842,
+`mount-emission.ts` 1715→1716, `public-runtime.ts` 722→733 — the last from the
+adoption band). The snapshot is re-anchored to `c8c28d6c8` and every entry is
+re-measured on a clean checkout of that commit: 127 ledger entries after the
+first split phase, from an adoption ledger of 129 (95 inventory + 34 adoption
+band) with 110 files above their category ceilings. This is a provenance
+correction, not a relaxation: each recorded ceiling equals its file's size at
+the recorded adoption commit, the recorded path set is still the lead's census,
+and the ratchet is unchanged from the re-anchored snapshot — entries may only
+shrink.
+
+**Two corrected provenance defects.** The band was documented as "below the
+800-line inspection line", but the inventory was a code-only census that never
+measured documentation pages: three docs pages at/above 800 lines (1434, 1210,
+1067) are legitimately in the band, which is "above the category ceiling at
+adoption and outside the inventory snapshot". The original draft also recorded
+1429 scanned files; the reproducible clean-checkout count is 1426 at
+`7ce12d058` and 1427 at `c8c28d6c8` (the 1429 figure included three transient
+untracked-but-non-ignored files present in the adopting worktree). The baseline
+now records `scannedFiles`, and the policy document and the checker enforce the
+group definitions structurally, so the provenance that used to be prose is
+machine-checked; the commit and count are documented as recorded provenance
+reproducible at `adoptionCommit`.
+
+**Known limits accepted with this amendment** (documented rather than
+enforced): the ledger's 19 reclaimable entries at adoption are inventory test
+files already below the 1000-line test ceiling (report-only); generated-artifact
+exemptions are declarations for force-tracked artifacts that the current scan
+surface does not yet reach; a tracked-but-vanished file fails closed as a raw
+read error rather than a named violation; and "delete the entry in the same
+commit" is review-enforced through `--report`, not mechanically enforced.
