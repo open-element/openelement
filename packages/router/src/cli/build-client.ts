@@ -705,6 +705,12 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
   // can be identified whether an island imports them directly or indirectly.
   let elementRuntimeIdentity: ElementRuntimeIdentity | null = null;
   let documentServicesId: string | undefined;
+  // #1836: the graph-native module ids the bundler reports in `moduleParsed`.
+  // The resolver-answered document-services id is not necessarily the form the
+  // parsed graph is keyed by (win32 native separators vs the bundler's POSIX
+  // ids), so the closure must be walked from the bundler's own id. Captured by
+  // the identity plugin below, consumed by the same plugin's `buildEnd`.
+  const parsedModuleIds: string[] = [];
 
   const clientAssetIslands: ClientAssetIslandInput[] = [
     ...selectedLocalTags.map((tagName, index) => ({
@@ -1243,6 +1249,15 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
             }
           },
         },
+        // #1836: the bundler's own per-module identity channel. Vite/Rollup
+        // ids are POSIX on every platform, while the resolver can answer a
+        // native-separator form (win32 `fileURLToPath`); capturing the ids the
+        // graph was actually built with lets the document-services closure
+        // cross from the resolver form to the exact graph id instead of
+        // walking a key the graph does not carry.
+        moduleParsed(info) {
+          parsedModuleIds.push(info.id);
+        },
         async buildEnd(error) {
           if (error) return;
           for (const activation of activationModules.values()) {
@@ -1265,8 +1280,10 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
           if (elementRuntimeIdentity === null || documentServicesId === undefined) return;
           elementRuntimeIdentity = {
             ...elementRuntimeIdentity,
-            documentServices: documentServiceModuleIds(documentServicesId, (id) =>
-              this.getModuleInfo(id),
+            documentServices: documentServiceModuleIds(
+              documentServicesId,
+              (id) => this.getModuleInfo(id),
+              parsedModuleIds,
             ),
           };
         },

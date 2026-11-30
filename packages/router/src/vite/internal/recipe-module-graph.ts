@@ -100,6 +100,40 @@ export interface RecipeModuleGraphScan {
   readonly notes: readonly ModuleWalkDiagnostic[];
   readonly islandSeedCount: number;
   readonly recipeModuleCount: number;
+  /**
+   * The ABSOLUTE resolved module files the walk reached, in deterministic walk
+   * order (island seeds first). This is the dev watcher's change/unlink trigger
+   * set: a `change`/`unlink` of any file outside it cannot change these facts
+   * (the scan reads no other module), so the watcher must not re-derive then.
+   *
+   * It can legitimately contain `node_modules` sources (a bundled dependency
+   * that is part of the island closure); the watcher filters those out before
+   * scheduling a re-derive — a dependency edit needs a restart, and Vite's
+   * default watcher ignore already never delivers those events.
+   */
+  readonly files: readonly string[];
+  /**
+   * The ABSOLUTE files whose emitted code embeds these facts, deduplicated and
+   * sorted: the island entries (their parent transform carries the child-entry
+   * imports and the consumer root kinds) and the recipe modules (their
+   * transform carries the frozen entries). A fact change must invalidate these
+   * modules in every environment, not merely replace the graph; otherwise the
+   * module-graph cache keeps serving bytes compiled from the old facts.
+   */
+  readonly factConsumerFiles: readonly string[];
+  /**
+   * Canonical serialization of every observable fact this scan answers: the
+   * island seeds + root kinds, the resulted module admissions (components,
+   * consumers, cycle), the admitted edges, the specifier→module resolution
+   * table the parent-side resolver answers, and the walk-boundary notes.
+   *
+   * Two scans with the same key are interchangeable for every consumer of
+   * {@link RecipeModuleGraphScan}: a re-derive that keeps the key must NOT
+   * invalidate modules or reload the page (an ordinary content edit stays an
+   * ordinary HMR update). No JavaScript hash is applied — the exact string is
+   * the identity, so there is no collision to reason about.
+   */
+  readonly factsKey: string;
 }
 
 /** Reported scan boundaries (never silent, never fatal: a hole fails closed). */
@@ -120,6 +154,47 @@ interface CandidateEdge {
 
 /** The deterministic root-kind order for consumer sets and registry rows. */
 const ROOT_KIND_ORDER: readonly RecipeRootKind[] = ['light', 'shadow'];
+
+/**
+ * Canonical, collision-free serialization of every fact a scan answers. Two
+ * scans with the same string are interchangeable for every consumer (the module
+ * admissions, the parent-side resolver answers, the walk boundaries and the
+ * island seed set/root kinds are all encoded); nothing else the scan produces
+ * is observable to the compiler lanes.
+ */
+function recipeGraphFactsKey(input: {
+  readonly islandSeeds: ReadonlyArray<{
+    readonly moduleId: string;
+    readonly kinds: readonly RecipeRootKind[];
+  }>;
+  readonly modules: ReadonlyMap<string, GeneratedRecipeModuleAdmission>;
+  readonly edges: readonly RecipeModuleEdge[];
+  readonly resolutions: ReadonlyArray<readonly [string, string, string]>;
+  readonly notes: readonly ModuleWalkDiagnostic[];
+}): string {
+  const modules = [...input.modules]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([moduleId, admission]) => [
+      moduleId,
+      admission.components,
+      admission.consumers,
+      admission.cycle == null
+        ? null
+        : [admission.cycle.specifier, admission.cycle.imported, admission.cycle.chain],
+    ]);
+  return JSON.stringify({
+    islandSeeds: input.islandSeeds,
+    modules,
+    edges: input.edges.map((edge) => [
+      edge.importerModuleId,
+      edge.targetModuleId,
+      edge.specifier,
+      edge.imported,
+    ]),
+    resolutions: input.resolutions,
+    notes: input.notes.map((note) => [note.code, note.file ?? null]),
+  });
+}
 
 /** The specifier → resolved-file table the walk already proved. */
 function resolutionByImporter(
@@ -160,6 +235,15 @@ export async function scanRecipeModuleGraph(
     notes,
     islandSeedCount: input.islandSeeds.length,
     recipeModuleCount: 0,
+    files: [],
+    factConsumerFiles: [],
+    factsKey: recipeGraphFactsKey({
+      islandSeeds: [],
+      modules: new Map(),
+      edges: [],
+      resolutions: [],
+      notes,
+    }),
   });
   if (input.islandSeeds.length === 0) return empty();
 
@@ -413,6 +497,32 @@ export async function scanRecipeModuleGraph(
     }
     return null;
   };
+  // 7) The dev watcher's trigger/invalidations inputs (ADR-0185 HMR limitation):
+  // the closure file set (change/unlink relevance), the fact-consuming module
+  // files (invalidate on a fact change), and the canonical facts identity the
+  // watcher compares before it invalidates anything.
+  const islandSeedFacts = [...islandKindsByFile]
+    .map(([file, kinds]) => ({
+      moduleId: stableIdOf(file),
+      kinds: ROOT_KIND_ORDER.filter((kind) => kinds.has(kind)),
+    }))
+    .sort((left, right) => left.moduleId.localeCompare(right.moduleId));
+  const resolutionFacts: Array<readonly [string, string, string]> = [];
+  for (const [importer, bySpecifier] of resolved) {
+    const importerStable = stableIdOf(importer);
+    for (const [specifier, target] of bySpecifier) {
+      resolutionFacts.push([importerStable, specifier, stableIdOf(target)]);
+    }
+  }
+  resolutionFacts.sort(
+    (left, right) =>
+      left[0].localeCompare(right[0]) ||
+      left[1].localeCompare(right[1]) ||
+      left[2].localeCompare(right[2]),
+  );
+  const factConsumerFiles = [
+    ...new Set<string>([...islandKindsByFile.keys(), ...recipeFiles]),
+  ].sort((left, right) => left.localeCompare(right));
   return {
     modules,
     edges,
@@ -420,7 +530,31 @@ export async function scanRecipeModuleGraph(
     notes,
     islandSeedCount: input.islandSeeds.length,
     recipeModuleCount: modules.size,
+    files: [...walk.files],
+    factConsumerFiles,
+    factsKey: recipeGraphFactsKey({
+      islandSeeds: islandSeedFacts,
+      modules,
+      edges,
+      resolutions: resolutionFacts,
+      notes,
+    }),
   };
+}
+
+/**
+ * Whether a re-derived scan answers the SAME facts as the previous one.
+ *
+ * The dev watcher's invariant: only a fact change may invalidate the
+ * fact-consuming modules and reload; a content edit that leaves the derived
+ * facts identical (the common case, PR-02-A) must keep ordinary HMR. `null`
+ * means "no previous scan", which is a change by definition.
+ */
+export function recipeModuleGraphFactsChanged(
+  previous: RecipeModuleGraphScan | null,
+  next: RecipeModuleGraphScan,
+): boolean {
+  return previous === null || previous.factsKey !== next.factsKey;
 }
 
 /**
