@@ -28,6 +28,7 @@ import type { RouteEntry } from '@openelement/protocol/framework';
 import { buildEntryDescriptor } from '../../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderEntry } from '../../src/vite/internal/ssg/entry-orchestrator.ts';
 import type { PageKindCarrier } from '../../src/vite/internal/ssg/page-classification.ts';
+import { readGeneratedElementHost } from '../../src/vite/internal/ssg/generated-element-host-metadata.ts';
 
 const GENERATED_ROUTE = {
   path: '/profile',
@@ -187,5 +188,93 @@ describe('task12 route → document stylesheet channel (build-only)', () => {
       buildEntryDescriptor([GENERATED_ROUTE], options(PRODUCER_ISLAND, { ssg: true })),
     );
     expect(withoutLinks).not.toContain('__routeDocumentStyleLinks');
+  });
+});
+
+// #1827 — the dev descriptor rescan can read a page component while the author
+// is mid-edit: the source is transiently unparseable, so the static-component
+// scan records a DEGRADED row (no compiler-emitted host export, no
+// page-component marker) while the classifier's declared-tag fact still names
+// the producer. The entry must keep the page root's host pair: a class-only
+// registration clears the dev SSR registry pair and every render then fails
+// PROGRAM_MISSING with no recovery path.
+describe('generated page root with a degraded static-component scan row (#1827)', () => {
+  const ROUTE_FILE = 'profile.tsx';
+  const COMPONENT_MODULE = 'app/islands/profile-card.tsx';
+  const ROUTE = {
+    path: '/profile',
+    filePath: ROUTE_FILE,
+    type: 'page',
+    varName: 'pageProfile',
+    definePage: true,
+    pageModule: {
+      definePage: true,
+      mdx: false,
+      compiledElement: false,
+      functionPage: undefined,
+      pageArgument: {
+        kind: 'import',
+        name: 'ProfileCard',
+        specifier: '../islands/profile-card.tsx',
+      },
+    },
+  } as unknown as RouteEntry;
+  const DECLARED = {
+    declaredElementTags: new Map([[COMPONENT_MODULE, 'profile-card']]),
+    declaredElementHostExports: new Map([[COMPONENT_MODULE, 'ProfileCard__ssrHost']]),
+  };
+  // What a scan that could not compile the (transiently broken) component row
+  // produces: the tag survives, the compiler-owned host export and the
+  // page-component marker do not.
+  const DEGRADED_STATIC_COMPONENTS = [
+    {
+      tagName: 'profile-card',
+      modulePath: '/app/islands/profile-card.tsx',
+      compilerInteractionEvents: [],
+    },
+  ];
+  // What a healthy scan produces in addition.
+  const HEALTHY_STATIC_COMPONENTS = [
+    {
+      ...DEGRADED_STATIC_COMPONENTS[0]!,
+      generatedHostExport: 'ProfileCard__ssrHost',
+      pageComponent: true,
+    },
+  ];
+
+  test('the degraded row still yields the host-producer pair, never a class-only registration', () => {
+    const desc = buildEntryDescriptor([ROUTE], {
+      routesDir: 'app/routes',
+      islandsDir: 'app/islands',
+      islandTagNames: [],
+      islandFiles: [],
+      islandMeta: {},
+      staticComponents: DEGRADED_STATIC_COMPONENTS,
+      ...DECLARED,
+    });
+    const entry = renderEntry(desc);
+    expect(entry).toContain('__registerSsrIsland("profile-card"');
+    expect(entry).toContain('import { ProfileCard__ssrHost as __ssrhost_profile_card }');
+    expect(entry).not.toContain('__registerSsrComponent("profile-card"');
+  });
+
+  test('a healthy scan row keeps the pre-existing entry bytes (identity not re-attached)', () => {
+    const desc = buildEntryDescriptor([ROUTE], {
+      routesDir: 'app/routes',
+      islandsDir: 'app/islands',
+      islandTagNames: [],
+      islandFiles: [],
+      islandMeta: {},
+      staticComponents: HEALTHY_STATIC_COMPONENTS,
+      ...DECLARED,
+    });
+    // The static-component row owns the pair; the classifier identity is not
+    // written onto the island declaration, so the emitted bytes are unchanged.
+    expect(
+      readGeneratedElementHost(desc.islands.find((island) => island.tagName === 'profile-card')),
+    ).toBeUndefined();
+    const entry = renderEntry(desc);
+    expect(entry).toContain('__registerSsrIsland("profile-card"');
+    expect(entry).not.toContain('__registerSsrComponent("profile-card"');
   });
 });
