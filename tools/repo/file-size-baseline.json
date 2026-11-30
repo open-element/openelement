@@ -27,10 +27,6 @@
         "lines": 2266
       },
       {
-        "path": "packages/router/__tests__/island-scheduler.test.ts",
-        "lines": 2050
-      },
-      {
         "path": "packages/element/src/internal/compiled/generated-element/shell.ts",
         "lines": 2078
       },
