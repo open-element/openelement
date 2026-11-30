@@ -59,6 +59,7 @@ import {
   readViteClientManifest,
 } from '../vite/client-asset-manifest.ts';
 import { createClassCandidateRegistry, stableModuleId } from '@openelement/compiler';
+import { guardPackageComponentClassCandidates } from '../vite/internal/package-class-candidates.ts';
 import { stylePlanForApp } from '../vite/internal/style-plan.ts';
 import { createStyleBuildIntegration } from '../vite/internal/style-provider.ts';
 import {
@@ -765,6 +766,19 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
   // predicate, no second resolution source.
   const recipeModuleGraph = createRecipeModuleGraphHost();
   const recipeModuleWorkspaceRoot = findBuildWorkspaceRootOrUndefined(root);
+  // A18-04 I2: the class-candidate view this build's transform and discovery
+  // pass share. It answers PRECOMPILED package modules with the class tokens
+  // their componentManifest declares (attributed to the composing roots' sheet
+  // scopes) instead of the shipped-artifact "none" fact, because the package's
+  // shipped bytes carry no recoverable tokens and the writers below would
+  // otherwise overwrite the declared truth with an empty list. The scan that
+  // proves those modules runs in the recipe-graph plugin's `buildStart`, always
+  // before the first write.
+  const candidateRegistry = guardPackageComponentClassCandidates(
+    shadowCandidateRegistry,
+    () => recipeModuleGraph.current,
+    (file) => stableModuleId(file, root, recipeModuleWorkspaceRoot),
+  );
   // The generated-element site resolver is built ONCE: the generated lane's site
   // fact and the recipe scan's root-kind fact must come from the same closure.
   const generatedElementSite = createGeneratedElementSiteResolver(
@@ -1023,7 +1037,7 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
       serverRenderedStyleEdgesPlugin(
         seeds,
         styleAssetEmission,
-        shadowCandidateRegistry,
+        candidateRegistry,
         // Admission is the scanned manifests (explicit and scan-derived alike):
         // the discovery pass uses the list to tell the app when a component
         // package it merely IMPORTS is not delivered. See the plugin's
@@ -1072,8 +1086,9 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
         workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
         // This build's own class-candidate registry (defect C): the transform's
         // write path and the discovery pass share exactly this instance, and no
-        // other build's facts can reach it.
-        candidates: shadowCandidateRegistry,
+        // other build's facts can reach it. The view guards the package-
+        // component facts (A18-04 I2).
+        candidates: candidateRegistry,
         // The server function component lane (alpha15): route modules whose
         // class-lane compile declines compile into `__h`/`__t`/`__ssr`
         // constructors through the same transform — the client build must

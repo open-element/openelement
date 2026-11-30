@@ -32,6 +32,10 @@ import {
   serverComponentAdmissionTags,
 } from './internal/server-component-host.ts';
 import type { OpenPluginState } from './plugin-config.ts';
+import {
+  packageFactForModuleId,
+  registerPackageComponentCandidates,
+} from './internal/package-class-candidates.ts';
 
 /**
  * Create the `transform`/`handleHotUpdate` hooks of `open:core` over the
@@ -150,11 +154,28 @@ export function createCompilerHooks(
             shadow: false,
           });
         } else {
-          // A shipped artifact module carries its candidates (S5-B): the dev
-          // binding registers the packed form exactly as the build binding.
-          state.classCandidates.register(id, compiledArtifactClassCandidates(code, id) ?? [], {
-            shadow: true,
-          });
+          const packageFact = packageFactForModuleId(state.recipeModuleGraph, moduleId, (file) =>
+            stableModuleId(file, state.viteRoot, state.workspaceRoot),
+          );
+          if (packageFact !== undefined) {
+            // A18-04 I2: a PRECOMPILED package component carries no class
+            // tokens in its shipped bytes, so the shipped-artifact branch below
+            // would register "none" and erase the tokens its componentManifest
+            // declares. The manifest facts are the truth here; they were
+            // already admitted by the scan and this write restates them for the
+            // sheet scope of each composing root kind.
+            registerPackageComponentCandidates(
+              state.classCandidates,
+              state.recipeModuleGraph,
+              packageFact,
+            );
+          } else {
+            // A shipped artifact module carries its candidates (S5-B): the dev
+            // binding registers the packed form exactly as the build binding.
+            state.classCandidates.register(id, compiledArtifactClassCandidates(code, id) ?? [], {
+              shadow: true,
+            });
+          }
         }
         if (recipeResult !== null) {
           // Same shape as the build host: the content-only leaf plus its frozen

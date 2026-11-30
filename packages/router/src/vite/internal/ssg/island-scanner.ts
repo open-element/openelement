@@ -1575,9 +1575,29 @@ export async function scanIslandMeta(
  * classifies 'no-manifest' as the manifest-less warning class while keeping
  * 'invalid' and 'transport' fail-closed. One loader, one classification, two
  * severity policies — never a second manifest mechanism.
+ *
+ * The channel carries TWO documents (ADR-0186 D-2): the historical CE
+ * `manifest` and, additively, the precompiled-component `componentManifest`.
+ * An `ok` load may carry the component document beside the CE one; a package
+ * that ships ONLY a component document classifies as 'component-manifest' so
+ * the CE consumers keep their exact pre-existing "manifest-less" severity
+ * policy (it owns no CE declarations) while the component consumer
+ * (`vite/internal/package-component-module.ts`) reads it.
  */
 export type PackageManifestLoad =
-  | { status: 'ok'; manifest: OpenElementPackageManifest }
+  | {
+      status: 'ok';
+      manifest: OpenElementPackageManifest;
+      /** The same channel's precompiled-component declaration, when shipped. */
+      componentManifest?: unknown;
+    }
+  /**
+   * The package ships a `componentManifest` on its `./manifest` channel but no
+   * CE `manifest` document: a recipe-only component package. Not a
+   * manifest-less failure for the CE admission policy (it declares no CE
+   * declarations to admit), but the component consumer must read it.
+   */
+  | { status: 'component-manifest'; componentManifest: unknown }
   /** The import missed the package itself: it is not installed under that name. */
   | { status: 'missing-package' }
   /**
@@ -1590,6 +1610,41 @@ export type PackageManifestLoad =
   | { status: 'invalid'; reason: string }
   /** The manifest channel failed in a way that is none of the shapes above. */
   | { status: 'transport'; error: unknown };
+
+/**
+ * Classify one loaded `./manifest` module namespace. ONE classification for
+ * every load path (anchored module file, anchored subpath import, plain
+ * package-root import), so the CE and component documents cannot be read with
+ * two different rule sets.
+ */
+function classifyManifestModule(loaded: Record<string, unknown>): PackageManifestLoad {
+  const componentManifest = loaded.componentManifest;
+  if (loaded.manifest && typeof loaded.manifest === 'object') {
+    const manifest = loaded.manifest as OpenElementPackageManifest;
+    if (manifest.packageName && manifest.declarations) {
+      return componentManifest === undefined
+        ? { status: 'ok', manifest }
+        : { status: 'ok', manifest, componentManifest };
+    }
+    return { status: 'invalid', reason: 'missing packageName or declarations' };
+  }
+  // A component-only package: the CE channel has nothing to admit, so the CE
+  // consumers keep the historical manifest-less policy; the component consumer
+  // reads `componentManifest` from this classification. A present-but-
+  // non-object value is NOT dropped here: the compiler validator owns the
+  // document-shape refusal (`OEIR_COMPONENT_PACKAGE_MANIFEST_INVALID`), so the
+  // value must reach it.
+  if (componentManifest !== undefined) return { status: 'component-manifest', componentManifest };
+  return { status: 'no-manifest', reason: 'does not export a manifest' };
+}
+
+/** The `file:` URL one manifest entry loads through, cache-busted when asked. */
+function manifestImportUrl(file: string, cacheBusting: string | undefined): string {
+  const url = pathToFileURL(file).href;
+  return cacheBusting === undefined
+    ? url
+    : `${url}?open-element-scan=${encodeURIComponent(cacheBusting)}`;
+}
 
 /**
  * Load ONE package's manifest through the shared channel: the `./manifest`
@@ -1609,14 +1664,19 @@ export type PackageManifestLoad =
  * - neither: a bare-specifier import from this module's install location (the
  *   historical contract; an installed-router app resolves its own
  *   node_modules this way).
+ *
+ * `cacheBusting` is a per-scan token (the dev scan refresh path passes one):
+ * Node's ESM loader caches a module by URL forever, so a RE-SCAN of an
+ * installed package would otherwise keep validating the first manifest it
+ * imported. Builds scan once and omit it.
  */
 export async function loadPackageManifest(
   pkg: string,
-  anchor?: { from?: string; packageRoot?: string },
+  anchor?: { from?: string; packageRoot?: string; cacheBusting?: string },
 ): Promise<PackageManifestLoad> {
   const packageRoot = anchor?.packageRoot;
   if (packageRoot !== undefined) {
-    const anchored = await importAnchoredManifestModule(pkg, packageRoot);
+    const anchored = await importAnchoredManifestModule(pkg, packageRoot, anchor?.cacheBusting);
     if (anchored !== undefined) return anchored;
   }
   const from = anchor?.from;
@@ -1625,7 +1685,10 @@ export async function loadPackageManifest(
     try {
       const requireFromApp = createRequire(join(from, 'package.json'));
       const manifestEntry = requireFromApp.resolve(`${pkg}/manifest`);
-      anchored = (await import(pathToFileURL(manifestEntry).href)) as Record<string, unknown>;
+      anchored = (await import(manifestImportUrl(manifestEntry, anchor?.cacheBusting))) as Record<
+        string,
+        unknown
+      >;
     } catch (anchorError) {
       const code = (anchorError as NodeJS.ErrnoException)?.code;
       const message = (anchorError as Error)?.message ?? '';
@@ -1654,16 +1717,7 @@ export async function loadPackageManifest(
       anchored = undefined;
     }
   }
-  if (anchored !== undefined) {
-    if (anchored.manifest && typeof anchored.manifest === 'object') {
-      const manifest = anchored.manifest as OpenElementPackageManifest;
-      if (manifest.packageName && manifest.declarations) {
-        return { status: 'ok', manifest };
-      }
-      return { status: 'invalid', reason: 'missing packageName or declarations' };
-    }
-    return { status: 'no-manifest', reason: 'does not export a manifest' };
-  }
+  if (anchored !== undefined) return classifyManifestModule(anchored);
   let mod: Record<string, unknown>;
   try {
     // @vite-ignore suppresses Vite's unanalyzable-dynamic-import warning.
@@ -1705,17 +1759,7 @@ export async function loadPackageManifest(
       return { status: 'transport', error: e };
     }
   }
-  if (mod.manifest && typeof mod.manifest === 'object') {
-    const manifest = mod.manifest as OpenElementPackageManifest;
-    if (manifest.packageName && manifest.declarations) {
-      return { status: 'ok', manifest };
-    }
-    return {
-      status: 'invalid',
-      reason: `missing packageName or declarations`,
-    };
-  }
-  return { status: 'no-manifest', reason: 'does not export a manifest' };
+  return classifyManifestModule(mod);
 }
 
 /**
@@ -1736,6 +1780,7 @@ export async function loadPackageManifest(
 async function importAnchoredManifestModule(
   pkg: string,
   packageRoot: string,
+  cacheBusting?: string,
 ): Promise<PackageManifestLoad | undefined> {
   const manifestPackageJsonPath = join(packageRoot, 'package.json');
   const targets: string[] = [];
@@ -1773,21 +1818,14 @@ async function importAnchoredManifestModule(
     }
     let loaded: Record<string, unknown>;
     try {
-      loaded = (await import(pathToFileURL(target).href)) as Record<string, unknown>;
+      loaded = (await import(manifestImportUrl(target, cacheBusting))) as Record<string, unknown>;
     } catch (cause) {
       if (isBrowserOnlyPackageImportError(cause)) {
         return { status: 'no-manifest', reason: 'browser-only' };
       }
       return { status: 'transport', error: cause };
     }
-    if (loaded.manifest && typeof loaded.manifest === 'object') {
-      const manifest = loaded.manifest as OpenElementPackageManifest;
-      if (manifest.packageName && manifest.declarations) {
-        return { status: 'ok', manifest };
-      }
-      return { status: 'invalid', reason: 'missing packageName or declarations' };
-    }
-    return { status: 'no-manifest', reason: 'does not export a manifest' };
+    return classifyManifestModule(loaded);
   }
   if (skippedTypesUnderNodeModules) {
     return {
@@ -1833,6 +1871,22 @@ export async function scanPackageManifests(
         buildError(
           PackageIslandErrorCode.PACKAGE_MISSING,
           `Package "${pkg}" is not installed: install it or remove it from the package-island list`,
+        ),
+      );
+    }
+    if (load.status === 'component-manifest') {
+      // The package ships the ADDITIVE componentManifest only. It was listed
+      // as a package-island source, which is the CE channel's contract: there
+      // are no CE declarations to admit, so the listing is a coded failure
+      // rather than a silent skip (the precompiled component channel is
+      // discovered through the island import graph, never through this list).
+      throw reportScanFatal(
+        buildError(
+          'PACKAGE_MANIFEST_ERROR',
+          `Package ${pkg} ships only a componentManifest; it declares no custom-element ` +
+            'declarations, so it cannot be a package-island source. Do not list it in ' +
+            '`packageIslands` — precompiled component packages are discovered from the ' +
+            'islands that import them.',
         ),
       );
     }

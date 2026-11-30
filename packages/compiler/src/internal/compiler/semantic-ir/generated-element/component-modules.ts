@@ -327,7 +327,12 @@ export function resolveExternalComponents(
     if (!canonical.has(identity)) {
       canonical.set(identity, {
         identity,
-        entryName: recipeEntryName(binding.imported),
+        // ADR-0186 D-3: a host that read a precompiled package's
+        // `componentManifest` answers the DECLARED entry for this export; the
+        // naming convention is only the in-build lane's fallback (its host is
+        // the same emitter the convention describes) and keeps every existing
+        // host's bytes identical.
+        entryName: fact.entries?.[binding.imported] ?? recipeEntryName(binding.imported),
         // The FIRST authored specifier for this identity is the emitted one; the
         // resolved identity stays the dedupe key.
         specifier: binding.specifier,

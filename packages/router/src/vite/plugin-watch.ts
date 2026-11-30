@@ -158,6 +158,30 @@ export function createConfigureServerHook(
       // Register the placeholder BEFORE the scan await: a close landing in
       // that window must be attributable to this exact server and cancellable.
       registrations.set(server, registration);
+      // A18-04 I2: package I/O needs installed files, and the client dev
+      // environment maps a bare dependency to its optimised-dep proxy
+      // (`/node_modules/.vite/deps/…`). Capture the SSR environment's resolver
+      // here — configureServer runs before any buildStart, so the scans below
+      // always have it — and let the scan's resolver fall back to it for those
+      // proxy ids. Same bundler, different environment; no path convention.
+      // `server.environments` is a Vite 8 surface; a host that drives this hook
+      // with a partial server (tests, older wrappers) simply has no SSR answer
+      // and the scan keeps the environment's own resolution.
+      const ssrEnvironment = server.environments?.['ssr'];
+      const devSsrResolveModule = {
+        resolve: (async (
+          specifier: string,
+          importer?: string,
+        ): Promise<{ id: string; external?: boolean | 'absolute' | 'relative' } | null> => {
+          const container = ssrEnvironment?.pluginContainer ?? server.pluginContainer;
+          if (container === undefined) return null;
+          const answer = await container.resolveId(specifier, importer);
+          return answer === null || answer === undefined
+            ? null
+            : { id: answer.id, external: answer.external };
+        }) as NonNullable<OpenPluginState['devSsrResolveModule']>['resolve'],
+      };
+      state.devSsrResolveModule = devSsrResolveModule;
       // Vite runs this hook BEFORE `buildStart`, and the Tailwind dev channels
       // resolve their plan in their own `configureServer` — so the package
       // manifest scan runs here first: a declared compilation requirement
@@ -490,6 +514,11 @@ export function createConfigureServerHook(
       const cleanup = () => {
         if (closed) return;
         closed = true;
+        // The replace-before-close restart order means the replacement's
+        // resolver may already be installed: only this server's capture is ours.
+        if (state.devSsrResolveModule === devSsrResolveModule) {
+          state.devSsrResolveModule = undefined;
+        }
         // closeBundle deletes the entry itself; a direct cleanup must not leave
         // a stale registration behind either.
         if (registrations.get(server) === registration) registrations.delete(server);

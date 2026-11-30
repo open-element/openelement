@@ -183,6 +183,16 @@ export interface OpenPluginState {
    */
   resolveModule?: ModuleWalkResolver;
   /**
+   * The dev server's SSR-environment resolver (A18-04 I2). The CLIENT dev
+   * environment answers a bare dependency with its optimised-dep proxy
+   * (`/node_modules/.vite/deps/…`), which is neither a readable module nor an
+   * installed package the host can identify; the SSR environment answers the
+   * installed file. Package I/O asks the SSR environment — the SAME bundler, a
+   * different environment, never a path convention. Absent for builds and
+   * before the dev server configures itself.
+   */
+  devSsrResolveModule?: ModuleWalkResolver;
+  /**
    * The authoritative cross-module recipe graph for THIS plugin instance
    * (ADR-0185 D-1/D-2/D-5, PR2 B4). Filled by the buildStart scan and refreshed
    * by every island rescan (an island add/remove changes the island entry set);

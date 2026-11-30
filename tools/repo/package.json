@@ -42,7 +42,8 @@
     "typecheck": "node ../../tools/repo/run-in.ts --root ../.. -- tsc --noEmit -p tools/tsconfig.json",
     "release:registry-check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-release-state-machine.ts",
     "product:classification:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-product-classification.ts",
-    "fixtures:typecheck:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-fixture-typecheck-coverage.ts"
+    "fixtures:typecheck:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-fixture-typecheck-coverage.ts",
+    "component-abi:stock-consumer:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tests/fixtures/abi-package/run-stock-consumer.ts --evidence .tmp/component-abi-stock-evidence.json"
   },
   "devDependencies": {
     "@types/node": "26.5.0",

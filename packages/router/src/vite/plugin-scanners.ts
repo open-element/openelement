@@ -56,6 +56,7 @@ import {
   type RecipeModuleGraphScan,
 } from './internal/recipe-module-graph.ts';
 import { collectShadowClassCandidates } from './internal/collect-shadow-candidates.ts';
+import { registerPackageComponentCandidates } from './internal/package-class-candidates.ts';
 import { serverComponentAdmissionTags } from './internal/server-component-host.ts';
 import { scanDeclaredElementTags } from './internal/ssg/declared-element-tags.ts';
 import {
@@ -76,6 +77,29 @@ import {
 } from './internal/build-diagnostics.ts';
 
 const log = createLogger('router-vite');
+
+/**
+ * Whether a resolved id is Vite's optimised-dependency PROXY rather than a
+ * file (dev client environment only): `/node_modules/.vite/deps/<name>.js`.
+ * Such an id names no installed package the host can anchor, so package I/O
+ * re-asks the SSR environment (A18-04 I2).
+ */
+function isViteOptimizedDepId(id: string): boolean {
+  return id.replace(/\\/g, '/').includes('/node_modules/.vite/deps/');
+}
+
+/**
+ * Dev scan-refresh manifest cache token (A18-04 I2). A re-scan MUST observe an
+ * edited installed package manifest, but Node's ESM loader caches a module by
+ * URL forever; a fresh token per re-derivation makes the shared manifest
+ * loader import a new URL. Builds scan once, so they pass nothing and pay
+ * nothing.
+ */
+let recipeScanOrdinal = 0;
+function recipeScanCacheBusting(): string {
+  recipeScanOrdinal += 1;
+  return `${Date.now()}-${recipeScanOrdinal}`;
+}
 
 function buildDescriptor(
   state: OpenPluginState,
@@ -468,12 +492,37 @@ function deriveRecipeModuleGraphScan(
     ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
     resolve,
     islandSeeds,
+    // DEV ONLY: every re-derivation re-reads installed package manifests, so an
+    // edited manifest/package is picked up (and refused) on the refresh path
+    // instead of being masked by the ESM module cache. A production build runs
+    // its scans in one pass over one tree, so it keeps the ESM cache and pays
+    // one import (its manifest edits are a rebuild, not an invalidate).
+    ...(state.produceMode === 'serve' ? { cacheBusting: recipeScanCacheBusting() } : {}),
   });
+}
+
+/** The package modules the PREVIOUS scan published (for the dev sheet's cleanup). */
+function previousPackageModuleIds(state: OpenPluginState): readonly string[] {
+  return [...(state.recipeModuleGraph?.packageComponents.keys() ?? [])];
 }
 
 /** Publish one scanned graph on the instance and report its boundaries. */
 function publishRecipeModuleGraphScan(state: OpenPluginState, scan: RecipeModuleGraphScan): void {
+  const previousPackageModules = new Set(previousPackageModuleIds(state));
   state.recipeModuleGraph = scan;
+  // A18-04 I2: the dev class-candidate registry must hold the PRECOMPILED
+  // package components' DECLARED tokens before the first document render
+  // (the dev sheet compiles from this registry on every request), and a
+  // package module no longer composed must drop its previous row. The
+  // transform-time write is guarded too (plugin-hmr), so the later
+  // authoritative "tidied" writes restate these facts instead of erasing them.
+  if (state.produceMode === 'serve' && state.recipeModuleGraph !== null) {
+    for (const [moduleId, fact] of scan.packageComponents) {
+      previousPackageModules.delete(moduleId);
+      registerPackageComponentCandidates(state.classCandidates, scan, fact);
+    }
+    for (const moduleId of previousPackageModules) state.classCandidates.remove(moduleId);
+  }
   for (const note of scan.notes) {
     const envelope = {
       code: note.code,
@@ -977,9 +1026,21 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
       // here: route/static-component reachability must be the BUNDLER's
       // (relative, `package.json` imports, alias — defect B), and a dev rescan
       // has no plugin context of its own to ask.
+      const environmentResolve = (specifier: string, importer?: string) =>
+        this.resolve(specifier, importer) as ReturnType<ModuleWalkResolver['resolve']>;
       state.resolveModule = {
-        resolve: (specifier, importer) =>
-          this.resolve(specifier, importer) as ReturnType<ModuleWalkResolver['resolve']>,
+        // A18-04 I2: a dev CLIENT environment answers a bare dependency with
+        // its optimised-dep proxy, which no scan can read (and which is not an
+        // installed package identity). Ask the SSR environment for the
+        // installed file instead — the same bundler's answer for the same
+        // specifier, never a path convention. Builds and non-proxied ids take
+        // the environment's own answer unchanged.
+        resolve: async (specifier, importer) => {
+          const answer = await environmentResolve(specifier, importer);
+          if (answer === null || !isViteOptimizedDepId(answer.id)) return answer;
+          const installed = await state.devSsrResolveModule?.resolve(specifier, importer);
+          return installed ?? answer;
+        },
       };
 
       try {

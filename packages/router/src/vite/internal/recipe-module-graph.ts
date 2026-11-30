@@ -48,6 +48,13 @@ import {
   type ModuleWalkDiagnostic,
   type ModuleWalkResolver,
 } from './module-graph-walk.ts';
+import { owningPackageName } from './package-identity.ts';
+import {
+  cleanResolvedModuleId,
+  loadPackageComponentModule,
+  type PackageComponentModuleFact,
+  type PackageComponentModuleImport,
+} from './package-component-module.ts';
 
 /** The descriptor root kind of an importing root (ADR-0185 D-5). */
 export type RecipeRootKind = GeneratedRecipeRootKind;
@@ -70,6 +77,13 @@ export interface ScanRecipeModuleGraphInput {
   readonly islandSeeds: readonly RecipeModuleIslandSeed[];
   /** The walk's module bound, forwarded to `walkModuleGraph` (tests only). */
   readonly maxModules?: number;
+  /**
+   * Dev scan-refresh cache token: Node's ESM loader caches the installed
+   * package manifest module by URL, so a RE-SCAN that must observe an edited
+   * manifest passes a fresh token here. Builds scan once and omit it (their
+   * manifest edits are a rebuild, not an invalidate).
+   */
+  readonly cacheBusting?: string;
 }
 
 /** One admitted dependency edge (island or recipe module → recipe module export). */
@@ -134,6 +148,28 @@ export interface RecipeModuleGraphScan {
    * the identity, so there is no collision to reason about.
    */
   readonly factsKey: string;
+  /**
+   * The PRECOMPILED component modules this build COMPOSES (ADR-0186 I2): one
+   * validated, witnessed fact per installed package module reached as a
+   * JSX-used import from an island (or an already-admitted recipe module),
+   * keyed by the stable module id the compiler's identity anchor uses.
+   *
+   * Discovery is reachability-bounded on purpose: an installed package no
+   * island composes is never read, so a bad unused package can never fail a
+   * build. The facts are produced during the ASYNC scan (manifest read, module
+   * read, compiler validation) and answered LATER by the SYNCHRONOUS
+   * `generatedComponentModule` resolver below — never the other way around,
+   * because the compiler's callback cannot await and the scan is the only
+   * place that may touch the filesystem.
+   */
+  readonly packageComponents: ReadonlyMap<string, PackageComponentModuleFact>;
+  /**
+   * The descriptor root kinds of the roots whose import closure reaches each
+   * `packageComponents` entry: a package component has no root of its own, so
+   * its declared class tokens belong to the sheet scope of EACH composing root
+   * kind (ADR-0185 D-5 / ADR-0186 D-5), exactly like a local recipe module.
+   */
+  readonly packageConsumerKinds: ReadonlyMap<string, readonly RecipeRootKind[]>;
 }
 
 /** Reported scan boundaries (never silent, never fatal: a hole fails closed). */
@@ -170,6 +206,8 @@ function recipeGraphFactsKey(input: {
   readonly modules: ReadonlyMap<string, GeneratedRecipeModuleAdmission>;
   readonly edges: readonly RecipeModuleEdge[];
   readonly resolutions: ReadonlyArray<readonly [string, string, string]>;
+  readonly packageComponents: ReadonlyMap<string, PackageComponentModuleFact>;
+  readonly packageConsumerKinds: ReadonlyMap<string, readonly RecipeRootKind[]>;
   readonly notes: readonly ModuleWalkDiagnostic[];
 }): string {
   const modules = [...input.modules]
@@ -182,6 +220,24 @@ function recipeGraphFactsKey(input: {
         ? null
         : [admission.cycle.specifier, admission.cycle.imported, admission.cycle.chain],
     ]);
+  // A package fact is a fact like any other: a manifest/artifact edit that
+  // changes the declared entries, the admitted components, the class tokens or
+  // the declared sheets must invalidate the modules compiled from the old
+  // facts (the dev watcher compares this key), so the whole declared surface is
+  // encoded, not just the module ids.
+  const packageComponents = [...input.packageComponents]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([moduleId, fact]) => [
+      moduleId,
+      fact.packageName,
+      fact.packageVersion,
+      fact.moduleSpecifier,
+      fact.components,
+      Object.entries(fact.entries).sort(([left], [right]) => left.localeCompare(right)),
+      fact.classCandidates,
+      fact.sheets.map((sheet) => sheet.specifier),
+      input.packageConsumerKinds.get(moduleId) ?? [],
+    ]);
   return JSON.stringify({
     islandSeeds: input.islandSeeds,
     modules,
@@ -192,6 +248,7 @@ function recipeGraphFactsKey(input: {
       edge.imported,
     ]),
     resolutions: input.resolutions,
+    packageComponents,
     notes: input.notes.map((note) => [note.code, note.file ?? null]),
   });
 }
@@ -237,11 +294,15 @@ export async function scanRecipeModuleGraph(
     recipeModuleCount: 0,
     files: [],
     factConsumerFiles: [],
+    packageComponents: new Map(),
+    packageConsumerKinds: new Map(),
     factsKey: recipeGraphFactsKey({
       islandSeeds: [],
       modules: new Map(),
       edges: [],
       resolutions: [],
+      packageComponents: new Map(),
+      packageConsumerKinds: new Map(),
       notes,
     }),
   });
@@ -375,6 +436,85 @@ export async function scanRecipeModuleGraph(
     if (!changed) break;
   }
 
+  // 4b) PRECOMPILED component packages (A18-04 I2; ADR-0186 D-2/D-3/D-7). The
+  // same reachability that admits LOCAL recipe modules decides which installed
+  // package modules this build COMPOSES: a JSX-used named import whose
+  // bundler-resolved target is not an analyzed JSX module, is owned by a
+  // DIFFERENT installed package than its importer, and is reached from an
+  // island or an already-admitted recipe module. Only then does the host do
+  // package I/O (manifest read, module read, compiler validation, sheet
+  // existence) — an installed package nothing composes is never read, so an
+  // unused package can never fail a build.
+  //
+  // ORDERING (recorded, not incidental): this I/O is ASYNC and happens HERE,
+  // during the scan; the compiler's `generatedComponentModule` capability is
+  // SYNCHRONOUS and is answered later from the cached facts (see `resolve`
+  // below). The compiler transform never reads a file and never waits.
+  const packageFacts = new Map<string, PackageComponentModuleFact>();
+  const packageConsumerKinds = new Map<string, Set<RecipeRootKind>>();
+  {
+    const reachableImporters: string[] = [...islandKindsByFile.keys(), ...recipeFiles];
+    const packageLoadCache = new Map<string, Promise<PackageComponentModuleFact | null>>();
+    const seenReach = new Set<string>();
+    for (const importerFile of reachableImporters) {
+      const analysis = analyses.get(importerFile);
+      if (analysis === undefined) continue;
+      const importerPackage = owningPackageName(importerFile);
+      const bySpecifier = resolved.get(importerFile);
+      if (bySpecifier === undefined) continue;
+      for (const ref of analysis.imports) {
+        if (ref.form !== 'named') continue;
+        const target = bySpecifier.get(ref.specifier);
+        if (target === undefined) continue;
+        const targetFile = cleanResolvedModuleId(target);
+        if (targetFile.startsWith('\0')) continue;
+        if (targetFile === cleanResolvedModuleId(importerFile)) continue;
+        // A JSX module the scan already analyzed is the in-build recipe lane's
+        // target (a local or linked-source module), never package I/O.
+        if (analyses.has(targetFile)) continue;
+        const targetPackage = owningPackageName(targetFile);
+        if (targetPackage === undefined) continue;
+        // Same owning package = ordinary source of the importer's package
+        // (e.g. a plain `.js` helper used as a tag): the compiler's authored
+        // refusal owns it, not the package boundary.
+        if (targetPackage === importerPackage) continue;
+        const reachKey = `${importerFile}\u0000${targetFile}`;
+        if (seenReach.has(reachKey)) continue;
+        seenReach.add(reachKey);
+        const reach: PackageComponentModuleImport = {
+          importerFile,
+          specifier: ref.specifier,
+          imported: ref.imported,
+          resolvedFile: targetFile,
+        };
+        const fact = await loadPackageComponentModule({
+          root: input.root,
+          ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
+          resolve: input.resolve,
+          reach,
+          ...(input.cacheBusting === undefined ? {} : { cacheBusting: input.cacheBusting }),
+          cache: packageLoadCache,
+        });
+        if (fact === null) continue;
+        packageFacts.set(fact.moduleId, fact);
+        const kinds = packageConsumerKinds.get(fact.moduleId) ?? new Set<RecipeRootKind>();
+        for (const kind of consumers.get(importerFile) ?? []) kinds.add(kind);
+        packageConsumerKinds.set(fact.moduleId, kinds);
+      }
+    }
+  }
+  const packageComponents = new Map<string, PackageComponentModuleFact>(
+    [...packageFacts].sort(([left], [right]) => left.localeCompare(right)),
+  );
+  const packageConsumerKindsOrdered = new Map<string, readonly RecipeRootKind[]>();
+  for (const moduleId of packageComponents.keys()) {
+    const kinds = packageConsumerKinds.get(moduleId) ?? new Set<RecipeRootKind>();
+    packageConsumerKindsOrdered.set(
+      moduleId,
+      ROOT_KIND_ORDER.filter((kind) => kinds.has(kind)),
+    );
+  }
+
   // 5) Cycles among recipe modules. Each module on a cycle carries the authored
   // import that contributes its edge, so the recipe lane can refuse at THAT
   // statement; one deterministic cycle is reported (first in sorted DFS order).
@@ -490,6 +630,17 @@ export async function scanRecipeModuleGraph(
     if (admission !== undefined) {
       return { moduleId: targetStable, components: admission.components ?? [] };
     }
+    // ADR-0186 D-3/D-7: a validated, witnessed PRECOMPILED package module
+    // answers with its declared component exports AND the declared entries, so
+    // the compiler imports exactly the entry the package/validator proved.
+    const packageFact = packageComponents.get(targetStable);
+    if (packageFact !== undefined) {
+      return {
+        moduleId: packageFact.moduleId,
+        components: packageFact.components,
+        entries: packageFact.entries,
+      };
+    }
     // An island target is a ROLE conflict (ADR-0185 D-2), not an unresolved
     // module: the compiler owns that diagnostic, so answer the island fact.
     if (islandStableIds.has(targetStable)) {
@@ -532,11 +683,15 @@ export async function scanRecipeModuleGraph(
     recipeModuleCount: modules.size,
     files: [...walk.files],
     factConsumerFiles,
+    packageComponents,
+    packageConsumerKinds: packageConsumerKindsOrdered,
     factsKey: recipeGraphFactsKey({
       islandSeeds: islandSeedFacts,
       modules,
       edges,
       resolutions: resolutionFacts,
+      packageComponents,
+      packageConsumerKinds: packageConsumerKindsOrdered,
       notes,
     }),
   };

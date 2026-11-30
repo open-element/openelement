@@ -358,6 +358,19 @@ export interface GeneratedComponentModuleFact {
   /** Named function-component exports admitted by the recipe lane. */
   readonly components: readonly string[];
   /**
+   * ADR-0186 D-3: the DECLARED entry export name for each admitted component
+   * (authored export name → the frozen entry the module actually exports),
+   * when the host read it from a package's `componentManifest`. A
+   * precompiled package declares its own entry names, so the consumer must
+   * import the declared one and must never re-derive it from a naming
+   * convention; the map is therefore authoritative for every key it carries.
+   * Omitted for the in-build recipe lane, whose host is the compiler's own
+   * emitter — there the convention derivation ({@link recipeEntryName}) IS
+   * the declared name, so answering without the map keeps every existing
+   * host's bytes identical.
+   */
+  readonly entries?: Readonly<Record<string, string>>;
+  /**
    * True when the host ALSO admitted this module as a generated element island.
    * Composition roles are exclusive (ADR-0185 D-2): the island module exports a
    * CE class/default export, not recipe entries, so the lane refuses the pair.

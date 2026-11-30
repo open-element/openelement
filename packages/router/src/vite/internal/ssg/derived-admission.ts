@@ -219,6 +219,19 @@ export async function deriveAdmittedPackages(
       });
       continue;
     }
+    if (load.status === 'component-manifest') {
+      // A package that ships the ADDITIVE precompiled-component document has
+      // no CE declarations to admit — the same verdict the manifest-less class
+      // states, with the accurate reason (it is not a missing channel).
+      manifestLess.push({
+        packageName,
+        module: owners.get(packageName)!,
+        reason:
+          'the package ships only a componentManifest (precompiled component package); ' +
+          'it declares no custom-element declarations',
+      });
+      continue;
+    }
     if (load.status === 'no-manifest') {
       manifestLess.push({
         packageName,
