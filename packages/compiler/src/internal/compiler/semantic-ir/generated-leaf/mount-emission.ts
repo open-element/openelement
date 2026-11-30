@@ -4,6 +4,8 @@
  * module under the same `mount-` prefix.
  *
  * - `mount-sink.ts` — sink entries and the append helpers;
+ * - `mount-dispatch.ts` — the recursive nested-body entry point the branch/
+ *   list/recipe families call back through;
  * - `mount-dom-emission.ts` — text/attribute writes and event/ref installation;
  * - `mount-when-emission.ts` — conditional branches and nested builders;
  * - `mount-list-emission.ts` — keyed/unkeyed list entries and reconciliation;
@@ -11,13 +13,14 @@
  * - `mount-recipe-emission.ts` — recipes, insertion sites, children projections,
  *   static directories.
  *
- * The branch/list/recipe modules call back into this module's `emitNode` for
- * their nested node bodies, so the dispatcher and those three modules import
- * each other. The cycle binds function declarations only (every call happens
- * after module evaluation) and keeps ONE dispatcher instead of threading a
- * visitor callback through every builder; the module surface stays exactly the
- * one `claim-emission.ts` / `component-emission.ts` already import, re-exported
- * below.
+ * The branch/list/recipe modules recurse into nested node bodies through
+ * `mount-dispatch.ts`, which owns the one shared entry point and imports no
+ * emitter family: this module imports the families, the families import the
+ * dispatch module, and the static import graph is a DAG (no symmetric cycle and
+ * no module-evaluation-order coupling). This module keeps the dispatcher
+ * implementation and binds it in `mount-dispatch.ts` at module evaluation; the
+ * module surface stays exactly the one `claim-emission.ts` /
+ * `component-emission.ts` already import, re-exported below.
  */
 
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
@@ -49,6 +52,7 @@ import {
   textOrdinal,
 } from './structure.ts';
 import { type SinkEntry, appendSinkToElement } from './mount-sink.ts';
+import { registerMountDispatcher } from './mount-dispatch.ts';
 import {
   emitTextWrite,
   clientOnlyAttributeAdmitted,
@@ -322,6 +326,11 @@ export function emitNode(
     span,
   );
 }
+
+// Bind the one recursive entry point the family modules import from
+// `mount-dispatch.ts`. This runs once, after the imports and function
+// declarations above; every family call happens at emission time.
+registerMountDispatcher(emitNode);
 
 // The generator's module surface: `claim-emission.ts` and `component-emission.ts`
 // import these names from this module, and the split keeps them here.

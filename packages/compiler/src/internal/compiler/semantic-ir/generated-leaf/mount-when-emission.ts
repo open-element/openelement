@@ -20,7 +20,7 @@ import {
   registerRefresh,
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
-import { emitNode } from './mount-emission.ts';
+import { emitNode } from './mount-dispatch.ts';
 
 /**
  * Emit one nested generated builder function that returns a node array. The

@@ -15,7 +15,7 @@ import {
   normalizeTextRuns,
   assertTextBoundaryContext,
 } from './structure.ts';
-import { emitNode } from './mount-emission.ts';
+import { emitNode } from './mount-dispatch.ts';
 
 /** One recipe's generated names plus its model entry. */
 interface PlannedRecipe {

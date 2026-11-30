@@ -24,7 +24,7 @@ import {
   diag,
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
-import { emitNode } from './mount-emission.ts';
+import { emitNode } from './mount-dispatch.ts';
 
 /**
  * Emit the per-entry list builder: binds the authored mapper parameter, builds
