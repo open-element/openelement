@@ -58,10 +58,6 @@
         "lines": 1964
       },
       {
-        "path": "packages/router/src/vite/internal/ssg/island-scanner.ts",
-        "lines": 2075
-      },
-      {
         "path": "packages/compiler/__tests__/semantic-ir/generated-leaf.claim-list.browser.test.ts",
         "lines": 1912
       },
