@@ -159,6 +159,25 @@ describe('generated host seed → canonical host attributes', () => {
     expect(() =>
       seed([{ name: 'flag', attribute: 'flag', type: 'boolean', default: true }], { flag: false }),
     ).toThrow(/OEIR_LEAF_UNSEEDABLE_PROPERTY: flag is a boolean/);
+    // The host-tag channel keys the authored value by the DECLARED ATTRIBUTE
+    // name (`__ssr('probe', { 'flag-on': false })`), and the host-attribute
+    // normaliser has already dropped that false pair before this fold: the
+    // authored record is the last place the fact exists, and against a presence-true default it
+    // must fail closed instead of seeding `true` (#1846 acceptance bullet 4).
+    expect(() =>
+      seed([{ name: 'flagOn', attribute: 'flag-on', type: 'boolean', default: true }], {
+        'flag-on': false,
+      }),
+    ).toThrow(/OEIR_LEAF_UNSEEDABLE_PROPERTY: flagOn is a boolean authored false/);
+    // Authored true on the same name is the attribute's presence form: allowed
+    // (the real channel also hands the normalized presence pair to the fold).
+    expect(
+      seed(
+        [{ name: 'flagOn', attribute: 'flag-on', type: 'boolean', default: true }],
+        { 'flag-on': true },
+        [['flag-on', '']],
+      )[KEY],
+    ).toEqual([['flag-on', '']]);
     // The default-equal false is not a divergence and stays allowed.
     const seeded = seed([{ name: 'flag', attribute: 'flag', type: 'boolean', default: false }], {
       flag: false,

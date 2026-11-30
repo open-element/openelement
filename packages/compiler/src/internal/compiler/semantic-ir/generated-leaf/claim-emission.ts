@@ -52,6 +52,7 @@ import {
   externalComponentOf,
   registerExternalComponentUse,
 } from './emission.ts';
+import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
   declaredStaticLiteral,
   emissionNodes,
@@ -1635,7 +1636,7 @@ function emitClaimExternalComponentRef(
   if (external === undefined) {
     diag(
       state,
-      'OEIR_LEAF_UNKNOWN_COMPONENT',
+      UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
       `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
       span,
     );

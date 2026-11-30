@@ -15,7 +15,11 @@ import {
   isSafeAttributeName,
 } from '@openelement/protocol/forbidden-sinks';
 import { createLogger } from '@openelement/element';
-import { isJsxModuleId, stableModuleId } from '@openelement/compiler';
+import {
+  isJsxModuleId,
+  stableModuleId,
+  UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
+} from '@openelement/compiler';
 import { normalizeSeparators, pathToTagName } from '@openelement/element/build-utils';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import { checkIslandStyleList } from '../../../internal/island-style-specifiers.ts';
@@ -1247,6 +1251,26 @@ const ISLAND_STYLES_SHADOW_UNWIRED_CODE = IslandErrorCode.STYLE_SHADOW_UNWIRED;
 const ISLAND_STYLES_LANE_UNSUPPORTED_CODE = IslandErrorCode.STYLE_LANE_UNSUPPORTED;
 
 /**
+ * The compiler's stable diagnostic code for a JSX tag this single-module compile
+ * cannot resolve. When the scan compiles an island WITHOUT cross-module recipe
+ * facts, EVERY imported component reference lowers to this code (see
+ * `generated-element/component-modules.ts`: with a resolver the same reference
+ * becomes a recipe target; without one the leaf emitter keeps the legacy
+ * "not declared in this module (external components are M06b2)" refusal). A
+ * `lane-refused` identity whose diagnostics are exactly these rows is therefore
+ * the CONSERVATIVE answer for a composing island, not evidence that the module
+ * cannot compile — the transform admits it through the cross-module entry
+ * (#1847). Any other refusal code is a fact the transform will also hit, so the
+ * existing "transform is the authoritative reporter" posture stays for it.
+ *
+ * The value is IMPORTED from the compiler's diagnostic module, which also spells
+ * it in its own emitters (P6/P8: one source across the package seam). A rename
+ * is a compile error here, never a silently stale comparison that would
+ * re-instate the dropped composing sheet.
+ */
+const CROSS_MODULE_COMPONENT_REFUSAL_CODE = UNKNOWN_COMPONENT_DIAGNOSTIC_CODE;
+
+/**
  * Admit one island's declared stylesheets (`IslandConfig.styles`, GH issue
  * #1800) on the lane/root the compiler identity resolved for it, or fail
  * closed.
@@ -1279,10 +1303,32 @@ const ISLAND_STYLES_LANE_UNSUPPORTED_CODE = IslandErrorCode.STYLE_LANE_UNSUPPORT
  *   island or a file outside the lane's admission): refused. A class island
  *   owns the `static styles` + `.css` import channel; this field would be
  *   ignored by the compiled class, i.e. silently dropped.
- * - `lane-refused`: the compiler already refuses the module, and the transform
- *   is the authoritative build-failure reporter. The scan records nothing and
- *   raises no second, less precise error — the build cannot ship the module
- *   with or without a style declaration.
+ * - `lane-refused`: the scan's ONE-MODULE compile refused the module. That
+ *   answer is conservative for a module that composes an imported function
+ *   component (the cross-module recipe shape): the recipe facts are produced by
+ *   a Vite host's `buildStart` AFTER this scan, so the single-module compile
+ *   reports `OEIR_LEAF_UNKNOWN_COMPONENT` for a reference the transform then
+ *   admits. When — and only when — the refusal is made EXCLUSIVELY of that
+ *   code, the style carrier follows the AUTHORED root, the only fact this pass
+ *   owns:
+ *   - LIGHT (or no authored root — the light default): admitted exactly like
+ *     `light-no-producer`. A light root's sheet is a document resource + an
+ *     emitted asset; its delivery has no dependency on the compiler-emitted
+ *     DSD host producer this pass cannot see. A module the transform ALSO
+ *     refuses fails the build on the authoritative authored diagnostic before
+ *     anything ships, so this can never emit a sheet for a module that does
+ *     not compile (GH issue #1847 — before this row, the sheet of a composing
+ *     light island was dropped with no diagnostic while the build succeeded).
+ *   - SHADOW CLIENT-ONLY: admitted with root `shadow`, for the same reason as
+ *     the `missing-producer` client-only case: the browser creates the root and
+ *     the compiler's module-graph import is the complete delivery.
+ *   - SHADOW SERVER-RENDERED: refused. The sheet must be declared INSIDE the
+ *     DSD template, and this pass cannot prove the cross-module transform
+ *     emits the host producer (the generated entry also cannot pair a
+ *     `lane-refused` identity). Never dropped silently — the coded
+ *     shadow-carrier refusal names the island.
+ *   Any other refusal code records nothing: the transform is the authoritative
+ *   reporter of that refusal and the build cannot ship the module.
  *
  * Returns the accepted specifiers for the scanned metadata record.
  */
@@ -1300,6 +1346,13 @@ function admitIslandStyles(input: {
    * emits and this admission cannot disagree.
    */
   readonly clientOnly: boolean;
+  /**
+   * The AUTHORED descriptor root (`IslandConfig.root`), or undefined when the
+   * author pinned none (the shell's light default). Only the `lane-refused`
+   * fallback reads it: every admitted identity kind already carries the
+   * compiler-resolved root.
+   */
+  readonly root: 'light' | 'shadow' | 'closed' | undefined;
 }): string[] {
   switch (input.identity.kind) {
     case 'light-producer':
@@ -1355,11 +1408,77 @@ function admitIslandStyles(input: {
             'and the browser adopts the emitted import (GH issue #1800).',
         ),
       );
-    case 'lane-refused':
-      // The compiler owns this failure; registering an edge for a module that
-      // cannot compile would emit an orphan asset and mask the authoritative
-      // diagnostics with a second error.
-      return [];
+    case 'lane-refused': {
+      // #1847: the scan's single-module compile has no cross-module recipe facts
+      // (a Vite host produces them AFTER this pass), so a COMPOSING island — the
+      // CRM `customer-form` shape, an island rendering an imported function
+      // component — is refused here while the recipe transform admits it. "The
+      // transform is the authoritative reporter" only holds for a module the
+      // transform ALSO refuses; for the admitted composition this branch used to
+      // be the silent drop itself (build green, no asset, no link, no
+      // diagnostic).
+      //
+      // Gate on the compiler's own evidence: only a refusal made EXCLUSIVELY of
+      // unresolved external-component references is the conservative cross-module
+      // answer. Any other refusal code is a fact the transform will hit too, so
+      // the pre-existing "record nothing, the transform reports it" posture is
+      // kept for it (a genuinely refused module never ships).
+      const crossModuleComposition =
+        input.identity.diagnostics.length > 0 &&
+        input.identity.diagnostics.every(
+          (diagnostic) => diagnostic.code === CROSS_MODULE_COMPONENT_REFUSAL_CODE,
+        );
+      if (!crossModuleComposition) return [];
+      // Deliver on the AUTHORED root's carrier, which is the only root fact this
+      // pass owns.
+      if (input.root !== 'shadow' && input.root !== 'closed') {
+        // A light root's sheet is a document resource + an emitted client asset;
+        // its delivery never depends on the DSD host producer this pass cannot
+        // prove. A genuinely refused module still fails the build on the
+        // transform's authored diagnostic before anything ships.
+        registerIslandStyleDeclaration({
+          tagName: input.tagName,
+          root: 'light',
+          moduleId: input.absoluteModuleId,
+          filePath: input.filePath,
+          islandsDir: normalizeSeparators(input.islandsDir),
+          specifiers: input.styles,
+        });
+        return [...input.styles];
+      }
+      if (input.clientOnly) {
+        // A client-only shadow island has no server render/template: the browser
+        // creates the root and the compiler's module-graph import + shell
+        // adoption is the complete delivery — the same rule as the
+        // `missing-producer` client-only case above.
+        registerIslandStyleDeclaration({
+          tagName: input.tagName,
+          root: 'shadow',
+          moduleId: input.absoluteModuleId,
+          filePath: input.filePath,
+          islandsDir: normalizeSeparators(input.islandsDir),
+          specifiers: input.styles,
+        });
+        return [...input.styles];
+      }
+      // A SERVER-RENDERED shadow composite must declare its sheet INSIDE the DSD
+      // template, and this pass cannot prove the cross-module transform emits
+      // the host producer for it (the generated entry cannot pair one from a
+      // `lane-refused` identity). Dropping the sheet is the defect, so fail
+      // closed with the existing coded shadow-carrier refusal.
+      throw reportScanFatal(
+        buildError(
+          ISLAND_STYLES_SHADOW_UNWIRED_CODE,
+          `Island "${input.filePath}" (<${input.tagName}>) composes an imported component and ` +
+            'declares openElement.styles on a SERVER-RENDERED shadow root. The island scan ' +
+            'cannot prove the cross-module transform emits the compiled DSD host producer the ' +
+            'canonical style link would be declared in, so the sheet would be silently lost and ' +
+            'the build fails closed. Set ssr: false on the island (the browser creates the root ' +
+            "and adopts the emitted import), change it to root: 'light', or remove styles " +
+            '(GH issue #1847).',
+        ),
+      );
+    }
     case 'lane-declined':
       throw reportScanFatal(
         buildError(
@@ -1531,6 +1650,11 @@ export async function scanIslandMeta(
             // `hydrate: 'only'` to client-only below, and the compiler's
             // sidecar read applies the same resolution. One fact, two readers.
             clientOnly: ssr === false,
+            // Only the `lane-refused` fallback (a composing island the
+            // single-module compile cannot see through, #1847) reads this: for
+            // every admitted identity the compiler-resolved kind already names
+            // the root. Undefined is the light default.
+            root: islandConfig.root,
           });
 
     meta[tagName] = {

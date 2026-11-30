@@ -164,6 +164,36 @@ function isJsonPropertySeedRow(property: GeneratedElementProperty): boolean {
 }
 
 /**
+ * The host-tag channel (`__ssr('tag', { ... })`) keys a boolean row by its
+ * declared ATTRIBUTE name (`{ 'flag-on': false }`), and `false` has no HTML
+ * presence form: the serializer drops the pair before this fold ever sees it.
+ * Against a row whose declared default is presence-true, that lost authored
+ * fact would seed `true` with no diagnostic — the exact residual GH #1846
+ * acceptance bullet 4 forbids ("a wrong seed must never be silent"). Return
+ * the declared attribute name when the AUTHORED record holds that infidelity,
+ * so the fold can fail closed before normalisation has already discarded it.
+ *
+ * Only an authored `false` qualifies: `true` has the presence form, `null`/
+ * `undefined` are "unset" and canonically fall back to the declared default
+ * (the client coercion's own rule), and a non-boolean row keeps its attribute
+ * string wire.
+ */
+function authoredFalseAgainstPresenceTrueDefault(
+  property: GeneratedElementProperty,
+  supplied: Record<string, unknown>,
+): string | undefined {
+  if (property.type !== 'boolean' || primitiveRowFallback(property) !== true) return undefined;
+  const attribute = hostPropertyAttribute(property);
+  if (attribute === null) return undefined;
+  const wanted = attribute.toLowerCase();
+  for (const name of Object.keys(supplied)) {
+    if (name.toLowerCase() !== wanted) continue;
+    if (supplied[name] === false) return attribute;
+  }
+  return undefined;
+}
+
+/**
  * Resolve the SSR host props with the client's attribute conversion and
  * defaults. Supplied data values win over attributes. Unsupplied arrays and
  * objects keep lazy per-instance defaults and supplied getters stay deferred.
@@ -219,6 +249,20 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
         },
       });
       continue;
+    }
+    // A declared NAME did not match, but the authored record may still name the
+    // declared ATTRIBUTE (the host-tag channel's spelling). A `false` there was
+    // already dropped by the HTML-presence normaliser, so this fold is the last
+    // frame that can still see it: fail closed instead of seeding the default.
+    const unrepresentableAttribute = authoredFalseAgainstPresenceTrueDefault(property, supplied);
+    if (unrepresentableAttribute !== undefined) {
+      throw new CompiledProgramValidationError(
+        'hostAttributes',
+        `${UNSEEDABLE_PROPERTY}: ${property.name} is a boolean authored false on the host ` +
+          `attribute ${JSON.stringify(unrepresentableAttribute)} while its declared default ` +
+          'renders as presence-true; the HTML attribute wire cannot express false, so the ' +
+          'claim would re-read the default.',
+      );
     }
     const propertyType = property.type;
     if (propertyType !== 'string' && propertyType !== 'number' && propertyType !== 'boolean') {

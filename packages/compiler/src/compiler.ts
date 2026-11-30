@@ -95,6 +95,10 @@ export type {
 export {
   diagnosticPluginError,
   type PluginDiagnosticError,
+  // The ONE authored code a host outside this package gates on: the Router's
+  // island style admission reads the compiler's refusal record by this shared
+  // symbol (GH issue #1847), so the literal cannot drift across the seam.
+  UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
 } from './internal/compiler/semantic-core/diagnostics/index.ts';
 // The unified machine-readable consumption surface (#1612): the compiler's
 // already-structured OEC diagnostics projected onto the protocol envelope the

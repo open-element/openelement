@@ -60,6 +60,7 @@ import {
   MOUNT_PROPS,
   fragmentLineCount,
 } from './emission.ts';
+import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
   componentNeedsSsrContextScope,
   GENERATED_CONTEXT_SCOPE_RECORD,
@@ -425,7 +426,7 @@ function emitSsrExternalComponentRef(
   if (external === undefined) {
     diag(
       state,
-      'OEIR_LEAF_UNKNOWN_COMPONENT',
+      UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
       `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
       span,
     );

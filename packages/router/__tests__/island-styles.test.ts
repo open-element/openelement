@@ -99,6 +99,32 @@ function Refused(props: { label: string }) {
 export default Refused;
 `;
 
+/**
+ * #1847 — the COMPOSING island shape: a generated island rendering an imported
+ * function component. The scan's one-module compile (no cross-module recipe
+ * facts yet) can only report the unresolved-external-component refusal, while
+ * the transform admits the module through the cross-module entry. The `root`
+ * switch produces the light, client-only shadow and server-rendered shadow
+ * variants of the same source.
+ */
+function composingIslandSource(options: {
+  readonly root: 'light' | 'shadow';
+  readonly ssr: boolean;
+}): string {
+  return `import { defineIslandConfig } from '@openelement/router';
+import { Child } from '../components/child.tsx';
+export const openElement = defineIslandConfig({
+  root: '${options.root}',
+  ssr: ${options.ssr},
+  styles: ['./profile-card.css'],
+});
+function ProfileCard() {
+  return <div class="card"><Child label="x" /></div>;
+}
+export default ProfileCard;
+`;
+}
+
 /** A static sidecar shape reader over one `styles` expression. */
 function staticStyles(expression: string): string {
   return `import { defineIslandConfig } from '@openelement/router';
@@ -469,10 +495,58 @@ test('scan: a compiler-refused island with styles records no declaration and rai
   const { scan } = await scanProject({ 'app/islands/refused-card.tsx': REFUSED_WITH_STYLES });
   // The transform is the authoritative reporter of the compiler refusal; the
   // scan must not mask it with a style error, and must not register an edge for
-  // a module that cannot compile.
+  // a module that cannot compile. The refusal here is a shape refusal
+  // (`OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS`), never the cross-module
+  // unresolved-component answer, so it must not be read as a composable module.
   const meta = await scan();
+  expect(meta['refused-card']!.generatedElementHost!.kind).toBe('lane-refused');
   expect(meta['refused-card']!.styles).toBeUndefined();
   expect(islandStyleDeclarations()).toHaveLength(0);
+});
+
+test('scan: a COMPOSING light island carries its declared sheet (#1847)', async () => {
+  const { root, scan } = await scanProject({
+    'app/islands/profile-card.tsx': composingIslandSource({ root: 'light', ssr: true }),
+    'app/components/child.tsx': 'export function Child(props: { label: string }) {}',
+  });
+  const meta = await scan();
+  // The scan identity is the conservative single-module answer...
+  expect(meta['profile-card']!.generatedElementHost!.kind).toBe('lane-refused');
+  // ...and the style declaration is admitted: the light carrier is a document
+  // resource that does not depend on the producer the scan cannot see.
+  expect(meta['profile-card']!.styles).toEqual(['./profile-card.css']);
+  const declarations = islandStyleDeclarations();
+  expect(declarations).toHaveLength(1);
+  expect(declarations[0]!.root).toBe('light');
+  expect(declarations[0]!.specifiers).toEqual(['./profile-card.css']);
+  const absoluteModuleId = normalizeSeparators(join(root, 'app', 'islands', 'profile-card.tsx'));
+  expect(islandStyleDeclarationFor(absoluteModuleId)).toBe(declarations[0]);
+});
+
+test('scan: a COMPOSING client-only shadow island is admitted, a server-rendered one fails closed (#1847)', async () => {
+  // Client-only: the browser creates the shadow root and the compiler's emitted
+  // import + shell adoption is the complete delivery, exactly like the
+  // non-composing `missing-producer` client-only case.
+  const clientOnly = await scanProject({
+    'app/islands/profile-card.tsx': composingIslandSource({ root: 'shadow', ssr: false }),
+    'app/components/child.tsx': 'export function Child(props: { label: string }) {}',
+  });
+  const meta = await clientOnly.scan();
+  expect(meta['profile-card']!.styles).toEqual(['./profile-card.css']);
+  expect(islandStyleDeclarations()).toHaveLength(1);
+  expect(islandStyleDeclarations()[0]!.root).toBe('shadow');
+
+  // Server-rendered: the sheet must be declared inside the DSD template and the
+  // single-module scan cannot prove the cross-module transform emits the host
+  // producer — the build fails closed instead of dropping the sheet.
+  await expectScanRefusal(
+    {
+      'app/islands/profile-card.tsx': composingIslandSource({ root: 'shadow', ssr: true }),
+      'app/components/child.tsx': 'export function Child(props: { label: string }) {}',
+    },
+    'OE_ISLAND_STYLE_SHADOW_UNWIRED',
+    ['composes an imported component', 'SERVER-RENDERED shadow root', '#1847'],
+  );
 });
 
 test('the compiler derives the style-link fact from the sidecar, not scan order', async () => {

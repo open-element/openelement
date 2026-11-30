@@ -682,12 +682,23 @@ function renderToStringAtDepth(
     options.nestedStyleLinkSink,
     styleDestination,
   );
-  const rendered: unknown = lightSsr.call(
-    resolvedClass,
-    options.props,
-    options.hostAttrs,
-    nestedHost,
-  );
+  // THE HOST-ATTRIBUTE WIRE (#1846). `hostAttrs` reaches this render with the
+  // AUTHORED values the server function page wrote (`__ssr('host', { 'flag-on':
+  // true })` — a raw boolean, number or `""` for a bare attribute), while the
+  // light `__ssr` class static folds its props from a STRING pair list: the
+  // generated-element seeder matches a pair against the declared kebab-derived
+  // attribute and converts the matched string through `convertFromAttribute`.
+  // A raw boolean/number pair therefore used to miss the declared row entirely
+  // and silently fall back to its declared default (the content rendered the
+  // wrong value while the host tag still carried the presence attribute). The
+  // generated SHADOW host path above has always converted its authored pairs
+  // the same way; normalizing ONCE here, before the seed fold, is that same
+  // conversion for the light lane — one wire, no second dialect, and a value
+  // the wire cannot express (false/null/undefined) is absent instead of a
+  // non-string the fold would have to guess about.
+  const hostAttributes =
+    options.hostAttrs === undefined ? undefined : normalizeHostAttributePairs(options.hostAttrs);
+  const rendered: unknown = lightSsr.call(resolvedClass, options.props, hostAttributes, nestedHost);
   const light = lightResult(rendered, 'light-root', resolvedTag);
   if (styleDestination === 'document') {
     options.documentStyles?.add(nestedStyleSinkOf(nestedHost)?.links ?? []);
@@ -695,7 +706,7 @@ function renderToStringAtDepth(
   return serializeLightGeneratedHost(
     resolvedTag,
     light.content,
-    mergeHostAttributes(options.hostAttrs, light.hostAttributes, light.seedRows),
+    mergeHostAttributes(hostAttributes, light.hostAttributes, light.seedRows),
     options.projectedChildren,
     options.lightProjectionIntent,
   );

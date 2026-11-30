@@ -865,7 +865,7 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "bff372062cf381d5d57bcf865bab9c892ff53a69fe1a41ac1a764870cb2b740c",
+          "publicShapeSha256": "8a7e63f8d5188dde4453abbf2ec733c70df752390e665632bfeaaf839000f5e2",
           "publicSymbols": [
             "COMPONENT_ABI_DIAGNOSTIC=value:{ABI_UNSUPPORTED:\"OEIR_COMPONENT_PACKAGE_ABI_UNSUPPORTED\";ENTRY_MISSING:\"OEIR_COMPONENT_PACKAGE_ENTRY_MISSING\";ENTRY_SHAPE:\"OEIR_COMPONENT_PACKAGE_ENTRY_SHAPE\";MANIFEST_INVALID:\"OEIR_COMPONENT_PACKAGE_MANIFEST_INVALID\";PHASE_UNSUPPORTED:\"OEIR_COMPONENT_PACKAGE_PHASE_UNSUPPORTED\";RUNTIME_MISMATCH:\"OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH\";SCHEMA_UNSUPPORTED:\"OEIR_COMPONENT_PACKAGE_SCHEMA_UNSUPPORTED\"}",
             "ClassCandidateRegistry=type:{all:{call:()=>array(string)};allLight:{call:()=>array(string)};allShadow:{call:()=>array(string)};forModule:{call:(moduleId:string)=>array(string)};has:{call:()=>union(false|true)};register:{call:(moduleId:string,candidates:array(string),options:{shadow:union(false|true)})=>void};registerRootKinds:{call:(moduleId:string,candidates:array(string),rootKinds:array(union(\"light\"|\"shadow\")))=>void};remove:{call:(moduleId:string)=>void}}",
@@ -894,6 +894,7 @@
             "SemanticCoreOptions=type:{readonly staticSidecars?:union(array(StaticSidecarDescriptor)|undefined)}",
             "ServerComponentCompileOptions=type:{readonly compiledTags?:union(array(string)|undefined);readonly resolveModule?:union(undefined|{call:(specifier:string)=>union(string|undefined|{readonly fileName:string;readonly source:string})})}",
             "StaticSidecarDescriptor=type:StaticSidecarDescriptor",
+            "UNKNOWN_COMPONENT_DIAGNOSTIC_CODE=value:\"OEIR_LEAF_UNKNOWN_COMPONENT\"",
             "analyzeGeneratedComponentModule=value:{call:(code:string,id:string)=>union(null|{readonly components:array(string);readonly imports:array({readonly form:union(\"default\"|\"named\"|\"namespace\");readonly imported:string;readonly local:string;readonly specifier:string})})}",
             "analyzeModuleSemantics=value:{call:(source:string,fileName:string,options:{readonly collectSpecifiers?:union(false|true|undefined);readonly vocabulary?:union(array(ModuleVocabularyDescriptor)|undefined)})=>{compiledElementDecorator:union(false|true);compilerInteractionEvents:array(string);defaultCompiledTag?:union(string|undefined);definePage:union(false|true);definedCustomElementTags:array(string);enhancedForm:union(false|true);exportedTagName?:union(string|undefined);hasGeneratedElementSidecar:union(false|true);moduleSpecifiers?:union(array(string)|undefined);pageComponentName?:union(string|undefined);referencedCustomElementTags:array(string);relativeImports:array(string);serverFunctionComponents:array(string);unsupportedElementDecorator?:union(string|undefined);usesExportedTagName:union(false|true)}}",
             "clearCompilerDiagnostics=value:{call:()=>void}",
