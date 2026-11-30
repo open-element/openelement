@@ -14,6 +14,13 @@
  *
  * Usage:
  *   node tools/repo/gate.ts <step> [<step> ...]
+ *   node tools/repo/gate.ts --descriptor <name> [--phase <phase>] [--print]
+ *
+ * A descriptor is a named, phased step list (gate-descriptors.ts). `--print`
+ * emits the flattened steps without running them (the equivalence test and
+ * local inspection use it); `--phase` restricts the run to one contiguous
+ * group. The flattened order is the historical package.json order, so moving a
+ * gate onto a descriptor changes no command and reorders no step.
  *
  * A step is either a root script (`typecheck`) or a package-qualified task
  * (`@openelement/www#build`). Bare steps dispatch against the root workspace
@@ -29,6 +36,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { spawnCommand } from './node-command.ts';
+import { GATE_DESCRIPTORS, descriptorPhase, descriptorSteps } from './gate-descriptors.ts';
 import { vpExecutable, vpTaskArgv } from './vp-dispatch.ts';
 
 export interface GateStepResult {
@@ -144,11 +152,50 @@ async function defaultSpawn(step: string): Promise<number> {
   }
 }
 
-if (import.meta.main) {
-  if (process.argv.slice(2).length === 0) {
-    console.error('gate: at least one task name is required');
+function readFlag(argv: readonly string[], name: string): string | undefined {
+  const at = argv.indexOf(name);
+  if (at < 0) return undefined;
+  const value = argv[at + 1];
+  if (value === undefined || value.startsWith('--')) {
+    console.error(`gate: ${name} requires a value`);
     process.exit(2);
   }
-  const { ok } = await runGate(process.argv.slice(2));
-  if (!ok) process.exit(1);
+  return value;
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const descriptorName = readFlag(argv, '--descriptor');
+  if (descriptorName === undefined) {
+    if (argv.length === 0) {
+      console.error('gate: at least one task name is required');
+      process.exit(2);
+    }
+    const { ok } = await runGate(argv);
+    if (!ok) process.exit(1);
+  } else {
+    const descriptor = GATE_DESCRIPTORS[descriptorName];
+    if (descriptor === undefined) {
+      console.error(
+        `gate: unknown descriptor '${descriptorName}' (known: ${Object.keys(GATE_DESCRIPTORS).join(', ')})`,
+      );
+      process.exit(2);
+    }
+    const phaseName = readFlag(argv, '--phase');
+    const phase = phaseName === undefined ? undefined : descriptorPhase(descriptor, phaseName);
+    if (phaseName !== undefined && phase === undefined) {
+      console.error(
+        `gate: descriptor '${descriptor.name}' has no phase '${phaseName}' ` +
+          `(known: ${descriptor.phases.map((entry) => entry.name).join(', ')})`,
+      );
+      process.exit(2);
+    }
+    const steps = phase === undefined ? descriptorSteps(descriptor) : [...phase.steps];
+    if (argv.includes('--print')) {
+      for (const step of steps) console.log(step);
+      process.exit(0);
+    }
+    const { ok } = await runGate(steps);
+    if (!ok) process.exit(1);
+  }
 }

@@ -1,0 +1,234 @@
+/**
+ * Named gate definitions for the repo's multi-step gates.
+ *
+ * The gate coordinator (`gate.ts`) already prints one PASS/FAIL line per step
+ * and fails closed; what it was still asked to do was carry dozens of steps in
+ * a single package.json string, where the list is unreadable, unreviewable and
+ * impossible to run partially. A descriptor keeps the SAME ordered step list
+ * and groups it into contiguous, named phases:
+ *
+ * - the flattened step order is byte-for-byte the historical order (pinned by
+ *   `gate-descriptors.test.ts`, so the migration provably changed no command);
+ * - `--phase` runs one group, for local debugging and targeted evidence runs;
+ *   CI keeps running the whole descriptor.
+ *
+ * A phase is a contiguous slice: reordering phases would change the gate's
+ * execution order, which is itself a contract (generators before their checks,
+ * build before site checks, browsers last).
+ */
+
+export interface GatePhase {
+  readonly name: string;
+  readonly steps: readonly string[];
+}
+
+export interface GateDescriptor {
+  readonly name: string;
+  readonly summary: string;
+  readonly phases: readonly GatePhase[];
+}
+
+/** Flatten a descriptor to its ordered step list (the historical gate argv). */
+export function descriptorSteps(descriptor: GateDescriptor): string[] {
+  return descriptor.phases.flatMap((phase) => phase.steps);
+}
+
+/** The phase named `name`, or undefined when the descriptor has no such phase. */
+export function descriptorPhase(descriptor: GateDescriptor, name: string): GatePhase | undefined {
+  return descriptor.phases.find((phase) => phase.name === name);
+}
+
+const RELEASE = {
+  name: 'release',
+  summary:
+    'The release train: release-line manifests, generated surfaces, boundary/security checks, ' +
+    'the built site, retired/ABI gates, packed fixtures, browser suites and the payload budget.',
+  phases: [
+    {
+      name: 'release-line',
+      steps: [
+        '@openelement/ui#ui-manifest:check',
+        '@openelement/ui#ui-cem:check',
+        '@openelement/www#check:theme-init',
+        '@openelement/tools-repo#generate:all',
+      ],
+    },
+    {
+      name: 'generated-surfaces',
+      steps: [
+        '@openelement/www#check:api-reference',
+        '@openelement/www#check:errors',
+        '@openelement/www#check:error-codes',
+        '@openelement/www#check:install-command',
+        '@openelement/www#check:content-data',
+        '@openelement/www#check:article-routes',
+        '@openelement/tools-repo#generator-gates:check',
+        '@openelement/tools-repo#product:classification:check',
+      ],
+    },
+    {
+      name: 'boundaries',
+      steps: [
+        '@openelement/www#typecheck',
+        '@openelement/tools-release#graph:check',
+        '@openelement/tools-repo#deps:vite-check',
+        '@openelement/tools-repo#esm:boundary-check',
+        '@openelement/tools-repo#export-files:check',
+        '@openelement/tools-repo#url-pattern-list:provenance',
+        '@openelement/tools-repo#release:state-machine:check',
+        '@openelement/tools-release#registry-drift:check',
+        '@openelement/tools-repo#signals:check-protocol-boundary',
+        '@openelement/tools-repo#assets:check-provenance',
+        '@openelement/tools-repo#workspace:links:check',
+        '@openelement/tools-repo#seams:check',
+        '@openelement/tools-repo#output-discipline:check',
+        '@openelement/tools-repo#constitution-parity:check',
+        '@openelement/tools-repo#validation:boundary-check',
+      ],
+    },
+    {
+      name: 'site',
+      steps: [
+        'build',
+        'site:build',
+        '@openelement/www#check:nav',
+        '@openelement/www#check:links',
+        '@openelement/www#check:machine-paths',
+        '@openelement/www#check:doc-figures',
+        '@openelement/www#check:theme-tokens',
+        '@openelement/www#check:content',
+        '@openelement/www#check:doc-claims',
+      ],
+    },
+    {
+      name: 'retired-and-abi',
+      steps: [
+        '@openelement/tools-repo#retired-api:check',
+        '@openelement/www#check:retired-url',
+        '@openelement/tools-repo#component-package:build:check',
+        '@openelement/tools-repo#component-abi:check',
+        '@openelement/tools-repo#test:coverage:check',
+      ],
+    },
+    {
+      name: 'fixtures',
+      steps: [
+        '@openelement/fixture-router-static-only#gate',
+        '@openelement/fixture-router-native-framework#gate',
+        '@openelement/fixture-router-ui-dogfood#gate',
+        '@openelement/fixture-site-light-probe#gate',
+        '@openelement/fixture-web-component-interop#typecheck',
+        '@openelement/fixture-web-component-interop#test',
+      ],
+    },
+    {
+      name: 'browser',
+      steps: [
+        '@openelement/element#browser:gate:full',
+        '@openelement/e2e-starter-smoke#gate',
+        '@openelement/fixture-router-nitro#typecheck',
+        '@openelement/fixture-router-nitro#proof:node',
+        '@openelement/fixture-router-nitro#proof:workers',
+        '@openelement/www#e2e:browsers',
+      ],
+    },
+    {
+      name: 'payload',
+      steps: ['@openelement/tools-release#reference-payload:check'],
+    },
+  ],
+} as const satisfies GateDescriptor;
+
+const SOURCE = {
+  name: 'source',
+  summary:
+    'Source-level checks: generated surfaces, typechecks and unit suites, lint/docs indexes, ' +
+    'the public interface snapshot, and the fixture/browser source gates.',
+  phases: [
+    {
+      name: 'generated',
+      steps: ['@openelement/www#check:theme-init', '@openelement/tools-repo#generate:all'],
+    },
+    {
+      name: 'types-and-tests',
+      steps: [
+        '@openelement/www#typecheck',
+        '@openelement/tools-repo#typecheck',
+        'check:dep-age',
+        '@openelement/element#test',
+        '@openelement/router#test',
+      ],
+    },
+    {
+      name: 'lint-docs',
+      steps: [
+        '@openelement/tools-repo#lint:markdown',
+        '@openelement/tools-repo#vp:selector-flags:check',
+        '@openelement/tools-repo#seams:check',
+        '@openelement/tools-repo#output-discipline:check',
+        '@openelement/tools-repo#constitution-parity:check',
+        '@openelement/tools-repo#shims:check',
+        '@openelement/tools-repo#adr-index:check',
+        '@openelement/tools-repo#docs-index:check',
+        '@openelement/www#check:content-dates',
+        '@openelement/www#check:doc-claims',
+      ],
+    },
+    {
+      name: 'snapshot',
+      steps: ['@openelement/tools-repo#interface:snapshot'],
+    },
+    {
+      name: 'fixtures-browser',
+      steps: [
+        '@openelement/fixture-router-request-time#gate',
+        '@openelement/fixture-router-base-path#gate',
+        '@openelement/element#browser:gate',
+      ],
+    },
+  ],
+} as const satisfies GateDescriptor;
+
+const PACKED = {
+  name: 'packed',
+  summary:
+    'The packed tarball proof set: staged release packages, every packed consumer leg, and the ' +
+    'third-party web-component fixture.',
+  phases: [
+    {
+      name: 'staging',
+      steps: [
+        '@openelement/tools-repo#generate:all',
+        '@openelement/tools-release#typecheck',
+        '@openelement/tools-release#pack:dry-run',
+        '@openelement/tools-release#package-artifacts:check:prepacked',
+        '@openelement/tools-release#pack-surface:check',
+      ],
+    },
+    {
+      name: 'consumers',
+      steps: [
+        '@openelement/tools-release#consumer:packaged',
+        '@openelement/tools-release#consumer:packaged-app',
+        '@openelement/tools-release#consumer:packaged-router',
+        '@openelement/tools-release#consumer:packaged-element',
+        '@openelement/tools-release#consumer:packaged-ui',
+        '@openelement/tools-release#consumer:packaged-unocss',
+      ],
+    },
+    {
+      name: 'third-party',
+      steps: [
+        '@openelement/fixture-third-party-web-components#typecheck',
+        '@openelement/fixture-third-party-web-components#smoke',
+      ],
+    },
+  ],
+} as const satisfies GateDescriptor;
+
+/** Every descriptor the coordinator can run, keyed by its CLI name. */
+export const GATE_DESCRIPTORS: Readonly<Record<string, GateDescriptor>> = {
+  release: RELEASE,
+  source: SOURCE,
+  packed: PACKED,
+};
