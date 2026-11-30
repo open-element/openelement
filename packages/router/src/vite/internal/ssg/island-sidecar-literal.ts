@@ -7,7 +7,7 @@ import {
   isSafeAttributeName,
 } from '@openelement/protocol/forbidden-sinks';
 import { checkIslandStyleList } from '../../../internal/island-style-specifiers.ts';
-import { type LocalIslandPropertyConfig, type LocalIslandPropertyDefault } from './island-meta.ts';
+import type { LocalIslandPropertyConfig, LocalIslandPropertyDefault } from './island-scanner.ts';
 
 export function staticOpenElementError(message: string): OpenElementError {
   return new OpenElementError(

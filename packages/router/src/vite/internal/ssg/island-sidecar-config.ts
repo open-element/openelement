@@ -9,7 +9,7 @@ import {
   validateIslandDeliveryTags,
   validateIslandMediaQuery,
 } from './delivery.ts';
-import { type LocalIslandMeta } from './island-meta.ts';
+import type { LocalIslandMeta } from './island-scanner.ts';
 import {
   staticOpenElementError,
   staticEntries,
