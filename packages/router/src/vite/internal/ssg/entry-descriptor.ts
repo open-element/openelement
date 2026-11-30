@@ -42,6 +42,7 @@ import {
 import { compilerBehaviorDeclarations } from './client-admission.ts';
 import {
   type GeneratedElementHostCarrier,
+  type GeneratedElementHostIdentity,
   readGeneratedElementHost,
 } from './generated-element-host-metadata.ts';
 import { selectRendererAdapter } from './renderer-adapter.ts';
@@ -638,6 +639,48 @@ export function buildEntryDescriptor(
     ...compilerBehaviorIslands,
     ...packageIslandDecls,
   ];
+  // #1827: a generated PAGE ROOT renders only through the compiler-emitted host
+  // producer its classifier proved. A dev descriptor rescan re-reads the page
+  // component from disk; while the author is mid-edit that source can be
+  // transiently unparseable, and the static-component scan can then only record
+  // a DEGRADED row for it — no host export, no page-component marker — even
+  // though the classifier's fact still names the producer (a route rescan does
+  // not re-derive the declared-tag scan). Consuming the degraded row registered
+  // the page root class-only; the dev SSR registry guard then clears the tag's
+  // host renderer pair, and every later render fails PROGRAM_MISSING with no
+  // recovery path (a component edit never re-derives this descriptor). The
+  // classifier's identity is the fact, so re-attach it to the recorded
+  // declaration when the scan could not supply it. A healthy scan keeps the
+  // static-component row and the emitted entry bytes are unchanged.
+  const generatedPageProducers = new Map<
+    string,
+    Extract<GeneratedElementHostIdentity, { kind: 'producer' }>
+  >();
+  for (const route of pageRoutes) {
+    const generated = (route as PageRouteDecl & PageKindCarrier).generatedElementPage;
+    if (generated === undefined || generated.identity.kind !== 'producer') continue;
+    if (!generatedPageProducers.has(generated.tagName)) {
+      generatedPageProducers.set(generated.tagName, generated.identity);
+    }
+  }
+  if (generatedPageProducers.size > 0) {
+    const scannedProducerTags = new Set(
+      (options.staticComponents ?? [])
+        .filter((component) => component.generatedHostExport !== undefined)
+        .map((component) => component.tagName),
+    );
+    for (let index = 0; index < islandDeclarations.length; index += 1) {
+      const declaration = islandDeclarations[index]!;
+      const producer = generatedPageProducers.get(declaration.tagName);
+      if (producer === undefined) continue;
+      if (scannedProducerTags.has(declaration.tagName)) continue;
+      if (readGeneratedElementHost(declaration) !== undefined) continue;
+      islandDeclarations[index] = {
+        ...declaration,
+        generatedElementHost: producer,
+      } as IslandDecl & GeneratedElementHostCarrier;
+    }
+  }
   const recordedTags = new Set(islandDeclarations.map((island) => island.tagName));
   const pageRootIslands: IslandDecl[] = pageRoutes.flatMap((route) => {
     const generated = (route as PageRouteDecl & PageKindCarrier).generatedElementPage;
