@@ -35,13 +35,13 @@ jobs:
   windows-packed-consumer:
     name: Windows packed consumer (A18-01)
     runs-on: windows-latest
-    # 50 minutes. The Windows gate exists to prove ONE property (#1836: the
-    # packed starter's client build works on Windows); the full starter consumer
-    # also runs a server + three-browser + docs matrix whose Windows cost pushed
-    # a run past 90 minutes inside a single step. Scope is now the bounded
-    # build-only leg below (step timeout 25), so the job ceiling is a
-    # runner-variance guard, not a correctness bound.
-    timeout-minutes: 50
+    # 40 minutes. The Windows gate proves the two Windows-only properties:
+    # #1836 (the packed starter's client build) and tarball consumption by the
+    # independent ABI harness. The full starter matrix and the packed app
+    # consumer are already part of the 13-instance ubuntu/macOS contract; their
+    # Windows re-runs cost >20 minutes each without adding Windows signal. The
+    # job ceiling is a runner-variance guard; steps still fail closed.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -95,11 +95,14 @@ jobs:
         # are what made this step run for 90+ minutes.
         timeout-minutes: 25
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged:build-only
-      - name: Packed app consumer (native)
-        # Full router/app packed proof: route mode, framework mode and the
-        # browser client build from tarballs only.
-        timeout-minutes: 20
-        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
+      # The packed APP consumer is deliberately NOT re-run on Windows. Its
+      # class (route mode, framework mode, browser client build from tarballs)
+      # is already proven by the 13-instance qualification contract on
+      # ubuntu/macOS; on windows-latest the same npm-install-bound leg needs
+      # >20 minutes and adds no Windows-specific signal. The Windows-only
+      # failure class (#1836: the generated starter's client build) is the
+      # build-only leg above, and the ABI harness below proves tarball
+      # consumption on Windows.
       - name: Component ABI consumer (tarball harness)
         # Alpha18 productization gate: the independent package consumer
         # harness, Chromium phases and the C3 mismatch matrix.
