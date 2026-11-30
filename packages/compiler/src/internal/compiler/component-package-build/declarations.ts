@@ -149,6 +149,27 @@ function cssShimPath(root: string): string {
   return join(root, 'src', CSS_SHIM_FILE);
 }
 
+/**
+ * True when a host/TypeScript-provided file name denotes the virtual CSS shim.
+ *
+ * Windows is the reason this is not a string equality: TS normalizes the root
+ * file names it echoes back (forward slashes, drive-letter casing), so
+ * `join(root, 'src', SHIM)` never equals the name TS asks about there and the
+ * shim reads as a missing file (TS6053) — the Windows ABI harness failed
+ * exactly this way. POSIX keeps exact comparison; win32 compares the resolved
+ * forms case-insensitively.
+ */
+export function isVirtualCssShimPath(
+  fileName: string,
+  shimPath: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (fileName === shimPath) return true;
+  if (platform !== 'win32') return false;
+  const normalize = (value: string): string => resolve(value).split('\\').join('/').toLowerCase();
+  return normalize(fileName) === normalize(shimPath);
+}
+
 /** A compiler host that serves the virtual CSS shim and keeps emitted bytes in memory. */
 function createEmitHost(
   options: ts.CompilerOptions,
@@ -159,16 +180,17 @@ function createEmitHost(
   const originalFileExists = host.fileExists.bind(host);
   const originalReadFile = host.readFile.bind(host);
   const originalGetSourceFile = host.getSourceFile.bind(host);
-  host.fileExists = (fileName) => fileName === shimPath || originalFileExists(fileName);
+  host.fileExists = (fileName) =>
+    isVirtualCssShimPath(fileName, shimPath) || originalFileExists(fileName);
   host.readFile = (fileName) =>
-    fileName === shimPath ? CSS_SHIM_TEXT : originalReadFile(fileName);
+    isVirtualCssShimPath(fileName, shimPath) ? CSS_SHIM_TEXT : originalReadFile(fileName);
   host.getSourceFile = (
     fileName: string,
     languageVersionOrOptions: ts.ScriptTarget | ts.CreateSourceFileOptions,
     onError?: (message: string) => void,
     shouldCreateNewSourceFile?: boolean,
   ): ts.SourceFile | undefined => {
-    if (fileName === shimPath) {
+    if (isVirtualCssShimPath(fileName, shimPath)) {
       return ts.createSourceFile(fileName, CSS_SHIM_TEXT, languageVersionOrOptions, true);
     }
     return originalGetSourceFile(

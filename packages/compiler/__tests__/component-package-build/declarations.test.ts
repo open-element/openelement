@@ -7,6 +7,7 @@ import {
   stripCssSideEffectImports,
   validateDeclarationClosure,
   rewriteRelativeDeclarationSpecifiers,
+  isVirtualCssShimPath,
 } from '../../src/internal/compiler/component-package-build/declarations.ts';
 import {
   cleanupLibraries,
@@ -210,3 +211,35 @@ describe('declaration text transforms', () => {
 function stagedExists(packageRoot: string, relativePath: string): boolean {
   return existsSync(join(packageRoot, ...relativePath.split('/')));
 }
+
+test('the virtual CSS shim path is recognised on win32 TS-normalised names', () => {
+  const shim = join('D:\\a\\openelement', 'src', '__oe_package_css_shim.d.ts');
+  // TS echoes root file names with forward slashes and/or different drive casing on Windows.
+  expect(
+    isVirtualCssShimPath('D:/a/openelement/src/__oe_package_css_shim.d.ts', shim, 'win32'),
+  ).toBe(true);
+  expect(
+    isVirtualCssShimPath('d:/A/openelement/src/__oe_package_css_shim.d.ts', shim, 'win32'),
+  ).toBe(true);
+  expect(isVirtualCssShimPath(shim, shim, 'win32')).toBe(true);
+  // A different file (including a different shim directory) is never served the shim text.
+  expect(isVirtualCssShimPath('D:/a/openelement/src/other.d.ts', shim, 'win32')).toBe(false);
+  expect(
+    isVirtualCssShimPath('D:/a/openelement/lib/__oe_package_css_shim.d.ts', shim, 'win32'),
+  ).toBe(false);
+  // POSIX keeps exact comparison.
+  expect(
+    isVirtualCssShimPath(
+      '/tmp/pkg/src/__oe_package_css_shim.d.ts',
+      '/tmp/pkg/src/__oe_package_css_shim.d.ts',
+      'linux',
+    ),
+  ).toBe(true);
+  expect(
+    isVirtualCssShimPath(
+      '/tmp/pkg/src/OTHER.d.ts',
+      '/tmp/pkg/src/__oe_package_css_shim.d.ts',
+      'linux',
+    ),
+  ).toBe(false);
+});
