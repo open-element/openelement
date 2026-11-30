@@ -1,0 +1,12 @@
+{
+  "name": "@acme/leaf-kit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "C2 fixture: authored inputs of a precompiled OpenElement component package",
+  "license": "MIT",
+  "exports": {
+    "./leaf": "./src/leaf.tsx",
+    "./badge": "./src/badge.tsx"
+  }
+}

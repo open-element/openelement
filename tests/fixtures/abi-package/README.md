@@ -12,19 +12,21 @@ loop-head compatible control C3-25 (25 C3 rows total), and the
 C4 TSX-21 row (all phases with runtime probe cleanup counts, engine honesty, C3
 negatives by reference).
 
-This is fixture-local qualification, not a supported publishing pipeline
-(ADR-0186 R4); it qualifies the ACCEPTED package-boundary contract at fixture
-scope (ADR-0186 status C6, clean harness commit `64f9a859d`) and claims no
-publication, registry or distribution support.
+The package is produced by the SUPPORTED producer entry
+(`@openelement/compiler/package`, ADR-0187) from the authored `leaf-kit/`
+inputs; the fixture wrapper only keeps the `npm pack` step and the tarball
+content guard. The harness still qualifies the ACCEPTED package-boundary
+contract with an app-owned consumer host adapter (ADR-0186 §2.3); stock-Router
+discovery is the consumer lane and is not claimed here.
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
-| `leaf-kit/src/` | authored recipe modules (`Leaf`, `Badge`), plain leaf grammar |
-| `leaf-kit/styles/` | declared sheets (must ship in the tarball) |
-| `leaf-kit/declarations/` | hand-authored published `.d.ts` for the hardened fixture |
-| `build-fixture.ts` | stages `dist/*.js` from the branch recipe lane, generates `componentManifest` from the compiler's return values, writes the package manifest and `npm pack`s the tarball |
+| `leaf-kit/package.json` | the AUTHORED build input: `exports` map is the component identity rule (ADR-0187) |
+| `leaf-kit/tsconfig.json` | the author config the declaration emit honors |
+| `leaf-kit/src/` | authored typed recipe modules (`Leaf`, `Badge`) plus their side-effect `.css` sheets |
+| `build-fixture.ts` | calls `buildComponentPackage({ root: leaf-kit, outDir })` (the supported producer entry, ADR-0187) and `npm pack`s the staged tarball |
 | `app/island.tsx` | the fresh app's one island root; it composes `@acme/leaf-kit/leaf` by JSX (no library TSX ships) |
 | `app/host-adapter.js` | the consumer host adapter: package I/O + the shared compiler validator + style resolution (ADR-0186 §2.3) |
 | `app/entry-*.ts` | SSR entry, client entry and the phase-harness bundle entry |

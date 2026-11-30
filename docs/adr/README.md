@@ -50,6 +50,7 @@ annotation.
 - [ADR-0184-alpha17-emitted-runtime-entry-retirement.md](./ADR-0184-alpha17-emitted-runtime-entry-retirement.md)
 - [ADR-0185-cross-module-function-component-recipes.md](./ADR-0185-cross-module-function-component-recipes.md)
 - [ADR-0186-component-abi-metadata-and-version-range.md](./ADR-0186-component-abi-metadata-and-version-range.md)
+- [ADR-0187-component-package-producer-entry.md](./ADR-0187-component-package-producer-entry.md)
 
 ## Decisions in Git history
 

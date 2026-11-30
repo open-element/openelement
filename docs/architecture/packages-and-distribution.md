@@ -49,6 +49,22 @@ kept as a re-pointed alias (the internal release procedure, not published —
 "Public 1.0 prerelease baseline"). Pre-1.0 candidates use `alpha` only and never move
 `latest` onto a prerelease.
 
+## Precompiled component packages
+
+A component library publishes a **precompiled** component package: compiled ESM
+component modules, a `componentManifest` on its existing `./manifest` module, CSS
+assets and emitted declarations, consumed by an application build through the
+frozen ABI metadata contract (ADR-0186). The supported producer is the
+programmatic, Node-only `@openelement/compiler/package` subpath
+(`buildComponentPackage`, ADR-0187): it stages the publish root from the
+library's own authored inputs — the `exports` map is the component identity,
+typed `src/*.tsx` modules are compiled by the same recipe lane the build plugins
+use, side-effect `.css` imports declare sheets, declarations are emitted from
+the typed TSX — and self-checks the staged tree with the shipped consumer
+validator before an atomic publish of the staging directory. Packing and
+publishing stay npm's job; the producer adds no bundler, registry, linker or
+second compiler.
+
 ## Generated component manifests
 
 A UI module under `packages/ui/src/open-<name>.tsx` is published through its

@@ -89,6 +89,12 @@ const HOST_TOOLING_PATH_ALLOWLIST: Record<string, RegExp> = {
   // runs only when a consumer boots the server on node, never in the browser
   // runtime, so it is host tooling like the vite/cli trees.
   '@openelement/router': /^src\/(?:vite\/|cli\/|nitro-mount\.|internal\/node-http\.)/,
+  // The component-package producer (ADR-0187) is a Node-only build tool
+  // reachable only through the `./package` subpath: it reads the library's
+  // files, runs the TypeScript declaration program and stages the publish
+  // directory, so it needs node:fs/node:path/node:module. Every other packed
+  // compiler module stays under the runtime-free scan.
+  '@openelement/compiler': /^src\/internal\/compiler\/component-package-build\//,
 };
 
 /*

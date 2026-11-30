@@ -33,6 +33,7 @@
   },
   "exports": {
     ".": "./src/compiler.ts",
+    "./package": "./src/package.ts",
     "./vite": "./src/vite.ts"
   },
   "files": [
