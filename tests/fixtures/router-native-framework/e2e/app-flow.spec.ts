@@ -157,6 +157,45 @@ test.describe('native validation ordering (JS on)', () => {
   });
 });
 
+test.describe('back/forward after an enhanced submit', () => {
+  test('Back reloads /notes/new, Forward reloads the detail page', async ({ page }, info) => {
+    const title = `History note ${info.project.name}`;
+    await page.goto('/notes/new');
+    await page.fill('#title', title);
+    await page.fill('#body', 'Created for the history walk.');
+    await page.click('#submit');
+    await page.waitForURL(/\/notes\/note-\d+\?created=1$/);
+    await expect(page.locator('#note-title')).toHaveText(title);
+
+    // Back returns to the pre-submit URL; the popstate guard reloads so the
+    // displayed content always matches the address bar (ADR-0121 §10). The
+    // window marker proves the reload completed (fresh JS context) before the
+    // next history step — without it a same-tick goForward races the
+    // in-flight reload in Firefox and is coalesced away (#578 shape).
+    await page.evaluate(() => {
+      (window as unknown as { __preBack: number }).__preBack = 1;
+    });
+    await page.goBack();
+    await page.waitForURL(/\/notes\/new$/);
+    await page.waitForFunction(
+      () => (window as never as { __preBack?: number }).__preBack === undefined,
+    );
+    await expect(page.locator('h1')).toHaveText('new note');
+    await expect(page.locator('#error')).toHaveCount(0);
+
+    await page.evaluate(() => {
+      (window as unknown as { __preForward: number }).__preForward = 1;
+    });
+    await page.goForward();
+    await page.waitForURL(/\/notes\/note-\d+\?created=1$/);
+    await page.waitForFunction(
+      () => (window as never as { __preForward?: number }).__preForward === undefined,
+    );
+    await expect(page.locator('#note-title')).toHaveText(title);
+    await expect(page.locator('#flash-created')).toHaveText('created=1');
+  });
+});
+
 test.describe('SSG/request-time separation', () => {
   test('the static home page keeps the build-time count after runtime mutations', async ({
     page,
@@ -204,6 +243,21 @@ test.describe('error and not-found channels', () => {
     expect(response.ok()).toBe(true);
     expect(Number(response.headers()['x-note-count'])).toBe(rowsNow);
     expect(response.headers()['x-action-count']).toBeTruthy();
+  });
+});
+
+test.describe('submitter name/value', () => {
+  test('the named submitter reaches the action on the JS-disabled path', async ({
+    browser,
+  }, info) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto('/notes/new');
+    await page.fill('#title', `Native submitter note ${info.project.name}`);
+    await page.click('#submit');
+    await page.waitForURL(/\/notes\/note-\d+\?created=1$/);
+    await expect(page.locator('#last-intent')).toHaveText('intent=create');
+    await context.close();
   });
 });
 

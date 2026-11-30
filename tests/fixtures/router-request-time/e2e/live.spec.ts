@@ -287,6 +287,30 @@ test.describe('protocol hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     expect(response.headers()['location']).toBe('/ping?moved=1');
   });
 
+  test('an action returning a Response is a contract violation, never a response (#541)', async ({
+    request,
+  }) => {
+    const response = await request.post('/ping?/raw', { form: {} });
+    expect(response.status()).toBe(500);
+    expect(await response.text()).not.toContain('<h1>raw</h1>');
+
+    const fetchResponse = await request.post('/ping?/raw', {
+      form: {},
+      headers: { 'x-openelement-action': 'true' },
+    });
+    expect(fetchResponse.status()).toBe(500);
+    expect(fetchResponse.headers()['content-type']).toContain('application/problem+json');
+    const body = await fetchResponse.json();
+    expect(body.type).toBe('about:blank');
+    expect(body.status).toBe(500);
+  });
+
+  test('non-GET/POST methods are a defined 405 with Allow (#572)', async ({ request }) => {
+    const response = await request.put('/form', { data: 'x=1' });
+    expect(response.status()).toBe(405);
+    expect(response.headers()['allow']).toBe('GET, HEAD, POST');
+  });
+
   test('POST takes the same error-boundary channel as GET (#551)', async ({ request }) => {
     const get = await request.get('/boom');
     expect(get.status()).toBe(500);
