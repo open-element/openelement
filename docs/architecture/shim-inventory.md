@@ -54,7 +54,7 @@ adapter / compat / fallback / 退役 / "Delete when" / deno；再对每处命中
 | 4 | dev/SSR 内联 sheet 适配器（#1553） | `packages/router/src/vite/internal/style-assets.ts` | 保留为平台边缘（dev 半边已移除；SSR 文本待 server-only CSS 资产发现） |
 | 5 | `ShimStyleSheet`（SSR 侧 CSSStyleSheet） | `packages/element/src/internal/core/style-sheet.ts` | 保留为平台边缘 |
 | 6 | SSR 全局垫片（CSSStyleSheet banner + customElements stub） | `packages/router/src/vite/internal/ssg/ssr-polyfills.ts` | 保留为平台边缘 |
-| 7 | 浏览器怪癖台账（#579/#604/#610） | `packages/router/src/vite/internal/ssg/morph-webkit-fix.ts`、`packages/router/src/vite/internal/ssg/form-enhance.ts` | 保留为平台边缘（各条目自带删除条件） |
+| 7 | 浏览器怪癖台账（#579/#604/#610） | `packages/router/src/vite/internal/ssg/morph-webkit-fix.ts`、`packages/router/src/vite/internal/ssg/form-enhance.ts` | 保留为平台边缘（各条目自带删除条件；#604 于 2026-12-01 复测仍未满足，见 §7） |
 | 8 | `@lit-labs/ssr` 全局 DOM shim | ~~`packages/router/src/lit-ssr.ts`~~ | **已删（ADR-0152 2026-11-08 零兼容退役）** |
 | 9 | Nitro mount 适配 | `packages/router/src/nitro-mount.ts` | 保留为平台边缘（P5 明示的部署边界） |
 | 10 | node:http `serveFetch` 适配 | `packages/router/src/internal/node-http.ts` | 保留为平台边缘 |
@@ -187,13 +187,33 @@ feature detect、client-router 的 fallback-only 分支同批删除，hash 模�
   模块头即"KNOWN-BROWSER-QUIRKS 反腐台账"）。
 - 方向：客户端运行时 → 浏览器引擎差异。
 - 退役条件（P5；各条目自带删除条件，条件到即删对应条目及其 workaround，无需另行
-  评审；2026-10 现状条件未到）：#579 DSD 只由 HTML parser 实例化，DOMParser
-  树保持惰性 `instantiateDsd()` 先于插入手动实例化 → "所有引擎对 DOMParser 树
-  实例化 DSD"即删；#604 WebKit 对 parser-inert 文档迁入 shadow root 的元素永久跳过
-  升级，`repairShadowUpgrades()` 重插补票 → "WebKit 在 adoption 时
-  升级此类元素"即删；#610 submit 事件并非每个引擎都 composed，文档级监听看不见 DSD 内
-  表单，`attachSubmit()` 逐 shadow root 挂接 → "submit 全引擎
+  评审；2026-10 现状条件未到，2026-12-01 #604 复测仍未满足）：#579 DSD 只由
+  HTML parser 实例化，DOMParser 树保持惰性 `instantiateDsd()` 先于插入手动实例化
+  → "所有引擎对 DOMParser 树实例化 DSD"即删；#604 WebKit 对 parser-inert 文档迁入
+  shadow root 的元素永久跳过升级，`repairShadowUpgrades()` 重插补票 → "WebKit 在
+  adoption 时升级此类元素"即删；#610 submit 事件并非每个引擎都 composed，文档级监听
+  看不见 DSD 内表单，`attachSubmit()` 逐 shadow root 挂接 → "submit 全引擎
   composed（或表单不再住 shadow root）"即删。
+- **#604 条件复测（2026-12-01，A18-03 pilot 2 复核；结论：未满足，保留 workaround）**：
+  独立复核（`.codex-alpha18/reports/r10-verify-webkit.md`，结论 FAIL）在合格矩阵
+  （chromium 147.0.7727.15 / firefox 148.0.2 / webkit 26.4）上证明 WebKit 26.4 对
+  三条真实产品 morph 路径仍需要补票——删除后嵌套自定义元素保持未升级：
+  ① hydrated-island 替换，incoming DSD 内含已定义嵌套元素（s5）；
+  ② morph 插入一个已定义的自定义元素宿主，其 DSD shadow 内容含已定义嵌套元素（s7）；
+  ③ 同一插入路径，嵌套定义随 island 模块加载才落地（island-loaded hook，s8）。
+  触发因子是 shadow root 的宿主为**未升级的自定义元素**：普通宿主会原生升级，
+  `customElements.upgrade()` 与重插宿主都修不好，只有重插嵌套元素（即本 workaround）
+  能修好；补票范围因而确在合格矩阵之内。所以"WebKit 在 adoption 时升级此类元素"这一
+  退役条件在合格矩阵上**未满足**。r6 审计的 probe4/probe5（元素被直接 adoption 进
+  **已存在的 live shadow root**）与新回归行的普通宿主 + late 定义形状都不在删除的补票
+  范围内，不能作为条件满足的证据（更正记录见
+  `.codex-alpha18/reports/r6-a18-03-lane-b-inventory.md` §0.2/§5）。
+  删除尝试分支 `alpha18/platform-webkit` @ `6526e23e5`（A18-03 pilot 2）**未合入**，
+  其"条件满足/已退役"表述不是主线记录，主线继续保留 workaround。
+  永久回归钉：`packages/router/__tests__/morph-webkit-upgrade-pin.browser.test.ts`
+  （chromium/firefox/webkit 26.4 三引擎上断言 upgraded/constructed/connected；把补票
+  打桩为 no-op 时 webkit 的 s5/s7/s8 三行转红、恢复后全绿，控制行保证断言非空转）。
+  复测日期：2026-12-01。
 - 处置：保留为平台边缘。台账纪律已内建：条件到即删对应条目及其
   workaround，无需另行评审。
 
