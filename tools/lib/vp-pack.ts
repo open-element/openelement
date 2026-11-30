@@ -727,7 +727,22 @@ export const VP_STAGING_INSTALL_ARGS: readonly string[] = [
 
 /** The staged CLI `vp pack` runs; the host needs no global vp installation. */
 export function vpStagingCliPath(stagingRoot: string): string {
-  return `${stagingRoot}/node_modules/.bin/vp`;
+  // npm's Windows shim is `vp.cmd` (CreateProcess cannot execute the
+  // extensionless POSIX wrapper), so the staged CLI path must carry the
+  // platform's shim suffix there. POSIX keeps the extensionless shim.
+  return `${stagingRoot}/node_modules/.bin/vp${process.platform === 'win32' ? '.cmd' : ''}`;
+}
+
+/**
+ * The spawn plan for the staged `vp pack` CLI. A `.cmd` shim cannot be passed
+ * to CreateProcess on Windows, so that platform goes through the command
+ * interpreter; POSIX spawns the shim directly.
+ */
+export function vpStagingPackSpawn(stagingRoot: string): { command: string; args: string[] } {
+  const cli = vpStagingCliPath(stagingRoot);
+  if (process.platform !== 'win32') return { command: cli, args: ['pack'] };
+  const comspec = process.env.ComSpec ?? 'cmd.exe';
+  return { command: comspec, args: ['/d', '/s', '/c', `"${cli}" pack`] };
 }
 
 /**
@@ -849,7 +864,7 @@ export async function runVpPack(
   staged: VpStagedWorkspace,
   timeoutMs: number = VP_PACK_TIMEOUT_MS,
 ): Promise<string> {
-  const vp = vpStagingCliPath(staged.stagingRoot);
+  const plan = vpStagingPackSpawn(staged.stagingRoot);
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -858,8 +873,8 @@ export async function runVpPack(
   }, timeoutMs);
   let result: CommandResult;
   try {
-    result = await spawnCommand(vp, {
-      args: ['pack'],
+    result = await spawnCommand(plan.command, {
+      args: plan.args,
       cwd: staged.packDir,
       // Never the terminal: a build tool that waits on a stream must fail the
       // release instead of hanging it.
