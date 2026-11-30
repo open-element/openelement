@@ -25,7 +25,7 @@
  * shipped consumer validator run before this wrapper sees the directory.
  */
 
-import { execFileSync } from 'node:child_process';
+import { spawnCommandSync } from '../../../tools/repo/node-command.ts';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -65,7 +65,12 @@ function sha256(file: string): string {
 }
 
 function tarballFiles(tarball: string): string[] {
-  const listing = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' });
+  // Cross-platform subprocesses: on Windows npm/tar are .cmd/.exe shims that a
+  // raw CreateProcess spawn cannot always resolve, so both go through the
+  // repo's win32-aware helper (the Windows ABI gate failed with
+  // `spawnSync npm ENOENT` from the raw spawns this replaces).
+  const tar = spawnCommandSync('tar', { args: ['-tzf', tarball], stdin: 'null' });
+  const listing = new TextDecoder().decode(tar.stdout);
   return listing
     .split('\n')
     .filter((line) => line.length > 0)
@@ -91,10 +96,20 @@ export function buildFixturePackage(outputDir: string): StagedFixturePackage {
         `expected ${PACKAGE_NAME}@${PACKAGE_VERSION}`,
     );
   }
-  execFileSync('npm', ['pack', '--pack-destination', outputDir], {
+  const npmPack = spawnCommandSync('npm', {
+    args: ['pack', '--pack-destination', outputDir],
     cwd: packageRoot,
-    stdio: 'pipe',
+    stdin: 'null',
+    timeoutMs: 5 * 60_000,
   });
+  if (!npmPack.success) {
+    const decoder = new TextDecoder();
+    throw new Error(
+      `npm pack failed (${npmPack.code}):
+${decoder.decode(npmPack.stdout)}
+${decoder.decode(npmPack.stderr)}`,
+    );
+  }
   const tarball = join(
     outputDir,
     `${PACKAGE_NAME.replace('@', '').replace('/', '-')}-${PACKAGE_VERSION}.tgz`,
