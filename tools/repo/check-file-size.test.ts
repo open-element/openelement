@@ -385,11 +385,11 @@ describe('consumer form: the real tree', () => {
     // split removes entries; nothing may add one back.
     expect(ledger.inventory.files.length).toBeLessThanOrEqual(95);
     expect(ledger.adoptionBand.files.length).toBeLessThanOrEqual(34);
-    expect(ledger.adoptionCommit).toBe('c8c28d6c873c5f60d48b489a86a084bd91d7f8d8');
+    expect(ledger.adoptionCommit).toBe('fb9f4a7b60e2c29249dc9fe15176c2c0d237cf37');
     expect(ledger.inventoryLine).toBe(800);
-    // The clean-checkout measurement recorded at the adoption commit; it is
-    // provenance, not a live invariant (the tree grows as files are added).
-    expect(ledger.scannedFiles).toBe(1427);
+    // The classified-file census of a clean checkout at the adoption commit; it
+    // is provenance, not a live invariant (the tree grows as files are added).
+    expect(ledger.scannedFiles).toBe(1430);
   });
 
   test('the baseline file is valid JSON shipped from the working tree', async () => {

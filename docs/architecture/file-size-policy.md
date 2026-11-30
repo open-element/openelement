@@ -62,9 +62,15 @@ The two group definitions are structural claims, not free-form notes: the
 checker enforces them (`inventory` entries at or above the inventory line and
 code-only; `adoptionBand` entries strictly above their category ceiling). The
 adoption commit and `scannedFiles` are recorded provenance, not live
-invariants — reproduce the count by checking out `adoptionCommit` cleanly and
-running the checker there; the current tree is never compared against it (the
-tree grows as files are added).
+invariants — the count is the **classified-file census of a clean checkout** of
+`adoptionCommit` (`git ls-files --cached --others --exclude-standard` through
+this policy's classifier, minus the declared generated prefixes; the checker
+post-dates the adoption commit, so it cannot literally be run there), and the
+current tree is never compared against the count (the tree grows as files are
+added). The snapshot has been re-anchored twice onto the integration tip the
+lane lands on (ADR-0189 amendments: `c8c28d6c8`, then `fb9f4a7b6`); a re-anchor
+re-measures every entry on a clean checkout of the new tip and is the only
+documented exception to the shrink-only rule below.
 
 The ledger is a ratchet, not an allowlist. The rules are:
 
@@ -159,6 +165,7 @@ stdout stays one line, per the constitution's output discipline.
   and the policy stays; only a later ADR can amend the ceilings, the covered
   roots or the ledger protocol.
 - It does not compare the live tree with the adoption scan count. `scannedFiles`
-  is the clean-checkout measurement at `adoptionCommit`, reproducible there; the
-  tree is expected to grow, so only the ledger entries, never the adoption
-  count, are enforced against today's scan.
+  is the classified-file census of a clean checkout at `adoptionCommit`
+  (the same discovery the checker uses), reproducible there; the tree is
+  expected to grow, so only the ledger entries, never the adoption count, are
+  enforced against today's scan.

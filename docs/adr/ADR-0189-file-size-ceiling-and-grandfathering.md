@@ -13,8 +13,9 @@
 base `7ce12d058`, 95 handwritten **code** files were at or above a uniform
 800-line inspection line in a code-only census (generated artifacts excluded;
 documentation pages were not measured by that census). The adoption snapshot was
-later re-anchored to the integration tip `c8c28d6c8` after the lane rebased onto
-it — see D-4 and the amendment. The inventory is led by
+re-anchored onto the integration tip the lane lands on — first to `c8c28d6c8`
+(R12 amendment) and then to `fb9f4a7b6` (R14 amendment) — see D-4 and the
+amendments. The inventory is led by
 `tests/fixtures/web-component-interop/qualify.ts` (2455 lines),
 `packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/claim-emission.ts`
 (2339), `generated-element/site.ts` (2266) and
@@ -94,9 +95,12 @@ entries, entry categories, that every recorded file still exists in the scan,
 that every `inventory` entry is at or above the inventory line and is not a
 documentation page, and that every `adoptionBand` entry is strictly above its
 category ceiling. The adoption commit and scan count are recorded provenance,
-not live invariants: reproduce the count by checking out `adoptionCommit`
-cleanly and running the checker there (the live tree grows, so it is never
-compared to the recorded count).
+not live invariants: the count is the classified-file census of a clean
+checkout of `adoptionCommit` (`git ls-files --cached --others
+--exclude-standard` through the policy's path classifier, minus the declared
+generated prefixes — the checker itself post-dates the adoption commit, so it
+cannot literally be run there), and the live tree is never compared to it
+because the tree grows.
 
 **D-5. Generated artifacts are exempt by declaration only.** The baseline's
 `generated` entries are repository-relative path prefixes, each with a reason;
@@ -159,9 +163,11 @@ shrink.
 measured documentation pages: three docs pages at/above 800 lines (1434, 1210,
 1067) are legitimately in the band, which is "above the category ceiling at
 adoption and outside the inventory snapshot". The original draft also recorded
-1429 scanned files; the reproducible clean-checkout count is 1426 at
-`7ce12d058` and 1427 at `c8c28d6c8` (the 1429 figure included three transient
-untracked-but-non-ignored files present in the adopting worktree). The baseline
+1429 scanned files; the classified-file census of a clean checkout is 1425 at
+`7ce12d058` and 1427 at `c8c28d6c8` (the 1429 figure was a worktree measurement
+that included three transient untracked-but-non-ignored files; an earlier 1426
+figure was a replay count that came from copying the checker modules into the
+clean tree, not the census). The baseline
 now records `scannedFiles`, and the policy document and the checker enforce the
 group definitions structurally, so the provenance that used to be prose is
 machine-checked; the commit and count are documented as recorded provenance
@@ -174,3 +180,42 @@ exemptions are declarations for force-tracked artifacts that the current scan
 surface does not yet reach; a tracked-but-vanished file fails closed as a raw
 read error rather than a named violation; and "delete the entry in the same
 commit" is review-enforced through `--report`, not mechanically enforced.
+
+## Amendment — 2026-12-01 (R14 landing: re-anchored to the integration tip)
+
+**Re-anchored to `fb9f4a7b6`.** The lane was rebased onto the current integration
+tip `fb9f4a7b6` (the I6 component-packages base plus #1827, the fixtures
+reducibility S0/S1/S2 phase and the Windows ABI-fixture fixes) and the adoption
+snapshot is re-anchored to it. The classified-file census of a clean checkout of
+that commit is **1430** files (525 source / 825 test / 80 docs) — the new
+`scannedFiles`. Five recorded entries had drifted with the integration history
+and are re-measured on that clean checkout:
+`tests/fixtures/abi-package/run-consumer.ts` 2182→**2205** and
+`packages/router/src/vite/internal/ssg/entry-descriptor.ts` 937→**980**
+(integration growth that predates this lane), and
+`tests/fixtures/router-request-time/e2e/kr2-diagnostic.spec.ts` 1649→**1210**,
+`tests/fixtures/abi-package/run-stock-consumer.ts` 1119→**1098**,
+`tests/fixtures/router-request-time/e2e/live.spec.ts` 1056→**913** (the
+fixtures-reducibility trims). Each is recorded at its measured size at
+`fb9f4a7b6`; no other entry changed.
+
+**The re-anchor is the documented provenance exception, not a relaxation.** The
+ledger lands on an integration history whose files it never measured, so the
+snapshot is re-anchored to the tip it lands on: every recorded ceiling is again
+*exactly* its file's size at the recorded `adoptionCommit`, the recorded path
+set is still the lead's census (93 inventory + 34 adoption band), and the ledger
+still may only shrink from here. No file this lane touched had its ceiling
+raised — the two increases are upstream drift in files the lane never edited,
+recorded at their pre-existing measured size, and `live.spec.ts` is now at/below
+the 1000-line test ceiling so its entry joins the 19 already-reclaimable
+inventory test entries as report-only (20 total). The adoption band is unchanged
+(34 entries, all still above their category ceilings). The two files this lane
+splits are still giants at `fb9f4a7b6` (`mount-emission.ts` 1716,
+`island-scanner.ts` 2075 — 2 of the 109 files above a category ceiling there);
+their entries stay absent because the split commits precede this re-anchor, and
+on the lane tree they are 347 and 424 lines, under the 600-line source ceiling.
+
+**Census convention corrected (R14 LOW).** D-4 and the policy document now state
+the measurement as the classified-file census of a clean checkout, not "run the
+checker at the adoption commit" (the checker does not exist there): **1425** at
+`7ce12d058`, **1427** at `c8c28d6c8`, **1430** at `fb9f4a7b6`.

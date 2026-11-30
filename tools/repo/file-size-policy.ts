@@ -24,9 +24,12 @@
  * (`validateGroupProvenance`): inventory entries are at or above the inventory
  * line and code-only; band entries are strictly above their category ceiling.
  * The adoption commit and the clean-checkout scan count are recorded
- * provenance, not live invariants — reproduce the count by checking out
- * `adoptionCommit` cleanly and running the checker there (the tree grows as
- * files are added, so the live scan is never compared to it).
+ * provenance, not live invariants — the count is the classified-file census of
+ * a clean checkout of `adoptionCommit` (`git ls-files --cached --others
+ * --exclude-standard` through this module's classifier, minus the generated
+ * prefixes; the checker post-dates the adoption commit, so it cannot literally
+ * be run there), and the tree grows as files are added, so the live scan is
+ * never compared to it.
  *
  * Fail closed: an unreadable or malformed baseline refuses the scan.
  */
@@ -78,15 +81,17 @@ export interface GeneratedExemption {
 export interface FileSizeBaseline {
   version: number;
   policy: string;
-  /** The integration commit the snapshot was taken from (provenance only). */
+  /** The integration commit the snapshot is (re-)anchored to (provenance only). */
   adoptionCommit: string;
   /** The lead inventory's uniform inspection line (provenance only). */
   inventoryLine: number;
   /**
-   * Files the checker scanned on a CLEAN checkout of `adoptionCommit`.
-   * Recorded provenance only: it is not compared to the live scan because the
-   * tree grows. Reproduce it by checking out the adoption commit cleanly and
-   * running the checker there.
+   * Files the checker scans on a clean checkout of `adoptionCommit`: the
+   * classified-file census (`git ls-files --cached --others
+   * --exclude-standard` through the policy classifier, minus the generated
+   * prefixes). Recorded provenance only: it is not compared to the live scan
+   * because the tree grows, and the checker does not exist at the early
+   * adoption commits, so the census is the reproducible measurement.
    */
   scannedFiles: number;
   /** Why the ledger exists and how it may change. */
