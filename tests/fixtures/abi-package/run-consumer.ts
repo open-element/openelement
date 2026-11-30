@@ -33,6 +33,7 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnCommandSync } from '../../../tools/repo/node-command.ts';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
@@ -373,15 +374,21 @@ function writeApp(appRoot: string, fixture: StagedFixturePackage): ConsumerApp {
 
 function installApp(appRoot: string): void {
   const started = Date.now();
-  const install = spawnSync(
-    'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1'],
-    { cwd: appRoot, encoding: 'utf8', timeout: 5 * 60_000 },
-  );
-  if (install.status !== 0) {
+  // Cross-platform npm: on Windows npm is a .cmd shim that CreateProcess cannot
+  // execute, so this goes through the repo's win32-aware subprocess helper
+  // instead of a raw spawnSync (the Windows ABI gate failed on `spawnSync npm
+  // ENOENT`; run 46499978569).
+  const install = spawnCommandSync('npm', {
+    args: ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1'],
+    cwd: appRoot,
+    timeoutMs: 5 * 60_000,
+    stdin: 'null',
+  });
+  if (!install.success) {
+    const decoder = new TextDecoder();
     fail(
       'fresh app: install',
-      `npm install failed (${install.status})\n${install.stdout}\n${install.stderr}`,
+      `npm install failed (${install.code})\n${decoder.decode(install.stdout)}\n${decoder.decode(install.stderr)}`,
     );
   }
   record('fresh app: tarball install', `npm install exit 0 in ${Date.now() - started} ms`);

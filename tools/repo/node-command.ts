@@ -60,6 +60,13 @@ export interface CommandOptions {
   env?: Record<string, string | undefined>;
   /** Abort kills the child (SIGTERM); the wait resolves, it does not reject. */
   signal?: AbortSignal;
+  /**
+   * Kill the child (SIGTERM) after this many milliseconds. The wait resolves
+   * with the SIGTERM status exactly like an abort; spawn failures still reject
+   * (async) or throw (sync). Useful for harness subprocesses whose callers
+   * cannot carry a signal (sync spawn sites).
+   */
+  timeoutMs?: number;
   stdin?: 'inherit' | 'null';
   stdout?: CommandStdio;
   stderr?: CommandStdio;
@@ -233,6 +240,19 @@ function spawnPlanFor(
   return planWin32Spawn(command, args, process.platform, mergedEnv(env) ?? process.env, isFile);
 }
 
+/** Combine a caller signal with an optional timeout into one abort signal. */
+function timeoutSignal(
+  timeoutMs: number | undefined,
+  signal: AbortSignal | undefined,
+): { signal: AbortSignal | undefined; clear: () => void } {
+  if (timeoutMs === undefined) return { signal, clear: () => {} };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const combined =
+    signal === undefined ? controller.signal : AbortSignal.any([signal, controller.signal]);
+  return { signal: combined, clear: () => clearTimeout(timer) };
+}
+
 export async function spawnCommand(
   command: string,
   options: CommandOptions = {},
@@ -242,15 +262,17 @@ export async function spawnCommand(
     cwd,
     env,
     signal,
+    timeoutMs,
     stdin = 'inherit',
     stdout = 'piped',
     stderr = 'piped',
   } = options;
+  const { signal: effectiveSignal, clear } = timeoutSignal(timeoutMs, signal);
   const plan = spawnPlanFor(command, args, env);
   const child = spawn(plan?.file ?? command, plan?.args ?? args, {
     cwd,
     env: mergedEnv(env),
-    signal,
+    signal: effectiveSignal,
     stdio: [NODE_STDIO[stdin], NODE_STDIO[stdout], NODE_STDIO[stderr]],
     ...(plan?.verbatim ? { windowsVerbatimArguments: true } : {}),
   });
@@ -267,13 +289,14 @@ export async function spawnCommand(
         // SIGTERM 'close' (observed in both orders); the wait below must resolve
         // with the SIGTERM status, so the abort path never rejects. A genuine
         // spawn failure (ENOENT/EACCES) rejects.
-        if (!signal?.aborted) reject(error);
+        if (!effectiveSignal?.aborted) reject(error);
       });
       child.on('close', (code, sig) => {
         resolve({ code, signal: sig });
       });
     },
   );
+  clear();
   const result = exitStatus(status.code, status.signal);
   return {
     ...result,
@@ -289,6 +312,7 @@ export function spawnCommandSync(command: string, options: CommandOptions = {}):
     cwd,
     env,
     signal,
+    timeoutMs,
     stdin = 'inherit',
     stdout = 'piped',
     stderr = 'piped',
@@ -298,11 +322,22 @@ export function spawnCommandSync(command: string, options: CommandOptions = {}):
     cwd,
     env: mergedEnv(env),
     signal,
+    ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
     stdio: [NODE_STDIO[stdin], NODE_STDIO[stdout], NODE_STDIO[stderr]],
     ...(plan?.verbatim ? { windowsVerbatimArguments: true } : {}),
   });
-  // A spawn failure (ENOENT/EACCES) throws with the underlying node error.
-  if (result.error) throw result.error;
+  // A spawn failure (ENOENT/EACCES) throws with the underlying node error; a
+  // timeout is a termination, not a spawn failure, and resolves like an abort.
+  if (result.error) {
+    if ((result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
+      return {
+        ...exitStatus(null, 'SIGTERM'),
+        stdout: stdout === 'piped' ? (result.stdout ?? new Uint8Array(0)) : new Uint8Array(0),
+        stderr: stderr === 'piped' ? (result.stderr ?? new Uint8Array(0)) : new Uint8Array(0),
+      };
+    }
+    throw result.error;
+  }
   const status = exitStatus(result.status, result.signal);
   return {
     ...status,

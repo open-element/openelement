@@ -231,3 +231,31 @@ test('planWin32Spawn resolves against a real filesystem probe (production probe 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('spawnCommand timeoutMs kills the child and resolves with the SIGTERM status', async () => {
+  const { spawnCommand } = await import('./node-command.ts');
+  const started = Date.now();
+  const result = await spawnCommand(process.execPath, {
+    args: ['-e', 'setTimeout(() => {}, 60_000)'],
+    timeoutMs: 150,
+    stdin: 'null',
+  });
+  expect(result.success).toBe(false);
+  expect(result.signal).toBe('SIGTERM');
+  expect(result.code).toBe(143);
+  expect(Date.now() - started).toBeLessThan(5_000);
+});
+
+test('spawnCommandSync timeoutMs returns the killed status instead of throwing', async () => {
+  const { spawnCommandSync } = await import('./node-command.ts');
+  const started = Date.now();
+  const result = spawnCommandSync(process.execPath, {
+    args: ['-e', 'setTimeout(() => {}, 60_000)'],
+    timeoutMs: 150,
+    stdin: 'null',
+  });
+  expect(result.success).toBe(false);
+  expect(result.signal).toBe('SIGTERM');
+  expect(result.code).toBe(143);
+  expect(Date.now() - started).toBeLessThan(5_000);
+});
