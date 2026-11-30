@@ -2,7 +2,7 @@
  * Navigation API driver: `window.navigation` is the platform's own navigation
  * surface and the only driver — A18-03 pilot P1 retired the History-API
  * fallback, so the browser floor is "engines with the Navigation API"
- * (ADR-0187; the qualified Chromium/Firefox/WebKit builds all ship it).
+ * (ADR-0188; the qualified Chromium/Firefox/WebKit builds all ship it).
  * Programmatic commits ride navigation.navigate(); browser-driven navigations
  * arrive as navigate events the router can intercept.
  *
@@ -11,6 +11,15 @@
  * fragment navigation is an interceptable navigate event with `hashChange:
  * true` in all three qualified engines). The driver still writes the address
  * bar through the platform for both modes.
+ *
+ * Hash-mode classification is scoped to the current document: a route travels
+ * in the fragment of THIS document, so a destination on another document
+ * (pathname or search differs) is a real document navigation even when its
+ * fragment is route-shaped (`/other`, `/other#/a`) and stays browser-owned.
+ * Without that destination-document identity check the empty fragment of
+ * `/other` would read as the root route and `/other#/a` as route `/a`, and the
+ * router would commit a cross-document link as a same-document route change
+ * (Round 7 finding F-1; ADR-0188 D-3).
  */
 import type { NavigationAdapter, NavigationCommitOptions } from './adapter.ts';
 
@@ -23,6 +32,19 @@ function toBrowserUrl(mode: 'history' | 'hash', path: string): string {
 /** Has this destination's fragment the shape of a router path (`#/…`) or the empty root? */
 function isHashRouteFragment(hash: string): boolean {
   return hash === '' || hash.startsWith('#/');
+}
+
+/**
+ * Is `destination` the live document? Only the fragment may differ: pathname
+ * and search identify the document (same rule the router's history-mode
+ * fragment-only rule uses).
+ */
+function isCurrentDocument(destination: URL): boolean {
+  return (
+    destination.origin === location.origin &&
+    destination.pathname === location.pathname &&
+    destination.search === location.search
+  );
 }
 
 export function createNavigationApiAdapter(mode: 'history' | 'hash'): NavigationAdapter {
@@ -65,6 +87,10 @@ export function createNavigationApiAdapter(mode: 'history' | 'hash'): Navigation
 
     isRouteNavigation(destination: URL): boolean {
       if (mode !== 'hash') return true;
+      // Destination-document identity comes first: hash routes are addresses
+      // in THIS document, so a link to another document is a real navigation
+      // even when its fragment looks like a route path (F-1, ADR-0188 D-3).
+      if (!isCurrentDocument(destination)) return false;
       return isHashRouteFragment(destination.hash);
     },
 

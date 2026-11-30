@@ -1015,6 +1015,84 @@ test('hash mode runs the guard and restores the previous hash entry when blocked
   }
 });
 
+test('hash mode: a same-origin link to another document is a real navigation, not a route commit', async () => {
+  // Round 7 finding F-1: hash-mode classification requires destination-
+  // document identity (pathname+search), so `/other` and `/other#/a` are
+  // real document navigations. The current document's router must not
+  // intercept them, run a guard or fire onChange: the destination document
+  // owns its own route.
+  for (const destination of ['/other', '/other#/a']) {
+    const browser = installFakeBrowser('#/public');
+    const events: string[] = [];
+    const router = createRouter({
+      mode: 'hash',
+      routes: [
+        { path: '/public', tagName: 'public-page' },
+        {
+          path: '/a',
+          tagName: 'a-page',
+          guard: () => {
+            events.push('guard');
+            return Promise.resolve(true);
+          },
+        },
+      ],
+      onChange: () => {
+        events.push('change');
+      },
+    });
+    try {
+      const event = browser.jumpTo(destination);
+      await flushBrowserNavigation();
+      expect(event.intercepted, destination).toEqual(false);
+      expect(events, destination).toEqual([]);
+      expect(router.currentPath, destination).toEqual('/public');
+      // The cross-document navigation landed in the browser: the fake commits
+      // the destination entry exactly as a real document load would.
+      expect(browser.path(), destination).toEqual('/other');
+    } finally {
+      router.dispose();
+      browser.restore();
+    }
+  }
+});
+
+test('hash mode: a same-document fragment route is still intercepted', async () => {
+  // Contrast row for F-1: the destination-document check must not weaken
+  // same-document route commits — a fragment-carried route in THIS document
+  // is intercepted and runs its guard.
+  const browser = installFakeBrowser('#/public');
+  const events: string[] = [];
+  const router = createRouter({
+    mode: 'hash',
+    routes: [
+      { path: '/public', tagName: 'public-page' },
+      {
+        path: '/a',
+        tagName: 'a-page',
+        guard: () => {
+          events.push('guard');
+          return Promise.resolve(true);
+        },
+      },
+    ],
+    onChange: () => {
+      events.push('change');
+    },
+  });
+  try {
+    const event = browser.jumpTo('#/a');
+    await flushBrowserNavigation();
+    expect(event.intercepted).toEqual(true);
+    expect(events).toEqual(['guard', 'change']);
+    expect(router.currentPath).toEqual('/a');
+    expect(browser.path()).toEqual('/a');
+  } finally {
+    router.dispose();
+    browser.restore();
+  }
+});
+
 test('programmatic navigations are latest-wins: a slow stale guard cannot roll back a newer navigation (#1023)', async () => {
   const browser = installFakeBrowser('/start');
   let releaseGuard!: () => void;

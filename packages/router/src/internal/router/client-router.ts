@@ -8,7 +8,7 @@
  * and the other route consumers share one semantic owner. The address-bar
  * transport is the Navigation-API driver (navigation/adapter.ts): this file
  * never calls history.pushState/popstate plumbing directly, and the browser
- * floor is "engines with the Navigation API" (ADR-0187).
+ * floor is "engines with the Navigation API" (ADR-0188).
  */
 import { createNavigationAdapter, type NavigationAdapter } from '../../navigation/adapter.ts';
 import { NavigationState, type NavigationTicket } from './navigation-state.ts';
@@ -430,10 +430,14 @@ export function createRouter(options: RouterOptions): RouterInstance {
         )
           return;
       } else if (!adapter.isRouteNavigation(target)) {
-        // Hash mode carries the route in the fragment: `#/…` (or an empty
-        // fragment = the root route) is a router path, any other fragment is
-        // an in-page anchor. Leave it to the browser: native scroll, no
-        // guard, no rematch, no onChange.
+        // Hash mode carries the route in the fragment of THIS document: a
+        // same-document destination whose fragment is `#/…` (or empty = the
+        // root route) is a router path, any other fragment is an in-page
+        // anchor, and a destination on another document (`/other`,
+        // `/other#/a`) is a real document navigation even when its fragment
+        // is route-shaped (F-1, ADR-0188 D-3). Everything the driver does not
+        // classify as a route stays with the browser: native scroll/document
+        // load, no guard, no rematch, no onChange.
         return;
       }
     }

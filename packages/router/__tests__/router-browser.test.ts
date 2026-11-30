@@ -321,6 +321,102 @@ test('hash mode: fragment-carried route commits on the Navigation API, non-route
   }
 }, 300_000);
 
+test('hash mode: same-origin links to another document stay real document navigations (three browsers)', async function fn() {
+  const root = new URL('../../../', import.meta.url).pathname.replace(/\/$/, '');
+  // Round 7 finding F-1: hash-mode interception requires destination-document
+  // identity (pathname+search). `/other` and `/other#/a` are different
+  // documents, so base performed a real navigation; the router must not
+  // intercept them, run a guard or fire onChange even though their fragments
+  // are route-shaped (empty = root, `#/a` = route `/a`). The guard/onChange
+  // markers below would survive the cross-document load in sessionStorage if
+  // either ran, and the document request count pins the real navigation.
+  const source = `import {createRouter} from '/@fs/${root}/packages/router/src/internal/router/client-router.ts';
+      window.router = createRouter({mode:'hash', routes:[
+        {path:'/',tagName:'home-page'},
+        {path:'/a',tagName:'a-page',guard:async()=>{sessionStorage.setItem('guard','/a');return true;}}
+      ],onChange:()=>sessionStorage.setItem('change','1')});`;
+  let documentRequests = 0;
+  const server = await createServer({
+    root,
+    configFile: false,
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0 },
+    plugins: [
+      {
+        name: 'hash-cross-document-proof',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if (req.url === '/proof.js') {
+              res.setHeader('content-type', 'text/javascript');
+              res.end(source);
+              return;
+            }
+            if (req.headers.accept?.includes('text/html')) {
+              documentRequests++;
+              res.setHeader('content-type', 'text/html');
+              if (req.url?.startsWith('/other')) {
+                res.end('<body>other document</body>');
+                return;
+              }
+              res.end(
+                '<script type="module" src="/proof.js"></script>' +
+                  '<a href="/other" id="document-link">other</a>' +
+                  '<a href="/other#/a" id="route-shaped-link">other route</a>',
+              );
+              return;
+            }
+            next();
+          });
+        },
+      },
+    ],
+  });
+  await server.listen();
+  try {
+    const address = server.httpServer!.address() as { port: number };
+    for (const type of [chromium, firefox, webkit]) {
+      const browser = await type.launch({ headless: true });
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(10_000);
+        const cases = [
+          { link: '#document-link', pathname: '/other', hash: '' },
+          { link: '#route-shaped-link', pathname: '/other', hash: '#/a' },
+        ] as const;
+        for (const { link, pathname, hash } of cases) {
+          await page.goto(`http://127.0.0.1:${address.port}/`);
+          await page.waitForFunction('window.router');
+          const before = documentRequests;
+          await Promise.all([
+            page.waitForURL((url) => url.pathname === pathname && url.hash === hash),
+            page.click(link),
+          ]);
+          await page.waitForLoadState('domcontentloaded');
+          const label = `${type.name()} ${pathname}${hash}`;
+          expect(await page.evaluate('location.pathname'), label).toEqual(pathname);
+          expect(await page.evaluate('typeof window.router'), label).toEqual('undefined');
+          expect(await page.evaluate('document.body.textContent'), label).toContain(
+            'other document',
+          );
+          // One real document load for this click — not a same-document commit.
+          expect(documentRequests, label).toEqual(before + 1);
+          // No router commit path ran before the document load.
+          expect(await page.evaluate('sessionStorage.getItem("guard")'), label).toEqual(null);
+          expect(await page.evaluate('sessionStorage.getItem("change")'), label).toEqual(null);
+        }
+        console.log(
+          `${type.name()} ${browser.version()}: cross-document links are real navigations PASS`,
+        );
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await server.close();
+  }
+}, 300_000);
+
 test('View Transitions: settle-then-click flows on every engine (regression pin)', async function fn() {
   const root = new URL('../../../', import.meta.url).pathname.replace(/\/$/, '');
   const source = `import {createRouter} from '/@fs/${root}/packages/router/src/internal/router/client-router.ts';

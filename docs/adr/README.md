@@ -51,7 +51,7 @@ annotation.
 - [ADR-0185-cross-module-function-component-recipes.md](./ADR-0185-cross-module-function-component-recipes.md)
 - [ADR-0186-component-abi-metadata-and-version-range.md](./ADR-0186-component-abi-metadata-and-version-range.md)
 - [ADR-0187-component-package-producer-entry.md](./ADR-0187-component-package-producer-entry.md)
-- [ADR-0187-navigation-api-browser-floor.md](./ADR-0187-navigation-api-browser-floor.md)
+- [ADR-0188-navigation-api-browser-floor.md](./ADR-0188-navigation-api-browser-floor.md)
 
 ## Decisions in Git history
 

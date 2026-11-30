@@ -4,7 +4,7 @@
  * The adapter is the address-bar transport seam between client-router and
  * the platform. A18-03 pilot P1 retired the History-API fallback driver:
  * `window.navigation` is the only transport, and the browser floor is
- * "engines with the Navigation API" (ADR-0187). These tests pin the two
+ * "engines with the Navigation API" (ADR-0188). These tests pin the two
  * contracts the router depends on — commit semantics (the driver awaits the
  * platform's `finished` promise) and the event class that announces
  * browser-driven navigations — plus the hash-mode address translation that
@@ -116,7 +116,7 @@ describe('createNavigationAdapter', () => {
         expect(typeof adapter.isRouteNavigation).toEqual('function');
         expect(typeof adapter.onNavigate).toEqual('function');
         // P1 retired the driver union: there is no `kind` discriminator left
-        // for the router to branch on (ADR-0187).
+        // for the router to branch on (ADR-0188).
         expect('kind' in adapter).toEqual(false);
       }
     } finally {
@@ -137,7 +137,7 @@ describe('createNavigationAdapter', () => {
     try {
       const adapter: NavigationAdapter = createNavigationAdapter('history');
       // The floor is the platform, not a shim: the old driver degraded to the
-      // History API here, which A18-03 P1 deleted (ADR-0187).
+      // History API here, which A18-03 P1 deleted (ADR-0188).
       await expect(adapter.navigate('/a', { replace: false })).rejects.toThrow();
     } finally {
       restoreOriginals(original);
@@ -309,17 +309,37 @@ describe('navigation-api driver', () => {
     }
   });
 
-  test('isRouteNavigation: history always routes; hash routes only fragment paths', () => {
+  test('isRouteNavigation: history always routes; hash routes only same-document fragment paths', () => {
     const original = grabOriginals();
+    installFakeLocation({
+      protocol: 'https:',
+      href: 'https://router.test/',
+      origin: 'https://router.test',
+      pathname: '/',
+      search: '',
+      hash: '',
+    });
     try {
       const history = createNavigationApiAdapter('history');
       expect(history.isRouteNavigation(new URL('https://router.test/a#section'))).toEqual(true);
+      expect(history.isRouteNavigation(new URL('https://router.test/other#/a'))).toEqual(true);
       const hash = createNavigationApiAdapter('hash');
+      // Same document: the fragment carries the route (`#/…`) or addresses
+      // the root route when empty.
       expect(hash.isRouteNavigation(new URL('https://router.test/#/spa/a'))).toEqual(true);
       expect(hash.isRouteNavigation(new URL('https://router.test/'))).toEqual(true);
       // A non-route fragment is an in-page anchor: it stays browser-owned and
       // never becomes a rematch, guard run or onChange.
       expect(hash.isRouteNavigation(new URL('https://router.test/#section'))).toEqual(false);
+      // Destination-document identity (F-1): pathname+search identify the
+      // document, so a same-origin link to another document is a real
+      // navigation even when its fragment is route-shaped or empty. Without
+      // this check `/other` read as the root route and `/other#/a` as `/a`,
+      // and the router committed a cross-document link same-document.
+      expect(hash.isRouteNavigation(new URL('https://router.test/other'))).toEqual(false);
+      expect(hash.isRouteNavigation(new URL('https://router.test/other#/spa/a'))).toEqual(false);
+      expect(hash.isRouteNavigation(new URL('https://router.test/?q=1#/spa/a'))).toEqual(false);
+      expect(hash.isRouteNavigation(new URL('https://elsewhere.test/#/spa/a'))).toEqual(false);
     } finally {
       restoreOriginals(original);
     }

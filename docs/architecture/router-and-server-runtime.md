@@ -45,8 +45,12 @@ The client router's address-bar transport is the platform's Navigation API
 the document path (pathname + search); hash mode addresses the URL fragment,
 mapping router paths to `navigation.navigate('#…')` and back. A
 fragment-carried route commit is an interceptable same-document navigation;
-a non-route fragment (an in-page `#anchor`) stays browser-owned, so its native
-scroll runs without a guard, rematch or `onChange`. Route matching, guards and
+hash-mode classification requires destination-document identity (pathname and
+search equal the live document's), so a same-origin link to another document
+(`/other`, `/other#/a`) performs a real document navigation even when its
+fragment is route-shaped. A non-route fragment (an in-page `#anchor`) stays
+browser-owned, so its native scroll runs without a guard, rematch or `onChange`.
+Route matching, guards and
 the navigation state machine (latest-wins tickets, browser-landing dedup, the
 guard-veto restore) remain framework-owned; the driver only moves the address
 bar and announces browser-driven navigations.
@@ -58,4 +62,4 @@ ADR-0154 already takes for `URLPattern`. An engine without the API fails at
 router creation instead of degrading to a second transport; there is no polyfill.
 The ruling, the measured engine surface and the pins (three-engine history and
 hash rows, unchanged public API and payload) are recorded in
-[ADR-0187](../adr/ADR-0187-navigation-api-browser-floor.md).
+[ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md).

@@ -1,4 +1,4 @@
-# ADR-0187: Navigation-API-only client-router transport and the browser floor
+# ADR-0188: Navigation-API-only client-router transport and the browser floor
 
 - Status: **ACCEPTED** (2026-11-30; A18-03 pilot P1. Owner ruling: the support
   floor for runtime fallbacks is "engines with the Navigation API"; this record is
@@ -18,7 +18,9 @@
   writes down that executed condition and the browser floor it implies;
   [ADR-0154](./ADR-0154-alpha-baseline-removals.md)'s native-`URLPattern`-only
   stance is cited as the precedent, not amended.
-- Number: 0187.
+- Number: 0188. Renumbered from 0187 during the Round 7 landing rebase
+  (landing bookkeeping only, decision unchanged): A18-04's component-package
+  producer-entry record already claims 0187 on the integration branch.
 - Related: [ADR-0154](./ADR-0154-alpha-baseline-removals.md) §1 and its
   2026-10-13 addendum (supported target: Node.js 24 plus the current
   Chromium/Firefox/WebKit engines; native `URLPattern` only);
@@ -99,6 +101,19 @@ runs with no guard, no rematch and no `onChange`. History mode keeps its existin
 fragment-only rule unchanged: a destination that only differs from the live URL
 in the fragment stays browser-owned (native scroll).
 
+**D-3 consequence: destination-document identity (Round 7 finding F-1).**
+Hash-mode route classification is scoped to the current document, matching the
+history-mode same-document rule: only a destination whose origin, pathname and
+search equal the live document's (so only the fragment differs) can be a route
+commit. A same-origin destination on another document — `/other` with its empty
+fragment, or `/other#/a` with a route-shaped fragment — is a real document
+navigation and stays browser-owned: no interception, no guard, no rematch, no
+`onChange`. Without this rule the empty fragment of `/other` read as the root
+route and `/other#/a` as route `/a`, and the router committed a cross-document
+link as a same-document route change where base performed a real navigation.
+The predicate lives in the driver (`NavigationAdapter.isRouteNavigation`) and is
+pinned by unit rows and by a three-engine browser row.
+
 **D-4. Guard-veto restore semantics are unchanged (#1036).** The router arms its
 one-shot restore marker with the absolute href the driver computes for the
 current path (`adapter.hrefFor`) and then performs the raw history rewrite
@@ -135,20 +150,24 @@ semantics onto the platform.
 
 ## Evidence
 
-All commands were run in the A18-03 P1 worktree created from
-`codex/alpha18-integration` at base `43ab2a58f` (`alpha18/platform`); the change
-commit carries this record.
+All commands were run in the A18-03 P1 worktree (`alpha18/platform`), rebased
+onto integration HEAD `11d11e369` after the Round 7 verification; the original
+P1 commit was cut from base `43ab2a58f`. The P1 commit carries this record and
+the Round 7 follow-up commit carries the D-3 consequence, the F-1 fix, its tests
+and the renumber to 0188.
 
 | Gate | Result |
 | --- | --- |
 | `pnpm check` | PASS 5/5 (fmt, lint, typecheck, markdown lint, public-docs machine-path check) |
-| `pnpm exec vitest run --project router` | PASS: 175 test files, 1897 tests |
-| three-engine browser suite — `packages/router/__tests__/router-browser.test.ts` (Playwright chromium/firefox/webkit: Chromium `147.0.7727.15`, Firefox `148.0.2`, WebKit `26.4`) | PASS 5/5: the four pre-existing rows unchanged (history Navigation API push/replace/traversal + stale guard; native POST/fragment/reload browser-owned; two View Transitions rows) plus the new hash-mode row |
+| `pnpm exec vitest run --project router` | PASS: 175 test files, 1900 tests on the rebased tree (the pre-rebase P1 run recorded 1897; the F-1 rows add the three new tests: two `client-router.test.ts` unit rows and the three-engine browser row) |
+| three-engine browser suite — `packages/router/__tests__/router-browser.test.ts` (Playwright chromium/firefox/webkit: Chromium `147.0.7727.15`, Firefox `148.0.2`, WebKit `26.4`) | PASS 6/6: the four pre-existing rows unchanged (history Navigation API push/replace/traversal + stale guard; native POST/fragment/reload browser-owned; two View Transitions rows), the new hash-mode row, and the new cross-document row |
 | new hash-mode row (D-2/D-3 pin) | PASS on all three engines: programmatic `#`-navigation commit, anchor-driven fragment-carried route commit with guard, back traversal commit — one HTML response for the whole document (no reload); a non-route fragment (`#section`) scrolls natively with `currentPath` unchanged and no guard/`onChange` |
+| new cross-document row (D-3 consequence / F-1 pin) | PASS on all three engines: from a hash-mode document, `<a href="/other">` and `<a href="/other#/a">` each perform a real document load (exactly one additional HTML response per click, the `/other` DOM is live, no router on the destination document) with no guard and no `onChange` (sessionStorage markers absent); the same document's fragment-carried route commits remain intercepted |
+| F-1 falsification | removing the destination-document check from `isRouteNavigation` turns the new `navigation-adapter.test.ts` row and the new three-engine cross-document row RED (chromium: the destination document is intercepted, `typeof window.router` is `object`); restoring it is GREEN |
 | `@openelement/tools-repo#interface:snapshot` | public interface snapshot matches (6 packages) — unchanged |
 | `@openelement/tools-repo#adr-index:check`, `#shims:check` (27 rows / 10 retired), `#docs-index:check` | PASS |
 | `@openelement/tools-repo#generate:all` | 10 generator tasks ok; no tracked generated artifact changed |
-| unit suites re-hosted on a fake `navigation` | `client-router.test.ts` (47 cases, including the 23 browser-driven navigation cases), `navigation-adapter.test.ts`, `navigation-state.test.ts`, `stream-navigation-state.test.ts` — PASS |
+| unit suites re-hosted on a fake `navigation` | `client-router.test.ts` (49 cases: the 47 re-hosted cases including the 23 browser-driven navigation cases, plus the two F-1 cross-document rows), `navigation-adapter.test.ts` (13 cases, including the F-1 destination-document rows), `navigation-state.test.ts`, `stream-navigation-state.test.ts` — PASS |
 
 `reference-payload:check` was not run: it requires the
 `tests/e2e/starter-smoke` packed-consumer scaffold (`starterSmokeAppDir` is
@@ -167,9 +186,10 @@ stays a release-lane gate.
   An engine without it fails at router creation instead of silently running a
   different transport.
 - Hash mode's transport moved onto the same driver. Its route semantics
-  (fragment-carried route) are preserved and pinned by the new three-engine row;
-  non-route fragments are now pinned as browser-owned (native scroll, no router
-  change/guard) — the documented reading of "the fragment carries the route".
+  (fragment-carried route) are preserved and pinned by the three-engine rows;
+  non-route fragments and destinations on another document are pinned as
+  browser-owned (native scroll / real document load, no router change/guard) —
+  the documented reading of "the fragment carries the route".
 - The P5 shim registry records the executed retirement (row 29) instead of
   keeping a conditional row for a shim whose own written condition is met.
 - A later engine-surface change (e.g. a Navigation API regression) now fails the
@@ -201,6 +221,11 @@ stays a release-lane gate.
 - It is not a site/app end-to-end qualification: the reference site and the
   fixtures do not use the client router's transport, so the three-engine evidence
   is the router browser suite plus the unit suites.
+- The destination-document rule (D-3 consequence) is sampled at two
+  cross-document shapes (`/other`, `/other#/a`) from one base document on the
+  three qualified engines; other cross-document forms (query-string change,
+  server redirects, `location.assign`-style navigations) follow the same
+  predicate but were not executed separately.
 - It does not touch the deferred A18-03 candidates (P2 form submit interception,
   P0 retired streaming-channel client remnant) or any other audited mechanism;
   their dispositions are unchanged by this record.

@@ -7,7 +7,7 @@ import { createNavigationApiAdapter } from './navigation-api.ts';
  * surface and the only driver (A18-03 pilot P1 — use the platform). There is
  * no History-API fallback: the effective browser floor is "engines with the
  * Navigation API", the same native-only stance ADR-0154 takes for URLPattern
- * (ADR-0187 records the floor and the probe evidence). The router keeps route
+ * (ADR-0188 records the floor and the probe evidence). The router keeps route
  * matching, guards and its navigation state machine; the driver owns only how
  * the address bar moves and which events announce browser-driven navigations.
  *
@@ -51,9 +51,12 @@ export interface NavigationAdapter {
    * Does a browser-driven navigate to `destination` belong to the router?
    * History mode always does (routing lives in pathname+search; the router's
    * own fragment rule filters fragment-only navigations). Hash mode does only
-   * when the fragment is a router path (`#/…`) or empty (the root route): any
-   * other fragment is an in-page anchor and stays browser-owned — native
-   * scroll, no guard, no rematch.
+   * for a destination in the current document — pathname+search identify the
+   * document, only the fragment may differ — whose fragment is a router path
+   * (`#/…`) or empty (the root route). Any other fragment is an in-page anchor
+   * and stays browser-owned (native scroll, no guard, no rematch), and a
+   * destination on another document is a real document navigation even when
+   * its fragment is route-shaped (`/other`, `/other#/a`).
    */
   isRouteNavigation(destination: URL): boolean;
   /** Subscribe to navigate events; returns the unsubscribe disposer. */
