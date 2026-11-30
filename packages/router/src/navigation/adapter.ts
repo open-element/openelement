@@ -1,15 +1,15 @@
 import { createNavigationApiAdapter } from './navigation-api.ts';
-import { createPushstateAdapter } from './pushstate-fallback.ts';
 
 /**
  * Browser navigation driver seam for the client router.
  *
- * One interface, two drivers (P1 — use the platform): the Navigation API
- * (navigation-api.ts, Chrome/Edge) when the platform offers it, and a
- * history/hash fallback (pushstate-fallback.ts) everywhere else. The router
- * keeps route matching, guards and its navigation state machine; a driver
- * owns only how the address bar moves and which events announce
- * browser-driven navigations.
+ * The Navigation API (`window.navigation`) is the platform's own navigation
+ * surface and the only driver (A18-03 pilot P1 — use the platform). There is
+ * no History-API fallback: the effective browser floor is "engines with the
+ * Navigation API", the same native-only stance ADR-0154 takes for URLPattern
+ * (ADR-0187 records the floor and the probe evidence). The router keeps route
+ * matching, guards and its navigation state machine; the driver owns only how
+ * the address bar moves and which events announce browser-driven navigations.
  *
  * Paths cross this seam in router space: hash-mode drivers translate to/from
  * the URL fragment themselves, so callers never see the `#` prefix.
@@ -23,9 +23,12 @@ export interface NavigationCommitOptions {
   info?: unknown;
 }
 
-/** Driver backed by the Navigation API (`window.navigation`). */
-export interface NavigationApiAdapter {
-  readonly kind: 'navigation-api';
+/**
+ * Driver backed by the Navigation API (`window.navigation`). One driver serves
+ * both router modes: history mode addresses the document path, hash mode the
+ * URL fragment.
+ */
+export interface NavigationAdapter {
   /** Commit a router-initiated navigation; resolves once it has landed. */
   navigate(path: string, options: NavigationCommitOptions): Promise<void>;
   /**
@@ -36,37 +39,28 @@ export interface NavigationApiAdapter {
   rewrite(path: string): void;
   /** The current address in router space (pathname+search; hash path for hash mode). */
   current(): string;
-  /** Subscribe to driver-surfaced navigations; returns the unsubscribe disposer. */
+  /** Router-space path of a browser URL destination (hash path for hash mode; '/' for an empty fragment). */
+  routePath(destination: URL): string;
+  /**
+   * Absolute browser href of a router-space path — the identity the
+   * guard-veto restore marker compares against the navigate event's already
+   * resolved destination URL.
+   */
+  hrefFor(path: string): string;
+  /**
+   * Does a browser-driven navigate to `destination` belong to the router?
+   * History mode always does (routing lives in pathname+search; the router's
+   * own fragment rule filters fragment-only navigations). Hash mode does only
+   * when the fragment is a router path (`#/…`) or empty (the root route): any
+   * other fragment is an in-page anchor and stays browser-owned — native
+   * scroll, no guard, no rematch.
+   */
+  isRouteNavigation(destination: URL): boolean;
+  /** Subscribe to navigate events; returns the unsubscribe disposer. */
   onNavigate(handler: (event: NavigateEvent) => void): () => void;
 }
 
-/** Driver backed by history.pushState/replaceState (+ popstate/hashchange). */
-export interface PushstateAdapter {
-  readonly kind: 'pushstate-fallback';
-  /**
-   * Commit a router-initiated navigation. Synchronous by contract: the
-   * router's ownership point runs immediately after the address-bar move,
-   * with no await window for a newer navigation to interleave.
-   */
-  navigate(path: string, options: NavigationCommitOptions): void;
-  /** Rewrite the live history entry in place; fires no event the driver surfaces. */
-  rewrite(path: string): void;
-  /** The current address in router space (pathname+search; hash path for hash mode). */
-  current(): string;
-  /** Subscribe to driver-surfaced navigations; returns the unsubscribe disposer. */
-  onNavigate(handler: (event: PopStateEvent | HashChangeEvent) => void): () => void;
-}
-
-export type NavigationAdapter = NavigationApiAdapter | PushstateAdapter;
-
-/**
- * Pick the driver for `mode`: hash routing is a fallback-mode shape by
- * definition (nativeNavigation is history-only), and history mode rides the
- * Navigation API wherever the platform provides it.
- */
+/** Create the driver for `mode` (the router's history/hash addressing shape). */
 export function createNavigationAdapter(mode: 'history' | 'hash'): NavigationAdapter {
-  if (mode === 'history' && typeof navigation !== 'undefined') {
-    return createNavigationApiAdapter();
-  }
-  return createPushstateAdapter(mode);
+  return createNavigationApiAdapter(mode);
 }

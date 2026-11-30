@@ -220,6 +220,107 @@ test('Navigation API: native POST / fragment / reload stay browser-owned (three 
   }
 }, 300_000);
 
+test('hash mode: fragment-carried route commits on the Navigation API, non-route fragments stay browser-owned (three browsers)', async function fn() {
+  const root = new URL('../../../', import.meta.url).pathname.replace(/\/$/, '');
+  // A18-03 pilot P1: hash mode's transport moved onto the Navigation API
+  // (navigation.navigate('#/…') + fragment-carried route path). This row pins
+  // the moved face on the qualified engine matrix: programmatic and
+  // anchor-driven route commits are intercepted same-document, while a
+  // non-route fragment stays with the browser — native scroll, no guard, no
+  // rematch, no onChange.
+  const source = `import {createRouter} from '/@fs/${root}/packages/router/src/internal/router/client-router.ts';
+      window.changes = [];
+      window.guards = [];
+      window.router = createRouter({mode:'hash', routes:[
+        {path:'/',tagName:'home-page'},
+        {path:'/a',tagName:'a-page',guard:async()=>{window.guards.push('/a');return true;}},
+        {path:'/b',tagName:'b-page',guard:async()=>{window.guards.push('/b');return true;}}
+      ],onChange:()=>window.changes.push(window.router.currentPath)});`;
+  let documentRequests = 0;
+  const server = await createServer({
+    root,
+    configFile: false,
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: 'error',
+    server: { host: '127.0.0.1', port: 0 },
+    plugins: [
+      {
+        name: 'hash-mode-proof',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if (req.url === '/proof.js') {
+              res.setHeader('content-type', 'text/javascript');
+              res.end(source);
+              return;
+            }
+            if (req.headers.accept?.includes('text/html')) {
+              documentRequests++;
+              res.setHeader('content-type', 'text/html');
+              res.end(
+                '<script type="module" src="/proof.js"></script>' +
+                  '<a href="#/b" id="route-link">b</a>' +
+                  '<a href="#section" id="frag-link">frag</a>' +
+                  '<div style="height:3000px"></div><div id="section">target</div>',
+              );
+              return;
+            }
+            next();
+          });
+        },
+      },
+    ],
+  });
+  await server.listen();
+  try {
+    const address = server.httpServer!.address() as { port: number };
+    for (const type of [chromium, firefox, webkit]) {
+      documentRequests = 0;
+      const browser = await type.launch({ headless: true });
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(10_000);
+        await page.goto(`http://127.0.0.1:${address.port}/`);
+        await page.waitForFunction('window.router');
+        // The empty fragment addresses the root route.
+        expect(await page.evaluate('window.router.currentPath'), type.name()).toEqual('/');
+        // Programmatic commit: the address bar moves through navigation.navigate.
+        await page.evaluate('window.router.navigate("/a")');
+        expect(await page.evaluate('location.hash'), type.name()).toEqual('#/a');
+        expect(await page.evaluate('window.router.currentPath'), type.name()).toEqual('/a');
+        expect(await page.evaluate('window.guards.join(",")'), type.name()).toEqual('/a');
+        // An anchor to a fragment-carried route commits same-document, guard included.
+        await page.evaluate('document.querySelector("#route-link").click()');
+        await page.waitForFunction('window.router.currentPath === "/b"');
+        expect(await page.evaluate('location.hash'), type.name()).toEqual('#/b');
+        expect(await page.evaluate('window.guards.join(",")'), type.name()).toEqual('/a,/b');
+        expect(await page.evaluate('window.changes.length'), type.name()).toEqual(2);
+        // A back traversal arrives as a navigate event and commits its route.
+        await page.goBack();
+        await page.waitForFunction('window.router.currentPath === "/a"');
+        expect(await page.evaluate('location.hash'), type.name()).toEqual('#/a');
+        expect(await page.evaluate('window.changes.length'), type.name()).toEqual(3);
+        // A non-route fragment is an in-page anchor: the browser owns the
+        // native scroll and the router neither rematches nor runs a guard.
+        await page.evaluate('document.querySelector("#frag-link").click()');
+        await page.waitForFunction('location.hash === "#section"');
+        expect(await page.evaluate('window.router.currentPath'), type.name()).toEqual('/a');
+        expect(await page.evaluate('window.guards.length'), type.name()).toEqual(3);
+        expect(await page.evaluate('window.changes.length'), type.name()).toEqual(3);
+        expect(Number(await page.evaluate('scrollY')), type.name()).toBeGreaterThan(0);
+        // Every navigation above stayed in this document: one HTML response.
+        expect(documentRequests, type.name()).toEqual(1);
+        console.log(
+          `${type.name()} ${browser.version()}: hash route commits + native non-route fragment PASS`,
+        );
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await server.close();
+  }
+}, 300_000);
+
 test('View Transitions: settle-then-click flows on every engine (regression pin)', async function fn() {
   const root = new URL('../../../', import.meta.url).pathname.replace(/\/$/, '');
   const source = `import {createRouter} from '/@fs/${root}/packages/router/src/internal/router/client-router.ts';

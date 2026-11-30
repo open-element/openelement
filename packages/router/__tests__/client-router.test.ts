@@ -331,48 +331,15 @@ test('static RouteTable lookup preserves URLPattern Unicode normalization', () =
 });
 
 test('client router dispose removes event listeners and double dispose is safe', () => {
-  const original = {
-    location: Object.getOwnPropertyDescriptor(globalThis, 'location'),
-    history: Object.getOwnPropertyDescriptor(globalThis, 'history'),
-    add: globalThis.addEventListener,
-    remove: globalThis.removeEventListener,
-  };
-  const added: EventListener[] = [];
-  const removed: EventListener[] = [];
-  Object.defineProperty(globalThis, 'location', {
-    configurable: true,
-    value: {
-      protocol: 'https:',
-      href: 'https://router.test/',
-      pathname: '/',
-      search: '',
-      hash: '',
-    },
-  });
-  Object.defineProperty(globalThis, 'history', {
-    configurable: true,
-    value: { pushState() {}, replaceState() {} },
-  });
-  globalThis.addEventListener = ((_type: string, listener: EventListener) => {
-    added.push(listener);
-  }) as typeof globalThis.addEventListener;
-  globalThis.removeEventListener = ((_type: string, listener: EventListener) => {
-    removed.push(listener);
-  }) as typeof globalThis.removeEventListener;
-
+  const browser = installFakeBrowser('/');
   try {
     const router = createRouter({ mode: 'history', routes });
+    expect(browser.listenerCount(), 'one navigate-event subscription').toEqual(1);
     router.dispose();
     router.dispose();
-    expect(added.length).toEqual(1);
-    expect(removed).toEqual(added);
+    expect(browser.listenerCount(), 'dispose unhooks the driver subscription').toEqual(0);
   } finally {
-    globalThis.addEventListener = original.add;
-    globalThis.removeEventListener = original.remove;
-    if (original.location) Object.defineProperty(globalThis, 'location', original.location);
-    else delete (globalThis as Record<string, unknown>).location;
-    if (original.history) Object.defineProperty(globalThis, 'history', original.history);
-    else delete (globalThis as Record<string, unknown>).history;
+    browser.restore();
   }
 });
 
@@ -410,45 +377,13 @@ test('client router guard redirect limit rejects redirect loops', async () => {
       guard: () => Promise.resolve('/loop'),
     },
   ];
-  const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
-  const originalHistory = Object.getOwnPropertyDescriptor(globalThis, 'history');
-  const originalAdd = globalThis.addEventListener;
-  const originalRemove = globalThis.removeEventListener;
-  Object.defineProperty(globalThis, 'location', {
-    configurable: true,
-    value: {
-      protocol: 'https:',
-      href: 'https://router.test/',
-      pathname: '/',
-      search: '',
-      hash: '',
-    },
-  });
-  Object.defineProperty(globalThis, 'history', {
-    configurable: true,
-    value: { pushState() {}, replaceState() {} },
-  });
-  // Deno exposes DOM event globals natively; node does not — install the same
-  // fake listeners the other router suites use and restore them.
-  globalThis.addEventListener = ((_type: string, listener: EventListener) => {
-    void _type;
-    void listener;
-  }) as typeof globalThis.addEventListener;
-  globalThis.removeEventListener = ((_type: string, listener: EventListener) => {
-    void _type;
-    void listener;
-  }) as typeof globalThis.removeEventListener;
+  const browser = installFakeBrowser('/');
   const router = createRouter({ mode: 'history', routes: loop });
   try {
     await assertRejectsIncludes(() => router.navigate('/loop'), Error, 'redirect limit');
   } finally {
     router.dispose();
-    if (originalLocation) Object.defineProperty(globalThis, 'location', originalLocation);
-    else delete (globalThis as Record<string, unknown>).location;
-    if (originalHistory) Object.defineProperty(globalThis, 'history', originalHistory);
-    else delete (globalThis as Record<string, unknown>).history;
-    globalThis.addEventListener = originalAdd;
-    globalThis.removeEventListener = originalRemove;
+    browser.restore();
   }
 });
 
@@ -472,7 +407,8 @@ test('client router dispose invalidates a pending programmatic guard', async () 
     router.dispose();
     resolveGuard(true);
     await navigation;
-    expect(browser.applied).toEqual([]);
+    expect(browser.navigations, 'a superseded commit never reaches the address bar').toEqual([]);
+    expect(browser.historyCalls).toEqual([]);
     expect(browser.path()).toEqual('/public');
     expect(changes).toEqual(0);
   } finally {
@@ -498,14 +434,14 @@ test('client router dispose invalidates a pending browser guard', async () => {
   });
   try {
     browser.jumpTo('/protected');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     router.dispose();
     resolveGuard(true);
     await flushBrowserNavigation();
     expect(router.currentPath).toEqual('/public');
     expect(router.currentRoute?.tagName).toEqual('public-page');
-    expect(browser.applied).toEqual([]);
+    expect(browser.navigations).toEqual([]);
+    expect(browser.historyCalls).toEqual([]);
     expect(changes).toEqual(0);
   } finally {
     router.dispose();
@@ -513,101 +449,294 @@ test('client router dispose invalidates a pending browser guard', async () => {
   }
 });
 
-// ─── Browser-driven navigation (popstate/hashchange) guard coverage ───
+// ─── Fake browser: Navigation API transport with a truthful entry stack ───
+//
+// A18-03 pilot P1 retired the History-API transport, so the fake browser now
+// announces browser-driven navigations the way the platform does: a
+// `navigate` event the router can intercept. `navigation.navigate()` is the
+// router's commit path (the fake echoes the router's `info` marker back on
+// the event), and `history.replaceState` stays the raw guard-veto restore
+// write, which the platform announces with a `replace` navigate event.
+
+interface FakeNavigateEvent {
+  destination: { url: string };
+  canIntercept: boolean;
+  downloadRequest: unknown;
+  sourceElement: { hasAttribute: (name: string) => boolean } | null;
+  signal: AbortSignal;
+  info: unknown;
+  formData?: FormData | null;
+  method?: string;
+  navigationType?: string;
+  intercepted: boolean;
+  intercept(options: { handler: () => Promise<void> }): void;
+  /** The captured intercept handler; runHandler drives it to completion. */
+  runHandler(): Promise<void>;
+}
 
 interface FakeBrowser {
-  /** URLs passed to pushState/replaceState, in order. */
-  readonly applied: string[];
-  /** Move the browser itself (back/forward buttons) without pushState. */
-  jumpTo(url: string): void;
-  /** Dispatch a captured window listener (popstate/hashchange). */
-  fire(type: string): void;
+  /** navigation.navigate() calls the router issued, in order. */
+  readonly navigations: Array<{ url: string; options: { history?: string; info?: unknown } }>;
+  /** history.pushState/replaceState calls — under the Navigation API the router only restores with a raw write. */
+  readonly historyCalls: Array<{ method: string; url: string }>;
+  /** The live history entries, in browser URL space. */
+  readonly entries: string[];
+  /** Browser-driven navigation (link click / address-bar edit): pushes an entry and fires a navigate event with no info. */
+  jumpTo(url: string): FakeNavigateEvent;
+  /** Browser-driven back: moves the pointer to the previous entry before firing the navigate event. */
+  back(): FakeNavigateEvent;
+  /** Dispatch a hand-built navigate event (never mutates the entry stack). */
+  fire(event: FakeNavigateEvent): void;
+  /** A hand-built navigate event with the platform defaults filled in. */
+  makeEvent(
+    overrides: Partial<FakeNavigateEvent> & { destination: { url: string } },
+  ): FakeNavigateEvent;
+  /** Every announced navigate event, in order, with whether the router claimed it. */
+  readonly announced: Array<{
+    url: string;
+    navigationType: string | undefined;
+    info: unknown;
+    intercepted: boolean;
+  }>;
   /** The current router-visible path (hash without '#' in hash mode). */
   path(): string;
+  /** Live `navigation` subscription count, for the dispose contract. */
+  listenerCount(): number;
   restore(): void;
 }
 
-function installFakeBrowser(initialUrl: string): FakeBrowser {
+function installFakeBrowser(initialUrl: string, initialBack: string[] = []): FakeBrowser {
   const descriptors = {
     location: Object.getOwnPropertyDescriptor(globalThis, 'location'),
     history: Object.getOwnPropertyDescriptor(globalThis, 'history'),
+    navigation: Object.getOwnPropertyDescriptor(globalThis, 'navigation'),
   };
-  const originalAdd = globalThis.addEventListener;
-  const originalRemove = globalThis.removeEventListener;
-  const state = { pathname: '/', search: '', hash: '' };
-  const applyUrl = (url: string): void => {
-    if (url.startsWith('#')) {
-      state.hash = url;
-    } else {
-      const u = new URL(url, 'https://router.test');
-      state.pathname = u.pathname;
-      state.search = u.search;
-    }
-  };
-  applyUrl(initialUrl);
-  const applied: string[] = [];
+  const entries = [...initialBack, initialUrl];
+  let pointer = entries.length - 1;
+  // The document URL publishes only when a navigation commits. A
+  // cross-document navigation announces its destination while the document
+  // still shows the URL it is coming from — the platform behaviour the
+  // router's fragment-only and restored-entry rules are written against.
+  let liveUrl = initialUrl;
+  // A browser-initiated navigation in flight: the entry it will commit to.
+  let pending: { index: number; url: string } | null = null;
   const listeners = new Map<string, EventListener[]>();
+  const navigations: Array<{ url: string; options: { history?: string; info?: unknown } }> = [];
+  const historyCalls: Array<{ method: string; url: string }> = [];
+  const announced: Array<{
+    url: string;
+    navigationType: string | undefined;
+    info: unknown;
+    intercepted: boolean;
+  }> = [];
+
+  const base = 'https://router.test';
+  const toUrl = (url: string): URL => new URL(url, base);
+  const currentUrl = (): URL => toUrl(liveUrl);
+
+  /** Commit the in-flight browser-initiated navigation, if any. */
+  const commitPending = (): void => {
+    if (!pending) return;
+    entries.length = pending.index;
+    entries.push(pending.url);
+    pointer = pending.index;
+    liveUrl = pending.url;
+    pending = null;
+  };
+
+  /** A raw history write supersedes the in-flight navigation and rewrites its entry. */
+  const writeLiveEntry = (url: string, method: 'push' | 'replace'): void => {
+    if (pending) {
+      entries[pending.index] = url;
+      pointer = pending.index;
+      liveUrl = url;
+      pending = null;
+      return;
+    }
+    if (method === 'replace') {
+      entries[pointer] = url;
+    } else {
+      entries.length = pointer + 1;
+      entries.push(url);
+      pointer++;
+    }
+    liveUrl = url;
+  };
+
   Object.defineProperty(globalThis, 'location', {
     configurable: true,
     value: {
       protocol: 'https:',
-      href: 'https://router.test/',
+      get href() {
+        return currentUrl().href;
+      },
+      get origin() {
+        return currentUrl().origin;
+      },
       get pathname() {
-        return state.pathname;
+        return currentUrl().pathname;
       },
       get search() {
-        return state.search;
+        return currentUrl().search;
       },
       get hash() {
-        return state.hash;
+        return currentUrl().hash;
       },
+      assign() {},
+      replace() {},
     },
   });
+
+  const makeEvent = (
+    overrides: Partial<FakeNavigateEvent> & { destination: { url: string } },
+  ): FakeNavigateEvent => ({
+    canIntercept: true,
+    downloadRequest: null,
+    sourceElement: null,
+    signal: new AbortController().signal,
+    info: undefined,
+    intercepted: false,
+    intercept(this: FakeNavigateEvent, options: { handler: () => Promise<void> }) {
+      this.intercepted = true;
+      this.runHandler = () => options.handler();
+    },
+    runHandler: () => Promise.resolve(),
+    ...overrides,
+  });
+
+  /** Announce an event to the router and record whether it claimed it. */
+  const announce = (event: FakeNavigateEvent): void => {
+    for (const listener of listeners.get('navigate') ?? []) {
+      (listener as (e: unknown) => void)(event);
+    }
+    announced.push({
+      url: event.destination.url,
+      navigationType: event.navigationType,
+      info: event.info,
+      intercepted: event.intercepted,
+    });
+  };
+
+  /** Announce an event and, when the router claimed it, let the browser drive its handler. */
+  const dispatch = (event: FakeNavigateEvent): Promise<void> | undefined => {
+    announce(event);
+    if (!event.intercepted) return undefined;
+    return Promise.resolve(event.runHandler());
+  };
+
+  /** A browser-initiated navigation: announce it, commit its entry when it lands. */
+  const browserNavigate = (url: string, index: number): FakeNavigateEvent => {
+    pending = { index, url };
+    const event = makeEvent({ destination: { url: toUrl(url).href } });
+    const handled = dispatch(event);
+    const settle = (): void => commitPending();
+    if (handled === undefined) settle();
+    else void handled.then(settle, settle);
+    return event;
+  };
+
+  const historyWrite = (method: 'pushState' | 'replaceState', url: string): void => {
+    historyCalls.push({ method, url });
+    const mode = method === 'pushState' ? 'push' : 'replace';
+    writeLiveEntry(url, mode);
+    // The platform announces a history write with a navigate event; the
+    // router's own guard-veto restore intercepts that event to supersede a
+    // vetoed traverse (an unclaimed write would be a genuine navigation).
+    void dispatch(
+      makeEvent({ destination: { url: currentUrl().href }, navigationType: mode }),
+    )?.catch(() => {});
+  };
+
   Object.defineProperty(globalThis, 'history', {
     configurable: true,
     value: {
       pushState(_state: unknown, _title: string, url: string) {
-        applied.push(url);
-        applyUrl(url);
+        historyWrite('pushState', url);
       },
       replaceState(_state: unknown, _title: string, url: string) {
-        applied.push(url);
-        applyUrl(url);
+        historyWrite('replaceState', url);
       },
     },
   });
-  globalThis.addEventListener = ((type: string, listener: EventListener) => {
-    listeners.set(type, [...(listeners.get(type) ?? []), listener]);
-  }) as typeof globalThis.addEventListener;
-  globalThis.removeEventListener = ((type: string, listener: EventListener) => {
-    listeners.set(
-      type,
-      (listeners.get(type) ?? []).filter((entry) => entry !== listener),
-    );
-  }) as typeof globalThis.removeEventListener;
+
+  Object.defineProperty(globalThis, 'navigation', {
+    configurable: true,
+    value: {
+      addEventListener(type: string, listener: EventListener) {
+        listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+      },
+      removeEventListener(type: string, listener: EventListener) {
+        listeners.set(
+          type,
+          (listeners.get(type) ?? []).filter((entry) => entry !== listener),
+        );
+      },
+      navigate(url: string, options: { history?: string; info?: unknown } = {}) {
+        navigations.push({ url, options });
+        const mode = options.history === 'replace' ? 'replace' : 'push';
+        // A newer navigation aborts the in-flight browser-initiated one.
+        pending = null;
+        writeLiveEntry(url, mode);
+        const handled = dispatch(
+          makeEvent({
+            destination: { url: currentUrl().href },
+            info: options.info,
+            navigationType: mode,
+          }),
+        );
+        return { finished: handled ?? Promise.resolve() };
+      },
+    },
+  });
+
   return {
-    applied,
-    jumpTo: applyUrl,
-    fire(type: string) {
-      for (const listener of listeners.get(type) ?? []) {
-        listener(new Event(type));
+    navigations,
+    historyCalls,
+    entries,
+    announced,
+    makeEvent,
+    fire(event: FakeNavigateEvent) {
+      // Announce only: hand-driven cases control when the intercept handler
+      // runs (abort-before-handler, two traversals racing).
+      announce(event);
+    },
+    jumpTo(url: string) {
+      const from = currentUrl();
+      const destination = toUrl(url);
+      const sameDocument =
+        destination.pathname === from.pathname && destination.search === from.search;
+      if (sameDocument) {
+        // Same-document navigations publish their URL before the event.
+        writeLiveEntry(url, 'push');
+        const event = makeEvent({ destination: { url: currentUrl().href } });
+        void dispatch(event)?.catch(() => {});
+        return event;
       }
+      return browserNavigate(url, pointer + 1);
+    },
+    back() {
+      if (pointer > 0) return browserNavigate(entries[pointer - 1] ?? '/', pointer - 1);
+      return makeEvent({ destination: { url: currentUrl().href } });
     },
     path() {
-      return state.hash ? state.hash.replace(/^#/, '') : state.pathname + state.search;
+      const raw = entries[pointer] ?? '/';
+      if (raw.startsWith('#')) return raw.replace(/^#/, '') || '/';
+      const url = toUrl(raw);
+      return url.pathname + url.search;
+    },
+    listenerCount() {
+      return listeners.get('navigate')?.length ?? 0;
     },
     restore() {
-      globalThis.addEventListener = originalAdd;
-      globalThis.removeEventListener = originalRemove;
-      if (descriptors.location) Object.defineProperty(globalThis, 'location', descriptors.location);
-      else delete (globalThis as Record<string, unknown>).location;
-      if (descriptors.history) Object.defineProperty(globalThis, 'history', descriptors.history);
-      else delete (globalThis as Record<string, unknown>).history;
+      for (const [key, descriptor] of Object.entries(descriptors)) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else delete (globalThis as Record<string, unknown>)[key];
+      }
     },
   };
 }
 
-/** Guards are async; let the serialized browser-navigation queue drain. */
+/** Guards are async; let the navigation flows drain. */
 async function flushBrowserNavigation(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -654,7 +783,7 @@ test('stream frames retire only after a guarded router navigation owns intent', 
   }
 });
 
-test('popstate runs the guard and restores the previous entry when blocked', async () => {
+test('a browser-driven navigation runs the guard and restores the previous entry when blocked', async () => {
   const browser = installFakeBrowser('/public');
   const events: string[] = [];
   const router = createRouter({
@@ -677,21 +806,22 @@ test('popstate runs the guard and restores the previous entry when blocked', asy
   try {
     // The browser itself moved the history pointer onto /protected.
     browser.jumpTo('/protected');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     // The guard ran, rejected the navigation, and the previous entry was
     // restored without notifying a change that never committed.
     expect(events).toEqual(['guard']);
     expect(router.currentPath).toEqual('/public');
     expect(browser.path()).toEqual('/public');
-    expect(browser.applied).toEqual(['/public']);
+    expect(browser.historyCalls, 'the veto rewrote the landed entry instead of pushing').toEqual([
+      { method: 'replaceState', url: '/public' },
+    ]);
   } finally {
     router.dispose();
     browser.restore();
   }
 });
 
-test('popstate commits the landed route when the guard allows it', async () => {
+test('a browser-driven navigation commits the landed route when the guard allows it', async () => {
   const browser = installFakeBrowser('/public');
   const events: string[] = [];
   const router = createRouter({
@@ -713,7 +843,6 @@ test('popstate commits the landed route when the guard allows it', async () => {
   });
   try {
     browser.jumpTo('/protected');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     expect(events).toEqual(['guard', 'change']);
     expect(router.currentPath).toEqual('/protected');
@@ -724,7 +853,7 @@ test('popstate commits the landed route when the guard allows it', async () => {
   }
 });
 
-test('popstate follows a guard redirect with replace semantics', async () => {
+test('a browser-driven navigation follows a guard redirect with replace semantics', async () => {
   const browser = installFakeBrowser('/public');
   const events: string[] = [];
   const router = createRouter({
@@ -740,7 +869,6 @@ test('popstate follows a guard redirect with replace semantics', async () => {
   });
   try {
     browser.jumpTo('/protected');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     expect(events).toEqual(['change']);
     expect(router.currentPath).toEqual('/login');
@@ -752,7 +880,7 @@ test('popstate follows a guard redirect with replace semantics', async () => {
   }
 });
 
-test('popstate follows a multi-hop guard redirect chain', async () => {
+test('a browser-driven navigation follows a multi-hop guard redirect chain', async () => {
   const browser = installFakeBrowser('/public');
   const router = createRouter({
     mode: 'history',
@@ -765,7 +893,6 @@ test('popstate follows a multi-hop guard redirect chain', async () => {
   });
   try {
     browser.jumpTo('/old');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     expect(router.currentPath).toEqual('/newest');
     expect(router.currentRoute?.tagName).toEqual('newest-page');
@@ -776,7 +903,7 @@ test('popstate follows a multi-hop guard redirect chain', async () => {
   }
 });
 
-test('popstate restores the source entry when a guard redirect target is blocked', async () => {
+test('a browser-driven navigation restores the source entry when a guard redirect target is blocked', async () => {
   const browser = installFakeBrowser('/public');
   const events: string[] = [];
   const router = createRouter({
@@ -799,7 +926,6 @@ test('popstate restores the source entry when a guard redirect target is blocked
   });
   try {
     browser.jumpTo('/old');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     // The redirect target's guard blocked, so the entry the user came from
     // was restored and no change was notified.
@@ -807,18 +933,23 @@ test('popstate restores the source entry when a guard redirect target is blocked
     expect(router.currentPath).toEqual('/public');
     expect(router.currentRoute?.tagName).toEqual('public-page');
     expect(browser.path()).toEqual('/public');
-    expect(browser.applied).toEqual(['/public']);
+    expect(browser.historyCalls, 'the veto rewrote the landed entry instead of pushing').toEqual([
+      { method: 'replaceState', url: '/public' },
+    ]);
   } finally {
     router.dispose();
     browser.restore();
   }
 });
 
-test('popstate dedupes consecutive events landing on the same URL', async () => {
-  const browser = installFakeBrowser('/public');
+test('a burst of browser-driven navigate events landing on the same URL is deduped', async () => {
+  // Hash mode: every fragment-carried route event is a route navigation, so a
+  // duplicate landing reaches the navigation state machine's dedup key (a
+  // history-mode duplicate is already filtered by the fragment-only rule).
+  const browser = installFakeBrowser('#/public');
   const events: string[] = [];
   const router = createRouter({
-    mode: 'history',
+    mode: 'hash',
     routes: [
       { path: '/public', tagName: 'public-page' },
       {
@@ -835,9 +966,11 @@ test('popstate dedupes consecutive events landing on the same URL', async () => 
     },
   });
   try {
-    browser.jumpTo('/protected');
-    browser.fire('popstate');
-    browser.fire('popstate');
+    browser.jumpTo('#/protected');
+    await flushBrowserNavigation();
+    // A second browser-driven event landing on the same URL is deduped: the
+    // guard and onChange do not run twice for one navigation.
+    browser.jumpTo('#/protected');
     await flushBrowserNavigation();
     expect(events).toEqual(['guard', 'change']);
     expect(router.currentPath).toEqual('/protected');
@@ -847,7 +980,7 @@ test('popstate dedupes consecutive events landing on the same URL', async () => 
   }
 });
 
-test('hashchange runs the guard and restores the previous hash entry when blocked', async () => {
+test('hash mode runs the guard and restores the previous hash entry when blocked', async () => {
   const browser = installFakeBrowser('#/public');
   const events: string[] = [];
   const router = createRouter({
@@ -869,12 +1002,13 @@ test('hashchange runs the guard and restores the previous hash entry when blocke
   });
   try {
     browser.jumpTo('#/protected');
-    browser.fire('hashchange');
     await flushBrowserNavigation();
     expect(events).toEqual(['guard']);
     expect(router.currentPath).toEqual('/public');
     expect(browser.path()).toEqual('/public');
-    expect(browser.applied).toEqual(['#/public']);
+    expect(browser.historyCalls, 'the veto rewrote the landed entry instead of pushing').toEqual([
+      { method: 'replaceState', url: '#/public' },
+    ]);
   } finally {
     router.dispose();
     browser.restore();
@@ -914,7 +1048,7 @@ test('programmatic navigations are latest-wins: a slow stale guard cannot roll b
     await stale;
     expect(router.currentPath).toEqual('/newer');
     expect(browser.path()).toEqual('/newer');
-    expect(browser.applied).toEqual(['/newer']);
+    expect(browser.navigations.map((entry) => entry.url)).toEqual(['/newer']);
     expect(events).toEqual(['change']);
   } finally {
     router.dispose();
@@ -922,7 +1056,7 @@ test('programmatic navigations are latest-wins: a slow stale guard cannot roll b
   }
 });
 
-test('popstate guard redirect does not override a newer programmatic navigation (#1063)', async () => {
+test('a browser-driven guard redirect does not override a newer programmatic navigation (#1063)', async () => {
   const browser = installFakeBrowser('/public');
   let releaseGuard!: () => void;
   const router = createRouter({
@@ -944,7 +1078,6 @@ test('popstate guard redirect does not override a newer programmatic navigation 
   try {
     // The browser itself lands on the guarded route; its guard suspends.
     browser.jumpTo('/protected');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     // A programmatic navigation commits while the guard is still pending.
     await router.navigate('/x');
@@ -956,14 +1089,14 @@ test('popstate guard redirect does not override a newer programmatic navigation 
     expect(router.currentPath).toEqual('/x');
     expect(router.currentRoute?.tagName).toEqual('x-page');
     expect(browser.path()).toEqual('/x');
-    expect(browser.applied).toEqual(['/x']);
+    expect(browser.navigations.map((entry) => entry.url)).toEqual(['/x']);
   } finally {
     router.dispose();
     browser.restore();
   }
 });
 
-test('popstate guard redirect does not override a newer programmatic navigation while the redirect target guard is pending', async () => {
+test('a browser-driven guard redirect does not override a newer programmatic navigation while the redirect target guard is pending', async () => {
   const browser = installFakeBrowser('/public');
   let releaseGuard!: () => void;
   let releaseRedirectGuard!: () => void;
@@ -993,7 +1126,6 @@ test('popstate guard redirect does not override a newer programmatic navigation 
   try {
     // The browser itself lands on the guarded route; its guard suspends.
     browser.jumpTo('/protected');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     // The guard redirects, and the redirect target's own guard suspends.
     releaseGuard();
@@ -1008,96 +1140,18 @@ test('popstate guard redirect does not override a newer programmatic navigation 
     expect(router.currentPath).toEqual('/x');
     expect(router.currentRoute?.tagName).toEqual('x-page');
     expect(browser.path()).toEqual('/x');
-    expect(browser.applied).toEqual(['/x']);
+    expect(browser.navigations.map((entry) => entry.url)).toEqual(['/x']);
   } finally {
     router.dispose();
     browser.restore();
   }
 });
 
-// ─── Guard-veto history trap (#1036) ───────────────────────────────
+// ─── Guard-veto history trap (#1036) ───
 
-/**
- * Fake browser with a truthful history model: pushState truncates the forward
- * stack and appends, replaceState rewrites the current entry, and back() moves
- * the session pointer before dispatching popstate.
- */
-function installFakeHistoryStack(initialEntries: string[]) {
-  const descriptors = {
-    location: Object.getOwnPropertyDescriptor(globalThis, 'location'),
-    history: Object.getOwnPropertyDescriptor(globalThis, 'history'),
-  };
-  const originalAdd = globalThis.addEventListener;
-  const originalRemove = globalThis.removeEventListener;
-  const entries = [...initialEntries];
-  let pointer = entries.length - 1;
-  const listeners = new Map<string, EventListener[]>();
-  const currentUrl = () => new URL(entries[pointer], 'https://router.test');
-  Object.defineProperty(globalThis, 'location', {
-    configurable: true,
-    value: {
-      protocol: 'https:',
-      get href() {
-        return currentUrl().href;
-      },
-      get pathname() {
-        return currentUrl().pathname;
-      },
-      get search() {
-        return currentUrl().search;
-      },
-      get hash() {
-        return '';
-      },
-    },
-  });
-  Object.defineProperty(globalThis, 'history', {
-    configurable: true,
-    value: {
-      pushState(_state: unknown, _title: string, url: string) {
-        entries.length = pointer + 1;
-        entries.push(url);
-        pointer++;
-      },
-      replaceState(_state: unknown, _title: string, url: string) {
-        entries[pointer] = url;
-      },
-    },
-  });
-  globalThis.addEventListener = ((type: string, listener: EventListener) => {
-    listeners.set(type, [...(listeners.get(type) ?? []), listener]);
-  }) as typeof globalThis.addEventListener;
-  globalThis.removeEventListener = ((type: string, listener: EventListener) => {
-    listeners.set(
-      type,
-      (listeners.get(type) ?? []).filter((entry) => entry !== listener),
-    );
-  }) as typeof globalThis.removeEventListener;
-  return {
-    entries,
-    back() {
-      if (pointer > 0) pointer--;
-      for (const listener of listeners.get('popstate') ?? []) {
-        listener(new Event('popstate'));
-      }
-    },
-    path() {
-      return entries[pointer];
-    },
-    restore() {
-      globalThis.addEventListener = originalAdd;
-      globalThis.removeEventListener = originalRemove;
-      if (descriptors.location) Object.defineProperty(globalThis, 'location', descriptors.location);
-      else delete (globalThis as Record<string, unknown>).location;
-      if (descriptors.history) Object.defineProperty(globalThis, 'history', descriptors.history);
-      else delete (globalThis as Record<string, unknown>).history;
-    },
-  };
-}
-
-test('popstate guard veto does not trap earlier history entries (#1036)', async () => {
+test('a browser back veto does not trap earlier history entries (#1036)', async () => {
   // /a ← /guarded ← /b: the user backs onto the vetoed /guarded entry.
-  const browser = installFakeHistoryStack(['/a', '/guarded', '/b']);
+  const browser = installFakeBrowser('/b', ['/a', '/guarded']);
   const router = createRouter({
     mode: 'history',
     routes: [
@@ -1130,7 +1184,7 @@ test('back onto a veto-restored entry after a programmatic navigation re-syncs t
   // /a ← /guarded ← /b: the user backs onto the vetoed /guarded entry, a
   // programmatic navigation commits, then the user backs onto the /b entry
   // the veto restore rewrote.
-  const browser = installFakeHistoryStack(['/a', '/guarded', '/b']);
+  const browser = installFakeBrowser('/b', ['/a', '/guarded']);
   const router = createRouter({
     mode: 'history',
     routes: [
@@ -1146,7 +1200,7 @@ test('back onto a veto-restored entry after a programmatic navigation re-syncs t
     // Vetoed: the router and the address bar stay on /b.
     expect(router.currentPath).toEqual('/b');
     expect(browser.path()).toEqual('/b');
-    // A programmatic navigation commits; pushState does not fire popstate.
+    // A programmatic navigation commits through navigation.navigate().
     await router.navigate('/x');
     expect(router.currentPath).toEqual('/x');
     // A genuine back lands on the restored /b entry: the dedup key left
@@ -1228,14 +1282,14 @@ test('client router dispose mid-redirect-chain commits nothing and unhooks liste
     await flushBrowserNavigation();
     // No navigation committed: nothing pushed/replaced, router state and the
     // address bar still describe the initial entry, no change notified.
-    expect(browser.applied).toEqual([]);
+    expect(browser.navigations).toEqual([]);
+    expect(browser.historyCalls).toEqual([]);
     expect(browser.path()).toEqual('/');
     expect(router.currentPath).toEqual('/');
     expect(router.currentRoute?.tagName).toEqual('home-page');
     expect(changes).toEqual(0);
     // Listeners were removed: a browser event after dispose runs no guard.
     browser.jumpTo('/a');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     expect(guardCalls).toEqual(['a', 'b']);
     expect(router.currentPath).toEqual('/');
@@ -1272,7 +1326,6 @@ test('client router dispose invalidates a pending hash-mode browser guard (#1146
   });
   try {
     browser.jumpTo('#/protected');
-    browser.fire('hashchange');
     await flushBrowserNavigation();
     expect(guardCalls).toEqual(1);
     router.dispose();
@@ -1281,11 +1334,12 @@ test('client router dispose invalidates a pending hash-mode browser guard (#1146
     // The stale guard resolution committed nothing and restored nothing.
     expect(router.currentPath).toEqual('/public');
     expect(router.currentRoute?.tagName).toEqual('public-page');
-    expect(browser.applied).toEqual([]);
+    expect(browser.navigations).toEqual([]);
+    expect(browser.historyCalls).toEqual([]);
     expect(changes).toEqual(0);
-    // The hashchange listener is gone: further hash events run no guard.
+    // The navigate-event subscription is gone: further browser navigations
+    // run no guard.
     browser.jumpTo('#/protected');
-    browser.fire('hashchange');
     await flushBrowserNavigation();
     expect(guardCalls).toEqual(1);
     expect(trap.rejections).toEqual([]);
@@ -1321,7 +1375,7 @@ test('client router navigate rejects on a synchronously-throwing guard without c
     // Contract: a sync-throwing guard surfaces as a rejection of the
     // navigate() promise (same as an async rejection), before any commit.
     await assertRejectsIncludes(() => router.navigate('/boom'), Error, 'guard boom');
-    expect(browser.applied).toEqual([]);
+    expect(browser.navigations).toEqual([]);
     expect(router.currentPath).toEqual('/');
     expect(router.currentRoute?.tagName).toEqual('home-page');
     expect(changes).toEqual(0);
@@ -1338,7 +1392,7 @@ test('client router navigate rejects on a synchronously-throwing guard without c
   }
 });
 
-test('client router popstate with a synchronously-throwing guard fails open without wedging the queue (#1146-3c/3d)', async () => {
+test('a synchronously-throwing guard fails the intercepted browser navigation without wedging the router (#1146-3c/3d)', async () => {
   const trap = trapUnhandledRejections();
   const browser = installFakeBrowser('/public');
   const events: string[] = [];
@@ -1354,6 +1408,7 @@ test('client router popstate with a synchronously-throwing guard fails open with
           throw new Error('guard boom');
         },
       },
+      { path: '/ok', tagName: 'ok-page' },
     ],
     onChange: () => {
       events.push('change');
@@ -1361,22 +1416,21 @@ test('client router popstate with a synchronously-throwing guard fails open with
   });
   try {
     browser.jumpTo('/boom');
-    browser.fire('popstate');
     await flushBrowserNavigation();
-    // Documented fail-open: the queue catch logs the error, rematches to the
-    // real URL and notifies — the address bar wins over the crashed guard.
-    expect(events).toEqual(['guard', 'change']);
-    expect(router.currentPath).toEqual('/boom');
-    expect(router.currentRoute?.tagName).toEqual('boom-page');
-    expect(browser.path()).toEqual('/boom');
-    // The serialized browser-navigation queue is not wedged by the throw:
-    // a later popstate still processes.
-    browser.jumpTo('/public');
-    browser.fire('popstate');
-    await flushBrowserNavigation();
-    expect(events).toEqual(['guard', 'change', 'change']);
+    // The guard crashed the intercept handler: the platform reports the
+    // navigation as failed (navigateerror) instead of committing. The router
+    // deliberately does not converge its state to the address bar — that
+    // fail-open catch belonged to the retired History-API queue.
+    expect(events).toEqual(['guard']);
     expect(router.currentPath).toEqual('/public');
     expect(router.currentRoute?.tagName).toEqual('public-page');
+    expect(browser.navigations).toEqual([]);
+    // The router is not wedged: a later browser navigation still processes.
+    browser.jumpTo('/ok');
+    await flushBrowserNavigation();
+    expect(events).toEqual(['guard', 'change']);
+    expect(router.currentPath).toEqual('/ok');
+    expect(router.currentRoute?.tagName).toEqual('ok-page');
     expect(trap.rejections).toEqual([]);
   } finally {
     router.dispose();
@@ -1387,131 +1441,8 @@ test('client router popstate with a synchronously-throwing guard fails open with
 
 // ─── Native navigation ownership: POST / fragment / reload stay browser-owned ───
 
-interface FakeNavigateEvent {
-  destination: { url: string };
-  canIntercept: boolean;
-  downloadRequest: unknown;
-  sourceElement: { hasAttribute: (name: string) => boolean } | null;
-  signal: AbortSignal;
-  info: unknown;
-  formData?: FormData | null;
-  method?: string;
-  navigationType?: string;
-  intercepted: boolean;
-  intercept(options: { handler: () => Promise<void> }): void;
-  /** The captured intercept handler; runHandler drives it to completion. */
-  runHandler(): Promise<void>;
-}
-
-function installFakeNavigation() {
-  const descriptors = {
-    location: Object.getOwnPropertyDescriptor(globalThis, 'location'),
-    history: Object.getOwnPropertyDescriptor(globalThis, 'history'),
-    navigation: Object.getOwnPropertyDescriptor(globalThis, 'navigation'),
-  };
-  const listeners = new Map<string, EventListener[]>();
-  // Programmatic navigations the router issued through the Navigation API, in
-  // order. Each recorded `info` is what the browser echoes back on the
-  // navigate event the navigate() call fires, which is how the router tells
-  // its own navigations apart.
-  const navigations: Array<{ url: string; options: { history?: string; info?: unknown } }> = [];
-  // history.replaceState/pushState calls, in order. Under the Navigation API
-  // the router only uses replaceState for a guard-veto restore; this records
-  // whether that rewrite happened (and where) without faking a URL stack.
-  const historyCalls: Array<{ method: string; url: string }> = [];
-  Object.defineProperty(globalThis, 'location', {
-    configurable: true,
-    value: {
-      protocol: 'http:',
-      origin: 'http://router.test',
-      href: 'http://router.test/a',
-      pathname: '/a',
-      search: '',
-      hash: '',
-    },
-  });
-  Object.defineProperty(globalThis, 'history', {
-    configurable: true,
-    value: {
-      pushState(_state: unknown, _title: string, url: string) {
-        historyCalls.push({ method: 'pushState', url });
-      },
-      replaceState(_state: unknown, _title: string, url: string) {
-        historyCalls.push({ method: 'replaceState', url });
-      },
-    },
-  });
-  const fakeNavigation = {
-    addEventListener(type: string, listener: EventListener) {
-      listeners.set(type, [...(listeners.get(type) ?? []), listener]);
-    },
-    removeEventListener(type: string, listener: EventListener) {
-      listeners.set(
-        type,
-        (listeners.get(type) ?? []).filter((entry) => entry !== listener),
-      );
-    },
-    // Synchronous settle: these tests drive the navigate event the browser
-    // would fire by hand (firePendingOwnNavigation), so the promise never has
-    // to be awaited through a microtask the test cannot observe.
-    navigate(url: string, options: { history?: string; info?: unknown }) {
-      navigations.push({ url, options });
-      return { finished: Promise.resolve() };
-    },
-  };
-  Object.defineProperty(globalThis, 'navigation', { configurable: true, value: fakeNavigation });
-  const makeEvent = (
-    overrides: Partial<FakeNavigateEvent> & { destination: { url: string } },
-  ): FakeNavigateEvent => ({
-    canIntercept: true,
-    downloadRequest: null,
-    sourceElement: null,
-    signal: new AbortController().signal,
-    info: undefined,
-    intercepted: false,
-    intercept(this: FakeNavigateEvent, options: { handler: () => Promise<void> }) {
-      this.intercepted = true;
-      this.runHandler = () => options.handler();
-    },
-    runHandler: () => Promise.resolve(),
-    ...overrides,
-  });
-  return {
-    fire(event: FakeNavigateEvent) {
-      for (const listener of listeners.get('navigate') ?? []) {
-        (listener as (e: unknown) => void)(event);
-      }
-    },
-    navigations,
-    historyCalls,
-    /**
-     * Fire the navigate event the browser emits for the most recent
-     * programmatic navigate() call: the destination is its url and the
-     * echoed `info` is exactly the object the router passed (its ownership
-     * handshake).
-     */
-    firePendingOwnNavigation() {
-      const last = navigations.at(-1);
-      if (last === undefined) throw new Error('no programmatic navigate() was issued to echo');
-      const event = makeEvent({
-        destination: { url: new URL(last.url, 'http://router.test/a').href },
-        info: last.options.info,
-      });
-      this.fire(event);
-      return event;
-    },
-    makeEvent,
-    restore() {
-      for (const [key, descriptor] of Object.entries(descriptors)) {
-        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-        else delete (globalThis as Record<string, unknown>)[key];
-      }
-    },
-  };
-}
-
 test('native POST with formData stays browser-owned: no pending, no intercept', () => {
-  const nav = installFakeNavigation();
+  const nav = installFakeBrowser('/a');
   let pending = 0;
   const router = createRouter({
     mode: 'history',
@@ -1520,7 +1451,7 @@ test('native POST with formData stays browser-owned: no pending, no intercept', 
   });
   try {
     const event = nav.makeEvent({
-      destination: { url: 'http://router.test/a' },
+      destination: { url: 'https://router.test/a' },
       formData: new FormData(),
     });
     nav.fire(event);
@@ -1534,7 +1465,7 @@ test('native POST with formData stays browser-owned: no pending, no intercept', 
 });
 
 test('native fragment-only navigation stays browser-owned without cancelling loaders', () => {
-  const nav = installFakeNavigation();
+  const nav = installFakeBrowser('/a');
   let pending = 0;
   let guards = 0;
   const router = createRouter({
@@ -1544,7 +1475,7 @@ test('native fragment-only navigation stays browser-owned without cancelling loa
     onChange: () => void pending++,
   });
   try {
-    const event = nav.makeEvent({ destination: { url: 'http://router.test/a#section' } });
+    const event = nav.makeEvent({ destination: { url: 'https://router.test/a#section' } });
     nav.fire(event);
     expect(event.intercepted).toEqual(false);
     expect(pending).toEqual(0);
@@ -1557,7 +1488,7 @@ test('native fragment-only navigation stays browser-owned without cancelling loa
 });
 
 test('native reload stays browser-owned', () => {
-  const nav = installFakeNavigation();
+  const nav = installFakeBrowser('/a');
   let pending = 0;
   const router = createRouter({
     mode: 'history',
@@ -1566,7 +1497,7 @@ test('native reload stays browser-owned', () => {
   });
   try {
     const event = nav.makeEvent({
-      destination: { url: 'http://router.test/a' },
+      destination: { url: 'https://router.test/a' },
       navigationType: 'reload',
     });
     nav.fire(event);
@@ -1579,7 +1510,7 @@ test('native reload stays browser-owned', () => {
 });
 
 test('native same-origin GET without formData still intercepts', async () => {
-  const nav = installFakeNavigation();
+  const nav = installFakeBrowser('/a');
   let pending = 0;
   const router = createRouter({
     mode: 'history',
@@ -1590,7 +1521,7 @@ test('native same-origin GET without formData still intercepts', async () => {
     onPending: () => pending++,
   });
   try {
-    const event = nav.makeEvent({ destination: { url: 'http://router.test/b' } });
+    const event = nav.makeEvent({ destination: { url: 'https://router.test/b' } });
     nav.fire(event);
     expect(event.intercepted).toEqual(true);
     // Cancellation fires at the ownership point — inside the intercepted
@@ -1646,7 +1577,7 @@ test('guard-vetoed programmatic navigation never cancels pending execution (#134
   }
 });
 
-test('guard-vetoed popstate never cancels pending execution (#1343 review)', async () => {
+test('guard-vetoed browser-driven navigation never cancels pending execution (#1343 review)', async () => {
   const browser = installFakeBrowser('/public');
   let pending = 0;
   const events: string[] = [];
@@ -1669,7 +1600,6 @@ test('guard-vetoed popstate never cancels pending execution (#1343 review)', asy
     // The browser itself moved onto the guarded URL; the veto restores the
     // previous entry without cancelling the current route's pending render.
     browser.jumpTo('/protected');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     expect(events).toEqual([]);
     expect(pending).toEqual(0);
@@ -1677,7 +1607,6 @@ test('guard-vetoed popstate never cancels pending execution (#1343 review)', asy
     expect(browser.path()).toEqual('/public');
     // An allowed traversal still cancels pending execution exactly once.
     browser.jumpTo('/open');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     expect(events).toEqual(['pending', 'change']);
     expect(router.currentPath).toEqual('/open');
@@ -1688,7 +1617,7 @@ test('guard-vetoed popstate never cancels pending execution (#1343 review)', asy
 });
 
 test('guard-vetoed native traverse never cancels pending execution (#1343 review)', async () => {
-  const nav = installFakeNavigation();
+  const nav = installFakeBrowser('/a');
   let pending = 0;
   const router = createRouter({
     mode: 'history',
@@ -1699,7 +1628,7 @@ test('guard-vetoed native traverse never cancels pending execution (#1343 review
     onPending: () => pending++,
   });
   try {
-    const event = nav.makeEvent({ destination: { url: 'http://router.test/blocked' } });
+    const event = nav.makeEvent({ destination: { url: 'https://router.test/blocked' } });
     nav.fire(event);
     expect(event.intercepted).toEqual(true);
     await event.runHandler();
@@ -1742,7 +1671,6 @@ test('client router never leaks unhandled rejections across dispose and guard-fa
   try {
     // A browser-driven guard suspends...
     browser.jumpTo('/protected');
-    browser.fire('popstate');
     await flushBrowserNavigation();
     // ...and a programmatic redirect chain suspends on its second hop.
     const navigation = router.navigate('/a');
@@ -1757,7 +1685,8 @@ test('client router never leaks unhandled rejections across dispose and guard-fa
     await assertRejectsIncludes(() => navigation, Error, 'late chain guard failure');
     await flushBrowserNavigation();
     expect(router.currentPath).toEqual('/public');
-    expect(browser.applied).toEqual([]);
+    expect(browser.navigations).toEqual([]);
+    expect(browser.historyCalls).toEqual([]);
     expect(trap.rejections).toEqual([]);
   } finally {
     router.dispose();
@@ -1801,7 +1730,7 @@ test('client router searchParams are per-reader snapshots, never shared mutable 
 // motivated the extraction.
 
 test('Navigation API: an aborted traversal is superseded and never commits (#1385)', async () => {
-  const nav = installFakeNavigation();
+  const nav = installFakeBrowser('/a');
   let pending = 0;
   const router = createRouter({
     mode: 'history',
@@ -1814,7 +1743,7 @@ test('Navigation API: an aborted traversal is superseded and never commits (#138
   try {
     const controller = new AbortController();
     const event = nav.makeEvent({
-      destination: { url: 'http://router.test/b' },
+      destination: { url: 'https://router.test/b' },
       signal: controller.signal,
     });
     nav.fire(event);
@@ -1827,7 +1756,7 @@ test('Navigation API: an aborted traversal is superseded and never commits (#138
     expect(pending, 'an aborted traversal must not cancel pending execution').toEqual(0);
     expect(router.currentPath, 'an aborted traversal must not rematch').toEqual('/a');
     // The router still works: a later native traverse commits normally.
-    const next = nav.makeEvent({ destination: { url: 'http://router.test/b' } });
+    const next = nav.makeEvent({ destination: { url: 'https://router.test/b' } });
     nav.fire(next);
     await next.runHandler();
     expect(pending).toEqual(1);
@@ -1839,7 +1768,7 @@ test('Navigation API: an aborted traversal is superseded and never commits (#138
 });
 
 test('Navigation API: a guard-vetoed traverse leaves the queued newer navigation owning intent (#1385)', async () => {
-  const nav = installFakeNavigation();
+  const nav = installFakeBrowser('/a');
   let pending = 0;
   let guards = 0;
   let releaseGuard!: () => void;
@@ -1860,7 +1789,7 @@ test('Navigation API: a guard-vetoed traverse leaves the queued newer navigation
     onPending: () => pending++,
   });
   try {
-    const blocked = nav.makeEvent({ destination: { url: 'http://router.test/blocked' } });
+    const blocked = nav.makeEvent({ destination: { url: 'https://router.test/blocked' } });
     nav.fire(blocked);
     expect(blocked.intercepted).toEqual(true);
     // The traversal suspends in its guard (the pending render must survive),
@@ -1868,7 +1797,7 @@ test('Navigation API: a guard-vetoed traverse leaves the queued newer navigation
     const blockedRun = blocked.runHandler();
     await flushBrowserNavigation();
     expect(guards, 'the first traversal reached its guard').toEqual(1);
-    const open = nav.makeEvent({ destination: { url: 'http://router.test/open' } });
+    const open = nav.makeEvent({ destination: { url: 'https://router.test/open' } });
     nav.fire(open);
     // The stale traversal now resolves with a veto: it owns no intent, so it
     // must not rematch, notify, restore or cancel pending execution.
@@ -1887,7 +1816,7 @@ test('Navigation API: a guard-vetoed traverse leaves the queued newer navigation
 });
 
 test("Navigation API: the router's own restore is intercepted without rematch or notify (#1036, #1385)", async () => {
-  const nav = installFakeNavigation();
+  const nav = installFakeBrowser('/a');
   let changes = 0;
   const router = createRouter({
     mode: 'history',
@@ -1903,31 +1832,25 @@ test("Navigation API: the router's own restore is intercepted without rematch or
   try {
     // A browser-driven traverse onto a vetoed route restores the entry the
     // user came from via a marked replaceState.
-    const traverse = nav.makeEvent({ destination: { url: 'http://router.test/blocked' } });
+    const traverse = nav.makeEvent({ destination: { url: 'https://router.test/blocked' } });
     nav.fire(traverse);
     await traverse.runHandler();
     expect(nav.historyCalls, 'the veto rewrote the landed entry instead of pushing').toEqual([
       { method: 'replaceState', url: '/a' },
     ]);
-    expect(changes).toEqual(0);
-    expect(router.currentPath).toEqual('/a');
-
-    // The navigate event that replaceState fires: the router recognizes it as
-    // its own restore, intercepts it (so the vetoed traverse stays
-    // superseded) and neither rematches nor notifies.
-    const restoreEvent = nav.makeEvent({
-      destination: { url: 'http://router.test/a' },
+    const restoreEvent = nav.announced.at(-1);
+    expect(restoreEvent, 'the restore write announced itself as a navigate event').toEqual({
+      url: 'https://router.test/a',
       navigationType: 'replace',
+      info: undefined,
+      intercepted: true,
     });
-    nav.fire(restoreEvent);
-    expect(restoreEvent.intercepted, "the router's own restore is intercepted").toEqual(true);
-    await restoreEvent.runHandler();
     expect(changes, 'the restore is not a change').toEqual(0);
     expect(router.currentPath).toEqual('/a');
 
     // A later genuine traversal is NOT swallowed by a stale marker: the
     // one-shot marker is gone, so the router runs it as a normal traverse.
-    const genuine = nav.makeEvent({ destination: { url: 'http://router.test/b' } });
+    const genuine = nav.makeEvent({ destination: { url: 'https://router.test/b' } });
     nav.fire(genuine);
     expect(genuine.intercepted).toEqual(true);
     await genuine.runHandler();
@@ -1940,7 +1863,7 @@ test("Navigation API: the router's own restore is intercepted without rematch or
 });
 
 test('Navigation API: a programmatic navigation superseded mid-guard never reaches the address bar (#1385)', async () => {
-  const nav = installFakeNavigation();
+  const nav = installFakeBrowser('/a');
   let pending = 0;
   let releaseSlowGuard!: () => void;
   const router = createRouter({
@@ -1968,9 +1891,8 @@ test('Navigation API: a programmatic navigation superseded mid-guard never reach
       nav.navigations.map((entry) => entry.url),
       'only the newest navigation issues a navigate() call',
     ).toEqual(['/fast']);
-    // The winner's own navigate event is the ownership point.
-    const own = nav.firePendingOwnNavigation();
-    await own.runHandler();
+    // The winner's own navigate event (announced by navigate() itself) is the
+    // ownership point: it cancels pending execution once and rematches.
     expect(pending).toEqual(1);
     expect(router.currentPath).toEqual('/fast');
   } finally {
@@ -2017,36 +1939,8 @@ function restoreDocument(descriptor: PropertyDescriptor | undefined): void {
 test('View Transitions: the render step of a navigation runs inside startViewTransition', async () => {
   const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const stub = installFakeDocument();
-  const original = {
-    location: Object.getOwnPropertyDescriptor(globalThis, 'location'),
-    history: Object.getOwnPropertyDescriptor(globalThis, 'history'),
-    add: globalThis.addEventListener,
-    remove: globalThis.removeEventListener,
-  };
+  const browser = installFakeBrowser('/');
   let onChangeRuns = 0;
-  Object.defineProperty(globalThis, 'location', {
-    configurable: true,
-    value: {
-      protocol: 'https:',
-      href: 'https://router.test/',
-      pathname: '/',
-      search: '',
-      hash: '',
-    },
-  });
-  Object.defineProperty(globalThis, 'history', {
-    configurable: true,
-    value: {
-      pushState(_s: unknown, _t: string, url: string) {
-        (globalThis as { location: { href: string; pathname: string } }).location.href =
-          `https://router.test${url}`;
-        (globalThis as { location: { pathname: string } }).location.pathname = url;
-      },
-      replaceState() {},
-    },
-  });
-  globalThis.addEventListener = (() => {}) as typeof globalThis.addEventListener;
-  globalThis.removeEventListener = (() => {}) as typeof globalThis.removeEventListener;
   try {
     const router = createRouter({
       mode: 'history',
@@ -2070,41 +1964,15 @@ test('View Transitions: the render step of a navigation runs inside startViewTra
     }
   } finally {
     restoreDocument(documentDescriptor);
-    if (original.location) Object.defineProperty(globalThis, 'location', original.location);
-    else delete (globalThis as Record<string, unknown>).location;
-    if (original.history) Object.defineProperty(globalThis, 'history', original.history);
-    else delete (globalThis as Record<string, unknown>).history;
-    globalThis.addEventListener = original.add;
-    globalThis.removeEventListener = original.remove;
+    browser.restore();
   }
 });
 
 test('View Transitions: without the platform API the DOM update runs directly', async () => {
   const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   restoreDocument(undefined);
-  const original = {
-    location: Object.getOwnPropertyDescriptor(globalThis, 'location'),
-    history: Object.getOwnPropertyDescriptor(globalThis, 'history'),
-    add: globalThis.addEventListener,
-    remove: globalThis.removeEventListener,
-  };
+  const browser = installFakeBrowser('/');
   let onChangeRuns = 0;
-  Object.defineProperty(globalThis, 'location', {
-    configurable: true,
-    value: {
-      protocol: 'https:',
-      href: 'https://router.test/',
-      pathname: '/',
-      search: '',
-      hash: '',
-    },
-  });
-  Object.defineProperty(globalThis, 'history', {
-    configurable: true,
-    value: { pushState() {}, replaceState() {} },
-  });
-  globalThis.addEventListener = (() => {}) as typeof globalThis.addEventListener;
-  globalThis.removeEventListener = (() => {}) as typeof globalThis.removeEventListener;
   try {
     const router = createRouter({
       mode: 'history',
@@ -2121,41 +1989,15 @@ test('View Transitions: without the platform API the DOM update runs directly', 
     }
   } finally {
     restoreDocument(documentDescriptor);
-    if (original.location) Object.defineProperty(globalThis, 'location', original.location);
-    else delete (globalThis as Record<string, unknown>).location;
-    if (original.history) Object.defineProperty(globalThis, 'history', original.history);
-    else delete (globalThis as Record<string, unknown>).history;
-    globalThis.addEventListener = original.add;
-    globalThis.removeEventListener = original.remove;
+    browser.restore();
   }
 });
 
 test('View Transitions: default off — the platform offer alone wraps nothing', async () => {
   const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const stub = installFakeDocument();
-  const original = {
-    location: Object.getOwnPropertyDescriptor(globalThis, 'location'),
-    history: Object.getOwnPropertyDescriptor(globalThis, 'history'),
-    add: globalThis.addEventListener,
-    remove: globalThis.removeEventListener,
-  };
+  const browser = installFakeBrowser('/');
   let onChangeRuns = 0;
-  Object.defineProperty(globalThis, 'location', {
-    configurable: true,
-    value: {
-      protocol: 'https:',
-      href: 'https://router.test/',
-      pathname: '/',
-      search: '',
-      hash: '',
-    },
-  });
-  Object.defineProperty(globalThis, 'history', {
-    configurable: true,
-    value: { pushState() {}, replaceState() {} },
-  });
-  globalThis.addEventListener = (() => {}) as typeof globalThis.addEventListener;
-  globalThis.removeEventListener = (() => {}) as typeof globalThis.removeEventListener;
   try {
     const router = createRouter({
       mode: 'history',
@@ -2174,24 +2016,13 @@ test('View Transitions: default off — the platform offer alone wraps nothing',
     }
   } finally {
     restoreDocument(documentDescriptor);
-    if (original.location) Object.defineProperty(globalThis, 'location', original.location);
-    else delete (globalThis as Record<string, unknown>).location;
-    if (original.history) Object.defineProperty(globalThis, 'history', original.history);
-    else delete (globalThis as Record<string, unknown>).history;
-    globalThis.addEventListener = original.add;
-    globalThis.removeEventListener = original.remove;
+    browser.restore();
   }
 });
 
 test('View Transitions: a rejected update logs through the same error channel', async () => {
   const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  const original = {
-    location: Object.getOwnPropertyDescriptor(globalThis, 'location'),
-    history: Object.getOwnPropertyDescriptor(globalThis, 'history'),
-    add: globalThis.addEventListener,
-    remove: globalThis.removeEventListener,
-    error: console.error,
-  };
+  const originalError = console.error;
   const updateFailure = new Error('update failed');
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
@@ -2202,22 +2033,7 @@ test('View Transitions: a rejected update logs through the same error channel', 
       },
     },
   });
-  Object.defineProperty(globalThis, 'location', {
-    configurable: true,
-    value: {
-      protocol: 'https:',
-      href: 'https://router.test/',
-      pathname: '/',
-      search: '',
-      hash: '',
-    },
-  });
-  Object.defineProperty(globalThis, 'history', {
-    configurable: true,
-    value: { pushState() {}, replaceState() {} },
-  });
-  globalThis.addEventListener = (() => {}) as typeof globalThis.addEventListener;
-  globalThis.removeEventListener = (() => {}) as typeof globalThis.removeEventListener;
+  const browser = installFakeBrowser('/');
   const errors: unknown[][] = [];
   console.error = (...args: unknown[]) => {
     errors.push(args);
@@ -2242,13 +2058,8 @@ test('View Transitions: a rejected update logs through the same error channel', 
       router.dispose();
     }
   } finally {
-    console.error = original.error;
+    console.error = originalError;
     restoreDocument(documentDescriptor);
-    if (original.location) Object.defineProperty(globalThis, 'location', original.location);
-    else delete (globalThis as Record<string, unknown>).location;
-    if (original.history) Object.defineProperty(globalThis, 'history', original.history);
-    else delete (globalThis as Record<string, unknown>).history;
-    globalThis.addEventListener = original.add;
-    globalThis.removeEventListener = original.remove;
+    browser.restore();
   }
 });

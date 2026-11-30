@@ -37,3 +37,25 @@ The deliberate difference: one build-time serializer emits ordinary HTML head
 resources — inlining and sanitization guards in a single pass, external
 render-blocking resources rejected by default because a CDN is an operational
 dependency — and adds no second rendering or client-runtime path.
+
+## Client-router navigation transport and the browser floor
+
+The client router's address-bar transport is the platform's Navigation API
+(`window.navigation`) — one driver for both router modes. History mode addresses
+the document path (pathname + search); hash mode addresses the URL fragment,
+mapping router paths to `navigation.navigate('#…')` and back. A
+fragment-carried route commit is an interceptable same-document navigation;
+a non-route fragment (an in-page `#anchor`) stays browser-owned, so its native
+scroll runs without a guard, rematch or `onChange`. Route matching, guards and
+the navigation state machine (latest-wins tickets, browser-landing dedup, the
+guard-veto restore) remain framework-owned; the driver only moves the address
+bar and announces browser-driven navigations.
+
+The History-API fallback driver was retired by A18-03 pilot P1, so the effective
+browser floor is **engines with the Navigation API** — the qualified
+Chromium/Firefox/WebKit builds all ship it, and the same native-only stance
+ADR-0154 already takes for `URLPattern`. An engine without the API fails at
+router creation instead of degrading to a second transport; there is no polyfill.
+The ruling, the measured engine surface and the pins (three-engine history and
+hash rows, unchanged public API and payload) are recorded in
+[ADR-0187](../adr/ADR-0187-navigation-api-browser-floor.md).

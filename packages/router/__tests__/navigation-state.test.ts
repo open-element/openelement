@@ -21,12 +21,12 @@ test('navigation state: the newest ticket owns intent, older tickets never do (#
   expect(state.owns(first), 'issuing supersedes the previous holder').toEqual(false);
   expect(state.owns(second)).toEqual(true);
   expect(state.latestTicketId).toEqual(second.id);
-  // Kinds are descriptive only: crossing from programmatic to browser and
+  // Kinds are descriptive only: crossing from programmatic to native and
   // back does not change any decision.
-  const third = state.issue('browser');
+  const third = state.issue('native');
   expect(state.owns(second)).toEqual(false);
   expect(state.owns(third)).toEqual(true);
-  expect(third.kind).toEqual('browser');
+  expect(third.kind).toEqual('native');
 });
 
 test('navigation state: supersede retires the holder without issuing a successor', () => {
@@ -45,7 +45,7 @@ test('navigation state: supersede retires the holder without issuing a successor
 
 test('navigation state: disposal supersedes every outstanding ticket and disarms restore', () => {
   const state = new NavigationState();
-  const browser = state.issue('browser');
+  const browser = state.issue('native');
   state.armRestore('https://router.test/current');
   state.dispose();
   expect(state.disposed).toEqual(true);

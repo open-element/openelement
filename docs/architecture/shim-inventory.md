@@ -75,6 +75,7 @@ adapter / compat / fallback / 退役 / "Delete when" / deno；再对每处命中
 | 26 | rolldown-vite `buildStart` 诊断面 workaround（#1616 报告先行契约） | `packages/router/src/vite/internal/build-diagnostics.ts`（"The interim contract, until the bundler is fixed"，条目引用 `:91`） | 条件到即删（rolldown-vite 修复对应缺陷后删除） |
 | 27 | #1558 前已发布产物的样式边兼容读 | ~~compiled-artifact-style-requests.ts~~ | **已删（Alpha17）** |
 | 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~packages/ui/src/register.ts~~ | **已删（Alpha16 线；该 shim 写的 breaking-alpha 条件已满足）** |
+| 29 | 客户端路由导航驱动回退（History API → Navigation API，A18-03 P1） | ~~`packages/router/src/navigation/pushstate-fallback.ts`~~（回退 driver；seam 现由 `packages/router/src/navigation/navigation-api.ts` 单一 driver 拥有） | **已删（A18-03 P1，2026-11-30，ADR-0187）** |
 
 没有"现在删"项：扫描发现的文本级残余（脚本头部陈旧的 `deno run` 用法
 散文）已在 alpha8/alpha10 清理；其余命中要么已含书面退役条件，要么是
@@ -98,6 +99,12 @@ native 选择缝是主产物，不再作为垫片登记。）
 （2026-11-28 追加：第 19/20 项原记的 class lane 删除日期 2026-11-22 与提交
 不符——删除提交是 `8d5058891`（#1805），提交日期 2026-11-25；表格与详情小节
 的退役日期已按该提交更正，退役事实与条目内容不变。）
+（2026-11-30 追加：新增第 29 项并标记「已删」——A18-03 pilot P1 执行了
+客户端路由导航驱动回退的退役（owner 批准的浏览器下限「engines with the
+Navigation API」；ADR-0187）：`pushstate-fallback.ts`、driver 联合与
+feature detect、client-router 的 fallback-only 分支同批删除，hash 模式的
+运输迁到同一原生 driver 并由三引擎行钉住。本行是退役执行记录，不是新增
+待退役垫片。）
 
 ## 条目详情
 
@@ -515,3 +522,27 @@ native 选择缝是主产物，不再作为垫片登记。）
   （原"空注册表且幂等"行改写为"该面已退役而非仅空"，并仍断言每个元素由构建注册）。
 - **不是缺口**：六个 first-party 元素依旧各自导出并通过构建自行注册；删除的是一次
   空调用，不是任何元素。
+
+### 29. 客户端路由导航驱动回退（History API）——**已退役**（A18-03 P1，2026-11-30，ADR-0187）
+
+- 所有者（历史）：router 客户端导航驱动缝（`packages/router/src/navigation/adapter.ts`
+  的 driver 联合与 `typeof navigation !== 'undefined'` feature detect；回退实现
+  `pushstate-fallback.ts` 已随本项删除，seam 现由
+  `packages/router/src/navigation/navigation-api.ts` 的单一 Navigation-API driver 承担）。
+- 方向（历史）：无 Navigation API 的引擎上的地址栏传输——history pushState/
+  replaceState 加 popstate（history 模式）/hashchange（hash 模式）；有 API 时由
+  原生 driver 接管。
+- 退役条件：**已执行**——所限定引擎矩阵（Chromium 147.0.7727.15 /
+  Firefox 148.0.2 / WebKit 26.4）全部原生提供 Navigation API 且 `intercept`
+  可用（A18-03 lane A probe，`reports/r6-a18-03-lane-a-evidence/`），feature
+  detect 在该矩阵上恒选原生 driver，于是回退是矩阵上的死代码；owner 批准把
+  「engines with the Navigation API」定为浏览器下限（ADR-0187，与 ADR-0154
+  的 native-URLPattern-only 立场同一读法）。A18-03 P1 删除该文件、driver 联合/
+  feature detect 与 client-router 的 fallback-only 分支；hash 模式的运输随之
+  迁到 `navigation.navigate('#…')`，由新增三引擎浏览器行钉住（route commits、
+  非路由 fragment 原生滚动、无 router change/guard）。
+- 保留的契约：路由匹配、guard、导航状态机（latest-wins、browser-landing
+  dedup、guard-veto restore）与公开 `RouterMode` / `router-client` 导出不变；
+  无 payload 增量、无新增 runtime；下限语句记录在
+  [router-and-server-runtime.md](./router-and-server-runtime.md)。
+- 处置：**已删**（A18-03 P1；[ADR-0187](../adr/ADR-0187-navigation-api-browser-floor.md)）。
