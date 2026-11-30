@@ -1,6 +1,6 @@
 # ADR-0187: The supported producer entry for precompiled component packages
 
-- Status: **ACCEPTED** (A18-04 I1, 2026-11-30: the Alpha18 Round 7 task directive assigns the formal producer build entry; this record carries the public contract that entry adds and claims no release, publication, registry or distribution guarantee)
+- Status: **ACCEPTED / AMENDED** (A18-04 I1, 2026-11-30: the Alpha18 Round 7 task directive assigns the formal producer build entry; this record carries the public contract that entry adds and claims no release, publication, registry or distribution guarantee) (Update 2026-12-01: AMENDED — A18-04 I2 delivered stock-Router discovery/validation of package components and I6 retired the fixture app's hand-written host adapter to the independent harness; this record's producer contract is unchanged.)
 - Date: 2026-11-30
 - Owner authorization: Alpha18 Round 7, task A18-04 increment I1 (component package productization), implemented on `alpha18/component-packages`; the record is integrated by the Lead's lane. It records one public compiler subpath and its staging contract only.
 - Amends: nothing.
@@ -55,9 +55,9 @@ Negative and limits: the exact element pin means repack per element release (ADR
 ## Evidence
 
 - Producer unit suite (`packages/compiler/__tests__/component-package-build/`): emitted file set, checkpoint that `dist/<mod>.js` is the lane's `code` verbatim, rows from lane facts, frozen-entry witness on staged bytes, generated-manifest formatting pin (the C3 text-mutator shape), sheet bytes/exports, emitted declarations (CSS strip, `.js` rewrite, helper closure, author-tsconfig and synthesized-defaults paths), generated `package.json`, staged-tree guards (machine path/backslash/stale entry/raw TS), determinism, and the coded failure rows.
-- The existing independent harness consumes the producer-built tarball (`tests/fixtures/abi-package/build-fixture.ts` now calls `buildComponentPackage`; `run-consumer.ts` and the app are untouched): 25/25 C3 rows, including the manifest/witness mismatch rows, still fail closed through the shipped validator.
+- The existing independent harness consumes the producer-built tarball (`tests/fixtures/abi-package/build-fixture.ts` now calls `buildComponentPackage`): 25/25 C3 rows, including the manifest/witness mismatch rows, still fail closed through the shipped validator.
 - `@openelement/tools-repo#component-package:build:check` wires the unit suite into the release gate beside `component-abi:check`.
 
 ## What this record does not prove
 
-Stock-Router discovery of package components (the fixture app still owns its host adapter; PR-08 remains the consumer lane's closure condition), publication/registry/signing/provenance, package SemVer or dependency policy, automatic multi-root class-candidate attribution, multi-engine or third-party-package qualification beyond the one fixture library, and any HMR/dev guarantee. It also adds no ABI generation: `schemaVersion`/`abiVersion`/`runtime.version` matching stays exactly ADR-0186's.
+Stock-Router discovery of package components (the fixture app still owns its host adapter; PR-08 remains the consumer lane's closure condition) (Update 2026-12-01: delivered by A18-04 I2 — the stock Router discovers, validates and answers the package facts itself, and I6 retired the fixture app's host adapter to harness-only; see [ADR-0186 § Delivered surface amendment (2026-12-01)](./ADR-0186-component-abi-metadata-and-version-range.md#delivered-surface-amendment-2026-12-01)). What it does not prove is unchanged: publication/registry/signing/provenance, package SemVer or dependency policy, automatic multi-root class-candidate attribution, multi-engine or third-party-package qualification beyond the one fixture library, and any HMR/dev guarantee. It also adds no ABI generation: `schemaVersion`/`abiVersion`/`runtime.version` matching stays exactly ADR-0186's.

@@ -49,8 +49,8 @@ annotation.
 - [ADR-0183-one-reactive-contract.md](./ADR-0183-one-reactive-contract.md)
 - [ADR-0184-alpha17-emitted-runtime-entry-retirement.md](./ADR-0184-alpha17-emitted-runtime-entry-retirement.md)
 - [ADR-0185-cross-module-function-component-recipes.md](./ADR-0185-cross-module-function-component-recipes.md)
-- [ADR-0186-component-abi-metadata-and-version-range.md](./ADR-0186-component-abi-metadata-and-version-range.md)
-- [ADR-0187-component-package-producer-entry.md](./ADR-0187-component-package-producer-entry.md)
+- [ADR-0186-component-abi-metadata-and-version-range.md](./ADR-0186-component-abi-metadata-and-version-range.md) — AMENDED: A18-04 I1 delivered the supported producer entry (ADR-0187), I2 delivered stock-Router package discovery/validation, and I6 retired the fixture app's host adapter to harness-only; CSS delivery (I3), type consumption (I4) and the three-browser stock-path proof (I5) remain not delivered (2026-12-01)
+- [ADR-0187-component-package-producer-entry.md](./ADR-0187-component-package-producer-entry.md) — AMENDED: stock-Router discovery/validation of package components delivered by A18-04 I2 and the fixture host adapter retired to harness-only by I6; the producer contract is unchanged (2026-12-01)
 - [ADR-0188-navigation-api-browser-floor.md](./ADR-0188-navigation-api-browser-floor.md)
 
 ## Decisions in Git history
