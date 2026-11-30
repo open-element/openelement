@@ -119,6 +119,28 @@ export interface Win32SpawnEnv {
   PATHEXT?: string;
 }
 
+/**
+ * Case-insensitive environment read. Windows environment blocks are
+ * case-insensitive (`Path`/`PATH`/`path` are one variable), while a plain JS
+ * object built from `{...process.env, ...override}` preserves whatever case
+ * the parent happened to use and is therefore case-SENSITIVE. Reading PATH /
+ * PATHEXT through a literal `env.PATH` is how the packed-starter consumer's
+ * `spawn npm` failed with ENOENT on the Windows gate (run 46440860409): the
+ * runner's block spells it `Path`, the lookalike key `PATH` was absent, the
+ * win32 planner found no candidates and fell back to a raw spawn of `npm`.
+ */
+function envRead(env: Win32SpawnEnv, name: 'PATH' | 'PATHEXT'): string | undefined {
+  const direct = env[name];
+  if (direct !== undefined) return direct;
+  const lower = name.toLowerCase();
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() !== lower) continue;
+    const value = (env as Record<string, string | undefined>)[key];
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
 
 /**
@@ -173,8 +195,8 @@ export function planWin32Spawn(
   // Path-qualified and extension-bearing commands are out of scope: they spawn
   // unchanged today (CreateProcess handles both) and must keep doing so.
   if (/[\\/]/.test(command) || /\.[^\\/]+$/.test(command)) return null;
-  const extensions = (env.PATHEXT ?? DEFAULT_PATHEXT).split(';');
-  for (const rawDir of (env.PATH ?? '').split(';')) {
+  const extensions = (envRead(env, 'PATHEXT') ?? DEFAULT_PATHEXT).split(';');
+  for (const rawDir of (envRead(env, 'PATH') ?? '').split(';')) {
     // Legacy PATH entries may carry surrounding quotes.
     const dir = rawDir.replace(/^"(.*)"$/, '$1');
     if (dir === '') continue;

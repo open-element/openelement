@@ -76,6 +76,23 @@ test('planWin32Spawn routes a resolved .cmd shim through cmd.exe /d /s /c', () =
   });
 });
 
+test('planWin32Spawn reads a PascalCase Path block case-insensitively (Windows env semantics)', () => {
+  // Windows environment blocks spell the variable `Path` as often as `PATH`;
+  // a plain object merge from process.env keeps that case. Reading a literal
+  // env.PATH made the win32 planner find no candidates and raw-spawn `npm`
+  // ENOENT in the packed-starter consumer (Windows gate run 46440860409).
+  const npm = join('C:\\tools', 'npm.CMD');
+  const env = { Path: 'C:\\tools', PATHEXT: DEFAULT_PATHEXT } as unknown as {
+    PATH?: string;
+    PATHEXT?: string;
+  };
+  expect(planWin32Spawn('npm', ['install'], 'win32', env, files(npm))).toEqual({
+    file: 'cmd.exe',
+    args: ['/d', '/s', '/c', `"${npm} install"`],
+    verbatim: true,
+  });
+});
+
 test('planWin32Spawn honors a comspec override', () => {
   const npm = join('C:\\tools', 'npm.CMD');
   const plan = planWin32Spawn(
