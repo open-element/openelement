@@ -35,12 +35,13 @@ jobs:
   windows-packed-consumer:
     name: Windows packed consumer (A18-01)
     runs-on: windows-latest
-    # 150 minutes: the packed consumers install, build and browser-probe a
-    # starter and an app from tarballs on Windows, where a fresh npm install of
-    # the consumer tree is much slower than on ubuntu/macOS (the first full
-    # attempt spent >60 min inside the starter consumer). The cap is a
-    # runner-variance guard, not a correctness gate; consumers still fail closed.
-    timeout-minutes: 150
+    # 50 minutes. The Windows gate exists to prove ONE property (#1836: the
+    # packed starter's client build works on Windows); the full starter consumer
+    # also runs a server + three-browser + docs matrix whose Windows cost pushed
+    # a run past 90 minutes inside a single step. Scope is now the bounded
+    # build-only leg below (step timeout 25), so the job ceiling is a
+    # runner-variance guard, not a correctness bound.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -72,13 +73,28 @@ jobs:
         shell: bash
         timeout-minutes: 15
         run: node node_modules/playwright/cli.js install chromium firefox webkit
+      # The consumer harness caches npm downloads under the runner temp dir; on
+      # Windows that cache is the difference between a ~15-minute and a
+      # ~3-minute packed install. Persisting it across runs keeps the gate
+      # bounded without weakening the hermetic seal (the tarballs are still the
+      # only framework source).
+      - name: Cache the packed-consumer npm downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/openelement-packed-consumer-npm-cache-v1
+          key: ${{ runner.os }}-packed-consumer-npm-${{ hashFiles('pnpm-lock.yaml', 'packages/*/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-packed-consumer-npm-
       - name: Pack the candidate release tarballs
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
-      - name: Packed starter consumer (published-shape build path)
+      - name: Packed starter consumer (published-shape build path, build-only)
         # The alpha.17 Windows failure was the generated starter's client
         # island build; this installs the packed tarballs into a fresh starter
-        # and builds it on windows-latest.
-        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
+        # and builds it on windows-latest. The server/browser/docs legs are
+        # skipped here — they are qualified on ubuntu/macOS, and on Windows they
+        # are what made this step run for 90+ minutes.
+        timeout-minutes: 25
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged:build-only
       - name: Packed app consumer (native)
         # Full router/app packed proof: route mode, framework mode and the
         # browser client build from tarballs only.

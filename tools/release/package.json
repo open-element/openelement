@@ -25,7 +25,8 @@
     "gate:packed": "node ../repo/gate.ts --descriptor packed",
     "typecheck": "node ../repo/run-in.ts --root ../.. -- tsc --noEmit -p tools/tsconfig.json",
     "test": "node ../repo/run-in.ts --root ../.. -- vitest run --project tools",
-    "consumer:packaged-unocss": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-unocss.ts"
+    "consumer:packaged-unocss": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-unocss.ts",
+    "consumer:packaged:build-only": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-starter.ts --build-only"
   },
   "dependencies": {
     "@openelement/protocol": "workspace:*"

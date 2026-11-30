@@ -900,6 +900,19 @@ async function main(): Promise<void> {
     // local entry (cli/start) and assert the static route, the request-time
     // route and the API route over HTTP. Production deploys go through the
     // Nitro mount (qualified by nitro:proof and the packed serve consumer).
+    // --build-only: the Windows A18-01 gate needs exactly one property from this
+    // harness — the packed starter's client build succeeds on Windows (the
+    // published consumer failed there in #1836). The server, three-browser and
+    // docs legs below add tens of minutes of Windows npm/browser time and are
+    // already qualified on ubuntu/macOS; re-running them on Windows turns a
+    // bounded smoke into a 90-minute job. The marker names the version so the
+    // caller can assert what was built.
+    if (process.argv.includes('--build-only')) {
+      console.log(
+        `STARTER-BUILD-OK ${PACKAGE_VERSION} (build-only: server/browser/docs legs skipped)`,
+      );
+      return;
+    }
     const serveProbes = [
       ['/', 'Rendered before JavaScript arrives'],
       ['/about', 'Static first, interactive where it counts'],
