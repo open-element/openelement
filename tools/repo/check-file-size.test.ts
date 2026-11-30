@@ -317,7 +317,7 @@ describe('consumer form: the real tree', () => {
     // split removes entries; nothing may add one back.
     expect(ledger.inventory.files.length).toBeLessThanOrEqual(95);
     expect(ledger.adoptionBand.files.length).toBeLessThanOrEqual(34);
-    expect(ledger.adoptionCommit).toBe('c8c28d6c873c5f60d48b489a86a084bd91d7f8d8');
+    expect(ledger.adoptionCommit).toBe('7ce12d0583c3d5ad06b5e3e8af767b9c1904a95e');
     expect(ledger.inventoryLine).toBe(800);
   });
 
