@@ -409,6 +409,13 @@ async function serveDocsMirror(dist: string): Promise<{ server: Server; origin: 
   return { server, origin: `http://127.0.0.1:${address.port}` };
 }
 async function main(): Promise<void> {
+  // --build-only: the Windows A18-01 gate needs exactly ONE property from this
+  // harness — the packed starter's client build succeeds on Windows (the
+  // published consumer failed there in #1836). The dev/typecheck/test legs and
+  // the server/browser/docs legs below are already qualified on ubuntu/macOS;
+  // on Windows they are where this harness spent 25-90 minutes. Build-only
+  // skips them and stops after the build assertions.
+  const buildOnly = process.argv.includes('--build-only');
   const tmp = await mkdtemp(join(tmpdir(), 'openelement-packaged-starter-'));
   try {
     // One shared, content-addressed cache across legs and runs: a cold-cache
@@ -716,36 +723,38 @@ async function main(): Promise<void> {
       'Packed consumer',
     );
 
-    // Lifecycle leg 1 — dev: the packed starter must boot the real vite dev
-    // server (through the starter's `oe dev` script, the router bin's own dev
-    // subcommand) and SSR-render the index route over HTTP, not just exit
-    // green. The flags are the ones `oe dev` parses and forwards to Vite.
-    // The host is pinned: vite's default 'localhost' binding is IPv6-first on
-    // some platforms while the HTTP probes target 127.0.0.1.
-    await exerciseServer({
-      label: 'Packed starter dev server',
-      launch: (port) => ({
-        command: 'pnpm',
-        args: ['run', 'dev', '--port', String(port), '--host', '127.0.0.1', '--strictPort'],
-      }),
-      cwd: starter,
-      probes: [['/', 'Rendered before JavaScript arrives']],
-    });
+    if (!buildOnly) {
+      // Lifecycle leg 1 — dev: the packed starter must boot the real vite dev
+      // server (through the starter's `oe dev` script, the router bin's own dev
+      // subcommand) and SSR-render the index route over HTTP, not just exit
+      // green. The flags are the ones `oe dev` parses and forwards to Vite.
+      // The host is pinned: vite's default 'localhost' binding is IPv6-first on
+      // some platforms while the HTTP probes target 127.0.0.1.
+      await exerciseServer({
+        label: 'Packed starter dev server',
+        launch: (port) => ({
+          command: 'pnpm',
+          args: ['run', 'dev', '--port', String(port), '--host', '127.0.0.1', '--strictPort'],
+        }),
+        cwd: starter,
+        probes: [['/', 'Rendered before JavaScript arrives']],
+      });
 
-    // Lifecycle leg 2 — typecheck: `tsc --noEmit` through the starter's own
-    // script.
-    const typecheck = await runConsumer('pnpm', ['run', 'typecheck'], starter);
-    if (!typecheck.success) {
-      throw new Error(`Packed starter typecheck failed:\n${typecheck.output}`);
+      // Lifecycle leg 2 — typecheck: `tsc --noEmit` through the starter's own
+      // script.
+      const typecheck = await runConsumer('pnpm', ['run', 'typecheck'], starter);
+      if (!typecheck.success) {
+        throw new Error(`Packed starter typecheck failed:\n${typecheck.output}`);
+      }
+      console.log(`Packed starter typecheck passed for ${PACKAGE_VERSION}.`);
+
+      // Lifecycle leg 3 — test: the starter's own test script must run green
+      // (no test files today; the leg pins the script wiring for when the
+      // starter ships real tests).
+      const test = await runConsumer('pnpm', ['run', 'test'], starter);
+      if (!test.success) throw new Error(`Packed starter test script failed:\n${test.output}`);
+      console.log('Packed starter test script passed.');
     }
-    console.log(`Packed starter typecheck passed for ${PACKAGE_VERSION}.`);
-
-    // Lifecycle leg 3 — test: the starter's own test script must run green
-    // (no test files today; the leg pins the script wiring for when the
-    // starter ships real tests).
-    const test = await runConsumer('pnpm', ['run', 'test'], starter);
-    if (!test.success) throw new Error(`Packed starter test script failed:\n${test.output}`);
-    console.log('Packed starter test script passed.');
 
     // Lifecycle leg 4 — build: the packed starter must run the real SSG build.
     const build = await runConsumer('pnpm', ['run', 'build'], starter, {
@@ -900,14 +909,10 @@ async function main(): Promise<void> {
     // local entry (cli/start) and assert the static route, the request-time
     // route and the API route over HTTP. Production deploys go through the
     // Nitro mount (qualified by nitro:proof and the packed serve consumer).
-    // --build-only: the Windows A18-01 gate needs exactly one property from this
-    // harness — the packed starter's client build succeeds on Windows (the
-    // published consumer failed there in #1836). The server, three-browser and
-    // docs legs below add tens of minutes of Windows npm/browser time and are
-    // already qualified on ubuntu/macOS; re-running them on Windows turns a
-    // bounded smoke into a 90-minute job. The marker names the version so the
-    // caller can assert what was built.
-    if (process.argv.includes('--build-only')) {
+    // --build-only stops here: the Windows gate needs the packed build path
+    // only. The marker names the version so the caller can assert what was
+    // built; the server/browser/docs legs stay qualified on ubuntu/macOS.
+    if (buildOnly) {
       console.log(
         `STARTER-BUILD-OK ${PACKAGE_VERSION} (build-only: server/browser/docs legs skipped)`,
       );

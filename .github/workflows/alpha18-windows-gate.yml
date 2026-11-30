@@ -98,10 +98,12 @@ jobs:
       - name: Packed app consumer (native)
         # Full router/app packed proof: route mode, framework mode and the
         # browser client build from tarballs only.
+        timeout-minutes: 20
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
       - name: Component ABI consumer (tarball harness)
         # Alpha18 productization gate: the independent package consumer
         # harness, Chromium phases and the C3 mismatch matrix.
+        timeout-minutes: 15
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
       - name: Archive Windows gate diagnostics
         if: always()
