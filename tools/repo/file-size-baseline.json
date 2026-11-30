@@ -40,7 +40,7 @@
       },
       {
         "path": "packages/compiler/src/internal/compiler/semantic-core/function-frontend.ts",
-        "lines": 1964
+        "lines": 1901
       },
       {
         "path": "packages/compiler/__tests__/semantic-ir/generated-leaf.claim-list.browser.test.ts",

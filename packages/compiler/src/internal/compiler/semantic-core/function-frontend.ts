@@ -59,28 +59,14 @@ import {
   type SourceSpan,
 } from './scope-resolution.ts';
 import { typescriptParser } from './parse-module.ts';
-
-// ─── Diagnostics vocabulary (new codes, documented for review) ──────────────
-
-/**
- * Function-frontend diagnostics. Codes `OEC9010`/`OEC9011`/`OEC9017` are the
- * EXISTING Alpha15 admission/security codes, reused verbatim by the shared
- * predicates so parity holds for equivalent authored constructs. The `OEC9040`
- * band is new to this slice and documented here; `OEC9043` carries a private
- * `OEIR_*` refusal in its message until A4 promotes the vocabulary.
- */
-const CODES = {
-  /** No component found / component shape outside the admitted model. */
-  shape: 'OEC9040',
-  /** A statement outside the admitted component body grammar. */
-  statement: 'OEC9041',
-  /** A declaration or JSX form outside the admitted component grammar. */
-  form: 'OEC9042',
-  /** A read/expression refused by A1/A2/A3 (original code kept in message). */
-  expression: 'OEC9043',
-  /** A security sink the function model refuses on its own. */
-  security: 'OEC9044',
-} as const;
+import {
+  buildComponentBody,
+  CODES,
+  isComponentShape,
+  spanOf,
+  unwrap,
+  type ComponentBodyHost,
+} from './component-body-grammar.ts';
 
 /**
  * The module specifiers the compiler-erased intrinsics may be imported from
@@ -393,19 +379,6 @@ export interface FunctionFrontendResult {
 
 // ─── Internal helpers ──────────────────────────────────────────────────────
 
-function spanOf(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
-}
-
 function fromRefusal(sourceFile: ts.SourceFile, diagnostic: ScopeDiagnostic): CompilerDiagnostic {
   return {
     code: CODES.expression,
@@ -416,35 +389,6 @@ function fromRefusal(sourceFile: ts.SourceFile, diagnostic: ScopeDiagnostic): Co
     start: diagnostic.span.start,
     end: diagnostic.span.end,
   };
-}
-
-/** Unwrap the transparent wrappers the admitted grammar allows around JSX. */
-function unwrap(node: ts.Node): ts.Node {
-  let current = node;
-  for (;;) {
-    if (
-      ts.isParenthesizedExpression(current) ||
-      ts.isAsExpression(current) ||
-      ts.isSatisfiesExpression(current) ||
-      ts.isNonNullExpression(current) ||
-      ts.isTypeAssertionExpression(current)
-    ) {
-      current = current.expression;
-      continue;
-    }
-    return current;
-  }
-}
-
-function isJsxLike(node: ts.Node): boolean {
-  return (
-    ts.isJsxElement(node) ||
-    ts.isJsxSelfClosingElement(node) ||
-    ts.isJsxFragment(node) ||
-    ts.isConditionalExpression(node) ||
-    (ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
-  );
 }
 
 function isComponentTag(tag: string): boolean {
@@ -494,22 +438,6 @@ function discoverComponents(sourceFile: ts.SourceFile): ComponentCandidate[] {
     }
   }
   return candidates;
-}
-
-/**
- * A function is a component when its body returns JSX-like output. Helpers that
- * never return JSX are module-local functions, not components.
- */
-function isComponentShape(candidate: ComponentCandidate): boolean {
-  const body = candidate.node.body;
-  if (body === undefined) return false;
-  if (!ts.isBlock(body)) return isJsxLike(unwrap(body));
-  const returns = body.statements.filter(ts.isReturnStatement);
-  return (
-    returns.length === 1 &&
-    returns[0]!.expression !== undefined &&
-    isJsxLike(unwrap(returns[0]!.expression!))
-  );
 }
 
 // ─── Builder ───────────────────────────────────────────────────────────────
@@ -811,63 +739,25 @@ class FunctionFrontendBuilder {
       this.fail(node, CODES.shape, 'a function component must have a body');
       return null;
     }
-    let returnExpression: ts.Expression | null = null;
+    let roots: readonly FunctionModelNode[] | null = null;
     if (ts.isBlock(body)) {
-      for (const statement of body.statements) {
-        if (ts.isExpressionStatement(statement)) {
-          // `16b-LC` option 1a: a direct top-level lifecycle intrinsic in the
-          // admitted generated-element ROOT setup. Not a model node and not a
-          // resource: it is erased into the compiler-owned instance factory.
-          const lifecycleHook = this.buildLifecycleHook(statement, candidate.name);
-          if (lifecycleHook === 'refused') continue;
-          if (lifecycleHook !== null) {
-            lifecycle.push(lifecycleHook);
-            continue;
-          }
-          // `16b-CTX`: a direct top-level `provideContext(token, () => value)`.
-          // Also a compiler-erased intrinsic with no model node of its own: the
-          // generator emits the registration inside the retained setup factory.
-          const contextProvider = this.buildContextProvider(statement, candidate.name);
-          if (contextProvider === 'refused') continue;
-          if (contextProvider !== null) {
-            contextProviders.push(contextProvider);
-            continue;
-          }
-        }
-        if (ts.isVariableStatement(statement)) {
-          for (const declaration of statement.declarationList.declarations) {
-            const resource = this.buildDeclaration(declaration);
-            if (resource !== null) resources.push(resource);
-          }
-          continue;
-        }
-        if (ts.isReturnStatement(statement)) {
-          if (returnExpression !== null) {
-            this.fail(statement, CODES.statement, 'a component has exactly one return');
-            return null;
-          }
-          if (statement.expression === undefined) {
-            this.fail(statement, CODES.statement, 'the return must produce JSX');
-            return null;
-          }
-          returnExpression = statement.expression;
-          continue;
-        }
-        this.fail(
-          statement,
-          CODES.statement,
-          `statement '${ts.SyntaxKind[statement.kind]}' is outside the admitted component grammar`,
-        );
-      }
+      // `16b-ER` — the component-body statement grammar lives in its own module;
+      // the builder supplies the model/expression lowering it drives.
+      const host: ComponentBodyHost = {
+        sourceFile: this.sourceFile,
+        componentNode: node,
+        setupStatement: (statement) =>
+          this.buildSetupStatement(statement, candidate, resources, lifecycle, contextProviders),
+        fail: (failing, code, message) => this.fail(failing, code, message),
+        expression: (expression, mode) => this.expression(expression, mode),
+        branch: (branch) => this.buildBranch(branch),
+      };
+      roots = buildComponentBody(host, body);
     } else {
-      returnExpression = body;
+      roots = this.buildBranch(body);
     }
-    if (returnExpression === null) {
-      this.fail(node, CODES.shape, 'a component needs one JSX return');
-      return null;
-    }
+    if (roots === null) return null;
 
-    const roots = this.buildBranch(returnExpression);
     const recipes: FunctionModelRecipe[] = [];
     while (this.pendingRecipes.length > 0) {
       const entry = this.pendingRecipes.shift()!;
@@ -900,6 +790,53 @@ class FunctionFrontendBuilder {
       contextProviders,
       span: spanOf(this.sourceFile, node),
     };
+  }
+
+  /**
+   * `16b-ER` — lower one component-body SETUP statement.
+   *
+   * A setup statement is a variable declaration (the `signal`/`computed`/
+   * `local`/`ref`/`host`/`context` resource forms and the reusable-JSX forms
+   * `buildDeclaration` owns) or a compiler-erased lifecycle/context intrinsic.
+   * Returns `false` when the statement is not a setup statement, which is the
+   * only case the body grammars treat positionally (a return or a guard).
+   */
+  private buildSetupStatement(
+    statement: ts.Statement,
+    candidate: ComponentCandidate,
+    resources: FunctionModelResource[],
+    lifecycle: FunctionModelLifecycleHook[],
+    contextProviders: FunctionModelContextProvider[],
+  ): boolean {
+    if (ts.isExpressionStatement(statement)) {
+      // `16b-LC` option 1a: a direct top-level lifecycle intrinsic in the
+      // admitted generated-element ROOT setup. Not a model node and not a
+      // resource: it is erased into the compiler-owned instance factory.
+      const lifecycleHook = this.buildLifecycleHook(statement, candidate.name);
+      if (lifecycleHook === 'refused') return true;
+      if (lifecycleHook !== null) {
+        lifecycle.push(lifecycleHook);
+        return true;
+      }
+      // `16b-CTX`: a direct top-level `provideContext(token, () => value)`.
+      // Also a compiler-erased intrinsic with no model node of its own: the
+      // generator emits the registration inside the retained setup factory.
+      const contextProvider = this.buildContextProvider(statement, candidate.name);
+      if (contextProvider === 'refused') return true;
+      if (contextProvider !== null) {
+        contextProviders.push(contextProvider);
+        return true;
+      }
+      return false;
+    }
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        const resource = this.buildDeclaration(declaration);
+        if (resource !== null) resources.push(resource);
+      }
+      return true;
+    }
+    return false;
   }
 
   /**

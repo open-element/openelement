@@ -709,13 +709,16 @@ function attributesClaimable(attributes: readonly FunctionModelAttribute[]): boo
 /**
  * M07a static leaf, plus M07-1 composition that can adopt an existing sibling
  * list in author order, plus M08-2 condition branches whose nodes were already
- * claimable before the condition itself (text, dynamic-text pairs, attributes).
+ * claimable before the condition itself (text, dynamic-text pairs, attributes),
+ * plus `16b-ER` nested conditions inside a condition branch.
  *
- * The extra `insideTemplate` flag is the composition boundary: a component
- * reference, insertion site or children projection inside a condition branch is
- * refused (mount-only) because the branch chunk would have to align three
- * ownership layers at once. Elements do not change "inside a template"; a
- * condition is a new chunk for ordinals but not a second claim mechanism.
+ * The `chunk` flag is the composition boundary: a component reference, insertion
+ * site or children projection inside a condition/list chunk is refused
+ * (mount-only) because the chunk would have to align three ownership layers at
+ * once. `16b-ER` (early-return guards) lets a CONDITION and a LIST live in a
+ * condition branch: a guard chain lowers to nested conditions and a populated
+ * guard branch renders its own rows, so refusing them would drop the whole
+ * component to mount-only (no SSR producer, no claim parity).
  *
  * The `context` parameter is the parser context the emitted nodes land in.
  * Conditions write two comments, so a condition under RCDATA/rawtext/template/
@@ -723,11 +726,12 @@ function attributesClaimable(attributes: readonly FunctionModelAttribute[]): boo
  * crosses a component reference. This is a claimability decision, never a
  * silent marker emitted inside a context that would not parse it.
  */
+export type ClaimChunk = 'none' | 'condition' | 'list';
 export function nodeClaimable(
   node: FunctionModelNode,
   component: FunctionModelComponent,
   ctx: ClaimContext,
-  insideTemplate = false,
+  chunk: ClaimChunk = 'none',
   context: TextParserContext = { kind: 'flow' },
 ): boolean {
   switch (node.kind) {
@@ -735,44 +739,40 @@ export function nodeClaimable(
     case 'dynamic-text':
       return true;
     case 'fragment':
-      return node.children.every((child) =>
-        nodeClaimable(child, component, ctx, insideTemplate, context),
-      );
+      return node.children.every((child) => nodeClaimable(child, component, ctx, chunk, context));
     case 'element': {
       if (!TAG_PATTERN.test(node.tag)) return false;
       if (!attributesClaimable(node.attributes)) return false;
       const childContext = textContextForChild(context, node.tag);
       return node.children.every((child) =>
-        nodeClaimable(child, component, ctx, insideTemplate, childContext),
+        nodeClaimable(child, component, ctx, chunk, childContext),
       );
     }
     case 'condition': {
-      // This slice admits the branch shapes that were already claimable (text,
-      // dynamic-text pairs and attributes). A nested condition/list inside a
-      // branch stays mount-only; the branch claim chunk is intentionally not a
-      // second condition/list mechanism.
-      if (insideTemplate) return false;
+      // `16b-ER`: a nested condition is claimable inside a condition branch.
+      if (chunk === 'list') return false;
       // The condition markers are comments. A restricted parser context turns
       // them into literal text (or moves them outside `.childNodes`), so the
       // shape stays mount-only rather than emitting an unreadable wire.
       if (context.kind !== 'flow') return false;
       const branches = [node.consequent, ...(node.alternate === null ? [] : [node.alternate])];
       return branches.every((branch) =>
-        branch.every((child) => nodeClaimable(child, component, ctx, true, context)),
+        branch.every((child) => nodeClaimable(child, component, ctx, 'condition', context)),
       );
     }
     case 'list': {
       // The list claim is a chunk of its own: its entry template must be
-      // claimable with composition refused (`insideTemplate` true). Nested
-      // condition/list inside an entry stays mount-only in this slice. The
-      // list markers are comments, so a restricted parser context keeps the
-      // whole component mount-only (no unreadable wire; no module diagnostic).
-      if (insideTemplate) return false;
+      // claimable with composition refused ('list' chunk). A list may hang off
+      // the root chunk or a condition branch (`16b-ER`); a condition/list inside
+      // an ENTRY stays mount-only. The list markers are comments, so a
+      // restricted parser context keeps the component mount-only (no unreadable
+      // wire; no module diagnostic).
+      if (chunk === 'list') return false;
       if (context.kind !== 'flow') return false;
-      return node.template.every((child) => nodeClaimable(child, component, ctx, true, context));
+      return node.template.every((child) => nodeClaimable(child, component, ctx, 'list', context));
     }
     case 'insertion-site': {
-      if (insideTemplate) return false;
+      if (chunk !== 'none') return false;
       if (!declaredRecipeIdSet(component).has(node.recipeId)) return false;
       const recipe = recipeMap(component).get(node.recipeId);
       if (recipe === undefined) return false;
@@ -781,12 +781,12 @@ export function nodeClaimable(
       // widening the claim surface on paper. Lift this once the consumer test
       // exists.
       if (treeHasList([recipe.target])) return false;
-      return nodeClaimable(recipe.target, component, ctx, false, context);
+      return nodeClaimable(recipe.target, component, ctx, 'none', context);
     }
     case 'children-projection':
-      return !insideTemplate;
+      return chunk === 'none';
     case 'component-ref': {
-      if (insideTemplate) return false;
+      if (chunk !== 'none') return false;
       if (node.props.some((prop) => prop.name === 'children')) return false;
       const props = node.props.filter((prop) => prop.name !== 'key');
       if (!attributesClaimable(props)) return false;
@@ -811,7 +811,7 @@ export function nodeClaimable(
       if (node.childrenRecipeId !== null) {
         const recipe = recipeMap(component).get(node.childrenRecipeId);
         if (recipe === undefined) return false;
-        return nodeClaimable(recipe.target, component, ctx, false, context);
+        return nodeClaimable(recipe.target, component, ctx, 'none', context);
       }
       if (componentProjectsChildren(target)) return false;
       return true;
@@ -836,7 +836,7 @@ export function componentClaimable(
   // the existing static-seed discipline (an equal value writes nothing).
   ctx.stack.add(component.name);
   try {
-    return component.roots.every((node) => nodeClaimable(node, component, ctx, false, context));
+    return component.roots.every((node) => nodeClaimable(node, component, ctx, 'none', context));
   } finally {
     ctx.stack.delete(component.name);
   }

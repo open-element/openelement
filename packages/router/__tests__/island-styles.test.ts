@@ -401,14 +401,14 @@ test('scan: a shadow-root generated island without a host producer still fails c
   // template exists to declare the sheet in and the build must refuse.
   //
   // The shape is the generator's own branch-template rule: a condition branch
-  // may only carry shapes that were already claimable, so a NESTED condition
-  // inside a branch keeps the whole component mount-only
-  // (`generated-leaf/generate.ts:4409`, the condition case's `insideTemplate`
-  // gate). The compiler admits the module, but the leaf emits no `<Name>__ssr`,
-  // so the emitter's `hostWrapper` decision appends no `<Name>__ssrHost`
-  // (`generated-element/emit.ts:208` `exportsSsrFunction` → `:586`), and the
-  // scan's identity is `missing-producer`
-  // (`generated-element-host-metadata.ts:263`), refused at
+  // may only carry shapes that were already claimable, so a COMPOSITION inside a
+  // branch keeps the whole component mount-only
+  // (`generated-leaf/structure.ts` `nodeClaimable`, the condition case's
+  // `chunk === 'list'` / composition rows). The compiler admits the module, but
+  // the leaf emits no `<Name>__ssr`, so the emitter's `hostWrapper` decision
+  // appends no `<Name>__ssrHost` (`generated-element/emit.ts:208`
+  // `exportsSsrFunction` → `:586`), and the scan's identity is
+  // `missing-producer` (`generated-element-host-metadata.ts:263`), refused at
   // `island-scanner.ts:1347`.
   //
   // REPLACED FIXTURE (2026-11-23): this row used to use a `value={props.value}`
@@ -417,8 +417,13 @@ test('scan: a shadow-root generated island without a host producer still fails c
   // intentionally admits the property channel — it renders as an HTML attribute
   // in SSR (`generate.ts:7129`) and `attributesClaimable` no longer declines it
   // (`generate.ts:4359`) — so that fixture now resolves to `producer` and the
-  // scan admits it. The nested-condition shape is still outside the claim
-  // slice, so the refusal stays pinned by a real missing-producer identity.
+  // scan admits it.
+  //
+  // REPLACED AGAIN (Alpha18 A18-06 #1819): the previous fixture used a nested
+  // condition inside a condition branch. `16b-ER` (early-return guards) admits
+  // exactly that shape so a multi-guard island keeps SSR/claim parity, so the
+  // fixture is now a same-module component reference inside a branch — still
+  // outside the claim slice, still a real `missing-producer` identity.
   const missingProducer = `import { defineIslandConfig } from '@openelement/router';
 import { signal } from '@openelement/element';
 export const openElement = defineIslandConfig({
@@ -426,10 +431,13 @@ export const openElement = defineIslandConfig({
   hydrate: 'idle',
   styles: ['./profile-card.css'],
 });
+function Badge(props) {
+  return <b>{props.label}</b>;
+}
 function Field() {
   const outer = signal(true);
-  const inner = signal(false);
-  return <div>{outer.value ? <span>{inner.value ? <i>inner</i> : null}</span> : null}</div>;
+  const label = signal('inner');
+  return <div>{outer.value ? <Badge label={label.value} /> : null}</div>;
 }
 export default Field;
 `;

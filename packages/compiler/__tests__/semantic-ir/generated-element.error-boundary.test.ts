@@ -359,7 +359,10 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     expect(frontendCodes(wrap('onError(async () => {});'))).toEqual(['OEC9042']);
 
     // NON-TOP-LEVEL placement: inside a nested block/expression it is not a
-    // direct setup statement, so the component-body grammar keeps its refusal.
+    // direct setup statement. Since `16b-ER` a top-level `if` is read as an
+    // early-return guard, so this shape refuses at the guarded block with the
+    // guard form code instead of the generic statement code — still a
+    // source-located refusal at the authored statement.
     expect(
       frontendCodes(
         importLine +
@@ -368,7 +371,7 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
           '  return <p>{props.x}</p>;\n' +
           '}\n',
       ),
-    ).toEqual(['OEC9041']);
+    ).toEqual(['OEC9042']);
     // Statement-level but not a call at all: unchanged grammar refusal. (A
     // `const hook = onError;` declaration is NOT a refusal — it is an ordinary
     // setup local reading a value, exactly as it is for the other three names.)

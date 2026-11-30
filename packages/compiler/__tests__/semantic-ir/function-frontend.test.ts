@@ -176,8 +176,10 @@ describe('frontend fails closed with source-located OEC diagnostics', () => {
   });
 
   test('a non-admitted statement', () => {
+    // `16b-ER` admits top-level early-return guards; a loop (or any other
+    // statement kind) stays outside the admitted body grammar.
     const source = `function C(props) {
-  if (props.ok) { return <p>a</p>; }
+  while (props.ok) { }
   return <p>b</p>;
 }
 `;

@@ -241,23 +241,30 @@ describe('M08-2 condition — claimability boundaries (mount stays available)', 
     );
   });
 
-  test('nested conditions, lists and composition in a branch stay mount-only', () => {
+  test('a nested condition or list in a branch claims (16b-ER); composition stays mount-only', () => {
+    // 16b-ER: a top-level early-return guard chain lowers to nested condition
+    // nodes, so a condition INSIDE a condition branch must claim for the guard
+    // shape to keep SSR/claim parity. The nested claim is the same recursive
+    // condition claim a branch chunk already runs.
     const nested = compile(
       'function C(props) { return <div>{props.ok ? <section>{props.inner ? <b>x</b> : <i>y</i>}</section> : null}</div>; }\n',
     );
     expect(nested.diagnostics).toEqual([]);
     expect(nested.module).not.toBeNull();
-    expect(nested.module).not.toContain('function C__claim');
-    expect(nested.module).not.toContain('function C__ssr');
+    expect(nested.module).toContain('function C__claim');
+    expect(nested.module).toContain('function C__ssr');
+    expect(nested.module).toContain('function C__mount');
 
     const list = compile(
       'import { signal } from "@openelement/element";\n' +
         'function C(props) { const items = signal([]); return <div>{props.ok ? <ul>{items.value.map((item) => <li>{item}</li>)}</ul> : null}</div>; }\n',
     );
+    // `16b-ER`: a populated early-return branch renders its own rows, so a
+    // list inside a condition branch claims like any other list.
     expect(list.diagnostics).toEqual([]);
     expect(list.module).not.toBeNull();
-    expect(list.module).not.toContain('function C__claim');
-    expect(list.module).not.toContain('function C__ssr');
+    expect(list.module).toContain('function C__claim');
+    expect(list.module).toContain('function C__ssr');
 
     const child = compile(
       'function Child(props) { return <b>child</b>; }\n' +
