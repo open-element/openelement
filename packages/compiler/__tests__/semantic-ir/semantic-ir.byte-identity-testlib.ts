@@ -431,12 +431,6 @@ export const CORPUS: readonly CorpusCase[] = [
 
 // ─── Capture ────────────────────────────────────────────────────────
 
-/** The compiled-element error's diagnostics, in their emitted order. */
-function refusalArtifacts(error: unknown): CaseArtifacts {
-  if (!(error instanceof CompiledElementError)) throw error;
-  return { diagnostics: stableJson(error.diagnostics) };
-}
-
 function leafArtifacts(corpusCase: CorpusCase): CaseArtifacts {
   const frontend = compileFunctionModule(corpusCase.source, corpusCase.file, {
     importClassifier: ELEMENT_CLASSIFIER,
@@ -621,6 +615,34 @@ export function digestCorpus(): Record<string, Record<string, string>> {
   const table: Record<string, Record<string, string>> = {};
   for (const corpusCase of CORPUS) {
     const artifacts = captureCase(corpusCase);
+    const digests: Record<string, string> = {};
+    for (const kind of Object.keys(artifacts).sort()) {
+      const text = artifacts[kind as ArtifactKind];
+      if (text !== undefined) digests[kind] = artifactDigest(text);
+    }
+    table[corpusCase.name] = digests;
+  }
+  return table;
+}
+
+// ─── Shared capture helpers used by the wave-5 L2 corpus module ─────────────
+
+export { artifactDigest, stableJson } from './semantic-ir.byte-identity-artifacts.ts';
+
+/** The compiled-element error's diagnostics, in their emitted order. */
+export function refusalArtifacts(error: unknown): CaseArtifacts {
+  if (!(error instanceof CompiledElementError)) throw error;
+  return { diagnostics: stableJson(error.diagnostics) };
+}
+
+/** The digest table one corpus subset stores: case name → artifact kind → sha256. */
+export function digestCases(
+  corpusCases: readonly CorpusCase[],
+  capture: (corpusCase: CorpusCase) => CaseArtifacts,
+): Record<string, Record<string, string>> {
+  const table: Record<string, Record<string, string>> = {};
+  for (const corpusCase of corpusCases) {
+    const artifacts = capture(corpusCase);
     const digests: Record<string, string> = {};
     for (const kind of Object.keys(artifacts).sort()) {
       const text = artifacts[kind as ArtifactKind];

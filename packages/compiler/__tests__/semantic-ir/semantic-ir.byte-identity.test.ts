@@ -1,19 +1,26 @@
 /**
- * The Alpha18 big-pass byte-identity gate (L1, extended by the wave-5 L1 lane).
+ * The Alpha18 byte-identity gate, extended by the wave-5 L1 and L2 lanes.
  *
- * The L1 lane splits `claim-emission.ts`, `server-emission.ts` and
- * `generated-element/site.ts` into sibling modules; the wave-5 L1 lane splits
+ * The big-pass L1 lane split `claim-emission.ts`, `server-emission.ts` and
+ * `generated-element/site.ts` into sibling modules. The wave-5 L1 lane split
  * the generated-leaf component/instance/emission/structure modules, the two
  * M02/M05 prototype modules, the generated-element emitter and the
- * component-package validator. A structural split must be a pure move: the
- * emitted module text, source maps, placement records and diagnostic records of
- * a representative corpus must not change by one byte.
+ * component-package validator; the wave-5 L2 lane split
+ * `semantic-core/server-component.ts`, `semantic-core/module-analysis.ts`,
+ * `semantic-core/expression-lowering.ts` and
+ * `component-package-build/build.ts` the same way. A structural split must be a
+ * pure move: the emitted module text, source maps, placement records,
+ * diagnostics, module facts, lowered expression text and staged package of a
+ * representative corpus must not change by one byte.
  *
- * The corpus and its capture live in `semantic-ir.byte-identity-testlib.ts`;
- * this suite is the gate. The snapshot in `semantic-ir.byte-identity-golden.json`
- * was captured at the L1 base commit (`76d62721e`) and re-anchored onto the
- * wave-5 base commit (`568a62367`), so a green run is literally "BASE bytes,
- * branch bytes, identical" for every wave-5 case too.
+ * The corpus and its capture live in `semantic-ir.byte-identity-testlib.ts`
+ * (the pre-wave-5 lanes and the wave-5 L1 families) and
+ * `semantic-ir.byte-identity-wave5-testlib.ts` (the wave-5 L2 passes); this
+ * suite merges both digest tables. The snapshot was captured at the L1 split
+ * base commit (`76d62721e`) and re-anchored onto the wave-5 base commit
+ * (`568a62367`), where every pre-existing case reproduced the same sha256, so a
+ * green run is literally "BASE bytes, branch bytes, identical" for the whole
+ * corpus.
  *
  * Regeneration is a deliberate act for an intentional emitted-bytes change (a
  * feature, not a refactor); see the testlib header for the command. Regenerating
@@ -26,9 +33,18 @@ import { describe, expect, test } from 'vitest';
 import {
   BYTE_IDENTITY_BASE_COMMIT,
   BYTE_IDENTITY_GOLDEN_PATH,
-  CORPUS,
+  CORPUS as L1_CORPUS,
   digestCorpus,
 } from './semantic-ir.byte-identity-testlib.ts';
+import { WAVE5_CORPUS, digestWave5Corpus } from './semantic-ir.byte-identity-wave5-testlib.ts';
+
+/** The whole corpus: the L1 emitter lanes plus the wave-5 L2 passes. */
+const CORPUS = [...L1_CORPUS, ...WAVE5_CORPUS];
+
+/** The merged digest table both the write and the compare path use. */
+function digestAll(): Record<string, Record<string, string>> {
+  return { ...digestCorpus(), ...digestWave5Corpus() };
+}
 
 /** The captured snapshot shape (see the testlib header). */
 interface ByteIdentityGolden {
@@ -48,12 +64,23 @@ describe('semantic-IR byte identity against BASE 568a62367', () => {
     expect(lanes).toContain('leaf');
     expect(lanes).toContain('generated-element');
     expect(lanes).toContain('cross-module');
-    // Wave-5 families: the M02 IR builder, the M05 leaf-codegen prototype and
-    // the ADR-0186 component-package validator.
+    // Wave-5 L1 families: the M02 IR builder, the M05 leaf-codegen prototype
+    // and the ADR-0186 component-package validator.
     expect(lanes).toContain('prototype-ir');
     expect(lanes).toContain('prototype-leaf');
     expect(lanes).toContain('component-package');
-    expect(CORPUS.length).toBeGreaterThanOrEqual(27);
+    // Wave-5 L2: every split pass carries at least one captured case, and the
+    // server-component lane carries a fail-closed refusal case too.
+    expect(lanes).toContain('server-component');
+    expect(lanes).toContain('module-analysis');
+    expect(lanes).toContain('expression-lowering');
+    expect(
+      CORPUS.filter((corpusCase) => corpusCase.lane === 'server-component'),
+      'the server-component lane must keep a refusal row',
+    ).toHaveLength(2);
+    // 27 pre-existing cases + the 7 wave-5 L2 cases; a corpus that silently
+    // shrank would otherwise keep this gate green while covering nothing.
+    expect(CORPUS.length).toBeGreaterThanOrEqual(34);
   });
 
   test.runIf(WRITE_SNAPSHOT)('captures the BASE snapshot (explicit regeneration)', async () => {
@@ -61,9 +88,10 @@ describe('semantic-IR byte identity against BASE 568a62367', () => {
       version: 1,
       baseCommit: BYTE_IDENTITY_BASE_COMMIT,
       note:
-        'Emitted bytes captured at the L1 split base commit. Regenerate only for an ' +
-        'intentional emitted-bytes change: OE_BYTE_IDENTITY_WRITE=1 vitest run --project compiler.',
-      cases: digestCorpus(),
+        'Emitted bytes captured at the L1 split base commit, re-anchored for the wave-5 L2 ' +
+        'lane. Regenerate only for an intentional emitted-bytes change: ' +
+        'OE_BYTE_IDENTITY_WRITE=1 vitest run --project compiler.',
+      cases: digestAll(),
     };
     await writeFile(BYTE_IDENTITY_GOLDEN_PATH, `${JSON.stringify(snapshot, null, 2)}\n`);
   });
@@ -75,7 +103,7 @@ describe('semantic-IR byte identity against BASE 568a62367', () => {
         await readFile(BYTE_IDENTITY_GOLDEN_PATH, 'utf8'),
       ) as ByteIdentityGolden;
       expect(golden.baseCommit).toBe(BYTE_IDENTITY_BASE_COMMIT);
-      expect(digestCorpus()).toEqual(golden.cases);
+      expect(digestAll()).toEqual(golden.cases);
     },
   );
 });
