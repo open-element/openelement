@@ -17,89 +17,11 @@
   ],
   "inventory": {
     "reason": "The Alpha18 lead's 95-file handwritten CODE inventory at adoption: the code-only census of files at or above the uniform 800-line inspection line in the adoption tree (documentation pages were never in that census; the code-only inventory holds 93 entries after the first split phase). It is the lane baseline the first split phase works from: a split that brings a file to or below its category ceiling deletes its entry in the same commit, so the group may only shrink. `lines` is each file's adoption size at `adoptionCommit` (recorded, not re-measured against the live tree).",
-    "files": [
-      {
-        "path": "tests/fixtures/router-request-time/e2e/live.spec.ts",
-        "lines": 913
-      },
-      {
-        "path": "packages/router/__tests__/request-time-parity.test.ts",
-        "lines": 978
-      },
-      {
-        "path": "packages/compiler/__tests__/semantic-ir/leaf-codegen.test.ts",
-        "lines": 971
-      },
-      {
-        "path": "packages/router/__tests__/client-asset-manifest.test.ts",
-        "lines": 959
-      },
-      {
-        "path": "packages/router/__tests__/dev-authored-css.test.ts",
-        "lines": 958
-      },
-      {
-        "path": "packages/compiler/__tests__/semantic-ir/generated-element.shell.test.ts",
-        "lines": 951
-      },
-      {
-        "path": "packages/compiler/__tests__/semantic-ir/generated-element.error-boundary.browser.test.ts",
-        "lines": 935
-      },
-      {
-        "path": "packages/create/__tests__/starter-template.test.ts",
-        "lines": 929
-      },
-      {
-        "path": "packages/compiler/__tests__/semantic-ir/generated-element.cross-module.browser.test.ts",
-        "lines": 922
-      },
-      {
-        "path": "packages/compiler/__tests__/semantic-ir/generated-element.context.test.ts",
-        "lines": 895
-      },
-      {
-        "path": "packages/router/__tests__/external-consumer-build.test.ts",
-        "lines": 894
-      },
-      {
-        "path": "packages/compiler/__tests__/semantic-ir/generated-leaf.condition-review.browser.test.ts",
-        "lines": 889
-      },
-      {
-        "path": "packages/router/__tests__/server-runtime-action-runtime.test.ts",
-        "lines": 876
-      },
-      {
-        "path": "packages/router/__tests__/error-qualification-matrix.test.ts",
-        "lines": 839
-      },
-      {
-        "path": "packages/compiler/__tests__/semantic-ir/testlib/generated-element-shell-lifetime.ts",
-        "lines": 836
-      },
-      {
-        "path": "packages/router/__tests__/dev-tailwind.test.ts",
-        "lines": 829
-      },
-      {
-        "path": "packages/compiler/__tests__/semantic-ir/generated-element.nonprimitive-properties.test.ts",
-        "lines": 823
-      },
-      {
-        "path": "packages/router/__tests__/morph-replay-double-fire.test.ts",
-        "lines": 807
-      }
-    ]
+    "files": []
   },
   "adoptionBand": {
     "reason": "Files already above their category ceiling at adoption but OUTSIDE the inventory snapshot: below its 800-line inspection line, or documentation pages the code-only census did not measure. Concretely at adoption: 26 source files 603-791 lines (the 600 source ceiling) and 8 documentation pages 508-1434 lines (the 500 docs ceiling) \u2014 three of those docs pages are at/above the 800-line line, which the code census never measured, so the band is not 'below 800'. A 600/1000/500 policy cannot start from an 800-line code inventory without grandfathering these. `lines` is each file's adoption size at `adoptionCommit`; a split lowers or deletes the entry in the same commit.",
-    "files": [
-      {
-        "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/generate.ts",
-        "lines": 652
-      }
-    ]
+    "files": []
   },
   "historicalRecords": [
     {

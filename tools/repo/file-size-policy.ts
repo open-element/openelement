@@ -203,8 +203,11 @@ function positiveIntField(source: Record<string, unknown>, key: string, what: st
 }
 
 function parseEntries(value: unknown, what: string, seen: Map<string, string>): BaselineEntry[] {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error(`file-size: baseline ${what}.files must be a non-empty array`);
+  // An empty group is a valid state: the ledger is a debt register, and paying
+  // every entry off (every file split back under its ceiling) is the goal, not
+  // a corrupted baseline. A non-array still fails closed.
+  if (!Array.isArray(value)) {
+    throw new Error(`file-size: baseline ${what}.files must be an array`);
   }
   const entries: BaselineEntry[] = [];
   for (const [index, raw] of value.entries()) {

@@ -106,7 +106,11 @@ The ledger is a ratchet, not an allowlist. The rules are:
    the new size; when it reaches or falls below the ceiling, delete the entry.
    The ledger may only shrink. The checker's `--report` mode lists the
    reclaimable entries and any recorded headroom, so the ledger cannot
-   accumulate stale slack.
+   accumulate stale slack. A fully repaid ledger is the goal state: when every
+   recorded file has been split back under its ceiling, delete the last entries
+   in the same commit (the groups stay present as empty arrays with their
+   provenance reason); the groups exist to explain provenance, not because a
+   debt is permanent.
 4. **A recorded file must still exist.** A missing path is red until the entry
    is updated or removed; a moved or deleted file is a ledger edit, not a
    silent exception.

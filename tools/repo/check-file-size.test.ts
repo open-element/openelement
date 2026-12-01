@@ -376,7 +376,16 @@ describe('consumer form: the real tree', () => {
     const evaluation = evaluateFileSizes(files, ledger);
     expect(evaluation.violations).toEqual([]);
     expect(files.length).toBeGreaterThan(0);
-    expect(evaluation.overThreshold.length).toBeGreaterThan(0);
+    // The real-tree gate: every file above a ceiling must be covered by the
+    // ledger. A fully repaid ledger (the Alpha18 wave-5 goal state) is valid —
+    // then there is nothing above a ceiling and the enforcement is exercised by
+    // the fixture tests above instead of the real tree.
+    const recorded = new Set(ledgerEntries(ledger).keys());
+    expect(evaluation.overThreshold.filter((file) => !recorded.has(file.path))).toEqual([]);
+    if (recorded.size === 0) {
+      expect(evaluation.overThreshold).toEqual([]);
+      expect(evaluation.grandfathered).toEqual([]);
+    }
   });
 
   test('the ledger was seeded from the 95-file inventory and may only shrink', async () => {
