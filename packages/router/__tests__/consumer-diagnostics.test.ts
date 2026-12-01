@@ -83,8 +83,8 @@ async function buildFixture(): Promise<Fixture> {
       '',
     ].join('\n'),
   );
-  // The authored mistake: a spread attribute, which the GENERATED lane refuses with
-  // OEC9042 on the line BROKEN_LINE pins. The subject of this suite is the consumer
+  // The authored mistake: a spread whose key set cannot be proven statically,
+  // which the GENERATED lane refuses with OEC9042 on the line BROKEN_LINE pins. The subject of this suite is the consumer
   // ENVELOPE (one JSON document, machine-readable codes, authored locations), not
   // any particular grammar, so it rides whichever lane still produces a coded
   // refusal with a location — the class grammar that used to answer OEC9020 retired
@@ -103,7 +103,7 @@ async function buildFixture(): Promise<Fixture> {
       "export const openElement = defineIslandConfig({ tag: 'oe-consumer-broken', root: 'shadow' });",
       'function BrokenProbe() {',
       '  const rest = {};',
-      '  return <div {...rest}>consumer diagnostics</div>;',
+      '  return <div {...(rest)}>consumer diagnostics</div>;',
       '}',
       'export default BrokenProbe;',
       '',

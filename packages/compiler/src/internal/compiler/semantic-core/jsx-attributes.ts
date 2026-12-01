@@ -1,0 +1,398 @@
+/**
+ * The JSX attribute grammar of the function-component frontend
+ * (compiler-private).
+ *
+ * Split out of `function-frontend.ts` (served size) so the admitted attribute
+ * shapes live in one place:
+ *
+ * - one literal or one dynamic channel per explicit attribute, with the class
+ *   literal/dynamic mutual-exclusion rule (`class` has one value);
+ * - A18-06 / #1820 JSX spreads with a STATICALLY DETERMINABLE key set: the
+ *   component's typed props record (`{...props}`) or a component-local
+ *   `const attrs = { ... }` object literal (`{...attrs}`). A spread expands to
+ *   explicit per-channel writes at the authored position, in source order, with
+ *   left-to-right override (a later explicit attribute or spread key replaces an
+ *   earlier entry for the same DOM name). The authored spread VALUE is the one
+ *   lowered expression record every expanded key reads through a static member
+ *   accessor, so the emitted write reads the live member exactly where the
+ *   spread sits and every phase (mount/claim/SSR/update) uses the existing
+ *   per-attribute machinery — no new node kind, no new emitter.
+ *
+ * Everything outside that set fails closed at the authored node with the
+ * existing code vocabulary (`OEC9042` form, the screening codes for unsafe
+ * names, the security code for `innerHTML`): a spread on a component reference,
+ * a spread source whose keys are not statically provable (a call, an imported
+ * object, a rest/namespace member, a destructured parameter's local), a spread
+ * carrying the `key`/`ref` identity/attach channels, and a spread on a
+ * class-lane or server-function module (those lanes keep their own refusals).
+ */
+
+import ts from 'typescript';
+import { type EvaluationMode, type ResolvedModule } from './scope-resolution.ts';
+import type { FunctionExpressionRef, FunctionModelAttribute } from './function-frontend.ts';
+import {
+  type AttributeChannel,
+  screenDynamicAttribute,
+  screenStaticAttribute,
+} from './attribute-screening.ts';
+import { classifyIntrinsicAttribute } from './attribute-classification.ts';
+import { CODES, spanOf } from './component-body-grammar.ts';
+import { propsParameterKeys } from './props-parameter.ts';
+
+/** The frontend services one attribute build needs. */
+export interface JsxAttributeHost {
+  readonly sourceFile: ts.SourceFile;
+  /** The module's A1 resolution (binding identity, not spelling). */
+  readonly resolved: ResolvedModule;
+  /** The component whose subtree is being built (spread key facts come from it). */
+  readonly componentNode: ts.FunctionLikeDeclaration | null;
+  /** The enclosing statement entry mode (setup/inline/derived/...). */
+  readonly entryMode: EvaluationMode;
+  /** Lower one authored expression (the frontend's registry port). */
+  readonly expression: (node: ts.Expression, mode: EvaluationMode) => FunctionExpressionRef | null;
+  /** Source-located refusal port. */
+  readonly fail: (node: ts.Node, code: string, message: string) => void;
+}
+
+/** One spread's statically proven expansion. */
+interface SpreadExpansion {
+  /** The authored spread value (`props` / `attrs`); each key lowers its own read. */
+  readonly expression: ts.Expression;
+  readonly keys: readonly string[];
+  readonly node: ts.Node;
+}
+
+/**
+ * Build one JSX element's model attributes. Explicit attributes keep the
+ * pre-spread lowering exactly (including its byte paths); a spread switches the
+ * element to the source-ordered override map.
+ */
+export function buildJsxAttributes(
+  host: JsxAttributeHost,
+  attributes: ts.JsxAttributes,
+  tag: string,
+  intrinsic: boolean,
+): readonly FunctionModelAttribute[] {
+  const hasSpread = attributes.properties.some(ts.isJsxSpreadAttribute);
+  if (!hasSpread) return buildExplicitAttributes(host, attributes, tag, intrinsic);
+
+  const ordered = new Map<string, FunctionModelAttribute>();
+  let literalClass = false;
+  let dynamicClass = false;
+  const add = (attribute: FunctionModelAttribute): void => {
+    // A later entry with the same DOM name replaces the earlier one (TSX-11
+    // left-to-right override). Insertion order is preserved for the surviving
+    // entry, so writes keep source order relative to the other names.
+    ordered.delete(attribute.name);
+    ordered.set(attribute.name, attribute);
+  };
+  for (const property of attributes.properties) {
+    if (ts.isJsxSpreadAttribute(property)) {
+      if (!intrinsic) {
+        host.fail(
+          property,
+          CODES.form,
+          'a JSX spread on a component reference is outside the admitted grammar: forward the ' +
+            'props explicitly (`name={…}`) so the child prop channels stay named reads',
+        );
+        continue;
+      }
+      const expansion = expandSpread(host, property);
+      if (expansion === null) continue;
+      for (const key of expansion.keys) {
+        const channel = classifyIntrinsicAttribute(key, tag);
+        const reserved = reservedSpreadChannel(channel);
+        if (reserved !== null) {
+          host.fail(expansion.node, CODES.form, reserved);
+          continue;
+        }
+        if (channel === 'html') {
+          host.fail(
+            expansion.node,
+            CODES.security,
+            'innerHTML sinks are not admitted by the M03 function-component model (the ' +
+              'trusted-HTML capability contract is a class-authoring mechanism); fail closed',
+          );
+          continue;
+        }
+        if (screenDynamicAttribute((n, c, m) => host.fail(n, c, m), key, tag, channel, property)) {
+          continue;
+        }
+        // Event keys are attach-once handlers; every other channel keeps the
+        // enclosing entry mode, exactly like the explicit channel lowering.
+        const built = host.expression(
+          expansion.expression,
+          channel === 'event' ? 'handler' : host.entryMode,
+        );
+        if (built === null) continue;
+        if (channel === 'class') dynamicClass = true;
+        add({
+          kind: 'dynamic',
+          name: key,
+          channel,
+          expression: built,
+          accessor: memberAccessor(key),
+          span: spanOf(host.sourceFile, property),
+        });
+      }
+      continue;
+    }
+    const built = buildExplicitAttribute(host, property, tag, intrinsic);
+    if (built === null) continue;
+    if (intrinsic && built.name === 'class') {
+      if (built.kind === 'static') {
+        if (dynamicClass) {
+          host.fail(
+            property,
+            CODES.form,
+            'the element already carries a dynamic class channel: the class attribute has one ' +
+              'value, so a literal class and a dynamic class are mutually exclusive',
+          );
+          continue;
+        }
+        literalClass = true;
+      } else if (built.channel === 'class') {
+        if (literalClass) {
+          host.fail(
+            property,
+            CODES.form,
+            'the element already carries a literal class: the class attribute has one value, so a ' +
+              'literal class and a dynamic class are mutually exclusive',
+          );
+          continue;
+        }
+        dynamicClass = true;
+      }
+    }
+    add(built);
+  }
+  return [...ordered.values()];
+}
+
+/** The class literal/dynamic mix rule applies to residual explicit entries too. */
+function reservedSpreadChannel(channel: AttributeChannel): string | null {
+  if (channel === 'key') {
+    return (
+      'a spread may not carry the reserved `key` identity channel: key is list identity, ' +
+      'not a DOM write — write `key={…}` explicitly on the element'
+    );
+  }
+  if (channel === 'ref') {
+    return (
+      'a spread may not carry the reserved `ref` attach channel: write `ref={handle}` ' +
+      'explicitly on the element'
+    );
+  }
+  return null;
+}
+
+/** The member accessor a spread key appends to the lowered source record. */
+export function memberAccessor(key: string): string {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
+}
+
+/**
+ * Expand one supported spread to its statically proven keys, or refuse with a
+ * source-located diagnostic and return null.
+ */
+function expandSpread(
+  host: JsxAttributeHost,
+  property: ts.JsxSpreadAttribute,
+): SpreadExpansion | null {
+  const argument = property.expression;
+  const refuse = (node: ts.Node, message: string): null => {
+    host.fail(node, CODES.form, message);
+    return null;
+  };
+  if (!ts.isIdentifier(argument)) {
+    return refuse(
+      argument,
+      'a JSX spread needs a statically determinable key set: spread the typed props record ' +
+        '(`{...props}`) or a component-local object literal binding (`const attrs = { ... }`), ' +
+        'not a call, member access or literal',
+    );
+  }
+  const binding = host.resolved.resolveIdentifier(argument);
+  if (binding === undefined) {
+    return refuse(
+      argument,
+      `the spread source '${argument.text}' does not resolve to a binding; a spread needs the ` +
+        'typed props record or a component-local object literal binding',
+    );
+  }
+  if (binding.origin.form === 'prop-param') {
+    const parameter = host.componentNode?.parameters[0];
+    if (parameter === undefined) return refuse(argument, 'the props parameter was not found');
+    const resolved = propsParameterKeys(parameter);
+    if ('reason' in resolved) return refuse(resolved.node, resolved.reason);
+    return {
+      expression: argument,
+      keys: resolved.members.map((member) => member.name),
+      node: property,
+    };
+  }
+  if (binding.origin.form === 'prop-param-member') {
+    return refuse(
+      argument,
+      `the spread source '${argument.text}' is one destructured props member, not the props ` +
+        'record: a destructured parameter has no spreadable record — declare the named record ' +
+        '(`props: { … }`) to spread it',
+    );
+  }
+  if (binding.origin.form !== 'local') {
+    return refuse(
+      argument,
+      `the spread source '${argument.text}' is not a component-local object: a spread needs the ` +
+        'typed props record or a component-local object literal binding',
+    );
+  }
+  const objectLiteral = localObjectLiteral(host, binding.declarationSpan.start);
+  if (objectLiteral === null) {
+    return refuse(
+      argument,
+      `the spread source '${argument.text}' has no statically determinable key set: declare it ` +
+        'as a component-setup `const <name> = { key: value, … }` object literal with static ' +
+        'property names',
+    );
+  }
+  const keys: string[] = [];
+  for (const member of objectLiteral.properties) {
+    const name = staticObjectKey(member);
+    if (name === null) {
+      return refuse(
+        member,
+        'a spread object literal may contain only static property names (no computed names, ' +
+          'methods, getters/setters or nested spreads)',
+      );
+    }
+    keys.push(name);
+  }
+  return { expression: argument, keys, node: property };
+}
+
+/** The `const <name> = { … }` declaration a spread source binding came from. */
+function localObjectLiteral(
+  host: JsxAttributeHost,
+  declarationStart: number,
+): ts.ObjectLiteralExpression | null {
+  const body = host.componentNode?.body;
+  if (body === undefined || !ts.isBlock(body)) return null;
+  for (const statement of body.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name)) continue;
+      if (declaration.name.getStart(host.sourceFile) !== declarationStart) continue;
+      return declaration.initializer !== undefined &&
+        ts.isObjectLiteralExpression(declaration.initializer)
+        ? declaration.initializer
+        : null;
+    }
+  }
+  return null;
+}
+
+/** The static property name of one object-literal member, or null. */
+function staticObjectKey(member: ts.ObjectLiteralElementLike): string | null {
+  if (ts.isShorthandPropertyAssignment(member)) return member.name.text;
+  if (!ts.isPropertyAssignment(member)) return null;
+  const name = member.name;
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
+    return name.text;
+  }
+  return null;
+}
+
+/** The pre-spread explicit-attribute lowering (unchanged bytes for a spread-free element). */
+function buildExplicitAttributes(
+  host: JsxAttributeHost,
+  attributes: ts.JsxAttributes,
+  tag: string,
+  intrinsic: boolean,
+): readonly FunctionModelAttribute[] {
+  const built: FunctionModelAttribute[] = [];
+  let literalClass = false;
+  let dynamicClass = false;
+  for (const property of attributes.properties) {
+    if (ts.isJsxSpreadAttribute(property)) continue;
+    const attribute = buildExplicitAttribute(host, property, tag, intrinsic);
+    if (attribute === null) continue;
+    if (intrinsic && attribute.name === 'class') {
+      if (attribute.kind === 'static') {
+        if (dynamicClass) {
+          host.fail(
+            property,
+            CODES.form,
+            'the element already carries a dynamic class channel: the class attribute has one ' +
+              'value, so a literal class and a dynamic class are mutually exclusive',
+          );
+          continue;
+        }
+        literalClass = true;
+      } else if (attribute.channel === 'class') {
+        if (literalClass) {
+          host.fail(
+            property,
+            CODES.form,
+            'the element already carries a literal class: the class attribute has one value, so a ' +
+              'literal class and a dynamic class are mutually exclusive',
+          );
+          continue;
+        }
+        dynamicClass = true;
+      }
+    }
+    built.push(attribute);
+  }
+  return built;
+}
+
+/** One explicit JSX attribute, or null when it is screened/refused. */
+function buildExplicitAttribute(
+  host: JsxAttributeHost,
+  property: ts.JsxAttribute,
+  tag: string,
+  intrinsic: boolean,
+): FunctionModelAttribute | null {
+  const name = property.name.getText(host.sourceFile);
+  const initializer = property.initializer;
+  if (initializer === undefined || ts.isStringLiteral(initializer)) {
+    if (intrinsic && screenStaticAttribute((n, c, m) => host.fail(n, c, m), name, tag, property)) {
+      return null;
+    }
+    return {
+      kind: 'static',
+      name,
+      value: initializer === undefined ? 'true' : initializer.text,
+      span: spanOf(host.sourceFile, property),
+    };
+  }
+  if (!ts.isJsxExpression(initializer) || initializer.expression === undefined) return null;
+  const expressionNode = initializer.expression;
+  const channel = classifyIntrinsicAttribute(name, tag);
+  if (
+    intrinsic &&
+    screenDynamicAttribute((n, c, m) => host.fail(n, c, m), name, tag, channel, property)
+  ) {
+    return null;
+  }
+  // Event and ref values are attach-once client channels, not tracked slots:
+  // handler mode records their reads (so the generator can declare them)
+  // without reactive dependencies, so a replacement cannot be mistaken for a
+  // tracked write and a ref handler is evaluated once at attach (element) /
+  // detach (null). Every other channel keeps the enclosing entry mode.
+  const mode =
+    channel === 'event' || channel === 'ref'
+      ? 'handler'
+      : channel === 'key'
+        ? 'key'
+        : host.entryMode;
+  const expression = host.expression(expressionNode, mode);
+  if (expression === null) return null;
+  return {
+    kind: 'dynamic',
+    name,
+    channel,
+    expression,
+    span: spanOf(host.sourceFile, property),
+  };
+}

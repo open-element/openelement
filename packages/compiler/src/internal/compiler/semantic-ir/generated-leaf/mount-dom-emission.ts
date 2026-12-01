@@ -108,7 +108,7 @@ export function emitClientOnlyInstall(
 ): void {
   const span = attribute.span;
   const handlerVar = nextName(state, attribute.channel === 'event' ? 'eventHandler' : 'refHandler');
-  pushParts(state, [`const ${handlerVar} = (`, { record }, ');'], span);
+  pushParts(state, [`const ${handlerVar} = (`, { record }, `${attribute.accessor ?? ''});`], span);
   if (attribute.channel === 'event') {
     push(
       state,
@@ -198,7 +198,7 @@ export function emitAttributeWrite(
   if (channel === 'boolean') {
     pushParts(
       state,
-      [`${elementVar}.toggleAttribute(${literal}, Boolean((`, { record }, ')));'],
+      [`${elementVar}.toggleAttribute(${literal}, Boolean((`, { record }, `${accessor})));`],
       anchor,
     );
     return;
@@ -213,11 +213,15 @@ export function emitAttributeWrite(
       );
       return;
     }
-    pushParts(state, [`${elementVar}[${literal}] = (`, { record }, ');'], anchor);
+    pushParts(state, [`${elementVar}[${literal}] = (`, { record }, `${accessor});`], anchor);
     return;
   }
   const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = attributeValueOf((`, { record }, '));'], anchor);
+  pushParts(
+    state,
+    [`const ${valueVar} = attributeValueOf((`, { record }, `${accessor}));`],
+    anchor,
+  );
   if (compareLiveValue) {
     push(state, `if (${elementVar}.getAttribute(${literal}) === ${valueVar}) return;`, anchor);
   }

@@ -42,7 +42,7 @@ import ts from 'typescript';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
-import { screenDynamicAttribute, screenStaticAttribute } from './attribute-screening.ts';
+import { buildJsxAttributes } from './jsx-attributes.ts';
 import { classifyPropsParameter } from './props-parameter.ts';
 import { type CompilerDiagnostic, diagnosticAt } from './diagnostics/index.ts';
 import {
@@ -724,6 +724,7 @@ class FunctionFrontendBuilder {
     this.localRecipeNames = new Map();
     this.refHandleNames = new Set();
     const node = candidate.node;
+    this.currentComponentNode = node;
     const parameters = node.parameters;
     if (parameters.length > 1) {
       this.fail(node, CODES.shape, 'a function component takes at most one props parameter');
@@ -1657,93 +1658,22 @@ class FunctionFrontendBuilder {
     tag: string,
     intrinsic: boolean,
   ): readonly FunctionModelAttribute[] {
-    const built: FunctionModelAttribute[] = [];
-    // One class attribute has one value: a literal class plus a dynamic class
-    // channel on the same element would emit two writes and, on the SSR path, a
-    // duplicate attribute the HTML parser silently folds. Refuse the mix at the
-    // later occurrence instead of guessing a merge order.
-    let literalClass = false;
-    let dynamicClass = false;
-    for (const property of attributes.properties) {
-      if (ts.isJsxSpreadAttribute(property)) {
-        this.fail(property, CODES.form, 'spread attributes are outside the admitted grammar');
-        continue;
-      }
-      const name = property.name.getText(this.sourceFile);
-      const initializer = property.initializer;
-      if (initializer === undefined || ts.isStringLiteral(initializer)) {
-        const staticName = name;
-        if (intrinsic && this.screenStatic(staticName, tag, property)) continue;
-        if (intrinsic && name === 'class' && dynamicClass) {
-          this.fail(
-            property,
-            CODES.form,
-            'the element already carries a dynamic class channel: the class attribute has one ' +
-              'value, so a literal class and a dynamic class are mutually exclusive',
-          );
-          continue;
-        }
-        if (intrinsic && name === 'class') literalClass = true;
-        built.push({
-          kind: 'static',
-          name,
-          value: initializer === undefined ? 'true' : initializer.text,
-          span: spanOf(this.sourceFile, property),
-        });
-        continue;
-      }
-      if (!ts.isJsxExpression(initializer) || initializer.expression === undefined) continue;
-      const expressionNode = initializer.expression;
-      const channel = classifyIntrinsicAttribute(name, tag);
-      if (intrinsic && this.screenDynamic(name, tag, channel, property)) continue;
-      // Event and ref values are attach-once client channels, not tracked
-      // slots: handler mode records their reads (so the generator can declare
-      // them) without reactive dependencies, so a replacement cannot be
-      // mistaken for a tracked write and a ref handler is evaluated once at
-      // attach (element) / detach (null). Every other channel keeps the enclosing entry mode.
-      const mode =
-        channel === 'event' || channel === 'ref'
-          ? 'handler'
-          : channel === 'key'
-            ? 'key'
-            : this.currentEntryMode();
-      const expression = this.expression(expressionNode, mode);
-      if (expression === null) continue;
-      if (intrinsic && channel === 'class') {
-        if (literalClass) {
-          this.fail(
-            property,
-            CODES.form,
-            'the element already carries a literal class: the class attribute has one value, so a ' +
-              'literal class and a dynamic class are mutually exclusive',
-          );
-          continue;
-        }
-        dynamicClass = true;
-      }
-      built.push({
-        kind: 'dynamic',
-        name,
-        channel,
-        expression,
-        span: spanOf(this.sourceFile, property),
-      });
-    }
-    return built;
-  }
-
-  /** Thin port to the split attribute-screening grammar (same diagnostics). */
-  private screenStatic(name: string, tag: string, node: ts.Node): boolean {
-    return screenStaticAttribute((n, c, m) => this.fail(n, c, m), name, tag, node);
-  }
-
-  private screenDynamic(
-    name: string,
-    tag: string,
-    channel: ReturnType<typeof classifyIntrinsicAttribute>,
-    property: ts.JsxAttribute,
-  ): boolean {
-    return screenDynamicAttribute((n, c, m) => this.fail(n, c, m), name, tag, channel, property);
+    // The attribute grammar (literal/dynamic channels, the class one-value rule,
+    // and the A18-06 / #1820 spreads with a statically determinable key set)
+    // lives in `jsx-attributes.ts`; this port hands it the frontend services.
+    return buildJsxAttributes(
+      {
+        sourceFile: this.sourceFile,
+        resolved: this.resolved,
+        componentNode: this.currentComponentNode,
+        entryMode: this.currentEntryMode(),
+        expression: (node, mode) => this.expression(node, mode),
+        fail: (node, code, message) => this.fail(node, code, message),
+      },
+      attributes,
+      tag,
+      intrinsic,
+    );
   }
 
   private entryMode: EvaluationMode = 'inline';
@@ -1753,6 +1683,8 @@ class FunctionFrontendBuilder {
   private currentPropsParam: string | null = null;
   /** Named props record of the CURRENT component, set only for a destructured parameter. */
   private currentPropsRecord: string | null = null;
+  /** The component whose subtree is being built (spread key facts come from it). */
+  private currentComponentNode: ts.FunctionLikeDeclaration | null = null;
 
   diagnosticsView(): readonly CompilerDiagnostic[] {
     return this.diagnostics;

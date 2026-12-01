@@ -60,7 +60,7 @@ export function emitClaimAttributeWrite(
   }
   if (channel === 'boolean') {
     const valueVar = nextName(state, 'value');
-    pushParts(state, [`const ${valueVar} = Boolean((`, { record }, '));'], anchor);
+    pushParts(state, [`const ${valueVar} = Boolean((`, { record }, `${accessor}));`], anchor);
     push(
       state,
       `if (${elementVar}.hasAttribute(${literal}) !== ${valueVar}) ${elementVar}.toggleAttribute(${literal}, ${valueVar});`,
@@ -79,7 +79,7 @@ export function emitClaimAttributeWrite(
       return;
     }
     const valueVar = nextName(state, 'value');
-    pushParts(state, [`const ${valueVar} = (`, { record }, ');'], anchor);
+    pushParts(state, [`const ${valueVar} = (`, { record }, `${accessor});`], anchor);
     if (inputValueClaim !== undefined) {
       const { first, previous } = inputValueClaim;
       // A shared prop version or keyed entry update may refresh this slot
@@ -110,7 +110,11 @@ export function emitClaimAttributeWrite(
     return;
   }
   const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = attributeValueOf((`, { record }, '));'], anchor);
+  pushParts(
+    state,
+    [`const ${valueVar} = attributeValueOf((`, { record }, `${accessor}));`],
+    anchor,
+  );
   push(state, `if (${valueVar} === null) {`, anchor);
   push(
     state,

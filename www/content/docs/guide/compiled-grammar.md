@@ -20,7 +20,7 @@ Every compiled component is one module that default-exports a function component
 | Setup declares state, one return | `signal(...)`, `computed(...)`, `const` bindings, arrow helpers, intrinsic calls, one final `return` | a nested `function` declaration, an `if` statement or a second `return` (`OEC9041`) |
 | The body returns one JSX element | exactly one returned JSX element | a string or other non-JSX return (`OEC9040`) |
 | JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module, and a NAMED function-component import from a module this build compiled as a component recipe module (ADR-0185) | a component imported through a default/namespace/dynamic import, from a module this build does not compile, or as an export the child module did not admit (`OEIR_LEAF_UNKNOWN_COMPONENT`, `OEIR_GENERATED_ELEMENT_COMPONENT_*`) |
-| Attributes are JSX expressions | literal values, and dynamic `attribute` / `boolean` / `property` / `class` / `event` / `ref` channels | a spread (`OEC9042`); a dynamic `style` channel, or a literal class next to a dynamic class (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`, `OEC9042`) |
+| Attributes are JSX expressions | literal values, dynamic `attribute` / `boolean` / `property` / `class` / `event` / `ref` channels, and spreads whose key set is statically determinable (the typed props record or a setup object literal) | a spread with an unprovable key set or on a component reference (`OEC9042`); a dynamic `style` channel, or a literal class next to a dynamic class (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`, `OEC9042`) |
 | Branches are JSX or null | `{cond ? <b/> : <i/>}` and `{cond ? <b/> : null}` | a text branch, a nested ternary (`OEC9042`) |
 | `innerHTML` is out of this lane | nothing — see below | any `innerHTML` sink (`OEC9044`) |
 | Lifecycle is intrinsic calls in root setup | `onConnect`, `onDispose`, `onPropertyChange`, `onError` in the root body | a hook no retained body owns (`OEIR_LEAF_INVALID_ARTIFACT`) |
@@ -421,7 +421,23 @@ The props table accepts `on` as an ordinary member. What is still true is that t
 
 ## Attributes are literals or admitted channels
 
-An attribute on an intrinsic element is either a literal or one of six dynamic channels: `attribute`, `boolean`, `property`, `class`, `event` and `ref`. `class` is a VALUE-SHAPE channel: the class-authoring/style pipeline's canonical coercion applies, so a string or number passes through, an array flattens in order, and a record contributes its truthy keys sorted — a shape outside those values fails closed instead of rendering `[object Object]`. The write is the same compare-write every other channel uses (server bytes and claim agree), and a value that coerces to empty REMOVES the class attribute instead of writing `class=""`. One class value per element: a literal `class` and a dynamic class on the same element are refused (`OEC9042`). `style` stays literal-only, and a spread is refused for the deeper reason: its key set is a runtime fact, so the server and the browser have no common form to agree on.
+An attribute on an intrinsic element is either a literal or one of six dynamic channels: `attribute`, `boolean`, `property`, `class`, `event` and `ref`. `class` is a VALUE-SHAPE channel: the class-authoring/style pipeline's canonical coercion applies, so a string or number passes through, an array flattens in order, and a record contributes its truthy keys sorted — a shape outside those values fails closed instead of rendering `[object Object]`. The write is the same compare-write every other channel uses (server bytes and claim agree), and a value that coerces to empty REMOVES the class attribute instead of writing `class=""`. One class value per element: a literal `class` and a dynamic class on the same element are refused (`OEC9042`). `style` stays literal-only.
+
+A JSX spread is admitted only when its KEY SET is statically determinable at the
+JSX site: the component's typed props record (`<input {...props} />`) or a
+component-local `const attrs = { … }` object literal (`<input {...attrs} />`).
+The spread lowers to explicit per-channel writes in source order, so SSR, claim
+and update run the same per-attribute rules the explicit spelling does, and a
+later explicit attribute (or spread key) overrides an earlier entry for the same
+DOM name — a spread before `name="fixed"` never wins, a spread after it does.
+Attribute values keep the channel's own removal rule (an `undefined`/`null`
+spread member removes the attribute; a boolean member keeps presence semantics
+and never renders `"false"`), `class` keeps the value-shape rule above, and a
+function-valued spread member installs as the explicit event channel does (no
+SSR bytes). Everything else refuses with the existing codes: a spread on a
+component reference, a source whose keys cannot be proven (a call, an imported
+object, a destructured props member, a rest/namespace member), a computed,
+method or nested-spread object member, and the reserved `key`/`ref` channels.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -459,6 +475,15 @@ export default function MyLink(props: { color: string }) {
 export default function MyLink(props: { active: boolean }) {
   return <a class='link' class={props.active ? 'link-active' : undefined}>Docs</a>;
 }
+```
+
+```text
+// rejected: a spread needs a statically determinable key set — an untyped props
+// parameter, a call, an imported object or a destructured member is OEC9042
+export default function MyLink(props) { return <a {...props}>Docs</a>; }
+
+// rejected: a spread on a component reference is outside the grammar — OEC9042
+export default function MyLink(props) { return <Child {...props} />; }
 ```
 
 ## Lifecycle is intrinsic calls in root setup

@@ -36,15 +36,16 @@ function compiledFailingModule(): CompiledElementError {
   // The envelope walk only needs A real structured compiler refusal: an OEC code
   // and an authored location. Alpha16 retired the class lane that used to
   // produce it, so the fixture is built through the surviving generated lane —
-  // a sidecar-admitted island with a spread attribute, which the lane refuses
-  // with OEC9042 — and the assertions below still pin the envelope seam rather
-  // than any class-grammar diagnostic that no longer exists.
+  // a sidecar-admitted island with a spread whose key set cannot be proven
+  // statically (a parenthesized expression), which the lane refuses with
+  // OEC9042 — and the assertions below still pin the envelope seam rather than
+  // any class-grammar diagnostic that no longer exists.
   const source = [
     "import { defineIslandConfig } from '@openelement/router';",
     "export const openElement = defineIslandConfig({ hydrate: 'idle', tag: 'oe-probe' });",
     'function Probe() {',
     '  const rest = {};',
-    '  return <div {...rest}>probe</div>;',
+    '  return <div {...(rest)}>probe</div>;',
     '}',
     'export default Probe;',
     '',

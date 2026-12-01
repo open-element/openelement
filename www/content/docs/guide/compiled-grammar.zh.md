@@ -20,7 +20,7 @@ section: 'Core'
 | setup 声明状态，只有一个 return | `signal(...)`、`computed(...)`、`const` 绑定、箭头辅助函数、内置调用、最终唯一一个 `return` | 嵌套的 `function` 声明、`if` 语句或第二个 `return`（`OEC9041`） |
 | 正文返回一个 JSX 元素 | 恰好一个被返回的 JSX 元素 | 字符串或其它非 JSX 返回值（`OEC9040`） |
 | JSX 按标签组合 | 内置标签、自定义元素宿主、同一模块内声明的组件，以及从本次构建编译为组件配方模块的模块里**具名**导入的函数组件（ADR-0185） | 通过默认/命名空间/动态导入的组件、来自本次构建未编译模块的组件，或子模块未承认的导出（`OEIR_LEAF_UNKNOWN_COMPONENT`、`OEIR_GENERATED_ELEMENT_COMPONENT_*`） |
-| 属性是 JSX 表达式 | 字面量值，以及动态的 `attribute` / `boolean` / `property` / `class` / `event` / `ref` 通道 | 展开（`OEC9042`）；动态的 `style` 通道，或字面量 class 与动态 class 并存（`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`、`OEC9042`） |
+| 属性是 JSX 表达式 | 字面量值、动态的 `attribute` / `boolean` / `property` / `class` / `event` / `ref` 通道，以及键集静态可确定的展开（类型化 props 记录或 setup 对象字面量） | 键集不可证明或在组件引用上的展开（`OEC9042`）；动态的 `style` 通道，或字面量 class 与动态 class 并存（`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`、`OEC9042`） |
 | 分支是 JSX 或 null | `{cond ? <b/> : <i/>}` 与 `{cond ? <b/> : null}` | 文本分支、嵌套三元（`OEC9042`） |
 | `innerHTML` 不在本范式内 | 什么都不承认——见下文 | 任何 `innerHTML` sink（`OEC9044`） |
 | 生命周期是根 setup 里的内置调用 | 根正文里的 `onConnect`、`onDispose`、`onPropertyChange`、`onError` | 没有保留正文持有的 hook（`OEIR_LEAF_INVALID_ARTIFACT`） |
@@ -419,7 +419,9 @@ export default function MyToggle(props: { enabled: boolean }) {
 
 ## 属性是字面量或受承认的通道
 
-内置元素上的属性，要么是字面量，要么是六种动态通道之一：`attribute`、`boolean`、`property`、`class`、`event` 与 `ref`。`class` 是一条值形态（VALUE-SHAPE）通道：沿用 class 创作/样式管线既有的规范转换——字符串或数字原样通过，数组按顺序摊平，记录取真值键并排序——超出这些值形态的输入失败关闭，而不是渲染 `[object Object]`。写入与其他通道使用同一个比较-写入（服务端字节与认领一致）；转换结果为空时 REMOVE class 属性，而不是写入 `class=""`。每个元素只有一个 class 值：同一元素上字面量 `class` 与动态 class 并存会被拒绝（`OEC9042`）。`style` 仍仅限字面量；展开被拒绝的理由更深：它的键集是运行时事实，服务端与浏览器没有可达成一致的共同形态。
+内置元素上的属性，要么是字面量，要么是六种动态通道之一：`attribute`、`boolean`、`property`、`class`、`event` 与 `ref`。`class` 是一条值形态（VALUE-SHAPE）通道：沿用 class 创作/样式管线既有的规范转换——字符串或数字原样通过，数组按顺序摊平，记录取真值键并排序——超出这些值形态的输入失败关闭，而不是渲染 `[object Object]`。写入与其他通道使用同一个比较-写入（服务端字节与认领一致）；转换结果为空时 REMOVE class 属性，而不是写入 `class=""`。每个元素只有一个 class 值：同一元素上字面量 `class` 与动态 class 并存会被拒绝（`OEC9042`）。`style` 仍仅限字面量。
+
+JSX 展开只有在 JSX 位置的键集静态可确定时才被承认：组件的类型化 props 记录（`<input {...props} />`），或组件内 `const attrs = { … }` 对象字面量（`<input {...attrs} />`）。展开会按源码顺序降级为逐通道的显式写入，因此 SSR、认领与更新走与显式写法完全相同的逐属性规则；后面的显式属性（或展开键）覆盖前面同名的条目——写在 `name="fixed"` 之前的展开不会赢，写在它之后则会。属性值保留各自的通道移除规则（`undefined`/`null` 的展开成员移除该属性；布尔成员保持 presence 语义，绝不渲染 `"false"`），`class` 沿用上面的值形态规则，函数值的展开成员与显式 event 通道一样安装处理器（不产生 SSR 字节）。其余情况以既有编码拒绝：组件引用上的展开、键集不可证明的来源（调用、导入对象、解构后的 props 成员、rest/命名空间成员）、计算属性/方法/嵌套展开的成员，以及保留的 `key`/`ref` 通道。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -457,6 +459,15 @@ export default function MyLink(props: { color: string }) {
 export default function MyLink(props: { active: boolean }) {
   return <a class='link' class={props.active ? 'link-active' : undefined}>Docs</a>;
 }
+```
+
+```text
+// 拒绝：展开需要静态可确定的键集——未标注类型的 props 参数、调用、导入对象或
+// 解构成员都是 OEC9042
+export default function MyLink(props) { return <a {...props}>Docs</a>; }
+
+// 拒绝：组件引用上的展开不在文法之内 —— OEC9042
+export default function MyLink(props) { return <Child {...props} />; }
 ```
 
 ## 生命周期是根 setup 里的内置调用

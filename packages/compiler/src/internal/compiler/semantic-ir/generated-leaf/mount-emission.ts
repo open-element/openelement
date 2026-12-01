@@ -192,6 +192,8 @@ export function emitNode(
             attribute.channel,
             record,
             attribute.span,
+            false,
+            attribute.accessor ?? '',
           );
           continue;
         }
@@ -209,6 +211,7 @@ export function emitNode(
               record,
               attribute.span,
               compareLiveValue,
+              attribute.accessor ?? '',
             ),
           ),
         );
@@ -225,6 +228,7 @@ export function emitNode(
         record,
         attribute.span,
         compareLiveValue,
+        attribute.accessor ?? '',
       );
       state.indent -= 1;
       push(state, `}`);

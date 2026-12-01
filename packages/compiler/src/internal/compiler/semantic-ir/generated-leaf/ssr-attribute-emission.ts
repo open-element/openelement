@@ -76,7 +76,7 @@ export function emitSsrDynamicAttribute(
         [
           `if (Boolean((`,
           { record },
-          `))) { ${outVar}.push(${JSON.stringify(` ${attribute.name}=""`)}); ${pairsVar}.push([${literal}, ${JSON.stringify('')}]); }`,
+          `${accessor}))) { ${outVar}.push(${JSON.stringify(` ${attribute.name}=""`)}); ${pairsVar}.push([${literal}, ${JSON.stringify('')}]); }`,
         ],
         attribute.span,
       );
@@ -87,7 +87,7 @@ export function emitSsrDynamicAttribute(
       [
         `if (Boolean((`,
         { record },
-        `))) ${outVar}.push(${JSON.stringify(` ${attribute.name}=""`)});`,
+        `${accessor}))) ${outVar}.push(${JSON.stringify(` ${attribute.name}=""`)});`,
       ],
       attribute.span,
     );
@@ -99,7 +99,11 @@ export function emitSsrDynamicAttribute(
   // a different client value.
   if (attribute.channel !== 'attribute' && attribute.channel !== 'property') return false;
   const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = attributeValueOf((`, { record }, '));'], attribute.span);
+  pushParts(
+    state,
+    [`const ${valueVar} = attributeValueOf((`, { record }, `${accessor}));`],
+    attribute.span,
+  );
   if (valueCaptureVar !== undefined) {
     push(state, `${valueCaptureVar} = ${valueVar};`, attribute.span);
   }

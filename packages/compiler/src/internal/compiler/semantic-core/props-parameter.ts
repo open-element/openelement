@@ -23,6 +23,8 @@
  */
 
 import ts from 'typescript';
+import { authoredPropsType } from './parse-module.ts';
+import { resolvePropsTypeMembers } from './props-type.ts';
 
 /**
  * The compiler-owned record name a destructured parameter lowers to. It is the
@@ -114,4 +116,63 @@ export function classifyPropsParameter(
 /** A binding-element property name that is statically readable. */
 function isStaticPropertyName(node: ts.PropertyName): boolean {
   return ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNumericLiteral(node);
+}
+
+/** One statically known member of the props parameter's annotation. */
+export interface PropsParameterMember {
+  readonly name: string;
+  /** The member's authored span (the diagnostic location). */
+  readonly node: ts.Node;
+}
+
+/**
+ * The statically determinable key set of a component's typed props parameter,
+ * or the source-located reason the set cannot be proven.
+ *
+ * This is the key set a JSX spread (`{...props}`) expands to: an inline object
+ * type literal, or a same-module non-generic interface/type alias of one. The
+ * value types are deliberately ignored — a spread lowers EACH key through the
+ * same name-based channel classifier an explicit attribute uses, so the lane
+ * does not invent a second type system.
+ */
+export function propsParameterKeys(
+  parameter: ts.ParameterDeclaration,
+):
+  | { readonly members: readonly PropsParameterMember[] }
+  | { readonly reason: string; readonly node: ts.Node } {
+  const annotation = authoredPropsType(parameter);
+  if (annotation === undefined) {
+    return {
+      reason:
+        'the props parameter has no type annotation; a spread needs the statically ' +
+        'determinable key set of a typed props parameter',
+      node: parameter,
+    };
+  }
+  const resolved = resolvePropsTypeMembers(parameter.getSourceFile(), annotation);
+  if ('reason' in resolved) return { reason: resolved.reason, node: resolved.node ?? annotation };
+  const members: PropsParameterMember[] = [];
+  for (const member of resolved.members) {
+    const name = staticMemberName(member);
+    if (name === null) {
+      return {
+        reason:
+          'the props type contains a member whose name is not statically readable ' +
+          '(a computed or index signature member); a spread needs named members',
+        node: member,
+      };
+    }
+    members.push({ name, node: member.name ?? member });
+  }
+  return { members };
+}
+
+/** The statically readable name of one type element, or null. */
+function staticMemberName(member: ts.TypeElement): string | null {
+  if (!ts.isPropertySignature(member) && !ts.isMethodSignature(member)) return null;
+  const name = member.name;
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
+    return name.text;
+  }
+  return null;
 }

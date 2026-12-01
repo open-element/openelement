@@ -9,7 +9,7 @@
  * (`prop` before `attr`/`bool`) so the OEC diagnostics stay identical.
  */
 
-import type ts from 'typescript';
+import ts from 'typescript';
 import { isSafeAttributeName } from './analyze-module.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { CODES } from './component-body-grammar.ts';
@@ -53,7 +53,7 @@ export function screenDynamicAttribute(
   name: string,
   tag: string,
   channel: AttributeChannel,
-  property: ts.JsxAttribute,
+  property: ts.Node,
 ): boolean {
   if (channel === 'html') {
     fail(
