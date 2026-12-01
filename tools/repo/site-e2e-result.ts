@@ -136,13 +136,8 @@ export interface PlaywrightReport {
   };
 }
 
-/** Bare-hex SHA-256 of the raw report bytes (sidecar `reportSha256` format). */
-export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', Uint8Array.from(bytes));
-  return Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
+/** Re-exported so the evidence contract and the runner share one hex helper. */
+export { sha256Hex } from '../lib/deterministic-tar.ts';
 
 /** True only for a present, non-array object with zero keys (`{}`). */
 export function isEmptyGrep(grep: unknown): boolean {
