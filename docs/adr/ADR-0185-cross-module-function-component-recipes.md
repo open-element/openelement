@@ -64,6 +64,48 @@ without repeating test output:
   byte-identity pins cover non-composing modules. The limits listed under "What this record does not
   prove" remain in force.
 
+## Delivery amendment (2026-12-01, A18-06 / #1818): children projection and depth-2
+
+The PR2 delivery split above records `props.children` projection and nesting across modules as
+D-6 refusals. A18-06 delivers both as extensions of THIS slice: no new executor, reactivity
+engine, linker or partial compilation, and the component-facing ABI is unchanged.
+
+- **`props.children` across the emitted import.** The child may project `{props.children}`; the
+  parent's JSX children lower into the same caller-owned mount recipe the module-local path uses
+  (a plain object in the ordinary `props.children` slot), the child's mount inserts it and its
+  claim passes its live cursor object into the caller-owned claim-time recipe (the recipe body runs
+  in the caller's module scope, so `claimRecipe` gained one optional `cursor` argument — the
+  definition module seeds its own cursor with that object, advances it in place and restores it).
+  SSR rides the same slot: the parent's generated children renderer is `props.children` in the
+  child's props record and the child's exported `ssr` wrapper forwards it, so
+  `ssr(props, host)` keeps its ABI v1 signature (ADR-0186 D-4) and the entry stays the frozen
+  four-member `{ mount, claim, ssr, source }` object. Node identity, in-place claim adoption,
+  projected-content updates and dispose are the shipped children-recipe semantics, now across the
+  module boundary.
+- **Depth-2 composition.** A recipe child resolves its own imported JSX tags through the SAME host
+  `generatedComponentModule` resolver the island lane consumes; the graph scan's transitive
+  closure already admitted grandchild modules, and the emitted child module carries one static
+  import of the grandchild entry and the same parent-owned mount/claim/SSR calls. Cycles and
+  island/recipe role conflicts keep their existing coded refusals.
+- **Fail-closed rows.** A children-projecting child referenced with no JSX children fails closed at
+  the authored tag (`OEIR_LEAF_MISSING_CHILDREN`), driven by a new host fact: the recipe-graph
+  scan answers which admitted exports project children
+  (`GeneratedComponentModuleFact.children` / `GeneratedRecipeModuleAdmission.children`), derived
+  from the ONE compiler analysis. A same-module component reference inside a recipe child, a
+  condition/list in a recipe child, a `children` prop value and the precompiled PACKAGE producer's
+  children projection (package ABI v1 has no caller-owned children channel) all keep/emit coded
+  refusals.
+- **Still out of this slice.** Children projection inside a condition/list or reusable JSX value
+  body, cross-module retention of a children-projecting child (the cross-module mount path stays
+  non-retaining), and package/precompiled children composition. `props.children` remains a
+  projection channel only: a value-position read is refused as before.
+
+Evidence: `packages/compiler/__tests__/semantic-ir/generated-element.cross-module-children.test.ts`,
+the A18-06 rows appended to `generated-element.cross-module.browser.test.ts` (real Chromium
+SSR → claim → update → dispose for children and for the parent → child → grandchild chain),
+`packages/router/__tests__/recipe-module-depth2.test.ts`, and the end-to-end plugin build row in
+`generated-element.cross-module.plugin.test.ts`.
+
 ## Delivered surface (2026-11-29, PR #1828)
 
 The decision text above is the target contract; this section is the exact delivery split, so the
