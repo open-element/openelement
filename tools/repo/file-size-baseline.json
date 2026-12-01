@@ -196,10 +196,6 @@
         "lines": 703
       },
       {
-        "path": "packages/router/src/config.ts",
-        "lines": 701
-      },
-      {
         "path": "packages/element/src/internal/compiled/runtime/pre-upgrade-events.ts",
         "lines": 677
       },

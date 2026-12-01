@@ -24,7 +24,7 @@ import {
   serializeHeadConvention,
 } from '../src/vite/head-channel.ts';
 import { resolveHeadConvention } from '../src/vite/head-convention.ts';
-import { assertValidUserConfig } from '../src/config.ts';
+import { assertValidUserConfig } from '../src/internal/config-validation.ts';
 
 test('head channel: stylesheets pass through the structured channel unchanged', () => {
   expect(headStylesheetsToInject(undefined)).toEqual(undefined);

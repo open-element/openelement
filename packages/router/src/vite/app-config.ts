@@ -25,11 +25,10 @@ import { conventionHeadPath } from '../config.ts';
 import { conventionTokensPath } from '../config.ts';
 import { resolveDirs } from '../config.ts';
 import { HEAD_INJECT_FIELDS, headFragmentsFor } from './app-config-head.ts';
+import { assertValidUserConfig, frameworkOptionsConflict } from '../internal/config-validation.ts';
 import {
-  assertValidUserConfig,
   CONVENTION_LAYOUT_TAG,
   CONVENTION_PACKAGE_JSON,
-  frameworkOptionsConflict,
   hasInlineFrameworkOptions,
   hasUserConfigEntries,
   OPEN_ELEMENT_CONFIG_FILE,
