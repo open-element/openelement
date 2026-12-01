@@ -71,10 +71,6 @@
         "lines": 1382
       },
       {
-        "path": "tools/release/evidence-bind.ts",
-        "lines": 1364
-      },
-      {
         "path": "packages/router/src/authoring.ts",
         "lines": 1298
       },

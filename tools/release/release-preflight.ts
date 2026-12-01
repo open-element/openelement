@@ -29,12 +29,12 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
+import { evaluateDocument } from './evidence-bind-collect.ts';
 import {
-  evaluateDocument,
   parseEvidenceDocument,
   RELEASE_PACKAGES,
   type EvidenceDocument,
-} from './evidence-bind.ts';
+} from './evidence-bind-contract.ts';
 
 const ALPHA15_VERSION = '1.0.0-alpha.15';
 const ALPHA15_ARCHIVE = '.artifacts/release-evidence/alpha15-ab-jfb-evidence.tar.zst';

@@ -10,7 +10,7 @@ import {
   type PlanInput,
   type PreflightReport,
 } from './release-preflight.ts';
-import type { EvidenceDocument } from './evidence-bind.ts';
+import type { EvidenceDocument } from './evidence-bind-contract.ts';
 
 const SHA = 'ef5da43e45d887b214841a99c26d3f8d2dac358b';
 
