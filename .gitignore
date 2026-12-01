@@ -52,6 +52,10 @@ dist-test-*/
 # Exception: npm audit signatures requires a committed exact dependency graph.
 !tests/fixtures/url-pattern-list-audit/package-lock.json
 
+# Fixture installs generate their own pnpm lockfile; the hermetic pin lives in
+# the root lockfile, and the generated file must never enter the tree.
+tests/fixtures/*/pnpm-lock.yaml
+
 # npm pack tarballs
 packages/*/*.tgz
 *.tgz

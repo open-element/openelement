@@ -50,6 +50,7 @@ function baseline(overrides: Partial<FileSizeBaseline> = {}): FileSizeBaseline {
     generated: GENERATED,
     inventory: { reason: 'test inventory', files: [] },
     adoptionBand: { reason: 'test band', files: [] },
+    historicalRecords: [],
     ...overrides,
   };
 }

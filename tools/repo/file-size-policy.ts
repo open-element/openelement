@@ -65,6 +65,14 @@ export interface BaselineEntry {
   lines: number;
 }
 
+export interface HistoricalRecord {
+  path: string;
+  /** Recorded size; an append-only record may not grow past it. */
+  lines: number;
+  /** Why this record is exempt from the category ceiling (governance reason). */
+  reason: string;
+}
+
 export interface BaselineGroup {
   /** Why this group exists, in prose a reviewer can check. */
   reason: string;
@@ -99,6 +107,13 @@ export interface FileSizeBaseline {
   generated: GeneratedExemption[];
   inventory: BaselineGroup;
   adoptionBand: BaselineGroup;
+  /**
+   * Append-only historical records (ADR decision records) exempt from the
+   * category ceiling: their text may be amended but never rewritten or
+   * relocated wholesale, so they cannot be split like mutable pages. They are
+   * still ratcheted: a record may not grow past its recorded size.
+   */
+  historicalRecords: HistoricalRecord[];
 }
 
 export interface LedgerEntry extends BaselineEntry {
@@ -225,6 +240,34 @@ function parseGroup(value: unknown, what: string, seen: Map<string, string>): Ba
  * Parse and validate the committed baseline. Every malformed shape fails
  * closed with the field named; a valid baseline is the only way the scan runs.
  */
+function parseHistoricalRecords(value: unknown, seen: Map<string, string>): HistoricalRecord[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error('file-size: baseline historicalRecords must be an array');
+  }
+  return value.map((raw, index) => {
+    const entry = record(raw, `historicalRecords[${index}]`);
+    const path = stringField(entry, 'path', `historicalRecords[${index}]`);
+    if (seen.has(path)) {
+      throw new Error(
+        `file-size: baseline path ${path} appears in both ${seen.get(path)} and historicalRecords`,
+      );
+    }
+    seen.set(path, 'historicalRecords');
+    if (classifyPath(path) !== 'docs') {
+      throw new Error(
+        `file-size: historicalRecords entry ${path} is not a documentation page — the exemption ` +
+          'covers append-only ADR records only',
+      );
+    }
+    return {
+      path,
+      lines: positiveIntField(entry, 'lines', `historicalRecords[${index}]`),
+      reason: stringField(entry, 'reason', `historicalRecords[${index}]`),
+    };
+  });
+}
+
 export function parseBaseline(text: string): FileSizeBaseline {
   let raw: unknown;
   try {
@@ -270,6 +313,7 @@ export function parseBaseline(text: string): FileSizeBaseline {
   const inventory = parseGroup(baseline['inventory'], 'inventory', seen);
   const adoptionBand = parseGroup(baseline['adoptionBand'], 'adoptionBand', seen);
   validateGroupProvenance(inventory, adoptionBand, inventoryLine);
+  const historicalRecords = parseHistoricalRecords(baseline['historicalRecords'], seen);
   return {
     version: 1,
     policy,
@@ -280,6 +324,7 @@ export function parseBaseline(text: string): FileSizeBaseline {
     generated,
     inventory,
     adoptionBand,
+    historicalRecords,
   };
 }
 
@@ -346,6 +391,11 @@ export async function readBaseline(baselinePath: string): Promise<FileSizeBaseli
     );
   }
   return parseBaseline(text);
+}
+
+/** The append-only records that are ratcheted but not ceiling-split. */
+export function historicalRecordEntries(baseline: FileSizeBaseline): Map<string, HistoricalRecord> {
+  return new Map((baseline.historicalRecords ?? []).map((entry) => [entry.path, entry]));
 }
 
 /** Flatten both provenance groups into the one ledger the evaluation uses. */

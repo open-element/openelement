@@ -40,6 +40,27 @@ declaration is. Build output and git-ignored artifacts never enter the scan at
 all, because discovery enumerates the tree through
 `git ls-files --cached --others --exclude-standard`.
 
+### Append-only historical records
+
+ADR decision records are governed by an amend-only rule: a later decision may
+append an amendment, but the record's history is never rewritten or relocated
+wholesale. Splitting such a page to satisfy the docs ceiling would break that
+rule, so the baseline carries a third, deliberately narrow group:
+
+- `historicalRecords` — append-only ADR records above the 500-line docs
+  ceiling at adoption. Each is recorded with its size and a governance reason,
+  and it is ratcheted exactly like a grandfather entry: the record may not
+  grow past its recorded size, and any amendment that pushes it past that size
+  fails the check (amend in place concisely, or archive the new material as a
+  new linked page — never extend the record). The group cannot be used for
+  mutable pages: the parser rejects a `historicalRecords` entry that is not a
+  documentation page, and it is checked against the other groups for duplicate
+  paths.
+
+This exemption is about governance, not about size: the three records are
+listed in the report and remain visible. If an ADR is later superseded, the
+superseding record replaces it and the old page leaves the ratchet.
+
 ## The grandfather ledger
 
 `tools/repo/file-size-baseline.json` is the committed adoption snapshot. It

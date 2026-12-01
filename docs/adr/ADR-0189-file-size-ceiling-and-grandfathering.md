@@ -219,3 +219,16 @@ on the lane tree they are 347 and 424 lines, under the 600-line source ceiling.
 the measurement as the classified-file census of a clean checkout, not "run the
 checker at the adoption commit" (the checker does not exist there): **1425** at
 `7ce12d058`, **1427** at `c8c28d6c8`, **1430** at `fb9f4a7b6`.
+
+## Amendment — 2026-12-01 (append-only ADR records ratcheted)
+
+The Alpha18 architecture pass brought every mutable source, test and
+documentation file under its category ceiling, but three ADR records
+(`ADR-0160` 1067, `ADR-0164` 695, `ADR-0182` 1434) cannot be split: ADRs are
+append-only, and relocating their text would rewrite the record. The baseline
+therefore gains a third, narrow provenance group, `historicalRecords`: records
+that stay above the docs ceiling, carry a governance reason, and are ratcheted
+at their measured size (no growth). This is not a ceiling relaxation for
+mutable pages — the parser rejects non-documentation paths, and every ADR that
+is amended must stay within its recorded size or archive the added material on
+a new page. The policy document states the rule; the checker enforces it.

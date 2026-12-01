@@ -56,6 +56,7 @@ import {
   type BaselineEntry,
   type FileCategory,
   type FileSizeBaseline,
+  historicalRecordEntries,
 } from './file-size-policy.ts';
 import { spawnCommand } from './node-command.ts';
 
@@ -70,6 +71,7 @@ export type FileSizeViolationKind =
   | 'baseline-invalid'
   | 'new-file-over-threshold'
   | 'grandfathered-growth'
+  | 'historical-record-growth'
   | 'baseline-file-missing'
   | 'vacuous';
 
@@ -89,6 +91,8 @@ export interface FileSizeEvaluation {
   grandfathered: ScannedFile[];
   /** Ledger entries whose file is now at or below its category ceiling. */
   reclaimable: BaselineEntry[];
+  /** Append-only historical records ratcheted against their recorded size. */
+  historicalRecords: BaselineEntry[];
 }
 
 /** Physical line count: a trailing newline ends the last line, it does not add one. */
@@ -103,8 +107,10 @@ export function evaluateFileSizes(
   baseline: FileSizeBaseline,
 ): FileSizeEvaluation {
   const ledger = ledgerEntries(baseline);
+  const historical = historicalRecordEntries(baseline);
   const violations: FileSizeViolation[] = [];
   const seen = new Set<string>();
+  const ratcheted: BaselineEntry[] = [];
   const overThreshold: ScannedFile[] = [];
   const grandfathered: ScannedFile[] = [];
   if (files.length === 0) {
@@ -116,6 +122,20 @@ export function evaluateFileSizes(
   }
   for (const file of files) {
     seen.add(file.path);
+    const record = historical.get(file.path);
+    if (record !== undefined) {
+      ratcheted.push({ path: file.path, lines: record.lines });
+      if (file.lines > record.lines) {
+        violations.push({
+          kind: 'historical-record-growth',
+          path: file.path,
+          detail:
+            `${file.lines} lines grows the append-only record past its recorded ${record.lines} — ` +
+            'amend it in place or archive the amendment, never extend the record',
+        });
+      }
+      continue;
+    }
     const ceiling = THRESHOLDS[file.category];
     const recorded = ledger.get(file.path);
     if (file.lines > ceiling) {
@@ -162,6 +182,7 @@ export function evaluateFileSizes(
     overThreshold: overThreshold.sort((left, right) => right.lines - left.lines),
     grandfathered: grandfathered.sort((left, right) => right.lines - left.lines),
     reclaimable,
+    historicalRecords: ratcheted,
   };
 }
 
@@ -258,6 +279,12 @@ export function renderReport(evaluation: FileSizeEvaluation, baseline: FileSizeB
   for (const entry of evaluation.reclaimable) {
     lines.push(`- \`${entry.path}\` (recorded ${entry.lines})`);
   }
+  if (evaluation.historicalRecords.length > 0) {
+    lines.push('', '## Append-only historical records (ratcheted, not ceiling-split)', '');
+    for (const record of evaluation.historicalRecords) {
+      lines.push(`- \`${record.path}\` (recorded ${record.lines})`);
+    }
+  }
   lines.push('', '## Generated exemptions', '');
   for (const exemption of baseline.generated) {
     lines.push(`- \`${exemption.prefix}\` — ${exemption.reason}`);
@@ -318,7 +345,8 @@ async function main(): Promise<void> {
   emitSummary(
     `file-size: ${files.length} file(s) scanned; ${evaluation.overThreshold.length} above the ` +
       `source/test/docs ceilings, ${evaluation.grandfathered.length} grandfathered, ${total} ledger ` +
-      'entries; no file grew past its recorded ceiling.',
+      `entries, ${evaluation.historicalRecords.length} append-only record(s) ratcheted; no file grew ` +
+      'past its recorded ceiling.',
   );
 }
 
