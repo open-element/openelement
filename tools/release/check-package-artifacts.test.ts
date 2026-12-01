@@ -13,7 +13,7 @@ import {
   findPublishSurfaceViolations,
   findTemplateScriptViolations,
   scanExtractedPackage,
-} from './check-package-artifacts.ts';
+} from './check-package-artifacts-scans.ts';
 
 async function withPackage(
   packageName: string,
