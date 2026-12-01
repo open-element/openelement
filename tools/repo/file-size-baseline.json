@@ -207,10 +207,6 @@
         "lines": 1033
       },
       {
-        "path": "tools/release/consumer-packaged-starter.ts",
-        "lines": 1025
-      },
-      {
         "path": "packages/compiler/__tests__/semantic-ir/generated-element.shadow-authoring.browser.test.ts",
         "lines": 1014
       },
