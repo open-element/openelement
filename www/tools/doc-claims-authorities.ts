@@ -10,6 +10,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CI_QUALIFICATION_JOBS } from '../../tools/repo/ci-qualification.ts';
+import { resolveGateArgv } from '../../tools/repo/gate-descriptors.ts';
 
 export const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 // ─────────────────────────────────────────────────────────────────────────────
@@ -128,10 +129,14 @@ export function gateDefinitions(root: string): Map<string, string[]> {
     const tokens = script.split(/\s+/);
     const gateIndex = tokens.findIndex((token) => token.endsWith('gate.ts'));
     if (gateIndex === -1) return;
-    gates.set(
-      key,
-      tokens.slice(gateIndex + 1).filter((token) => token !== '' && !token.startsWith('--')),
-    );
+    // A gate script is either an explicit step list or a descriptor reference
+    // (`--descriptor <name> [--phase <phase>]`). The descriptor module owns the
+    // real expansion — the same steps gate.ts runs — so the documented counts
+    // follow the architecture instead of the literal argv (which for the
+    // descriptor form is just the flag and its name).
+    const steps = resolveGateArgv(tokens.slice(gateIndex + 1));
+    if (steps === undefined) return;
+    gates.set(key, steps);
   };
   for (const manifest of workspaceManifests(root)) {
     const json = readJson(manifest) as { name?: string; scripts?: Record<string, string> };

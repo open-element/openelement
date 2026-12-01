@@ -251,3 +251,38 @@ export const GATE_DESCRIPTORS: Readonly<Record<string, GateDescriptor>> = {
   source: SOURCE,
   packed: PACKED,
 };
+
+/**
+ * The ordered steps a `node …/gate.ts <argv>` invocation actually runs.
+ *
+ * A gate script has two shapes: an explicit step list (the tokens after
+ * `gate.ts` ARE the steps) or a descriptor reference (`--descriptor <name>`,
+ * optionally `--phase <phase>`), where the steps are the descriptor's own
+ * phased list — the SAME expansion `gate.ts` executes. Reading the argv
+ * literally would see `['--descriptor', 'source']` and report one bogus step,
+ * so every reader of a gate script (the doc-claims authorities, the agent
+ * contract validator, the generator-gate scan) resolves through this one
+ * function instead of re-parsing package.json strings.
+ *
+ * Returns `undefined` when the argv is not a form the coordinator can execute:
+ * a descriptor/phase name with no entry (gate.ts exits 2), a flag left without
+ * its value, or `--print` (the coordinator prints the steps and runs nothing,
+ * so the invocation executes no step at all).
+ */
+export function resolveGateArgv(argv: readonly string[]): string[] | undefined {
+  const tokens = argv.filter((token) => token.length > 0);
+  const descriptorFlag = tokens.indexOf('--descriptor');
+  if (descriptorFlag === -1) return tokens;
+  if (tokens.includes('--print')) return [];
+  const name = tokens[descriptorFlag + 1];
+  if (name === undefined || name.startsWith('--')) return undefined;
+  const descriptor = GATE_DESCRIPTORS[name];
+  if (descriptor === undefined) return undefined;
+  const phaseFlag = tokens.indexOf('--phase');
+  if (phaseFlag === -1) return descriptorSteps(descriptor);
+  const phaseName = tokens[phaseFlag + 1];
+  if (phaseName === undefined || phaseName.startsWith('--')) return undefined;
+  const phase = descriptorPhase(descriptor, phaseName);
+  if (phase === undefined) return undefined;
+  return [...phase.steps];
+}

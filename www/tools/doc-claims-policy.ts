@@ -131,6 +131,12 @@ export const ALLOWLIST: readonly AllowEntry[] = [
   },
   {
     rule: 'path',
+    value: 'packages/router/src/navigation/pushstate-fallback.ts',
+    reason:
+      'a historical path in the shim inventory: the A18-03 P1 Navigation-API migration (ADR-0188) deleted the pushstate fallback driver; the row records the retired shim',
+  },
+  {
+    rule: 'path',
     value: 'www/app/data/_generated-release-line.ts',
     reason:
       'a generated (gitignored) module: it exists after generate:all, never in a fresh checkout; check:content-data owns its content',

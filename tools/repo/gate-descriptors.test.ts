@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { parseGateStep } from './gate.ts';
-import { GATE_DESCRIPTORS, descriptorPhase, descriptorSteps } from './gate-descriptors.ts';
+import {
+  GATE_DESCRIPTORS,
+  descriptorPhase,
+  descriptorSteps,
+  resolveGateArgv,
+} from './gate-descriptors.ts';
 
 /**
  * Migration pin: the digest of each historical package.json gate argv (the
@@ -76,4 +81,28 @@ test('the gate list has no duplicate step (a duplicate would run twice)', () => 
     const steps = descriptorSteps(descriptor);
     expect(new Set(steps).size, descriptor.name).toBe(steps.length);
   }
+});
+
+test('a gate argv resolves to the steps the coordinator executes, descriptor form included', () => {
+  // Descriptor form: the path every workspace gate uses since the migration.
+  expect(resolveGateArgv(['--descriptor', 'source'])).toEqual(
+    descriptorSteps(GATE_DESCRIPTORS.source!),
+  );
+  // Phase form: one contiguous slice, exactly as `gate.ts --phase` runs it.
+  expect(resolveGateArgv(['--descriptor', 'source', '--phase', 'snapshot'])).toEqual([
+    '@openelement/tools-repo#interface:snapshot',
+  ]);
+  // Explicit step lists pass through unchanged (the historical gate argv).
+  expect(resolveGateArgv(['fmt:check', 'lint', 'typecheck'])).toEqual([
+    'fmt:check',
+    'lint',
+    'typecheck',
+  ]);
+  // `--print` runs nothing at all: the coordinator prints the steps and exits.
+  expect(resolveGateArgv(['--descriptor', 'release', '--print'])).toEqual([]);
+  // Unresolvable references are undefined, never a literal-argv guess: gate.ts
+  // exits 2 on them, so a reader must not report the flag tokens as steps.
+  expect(resolveGateArgv(['--descriptor', 'no-such-descriptor'])).toBeUndefined();
+  expect(resolveGateArgv(['--descriptor', 'source', '--phase', 'no-such-phase'])).toBeUndefined();
+  expect(resolveGateArgv(['--descriptor'])).toBeUndefined();
 });

@@ -195,8 +195,9 @@ feature detect、client-router 的 fallback-only 分支同批删除，hash 模�
   看不见 DSD 内表单，`attachSubmit()` 逐 shadow root 挂接 → "submit 全引擎
   composed（或表单不再住 shadow root）"即删。
 - **#604 条件复测（2026-12-01，A18-03 pilot 2 复核；结论：未满足，保留 workaround）**：
-  独立复核（`.codex-alpha18/reports/r10-verify-webkit.md`，结论 FAIL）在合格矩阵
-  （chromium 147.0.7727.15 / firefox 148.0.2 / webkit 26.4）上证明 WebKit 26.4 对
+  独立复核（`.codex-alpha18/reports/r10-verify-webkit.md`，结论 FAIL）在合格的三引擎
+  矩阵（Chromium / Firefox / WebKit；确切构建号记录在
+  [ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md) 的合格矩阵里）上证明 WebKit 对
   三条真实产品 morph 路径仍需要补票——删除后嵌套自定义元素保持未升级：
   ① hydrated-island 替换，incoming DSD 内含已定义嵌套元素（s5）；
   ② morph 插入一个已定义的自定义元素宿主，其 DSD shadow 内容含已定义嵌套元素（s7）；
@@ -552,8 +553,9 @@ feature detect、client-router 的 fallback-only 分支同批删除，hash 模�
 - 方向（历史）：无 Navigation API 的引擎上的地址栏传输——history pushState/
   replaceState 加 popstate（history 模式）/hashchange（hash 模式）；有 API 时由
   原生 driver 接管。
-- 退役条件：**已执行**——所限定引擎矩阵（Chromium 147.0.7727.15 /
-  Firefox 148.0.2 / WebKit 26.4）全部原生提供 Navigation API 且 `intercept`
+- 退役条件：**已执行**——所限定引擎矩阵（Chromium / Firefox / WebKit；确切构建号
+  记录在 [ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md) 的合格矩阵里）
+  全部原生提供 Navigation API 且 `intercept`
   可用（A18-03 lane A probe，`reports/r6-a18-03-lane-a-evidence/`），feature
   detect 在该矩阵上恒选原生 driver，于是回退是矩阵上的死代码；owner 批准把
   「engines with the Navigation API」定为浏览器下限（ADR-0188，与 ADR-0154
