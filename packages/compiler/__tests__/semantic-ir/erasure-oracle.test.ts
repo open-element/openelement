@@ -241,7 +241,14 @@ describe('M03-B §10 differential erasure oracle (production vs Route 2)', () =>
 
 describe('the production mechanism never delegates to Route 2 or Route 1', () => {
   test('static proof: the production modules contain no Route 2/Route 1 call', () => {
-    const files = ['expression-lowering.ts', 'expression-registry.ts', 'type-erasure.ts'];
+    const files = [
+      'expression-lowering.ts',
+      // The marker text protocol split out of expression-lowering.ts (wave-5 L2)
+      // is part of the same lowering mechanism, so it is held to the same rule.
+      'expression-lowering-markers.ts',
+      'expression-registry.ts',
+      'type-erasure.ts',
+    ];
     for (const file of files) {
       const source = readFileSync(
         new URL(`../../src/internal/compiler/semantic-core/${file}`, import.meta.url),
