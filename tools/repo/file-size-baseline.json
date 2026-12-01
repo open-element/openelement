@@ -232,10 +232,6 @@
         "lines": 791
       },
       {
-        "path": "tools/release/publish-npm.ts",
-        "lines": 790
-      },
-      {
         "path": "tools/release/check-package-artifacts.ts",
         "lines": 788
       },

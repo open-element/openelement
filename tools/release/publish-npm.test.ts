@@ -8,17 +8,21 @@ import {
   deriveAllDependencies,
   deriveDependencies,
   importsShapeFromPackageJson,
-  type DeriveDepsIo,
-  findAbsoluteFileUrlPayload,
-  findRawTypeScriptPayload,
   npmPublishTag,
   publishPackage,
+  type DeriveDepsIo,
   type PublishPackageIo,
+} from './publish-npm.ts';
+import {
+  findAbsoluteFileUrlPayload,
+  findRawTypeScriptPayload,
+  selectPackages,
+} from './publish-npm-payload.ts';
+import {
   publishRelease,
   type PublishReleaseIo,
   type ReleaseReceipt,
-  selectPackages,
-} from './publish-npm.ts';
+} from './publish-npm-release.ts';
 import {
   DEFAULT_FIELD_DELAYS_MS,
   NpmSlowPropagationError,
