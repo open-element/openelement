@@ -20,6 +20,10 @@ packages:
   # task is `typecheck`, which the fixture-typecheck inventory reads from its
   # own manifest).
   - '!tests/fixtures/abi-package'
+  # A18-05 exact-version ABI matrix: harness-only tree that materializes pinned
+  # artifacts into a git-ignored cache and installs them into temporary apps
+  # outside the repository; nothing links it, so it is not a workspace member.
+  - '!tests/fixtures/abi-matrix'
   # Shared script library consumed by path from tools/repo+tools/release; no
   # manifest of its own (it was never a Deno workspace member either).
   - '!tools/lib'
