@@ -156,10 +156,6 @@
         "lines": 779
       },
       {
-        "path": "packages/router/src/vite/internal/providers/unocss.ts",
-        "lines": 779
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/component-package-build/build.ts",
         "lines": 766
       },
