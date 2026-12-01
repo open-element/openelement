@@ -370,7 +370,9 @@ test(
     expect(visibleText(recovered.body)).toContain('from-child:2:4');
     // The recovery happened on the same server object (never a restart).
     expect(handle.server.httpServer?.listening).toBe(true);
-    // Bounded: a fact change invalidates and reloads, it does not reload-storm.
-    expect(RELOAD_COUNT(handle, payloadsBefore)).toBeLessThanOrEqual(3);
+    // Bounded, not a storm: the rename edit legitimately takes the hot-update
+    // shape reload AND the fact-invalidation reload, and the restore edit takes
+    // its own pair — at most two per edit, never a reload loop.
+    expect(RELOAD_COUNT(handle, payloadsBefore)).toBeLessThanOrEqual(4);
   },
 );
