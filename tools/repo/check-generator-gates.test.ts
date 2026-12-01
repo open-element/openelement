@@ -18,6 +18,7 @@ import {
   orderingGateLayers,
   type GeneratorGateReport,
 } from './check-generator-gates.ts';
+import { GATE_DESCRIPTORS, descriptorSteps } from './gate-descriptors.ts';
 import type { WorkspaceTasks } from './workspace-tasks.ts';
 
 function workspace(
@@ -111,6 +112,27 @@ test('gateStepLists reads only the step argv of a gate.ts composition', () => {
   expect(layers.get('check')).toEqual(['fmt:check', 'lint', '@openelement/www#check:content']);
   expect(layers.get('gate:source')).toEqual(['@openelement/tools-repo#typecheck']);
   expect(layers.get('build')).toEqual([]);
+});
+
+test('a descriptor-form gate resolves to the coordinator step list, not the flag tokens', () => {
+  // Package.json may declare a gate through a named descriptor instead of a
+  // literal step list; the wiring scan must read the SAME ordered steps
+  // gate.ts runs, so `--descriptor` never counts as a task and the
+  // generate:all ordering facts survive the migration.
+  const layers = gateStepLists(
+    {
+      'gate:release': 'node ../../tools/repo/gate.ts --descriptor release',
+      'gate:source': 'node ../../tools/repo/gate.ts --descriptor source --phase snapshot',
+    },
+    ['gate:release', 'gate:source'],
+  );
+  expect(layers.get('gate:release')).toEqual(descriptorSteps(GATE_DESCRIPTORS.release!));
+  expect(layers.get('gate:source')).toEqual(['@openelement/tools-repo#interface:snapshot']);
+  // An unresolvable descriptor is not a gate list: gate.ts exits 2, so the
+  // scan reads no steps and the caller refuses instead of inventing wiring.
+  expect(
+    gateStepLists({ check: 'node tools/repo/gate.ts --descriptor ghost' }, ['check']).get('check'),
+  ).toEqual([]);
 });
 
 test('gate ordering also scans the root release:check aggregator', () => {

@@ -238,6 +238,20 @@ test('internal gate steps are legal only as gate.ts wiring, and must resolve', a
     },
   };
   expect(validateGateSteps(pathSelector).join('\n')).toMatch(/path selector/);
+
+  // A descriptor the coordinator cannot resolve is a gate that exits 2 at run
+  // time: the literal flag shape used to fail as "no root script"; it must now
+  // fail as an unresolvable descriptor so the message names the real problem.
+  const ghostDescriptor = {
+    ...facts,
+    rootScripts: {
+      ...facts.rootScripts,
+      check: 'node tools/repo/gate.ts --descriptor ghost',
+    },
+  };
+  expect(validateGateSteps(ghostDescriptor).join('\n')).toMatch(
+    /names no registered gate descriptor or phase/,
+  );
 });
 
 test('the contract resolver and the selector scan agree on the executable form', async () => {

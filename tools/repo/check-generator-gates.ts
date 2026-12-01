@@ -52,6 +52,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { emitSummary, reportPathArg } from './checker-io.ts';
+import { resolveGateArgv } from './gate-descriptors.ts';
 import {
   discoverScriptFiles,
   emitterEntries,
@@ -75,10 +76,15 @@ export type GateLayer = (typeof GATE_LAYERS)[number];
 
 /**
  * One layer's ordered step argv, e.g. `@openelement/www#check:content`.
- * A gate command runs `node <gate-script> <step>...`: only the step argv is
- * gate wiring. Splitting the raw command would also admit `node` and the
- * script path as noise tokens, and an empty command would split to `['']`
- * and slip past the empty-gate guard.
+ *
+ * A gate command runs `node <gate-script> <argv>`; the gate shape itself has
+ * two equivalent forms: an explicit step list and a named descriptor
+ * (`--descriptor <name>`, optionally `--phase <phase>`). The descriptor is
+ * expanded through the gate-descriptors module — the SAME ordered list gate.ts
+ * executes — so the wiring and ordering facts follow the real gate instead of
+ * the literal flag tokens (`--descriptor` is not a task). Splitting the raw
+ * command would also admit `node` and the script path as noise tokens, and an
+ * empty command would split to `['']` and slip past the empty-gate guard.
  */
 export function gateStepLists(
   tasks: Record<string, string>,
@@ -88,7 +94,7 @@ export function gateStepLists(
   for (const layer of layers) {
     const raw = (tasks[layer] ?? '').split(/\s+/).filter((token) => token.length > 0);
     const isGate = raw[0] === 'node' && raw[1]?.endsWith('gate.ts') === true;
-    out.set(layer, isGate ? raw.slice(2) : []);
+    out.set(layer, isGate ? (resolveGateArgv(raw.slice(2)) ?? []) : []);
   }
   return out;
 }

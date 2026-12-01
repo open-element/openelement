@@ -52,7 +52,15 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { emitSummary } from './checker-io.ts';
-import { parseGateStep, type GateStep } from './gate.ts';
+import {
+  DERIVED_BLOCKS,
+  applyDerivedBlock,
+  extractDerivedBlock,
+  renderGatesBlock,
+  renderWorkspacesBlock,
+  validateGateSteps,
+  type DerivedBlockName,
+} from './agent-contract-derived.ts';
 import {
   CANONICAL_PACKAGE_COMMAND,
   isAnglePlaceholder,
@@ -66,12 +74,6 @@ import { readWorkspaces, type WorkspaceTasks } from './workspace-tasks.ts';
 
 export const CONTRACT_PATH = 'docs/agent-contract.md';
 export const LLMS_TXT_PATH = 'www/public/llms.txt';
-
-/** The generated-block markers. Keep `--` out of the comment text (HTML comments may not contain a double hyphen). */
-const DERIVED_BLOCKS = ['workspaces', 'gates'] as const;
-export type DerivedBlockName = (typeof DERIVED_BLOCKS)[number];
-const blockMarker = (name: DerivedBlockName, edge: 'start' | 'end') =>
-  `<!-- derived:${name}:${edge} -->`;
 
 /** The sources the diagnostics claims are anchored against. */
 const DIAGNOSTICS_PROTOCOL_SOURCE = 'packages/protocol/src/diagnostics.ts';
@@ -267,149 +269,6 @@ async function pathExists(path: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-// ─── Derived blocks ─────────────────────────────────────────────────
-
-/** Root scripts composed through the gate coordinator, in script order. */
-export interface GateComposition {
-  script: string;
-  steps: string[];
-}
-
-export function gateCompositions(rootScripts: Record<string, string>): GateComposition[] {
-  const out: GateComposition[] = [];
-  for (const [script, command] of Object.entries(rootScripts)) {
-    const tokens = command.split(/\s+/);
-    if (tokens[0] === 'node' && tokens[1] === 'tools/repo/gate.ts') {
-      const steps = tokens.slice(2).filter((token) => token.length > 0);
-      if (steps.length > 0) out.push({ script, steps });
-    }
-  }
-  return out.sort((a, b) => a.script.localeCompare(b.script));
-}
-
-/** A gate composition plus the manifest that declares it (root or workspace). */
-export interface NamedGateComposition extends GateComposition {
-  owner: string;
-}
-
-/**
- * Every gate composition in the task graph, not only the root aggregate
- * scripts: workspace gates (`tools/repo#gate:source`, fixture gates, ...) run
- * through the same coordinator and use the same internal `pkg#task` step
- * notation. A step with no `#` is a ROOT script because gate.ts always
- * dispatches bare steps against the root package, even from a workspace task.
- */
-export function allGateCompositions(facts: ContractFacts): NamedGateComposition[] {
-  const out: NamedGateComposition[] = [];
-  for (const { script, steps } of gateCompositions(facts.rootScripts)) {
-    out.push({ owner: '.', script, steps });
-  }
-  for (const workspace of facts.workspaces) {
-    for (const [script, command] of Object.entries(workspace.tasks)) {
-      const tokens = command.split(/\s+/);
-      if (tokens[0] !== 'node' || !tokens[1]?.endsWith('gate.ts')) continue;
-      const steps = tokens.slice(2).filter((token) => token.length > 0);
-      if (steps.length > 0) out.push({ owner: workspace.workspace, script, steps });
-    }
-  }
-  return out.sort((a, b) => a.owner.localeCompare(b.owner) || a.script.localeCompare(b.script));
-}
-
-/**
- * Validate the INTERNAL gate form. `@pkg#task` is legal only as a gate.ts
- * step, where gate.ts parses it and rewrites it to the fail-closed
- * `vp run --no-cache --fail-if-no-match --filter pkg task` argv. This check
- * keeps that notation honest: the package must be an exact workspace name and
- * the task must exist, so a stale step fails the contract instead of relying
- * on the gate's runtime dispatch to discover it.
- */
-export function validateGateSteps(facts: ContractFacts): string[] {
-  const failures: string[] = [];
-  for (const { owner, script, steps } of allGateCompositions(facts)) {
-    for (const step of steps) {
-      let parsed: GateStep;
-      try {
-        parsed = parseGateStep(step);
-      } catch (error) {
-        failures.push(
-          `agent-contract: gate '${script}' (${owner}) has an invalid step '${step}': ${(error as Error).message}`,
-        );
-        continue;
-      }
-      if (parsed.pkg === null) {
-        if (!(parsed.task in facts.rootScripts)) {
-          failures.push(
-            `agent-contract: gate '${script}' (${owner}) step '${step}' names no root script`,
-          );
-        }
-        continue;
-      }
-      const workspace = facts.workspaces.find((candidate) => candidate.name === parsed.pkg);
-      if (!workspace) {
-        failures.push(
-          `agent-contract: gate '${script}' (${owner}) step '${step}' names no workspace package '${parsed.pkg}'`,
-        );
-      } else if (!(parsed.task in workspace.tasks)) {
-        failures.push(
-          `agent-contract: gate '${script}' (${owner}) step '${step}' names no task '${parsed.task}' in ${parsed.pkg}`,
-        );
-      }
-    }
-  }
-  return failures;
-}
-
-export function renderWorkspacesBlock(facts: ContractFacts): string {
-  const rows = facts.workspaces
-    .filter((ws) => ws.name !== undefined)
-    .sort((a, b) => a.name!.localeCompare(b.name!))
-    .map((ws) => `| \`${ws.name}\` | \`${ws.workspace}\` |`);
-  return ['| Package name | Workspace directory |', '| --- | --- |', ...rows].join('\n');
-}
-
-export function renderGatesBlock(facts: ContractFacts): string {
-  const compositions = gateCompositions(facts.rootScripts);
-  const rows = compositions.map(
-    ({ script, steps }) =>
-      `| \`vp run ${script}\` | ${steps.map((step) => `\`${step}\``).join(' → ')} |`,
-  );
-  return [
-    '| Gate | Steps, in order (the first failure stops the gate) |',
-    '| --- | --- |',
-    ...rows,
-  ].join('\n');
-}
-
-/** Replace (or insert) one derived block's body in the markdown text. */
-export function applyDerivedBlock(markdown: string, name: DerivedBlockName, body: string): string {
-  const start = blockMarker(name, 'start');
-  const end = blockMarker(name, 'end');
-  const startIndex = markdown.indexOf(start);
-  const endIndex = markdown.indexOf(end);
-  if (startIndex === -1 || endIndex === -1 || endIndex < startIndex) {
-    return `${markdown.trimEnd()}\n\n${start}\n${body}\n${end}\n`;
-  }
-  return `${markdown.slice(0, startIndex + start.length)}\n${body}\n${markdown.slice(endIndex)}`;
-}
-
-function extractDerivedBlock(
-  markdown: string,
-  name: DerivedBlockName,
-): { body: string; present: boolean } {
-  const start = blockMarker(name, 'start');
-  const end = blockMarker(name, 'end');
-  const startIndex = markdown.indexOf(start);
-  const endIndex = markdown.indexOf(end);
-  if (startIndex === -1 || endIndex === -1 || endIndex < startIndex) {
-    return { body: '', present: false };
-  }
-  const body = markdown
-    .slice(startIndex + start.length, endIndex)
-    .replace(/^\n/, '')
-    .replace(/\n$/, '');
-  return { body, present: true };
 }
 
 // ─── Anchored facts ─────────────────────────────────────────────────
@@ -676,3 +535,23 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) await main();
+
+// The derived-block layer is cohesive enough to own a module (the same
+// ADR-0189 split shape as check-doc-claims.ts): the entry module re-exports it
+// so consumers and the consumer-form tests keep one import surface.
+export {
+  DERIVED_BLOCKS,
+  allGateCompositions,
+  allGateScripts,
+  applyDerivedBlock,
+  gateCompositions,
+  renderGatesBlock,
+  renderWorkspacesBlock,
+  validateGateSteps,
+} from './agent-contract-derived.ts';
+export type {
+  DerivedBlockName,
+  GateComposition,
+  GateScriptArgv,
+  NamedGateComposition,
+} from './agent-contract-derived.ts';

@@ -195,10 +195,8 @@ feature detect、client-router 的 fallback-only 分支同批删除，hash 模�
   看不见 DSD 内表单，`attachSubmit()` 逐 shadow root 挂接 → "submit 全引擎
   composed（或表单不再住 shadow root）"即删。
 - **#604 条件复测（2026-12-01，A18-03 pilot 2 复核；结论：未满足，保留 workaround）**：
-  独立复核（`.codex-alpha18/reports/r10-verify-webkit.md`，结论 FAIL）在合格的三引擎
-  矩阵（Chromium / Firefox / WebKit；确切构建号记录在
-  [ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md) 的合格矩阵里）上证明 WebKit 对
-  三条真实产品 morph 路径仍需要补票——删除后嵌套自定义元素保持未升级：
+  独立复核（`.codex-alpha18/reports/r10-verify-webkit.md`，结论 FAIL）在合格的三引擎矩阵（Chromium / Firefox / WebKit；确切构建号见
+  [ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md)）上证明 WebKit 对三条真实产品 morph 路径仍需要补票——删除后嵌套自定义元素保持未升级：
   ① hydrated-island 替换，incoming DSD 内含已定义嵌套元素（s5）；
   ② morph 插入一个已定义的自定义元素宿主，其 DSD shadow 内容含已定义嵌套元素（s7）；
   ③ 同一插入路径，嵌套定义随 island 模块加载才落地（island-loaded hook，s8）。
