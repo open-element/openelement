@@ -115,10 +115,6 @@
         "lines": 1347
       },
       {
-        "path": "tools/release/consumer-packaged-unocss.ts",
-        "lines": 1346
-      },
-      {
         "path": "packages/router/__tests__/entry-renderer.test.ts",
         "lines": 1341
       },
