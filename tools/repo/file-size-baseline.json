@@ -67,10 +67,6 @@
         "lines": 951
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-core/server-component.ts",
-        "lines": 943
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-element/emit.ts",
         "lines": 942
       },
