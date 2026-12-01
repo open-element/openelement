@@ -59,10 +59,6 @@
         "lines": 943
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/component-emission.ts",
-        "lines": 1278
-      },
-      {
         "path": "packages/create/__tests__/starter-template.test.ts",
         "lines": 929
       },
