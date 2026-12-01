@@ -74,6 +74,9 @@ import { buildError } from '../../../internal/error-codes.ts';
 import type { GeneratedElementHostIdentity } from './generated-element-host-metadata.ts';
 import { resolveLocalIsland } from './page-module-paths.ts';
 
+export { buildPageModuleFacts, readPageArgument } from './page-module-source.ts';
+export type { PageModuleSourceFacts } from './page-module-source.ts';
+
 /** The three page shapes the build distinguishes for route/page generation. */
 export type PageKind = 'class-page' | 'function-page' | 'generated-element-page';
 

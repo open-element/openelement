@@ -52,6 +52,8 @@
  * live in the host-tooling loader (src/vite/app-config.ts).
  */
 
+export { assertValidUserConfig, frameworkOptionsConflict } from './internal/config-validation.ts';
+
 // `@openelement/element/authoring` is the kernel-free leaf: importing the
 // package root barrel here would pull the compiled runtime kernel into the
 // config surface (entry-graph-boundary.test.ts).

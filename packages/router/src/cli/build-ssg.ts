@@ -45,6 +45,9 @@ import { CHUNK_SIZE_WARNING_LIMIT_KB } from '../vite/internal/paths.ts';
 import { finalizePureStaticOutput, ssrBundleImportUrl } from './build-ssg-output.ts';
 import { prepareSsgInputs, type BuildSSGOptions } from './build-ssg-prep.ts';
 
+export { buildSsgEntryDescriptor } from './build-ssg-descriptor.ts';
+export { finalizePureStaticOutput, ssrBundleImportUrl } from './build-ssg-output.ts';
+
 const VIRTUAL_SSG_ENTRY_ID = 'virtual:open-ssg-entry';
 const RESOLVED_SSG_ENTRY_ID = '\0' + VIRTUAL_SSG_ENTRY_ID;
 

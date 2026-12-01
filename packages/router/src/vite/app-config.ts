@@ -36,6 +36,12 @@ import {
   tagNameFromModule,
 } from '../config.ts';
 
+export {
+  filterHeadExtrasForRoute,
+  headFragmentsForRoute,
+  routeDeclaredOgProperties,
+} from './app-config-head.ts';
+
 /** A file convention that supplied options for this resolution. */
 export interface ConventionUse {
   /** Project-relative convention path. */

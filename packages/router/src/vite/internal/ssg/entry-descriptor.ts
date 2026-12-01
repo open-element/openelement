@@ -26,6 +26,8 @@ import type { RouteDocumentStyleLinks } from './entry-route-helpers.ts';
 import { buildLayoutPlan, normalizeLayoutImport } from './layout-plan.ts';
 import { buildError, DescriptorErrorCode } from '../../../internal/error-codes.ts';
 
+export { buildSsrAdmissionPlan } from './ssr-admission-plan.ts';
+
 export function buildEntryDescriptor(
   routes: ScannedRouteEntry[],
   options: EntryDescriptorOptions = {},
