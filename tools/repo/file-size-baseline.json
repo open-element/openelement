@@ -75,10 +75,6 @@
         "lines": 942
       },
       {
-        "path": "packages/router/src/vite/internal/ssg/entry-descriptor.ts",
-        "lines": 980
-      },
-      {
         "path": "packages/compiler/__tests__/semantic-ir/generated-element.error-boundary.browser.test.ts",
         "lines": 935
       },

@@ -108,7 +108,8 @@ export type {
   StaticComponentScanResult,
 } from './static-component-scanner.ts';
 
-export { buildEntryDescriptor, buildSsrAdmissionPlan } from './entry-descriptor.ts';
+export { buildEntryDescriptor } from './entry-descriptor.ts';
+export { buildSsrAdmissionPlan } from './ssr-admission-plan.ts';
 
 export { renderEntry } from './entry-orchestrator.ts';
 
