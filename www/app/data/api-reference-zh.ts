@@ -4,7 +4,7 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/compiler/src/internal/compiler/component-package-build/build.ts#buildComponentPackage', '把组件库构建成可发布的暂存包：重新生成清单、声明与包配置，暂存目录原子替换，失败时保留上一次输出且不留下半成品。'],
   ['packages/compiler/src/internal/compiler/component-package-build/build.ts#BuiltComponentModule', '一个已发布组件模块及其准入的组件：源 exports 子路径、作者编写的源文件和组件入口名列表。'],
   ['packages/compiler/src/internal/compiler/component-package-build/build.ts#BuiltComponentPackage', '生产者返回的暂存包：发布根、生成的 package.json 与组件清单、全部已发布文件以及按子路径排序的模块。'],
-  ['packages/compiler/src/internal/compiler/component-package-build/build.ts#ComponentPackageBuildOptions', '生产者输入：组件库根目录、暂存发布根目录，以及可选的作品 tsconfig（缺省用根目录下的配置）。'],
+  ['packages/compiler/src/internal/compiler/component-package-build/build.ts#ComponentPackageBuildOptions', '生产者输入：组件库根目录、暂存发布根目录，以及可选的作者 tsconfig（缺省用根目录下的配置）。'],
   ['packages/compiler/src/internal/compiler/component-package-build/diagnostics.ts#COMPONENT_PACKAGE_BUILD_DIAGNOSTIC', '组件包生产者可能失败的错误码：源清单非法、模块不可读或被拒、运行时未解析、依赖未声明、样式或声明失败，以及产物被消费者校验拒绝。'],
   ['packages/compiler/src/internal/compiler/component-package-build/diagnostics.ts#ComponentPackageBuildDiagnosticCode', '组件包生产者错误族中的一个错误码。'],
   ['packages/compiler/src/internal/compiler/component-package-build/diagnostics.ts#ComponentPackageBuildError', '生产者的错误载体：一个带稳定错误码、失败即停的诊断，可附带包内文件路径。'],

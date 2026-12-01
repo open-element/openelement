@@ -1,5 +1,138 @@
 # Changelog
 
+## 1.0.0-alpha.18
+
+Source version `1.0.0-alpha.18` (not yet published to npm; the registry still
+serves `1.0.0-alpha.17`). Node.js 24.2 or newer.
+[Release state](./docs/release/release-state.json)
+
+Alpha18 is the **Performance & Productization** release: cross-platform
+correctness, the component-package product surface, a real application
+qualification, and the browser-platform floor. No public import path or ABI was
+removed; the only interface changes are additive and optional.
+
+### Cross-platform correctness and dev stability (A18-01, #1841)
+
+- The client build resolves the shared element runtime by its **bundler-resolved
+  module identity** instead of a separator-normalized path guess, fixing the
+  Windows-only single-copy failure of the published starter (#1836).
+- A recipe-graph fact change now invalidates the consumer transforms in every
+  environment graph, so a dev scan cannot leave stale component facts behind.
+- **Dev-server recovery (#1827)**: editing a shared/page component while its
+  source is transiently broken no longer leaves the route stuck on HTTP 500 —
+  the generated-page host identity is re-attached from the classifier when a
+  rescan reads a degraded row, and recovery is covered by real-dev-server tests.
+- A SHA-bound `windows-latest` packed-consumer gate runs the packed starter's
+  client build and the component-ABI harness on the candidate SHA; it found and
+  fixed five Windows-only infrastructure defects plus one real product defect
+  (win32 absolute module ids were never anchored project-relative).
+
+### Measured performance (A18-02, #1838)
+
+- Fixed-environment JFB baseline (two passes, official runner, OE arm): create
+  1k **paint 24.4 / 24.7 ms** (target ≤30 ms, met), create 30.3 / 30.8 ms,
+  replace 33.7 / 34.1 ms, update 22.3 / 22.1 ms, select 3.4 / 3.5 ms, swap
+  28.0 / 27.6 ms, remove 19.0 / 19.1 ms, create-10k 316.1 / 318.2 ms, memory
+  0.77 / 2.81 / 1.11 MB, size 50.6 kB raw / 16.9 kB gzip.
+- An order-unchanged placement fast path skips the per-refresh placement set,
+  tail scan and reconcile call when the order and attachment are unchanged; it
+  is semantics-neutral (same-reference rewrites still run `update`, keeping the
+  documented repair guarantee).
+- **Not met, recorded honestly**: update/swap script ≤2 ms and remove ≤1.5 ms
+  are architecture-bound for this design; the Owner withdrew those targets
+  ([closure record](https://github.com/open-element/openelement/issues/1838)).
+  No release claim is made for them.
+
+### Browser platform floor (A18-03, #1839)
+
+- The client router uses the **Navigation API** only; the History-API fallback is
+  retired and the qualified browser floor is recorded
+  ([ADR-0188](./docs/adr/ADR-0188-navigation-api-browser-floor.md)).
+- The WebKit #604 upgrade-repair workaround is **retained**: the retirement
+  condition was independently falsified on the qualified matrix, and the three
+  failing morph shapes are pinned as a permanent three-engine regression test.
+
+### Component packages (A18-04, #1842)
+
+- New supported producer entry **`@openelement/compiler/package`**: a library
+  package builds ESM component modules, a `componentManifest`, CSS assets and
+  `.d.ts` declarations from its authored TSX
+  ([ADR-0187](./docs/adr/ADR-0187-component-package-producer-entry.md)).
+- The **stock Router consumes precompiled packages** with no hand-written host
+  adapter or workspace alias: discovery, ABI/runtime validation, declared-entry
+  import, compiled module witnessing, and coded fail-closed diagnostics.
+- Package sheets are delivered through the existing style pipeline: light roots
+  get a content-addressed `@scope` asset and exactly one document link, shadow
+  roots use the shipped DSD/adopted-sheet carriers, and an unsupported composite
+  shape fails closed with `OE_ISLAND_STYLE_SHADOW_UNWIRED`.
+- Package declarations are consumed on the stock path (`tsc` names the installed
+  `.d.ts`; wrong props fail with TS2322, a missing declaration with TS7016), and
+  the **three-browser lifecycle** (SSR → claim → update → dispose, independent
+  instances, disconnect/reconnect, claim-failure rollback, styles before/after
+  activation) is qualified on Chromium, Firefox and WebKit.
+- The fixture host adapter is retired from the consumer story; it survives only
+  as the independent harness's host-contract simulator.
+
+### ABI compatibility matrix (A18-05, #1837)
+
+- Four **real exact-version cells** (A17/A18 compiled package × A17/A18 element)
+  run on real artifacts: matching cells consume and render; cross-version cells
+  fail closed with `OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH` naming both
+  versions. Artifacts are never committed: the A17 element comes from the npm
+  registry at its exact published version with integrity pinned, and the A17
+  package is generated from the pinned Alpha17 tree and hash-verified in CI.
+- Schema, ABI and runtime versions are reported independently. This release makes
+  **no ABI-v2 and no N−1/range promise**; the contract is an exact runtime pin.
+
+### Real application qualification (A18-06, #1843 / #1817)
+
+- A typed CRM application (workspaces, list/filter/pagination, create/edit with
+  one shared field component, server-side validation with accessible errors,
+  original-filter return + focus) is built **only from packed tarballs**, with
+  real SQLite persistence, database-backed sessions, and a documented production
+  deployment (build/start supervisor, health, graceful drain, trust-proxy mode).
+- The app is qualified on **Chromium, Firefox and WebKit** (real user path and
+  no-JS reads) and its payload is recorded.
+- The compiler admits the shapes the application needed, through the existing
+  generated phases: **early-return guard chains**, **reactive `class`**, **JSX
+  spreads with statically determinable keys**, **destructured props**,
+  **`props.children` across modules**, **depth-2 composition**, **shared-child
+  own state** (deterministic initializers only) and **child-edit dev
+  invalidation**. Unsupported variants stay source-located coded refusals.
+- Silent defects found by the real app are fixed: kebab-case boolean host
+  attributes now seed correctly on light roots (#1846), and a composing light
+  island's declared stylesheet is no longer dropped (#1847); an unrepresentable
+  authored value fails closed instead of rendering the default.
+
+### Fixes and cleanup
+
+- Gate definitions are **phased descriptors** with an equivalence-pinned digest;
+  checker and documentation authorities resolve descriptor-form gates instead of
+  parsing the legacy argv literals.
+- A machine-checked **file-size policy** (source ≤600, tests ≤1,000, docs ≤500
+  lines; generated artifacts exempt) is enforced in `check`, with a grandfather
+  ledger that may only shrink; the largest editors and several test/fixture files
+  were split behaviour-preservingly (emitted bytes identical).
+- Dead fixtures and duplicated test rows were removed with coverage moved to
+  named owners; the fixture inventory is down to the ten fixtures that carry
+  non-replaceable browser/packed evidence.
+- CI and local tooling spawn subprocesses through the win32-aware helper, so pack,
+  ABI and consumer steps run on Windows as well as POSIX hosts.
+
+### Known limits
+
+- Three JFB script targets are **NOT MET and Owner-withdrawn** (see above).
+- The canonical e18e 12-key re-test requires the e18e app/server measurement cell;
+  its runtime keys were already UNRUN for the Alpha17 baseline, so no before/
+  after runtime claim is made. Supplementary local starter measurements are
+  recorded in the release evidence.
+- The CRM deployment evidence is a **local single-host production deployment**;
+  public/TLS/multi-instance deployment is out of scope.
+- Server-rendered composing shadow islands remain an explicit coded refusal.
+- The giant-file reduction continues after this release (roadmap: compiler
+  emission modules, element shell, remaining router/build-client and fixture
+  drivers, docs pages).
+
 ## 1.0.0-alpha.17
 
 Source version `1.0.0-alpha.17` (not yet published to npm; the registry still
