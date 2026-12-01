@@ -148,16 +148,12 @@
         "lines": 1434
       },
       {
-        "path": "docs/architecture/alpha16-18-semantic-test-matrix.md",
-        "lines": 1210
-      },
-      {
         "path": "docs/adr/ADR-0160-architecture-debt-repayment.md",
         "lines": 1067
       },
       {
         "path": "docs/adr/ADR-0164-island-style-asset-protocol.md",
-        "lines": 798
+        "lines": 695
       },
       {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/build.ts",
@@ -190,10 +186,6 @@
       {
         "path": "packages/router/src/internal/error-codes.ts",
         "lines": 750
-      },
-      {
-        "path": "docs/architecture/jsx-value-and-children-model.md",
-        "lines": 743
       },
       {
         "path": "www/tools/generate-api-reference.ts",
@@ -232,24 +224,12 @@
         "lines": 639
       },
       {
-        "path": "docs/architecture/tsx-author-candidate-contract.md",
-        "lines": 625
-      },
-      {
         "path": "packages/router/src/vite/dev-style-components.ts",
         "lines": 605
       },
       {
         "path": "packages/router/src/vite/app-config.ts",
         "lines": 604
-      },
-      {
-        "path": "docs/architecture/shim-inventory.md",
-        "lines": 568
-      },
-      {
-        "path": "docs/architecture/compiler-ir-and-abi-boundary.md",
-        "lines": 508
       }
     ]
   }
