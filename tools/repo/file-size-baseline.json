@@ -192,10 +192,6 @@
         "lines": 710
       },
       {
-        "path": "packages/router/src/vite/internal/ssg/entry-orchestrator.ts",
-        "lines": 703
-      },
-      {
         "path": "packages/element/src/internal/compiled/runtime/pre-upgrade-events.ts",
         "lines": 677
       },
