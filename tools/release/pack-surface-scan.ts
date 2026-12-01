@@ -1,6 +1,7 @@
 /**
  * Pack-surface scans: internal-reference, metadata, bin-target, undocumented-subpath, module-scope-global-write and seam-install rules with their declared-path/glob matchers, scanPackedPackage and the tarball text decoder.
  */
+import { escapeRegExp } from '../lib/text.ts';
 import { type PackedMetadata, packedMetadata } from './npm-manifest.ts';
 import type { PackSurfaceViolation } from './pack-surface-patterns.ts';
 import {
@@ -431,10 +432,6 @@ function globToRegExp(pattern: string): RegExp {
     source += escapeRegExp(char);
   }
   return new RegExp(`^${source}$`);
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Decode one archive member as UTF-8 text, or null when it is binary. */

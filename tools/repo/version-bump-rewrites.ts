@@ -8,6 +8,7 @@ import {
   RELEASE_STATE,
   VERSION_SOURCE,
 } from './version-bump-targets.ts';
+import { escapeRegExp } from '../lib/text.ts';
 
 /** The version a package.json declares, or null when absent/invalid. */
 export function readConfigVersion(text: string): string | null {
@@ -104,10 +105,6 @@ export function rewriteReadmeSourceLine(
     throw new Error(`${path} does not carry the source-tree line for "${from}"`);
   }
   return text.replace(pattern, `$1${to}$2`);
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Resolve a `--packages` name list to PACKAGE_CONFIGS paths (T7 per-package mode). */
