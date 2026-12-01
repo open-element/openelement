@@ -96,32 +96,8 @@
     "reason": "Files already above their category ceiling at adoption but OUTSIDE the inventory snapshot: below its 800-line inspection line, or documentation pages the code-only census did not measure. Concretely at adoption: 26 source files 603-791 lines (the 600 source ceiling) and 8 documentation pages 508-1434 lines (the 500 docs ceiling) \u2014 three of those docs pages are at/above the 800-line line, which the code census never measured, so the band is not 'below 800'. A 600/1000/500 policy cannot start from an 800-line code inventory without grandfathering these. `lines` is each file's adoption size at `adoptionCommit`; a split lowers or deletes the entry in the same commit.",
     "files": [
       {
-        "path": "packages/element/src/internal/compiled/generated-element/descriptor.ts",
-        "lines": 779
-      },
-      {
-        "path": "www/tools/generate-api-reference.ts",
-        "lines": 737
-      },
-      {
-        "path": "packages/element/src/public-runtime.ts",
-        "lines": 733
-      },
-      {
-        "path": "packages/element/src/internal/compiled/runtime/static-sibling-ranges.ts",
-        "lines": 710
-      },
-      {
-        "path": "packages/element/src/internal/compiled/runtime/pre-upgrade-events.ts",
-        "lines": 677
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/generate.ts",
         "lines": 652
-      },
-      {
-        "path": "packages/element/src/internal/compiled/runtime/instance-ledger.ts",
-        "lines": 639
       }
     ]
   },

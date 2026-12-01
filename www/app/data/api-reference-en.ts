@@ -9,7 +9,7 @@ export const englishExportOverrides: ReadonlyMap<string, string> = new Map([
   ['packages/element/src/internal/core/compile-lifecycle.ts#useContext', 'Subscribe to the nearest context provider. Return a signal with the declared default when no provider exists.'],
   ['packages/element/src/internal/core/compile-lifecycle.ts#useHost', 'Return the custom element that owns the current component instance.'],
   ['packages/element/src/internal/core/deep-fragment.ts#ensureDeepFragmentNavigation', 'Install document-wide support for same-page links that target elements within nested shadow roots.'],
-  ['packages/element/src/public-runtime.ts#RenderToStringOptions', 'Set the compiled class, props, diagnostic context, admitted nested elements, and trusted light children for renderToString.'],
+  ['packages/element/src/internal/compiled/server/render-pipeline.ts#RenderToStringOptions', 'Set the compiled class, props, diagnostic context, admitted nested elements, and trusted light children for renderToString.'],
   ['packages/protocol/src/app-model.ts#OpenElementRouteNode', 'One route tree entry, including the URL path, route kind, source, optional tag and params, and child routes.'],
   ['packages/protocol/src/data.ts#ACTION_FETCH_HEADER', 'Choose the form action response: true returns serialized data and enhance returns the full HTML used without JavaScript.'],
   ['packages/protocol/src/data.ts#ProblemDetails', 'RFC 9457 response for action protocol errors. The media type is application/problem+json, and detail describes the failure.'],

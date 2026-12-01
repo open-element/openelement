@@ -520,7 +520,10 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(shell).toMatch(
       /export type \{[^}]*\bGeneratedElementHost\b[^}]*\} from '\.\/descriptor\.ts';/,
     );
-    const descriptor = readFileSync(join(generatedElement, 'descriptor.ts'), 'utf8');
+    // The host/descriptor records moved to `descriptor-contract.ts` in the
+    // Alpha18 wave-5 size split; `descriptor.ts` re-exports them, so the pin
+    // reads the module that now owns the declaration.
+    const descriptor = readFileSync(join(generatedElement, 'descriptor-contract.ts'), 'utf8');
     const declaration = descriptor.slice(
       descriptor.indexOf('export interface GeneratedElementHost'),
       descriptor.indexOf('export interface GeneratedElementInstanceHost'),
