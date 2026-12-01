@@ -63,10 +63,6 @@
         "lines": 1278
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-ir/leaf-codegen/generate.ts",
-        "lines": 961
-      },
-      {
         "path": "packages/create/__tests__/starter-template.test.ts",
         "lines": 929
       },
