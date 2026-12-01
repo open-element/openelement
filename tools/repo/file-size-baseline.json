@@ -188,10 +188,6 @@
         "lines": 701
       },
       {
-        "path": "packages/element/src/internal/compiled/runtime/pre-upgrade-events.ts",
-        "lines": 677
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/generate.ts",
         "lines": 652
       },
