@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "baseCommit": "76d62721e",
+  "note": "Emitted bytes captured at the L1 split base commit. Regenerate only for an intentional emitted-bytes change: OE_BYTE_IDENTITY_WRITE=1 vitest run --project compiler.",
+  "cases": {
+    "leaf-counter": {
+      "diagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "481f6ddcb4ad48db68ab614bb089a6928d7495f8b3f126ff74f5e7ce2d2349a6",
+      "module": "257937127602915a6f5dafaf75b93859463e90097ae456b7a43b5bdf50f34629",
+      "placements": "5a3a8480440b6cfc70d6e8bc8416020c25f5e67b52a3cbade7e03392c9cb56a0",
+      "sourceMap": "2044eb94bde5d0d767ade5d2ad72ccc14407a7e9a5585dfd95bee01042734d1f"
+    },
+    "leaf-class-channel": {
+      "diagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "c4f061fbe6305304288403dffdcb8580b7f2e621123424858fb074397a53566a",
+      "module": "a361a56ed69c035c3839f6d98076db8ef910680f1ef8ae1cec13d22bd8fc2655",
+      "placements": "813299f76ec235a97503a0dfe15b7007228475b71889dc5d330b6425d89f3cf9",
+      "sourceMap": "98f6741585e717ea17d620e6b406f1f5e959767906ac45305e108b7e21f86eda"
+    },
+    "leaf-list-condition": {
+      "diagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "981bd71fb29f70f2a534ec2aac658af8eb3b0f322790de05232da2732d84965e",
+      "module": "435b38477b1411c5c13acd13013e9af3014bff1cef10d638c1aaaa8b046e4ee6",
+      "placements": "2b3b019da0608916afe9ba890554b457edc3c14ed6beee45517e339d39aec531",
+      "sourceMap": "dc625f5ca41539235e6487cee4b25da79717ab0e48edf84f4485126fc2775953"
+    },
+    "leaf-form-refs-events": {
+      "diagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "dc61caec8146fcb497a28b9a5c367f290d521aa50aeee6f2cca61a78ad6b1708",
+      "module": "3eafbc4ac128d3863125fe386570a747c6d9474079081ed14fdd4ee613578a31",
+      "placements": "9c22fb30fbe31dfca1fb5a0270e1601fd8a6b753603c3ecfb59ea7aac1a92879",
+      "sourceMap": "3dfdb277e07b8d4f9c3bb2b40c386dde92395f82bc58057b70a88cb2a0f3fc31"
+    },
+    "leaf-nested-component": {
+      "diagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "0c43f0c42ba91822d0f6b160fd19c52ff4dcf9508c293065635653c3ecd187ea",
+      "module": "d05a1979c813dfa0f29828ee66769eb25f4a64eadcf1d18a946fd6dc0a495a7a",
+      "placements": "c136cbcbd0e719d2b8a8224d06c3a1cb428ebd647583923aeda52e1d75a3cf8f",
+      "sourceMap": "a8eeea8daa0a51b09734e140457928f6c9834b32d3e8c1a699dca20774a875de"
+    },
+    "ge-early-return-guards": {
+      "diagnostics": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe",
+      "meta": "cb9f50719db910bfc3084a2f73ae9a1742118a25578553989843a943dcc1aaf1",
+      "module": "e9826dc8b4023540c19a8214f9806f58aa7244c678d5a6715058bf7c816e8273",
+      "sourceMap": "f9ddde39bc1dcd8398deb8dd70663d0471bbea0f8bc1a7b8adf4c687c2104cd4"
+    },
+    "ge-form-destructured-spread": {
+      "diagnostics": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe",
+      "meta": "5bc51ed5eeb560086900dbb57c1d105959659fa5f61d217c6569236101611ab3",
+      "module": "1186172988298473cb083467c9341767b6aac87aa329639a255ca61868628830",
+      "sourceMap": "f9f666e584eeadfcb3a8f7667dd33f135ae723d32dfc7f8a2023e4a967ed71e3"
+    },
+    "ge-static-ssr-slice": {
+      "diagnostics": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe",
+      "meta": "ecdaf0fbe6aa0fcfffea36e88ed3313fdc9167fef579ffe633c3ec149b327090",
+      "module": "ee2ce57a3840501ecc1b5f63c24478f63e787760f92cf4be8d7d2e0a96b89180",
+      "sourceMap": "cc835e3fb844e10b11c32e92f3ce8b95274d9c70491ed6326b69cd05b75e7971"
+    },
+    "ge-site-refusal": {
+      "diagnostics": "7e189465db8bad1877b77ed8254860f05f0326194d6568c68aff2c64f1b475cb"
+    },
+    "xm-depth2-children": {
+      "frameMeta": "76deba1dfdf960599f2722f78d61992e2dbbfb736442dcbae1fdb175e0b92f66",
+      "frameModule": "8dee1b7d27fe7f9924a15bd8d2c789c1ee2f686aec32baa6f07ab192c6c88b3c",
+      "frameSourceMap": "42b8b9aaa073d967ad5d0282a754c0b4be69e8678b57215eda9cafa4aeae35c7",
+      "grandMeta": "d8fdc25d98c492797ec4ffad52ed4080041928a96c22423e2aa2943a940f5708",
+      "grandModule": "9e56b39420ea7a596b86729f2b781afadd51e1a089b9223df09a8ca5213ae457",
+      "grandSourceMap": "7ce84c0a9aa534058861195e7c606ef1834a278d2326f94bb3d462d69c539b76",
+      "midMeta": "58c3046e8d410e1d19a43bbbe70fc5e4959577955fdbbf4c37b73e820dc3312b",
+      "midModule": "8f463910adce2b071a76353ce853c8f2b0d31db9de177fdaf16464e598130714",
+      "midSourceMap": "ebb83d0fb5a63d142786e10c7263cb0668a0eb393c35ba9825f85b78450d710b",
+      "parentMeta": "047de2a404f3988ee3c7e717f730d425c0d30bc380d70eb0e2ed08fcbfa676f2",
+      "parentModule": "54e3d3cf887904cb15f192d58ba058f55b8fe3a4d1ef21aaedfd52229122f56d",
+      "parentSourceMap": "430f51e760e253f48a40696057ec1c71c7b3bff2acdcdd94f0b0a7b6dd81ac6e"
+    }
+  }
+}
