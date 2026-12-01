@@ -44,7 +44,12 @@ import {
 } from '../module-graph-walk.ts';
 import { readComponentDeclaration } from '../component-declaration.ts';
 import { mdxScanLowering } from '../../plugin-mdx-scan-hook.ts';
-import { resolveGeneratedElementHost } from './generated-element-host-metadata.ts';
+import {
+  ownsGeneratedLaneKind,
+  resolveGeneratedElementHost,
+  type DeclaredElementHostRefusal,
+  type GeneratedElementHostIdentity,
+} from './generated-element-host-metadata.ts';
 
 /** Stable code for a note this pass owns (a malformed sidecar it skipped). */
 export const DeclaredElementTagScanCode = {
@@ -99,6 +104,30 @@ export interface ScanDeclaredElementTagsResult {
    */
   readonly hostExports: ReadonlyMap<string, string>;
   /**
+   * The full generated-host identity for every declared component the lane
+   * OWNS (`producer`, `missing-producer`, `light-producer`, `light-no-producer`),
+   * keyed by the same stable module id.
+   *
+   * The producer map above cannot express the two no-producer kinds, so a page
+   * classification that needs the honest reason (a light root vs a shadow root
+   * whose leaf emitted no `<Name>__ssr`) reads the identity here. A
+   * `lane-declined`/`lane-refused` module stays OUT of the map: its pre-existing
+   * classification fallback is preserved, and the post-recipe-scan refresh
+   * re-resolves a conservative refusal before classification runs.
+   */
+  readonly hostIdentities: ReadonlyMap<string, GeneratedElementHostIdentity>;
+  /**
+   * Declared components the scan-side resolution CONSERVATIVELY refused: the
+   * single-module compile cannot see this build's cross-module recipe facts
+   * (they are produced later in the same `buildStart`), so a module that
+   * composes an imported function component resolves `lane-refused` here while
+   * the transform admits it. A host that derives the facts re-resolves these
+   * rows through the cross-module entry
+   * (`refreshGeneratedElementHostIdentities` in `plugin-scanners.ts`); the
+   * refusal is carried as data, never presented as an identity.
+   */
+  readonly refusedHosts: readonly DeclaredElementHostRefusal[];
+  /**
    * What the walk or the sidecar read could not do, in walk order. Every entry
    * is reported through the build-diagnostics envelope by the caller.
    */
@@ -151,6 +180,8 @@ export async function scanDeclaredElementTags(
   notes.push(...walk.diagnostics);
   const tags = new Map<string, string>();
   const hostExports = new Map<string, string>();
+  const hostIdentities = new Map<string, GeneratedElementHostIdentity>();
+  const refusedHosts: DeclaredElementHostRefusal[] = [];
   for (const file of walk.files) {
     if (!inside(root, file)) continue;
     // An `.mdx` route is lowered to a generated module before the transform ever
@@ -253,7 +284,18 @@ export async function scanDeclaredElementTags(
       root: declaration.root,
       site: { tag: declaration.tag },
     });
+    if (ownsGeneratedLaneKind(identity.kind)) hostIdentities.set(moduleId, identity);
     if (identity.kind === 'producer') hostExports.set(moduleId, identity.ssrHostExport);
+    else if (identity.kind === 'lane-refused') {
+      // Carried for the post-recipe-scan re-resolution only: the transform
+      // remains the authoritative reporter of a refusal it also makes.
+      refusedHosts.push({
+        moduleId,
+        file,
+        tagName: declaration.tag,
+        root: declaration.root,
+      });
+    }
   }
-  return { tags, hostExports, notes };
+  return { tags, hostExports, hostIdentities, refusedHosts, notes };
 }

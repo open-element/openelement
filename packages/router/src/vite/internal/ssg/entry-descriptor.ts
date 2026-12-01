@@ -1,7 +1,6 @@
 /** Build the entry descriptor and SSR admission plan from scanned project metadata. */
 import type {
   ApiRouteDecl,
-  LayoutPlan,
   CorsOriginConfig,
   DocumentConfig,
   EntryDescriptor,
@@ -10,12 +9,10 @@ import type {
   MiddlewareDecl,
   PageRouteDecl,
   RendererDecl,
-  ResolvedLayout,
   SsrAdmissionPlan,
   StaticComponentDecl,
 } from '@openelement/protocol/ssg';
 import type {
-  LayoutConfig,
   CompatibilityClassification,
   FrameworkOptions,
   HydrationStrategy,
@@ -55,59 +52,8 @@ import {
   type PageKindCarrier,
 } from './page-classification.ts';
 import type { RouteDocumentStyleLinks } from './entry-route-helpers.ts';
+import { buildLayoutPlan, normalizeLayoutImport } from './layout-plan.ts';
 import { buildError, DescriptorErrorCode } from '../../../internal/error-codes.ts';
-
-function normalizeLayoutImport(importPath: string): string {
-  if (importPath.startsWith('./')) return `/${importPath.slice(2)}`;
-  if (importPath.startsWith('../')) return importPath;
-  return importPath;
-}
-
-function normalizeLayout(config: LayoutConfig | undefined): ResolvedLayout {
-  if (config === false || config === undefined || config === 'default') return false;
-  return {
-    tagName: config.tagName,
-    importPath: normalizeLayoutImport(config.import),
-    props: config.props ?? {},
-  };
-}
-
-function buildLayoutPlan(options: {
-  layout?: FrameworkOptions['layout'];
-  layouts?: FrameworkOptions['layouts'];
-  /**
-   * The declared-tag scan's compiler fact, keyed by stable module id. A
-   * convention layout that is a GENERATED element is identified by its module's
-   * declared tag; this is where its `ssrHostExport` comes from, so the entry can
-   * register the generated host PAIR instead of a bare class.
-   */
-  declaredTags?: ReadonlyMap<string, string>;
-  declaredHostExports?: ReadonlyMap<string, string>;
-}): LayoutPlan {
-  const defaultLayout = normalizeLayout(options.layouts?.default ?? options.layout);
-  const layouts: Record<string, ResolvedLayout> = {};
-  for (const [name, config] of Object.entries(options.layouts ?? {})) {
-    if (name === 'default' || config === undefined) continue;
-    layouts[name] = normalizeLayout(config);
-  }
-  // Attach the compiler fact to every layout that is a generated element. The
-  // lookup is by DECLARED TAG (the module's own sidecar identity), never by a
-  // path guess: a layout whose module declares no tag keeps the class path.
-  const byTag = new Map<string, string>();
-  for (const [moduleId, tag] of options.declaredTags ?? []) {
-    const hostExport = options.declaredHostExports?.get(moduleId);
-    if (hostExport !== undefined) byTag.set(tag, hostExport);
-  }
-  const withHost = (layout: ResolvedLayout): ResolvedLayout => {
-    if (layout === false) return layout;
-    const generatedHostExport = byTag.get(layout.tagName);
-    return generatedHostExport === undefined ? layout : { ...layout, generatedHostExport };
-  };
-  const defaultResolved = withHost(defaultLayout);
-  const resolvedLayouts: Record<string, ResolvedLayout> = {};
-  for (const [name, layout] of Object.entries(layouts)) resolvedLayouts[name] = withHost(layout);
-  return { default: defaultResolved, layouts: resolvedLayouts };
-}
 
 export function buildEntryDescriptor(
   routes: ScannedRouteEntry[],
@@ -153,6 +99,14 @@ export function buildEntryDescriptor(
      */
     declaredElementTags?: ReadonlyMap<string, string>;
     declaredElementHostExports?: ReadonlyMap<string, string>;
+    /**
+     * The full generated-host identity map (kind + producer name) the
+     * declared-tag scan records and the post-recipe-scan refresh upgrades. Page
+     * classification reads it FIRST, so a generated page root's refusal names
+     * the honest lane kind (`light-producer` vs `missing-producer`); absent
+     * keeps the producer-name fallback.
+     */
+    declaredElementHostIdentities?: ReadonlyMap<string, GeneratedElementHostIdentity>;
     /**
      * #1411: emit the default-CORS production advisory into the generated
      * entry. The dev server passes false so a first dev run is warning-free;
@@ -444,7 +398,16 @@ export function buildEntryDescriptor(
     ...(options.declaredElementHostExports === undefined
       ? {}
       : { declaredHostExports: options.declaredElementHostExports }),
+    ...(options.declaredElementHostIdentities === undefined
+      ? {}
+      : { declaredHostIdentities: options.declaredElementHostIdentities }),
     resolveHostIdentity: (moduleId, tagName) => {
+      // The full identity first: it is the only carrier that can name a
+      // `missing-producer` / `light-producer` (the honest refusal reason for a
+      // generated page root). It is also where the post-recipe-scan
+      // re-resolution lands a composing module's real producer identity.
+      const identity = options.declaredElementHostIdentities?.get(moduleId);
+      if (identity !== undefined) return identity;
       const producer = options.declaredElementHostExports?.get(moduleId);
       // A recorded producer name is the only identity the scan keeps; a module
       // WITHOUT one is a lawful light lane, which classification refuses for a

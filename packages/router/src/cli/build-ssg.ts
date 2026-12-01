@@ -28,6 +28,7 @@ import type {
 import type { EntryDescriptor, IslandDecl, StaticComponentDecl } from '@openelement/protocol/ssg';
 import { ISLAND_ADMISSION } from '@openelement/protocol/island-admission';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
+import { phase1GeneratedHostFacts } from '../vite/internal/ssg/generated-host-facts.ts';
 import { elementStyleLinksPlugin } from '../vite/internal/element-style-links.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import {
@@ -343,16 +344,13 @@ async function deriveRouteDocumentStyleLinks(input: {
 /**
  * Build the SSG entry descriptor and sync its SSR admission plan into ctx.
  *
- * Single descriptor instantiation: the admission plan and the emitted SSG
- * entry code come from the same descriptor, and
- * ctx.phase1.ssrAdmissionPlan is synced from it so the render evidence
- * (createSsgRenderEvidence) reads the same plan the SSG entry was generated
- * from.
+ * Single descriptor instantiation: the admission plan and the emitted SSG entry
+ * code come from the same descriptor, and ctx.phase1.ssrAdmissionPlan is synced
+ * from it so the render evidence (createSsgRenderEvidence) reads the same plan.
  *
- * inputs.cemClassifications must carry the Phase 1 CEM classifications.
- * Without them the SSG admission plan falls back to the conservative package
- * default (client-only) for CEM 'ssr-capable' islands, diverging from the
- * dev/SSR entry and corrupting the synced plan + evidence.
+ * inputs.cemClassifications must carry the Phase 1 CEM classifications: without
+ * them the SSG admission plan falls back to the conservative package default
+ * (client-only) for CEM 'ssr-capable' islands, diverging from the dev/SSR entry.
  */
 export function buildSsgEntryDescriptor(
   inputs: SsgEntryDescriptorInputs,
@@ -378,6 +376,7 @@ export function buildSsgEntryDescriptor(
     layouts: inputs.layouts,
     declaredElementTags: ctx.phase1.declaredElementTags,
     declaredElementHostExports: ctx.phase1.declaredElementHostExports,
+    declaredElementHostIdentities: phase1GeneratedHostFacts(ctx.phase1).declaredHostIdentities,
     renderer: inputs.renderer,
     i18n: inputs.i18n,
     routeDocumentStyleLinks: inputs.routeDocumentStyleLinks,

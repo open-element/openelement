@@ -42,8 +42,10 @@ import { createGeneratedElementSiteResolver } from '../src/vite/generated-elemen
 import { scanIslandMeta, scanIslands } from '../src/vite/internal/ssg/island-scanner.ts';
 import {
   readGeneratedElementHost,
+  resolveGeneratedElementHost,
   type GeneratedElementHostIdentity,
 } from '../src/vite/internal/ssg/generated-element-host-metadata.ts';
+import { phase1GeneratedHostFacts } from '../src/vite/internal/ssg/generated-host-facts.ts';
 import { rescanIslands } from '../src/vite/plugin-scanners.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';
 
@@ -488,4 +490,99 @@ test('an unexpected compiler failure propagates instead of being recorded as a r
     vi.doUnmock('@openelement/compiler');
     vi.resetModules();
   }
+});
+
+/**
+ * BL-7 / #1818 — a COMPOSING module takes the compiler's CROSS-MODULE entry
+ * when the host supplies the recipe facts, while the factless (pre-slice) call
+ * keeps the conservative single-module refusal byte-for-byte.
+ *
+ * The scan-side resolution is the ONE place the single-module entry is used:
+ * the island/declared-tag scans run before a Vite host's recipe scan, so a
+ * module importing a component resolves `lane-refused` there. Once the facts
+ * exist, the host re-resolves the row through the cross-module entry — the same
+ * compile (not a second compiler, not a guessed name) — and records the real
+ * producer identity.
+ */
+const COMPOSING_ISLAND = `import { defineIslandConfig } from '@openelement/router';
+import { Badge } from '../components/badge.tsx';
+export const openElement = defineIslandConfig({ tag: 'probe-page-root', root: 'shadow', hydrate: 'idle' });
+export default function ProbePageRoot() {
+  return <div class="page-root"><Badge label="composed" /></div>;
+}
+`;
+
+const BADGE_CHILD = `export function Badge(props: { label: string }) {
+  return <span class="badge">{props.label}</span>;
+}
+`;
+
+test('a composing module re-resolves through the cross-module entry when facts exist', () => {
+  const moduleId = 'app/islands/probe-page-root.tsx';
+  const facts = (specifier: string): { moduleId: string; components: string[] } | null =>
+    specifier.endsWith('badge.tsx')
+      ? { moduleId: 'app/components/badge.tsx', components: ['Badge'] }
+      : null;
+  // Without facts: the conservative single-module answer (pre-slice behavior).
+  const without = resolveGeneratedElementHost({
+    source: COMPOSING_ISLAND,
+    moduleId,
+    filePath: 'probe-page-root.tsx',
+    root: 'shadow',
+    site: { tag: 'probe-page-root' },
+  });
+  expect(without.kind).toBe('lane-refused');
+  // With the build's facts: the compiler's real emitted identity.
+  const withFacts = resolveGeneratedElementHost({
+    source: COMPOSING_ISLAND,
+    moduleId,
+    filePath: 'probe-page-root.tsx',
+    root: 'shadow',
+    site: { tag: 'probe-page-root' },
+    componentModules: facts,
+  });
+  expect(withFacts).toEqual({
+    kind: 'producer',
+    component: 'ProbePageRoot',
+    ssrHostExport: 'ProbePageRoot__ssrHost',
+  });
+});
+
+test('the post-recipe-scan refresh upgrades a composing island carried as lane-refused', async () => {
+  const root = await project({
+    'app/islands/probe-page-root.tsx': COMPOSING_ISLAND,
+    'app/components/badge.tsx': BADGE_CHILD,
+  });
+  process.chdir(root);
+  const state = createOpenPluginState({
+    islandsDir: 'app/islands',
+    routesDir: 'app/routes',
+  });
+  state.viteRoot = root;
+  // The rescan path's bundler resolver: the child import resolves to the file
+  // the walk must read. Everything else is intentionally unresolved.
+  state.resolveModule = {
+    resolve: (specifier) =>
+      specifier === '../components/badge.tsx'
+        ? { id: join(root, 'app/components/badge.tsx') }
+        : null,
+  };
+  // The island scan runs first and records the conservative refusal ...
+  await rescanIslands(state);
+  // ... and the refresh that runs after the recipe scan replaces it with the
+  // real cross-module identity, on BOTH carriers page classification reads.
+  expect(readGeneratedElementHost(state.ctx.phase1.islandMeta['probe-page-root'])).toEqual({
+    kind: 'producer',
+    component: 'ProbePageRoot',
+    ssrHostExport: 'ProbePageRoot__ssrHost',
+  });
+  const facts = phase1GeneratedHostFacts(state.ctx.phase1);
+  expect(facts.declaredHostIdentities.get('app/islands/probe-page-root.tsx')).toEqual({
+    kind: 'producer',
+    component: 'ProbePageRoot',
+    ssrHostExport: 'ProbePageRoot__ssrHost',
+  });
+  expect(state.ctx.phase1.declaredElementHostExports.get('app/islands/probe-page-root.tsx')).toBe(
+    'ProbePageRoot__ssrHost',
+  );
 });

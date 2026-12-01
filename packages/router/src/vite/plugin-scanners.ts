@@ -58,6 +58,11 @@ import { registerPackageComponentCandidates } from './internal/package-class-can
 import { serverComponentAdmissionTags } from './internal/server-component-host.ts';
 import { scanDeclaredElementTags } from './internal/ssg/declared-element-tags.ts';
 import {
+  phase1GeneratedHostFacts,
+  setPhase1GeneratedHostFacts,
+} from './internal/ssg/generated-host-facts.ts';
+import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
+import {
   deriveAdmittedPackages,
   mergeAdmittedManifests,
 } from './internal/ssg/derived-admission.ts';
@@ -113,6 +118,8 @@ function buildDescriptor(
     layouts: state.resolvedOptions.layouts,
     declaredElementTags: state.ctx.phase1.declaredElementTags,
     declaredElementHostExports: state.ctx.phase1.declaredElementHostExports,
+    declaredElementHostIdentities: phase1GeneratedHostFacts(state.ctx.phase1)
+      .declaredHostIdentities,
     // #1411: the default-CORS production advisory belongs to a production
     // build. Repeating it on every dev first run trained users to ignore it,
     // so the dev server (command 'serve') generates the same entry without
@@ -416,6 +423,10 @@ async function scanDeclaredTagsInto(
     // the path convention exactly as before.
     state.ctx.phase1.declaredElementTags = new Map();
     state.ctx.phase1.declaredElementHostExports = new Map();
+    setPhase1GeneratedHostFacts(state.ctx.phase1, {
+      declaredHostIdentities: new Map(),
+      declaredHostRefusals: [],
+    });
     return;
   }
   const scanned = await scanDeclaredElementTags({
@@ -440,6 +451,10 @@ async function scanDeclaredTagsInto(
   }
   state.ctx.phase1.declaredElementTags = scanned.tags;
   state.ctx.phase1.declaredElementHostExports = scanned.hostExports;
+  setPhase1GeneratedHostFacts(state.ctx.phase1, {
+    declaredHostIdentities: scanned.hostIdentities,
+    declaredHostRefusals: scanned.refusedHosts,
+  });
   if (scanned.tags.size > 0) {
     log.info(`Declared element tags: ${[...scanned.tags.values()].sort().join(', ')}`);
   }
@@ -604,6 +619,10 @@ function syncEntryDescriptor(state: OpenPluginState, routes: RouteEntry[]): void
 export async function rescanRoutes(state: OpenPluginState): Promise<void> {
   const routes = await scanRoutesAndStaticComponents(state);
   state.ctx.phase1.cachedRoutes = routes;
+  // The descriptor below is regenerated from `ctx.phase1`; the recipe facts
+  // (already published in this instance) re-resolve any conservative host
+  // refusal before classification reads the carriers.
+  await refreshGeneratedElementHostIdentities(state);
   syncEntryDescriptor(state, routes);
 }
 
@@ -645,6 +664,7 @@ export async function rescanIslands(state: OpenPluginState): Promise<void> {
   // The island ENTRY set changed, so the cross-module recipe graph rooted at
   // those entries is re-derived in the same pass (ADR-0185 D-1; B4).
   await scanRecipeModuleGraphInto(state);
+  await refreshGeneratedElementHostIdentities(state);
   await deriveDevRouteDocumentStyleLinks(state);
   syncEntryDescriptor(state, state.ctx.phase1.cachedRoutes || []);
 }
@@ -1002,6 +1022,13 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // the same declarations) and before the first transform can ask the
         // compiler for an imported component module.
         await scanRecipeModuleGraphInto(state);
+
+        // BL-7 / #1818: the scans above run before the recipe facts exist, so a
+        // module that composes an imported component carries the conservative
+        // single-module refusal. Re-resolve those rows through the cross-module
+        // entry the transform uses; only then does a composing PAGE ROOT have
+        // the producer identity page classification needs.
+        await refreshGeneratedElementHostIdentities(state);
 
         // Auto admission derives the package set from the scanned graph, so
         // the admission scan runs on EVERY build now — the value may be an
