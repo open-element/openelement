@@ -140,10 +140,6 @@
         "lines": 791
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-core/expression-lowering.ts",
-        "lines": 787
-      },
-      {
         "path": "packages/element/src/internal/compiled/generated-element/descriptor.ts",
         "lines": 779
       },
