@@ -172,10 +172,6 @@
         "lines": 757
       },
       {
-        "path": "packages/router/src/internal/error-codes.ts",
-        "lines": 750
-      },
-      {
         "path": "www/tools/generate-api-reference.ts",
         "lines": 737
       },
