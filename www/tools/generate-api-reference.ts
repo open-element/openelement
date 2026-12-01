@@ -46,6 +46,11 @@ import { readConfigOptions } from './api-reference-config-options.ts';
 import { renderApiReferenceModule } from './api-reference-render.ts';
 import { readPackages, releasePublishOrder } from '../../tools/lib/package-graph.ts';
 
+// The split siblings own these declarations; re-export them so this entry keeps
+// the export surface it had before the Alpha18 wave-5 size pass.
+export type { ApiReferenceBuild } from './api-reference-surface.ts';
+export { renderApiReferenceModule } from './api-reference-render.ts';
+
 export const API_REFERENCE_ARTIFACT = 'www/app/data/_generated-api-reference.ts';
 const UI_MANIFEST = 'packages/ui/src/generated-manifest.json';
 
