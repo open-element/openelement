@@ -19,36 +19,8 @@
     "reason": "The Alpha18 lead's 95-file handwritten CODE inventory at adoption: the code-only census of files at or above the uniform 800-line inspection line in the adoption tree (documentation pages were never in that census; the code-only inventory holds 93 entries after the first split phase). It is the lane baseline the first split phase works from: a split that brings a file to or below its category ceiling deletes its entry in the same commit, so the group may only shrink. `lines` is each file's adoption size at `adoptionCommit` (recorded, not re-measured against the live tree).",
     "files": [
       {
-        "path": "packages/router/src/cli/build-client.ts",
-        "lines": 1699
-      },
-      {
-        "path": "tests/fixtures/router-request-time/e2e/kr2-diagnostic.spec.ts",
-        "lines": 1210
-      },
-      {
-        "path": "packages/element/__tests__/compiled-runtime/static-sibling-ranges.test.ts",
-        "lines": 1598
-      },
-      {
-        "path": "packages/router/src/vite/internal/browser-entry-graph-artifact.ts",
-        "lines": 1424
-      },
-      {
-        "path": "packages/router/src/vite/internal/style-assets.ts",
-        "lines": 1421
-      },
-      {
-        "path": "tests/fixtures/third-party-web-components/qualify.ts",
-        "lines": 1382
-      },
-      {
         "path": "tools/release/evidence-bind.ts",
         "lines": 1364
-      },
-      {
-        "path": "packages/router/src/authoring.ts",
-        "lines": 1298
       },
       {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/component-emission.ts",
@@ -59,16 +31,8 @@
         "lines": 1262
       },
       {
-        "path": "packages/element/__tests__/compiled-runtime/instance-ledger.test.ts",
-        "lines": 1196
-      },
-      {
         "path": "packages/router/src/vite/plugin-scanners.ts",
         "lines": 1159
-      },
-      {
-        "path": "tools/lib/vp-pack.test.ts",
-        "lines": 1139
       },
       {
         "path": "tools/release/verify-evidence-archive.ts",
