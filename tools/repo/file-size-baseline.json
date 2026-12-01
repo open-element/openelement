@@ -155,10 +155,6 @@
         "lines": 929
       },
       {
-        "path": "tools/repo/docs-index.ts",
-        "lines": 925
-      },
-      {
         "path": "packages/compiler/__tests__/semantic-ir/generated-element.cross-module.browser.test.ts",
         "lines": 922
       },
