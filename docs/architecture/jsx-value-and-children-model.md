@@ -6,7 +6,10 @@ summary: Mount recipes, evaluation timing, the owner/region model and the dispos
 
 # JSX values and repeatable children: execution model
 
-Date: 2026-11-03. Status: **CANDIDATE DESIGN / NOT IMPLEMENTED**. Baseline:
+Date: 2026-11-03. Status: **DESIGN — the mount-recipe model is implemented** by the
+runtime insertion primitive in `packages/element/src/internal/compiled/runtime/recipe.ts`,
+which follows §4 and chose the sealed-object shape left open by §8 item 1; the §4.1d
+reconnect and §4.7 dual-backend obligations stay OPEN. Baseline:
 `4f1f2001b24909086f7e7efe9e5016d48d615c91`.
 
 Revised 2026-11-05: props-getter evaluation is **decided per-read** as owner
@@ -19,10 +22,9 @@ This note answers one question the Alpha16–18 contract cannot proceed without:
 what a JSX expression produces at runtime, and how one such value can be
 inserted more than once without becoming a shared DOM region.
 
-It is an architecture decision for review, not an ABI. Helper names, module
-layout and type spellings below are illustrative and **not frozen**. Nothing in
-this document exists in the repository today; every claim about current
-behaviour cites the implementation.
+It is an architecture decision, not an ABI. Helper names, module layout and
+type spellings below are illustrative and **not frozen**. §1–§3 record the
+2026-11-03 tree that motivated the design; §4 is the implemented model.
 
 ## 1. What exists today
 
