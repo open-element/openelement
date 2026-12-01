@@ -387,22 +387,6 @@ importers:
         specifier: 1.59.1
         version: 1.59.1
 
-  tests/fixtures/router-base-path:
-    dependencies:
-      '@openelement/element':
-        specifier: workspace:*
-        version: link:../../../packages/element
-      '@openelement/router':
-        specifier: workspace:*
-        version: link:../../../packages/router
-    devDependencies:
-      '@playwright/test':
-        specifier: 1.59.1
-        version: 1.59.1
-      vite:
-        specifier: 8.1.6
-        version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
-
   tests/fixtures/router-native-framework:
     dependencies:
       '@hono/node-server':
@@ -476,6 +460,9 @@ importers:
         specifier: ^4.12
         version: 4.13.11
     devDependencies:
+      '@playwright/test':
+        specifier: 1.59.1
+        version: 1.59.1
       vite:
         specifier: 8.1.6
         version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)

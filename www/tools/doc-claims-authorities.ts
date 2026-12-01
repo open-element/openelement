@@ -219,10 +219,6 @@ export const CI_STEP_EVIDENCE: ReadonlyMap<string, CiStepEvidence> = new Map([
     '@openelement/fixture-router-request-time#gate',
     { layer: 'full', where: 'e2e-full fixture-gates leg (full_qualification dispatch)' },
   ],
-  [
-    '@openelement/fixture-router-base-path#gate',
-    { layer: 'full', where: 'e2e-full fixture-gates leg (full_qualification dispatch)' },
-  ],
 ]);
 
 /**

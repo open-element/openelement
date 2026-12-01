@@ -91,7 +91,6 @@ scripts stay the single source of truth, pnpm stays the package manager, and
 | `@openelement/create` | `packages/create` |
 | `@openelement/e2e-starter-smoke` | `tests/e2e/starter-smoke` |
 | `@openelement/element` | `packages/element` |
-| `@openelement/fixture-router-base-path` | `tests/fixtures/router-base-path` |
 | `@openelement/fixture-router-native-framework` | `tests/fixtures/router-native-framework` |
 | `@openelement/fixture-router-nitro` | `tests/fixtures/router-nitro` |
 | `@openelement/fixture-router-request-time` | `tests/fixtures/router-request-time` |

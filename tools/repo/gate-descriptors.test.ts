@@ -14,7 +14,14 @@ import { GATE_DESCRIPTORS, descriptorPhase, descriptorSteps } from './gate-descr
  */
 const HISTORICAL_DIGESTS: Readonly<Record<string, string>> = {
   release: 'ee9da98878558f6c1d740ab7adc0a5f972b788d61a0fcd10934e706d75d16086',
-  source: '7358523b219f4d548ac4c683bb560c24d24de72f9904b5f129140d1c4171876b',
+  // Re-pinned in the Alpha18 fixtures-reducibility S3: the source
+  // `fixtures-browser` phase lost `@openelement/fixture-router-base-path#gate`
+  // when that package merged into `@openelement/fixture-router-static-only`.
+  // The merged static-only gate runs both builds (root zero-island + `/sub/`
+  // base-path) and the three-engine base-path browser proof; it stays in the
+  // release `fixtures` phase, so its coverage has one owner. 20 steps, down
+  // from 21.
+  source: '9e9c574bb2f7690183522586f0342abd6a4eee7d4371c9e2eaf02fbfa641fca9',
   packed: '2e89afc470edcec9d94d9917b0a623a0ed7aadc1cb327e42e69b4bd07d362d58',
 };
 

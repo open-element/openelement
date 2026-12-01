@@ -1,8 +1,9 @@
 /**
- * Playwright configuration for the non-root-base fixture (S-C2/S-12).
+ * Playwright configuration for the non-root-base build of this fixture
+ * (S-C2/S-12; the `base-path/app` tree, built by `build:base-path`).
  *
- * Prerequisites: pnpm --dir tests/fixtures/router-base-path run build
- * Run:           pnpm --dir tests/fixtures/router-base-path run e2e:browsers
+ * Prerequisites: pnpm --dir tests/fixtures/router-static-only run build:base-path
+ * Run:           pnpm --dir tests/fixtures/router-static-only run e2e:browsers
  */
 import { defineConfig } from '@playwright/test';
 import process from 'node:process';

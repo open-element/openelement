@@ -187,11 +187,15 @@ const SOURCE = {
     },
     {
       name: 'fixtures-browser',
-      steps: [
-        '@openelement/fixture-router-request-time#gate',
-        '@openelement/fixture-router-base-path#gate',
-        '@openelement/element#browser:gate',
-      ],
+      // Alpha18 fixtures-reducibility S3 merged `router-base-path` into
+      // `router-static-only`: one fixture package now builds twice (root build
+      // for the zero-island check, `/sub/` build for `base-path.spec.ts`), and
+      // the merged `@openelement/fixture-router-static-only#gate` (release
+      // `fixtures` phase) runs both builds plus the three-engine base-path
+      // browser proof. The former `@openelement/fixture-router-base-path#gate`
+      // row is retired with the package; its coverage has one owner, the
+      // merged static-only gate.
+      steps: ['@openelement/fixture-router-request-time#gate', '@openelement/element#browser:gate'],
     },
   ],
 } as const satisfies GateDescriptor;

@@ -2,25 +2,24 @@
  * E2E: the style-delivery contract at a NON-ROOT base (alpha15 S lane,
  * S-C2/S-12).
  *
- * The fixture builds the S-C1.2/S-C1.4 delivery shape under `base: '/sub/'`:
- * a static (SSG) page and a request-time STREAMED route, each carrying a
- * light-root sheet (document head link), a nested light-root sheet, and a
+ * The fixture builds the S-C1.2/S-C1.4 delivery shape under `base: '/sub/'`
+ * (S3 merged the former router-base-path package into router-static-only, where
+ * the `base-path/app` tree is the `/sub/` build): a static (SSG) page carrying
+ * a light-root sheet (document head link), a nested light-root sheet, and a
  * nested shadow-root sheet (DSD template link). Over real HTTP:
  *
  *   1. the SSG page's original head declares every light sheet as a marked
  *      `<link>` whose href carries `/sub/`, and every declared href answers
  *      200 `text/css` with the authored rules;
- *   2. the request-time streamed response's FIRST flush already contains
- *      `</head>` and those marked links — the deferred frame arrives later, so
- *      no stylesheet link is appended after the head was sent;
- *   3. no framework inline `<style data-oe-static-styles>` node exists for a
+ *   2. no framework inline `<style data-oe-static-styles>` node exists for a
  *      URL-addressable sheet, and the shadow sheet is declared inside its own
  *      DSD template (still base-prefixed);
- *   4. with JavaScript disabled, every configured engine renders the styled
+ *   3. with JavaScript disabled, every configured engine renders the styled
  *      content (computed colors) at the base path.
  *
- * Run: pnpm --dir tests/fixtures/router-base-path run build
- *      pnpm --dir tests/fixtures/router-base-path run e2e:browsers
+ * Run: pnpm --dir tests/fixtures/router-static-only run build
+ *      pnpm --dir tests/fixtures/router-static-only run build:base-path
+ *      pnpm --dir tests/fixtures/router-static-only run e2e:browsers
  */
 
 import { readFileSync, readdirSync } from 'node:fs';

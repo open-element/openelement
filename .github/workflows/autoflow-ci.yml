@@ -520,15 +520,20 @@ jobs:
           # the qualified candidate covers the UnoCSS document and component
           # sheets the same way it covers the Tailwind ones.
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-unocss-probe gate
-          # The two gate:source steps that had no CI path at all (base-path and
-          # request-time modes: typecheck + build + the 3-engine browser
-          # proof). The request-time suite spent alpha15 red on a real defect —
-          # nested light-root style links were emitted AFTER the host's closing
-          # tag, so every light-root island failed the claim with 'unexpected
-          # trailing nodes' and never hydrated — and is wired here now that the
-          # delivery is leading and the shared static-style predicate is single
-          # owner; the full suite passes on all three engines.
-          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-base-path gate
+          # The former router-base-path row retired in the Alpha18 fixtures
+          # reducibility S3: that package merged into router-static-only, whose
+          # gate above now builds the `/sub/` base-path app and runs
+          # `e2e/base-path.spec.ts` on all three engines. Its coverage owner is
+          # the merged `@openelement/fixture-router-static-only#gate`.
+          #
+          # The request-time gate: a source-mode gate that had no CI path at
+          # all (typecheck + build + the 3-engine browser proof). The suite
+          # spent alpha15 red on a real defect — nested light-root style links
+          # were emitted AFTER the host's closing tag, so every light-root
+          # island failed the claim with 'unexpected trailing nodes' and never
+          # hydrated — and is wired here now that the delivery is leading and
+          # the shared static-style predicate is single owner; the full suite
+          # passes on all three engines.
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-request-time gate
       - name: Nitro proofs
         if: matrix.leg == 'fixture-gates'
