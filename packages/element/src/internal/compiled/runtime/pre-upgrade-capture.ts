@@ -8,6 +8,8 @@
  * export keywords were added for the entry facade). It builds on the event
  * path kernel and never the other way round, so the family stays acyclic.
  */
+// The shell's side of the replay contract (see that module's doc): this capture
+// module is the ONLY publisher, and it publishes at install time.
 import {
   installPreUpgradeReplayHook,
   isPreUpgradeIslandSettled,

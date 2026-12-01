@@ -15,6 +15,12 @@ import type { WritableSignal } from '../../signal/types.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import type { Recipe } from '../runtime/recipe.ts';
 
+/**
+ * Primitive property types (attribute/JS conversion) plus the property-only
+ * non-primitive retention family: `array`/`object` (caller-owned references,
+ * generated fresh-literal defaults) and `trustedHtml` (the existing brand).
+ * Non-primitive rows have no attribute channel and never reflect.
+ */
 export type GeneratedElementPropertyType =
   | 'string'
   | 'number'
