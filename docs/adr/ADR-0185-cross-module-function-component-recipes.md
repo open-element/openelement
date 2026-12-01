@@ -106,6 +106,52 @@ SSR → claim → update → dispose for children and for the parent → child �
 `packages/router/__tests__/recipe-module-depth2.test.ts`, and the end-to-end plugin build row in
 `generated-element.cross-module.plugin.test.ts`.
 
+## Delivery amendment 2 (2026-12-01, A18-06 / #1818 increment B): child own state and dev child-edit invalidation
+
+Increment B closes the two remaining #1818/BL-5/BL-6 rows without a new ABI generation. It extends
+the SAME slice and emitters; no new executor, reactivity engine, linker or partial compilation is
+introduced.
+
+- **Own state (per projection).** A recipe child may declare `signal`/`computed`/`local`/`ref`
+  resources and the client-only DOM write channels that make them observable (`event`, `ref`). The
+  child has no shell instance and no caller supplies a bindings record, so each resource is created
+  ONCE PER PROJECTION at the head of the child's own mount/claim body (the same evaluated-once
+  position a setup local already has in a non-retained child) and once per render inside its SSR
+  producer — the shipped ADR-0183 D-4 per-render rule the island root uses. Tracked slots subscribe
+  through the shipped `bindSignalWrites` on the projection scope the parent created, so an update
+  re-renders only the child's own slots and the parent's dispose releases the child's subscriptions
+  with its own. The claim re-creates the state from the same initializer; an initializer the server
+  cannot reproduce (`Math.random()`, `Date.now()`, a zero-argument `Date` construction) is refused
+  with the new coded `OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_NONDETERMINISTIC`, so the rendered
+  bytes and the claimed state always describe one value.
+- **No entry/ABI change.** The frozen entry stays the four-member
+  `Object.freeze({ mount, claim, ssr, source })` object and the parent side is unchanged (one static
+  entry import, the shipped `{ bindings, propDeps }` child host record). D-5's retention half stays
+  not-implemented: the per-projection shape needs no setup member, and the precompiled PACKAGE
+  producer keeps its pre-slice refusal of own state (it does not pass the in-build admission option),
+  so package ABI v1 bytes are untouched.
+- **Parent-prop updates stay on the shipped channel.** A parent prop write still refreshes the
+  child's prop-dependent slots through the per-read getter record and `host.propDeps`; the child's
+  own state is independent of it (pinned in the browser suite).
+- **Dev child-edit invalidation delivered.** A child-module edit re-derives the host recipe graph
+  (A18-01's closure-based trigger); a fact-changing edit invalidates every consumer island and recipe
+  module compiled from the old facts in BOTH dev environments and fails closed with the compiler's
+  coded diagnostic until reverted, with no restart. A content edit re-compiles the child and takes
+  the bounded full-reload path; the served SSR bytes and the client module graph agree (no claim
+  mismatch). The generated-shape hot-update comparison now compiles the module with the SAME
+  admission facts as the transform (`props.children`, the depth-2 resolver, own state) — the
+  increment-A verifier's G1 — so an edit whose emitted text is unchanged keeps ordinary Vite HMR
+  instead of forcing a reload. Real-`createServer` + Chromium regression evidence:
+  `packages/router/__tests__/recipe-module-child-edit-dev.test.ts`; hook-level parity rows:
+  `packages/router/__tests__/recipe-module-hot-update.test.ts`. The earlier "No HMR guarantee"
+  limitation is thereby narrowed to what the tests do not cover (state preservation across a reload,
+  module-replacement semantics, and node_modules dependency edits).
+
+Evidence: `packages/compiler/__tests__/semantic-ir/generated-element.cross-module-own-state.test.ts`
+and `…cross-module-own-state.browser.test.ts` (real Chromium SSR → claim → update → dispose rows and
+two-instance isolation), the dev-server regression test above, and the `#1827` descriptor-rescan
+recovery suite kept green.
+
 ## Delivered surface (2026-11-29, PR #1828)
 
 The decision text above is the target contract; this section is the exact delivery split, so the
