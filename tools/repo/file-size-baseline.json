@@ -47,10 +47,6 @@
         "lines": 971
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/structure.ts",
-        "lines": 967
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/leaf-codegen/generate.ts",
         "lines": 961
       },
