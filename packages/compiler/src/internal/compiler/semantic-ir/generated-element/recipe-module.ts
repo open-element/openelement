@@ -183,9 +183,14 @@ function recipeShapeRefusal(component: FunctionModelComponent): string | null {
             attribute.kind === 'dynamic' &&
             attribute.channel !== 'attribute' &&
             attribute.channel !== 'boolean' &&
-            attribute.channel !== 'property'
+            attribute.channel !== 'property' &&
+            // A reactive class is a value-shape write on an INTRINSIC element
+            // of the child (not a child prop): the leaf emitters already own
+            // its compare-write in every phase, so the recipe lane admits it
+            // with the same rule as the island lane.
+            attribute.channel !== 'class'
           ) {
-            refusal = `it writes the '${attribute.channel}' channel; a B2 child's props are primitive attribute/boolean/property values only`;
+            refusal = `it writes the '${attribute.channel}' channel; a B2 child's DOM writes are the attribute/boolean/property/class channels only`;
             return;
           }
         }

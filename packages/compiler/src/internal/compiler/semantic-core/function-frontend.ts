@@ -42,7 +42,7 @@ import ts from 'typescript';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
-import { isSafeAttributeName } from './analyze-module.ts';
+import { screenDynamicAttribute, screenStaticAttribute } from './attribute-screening.ts';
 import { type CompilerDiagnostic, diagnosticAt } from './diagnostics/index.ts';
 import {
   createExpressionRegistry,
@@ -117,6 +117,14 @@ export interface FunctionModelDynamicAttribute {
   readonly name: string;
   readonly channel: ReturnType<typeof classifyIntrinsicAttribute>;
   readonly expression: FunctionExpressionRef;
+  /**
+   * Non-empty for a SPREAD-sourced write only: the static member access the
+   * phase emitters append to the lowered spread source (`name` reads
+   * `.name`; a non-identifier attribute key reads `["aria-label"]`). The
+   * source record is the authored `{...props}` / `{...attrs}` argument, so the
+   * write reads the live member exactly where the spread sits.
+   */
+  readonly accessor?: string;
   readonly span: SourceSpan;
 }
 
@@ -1637,6 +1645,12 @@ class FunctionFrontendBuilder {
     intrinsic: boolean,
   ): readonly FunctionModelAttribute[] {
     const built: FunctionModelAttribute[] = [];
+    // One class attribute has one value: a literal class plus a dynamic class
+    // channel on the same element would emit two writes and, on the SSR path, a
+    // duplicate attribute the HTML parser silently folds. Refuse the mix at the
+    // later occurrence instead of guessing a merge order.
+    let literalClass = false;
+    let dynamicClass = false;
     for (const property of attributes.properties) {
       if (ts.isJsxSpreadAttribute(property)) {
         this.fail(property, CODES.form, 'spread attributes are outside the admitted grammar');
@@ -1646,7 +1660,17 @@ class FunctionFrontendBuilder {
       const initializer = property.initializer;
       if (initializer === undefined || ts.isStringLiteral(initializer)) {
         const staticName = name;
-        if (intrinsic && this.screenStaticAttribute(staticName, tag, property)) continue;
+        if (intrinsic && this.screenStatic(staticName, tag, property)) continue;
+        if (intrinsic && name === 'class' && dynamicClass) {
+          this.fail(
+            property,
+            CODES.form,
+            'the element already carries a dynamic class channel: the class attribute has one ' +
+              'value, so a literal class and a dynamic class are mutually exclusive',
+          );
+          continue;
+        }
+        if (intrinsic && name === 'class') literalClass = true;
         built.push({
           kind: 'static',
           name,
@@ -1658,7 +1682,7 @@ class FunctionFrontendBuilder {
       if (!ts.isJsxExpression(initializer) || initializer.expression === undefined) continue;
       const expressionNode = initializer.expression;
       const channel = classifyIntrinsicAttribute(name, tag);
-      if (intrinsic && this.screenDynamicAttribute(name, tag, channel, property)) continue;
+      if (intrinsic && this.screenDynamic(name, tag, channel, property)) continue;
       // Event and ref values are attach-once client channels, not tracked
       // slots: handler mode records their reads (so the generator can declare
       // them) without reactive dependencies, so a replacement cannot be
@@ -1673,6 +1697,18 @@ class FunctionFrontendBuilder {
             : this.currentEntryMode();
       const expression = this.expression(expressionNode, mode);
       if (expression === null) continue;
+      if (intrinsic && channel === 'class') {
+        if (literalClass) {
+          this.fail(
+            property,
+            CODES.form,
+            'the element already carries a literal class: the class attribute has one value, so a ' +
+              'literal class and a dynamic class are mutually exclusive',
+          );
+          continue;
+        }
+        dynamicClass = true;
+      }
       built.push({
         kind: 'dynamic',
         name,
@@ -1684,71 +1720,18 @@ class FunctionFrontendBuilder {
     return built;
   }
 
-  /** Shared deny/name predicates for a static attribute; returns true when refused. */
-  private screenStaticAttribute(name: string, tag: string, node: ts.Node): boolean {
-    if (name === 'innerHTML') {
-      this.fail(
-        node,
-        'OEC9011',
-        'attribute name "innerHTML" is unsafe as a static attribute — innerHTML opens only through ' +
-          'the trusted-HTML sink: bind an Object-typed trustedHtml(...) property and carry the literal trustedHtml marker',
-      );
-      return true;
-    }
-    if (!isSafeAttributeName(name)) {
-      this.fail(
-        node,
-        'OEC9011',
-        `attribute name "${name}" is unsafe — names must be valid HTML attribute names, not event handlers (on*) or forbidden sinks; use an admitted attribute name`,
-      );
-      return true;
-    }
-    return this.screenForbiddenName(name, node);
+  /** Thin port to the split attribute-screening grammar (same diagnostics). */
+  private screenStatic(name: string, tag: string, node: ts.Node): boolean {
+    return screenStaticAttribute((n, c, m) => this.fail(n, c, m), name, tag, node);
   }
 
-  private screenDynamicAttribute(
+  private screenDynamic(
     name: string,
     tag: string,
     channel: ReturnType<typeof classifyIntrinsicAttribute>,
     property: ts.JsxAttribute,
   ): boolean {
-    if (channel === 'html') {
-      this.fail(
-        property,
-        CODES.security,
-        'innerHTML sinks are not admitted by the M03 function-component model (the trusted-HTML ' +
-          'capability contract is a class-authoring mechanism); fail closed',
-      );
-      return true;
-    }
-    if (channel === 'event') return false;
-    if (!isSafeAttributeName(name)) {
-      this.fail(
-        property,
-        'OEC9011',
-        `attribute name "${name}" is unsafe — names must be valid HTML attribute names, not event handlers (on*) or forbidden sinks; use an admitted attribute name`,
-      );
-      return true;
-    }
-    return this.screenForbiddenName(name, property);
-  }
-
-  private screenForbiddenName(name: string, node: ts.Node): boolean {
-    // The Alpha15 core screens every dynamic/static sink name against the
-    // shared deny list before its channel-specific lowering; mirror that order
-    // (prop before attr/bool) so the OEC diagnostic is identical.
-    let reason: string | null = null;
-    for (const sinkKind of ['prop', 'bool', 'attr'] as const) {
-      reason = forbiddenSinkReason(sinkKind, name);
-      if (reason !== null) break;
-    }
-    if (reason === null) return false;
-    this.fail(
-      node,
-      'OEC9011',
-      `${reason} — the shared deny list screens every boundary; rename the attribute`,
-    );
-    return true;
+    return screenDynamicAttribute((n, c, m) => this.fail(n, c, m), name, tag, channel, property);
   }
 
   private entryMode: EvaluationMode = 'inline';

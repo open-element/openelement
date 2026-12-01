@@ -20,7 +20,7 @@ Every compiled component is one module that default-exports a function component
 | Setup declares state, one return | `signal(...)`, `computed(...)`, `const` bindings, arrow helpers, intrinsic calls, one final `return` | a nested `function` declaration, an `if` statement or a second `return` (`OEC9041`) |
 | The body returns one JSX element | exactly one returned JSX element | a string or other non-JSX return (`OEC9040`) |
 | JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module, and a NAMED function-component import from a module this build compiled as a component recipe module (ADR-0185) | a component imported through a default/namespace/dynamic import, from a module this build does not compile, or as an export the child module did not admit (`OEIR_LEAF_UNKNOWN_COMPONENT`, `OEIR_GENERATED_ELEMENT_COMPONENT_*`) |
-| Attributes are JSX expressions | literal values, and dynamic `attribute` / `boolean` / `property` / `event` / `ref` channels | a spread (`OEC9042`); a dynamic `class` or `style` channel (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`) |
+| Attributes are JSX expressions | literal values, and dynamic `attribute` / `boolean` / `property` / `class` / `event` / `ref` channels | a spread (`OEC9042`); a dynamic `style` channel, or a literal class next to a dynamic class (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`, `OEC9042`) |
 | Branches are JSX or null | `{cond ? <b/> : <i/>}` and `{cond ? <b/> : null}` | a text branch, a nested ternary (`OEC9042`) |
 | `innerHTML` is out of this lane | nothing — see below | any `innerHTML` sink (`OEC9044`) |
 | Lifecycle is intrinsic calls in root setup | `onConnect`, `onDispose`, `onPropertyChange`, `onError` in the root body | a hook no retained body owns (`OEIR_LEAF_INVALID_ARTIFACT`) |
@@ -411,7 +411,7 @@ The props table accepts `on` as an ordinary member. What is still true is that t
 
 ## Attributes are literals or admitted channels
 
-An attribute on an intrinsic element is either a literal or one of five dynamic channels: `attribute`, `boolean`, `property`, `event` and `ref`. That set is the whole list — `class` and `style` are literal-only, because a computed class or style needs a channel the leaf slice does not install, and asking for one fails closed with `OEIR_LEAF_UNSUPPORTED_ATTRIBUTE` instead of emitting a rule that would never apply. A spread is refused for the deeper reason: its key set is a runtime fact, so the server and the browser have no common form to agree on.
+An attribute on an intrinsic element is either a literal or one of six dynamic channels: `attribute`, `boolean`, `property`, `class`, `event` and `ref`. `class` is a VALUE-SHAPE channel: the class-authoring/style pipeline's canonical coercion applies, so a string or number passes through, an array flattens in order, and a record contributes its truthy keys sorted — a shape outside those values fails closed instead of rendering `[object Object]`. The write is the same compare-write every other channel uses (server bytes and claim agree), and a value that coerces to empty REMOVES the class attribute instead of writing `class=""`. One class value per element: a literal `class` and a dynamic class on the same element are refused (`OEC9042`). `style` stays literal-only, and a spread is refused for the deeper reason: its key set is a runtime fact, so the server and the browser have no common form to agree on.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -423,9 +423,11 @@ export const openElement = defineIslandConfig({
 
 export default function MyLink(props: { href: string; active: boolean }) {
   return (
-    // `class` stays a literal; the dynamic facts ride the `attribute` channel.
-    // A computed class would need a channel this lane does not install.
-    <a class='link' title={`See ${props.href}`} href={props.href} data-active={props.active}>
+    // The reactive class channel: a string, the only value this example needs.
+    // An array (`[props.tone, props.active && 'is-active']`) and a record
+    // (`{ link: true, 'link-active': props.active }`) are admitted value shapes.
+    <a class={props.active ? 'link link-active' : 'link'} title={`See ${props.href}`}
+       href={props.href} data-active={props.active}>
       Docs
     </a>
   );
@@ -436,10 +438,16 @@ export default function MyLink(props: { href: string; active: boolean }) {
 // rejected: a spread has no serializable form — OEC9042
 export default function MyLink(props: { href: string }) { return <a {...props}>Docs</a>; }
 
-// rejected: `class` and `style` take literals only — a dynamic value is outside
-// the leaf slice, OEIR_LEAF_UNSUPPORTED_ATTRIBUTE
+// rejected: `style` takes a literal only — a dynamic value is outside the leaf
+// slice, OEIR_LEAF_UNSUPPORTED_ATTRIBUTE
+export default function MyLink(props: { color: string }) {
+  return <a style={props.color}>Docs</a>;
+}
+
+// rejected: one class value per element — a literal class and a dynamic class
+// on the same element are ambiguous, OEC9042
 export default function MyLink(props: { active: boolean }) {
-  return <a class={props.active ? 'link link-active' : 'link'}>Docs</a>;
+  return <a class='link' class={props.active ? 'link-active' : undefined}>Docs</a>;
 }
 ```
 

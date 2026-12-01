@@ -1241,11 +1241,8 @@ describe('M05 leaf v2 — fail-closed boundary (M05b/M06 shapes refused)', () =>
       source: 'function C(props) { const x = <div>{props.children}</div>; return <p>{x}</p>; }\n',
       code: 'OEIR_LEAF_UNSUPPORTED_NODE',
     },
-    {
-      label: 'class channel attribute',
-      source: 'function C(props) { return <div class={props.className}></div>; }\n',
-      code: 'OEIR_LEAF_UNSUPPORTED_ATTRIBUTE',
-    },
+    // The dynamic `class` channel is ADMITTED since A18-06 / #1820; its phases
+    // are pinned by `generated-element.class-channel.test.ts`, not as a refusal.
     {
       label: 'style channel attribute',
       source: 'function C(props) { return <div style={props.style}></div>; }\n',

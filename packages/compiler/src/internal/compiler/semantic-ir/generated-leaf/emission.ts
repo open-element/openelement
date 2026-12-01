@@ -8,10 +8,16 @@ import {
   type FunctionModelAttribute,
   type FunctionModelComponentRef,
 } from '../../semantic-core/function-frontend.ts';
+import { COMPONENT_PROP_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 import { type IrDiagnostic, type IrSpan } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type BindingId } from '../../semantic-core/scope-resolution.ts';
+export {
+  ADMITTED_ATTRIBUTE_CHANNELS,
+  CLIENT_ONLY_ATTRIBUTE_CHANNELS,
+  CONSUMED_ATTRIBUTE_CHANNELS,
+} from './attribute-channels.ts';
 
 export const INTERNAL_PREFIX = '__oe_';
 
@@ -113,42 +119,6 @@ export const IDENTIFIER_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 export const TAG_PATTERN = /^[a-z][a-z0-9-]*$/;
 
 export const ATTRIBUTE_PATTERN = /^[A-Za-z_:][A-Za-z0-9_:.-]*$/;
-
-/**
- * Dynamic intrinsic-element channels the generated leaf can install. `event`
- * and `ref` are client-only attachment channels: they never become DOM
- * attributes and never render SSR bytes.
- */
-export const ADMITTED_ATTRIBUTE_CHANNELS: ReadonlySet<string> = new Set([
-  'attribute',
-  'boolean',
-  'property',
-  'event',
-  'ref',
-]);
-
-/**
- * The channels a component REFERENCE may pass as props. Event/ref stay refused
- * here: a child callback prop would be a second callback API, not the
- * intrinsic DOM-handler/ref channel this slice admits.
- */
-const COMPONENT_PROP_ATTRIBUTE_CHANNELS: ReadonlySet<string> = new Set([
-  'attribute',
-  'boolean',
-  'property',
-]);
-
-/** Attributes the compiler consumes as identity (never a DOM write). */
-export const CONSUMED_ATTRIBUTE_CHANNELS: ReadonlySet<string> = new Set(['key']);
-
-/**
- * Client-only attachment channels: installed as listeners/handlers on the
- * created/adopted element, excluded from SSR bytes and from the claim's
- * attribute seed, and never DOM attributes. They are event handlers (called
- * with the native event) and ref handlers (called with the element on attach,
- * with the returned cleanup on detach, then with null).
- */
-export const CLIENT_ONLY_ATTRIBUTE_CHANNELS: ReadonlySet<string> = new Set(['event', 'ref']);
 
 /** One lowered-expression placement in the emitted module (compiler-private). */
 export interface ExpressionPlacement {

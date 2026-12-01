@@ -52,6 +52,7 @@ import {
   externalComponentOf,
   registerExternalComponentUse,
 } from './emission.ts';
+import { emitClaimAttributeWrite, type InputValueClaim } from './claim-attribute-write.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
   declaredStaticLiteral,
@@ -139,92 +140,6 @@ function emitClaimTextSlotWrite(
   push(state, `} else if (${slotVar}.nodeValue !== ${valueVar}) {`);
   push(state, `  ${slotVar}.nodeValue = ${valueVar};`);
   push(state, `}`);
-}
-
-interface InputValueClaim {
-  readonly first: string;
-  readonly previous: string;
-}
-
-/**
- * Claim-period attribute write. Each channel compares the current DOM to the
- * target value. `assertSafeUrlAttribute` runs before setting a string
- * attribute. The first value write to an input preserves live edits when
- * the binding still carries the server default.
- */
-function emitClaimAttributeWrite(
-  state: EmitState,
-  elementVar: string,
-  name: string,
-  channel: string,
-  record: LoweredExpressionRecord,
-  anchor: SpanLike,
-  inputValueClaim?: InputValueClaim,
-): void {
-  const literal = JSON.stringify(name);
-  if (channel === 'boolean') {
-    const valueVar = nextName(state, 'value');
-    pushParts(state, [`const ${valueVar} = Boolean((`, { record }, '));'], anchor);
-    push(
-      state,
-      `if (${elementVar}.hasAttribute(${literal}) !== ${valueVar}) ${elementVar}.toggleAttribute(${literal}, ${valueVar});`,
-      anchor,
-    );
-    return;
-  }
-  if (channel === 'property') {
-    if (!IDENTIFIER_PATTERN.test(name)) {
-      diag(
-        state,
-        'OEIR_LEAF_UNSUPPORTED_ATTRIBUTE',
-        `property '${name}' is not a valid identifier`,
-        { file: '', start: 0, end: 0, line: 1, column: 1 },
-      );
-      return;
-    }
-    const valueVar = nextName(state, 'value');
-    pushParts(state, [`const ${valueVar} = (`, { record }, ');'], anchor);
-    if (inputValueClaim !== undefined) {
-      const { first, previous } = inputValueClaim;
-      // A shared prop version or keyed entry update may refresh this slot
-      // without changing its model value. Keep the draft until it does change.
-      push(state, `if (!${first} && Object.is(${previous}, ${valueVar})) return;`, anchor);
-      const liveValue = nextName(state, 'liveValue');
-      const preserveDraft = nextName(state, 'preserveDraft');
-      push(state, `const ${liveValue} = ${elementVar}.value;`, anchor);
-      push(
-        state,
-        `const ${preserveDraft} = ${first} && ${liveValue} !== ${elementVar}.defaultValue && ${elementVar}.getAttribute("value") === attributeValueOf(${valueVar});`,
-        anchor,
-      );
-      push(
-        state,
-        `if (!${preserveDraft} && ${liveValue} !== ${valueVar}) ${elementVar}.value = ${valueVar};`,
-        anchor,
-      );
-      push(state, `${previous} = ${valueVar};`, anchor);
-      push(state, `${first} = false;`, anchor);
-      return;
-    }
-    push(
-      state,
-      `if (${elementVar}[${literal}] !== ${valueVar}) ${elementVar}[${literal}] = ${valueVar};`,
-      anchor,
-    );
-    return;
-  }
-  const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = attributeValueOf((`, { record }, '));'], anchor);
-  push(state, `if (${valueVar} === null) {`, anchor);
-  push(
-    state,
-    `  if (${elementVar}.hasAttribute(${literal})) ${elementVar}.removeAttribute(${literal});`,
-    anchor,
-  );
-  push(state, `} else if (${elementVar}.getAttribute(${literal}) !== ${valueVar}) {`, anchor);
-  push(state, `  assertSafeUrlAttribute(${literal}, ${valueVar});`, anchor);
-  push(state, `  ${elementVar}.setAttribute(${literal}, ${valueVar});`, anchor);
-  push(state, `}`, anchor);
 }
 
 /**
@@ -1447,6 +1362,7 @@ function emitClaimInto(
         const attributeName = attribute.name;
         const channel = attribute.channel;
         const span = attribute.span;
+        const accessor = attribute.accessor ?? '';
         const adoptsInputValue =
           elementNamespace === 'html' &&
           node.tag === 'input' &&
@@ -1466,6 +1382,7 @@ function emitClaimInto(
                 slot.record,
                 span,
                 inputValueClaim,
+                accessor,
               ),
             adoptsInputValue,
           ),

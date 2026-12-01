@@ -32,6 +32,7 @@
 export {
   assertSafeUrlAttribute,
   attributeValueOf,
+  classValueOf,
   displayValue,
   removeNodes,
   selectOptionSelected,

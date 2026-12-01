@@ -20,7 +20,7 @@ section: 'Core'
 | setup 声明状态，只有一个 return | `signal(...)`、`computed(...)`、`const` 绑定、箭头辅助函数、内置调用、最终唯一一个 `return` | 嵌套的 `function` 声明、`if` 语句或第二个 `return`（`OEC9041`） |
 | 正文返回一个 JSX 元素 | 恰好一个被返回的 JSX 元素 | 字符串或其它非 JSX 返回值（`OEC9040`） |
 | JSX 按标签组合 | 内置标签、自定义元素宿主、同一模块内声明的组件，以及从本次构建编译为组件配方模块的模块里**具名**导入的函数组件（ADR-0185） | 通过默认/命名空间/动态导入的组件、来自本次构建未编译模块的组件，或子模块未承认的导出（`OEIR_LEAF_UNKNOWN_COMPONENT`、`OEIR_GENERATED_ELEMENT_COMPONENT_*`） |
-| 属性是 JSX 表达式 | 字面量值，以及动态的 `attribute` / `boolean` / `property` / `event` / `ref` 通道 | 展开（`OEC9042`）；动态的 `class` 或 `style` 通道（`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`） |
+| 属性是 JSX 表达式 | 字面量值，以及动态的 `attribute` / `boolean` / `property` / `class` / `event` / `ref` 通道 | 展开（`OEC9042`）；动态的 `style` 通道，或字面量 class 与动态 class 并存（`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`、`OEC9042`） |
 | 分支是 JSX 或 null | `{cond ? <b/> : <i/>}` 与 `{cond ? <b/> : null}` | 文本分支、嵌套三元（`OEC9042`） |
 | `innerHTML` 不在本范式内 | 什么都不承认——见下文 | 任何 `innerHTML` sink（`OEC9044`） |
 | 生命周期是根 setup 里的内置调用 | 根正文里的 `onConnect`、`onDispose`、`onPropertyChange`、`onError` | 没有保留正文持有的 hook（`OEIR_LEAF_INVALID_ARTIFACT`） |
@@ -410,7 +410,7 @@ export default function MyToggle(props: { enabled: boolean }) {
 
 ## 属性是字面量或受承认的通道
 
-内置元素上的属性，要么是字面量，要么是五种动态通道之一：`attribute`、`boolean`、`property`、`event` 与 `ref`。这个集合就是全部——`class` 与 `style` 仅限字面量，因为计算出来的 class 或 style 需要一条 leaf 切片并不安装的通道，请求它会以 `OEIR_LEAF_UNSUPPORTED_ATTRIBUTE` 失败关闭，而不是发出一条永远不会生效的规则。展开被拒绝的理由更深：它的键集是运行时事实，服务端与浏览器没有可达成一致的共同形态。
+内置元素上的属性，要么是字面量，要么是六种动态通道之一：`attribute`、`boolean`、`property`、`class`、`event` 与 `ref`。`class` 是一条值形态（VALUE-SHAPE）通道：沿用 class 创作/样式管线既有的规范转换——字符串或数字原样通过，数组按顺序摊平，记录取真值键并排序——超出这些值形态的输入失败关闭，而不是渲染 `[object Object]`。写入与其他通道使用同一个比较-写入（服务端字节与认领一致）；转换结果为空时 REMOVE class 属性，而不是写入 `class=""`。每个元素只有一个 class 值：同一元素上字面量 `class` 与动态 class 并存会被拒绝（`OEC9042`）。`style` 仍仅限字面量；展开被拒绝的理由更深：它的键集是运行时事实，服务端与浏览器没有可达成一致的共同形态。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -422,9 +422,11 @@ export const openElement = defineIslandConfig({
 
 export default function MyLink(props: { href: string; active: boolean }) {
   return (
-    // `class` 保持字面量；动态的事实走 `attribute` 通道。
-    // 计算出来的 class 需要一条本范式不安装的通道。
-    <a class='link' title={`See ${props.href}`} href={props.href} data-active={props.active}>
+    // 响应式 class 通道：本例只需要字符串。
+    // 数组（`[props.tone, props.active && 'is-active']`）与记录
+    // （`{ link: true, 'link-active': props.active }`）都是受承认的值形态。
+    <a class={props.active ? 'link link-active' : 'link'} title={`See ${props.href}`}
+       href={props.href} data-active={props.active}>
       Docs
     </a>
   );
@@ -435,10 +437,16 @@ export default function MyLink(props: { href: string; active: boolean }) {
 // 拒绝：展开没有可序列化的形态 —— OEC9042
 export default function MyLink(props: { href: string }) { return <a {...props}>Docs</a>; }
 
-// 拒绝：`class` 与 `style` 只取字面量——动态值在 leaf 切片之外，
+// 拒绝：`style` 只取字面量——动态值在 leaf 切片之外，
 // OEIR_LEAF_UNSUPPORTED_ATTRIBUTE
+export default function MyLink(props: { color: string }) {
+  return <a style={props.color}>Docs</a>;
+}
+
+// 拒绝：每个元素只有一个 class 值——同一元素上字面量 class 与动态 class
+// 并存会产生歧义，OEC9042
 export default function MyLink(props: { active: boolean }) {
-  return <a class={props.active ? 'link link-active' : 'link'}>Docs</a>;
+  return <a class='link' class={props.active ? 'link-active' : undefined}>Docs</a>;
 }
 ```
 

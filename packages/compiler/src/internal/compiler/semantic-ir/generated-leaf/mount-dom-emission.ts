@@ -173,8 +173,28 @@ export function emitAttributeWrite(
   record: LoweredExpressionRecord,
   anchor: SpanLike,
   compareLiveValue = false,
+  accessor = '',
 ): void {
   const literal = JSON.stringify(name);
+  if (channel === 'class') {
+    // The class channel is a VALUE-SHAPE write, not a string attribute: the
+    // canonical `classValueOf` (the shipped class/style pipeline's coercion)
+    // joins strings/arrays/records, and an empty value REMOVES the attribute.
+    // Compare-write like every other channel, so `false`/`null`/`[]`/`{}` from
+    // a spread or a removed class token cannot leave a stale token behind.
+    const valueVar = nextName(state, 'classValue');
+    pushParts(state, [`const ${valueVar} = classValueOf((`, { record }, `${accessor}));`], anchor);
+    push(state, `if (${valueVar} === "") {`, anchor);
+    push(
+      state,
+      `  if (${elementVar}.hasAttribute(${literal})) ${elementVar}.removeAttribute(${literal});`,
+      anchor,
+    );
+    push(state, `} else if (${elementVar}.getAttribute(${literal}) !== ${valueVar}) {`, anchor);
+    push(state, `  ${elementVar}.setAttribute(${literal}, ${valueVar});`, anchor);
+    push(state, `}`, anchor);
+    return;
+  }
   if (channel === 'boolean') {
     pushParts(
       state,
