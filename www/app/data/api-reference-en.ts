@@ -27,7 +27,7 @@ export const englishExportOverrides: ReadonlyMap<string, string> = new Map([
   ['packages/protocol/src/render.ts#SsrAdmissionDecision', 'The build’s SSR verdict for a discovered tag, including its module, discovery source, render path, and reason.'],
   ['packages/protocol/src/stream-frame-policy.ts#STREAM_FRAME_URL_CONTROL_MAX', 'The highest control character code point removed before checking a URL scheme.'],
   ['packages/protocol/src/stream-frame-policy.ts#unsafeStreamFrameAttribute', 'Check whether a static attribute makes a streamed frame unsafe to install.'],
-  ['packages/router/src/authoring.ts#definePage', 'Attach a descriptor to a server page function. Pass the function to definePage and default-export the result from the route module. The file name determines the URL.'],
+  ['packages/router/src/authoring-page.ts#definePage', 'Attach a descriptor to a server page function. Pass the function to definePage and default-export the result from the route module. The file name determines the URL.'],
   ['packages/router/src/config.ts#resolveDirs', 'Fill in missing scan roots, trim trailing slashes, and derive the shared directory for conventions.'],
   ['packages/router/src/vite/internal/server-runtime/page-render.ts#createPagePropsRuntime', 'Create the default, custom, and error page props projectors with the entry’s protected-key rules.'],
   ["packages/protocol/src/manifest.ts#COMPONENT_MANIFEST_SCHEMA_VERSION", "Version of the component-manifest document format a package ships; a consumer refuses a different value."],

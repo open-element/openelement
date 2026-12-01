@@ -58,7 +58,8 @@ import {
   emitContextProviders,
   SSR_CONTEXT_PARAM,
 } from './instance-emission.ts';
-import { SsrEmission, failedSsr, ssrEmitState } from './server-state.ts';
+import type { SsrEmission } from './server-state.ts';
+import { failedSsr, ssrEmitState } from './server-state.ts';
 import { emitDynamicSsrNodes } from './server-walk.ts';
 import { emitDynamicSsrElement } from './server-element.ts';
 import { type SsrNodeHandlers, type SsrNodeWalk } from './server-walk-contract.ts';

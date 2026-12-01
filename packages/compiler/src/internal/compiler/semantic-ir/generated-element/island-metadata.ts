@@ -13,7 +13,8 @@ import type { RootMode } from '@openelement/protocol/part-program';
 import { isCustomElementTag } from '../../semantic-core/module-analysis.ts';
 import type { IrDiagnostic } from '../types.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
-import { IslandPropertyDeclaration, readIslandPropertyTable } from './island-property-table.ts';
+import type { IslandPropertyDeclaration } from './island-property-table.ts';
+import { readIslandPropertyTable } from './island-property-table.ts';
 import {
   delegatesFocusDiagnostic,
   diagnosticAt,

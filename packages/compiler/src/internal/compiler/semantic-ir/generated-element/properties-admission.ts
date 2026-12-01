@@ -14,7 +14,7 @@ import {
   type GeneratedElementPlatformProperty,
   type GeneratedElementPrimitiveType,
 } from './contract.ts';
-import { IslandPropertyDeclaration } from './island-property-table.ts';
+import type { IslandPropertyDeclaration } from './island-property-table.ts';
 import { readTypedProps } from './properties-typed.ts';
 import { propertyDiagnostic } from './site-syntax.ts';
 

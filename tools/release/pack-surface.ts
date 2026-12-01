@@ -42,7 +42,14 @@ import { type PackageInfo, readPackages, releasePublishOrder } from '../lib/pack
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { parseTarGz } from '../repo/tarball-inspect.ts';
 import type { PackSurfaceViolation } from './pack-surface-patterns.ts';
-import { decodeText, partitionViolations, scanPackedPackage } from './pack-surface-scan.ts';
+import {
+  decodeText,
+  findModuleScopeGlobalWrites,
+  partitionViolations,
+  scanPackedPackage,
+} from './pack-surface-scan.ts';
+
+export { findModuleScopeGlobalWrites };
 
 /** Scan the shipped bytes of one packed tarball. */
 async function scanTarball(pkg: PackageInfo): Promise<PackSurfaceViolation[]> {

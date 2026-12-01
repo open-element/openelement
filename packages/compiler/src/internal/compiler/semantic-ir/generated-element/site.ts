@@ -52,7 +52,7 @@ import {
   type GeneratedElementSite,
 } from './contract.ts';
 import { readIslandMetadata } from './island-metadata.ts';
-import { IslandPropertyDeclaration } from './island-property-table.ts';
+import type { IslandPropertyDeclaration } from './island-property-table.ts';
 import { admitGeneratedElementProperties } from './properties-admission.ts';
 import { diagnosticAt, hasIslandPolicyStatement, hasModifier, spanOf } from './site-syntax.ts';
 

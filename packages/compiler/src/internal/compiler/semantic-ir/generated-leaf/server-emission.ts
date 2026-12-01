@@ -20,7 +20,8 @@ import {
 } from './structure.ts';
 import { SSR_SUFFIX } from './emission.ts';
 import { emitDynamicSsrFunction } from './server-producer.ts';
-import { SsrEmission, failedSsr, ssrEmitState } from './server-state.ts';
+import type { SsrEmission } from './server-state.ts';
+import { failedSsr, ssrEmitState } from './server-state.ts';
 import { staticSsrDirectory, staticSsrExpression } from './server-static.ts';
 
 /**
