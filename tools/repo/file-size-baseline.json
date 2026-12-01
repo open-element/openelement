@@ -19,10 +19,6 @@
     "reason": "The Alpha18 lead's 95-file handwritten CODE inventory at adoption: the code-only census of files at or above the uniform 800-line inspection line in the adoption tree (documentation pages were never in that census; the code-only inventory holds 93 entries after the first split phase). It is the lane baseline the first split phase works from: a split that brings a file to or below its category ceiling deletes its entry in the same commit, so the group may only shrink. `lines` is each file's adoption size at `adoptionCommit` (recorded, not re-measured against the live tree).",
     "files": [
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/claim-emission.ts",
-        "lines": 2340
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-element/site.ts",
         "lines": 2266
       },

@@ -1,0 +1,275 @@
+/**
+ * Claim one condition (`when` region).
+ *
+ * Split from `claim-emission.ts` (Alpha18 L1). Verify is read-only: the
+ * anchor/end are asserted, the test is evaluated once, the selected client
+ * branch is adopted through its read-only claim chunk, and subscription plus
+ * writes are queued on the caller's phase-2 list. See the function comment for
+ * the branch-identity rule (there is no branch id).
+ *
+ * Re-enters `claim-walk.ts` for its branch children (documented there).
+ */
+
+import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { type FunctionModelCondition } from '../../semantic-core/function-frontend.ts';
+import {
+  type EmitState,
+  nextName,
+  pushParts,
+  push,
+  originArgs,
+  emitDependencySubscriptions,
+} from './emission.ts';
+import {
+  emitNodesBuilder,
+  emitsRetentionReleaseText,
+  emitBranchRelease,
+  emitBranchRollback,
+} from './mount-emission.ts';
+import { prepareClaimSlot } from './claim-cursor.ts';
+import { emitClaimConditionBranchBuilder } from './claim-walk.ts';
+
+/**
+ * Claim one condition. Verify is read-only: the anchor/end are asserted, the
+ * test is evaluated once, the selected client branch is adopted through its
+ * read-only claim chunk (or a server-empty branch is marked for insert), and
+ * the owner/nodes are registered. Subscription and writes are queued on
+ * `phase2`; the caller flushes them only after the whole claim walk succeeded.
+ *
+ * There is no branch id. A branch is identified by the client template's own
+ * structure, static attribute seed, text values and slot ordinals, which the
+ * ordinary claim walk already checks. A server branch that does not match the
+ * client branch is a mismatch; a server-empty branch is the only insertion
+ * path, and it is explicitly non-transactional activation work.
+ */
+export function emitConditionClaim(
+  state: EmitState,
+  node: FunctionModelCondition,
+  cursor: string,
+  path: string,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  phase2: Array<() => void>,
+  adopt: (name: string) => void,
+): void {
+  const slot = prepareClaimSlot(state, node.test, records);
+  if (slot === null) return;
+  const here = path;
+  const anchorVar = nextName(state, 'whenAnchor');
+  push(state, `const ${anchorVar} = ${cursor}.node;`, node.span);
+  push(
+    state,
+    `assertWhenAnchor(${anchorVar}, ${JSON.stringify(`${here}/anchor`)}${originArgs(node.span)});`,
+    node.span,
+  );
+  push(state, `${cursor}.node = ${anchorVar}.nextSibling;`);
+
+  // Mount-style create builders for later toggles and for the server-empty
+  // insert path. They are emitted once per condition into the same chunk the
+  // claim lives in; their scope parameter is the branch owner, so subscriptions
+  // and writes they create are owned by that branch.
+  const thenCreate = node.consequent.length > 0 ? nextName(state, 'whenThen') : null;
+  if (thenCreate !== null) {
+    emitNodesBuilder(
+      state,
+      thenCreate,
+      nextName(state, 'whenThenScope'),
+      node.consequent,
+      records,
+      node.span,
+    );
+  }
+  const elseCreate =
+    node.alternate !== null && node.alternate.length > 0 ? nextName(state, 'whenElse') : null;
+  if (elseCreate !== null) {
+    emitNodesBuilder(
+      state,
+      elseCreate,
+      nextName(state, 'whenElseScope'),
+      node.alternate!,
+      records,
+      node.span,
+    );
+  }
+
+  // Read-only adoption chunks for the client branches. A branch with no nodes
+  // has no builder: its whole verify is the end-marker check below.
+  const thenClaim = node.consequent.length > 0 ? nextName(state, 'whenThenClaim') : null;
+  if (thenClaim !== null) {
+    emitClaimConditionBranchBuilder(
+      state,
+      thenClaim,
+      nextName(state, 'whenThenClaimScope'),
+      cursor,
+      node.consequent,
+      records,
+      `${here}/then`,
+      node.span,
+    );
+  }
+  const elseClaim =
+    node.alternate !== null && node.alternate.length > 0 ? nextName(state, 'whenElseClaim') : null;
+  if (elseClaim !== null) {
+    emitClaimConditionBranchBuilder(
+      state,
+      elseClaim,
+      nextName(state, 'whenElseClaimScope'),
+      cursor,
+      node.alternate!,
+      records,
+      `${here}/else`,
+      node.span,
+    );
+  }
+
+  const testVar = nextName(state, 'whenTest');
+  pushParts(state, [`const ${testVar} = (`, { record: slot.record }, ');'], node.span);
+  const activeVar = nextName(state, 'whenActive');
+  const emptyActive = elseCreate === null ? 0 : 2;
+  push(state, `let ${activeVar} = ${testVar} ? 1 : ${emptyActive};`);
+  const ownerVar = nextName(state, 'whenOwner');
+  const nodesVar = nextName(state, 'whenNodes');
+  const adoptedVar = nextName(state, 'whenAdopted');
+  const insertVar = nextName(state, 'whenInsert');
+  push(state, `let ${ownerVar} = null;`);
+  push(state, `let ${nodesVar} = [];`);
+  push(state, `let ${adoptedVar} = null;`);
+  push(state, `let ${insertVar} = false;`);
+
+  const verifyBranch = (activeValue: number, claimFn: string | null): void => {
+    push(state, `if (${activeVar} === ${activeValue}) {`);
+    state.indent += 1;
+    if (claimFn !== null) {
+      push(state, `if (isWhenEndMarker(${cursor}.node)) {`);
+      state.indent += 1;
+      push(state, `${insertVar} = true;`);
+      state.indent -= 1;
+      push(state, `} else {`);
+      state.indent += 1;
+      push(state, `${ownerVar} = ${state.scopeVar}.child();`);
+      push(state, 'try {');
+      state.indent += 1;
+      push(state, `${adoptedVar} = ${claimFn}(${ownerVar}, ${cursor});`, node.span);
+      state.indent -= 1;
+      push(state, `} catch (error) { ${ownerVar}.dispose(false); throw error; }`);
+      push(state, `${nodesVar} = ${adoptedVar}.nodes;`);
+      state.indent -= 1;
+      push(state, '}');
+    }
+    state.indent -= 1;
+    push(state, '}');
+  };
+  verifyBranch(1, thenClaim);
+  verifyBranch(2, elseClaim);
+
+  push(
+    state,
+    `assertWhenEndMarker(${cursor}.node, ${JSON.stringify(`${here}/end`)}${originArgs(node.span)});`,
+    node.span,
+  );
+  const endVar = nextName(state, 'whenEnd');
+  push(state, `const ${endVar} = ${cursor}.node;`);
+  push(state, `${cursor}.node = ${endVar}.nextSibling;`);
+  push(state, `if (${ownerVar} === null) ${ownerVar} = ${state.scopeVar}.child();`);
+  push(state, `${ownerVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`, node.span);
+
+  // Adopt the markers and any existing branch nodes. Server-empty insertion
+  // happens in phase 2, so its created nodes are intentionally not part of this
+  // adopted list; the two markers are the stable root-level nodes.
+  adopt(anchorVar);
+  const childVar = nextName(state, 'whenChild');
+  push(state, `for (const ${childVar} of ${nodesVar}) {`);
+  adopt(childVar);
+  push(state, '}');
+  adopt(endVar);
+
+  // The update path mirrors mount: dispose the old branch owner (range cleanup
+  // removes only that branch's adopted/created nodes), create the next branch on
+  // a fresh child scope and insert it before the end marker. The end marker
+  // itself belongs to the enclosing claim owner.
+  const refreshVar = nextName(state, 'whenRefresh');
+  const nextVar = nextName(state, 'whenNext');
+  const branchOwnerVar = nextName(state, 'whenBranchOwner');
+  const branchNodesVar = nextName(state, 'whenBranchNodes');
+  const refreshParentVar = nextName(state, 'whenParent');
+  push(state, `function ${refreshVar}(force) {`, node.span);
+  state.indent += 1;
+  pushParts(
+    state,
+    [`const ${nextVar} = (`, { record: slot.record }, `) ? 1 : ${emptyActive};`],
+    node.span,
+  );
+  push(state, `if (!force && ${nextVar} === ${activeVar}) return;`);
+  push(state, `${activeVar} = -1;`);
+  if (emitsRetentionReleaseText(state)) {
+    emitBranchRelease(state, ownerVar);
+  } else {
+    push(state, `if (${ownerVar} !== null) ${ownerVar}.dispose(true);`);
+  }
+  push(state, `${ownerVar} = null;`);
+  push(state, `const ${branchOwnerVar} = ${state.scopeVar}.child();`);
+  push(state, `let ${branchNodesVar};`);
+  push(state, 'try {');
+  state.indent += 1;
+  const thenCall = thenCreate === null ? '[]' : `${thenCreate}(${branchOwnerVar})`;
+  const elseCall = elseCreate === null ? '[]' : `${elseCreate}(${branchOwnerVar})`;
+  push(
+    state,
+    `${branchNodesVar} = runUntracked(() => ${nextVar} === 1 ? ${thenCall} : ${elseCall});`,
+  );
+  state.indent -= 1;
+  if (emitsRetentionReleaseText(state)) {
+    emitBranchRollback(state, branchOwnerVar, activeVar);
+  } else {
+    push(
+      state,
+      `} catch (error) { ${activeVar} = -1; ${branchOwnerVar}.dispose(true); throw error; }`,
+    );
+  }
+  push(state, `${branchOwnerVar}.addRangeCleanup(() => removeNodes(${branchNodesVar}));`);
+  push(state, `const ${refreshParentVar} = ${endVar}.parentNode;`);
+  push(
+    state,
+    `if (${refreshParentVar} !== null) { for (const ${childVar} of ${branchNodesVar}) ${refreshParentVar}.insertBefore(${childVar}, ${endVar}); }`,
+  );
+  push(
+    state,
+    `${nodesVar} = ${branchNodesVar}; ${ownerVar} = ${branchOwnerVar}; ${activeVar} = ${nextVar};`,
+  );
+  state.indent -= 1;
+  push(state, '}');
+
+  phase2.push(() => {
+    push(state, `if (${adoptedVar} !== null) ${adoptedVar}.activate();`);
+  });
+  if (slot.dependencies.length > 0) {
+    phase2.push(() => {
+      emitDependencySubscriptions(state, slot.dependencies, refreshVar, node.span, {
+        ignoreSignalValue: true,
+      });
+    });
+  }
+  if (thenCreate !== null || elseCreate !== null) {
+    phase2.push(() => {
+      push(state, `if (${insertVar}) {`);
+      state.indent += 1;
+      const insertNodesVar = nextName(state, 'whenInsertNodes');
+      const insertParentVar = nextName(state, 'whenInsertParent');
+      push(state, `let ${insertNodesVar};`);
+      push(state, 'try {');
+      state.indent += 1;
+      const insertThen = thenCreate === null ? '[]' : `${thenCreate}(${ownerVar})`;
+      const insertElse = elseCreate === null ? '[]' : `${elseCreate}(${ownerVar})`;
+      push(state, `${insertNodesVar} = ${activeVar} === 1 ? ${insertThen} : ${insertElse};`);
+      state.indent -= 1;
+      push(state, `} catch (error) { ${ownerVar}.dispose(true); throw error; }`);
+      push(state, `const ${insertParentVar} = ${endVar}.parentNode;`);
+      push(
+        state,
+        `if (${insertParentVar} !== null) { for (const ${childVar} of ${insertNodesVar}) ${insertParentVar}.insertBefore(${childVar}, ${endVar}); }`,
+      );
+      push(state, `${nodesVar} = ${insertNodesVar};`);
+      state.indent -= 1;
+      push(state, '}');
+    });
+  }
+}
