@@ -49,6 +49,9 @@ export const ROUTER_CLIENT_RUNTIME_ENTRIES = [
   'src/vite/internal/ssg/enhanced-history.ts',
   'src/vite/internal/ssg/form-enhance.ts',
   'src/vite/internal/ssg/island-lifecycle.ts',
+  // Wave-5 split: the strategy installers are path-consumed by the emitted
+  // client entry, so they need a stable packed .js path like the lifecycle module.
+  'src/vite/internal/ssg/island-strategy-installers.ts',
   'src/vite/internal/ssg/morph-align.ts',
   'src/vite/internal/page-root-marker.ts',
   'src/vite/internal/ssg/morph-focus-restore.ts',

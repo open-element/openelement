@@ -33,7 +33,7 @@ import {
 } from './generated-element-host-metadata.ts';
 import { PageClassificationCode, type PageKindCarrier } from './page-classification.ts';
 import { buildError, DescriptorErrorCode } from '../../../internal/error-codes.ts';
-import type { EntryDescriptorOptions } from './entry-descriptor-options.ts';
+import type { EntryDescriptorOptions } from './entry-imports.ts';
 import { buildSsrAdmissionPlan } from './ssr-admission-plan.ts';
 
 /** The island facts the descriptor consumes, derived in one place. */

@@ -1,5 +1,5 @@
 /** Build the entry descriptor and SSR admission plan from scanned project metadata. */
-import type { EntryDescriptorOptions } from './entry-descriptor-options.ts';
+import type { EntryDescriptorOptions } from './entry-imports.ts';
 import { buildEntryImports } from './entry-imports.ts';
 import { buildIslandDecls } from './entry-island-decls.ts';
 import type {
