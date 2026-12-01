@@ -69,8 +69,9 @@ export const COVERAGE_WAIVERS: Record<string, { directory: string; reason: strin
       '(harness/app) are materialized into temporary directories by ' +
       'run-stock-consumer.ts / run-consumer.ts, where the packaged component ' +
       'tarballs are installed; a standing typecheck task cannot resolve those ' +
-      'installed packages, and run-consumer.ts typechecks the materialized ' +
-      'harness app itself',
+      'installed packages, and both harnesses typecheck their materialized app ' +
+      'themselves (run-consumer.ts the harness app, run-stock-consumer.ts the ' +
+      'stock app against the INSTALLED package declarations — A18-04 I4)',
   },
 };
 

@@ -17,14 +17,18 @@
  *  2. declared-entry row (ADR-0186 D-3): a package whose declared entry name is
  *     NOT the `__oe_component_<Name>` convention still builds — the consumer
  *     imports the DECLARED entry, never a re-derived name;
- *  3. fail-closed matrix through the stock build (fresh process per row,
+ *  3. packaged TypeScript declarations on the stock path (A18-04 I4): the
+ *     fresh app's own tsc reads the producer-emitted `.d.ts` through the
+ *     published entry, wrong props fail the same compile with the TypeScript
+ *     error, and a missing declaration fails closed (never a silent `any`);
+ *  4. fail-closed matrix through the stock build (fresh process per row,
  *     un-mutated green control first): manifest missing, schema/ABI/runtime
  *     mismatch, phase set, declared-entry witness mismatch, entry shape tamper,
  *     row/artifact disagreement, stale package identity, style missing — each
  *     with its coded diagnostic and the "nothing emitted" assertion;
- *  4. an installed-but-unused package with a broken manifest does not fail the
+ *  5. an installed-but-unused package with a broken manifest does not fail the
  *     build (reachability-bounded discovery);
- *  5. dev server (stock `oe dev`): serves the same page with the packaged
+ *  6. dev server (stock `oe dev`): serves the same page with the packaged
  *     component's SSR content, serves the transformed island importing the
  *     DECLARED entry, updates an island that composes the package component,
  *     picks up a changed installed manifest on the scan-refresh path, and
@@ -36,8 +40,9 @@
  *
  * This harness qualifies the package-boundary CONSUMER half through the stock
  * app fixture in `app/` (the story a real application follows); the A18-04 I3
- * style-DELIVERY row set (`stock-style-delivery.ts`) runs over the SAME app in
- * the same pass. It makes no claim about type delivery (I4). The independent
+ * style-DELIVERY row set (`stock-style-delivery.ts`) and the I4 declaration row
+ * set (`stock-declarations.ts`) run over the SAME app in the same pass. The
+ * independent
  * ABI proof (`run-consumer.ts`) keeps its own harness-owned host-contract
  * simulator under `harness/`; that file is not a consumer requirement and not
  * part of `app/`.
@@ -46,7 +51,8 @@
  * `stock-app.ts` (fresh-app contract + green build rows), `negative-matrix.ts`
  * (fail-closed matrix + unused-package row), `dev-rows.ts` (dev server rows),
  * with the shared fresh-app/installed-copy plumbing in
- * `stock-consumer-support.ts` (also used by the I3 row set).
+ * `stock-consumer-support.ts` (also used by the I3/I4 row sets) and the I4
+ * declaration rows in `stock-declarations.ts`.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -57,6 +63,7 @@ import { assertPackedTarballsFresh } from '../../../tools/release/consumer-packa
 import { buildFixturePackage } from './build-fixture.ts';
 import { assertDevColdStartRow, runDevRows } from './dev-rows.ts';
 import { assertUnusedBrokenPackageRow, runNegativeRows } from './negative-matrix.ts';
+import { assertDeclarationRows } from './stock-declarations.ts';
 import {
   assertDeclaredEntryRow,
   assertGreenBuild,
@@ -93,7 +100,7 @@ async function main(): Promise<void> {
 
   const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-stock-')));
   const evidence: Record<string, unknown> = {
-    task: 'A18-04 I2/I3/I6 — stock Router consumes a precompiled component package; the fixture app is the stock story (no adapter, no alias)',
+    task: 'A18-04 I2/I3/I4/I6 — stock Router consumes a precompiled component package; the fixture app is the stock story (no adapter, no alias)',
     generatedAt: new Date().toISOString(),
     node: process.version,
     commit: spawnSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], {
@@ -108,7 +115,7 @@ async function main(): Promise<void> {
       .filter(Boolean),
     scratch,
   };
-  console.log(`A18-04 I2 stock consumer scratch: ${scratch}`);
+  console.log(`A18-04 I2/I3/I4 stock consumer scratch: ${scratch}`);
   let app: StockApp | undefined;
   let backup = '';
   try {
@@ -148,6 +155,10 @@ async function main(): Promise<void> {
     // 3. Green stock build.
     assertGreenBuild(app);
 
+    // 3a. A18-04 I4: the packaged declarations on the stock path (positive,
+    // wrong-props and missing-declaration rows over the SAME installed app).
+    assertDeclarationRows(app, fixture.tarballFiles);
+
     // 3b. A18-04 I3: the composed package sheets' delivery (asset/link/manifest,
     // shadow DSD link, local non-regression, coded refusals, browser pre/post
     // claim, dev resources).
@@ -185,7 +196,7 @@ async function main(): Promise<void> {
 
   const passedRows = rows.filter((row) => row.status === 'PASS').length;
   console.log(
-    `\nA18-04 I2/I3 stock summary: ${checks.filter((check) => check.status === 'PASS').length} PASS, ` +
+    `\nA18-04 I2/I3/I4 stock summary: ${checks.filter((check) => check.status === 'PASS').length} PASS, ` +
       `${passedRows}/${rows.length} row(s) PASS, ${failures.length} FAIL`,
   );
   if (failures.length > 0) {
