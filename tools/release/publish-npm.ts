@@ -1,3 +1,18 @@
+/**
+ * Build npm tarballs with `vp pack` and optionally publish them to npm.
+ *
+ * Runs in dependency order (leaves first) so a package is packed/published
+ * only after its workspace dependencies are already available as npm tarballs.
+ *
+ * `vp pack` (vite-plus, staged per run by tools/lib/vp-pack.ts) is the sole
+ * code and declaration generator; the final npm tarball is re-wrapped by the
+ * release coordinator after metadata, dependency, peer-dependency, and Create
+ * bin assembly. The deterministic archive writer and the manifest-only delta
+ * proof live in tools/lib/deterministic-tar.ts; every retained step is
+ * contracted in the internal pack post-processing notes (not published) — read
+ * them before touching this file.
+ */
+
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import {
   type PackageInfo,

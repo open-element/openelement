@@ -1,3 +1,70 @@
+/**
+ * One-knob release version bump (#1415; full stamp-surface rewrite in alpha9
+ * C5, #1508 — the transitional manual is deleted with this rewrite and its
+ * procedure lives in the internal release procedure (not published); #1524 extends the
+ * stamp to every pnpm-workspace member).
+ *
+ * A version bump is the TWELVE release-line text points, the workspace-member
+ * version stamps, and the tracked generated outputs — not one file — and
+ * hand-editing them burned two release rounds in alpha.2 and the alpha.8
+ * stamp (#1515 missed the tracked generated manifest):
+ *
+ *   1-6.  packages/{protocol,element,compiler,router,create,ui}/package.json `version`
+ *   7.    packages/create/src/version.ts `CREATE_VERSION`
+ *   8.    docs/release/release-state.json `sourceVersion` and `activeTarget`
+ *         (the activeTarget carries the `v` prefix)
+ *   9.    tools/repo/check-release-state-machine.ts `ADMITTED_ACTIVE_TARGET`
+ *   10.   its twin fixture tools/repo/check-release-state-machine.test.ts
+ *         (`sourceVersion`, `activeTarget`, and the workspace-versions map)
+ *   11-12. the root README.md / README.zh.md source-tree lines
+ *   +     every OTHER pnpm-workspace member whose `version` sits on the
+ *         release line's shape (same major.minor.patch base, prerelease
+ *         train) is stamped to the target from wherever it lags — the private
+ *         members (www, tools/*, apps/saas) ride the same train as the
+ *         published packages and must never fall behind (#1524). Members on
+ *         a non-release-line version (the test fixtures' `0.0.0`) stay put.
+ *         The workspace root's own manifest joins the same walk (#1534): no
+ *         `packages:` glob names it, so the enumeration appends it
+ *         explicitly — the root lagged three trains on alpha.10 before that.
+ *   +     packages/ui/src/generated-manifest.json (a TRACKED generator output
+ *         embedding the package version) and the www release-line module are
+ *         refreshed by running the generate:all face after the text points.
+ *
+ * Usage:
+ *   pnpm --dir tools/repo run version-bump 1.0.0-alpha.9               # dry run (default)
+ *   pnpm --dir tools/repo run version-bump 1.0.0-alpha.9 --dry-run     # explicit dry run
+ *   pnpm --dir tools/repo run version-bump 1.0.0-alpha.9 --write       # apply
+ *   pnpm --dir tools/repo run version-bump 1.0.0-alpha.10 --packages router,ui --write
+ *     # per-package mode (T7): stamp only the listed manifests from their own
+ *     # versions; shared single-line points stay untouched and only the
+ *     # selected packages are consistency-checked afterwards.
+ *
+ * The dry run prints the diff for every pending text point plus the
+ * generated-output preview so the stamp can be reviewed before anything is
+ * written; when the release line is already at the target but members lag,
+ * it says so and previews exactly the member stamps. `--write` performs the
+ * text edits, regenerates through generate:all, and fails when the stamp
+ * points do not end up carrying one version.
+ *
+ * What stays OUT of the knob (release bookkeeping that must not move at bump
+ * time, with the reasons):
+ *   - the CHANGELOG entry — authored prose, written by the release train;
+ *   - release-state.json `registry` dist-tags and `latestPrerelease` — they
+ *     record what the REGISTRY serves, which lags the source version until
+ *     the packages actually publish;
+ *   - the root README npm examples and packages/create/README.md's pinned
+ *     install example — they describe versions available on npm;
+ *   - pnpm-lock.yaml — workspace links are recorded as `workspace:*` with no
+ *     version token, so a bump normally produces no lock diff.
+ *
+ * The existing gates stay the second line of defence: `check-package-graph`
+ * cross-asserts CREATE_VERSION and every package version against
+ * docs/release/release-state.json, and `release:state-machine:check` asserts
+ * the admitted-train model. Advancing ADMITTED_ACTIVE_TARGET here is still a
+ * reviewed change to the state machine (the stamp commit carries it); the
+ * knob just makes the twin sites move together instead of by memory.
+ */
+
 import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';

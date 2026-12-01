@@ -1,3 +1,38 @@
+/**
+ * REL-03 — raw measurement package: verification before approval.
+ *
+ * The alpha15 A/B + JFB raw package exists as one archive
+ * (`alpha15-ab-jfb-evidence.tar.zst`). Reviews must be able to obtain and
+ * independently verify those bytes *before* the GitHub Release exists; this
+ * script is the verifier half of that contract. It takes the archive from a
+ * local path or a URL, then checks, without trusting the summary:
+ *
+ *   1. the archive's sha256 against the digest pinned in the tracked README
+ *      (or an explicit `--sha256`), and its byte size against the README;
+ *   2. every member hash in the archive's own `SHA256SUMS` against the
+ *      extracted bytes (503 entries), and the member count (524);
+ *   3. the tracked A/B reproducers against the raw tables: 86 assertions and
+ *      22 assertions, 0 failed;
+ *   4. the JFB numbers recomputed from the raw per-invocation JSON with the
+ *      archived `aggregate.py` rules (per-benchmark medians, IQRs,
+ *      geometric means, B/A ratios, the CPU geometric means, the threshold
+ *      verdict), compared with `jfb/metrics.json` *and* with the ratios
+ *      printed in the JFB document — a documented number that does not match
+ *      the recomputation is a failure, never a warning.
+ *
+ * A missing archive or a failed fetch is an explicit failure with the fetch
+ * path, never a silent pass. Nothing is written outside the scratch work
+ * directory.
+ *
+ * The archive is untrusted input: the fetch is size-capped (the declared
+ * Content-Length *and* the streamed bytes), and every member is inspected
+ * through the tar listing before extraction. Absolute paths, `..` escapes,
+ * symlinks, hardlinks and device/fifo members are refused, and the member
+ * count, per-member size and expanded total are bounded (see
+ * `EVIDENCE_LIMITS`). Any of those is a failure with the offending member
+ * named — never a warning, never a partial pass.
+ */
+
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';

@@ -1,3 +1,39 @@
+/**
+ * vp pack staging: the npm payload generator.
+ *
+ * `vp pack` (vite-plus 1.0.0 / tsdown unbundle) is the sole code and
+ * declaration generator for the packed npm tarballs. Its contract: the
+ * tarball paths, the raw manifest shape (name/version/type/main/types and
+ * exports with types+import+default over `src/*.js`/`src/*.d.ts`), and the
+ * coordinator post-processing contract
+ * (the internal pack post-processing notes, not published).
+ *
+ * The vp toolchain is staged per pack run in a temp workspace and never
+ * enters the repository tree:
+ *   - the staging root carries one `node_modules` with the pinned vite-plus
+ *     toolchain, `vite` aliased to `@voidzero-dev/vite-plus-core` (a vp pack
+ *     hard requirement — it refuses to run against real vite);
+ *   - each staged package carries a manifest whose `dependencies` mirror the
+ *     published derivation, so tsdown externalizes exactly the specifiers the
+ *     published manifest declares (self-references included — published
+ *     modules keep bare `@openelement/*` self-imports);
+ *   - workspace members are symlinked under `node_modules/@openelement/` so
+ *     declaration emit resolves cross-package types from source.
+ *
+ * The verified pack recipe (G0.5 probe, .zcode/workflow-drafts/g0-half-report.md):
+ *   - the 8 client-runtime modules are explicit entries: no package-internal
+ *     import edge keeps them reachable (they are resolved by file path at
+ *     consumer build time, `runtimeModulePath`), so an entry-less pack drops
+ *     their factory exports;
+ *   - `fixedExtension: false` — under `type: "module"` the payload emits
+ *     `.js`/`.d.ts`, which `runtimeModulePath`'s `.js` fallback resolves
+ *     without any source change;
+ *   - `treeshake: false` + `unbundle: true` — per-module output mirroring the
+ *     source layout, nothing pruned;
+ *   - JSON imports stay external (`deps.neverBundle`) and ship as verbatim
+ *     assets, matching the `import ... with { type: "json" }` contract.
+ */
+
 import { mkdirSync, readFileSync, statSync, symlinkSync } from 'node:fs';
 import { spawnCommand, type CommandResult } from '../repo/node-command.ts';
 import { runWithOutput } from './process.ts';

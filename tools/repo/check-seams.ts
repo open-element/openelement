@@ -1,3 +1,76 @@
+/**
+ * check-seams.ts — the mechanical reader for the seams registry (P8).
+ *
+ * `docs/architecture/seams.md` is the live registry ADR-0163 / design
+ * principle P8 requires: every seam (a boundary where one system writes what
+ * another reads) names one owner, the crossing artifacts, the guard test that
+ * fails at the crossing, and — the KR-5 vaccine clause — what the reader does
+ * when the artifact is missing or unreadable. The registry is hand-maintained,
+ * so without a reader it rots: a renamed or deleted guard test, a row that
+ * loses a cell to an unescaped `|`, or a row that never states its failure
+ * mode all stay invisible to every other gate.
+ *
+ * This check makes the registry fail closed:
+ *
+ *   - The table must exist with the exact five-column header (`Seam`, `Owner`,
+ *     `Direction`, `Crossing artifacts`, `Guard test`) and a markdown
+ *     separator row. Every data row must have exactly five cells when split
+ *     on pipes that are NOT backslash-escaped (`\|` is content, per GitHub
+ *     Flavored Markdown). Empty cells are violations.
+ *   - Every row must name at least one guard-test path that exists on disk.
+ *     Paths are read from backticked spans; absolute-from-repo-root and
+ *     fixture-relative forms are both supported (`tests/fixtures/…` followed
+ *     by `e2e/foo.spec.ts` resolves against the fixture directory named
+ *     earlier in the same cell). A token that is spelled like a test file
+ *     (`*.test.ts`, `*.spec.tsx`, …) but does not resolve is a violation, so
+ *     a renamed/deleted guard cannot stay registered. The row needs at least
+ *     one guard that IS a test/spec file, not just any existing path.
+ *   - Every row must carry the vaccine statement LITERALLY, one English
+ *     clause per row: `Missing/unreadable behavior: …`. The earlier liberal
+ *     match (`missing`/`unreadable`/`fail`/`default`/`nothing` anywhere in the
+ *     row) passed all 43 rows while only 14 stated the behavior explicitly —
+ *     an unrelated "fails closed" elsewhere in the row satisfied it. The
+ *     clause is now the row's own sentence, so the registry cannot answer the
+ *     KR-5 question by accident.
+ *   - Every path the guard cell resolves must be TRACKED by Git
+ *     (`git ls-files`). A guard path that exists only in a working tree —
+ *     a local scratch file, a generated artifact, a path typed from memory —
+ *     is not evidence a clone or CI run can reproduce, so it is a violation.
+ *     The check fails closed when Git itself cannot be read.
+ *   - No guard-cell path spelling may be covered by `.gitignore`
+ *     (`git check-ignore`), whether or not the file exists in this working
+ *     tree. A lane worktree does not carry another tree's untracked files, so
+ *     "it does not exist here" is not a defence: the integrated tree reds
+ *     later. Negative proofs belong in the cell as a reproducible METHOD
+ *     (what to revert, what reds) or as a tracked artifact.
+ *   - The registry must parse to at least one data row and at least one guard
+ *     test overall: a scan that read nothing fails closed instead of
+ *     reporting a vacuous pass.
+ *
+ * R1 ratchet, two layers. The row-level layer needs no history: an unmarked
+ * row must be in `tools/repo/seams-owner-baseline.json`, and a baseline entry
+ * must still name an UNMARKED row (the set may only shrink). The history layer
+ * reads the registry at the merge base and compares OWNER STATE, not names: a
+ * baseline entry is legal only for a row that existed there unmarked (a
+ * missing row is new-row smuggling; an already-marked row is a demotion
+ * laundered into the frozen set), and a row marked there may never lose the
+ * marker. A shallow checkout cannot read the merge base, so the summary says
+ * the history layer was NOT verified. The marker is a SYNTAX claim: it does
+ * not prove the named owner is the only runtime writer — the row's guard test
+ * is the runtime evidence.
+ *
+ * The CLI reports `N rows / M explicit` so a shrinking explicit set is visible
+ * in the gate log instead of hiding behind "0 violations". It also names
+ * whether the merge-base Owner state was verified, so a name-only run cannot
+ * be read as the monotonicity proof.
+ *
+ * CLI:
+ *   node tools/repo/check-seams.ts [--root=<dir>]
+ * Exit 0 = the registry is parseable and every row carries owner, direction,
+ * artifacts, an existing guard test, and the vaccine statement; 1 = at least
+ * one violation (printed with file:line).
+ */
+
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';

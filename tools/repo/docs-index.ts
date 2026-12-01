@@ -1,3 +1,33 @@
+/**
+ * docs-index.ts — the current-view generator and drift guard for the docs tree.
+ *
+ * P6 (design constitution): "the repository must not grow a second source of
+ * truth beside [a standard artifact] … Unavoidable copies ship with a drift
+ * guard." The hand-maintained `docs/TRUTH.md` was such a copy and drifted on the
+ * day it landed; this tool replaces it with the P6 shape the repository already
+ * uses for `interface:snapshot` and the agent-contract derived blocks:
+ *
+ *   - the authority is the record itself: a YAML-ish front-matter block at the
+ *     top of every governing document (`status:` `topic:` `summary:`, and
+ *     `translation_of:` for the zh twin), plus the ADRs' own `- Status:` lines
+ *     (read by check-adr-index.ts) and `docs/history.json` for documents that
+ *     left the tree;
+ *   - the view is generated: the blocks between the `gen:begin` / `gen:end`
+ *     HTML comments in `docs/architecture/README.md` and
+ *     `docs/legacy/README.md`;
+ *   - the drift guard is this file's `--check` mode: it renders the expected
+ *     blocks and byte-compares them, validates every front matter, validates the
+ *     history register against the tree (and against the deletions since its
+ *     baseline commit), and resolves every relative link in `docs/**` outside
+ *     the read-only archive.
+ *
+ * `--write` regenerates the blocks; a hand edit then fails the check. Wiring:
+ * `@openelement/tools-repo#docs-index:check` in `gate:source`, in the CI lint
+ * governance step, and in `.githooks/pre-push`.
+ *
+ * Usage: node tools/repo/docs-index.ts [--root=<dir>] [--write]
+ */
+
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';

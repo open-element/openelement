@@ -1,3 +1,37 @@
+/**
+ * REL-01 — exact-SHA release evidence binder.
+ *
+ * Produces the qualification block of a PR / release checklist from the
+ * authoritative sources instead of a hand-written table:
+ *
+ *   - every AutoFlow CI run returned for the candidate \`head_sha\`, with its
+ *     attempt, conclusion, event/branch and timestamps — a run whose conclusion
+ *     is not \`success\` can be *recorded* but is never selected as qualification;
+ *   - the exact Full qualification job instances, including the SHA guard and
+ *     every matrix leg, and the same-SHA main push jobs for release evidence;
+ *   - the run's artifacts (id, name, bytes, expired) and the listing total;
+ *   - the authoritative CodeQL alert list for the PR merge ref
+ *     (\`refs/pull/<n>/merge\`) or \`refs/heads/main\` — state, severity, rule,
+ *     timestamps per alert, never a check-run summary;
+ *   - npm dist-tags for the six published packages (read-only \`npm view\`);
+ *   - Git tag and GitHub Release existence for the candidate version.
+ *
+ * Fail-closed rules (each one is a refusal in the verdict, and a non-zero exit):
+ *   - a run bound to a different \`head_sha\` than the candidate;
+ *   - no Full qualification, or no successful same-SHA main push in release mode;
+ *   - a missing, duplicated, or unexpected job instance, an incomplete listing,
+ *     or a conclusion that differs from the Full or Base contract;
+ *   - a CodeQL answer for a different ref, or a non-network query failure;
+ *   - a candidate tag pointing at a different SHA;
+ *   - a dimension that could not be queried (network offline, missing fixture)
+ *     is a loud SKIP: the run is then \`incomplete\`, never \`qualified\`.
+ *
+ * Offline / CI-safe use: pass \`--fixtures <file>\` to evaluate a recorded set of
+ * API answers (the same evaluation code — no network), or \`--check <file>\` to
+ * re-evaluate a previously written evidence document. CI uses the default
+ * \`gh\` CLI path; the tests use fixtures.
+ */
+
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import process from 'node:process';
