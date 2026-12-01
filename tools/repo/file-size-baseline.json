@@ -83,10 +83,6 @@
         "lines": 935
       },
       {
-        "path": "packages/router/src/cli/build-ssg.ts",
-        "lines": 930
-      },
-      {
         "path": "packages/create/__tests__/starter-template.test.ts",
         "lines": 929
       },
