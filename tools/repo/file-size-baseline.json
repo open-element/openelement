@@ -172,10 +172,6 @@
         "lines": 750
       },
       {
-        "path": "www/tools/generate-api-reference.ts",
-        "lines": 737
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts",
         "lines": 735
       },
