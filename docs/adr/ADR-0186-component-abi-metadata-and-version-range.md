@@ -172,12 +172,15 @@ component-package productization lane (I1/I2/I3/I6) changed the split it recorde
   document link, client-only shadow adoption, local non-regression, coded refusals, dev resources)
   and Chromium styling before/after claim on the stock path; the independent harness stays at 25/25
   C3 rows.
-- **Accepted, still not delivered by that lane.** Package `.d.ts` consumption in the stock path (I4),
-  and the three-browser stock-path end-to-end proof SSR → claim → update → dispose with independent
-  instances, disconnect/reconnect and claim-failure rollback (I5). I3 added Chromium styling
-  before/after claim on the stock path, not the I5 lifecycle matrix (the 25-row browser matrix
-  remains the independent harness path). Publication/registry/signing/provenance, a package SemVer
-  policy and range/multi-generation support remain not delivered.
+- **Delivered after that lane (Update 2026-12-01, commit `d15fee6b3`).** Package `.d.ts` consumption in
+  the stock path (I4: installed exports publish `types`, consumer `tsc` names the installed
+  declarations, wrong props fail with TS2322 and a missing declaration with TS7016) and the
+  three-browser stock-path end-to-end proof SSR → claim → update → dispose with independent
+  instances, disconnect/reconnect and claim-failure rollback (I5: Chromium 147.0.7727.15 / Firefox
+  148.0.2 / WebKit 26.4, 28/28 verifier rows; packaged sheet + composing-authored sheet applied
+  before/after activation). Evidence: `r19-a18-04-i4-i5-f1.md`, `r19-verify-i45.md`. Publication/
+  registry/signing/provenance, a package SemVer policy and range/multi-generation support remain not
+  delivered.
 - **Rejected or deferred.** Unchanged from the list above.
 
 ## Consequences
@@ -198,10 +201,10 @@ Negative and limits (Update 2026-12-01: the supported in-tree packaging half is 
 ## What this record does not prove
 
 - **The freeze is the build-time package-boundary contract, qualified by fixture evidence only.** The clean C6 record covers the C2 fixture, the C3 matrix, the C4 row and the three claim rows ruling #3 requires; the integration-tip record re-runs all of them at the delivered union tree. The claim-then-update and disconnect/reconnect rows drive the packaged entry's own `ssr`/`claim` phases directly (the harness supplies the compiled parent's call site as a claim-only recipe) and detach/re-insert the claimed DOM; they qualify that entry contract, not a stock-router consumer or the shell's disconnect/revive lifecycle.
-- **No consumer qualification beyond the fixture.** The C6 clean record and the integration-tip full-qualification record ([run 46220262578](https://github.com/open-element/openelement/actions/runs/46220262578) at `c725c9b1a…`) qualify one fixture package (`@acme/leaf-kit`), one fresh consumer app and one engine (Chromium 147.0.7727.15) — C6 at `64f9a859d…`, the delivered union tree at `c725c9b1a…`; no other consumer, package, bundler configuration or framework is exercised. The fixture app owns its host adapter: stock router auto-discovery of package components is not qualified and is not promised here. (Update 2026-12-01: the fixture app no longer owns a host adapter. A18-04 I2 delivered and independently verified the stock-Router consumer path at fixture scope, and I6 retired the adapter to the independent harness's host-contract input; the qualification boundary is otherwise unchanged — one fixture package, one fresh consumer app, build + dev render/update only on the stock path, no other consumer/package/bundler/framework, and I3/I4/I5 remain unproven.)
+- **No consumer qualification beyond the fixture (Update 2026-12-01: the stock-Router consumer path is now qualified by A18-04 I2/I3/I4/I5 on packed tarballs — the independent fixture harness remains one of two paths).** The C6 clean record and the integration-tip full-qualification record ([run 46220262578](https://github.com/open-element/openelement/actions/runs/46220262578) at `c725c9b1a…`) qualify one fixture package (`@acme/leaf-kit`), one fresh consumer app and one engine (Chromium 147.0.7727.15) — C6 at `64f9a859d…`, the delivered union tree at `c725c9b1a…`; no other consumer, package, bundler configuration or framework is exercised. The fixture app owns its host adapter: stock router auto-discovery of package components is not qualified and is not promised here. (Update 2026-12-01: the fixture app no longer owns a host adapter. A18-04 I2 delivered and independently verified the stock-Router consumer path at fixture scope, and I6 retired the adapter to the independent harness's host-contract input; the qualification boundary is otherwise unchanged — one fixture package, one fresh consumer app, build + dev render/update only on the stock path, no other consumer/package/bundler/framework, and I3/I4/I5 remain unproven.)
 - **No registry, publication, signing, provenance or distribution mechanism**, and no package semver/dependency policy. The frozen contract is a build-time package-boundary contract, not an npm-publishing support statement.
 - **No range semantics and no multi-generation support**: v1 accepts exactly one ABI generation and one exact runtime version; a package must be repacked per element release (the accepted cost of D-6).
-- **No HMR/dev guarantee**, no child-edit invalidation, and no cross-engine matrix: only Chromium ran; Firefox/WebKit were not exercised.
+- **No HMR/dev guarantee**, no child-edit invalidation (Update 2026-12-01: child-edit dev invalidation and the #1827 recovery path are delivered for the in-build recipe lane by A18-06 #1818), and no cross-engine matrix for the C2/C3 fixture path: only Chromium ran there; the A18-04 I5 stock-path lifecycle matrix did run on Chromium, Firefox and WebKit.
 - **No component-internal compatibility**: markup, DOM structure, props semantics and reactivity remain governed by the TSX author contract and ADR-0183; style bytes and class-token values are explicitly not frozen (C3-14 compatible control).
 - **No claim for the Alpha16 custom-element half of TSX-21, and no TSX-23/TSX-30 claim**: the C4 row exercises the cross-module component recipe / precompiled ABI half only.
 - **No CE descriptor/package-island reopening**: descriptor rows and the generated-element ABI keep their own contract (ADR-0181).
