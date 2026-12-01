@@ -5,6 +5,9 @@
  * `buildDescriptor` folds the plugin state's resolved options and the Phase 1
  * scan facts into the one entry descriptor; `generateEntry` renders that
  * descriptor into the virtual entry module string.
+ *
+ * This module is the home of the open build plugin's shared entry descriptor
+ * (issue #1473 extraction); `plugin-scanners.ts` stays the scanner hub.
  */
 
 import type { OpenElementPackageManifest, RouteEntry } from './framework.ts';

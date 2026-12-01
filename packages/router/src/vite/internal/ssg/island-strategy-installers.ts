@@ -6,6 +6,9 @@
  * declarative media query matches. Both installers are pure wiring over the
  * injected deps and the scheduler's strategy hooks; the generated client
  * entry imports only the installers its declared buckets require.
+ *
+ * These installers are the strategy half of the single-owner island
+ * scheduling mechanism (#606); `island-scheduler.ts` remains its ONE owner.
  */
 
 import type { IslandSchedulerDeps, MediaQueryListLike } from './island-scheduler-contract.ts';

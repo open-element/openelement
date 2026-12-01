@@ -5,6 +5,9 @@
  * the injected deps (window/document/map/strategies/media queries), the
  * scheduler surface, and the logger/media-query shapes the strategy installers
  * consume. Import-free, so it bundles into any consumer build unchanged.
+ *
+ * This is the contract half of the single-owner island scheduling mechanism
+ * (#606); `island-scheduler.ts` remains its ONE owner.
  */
 
 /** Minimal logger surface shared with the generated client entry. */
