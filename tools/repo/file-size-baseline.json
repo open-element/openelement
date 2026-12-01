@@ -249,7 +249,7 @@
       },
       {
         "path": "docs/adr/ADR-0164-island-style-asset-protocol.md",
-        "lines": 798
+        "lines": 695
       },
       {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/build.ts",
