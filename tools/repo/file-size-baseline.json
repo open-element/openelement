@@ -35,10 +35,6 @@
         "lines": 1857
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/server-emission.ts",
-        "lines": 1842
-      },
-      {
         "path": "packages/router/src/cli/build-client.ts",
         "lines": 1699
       },
