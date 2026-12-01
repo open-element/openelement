@@ -30,7 +30,7 @@ test('/errors discovers every exported runtime error-code family', async () => {
   ]) {
     expect(build.runtime.find(({ value }) => value === code)).toMatchObject({
       family: 'BrowserEntryBoundaryErrorCode',
-      path: 'packages/router/src/internal/error-codes.ts',
+      path: 'packages/router/src/internal/error-codes-build.ts',
     });
   }
 }, 15_000);
