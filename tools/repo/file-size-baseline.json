@@ -27,10 +27,6 @@
         "lines": 2266
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-core/function-frontend.ts",
-        "lines": 1901
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-core/scope-resolution.ts",
         "lines": 1857
       },
