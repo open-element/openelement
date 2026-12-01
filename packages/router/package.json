@@ -74,9 +74,11 @@
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
-    "hono": "4.13.11",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "26.5.0",
-    "tailwindcss": "4.3.3"
+    "hono": "4.13.11",
+    "open-props": "1.7.23",
+    "tailwindcss": "4.3.3",
+    "unocss": "66.10.0"
   }
 }

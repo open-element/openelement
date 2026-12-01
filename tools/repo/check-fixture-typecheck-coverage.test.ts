@@ -108,7 +108,6 @@ describe('live-tree drift guard', () => {
     'router-request-time',
     'router-static-only',
     'router-ui-dogfood',
-    'router-unocss-probe',
     'site-light-probe',
     'starter-smoke',
     'third-party-web-components',

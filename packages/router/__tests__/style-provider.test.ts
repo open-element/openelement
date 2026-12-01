@@ -17,9 +17,12 @@
  *    compiled CSS the real `unocss` package produced — nothing is mocked, so a
  *    renamed interface would fail every one of them.
  *
- * The engine under test is resolved from the probe fixture's own install
- * (`tests/fixtures/router-unocss-probe`), because the adapter loads `unocss`
- * from the APPLICATION's resolution — the same path a packed consumer takes.
+ * The engine under test is resolved from a synthesized application root
+ * (`unocss-test-app.ts`; Alpha18 fixtures-reducibility S4 retired the tracked
+ * probe fixture): the adapter loads `unocss` from the APPLICATION's resolution,
+ * so the root carries the engine/token packages the application would install,
+ * and the packed consumer leg (`tools/release/consumer-packaged-unocss.ts`)
+ * proves that install boundary with registry tarballs outside the repository.
  */
 
 import { execFile } from 'node:child_process';
@@ -28,18 +31,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { promisify } from 'node:util';
-import { expect, test } from 'vitest';
+import { afterAll, expect, test } from 'vitest';
 import { PresetErrorCode } from '../src/internal/error-codes.ts';
 import { createStyleBuildIntegration } from '../src/vite/internal/style-provider.ts';
 import { resolveStylePlan, type ResolvedStyleSelection } from '../src/vite/internal/style-plan.ts';
+import { createUnocssTestApp } from './unocss-test-app.ts';
 
 const runProcess = promisify(execFile);
 
-/** The fixture whose `unocss` install the adapter resolves from. */
-const FIXTURE_ROOT = join(import.meta.dirname!, '../../../tests/fixtures/router-unocss-probe');
+/** The synthesized application root the adapter resolves the engine from. */
+const app = createUnocssTestApp();
+const ROOT = app.root;
+afterAll(() => app.cleanup());
 
-/** The fixture's own declaration (its declared token source). */
-const FIXTURE_DECLARATION = { theme: ['app/styles/tokens.css'] };
+/** The app's own declaration (its declared token source). */
+const APP_DECLARATION = { theme: app.theme };
 
 /** One admitted declaration, as the manifest scan produces it. */
 interface DeclaredRequirement {
@@ -73,17 +79,17 @@ async function errorCodeOf(run: () => unknown): Promise<string | undefined> {
   }
 }
 
-/** The fixture's plan — the application's own `unocss` declaration. */
-function fixturePlan(
-  declaration: { theme?: string[]; config?: string } = FIXTURE_DECLARATION,
+/** The app's plan — the application's own `unocss` declaration. */
+function appPlan(
+  declaration: { theme?: string[]; config?: string } = APP_DECLARATION,
 ): ResolvedStyleSelection {
   const plan = resolveStylePlan({
-    root: FIXTURE_ROOT,
+    root: ROOT,
     tailwind: undefined,
     unocss: declaration,
     declarations: [],
   });
-  if (plan === undefined) throw new Error('the fixture declaration must resolve a plan');
+  if (plan === undefined) throw new Error('the application declaration must resolve a plan');
   return plan;
 }
 
@@ -93,7 +99,7 @@ async function integrationFor(
   unocss: boolean | { theme?: string[]; config?: string } | undefined,
 ): Promise<Awaited<ReturnType<typeof createStyleBuildIntegration>>> {
   return await createStyleBuildIntegration({
-    root: FIXTURE_ROOT,
+    root: ROOT,
     plan,
     unocss,
     componentSheetCandidates: () => [],
@@ -106,25 +112,23 @@ async function integrationFor(
 
 test('declaring both engines is a conflict, never an order-of-keys decision', async () => {
   const code = await errorCodeOf(() =>
-    resolveStylePlan({ root: FIXTURE_ROOT, tailwind: true, unocss: true, declarations: [] }),
+    resolveStylePlan({ root: ROOT, tailwind: true, unocss: true, declarations: [] }),
   );
   expect(code).toBe(PresetErrorCode.STYLE_PROVIDER_CONFLICT);
 });
 
 test('the application declaration selects the engine; absence selects the default', () => {
   expect(
-    resolveStylePlan({ root: FIXTURE_ROOT, tailwind: undefined, unocss: true, declarations: [] })
-      ?.provider,
+    resolveStylePlan({ root: ROOT, tailwind: undefined, unocss: true, declarations: [] })?.provider,
   ).toBe('unocss');
   expect(
-    resolveStylePlan({ root: FIXTURE_ROOT, tailwind: true, unocss: undefined, declarations: [] })
-      ?.provider,
+    resolveStylePlan({ root: ROOT, tailwind: true, unocss: undefined, declarations: [] })?.provider,
   ).toBe('tailwind');
 
   // An admitted requirement with no application declaration: the default
   // engine (Tailwind), enabled — the pre-2B behaviour, unchanged.
   const automatic = resolveStylePlan({
-    root: FIXTURE_ROOT,
+    root: ROOT,
     tailwind: undefined,
     unocss: undefined,
     declarations: requiredDeclaration(),
@@ -135,17 +139,17 @@ test('the application declaration selects the engine; absence selects the defaul
 
 test('an explicit false stays authoritative on either key', () => {
   expect(
-    resolveStylePlan({ root: FIXTURE_ROOT, tailwind: false, unocss: undefined, declarations: [] }),
+    resolveStylePlan({ root: ROOT, tailwind: false, unocss: undefined, declarations: [] }),
   ).toBeUndefined();
   expect(
-    resolveStylePlan({ root: FIXTURE_ROOT, tailwind: undefined, unocss: false, declarations: [] }),
+    resolveStylePlan({ root: ROOT, tailwind: undefined, unocss: false, declarations: [] }),
   ).toBeUndefined();
 });
 
 test('a required dialect the selected engine does not implement fails before any compile', async () => {
   const code = await errorCodeOf(() =>
     resolveStylePlan({
-      root: FIXTURE_ROOT,
+      root: ROOT,
       tailwind: undefined,
       unocss: undefined,
       declarations: requiredDeclaration({ dialect: 'bootstrap5' as never }),
@@ -157,7 +161,7 @@ test('a required dialect the selected engine does not implement fails before any
 // ─── The real UnoCSS adapter ───────────────────────────────────────────────
 
 test('the adapter compiles real UnoCSS output for opaque candidates', async () => {
-  const integration = await integrationFor(fixturePlan(), FIXTURE_DECLARATION);
+  const integration = await integrationFor(appPlan(), APP_DECLARATION);
   expect(integration.provider.id, 'the engine is UnoCSS, not a Tailwind rename').toBe('unocss');
   expect(
     integration.provider.documentDelivery,
@@ -199,7 +203,7 @@ test('the adapter compiles real UnoCSS output for opaque candidates', async () =
 });
 
 test('the document sheet carries the token source and the application’s own reset', async () => {
-  const integration = await integrationFor(fixturePlan(), FIXTURE_DECLARATION);
+  const integration = await integrationFor(appPlan(), APP_DECLARATION);
   const css = await integration.provider.compileDocument!({
     candidates: ['px-6', 'text-muted'],
     sources: new Map(),
@@ -224,11 +228,11 @@ test('automatic mode installs the framework preset with the plan’s reset decis
   // A configuration with no preset set, so the framework installs its own —
   // the automatic-mode shape, where the reset is the framework's decision and
   // a package's requirement must not restyle the host document.
-  const presetsFree = join(FIXTURE_ROOT, `uno.probe-${process.pid}.config.ts`);
+  const presetsFree = join(ROOT, `uno.probe-${process.pid}.config.ts`);
   await writeFile(presetsFree, 'export default {};\n', 'utf8');
   const declaration = { config: presetsFree };
   try {
-    const plan = fixturePlan(declaration);
+    const plan = appPlan(declaration);
     const reduced = await (
       await integrationFor({ ...plan, documentReset: false }, declaration)
     ).provider.compileDocument!({ candidates: ['px-6'], sources: new Map() });
@@ -255,7 +259,7 @@ test('automatic mode installs the framework preset with the plan’s reset decis
 });
 
 test('the adapter extracts candidates from source through the ENGINE’s own extractors', async () => {
-  const integration = await integrationFor(fixturePlan(), FIXTURE_DECLARATION);
+  const integration = await integrationFor(appPlan(), APP_DECLARATION);
   const css = await integration.provider.compileDocument!({
     candidates: [],
     sources: [
@@ -271,7 +275,7 @@ test('the adapter extracts candidates from source through the ENGINE’s own ext
 
 test('a Tailwind `@theme` source is refused with both supported shapes named', async () => {
   const declaration = { theme: ['@openelement/ui/theme.css'] };
-  const integration = await integrationFor(fixturePlan(declaration), declaration);
+  const integration = await integrationFor(appPlan(declaration), declaration);
   const code = await errorCodeOf(() =>
     integration.provider.compileDocument!({ candidates: [], sources: new Map() }),
   );
@@ -282,7 +286,7 @@ test('a Tailwind `@theme` source is refused with both supported shapes named', a
 
 test('a declared theme source that is not there is a coded failure', async () => {
   const declaration = { theme: ['app/styles/does-not-exist.css'] };
-  const integration = await integrationFor(fixturePlan(declaration), declaration);
+  const integration = await integrationFor(appPlan(declaration), declaration);
   const code = await errorCodeOf(() =>
     integration.provider.compileDocument!({ candidates: [], sources: new Map() }),
   );
@@ -291,7 +295,7 @@ test('a declared theme source that is not there is a coded failure', async () =>
 
 test('a declared unocss config path that is not there is a coded failure', async () => {
   const declaration = { config: 'uno.missing.config.ts' };
-  const code = await errorCodeOf(() => integrationFor(fixturePlan(declaration), declaration));
+  const code = await errorCodeOf(() => integrationFor(appPlan(declaration), declaration));
   expect(code).toBe(PresetErrorCode.UNOCSS_CONFIG_UNRESOLVED);
 });
 
@@ -302,7 +306,7 @@ test('a component sheet with nothing admitted compiles to nothing, and is not an
   // file. Only an ENABLED compile WITH admitted candidates that still yields no
   // CSS is the coded defect — the guard right below this one.
   const declaration = { theme: [] };
-  const integration = await integrationFor(fixturePlan(declaration), declaration);
+  const integration = await integrationFor(appPlan(declaration), declaration);
   expect(await integration.provider.compileComponents({ candidates: [], sources: new Map() })).toBe(
     '',
   );
@@ -313,7 +317,7 @@ test('theme sources resolve their own @import chain, including a bare package su
   // browser cannot resolve) and nothing else; this asserts the chain is
   // INLINED rather than left as a specifier, and that the deep import's own
   // variables are the ones the roles read.
-  const integration = await integrationFor(fixturePlan(), FIXTURE_DECLARATION);
+  const integration = await integrationFor(appPlan(), APP_DECLARATION);
   const css = await integration.provider.compileDocument!({
     candidates: [],
     sources: new Map(),
@@ -333,7 +337,7 @@ test('a candidate set that compiles to nothing is an empty sheet, not a failure'
   // own native-CSS hooks are: `not-a-utility-token-at-all` is styled by the
   // application's stylesheet, not by a generated utility. An admitted candidate
   // is not a promise that a rule exists for it.
-  const integration = await integrationFor(fixturePlan(), FIXTURE_DECLARATION);
+  const integration = await integrationFor(appPlan(), APP_DECLARATION);
   const css = await integration.provider.compileComponents({
     candidates: ['not-a-utility-token-at-all', 'my-semantic-hook'],
     sources: new Map(),
@@ -406,7 +410,7 @@ test('the plan’s own conditions, one row at a time', () => {
   // No requirement and no offered source: automatic mode has nothing to run.
   expect(
     plan({
-      root: FIXTURE_ROOT,
+      root: ROOT,
       tailwind: undefined,
       declarations: requiredDeclaration({ required: false, sources: [] }),
     }),
@@ -416,22 +420,22 @@ test('the plan’s own conditions, one row at a time', () => {
   // The off switch on the engine the application did NOT select is not a
   // conflict: it is an explicit "not this one".
   expect(
-    plan({ root: FIXTURE_ROOT, tailwind: false, unocss: true, declarations: [] })?.provider,
+    plan({ root: ROOT, tailwind: false, unocss: true, declarations: [] })?.provider,
     'tailwind: false beside unocss: true selects UnoCSS',
   ).toBe('unocss');
   expect(
-    plan({ root: FIXTURE_ROOT, tailwind: true, unocss: false, declarations: [] })?.provider,
+    plan({ root: ROOT, tailwind: true, unocss: false, declarations: [] })?.provider,
     'and the mirror row selects Tailwind',
   ).toBe('tailwind');
   expect(
-    plan({ root: FIXTURE_ROOT, tailwind: undefined, unocss: false, declarations: [] }),
+    plan({ root: ROOT, tailwind: undefined, unocss: false, declarations: [] }),
     'unocss: false alone is the off switch',
   ).toBeUndefined();
 
   // Ordering: two packages that both require the compile resolve by package
   // name, then tag name — never by the order the scan produced them.
   const twoPackageRows = plan({
-    root: FIXTURE_ROOT,
+    root: ROOT,
     tailwind: undefined,
     declarations: [
       { ...requiredDeclaration()[0]!, packageName: '@zeta/widgets' },
@@ -448,7 +452,7 @@ test('the plan’s own conditions, one row at a time', () => {
   // An application declaration whose source list is EMPTY is still a
   // declaration: it owns the document (and therefore its reset).
   expect(
-    plan({ root: FIXTURE_ROOT, tailwind: { theme: [] }, declarations: [] })?.documentReset,
+    plan({ root: ROOT, tailwind: { theme: [] }, declarations: [] })?.documentReset,
     'an empty declared source list still owns the document',
   ).toBe(true);
 });

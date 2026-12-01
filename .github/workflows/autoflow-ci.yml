@@ -515,11 +515,6 @@ jobs:
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-native-framework gate
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-ui-dogfood gate
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-static-only gate
-          # The second style engine (alpha15 stage 2B): the probe reads its own
-          # build's artifacts through computed styles in all three engines, so
-          # the qualified candidate covers the UnoCSS document and component
-          # sheets the same way it covers the Tailwind ones.
-          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-unocss-probe gate
           # The former router-base-path row retired in the Alpha18 fixtures
           # reducibility S3: that package merged into router-static-only, whose
           # gate above now builds the `/sub/` base-path app and runs
@@ -535,6 +530,16 @@ jobs:
           # the shared static-style predicate is single owner; the full suite
           # passes on all three engines.
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-request-time gate
+          #
+          # The former router-unocss-probe row retired in the Alpha18
+          # fixtures reducibility S4. Its five probe rows are owned by the
+          # packed consumer leg (`@openelement/tools-release#consumer:packaged-unocss`
+          # in the packed gate: install/typecheck/build/dev/engine cells, three
+          # engines) and the router unit suites
+          # (`packages/router/__tests__/style-provider.test.ts`,
+          # `dev-unocss.test.ts`, `unocss-resolution.test.ts`,
+          # `generated-sheets.test.ts`, `style-peer-instrumentation.test.ts`),
+          # which now synthesize their app root instead of reading a fixture.
       - name: Nitro proofs
         if: matrix.leg == 'fixture-gates'
         run: |

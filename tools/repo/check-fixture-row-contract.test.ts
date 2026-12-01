@@ -129,14 +129,17 @@ describe('the live fixture-row contract', () => {
     const report = await checkFixtureRowContract(REPO_ROOT);
     expect(report.violations).toEqual([]);
     // Non-vacuous reads: the three descriptors contribute 12 fixture steps and
-    // the workflows contribute 15 static commands plus the one dynamic re-run
-    // template (12 static in autoflow-ci + 3 in published-consumers). A count
+    // the workflows contribute 14 static commands plus the one dynamic re-run
+    // template (11 static in autoflow-ci + 3 in published-consumers). A count
     // change means the scan missed a surface or a row was changed.
     // Alpha18 fixtures-reducibility S3: router-base-path merged into
     // router-static-only (descriptor 13 -> 12; one autoflow-ci command retired
     // because the merged static-only gate runs the base-path build + proof).
+    // S4: router-unocss-probe retired after its coverage moved to the packed
+    // consumer leg (`consumer:packaged-unocss`) and the router unit suites
+    // (11 static commands in autoflow-ci now).
     expect(report.descriptorRows).toBe(12);
-    expect(report.ciCommands).toBe(16);
+    expect(report.ciCommands).toBe(15);
     expect(report.dynamicTemplates).toBe(1);
     expect(descriptorFixtureRows()).toHaveLength(report.descriptorRows);
   });

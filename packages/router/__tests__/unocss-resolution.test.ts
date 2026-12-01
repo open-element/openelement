@@ -7,8 +7,10 @@
  * touch, a cycle, a configuration the engine rejects, and the dev watcher's
  * two decisions (a change that moves nothing, a deletion that must).
  *
- * Every case writes its own temporary fixture inside the probe fixture's tree
- * (the `unocss` install the adapter resolves from) and removes it afterwards.
+ * Every case writes its own scratch sources inside a synthesized application
+ * root (`unocss-test-app.ts`, the `unocss` install the adapter resolves from;
+ * Alpha18 fixtures-reducibility S4 retired the tracked probe fixture) and the
+ * suite removes both afterwards.
  */
 
 import { mkdir, rm, writeFile } from 'node:fs/promises';
@@ -23,11 +25,13 @@ import {
   declaredUnocssConfig,
 } from '../src/vite/internal/style-provider.ts';
 import { resolveStylePlan, type ResolvedStyleSelection } from '../src/vite/internal/style-plan.ts';
+import { createUnocssTestApp } from './unocss-test-app.ts';
 
-const FIXTURE_ROOT = join(import.meta.dirname!, '../../../tests/fixtures/router-unocss-probe');
+/** The synthesized application root the adapter resolves the engine from. */
+const app = createUnocssTestApp();
 
-/** A scratch directory inside the fixture, unique per test process. */
-const SCRATCH = join(FIXTURE_ROOT, `.probe-${process.pid}`);
+/** A scratch directory inside the app root, unique per test process. */
+const SCRATCH = join(app.root, `.probe-${process.pid}`);
 
 async function errorCodeOf(run: () => unknown): Promise<string | undefined> {
   try {
@@ -49,13 +53,13 @@ async function withTheme(
 }> {
   const declaration = { theme: [...theme] };
   const plan = resolveStylePlan({
-    root: FIXTURE_ROOT,
+    root: app.root,
     tailwind: undefined,
     unocss: declaration,
     declarations: [],
   });
   const integration = await createStyleBuildIntegration({
-    root: FIXTURE_ROOT,
+    root: app.root,
     plan: plan!,
     unocss: declaration,
     componentSheetCandidates: () => [],
@@ -75,6 +79,7 @@ async function withTheme(
 
 test.afterAll(async () => {
   await rm(SCRATCH, { recursive: true, force: true });
+  app.cleanup();
 });
 
 /** One integration over the fixture's engine, with no theme override. */
@@ -83,13 +88,13 @@ async function integrationForFixture(): Promise<
 > {
   const declaration = {};
   const plan = resolveStylePlan({
-    root: FIXTURE_ROOT,
+    root: app.root,
     tailwind: undefined,
     unocss: declaration,
     declarations: [],
   });
   return await createStyleBuildIntegration({
-    root: FIXTURE_ROOT,
+    root: app.root,
     plan: plan!,
     unocss: declaration,
     componentSheetCandidates: () => [],
@@ -454,14 +459,14 @@ test('a configuration the engine rejects is a coded failure, not a crash', async
   await writeFile(config, 'export default { presets: [42] };\n', 'utf8');
   const declaration = { config };
   const plan = resolveStylePlan({
-    root: FIXTURE_ROOT,
+    root: app.root,
     tailwind: undefined,
     unocss: declaration,
     declarations: [],
   });
   const code = await errorCodeOf(() =>
     createStyleBuildIntegration({
-      root: FIXTURE_ROOT,
+      root: app.root,
       plan: plan!,
       unocss: declaration,
       componentSheetCandidates: () => [],
@@ -522,13 +527,13 @@ test('a document sheet that compiles to nothing at all is a coded failure', asyn
   );
   const declaration = { config };
   const plan = resolveStylePlan({
-    root: FIXTURE_ROOT,
+    root: app.root,
     tailwind: undefined,
     unocss: declaration,
     declarations: [],
   });
   const integration = await createStyleBuildIntegration({
-    root: FIXTURE_ROOT,
+    root: app.root,
     plan: plan!,
     unocss: declaration,
     componentSheetCandidates: () => [],
@@ -543,7 +548,7 @@ test('a document sheet that compiles to nothing at all is a coded failure', asyn
 
 test('a false declaration selects nothing and carries no config path', () => {
   const plan = resolveStylePlan({
-    root: FIXTURE_ROOT,
+    root: app.root,
     tailwind: undefined,
     unocss: false,
     declarations: [],

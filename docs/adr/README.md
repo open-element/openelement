@@ -31,7 +31,7 @@ annotation.
 - [ADR-0164-island-style-asset-protocol.md](./ADR-0164-island-style-asset-protocol.md)
 - [ADR-0166-regions-axis-entry-subpaths.md](./ADR-0166-regions-axis-entry-subpaths.md) — AMENDED: `./no-regions` retired in alpha15 (blocks axis: `./no-blocks` / `./base`); the blocks-axis entries retired in Alpha17 under a recorded owner-ratified replacement of retirement condition 2, not literal satisfaction of it (ADR-0184, 2026-11-28)
 - [ADR-0167-declared-tailwind-compilation.md](./ADR-0167-declared-tailwind-compilation.md)
-- [ADR-0168-style-provider-port.md](./ADR-0168-style-provider-port.md)
+- [ADR-0168-style-provider-port.md](./ADR-0168-style-provider-port.md) — AMENDED: the UnoCSS probe fixture retired in Alpha18 fixtures-reducibility S4; the packed acceptance is the `consumer:packaged-unocss` leg plus the router suites' synthesized app root (2026-12-01)
 - [ADR-0169-request-time-rendering-surface.md](./ADR-0169-request-time-rendering-surface.md) — AMENDED: bounded full-await server-function seam (2026-11-09; M14 definition 2026-11-17; 2026-11-18 wording reconciliation — the change is bounded, M14 is not claimed met)
 - [ADR-0170-late-host-island-activation.md](./ADR-0170-late-host-island-activation.md)
 - [ADR-0171-private-artifact-static-boundary.md](./ADR-0171-private-artifact-static-boundary.md) — AMENDED: accepted next architecture; implementation pending (2026-10-31)

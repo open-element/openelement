@@ -336,9 +336,6 @@ importers:
       typescript:
         specifier: 6.0.3
         version: 6.0.3
-      unocss:
-        specifier: ^66.10.0
-        version: 66.10.0(@devframes/hub@1.2.3(crossws@0.4.15(srvx@1.0.5))(devframe@1.2.3(cac@7.0.1)(srvx@1.0.5)))(cac@7.0.1)(crossws@0.4.15(srvx@1.0.5))(rolldown@1.0.3)(srvx@1.0.5)(vite@8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
       vite:
         specifier: 8.1.6
         version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
@@ -355,9 +352,15 @@ importers:
       hono:
         specifier: 4.13.11
         version: 4.13.11
+      open-props:
+        specifier: 1.7.23
+        version: 1.7.23
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
+      unocss:
+        specifier: 66.10.0
+        version: 66.10.0(@devframes/hub@1.2.3(crossws@0.4.15(srvx@1.0.5))(devframe@1.2.3(cac@7.0.1)(srvx@1.0.5)))(cac@7.0.1)(crossws@0.4.15(srvx@1.0.5))(rolldown@1.0.3)(srvx@1.0.5)(vite@8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/ui:
     dependencies:
@@ -494,31 +497,6 @@ importers:
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
-      vite:
-        specifier: 8.1.6
-        version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
-
-  tests/fixtures/router-unocss-probe:
-    dependencies:
-      '@openelement/element':
-        specifier: workspace:*
-        version: link:../../../packages/element
-      '@openelement/router':
-        specifier: workspace:*
-        version: link:../../../packages/router
-      hono:
-        specifier: ^4.12
-        version: 4.13.11
-      open-props:
-        specifier: 1.7.23
-        version: 1.7.23
-      unocss:
-        specifier: 66.10.0
-        version: 66.10.0(@devframes/hub@1.2.3(crossws@0.4.15(srvx@1.0.5))(devframe@1.2.3(cac@7.0.1)(srvx@1.0.5)))(cac@7.0.1)(crossws@0.4.15(srvx@1.0.5))(rolldown@1.0.3)(srvx@1.0.5)(vite@8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
-    devDependencies:
-      '@playwright/test':
-        specifier: 1.59.1
-        version: 1.59.1
       vite:
         specifier: 8.1.6
         version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)

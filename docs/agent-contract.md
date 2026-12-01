@@ -96,7 +96,6 @@ scripts stay the single source of truth, pnpm stays the package manager, and
 | `@openelement/fixture-router-request-time` | `tests/fixtures/router-request-time` |
 | `@openelement/fixture-router-static-only` | `tests/fixtures/router-static-only` |
 | `@openelement/fixture-router-ui-dogfood` | `tests/fixtures/router-ui-dogfood` |
-| `@openelement/fixture-router-unocss-probe` | `tests/fixtures/router-unocss-probe` |
 | `@openelement/fixture-site-light-probe` | `tests/fixtures/site-light-probe` |
 | `@openelement/fixture-third-party-web-components` | `tests/fixtures/third-party-web-components` |
 | `@openelement/fixture-web-component-interop` | `tests/fixtures/web-component-interop` |

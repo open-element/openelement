@@ -2,10 +2,13 @@
  * @openelement/router — the generated-sheet emitter, driven directly
  * (alpha15 stage 2B).
  *
- * The emitter runs inside a real build (the probe fixture's gate covers that
- * end to end). This suite drives the SAME plugin instance through its hooks
- * with a stub plugin context, so the emission contract is pinned without
- * paying for a build: the sheet is emitted under its own content address, the
+ * The emitter runs inside a real build (the packed consumer leg
+ * `tools/release/consumer-packaged-unocss.ts` covers that end to end, from
+ * installed tarballs). This suite drives the SAME plugin instance through its
+ * hooks with a stub plugin context over a synthesized application root
+ * (`unocss-test-app.ts`; Alpha18 fixtures-reducibility S4 retired the tracked
+ * probe fixture), so the emission contract is pinned without paying for a
+ * build: the sheet is emitted under its own content address, the
  * adapter module behind the provider's specifier carries the sheet protocol
  * and never a DOM write, a candidate-less build emits NOTHING and still hands
  * the graph a resolvable module, and `url()` targets a sheet references are
@@ -20,11 +23,15 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import type { Plugin } from 'vite';
-import { expect, test } from 'vitest';
+import { afterAll, expect, test } from 'vitest';
 import { createStyleBuildIntegration } from '../src/vite/internal/style-provider.ts';
 import { resolveStylePlan } from '../src/vite/internal/style-plan.ts';
+import { createUnocssTestApp } from './unocss-test-app.ts';
 
-const FIXTURE_ROOT = join(import.meta.dirname!, '../../../tests/fixtures/router-unocss-probe');
+/** The synthesized app root: its own `uno.config.ts` + token source. */
+const app = createUnocssTestApp();
+const ROOT = app.root;
+afterAll(() => app.cleanup());
 
 /** One emitted asset, as the stub bundler recorded it. */
 interface EmittedAsset {
@@ -62,7 +69,7 @@ function stubContext(assets: EmittedAsset[]) {
   };
 }
 
-/** One integration over the fixture, with the candidate set the caller names. */
+/** One integration over the synthesized app root, with the caller's candidates. */
 async function integrationWith(candidates: readonly string[]) {
   return await integrationWithTheme(['app/styles/tokens.css'], candidates);
 }
@@ -71,13 +78,13 @@ async function integrationWith(candidates: readonly string[]) {
 async function integrationWithTheme(theme: readonly string[], candidates: readonly string[] = []) {
   const declaration = { theme: [...theme] };
   const plan = resolveStylePlan({
-    root: FIXTURE_ROOT,
+    root: ROOT,
     tailwind: undefined,
     unocss: declaration,
     declarations: [],
   });
   const integration = await createStyleBuildIntegration({
-    root: FIXTURE_ROOT,
+    root: ROOT,
     plan: plan!,
     unocss: declaration,
     componentSheetCandidates: () => candidates,
@@ -199,9 +206,9 @@ test('url() targets the sheet references are emitted beside it and resolved to t
   // a file on disk would read it (relative to the entry's directory), which no
   // browser can resolve from the emitted sheet's own location — so the emitter
   // rebases it onto an asset it emits, and resolves that to the asset's URL.
-  const entryBase = join(FIXTURE_ROOT, '.openElement');
+  const entryBase = join(ROOT, '.openElement');
   const referenced = join(entryBase, 'probe-texture.png');
-  const scratchCss = join(FIXTURE_ROOT, `.probe-${process.pid}-urls.css`);
+  const scratchCss = join(ROOT, `.probe-${process.pid}-urls.css`);
   await mkdir(entryBase, { recursive: true });
   await writeFile(referenced, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   await writeFile(

@@ -432,7 +432,7 @@ test('a repo guard script (check-*.ts) is accepted as a guard artifact', () => {
 test('a fixture-relative guard token resolves against the fixture directory named earlier', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | owner | writer → reader | \`artifact\` | ${VACCINE} \`tests/fixtures/router-unocss-probe\`; \`e2e/probe.spec.ts\` |`,
+      `| Sample | owner | writer → reader | \`artifact\` | ${VACCINE} \`tests/fixtures/router-static-only\`; \`e2e/base-path.spec.ts\` |`,
     ]),
     repoRoot,
   );
