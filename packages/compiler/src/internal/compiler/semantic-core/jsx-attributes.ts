@@ -125,7 +125,22 @@ export function buildJsxAttributes(
           channel === 'event' ? 'handler' : host.entryMode,
         );
         if (built === null) continue;
-        if (channel === 'class') dynamicClass = true;
+        if (channel === 'class') {
+          // #1820 verifier G1: the one-class-value rule must hold for a
+          // spread-carried class too, otherwise an earlier literal class is
+          // silently overridden (the explicit-attribute path already refuses
+          // this mix). Refuse instead of leaving a dead authored value.
+          if (literalClass) {
+            host.fail(
+              expansion.node,
+              CODES.form,
+              'the element already carries a literal class: the class attribute has one value, so a ' +
+                'literal class and a spread-carried class are mutually exclusive',
+            );
+            continue;
+          }
+          dynamicClass = true;
+        }
         add({
           kind: 'dynamic',
           name: key,

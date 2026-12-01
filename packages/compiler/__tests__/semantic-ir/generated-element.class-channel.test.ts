@@ -259,6 +259,22 @@ describe('reactive class channel — source-located refusals', () => {
     });
   });
 
+  test('a literal class plus a SPREAD-carried class on one element refuses (G1 consistency)', () => {
+    const source =
+      sidecar('page-class-spread-mixed', CLASS_PROPERTIES) +
+      'function SpreadMixedPage(props: { active: boolean; tone: string }) {\n' +
+      '  const attrs = { class: props.tone };\n' +
+      '  return <p id="spread-mixed" class="card" {...attrs}>x</p>;\n' +
+      '}\n' +
+      'export default SpreadMixedPage;\n';
+    const error = compileError(source, 'page-class-spread-mixed');
+    const diagnostic = error.diagnostics[0]!;
+    // The one-class-value rule holds for every carrier, so an authored literal
+    // is never silently overridden by a spread.
+    expect(diagnostic.code).toBe('OEC9042');
+    expect(diagnostic.message).toContain('mutually exclusive');
+  });
+
   test('a dynamic style channel stays refused with the existing leaf code', () => {
     const source =
       sidecar('page-class-style', CLASS_PROPERTIES) +
