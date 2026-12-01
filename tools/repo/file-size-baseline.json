@@ -168,10 +168,6 @@
         "lines": 737
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts",
-        "lines": 735
-      },
-      {
         "path": "packages/element/src/public-runtime.ts",
         "lines": 733
       },
