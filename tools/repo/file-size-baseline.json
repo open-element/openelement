@@ -19,10 +19,6 @@
     "reason": "The Alpha18 lead's 95-file handwritten CODE inventory at adoption: the code-only census of files at or above the uniform 800-line inspection line in the adoption tree (documentation pages were never in that census; the code-only inventory holds 93 entries after the first split phase). It is the lane baseline the first split phase works from: a split that brings a file to or below its category ceiling deletes its entry in the same commit, so the group may only shrink. `lines` is each file's adoption size at `adoptionCommit` (recorded, not re-measured against the live tree).",
     "files": [
       {
-        "path": "tools/release/evidence-bind.ts",
-        "lines": 1364
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/component-emission.ts",
         "lines": 1278
       },
@@ -33,10 +29,6 @@
       {
         "path": "packages/router/src/vite/plugin-scanners.ts",
         "lines": 1159
-      },
-      {
-        "path": "tools/release/verify-evidence-archive.ts",
-        "lines": 1113
       },
       {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/emission.ts",
@@ -99,20 +91,8 @@
         "lines": 929
       },
       {
-        "path": "tools/repo/docs-index.ts",
-        "lines": 925
-      },
-      {
         "path": "packages/compiler/__tests__/semantic-ir/generated-element.cross-module.browser.test.ts",
         "lines": 922
-      },
-      {
-        "path": "tools/lib/vp-pack.ts",
-        "lines": 908
-      },
-      {
-        "path": "tools/repo/version-bump.ts",
-        "lines": 901
       },
       {
         "path": "packages/compiler/__tests__/semantic-ir/generated-element.context.test.ts",
@@ -129,10 +109,6 @@
       {
         "path": "packages/router/__tests__/server-runtime-action-runtime.test.ts",
         "lines": 876
-      },
-      {
-        "path": "tools/release/publish-npm.test.ts",
-        "lines": 861
       },
       {
         "path": "packages/router/__tests__/error-qualification-matrix.test.ts",
@@ -153,14 +129,6 @@
       {
         "path": "packages/compiler/__tests__/semantic-ir/generated-element.nonprimitive-properties.test.ts",
         "lines": 823
-      },
-      {
-        "path": "tools/release/check-package-artifacts.test.ts",
-        "lines": 822
-      },
-      {
-        "path": "tools/repo/check-seams.ts",
-        "lines": 816
       },
       {
         "path": "packages/router/__tests__/morph-replay-double-fire.test.ts",
@@ -194,14 +162,6 @@
       {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/build.ts",
         "lines": 791
-      },
-      {
-        "path": "tools/release/publish-npm.ts",
-        "lines": 790
-      },
-      {
-        "path": "tools/release/check-package-artifacts.ts",
-        "lines": 788
       },
       {
         "path": "packages/compiler/src/internal/compiler/semantic-core/expression-lowering.ts",
@@ -276,28 +236,12 @@
         "lines": 625
       },
       {
-        "path": "tools/repo/check-vp-selector-flags.ts",
-        "lines": 610
-      },
-      {
-        "path": "tools/release/pack-surface.ts",
-        "lines": 607
-      },
-      {
-        "path": "tools/release/release-preflight.ts",
-        "lines": 607
-      },
-      {
         "path": "packages/router/src/vite/dev-style-components.ts",
         "lines": 605
       },
       {
         "path": "packages/router/src/vite/app-config.ts",
         "lines": 604
-      },
-      {
-        "path": "tools/release/npm-manifest.ts",
-        "lines": 603
       },
       {
         "path": "docs/architecture/shim-inventory.md",

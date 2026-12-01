@@ -45,7 +45,7 @@ import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
 import { fileURLToPath } from 'node:url';
-import { gitTrackedPaths, isTrackedPath } from './check-seams.ts';
+import { gitTrackedPaths, isTrackedPath } from './check-seams-evidence.ts';
 
 export const SHIM_INVENTORY_PATH = 'docs/architecture/shim-inventory.md';
 

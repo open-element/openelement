@@ -9,7 +9,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
-import { cssExportSubpaths } from './check-package-artifacts.ts';
+import { cssExportSubpaths } from './check-package-artifacts-scans.ts';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 
 const repoRoot = resolve(import.meta.dirname!, '../..');

@@ -11,7 +11,8 @@
  */
 
 import { expect, test } from 'vitest';
-import { analyzeVpRun, type SelectorFacts } from './check-vp-selector-flags.ts';
+import { analyzeVpRun } from './check-vp-selector-flags-scan.ts';
+import { type SelectorFacts } from './check-vp-selector-flags-parse.ts';
 import { vpExecutable, vpTaskArgv } from './vp-dispatch.ts';
 
 const facts: SelectorFacts = {

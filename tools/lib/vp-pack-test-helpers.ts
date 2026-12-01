@@ -1,12 +1,10 @@
 /**
- * Shared fixtures for the vp pack suites.
- *
- * Extracted from `vp-pack.test.ts` (1139 lines) by the Alpha18 size pass:
- * `pkg`/`ELEMENT_EXPORTS` build package-graph inputs and `lockFixture` builds a
- * staging lock; the scenario suites import them instead of duplicating them.
+ * Shared fixtures for the vp-pack suites: the package-info factory, the
+ * Element export map and the staging-lock fixture. One named helpers module
+ * keeps the three split test files from importing each other.
  */
+import type { StagingLock } from './vp-pack-manifests.ts';
 import type { PackageInfo } from './package-graph.ts';
-import type { StagingLock } from './vp-pack.ts';
 
 export function pkg(
   name: string,
@@ -28,6 +26,7 @@ export const ELEMENT_EXPORTS: Record<string, string> = {
   '.': './src/index.ts',
   './vite': './src/vite.ts',
 };
+
 export function lockFixture(
   versions: Record<string, string>,
   workspace: readonly string[] = [],

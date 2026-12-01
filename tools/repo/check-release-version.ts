@@ -20,7 +20,8 @@ import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
 import { parseLineVersion } from '../lib/version.ts';
-import { PACKAGE_CONFIGS, readConfigVersion, resolvePackageSubset } from './version-bump.ts';
+import { PACKAGE_CONFIGS } from './version-bump-targets.ts';
+import { readConfigVersion, resolvePackageSubset } from './version-bump-rewrites.ts';
 
 const repoRoot = new URL('../..', import.meta.url).pathname;
 

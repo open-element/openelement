@@ -25,14 +25,18 @@ import {
   AGENT_PROBE_SHEET,
   AGENT_ROUND_CODE,
   AgentRoundError,
-  assertRepairedOutput,
-  breakAppWithRefusedStyleSource,
   DocsUnreachableError,
+} from './packed-agent-round-contract.ts';
+import {
+  assertRepairedOutput,
   qualifyBrokenBuildFailure,
-  readBuildDiagnosticsReport,
   resolveFailureDocsPage,
   runAgentWorkflowRound,
 } from './packed-agent-round.ts';
+import {
+  breakAppWithRefusedStyleSource,
+  readBuildDiagnosticsReport,
+} from './packed-agent-round-probe.ts';
 import { parseDiagnosticReport } from '@openelement/protocol/diagnostics';
 
 const MIGRATION_HINT =

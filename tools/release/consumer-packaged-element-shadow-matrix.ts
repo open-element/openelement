@@ -13,7 +13,7 @@
 
 import { strict as assert } from 'node:assert/strict';
 import { chromium, firefox, webkit } from '@playwright/test';
-import { provePackedBoard } from './consumer-packaged-element-board.ts';
+import { provePackedBoard } from './consumer-packaged-element-board-proof.ts';
 import { assertPackedShadowMismatch } from './consumer-packaged-element-shadow-mismatch.ts';
 
 /** The staged facts the matrix reads (see consumer-packaged-element-shadow-leg.ts). */

@@ -1,10 +1,5 @@
 /**
- * vp pack — staging install and lockfile pins.
- *
- * the staging install environment, the toolchain CLI guard, the finite pack budget and the committed-lockfile pin rules.
- *
- * Split from `vp-pack.test.ts` (1139 lines) by the Alpha18 size pass; the
- * test bodies are verbatim.
+ * Staging install and pack run: dev-dependency install contract, toolchain-CLI assertion, the lockfile exact-version pins, and the runVpPack stdin/budget/run behaviour.
  */
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -13,21 +8,22 @@ import { expect, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
-import { runWithOutput } from './process.ts';
 import {
-  assertStagedDependencyVersions,
-  prepareVpStagingFiles,
   stagedDependencyName,
   rootStagingPackageJsonFor,
   stagingPackageJsonFor,
+} from './vp-pack-manifests.ts';
+import { prepareVpStagingFiles, VpStagedWorkspace } from './vp-pack-tree.ts';
+import {
+  assertStagedDependencyVersions,
   VP_STAGING_INSTALL_ARGS,
   VP_PACK_TIMEOUT_MS,
   assertVpStagingCli,
   runVpPack,
   vpStagingCliPath,
-  VpStagedWorkspace,
 } from './vp-pack.ts';
-import { pkg, ELEMENT_EXPORTS, lockFixture } from './vp-pack-testlib.ts';
+import { runWithOutput } from './process.ts';
+import { ELEMENT_EXPORTS, lockFixture, pkg } from './vp-pack-test-helpers.ts';
 
 // ─── S-C1.4 toolchain recovery: the staging install must state its own env ──
 

@@ -1,11 +1,3 @@
-/**
- * vp pack — entries, manifests and package-tree assembly.
- *
- * the entry list/config recipe, synthesized manifests and staging manifests, the publish dialect and the package-tree assembly.
- *
- * Split from `vp-pack.test.ts` (1139 lines) by the Alpha18 size pass; the
- * test bodies are verbatim.
- */
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,20 +5,21 @@ import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
 import { join } from 'node:path';
 import {
-  assembleVpPackageTree,
-  prepareVpStagingFiles,
-  publishGlobToRegExp,
-  rootStagingPackageJsonFor,
   ROUTER_BIN_ENTRY,
   ROUTER_CLIENT_RUNTIME_ENTRIES,
-  stagingPackageJsonFor,
   synthesizedPackedManifest,
   VITE_ALIAS_SPEC,
   VP_TOOLCHAIN,
   vpPackConfigFile,
   vpPackEntries,
-} from './vp-pack.ts';
-import { pkg, ELEMENT_EXPORTS, lockFixture } from './vp-pack-testlib.ts';
+} from './vp-pack-entries.ts';
+import {
+  publishGlobToRegExp,
+  rootStagingPackageJsonFor,
+  stagingPackageJsonFor,
+} from './vp-pack-manifests.ts';
+import { assembleVpPackageTree, prepareVpStagingFiles } from './vp-pack-tree.ts';
+import { ELEMENT_EXPORTS, lockFixture, pkg } from './vp-pack-test-helpers.ts';
 
 test('Element keeps the internal runtime probe in the pack without a package export', () => {
   const element = pkg('@openelement/element', ELEMENT_EXPORTS);

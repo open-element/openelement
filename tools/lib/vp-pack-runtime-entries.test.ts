@@ -1,10 +1,5 @@
 /**
- * vp pack — client-runtime entry coverage.
- *
- * the ROUTER_CLIENT_RUNTIME_ENTRIES drift guard: every consumer path-resolved runtime module is covered, with its fail-closed negative rows.
- *
- * Split from `vp-pack.test.ts` (1139 lines) by the Alpha18 size pass; the
- * test bodies are verbatim. `ROUTER_PACKAGE_DIR` and the runtime-extraction helpers stay local to the runtime-entry suite.
+ * Router client-runtime entry coverage: extracts the value-consumed modules reachable from consumer path-resolution and pins ROUTER_CLIENT_RUNTIME_ENTRIES against drift (including the fail-closed negative cases).
  */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -13,7 +8,7 @@ import { expect, test } from 'vitest';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { ROUTER_CLIENT_RUNTIME_ENTRIES } from './vp-pack.ts';
+import { ROUTER_CLIENT_RUNTIME_ENTRIES } from './vp-pack-entries.ts';
 
 // ─── ROUTER_CLIENT_RUNTIME_ENTRIES drift guard (single source, no parallel
 // mechanism) ────────────────────────────────────────────────────────────────
