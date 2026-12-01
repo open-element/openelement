@@ -152,10 +152,6 @@
         "lines": 787
       },
       {
-        "path": "packages/element/src/internal/compiled/generated-element/descriptor.ts",
-        "lines": 779
-      },
-      {
         "path": "packages/router/src/vite/internal/providers/unocss.ts",
         "lines": 779
       },
