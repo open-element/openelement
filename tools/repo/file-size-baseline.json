@@ -328,10 +328,6 @@
         "lines": 639
       },
       {
-        "path": "docs/architecture/tsx-author-candidate-contract.md",
-        "lines": 625
-      },
-      {
         "path": "tools/repo/check-vp-selector-flags.ts",
         "lines": 610
       },
