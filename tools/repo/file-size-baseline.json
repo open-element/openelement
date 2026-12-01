@@ -292,10 +292,6 @@
         "lines": 750
       },
       {
-        "path": "docs/architecture/jsx-value-and-children-model.md",
-        "lines": 743
-      },
-      {
         "path": "www/tools/generate-api-reference.ts",
         "lines": 737
       },
