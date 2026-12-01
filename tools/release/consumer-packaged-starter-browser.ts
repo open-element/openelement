@@ -30,28 +30,15 @@ import {
 //
 // The probe is written INSIDE the generated starter and resolves
 // @playwright/test through a devDependency the QUALIFICATION adds to the
-// scaffolded manifest before installing (PW_PROBE_PIN below; the shipped
-// starter template deliberately carries no browser dependency — owner ruling
-// 2026-10-09): node_modules resolution walks up from the probe file, so a
-// probe outside the starter has no declaring package.json and fails to resolve
-// the import (the alpha.7 CI defect). It runs as a plain node child with
-// cwd=starter, matching consumer-packaged-element.ts and the fixture e2e
+// scaffolded manifest before installing (the live PW_PROBE_PIN lives in
+// consumer-packaged-starter.ts, which also anchors it against the root pin; the
+// shipped starter template deliberately carries no browser dependency — owner
+// ruling 2026-10-09): node_modules resolution walks up from the probe file, so
+// a probe outside the starter has no declaring package.json and fails to
+// resolve the import (the alpha.7 CI defect). It runs as a plain node child
+// with cwd=starter, matching consumer-packaged-element.ts and the fixture e2e
 // tasks.
 // Args: <baseUrl> <chromium|firefox|webkit>.
-
-/**
- * The probe's own Playwright pin, added to the scaffolded starter by this gate.
- *
- * Exported so consumer-packaged-starter.test.ts can anchor it against the root
- * manifest's devDependencies['@playwright/test']: CI installs the browser
- * builds for the ROOT pin, so a root upgrade that leaves this copy behind must
- * fail a gate instead of surfacing as a launch failure at the far end of the
- * release train. check-package-graph.ts reads this same declaration out of the
- * file text (probePlaywrightPinFailures), so no comment above it may restate
- * the declaration's assignment pattern — that text anchor takes the FIRST
- * match in the file.
- */
-export const PW_PROBE_PIN = '1.59.1';
 
 const PW_STARTER_PROBE_SCRIPT = `import { chromium, firefox, webkit } from '@playwright/test';
 
