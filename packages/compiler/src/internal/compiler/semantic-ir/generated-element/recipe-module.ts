@@ -129,6 +129,31 @@ export interface CompileGeneratedRecipeModuleOptions {
   readonly ownState?: boolean;
 }
 
+/**
+ * The IN-BUILD recipe-lane admission policy (A18-06).
+ *
+ * TWO hosts compile the same in-build recipe module and must run the SAME
+ * admission: the Vite transform (which emits the bytes) and the client build's
+ * server-rendered style discovery (which walks the same island import closure
+ * only to collect the child's static class candidates). The policy carries the
+ * caller-owned children channel and the child's own per-projection state; if
+ * the discovery compiled with defaults, the shapes the transform admits would
+ * be refused there and their class tokens would silently miss the component
+ * sheet (the BL-10 cross-lane coupling that made a shared child with own state /
+ * destructured props / JSX spread fail the whole build).
+ *
+ * The PRECOMPILED PACKAGE producer does NOT use this constant: the frozen
+ * package ABI v1 (ADR-0186 D-4) has no caller-owned children channel and no
+ * per-projection state, so its producer keeps the options omitted.
+ */
+export const IN_BUILD_RECIPE_MODULE_OPTIONS: Pick<
+  CompileGeneratedRecipeModuleOptions,
+  'crossModuleChildren' | 'ownState'
+> = Object.freeze({
+  crossModuleChildren: true,
+  ownState: true,
+});
+
 /** The compiled recipe module (content-only leaf plus the frozen entries). */
 export interface CompiledGeneratedRecipeModule {
   readonly code: string;

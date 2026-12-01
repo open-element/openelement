@@ -24,7 +24,10 @@ import {
   type ResolvedServerComponentSource,
 } from './semantic-core/server-component.ts';
 import { compileGeneratedElementCrossModuleIfAdmitted } from './semantic-ir/generated-element/compile.ts';
-import { compileGeneratedRecipeModuleIfAdmitted } from './semantic-ir/generated-element/recipe-module.ts';
+import {
+  compileGeneratedRecipeModuleIfAdmitted,
+  IN_BUILD_RECIPE_MODULE_OPTIONS,
+} from './semantic-ir/generated-element/recipe-module.ts';
 import type {
   GeneratedComponentModuleResolver,
   GeneratedElementSite,
@@ -306,13 +309,14 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
                 // resolver or a second admission path.
                 componentModules: options.generatedComponentModule ?? null,
                 // A18-06: the in-build recipe lane carries the caller-owned
-                // children channel (props.children) across the emitted import.
-                crossModuleChildren: true,
-                // A18-06 increment B: and the child's OWN per-projection state
+                // children channel (props.children) across the emitted import
+                // and the child's OWN per-projection state
                 // (signal/computed/local/ref + the event/ref write channels).
-                // The package producer does not pass this, so package ABI v1
-                // bytes and refusals are unchanged.
-                ownState: true,
+                // ONE policy shared with the client build's style discovery
+                // (BL-10): both hosts compile the same module, so they must
+                // admit the same shapes. The package producer does not pass
+                // this, so package ABI v1 bytes and refusals are unchanged.
+                ...IN_BUILD_RECIPE_MODULE_OPTIONS,
               });
         // The generated island lane (M09-1) runs on the host's site fact. The
         // cross-module entry is the same compile plus the host resolver that

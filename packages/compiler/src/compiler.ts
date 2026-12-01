@@ -63,7 +63,14 @@ export {
   type GeneratedComponentImportRef,
   type GeneratedComponentModuleAnalysis,
 } from './internal/compiler/semantic-ir/generated-element/component-modules.ts';
-export { compileGeneratedRecipeModuleIfAdmitted } from './internal/compiler/semantic-ir/generated-element/recipe-module.ts';
+export {
+  compileGeneratedRecipeModuleIfAdmitted,
+  // BL-10 / #1818: the in-build recipe admission policy, ONE source shared by
+  // the Vite transform and a host build's style discovery (both compile the
+  // same recipe module; a private copy in either host would silently drop the
+  // shapes the other admits).
+  IN_BUILD_RECIPE_MODULE_OPTIONS,
+} from './internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 // ADR-0186 (PR3 C2): the consumer-side validator for a package's
 // `componentManifest` (protocol manifest types + the two frozen constants).
 // A host that consumes PRECOMPILED component packages reads the package's

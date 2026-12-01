@@ -71,6 +71,7 @@ import {
   getStyleRequest,
   hasStyleImporter,
   type GeneratedComponentModuleResolver,
+  type GeneratedRecipeModuleAdmission,
   type RegisteredStyleRequest,
   registerStyleEdges,
   stableModuleId,
@@ -82,6 +83,7 @@ import { resolveViteServerComponentSource } from './server-component-host.ts';
 import { islandStyleScopeTag, type IslandStyleDeclaration } from './island-style-declarations.ts';
 import { walkModuleGraph, type ModuleWalkResolver } from './module-graph-walk.ts';
 import { registerArtifactCandidates } from './collect-shadow-candidates.ts';
+import { registerDiscoveredRecipeModuleCandidates } from './style-discovered-recipe-candidates.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../workspace-alias.ts';
 import {
   STYLE_SHEET_LIVE,
@@ -91,6 +93,7 @@ import {
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import { scopeLightRootCss } from './light-css-scope.ts';
 import { islandStyleDeclarations } from './island-style-declarations.ts';
+import { registerDeclaredIslandStyleEdges } from './style-declared-edges.ts';
 import { readComponentDeclaration } from './component-declaration.ts';
 import { dirname as posixDirname, relative as posixRelative } from 'pathe';
 import { owningPackageName, packageNameAt } from './package-identity.ts';
@@ -632,6 +635,12 @@ export function serverRenderedStyleEdgesPlugin(
    * reports it).
    */
   componentModules: () => GeneratedComponentModuleResolver | null = () => null,
+  /**
+   * The client build's authoritative cross-module RECIPE module facts (BL-10 /
+   * #1818): stable id -> recipe admission. Lazy for the same reason as
+   * `componentModules`; `null`/absent keeps the pre-slice behavior.
+   */
+  recipeModules: () => ReadonlyMap<string, GeneratedRecipeModuleAdmission> | null = () => null,
 ): Plugin {
   let admitted = false;
   let edges: Map<string, RegisteredStyleRequest> | undefined;
@@ -690,6 +699,7 @@ export function serverRenderedStyleEdgesPlugin(
         serverComponentTags,
         serverResolver ?? this,
         componentModules,
+        recipeModules,
       );
     },
     // The module-LOADING phase: reaching a sheet's text through Vite's `?inline`
@@ -744,6 +754,11 @@ async function discoverServerRenderedModules(
    * the transform).
    */
   componentModules: () => GeneratedComponentModuleResolver | null = () => null,
+  /**
+   * The build's authoritative cross-module RECIPE role facts (BL-10): a walked
+   * module they name is classified by the RECIPE lane, never the server grammar.
+   */
+  recipeModules: () => ReadonlyMap<string, GeneratedRecipeModuleAdmission> | null = () => null,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
   // is their ONE producer, and this pass is the ONE consumer that turns a
@@ -825,17 +840,17 @@ async function discoverServerRenderedModules(
     // Reading it here is what puts such a component's utilities in the shared
     // component sheet — measured on `router-ui-dogfood`'s TSX-only Tailwind probe,
     // whose shadow tree was unstyled until this branch registered it.
+    // The compiler's stable module id for this module. The registration KEY and
+    // the cross-module resolvers' IMPORTER key must be this same identity: the
+    // transform normalizes with the same anchors, and the recipe graph table is
+    // keyed by `stableModuleId`. The walk's id is absolute, so compiling with it
+    // asked the resolver for a key the graph can never hold (B5r/F1: the
+    // composing island stayed unresolved and its class tokens never reached the
+    // sheet).
+    const compilerModuleId = stableModuleId(file, effectiveRoot, workspaceRoot);
     const declared = generatedSites.get(file) ?? pageLocalGeneratedSite(source);
     const generatedSite = declared;
     if (generatedSite !== undefined) {
-      // The compiler's stable module id for this module. The registration KEY
-      // below and the cross-module resolver's IMPORTER key must be this same
-      // identity: the transform normalizes with the same anchors, and the recipe
-      // graph table is keyed by `stableModuleId`. The walk's id is absolute, so
-      // compiling with it asked the resolver for a key the graph can never hold
-      // (B5r/F1: the composing island stayed unresolved and its class tokens
-      // never reached the sheet).
-      const compilerModuleId = stableModuleId(file, effectiveRoot, workspaceRoot);
       let generated: ReturnType<typeof compileGeneratedElementIfAdmitted> = null;
       try {
         // B5/F5: a generated island that composes an IMPORTED component is
@@ -875,6 +890,21 @@ async function discoverServerRenderedModules(
       // DECLINED (a default export that is not a JSX-returning function, a
       // non-TSX id) still leaves the module to the server function lane and the
       // artifact read below, which register their own facts.
+    }
+    // Cross-module recipe modules (BL-10 / #1818): classify by the recipe-graph
+    // role fact and collect candidates from THAT lane, never the server grammar.
+    const recipeAdmission = recipeModules()?.get(compilerModuleId);
+    if (
+      recipeAdmission !== undefined &&
+      registerDiscoveredRecipeModuleCandidates({
+        source,
+        compilerModuleId,
+        admission: recipeAdmission,
+        componentModules: componentModules(),
+        candidates,
+      })
+    ) {
+      continue;
     }
     // The server function component lane (alpha15): a route module carrying
     // an exported JSX-returning function compiles into `__h`/`__t`/`__ssr`
@@ -924,37 +954,6 @@ async function discoverServerRenderedModules(
     `Server-rendered discovery walked ${walk.files.length} module(s) and declared ${edges.size} ` +
       'stylesheet edge(s) for emission',
   );
-  return edges;
-}
-
-/**
- * Register every generated-island style declaration (GH issue #1800) into the
- * compiler's style-edge registry, and return the registered requests so the
- * emission half serves them through the build's ONE emission state.
- *
- * Resolution is the compiler's ONE key derivation: the specifier is joined
- * against the island module's directory by `styleRequestModuleId`. A LIGHT-root
- * island's tag rides as the scope tag, so the emitted asset is the same native
- * `@scope (<tag>)` projection a light-root component's authored sheet gets; a
- * SHADOW-root island's edge carries NO scope tag (the shadow boundary is the
- * isolation), which is the registry's existing shadow-root edge shape — the
- * authored bytes ship verbatim and are declared inside the DSD template
- * (M09-2e / #1803). The island scan already validated the specifier shape, the
- * lane and the root; this pass adds no second validation and no second style
- * pipeline.
- */
-function registerDeclaredIslandStyleEdges(): Map<string, RegisteredStyleRequest> {
-  const edges = new Map<string, RegisteredStyleRequest>();
-  for (const declaration of islandStyleDeclarations()) {
-    registerStyleEdges(
-      declaration.moduleId,
-      declaration.specifiers,
-      islandStyleScopeTag(declaration),
-    );
-    for (const request of styleRequestsForImporter(declaration.moduleId)) {
-      edges.set(request.moduleId, request);
-    }
-  }
   return edges;
 }
 

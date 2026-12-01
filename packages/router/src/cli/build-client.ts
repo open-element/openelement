@@ -1057,12 +1057,11 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<{
           ctx.phase1.staticComponents,
           ctx.phase1.ssrAdmissionPlan?.renderableTags,
         ),
-        // B5/F5: the server-rendered style discovery compiles the same generated
-        // islands this build transforms. Give it the SAME authoritative recipe
-        // facts (the scan plugin above ran its `buildStart` first), so a composing
-        // island's class tokens reach the component sheet instead of being
-        // skipped by the single-module entry.
+        // B5/F5 + BL-10: the style discovery walks the same generated islands
+        // and shared children this build transforms, so give it the SAME
+        // authoritative resolver AND recipe role set (its `buildStart` ran first).
         () => recipeModuleGraph.current?.resolve ?? null,
+        () => recipeModuleGraph.current?.modules ?? null,
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never
