@@ -176,10 +176,6 @@
         "lines": 735
       },
       {
-        "path": "packages/element/src/public-runtime.ts",
-        "lines": 733
-      },
-      {
         "path": "packages/router/src/vite/internal/ssg/entry-orchestrator.ts",
         "lines": 703
       },
