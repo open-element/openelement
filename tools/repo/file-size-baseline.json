@@ -168,10 +168,6 @@
         "lines": 766
       },
       {
-        "path": "packages/router/src/vite/internal/ssg/island-scheduler.ts",
-        "lines": 757
-      },
-      {
         "path": "www/tools/generate-api-reference.ts",
         "lines": 737
       },
