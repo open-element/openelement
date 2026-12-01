@@ -43,10 +43,6 @@
         "lines": 1598
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-core/lower-program.ts",
-        "lines": 1451
-      },
-      {
         "path": "packages/router/src/vite/internal/browser-entry-graph-artifact.ts",
         "lines": 1424
       },
