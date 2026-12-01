@@ -1,0 +1,13 @@
+{
+  "name": "@openelement/fixture-abi-matrix",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A18-05 exact-version ABI compatibility matrix: materializes two generations of compiled component package and element runtime, then proves the four package×runtime cells (matching cells green, cross-version cells fail closed with the coded diagnostic).",
+  "//": "Harness-only fixture tree, excluded from the pnpm workspace (pnpm-workspace.yaml): every artifact is installed into a temporary app outside the repository, so there is no dependency universe to link; the standing task is `typecheck`, read by the fixture-typecheck inventory.",
+  "scripts": {
+    "qualify": "node run-matrix.ts",
+    "fetch": "node fetch-artifacts.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}
