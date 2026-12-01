@@ -352,6 +352,10 @@ function expressionLoweringArtifacts(corpusCase: CorpusCase): CaseArtifacts {
  * like the producer suite's fixtures.
  */
 function componentPackageArtifacts(): CaseArtifacts {
+  // `mkdtempSync` creates the leaf directory only, so the git-ignored `.tmp/`
+  // root must exist before the first staged package; the producer suite's
+  // testlib creates it too, and relying on that made this gate order-dependent.
+  mkdirSync(join(REPO_ROOT, '.tmp'), { recursive: true });
   const root = mkdtempSync(join(REPO_ROOT, '.tmp', 'byte-identity-package-'));
   const outDir = join(root, 'dist-package');
   try {
