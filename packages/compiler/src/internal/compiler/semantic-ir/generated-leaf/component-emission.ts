@@ -37,7 +37,6 @@ import {
   emissionNodes,
 } from './structure.ts';
 import {
-  type SetupLocal,
   componentUsesContextIntrinsic,
   type AdmittedLifecycleHook,
   GENERATED_ROOT_INSTANCE_NAME,
@@ -46,7 +45,6 @@ import {
   ROOT_SETUP_REQUIRE,
   emitContextScopeDeclaration,
   emitContextProviders,
-  emitSetupBinding,
   GENERATED_ROOT_CONNECT_ENV_RECORD,
   TEARDOWN_SIGNAL_VAR,
   HOST_ELEMENT_PROPERTY,
@@ -75,6 +73,8 @@ import {
   appendSinkToArray,
 } from './mount-emission.ts';
 import { emitClaimFunction } from './claim-emission.ts';
+import { collectComponentLocals } from './resource-locals.ts';
+import { emitSetupBinding } from './setup-emission.ts';
 import { emitSsrFunction } from './server-emission.ts';
 
 interface EmittedComponent {
@@ -163,6 +163,15 @@ export function emitComponent(
   claimStyleLinkPrefix: boolean,
   lightRoot: boolean,
   crossModuleChildren: boolean,
+  /**
+   * A18-06 increment B: this module is a CROSS-MODULE recipe child, so every
+   * component's own `signal`/`computed` resources are created per projection
+   * inside its own mount/claim/SSR phase (no shell instance, no setup record).
+   * False for every island/leaf module: their binding resources are created by
+   * the retained root factory or supplied through `host.bindings`, exactly as
+   * before.
+   */
+  projectionOwnState = false,
 ): EmittedComponent {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
@@ -230,6 +239,7 @@ export function emitComponent(
     retainsChildren: retention?.retainingBodies.has(component.name) === true,
     claimTimeRecipeDepth: 0,
     crossModuleChildren,
+    projectionOwnState,
   };
   if (claimable && !assertTextBoundaryContext(state, component.roots)) {
     return {
@@ -255,71 +265,10 @@ export function emitComponent(
       column: 1,
     });
   }
-  // Resources: signal/computed names are host bindings; local snapshots are
-  // evaluated inside the mount (setup mode), preserving M03 semantics. For the
-  // root they move into the `__oe_rootInstance` factory (T3 / 16b-LC-1).
-  const localLines: SetupLocal[] = [];
-  for (const resource of component.resources) {
-    if (!IDENTIFIER_PATTERN.test(resource.name) || resource.name.startsWith(INTERNAL_PREFIX)) {
-      diag(
-        state,
-        'OEIR_LEAF_INVALID_BINDING',
-        `resource '${resource.name}' is not usable`,
-        resource.span,
-      );
-      continue;
-    }
-    if (resource.kind === 'ref') {
-      // `16b-REF`: a handle is a compiler-owned value, not a lowered snapshot;
-      // only its OPTIONAL notification record needs read classification. A
-      // DECLARED notification that cannot be resolved fails closed through
-      // `recordFor`'s own diagnostic — it never silently degrades to the
-      // handle-only form, which would drop the author's callback.
-      if (resource.expression === null) {
-        localLines.push({ name: resource.name, kind: 'ref', record: null, span: resource.span });
-        continue;
-      }
-      const record = recordFor(state, resource.expression, records);
-      if (record === null || !declareReads(state, record)) continue;
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'ref', record, span: resource.span });
-      continue;
-    }
-    if (resource.kind === 'host') {
-      // `16b-REF` / `useHost`: the owning element is a host-record field the
-      // retained factory reads — no lowered expression and no read
-      // classification, and deliberately NOT a host binding (a binding lookup
-      // would demand the name from the module's `bindings` channel, which is a
-      // different thing entirely).
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'host', record: null, span: resource.span });
-      continue;
-    }
-    if (resource.kind === 'context') {
-      // `16b-CTX`: the consumer signal is built by the retained factory, so a
-      // reconnect writes into the SAME object. Only the TOKEN expression needs
-      // read classification here.
-      if (resource.expression === null) continue;
-      const record = recordFor(state, resource.expression, records);
-      if (record === null || !declareReads(state, record)) continue;
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'context', record, span: resource.span });
-      continue;
-    }
-    if (resource.kind === 'local') {
-      // A reusable JSX value has no lowered initializer: its recipe is emitted
-      // by `emitRecipes` only when at least one insertion site references it.
-      if (resource.recipeId !== null || resource.expression === null) continue;
-      const record = recordFor(state, resource.expression, records);
-      if (record === null) continue;
-      if (!declareReads(state, record)) continue;
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'local', record, span: resource.span });
-      continue;
-    }
-    state.hostBindings.add(resource.name);
-    state.requiredBindings.add(resource.name);
-  }
+  // A18-06 increment B: the resource classification is ONE shared pass, so the
+  // mount and claim bodies can never disagree about which resource is a local
+  // capture and which is a host-binding demand.
+  const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
   if (state.diagnostics.length > 0) {
     return {
       lines: [],
@@ -1152,6 +1101,7 @@ export function emitComponent(
           retention,
           claimStyleLinkPrefix,
           crossModuleChildren,
+          projectionOwnState,
         )
       : null;
   if (claim !== null && claim.diagnostics.length > 0) {
@@ -1201,6 +1151,7 @@ export function emitComponent(
           lightRoot,
           rootInstance ?? null,
           crossModuleChildren,
+          projectionOwnState,
         );
   if (ssr !== null && ssr.diagnostics.length > 0) {
     return {

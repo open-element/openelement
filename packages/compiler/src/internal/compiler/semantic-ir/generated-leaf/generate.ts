@@ -190,6 +190,15 @@ export function generateLeafModule(
      * pre-existing bytes stay identical.
      */
     readonly crossModuleChildren?: boolean;
+    /**
+     * A18-06 increment B: this module is a CROSS-MODULE recipe child. Every
+     * component's own `signal`/`computed`/`local`/`ref` resources become
+     * PER-PROJECTION values created by its own mount/claim body and by the SSR
+     * producer, instead of being demanded from a host `bindings` record. No
+     * setup member is added to the frozen entry: the projection scope the parent
+     * hands the phase calls owns the subscriptions.
+     */
+    readonly projectionOwnState?: boolean;
   } = {},
 ): GeneratedLeafModule {
   const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
@@ -297,6 +306,7 @@ export function generateLeafModule(
       // other component's bytes untouched.
       options.lightRoot === true && component.name === options.rootInstance,
       options.crossModuleChildren === true,
+      options.projectionOwnState === true,
     );
     diagnostics.push(...emitted.diagnostics);
     if (emitted.diagnostics.length > 0) continue;

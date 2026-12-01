@@ -60,6 +60,7 @@ import {
 } from './emission.ts';
 import { emitComponentRefProps } from './component-ref-props.ts';
 import { emitSsrDynamicAttribute } from './ssr-attribute-emission.ts';
+import { emitSetupBinding } from './setup-emission.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
   componentNeedsSsrContextScope,
@@ -67,7 +68,6 @@ import {
   componentUsesContextIntrinsic,
   emitSsrContextScope,
   emitContextProviders,
-  emitSetupBinding,
   SSR_CONTEXT_PARAM,
 } from './instance-emission.ts';
 
@@ -1754,6 +1754,14 @@ export function emitSsrFunction(
    * root's fail-closed `null` renderer and its pre-existing bytes.
    */
   crossModuleChildren: boolean,
+  /**
+   * A18-06 increment B: this module is a CROSS-MODULE recipe child, so its own
+   * `signal`/`computed` resources are created per render INSIDE the producer —
+   * the same ADR-0183 D-4 per-render rule the island root uses, because the
+   * child's caller supplies no bindings record the resource could live in. False
+   * for island/leaf modules and keeps their pre-existing bytes.
+   */
+  ownStateProducer = false,
 ): SsrEmission | null {
   // The gate runs FIRST, on its own emit state: a dynamic slot name must be
   // refused before any byte is emitted, and both producer shapes below share the
@@ -1798,7 +1806,7 @@ export function emitSsrFunction(
     records,
     componentByName,
     slots,
-    rootComponent !== null && component.name === rootComponent,
+    (rootComponent !== null && component.name === rootComponent) || ownStateProducer,
     crossModuleChildren,
   );
 }

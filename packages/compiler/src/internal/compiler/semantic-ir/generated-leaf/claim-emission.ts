@@ -51,6 +51,8 @@ import {
   externalComponentOf,
   registerExternalComponentUse,
 } from './emission.ts';
+import { collectComponentLocals } from './resource-locals.ts';
+import { emitSetupBinding } from './setup-emission.ts';
 import { emitComponentRefProps } from './component-ref-props.ts';
 import { crossModuleChildrenRecipeIds } from './children-channel.ts';
 import { emitClaimAttributeWrite, type InputValueClaim } from './claim-attribute-write.ts';
@@ -91,12 +93,10 @@ import {
   childContextField,
   childErrorReportField,
   retainedTransactionField,
-  type SetupLocal,
   emitSetupAlias,
   ROOT_SETUP_HOST_PROPERTY,
   componentUsesContextIntrinsic,
   LEAF_SETUP_HOST_PROPERTY,
-  emitSetupBinding,
   emitJoinTransaction,
   emitLifecycleReplay,
   emitLifecycleEnvReplay,
@@ -1969,6 +1969,14 @@ export function emitClaimFunction(
   retention: RetentionPlan | null,
   claimStyleLinkPrefix: boolean,
   crossModuleChildren: boolean,
+  /**
+   * A18-06 increment B: a cross-module recipe child's own reactive resources
+   * are created PER PROJECTION inside this claim body (the child has no retained
+   * setup record and the frozen entry has no setup member). The claim therefore
+   * re-creates them from the same deterministic initializers the SSR producer
+   * evaluated, so the adopted bytes and the claimed state describe one value.
+   */
+  projectionOwnState = false,
 ): ClaimEmission | null {
   const ctx: ClaimContext = claimContextFor(component, componentByName);
   if (!componentClaimable(component, ctx)) return null;
@@ -2022,6 +2030,7 @@ export function emitClaimFunction(
     retainsChildren: retention?.retainingBodies.has(component.name) === true,
     claimTimeRecipeDepth: 0,
     crossModuleChildren,
+    projectionOwnState,
   };
   if (!assertTextBoundaryContext(state, component.roots)) {
     return {
@@ -2031,58 +2040,8 @@ export function emitClaimFunction(
       placements: [],
     };
   }
-  const localLines: SetupLocal[] = [];
-  for (const resource of component.resources) {
-    if (!IDENTIFIER_PATTERN.test(resource.name) || resource.name.startsWith(INTERNAL_PREFIX)) {
-      continue;
-    }
-    if (resource.kind === 'ref') {
-      // `16b-REF`: a handle is a compiler-owned value, not a lowered snapshot;
-      // only its OPTIONAL notification record needs read classification. A
-      // DECLARED notification that cannot be resolved fails closed through
-      // `recordFor`'s own diagnostic — it never silently degrades to the
-      // handle-only form, which would drop the author's callback.
-      if (resource.expression === null) {
-        localLines.push({ name: resource.name, kind: 'ref', record: null, span: resource.span });
-        continue;
-      }
-      const record = recordFor(state, resource.expression, records);
-      if (record === null || !declareReads(state, record)) continue;
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'ref', record, span: resource.span });
-      continue;
-    }
-    if (resource.kind === 'host') {
-      // `16b-REF` / `useHost`: no lowered expression and no read classification
-      // — the value is a compiler-owned host-record field, exactly like a ref
-      // handle is a compiler-owned object.
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'host', record: null, span: resource.span });
-      continue;
-    }
-    if (resource.kind === 'context') {
-      // `16b-CTX`: a consumer is a retained setup value (the signal identity is
-      // the contract, so a reconnect writes into the same object). Only its
-      // TOKEN record needs read classification; a declared token that cannot be
-      // resolved fails closed through `recordFor`'s own diagnostic.
-      if (resource.expression === null) continue;
-      const record = recordFor(state, resource.expression, records);
-      if (record === null || !declareReads(state, record)) continue;
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'context', record, span: resource.span });
-      continue;
-    }
-    if (resource.kind === 'local') {
-      if (resource.recipeId !== null || resource.expression === null) continue;
-      const record = recordFor(state, resource.expression, records);
-      if (record === null || !declareReads(state, record)) continue;
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'local', record, span: resource.span });
-      continue;
-    }
-    state.hostBindings.add(resource.name);
-    state.requiredBindings.add(resource.name);
-  }
+  // A18-06 increment B: the SAME shared classification pass the mount body uses.
+  const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
   const leafSetup = state.leafBody && localLines.length > 0;
   // 16b-LC retained-child: the ROOT retaining body opens exactly one instance pass before
   // any claim work, so a failed claim is evicted by the shell's abort. Only the

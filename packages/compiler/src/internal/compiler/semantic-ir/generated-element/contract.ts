@@ -327,6 +327,16 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
    */
   RECIPE_COMPONENT_UNSUPPORTED: 'OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED',
   /**
+   * A18-06 increment B: a cross-module recipe child may own per-projection
+   * reactive state (`signal`/`computed`) and setup snapshots (`local`), but the
+   * server renderer and the claim both evaluate the same initializer, so an
+   * initializer whose value the server cannot reproduce (a wall-clock or RNG
+   * read) would make the claimed state disagree with the rendered bytes. The
+   * lane refuses it at the child's authored export instead of shipping a child
+   * whose SSR value and claimed value are different values with no diagnostic.
+   */
+  RECIPE_COMPONENT_NONDETERMINISTIC: 'OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_NONDETERMINISTIC',
+  /**
    * ADR-0185 D-2: the named export the host admitted is not a function component
    * of the module (an `export function` whose body returns JSX), so no frozen
    * entry can name it.

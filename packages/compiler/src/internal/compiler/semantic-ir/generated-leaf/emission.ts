@@ -243,6 +243,18 @@ export interface EmitState {
    * inline per render instead of being read from `host.bindings`.
    */
   elementRootBinding?: boolean;
+  /**
+   * A18-06 / #1818 increment B: this body belongs to a CROSS-MODULE recipe
+   * child (a frozen-entry mount/claim/SSR phase), so its own
+   * `signal`/`computed`/`local`/`ref` resources are created ONCE PER
+   * PROJECTION inside this body instead of being demanded from a retained
+   * `createInstance`/`bindings` record (the child has no shell instance and its
+   * recipe entry has no setup member — the frozen four-member ABI is unchanged).
+   * Reads of one are closure captures over the emitted local, never host-binding
+   * demands, which is what lets the child's tracked slots subscribe to its own
+   * state on the projection scope the parent handed it.
+   */
+  projectionOwnState?: boolean;
   readonly lines: string[];
   /**
    * Physical generated lines emitted so far in this chunk. `lines` holds one
@@ -818,14 +830,23 @@ export function dependencyNames(
     //
     // ADR-0183 D-4, SSR only: the element-root producer CREATES the root's own
     // `signal`/`computed` resources (`elementRootBinding`, set by
-    // `emitDynamicSsrFunction` and by nothing else). A dependency on one is a
-    // closure capture over that local, never a host-binding demand — demanding
-    // it would emit `const x = __oe_requireBinding("x")` next to the local
-    // `const x = signal(...)` and produce an invalid module. Mount/claim never
-    // set this flag: they alias the retained `createInstance` record and
-    // legitimately demand the same name through the bindings record.
+    // `emitDynamicSsrFunction`). A dependency on one is a closure capture over
+    // that local, never a host-binding demand — demanding it would emit
+    // `const x = __oe_requireBinding("x")` next to the local
+    // `const x = signal(...)` and produce an invalid module. The retained mount
+    // and claim bodies never set this flag: they alias the retained
+    // `createInstance` record and legitimately demand the same name through the
+    // bindings record.
+    //
+    // A18-06 increment B extends the SAME rule to a cross-module recipe child:
+    // its own resources are created inside its own mount/claim/SSR phase
+    // (`projectionOwnState`), so a tracked slot's read is a closure capture
+    // over the emitted local and subscribes to it through the projection scope
+    // the parent owns. The child therefore owns its subscriptions without a
+    // setup record any consumer could retain.
     const elementRootLocal =
-      state.elementRootBinding === true && state.localResources.has(read.name);
+      (state.elementRootBinding === true || state.projectionOwnState === true) &&
+      state.localResources.has(read.name);
     const local =
       elementRootLocal ||
       state.component.resources.some(

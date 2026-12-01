@@ -308,6 +308,11 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
                 // A18-06: the in-build recipe lane carries the caller-owned
                 // children channel (props.children) across the emitted import.
                 crossModuleChildren: true,
+                // A18-06 increment B: and the child's OWN per-projection state
+                // (signal/computed/local/ref + the event/ref write channels).
+                // The package producer does not pass this, so package ABI v1
+                // bytes and refusals are unchanged.
+                ownState: true,
               });
         // The generated island lane (M09-1) runs on the host's site fact. The
         // cross-module entry is the same compile plus the host resolver that

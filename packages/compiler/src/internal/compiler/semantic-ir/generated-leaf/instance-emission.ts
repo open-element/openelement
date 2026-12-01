@@ -710,8 +710,16 @@ export interface SetupLocal {
    * `local` is a snapshot evaluated once in the retained setup factory; `ref`
    * is a `16b-REF` NODE HANDLE the factory builds (one object for the whole
    * element lifetime) and the emitted `ref` channel drives.
+   *
+   * `signal`/`computed` are the A18-06 increment-B per-projection form: a
+   * cross-module recipe child has no retained setup record, so its own reactive
+   * resources are created ONCE PER PROJECTION at the head of its mount/claim
+   * body and their subscriptions are registered on the projection scope the
+   * parent hands the child. They are emitted only by that projection body path
+   * (`projectionOwnState`); the retained root/leaf factories keep creating
+   * their binding resources through the record, never through this case.
    */
-  readonly kind: 'local' | 'ref' | 'context' | 'host';
+  readonly kind: 'local' | 'ref' | 'context' | 'host' | 'signal' | 'computed';
   /**
    * The record the factory evaluates for a `local`. For a `ref` this is the
    * OPTIONAL attach/detach notification callback (the same record the plain
@@ -738,62 +746,6 @@ export interface SetupLocal {
  * `current` still names the node), then this handle is called with `null`,
  * which clears `current` and forwards `null` to the notification.
  */
-export function emitSetupBinding(state: EmitState, local: SetupLocal): void {
-  if (local.kind === 'local') {
-    if (local.record === null) return;
-    pushParts(state, [`const ${local.name} = (`, { record: local.record }, ');'], local.span);
-    return;
-  }
-  if (local.kind === 'host') {
-    // `16b-REF` / `useHost`: the owning element is ALREADY on the retained
-    // setup factory's host record (the shell attaches it for the lifecycle env
-    // form), so the lowering is one field read — no channel, no allocation and
-    // no cleanup. The value never changes for an instance, which is why no
-    // reactivity or lifetime work is needed here.
-    push(state, `const ${local.name} = ${state.hostVar}.${HOST_ELEMENT_PROPERTY};`, local.span);
-    return;
-  }
-  if (local.kind === 'context') {
-    // `16b-CTX`: ONE persistent consumer-local signal per declaration. The
-    // token record is the authored expression; the shell's context channel
-    // builds the signal and starts the bridge on connect. This is the reactive
-    // counterpart of the `ref` handle: a tracked slot reading `.value` is a
-    // real dependency, which is why no read-position gate exists for it.
-    if (local.record === null) return;
-    pushParts(
-      state,
-      [
-        `const ${local.name} = ${GENERATED_CONTEXT_SCOPE_RECORD}.use((`,
-        { record: local.record },
-        '));',
-      ],
-      local.span,
-    );
-    return;
-  }
-  const handle = local.name;
-  // The `current` seed and the two writes live in the closure; the notification
-  // (if any) is the ONE authored record, passed in verbatim.
-  const tail = ` fn.current = null; return fn; })();`;
-  if (local.record === null) {
-    pushParts(
-      state,
-      [`const ${handle} = (() => { const fn = (element) => { fn.current = element; };${tail}`],
-      local.span,
-    );
-    return;
-  }
-  pushParts(
-    state,
-    [
-      `const ${handle} = (() => { const notify = (`,
-      { record: local.record },
-      `); const fn = (element) => { fn.current = element; return notify(element); };${tail}`,
-    ],
-    local.span,
-  );
-}
-
 /**
  * `16b-CTX` — emit this component's provider registrations into a retained setup
  * factory.
