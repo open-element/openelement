@@ -6,7 +6,7 @@ summary: The M01 six-layer contract, IR, server/client backends, narrow ABI, bui
 
 # Compiler IR and ABI boundary (M01)
 
-Date: 2026-11-03. Milestone: **Alpha16a M01**. Status: **DESIGN — not implemented.**
+Date: 2026-11-03. Milestone: **Alpha16a M01**. Status: **DESIGN record — the boundary it specifies is implemented** (see §2 and ADR-0184/0186/0187).
 Base: `11b58f13e73bc7ae539e5de554646b0fc1e4a0a4`.
 Revision 2026-11-05: §15 item 7 now records the owner's per-read props decision;
 TSX-28 verifies and records the counts/cost. This is a documentation sync, not
@@ -42,25 +42,16 @@ exact IR node shapes — because packed-consumer evidence must constrain them.
 
 ## 2. Implementation at the time of the design
 
-Alpha17 retired the serialized Part Program, the executor, and the validator.
-The compiler still uses typed lowering records for server JSX. Generated
-components import runtime helpers and carry their own mount and claim functions.
+The 2026-11-03 baseline: a class-shaped frontend, a `__partProgram` JSON with
+metadata and handler forwarding, browser executors interpreting it, claim
+walking existing DOM with bounded recovery, ownership in `LifetimeScope`, no
+runtime JSX value, and sync string composition for server function components.
+"IR" and "wire" were the same object; M01's job was to make that false.
 
-The table records the 2026-11-03 baseline.
-
-| Fact | Evidence |
-| --- | --- |
-| The compiler's only frontend is class-shaped (`@element`, `render()`) | `semantic-core/analyze-module.ts:844` (`analyzeCompiledModule`), `compile.ts:134-152` |
-| The compiler emits `__partProgram` JSON + metadata + handler forwarding | `semantic-core/emit-module.ts:295,354-356,528` |
-| The compiler has **no standalone IR type**; the program tree *is* its output shape | `protocol/part-program.ts:22-47`, `emit-program.ts` |
-| The browser interprets that program with fixed executors | `runtime/fresh-dom.ts:40-70`, `runtime/parts.ts`, `runtime/blocks.ts` |
-| Claim walks existing DOM with bounded recovery | `runtime/hydrate.ts:76-93,226-248,867` |
-| Ownership is `LifetimeScope` | `compiled/lifetime-scope.ts:4-109` |
-| No runtime JSX value exists | `jsx-runtime.ts:20-53` |
-| Server function components are string composition, sync only | `server-component.ts:1-33,135,173-175` |
-
-Consequence: today's "IR" and today's "wire" are the same object. M01's whole job is
-to make that false.
+Alpha17 has since retired the serialized Part Program, the executor and the
+validator; the compiler now uses typed lowering records for server JSX, and
+generated components import runtime helpers and carry their own mount and claim
+functions (ADR-0184, ADR-0186, ADR-0187).
 
 ## 3. Target architecture
 

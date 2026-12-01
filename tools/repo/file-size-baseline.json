@@ -350,10 +350,6 @@
       {
         "path": "tools/release/npm-manifest.ts",
         "lines": 603
-      },
-      {
-        "path": "docs/architecture/compiler-ir-and-abi-boundary.md",
-        "lines": 508
       }
     ]
   }
