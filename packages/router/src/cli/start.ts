@@ -54,6 +54,7 @@ import { formatError } from '@openelement/element';
 import { DEFAULT_OUT_DIR } from '../vite/internal/paths.ts';
 import { checkPublishOutput } from '../vite/internal/publish-manifest.ts';
 import { extractServeMode, type ServeMode } from '../internal/serve-mode.ts';
+import { parseDeploymentEnv } from './deployment-env.ts';
 import {
   createFetchHandler,
   importRequestTimeServer,
@@ -92,10 +93,13 @@ function resolveHostname(): string {
  * and keeps the plain `http://<Host>` origin.
  */
 function resolveOriginPolicy(): RequestOriginPolicy {
-  const publicOrigin = process.env['OPEN_ELEMENT_PUBLIC_ORIGIN'];
+  // The policy is exactly the historical one; the parser only adds diagnostics
+  // for values the policy silently ignores (see deployment-env.ts).
+  const { env, warnings } = parseDeploymentEnv(process.env);
+  for (const warning of warnings) console.warn(`[openElement start] ${warning}`);
   return {
-    ...(publicOrigin === undefined || publicOrigin === '' ? {} : { publicOrigin }),
-    ...(process.env['OPEN_ELEMENT_TRUST_PROXY'] === '1' ? { trustProxy: true } : {}),
+    ...(env.publicOrigin === undefined ? {} : { publicOrigin: env.publicOrigin }),
+    ...(env.trustProxy ? { trustProxy: true } : {}),
   };
 }
 
