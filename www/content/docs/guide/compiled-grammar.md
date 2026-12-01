@@ -275,7 +275,9 @@ Note what is *not* restricted here: a `const` computed from props before the gua
 
 Markup names HTML tags, custom-element hosts and same-module components. A custom-element host is looked up by its registered tag, so the host module imports the child's module to register it; a sibling component declared in the same file is admitted by identifier.
 
-A component imported from *another* module composes through the cross-module function-component slice (ADR-0185): the import must be a static NAMED import of a named function-component export, and the child module must be one this build compiles as a component recipe module. The child module then exports frozen mount/claim/SSR entries and no element class — the island module stays the one owner of the custom element. The child itself stays inside the static leaf grammar: a named or one-level destructured props parameter, primitive text and attribute slots; no own `signal`/`computed`/`local`/`ref`/`context` resources, conditions, lists, lifecycle intrinsics or `props.children` projection. Default/namespace/dynamic imports, an unresolved module, a non-admitted export, JSX children on a cross-module reference and a module admitted in two roles all fail closed at the authored tag.
+A component imported from *another* module composes through the cross-module function-component slice (ADR-0185): the import must be a static NAMED import of a named function-component export, and the child module must be one this build compiles as a component recipe module. The child module then exports frozen mount/claim/SSR entries and no element class — the island module stays the one owner of the custom element. The child itself stays inside the recipe-child grammar: a named or one-level destructured props parameter, primitive text and attribute slots, the caller-owned `props.children` projection, and JSX references to other admitted recipe modules (depth-2 composition, same frozen entry ABI). It still owns no `signal`/`computed`/`local`/`ref`/`context` resources, conditions, lists, lifecycle intrinsics or reusable JSX values. Default/namespace/dynamic imports, an unresolved module, a non-admitted export, a module admitted in two roles, a cyclic recipe graph, and a children-projecting child referenced with no JSX children all fail closed with a coded diagnostic at the authored tag or import.
+
+`props.children` is a **caller-owned** value. The parent's JSX children are lowered into one mount recipe; the child inserts it at each `{props.children}` projection, claims the server bytes in place with the same node identity as inline JSX children, and the parent's ownership tree releases the child-owned range on dispose. SSR renders the parent's generated children renderer synchronously into the child's bytes, and an update inside the projected content is the children recipe body's own subscription work. The channel rides the ordinary `props.children` slot: the frozen entry stays the four-member ABI v1 object, `ssr(props, host)` keeps its signature, and no third phase argument is introduced. A children *prop value* (`children={…}`) is not the projection channel and is refused.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -314,6 +316,43 @@ export default function MyDashboard() { return <div><ChildCard label="x" /></div
 // not compile that module), …_EXPORT_REFUSED (the child did not admit the name).
 import ChildCard from './child-card.tsx';
 export default function MyDashboard() { return <div><ChildCard label="x" /></div>; }
+```
+
+```tsx
+// app/islands/customer-form.tsx — one cross-module child with JSX children
+import { defineIslandConfig } from '@openelement/router';
+import { CustomerFields } from '../components/customer-fields.tsx';
+
+export const openElement = defineIslandConfig({ tag: 'crm-customer-form', properties: { name: { default: '' } } });
+
+export default function CustomerForm(props: { name: string }) {
+  return (
+    <CustomerFields label='Customer'>
+      <input name='name' value={props.name} />
+    </CustomerFields>
+  );
+}
+```
+
+```text
+// app/components/customer-fields.tsx — the child projects the children channel
+// exactly where it is authored, with the caller's node identity; depth-2 means
+// this module may also compose another admitted recipe module (its own static
+// import of that frozen entry — the graph closure admits the grandchild module).
+import { FieldGroup } from './field-group.tsx';
+export function CustomerFields(props: { label: string }) {
+  return <fieldset class='fields'><FieldGroup label={props.label} />{props.children}</fieldset>;
+}
+
+// rejected in the parent — OEIR_LEAF_MISSING_CHILDREN: the child projects
+// props.children but this reference passes no JSX children.
+// rejected in a recipe child — OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED:
+// conditions, lists, own reactive resources, reusable JSX values, a same-module
+// component reference; a PRECOMPILED package component may not project children
+// (the frozen package ABI v1 has no caller-owned children channel).
+// rejected as a graph fact — OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_CYCLE at the
+// authored import; OEIR_GENERATED_ELEMENT_MODULE_ROLE_CONFLICT when the target is
+// also admitted as an island.
 ```
 
 ## `innerHTML` is out of this lane

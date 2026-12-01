@@ -274,7 +274,9 @@ export default function MyProfile() { return 'hello'; }
 
 标记里写的是 HTML 标签、自定义元素宿主和同模块组件。自定义元素宿主按它注册的标签查找，所以宿主模块要导入子组件的模块来完成注册；同一文件里声明的兄弟组件按标识符被承认。
 
-从*另一个*模块导入的组件走跨模块函数组件这一片（ADR-0185）：导入必须是静态的**具名**导入，指向一个具名函数组件的导出，并且该子模块必须是本次构建编译的组件配方模块。子模块随后导出冻结的 mount/claim/SSR 条目，且没有元素类——自定义元素的唯一所有者仍然是岛模块。子组件本身留在静态叶子语法内：具名或一层解构的 props 形参、原语文本与属性槽；没有自己的 `signal`/`computed`/`local`/`ref`/`context` 资源、条件、列表、生命周期内置调用或 `props.children` 投射。默认/命名空间/动态导入、未解析的模块、未被承认的导出、跨模块引用上的 JSX children，以及一个模块被承认为两种角色，都会在创作位置以编码诊断失败关闭。
+从*另一个*模块导入的组件走跨模块函数组件这一片（ADR-0185）：导入必须是静态的**具名**导入，指向一个具名函数组件的导出，并且该子模块必须是本次构建编译的组件配方模块。子模块随后导出冻结的 mount/claim/SSR 条目，且没有元素类——自定义元素的唯一所有者仍然是岛模块。子组件本身留在配方子语法内：具名或一层解构的 props 形参、原语文本与属性槽、由调用方拥有的 `props.children` 投射，以及对其他已承认配方模块的 JSX 引用（深度 2 组合，同一套冻结条目 ABI）。它仍然没有自己的 `signal`/`computed`/`local`/`ref`/`context` 资源、条件、列表、生命周期内置调用或可复用 JSX 值。默认/命名空间/动态导入、未解析的模块、未被承认的导出、一个模块被承认为两种角色、循环的配方图，以及子组件投射 `props.children` 但引用没有传入 JSX children，都会在创作位置（标签或导入）以编码诊断失败关闭。
+
+`props.children` 是**调用方拥有**的值。父组件的 JSX children 被下降为一个 mount 配方；子组件在每个 `{props.children}` 投射点插入它、原地接管服务端字节（节点身份与内联 JSX children 相同），父组件的所有权树在销毁时释放子组件拥有的范围。SSR 把父组件生成的 children 渲染函数同步渲染进子组件字节，投射内容内部的更新是 children 配方体自己的订阅工作。该通道走普通的 `props.children` 槽：冻结条目仍然是四成员 ABI v1 对象，`ssr(props, host)` 签名不变，不引入第三个阶段参数。children *属性值*（`children={…}`）不是投射通道，会被拒绝。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -312,6 +314,40 @@ export default function MyDashboard() { return <div><ChildCard label="x" /></div
 // …_MODULE_UNRESOLVED（本次构建未编译该模块）、…_EXPORT_REFUSED（子模块未承认该名字）。
 import ChildCard from './child-card.tsx';
 export default function MyDashboard() { return <div><ChildCard label="x" /></div>; }
+```
+
+```tsx
+// app/islands/customer-form.tsx —— 一个带 JSX children 的跨模块子组件
+import { defineIslandConfig } from '@openelement/router';
+import { CustomerFields } from '../components/customer-fields.tsx';
+
+export const openElement = defineIslandConfig({ tag: 'crm-customer-form', properties: { name: { default: '' } } });
+
+export default function CustomerForm(props: { name: string }) {
+  return (
+    <CustomerFields label='Customer'>
+      <input name='name' value={props.name} />
+    </CustomerFields>
+  );
+}
+```
+
+```text
+// app/components/customer-fields.tsx —— 子组件在创作位置投射 children 通道，
+// 节点身份由调用方持有；深度 2 表示该模块也可以组合另一个已承认的配方模块
+// （它自己对该冻结条目的静态导入，图闭包会承认孙模块）。
+import { FieldGroup } from './field-group.tsx';
+export function CustomerFields(props: { label: string }) {
+  return <fieldset class='fields'><FieldGroup label={props.label} />{props.children}</fieldset>;
+}
+
+// 父组件侧拒绝 —— OEIR_LEAF_MISSING_CHILDREN：子组件投射 props.children 但该
+// 引用没有传入 JSX children。
+// 配方子组件侧拒绝 —— OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED：条件、
+// 列表、自有响应式资源、可复用 JSX 值、同模块组件引用；预编译包组件不得投射
+// children（冻结的包 ABI v1 没有调用方拥有的 children 通道）。
+// 图事实拒绝 —— OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_CYCLE 落在创作导入处；
+// 目标是岛时 OEIR_GENERATED_ELEMENT_MODULE_ROLE_CONFLICT。
 ```
 
 ## `innerHTML` 不在本范式内
