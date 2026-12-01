@@ -1,0 +1,376 @@
+/**
+ * ADR-0185 dev limitation, closed for the A18-06 slice — editing a SHARED recipe
+ * child must invalidate and re-render its consumer island on a real Vite dev
+ * server, with no stale module graph.
+ *
+ * The fixture is the shipped composition topology: a generated shadow page root
+ * (in `app/components`) renders the composing light island as a custom-element
+ * host, and the island imports one shared recipe child from `app/components`.
+ * The child owns per-projection state (`signal` + `computed`, A18-06 increment
+ * B), so the same edit also exercises the dev recipe transform's own-state
+ * admission on the hot path.
+ *
+ * What is pinned against REALITY (a real `createServer`, real watcher events,
+ * real SSR documents, and a real Chromium client):
+ *
+ * 1. a CONTENT edit of the child updates the consumer island's rendered output —
+ *    the served document shows the new child text (no stale SSR transform) and
+ *    the client's claimed DOM shows it too, after exactly ONE full reload, with
+ *    no claim mismatch (the ADR-0185 stale-graph symptom);
+ * 2. a FACT-changing child edit (the referenced export disappears) fails CLOSED
+ *    with the compiler's coded diagnostic instead of serving a stale success,
+ *    and restoring the export recovers with no dev-server restart — A18-01's
+ *    recipe-graph re-derivation, still green at this tip;
+ * 3. the sibling #1827 descriptor-rescan recovery suite stays green (run it
+ *    alongside this file; this fixture adds no second recovery mechanism).
+ */
+
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import process from 'node:process';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import type { ViteDevServer } from 'vite';
+import { openElement } from '../src/vite/app-vite.ts';
+
+const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/recipe-module-child-edit-dev');
+
+/** Generated shadow page root: nests the composing light island by tag. */
+const PAGE_TSX = `/** @jsxImportSource @openelement/element */
+import { defineIslandConfig } from '@openelement/router';
+
+export const openElement = defineIslandConfig({ tag: 'home-page', root: 'shadow' });
+
+export default function HomePage() {
+  return (
+    <main class="home">
+      <probe-card label="from-child"></probe-card>
+    </main>
+  );
+}
+`;
+
+const ROUTE_TSX = `import { definePage } from '@openelement/router';
+import HomePage from '../components/page-home.tsx';
+
+export default definePage(HomePage, {
+  renderIntent: { mode: 'dynamic' },
+  props() { return {}; },
+});
+`;
+
+/** The composing LIGHT island: it imports the shared recipe child. */
+const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
+import { defineIslandConfig } from '@openelement/router';
+import { Child } from '../components/shared-child.tsx';
+
+export const openElement = defineIslandConfig({
+  tag: 'probe-card',
+  root: 'light',
+  hydrate: 'load',
+  ssr: true,
+  properties: { label: { default: '' } },
+});
+
+export default function ProbeCard(props: { label: string }) {
+  return <article class="probe-card"><Child label={props.label} /></article>;
+}
+`;
+
+/** The shared recipe child: own state + one editable static text run. */
+const CHILD_TSX = `/** @jsxImportSource @openelement/element */
+import { computed, signal } from '@openelement/element';
+
+export function Child(props: { label: string }) {
+  const count = signal(2);
+  const doubled = computed(() => count.value * 2);
+  return (
+    <p id="child-text">
+      {props.label}:{count.value}:{doubled.value}
+      <span class="edit-marker">v1</span>
+    </p>
+  );
+}
+`;
+
+const CHILD_PATH = join(FIXTURE_DIR, 'app/components/shared-child.tsx');
+
+function writeFixture(): void {
+  rmSync(FIXTURE_DIR, { recursive: true, force: true });
+  for (const dir of ['app/routes', 'app/components', 'app/islands', 'node_modules/@openelement']) {
+    mkdirSync(join(FIXTURE_DIR, dir), { recursive: true });
+  }
+  writeFileSync(join(FIXTURE_DIR, 'index.html'), '<html><body></body></html>', 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/page-home.tsx'), PAGE_TSX, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/shared-child.tsx'), CHILD_TSX, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/islands/probe-card.tsx'), ISLAND_TSX, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), ROUTE_TSX, 'utf8');
+  writeFileSync(
+    join(FIXTURE_DIR, 'package.json'),
+    JSON.stringify({ name: 'recipe-module-child-edit-dev-fixture', private: true, type: 'module' }),
+    'utf8',
+  );
+  // The fixture sits inside the router package, so the package-name imports need
+  // their own resolution edges (every in-repo fixture carries the same symlinks).
+  symlinkSync('../../../..', join(FIXTURE_DIR, 'node_modules/@openelement/router'), 'dir');
+  symlinkSync(
+    '../../../../../element',
+    join(FIXTURE_DIR, 'node_modules/@openelement/element'),
+    'dir',
+  );
+}
+
+interface DevHandle {
+  readonly base: string;
+  readonly server: ViteDevServer;
+  /** Every payload pushed to clients (full-reload is the bounded reload signal). */
+  readonly hotPayloads: Array<{ type?: string }>;
+  readonly close: () => Promise<void>;
+}
+
+async function bootDev(): Promise<DevHandle> {
+  const { createServer } = await import('vite');
+  // Vite derives `import.meta.env.DEV` from NODE_ENV at config resolution; pin
+  // the dev branch explicitly (same guard every dev-server integration test uses).
+  const ambientNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'development';
+  let server: ViteDevServer;
+  try {
+    server = await createServer({
+      root: FIXTURE_DIR,
+      logLevel: 'silent',
+      configFile: false,
+      oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
+      server: { host: '127.0.0.1', port: 0 },
+      plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+    });
+  } finally {
+    if (ambientNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = ambientNodeEnv;
+  }
+  await server.listen(0, '127.0.0.1');
+  const localUrl = server.resolvedUrls?.local?.[0];
+  if (localUrl === undefined) throw new Error('dev server did not publish a local URL');
+  const hotPayloads: DevHandle['hotPayloads'] = [];
+  // EVERY client payload — the descriptor/recipe rescan's `server.hot.send` and
+  // the generated-shape hot-update path's raw send — lands on the server's one
+  // websocket sender, so observing that single seam counts each reload exactly
+  // once (observing `server.hot` AND `server.ws` double-counts one push).
+  const ws = server.ws as unknown as { send: (payload: unknown) => unknown };
+  const originalWsSend = ws.send.bind(ws);
+  ws.send = (payload: unknown) => {
+    hotPayloads.push(payload as DevHandle['hotPayloads'][number]);
+    return originalWsSend(payload as never);
+  };
+  return { base: localUrl.replace(/\/$/, ''), server, hotPayloads, close: () => server.close() };
+}
+
+interface PageResponse {
+  readonly status: number;
+  readonly body: string;
+}
+
+/**
+ * The document's TEXT without the generated text-boundary comments: the SSR
+ * bytes carry `<!--oe:t:N-->` markers between dynamic slots, so a rendered-value
+ * assertion must not depend on them.
+ */
+const visibleText = (body: string): string => body.replace(/<!--[^>]*-->/g, '');
+
+async function getPage(handle: DevHandle, path = '/'): Promise<PageResponse> {
+  const response = await fetch(`${handle.base}${path}`);
+  return { status: response.status, body: await response.text() };
+}
+
+const RELOAD_COUNT = (handle: DevHandle, from: number): number =>
+  handle.hotPayloads.slice(from).filter((payload) => payload.type === 'full-reload').length;
+
+/** Poll the served document until it matches (or fail with the last body). */
+async function waitForPage(
+  handle: DevHandle,
+  predicate: (response: PageResponse) => boolean,
+  what: string,
+  timeoutMs = 20_000,
+): Promise<PageResponse> {
+  const deadline = Date.now() + timeoutMs;
+  let last: PageResponse = { status: 0, body: '' };
+  while (Date.now() < deadline) {
+    last = await getPage(handle);
+    if (predicate(last)) return last;
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  throw new Error(
+    `timed out waiting for ${what} ` +
+      `(last: status=${last.status}, body=${last.body.slice(0, 400)})`,
+  );
+}
+
+let handle: DevHandle;
+let previousCwd: string;
+let browser: import('playwright').Browser | undefined;
+
+beforeAll(async () => {
+  writeFixture();
+  // The dev channels scan from process.cwd() at request time (#951), so the
+  // fixture is the process cwd for this file's whole run.
+  previousCwd = process.cwd();
+  process.chdir(FIXTURE_DIR);
+  handle = await bootDev();
+  const { chromium } = await import('playwright');
+  browser = await chromium.launch();
+}, 180_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await handle?.close();
+  process.chdir(previousCwd);
+  rmSync(FIXTURE_DIR, { recursive: true, force: true });
+});
+
+test(
+  'a shared child content edit updates the consumer island in dev (one reload, no stale graph)',
+  { timeout: 120_000 },
+  async () => {
+    // 1. The composed page renders the child through the consumer island, and
+    //    the child's own SSR initial state is live inside the shadow template.
+    const initial = await waitForPage(
+      handle,
+      (response) =>
+        response.status === 200 && visibleText(response.body).includes('from-child:2:4'),
+      'the composed page to render the shared child',
+    );
+    expect(initial.body).toContain('class="probe-card"');
+    expect(initial.body).toContain('v1');
+
+    // 2. A real Chromium client claims the SSR bytes; record page errors (a
+    //    stale module graph shows up as an uncaught OEIR_LEAF_CLAIM_MISMATCH on
+    //    reload) and main-frame navigations (the bounded reload count).
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') pageErrors.push(`console: ${message.text()}`);
+    });
+    let navigations = 0;
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) navigations += 1;
+    });
+    const shadowText = () =>
+      page.evaluate(() => {
+        const host = document.querySelector('home-page') as
+          | (HTMLElement & { shadowRoot: ShadowRoot })
+          | null;
+        return host?.shadowRoot?.querySelector('#child-text')?.textContent ?? null;
+      });
+    await page.goto(`${handle.base}/`);
+    await page.waitForFunction(
+      () => {
+        const host = document.querySelector('home-page') as
+          | (HTMLElement & { shadowRoot: ShadowRoot })
+          | null;
+        return (
+          host?.shadowRoot?.querySelector('#child-text')?.textContent?.includes('from-child:2:4') ??
+          false
+        );
+      },
+      undefined,
+      { timeout: 20_000 },
+    );
+    const claimedText = await shadowText();
+    expect(claimedText).toContain('v1');
+    const navigationsBefore = navigations;
+    const payloadsBefore = handle.hotPayloads.length;
+
+    // 3. Edit the shared child module (content edit: graph facts unchanged).
+    writeFileSync(
+      CHILD_PATH,
+      CHILD_TSX.replace(
+        '<span class="edit-marker">v1</span>',
+        '<span class="edit-marker">v2</span>',
+      ),
+      'utf8',
+    );
+
+    // 4. The SERVER document must re-render with the new child bytes — a stale
+    //    SSR transform is exactly the ADR-0185 symptom this pins.
+    const updated = await waitForPage(
+      handle,
+      (response) => response.status === 200 && visibleText(response.body).includes('v2'),
+      'the served document to pick up the child edit',
+    );
+    expect(visibleText(updated.body)).toContain('from-child:2:4');
+
+    // 5. The client must reload ONCE and show the new child text with no claim
+    //    mismatch (the server and client module graphs agree).
+    await page.waitForFunction(
+      () => {
+        const host = document.querySelector('home-page') as
+          | (HTMLElement & { shadowRoot: ShadowRoot })
+          | null;
+        return host?.shadowRoot?.querySelector('#child-text')?.textContent?.includes('v2') ?? false;
+      },
+      undefined,
+      { timeout: 20_000 },
+    );
+    const updatedText = await shadowText();
+    expect(updatedText).toContain('from-child:2:4');
+    expect(pageErrors).toEqual([]);
+    // One edit, one bounded reload — never a reload storm, never zero reloads.
+    expect(RELOAD_COUNT(handle, payloadsBefore)).toBe(1);
+    expect(navigations - navigationsBefore).toBe(1);
+    await page.close();
+  },
+);
+
+test(
+  'a fact-changing child edit fails closed with the coded diagnostic and recovers without restart',
+  { timeout: 120_000 },
+  async () => {
+    const payloadsBefore = handle.hotPayloads.length;
+    // The referenced export disappears while the island still composes it: the
+    // recipe graph facts change, so A18-01's re-derivation must invalidate the
+    // consumer island transform and the page must fail CLOSED (never a stale
+    // import serving old bytes).
+    writeFileSync(
+      CHILD_PATH,
+      CHILD_TSX.replace('export function Child(', 'export function RenamedChild(').replace(
+        '<span class="edit-marker">v1</span>',
+        '<span class="edit-marker">v2</span>',
+      ),
+      'utf8',
+    );
+    const failed = await waitForPage(
+      handle,
+      (response) => response.status === 500,
+      'the composing island to fail closed after the export rename',
+    );
+    // Fail closed with a CODED compiler diagnostic: the child's own recipe
+    // admission reports `RECIPE_EXPORT_MISSING` until the re-derive publishes the
+    // new facts, then the consumer island reports the parent-side
+    // `COMPONENT_MODULE_UNRESOLVED` — either way the author gets the coded,
+    // source-located refusal instead of a stale success.
+    expect(failed.body).toMatch(
+      /OEIR_GENERATED_ELEMENT_(COMPONENT_MODULE_UNRESOLVED|RECIPE_EXPORT_MISSING)/,
+    );
+
+    // Restoring the export recovers on the same dev server: no restart, no
+    // stale graph left behind.
+    writeFileSync(
+      CHILD_PATH,
+      CHILD_TSX.replace(
+        '<span class="edit-marker">v1</span>',
+        '<span class="edit-marker">v2</span>',
+      ),
+      'utf8',
+    );
+    const recovered = await waitForPage(
+      handle,
+      (response) => response.status === 200 && response.body.includes('v2'),
+      'the composed page to recover after the export is restored',
+    );
+    expect(visibleText(recovered.body)).toContain('from-child:2:4');
+    // The recovery happened on the same server object (never a restart).
+    expect(handle.server.httpServer?.listening).toBe(true);
+    // Bounded: a fact change invalidates and reloads, it does not reload-storm.
+    expect(RELOAD_COUNT(handle, payloadsBefore)).toBeLessThanOrEqual(3);
+  },
+);
