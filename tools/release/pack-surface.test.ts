@@ -7,16 +7,16 @@
  */
 import { expect, test } from 'vitest';
 import {
+  partitionViolations,
   findInternalReferences,
   findMetadataViolations,
   findMissingBinTargets,
   findModuleScopeGlobalWrites,
   findModuleScopeSeamInstalls,
   findUndocumentedSubpaths,
-  type PackSurfaceViolation,
-  partitionViolations,
   scanPackedPackage,
-} from './pack-surface.ts';
+} from './pack-surface-scan.ts';
+import { type PackSurfaceViolation } from './pack-surface-patterns.ts';
 import { packedMetadata } from './npm-manifest.ts';
 
 const ELEMENT_METADATA = packedMetadata('@openelement/element');
