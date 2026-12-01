@@ -24,13 +24,12 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import {
   ALLOW_MARKER,
-  scanFileText,
-  scanRepository,
   splitInvocations,
   vpRunArgv,
   type ScanReport,
   type SelectorFacts,
-} from './check-vp-selector-flags.ts';
+} from './check-vp-selector-flags-parse.ts';
+import { scanFileText, scanRepository } from './check-vp-selector-flags-scan.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 

@@ -32,7 +32,8 @@ import {
   validateLlmsTxt,
   validateMarkdown,
 } from './check-agent-contract.ts';
-import { scanFileText, type ScanReport, type SelectorFacts } from './check-vp-selector-flags.ts';
+import { scanFileText } from './check-vp-selector-flags-scan.ts';
+import { type ScanReport, type SelectorFacts } from './check-vp-selector-flags-parse.ts';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
