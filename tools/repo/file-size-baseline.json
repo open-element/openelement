@@ -115,10 +115,6 @@
         "lines": 836
       },
       {
-        "path": "packages/compiler/src/internal/compiler/semantic-core/module-analysis.ts",
-        "lines": 833
-      },
-      {
         "path": "packages/router/__tests__/dev-tailwind.test.ts",
         "lines": 829
       },
