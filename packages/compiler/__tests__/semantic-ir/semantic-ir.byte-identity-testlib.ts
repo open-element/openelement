@@ -1,30 +1,42 @@
 /**
- * Byte-identity corpus for the Alpha18 big-pass emitter split (L1).
+ * Byte-identity corpus for the Alpha18 big-pass emitter split (L1) and the
+ * wave-5 L2 semantic-core producer split.
  *
- * The split of `claim-emission.ts`, `server-emission.ts` and
- * `generated-element/site.ts` moves function families between modules. It must
- * not change one emitted byte, one source-map segment, one placement record or
- * one diagnostic. This module owns the evidence: a representative authored
- * corpus compiled through the PRODUCTION entries (the function frontend, the
- * generated-leaf generator — mount, claim and SSR all live in that one emitted
- * module — the generated-element site lane and the cross-module recipe lane),
- * reduced to one sha256 per artifact kind.
+ * A structural split moves function families between modules. It must not
+ * change one emitted byte, one source-map segment, one placement record, one
+ * lowered expression or one diagnostic. This module owns the evidence: a
+ * representative authored corpus compiled through the PRODUCTION entries (the
+ * function frontend, the generated-leaf generator — mount, claim and SSR all
+ * live in that one emitted module — the generated-element site lane, the
+ * cross-module recipe lane, and the wave-5 L2 additions: the server-component
+ * constructor lane, the module-semantics fact scan, the expression-lowering
+ * text mechanics and the component-package producer), reduced to one sha256
+ * per artifact kind.
  *
- * The snapshot is captured at the split's base commit
- * (`76d62721e`), so "byte-identical to the snapshot" IS "byte-identical to
- * BASE". Regenerating it is a deliberate act for an intentional emitted-bytes
- * change, never a fix for an accidental one:
+ * The snapshot is captured at the split's base commit, so "byte-identical to
+ * the snapshot" IS "byte-identical to BASE". Regenerating it is a deliberate
+ * act for an intentional emitted-bytes change, never a fix for an accidental
+ * one:
  *
  *   OE_BYTE_IDENTITY_WRITE=1 pnpm exec vitest run --project compiler \
  *     packages/compiler/__tests__/semantic-ir/semantic-ir.byte-identity.test.ts
+ *
+ * The wave-5 L2 lane re-anchored the snapshot from `76d62721e` to its own base
+ * `568a62367` when it added the four lanes below: the L1 digests are unchanged
+ * by the re-anchor (the emitted bytes of the L1 lanes are identical at both
+ * commits), and every case the wave adds is captured at the new base. From
+ * that commit on, a green run is literally "BASE bytes, branch bytes,
+ * identical" for the whole corpus.
  *
  * The corpus is authored, not discovered: every case is a small admitted module
  * shaped like the shapes the lanes actually serve (a counter, the reactive class
  * channel, conditions/lists, forms/refs/events, JSX spreads, destructured
  * props, early-return guard chains, the static SSR slice, a fail-closed site
- * refusal, and the depth-2 cross-module children graph). Authored fixtures keep
- * the snapshot readable and stable; a fixture file corpus would make the
- * snapshot move with unrelated fixture edits.
+ * refusal, the depth-2 cross-module children graph, the server constructor
+ * artifact, module-semantics facts, lowered expression text and one staged
+ * component package). Authored fixtures keep the snapshot readable and
+ * stable; a fixture file corpus would make the snapshot move with unrelated
+ * fixture edits.
  */
 
 import { createHash } from 'node:crypto';
@@ -43,8 +55,14 @@ import {
 import type { GeneratedComponentModuleResolver } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { ELEMENT_CLASSIFIER } from './testlib/element-classifier.ts';
 
-/** The commit whose emitted bytes the snapshot pins. */
-export const BYTE_IDENTITY_BASE_COMMIT = '76d62721e';
+/**
+ * The commit whose emitted bytes the snapshot pins. `76d62721e` was the L1
+ * split base; the wave-5 L2 lane re-anchored it to its own base `568a62367`
+ * when it added the server-component, module-analysis, expression-lowering and
+ * component-package lanes (the L1 digests are byte-equal at both commits, so
+ * the re-anchor adds coverage without loosening the L1 gate).
+ */
+export const BYTE_IDENTITY_BASE_COMMIT = '568a62367';
 
 /** Where the captured snapshot lives (next to this module). */
 export const BYTE_IDENTITY_GOLDEN_PATH = fileURLToPath(
@@ -75,7 +93,21 @@ export type ArtifactKind =
   | 'parentModule'
   | 'parentSourceMap'
   | 'parentMeta'
-  | 'parentDiagnostics';
+  | 'parentDiagnostics'
+  // Wave-5 L2 kinds (captured by semantic-ir.byte-identity-wave5-testlib.ts).
+  | 'serverComponentModule'
+  | 'serverComponentMap'
+  | 'serverComponentMeta'
+  | 'analysisFacts'
+  | 'loweredText'
+  | 'loweredAnchors'
+  | 'loweredSpans'
+  | 'loweredDiagnostics'
+  | 'packageJson'
+  | 'componentManifest'
+  | 'packageFiles'
+  | 'packageModules'
+  | 'stagedTexts';
 
 /** The artifact texts of one corpus case, keyed by kind. */
 export type CaseArtifacts = Partial<Record<ArtifactKind, string>>;
@@ -83,7 +115,14 @@ export type CaseArtifacts = Partial<Record<ArtifactKind, string>>;
 /** One corpus case: an authored module plus the lane that must compile it. */
 export interface CorpusCase {
   readonly name: string;
-  readonly lane: 'leaf' | 'generated-element' | 'cross-module';
+  readonly lane:
+    | 'leaf'
+    | 'generated-element'
+    | 'cross-module'
+    | 'server-component'
+    | 'module-analysis'
+    | 'expression-lowering'
+    | 'component-package';
   readonly file: string;
   readonly source: string;
   /** The host's site fact; generated-element cases only. */
@@ -392,7 +431,7 @@ export const CORPUS: readonly CorpusCase[] = [
  * Key-sorted JSON so an object's property order is never the thing a digest
  * depends on (the emitted TEXT is compared verbatim by its own digest).
  */
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   const seen = JSON.stringify(value, (_key, inner: unknown) => {
     if (inner === null || typeof inner !== 'object' || Array.isArray(inner)) return inner;
     const sorted: Record<string, unknown> = {};
@@ -405,7 +444,7 @@ function stableJson(value: unknown): string {
 }
 
 /** The compiled-element error's diagnostics, in their emitted order. */
-function refusalArtifacts(error: unknown): CaseArtifacts {
+export function refusalArtifacts(error: unknown): CaseArtifacts {
   if (!(error instanceof CompiledElementError)) throw error;
   return { diagnostics: stableJson(error.diagnostics) };
 }
@@ -575,6 +614,11 @@ export function captureCase(corpusCase: CorpusCase): CaseArtifacts {
       return generatedElementArtifacts(corpusCase);
     case 'cross-module':
       return crossModuleArtifacts(corpusCase);
+    default:
+      throw new Error(
+        `${corpusCase.lane} is a wave-5 corpus lane: capture it through ` +
+          'semantic-ir.byte-identity-wave5-testlib.ts',
+      );
   }
 }
 
@@ -583,11 +627,14 @@ export function artifactDigest(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
-/** The digest table the snapshot stores: case name → artifact kind → sha256. */
-export function digestCorpus(): Record<string, Record<string, string>> {
+/** The digest table one corpus subset stores: case name → artifact kind → sha256. */
+export function digestCases(
+  corpusCases: readonly CorpusCase[],
+  capture: (corpusCase: CorpusCase) => CaseArtifacts,
+): Record<string, Record<string, string>> {
   const table: Record<string, Record<string, string>> = {};
-  for (const corpusCase of CORPUS) {
-    const artifacts = captureCase(corpusCase);
+  for (const corpusCase of corpusCases) {
+    const artifacts = capture(corpusCase);
     const digests: Record<string, string> = {};
     for (const kind of Object.keys(artifacts).sort()) {
       const text = artifacts[kind as ArtifactKind];
@@ -596,4 +643,9 @@ export function digestCorpus(): Record<string, Record<string, string>> {
     table[corpusCase.name] = digests;
   }
   return table;
+}
+
+/** The L1 digest table (the wave-5 cases live in their own testlib). */
+export function digestCorpus(): Record<string, Record<string, string>> {
+  return digestCases(CORPUS, captureCase);
 }

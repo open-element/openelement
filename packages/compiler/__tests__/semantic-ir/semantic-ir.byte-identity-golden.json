@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "baseCommit": "76d62721e",
-  "note": "Emitted bytes captured at the L1 split base commit. Regenerate only for an intentional emitted-bytes change: OE_BYTE_IDENTITY_WRITE=1 vitest run --project compiler.",
+  "baseCommit": "568a62367",
+  "note": "Emitted bytes captured at the L1 split base commit, re-anchored for the wave-5 L2 lane. Regenerate only for an intentional emitted-bytes change: OE_BYTE_IDENTITY_WRITE=1 vitest run --project compiler.",
   "cases": {
     "leaf-counter": {
       "diagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -77,6 +77,39 @@
       "parentMeta": "047de2a404f3988ee3c7e717f730d425c0d30bc380d70eb0e2ed08fcbfa676f2",
       "parentModule": "54e3d3cf887904cb15f192d58ba058f55b8fe3a4d1ef21aaedfd52229122f56d",
       "parentSourceMap": "430f51e760e253f48a40696057ec1c71c7b3bff2acdcdd94f0b0a7b6dd81ac6e"
+    },
+    "sc-constructor-artifact": {
+      "serverComponentMap": "4f8923047df054801df55e30a80b05b548bfcb6580b23647086b0486c07c5638",
+      "serverComponentMeta": "19f8c34e651ec0ce2d43239dc4696b9f1aa749074b811a7688d29a55feb48562",
+      "serverComponentModule": "0b6d61cf64fdc017a391f92559a60570e09efe2ee248453c7387d468cefb5be2"
+    },
+    "sc-near-miss-refusal": {
+      "diagnostics": "87ce717d6cdc69a79c632b01a4042fe501ae0205226320a961841d7ee25e0f9d"
+    },
+    "analysis-class-registration": {
+      "analysisFacts": "bb09e59e587aa23c306a4f27e4e26e0af7eec3d23b9d9e959c43ef6aa99f6136"
+    },
+    "analysis-page-island": {
+      "analysisFacts": "7405af2218d6e44c3d82428b471112599a431a9eaaed005977bb1368c2697318"
+    },
+    "lowering-jsx-conditional": {
+      "loweredAnchors": "e9037b28baf9171e2b88701e0d707d6d78de9d5c23f4f922dcb9eab449c47c54",
+      "loweredDiagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "loweredSpans": "eb19222a1f5e2ef6fa9780a641636329ce6b2ace4ffa30a418ee827cbe5ba78b",
+      "loweredText": "11e0134e430cf709a662f6958f3051c1cabc918c1a4e0365f2171db9045f5ace"
+    },
+    "lowering-erasure": {
+      "loweredAnchors": "2e36fc8288909015a7e8361f8f5446b03b2ad0e66335939fc0c65aec17961626",
+      "loweredDiagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "loweredSpans": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "loweredText": "b927098c9d61e3529c9b706660404d6585bc1d5025d4bdd1fa498d8381e578bf"
+    },
+    "package-producer-staged": {
+      "componentManifest": "d5b4bc52a7ed2690ae30a29dc886809399be5e195efa0f0e274f207c2c641697",
+      "packageFiles": "eb6a928c7e4309810b0a1c3e35d1a4fc5a1410f8fc2fc69e01321ed96bb6d72d",
+      "packageJson": "86c9ea3020348c13eb285188e8c91fc960645fce95179a855649e31851c087c3",
+      "packageModules": "01473570e4157c567ef0dda0f37f9f630a8e21fe15df2e22b7a768178a69d5dd",
+      "stagedTexts": "9a28b5a1c4ce1a8255b0439a137079cdf13cf35d838c61ed94e51f86583e17a3"
     }
   }
 }
