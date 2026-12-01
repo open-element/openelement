@@ -180,10 +180,6 @@
         "lines": 733
       },
       {
-        "path": "packages/element/src/internal/compiled/runtime/static-sibling-ranges.ts",
-        "lines": 710
-      },
-      {
         "path": "packages/router/src/vite/internal/ssg/entry-orchestrator.ts",
         "lines": 703
       },
