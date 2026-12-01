@@ -31,17 +31,15 @@ import { buildDeclarationClosure, packageRootDeclarationIo } from '../lib/declar
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { createDeterministicTarGz, readTreeEntries } from '../lib/deterministic-tar.ts';
+import { synthesizedPackedManifest } from '../lib/vp-pack-entries.ts';
 import {
-  assembleVpPackageTree,
   classifyVpPackLog,
-  installVpStagingWorkspace,
   notIgnoredFiles,
-  prepareVpStagingFiles,
-  runVpPack,
   stagedDependencyName,
-  synthesizedPackedManifest,
   type StagingLock,
-} from '../lib/vp-pack.ts';
+} from '../lib/vp-pack-manifests.ts';
+import { assembleVpPackageTree, prepareVpStagingFiles } from '../lib/vp-pack-tree.ts';
+import { installVpStagingWorkspace, runVpPack } from '../lib/vp-pack.ts';
 import { lockedDirectVersions, parsePnpmLockIndex } from '../repo/pnpm-lock-index.ts';
 import { npmView, verifyNpmRelease } from './npm-release-verifier.ts';
 import { type RegistrySyncResult, syncRegistryState } from './registry-sync.ts';

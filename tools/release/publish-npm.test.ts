@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
-import { classifyVpPackLog } from '../lib/vp-pack.ts';
+import { classifyVpPackLog } from '../lib/vp-pack-manifests.ts';
 import {
   deriveAllDependencies,
   deriveDependencies,

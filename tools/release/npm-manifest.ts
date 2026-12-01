@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { sha256Hex } from '../lib/deterministic-tar.ts';
 import { extractOpenImports, type PackageInfo } from '../lib/package-graph.ts';
 import { extractStaticModuleSpecifiers } from '../lib/typescript-ast.ts';
-import { ROUTER_BIN_ENTRY } from '../lib/vp-pack.ts';
+import { ROUTER_BIN_ENTRY } from '../lib/vp-pack-entries.ts';
 
 const REPOSITORY = {
   type: 'git',
