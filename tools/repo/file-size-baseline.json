@@ -196,10 +196,6 @@
         "lines": 652
       },
       {
-        "path": "packages/element/src/internal/compiled/runtime/instance-ledger.ts",
-        "lines": 639
-      },
-      {
         "path": "packages/router/src/vite/dev-style-components.ts",
         "lines": 605
       },
