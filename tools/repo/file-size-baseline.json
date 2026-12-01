@@ -95,10 +95,6 @@
         "lines": 1139
       },
       {
-        "path": "tools/release/verify-evidence-archive.ts",
-        "lines": 1113
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/emission.ts",
         "lines": 1107
       },
