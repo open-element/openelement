@@ -14,6 +14,7 @@
  */
 
 import { build as viteBuild } from 'vite';
+import { runtimeModulePath } from '../vite/internal/runtime-module-path.ts';
 import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
 import { ELEMENT_RUNTIME_MESSAGES_DEFINE } from '../vite/internal/element-error-messages.ts';
@@ -39,7 +40,17 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<ClientBuildRes
     ...ELEMENT_RUNTIME_PROBE_DEFINE,
   };
 
-  const clientPlugins = createClientBuildPlugins(state);
+  // The client runtime modules the generated entry reaches through virtual
+  // specifiers. They are resolved HERE, in the build entry: the
+  // runtime-consumption guard (tools/lib/vp-pack.test.ts) names this file as
+  // the runtimeModulePath consumer, and the adapter module receives the
+  // resolved paths as data instead of re-resolving them.
+  const clientRuntimeModules = {
+    documentIslands: runtimeModulePath('./ssg/document-islands.ts'),
+    scheduler: runtimeModulePath('./ssg/island-scheduler.ts'),
+    enhance: runtimeModulePath('./ssg/form-enhancement-loader.ts'),
+  };
+  const clientPlugins = createClientBuildPlugins(state, clientRuntimeModules);
   const clientConfig = createClientBuildConfig(state, clientPlugins, clientRuntimeDefines);
 
   try {

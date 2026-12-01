@@ -6,7 +6,6 @@
  * the build stage is unchanged, only its module boundary moved.
  */
 import type { PluginOption } from 'vite';
-import { runtimeModulePath } from '../vite/internal/runtime-module-path.ts';
 import {
   DOCUMENT_ISLANDS_RUNTIME_SPECIFIER,
   ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER,
@@ -46,7 +45,17 @@ export interface ClientBuildPluginsInput {
 }
 
 /** The bundler-adapter plugin list, in the order the identity/emission passes require. */
-export function createClientBuildPlugins(input: ClientBuildPluginsInput): PluginOption[] {
+export interface ClientRuntimeModulePaths {
+  readonly documentIslands: string;
+  readonly scheduler: string;
+  readonly enhance: string;
+}
+
+/** The bundler-adapter plugin list, in the order the identity/emission passes require. */
+export function createClientBuildPlugins(
+  input: ClientBuildPluginsInput,
+  runtimeModules: ClientRuntimeModulePaths,
+): PluginOption[] {
   const {
     root,
     clientOutDir,
@@ -84,15 +93,14 @@ export function createClientBuildPlugins(input: ClientBuildPluginsInput): Plugin
       resolveId(id) {
         if (id === VIRTUAL_CLIENT_ENTRY_ID) return RESOLVED_CLIENT_ENTRY_ID;
         if (activationModules.has(id) || id === REGISTER_ISLAND_RUNTIME_SPECIFIER) return '\0' + id;
-        if (id === DOCUMENT_ISLANDS_RUNTIME_SPECIFIER)
-          return runtimeModulePath('./ssg/document-islands.ts');
+        if (id === DOCUMENT_ISLANDS_RUNTIME_SPECIFIER) return runtimeModules.documentIslands;
         // #868: the client runtimes resolve to their real source modules,
         // so they typecheck, bundle and minify like any other module.
         if (id === VIRTUAL_RUNTIME_SPECIFIERS.scheduler) {
-          return runtimeModulePath('./ssg/island-scheduler.ts');
+          return runtimeModules.scheduler;
         }
         if (id === VIRTUAL_RUNTIME_SPECIFIERS.enhance) {
-          return runtimeModulePath('./ssg/form-enhancement-loader.ts');
+          return runtimeModules.enhance;
         }
         // The generated entry reaches document services
         // through a stable virtual id (so the emitted entry text is
