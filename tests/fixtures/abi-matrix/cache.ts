@@ -13,7 +13,10 @@
  *    commit that shows the new hash);
  *  - a missing file or a changed cache key (different commit/integrity/tree) is
  *    a cache MISS: fetch or generate it (or fail closed when offline);
- *  - one cache key must always materialize the same bytes, so a candidate-tree
+ *  - a complete cache key entry is verified against its recorded hash before
+ *    use; a partial same-key entry regenerates and re-records (no comparison
+ *    with the prior manifest), so the recorded sha256 is provenance for a
+ *    candidate-tree
  *    artifact regenerated from the same content key with a different sha256
  *    fails closed (non-deterministic generator or tamper).
  *

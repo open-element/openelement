@@ -1,7 +1,7 @@
 {
   "lockFormat": 1,
-  "task": "A18-05 ABI compatibility matrix (#1837) — exact-version matrix inputs",
-  "policy": "No tarball or binary is committed. The A17 element runtime comes from the npm registry at the exact published version with its dist.integrity pinned here; the A17 compiled component package is generated in CI from the pinned Alpha17 published tree (its own fixture staging — Alpha17 predates the producer entry) and verified against the sha256 below; the A18 inputs are built from the candidate tree under test. Everything lands in a git-ignored .cache/ and every file is hash-verified fail-closed before a cell runs (owner artifact policy, reports/r20-a18-05-artifact-policy.md).",
+  "task": "A18-05 ABI compatibility matrix (#1837) \u2014 exact-version matrix inputs",
+  "policy": "No tarball or binary is committed. The A17 element runtime comes from the npm registry at the exact published version with its dist.integrity pinned here; the A17 compiled component package is generated in CI from the pinned Alpha17 published tree (its own fixture staging \u2014 Alpha17 predates the producer entry) and verified against the sha256 below; the A18 inputs are built from the candidate tree under test. Everything lands in a git-ignored .cache/ and every file is hash-verified fail-closed before a cell runs (owner artifact policy, reports/r20-a18-05-artifact-policy.md).",
   "versions": {
     "schema": {
       "constant": "COMPONENT_MANIFEST_SCHEMA_VERSION",
@@ -19,12 +19,12 @@
       "package": "@openelement/element",
       "a17": "1.0.0-alpha.17",
       "a18": "1.0.0-alpha.18",
-      "semantics": "Exact @openelement/element version the compiled bytes were built against, compared exactly with the version the consumer resolves. No range and no N−1 window; a package must be repacked per element release (ADR-0186 D-6)."
+      "semantics": "Exact @openelement/element version the compiled bytes were built against, compared exactly with the version the consumer resolves. No range and no N\u22121 window; a package must be repacked per element release (ADR-0186 D-6)."
     }
   },
   "claims": {
     "matrix": "The four cells prove the exact-pin contract only: the two matching-version cells consume and render; the two cross-version cells fail closed with OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH (naming expected and actual versions) and emit nothing.",
-    "nMinusOne": "Not promised. An N−1 compatibility window is a Beta-before policy decision that needs its own measured pair matrix; this lock does not widen the consumer's accepted generation.",
+    "nMinusOne": "Not promised. An N\u22121 compatibility window is a Beta-before policy decision that needs its own measured pair matrix; this lock does not widen the consumer's accepted generation.",
     "abiV2": "Not established. ABI v2 would be a new generation (ADR-0186 D-4), not an additive field; no cell claims it and no ABI v2 constant exists.",
     "versionsIndependent": "schemaVersion, abiVersion and runtime.version are three independent exact checks: the A17 and A18 artifacts in this lock carry the same schema/ABI generations and differ only in the runtime pin, which is exactly what the cross-version cells exercise."
   },
@@ -58,7 +58,7 @@
           "sha256": "bb4e6208570feb3630322689dc765e4cbd1ec8b2fbb1bf67e7d121e917612105"
         }
       ],
-      "generator": "npm registry tarball — verify dist.integrity (sha512) then sha256 before use; never committed",
+      "generator": "npm registry tarball \u2014 verify dist.integrity (sha512) then sha256 before use; never committed",
       "generation": "a17"
     },
     "component-package-a17": {
@@ -96,7 +96,7 @@
           "sha256": null
         }
       ],
-      "sha256Policy": "recorded per run — the cache manifest and the evidence JSON carry the sha256; one candidate content key must always yield the same bytes or the run fails closed",
+      "sha256Policy": "recorded per run \u2014 the cache manifest and the evidence JSON carry the sha256; one candidate content key must always yield the same bytes or the run fails closed",
       "generator": "pack:dry-run in the candidate tree (direct when it is already targetVersion, otherwise in a temporary worktree after version-bump --write)",
       "generation": "a18"
     },
@@ -124,7 +124,7 @@
           "sha256": null
         }
       ],
-      "sha256Policy": "recorded per run — same content-key determinism rule as element-a18",
+      "sha256Policy": "recorded per run \u2014 same content-key determinism rule as element-a18",
       "generator": "pack:dry-run in the same candidate tree as element-a18",
       "generation": "a18"
     },
@@ -143,7 +143,7 @@
           "sha256": null
         }
       ],
-      "sha256Policy": "recorded per run — same content-key determinism rule as element-a18",
+      "sha256Policy": "recorded per run \u2014 same content-key determinism rule as element-a18",
       "generator": "node tests/fixtures/abi-package/build-fixture.ts <out> in the same candidate tree as the A18 runtime (@openelement/compiler/package producer entry)",
       "generation": "a18"
     }
@@ -151,7 +151,7 @@
   "cells": [
     {
       "id": "a17-package__a17-element",
-      "label": "A17 package × A17 element",
+      "label": "A17 package \u00d7 A17 element",
       "package": "component-package-a17",
       "runtime": "element-a17",
       "expect": {
@@ -160,7 +160,7 @@
     },
     {
       "id": "a17-package__a18-element",
-      "label": "A17 package × A18 element",
+      "label": "A17 package \u00d7 A18 element",
       "package": "component-package-a17",
       "runtime": "element-a18",
       "expect": {
@@ -173,7 +173,7 @@
     },
     {
       "id": "a18-package__a17-element",
-      "label": "A18 package × A17 element",
+      "label": "A18 package \u00d7 A17 element",
       "package": "component-package-a18",
       "runtime": "element-a17",
       "expect": {
@@ -186,7 +186,7 @@
     },
     {
       "id": "a18-package__a18-element",
-      "label": "A18 package × A18 element",
+      "label": "A18 package \u00d7 A18 element",
       "package": "component-package-a18",
       "runtime": "element-a18",
       "expect": {

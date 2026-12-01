@@ -71,7 +71,11 @@ Artifacts live in the git-ignored `.cache/` (restored in CI with
   fails closed and never silently re-downloads over it;
 - a generated/downloaded file that disagrees with a **lock-pinned sha256** fails
   closed (re-pin deliberately, in a commit that shows the new hash);
-- one content key must always yield the same bytes, so a regenerated
+- a complete same-key cache entry is verified byte-for-byte against the
+  manifest hash before it is used; identical inputs are expected to regenerate
+  identical bytes (and the A17 pins are reproducible), but a partial same-key
+  entry regenerates and re-records instead of comparing with the prior
+  manifest — the recorded sha256 is provenance, not a determinism proof
   candidate-tree artifact with a different hash fails closed;
 - an offline run with a partial cache fails closed — it never passes.
 
