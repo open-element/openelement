@@ -101,7 +101,7 @@ engine, linker or partial compilation, and the component-facing ABI is unchanged
   projection channel only: a value-position read is refused as before.
 
 Evidence: `packages/compiler/__tests__/semantic-ir/generated-element.cross-module-children.test.ts`,
-the A18-06 rows appended to `generated-element.cross-module.browser.test.ts` (real Chromium
+the A18-06 rows appended to `generated-element.cross-module-children.browser.test.ts` (real Chromium
 SSR → claim → update → dispose for children and for the parent → child → grandchild chain),
 `packages/router/__tests__/recipe-module-depth2.test.ts`, and the end-to-end plugin build row in
 `generated-element.cross-module.plugin.test.ts`.

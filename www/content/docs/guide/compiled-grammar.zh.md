@@ -638,3 +638,13 @@ export function AboutPage() { return <main><Child /></main>; }
 - 同一元素只允许一个 class 载体：字面量 class 与动态 class 并存、或字面量 class 与展开携带的 `class` 键并存，都会被拒绝（`OEC9042`），字面量不会被静默覆盖。
 - `{...attrs}`（setup 对象字面量）是 setup 快照：之后成员值变化不会重写该属性；需要实时值请使用类型化 `props` 记录。
 - island/page root 的 `properties` 键必须是标识符，因此连字符属性（如 `aria-describedby`）不能声明为 island prop；响应式 aria 转发请使用 shared recipe child（带引号的类型成员 + props 展开）或既有显式属性通道。
+
+### 跨模块 children 与 depth-2 边界
+
+三条边界以编码诊断 fail-closed，且不属于已准入切片：
+
+- recipe 子组件在**孙组件引用**上编写 JSX children（`OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED`，定位到子模块导出）；
+- recipe 子组件的投影 children 内部出现跨模块组件引用（`OEIR_LEAF_UNSUPPORTED_COMPONENT`，定位到作者标签）；
+- 父侧在条件/列表内部组合组件引用时仍为 **mount-only**（无 claim/SSR 产物），服务器标记不会被生成。
+
+recipe 子组件可以拥有 `signal`/`computed`/`local`/`ref` 状态以及 event/ref 写通道；状态按投影创建一次、不跨模块保留，非确定性初始化（`Math.random()`、`Date.now()`、零参 `new Date()`/`Date()`）会被拒绝，确保 SSR 字节与 claim 状态描述同一个值。

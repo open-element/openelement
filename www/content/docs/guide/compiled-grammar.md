@@ -657,3 +657,13 @@ A page that needs state, handlers or lifecycle is not a server function page: it
 - [Core Concepts](/guide/core-concepts) — the element and slot model these laws lower onto.
 - [Error Handling](/guide/error-handling) — where the codes above are catalogued with their contracts.
 - [Error codes](/errors) — the generated reference table for every `OEC9xxx` diagnostic.
+
+### Cross-module children and depth-2 boundaries
+
+Three boundaries fail closed with coded, source-located diagnostics and are outside the admitted slice:
+
+- a recipe child authoring JSX children **on a grandchild reference** (`OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED` at the child export);
+- a cross-module component reference inside the projected children of a recipe child (`OEIR_LEAF_UNSUPPORTED_COMPONENT` at the authored tag);
+- composing a component reference inside a condition or list on the parent side stays **mount-only** (no claim/SSR producer), so its server markup cannot be generated.
+
+A recipe child may own `signal`/`computed`/`local`/`ref` state and the event/ref write channels. State is created once per projection, is not retained across module boundaries, and non-deterministic initializers (`Math.random()`, `Date.now()`, zero-argument `new Date()`/`Date()`) are refused so SSR bytes and claimed state always describe one value.
