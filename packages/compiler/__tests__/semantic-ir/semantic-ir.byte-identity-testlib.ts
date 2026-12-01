@@ -1,33 +1,41 @@
 /**
- * Byte-identity corpus for the Alpha18 big-pass emitter split (L1).
+ * Byte-identity corpus for the Alpha18 big-pass emitter split (L1, extended by
+ * the wave-5 L1 lane).
  *
- * The split of `claim-emission.ts`, `server-emission.ts` and
- * `generated-element/site.ts` moves function families between modules. It must
- * not change one emitted byte, one source-map segment, one placement record or
- * one diagnostic. This module owns the evidence: a representative authored
- * corpus compiled through the PRODUCTION entries (the function frontend, the
- * generated-leaf generator — mount, claim and SSR all live in that one emitted
- * module — the generated-element site lane and the cross-module recipe lane),
- * reduced to one sha256 per artifact kind.
+ * The splits of `claim-emission.ts`, `server-emission.ts` and
+ * `generated-element/site.ts` (L1) and of the wave-5 files
+ * (`generated-leaf/component-emission.ts`, `instance-emission.ts`,
+ * `generated-leaf/emission.ts`, `generated-leaf/structure.ts`,
+ * `leaf-codegen/generate.ts`, `build.ts`, `generated-element/emit.ts` and
+ * `generated-element/component-package.ts`) move function families between
+ * modules. They must not change one emitted byte, one source-map segment, one
+ * placement record or one diagnostic.
  *
- * The snapshot is captured at the split's base commit
- * (`76d62721e`), so "byte-identical to the snapshot" IS "byte-identical to
- * BASE". Regenerating it is a deliberate act for an intentional emitted-bytes
- * change, never a fix for an accidental one:
+ * This module owns the capture machinery and the L1 corpus; the wave-5 cases
+ * live in `semantic-ir.byte-identity-corpus-wave5.ts` (the generated-leaf and
+ * generated-element families) and
+ * `semantic-ir.byte-identity-corpus-prototypes.ts` (the M02 IR builder, the M05
+ * leaf-codegen prototype and the ADR-0186 component-package validator). Every
+ * case is compiled through its PRODUCTION entry and reduced to one sha256 per
+ * artifact kind.
+ *
+ * The snapshot was captured at the L1 split's base commit (`76d62721e`) and
+ * re-anchored onto the wave-5 base commit (`568a62367`), the commit the wave-5
+ * lanes branch from. The re-anchor added cases only: every case that already
+ * existed at the L1 anchor reproduced the SAME sha256 at the wave-5 anchor, so
+ * "byte-identical to the snapshot" IS "byte-identical to the wave-5 BASE" for
+ * every case the wave-5 splits can touch. Regenerating it is a deliberate act
+ * for an intentional emitted-bytes change, never a fix for an accidental one:
  *
  *   OE_BYTE_IDENTITY_WRITE=1 pnpm exec vitest run --project compiler \
  *     packages/compiler/__tests__/semantic-ir/semantic-ir.byte-identity.test.ts
  *
  * The corpus is authored, not discovered: every case is a small admitted module
- * shaped like the shapes the lanes actually serve (a counter, the reactive class
- * channel, conditions/lists, forms/refs/events, JSX spreads, destructured
- * props, early-return guard chains, the static SSR slice, a fail-closed site
- * refusal, and the depth-2 cross-module children graph). Authored fixtures keep
- * the snapshot readable and stable; a fixture file corpus would make the
- * snapshot move with unrelated fixture edits.
+ * shaped like the shapes the lanes actually serve. Authored fixtures keep the
+ * snapshot readable and stable; a fixture file corpus would make the snapshot
+ * move with unrelated fixture edits.
  */
 
-import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
@@ -42,9 +50,23 @@ import {
 } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 import type { GeneratedComponentModuleResolver } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { ELEMENT_CLASSIFIER } from './testlib/element-classifier.ts';
+import { artifactDigest, stableJson } from './semantic-ir.byte-identity-artifacts.ts';
+import {
+  captureComponentPackage,
+  capturePrototypeIr,
+  capturePrototypeLeaf,
+} from './semantic-ir.byte-identity-capture-extra.ts';
+import { PROTOTYPE_CORPUS } from './semantic-ir.byte-identity-corpus-prototypes.ts';
+import { WAVE5_EMITTER_CORPUS } from './semantic-ir.byte-identity-corpus-wave5.ts';
 
-/** The commit whose emitted bytes the snapshot pins. */
-export const BYTE_IDENTITY_BASE_COMMIT = '76d62721e';
+/**
+ * The commit whose emitted bytes the snapshot pins.
+ *
+ * `76d62721e` was the L1 split base. Wave 5 re-anchored the gate to its own base
+ * commit `568a62367`; the re-anchor reproduced every pre-existing digest, so the
+ * guarantee is continuous (see the module header).
+ */
+export const BYTE_IDENTITY_BASE_COMMIT = '568a62367';
 
 /** Where the captured snapshot lives (next to this module). */
 export const BYTE_IDENTITY_GOLDEN_PATH = fileURLToPath(
@@ -75,20 +97,39 @@ export type ArtifactKind =
   | 'parentModule'
   | 'parentSourceMap'
   | 'parentMeta'
-  | 'parentDiagnostics';
+  | 'parentDiagnostics'
+  | 'ir'
+  | 'leafRecipe'
+  | 'packageRows'
+  | 'packageDiagnostics';
 
 /** The artifact texts of one corpus case, keyed by kind. */
 export type CaseArtifacts = Partial<Record<ArtifactKind, string>>;
 
+/** The compilation lanes the corpus exercises. */
+export type CorpusLane =
+  | 'leaf'
+  | 'generated-element'
+  | 'cross-module'
+  | 'prototype-ir'
+  | 'prototype-leaf'
+  | 'component-package';
+
 /** One corpus case: an authored module plus the lane that must compile it. */
 export interface CorpusCase {
   readonly name: string;
-  readonly lane: 'leaf' | 'generated-element' | 'cross-module';
+  readonly lane: CorpusLane;
   readonly file: string;
   readonly source: string;
   /** The host's site fact; generated-element cases only. */
   readonly tag?: string;
   readonly root?: 'light' | 'shadow' | 'closed';
+  /**
+   * Hosts the lifecycle/context intrinsics module-wide. Only the generated-
+   * element lane and this opt-in leaf lane admit them (the wave-5 corpus cases
+   * that exercise the component emitter's owner-scope admission).
+   */
+  readonly lifecycle?: boolean;
 }
 
 // ─── Corpus ─────────────────────────────────────────────────────────
@@ -384,25 +425,11 @@ export const CORPUS: readonly CorpusCase[] = [
     tag: 'x-root',
     root: 'light',
   },
+  ...WAVE5_EMITTER_CORPUS,
+  ...PROTOTYPE_CORPUS,
 ];
 
 // ─── Capture ────────────────────────────────────────────────────────
-
-/**
- * Key-sorted JSON so an object's property order is never the thing a digest
- * depends on (the emitted TEXT is compared verbatim by its own digest).
- */
-function stableJson(value: unknown): string {
-  const seen = JSON.stringify(value, (_key, inner: unknown) => {
-    if (inner === null || typeof inner !== 'object' || Array.isArray(inner)) return inner;
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(inner as Record<string, unknown>).sort()) {
-      sorted[key] = (inner as Record<string, unknown>)[key];
-    }
-    return sorted;
-  });
-  return seen === undefined ? 'undefined' : seen;
-}
 
 /** The compiled-element error's diagnostics, in their emitted order. */
 function refusalArtifacts(error: unknown): CaseArtifacts {
@@ -413,6 +440,11 @@ function refusalArtifacts(error: unknown): CaseArtifacts {
 function leafArtifacts(corpusCase: CorpusCase): CaseArtifacts {
   const frontend = compileFunctionModule(corpusCase.source, corpusCase.file, {
     importClassifier: ELEMENT_CLASSIFIER,
+    // The wave-5 owner-scope cases compile the lifecycle intrinsics admitted
+    // module-wide and let the component emitter own the placement verdict.
+    ...(corpusCase.lifecycle === true
+      ? { lifecycleAdmission: { admission: 'module' as const } }
+      : {}),
   });
   const frontendRecord = {
     diagnostics: frontend.diagnostics,
@@ -575,12 +607,13 @@ export function captureCase(corpusCase: CorpusCase): CaseArtifacts {
       return generatedElementArtifacts(corpusCase);
     case 'cross-module':
       return crossModuleArtifacts(corpusCase);
+    case 'prototype-ir':
+      return capturePrototypeIr(corpusCase);
+    case 'prototype-leaf':
+      return capturePrototypeLeaf(corpusCase);
+    case 'component-package':
+      return captureComponentPackage(corpusCase);
   }
-}
-
-/** sha256 of one artifact text. */
-export function artifactDigest(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
 }
 
 /** The digest table the snapshot stores: case name → artifact kind → sha256. */

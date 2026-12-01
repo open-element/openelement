@@ -1,0 +1,277 @@
+/**
+ * Claimability: which authored shapes the generated claim can adopt in place,
+ * including the composition boundary (`16b-ER` conditions and `16b-CTX`
+ * consumers) and the module-level shared-cursor decision.
+ *
+ * Split out of `structure.ts` (Alpha18 wave 5) as a verbatim move; the entry
+ * re-exports this module's surface unchanged.
+ */
+
+import type {
+  FunctionModelAttribute,
+  FunctionModelComponent,
+  FunctionModelModule,
+  FunctionModelNode,
+  FunctionModelRecipe,
+} from '../../semantic-core/function-frontend.ts';
+import {
+  type ExternalComponentTarget,
+  ADMITTED_ATTRIBUTE_CHANNELS,
+  ATTRIBUTE_PATTERN,
+  CLIENT_ONLY_ATTRIBUTE_CHANNELS,
+  CONSUMED_ATTRIBUTE_CHANNELS,
+  TAG_PATTERN,
+} from './emission.ts';
+import { isDirectoryRootComponent } from './structure-directory.ts';
+import { componentProjectsChildren } from './structure-emission-view.ts';
+import { type TextParserContext, textContextForChild } from './structure-text.ts';
+
+export interface ClaimContext {
+  readonly componentByName: ReadonlyMap<string, FunctionModelComponent>;
+  /** Components currently being tested, so a reference cycle fails closed. */
+  readonly stack: Set<string>;
+  /**
+   * B2 / ADR-0185: host-resolved cross-module targets, keyed by the authored JSX
+   * tag. A module without this table keeps the pre-cross-module claimability
+   * answer exactly (`undefined` ⇒ an unknown tag is not claimable).
+   */
+  readonly externalComponents?: ReadonlyMap<string, ExternalComponentTarget>;
+}
+
+export function recipeMap(component: FunctionModelComponent): Map<string, FunctionModelRecipe> {
+  return new Map(component.recipes.map((recipe) => [recipe.id, recipe] as const));
+}
+
+export function declaredRecipeIdSet(component: FunctionModelComponent): Set<string> {
+  const ids = new Set<string>();
+  for (const resource of component.resources) {
+    if (resource.recipeId !== null) ids.add(resource.recipeId);
+  }
+  return ids;
+}
+
+function componentOwnsReactiveResources(component: FunctionModelComponent): boolean {
+  return component.resources.some(
+    (resource) => resource.kind === 'signal' || resource.kind === 'computed',
+  );
+}
+
+function attributesClaimable(attributes: readonly FunctionModelAttribute[]): boolean {
+  for (const attribute of attributes) {
+    if (attribute.kind === 'static') {
+      if (!ATTRIBUTE_PATTERN.test(attribute.name)) return false;
+      continue;
+    }
+    if (CONSUMED_ATTRIBUTE_CHANNELS.has(attribute.channel)) continue;
+    // Client-only channels install nothing structural; they are attached in
+    // claim phase 2 after the walk verifies, so the shape stays claimable.
+    if (CLIENT_ONLY_ATTRIBUTE_CHANNELS.has(attribute.channel)) continue;
+    // A property channel does NOT force mount-only any more (F16): the SSR
+    // producer renders it as an attribute (see `emitSsrDynamicAttribute`), and
+    // the claim path writes the property only after the walk verified the shape,
+    // which is exactly the "don't clobber user input" ordering this comment used
+    // to defer to an unbuilt slice.
+    if (!ADMITTED_ATTRIBUTE_CHANNELS.has(attribute.channel)) return false;
+  }
+  return true;
+}
+
+/**
+ * M07a static leaf, plus M07-1 composition that can adopt an existing sibling
+ * list in author order, plus M08-2 condition branches whose nodes were already
+ * claimable before the condition itself (text, dynamic-text pairs, attributes),
+ * plus `16b-ER` nested conditions inside a condition branch.
+ *
+ * The `chunk` flag is the composition boundary: a component reference, insertion
+ * site or children projection inside a condition/list chunk is refused
+ * (mount-only) because the chunk would have to align three ownership layers at
+ * once. `16b-ER` (early-return guards) lets a CONDITION and a LIST live in a
+ * condition branch: a guard chain lowers to nested conditions and a populated
+ * guard branch renders its own rows, so refusing them would drop the whole
+ * component to mount-only (no SSR producer, no claim parity).
+ *
+ * The `context` parameter is the parser context the emitted nodes land in.
+ * Conditions write two comments, so a condition under RCDATA/rawtext/template/
+ * noscript/foreign/foster/select ancestry is not claimable; the same rule
+ * crosses a component reference. This is a claimability decision, never a
+ * silent marker emitted inside a context that would not parse it.
+ */
+export type ClaimChunk = 'none' | 'condition' | 'list';
+export function nodeClaimable(
+  node: FunctionModelNode,
+  component: FunctionModelComponent,
+  ctx: ClaimContext,
+  chunk: ClaimChunk = 'none',
+  context: TextParserContext = { kind: 'flow' },
+): boolean {
+  switch (node.kind) {
+    case 'text':
+    case 'dynamic-text':
+      return true;
+    case 'fragment':
+      return node.children.every((child) => nodeClaimable(child, component, ctx, chunk, context));
+    case 'element': {
+      if (!TAG_PATTERN.test(node.tag)) return false;
+      if (!attributesClaimable(node.attributes)) return false;
+      const childContext = textContextForChild(context, node.tag);
+      return node.children.every((child) =>
+        nodeClaimable(child, component, ctx, chunk, childContext),
+      );
+    }
+    case 'condition': {
+      // `16b-ER`: a nested condition is claimable inside a condition branch.
+      if (chunk === 'list') return false;
+      // The condition markers are comments. A restricted parser context turns
+      // them into literal text (or moves them outside `.childNodes`), so the
+      // shape stays mount-only rather than emitting an unreadable wire.
+      if (context.kind !== 'flow') return false;
+      const branches = [node.consequent, ...(node.alternate === null ? [] : [node.alternate])];
+      return branches.every((branch) =>
+        branch.every((child) => nodeClaimable(child, component, ctx, 'condition', context)),
+      );
+    }
+    case 'list': {
+      // The list claim is a chunk of its own: its entry template must be
+      // claimable with composition refused ('list' chunk). A list may hang off
+      // the root chunk or a condition branch (`16b-ER`); a condition/list inside
+      // an ENTRY stays mount-only. The list markers are comments, so a
+      // restricted parser context keeps the component mount-only (no unreadable
+      // wire; no module diagnostic).
+      if (chunk === 'list') return false;
+      if (context.kind !== 'flow') return false;
+      return node.template.every((child) => nodeClaimable(child, component, ctx, 'list', context));
+    }
+    case 'insertion-site': {
+      if (chunk !== 'none') return false;
+      if (!declaredRecipeIdSet(component).has(node.recipeId)) return false;
+      const recipe = recipeMap(component).get(node.recipeId);
+      if (recipe === undefined) return false;
+      // No real browser/consumer proof and no SSR producer for a reusable-JSX
+      // body yet, so a list inside that body stays mount-only rather than
+      // widening the claim surface on paper. Lift this once the consumer test
+      // exists.
+      if (treeHasList([recipe.target])) return false;
+      return nodeClaimable(recipe.target, component, ctx, 'none', context);
+    }
+    case 'children-projection':
+      return chunk === 'none';
+    case 'component-ref': {
+      if (chunk !== 'none') return false;
+      if (node.props.some((prop) => prop.name === 'children')) return false;
+      const props = node.props.filter((prop) => prop.name !== 'key');
+      if (!attributesClaimable(props)) return false;
+      const target = ctx.componentByName.get(node.name);
+      if (target === undefined) {
+        // B2/A18-06: claimable on the module-local reference's terms; JSX
+        // children are the caller-owned recipe, so they must be claimable too.
+        const external = ctx.externalComponents?.get(node.name);
+        if (external === undefined) return false;
+        if (node.childrenRecipeId === null) return true;
+        const recipe = recipeMap(component).get(node.childrenRecipeId);
+        if (recipe === undefined) return false;
+        return nodeClaimable(recipe.target, component, ctx, 'none', context);
+      }
+      if (target.propsParam === null) return false;
+      if (componentOwnsReactiveResources(target)) return false;
+      // The directory parent would be the shared sibling list, which the
+      // consumer rejects unless it is exactly one directory. Not this slice.
+      if (isDirectoryRootComponent(target)) return false;
+      if (!componentClaimable(target, ctx, context)) return false;
+      if (node.childrenRecipeId !== null) {
+        const recipe = recipeMap(component).get(node.childrenRecipeId);
+        if (recipe === undefined) return false;
+        return nodeClaimable(recipe.target, component, ctx, 'none', context);
+      }
+      if (componentProjectsChildren(target)) return false;
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+export function componentClaimable(
+  component: FunctionModelComponent,
+  ctx: ClaimContext,
+  context: TextParserContext = { kind: 'flow' },
+): boolean {
+  if (ctx.stack.has(component.name)) return false;
+  // `16b-CTX` — a component that READS a context consumer is CLAIMABLE, because
+  // the producer resolves the same value at render time the client will resolve
+  // on connect: both call the ONE engine (`CompiledContextService`), one in
+  // render mode and one in connection mode, from the same provider tree. There
+  // is therefore no divergence to avoid and no reason to force a mount: the
+  // server bytes carry the PROVIDED value and `<Name>__claim` adopts them with
+  // the existing static-seed discipline (an equal value writes nothing).
+  ctx.stack.add(component.name);
+  try {
+    return component.roots.every((node) => nodeClaimable(node, component, ctx, 'none', context));
+  } finally {
+    ctx.stack.delete(component.name);
+  }
+}
+
+export function treeHasComposition(nodes: readonly FunctionModelNode[]): boolean {
+  for (const node of nodes) {
+    switch (node.kind) {
+      case 'insertion-site':
+      case 'children-projection':
+      case 'component-ref':
+        return true;
+      case 'element':
+      case 'fragment':
+        if (treeHasComposition(node.children)) return true;
+        break;
+      case 'condition':
+        if (treeHasComposition(node.consequent)) return true;
+        if (node.alternate !== null && treeHasComposition(node.alternate)) return true;
+        break;
+      case 'list':
+        if (treeHasComposition(node.template)) return true;
+        break;
+      default:
+        break;
+    }
+  }
+  return false;
+}
+
+/**
+ * `true` when the node tree contains a list at any depth. Used to keep a list
+ * inside a reusable-JSX recipe body out of the claim/SSR surface until that
+ * composition has a real consumer test of its own.
+ */
+function treeHasList(nodes: readonly FunctionModelNode[]): boolean {
+  for (const node of nodes) {
+    switch (node.kind) {
+      case 'list':
+        return true;
+      case 'element':
+      case 'fragment':
+        if (treeHasList(node.children)) return true;
+        break;
+      case 'condition':
+        if (treeHasList(node.consequent)) return true;
+        if (node.alternate !== null && treeHasList(node.alternate)) return true;
+        break;
+      default:
+        break;
+    }
+  }
+  return false;
+}
+
+export function moduleUsesSharedClaimCursor(
+  module: FunctionModelModule,
+  componentByName: ReadonlyMap<string, FunctionModelComponent>,
+  externalComponents?: ReadonlyMap<string, ExternalComponentTarget>,
+): boolean {
+  const ctx: ClaimContext = {
+    componentByName,
+    stack: new Set(),
+    ...(externalComponents === undefined ? {} : { externalComponents }),
+  };
+  return module.components.some(
+    (component) => componentClaimable(component, ctx) && treeHasComposition(component.roots),
+  );
+}
