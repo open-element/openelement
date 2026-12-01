@@ -26,6 +26,7 @@ import {
   MOUNT_HOST,
   MOUNT_SCOPE,
   TRANSACTION_VAR,
+  isPropsRead,
 } from './emission.ts';
 import { referencedRecipeIds, recipeMap, componentProjectsChildren } from './structure.ts';
 
@@ -80,14 +81,12 @@ export const HOST_ELEMENT_PROPERTY = `${INTERNAL_PREFIX}hostElement`;
 const LIFECYCLE_HOOKS_VAR = `${INTERNAL_PREFIX}lifecycleHooks`;
 
 const LIFECYCLE_HOOK_VAR = `${INTERNAL_PREFIX}lifecycleHook`;
-
 const LIFECYCLE_CLEANUP_VAR = `${INTERNAL_PREFIX}lifecycleCleanup`;
 
 /** Env-form replay locals (separate from the zero-argument ones). */
 const LIFECYCLE_ENV_HOOKS_VAR = `${INTERNAL_PREFIX}lifecycleEnvHooks`;
 
 const LIFECYCLE_ENV_HOOK_VAR = `${INTERNAL_PREFIX}lifecycleEnvHook`;
-
 const LIFECYCLE_ENV_CLEANUP_VAR = `${INTERNAL_PREFIX}lifecycleEnvCleanup`;
 
 /** The instance-lifetime signal an `onDispose(env)` registration captures. */
@@ -419,7 +418,7 @@ function setupReadAllowed(
   setupLocals: ReadonlySet<string>,
   imports?: ModuleImportContext,
 ): boolean {
-  if (read.name === 'props' || read.binding.name === 'props') return true;
+  if (isPropsRead(read)) return true;
   if (setupLocals.has(read.name) || setupLocals.has(read.binding.name)) return true;
   if (
     read.value === 'plain' &&
@@ -493,7 +492,7 @@ function setupGatewayPasses(
     if (record === undefined) return false;
     if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
     for (const read of record.reads) {
-      if (read.name === 'props' || read.binding.name === 'props') continue;
+      if (isPropsRead(read)) continue;
       if (setupLocals.has(read.name) || setupLocals.has(read.binding.name)) continue;
       if (
         read.value === 'plain' &&

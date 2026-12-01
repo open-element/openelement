@@ -25,6 +25,7 @@ import {
   moduleUsesErrorBoundary,
   ERROR_REPORT_PROPERTY,
   CLAIM_SUFFIX,
+  isPropsRead,
 } from './emission.ts';
 import {
   componentProjectsChildren,
@@ -589,26 +590,16 @@ export function emitComponent(
       // INSIDE this factory, so a props read there needs the same alias a setup
       // local's read does.
       rootBindingResources.some((resource) =>
-        (records.get(resource.expression?.id ?? '')?.reads ?? []).some(
-          (read) => read.name === 'props' || read.binding.name === 'props',
-        ),
+        (records.get(resource.expression?.id ?? '')?.reads ?? []).some((read) => isPropsRead(read)),
       ) ||
-      localLines.some((line) =>
-        (line.record?.reads ?? []).some(
-          (read) => read.name === 'props' || read.binding.name === 'props',
-        ),
-      ) ||
-      admittedHooks.some((hook) =>
-        hook.record.reads.some((read) => read.name === 'props' || read.binding.name === 'props'),
-      ) ||
+      localLines.some((line) => (line.record?.reads ?? []).some((read) => isPropsRead(read))) ||
+      admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read))) ||
       // `16b-CTX`: the PROVIDER thunks also live in the retained factory, so a
       // thunk reading props needs the same alias. Without this the emitted
       // factory references an undeclared `props`.
       component.contextProviders.some((provider) =>
         [records.get(provider.token.id), records.get(provider.value.id)].some((record) =>
-          (record?.reads ?? []).some(
-            (read) => read.name === 'props' || read.binding.name === 'props',
-          ),
+          (record?.reads ?? []).some((read) => isPropsRead(read)),
         ),
       ) ||
       // `16b-CTX`: a consumer's TOKEN is usually an import, but it may read
@@ -616,9 +607,7 @@ export function emitComponent(
       component.resources.some(
         (resource) =>
           resource.kind === 'context' &&
-          (records
-            .get(resource.expression?.id ?? '')
-            ?.reads.some((read) => read.name === 'props' || read.binding.name === 'props') ??
+          (records.get(resource.expression?.id ?? '')?.reads.some((read) => isPropsRead(read)) ??
             false),
       );
     const setupPrologue: string[] = [
@@ -857,31 +846,21 @@ export function emitComponent(
       };
     }
     const setupReadsProps =
-      localLines.some((line) =>
-        (line.record?.reads ?? []).some(
-          (read) => read.name === 'props' || read.binding.name === 'props',
-        ),
-      ) ||
-      admittedHooks.some((hook) =>
-        hook.record.reads.some((read) => read.name === 'props' || read.binding.name === 'props'),
-      ) ||
+      localLines.some((line) => (line.record?.reads ?? []).some((read) => isPropsRead(read))) ||
+      admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read))) ||
       // `16b-CTX`: the provider THUNKS and the consumer TOKENS also live in the
       // retained factory, so either reading props needs the same alias. Without
       // this the emitted factory references an undeclared `props` (a runtime
       // ReferenceError on the first connect).
       component.contextProviders.some((provider) =>
         [records.get(provider.token.id), records.get(provider.value.id)].some((record) =>
-          (record?.reads ?? []).some(
-            (read) => read.name === 'props' || read.binding.name === 'props',
-          ),
+          (record?.reads ?? []).some((read) => isPropsRead(read)),
         ),
       ) ||
       component.resources.some(
         (resource) =>
           resource.kind === 'context' &&
-          (records
-            .get(resource.expression?.id ?? '')
-            ?.reads.some((read) => read.name === 'props' || read.binding.name === 'props') ??
+          (records.get(resource.expression?.id ?? '')?.reads.some((read) => isPropsRead(read)) ??
             false),
       );
     const setupPrologue: string[] = [

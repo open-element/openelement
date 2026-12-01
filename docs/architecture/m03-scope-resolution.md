@@ -45,10 +45,17 @@ parameter default visibility, per-iteration `let` scope, and class-name
 visibility. The temporal dead zone follows runtime evaluation order. A closure
 can capture a binding before initialization and run after initialization.
 
-The original props object parameter carries the prop origin. A destructured
-prop is an ordinary local snapshot, including nested patterns, defaults and
-rest. A JSX binding subscribes when its expression reads the original prop
-directly. The same distinction applies to early snapshots of signal values.
+The original props object parameter carries the prop origin. A destructuring
+DECLARATION inside the body (`const { a } = props`) is an ordinary local
+snapshot, including nested patterns, defaults and rest. A destructured
+PARAMETER (`function C({ a })`) is lowered onto the same named record by the
+function frontend (A18-06 / #1820): each shorthand/renamed member binding
+carries the `prop-param-member` origin with its record member name, its reads
+lower to live `props.<member>` reads, and it is therefore a prop read rather
+than a snapshot; rest elements, default values, nested patterns and computed
+names stay refused with a source-located diagnostic. A JSX binding subscribes
+when its expression reads the original prop directly. The same distinction
+applies to early snapshots of signal values.
 [Authoring contract](./tsx-author-candidate-contract.md)
 
 ## 5. Reads, captures and dependency edges

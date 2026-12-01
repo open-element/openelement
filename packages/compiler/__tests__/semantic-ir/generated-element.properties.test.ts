@@ -14,7 +14,7 @@
  * - the table spelling and its rationale: an object map keyed by the typed
  *   member name carrying only `reflect`/`attribute`/`default`;
  * - the cross-check in BOTH directions (typed member without an entry, entry
- *   without a typed member) and the no-parameter/no-annotation/destructured/
+ *   without a typed member) and the no-parameter/no-annotation/rest-destructured/
  *   imported/generic/optional/non-primitive refusals;
  * - the one-way attribute resolution (omitted ⇒ camelToKebab, false ⇒ null,
  *   string ⇒ lowercased/safe) shared with the scanner;
@@ -223,7 +223,7 @@ test('the table and the typed members must match in both directions', () => {
 test('the typed props extraction refuses shapes it cannot prove', () => {
   const cases: Array<[string, string, string]> = [
     ['no annotation', 'props', 'has no type annotation'],
-    ['destructured', '{ count }: { count: number }', 'destructured'],
+    ['destructured with rest', '{ count, ...rest }: { count: number }', 'rest element'],
     ['non-primitive member', 'props: { count: ReadonlyArray<number> }', 'ReadonlyArray'],
     ['optional member', 'props: { count?: number }', 'is optional'],
     ['union member', 'props: { count: number | string }', 'not an admitted value type'],

@@ -1195,12 +1195,9 @@ describe('M05 leaf v2 — fail-closed boundary (M05b/M06 shapes refused)', () =>
       source: 'function C(props) { return <External text="x" />; }\n',
       code: 'OEIR_LEAF_UNKNOWN_COMPONENT',
     },
-    {
-      label: 'component reference to a destructured-props child',
-      source:
-        'function Row({ text }) { return <li>{text}</li>; }\nfunction C(props) { return <Row text="x" />; }\n',
-      code: 'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-    },
+    // A destructured-props child is ADMITTED since A18-06 / #1820 (the child
+    // lowers its parameter onto the named props record; pinned positively in
+    // `generated-element.destructured-props.test.ts`).
     {
       label: 'component reference to a child that owns signal/computed resources',
       source:

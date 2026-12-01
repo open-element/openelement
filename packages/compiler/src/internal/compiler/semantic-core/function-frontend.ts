@@ -43,6 +43,7 @@ import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
 import { screenDynamicAttribute, screenStaticAttribute } from './attribute-screening.ts';
+import { classifyPropsParameter } from './props-parameter.ts';
 import { type CompilerDiagnostic, diagnosticAt } from './diagnostics/index.ts';
 import {
   createExpressionRegistry,
@@ -604,7 +605,11 @@ class FunctionFrontendBuilder {
         return null;
       }
     }
-    const { record, diagnostics } = this.registry.lower(node, mode);
+    const { record, diagnostics } = this.registry.lower(
+      node,
+      mode,
+      this.currentPropsRecord === null ? undefined : { propsRecord: this.currentPropsRecord },
+    );
     if (record === null) {
       for (const diagnostic of diagnostics) {
         this.diagnostics.push(fromRefusal(this.sourceFile, diagnostic));
@@ -726,17 +731,25 @@ class FunctionFrontendBuilder {
     }
     let propsParam: string | null = null;
     const parameter = parameters[0];
-    if (parameter !== undefined) {
-      if (ts.isIdentifier(parameter.name)) {
-        propsParam = parameter.name.text;
-      } else if (!ts.isObjectBindingPattern(parameter.name)) {
-        this.fail(
-          parameter,
-          CODES.shape,
-          'the props parameter must be an identifier or an object pattern',
-        );
-        return null;
-      }
+    // A18-06 / #1820: a DESTRUCTURED parameter lowers onto the named props
+    // record (`function C({a, b}: T)` reads the same live `props.a` getters the
+    // named spelling does). Unsupported pattern variants are refused here with
+    // their authored span; the model's props name becomes the compiler-owned
+    // record alias, and the expression lowering rewrites each member read.
+    this.currentPropsRecord = null;
+    const propsParameter = classifyPropsParameter(parameter);
+    if (propsParameter.kind === 'refused') {
+      this.fail(
+        propsParameter.node,
+        propsParameter.refusal === 'parameter' ? CODES.shape : CODES.form,
+        propsParameter.message,
+      );
+      return null;
+    }
+    if (propsParameter.kind === 'named') propsParam = propsParameter.name;
+    else if (propsParameter.kind === 'destructured') {
+      propsParam = propsParameter.record;
+      this.currentPropsRecord = propsParameter.record;
     }
 
     const resources: FunctionModelResource[] = [];
@@ -1687,8 +1700,7 @@ class FunctionFrontendBuilder {
       // slots: handler mode records their reads (so the generator can declare
       // them) without reactive dependencies, so a replacement cannot be
       // mistaken for a tracked write and a ref handler is evaluated once at
-      // attach (element) / detach (null). Every other channel keeps the
-      // enclosing entry mode.
+      // attach (element) / detach (null). Every other channel keeps the enclosing entry mode.
       const mode =
         channel === 'event' || channel === 'ref'
           ? 'handler'
@@ -1739,6 +1751,8 @@ class FunctionFrontendBuilder {
     return this.entryMode;
   }
   private currentPropsParam: string | null = null;
+  /** Named props record of the CURRENT component, set only for a destructured parameter. */
+  private currentPropsRecord: string | null = null;
 
   diagnosticsView(): readonly CompilerDiagnostic[] {
     return this.diagnostics;

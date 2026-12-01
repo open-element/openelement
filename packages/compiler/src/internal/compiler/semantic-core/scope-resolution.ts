@@ -88,6 +88,7 @@
  */
 
 import ts from 'typescript';
+import { BUILTIN_GLOBALS } from './builtin-globals.ts';
 
 // ─── §3 binding identity, split from classification ─────────────────────────
 
@@ -142,11 +143,17 @@ export type SymbolRole = 'factory' | 'value' | 'type' | 'namespace' | 'unknown';
 /** Where the binding came from (§3). */
 export type BindingOrigin =
   | { readonly form: 'local' }
-  /**
-   * ONLY the component's original props object parameter. Every name produced
-   * by destructuring it is `local` (a snapshot) and must not reuse this form.
-   */
+  /** ONLY the component's original props object parameter (named record). */
   | { readonly form: 'prop-param' }
+  /**
+   * ONE shorthand member of a destructured props parameter (`function C({a})`).
+   * A18-06 / #1820 lowers the parameter to the named props record, so a read of
+   * the local is a LIVE `props.<propName>` read (per-read getter semantics),
+   * not a snapshot: the compiler rewrites the lowered text and the emission
+   * classifies the read as a props read. A `const {a} = props` INSIDE the body
+   * stays `local` (the documented snapshot rule, TSX-03/TSX-28).
+   */
+  | { readonly form: 'prop-param-member'; readonly propName: string }
   | {
       readonly form: 'import';
       readonly specifier: string;
@@ -221,6 +228,12 @@ export interface ResolvedRead {
   readonly span: SourceSpan;
   /** True when the read crosses a function boundary (§5), builtins excepted. */
   readonly capture: boolean;
+  /**
+   * Set when this read is a destructured props member (`function C({a})`): the
+   * record member the read lowers to. Consumers classify it as a props read
+   * (`fromProps`) instead of a host binding.
+   */
+  readonly propMember?: string;
 }
 
 /** An identifier an expression reads that resolves to nothing (a diagnostic). */
@@ -336,70 +349,6 @@ export interface ResolvedModule {
 export function bindingKey(id: BindingId): string {
   return `${id.scope.moduleId}#${id.scope.path}#${id.name}#${id.declarationOrder}`;
 }
-
-/** The default ECMAScript global allowlist (hosts extend it via `globals`). */
-const BUILTIN_GLOBALS: ReadonlySet<string> = new Set([
-  'undefined',
-  'NaN',
-  'Infinity',
-  'globalThis',
-  'Object',
-  'Function',
-  'Boolean',
-  'Symbol',
-  'Error',
-  'AggregateError',
-  'EvalError',
-  'RangeError',
-  'ReferenceError',
-  'SyntaxError',
-  'TypeError',
-  'URIError',
-  'Number',
-  'BigInt',
-  'Math',
-  'Date',
-  'String',
-  'RegExp',
-  'Array',
-  'Int8Array',
-  'Uint8Array',
-  'Uint8ClampedArray',
-  'Int16Array',
-  'Uint16Array',
-  'Int32Array',
-  'Uint32Array',
-  'Float32Array',
-  'Float64Array',
-  'BigInt64Array',
-  'BigUint64Array',
-  'Map',
-  'Set',
-  'WeakMap',
-  'WeakSet',
-  'WeakRef',
-  'FinalizationRegistry',
-  'ArrayBuffer',
-  'SharedArrayBuffer',
-  'DataView',
-  'Atomics',
-  'JSON',
-  'Promise',
-  'Reflect',
-  'Proxy',
-  'Intl',
-  'WebAssembly',
-  'parseInt',
-  'parseFloat',
-  'isNaN',
-  'isFinite',
-  'decodeURI',
-  'decodeURIComponent',
-  'encodeURI',
-  'encodeURIComponent',
-  'escape',
-  'unescape',
-]);
 
 /** Statement-slot of a straight-line declaration; used by the TDZ bound. */
 interface DeclarationSlot {
@@ -557,7 +506,7 @@ class ScopeResolver {
     this.declaredGlobals = new Set([...BUILTIN_GLOBALS, ...(options.globals ?? [])]);
     for (const component of options.components ?? []) {
       const props = component.parameters[0];
-      if (props !== undefined && ts.isIdentifier(props.name)) this.propsParameters.add(props);
+      if (props !== undefined) this.propsParameters.add(props);
     }
     this.globalScope = this.createScope('global', emptySpan(this.file), null, null, false);
     this.moduleScope = this.createScope('module', this.spanOfNode(sf), sf, this.globalScope, false);
@@ -812,11 +761,11 @@ class ScopeResolver {
     kind: DeclarationKind,
     initializing: boolean,
     slot: DeclarationSlot | null,
-    propParam = false,
+    propsParameter = false,
   ): void {
     if (ts.isIdentifier(name)) {
       const binding = this.declareBinding(scope, name.text, kind, name, initializing, slot, null);
-      if (propParam) {
+      if (propsParameter) {
         binding.origin = { form: 'prop-param' };
         binding.value = 'prop';
         binding.classifiedBy = 'syntax';
@@ -825,6 +774,31 @@ class ScopeResolver {
     }
     if (ts.isObjectBindingPattern(name)) {
       for (const element of name.elements) {
+        // A18-06 / #1820: a shorthand identifier element of the DESTRUCTURED
+        // props parameter is a live props member (the frontend lowers the whole
+        // parameter to the named record; unsupported element shapes are refused
+        // there, so this resolver marking stays a plain JS binding).
+        const shorthand =
+          propsParameter &&
+          ts.isIdentifier(element.name) &&
+          element.dotDotDotToken === undefined &&
+          element.initializer === undefined;
+        if (shorthand && ts.isIdentifier(element.name)) {
+          const binding = this.declareBinding(
+            scope,
+            element.name.text,
+            kind,
+            element.name,
+            true,
+            slot,
+            null,
+          );
+          const propName = bindingPropertyName(element) ?? element.name.text;
+          binding.origin = { form: 'prop-param-member', propName };
+          binding.value = 'prop';
+          binding.classifiedBy = 'syntax';
+          continue;
+        }
         this.declarePattern(scope, element.name, kind, true, slot);
       }
       return;
@@ -1141,9 +1115,9 @@ class ScopeResolver {
       this.declareBinding(scope, node.name.text, 'function', node.name, true, null, null);
     }
     for (const parameter of node.parameters) {
-      const propParam = ts.isIdentifier(parameter.name) && this.propsParameters.has(parameter);
+      const propsParameter = this.propsParameters.has(parameter);
       if (ts.isIdentifier(parameter.name) && parameter.name.text === 'this') continue;
-      this.declarePattern(scope, parameter.name, 'param', true, null, propParam);
+      this.declarePattern(scope, parameter.name, 'param', true, null, propsParameter);
       this.walkBindingNameExpressions(scope, parameter.name);
       this.walkExpression(scope, parameter.initializer);
     }
@@ -1367,6 +1341,17 @@ class ScopeResolver {
     if (ts.isIdentifier(value)) {
       const target = this.lookupAuthored(this.scopeAt(value.getStart(this.sf)), value.text);
       if (target !== undefined) {
+        // A18-06 / #1820: a destructured props member read is a VALUE read of
+        // the live record, so `const initial = count` is the documented setup
+        // SNAPSHOT (plain), never an alias of a reactive binding. The named
+        // spelling (`const initial = props.count`) classifies as plain for the
+        // same reason: only a direct reactive-BINDING alias (`const s = sig`)
+        // copies the kind.
+        if (target.origin.form === 'prop-param-member') {
+          binding.value = 'plain';
+          binding.classifiedBy = 'syntax';
+          return;
+        }
         binding.value = target.value;
         binding.classifiedBy = target.classifiedBy;
         // `const s = signal` keeps the import provenance so `s(0)` can still
@@ -1745,6 +1730,9 @@ class ScopeResolver {
             value: binding.value,
             span: this.spanOfNode(current),
             capture: this.isCapture(readScope, binding),
+            ...(binding.origin.form === 'prop-param-member'
+              ? { propMember: binding.origin.propName }
+              : {}),
           });
         }
         return;
@@ -1840,7 +1828,18 @@ function describeOrigin(origin: BindingOrigin): string {
   }
   if (origin.form === 'builtin') return `builtin global '${origin.name}' has no reactive kind`;
   if (origin.form === 'prop-param') return 'the props parameter';
+  if (origin.form === 'prop-param-member') return 'a destructured props parameter member';
   return 'the binding has no host classification';
+}
+
+/** The authored property name of one object-binding element, or null. */
+function bindingPropertyName(element: ts.BindingElement): string | null {
+  const property = element.propertyName;
+  if (property === undefined) return null;
+  if (ts.isIdentifier(property) || ts.isStringLiteral(property) || ts.isNumericLiteral(property)) {
+    return property.text;
+  }
+  return null;
 }
 
 /**

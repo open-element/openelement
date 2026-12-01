@@ -639,18 +639,18 @@ describe('§4 destructuring is JavaScript snapshot semantics (option A)', () => 
     expect(onlyBinding(module, 'first').origin.form).toBe('local');
   });
 
-  test('a destructured props parameter produces local snapshots, not prop reads', () => {
+  test('a destructured props parameter member is a live prop read (A18-06 / #1820)', () => {
     const { sourceFile, module } = fixture(`
       function C({ a }) {
         return <p>{a}</p>;
       }
     `);
     const binding = onlyBinding(module, 'a');
-    expect(binding.origin.form).toBe('local');
-    expect(binding.value).toBe('plain');
+    expect(binding.origin.form).toBe('prop-param-member');
+    expect(binding.value).toBe('prop');
     expect(bindingsNamed(module, 'props')).toHaveLength(0);
     const resolution = module.resolveExpression(jsxSlots(sourceFile)[0]!, 'inline');
-    expect(bindingNames(module, resolution.dependencies)).toEqual([]);
+    expect(bindingNames(module, resolution.dependencies)).toEqual(['a']);
   });
 
   test('the props parameter is prop-param; props.a is a tracked prop read, a snapshot is not', () => {

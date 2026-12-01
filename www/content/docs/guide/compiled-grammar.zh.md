@@ -92,7 +92,7 @@ export function MyCard__ssrHost(props, lightChildren) { … }
 
 ## props 是一张声明的表
 
-组件的输入只经过一条通道：带类型的 `props` 形参。它的每个成员都必须在 sidecar 里有对应的 `properties` 行，而每一行也必须点名一个类型成员。这个形参是有名字、非泛型、就地书写的对象类型——解构形参、rest 形参、可选成员，以及导入的或泛型的类型，全都在文法之外：编译器读不懂的形状会悄悄从属性通道里掉出去。
+组件的输入只经过一条通道：带类型的 `props` 形参。它的每个成员都必须在 sidecar 里有对应的 `properties` 行，而每一行也必须点名一个类型成员。这个形参是就地书写的、非泛型的对象类型，可以写成命名记录（`props: { start: number }`，按 `props.start` 读取），也可以写成一层的解构模式（`{ start }: { start: number }`，直接读取 `start`）。解构写法会被降到同一个命名记录上：每个成员读都是实时的 props 读（逐次求值的 getter 语义），因此由它初始化的派生局部仍是 setup 快照，而读本身会更新。rest 元素、默认值、嵌套模式、可选成员，以及导入的或泛型的类型都在文法之外：编译器读不懂的形状会悄悄从属性通道里掉出去。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -109,6 +109,15 @@ export const openElement = defineIslandConfig({
 
 export default function MyCounter(props: { start: number }) {
   return <div class='counter-row'><span id='count'>{props.start}</span></div>;
+}
+```
+
+解构写法直接读取同一批成员；编译器把它降到同一个记录上，因此 sidecar 表与更新语义都不变：
+
+```tsx
+export default function MyCounter({ start }: { start: number }) {
+  const initial = start; // setup 快照（普通局部）
+  return <div class='counter-row'><span id='count'>{start}</span><i>{initial}</i></div>;
 }
 ```
 
@@ -265,7 +274,7 @@ export default function MyProfile() { return 'hello'; }
 
 标记里写的是 HTML 标签、自定义元素宿主和同模块组件。自定义元素宿主按它注册的标签查找，所以宿主模块要导入子组件的模块来完成注册；同一文件里声明的兄弟组件按标识符被承认。
 
-从*另一个*模块导入的组件走跨模块函数组件这一片（ADR-0185）：导入必须是静态的**具名**导入，指向一个具名函数组件的导出，并且该子模块必须是本次构建编译的组件配方模块。子模块随后导出冻结的 mount/claim/SSR 条目，且没有元素类——自定义元素的唯一所有者仍然是岛模块。子组件本身留在静态叶子语法内：具名 props 形参、原语文本与属性槽；没有自己的 `signal`/`computed`/`local`/`ref`/`context` 资源、条件、列表、生命周期内置调用或 `props.children` 投射。默认/命名空间/动态导入、未解析的模块、未被承认的导出、跨模块引用上的 JSX children，以及一个模块被承认为两种角色，都会在创作位置以编码诊断失败关闭。
+从*另一个*模块导入的组件走跨模块函数组件这一片（ADR-0185）：导入必须是静态的**具名**导入，指向一个具名函数组件的导出，并且该子模块必须是本次构建编译的组件配方模块。子模块随后导出冻结的 mount/claim/SSR 条目，且没有元素类——自定义元素的唯一所有者仍然是岛模块。子组件本身留在静态叶子语法内：具名或一层解构的 props 形参、原语文本与属性槽；没有自己的 `signal`/`computed`/`local`/`ref`/`context` 资源、条件、列表、生命周期内置调用或 `props.children` 投射。默认/命名空间/动态导入、未解析的模块、未被承认的导出、跨模块引用上的 JSX children，以及一个模块被承认为两种角色，都会在创作位置以编码诊断失败关闭。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';

@@ -34,6 +34,8 @@
 
 import ts from 'typescript';
 import { authoredPropsType } from '../../semantic-core/parse-module.ts';
+import { propsTypeDeclarations, resolvePropsTypeMembers } from '../../semantic-core/props-type.ts';
+import { classifyPropsParameter } from '../../semantic-core/props-parameter.ts';
 import { camelToKebab, isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
 import type { RootMode } from '@openelement/protocol/part-program';
 import { literalValue } from '../../semantic-core/analyze-module.ts';
@@ -1132,119 +1134,6 @@ function zeroPropertyValue(type: GeneratedElementPrimitiveType): string | number
   return '';
 }
 
-/** Why a props annotation could not be resolved, with the offending node. */
-type PropsTypeResolution =
-  | { readonly members: readonly ts.TypeElement[] }
-  | { readonly reason: string; readonly node?: ts.Node };
-
-/** Same-module `interface`/`type` declarations with the given name. */
-function propsTypeDeclarations(
-  sourceFile: ts.SourceFile,
-  name: string,
-): readonly (ts.InterfaceDeclaration | ts.TypeAliasDeclaration)[] {
-  const declarations: Array<ts.InterfaceDeclaration | ts.TypeAliasDeclaration> = [];
-  for (const statement of sourceFile.statements) {
-    if (
-      (ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) &&
-      statement.name.text === name
-    ) {
-      declarations.push(statement);
-    }
-  }
-  return declarations;
-}
-
-/**
- * Resolve a props annotation to its member list without a type checker.
- *
- * Two local, statically provable shapes are admitted: an inline object type
- * literal, and a same-module non-generic `type`/`interface` alias of one
- * (an interface with heritage clauses is refused because its member list is
- * not provable from this file). An imported, generic, union or otherwise
- * computed type refuses: the generated props record cannot be cross-checked
- * against a declaration this module does not own.
- *
- * Two author-reachable shapes that a naive first-match walk gets wrong are
- * refused here, not guessed:
- *
- * - a cyclic alias chain (`type A = A`, `type A = B; type B = A`, longer
- *   cycles). The visited-name set turns the walk into a finite proof and the
- *   cycle refuses with `PROPS_TYPE_UNSUPPORTED` instead of overflowing the
- *   compiler stack (B1);
- * - a props name with more than one same-module declaration (TypeScript
- *   declaration merging). Reading only the first declaration would either
- *   refuse a legal merged interface or silently emit rows for half of it, so
- *   the merged shape is refused as unprovable (D1).
- */
-function resolvePropsTypeMembers(
-  sourceFile: ts.SourceFile,
-  typeNode: ts.TypeNode,
-  visited: ReadonlySet<string> = new Set(),
-): PropsTypeResolution {
-  if (ts.isParenthesizedTypeNode(typeNode)) {
-    return resolvePropsTypeMembers(sourceFile, typeNode.type, visited);
-  }
-  if (ts.isTypeLiteralNode(typeNode)) return { members: typeNode.members };
-  if (!ts.isTypeReferenceNode(typeNode) || !ts.isIdentifier(typeNode.typeName)) {
-    return {
-      reason: `the props type "${typeNode.getText(sourceFile)}" is not an object type literal`,
-      node: typeNode,
-    };
-  }
-  if (typeNode.typeArguments !== undefined && typeNode.typeArguments.length > 0) {
-    return {
-      reason: `the props type "${typeNode.getText(sourceFile)}" is generic`,
-      node: typeNode,
-    };
-  }
-  const name = typeNode.typeName.text;
-  if (visited.has(name)) {
-    return {
-      reason:
-        `the props type "${name}" is cyclic/self-referential; the lane cannot prove a ` +
-        'member list from it — declare the members inline or in an acyclic local alias',
-      node: typeNode,
-    };
-  }
-  const declarations = propsTypeDeclarations(sourceFile, name);
-  if (declarations.length === 0) {
-    return {
-      reason:
-        `the props type "${name}" is not declared in this module; the generated element lane ` +
-        'admits an inline object type literal or a local type/interface alias',
-      node: typeNode,
-    };
-  }
-  if (declarations.length > 1) {
-    return {
-      reason:
-        `the props type "${name}" is declared more than once in this module (merged ` +
-        'declarations are not admitted); declare one interface or type alias so its member ' +
-        'list is provable',
-      node: declarations[1]!.name,
-    };
-  }
-  const nextVisited = new Set(visited);
-  nextVisited.add(name);
-  const declaration = declarations[0]!;
-  if (ts.isInterfaceDeclaration(declaration)) {
-    if (declaration.typeParameters !== undefined) {
-      return { reason: `the props interface "${name}" is generic`, node: declaration.name };
-    }
-    if ((declaration.heritageClauses ?? []).length > 0) {
-      return {
-        reason: `the props interface "${name}" has extends clauses this lane cannot prove`,
-        node: declaration.name,
-      };
-    }
-    return { members: declaration.members };
-  }
-  if (declaration.typeParameters !== undefined) {
-    return { reason: `the props type alias "${name}" is generic`, node: declaration.name };
-  }
-  return resolvePropsTypeMembers(sourceFile, declaration.type, nextVisited);
-}
-
 /**
  * Prove that a type node denotes an opaque object shape: an inline type
  * literal, or a same-module single, non-generic, heritage-free, acyclic
@@ -1551,26 +1440,30 @@ function readTypedProps(
 ): TypedPropsRead {
   const parameter = node.parameters[0];
   if (parameter === undefined) return { kind: 'none' };
-  if (!ts.isIdentifier(parameter.name)) {
+  // A18-06 / #1820: a DESTRUCTURED parameter lowers onto the same named props
+  // record, so the typed-member cross-check below is unchanged — only the
+  // pattern's own member names are validated against the member list.
+  const parameterShape = classifyPropsParameter(parameter);
+  if (parameterShape.kind === 'refused') {
     return {
       kind: 'refused',
       diagnostic: propertyDiagnostic(
         sourceFile,
-        parameter,
-        'the root component declares properties, but its props parameter is destructured; the ' +
-          'generated element reads a named props record — use `props: { … }` and `props.member`',
+        parameterShape.node,
+        parameterShape.message,
         GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
       ),
     };
   }
   const annotation = authoredPropsType(parameter);
   if (annotation === undefined) {
+    const label = ts.isIdentifier(parameter.name) ? parameter.name.text : 'props';
     return {
       kind: 'refused',
       diagnostic: propertyDiagnostic(
         sourceFile,
         parameter,
-        `the root component's props parameter "${parameter.name.text}" has no type annotation; ` +
+        `the root component's props parameter "${label}" has no type annotation; ` +
           'declare its primitive members inline (`props: { label: string }` in TSX or ' +
           '`@param {{ label: string }} props` in JSX) so the sidecar ' +
           'property table can be cross-checked',
@@ -1686,6 +1579,38 @@ function readTypedProps(
       };
     }
     members.push({ name, kind: resolvedType.kind, type: resolvedType.type, node: member });
+  }
+  const destructuredPattern =
+    parameterShape.kind === 'destructured' && ts.isObjectBindingPattern(parameter.name)
+      ? parameter.name
+      : null;
+  if (destructuredPattern !== null) {
+    // Every destructured member must name a typed member: a typo would lower to
+    // `props.<unknown>` and silently read `undefined`.
+    const memberNames = new Set(members.map((member) => member.name));
+    for (const element of destructuredPattern.elements) {
+      const propertyName = element.propertyName;
+      const propName =
+        propertyName !== undefined && ts.isIdentifier(propertyName)
+          ? propertyName.text
+          : propertyName !== undefined &&
+              (ts.isStringLiteral(propertyName) || ts.isNumericLiteral(propertyName))
+            ? propertyName.text
+            : ts.isIdentifier(element.name)
+              ? element.name.text
+              : null;
+      if (propName !== null && memberNames.has(propName)) continue;
+      return {
+        kind: 'refused',
+        diagnostic: propertyDiagnostic(
+          sourceFile,
+          element,
+          `the destructured member "${propName ?? element.name.getText(sourceFile)}" is not a typed props member; the pattern may ` +
+            'destructure only members the sidecar table also declares',
+          GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
+        ),
+      };
+    }
   }
   return { kind: 'read', parameter, members };
 }
@@ -2219,7 +2144,9 @@ export function gateGeneratedElementRootProps(
   // attribute channel" refusal would be wrong for it.
   if (admission.propertiesDeclared) return [];
   if (admission.propsParameter === null && component.propsParam === null) return [];
-  const parameter = component.propsParam ?? admission.propsParameter ?? 'props';
+  // Prefer the AUTHORED spelling (the AST fact) so a destructured parameter is
+  // reported as authored; the model name is only the merged-record alias.
+  const parameter = admission.propsParameter ?? component.propsParam ?? 'props';
   return [
     {
       severity: 'error',

@@ -223,7 +223,7 @@ export default Profile;
     expect(codes(laneError(source))).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.UNDECLARED_PROPS]);
   });
 
-  test('a destructured props parameter refuses even though the model spells it null', () => {
+  test('a destructured props parameter with no declared table refuses as undeclared props', () => {
     const source = `${SIDECAR}
 function Profile({ label }) {
   return <p>{label}</p>;

@@ -12,7 +12,7 @@ import { COMPONENT_PROP_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 import { type IrDiagnostic, type IrSpan } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type BindingId } from '../../semantic-core/scope-resolution.ts';
+import { type BindingId, type ResolvedRead } from '../../semantic-core/scope-resolution.ts';
 export {
   ADMITTED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
@@ -635,7 +635,7 @@ export function declareReads(
     if (state.entryNames.has(read.name) || state.entryNames.has(read.binding.name)) {
       continue;
     }
-    if (read.name === 'props' || read.binding.name === 'props') {
+    if (isPropsRead(read)) {
       if (state.propsName === null) {
         diag(
           state,
@@ -739,6 +739,21 @@ export function declareReads(
   return true;
 }
 
+/**
+ * Whether one read is a read of the component's props record: the NAMED props
+ * parameter, or one member of a DESTRUCTURED parameter (A18-06 / #1820: such a
+ * read resolves to `propMember` and lowers to `props.<member>`, so it must
+ * refresh through the host `propsChanged`/`propDeps` channels exactly like a
+ * named-record read rather than become a host binding).
+ */
+export function isPropsRead(
+  read:
+    | ResolvedRead
+    | { readonly name: string; readonly binding: BindingId; readonly propMember?: string },
+): boolean {
+  return read.name === 'props' || read.binding.name === 'props' || read.propMember !== undefined;
+}
+
 export interface Dependency {
   readonly name: string;
   /** Props reads refresh through the host `propsChanged` signal (see contract). */
@@ -780,7 +795,7 @@ export function dependencyNames(
     if (state.entryNames.has(read.name) || state.entryNames.has(read.binding.name)) {
       continue;
     }
-    const fromProps = read.name === 'props' || read.binding.name === 'props';
+    const fromProps = isPropsRead(read);
     // `16b-CTX`: a consumer is a component-local setup value, so it is neither a
     // props read nor a host binding. It still refreshes through the ordinary
     // `bindSignalWrites` subscription below — the signal protocol is the same
@@ -813,8 +828,12 @@ export function dependencyNames(
       state.hostBindings.add(read.name);
       state.requiredBindings.add(read.name);
     }
-    if (!names.some((entry) => entry.name === read.name))
-      names.push({ name: read.name, fromProps, local });
+    // A destructured props read subscribes through the SAME `props` channel the
+    // named spelling names: the dependency label is the record, not the local
+    // spelling, so both spellings emit one subscription per expression and no
+    // authored local name leaks into the emitted binding text.
+    const name = read.propMember === undefined ? read.name : 'props';
+    if (!names.some((entry) => entry.name === name)) names.push({ name, fromProps, local });
   }
   return names;
 }

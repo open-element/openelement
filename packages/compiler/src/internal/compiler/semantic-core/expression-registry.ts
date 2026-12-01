@@ -105,6 +105,17 @@ export interface ExpressionRegistryOptions {
   readonly recipeReference: (jsx: ts.Node) => RecipeReference | undefined;
 }
 
+/**
+ * Per-call lowering options. A18-06 / #1820 adds the destructured-props record
+ * name: a read whose resolved binding is a `prop-param-member` lowers to
+ * `<propsRecord>.<member>` instead of the body-scope spelling, so it is a LIVE
+ * props read (per-read getter semantics) rather than a snapshot local.
+ */
+export interface LowerExpressionOptions {
+  /** The component's named props record, when its parameter is destructured. */
+  readonly propsRecord?: string;
+}
+
 /** One per compilation; compiler-private and not serializable. */
 export interface ExpressionRegistry {
   readonly moduleId: string;
@@ -121,7 +132,11 @@ export interface ExpressionRegistry {
    * `sourceFile`. Refused expressions return `record: null` plus diagnostics and
    * never add a record/id.
    */
-  lower(node: ts.Node, mode: EvaluationMode): ExpressionLoweringResult;
+  lower(
+    node: ts.Node,
+    mode: EvaluationMode,
+    options?: LowerExpressionOptions,
+  ): ExpressionLoweringResult;
 }
 
 function sourceSpan(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
@@ -183,6 +198,31 @@ function filterResolution(
   };
 }
 
+/** One identifier spelling that can appear after the props-record dot. */
+const PROPS_MEMBER_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+/**
+ * A18-06 / #1820: lower one DESTRUCTURED props member read to the named props
+ * record. Binding identity (A1) decides — a shadowing local in a nested scope
+ * resolves to a different binding and is never rewritten.
+ */
+function rewritePropsMemberRead(
+  module: ResolvedModule,
+  propsRecord: string,
+  identifier: ts.Identifier,
+): ts.Expression | undefined {
+  const binding = module.resolveIdentifier(identifier);
+  const origin = binding?.origin;
+  if (origin === undefined || origin.form !== 'prop-param-member') return undefined;
+  const record = ts.factory.createIdentifier(propsRecord);
+  return PROPS_MEMBER_IDENTIFIER.test(origin.propName)
+    ? ts.factory.createPropertyAccessExpression(record, origin.propName)
+    : ts.factory.createElementAccessExpression(
+        record,
+        ts.factory.createStringLiteral(origin.propName),
+      );
+}
+
 /**
  * Create the expression registry for one module/compilation.
  *
@@ -210,7 +250,11 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     origin: 'module',
   });
 
-  const lower = (node: ts.Node, mode: EvaluationMode): ExpressionLoweringResult => {
+  const lower = (
+    node: ts.Node,
+    mode: EvaluationMode,
+    lowerOptions: LowerExpressionOptions = {},
+  ): ExpressionLoweringResult => {
     if (node.getSourceFile() !== sourceFile) {
       return { record: null, diagnostics: [foreign()] };
     }
@@ -230,6 +274,12 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     }
     const lowered = lowerExpressionText(sourceFile, node, {
       recipeReference: options.recipeReference,
+      ...(lowerOptions.propsRecord === undefined
+        ? {}
+        : {
+            rewriteIdentifier: (identifier: ts.Identifier) =>
+              rewritePropsMemberRead(module, lowerOptions.propsRecord!, identifier),
+          }),
     });
     if (lowered.diagnostics.length > 0) {
       return { record: null, diagnostics: lowered.diagnostics };

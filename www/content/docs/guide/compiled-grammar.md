@@ -14,7 +14,7 @@ Every compiled component is one module that default-exports a function component
 | --- | --- | --- |
 | One component per module | one default-exported function component plus its `defineIslandConfig` sidecar | a class default export or a module with no default-exported function (the lane declines it); a default-exported function that is not a component (`OEC9040`) |
 | The sidecar is identity | `tag`, `root: 'light' \| 'shadow' \| 'closed'` | invalid root values (`OEIR_GENERATED_ELEMENT_ROOT_INVALID`) |
-| Props are a declared table | a typed props parameter whose members match `properties` one-for-one | a typed member with no sidecar row, or a sidecar row with no typed member (`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`) |
+| Props are a declared table | a typed props parameter (named record or a one-level destructured pattern) whose members match `properties` one-for-one | a typed member with no sidecar row, a sidecar row with no typed member (`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`), or a rest/default/nested props pattern (`OEC9042` / `OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED`) |
 | Only primitives take the attribute channel | `string`, `number` and `boolean` rows | an array, object or `trustedHtml` row without `attribute: false` (`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`) |
 | Module scope is imports, the sidecar and the component | imports, `export const openElement`, the default export | a module-local `const` or `function` the component body reads (`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`) |
 | Setup declares state, one return | `signal(...)`, `computed(...)`, `const` bindings, arrow helpers, intrinsic calls, one final `return` | a nested `function` declaration, an `if` statement or a second `return` (`OEC9041`) |
@@ -92,7 +92,7 @@ export function MyCard__ssrHost(props, lightChildren) { … }
 
 ## Props are a declared table
 
-A component's inputs cross exactly one channel: the typed `props` parameter, whose every member must have a `properties` row in the sidecar, and whose every row must name a typed member. The parameter is a named, non-generic, locally written object type — a destructured or rest parameter, an optional member, and an imported or generic type are all outside the grammar, because a shape the compiler cannot read would silently drop out of the property channel.
+A component's inputs cross exactly one channel: the typed `props` parameter, whose every member must have a `properties` row in the sidecar, and whose every row must name a typed member. The parameter is a non-generic, locally written object type and may be spelled as a named record (`props: { start: number }`, read as `props.start`) or as a one-level destructuring pattern (`{ start }: { start: number }`, read directly as `start`). The destructured spelling is lowered onto the same named record: each member read is a LIVE props read (per-read getter semantics), so a derived local initialised from it is still a setup snapshot while the read itself updates. Rest elements, default values, nested patterns, optional members and imported/generic types are outside the grammar, because a shape the compiler cannot read would silently drop out of the property channel.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -109,6 +109,16 @@ export const openElement = defineIslandConfig({
 
 export default function MyCounter(props: { start: number }) {
   return <div class='counter-row'><span id='count'>{props.start}</span></div>;
+}
+```
+
+The destructured spelling reads the same members directly; the compiler lowers it
+onto the same record, so the sidecar table and the update semantics are unchanged:
+
+```tsx
+export default function MyCounter({ start }: { start: number }) {
+  const initial = start; // setup snapshot (ordinary local)
+  return <div class='counter-row'><span id='count'>{start}</span><i>{initial}</i></div>;
 }
 ```
 
@@ -265,7 +275,7 @@ Note what is *not* restricted here: a `const` computed from props before the gua
 
 Markup names HTML tags, custom-element hosts and same-module components. A custom-element host is looked up by its registered tag, so the host module imports the child's module to register it; a sibling component declared in the same file is admitted by identifier.
 
-A component imported from *another* module composes through the cross-module function-component slice (ADR-0185): the import must be a static NAMED import of a named function-component export, and the child module must be one this build compiles as a component recipe module. The child module then exports frozen mount/claim/SSR entries and no element class — the island module stays the one owner of the custom element. The child itself stays inside the static leaf grammar: a named props parameter, primitive text and attribute slots; no own `signal`/`computed`/`local`/`ref`/`context` resources, conditions, lists, lifecycle intrinsics or `props.children` projection. Default/namespace/dynamic imports, an unresolved module, a non-admitted export, JSX children on a cross-module reference and a module admitted in two roles all fail closed at the authored tag.
+A component imported from *another* module composes through the cross-module function-component slice (ADR-0185): the import must be a static NAMED import of a named function-component export, and the child module must be one this build compiles as a component recipe module. The child module then exports frozen mount/claim/SSR entries and no element class — the island module stays the one owner of the custom element. The child itself stays inside the static leaf grammar: a named or one-level destructured props parameter, primitive text and attribute slots; no own `signal`/`computed`/`local`/`ref`/`context` resources, conditions, lists, lifecycle intrinsics or `props.children` projection. Default/namespace/dynamic imports, an unresolved module, a non-admitted export, JSX children on a cross-module reference and a module admitted in two roles all fail closed at the authored tag.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
