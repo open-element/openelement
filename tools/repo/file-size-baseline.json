@@ -171,10 +171,6 @@
         "lines": 876
       },
       {
-        "path": "tools/release/publish-npm.test.ts",
-        "lines": 861
-      },
-      {
         "path": "packages/router/__tests__/error-qualification-matrix.test.ts",
         "lines": 839
       },
@@ -193,10 +189,6 @@
       {
         "path": "packages/compiler/__tests__/semantic-ir/generated-element.nonprimitive-properties.test.ts",
         "lines": 823
-      },
-      {
-        "path": "tools/release/check-package-artifacts.test.ts",
-        "lines": 822
       },
       {
         "path": "packages/router/__tests__/morph-replay-double-fire.test.ts",
