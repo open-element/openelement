@@ -16,7 +16,7 @@ import {
   scanStaticComponents,
   StaticScanDiagnosticCode,
 } from '../src/vite/internal/ssg/static-component-scanner.ts';
-import { buildPageModuleFacts } from '../src/vite/internal/ssg/page-classification.ts';
+import { buildPageModuleFacts } from '../src/vite/internal/ssg/page-module-source.ts';
 import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.ts';
 
 async function write(root: string, path: string, source: string): Promise<void> {

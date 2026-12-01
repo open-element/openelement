@@ -19,10 +19,6 @@
     "reason": "The Alpha18 lead's 95-file handwritten CODE inventory at adoption: the code-only census of files at or above the uniform 800-line inspection line in the adoption tree (documentation pages were never in that census; the code-only inventory holds 93 entries after the first split phase). It is the lane baseline the first split phase works from: a split that brings a file to or below its category ceiling deletes its entry in the same commit, so the group may only shrink. `lines` is each file's adoption size at `adoptionCommit` (recorded, not re-measured against the live tree).",
     "files": [
       {
-        "path": "packages/router/src/vite/plugin-scanners.ts",
-        "lines": 1159
-      },
-      {
         "path": "tests/fixtures/router-request-time/e2e/live.spec.ts",
         "lines": 913
       },
@@ -47,16 +43,8 @@
         "lines": 951
       },
       {
-        "path": "packages/router/src/vite/internal/ssg/entry-descriptor.ts",
-        "lines": 980
-      },
-      {
         "path": "packages/compiler/__tests__/semantic-ir/generated-element.error-boundary.browser.test.ts",
         "lines": 935
-      },
-      {
-        "path": "packages/router/src/cli/build-ssg.ts",
-        "lines": 930
       },
       {
         "path": "packages/create/__tests__/starter-template.test.ts",
@@ -101,10 +89,6 @@
       {
         "path": "packages/router/__tests__/morph-replay-double-fire.test.ts",
         "lines": 807
-      },
-      {
-        "path": "packages/router/src/vite/internal/ssg/page-classification.ts",
-        "lines": 805
       }
     ]
   },
@@ -114,22 +98,6 @@
       {
         "path": "packages/element/src/internal/compiled/generated-element/descriptor.ts",
         "lines": 779
-      },
-      {
-        "path": "packages/router/src/vite/internal/providers/unocss.ts",
-        "lines": 779
-      },
-      {
-        "path": "packages/router/src/vite/internal/recipe-module-graph.ts",
-        "lines": 774
-      },
-      {
-        "path": "packages/router/src/vite/internal/ssg/island-scheduler.ts",
-        "lines": 757
-      },
-      {
-        "path": "packages/router/src/internal/error-codes.ts",
-        "lines": 750
       },
       {
         "path": "www/tools/generate-api-reference.ts",
@@ -144,14 +112,6 @@
         "lines": 710
       },
       {
-        "path": "packages/router/src/vite/internal/ssg/entry-orchestrator.ts",
-        "lines": 703
-      },
-      {
-        "path": "packages/router/src/config.ts",
-        "lines": 701
-      },
-      {
         "path": "packages/element/src/internal/compiled/runtime/pre-upgrade-events.ts",
         "lines": 677
       },
@@ -162,14 +122,6 @@
       {
         "path": "packages/element/src/internal/compiled/runtime/instance-ledger.ts",
         "lines": 639
-      },
-      {
-        "path": "packages/router/src/vite/dev-style-components.ts",
-        "lines": 605
-      },
-      {
-        "path": "packages/router/src/vite/app-config.ts",
-        "lines": 604
       }
     ]
   },

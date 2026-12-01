@@ -9,7 +9,8 @@ import { analyzeModuleSemantics } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
 import { readComponentDeclaration, type ComponentDeclaration } from '../component-declaration.ts';
 import type { IslandStyleDeclaration } from '../island-style-declarations.ts';
-import { readPageArgument, readPageModuleFacts } from './page-classification.ts';
+import { readPageModuleFacts } from './page-classification.ts';
+import { readPageArgument } from './page-module-source.ts';
 import { resolveGeneratedElementHost } from './generated-element-host-metadata.ts';
 import {
   walkModuleGraph,

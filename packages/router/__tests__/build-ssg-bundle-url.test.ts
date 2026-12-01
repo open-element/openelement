@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { expect, test } from 'vitest';
 import { join } from 'node:path';
-import { finalizePureStaticOutput, ssrBundleImportUrl } from '../src/cli/build-ssg.ts';
+import { finalizePureStaticOutput, ssrBundleImportUrl } from '../src/cli/build-ssg-output.ts';
 
 test('build-ssg: SSR bundle import URL survives spaces, #, ? and non-ASCII in the path', async () => {
   const base = await mkdtemp(join(tmpdir(), 'oe-ssg-hostile-'));

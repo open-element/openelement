@@ -55,11 +55,8 @@ import {
 import { safeReadDir, safeReadFile, safeStat } from './route-scanner-fs.ts';
 import { analyzeModuleSemantics } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
-import {
-  buildPageModuleFacts,
-  type PageModuleCarrier,
-  type PageModuleFacts,
-} from './page-classification.ts';
+import type { PageModuleCarrier, PageModuleFacts } from './page-classification.ts';
+import { buildPageModuleFacts } from './page-module-source.ts';
 
 export type ScannedRouteEntry = RouteEntry & PageModuleCarrier;
 
