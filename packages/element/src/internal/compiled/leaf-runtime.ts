@@ -67,7 +67,6 @@ export {
   assertEachEndMarker,
   assertElementInHtmlNamespace,
   assertElementInNamespace,
-  assertNestedHostStaticAttributeSeed,
   assertStaticAttributeSeed,
   assertTextSlotMarker,
   assertWhenAnchor,
@@ -79,6 +78,7 @@ export {
   leafRuntimeError,
   readEntryKeyMarker,
 } from './runtime/claim-invariants.ts';
+export { assertNestedHostStaticAttributeSeed } from './runtime/nested-host-claims.ts';
 
 // Recipes and their projection ownership.
 export { claimRecipe, createRecipe, insertRecipe } from './runtime/recipe.ts';
