@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { stripComments } from '../lib/text.ts';
 import { extractStaticModuleSpecifiers } from '../lib/typescript-ast.ts';
-import { findNonNpmRegistryInput, findNonNpmRegistrySpecifier } from './npm-manifest.ts';
+import {
+  findNonNpmRegistryInput,
+  findNonNpmRegistrySpecifier,
+} from './npm-manifest-dependencies.ts';
 import {
   BARE_NODE_MODULES_PATTERN,
   CJS_PATTERNS,

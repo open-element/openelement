@@ -232,10 +232,6 @@
         "lines": 791
       },
       {
-        "path": "tools/release/check-package-artifacts.ts",
-        "lines": 788
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-core/expression-lowering.ts",
         "lines": 787
       },
@@ -308,28 +304,12 @@
         "lines": 625
       },
       {
-        "path": "tools/repo/check-vp-selector-flags.ts",
-        "lines": 610
-      },
-      {
-        "path": "tools/release/pack-surface.ts",
-        "lines": 607
-      },
-      {
-        "path": "tools/release/release-preflight.ts",
-        "lines": 607
-      },
-      {
         "path": "packages/router/src/vite/dev-style-components.ts",
         "lines": 605
       },
       {
         "path": "packages/router/src/vite/app-config.ts",
         "lines": 604
-      },
-      {
-        "path": "tools/release/npm-manifest.ts",
-        "lines": 603
       },
       {
         "path": "docs/architecture/shim-inventory.md",

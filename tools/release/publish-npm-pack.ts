@@ -17,14 +17,16 @@ import { classifyVpPackLog, notIgnoredFiles, type StagingLock } from '../lib/vp-
 import { assembleVpPackageTree, prepareVpStagingFiles } from '../lib/vp-pack-tree.ts';
 import { installVpStagingWorkspace, runVpPack } from '../lib/vp-pack.ts';
 import {
-  applyPackageJsonOverrides,
-  assertNpmOnly,
   assertOnlyApprovedManifestChanges,
   hashFileTree,
   packageBinArchivePaths,
+} from './npm-manifest.ts';
+import {
+  applyPackageJsonOverrides,
+  assertNpmOnly,
   parseNpmSpec,
   publishRange,
-} from './npm-manifest.ts';
+} from './npm-manifest-dependencies.ts';
 import {
   findAbsoluteFileUrlPayload,
   findRawTypeScriptPayload,

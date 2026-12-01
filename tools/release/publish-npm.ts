@@ -27,20 +27,20 @@ import { stagedDependencyName, type StagingLock } from '../lib/vp-pack-manifests
 import { lockedDirectVersions, parsePnpmLockIndex } from '../repo/pnpm-lock-index.ts';
 import { npmView, verifyNpmRelease } from './npm-release-verifier.ts';
 import { syncRegistryState } from './registry-sync.ts';
-import { deriveAllDependencies } from './npm-manifest.ts';
+import { deriveAllDependencies } from './npm-manifest-dependencies.ts';
 import { publishPackage } from './npm-publisher.ts';
 import { COMMANDS, cleanStaleTarballs, selectPackages } from './publish-npm-payload.ts';
 import { gitRef, packPackage, sha256File } from './publish-npm-pack.ts';
 import { publishRelease } from './publish-npm-release.ts';
 
 // The coordinator re-exports the manifest/publisher surface its behavioral
-// tests import; the implementations live in npm-manifest.ts / npm-publisher.ts.
+// tests import; the implementations live in npm-manifest*.ts / npm-publisher.ts.
 export {
   deriveAllDependencies,
   deriveDependencies,
   type DeriveDepsIo,
   importsShapeFromPackageJson,
-} from './npm-manifest.ts';
+} from './npm-manifest-dependencies.ts';
 export { npmPublishTag, publishPackage, type PublishPackageIo } from './npm-publisher.ts';
 // The registry read-back the publish train ends with: same module the drift
 // check (@openelement/tools-release#registry-drift:check, run inside
