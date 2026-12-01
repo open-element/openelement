@@ -13,7 +13,11 @@ import { GATE_DESCRIPTORS, descriptorPhase, descriptorSteps } from './gate-descr
  * loudly and must re-pin after review — the diff itself shows the change.
  */
 const HISTORICAL_DIGESTS: Readonly<Record<string, string>> = {
-  release: 'ee9da98878558f6c1d740ab7adc0a5f972b788d61a0fcd10934e706d75d16086',
+  // Re-pinned in Alpha18 A18-05 (#1837): the `retired-and-abi` phase gained
+  // `@openelement/tools-repo#component-abi:matrix:check`, the exact-version
+  // compatibility matrix (four real package×runtime cells). No step moved or
+  // was removed; 57 steps, up from 56.
+  release: '52aaed4474c876ea76efd2a189ba0a104d3630317012c6d7071f133c7270dcc7',
   // Re-pinned in the Alpha18 fixtures-reducibility S3: the source
   // `fixtures-browser` phase lost `@openelement/fixture-router-base-path#gate`
   // when that package merged into `@openelement/fixture-router-static-only`.

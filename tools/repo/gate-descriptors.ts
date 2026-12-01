@@ -114,6 +114,14 @@ const RELEASE = {
         // a manual run. Its tarball freshness check is the same one the packed
         // consumers use.
         '@openelement/tools-repo#component-abi:stock-consumer:check',
+        // A18-05 (#1837): the exact-version compatibility matrix. Four real cells
+        // (two compiled-package generations × two element runtimes) built from the
+        // pinned npm/Alpha17-tree artifacts in a git-ignored, hash-verified cache:
+        // matching cells consume, cross-version cells fail closed with the coded
+        // runtime-pin diagnostic and nothing emitted. It needs the npm registry and
+        // the pinned Alpha17 commit, so it reports UNRUN (never PASS) when the
+        // environment cannot provide them.
+        '@openelement/tools-repo#component-abi:matrix:check',
         '@openelement/tools-repo#test:coverage:check',
       ],
     },
