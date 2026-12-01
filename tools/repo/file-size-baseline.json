@@ -214,10 +214,6 @@
       {
         "path": "packages/router/src/vite/dev-style-components.ts",
         "lines": 605
-      },
-      {
-        "path": "packages/router/src/vite/app-config.ts",
-        "lines": 604
       }
     ]
   },

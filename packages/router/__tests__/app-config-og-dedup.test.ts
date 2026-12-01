@@ -7,7 +7,7 @@
  * for the SAME property is not emitted at all — the page's own tag serializes
  * through the Document seam's meta channel. Properties the route does not
  * declare keep the site-level defaults, and the serialization itself stays the
- * ONE emitter table in app-config.ts (P6): the dedup is a suppression set
+ * ONE emitter table in app-config-head.ts (P6): the dedup is a suppression set
  * threaded through the same emitters, never a second serializer.
  */
 
@@ -16,7 +16,7 @@ import {
   filterHeadExtrasForRoute,
   headFragmentsForRoute,
   routeDeclaredOgProperties,
-} from '../src/vite/app-config.ts';
+} from '../src/vite/app-config-head.ts';
 
 const HEAD = {
   title: 'Site title',
