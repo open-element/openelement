@@ -180,8 +180,15 @@ export function readTreeEntries(root: string): TarFileEntry[] {
   return entries;
 }
 
+/** Lowercase hex encoding of a byte array (no prefix). */
+export function toHex(bytes: Uint8Array): string {
+  let out = '';
+  for (const byte of bytes) out += byte.toString(16).padStart(2, '0');
+  return out;
+}
+
 /** Hex SHA-256 of one file or byte array. */
 export async function sha256Hex(data: Uint8Array): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data as BufferSource));
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return toHex(digest);
 }

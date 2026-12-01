@@ -79,9 +79,9 @@ permissions:
 concurrency:
   # One lane per (ref, qualification mode). The mode is the same predicate the
   # five heavy jobs use below, so a Base run and a Full run on one ref can
-  # never cancel each other: a full_qualification dispatch on
-  # a full dispatch lands in ci-…-full while a running Base CI push stays in
-  # ci-…-base (and the reverse), instead of the old single
+  # never cancel each other: a full_qualification dispatch lands in
+  # ci-…-full while a running Base CI push stays in ci-…-base (and the
+  # reverse), instead of the old single
   # ci-${{ github.ref }} lane destroying one another's evidence. Correct for
   # both events: a push is always the base lane (matching the heavy-job gate,
   # which is dispatch-only since W4b), a dispatch uses its full_qualification.

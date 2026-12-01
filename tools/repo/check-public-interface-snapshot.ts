@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
+import { sha256Hex } from '../lib/deterministic-tar.ts';
 import { type PackageInfo, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
 
 const SNAPSHOT = 'docs/release/public-interface-snapshot.json';
@@ -19,12 +20,6 @@ const TYPE_FLAGS =
   ts.TypeFormatFlags.NoTruncation |
   ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope |
   ts.TypeFormatFlags.WriteTypeArgumentsOfSignature;
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  // Node 24 has no Uint8Array.prototype.toHex (a Deno API): hex-encode by hand.
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
 
 function resolveAlias(checker: ts.TypeChecker, symbol: ts.Symbol): ts.Symbol {
   let current = symbol;
@@ -332,7 +327,7 @@ export async function publicInterfaceShape(
       return `${exportSymbol.getName()}=${shapes.sort().join('|')}`;
     })
     .sort();
-  const publicShapeSha256 = await sha256Hex(publicSymbols.join('\n'));
+  const publicShapeSha256 = await sha256Hex(new TextEncoder().encode(publicSymbols.join('\n')));
   return { publicShapeSha256, publicSymbols, localAnyTypeAliases };
 }
 

@@ -72,7 +72,6 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
  * both gates means the checklist can no longer be "is it in gate:source".
  */
 export const GATE_LAYERS = ['gate:source', 'gate:release'] as const;
-export type GateLayer = (typeof GATE_LAYERS)[number];
 
 /**
  * One layer's ordered step argv, e.g. `@openelement/www#check:content`.

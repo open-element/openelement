@@ -7,14 +7,6 @@
  */
 import { spawnCommand } from '../repo/node-command.ts';
 import { fileURLToPath } from 'node:url';
-import process from 'node:process';
-
-/** Read the value of a `--flag value` pair from process.argv, or null. */
-export function getArg(flag: string): string | null {
-  const idx = process.argv.indexOf(flag);
-  if (idx !== -1 && idx + 1 < process.argv.length) return process.argv[idx + 1];
-  return null;
-}
 
 export interface RunCommandOptions {
   cwd?: string | URL;

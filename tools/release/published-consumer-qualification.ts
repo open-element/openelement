@@ -80,7 +80,6 @@ export {
   type ReleaseLineVitePin,
   assertPackageManagerNeutralManifest,
   assertStarterIsPackageManagerNeutral,
-  assertStarterShipsNoWorkspaceFile,
   releaseLineVitePin,
 } from './published-consumer-release-line.ts';
 export {
@@ -94,7 +93,6 @@ export {
   type RegistryFetcher,
   type RegistryFetchResponse,
   cdnAvailabilityDecision,
-  classifyCdnResponse,
   classifyRegistryResponse,
   npmAvailabilityDecision,
 } from './published-consumer-registry.ts';
