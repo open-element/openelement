@@ -40,15 +40,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import {
-  checkSeams,
-  checkSeamsMarkdown,
-  formatSeamsSummary,
-  readBaseOwnerState,
-  splitTableCells,
-  type SeamCheckOptions,
-  type SeamViolation,
-} from './check-seams.ts';
+import { checkSeams, formatSeamsSummary, readBaseOwnerState } from './check-seams.ts';
+import { splitTableCells, type SeamViolation } from './check-seams-evidence.ts';
+import { checkSeamsMarkdown, type SeamCheckOptions } from './check-seams-rows.ts';
 import { spawnCommandSync } from './node-command.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));

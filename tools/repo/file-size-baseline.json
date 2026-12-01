@@ -199,10 +199,6 @@
         "lines": 822
       },
       {
-        "path": "tools/repo/check-seams.ts",
-        "lines": 816
-      },
-      {
         "path": "packages/router/__tests__/morph-replay-double-fire.test.ts",
         "lines": 807
       },
