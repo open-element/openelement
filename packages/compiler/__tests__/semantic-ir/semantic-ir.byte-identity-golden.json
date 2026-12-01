@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "baseCommit": "76d62721e",
+  "baseCommit": "568a62367",
   "note": "Emitted bytes captured at the L1 split base commit. Regenerate only for an intentional emitted-bytes change: OE_BYTE_IDENTITY_WRITE=1 vitest run --project compiler.",
   "cases": {
     "leaf-counter": {
@@ -77,6 +77,99 @@
       "parentMeta": "047de2a404f3988ee3c7e717f730d425c0d30bc380d70eb0e2ed08fcbfa676f2",
       "parentModule": "54e3d3cf887904cb15f192d58ba058f55b8fe3a4d1ef21aaedfd52229122f56d",
       "parentSourceMap": "430f51e760e253f48a40696057ec1c71c7b3bff2acdcdd94f0b0a7b6dd81ac6e"
+    },
+    "leaf-lifecycle-no-owner": {
+      "diagnostics": "c874a60997638e5601765261bd50fadd64b48915dffadc3ba5920616150f43ea",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "8a37103aaed38301b691b95310732fa6d2db66cbc3b2d70720b3a19446b7b94c",
+      "module": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "placements": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "sourceMap": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "leaf-text-context-refusal": {
+      "diagnostics": "5c778fca90addf894634e4c9e9207abba3b0f350725969e47d5fb2f7c68ca9f8",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "8a37103aaed38301b691b95310732fa6d2db66cbc3b2d70720b3a19446b7b94c",
+      "module": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "placements": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "sourceMap": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "leaf-mount-cycle-refusal": {
+      "diagnostics": "86673084e2b5e5da29ca8af5b8ed632084b7eb0dd9e116d5e0ad771a21b8e61b",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "8a37103aaed38301b691b95310732fa6d2db66cbc3b2d70720b3a19446b7b94c",
+      "module": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "placements": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "sourceMap": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    "leaf-repeated-recipe": {
+      "diagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "adfe901c5dbae7e3283b14c86f9bf16495a113ae9bbd26eb12b0e7c75103ed00",
+      "module": "7915aa229e946b2558f84c78a577494cbf7a13b3f889399f89cbd2cdfcecbdff",
+      "placements": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "sourceMap": "5087712b1b9a1a8e7df380cc7ae6fba7c8ecb7c63b0e49baed79214c44ccbcc6"
+    },
+    "leaf-static-siblings": {
+      "diagnostics": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "frontend": "8525d86d80ac6e9312b183576d77fd14cecb912ce5799a36a595085b247b867f",
+      "meta": "ed190698fe3cd1c1dcbed6624bab394d34b65924fa0839e62905f0121a016fe3",
+      "module": "c560c3e9edbf0bd95bb6d7a543a599619e773cf32fde5a55f199c7408b826a18",
+      "placements": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "sourceMap": "55d94a5edd7b31f98586ebb9df671cba47eb3d43375db2c111bf5c01108e5d3b"
+    },
+    "ge-owner-tree-lifecycle-context": {
+      "diagnostics": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe",
+      "meta": "10aac5bef8696afd71c64496b7daaaf8a4a9fbd4d243f459ea499cd4c86c57f3",
+      "module": "fd4c0db34aa464e8843763f8a01a3f2d1aabb8233d451a8f8ab0efb021b47469",
+      "sourceMap": "abbca5430b8512129b0ef094e0099d13ec09032ed9ee679d106277d6f4b79d6b"
+    },
+    "ge-depth2-retention": {
+      "diagnostics": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe",
+      "meta": "fec7cf0223bc3254edffdb54cc99ba3f95426739ab992fb3bc05ff9a06c1a44f",
+      "module": "c73131bbcc98843a6c5c0bdb276a46178afc3992e31055ada70c7cd13ef9dc0a",
+      "sourceMap": "96982fdc1ac41fb3e43cbcf24c86d79243b40c0e5f4218c6ce057d3a47ec901d"
+    },
+    "ge-light-slot-anchors": {
+      "diagnostics": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe",
+      "meta": "a95b61a8c1f3cb706949314ffcec085824f1f8edcb87cda2d2c17defdcaa3017",
+      "module": "fa6379491b1647830350e39549b2b5a989ef16da2a60743df556babbcc172f0f",
+      "sourceMap": "2fe4fb08a3e1cb7e82c73fe3faf28010f4d41d25e787b3a111e54c047feddf40"
+    },
+    "ge-closed-root": {
+      "diagnostics": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe",
+      "meta": "04df28913a573e6b43fc51ac8f8bf4e3b8d0e49656e0c22a0184f679d1753d77",
+      "module": "0b151566f8ddcc2d098c7d902f7e86291f04f46b0408db7d197e15e9a6d6008b",
+      "sourceMap": "39d8074a48ac05abc8f75218d3a9292f1c6b35a17a621cd885f44c5eb5169e80"
+    },
+    "ge-client-only-island": {
+      "diagnostics": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe",
+      "meta": "8173f80ccd450c88a62c21fbdd3645d2a1225455d8853c73ac3f069315c92bcb",
+      "module": "bd620c8ff6b7d1ed3bb5f3ac43d56b7af5557028de5e7c7fd08491cee58c1a97",
+      "sourceMap": "c64ba279d6e26322ec5408c7b7bb464ed1bba18175263585571d4b8fdb83f5c4"
+    },
+    "proto-ir-stateful-list": {
+      "ir": "e385abfe2d12e979d910e8ba5d123fe9239b21eb0f4bdbf55fcfc39ffa2e498b"
+    },
+    "proto-ir-reusable-jsx": {
+      "ir": "3cb4dc0b4c7499ef71ac0c94fd7ad172cb3c2b51fb20c8d0aee2d3fd0ecf7d4d"
+    },
+    "proto-ir-refusal": {
+      "ir": "68505dbdee7dc7a064ad29f1346435b6773174691d0243fe3d3da257167aacd7"
+    },
+    "proto-leaf-attribute-channels": {
+      "ir": "38dcee35767a4df46d12e8f51482c51db17e9a60db46fc6bedf269e397073df8",
+      "leafRecipe": "acf4145342fc321fdd07813da8dbfae869dd96fbda741dba534968aa428ec448"
+    },
+    "proto-leaf-condition": {
+      "ir": "38dcee35767a4df46d12e8f51482c51db17e9a60db46fc6bedf269e397073df8",
+      "leafRecipe": "fde3b062a6753405d29fe76f83f50c96e75b06ff98ae0538cce4569aa4ccae0d"
+    },
+    "component-package-green": {
+      "packageRows": "16f4adaaa1224b5b809fdb5d9c5f83bb61d7e2f0de6bd3ffedd30917be45379c"
+    },
+    "component-package-row-mismatch": {
+      "packageDiagnostics": "2e4d3e50801b9c6ab6af98f49493ab01604aae1389d308a494d568c7f7d09400"
     }
   }
 }
