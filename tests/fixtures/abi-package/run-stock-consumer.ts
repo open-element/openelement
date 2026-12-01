@@ -21,6 +21,10 @@
  *     fresh app's own tsc reads the producer-emitted `.d.ts` through the
  *     published entry, wrong props fail the same compile with the TypeScript
  *     error, and a missing declaration fails closed (never a silent `any`);
+ *  3c. the three-engine stock-path LIFECYCLE matrix (A18-04 I5): the same
+ *     packed app driven in Chromium + Firefox + WebKit through
+ *     SSR -> claim -> update -> dispose for light and shadow roots (see
+ *     `stock-browser-lifecycle.ts`);
  *  4. fail-closed matrix through the stock build (fresh process per row,
  *     un-mutated green control first): manifest missing, schema/ABI/runtime
  *     mismatch, phase set, declared-entry witness mismatch, entry shape tamper,
@@ -51,8 +55,9 @@
  * `stock-app.ts` (fresh-app contract + green build rows), `negative-matrix.ts`
  * (fail-closed matrix + unused-package row), `dev-rows.ts` (dev server rows),
  * with the shared fresh-app/installed-copy plumbing in
- * `stock-consumer-support.ts` (also used by the I3/I4 row sets) and the I4
- * declaration rows in `stock-declarations.ts`.
+ * `stock-consumer-support.ts` (also used by the I3/I4/I5 row sets), the I4
+ * declaration rows in `stock-declarations.ts` and the I5 three-engine lifecycle
+ * rows in `stock-browser-lifecycle.ts`.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -64,6 +69,7 @@ import { buildFixturePackage } from './build-fixture.ts';
 import { assertDevColdStartRow, runDevRows } from './dev-rows.ts';
 import { assertUnusedBrokenPackageRow, runNegativeRows } from './negative-matrix.ts';
 import { assertDeclarationRows } from './stock-declarations.ts';
+import { runStockBrowserMatrix } from './stock-browser-lifecycle.ts';
 import {
   assertDeclaredEntryRow,
   assertGreenBuild,
@@ -100,7 +106,7 @@ async function main(): Promise<void> {
 
   const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-stock-')));
   const evidence: Record<string, unknown> = {
-    task: 'A18-04 I2/I3/I4/I6 — stock Router consumes a precompiled component package; the fixture app is the stock story (no adapter, no alias)',
+    task: 'A18-04 I2/I3/I4/I5/I6 — stock Router consumes a precompiled component package; the fixture app is the stock story (no adapter, no alias), including the three-engine lifecycle matrix',
     generatedAt: new Date().toISOString(),
     node: process.version,
     commit: spawnSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], {
@@ -115,7 +121,7 @@ async function main(): Promise<void> {
       .filter(Boolean),
     scratch,
   };
-  console.log(`A18-04 I2/I3/I4 stock consumer scratch: ${scratch}`);
+  console.log(`A18-04 I2/I3/I4/I5 stock consumer scratch: ${scratch}`);
   let app: StockApp | undefined;
   let backup = '';
   try {
@@ -159,7 +165,12 @@ async function main(): Promise<void> {
     // wrong-props and missing-declaration rows over the SAME installed app).
     assertDeclarationRows(app, fixture.tarballFiles);
 
-    // 3b. A18-04 I3: the composed package sheets' delivery (asset/link/manifest,
+    // 3b (I5). The three-engine stock-path lifecycle over the SAME built app
+    // (light + shadow roots, independent instances, reconnect, rollback,
+    // styles before/after activation, #1846/#1847 regression rows).
+    await runStockBrowserMatrix(app);
+
+    // 3c. A18-04 I3: the composed package sheets' delivery (asset/link/manifest,
     // shadow DSD link, local non-regression, coded refusals, browser pre/post
     // claim, dev resources).
     await runStockStyleDeliveryRows(app, backup, fixture.packageRoot);
@@ -196,7 +207,7 @@ async function main(): Promise<void> {
 
   const passedRows = rows.filter((row) => row.status === 'PASS').length;
   console.log(
-    `\nA18-04 I2/I3/I4 stock summary: ${checks.filter((check) => check.status === 'PASS').length} PASS, ` +
+    `\nA18-04 I2/I3/I4/I5 stock summary: ${checks.filter((check) => check.status === 'PASS').length} PASS, ` +
       `${passedRows}/${rows.length} row(s) PASS, ${failures.length} FAIL`,
   );
   if (failures.length > 0) {

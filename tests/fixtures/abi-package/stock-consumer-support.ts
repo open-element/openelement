@@ -25,10 +25,12 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PACKAGE_VERSION } from '../../../tools/repo/project-constants.ts';
 
@@ -350,7 +352,108 @@ export function startDevServer(appRoot: string, port: number): DevServer {
   };
 }
 
-/** The dev server's transformed island module: what the browser/SSR actually gets. */
+// ─── published-output static serving + browser probes ──────────────────────
+
+/**
+ * A static server over the build's published output (what a static host serves
+ * the browser). The I5 three-engine rows and the I3 browser rows share this ONE
+ * implementation: a second copy would be a second dialect of "serve
+ * dist-public, optionally corrupt one document".
+ */
+export interface StaticServer {
+  readonly url: string;
+  readonly close: () => Promise<void>;
+}
+
+/** One document rewriting hook (the I5 claim-rollback row serves mismatched SSR bytes). */
+export interface StaticServerOptions {
+  /**
+   * Rewrite one served HTML document. The callback receives the file's bytes and
+   * the request pathname; returning the unchanged text is the normal path.
+   */
+  readonly transformHtml?: (html: string, pathname: string) => string;
+}
+
+const STATIC_MIME: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+};
+
+/** Serve the published output under `dir` on one free port. */
+export function startStaticServer(
+  dir: string,
+  port: number,
+  options: StaticServerOptions = {},
+): Promise<StaticServer> {
+  const root = join(dir);
+  const server = createHttpServer((request, response) => {
+    const pathname = decodeURIComponent((request.url ?? '/').split('?', 1)[0] ?? '/');
+    let file = join(root, pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
+    if (existsSync(file) && !statSync(file).isFile()) file = join(file, 'index.html');
+    if (!existsSync(file) && existsSync(`${file}.html`)) file = `${file}.html`;
+    if (!existsSync(file) || !file.startsWith(root)) {
+      response.statusCode = 404;
+      response.end('not found');
+      return;
+    }
+    let body: Buffer | string = readFileSync(file);
+    if (options.transformHtml !== undefined && file.endsWith('.html')) {
+      body = options.transformHtml(body.toString('utf8'), pathname);
+    }
+    response.statusCode = 200;
+    response.setHeader('Content-Type', STATIC_MIME[extname(file)] ?? 'application/octet-stream');
+    response.end(body);
+  });
+  return new Promise((resolveServer, rejectServer) => {
+    server.listen(port, '127.0.0.1', () => {
+      resolveServer({
+        url: `http://127.0.0.1:${port}`,
+        close: () =>
+          new Promise<void>((resolveClose) => {
+            server.close(() => resolveClose());
+          }),
+      });
+    });
+    server.on('error', rejectServer);
+  });
+}
+
+/**
+ * Block the island client bootstrap so the page renders its SSR bytes only
+ * (the pre-claim half of "styles apply before and after activation").
+ */
+export async function preClaimPage(
+  browser: import('playwright').Browser,
+  url: string,
+): Promise<import('playwright').Page> {
+  const page = await browser.newPage();
+  await page.route('**/client/islands/*.js', (route) => route.abort());
+  await page.goto(url, { waitUntil: 'load' });
+  return page;
+}
+
+/** The computed value of one selector (optionally inside a host's shadow root). */
+export function computedStyle(
+  page: import('playwright').Page,
+  hostTag: string | undefined,
+  selector: string,
+  property: string,
+): Promise<string> {
+  return page.evaluate(
+    ({ hostTag, selector, property }) => {
+      const host = hostTag === undefined ? undefined : document.querySelector(hostTag);
+      const scope = hostTag === undefined ? document : host?.shadowRoot;
+      if (scope === undefined || scope === null) return '';
+      const element = scope.querySelector(selector);
+      if (element === null) return '';
+      return getComputedStyle(element).getPropertyValue(property).trim();
+    },
+    { hostTag, selector, property },
+  );
+}
+
 // ─── installed-copy mutation plumbing ─────────────────────────────────────
 
 export function backupInstalledPackage(app: StockApp, backupDir: string): void {

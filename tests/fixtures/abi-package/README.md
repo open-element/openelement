@@ -36,7 +36,7 @@ negatives by reference).
 | `leaf-kit/tsconfig.json` | the author config the declaration emit honors |
 | `leaf-kit/src/` | authored typed recipe modules (`Leaf`, `Badge`) plus their side-effect `.css` sheets |
 | `build-fixture.ts` | calls `buildComponentPackage({ root: leaf-kit, outDir })` (the supported producer entry, ADR-0187) and `npm pack`s the staged tarball |
-| `app/` | the STOCK consumer app: `vite.config.ts` mounts `openElement()` from `@openelement/router/vite`; `routes/index.tsx` hosts the LIGHT island `islands/stock-card.tsx` (composes `@acme/leaf-kit/leaf` by JSX) and the non-composing local island `islands/local-card.tsx` (its own `local-card.css`); `routes/shadow.tsx` hosts the CLIENT-ONLY shadow island `islands/stock-shadow.tsx` (composes `@acme/leaf-kit/badge`). No library TSX ships, no adapter, no alias. `app/tsconfig.json` is the consumer compile the I4 rows run against the INSTALLED package |
+| `app/` | the STOCK consumer app: `vite.config.ts` mounts `openElement()` from `@openelement/router/vite`; `routes/index.tsx` hosts the LIGHT island `islands/stock-card.tsx` (composes `@acme/leaf-kit/leaf` by JSX) and the non-composing local island `islands/local-card.tsx` (its own `local-card.css`); `routes/live.tsx` hosts TWO instances of the composing lifecycle island `islands/stock-live.tsx` (signal + declared host property + its own `stock-live.css` — the GH #1847 shape); `routes/shadow.tsx` hosts TWO instances of the CLIENT-ONLY shadow island `islands/stock-shadow.tsx` (composes `@acme/leaf-kit/badge`, signal + its own `stock-shadow.css`); `routes/host-attrs.tsx` hosts the GH #1846 probe island `islands/stock-flag.tsx` (`flag-on={true}`). No library TSX ships, no adapter, no alias. `app/tsconfig.json` is the consumer compile the I4 rows run against the INSTALLED package |
 | `harness/app/` | the INDEPENDENT harness's own app workload: its island plus the SSR/client/phase entries and the declaration type-check; materialized into the temp app only by `run-consumer.ts` |
 | `harness/host-contract.js` | the harness-owned HOST-CONTRACT SIMULATOR: package I/O + the shared compiler validator + style resolution (ADR-0186 §2.3). Not a consumer requirement — it exists so the compiler/validator proof does not trust the Router |
 | `run-consumer.ts` | the independent harness: install, green builds, tsc, all browser phases, the C3 rows, evidence JSON |
@@ -44,6 +44,7 @@ negatives by reference).
 | `stock-consumer-support.ts` | the fresh-app/build/mutation plumbing the two stock row sets share (evidence bookkeeping, tarball app, installed-copy mutators) |
 | `stock-style-delivery.ts` | the A18-04 I3 delivery row set over the same fresh app: light `@scope` asset + one document link, client-only shadow adoption, local non-regression, coded refusals (escape/refusal/unused), Chromium before/after claim, dev resources |
 | `stock-declarations.ts` | the A18-04 I4 declaration row set over the same installed app: `tsc --noEmit` consumes the producer-emitted `.d.ts` through the published entry, wrong props fail the consumer compile (`TS2322`), a missing declaration fails closed (`TS7016`) |
+| `stock-browser-lifecycle.ts` | the A18-04 I5 three-engine row set (Chromium + Firefox + WebKit) over the SAME built app: SSR->claim->update->dispose for light and shadow roots, independent instances, disconnect/reconnect retention, claim-failure rollback, styles before/after activation (#1847 shape) and the #1846 host-attribute regression |
 
 ## I4 — the packaged declaration surface on the stock path
 
@@ -79,6 +80,45 @@ The rows run in `run-stock-consumer.ts` after the green build, over the SAME
 temp app; the repo's standing fixture typecheck keeps its documented
 `abi-package/app` waiver because the tarball dependencies only exist in that
 materialized temp app.
+
+## I5 — three-engine stock-path lifecycle
+
+`stock-browser-lifecycle.ts` drives the SAME fresh installed app (the one built
+by `assertGreenBuild`, no harness phase entry, no deep import) in Chromium,
+Firefox and WebKit and records one row set per engine. A browser that is not
+installed records `UNRUN` for that engine (never a pass); on this machine all
+three ran. Per engine:
+
+- **SSR -> claim**: with the island bootstrap blocked the page renders the
+  authored SSR bytes; after activation the light island adopts that markup in
+  place and seeds its declared host property from the serialized attribute.
+- **update**: the island's own signal control updates the PACKAGED component in
+  place — one characterData write, no child list rewrite, stable node identity
+  — and the independent second instance is untouched.
+- **disconnect/reconnect**: the second instance advances its signal, is
+  detached (no writes while detached), has its host property written while
+  detached, and on re-insert applies that write to the SAME retained nodes with
+  its instance state intact.
+- **dispose**: `element.dispose()` removes the owned region; a later connect
+  mounts a fresh instance (dispose is not disconnect).
+- **claim-failure rollback**: a served document whose packaged-component SSR
+  boundary markers disagree with the authored template fails the claim with the
+  coded `OEIR_LEAF_CLAIM_MISMATCH`; the borrowed DOM stays intact, the unclaimed
+  tree takes no live writes, and a clean reload claims again.
+- **styles before/after activation**: the composited PACKAGE sheet and the
+  COMPOSING island's OWN authored sheet (GH #1847 shape — a composing light
+  island's declared `styles` must never be silently dropped) both apply to the
+  SSR markup before claim and remain applied after.
+- **client-only shadow root**: the packaged `Badge` sheet and the island's own
+  sheet are both adopted into the shadow root (two `adoptedStyleSheets`, package
+  styles computed), update is instance-local, and teardown releases the region
+  and sheets before a remount adopts them again.
+- **GH #1846**: a server page hosting `<stock-flag flag-on={true}>` renders the
+  TRUE state in the SSR bytes and keeps it through the claim (the raw boolean
+  wire is seeded, never silently defaulted).
+
+The rows are part of the same `component-abi:stock-consumer:check` harness the
+release gate already runs; no separate gate row is added.
 
 ## Run
 

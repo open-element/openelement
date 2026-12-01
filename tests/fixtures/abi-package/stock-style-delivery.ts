@@ -26,10 +26,9 @@
  *   node tests/fixtures/abi-package/run-stock-consumer.ts
  */
 
-import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { cpSync, existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   fail,
   freePort,
@@ -47,6 +46,9 @@ import {
   startDevServer,
   waitFor,
   writeFile,
+  computedStyle,
+  preClaimPage,
+  startStaticServer,
   type StockApp,
 } from './stock-consumer-support.ts';
 
@@ -430,80 +432,6 @@ export default definePage(Ssr, { head: { title: 'ssr shadow' } });
 }
 
 // ─── browser: styles applied before and after claim ────────────────────────
-
-interface StaticServer {
-  readonly url: string;
-  readonly close: () => Promise<void>;
-}
-
-const MIME: Readonly<Record<string, string>> = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-};
-
-/** Serve the published output (what a static host serves the browser). */
-function startStaticServer(dir: string, port: number): Promise<StaticServer> {
-  const root = join(dir);
-  const server = createServer((request, response) => {
-    const pathname = decodeURIComponent((request.url ?? '/').split('?', 1)[0] ?? '/');
-    let file = join(root, pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
-    if (existsSync(file) && !statSync(file).isFile()) file = join(file, 'index.html');
-    if (!existsSync(file) && existsSync(`${file}.html`)) file = `${file}.html`;
-    if (!existsSync(file) || !file.startsWith(root)) {
-      response.statusCode = 404;
-      response.end('not found');
-      return;
-    }
-    response.statusCode = 200;
-    response.setHeader('Content-Type', MIME[extname(file)] ?? 'application/octet-stream');
-    response.end(readFileSync(file));
-  });
-  return new Promise((resolveServer, rejectServer) => {
-    server.listen(port, '127.0.0.1', () => {
-      resolveServer({
-        url: `http://127.0.0.1:${port}`,
-        close: () =>
-          new Promise<void>((resolveClose) => {
-            server.close(() => resolveClose());
-          }),
-      });
-    });
-    server.on('error', rejectServer);
-  });
-}
-
-/** Block the island client script so the page renders SSR-only (pre-claim). */
-async function preClaimPage(
-  browser: import('playwright').Browser,
-  url: string,
-): Promise<import('playwright').Page> {
-  const page = await browser.newPage();
-  await page.route('**/client/islands/*.js', (route) => route.abort());
-  await page.goto(url, { waitUntil: 'load' });
-  return page;
-}
-
-/** The computed value of one selector (optionally inside a host's shadow root). */
-function computedStyle(
-  page: import('playwright').Page,
-  hostTag: string | undefined,
-  selector: string,
-  property: string,
-): Promise<string> {
-  return page.evaluate(
-    ({ hostTag, selector, property }) => {
-      const host = hostTag === undefined ? undefined : document.querySelector(hostTag);
-      const scope = hostTag === undefined ? document : host?.shadowRoot;
-      if (scope === undefined || scope === null) return '';
-      const element = scope.querySelector(selector);
-      if (element === null) return '';
-      return getComputedStyle(element).getPropertyValue(property).trim();
-    },
-    { hostTag, selector, property },
-  );
-}
 
 async function runBrowserRows(app: StockApp): Promise<void> {
   let playwright: typeof import('playwright') | null = null;
