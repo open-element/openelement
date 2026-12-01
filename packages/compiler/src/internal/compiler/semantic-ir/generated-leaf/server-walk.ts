@@ -7,11 +7,14 @@
  * children projections, and delegates the element case to
  * `server-element.ts`.
  *
- * This module and `server-element.ts` are mutually recursive by construction:
- * the walk renders an element by calling the element emitter, and the element
- * emitter renders its children by calling the walk back. Both directions are
- * hoisted `function` declarations called at EMIT time, never at module
- * evaluation, so the ESM cycle carries no initialization hazard.
+ * The walk and the element emitter are recursive by construction: the walk
+ * renders an element by calling the element handler, and the element handler
+ * renders its children by calling the walk back. That recursion is
+ * dependency-injected, never imported — the entry (`server-producer.ts`, the
+ * one module that invokes the walk) assembles the `SsrNodeHandlers` table and
+ * binds the one `SsrNodeWalk` this module receives as its first parameter, so
+ * the static import graph stays one-way (entry -> walk/element -> contract and
+ * shared primitives). See `server-walk-contract.ts` for the seam.
  */
 
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
@@ -36,7 +39,11 @@ import {
 } from './emission.ts';
 import { emitSsrComponentRef } from './server-component.ts';
 import { literalText } from './server-static.ts';
-import { emitDynamicSsrElement } from './server-element.ts';
+import {
+  type SsrCompositionGroups,
+  type SsrFormContext,
+  type SsrNodeHandlers,
+} from './server-walk-contract.ts';
 
 /**
  * Walk the admitted M08-1b tree into `outVar`. Returns false for any shape
@@ -51,22 +58,8 @@ function staticCompositionSlotName(node: FunctionModelNode): string | null {
   return slot === undefined ? '' : slot.kind === 'static' ? slot.value : null;
 }
 
-interface SsrSelectContext {
-  readonly value: string;
-  readonly multiple: string;
-  readonly state: string;
-}
-
-export interface SsrFormContext {
-  readonly select?: SsrSelectContext;
-  readonly optionText?: string;
-}
-
-interface SsrCompositionGroups {
-  readonly groups: string;
-}
-
 export function emitDynamicSsrNodes(
+  handlers: SsrNodeHandlers,
   state: EmitState,
   nodes: readonly FunctionModelNode[],
   outVar: string,
@@ -102,6 +95,7 @@ export function emitDynamicSsrNodes(
       );
       if (
         !emitDynamicSsrNodes(
+          handlers,
           state,
           [node],
           childHtmlVar,
@@ -129,6 +123,7 @@ export function emitDynamicSsrNodes(
     if (node.kind === 'fragment') {
       if (
         !emitDynamicSsrNodes(
+          handlers,
           state,
           node.children,
           outVar,
@@ -194,6 +189,7 @@ export function emitDynamicSsrNodes(
       state.textOrdinals = textSlotOrdinals(preparedThen);
       if (
         !emitDynamicSsrNodes(
+          handlers,
           state,
           preparedThen,
           outVar,
@@ -218,6 +214,7 @@ export function emitDynamicSsrNodes(
         state.textOrdinals = textSlotOrdinals(preparedElse);
         if (
           !emitDynamicSsrNodes(
+            handlers,
             state,
             preparedElse,
             outVar,
@@ -287,6 +284,7 @@ export function emitDynamicSsrNodes(
       // reuse (M06b1b), so the SSR walk keeps mount's refusal.
       state.listDepth += 1;
       const entriesEmitted = emitDynamicSsrNodes(
+        handlers,
         state,
         prepared,
         outVar,
@@ -384,16 +382,7 @@ export function emitDynamicSsrNodes(
     }
     if (node.kind !== 'element') return false;
     if (
-      !emitDynamicSsrElement(
-        state,
-        node,
-        outVar,
-        markers,
-        records,
-        slots,
-        slotCaptureVar,
-        formContext,
-      )
+      !handlers.element(state, node, outVar, markers, records, slots, slotCaptureVar, formContext)
     )
       return false;
   }

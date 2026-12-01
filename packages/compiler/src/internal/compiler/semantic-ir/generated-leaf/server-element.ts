@@ -8,7 +8,8 @@
  * stays one function because the select/textarea/option bookkeeping is threaded
  * through the start tag, the children and the close tag as one decision.
  *
- * Re-enters `server-walk.ts` to render its children (documented there).
+ * Re-enters the SSR walk through its injected `SsrNodeWalk` to render its
+ * children (see `server-walk-contract.ts`).
  */
 
 import {
@@ -42,7 +43,7 @@ import {
 } from './emission.ts';
 import { emitSsrDynamicAttribute } from './ssr-attribute-emission.ts';
 import { literalText } from './server-static.ts';
-import { emitDynamicSsrNodes, type SsrFormContext } from './server-walk.ts';
+import { type SsrFormContext, type SsrNodeWalk } from './server-walk-contract.ts';
 
 /**
  * alpha16 nested-expansion: close one nested custom-element host.
@@ -91,6 +92,7 @@ export function emitDynamicSsrElement(
   slots: SlotAnchors | null,
   slotCaptureVar: string | undefined,
   formContext: SsrFormContext | undefined,
+  walk: SsrNodeWalk,
 ): boolean {
   if (!TAG_PATTERN.test(node.tag)) return false;
   const isVoid = VOID_TAGS.has(node.tag);
@@ -347,19 +349,9 @@ export function emitDynamicSsrElement(
       : null;
   if (isNestedHost) {
     if (
-      !emitDynamicSsrNodes(
-        state,
-        node.children,
-        kidsVar!,
-        markers,
-        records,
-        slots,
-        undefined,
-        undefined,
-        {
-          groups: groupsVar!,
-        },
-      )
+      !walk(state, node.children, kidsVar!, markers, records, slots, undefined, undefined, {
+        groups: groupsVar!,
+      })
     )
       return false;
   } else if (directory !== null) {
@@ -369,18 +361,7 @@ export function emitDynamicSsrElement(
         `${childVar}.push("<!--", markerText(rangeMarker(${ordinal})), "-->");`,
         range.span,
       );
-      if (
-        !emitDynamicSsrNodes(
-          state,
-          [range],
-          childVar,
-          false,
-          records,
-          slots,
-          undefined,
-          childFormContext,
-        )
-      )
+      if (!walk(state, [range], childVar, false, records, slots, undefined, childFormContext))
         return false;
       push(
         state,
@@ -409,32 +390,12 @@ export function emitDynamicSsrElement(
     state.indent -= 1;
     push(state, '} else {', node.span);
     state.indent += 1;
-    if (
-      !emitDynamicSsrNodes(
-        state,
-        node.children,
-        childVar,
-        markers,
-        records,
-        slots,
-        undefined,
-        childFormContext,
-      )
-    )
+    if (!walk(state, node.children, childVar, markers, records, slots, undefined, childFormContext))
       return false;
     state.indent -= 1;
     push(state, '}');
   } else if (
-    !emitDynamicSsrNodes(
-      state,
-      node.children,
-      childVar,
-      markers,
-      records,
-      slots,
-      undefined,
-      childFormContext,
-    )
+    !walk(state, node.children, childVar, markers, records, slots, undefined, childFormContext)
   ) {
     return false;
   }

@@ -6,11 +6,15 @@
  * The verify order and the fail-closed seed predicate are described on the
  * functions.
  *
- * Re-enters `claim-walk.ts` for its entry template (documented there).
+ * Claims its entry template's children through the injected `ClaimNodeWalk`
+ * (see `claim-walk-contract.ts`), never through an import of the walk module.
  */
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type FunctionModelList } from '../../semantic-core/function-frontend.ts';
+import {
+  type FunctionModelList,
+  type FunctionModelNode,
+} from '../../semantic-core/function-frontend.ts';
 import {
   LIST_ENTRY_INDEX,
   LIST_ENTRY_MATCHER,
@@ -24,9 +28,10 @@ import {
   emitDependencySubscriptions,
   registerRefresh,
 } from './emission.ts';
+import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitEntryBuilder, emitListKeyFunction } from './mount-emission.ts';
-import { claimError, claimErrorFrom, prepareClaimSlot } from './claim-cursor.ts';
-import { emitClaimEntryBuilder } from './claim-walk.ts';
+import { claimError, claimErrorFrom, emitPhase2Steps, prepareClaimSlot } from './claim-cursor.ts';
+import { type ClaimNodeWalk } from './claim-walk-contract.ts';
 
 /**
  * One claim-time keyed sync. `previous` is the seeded list on the strict first
@@ -175,6 +180,7 @@ export function emitClaimList(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   phase2: Array<() => void>,
   adopt: (name: string) => void,
+  walk: ClaimNodeWalk,
 ): void {
   const slot = prepareClaimSlot(state, node.items, records);
   if (slot === null) return;
@@ -201,6 +207,7 @@ export function emitClaimList(
     records,
     `${here}/each/entry`,
     node.span,
+    walk,
   );
   const entryCreateFn = nextName(state, 'eachEntryCreate');
   state.listDepth += 1;
@@ -358,4 +365,82 @@ export function emitClaimList(
     push(state, `${entriesVar} = ${syncFn}(${itemsVar}, ${keysVar}, ${seededVar}, true);`);
   });
   registerRefresh(state, refreshVar);
+}
+
+/**
+ * One list-entry claim chunk. The walk is read-only: it adopts the entry's
+ * existing marker/content through the shared cursor and creates no DOM node,
+ * opens no subscription and writes no value. Every dynamic slot becomes a
+ * named refresh at this function's scope (zero-dependency slots included), so
+ * `update(next)` can rebind the mapper parameter and re-render the same nodes
+ * (the M06b2c entry-local rule). `activate(next)` rebinds the item, runs the
+ * compare-write refresh once and opens the entry-local subscriptions; the
+ * enclosing claim calls it only from the activation phase.
+ */
+function emitClaimEntryBuilder(
+  state: EmitState,
+  functionName: string,
+  scopeParam: string,
+  cursorParam: string,
+  itemParam: string,
+  itemName: string,
+  nodes: readonly FunctionModelNode[],
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  path: string,
+  anchor: SpanLike,
+  walk: ClaimNodeWalk,
+): void {
+  push(state, `function ${functionName}(${scopeParam}, ${cursorParam}, ${itemParam}) {`, anchor);
+  state.indent += 1;
+  const outerScope = state.scopeVar;
+  const outerOrdinals = state.textOrdinals;
+  const outerShared = state.claimCursorShared;
+  const outerActivation = state.claimActivationVar;
+  const outerEntry = state.claimEntry;
+  state.scopeVar = scopeParam;
+  state.claimCursorShared = false;
+  state.claimActivationVar = null;
+  const entry = { refreshes: [] as string[], activate: [] as Array<() => void> };
+  state.claimEntry = entry;
+  const outerEntryName = state.entryNames.has(itemName);
+  state.entryNames.add(itemName);
+  const prepared = emissionNodes(state, nodes);
+  state.textOrdinals = textSlotOrdinals(prepared);
+  const nodesVar = nextName(state, 'entryNodes');
+  push(state, `const ${nodesVar} = [];`);
+  push(state, `let ${itemName} = ${itemParam};`);
+  const phase2: Array<() => void> = [];
+  walk(
+    state,
+    prepared,
+    cursorParam,
+    path,
+    records,
+    phase2,
+    (name) => push(state, `${nodesVar}.push(${name});`),
+    (name, condition) => push(state, `if (${condition}) ${nodesVar}.push(${name});`),
+    'null',
+    false,
+  );
+  // The slot refreshes are emitted at the builder scope, not inside `activate`;
+  // `update(next)` must be able to call the same closures after rebinding item.
+  emitPhase2Steps(state, phase2);
+  push(state, 'function activate(next) {');
+  state.indent += 1;
+  push(state, `${itemName} = next;`);
+  for (const step of entry.activate) step();
+  state.indent -= 1;
+  push(state, '}');
+  const update = [`${itemName} = next;`, ...entry.refreshes.map((name) => `${name}(true);`)].join(
+    ' ',
+  );
+  push(state, `return { nodes: ${nodesVar}, activate, update(next) { ${update} } };`);
+  if (!outerEntryName) state.entryNames.delete(itemName);
+  state.textOrdinals = outerOrdinals;
+  state.claimCursorShared = outerShared;
+  state.claimActivationVar = outerActivation;
+  state.claimEntry = outerEntry;
+  state.scopeVar = outerScope;
+  state.indent -= 1;
+  push(state, '}');
 }

@@ -7,8 +7,8 @@
  * claim needs its own recipe objects: `emitClaimTimeRecipes` builds them and the
  * reference/insertion sites open independent projections with them.
  *
- * Re-enters `claim-walk.ts` for a component reference's props children
- * (documented there).
+ * Re-enters the claim walk through its injected `ClaimNodeWalk` for a
+ * component reference's props children (see `claim-walk-contract.ts`).
  */
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
@@ -69,7 +69,7 @@ import {
   emitPhase2Steps,
 } from './claim-cursor.ts';
 import { emitClaimHtmlNamespace } from './claim-node-write.ts';
-import { emitClaimInto } from './claim-walk.ts';
+import { type ClaimNodeWalk } from './claim-walk-contract.ts';
 
 function emitClaimCollectedList(state: EmitState, listExpr: string, collect: boolean): void {
   if (!collect || state.claimAdoptedVar === null) return;
@@ -435,6 +435,7 @@ export function emitClaimTimeRecipes(
   state: EmitState,
   file: string,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
+  walk: ClaimNodeWalk,
 ): void {
   const referenced = referencedRecipeIds(state.component);
   if (referenced.size === 0) return;
@@ -512,7 +513,7 @@ export function emitClaimTimeRecipes(
     // release text may be emitted inside it.
     state.claimTimeRecipeDepth += 1;
     emitClaimHtmlNamespace(state, parentParam, '/', recipe.span);
-    emitClaimInto(
+    walk(
       state,
       [recipe.target],
       '__oe_claimCursor',

@@ -7,27 +7,33 @@
  * writes are queued on the caller's phase-2 list. See the function comment for
  * the branch-identity rule (there is no branch id).
  *
- * Re-enters `claim-walk.ts` for its branch children (documented there).
+ * Claims its branch children through the injected `ClaimNodeWalk` (see
+ * `claim-walk-contract.ts`), never through an import of the walk module.
  */
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type FunctionModelCondition } from '../../semantic-core/function-frontend.ts';
+import {
+  type FunctionModelCondition,
+  type FunctionModelNode,
+} from '../../semantic-core/function-frontend.ts';
 import {
   type EmitState,
   nextName,
   pushParts,
   push,
+  type SpanLike,
   originArgs,
   emitDependencySubscriptions,
 } from './emission.ts';
+import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import {
   emitNodesBuilder,
   emitsRetentionReleaseText,
   emitBranchRelease,
   emitBranchRollback,
 } from './mount-emission.ts';
-import { prepareClaimSlot } from './claim-cursor.ts';
-import { emitClaimConditionBranchBuilder } from './claim-walk.ts';
+import { emitPhase2Steps, prepareClaimSlot } from './claim-cursor.ts';
+import { type ClaimNodeWalk } from './claim-walk-contract.ts';
 
 /**
  * Claim one condition. Verify is read-only: the anchor/end are asserted, the
@@ -50,6 +56,7 @@ export function emitConditionClaim(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   phase2: Array<() => void>,
   adopt: (name: string) => void,
+  walk: ClaimNodeWalk,
 ): void {
   const slot = prepareClaimSlot(state, node.test, records);
   if (slot === null) return;
@@ -104,6 +111,7 @@ export function emitConditionClaim(
       records,
       `${here}/then`,
       node.span,
+      walk,
     );
   }
   const elseClaim =
@@ -118,6 +126,7 @@ export function emitConditionClaim(
       records,
       `${here}/else`,
       node.span,
+      walk,
     );
   }
 
@@ -272,4 +281,76 @@ export function emitConditionClaim(
       push(state, '}');
     });
   }
+}
+
+/**
+ * One condition-branch claim chunk. The emitted function is the read-only half
+ * of the condition claim: it walks the client branch template against the
+ * shared `{node}` cursor, adopts its nodes, and returns an `activate` closure
+ * whose body is emitted only from the caller's phase-2 steps. Calling the
+ * function therefore performs no subscription and no DOM write; the claim walk
+ * for the enclosing tree stays read-only until the root flush.
+ *
+ * The function is a chunk: its text-slot ordinals restart at 0 and its static
+ * top-level runs use the same normalized view as mount/SSR. Its internal cursor
+ * is the explicit parameter, so the shared-cursor mode is disabled while its
+ * body is emitted; the caller passes either a local cursor object or the
+ * module-level shared cursor object.
+ */
+function emitClaimConditionBranchBuilder(
+  state: EmitState,
+  functionName: string,
+  scopeParam: string,
+  cursorParam: string,
+  nodes: readonly FunctionModelNode[],
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  path: string,
+  anchor: SpanLike,
+  walk: ClaimNodeWalk,
+): void {
+  push(state, `function ${functionName}(${scopeParam}, ${cursorParam}) {`, anchor);
+  state.indent += 1;
+  const outerScope = state.scopeVar;
+  const outerOrdinals = state.textOrdinals;
+  const outerShared = state.claimCursorShared;
+  const outerActivation = state.claimActivationVar;
+  state.scopeVar = scopeParam;
+  state.claimCursorShared = false;
+  // This chunk's own phase 2 belongs to the returned `activate` closure: it is
+  // called by the enclosing condition step after branch structure was adopted,
+  // so it must not append to the module activation queue.
+  state.claimActivationVar = null;
+  const prepared = emissionNodes(state, nodes);
+  state.textOrdinals = textSlotOrdinals(prepared);
+  const nodesVar = nextName(state, 'branchNodes');
+  push(state, `const ${nodesVar} = [];`);
+  const phase2: Array<() => void> = [];
+  walk(
+    state,
+    prepared,
+    cursorParam,
+    path,
+    records,
+    phase2,
+    (name) => {
+      push(state, `${nodesVar}.push(${name});`);
+    },
+    (name, condition) => {
+      push(state, `if (${condition}) ${nodesVar}.push(${name});`);
+    },
+    'null',
+    false,
+  );
+  push(state, 'function activate() {');
+  state.indent += 1;
+  emitPhase2Steps(state, phase2);
+  state.indent -= 1;
+  push(state, '}');
+  push(state, `return { nodes: ${nodesVar}, activate };`);
+  state.textOrdinals = outerOrdinals;
+  state.claimCursorShared = outerShared;
+  state.claimActivationVar = outerActivation;
+  state.scopeVar = outerScope;
+  state.indent -= 1;
+  push(state, '}');
 }

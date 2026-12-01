@@ -7,6 +7,14 @@
  * machinery are cohesive sibling modules (Alpha18 L1 split); `CLAIM_ACTIVATION`
  * is defined in `claim-cursor.ts` and re-exported here, so this module's served
  * surface is unchanged.
+ *
+ * This module is also the claim walk's composition root. The walk and the
+ * families it dispatches to are recursive, so the recursion is dependency-
+ * injected rather than imported (see `claim-walk-contract.ts`): the entry
+ * assembles the `ClaimNodeHandlers` table from the family modules and binds the
+ * one `claimWalk`, `claim-walk.ts` receives the table as a parameter, and each
+ * family receives the bound walk as a parameter. The import graph stays one-way
+ * (entry -> families, walk -> contract/shared primitives only).
  */
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
@@ -51,7 +59,15 @@ import {
   emitLifecycleReplay,
   emitLifecycleEnvReplay,
 } from './instance-emission.ts';
-import { claimContextFor, emitClaimTimeRecipes } from './claim-composition.ts';
+import {
+  claimContextFor,
+  emitClaimChildrenProjection,
+  emitClaimComponentRef,
+  emitClaimInsertion,
+  emitClaimTimeRecipes,
+} from './claim-composition.ts';
+import { emitConditionClaim } from './claim-condition.ts';
+import { emitClaimList } from './claim-list.ts';
 import {
   CLAIM_ACTIVATION,
   claimError,
@@ -64,6 +80,31 @@ import {
 } from './claim-cursor.ts';
 import { emitClaimHtmlNamespace, emitClaimedDirectory } from './claim-node-write.ts';
 import { emitClaimInto } from './claim-walk.ts';
+import { type ClaimNodeHandlers, type ClaimNodeWalk } from './claim-walk-contract.ts';
+
+/**
+ * The claim walk's dispatched handlers, assembled from the family modules. The
+ * condition and list entries inject the bound `claimWalk` (their nested chunk
+ * builders claim children through it); the composition handlers need no
+ * recursion of their own — `emitClaimTimeRecipes` receives the walk directly.
+ */
+const claimHandlers: ClaimNodeHandlers = {
+  condition: (...args) => emitConditionClaim(...args, claimWalk),
+  list: (...args) => emitClaimList(...args, claimWalk),
+  insertion: emitClaimInsertion,
+  childrenProjection: emitClaimChildrenProjection,
+  componentRef: emitClaimComponentRef,
+};
+
+/**
+ * The ONE bound claim walk: `claim-walk.ts`'s `emitClaimInto` with the handler
+ * table above already supplied. Hoisted as a function declaration so the table
+ * above may name it; it is only ever CALLED at emit time, after module
+ * evaluation has initialised both bindings.
+ */
+function claimWalk(...args: Parameters<ClaimNodeWalk>): void {
+  emitClaimInto(claimHandlers, ...args);
+}
 
 interface ClaimEmission {
   readonly lines: string[];
@@ -248,7 +289,7 @@ export function emitClaimFunction(
     } else {
       push(state, `const ${rootCursor} = { node: ${CLAIM_PARENT}.firstChild };`);
     }
-    emitClaimInto(
+    claimWalk(
       state,
       component.roots,
       rootCursor,
@@ -285,7 +326,7 @@ export function emitClaimFunction(
       );
     }
     emitClaimHtmlNamespace(state, CLAIM_PARENT, '/', component.span);
-    emitClaimTimeRecipes(state, file, records);
+    emitClaimTimeRecipes(state, file, records, claimWalk);
     const adoptedVar = nextName(state, 'adopted');
     state.claimAdoptedVar = adoptedVar;
     push(state, `const ${adoptedVar} = [];`);
@@ -301,7 +342,7 @@ export function emitClaimFunction(
     }
     push(state, 'try {');
     state.indent += 1;
-    emitClaimInto(
+    claimWalk(
       state,
       component.roots,
       '__oe_claimCursor',

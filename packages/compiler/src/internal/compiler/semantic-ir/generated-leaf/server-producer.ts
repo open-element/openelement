@@ -6,6 +6,14 @@
  * `signal`/`computed` creation, the pruned local set) — plus the reusable-JSX
  * render helpers and the server-reachability walk that decides which locals the
  * producer actually evaluates.
+ *
+ * This module is also the SSR walk's composition root. The walk and the element
+ * emitter are recursive, so the recursion is dependency-injected rather than
+ * imported (see `server-walk-contract.ts`): the producer assembles the
+ * `SsrNodeHandlers` table and binds the one `ssrWalk`, `server-walk.ts`
+ * receives the table as a parameter, and `server-element.ts` receives the bound
+ * walk as a parameter. The import graph stays one-way (entry -> walk/element ->
+ * contract/shared primitives only).
  */
 
 import {
@@ -52,6 +60,27 @@ import {
 } from './instance-emission.ts';
 import { SsrEmission, failedSsr, ssrEmitState } from './server-state.ts';
 import { emitDynamicSsrNodes } from './server-walk.ts';
+import { emitDynamicSsrElement } from './server-element.ts';
+import { type SsrNodeHandlers, type SsrNodeWalk } from './server-walk-contract.ts';
+
+/**
+ * The SSR walk's dispatched handlers, assembled from the element module. The
+ * element entry injects the bound `ssrWalk` (its children are rendered by
+ * calling the walk back).
+ */
+const ssrHandlers: SsrNodeHandlers = {
+  element: (...args) => emitDynamicSsrElement(...args, ssrWalk),
+};
+
+/**
+ * The ONE bound SSR walk: `server-walk.ts`'s `emitDynamicSsrNodes` with the
+ * handler table above already supplied. Hoisted as a function declaration so
+ * the table above may name it; it is only ever CALLED at emit time, after
+ * module evaluation has initialised both bindings.
+ */
+function ssrWalk(...args: Parameters<SsrNodeWalk>): boolean {
+  return emitDynamicSsrNodes(ssrHandlers, ...args);
+}
 
 /**
  * M08 composition SSR — one module-local render function per referenced
@@ -88,7 +117,7 @@ function emitSsrRecipeHelpers(
     push(state, `const ${outVar} = [];`);
     const outerDepth = state.recipeDepth;
     state.recipeDepth = outerDepth + 1;
-    const emitted = emitDynamicSsrNodes(state, prepared, outVar, true, records, null);
+    const emitted = ssrWalk(state, prepared, outVar, true, records, null);
     state.recipeDepth = outerDepth;
     state.textOrdinals = outerOrdinals;
     if (!emitted) return false;
@@ -376,7 +405,7 @@ export function emitDynamicSsrFunction(
   }
   const outVar = nextName(state, 'out');
   push(state, `const ${outVar} = [];`);
-  if (!emitDynamicSsrNodes(state, component.roots, outVar, true, records, slots)) {
+  if (!ssrWalk(state, component.roots, outVar, true, records, slots)) {
     return state.diagnostics.length > 0 ? failedSsr(state) : null;
   }
   push(state, `return ${outVar}.join("");`);

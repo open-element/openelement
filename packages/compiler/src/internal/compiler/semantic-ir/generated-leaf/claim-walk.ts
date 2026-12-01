@@ -1,15 +1,19 @@
 /**
- * The claim walk hub: node dispatch plus the chunk builders it recurses into.
+ * The claim walk hub: the phase's one node-kind dispatch.
  *
- * Split from `claim-emission.ts` (Alpha18 L1). `emitClaimInto` is the one
- * node-kind dispatch of the claim phase; the condition-branch and list-entry
- * builders are the two chunk scopes that re-enter it.
+ * Split from `claim-emission.ts` (Alpha18 L1). `emitClaimInto` dispatches each
+ * node to its family handler and re-enters itself for fragments and element
+ * children; the condition-branch and list-entry chunk builders live with their
+ * families (`claim-condition.ts`, `claim-list.ts`).
  *
- * This module is mutually recursive with `claim-condition.ts`,
- * `claim-list.ts` and `claim-composition.ts` by construction: the walk calls a
- * family handler and the handler calls the walk back for its children. Every
- * direction is a hoisted `function` declaration called at EMIT time, never at
- * module evaluation, so the ESM cycle carries no initialization hazard.
+ * The walk and the family modules it dispatches to are recursive by
+ * construction: a handler claims its nested children by calling the walk back.
+ * That recursion is dependency-injected, never imported — the entry
+ * (`claim-emission.ts`) assembles the `ClaimNodeHandlers` table and binds the
+ * one `ClaimNodeWalk` this module receives as its first parameter, so the
+ * static import graph stays one-way (entry -> families -> contract/shared
+ * primitives, and walk -> contract/shared primitives only). See
+ * `claim-walk-contract.ts` for the seam.
  */
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
@@ -18,7 +22,6 @@ import {
   type EmitState,
   nextName,
   push,
-  type SpanLike,
   originArgs,
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
@@ -27,20 +30,12 @@ import {
 } from './emission.ts';
 import { emitClaimAttributeWrite } from './claim-attribute-write.ts';
 import {
-  emissionNodes,
-  textSlotOrdinals,
   normalizeTextRuns,
   textOrdinal,
   directoryParentAllowed,
   staticElementDirectory,
 } from './structure.ts';
 import { clientOnlyAttributeAdmitted, emitClientOnlyInstall } from './mount-emission.ts';
-import {
-  emitClaimChildrenProjection,
-  emitClaimComponentRef,
-  emitClaimInsertion,
-} from './claim-composition.ts';
-import { emitConditionClaim } from './claim-condition.ts';
 import {
   emitClaimCursorEnd,
   emitClaimMismatch,
@@ -49,7 +44,7 @@ import {
   emitPhase2Steps,
   prepareClaimSlot,
 } from './claim-cursor.ts';
-import { emitClaimList } from './claim-list.ts';
+import { type ClaimNodeHandlers } from './claim-walk-contract.ts';
 import {
   emitClaimElementNamespace,
   emitClaimHtmlNamespace,
@@ -58,155 +53,8 @@ import {
   emitClaimedDirectory,
 } from './claim-node-write.ts';
 
-/**
- * One condition-branch claim chunk. The emitted function is the read-only half
- * of the condition claim: it walks the client branch template against the
- * shared `{node}` cursor, adopts its nodes, and returns an `activate` closure
- * whose body is emitted only from the caller's phase-2 steps. Calling the
- * function therefore performs no subscription and no DOM write; the claim walk
- * for the enclosing tree stays read-only until the root flush.
- *
- * The function is a chunk: its text-slot ordinals restart at 0 and its static
- * top-level runs use the same normalized view as mount/SSR. Its internal cursor
- * is the explicit parameter, so the shared-cursor mode is disabled while its
- * body is emitted; the caller passes either a local cursor object or the
- * module-level shared cursor object.
- */
-export function emitClaimConditionBranchBuilder(
-  state: EmitState,
-  functionName: string,
-  scopeParam: string,
-  cursorParam: string,
-  nodes: readonly FunctionModelNode[],
-  records: ReadonlyMap<string, LoweredExpressionRecord>,
-  path: string,
-  anchor: SpanLike,
-): void {
-  push(state, `function ${functionName}(${scopeParam}, ${cursorParam}) {`, anchor);
-  state.indent += 1;
-  const outerScope = state.scopeVar;
-  const outerOrdinals = state.textOrdinals;
-  const outerShared = state.claimCursorShared;
-  const outerActivation = state.claimActivationVar;
-  state.scopeVar = scopeParam;
-  state.claimCursorShared = false;
-  // This chunk's own phase 2 belongs to the returned `activate` closure: it is
-  // called by the enclosing condition step after branch structure was adopted,
-  // so it must not append to the module activation queue.
-  state.claimActivationVar = null;
-  const prepared = emissionNodes(state, nodes);
-  state.textOrdinals = textSlotOrdinals(prepared);
-  const nodesVar = nextName(state, 'branchNodes');
-  push(state, `const ${nodesVar} = [];`);
-  const phase2: Array<() => void> = [];
-  emitClaimInto(
-    state,
-    prepared,
-    cursorParam,
-    path,
-    records,
-    phase2,
-    (name) => {
-      push(state, `${nodesVar}.push(${name});`);
-    },
-    (name, condition) => {
-      push(state, `if (${condition}) ${nodesVar}.push(${name});`);
-    },
-    'null',
-    false,
-  );
-  push(state, 'function activate() {');
-  state.indent += 1;
-  emitPhase2Steps(state, phase2);
-  state.indent -= 1;
-  push(state, '}');
-  push(state, `return { nodes: ${nodesVar}, activate };`);
-  state.textOrdinals = outerOrdinals;
-  state.claimCursorShared = outerShared;
-  state.claimActivationVar = outerActivation;
-  state.scopeVar = outerScope;
-  state.indent -= 1;
-  push(state, '}');
-}
-
-/**
- * One list-entry claim chunk. The walk is read-only: it adopts the entry's
- * existing marker/content through the shared cursor and creates no DOM node,
- * opens no subscription and writes no value. Every dynamic slot becomes a
- * named refresh at this function's scope (zero-dependency slots included), so
- * `update(next)` can rebind the mapper parameter and re-render the same nodes
- * (the M06b2c entry-local rule). `activate(next)` rebinds the item, runs the
- * compare-write refresh once and opens the entry-local subscriptions; the
- * enclosing claim calls it only from the activation phase.
- */
-export function emitClaimEntryBuilder(
-  state: EmitState,
-  functionName: string,
-  scopeParam: string,
-  cursorParam: string,
-  itemParam: string,
-  itemName: string,
-  nodes: readonly FunctionModelNode[],
-  records: ReadonlyMap<string, LoweredExpressionRecord>,
-  path: string,
-  anchor: SpanLike,
-): void {
-  push(state, `function ${functionName}(${scopeParam}, ${cursorParam}, ${itemParam}) {`, anchor);
-  state.indent += 1;
-  const outerScope = state.scopeVar;
-  const outerOrdinals = state.textOrdinals;
-  const outerShared = state.claimCursorShared;
-  const outerActivation = state.claimActivationVar;
-  const outerEntry = state.claimEntry;
-  state.scopeVar = scopeParam;
-  state.claimCursorShared = false;
-  state.claimActivationVar = null;
-  const entry = { refreshes: [] as string[], activate: [] as Array<() => void> };
-  state.claimEntry = entry;
-  const outerEntryName = state.entryNames.has(itemName);
-  state.entryNames.add(itemName);
-  const prepared = emissionNodes(state, nodes);
-  state.textOrdinals = textSlotOrdinals(prepared);
-  const nodesVar = nextName(state, 'entryNodes');
-  push(state, `const ${nodesVar} = [];`);
-  push(state, `let ${itemName} = ${itemParam};`);
-  const phase2: Array<() => void> = [];
-  emitClaimInto(
-    state,
-    prepared,
-    cursorParam,
-    path,
-    records,
-    phase2,
-    (name) => push(state, `${nodesVar}.push(${name});`),
-    (name, condition) => push(state, `if (${condition}) ${nodesVar}.push(${name});`),
-    'null',
-    false,
-  );
-  // The slot refreshes are emitted at the builder scope, not inside `activate`;
-  // `update(next)` must be able to call the same closures after rebinding item.
-  emitPhase2Steps(state, phase2);
-  push(state, 'function activate(next) {');
-  state.indent += 1;
-  push(state, `${itemName} = next;`);
-  for (const step of entry.activate) step();
-  state.indent -= 1;
-  push(state, '}');
-  const update = [`${itemName} = next;`, ...entry.refreshes.map((name) => `${name}(true);`)].join(
-    ' ',
-  );
-  push(state, `return { nodes: ${nodesVar}, activate, update(next) { ${update} } };`);
-  if (!outerEntryName) state.entryNames.delete(itemName);
-  state.textOrdinals = outerOrdinals;
-  state.claimCursorShared = outerShared;
-  state.claimActivationVar = outerActivation;
-  state.claimEntry = outerEntry;
-  state.scopeVar = outerScope;
-  state.indent -= 1;
-  push(state, '}');
-}
-
 export function emitClaimInto(
+  handlers: ClaimNodeHandlers,
   state: EmitState,
   nodes: readonly FunctionModelNode[],
   cursor: string,
@@ -224,15 +72,16 @@ export function emitClaimInto(
     if (state.diagnostics.length > 0) return;
     const here = `${path}/${index}`;
     if (node.kind === 'condition') {
-      emitConditionClaim(state, node, cursor, here, records, phase2, adopt);
+      handlers.condition(state, node, cursor, here, records, phase2, adopt);
       return;
     }
     if (node.kind === 'list') {
-      emitClaimList(state, node, cursor, here, records, phase2, adopt);
+      handlers.list(state, node, cursor, here, records, phase2, adopt);
       return;
     }
     if (node.kind === 'fragment') {
       emitClaimInto(
+        handlers,
         state,
         node.children,
         cursor,
@@ -248,15 +97,15 @@ export function emitClaimInto(
       return;
     }
     if (node.kind === 'insertion-site') {
-      emitClaimInsertion(state, node, parentExpr, collect);
+      handlers.insertion(state, node, parentExpr, collect);
       return;
     }
     if (node.kind === 'children-projection') {
-      emitClaimChildrenProjection(state, node, parentExpr, collect);
+      handlers.childrenProjection(state, node, parentExpr, collect);
       return;
     }
     if (node.kind === 'component-ref') {
-      emitClaimComponentRef(state, node, records, parentExpr, collect, cursor);
+      handlers.componentRef(state, node, records, parentExpr, collect, cursor);
       return;
     }
     if (node.kind === 'text') {
@@ -405,6 +254,7 @@ export function emitClaimInto(
           state.indent += 1;
         }
         emitClaimInto(
+          handlers,
           state,
           node.children,
           childCursor,
