@@ -47,11 +47,12 @@ import {
   CLAIM_PARENT,
   MOUNT_PROPS,
   fragmentLineCount,
-  emitComponentRefProps,
   externalComponentContextOf,
   externalComponentOf,
   registerExternalComponentUse,
 } from './emission.ts';
+import { emitComponentRefProps } from './component-ref-props.ts';
+import { crossModuleChildrenRecipeIds } from './children-channel.ts';
 import { emitClaimAttributeWrite, type InputValueClaim } from './claim-attribute-write.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
@@ -417,10 +418,10 @@ function emitClaimActivationCapture(state: EmitState, stepsVar: string): void {
  * module queue both become null. A nested claim (`cursorOwned` false) is a
  * no-op, so it never detaches the enclosing owner's queue.
  */
-function emitClaimOwnerFinally(state: EmitState): void {
+function emitClaimOwnerFinally(state: EmitState, restore?: string): void {
   push(
     state,
-    `} finally { if (${INTERNAL_PREFIX}cursorOwned) { ${INTERNAL_PREFIX}claimCursor = null; ${CLAIM_ACTIVATION} = null; } }`,
+    `} finally { if (${INTERNAL_PREFIX}cursorOwned) { ${INTERNAL_PREFIX}claimCursor = null; ${CLAIM_ACTIVATION} = null; }${restore === undefined ? '' : ` ${restore}`} }`,
   );
 }
 
@@ -1519,9 +1520,16 @@ function emitClaimChildrenProjection(
   }
   state.usesClaimRecipe = true;
   const projection = nextName(state, 'childrenProjection');
+  // A18-06: the caller-owned recipe's claim body walks THIS module's range, but
+  // it lives in the caller's module scope, so it cannot read this module's claim
+  // cursor. Hand it the live cursor OBJECT (not a copy): the caller's closure
+  // seeds its own module cursor with it, advances it in place, and the object is
+  // the same one this walk continues from — the adopted children keep the
+  // server bytes' node identity and the child's following siblings still claim
+  // at the right positions.
   push(
     state,
-    `const ${projection} = claimRecipe(${state.scopeVar}, ${recipeVar}, ${parentExpr});`,
+    `const ${projection} = claimRecipe(${state.scopeVar}, ${recipeVar}, ${parentExpr}${state.crossModuleChildren ? ', __oe_claimCursor' : ''});`,
     node.span,
   );
   emitClaimCollectedList(state, `${projection}.nodes`, collect);
@@ -1559,16 +1567,32 @@ function emitClaimExternalComponentRef(
     );
     return;
   }
-  if (node.childrenRecipeId !== null) {
+  // A18-06 children channel across modules: the claim-time children recipe the
+  // module-local path builds, passed in the same `props.children` slot. Its
+  // claim body accepts THIS module's cursor object (see `emitClaimTimeRecipes`),
+  // so the adopted children range continues exactly where the child's own walk
+  // is standing and the node identity is the server bytes' (no re-creation).
+  if (node.childrenRecipeId === null && external.projectsChildren) {
     diag(
       state,
-      'OEIR_LEAF_UNSUPPORTED_CHILDREN',
-      `children on cross-module component '<${node.name}>' are outside the B2 slice: the children recipe's renderer channel across modules is PR3 ABI work`,
+      'OEIR_LEAF_MISSING_CHILDREN',
+      `component '<${node.name}>' projects props.children but this reference passes no JSX children; every projection needs a children recipe`,
       span,
     );
     return;
   }
-  const props = emitComponentRefProps(state, node, records, state.hostVar);
+  const childrenRecipeVar =
+    node.childrenRecipeId === null ? null : (state.recipeVars.get(node.childrenRecipeId) ?? null);
+  if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
+    diag(
+      state,
+      'OEIR_LEAF_MISSING_RECIPE',
+      `children recipe '${node.childrenRecipeId}' of '<${node.name}>' has no claim-time recipe`,
+      span,
+    );
+    return;
+  }
+  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar);
   if (props === null) return;
   registerExternalComponentUse(state.component, external);
   const id = state.counter.value++;
@@ -1809,6 +1833,7 @@ function emitClaimTimeRecipes(
   const referenced = referencedRecipeIds(state.component);
   if (referenced.size === 0) return;
   const ctx: ClaimContext = claimContextFor(state.component, state.componentByName);
+  const crossModuleChildren = crossModuleChildrenRecipeIds(state.component);
   for (const recipe of state.component.recipes) {
     if (state.diagnostics.length > 0) return;
     if (!referenced.has(recipe.id)) continue;
@@ -1843,8 +1868,25 @@ function emitClaimTimeRecipes(
     );
     state.usesLeafClaimMismatch = true;
     push(state, `mount() { throw ${claimError('claim-time recipe has no mount', recipe.span)}; },`);
-    push(state, `claim(${scopeParam}, ${propsParam}, ${parentParam}) {`, recipe.span);
+    // A cross-module children recipe accepts the caller's live cursor object so
+    // the walk starts at the caller's position and the caller's own cursor keeps
+    // advancing (the object is shared, not copied). The restore below returns
+    // this module's cursor to whatever it was before the external walk.
+    const cursorParam = crossModuleChildren.has(recipe.id) ? nextName(state, 'recipeCursor') : null;
+    const savedCursorVar = cursorParam === null ? null : nextName(state, 'savedCursor');
+    push(
+      state,
+      `claim(${scopeParam}, ${propsParam}, ${parentParam}${cursorParam === null ? '' : `, ${cursorParam}`}) {`,
+      recipe.span,
+    );
     state.indent += 1;
+    if (cursorParam !== null && savedCursorVar !== null) {
+      push(state, `const ${savedCursorVar} = __oe_claimCursor;`);
+      push(
+        state,
+        `if (${cursorParam} !== undefined && ${cursorParam} !== null) __oe_claimCursor = ${cursorParam};`,
+      );
+    }
     const outerScope = state.scopeVar;
     const outerAdopted = state.claimAdoptedVar;
     const outerActivation = state.claimActivationVar;
@@ -1888,7 +1930,10 @@ function emitClaimTimeRecipes(
     emitPhase2Steps(state, phase2);
     emitClaimActivationCapture(state, activationSteps);
     state.indent -= 1;
-    emitClaimOwnerFinally(state);
+    emitClaimOwnerFinally(
+      state,
+      savedCursorVar === null ? undefined : `__oe_claimCursor = ${savedCursorVar};`,
+    );
     emitClaimActivationDrain(state, activationSteps);
     state.claimTimeRecipeDepth -= 1;
     push(state, `return ${adoptedVar};`);
@@ -1923,6 +1968,7 @@ export function emitClaimFunction(
   connectEnvReplaySource: 'bindings' | 'setup' | null,
   retention: RetentionPlan | null,
   claimStyleLinkPrefix: boolean,
+  crossModuleChildren: boolean,
 ): ClaimEmission | null {
   const ctx: ClaimContext = claimContextFor(component, componentByName);
   if (!componentClaimable(component, ctx)) return null;
@@ -1975,6 +2021,7 @@ export function emitClaimFunction(
     leafBody: retention?.leafBodies.has(component.name) === true,
     retainsChildren: retention?.retainingBodies.has(component.name) === true,
     claimTimeRecipeDepth: 0,
+    crossModuleChildren,
   };
   if (!assertTextBoundaryContext(state, component.roots)) {
     return {

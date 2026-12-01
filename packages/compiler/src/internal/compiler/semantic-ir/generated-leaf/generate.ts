@@ -179,6 +179,17 @@ export function generateLeafModule(
      * generated-element lane never sets it and keeps the structural answer.
      */
     readonly forceSharedClaimCursor?: boolean;
+    /**
+     * A18-06: emit the CROSS-MODULE side of the `children` channel. The recipe
+     * lane is the only caller: its module receives caller-owned children
+     * recipes, so a `{props.children}` claim must hand the caller-owned recipe
+     * claim its own live cursor position (the caller's recipe closure walks THIS
+     * module's DOM range), and the exported `ssr` wrapper must read the caller's
+     * renderer from `props.children` instead of failing closed. The
+     * generated-element lane omits it: an island root has no caller, and its
+     * pre-existing bytes stay identical.
+     */
+    readonly crossModuleChildren?: boolean;
   } = {},
 ): GeneratedLeafModule {
   const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
@@ -285,6 +296,7 @@ export function generateLeafModule(
       // anchor exactly where the serializer can consume it and leaves every
       // other component's bytes untouched.
       options.lightRoot === true && component.name === options.rootInstance,
+      options.crossModuleChildren === true,
     );
     diagnostics.push(...emitted.diagnostics);
     if (emitted.diagnostics.length > 0) continue;

@@ -792,15 +792,14 @@ export function nodeClaimable(
       if (!attributesClaimable(props)) return false;
       const target = ctx.componentByName.get(node.name);
       if (target === undefined) {
-        // B2 / ADR-0185: a host-resolved cross-module reference is claimable on
-        // the same terms as a module-local depth-1 reference. The child lane
-        // admits only the static leaf grammar, which the recipe module's own
-        // admission enforces, so a listed target needs no second walk here; a
-        // reference with JSX children stays out of this slice (the children
-        // recipe's renderer channel across modules is PR3 ABI work).
+        // B2/A18-06: claimable on the module-local reference's terms; JSX
+        // children are the caller-owned recipe, so they must be claimable too.
         const external = ctx.externalComponents?.get(node.name);
         if (external === undefined) return false;
-        return node.childrenRecipeId === null;
+        if (node.childrenRecipeId === null) return true;
+        const recipe = recipeMap(component).get(node.childrenRecipeId);
+        if (recipe === undefined) return false;
+        return nodeClaimable(recipe.target, component, ctx, 'none', context);
       }
       if (target.propsParam === null) return false;
       if (componentOwnsReactiveResources(target)) return false;

@@ -86,6 +86,22 @@ import { removeNodes } from './values.ts';
 export type MountFunction<P = unknown> = (scope: LifetimeScope, props: Readonly<P>) => Node[];
 
 /**
+ * One live claim position: the node the enclosing walk is reading next.
+ *
+ * A recipe's claim body is emitted in the DEFINITION module's scope, so it reads
+ * that module's claim cursor. When the same recipe crosses a module boundary
+ * (a cross-module `props.children` projection), the inserting module owns the
+ * range and its cursor — the caller passes its cursor object here, the
+ * definition-module body seeds its own cursor with the SAME object, advances it
+ * in place, and restores its module cursor afterwards. This is the existing
+ * shared-cursor contract made explicit across the boundary, not a second claim
+ * mechanism: the object is the very `{ node }` the walk already uses.
+ */
+export interface ClaimCursor {
+  node: Node | null;
+}
+
+/**
  * One generated claim: adopt the existing children of `parent` in place.
  *
  * The function returns the adopted top-level nodes. It must not create
@@ -101,6 +117,12 @@ export type ClaimFunction<P = unknown> = (
   scope: LifetimeScope,
   props: Readonly<P>,
   parent: Node,
+  /**
+   * The inserting module's live claim cursor (A18-06). Present only when the
+   * recipe crosses a module boundary; absent keeps the module-local shared
+   * cursor contract exactly.
+   */
+  cursor?: ClaimCursor | null,
 ) => Node[];
 
 /** The options one generated recipe call site provides. */
@@ -263,11 +285,20 @@ export function insertRecipe<P>(
   );
 }
 
-/** Claim existing nodes with a recipe whose definition owner is still live. */
+/**
+ * Claim existing nodes with a recipe whose definition owner is still live.
+ *
+ * `cursor` is the inserting module's live claim position when the recipe's
+ * definition module is a DIFFERENT module (a cross-module `props.children`
+ * projection, A18-06): the definition-module claim body seeds its own cursor
+ * with that object and advances it in place, so the inserting walk continues at
+ * the adopted range's end. Omitted keeps the module-local shared-cursor path.
+ */
 export function claimRecipe<P>(
   insertingOwner: LifetimeScope,
   recipe: Recipe<P>,
   parent: Node,
+  cursor: ClaimCursor | null = null,
 ): Projection<P> {
   assertProjectionAllowed(recipe.definitionOwner, insertingOwner, recipe.source);
   if (recipe.claim === undefined) {
@@ -283,7 +314,7 @@ export function claimRecipe<P>(
   return project(
     insertingOwner,
     () => recipe.createProps(),
-    (owner, props) => recipe.claim!(owner, props, parent),
+    (owner, props) => recipe.claim!(owner, props, parent, cursor),
     parent,
     null,
     false,

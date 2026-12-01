@@ -225,6 +225,7 @@ function recipeGraphFactsKey(input: {
     .map(([moduleId, admission]) => [
       moduleId,
       admission.components,
+      admission.children ?? [],
       admission.consumers,
       admission.cycle == null
         ? null
@@ -565,8 +566,14 @@ export async function scanRecipeModuleGraph(
   )) {
     const stable = stableIdOf(file);
     const kinds = consumers.get(file) ?? new Set<RecipeRootKind>();
+    const admitted = [...(componentsByFile.get(file) ?? [])].sort();
+    // A18-06: projected from the SAME analysis the recipe lane consumes.
+    const projecting = new Set(analyses.get(file)?.children ?? []);
     modules.set(stable, {
-      components: [...(componentsByFile.get(file) ?? [])].sort(),
+      components: admitted,
+      ...(admitted.some((name) => projecting.has(name))
+        ? { children: admitted.filter((name) => projecting.has(name)) }
+        : {}),
       consumers: ROOT_KIND_ORDER.filter((kind) => kinds.has(kind)),
       ...(cycleByStable.has(stable) ? { cycle: cycleByStable.get(stable)! } : {}),
     });
@@ -602,7 +609,13 @@ export async function scanRecipeModuleGraph(
     if (targetStable === undefined) return null;
     const admission = modules.get(targetStable);
     if (admission !== undefined) {
-      return { moduleId: targetStable, components: admission.components ?? [] };
+      return {
+        moduleId: targetStable,
+        components: admission.components ?? [],
+        ...(admission.children === undefined || admission.children === null
+          ? {}
+          : { children: admission.children }),
+      };
     }
     // ADR-0186 D-3/D-7: a validated, witnessed PRECOMPILED package module
     // answers with its declared component exports AND the declared entries, so

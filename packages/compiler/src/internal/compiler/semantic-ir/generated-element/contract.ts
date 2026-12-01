@@ -392,6 +392,14 @@ export interface GeneratedComponentModuleFact {
    * CE class/default export, not recipe entries, so the lane refuses the pair.
    */
   readonly island?: boolean;
+  /**
+   * The admitted exports that project `props.children`. The children channel is
+   * a caller-owned mount recipe (A18-06): a reference that passes no JSX
+   * children to such a child has no recipe to insert, which the parent can only
+   * refuse at the authored tag if the host states the fact. Omitted means "no
+   * admitted export projects children" (every pre-children host answer).
+   */
+  readonly children?: readonly string[];
 }
 
 /** Host hook resolving a component specifier; null/undefined keeps it refused. */
@@ -433,6 +441,14 @@ export interface GeneratedRecipeCycleFact {
  */
 export interface GeneratedRecipeModuleAdmission {
   readonly components?: readonly string[] | null;
+  /**
+   * The admitted exports that project `props.children` (A18-06). The host
+   * derives this from the same compiler analysis it uses to admit the module
+   * (`analyzeGeneratedComponentModule`), and re-answers it through
+   * {@link GeneratedComponentModuleFact.children} so a parent can fail closed on
+   * a children-projecting child that the reference passes no children.
+   */
+  readonly children?: readonly string[] | null;
   /**
    * The descriptor root kinds of the roots whose import closure reaches this
    * module. The plugin registers the module's class tokens once per kind (D-5);

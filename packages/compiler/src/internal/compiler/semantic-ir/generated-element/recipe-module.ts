@@ -50,21 +50,19 @@ import type { IrDiagnostic } from '../types.ts';
 import { generateLeafModule } from '../generated-leaf/generate.ts';
 import { CLAIM_ACTIVATION } from '../generated-leaf/claim-emission.ts';
 import { INTERNAL_PREFIX } from '../generated-leaf/emission.ts';
-import {
-  componentClaimable,
-  componentProjectsChildren,
-  type ClaimContext,
-} from '../generated-leaf/structure.ts';
+import { componentClaimable, type ClaimContext } from '../generated-leaf/structure.ts';
 import { toCompilerDiagnostic } from './compile.ts';
-import { exportedFunctionNames } from './component-modules.ts';
+import { exportedFunctionNames, resolveExternalComponents } from './component-modules.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
   GENERATED_ELEMENT_IMPORT_CLASSIFIER,
   recipeEntryName,
+  type GeneratedComponentModuleResolver,
   type GeneratedElementSite,
   type GeneratedRecipeCycleFact,
   type GeneratedRecipeModuleAdmission,
 } from './contract.ts';
+import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
 
 /** One compiled frozen entry. */
 export interface CompiledRecipeComponent {
@@ -87,6 +85,28 @@ export interface CompileGeneratedRecipeModuleOptions {
   readonly site?: GeneratedElementSite | null;
   /** The authored source for the emitted module's source map. */
   readonly authoredSource?: string;
+  /**
+   * Host resolver for THIS module's own imported JSX tags (ADR-0185 D-1/D-6).
+   * Depth-2 composition: a recipe child may itself import and compose another
+   * recipe child, so the child module resolves its tags through the SAME host
+   * capability the island lane uses — the compiler never guesses that an
+   * imported module is composable. Omitting it keeps every existing module's
+   * bytes and refusals: an imported tag then fails at the authored tag.
+   */
+  readonly componentModules?: GeneratedComponentModuleResolver | null;
+  /**
+   * A18-06: admit the CALLER-OWNED children channel (`props.children`).
+   *
+   * The in-build lane enables it: the caller is the same build's island/
+   * recipe module, so a caller-owned recipe object can cross the emitted import
+   * (mount/claim) and a caller-supplied renderer can ride `props.children` in
+   * SSR. The PRECOMPILED PACKAGE producer does not: the frozen package ABI v1
+   * (ADR-0186 D-4) has no caller-owned children channel and no consumer supplies
+   * one, so a package component projecting children would fail at render time.
+   * Refusing it at the child's authored export keeps the package boundary
+   * fail-closed and honest instead of shipping bytes no consumer can call.
+   */
+  readonly crossModuleChildren?: boolean;
 }
 
 /** The compiled recipe module (content-only leaf plus the frozen entries). */
@@ -138,10 +158,23 @@ function parsesAsModule(text: string): boolean {
 }
 
 /**
- * The B2 static leaf grammar check: the shapes this lane can emit an entry for.
+ * The recipe-child grammar check: the shapes this lane can emit an entry for.
  * Returns a human-readable reason, or null when the component is admitted.
+ *
+ * A18-06 widened the slice in exactly two directions and left every other
+ * refusal in place: the child may project `props.children` (the caller owns the
+ * recipe, so the child only inserts/claims/renders it) and it may reference a
+ * HOST-RESOLVED cross-module recipe as JSX (depth-2, same frozen entry ABI).
+ * A same-module component reference inside a recipe module stays refused: the
+ * child's composition identity in this slice is always a resolved module edge,
+ * and the graph scan admits modules, not intra-module helpers.
  */
-function recipeShapeRefusal(component: FunctionModelComponent): string | null {
+function recipeShapeRefusal(
+  component: FunctionModelComponent,
+  externalTargets: ReadonlyMap<string, ExternalComponentTarget>,
+  localComponents: ReadonlySet<string>,
+  crossModuleChildren: boolean,
+): string | null {
   if (component.propsParam === null) {
     return 'it has no named props parameter (the destructured/rest props shape needs the props-type gate the island lane owns)';
   }
@@ -157,9 +190,6 @@ function recipeShapeRefusal(component: FunctionModelComponent): string | null {
   if (component.recipes.length > 0) {
     return 'it declares a reusable JSX value; recipe definitions inside a composed child are outside the B2 slice';
   }
-  if (componentProjectsChildren(component)) {
-    return 'it projects props.children; the children recipe renderer channel across modules is PR3 ABI work';
-  }
   let refusal: string | null = null;
   const visit = (nodes: readonly FunctionModelNode[]): void => {
     for (const node of nodes) {
@@ -169,13 +199,36 @@ function recipeShapeRefusal(component: FunctionModelComponent): string | null {
           'it contains a condition or a list; the B2 child slice admits static/dynamic text and attribute slots only';
         return;
       }
-      if (
-        node.kind === 'component-ref' ||
-        node.kind === 'insertion-site' ||
-        node.kind === 'children-projection'
-      ) {
-        refusal = 'it composes further child nodes; nesting across modules is outside the B2 slice';
+      if (node.kind === 'insertion-site') {
+        refusal =
+          'it composes an insertion site; reusable JSX values inside a composed child are outside the B2 slice';
         return;
+      }
+      if (node.kind === 'component-ref') {
+        // Depth-2: a reference the host resolved to another admitted recipe
+        // module is the SAME cross-module shape the island lane emits (one
+        // static import of the frozen entry, parent-owned phases). A reference
+        // that resolves to no host fact is refused by `resolveExternalComponents`
+        // before this walk, so this branch is the same-module case only.
+        if (!externalTargets.has(node.name)) {
+          refusal = localComponents.has(node.name)
+            ? 'it composes a component declared in the same module; a recipe child composes only host-resolved cross-module recipes in this slice'
+            : `it composes '<${node.name}>' from an imported module the host did not resolve to a cross-module recipe; only modules this build compiles as recipe modules are composable`;
+          return;
+        }
+        continue;
+      }
+      if (node.kind === 'children-projection') {
+        // A18-06: admitted only when this build can carry the caller-owned
+        // children channel (the in-build recipe lane). The precompiled package
+        // producer compiles through the same lane but ships ABI v1 bytes no
+        // consumer can hand a recipe/renderer to, so it stays refused there.
+        if (!crossModuleChildren) {
+          refusal =
+            'it projects props.children, but this build compiles it as a PRECOMPILED package component: the frozen package ABI v1 has no caller-owned children channel, so a consumer could not supply the recipe';
+          return;
+        }
+        continue;
       }
       if (node.kind === 'element') {
         for (const attribute of node.attributes) {
@@ -356,6 +409,23 @@ export function compileGeneratedRecipeModuleIfAdmitted(
     throw new CompiledElementError([...frontend.diagnostics]);
   }
   const module = frontend.module;
+  // ADR-0185 D-1/D-6 depth-2: resolve THIS module's imported JSX tags through
+  // the same host capability the island lane consumes, BEFORE admission, so a
+  // refusal lands at the authored tag and no partially composed module can
+  // exist. Without the resolver the table is empty and every imported tag keeps
+  // its pre-depth-2 refusal.
+  const resolvedComponents = resolveExternalComponents(
+    module,
+    id,
+    options.componentModules ?? null,
+  );
+  if (resolvedComponents.diagnostics.length > 0) {
+    throw new CompiledElementError(resolvedComponents.diagnostics.map(toCompilerDiagnostic));
+  }
+  const externalComponents =
+    resolvedComponents.targets.size === 0 ? undefined : resolvedComponents.targets;
+  const externalTargets: ReadonlyMap<string, ExternalComponentTarget> =
+    externalComponents ?? new Map();
   const exportedNames = exportedFunctionNames(parsed.sourceFile);
   const requested =
     options.recipeModule.components === undefined || options.recipeModule.components === null
@@ -364,7 +434,12 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   const componentByName = new Map(
     module.components.map((component) => [component.name, component]),
   );
-  const context: ClaimContext = { componentByName, stack: new Set() };
+  const localComponents: ReadonlySet<string> = new Set(componentByName.keys());
+  const context: ClaimContext = {
+    componentByName,
+    stack: new Set(),
+    ...(externalComponents === undefined ? {} : { externalComponents }),
+  };
   const admitted: FunctionModelComponent[] = [];
   const diagnostics: IrDiagnostic[] = [];
   for (const name of [...new Set(requested)].sort()) {
@@ -379,7 +454,12 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       );
       continue;
     }
-    const shapeRefusal = recipeShapeRefusal(component);
+    const shapeRefusal = recipeShapeRefusal(
+      component,
+      externalTargets,
+      localComponents,
+      options.crossModuleChildren === true,
+    );
     if (shapeRefusal !== null) {
       diagnostics.push(
         componentDiagnostic(
@@ -423,6 +503,13 @@ export function compileGeneratedRecipeModuleIfAdmitted(
     // shared-cursor emission is what lets one wrapper seed/capture it without
     // changing any generated `<Name>__claim` body.
     forceSharedClaimCursor: true,
+    // A18-06: this module is the CROSS-MODULE side of every children channel it
+    // receives/forwards, so its claim body hands its live cursor to the
+    // caller-owned children recipe and its SSR entry reads the caller-supplied
+    // children renderer from `props.children` (the shipped leaf wrapper keeps
+    // its `null` renderer for island roots, where no caller exists).
+    crossModuleChildren: options.crossModuleChildren === true,
+    ...(externalComponents === undefined ? {} : { externalComponents }),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
   });
   if (leaf.module === null) {

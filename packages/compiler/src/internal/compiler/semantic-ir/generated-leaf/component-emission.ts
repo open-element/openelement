@@ -26,6 +26,7 @@ import {
   ERROR_REPORT_PROPERTY,
   CLAIM_SUFFIX,
   isPropsRead,
+  externalComponentContextOf,
 } from './emission.ts';
 import {
   componentProjectsChildren,
@@ -161,6 +162,7 @@ export function emitComponent(
   retention: RetentionPlan | null,
   claimStyleLinkPrefix: boolean,
   lightRoot: boolean,
+  crossModuleChildren: boolean,
 ): EmittedComponent {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
@@ -171,9 +173,15 @@ export function emitComponent(
     declaredRecipeIds.add(resource.recipeId);
     recipeNames.add(resource.name);
   }
+  // B2/A18-06: an imported tag is claimable on the same terms as a module-local
+  // reference, so the claimability walk must see the emission's resolved
+  // targets. The context is registered on this component before emission (see
+  // `generateLeafModule`), so one lookup answers it — no second table.
+  const externalTargets = externalComponentContextOf(component)?.byName;
   const claimable = componentClaimable(component, {
     componentByName,
     stack: new Set(),
+    ...(externalTargets === undefined ? {} : { externalComponents: externalTargets }),
   });
   const state: EmitState = {
     component,
@@ -221,6 +229,7 @@ export function emitComponent(
     leafBody: retention?.leafBodies.has(component.name) === true,
     retainsChildren: retention?.retainingBodies.has(component.name) === true,
     claimTimeRecipeDepth: 0,
+    crossModuleChildren,
   };
   if (claimable && !assertTextBoundaryContext(state, component.roots)) {
     return {
@@ -1142,6 +1151,7 @@ export function emitComponent(
           connectHooks.some((hook) => hook.receivesEnv) ? (rootSetup ? 'bindings' : 'setup') : null,
           retention,
           claimStyleLinkPrefix,
+          crossModuleChildren,
         )
       : null;
   if (claim !== null && claim.diagnostics.length > 0) {
@@ -1190,6 +1200,7 @@ export function emitComponent(
           componentByName,
           lightRoot,
           rootInstance ?? null,
+          crossModuleChildren,
         );
   if (ssr !== null && ssr.diagnostics.length > 0) {
     return {

@@ -20,11 +20,11 @@ import {
   IDENTIFIER_PATTERN,
   diag,
   componentPropAdmitted,
-  emitComponentRefProps,
   externalComponentOf,
   registerExternalComponentUse,
   MOUNT_SUFFIX,
 } from './emission.ts';
+import { emitComponentRefProps } from './component-ref-props.ts';
 import { componentProjectsChildren } from './structure.ts';
 import {
   siteKeyLiteral,
@@ -69,11 +69,11 @@ function emitExternalComponentRef(
     );
     return;
   }
-  if (node.childrenRecipeId !== null) {
+  if (node.childrenRecipeId !== null && state.recipeDepth > 0) {
     diag(
       state,
       'OEIR_LEAF_UNSUPPORTED_CHILDREN',
-      `children on cross-module component '<${node.name}>' are outside the B2 slice: the children recipe's renderer channel across modules is PR3 ABI work`,
+      `children on '<${node.name}>' inside a reusable JSX value body are outside the M06b2a slice: the children recipe would be created once per component mount, but its definition owner is the recipe instance scope (created per insertion)`,
       span,
     );
     return;
@@ -87,7 +87,30 @@ function emitExternalComponentRef(
     );
     return;
   }
-  const props = emitComponentRefProps(state, node, records, state.hostVar);
+  // A18-06 children channel across modules: the same `props.children` recipe
+  // slot the module-local path passes. The recipe object (definition owner +
+  // mount) is caller-owned data; the child's generated body only inserts it.
+  if (node.childrenRecipeId === null && external.projectsChildren) {
+    diag(
+      state,
+      'OEIR_LEAF_MISSING_CHILDREN',
+      `component '<${node.name}>' projects props.children but this reference passes no JSX children; every projection needs a children recipe`,
+      span,
+    );
+    return;
+  }
+  const childrenRecipeVar =
+    node.childrenRecipeId === null ? null : (state.recipeVars.get(node.childrenRecipeId) ?? null);
+  if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
+    diag(
+      state,
+      'OEIR_LEAF_MISSING_RECIPE',
+      `children recipe '${node.childrenRecipeId}' of '<${node.name}>' has no emitted recipe (it is not reachable from any admitted root)`,
+      span,
+    );
+    return;
+  }
+  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar);
   if (props === null) return;
   registerExternalComponentUse(state.component, external);
   const id = state.counter.value++;

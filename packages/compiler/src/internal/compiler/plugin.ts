@@ -297,7 +297,18 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         const recipe =
           recipeModule === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, { recipeModule, site });
+            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, {
+                recipeModule,
+                site,
+                // Depth-2 (A18-06): a recipe child resolves ITS imported JSX
+                // tags through the same host capability the island lane uses, so
+                // the graph's transitive closure is composable without a second
+                // resolver or a second admission path.
+                componentModules: options.generatedComponentModule ?? null,
+                // A18-06: the in-build recipe lane carries the caller-owned
+                // children channel (props.children) across the emitted import.
+                crossModuleChildren: true,
+              });
         // The generated island lane (M09-1) runs on the host's site fact. The
         // cross-module entry is the same compile plus the host resolver that
         // turns an imported JSX tag into a static import of the child entry; a

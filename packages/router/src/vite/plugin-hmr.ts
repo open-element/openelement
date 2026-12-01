@@ -87,7 +87,16 @@ export function createCompilerHooks(
         const recipeResult =
           recipeModule === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, { recipeModule, site });
+            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, {
+                recipeModule,
+                site,
+                // Depth-2 (A18-06): the dev transform resolves a recipe child's
+                // own imported JSX tags through the same scan facts the island
+                // transform uses, so dev and build compose the same closure.
+                componentModules: state.recipeModuleGraph?.resolve ?? null,
+                // A18-06: dev composes the same children channel the builds do.
+                crossModuleChildren: true,
+              });
         const generatedResult =
           recipeResult === null && site !== null
             ? compileGeneratedElementCrossModuleIfAdmitted(code, moduleId, {

@@ -47,7 +47,6 @@ import {
   diag,
   type SpanLike,
   componentPropAdmitted,
-  emitComponentRefProps,
   externalComponentOf,
   registerExternalComponentUse,
   INTERNAL_PREFIX,
@@ -59,6 +58,7 @@ import {
   MOUNT_PROPS,
   fragmentLineCount,
 } from './emission.ts';
+import { emitComponentRefProps } from './component-ref-props.ts';
 import { emitSsrDynamicAttribute } from './ssr-attribute-emission.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
@@ -302,6 +302,7 @@ function ssrEmitState(
     leafBody: false,
     retainsChildren: false,
     claimTimeRecipeDepth: 0,
+    crossModuleChildren: false,
   };
 }
 
@@ -357,16 +358,34 @@ function emitSsrExternalComponentRef(
     );
     return false;
   }
-  if (node.childrenRecipeId !== null) {
+  // A18-06 children channel across modules: the parent owns the recipe, so its
+  // SSR helper (one generated render function per authored children value) is
+  // passed in the child's props record and the child's exported `ssr` wrapper
+  // forwards it to every projection. The wrapper is content-only and stays
+  // synchronous; no host byte or renderer handle escapes the parent's graph.
+  if (node.childrenRecipeId === null && external.projectsChildren) {
     diag(
       state,
-      'OEIR_LEAF_UNSUPPORTED_CHILDREN',
-      `children on cross-module component '<${node.name}>' are outside the B2 slice: the children recipe's renderer channel across modules is PR3 ABI work`,
+      'OEIR_LEAF_MISSING_CHILDREN',
+      `component '<${node.name}>' projects props.children but this reference passes no JSX children; every projection needs a children recipe`,
       span,
     );
     return false;
   }
-  const props = emitComponentRefProps(state, node, records, state.hostVar);
+  const childrenRenderVar =
+    node.childrenRecipeId === null
+      ? null
+      : (state.ssrRecipeVars.get(node.childrenRecipeId) ?? null);
+  if (node.childrenRecipeId !== null && childrenRenderVar === null) {
+    diag(
+      state,
+      'OEIR_LEAF_MISSING_RECIPE',
+      `children recipe '${node.childrenRecipeId}' of '<${node.name}>' has no emitted SSR render function (it is not reachable from any admitted root)`,
+      span,
+    );
+    return false;
+  }
+  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRenderVar);
   if (props === null) return false;
   registerExternalComponentUse(state.component, external);
   push(state, `${outVar}.push(${external.alias}.ssr(${props.propsExpr}, ${state.hostVar}));`, span);
@@ -1497,11 +1516,13 @@ function emitDynamicSsrFunction(
   slots: SlotAnchors | null,
   /** ADR-0183 D-4: this body is the element root's producer (see `EmitState`). */
   elementRootBinding: boolean,
+  crossModuleChildren: boolean,
 ): SsrEmission | null {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
   const composition = treeHasComposition(component.roots);
   const state = ssrEmitState(component, file, propsName, componentByName, projectsChildren);
+  state.crossModuleChildren = crossModuleChildren;
   if (elementRootBinding) state.elementRootBinding = true;
   if (!assertTextBoundaryContext(state, component.roots)) return failedSsr(state);
   const usesContext = componentUsesContextIntrinsic(component);
@@ -1668,10 +1689,18 @@ function emitDynamicSsrFunction(
       );
     }
   }
+  // A18-06: the cross-module side of the children channel. A caller-owned
+  // children renderer rides the props record the parent's SSR producer builds
+  // (`props.children`), because the frozen entry's `ssr(props, host)` signature
+  // is ABI v1 (ADR-0186 D-4) and must not gain a third phase argument. An island
+  // root has no caller, so it keeps the shipped `null` renderer and the
+  // OEIR_LEAF_MISSING_CHILDREN guard fires exactly as before.
+  const childrenRenderer =
+    crossModuleChildren && projectsChildren ? `${MOUNT_PROPS}.children ?? null` : 'null';
   const wrapper: string[] = composition
     ? [
         `export function ${component.name}${SSR_SUFFIX}(${MOUNT_PROPS}, ${MOUNT_HOST}${scopeParam}) {`,
-        `  return ${SSR_HELPER_PREFIX}${component.name}(${MOUNT_PROPS}, ${MOUNT_HOST}, null${needsScope ? `, ${SSR_CONTEXT_PARAM}` : ''});`,
+        `  return ${SSR_HELPER_PREFIX}${component.name}(${MOUNT_PROPS}, ${MOUNT_HOST}, ${childrenRenderer}${needsScope ? `, ${SSR_CONTEXT_PARAM}` : ''});`,
         '}',
         '',
       ]
@@ -1718,6 +1747,13 @@ export function emitSsrFunction(
    * module, whose consumer supplies the bindings record (unchanged behavior).
    */
   rootComponent: string | null,
+  /**
+   * A18-06: this module's SSR producer is the CROSS-MODULE side of the
+   * `children` channel (recipe lane), so its exported wrapper reads the
+   * caller-supplied renderer from `props.children`. False keeps the island
+   * root's fail-closed `null` renderer and its pre-existing bytes.
+   */
+  crossModuleChildren: boolean,
 ): SsrEmission | null {
   // The gate runs FIRST, on its own emit state: a dynamic slot name must be
   // refused before any byte is emitted, and both producer shapes below share the
@@ -1763,5 +1799,6 @@ export function emitSsrFunction(
     componentByName,
     slots,
     rootComponent !== null && component.name === rootComponent,
+    crossModuleChildren,
   );
 }

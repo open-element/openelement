@@ -478,18 +478,15 @@ export default function Root() {
     );
   });
 
-  test('JSX children on a cross-module reference are refused', () => {
-    expect(() =>
-      compileParent('<div class="root"><Child label="x">body</Child></div>', {
-        resolver: (specifier) => childResolver(specifier),
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        diagnostics: expect.arrayContaining([
-          expect.objectContaining({ code: 'OEIR_LEAF_UNSUPPORTED_CHILDREN' }),
-        ]),
-      }),
-    );
+  test('JSX children on a cross-module reference lower the caller-owned recipe', () => {
+    // A18-06 / #1818: the caller-owned children recipe crosses the emitted
+    // import in the same `props.children` slot the module-local path uses, so
+    // the reference is admitted (the child's entry shape is unchanged).
+    const code = compileParent('<div class="root"><Child label="x">body</Child></div>', {
+      resolver: (specifier) => childResolver(specifier),
+    });
+    expect(code).toMatch(/const __oe_childProps\d+ = \{\s*children: __oe_recipe\d+,/);
+    expect(code).not.toContain('OEIR_LEAF_UNSUPPORTED_CHILDREN');
   });
 
   test('a child outside the static leaf grammar is refused at its export', () => {
@@ -504,7 +501,7 @@ export default function Root() {
       },
       {
         source: `function Inner(props) {\n  return <i>{props.label}</i>;\n}\nexport function Child(props) {\n  return <p class="child"><Inner label={props.label} /></p>;\n}\n`,
-        reason: /composes further child nodes/,
+        reason: /composes a component declared in the same module/,
       },
       {
         source: `export function Child(props) {\n  return <p class="child" onClick={() => props.onClick()}>{props.label}</p>;\n}\n`,

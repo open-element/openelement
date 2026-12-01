@@ -482,3 +482,143 @@ describe('B4 class-candidate attribution: recipe module consumers', () => {
     expect(registry.all()).toEqual([]);
   });
 });
+
+// ─── A18-06 / #1818: props.children + depth-2 through the real plugin ──────
+
+/**
+ * The depth-2 closure and the caller-owned children channel are HOST-fact
+ * driven: the plugin must hand the recipe lane the same `generatedComponentModule`
+ * resolver the island lane gets, or a recipe child's own imported tag keeps the
+ * pre-depth-2 refusal. This builds the three-module chain through the real Vite
+ * graph (SSR and client) and pins the captured compiler output of each module.
+ */
+describe('A18-06 end-to-end build: children channel + depth-2 recipe closure', () => {
+  const DEEP_ROOT = `${SIDECAR}import { Frame } from '../components/frame.tsx';
+export default function DeepRoot() {
+  return <div class="deep-root"><Frame label="hello"><b class="only">kid</b></Frame></div>;
+}
+`;
+
+  const FRAME = `import { Leaf } from './leaf.tsx';
+export function Frame(props) {
+  return <p class="frame">{props.label}<Leaf label={props.label} /><span class="slot">{props.children}</span></p>;
+}
+`;
+
+  const LEAF = `export function Leaf(props) {
+  return <i class="leaf">{props.label}</i>;
+}
+`;
+
+  const ROOT_ID = 'app/islands/deep-root.tsx';
+  const FRAME_ID = 'app/components/frame.tsx';
+  const LEAF_ID = 'app/components/leaf.tsx';
+
+  function deepOptions(): CompiledElementPluginOptions {
+    return {
+      generatedElementSite: (moduleId) => (moduleId === ROOT_ID ? { tag: 'x-deep-root' } : null),
+      generatedRecipeModule: (moduleId) => {
+        if (moduleId === FRAME_ID) return { components: ['Frame'], children: ['Frame'] };
+        if (moduleId === LEAF_ID) return { components: ['Leaf'] };
+        return null;
+      },
+      generatedComponentModule: (specifier) => {
+        if (specifier === '../components/frame.tsx') {
+          return { moduleId: FRAME_ID, components: ['Frame'], children: ['Frame'] };
+        }
+        if (specifier === './leaf.tsx') return { moduleId: LEAF_ID, components: ['Leaf'] };
+        return null;
+      },
+    };
+  }
+
+  async function buildDeep(root: string, entry: string, ssr: boolean) {
+    const captured = new Map<string, string>();
+    const result = await build({
+      configFile: false,
+      root,
+      logLevel: 'error',
+      resolve: {
+        alias: [
+          {
+            find: /^@openelement\/element\/internal\/compiled\/leaf-runtime$/,
+            replacement: LEAF_RUNTIME_ENTRY,
+          },
+          {
+            find: /^@openelement\/element\/internal\/compiled\/generated-element\/shell$/,
+            replacement: SHELL_ENTRY,
+          },
+        ],
+      },
+      oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
+      plugins: [compiledElementPlugin(deepOptions()), capturePlugin(captured)],
+      ...(ssr ? { ssr: { noExternal: true } } : {}),
+      build: {
+        write: false,
+        minify: false,
+        target: 'esnext',
+        ssr: ssr ? true : undefined,
+        outDir: join(root, ssr ? 'dist-ssr' : 'dist-client'),
+        rollupOptions: { input: { entry } },
+      },
+    });
+    const outputs = Array.isArray(result) ? result : [result];
+    const chunks = outputs.flatMap((output) =>
+      'output' in output
+        ? (output.output as Array<{ type: string; code?: string }>)
+            .filter((item) => item.type === 'chunk' && item.code !== undefined)
+            .map((item) => item.code!)
+        : [],
+    );
+    return { chunks, captured };
+  }
+
+  test('the recipe child resolves its own imported grandchild and the children wrapper', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-a18-06-deep-')));
+    fixtureRoots.push(root);
+    mkdirSync(join(root, 'app/islands'), { recursive: true });
+    mkdirSync(join(root, 'app/components'), { recursive: true });
+    writeFileSync(join(root, 'app/islands/deep-root.tsx'), DEEP_ROOT);
+    writeFileSync(join(root, 'app/components/frame.tsx'), FRAME);
+    writeFileSync(join(root, 'app/components/leaf.tsx'), LEAF);
+    const entry = join(root, 'entry.ts');
+    writeFileSync(
+      entry,
+      "import DeepRoot from './app/islands/deep-root.tsx';\nexport default DeepRoot;\n",
+    );
+
+    const ssr = await buildDeep(root, entry, true);
+    const client = await buildDeep(root, entry, false);
+    expect(ssr.chunks.length).toBeGreaterThan(0);
+    expect(client.chunks.length).toBeGreaterThan(0);
+    // Every module compiled through the lane pipeline (no half-compiled module).
+    const rootModule = ssr.captured.get(join(root, 'app/islands/deep-root.tsx'))!;
+    const frameModule = ssr.captured.get(join(root, 'app/components/frame.tsx'))!;
+    const leafModule = ssr.captured.get(join(root, 'app/components/leaf.tsx'))!;
+    expect(rootModule).toBeDefined();
+    expect(frameModule).toBeDefined();
+    expect(leafModule).toBeDefined();
+
+    // The island imports the child's frozen entry from the authored specifier.
+    expect(
+      importRows(rootModule).filter((row) => row.includes('from "../components/frame.tsx"')),
+    ).toEqual([
+      'import { __oe_component_Frame as __oe_extComponent0 } from "../components/frame.tsx";',
+    ]);
+    // DEPTH-2: the recipe child emits its own static import of the grandchild
+    // entry and calls its phases.
+    expect(importRows(frameModule).filter((row) => row.includes('from "./leaf.tsx"'))).toEqual([
+      'import { __oe_component_Leaf as __oe_extComponent0 } from "./leaf.tsx";',
+    ]);
+    expect(frameModule).toContain('__oe_extComponent0.mount(');
+    expect(frameModule).toContain('__oe_extComponent0.ssr(');
+    // The children channel: the child's exported wrapper reads the caller's
+    // renderer from props.children (ABI v1's ssr(props, host) unchanged).
+    expect(frameModule).toContain(
+      'return __oe_ssrComponent_Frame(__oe_props, __oe_host, __oe_props.children ?? null);',
+    );
+    // Both built graphs carry the deepest rendered markers.
+    expect(ssr.chunks.join('\n')).toContain('leaf');
+    expect(client.chunks.join('\n')).toContain('leaf');
+  }, 120_000);
+});
