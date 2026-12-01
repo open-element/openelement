@@ -24,276 +24,36 @@ import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
 import {
   EXPRESSION_LOWERING_TRANSFORM_VERSION,
-  isJsxNode,
   lowerExpressionText,
   markerNamespaceFor,
   rebaseSegments,
   scanLoweringMarkers,
 } from '../../src/internal/compiler/semantic-core/expression-lowering.ts';
 import {
-  createExpressionRegistry,
-  type ExpressionRegistry,
-  type LoweredExpressionRecord,
-} from '../../src/internal/compiler/semantic-core/expression-registry.ts';
-import {
   SourceMapSegmentBuilder,
   type EmissionSegment,
 } from '../../src/internal/compiler/semantic-core/source-map.ts';
 import {
-  resolveModule,
-  type BindingId,
-  type ImportClassifier,
-  type ResolvedModule,
-  type ScopeDiagnostic,
-} from '../../src/internal/compiler/semantic-core/scope-resolution.ts';
-
-const FILE = '/proj/src/expression.tsx';
-const RECIPE_CALLEE = '__oe_recipe_ref';
-
-// ─── Harness ────────────────────────────────────────────────────────────────
-
-function parse(source: string): ts.SourceFile {
-  return ts.createSourceFile(FILE, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
-}
-
-function findAllNodes<T extends ts.Node>(
-  root: ts.Node,
-  predicate: (node: ts.Node) => node is T,
-): T[] {
-  const found: T[] = [];
-  const visit = (node: ts.Node): void => {
-    if (predicate(node)) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-  return found;
-}
-
-function findNode<T extends ts.Node>(root: ts.Node, predicate: (node: ts.Node) => node is T): T {
-  const found = findAllNodes(root, predicate);
-  if (found.length === 0) throw new Error('node not found');
-  return found[0]!;
-}
-
-/** Capitalized declarations are treated as components (props-param origin etc.). */
-function collectComponents(sourceFile: ts.SourceFile): ts.FunctionDeclaration[] {
-  return findAllNodes(
-    sourceFile,
-    (node): node is ts.FunctionDeclaration =>
-      ts.isFunctionDeclaration(node) &&
-      node.body !== undefined &&
-      node.name !== undefined &&
-      /^[A-Z]/.test(node.name.text),
-  );
-}
-
-const JSX_PREDICATE = (
-  node: ts.Node,
-): node is ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment => isJsxNode(node);
-
-function runtimeClassifier(): ImportClassifier {
-  return {
-    classifySymbol: (specifier, importedName) => {
-      if (specifier !== 'runtime') return undefined;
-      if (importedName === 'signal' || importedName === 'computed') return 'factory';
-      return undefined;
-    },
-    classifyValue: () => undefined,
-    classifyCall: (specifier, importedName) =>
-      specifier === 'runtime' && importedName === 'signal' ? { call: 'signal' } : undefined,
-  };
-}
-
-interface Harness {
-  readonly source: string;
-  readonly sourceFile: ts.SourceFile;
-  readonly module: ResolvedModule;
-  readonly registry: ExpressionRegistry;
-  readonly jsxNodes: readonly ts.Node[];
-}
-
-function harness(
-  source: string,
-  options: {
-    readonly classifier?: ImportClassifier;
-    readonly recipeReference?: (jsx: ts.Node) => { callee: string; id: string } | undefined;
-  } = {},
-): Harness {
-  const sourceFile = parse(source);
-  const module = resolveModule(sourceFile, {
-    components: collectComponents(sourceFile),
-    importClassifier: options.classifier ?? runtimeClassifier(),
-  });
-  const jsxNodes = findAllNodes(sourceFile, JSX_PREDICATE);
-  const registry = createExpressionRegistry({
-    module,
-    recipeReference:
-      options.recipeReference ??
-      ((jsx) => {
-        const index = jsxNodes.indexOf(jsx);
-        return index < 0 ? undefined : { callee: RECIPE_CALLEE, id: `r${index}` };
-      }),
-  });
-  return { source, sourceFile, module, registry, jsxNodes };
-}
-
-function parsesAsJs(text: string): boolean {
-  const out = ts.transpileModule(text, {
-    fileName: 'lowered.js',
-    reportDiagnostics: true,
-    compilerOptions: { target: ts.ScriptTarget.ES2022, allowJs: true },
-  });
-  return (out.diagnostics ?? []).length === 0;
-}
-
-function squeeze(text: string): string {
-  return text.replace(/\s+/g, '');
-}
-
-function codesOf(diagnostics: readonly ScopeDiagnostic[]): string[] {
-  return diagnostics.map((diagnostic) => diagnostic.code);
-}
-
-function expectDiagnostic(
-  diagnostics: readonly ScopeDiagnostic[],
-  code: string,
-  source: string,
-  slice?: string,
-): ScopeDiagnostic {
-  const diagnostic = diagnostics.find((candidate) => candidate.code === code);
-  expect(diagnostic, `expected ${code}; got [${codesOf(diagnostics).join(', ')}]`).toBeDefined();
-  expect(diagnostic!.origin).toBe('source');
-  if (slice !== undefined) {
-    expect(source.slice(diagnostic!.span.start, diagnostic!.span.end)).toBe(slice);
-  }
-  return diagnostic!;
-}
-
-function declarationInitializer(sourceFile: ts.SourceFile, name: string): ts.Expression {
-  const declaration = findNode(
-    sourceFile,
-    (node): node is ts.VariableDeclaration =>
-      ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name,
-  );
-  if (declaration.initializer === undefined) throw new Error(`'${name}' has no initializer`);
-  return declaration.initializer;
-}
-
-function bindingNames(module: ResolvedModule, ids: readonly BindingId[]): string[] {
-  const names = new Map(
-    module.bindings.map((binding) => [bindingKeyOf(binding.id), binding.id.name]),
-  );
-  return ids.map((id) => names.get(bindingKeyOf(id)) ?? id.name);
-}
-
-function bindingKeyOf(id: BindingId): string {
-  return `${id.scope.path}#${id.name}#${id.declarationOrder}`;
-}
-
-/** Nearest preceding anchor (deepest wins on equal generated starts). */
-function resolveAnchor(
-  record: LoweredExpressionRecord,
-  generatedOffset: number,
-): { readonly authoredStart: number } | undefined {
-  let best: (typeof record.anchors)[number] | undefined;
-  for (const anchor of record.anchors) {
-    if (anchor.generatedStart > generatedOffset) continue;
-    if (
-      best === undefined ||
-      anchor.generatedStart > best.generatedStart ||
-      (anchor.generatedStart === best.generatedStart && anchor.depth > best.depth)
-    ) {
-      best = anchor;
-    }
-  }
-  return best;
-}
-
-function walkAstNodes(root: ts.Node): ts.Node[] {
-  const nodes: ts.Node[] = [];
-  const visit = (node: ts.Node): void => {
-    nodes.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-  return nodes;
-}
-
-interface DecodedSegment {
-  generatedLine: number;
-  generatedColumn: number;
-  sourceIndex: number;
-  sourceLine: number;
-  sourceColumn: number;
-  nameIndex: number;
-}
-
-/** Full Source Map v3 `mappings` decoder for one source (all five VLQ fields). */
-function decodeMappings(mappings: string): DecodedSegment[] {
-  const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const decodeVlq = (segment: string): number[] => {
-    const values: number[] = [];
-    let shift = 0;
-    let value = 0;
-    for (const char of segment) {
-      const digit = BASE64.indexOf(char);
-      if (digit < 0) throw new Error(`invalid VLQ char ${char}`);
-      const continuation = (digit & 32) !== 0;
-      value += (digit & 31) << shift;
-      if (continuation) {
-        shift += 5;
-      } else {
-        const negative = (value & 1) === 1;
-        value >>= 1;
-        values.push(negative ? -value : value);
-        shift = 0;
-        value = 0;
-      }
-    }
-    return values;
-  };
-  const out: DecodedSegment[] = [];
-  const lines = mappings.split(';');
-  let sourceIndex = 0;
-  let sourceLine = 0;
-  let sourceColumn = 0;
-  let nameIndex = 0;
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-    let generatedColumn = 0;
-    for (const segment of lines[lineIndex]!.split(',')) {
-      if (segment.length === 0) continue;
-      const values = decodeVlq(segment);
-      generatedColumn += values[0]!;
-      if (values.length >= 4) {
-        sourceIndex += values[1]!;
-        sourceLine += values[2]!;
-        sourceColumn += values[3]!;
-        if (values.length >= 5) nameIndex += values[4]!;
-        out.push({
-          generatedLine: lineIndex + 1,
-          generatedColumn,
-          sourceIndex,
-          sourceLine: sourceLine + 1,
-          sourceColumn,
-          nameIndex,
-        });
-      }
-    }
-  }
-  return out;
-}
-
-// ─── Source snippets ────────────────────────────────────────────────────────
-
-const CONDITIONAL_SOURCE = `function Fixture(props) {
-  return props.ok ? <A title="t">{props.name}</A> : null;
-}`;
-
-const LIST_SOURCE = `function Fixture(props) {
-  return props.items.map((item) => <Row item={item} />);
-}`;
-
-// ─── Lowered text: JSX substitution, validity, evaluation order ─────────────
+  CONDITIONAL_SOURCE,
+  FILE,
+  JSX_PREDICATE,
+  LIST_SOURCE,
+  RECIPE_CALLEE,
+  RESOLVER_SOURCE,
+  bindingNames,
+  codesOf,
+  declarationInitializer,
+  decodeMappings,
+  expectDiagnostic,
+  findAllNodes,
+  findNode,
+  harness,
+  parse,
+  parsesAsJs,
+  resolveAnchor,
+  squeeze,
+  walkAstNodes,
+} from './expression-registry-testlib.ts';
 
 describe('M03-B §6 — JSX is replaced 1:1 by a recipe reference at the same position', () => {
   test('a JSX branch lowers to a recipe reference call; no JSX survives and the text parses as JS', () => {
@@ -396,8 +156,6 @@ describe('M03-B §6 — JSX is replaced 1:1 by a recipe reference at the same po
   });
 });
 
-// ─── Whole-JSX expression roots ────────────────────────────────────────────
-
 describe('a JSX node as the expression root lowers to a recipe reference', () => {
   test('the root JSX is replaced and its recipe-interior reads belong to the recipe', () => {
     const harnessValue = harness(`function Fixture(props) {
@@ -423,8 +181,6 @@ describe('a JSX node as the expression root lowers to a recipe reference', () =>
     expect(record).not.toBeNull();
   });
 });
-
-// ─── Anchors, not ranges; deepest-wins ─────────────────────────────────────
 
 describe('M03-I-0 adopted rules — anchors are node starts, deepest wins', () => {
   test('parenthesized and precedence-heavy nodes anchor at their own text', () => {
@@ -549,8 +305,6 @@ describe('M03-I-0 adopted rules — anchors are node starts, deepest wins', () =
   }
 });
 
-// ─── Source-map segments (EmissionSegment convention + codegen rebase) ─────
-
 describe('M03-B §5 — segments reuse the SourceMapSegmentBuilder convention', () => {
   test('merged points round-trip through Source Map v3 with all five VLQ fields', () => {
     const { sourceFile, registry, source } = harness(CONDITIONAL_SOURCE);
@@ -629,8 +383,6 @@ describe('M03-B §5 — segments reuse the SourceMapSegmentBuilder convention', 
   });
 });
 
-// ─── Determinism, site identity, registry keying ───────────────────────────
-
 describe('M03-B §7/§10 — ExprId uniqueness, site identity, determinism', () => {
   test('two expressions with identical text get two ExprIds and two records', () => {
     const { sourceFile, registry } = harness(`function Fixture(a) {
@@ -687,8 +439,6 @@ describe('M03-B §7/§10 — ExprId uniqueness, site identity, determinism', () 
     expect(registry.transformerVersion).toBe(EXPRESSION_LOWERING_TRANSFORM_VERSION);
   });
 });
-
-// ─── Disposal / AST hygiene / data-only registry ───────────────────────────
 
 describe('M03-B §8 rule 6 — TransformationResult dispose and no retained AST', () => {
   test('the transform result is created once and disposed once per lowering', () => {
@@ -787,8 +537,6 @@ describe('M03-B §8 rule 6 — TransformationResult dispose and no retained AST'
     scan(record, 'record');
   });
 });
-
-// ─── Fail-closed refusals (source-located) ────────────────────────────────
 
 describe('M03-I-3 (A3) supersedes the A2 erasure boundary', () => {
   const wrap = (expression: string): string =>
@@ -927,19 +675,6 @@ describe('fail-closed refusals outside the erasure set (context matrix + recipe/
     expect(sourceFile.text.includes(markerNamespaceFor(sourceFile))).toBe(false);
   });
 });
-
-// ─── A1 resolver → registry integration ───────────────────────────────────
-
-const RESOLVER_SOURCE = `import { signal } from 'runtime';
-function Fixture(props) {
-  const s = signal(0);
-  const derivedValue = () => s.value;
-  const handler = () => { s.value++; };
-  const { snapshot } = props;
-  const snapshotRead = snapshot;
-  const trackedProp = props.name;
-  return derivedValue;
-}`;
 
 describe('M03-I-2 integration — A1 resolveExpression feeds the registry record', () => {
   test("captures and dependencies are A1's answer for derived and handler modes", () => {

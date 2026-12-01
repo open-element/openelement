@@ -27,16 +27,13 @@
  * workspace-relative spelling — the artifact must never carry a machine path.
  */
 
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { afterAll, expect, test } from 'vitest';
-import { build as viteBuild } from 'vite';
+import { expect, test, afterAll } from 'vitest';
 import { browserEntryGraphPlugin } from '../src/vite/internal/browser-entry-graph.ts';
 import {
-  BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
   EXECUTOR_ENTRY_RELATIVE_MODULES,
   STYLE_ASSET_VIRTUAL_MODULE_PREFIX,
   browserEntryGraphGateListDigest,
@@ -46,331 +43,31 @@ import {
   isNormalizedBrowserEntryGraphModuleId,
   type BrowserEntryGraphArtifact,
 } from '../src/vite/internal/browser-entry-graph-artifact.ts';
+import {
+  ELEMENT_ROOT,
+  GRAPH_ASSET,
+  ISLAND_HELPER,
+  PAGE_SOURCE,
+  REPO_ROOT,
+  SHELL_ENTRY,
+  directPluginOptions,
+  islandSource,
+  linkRouterPackages,
+  makeDirectFixture,
+  makeRouterFixture,
+  makeTempRoot,
+  readGraphArtifact,
+  runChecker,
+  runDirectBuild,
+  runRouterBuild,
+  teardownSuite,
+  writeFixtureFile,
+} from './browser-entry-graph-testlib.ts';
+import type { RealEvidence } from './browser-entry-graph-testlib.ts';
 
-const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
-const ELEMENT_ROOT = join(REPO_ROOT, 'packages', 'element');
-const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
-const CHECKER_CLI = join(REPO_ROOT, 'tools', 'repo', 'check-browser-entry-graph.ts');
-const TMP_PREFIX = join(REPO_ROOT, '.tmp-browser-entry-graph-');
-const GRAPH_ASSET = BROWSER_ENTRY_GRAPH_ARTIFACT_FILE;
-
-const fixtureRoots: string[] = [];
-
-afterAll(async () => {
-  for (const root of fixtureRoots.splice(0)) {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-/* ────────────────────────────────────────────────────────────────────────── */
-/* Fixtures                                                                  */
-/* ────────────────────────────────────────────────────────────────────────── */
-
-async function writeFixtureFile(path: string, content: string): Promise<void> {
-  await mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-  await writeFile(path, content, 'utf8');
-}
-
-async function makeTempRoot(): Promise<string> {
-  const root = await mkdtemp(TMP_PREFIX);
-  fixtureRoots.push(root);
-  return root;
-}
-
-/** Symlink the workspace packages a real router build resolves through npm layout. */
-async function linkRouterPackages(root: string): Promise<void> {
-  const nodeModules = join(root, 'node_modules');
-  await mkdir(join(nodeModules, '@openelement'), { recursive: true });
-  for (const pkg of ['router', 'element', 'compiler', 'protocol']) {
-    await symlink(join(REPO_ROOT, 'packages', pkg), join(nodeModules, '@openelement', pkg), 'dir');
-  }
-  await symlink(join(REPO_ROOT, 'node_modules', 'vite'), join(nodeModules, 'vite'), 'dir');
-  await symlink(
-    join(REPO_ROOT, 'packages', 'router', 'node_modules', 'hono'),
-    join(nodeModules, 'hono'),
-    'dir',
-  );
-  const devServer = join(REPO_ROOT, 'node_modules', '@hono', 'vite-dev-server');
-  if (existsSync(devServer)) {
-    await symlink(devServer, join(nodeModules, '@hono', 'vite-dev-server'), 'dir');
-  }
-}
-
-/**
- * The fixture's page — a SERVER FUNCTION PAGE, so it contributes NO island.
- *
- * The class page this replaces was a compiled page CLASS: a route artifact, not
- * an island. The generated lane has no island-free page COMPONENT (a declared
- * sidecar makes the module an island by construction), so the same "one island,
- * one page" fixture shape is spelled as the route module declaring its own
- * component. That keeps `artifact.islands` measuring the island the suite is
- * about instead of also counting the page.
- */
-const PAGE_SOURCE = `import { definePage } from '@openelement/router';
-
-export function ProbeHome() {
-  return (
-    <main>
-      <h1>module graph probe</h1>
-      <probe-counter></probe-counter>
-    </main>
-  );
-}
-
-export default definePage(ProbeHome, { head: { title: 'module graph probe' } });
-`;
-
-/** Exercise a real browser import through the Element package entry. */
-const ISLAND_HELPER = `import { renderToString } from '@openelement/element';
-
-export const helperReachesTheRootBarrel = typeof renderToString;
-`;
-
-/**
- * The island module, parameterized by its hydration strategy.
- *
- * `hydrate: 'only'` (client-only) is what makes the sheet a MODULE-GRAPH edge:
- * with no server render there is no DSD template to declare the `<link>` in, so
- * the emitted module carries a real `./probe-counter.css` import and the style
- * plan turns it into a `\0oe-style-asset:` graph id. An SSR/DSD island's sheet
- * rides the marked `<link>` inside its template instead, and its chunk carries
- * no style edge at all — so the strategy is a fixture parameter, not a detail.
- */
-function islandSource(hydrate: string, ssr: boolean, dsd: boolean): string {
-  const enableInteraction =
-    hydrate === 'only'
-      ? ` onClick={() => {
-    void import('../utils/probe-lazy.ts').then((mod) => mod.run());
-  }}`
-      : '';
-  return `import { defineIslandConfig } from '@openelement/router';
-import { helperReachesTheRootBarrel } from './probe-helper.ts';
-
-export const openElement = defineIslandConfig({
-  tag: 'probe-counter',
-  root: 'shadow',
-  hydrate: '${hydrate}',
-  ssr: ${ssr},
-  dsd: ${dsd},
-  styles: ['./probe-counter.css'],
-  properties: { count: { attribute: false, default: 0 } },
-});
-
-export default function ProbeCounter(props: { count: number }) {
-  return <span id="count" data-barrel={helperReachesTheRootBarrel}${enableInteraction}>{props.count}</span>;
-}
-`;
-}
-
-/** T1's island: client-only, so its authored sheet is a client style edge. */
-const ISLAND_CLASS = islandSource('only', false, false);
-
-/** The real router-CLI fixture: one generated island + one generated page. */
-async function makeRouterFixture(): Promise<string> {
-  const root = await makeTempRoot();
-  await writeFixtureFile(
-    join(root, 'package.json'),
-    JSON.stringify({ name: 'oe-browser-graph-router-probe', private: true, type: 'module' }),
-  );
-  await writeFixtureFile(
-    join(root, 'vite.config.ts'),
-    [
-      "import { openElement } from '@openelement/router/vite';",
-      "import { defineConfig } from 'vite';",
-      '',
-      "export default defineConfig({ base: '/', plugins: [...openElement({ layout: false })] });",
-      '',
-    ].join('\n'),
-  );
-  await writeFixtureFile(join(root, 'app', 'islands', 'probe-helper.ts'), ISLAND_HELPER);
-  await writeFixtureFile(
-    join(root, 'app', 'utils', 'probe-lazy.ts'),
-    'export function run() { console.info("probe"); }',
-  );
-  await writeFixtureFile(join(root, 'app', 'islands', 'probe-counter.tsx'), ISLAND_CLASS);
-  await writeFixtureFile(
-    join(root, 'app', 'islands', 'probe-counter.css'),
-    ':host { display: inline-block; }\n',
-  );
-  await writeFixtureFile(join(root, 'app', 'routes', 'index.tsx'), PAGE_SOURCE);
-  await linkRouterPackages(root);
-  return root;
-}
-
-/** A direct-Vite fixture: one source entry + the element package resolvable. */
-async function makeDirectFixture(name: string, entrySource: string): Promise<string> {
-  const root = await makeTempRoot();
-  await writeFixtureFile(
-    join(root, 'package.json'),
-    JSON.stringify({ name: `oe-browser-graph-${name}`, private: true, type: 'module' }),
-  );
-  await writeFixtureFile(join(root, 'src', 'entry.ts'), entrySource);
-  const nodeModules = join(root, 'node_modules');
-  await mkdir(join(nodeModules, '@openelement'), { recursive: true });
-  await symlink(
-    join(REPO_ROOT, 'packages', 'element'),
-    join(nodeModules, '@openelement', 'element'),
-    'dir',
-  );
-  return root;
-}
-
-/* ────────────────────────────────────────────────────────────────────────── */
-/* Builds                                                                    */
-/* ────────────────────────────────────────────────────────────────────────── */
-
-interface RouterBuildResult {
-  code: number | null;
-  output: string;
-  root: string;
-}
-
-function runRouterBuild(root: string): Promise<RouterBuildResult> {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: root });
-    let output = '';
-    child.stdout.on('data', (chunk) => (output += chunk));
-    child.stderr.on('data', (chunk) => (output += chunk));
-    child.on('exit', (code) => resolve({ code, output, root }));
-  });
-}
-
-interface EmittedChunk {
-  fileName: string;
-  code: string;
-  moduleIds: string[];
-  imports: string[];
-  dynamicImports: string[];
-}
-
-interface DirectBuildResult {
-  chunks: EmittedChunk[];
-  assets: Map<string, string>;
-}
-
-interface BuildOutputItem {
-  type?: string;
-  fileName?: string;
-  code?: string;
-  source?: string | Uint8Array;
-  modules?: Record<string, unknown>;
-  imports?: string[];
-  dynamicImports?: string[];
-}
-
-function collectDirectBuildOutput(result: unknown): DirectBuildResult {
-  const builds = Array.isArray(result) ? result : [result];
-  const chunks: EmittedChunk[] = [];
-  const assets = new Map<string, string>();
-  for (const build of builds) {
-    const output = (build as { output?: BuildOutputItem[] } | null)?.output ?? [];
-    for (const item of output) {
-      if (item.type === 'asset' && typeof item.fileName === 'string') {
-        const source = item.source;
-        assets.set(
-          item.fileName,
-          typeof source === 'string' ? source : Buffer.from(source ?? '').toString('utf8'),
-        );
-        continue;
-      }
-      if (
-        item.type !== 'chunk' ||
-        typeof item.fileName !== 'string' ||
-        typeof item.code !== 'string'
-      ) {
-        continue;
-      }
-      chunks.push({
-        fileName: item.fileName,
-        code: item.code,
-        moduleIds: Object.keys(item.modules ?? {}).sort(),
-        imports: [...(item.imports ?? [])].sort(),
-        dynamicImports: [...(item.dynamicImports ?? [])].sort(),
-      });
-    }
-  }
-  chunks.sort((left, right) =>
-    left.fileName < right.fileName ? -1 : left.fileName > right.fileName ? 1 : 0,
-  );
-  return { chunks, assets };
-}
-
-/** Mount the observer exactly as the client build does (minimal direct form). */
-function directPluginOptions(root: string): Parameters<typeof browserEntryGraphPlugin>[0] {
-  return {
-    root,
-    outDir: join(root, 'dist', 'client'),
-    base: '/',
-    workspaceRoot: REPO_ROOT,
-    clientEntryModuleId: '\0virtual:open-client-entry',
-    getElementPackageRoot: () => ELEMENT_ROOT,
-    islands: [],
-    islandModuleIds: new Map(),
-  };
-}
-
-interface DirectBuildOptions {
-  root: string;
-  entry?: string;
-  plugin?: boolean;
-  /** Exact module-id alias (test-only): bare specifier → absolute module path. */
-  aliases?: Record<string, string>;
-}
-
-async function runDirectBuild(options: DirectBuildOptions): Promise<DirectBuildResult> {
-  const aliasEntries = Object.entries(options.aliases ?? {}).map(([find, replacement]) => ({
-    find,
-    replacement,
-  }));
-  const result = await viteBuild({
-    configFile: false,
-    root: options.root,
-    base: '/',
-    logLevel: 'warn',
-    ...(aliasEntries.length === 0 ? {} : { resolve: { alias: aliasEntries } }),
-    build: {
-      write: false,
-      minify: false,
-      manifest: false,
-      rollupOptions: {
-        input: { client: options.entry ?? join(options.root, 'src', 'entry.ts') },
-        output: {
-          format: 'esm',
-          entryFileNames: 'islands/[name].js',
-          chunkFileNames: 'islands/[name]-[hash].js',
-        },
-      },
-    },
-    plugins:
-      options.plugin === true ? [browserEntryGraphPlugin(directPluginOptions(options.root))] : [],
-  });
-  return collectDirectBuildOutput(result);
-}
-
-/* ────────────────────────────────────────────────────────────────────────── */
-/* Shared real builds (T1/T2 artifacts feed T5 too)                          */
-/* ────────────────────────────────────────────────────────────────────────── */
-
-const SHELL_ENTRY = [
-  "import { createGeneratedElementClass } from '@openelement/element/internal/compiled/generated-element/shell';",
-  '// A real side effect: an app build tree-shakes an exports-only entry to an',
-  '// empty chunk (measured), so the fixture must keep the shell reachable.',
-  'globalThis.__oeBrowserGraphProbe = typeof createGeneratedElementClass;',
-  '',
-].join('\n');
-
-interface RealEvidence {
-  t1: BrowserEntryGraphArtifact;
-  t2?: string;
-}
+afterAll(teardownSuite);
 
 let evidence: RealEvidence | undefined;
-
-function readGraphArtifact(source: string, label: string): BrowserEntryGraphArtifact {
-  const evaluation = evaluateBrowserEntryGraphArtifact(JSON.parse(source) as unknown);
-  expect(evaluation.reason, `${label}: ${evaluation.detail ?? 'no detail'}`).toBeNull();
-  return JSON.parse(source) as BrowserEntryGraphArtifact;
-}
 
 test('T1 real router CLI build emits a normalized, MET browser-entry graph', async () => {
   const root = await makeRouterFixture();
@@ -1030,24 +727,3 @@ test('the writer decodes the known style-asset virtual id and reports an unknown
   expect(unknownArtifact.status).toBe('incomplete');
   expect(unknownArtifact.reason).toBe('module-id-unnormalizable');
 });
-
-/* ────────────────────────────────────────────────────────────────────────── */
-/* Subprocesses                                                              */
-/* ────────────────────────────────────────────────────────────────────────── */
-
-interface SubprocessResult {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-}
-
-function runChecker(args: string[]): Promise<SubprocessResult> {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CHECKER_CLI, ...args], { cwd: REPO_ROOT });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('exit', (code) => resolve({ code, stdout, stderr }));
-  });
-}
