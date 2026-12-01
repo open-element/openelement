@@ -39,7 +39,6 @@ import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
 import {
   PageClassificationCode,
   classifyPageModule,
-  buildPageModuleFacts,
   readPageKind,
   readPageModuleFacts,
   resolvePageKind,
@@ -47,6 +46,7 @@ import {
   type PageKindCarrier,
   type PageModuleFacts,
 } from '../src/vite/internal/ssg/page-classification.ts';
+import { buildPageModuleFacts } from '../src/vite/internal/ssg/page-module-source.ts';
 import { DescriptorErrorCode } from '../src/internal/error-codes.ts';
 import type { GeneratedElementHostCarrier } from '../src/vite/internal/ssg/generated-element-host-metadata.ts';
 

@@ -133,10 +133,6 @@
       {
         "path": "packages/router/__tests__/morph-replay-double-fire.test.ts",
         "lines": 807
-      },
-      {
-        "path": "packages/router/src/vite/internal/ssg/page-classification.ts",
-        "lines": 805
       }
     ]
   },
