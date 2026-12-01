@@ -75,17 +75,6 @@ export const COVERAGE_WAIVERS: Record<string, { directory: string; reason: strin
   },
 };
 
-export interface FixtureCoverage {
-  /** Fixture (package) directory name relative to the application root. */
-  name: string;
-  /** True when the directory holds application-shaped sources. */
-  applicationShaped: boolean;
-  /** package.json declares scripts.typecheck. */
-  hasTypecheckScript: boolean;
-  /** A tsconfig.json exists in the package root. */
-  hasTsconfig: boolean;
-}
-
 export interface CoverageReport {
   covered: string[];
   /** Application-shaped without a standing typecheck task. */

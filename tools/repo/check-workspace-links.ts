@@ -24,7 +24,6 @@ import { emitSummary } from './checker-io.ts';
 import { readWorkspaces } from './workspace-tasks.ts';
 
 export const NODE_MODULES_DIR = 'node_modules';
-export const WORKSPACE_MANIFEST = 'package.json';
 
 export interface WorkspaceMember {
   /** The member's package name, e.g. `@openelement/router`. */

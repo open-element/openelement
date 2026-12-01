@@ -86,10 +86,8 @@ import { registerScenarios as registerTriggerScenarios } from './release-publish
 export {
   DEFAULT_CI_WORKFLOW,
   DEFAULT_RELEASE_WORKFLOW,
-  UnsupportedConditionError,
   evaluateCondition,
   evaluateJob,
-  needsOf,
   repoRoot,
   type ConditionContext,
   type ConditionValue,
