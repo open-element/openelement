@@ -27,10 +27,6 @@
         "lines": 2266
       },
       {
-        "path": "packages/element/src/internal/compiled/generated-element/shell.ts",
-        "lines": 2078
-      },
-      {
         "path": "packages/compiler/src/internal/compiler/semantic-core/function-frontend.ts",
         "lines": 1901
       },

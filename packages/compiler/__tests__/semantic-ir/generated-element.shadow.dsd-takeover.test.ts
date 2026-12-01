@@ -30,7 +30,11 @@ describe('M09-shadow generated element — Chromium (LOCAL)', () => {
     expect(bundleParsedModuleIds.length).toBeGreaterThan(0);
     const has = (suffix: string) => bundleModuleIds.some((id) => id.endsWith(suffix));
     const parsedHas = (suffix: string) => bundleParsedModuleIds.some((id) => id.endsWith(suffix));
-    expect(has('/internal/compiled/generated-element/shell.ts')).toBe(true);
+    // The shell's entry is a re-export facade since the Alpha18 bigpass-l2
+    // split: the class factory module is the one that renders, while the entry
+    // stays on the parse graph as the emitted import target.
+    expect(has('/internal/compiled/generated-element/shell-class.ts')).toBe(true);
+    expect(parsedHas('/internal/compiled/generated-element/shell.ts')).toBe(true);
     expect(has('/internal/compiled/runtime/claim-invariants.ts')).toBe(true);
     expect(has('/internal/compiled/runtime/static-sibling-ranges.ts')).toBe(true);
     expect(has('/internal/compiled/dsd.ts')).toBe(false);
