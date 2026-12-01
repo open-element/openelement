@@ -59,10 +59,6 @@
         "lines": 1699
       },
       {
-        "path": "tools/release/consumer-packaged-ui-app.ts",
-        "lines": 1689
-      },
-      {
         "path": "tools/release/consumer-packaged-shared.ts",
         "lines": 1654
       },
