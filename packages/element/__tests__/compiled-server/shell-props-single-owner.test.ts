@@ -17,8 +17,11 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
+// Since the Alpha18 bigpass-l2 split the props record is created by the
+// property-runtime sibling; the entry (`shell.ts`) only re-exports the shell's
+// surface. The drift guard follows the ONE file that owns `createState`.
 const SHELL_PATH = fileURLToPath(
-  new URL('../../src/internal/compiled/generated-element/shell.ts', import.meta.url),
+  new URL('../../src/internal/compiled/generated-element/shell-properties.ts', import.meta.url),
 );
 
 describe('ADR-0183: the generated-element shell has one props record and one channel', () => {

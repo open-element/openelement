@@ -276,9 +276,18 @@ afterAll(async () => {
 });
 
 describe('M09-1a generated element class (Chromium)', () => {
-  test('the emitted graph reaches the shell and root and never the old backend', () => {
+  test('the emitted graph reaches the shell family and root and never the old backend', () => {
+    // The shell's entry is a re-export facade since the Alpha18 bigpass-l2
+    // split: the PARSE graph carries `shell.ts` (the emitted import target),
+    // while the RENDERED graph carries the class factory module that actually
+    // renders the constructor (Rolldown omits pure re-export modules from the
+    // chunk's module list). Both graphs must reach the real shell, never the
+    // old backend.
+    expect(
+      lightBundle.parsedModuleIds.some((id) => id.endsWith('/generated-element/shell.ts')),
+    ).toBe(true);
     for (const graph of [lightBundle.parsedModuleIds, lightBundle.moduleIds]) {
-      expect(graph.some((id) => id.endsWith('/generated-element/shell.ts'))).toBe(true);
+      expect(graph.some((id) => id.endsWith('/generated-element/shell-class.ts'))).toBe(true);
       expect(graph.some((id) => id.endsWith('/generated-element/root.ts'))).toBe(true);
       for (const suffix of FORBIDDEN_MODULE_SUFFIXES) {
         expect(

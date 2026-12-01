@@ -19,18 +19,6 @@
     "reason": "The Alpha18 lead's 95-file handwritten CODE inventory at adoption: the code-only census of files at or above the uniform 800-line inspection line in the adoption tree (documentation pages were never in that census; the code-only inventory holds 93 entries after the first split phase). It is the lane baseline the first split phase works from: a split that brings a file to or below its category ceiling deletes its entry in the same commit, so the group may only shrink. `lines` is each file's adoption size at `adoptionCommit` (recorded, not re-measured against the live tree).",
     "files": [
       {
-        "path": "packages/element/src/internal/compiled/generated-element/shell.ts",
-        "lines": 2078
-      },
-      {
-        "path": "packages/compiler/src/internal/compiler/semantic-core/function-frontend.ts",
-        "lines": 1901
-      },
-      {
-        "path": "packages/compiler/src/internal/compiler/semantic-core/scope-resolution.ts",
-        "lines": 1857
-      },
-      {
         "path": "packages/router/src/cli/build-client.ts",
         "lines": 1699
       },
@@ -41,10 +29,6 @@
       {
         "path": "packages/element/__tests__/compiled-runtime/static-sibling-ranges.test.ts",
         "lines": 1598
-      },
-      {
-        "path": "packages/compiler/src/internal/compiler/semantic-core/lower-program.ts",
-        "lines": 1451
       },
       {
         "path": "packages/router/src/vite/internal/browser-entry-graph-artifact.ts",
