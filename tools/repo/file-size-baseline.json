@@ -163,10 +163,6 @@
         "lines": 908
       },
       {
-        "path": "tools/repo/version-bump.ts",
-        "lines": 901
-      },
-      {
         "path": "packages/compiler/__tests__/semantic-ir/generated-element.context.test.ts",
         "lines": 895
       },
