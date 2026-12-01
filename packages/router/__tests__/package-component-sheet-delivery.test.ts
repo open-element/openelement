@@ -164,6 +164,51 @@ describe('package component sheet delivery join', () => {
     expect(islandStyleDeclarations()).toHaveLength(0);
   });
 
+  /**
+   * A18-04 I3 verifier finding F1 (dev refresh): the join's "created" bookkeeping
+   * describes the records of the derivation it ran in. The island scan is the
+   * carrier's authority and resets it before every rescan; a record the scan
+   * re-authors must NOT inherit the previous derivation's "created by the join"
+   * flag, or the next stop-composing re-derivation unregisters the AUTHORED
+   * declaration (the authored sheet silently disappears on that refresh).
+   */
+  test("the island scan's reset invalidates the join's bookkeeping (authored record survives)", () => {
+    const joinWith = (sheets: readonly { specifier: string; file: string }[]): void =>
+      applyPackageComponentStyleDeclarations({
+        scan: scanWith(sheets),
+        islands: [target()],
+        islandsDir: ISLANDS_DIR,
+      });
+    // Derivation 1: the island declares no styles; the join CREATES the record.
+    joinWith([SHEET]);
+    expect(islandStyleDeclarationFor(ISLAND_FILE)).toMatchObject({
+      specifiers: ['../../node_modules/@acme/leaf-kit/styles/leaf.css'],
+    });
+    // Derivation 2: the scanner's authoritative reset runs (the scan is
+    // authoritative for the carrier) and the island's sidecar now authors a
+    // sheet. The same derivation's join still composes the package, merging the
+    // two lists onto the record the scan just registered.
+    resetIslandStyleDeclarations();
+    registerIslandStyleDeclaration({
+      tagName: 'stock-card',
+      root: 'light',
+      moduleId: ISLAND_FILE,
+      filePath: 'stock-card.tsx',
+      islandsDir: ISLANDS_DIR,
+      specifiers: ['./card.css'],
+    });
+    joinWith([SHEET]);
+    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual([
+      './card.css',
+      '../../node_modules/@acme/leaf-kit/styles/leaf.css',
+    ]);
+    // Derivation 3: the composition stops. The record is scan-authored, so the
+    // authored sheet must survive; only the join's specifier leaves.
+    joinWith([]);
+    expect(islandStyleDeclarationFor(ISLAND_FILE)).toBeDefined();
+    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual(['./card.css']);
+  });
+
   test('a client-only LIGHT island is deliverable (the document link is in the HTML)', () => {
     applyPackageComponentStyleDeclarations({
       scan: scanWith([SHEET]),

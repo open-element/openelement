@@ -49,6 +49,15 @@
  * appending them again, and a record the join CREATED leaves the carrier when
  * its island no longer composes a package sheet. Records the island scan
  * authored keep their authored specifiers untouched.
+ *
+ * The bookkeeping that decides "created by the join" only describes the records
+ * of the derivation it ran in. The island scan's authoritative reset
+ * (`resetIslandStyleDeclarations`) wipes every record, so the join drops its
+ * bookkeeping whenever that reset ran since its last pass: otherwise a record
+ * the scan re-authored after the reset would inherit the previous derivation's
+ * "created" flag and a later stop-composing pass would unregister the AUTHORED
+ * declaration (A18-04 I3 verifier finding F1; `island-style-declarations.ts`
+ * owns the generation this module reads).
  */
 
 import { dirname, relative } from 'node:path';
@@ -58,6 +67,7 @@ import { buildError, IslandErrorCode } from '../../../internal/error-codes.ts';
 import { reportScanFatal } from '../build-diagnostics.ts';
 import {
   islandStyleDeclarationFor,
+  islandStyleDeclarationGeneration,
   islandStyleScopeTag,
   registerIslandStyleDeclaration,
   unregisterIslandStyleDeclaration,
@@ -102,6 +112,14 @@ interface AppliedJoin {
 const applied = new Map<string, AppliedJoin>();
 
 /**
+ * The carrier reset generation {@linkcode applied} was recorded against. The
+ * island scan resets the carrier before every rescan; a generation change means
+ * the records the map describes were wiped and re-authored by the scan, so the
+ * map must be forgotten (see the module doc's RE-DERIVATION note).
+ */
+let appliedGeneration = -1;
+
+/**
  * Register every composed package component's declared sheets as style
  * declarations of the island(s) that reach it. Throws the coded shadow-carrier
  * refusal for a shape no existing carrier can honour.
@@ -109,6 +127,11 @@ const applied = new Map<string, AppliedJoin>();
 export function applyPackageComponentStyleDeclarations(
   input: PackageComponentStyleJoinInput,
 ): void {
+  const generation = islandStyleDeclarationGeneration();
+  if (generation !== appliedGeneration) {
+    applied.clear();
+    appliedGeneration = generation;
+  }
   const next = new Map<
     string,
     { readonly target: PackageComponentStyleTarget; readonly specifiers: readonly string[] }
@@ -206,6 +229,7 @@ export function applyPackageComponentStyleDeclarations(
 /** Drop every join record (build-scoped reset helper for tests/hosts). */
 export function resetPackageComponentStyleDeclarations(): void {
   applied.clear();
+  appliedGeneration = islandStyleDeclarationGeneration();
 }
 
 /**
