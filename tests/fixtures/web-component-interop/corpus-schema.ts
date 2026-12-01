@@ -120,6 +120,14 @@ export interface GeneratedSsrHostConfig {
   styleClass: string;
   /** The authored sheet's computed color the DSD link must apply without JS. */
   styleColor: string;
+  /**
+   * The intended DSD style-link delivery (M09-2e / #1803 + P-1b): the
+   * authored sidecar sheet(s) the generated host declares, plus the app-wide
+   * shared COMPONENT stylesheet appended when the island's statically admitted
+   * class candidates reached it. The DSD template declares one marked link per
+   * delivered sheet, authored first, shared component sheet last.
+   */
+  styleDelivery: { authored: number; sharedComponentSheets: number };
 }
 
 export interface InteropCorpus extends Omit<CorpusConfig, 'cem'> {
@@ -153,8 +161,19 @@ export interface GeneratedSsrHostSsrEvidence {
   lightChildAfterTemplate: boolean;
   /** The authored `<script>` payload never appears raw in the output. */
   rawScriptAbsent: boolean;
-  /** M09-2e / #1803: exactly one canonical marked link INSIDE the DSD template. */
-  styleLinks: { count: number; href: string | null; insideTemplate: boolean };
+  /**
+   * M09-2e / #1803 + P-1b: one canonical marked link per delivered sheet INSIDE
+   * the DSD template (authored + shared component sheet), matching the build's
+   * seeded delivery list for the tag.
+   */
+  styleLinks: {
+    count: number;
+    hrefs: readonly string[];
+    insideTemplate: boolean;
+    expected: readonly string[];
+    authored: number;
+    sharedComponentSheets: number;
+  };
   admission: { renderPath: string; reason: string } | null;
 }
 
@@ -287,8 +306,12 @@ export interface GeneratedSsrHostBrowserEvidence {
   contentStableAfterUpgrade: boolean;
   /** The page light child is projected by the host's own slot after upgrade. */
   lightChildProjected: boolean;
-  /** M09-2e / #1803: one marked stylesheet link in the shadow root before AND after claim. */
+  /** M09-2e / #1803 + P-1b: one marked link per delivered sheet before AND after claim. */
   styleLinkCount: number;
+  /** The marked stylesheet hrefs in the shadow root after claim (seeded order). */
+  styleLinkHrefs: readonly string[];
+  /** The intended count (authored sheets + the shared component sheet). */
+  styleLinkExpected: number;
   /** The declared sheet applied from the DSD link (computed color before definition). */
   styleApplied: boolean;
   /** The claim kept the declared link: no duplicate, no delete. */
@@ -624,6 +647,48 @@ export function validateCorpusConfig(raw: unknown): string[] {
       errors.push(`corpus.generatedHost.ids.${framework} duplicates the DOM id ${id}`);
     }
     usedIds.add(id);
+  }
+
+  // The M11 generated-ssr-host block's authored facts, including the intended
+  // style-link delivery. The href count is the contract the DSD assertion reads,
+  // so a malformed delivery fact must fail here instead of weakening the run.
+  const generatedSsrHost = raw.generatedSsrHost;
+  if (!isRecord(generatedSsrHost)) {
+    errors.push('corpus generatedSsrHost must be an object');
+    return errors;
+  }
+  for (const field of [
+    'tag',
+    'id',
+    'title',
+    'note',
+    'lightChildSlot',
+    'lightChildText',
+    'styleClass',
+    'styleColor',
+  ]) {
+    if (!stringField(generatedSsrHost, field)) {
+      errors.push(`corpus.generatedSsrHost.${field} must be a string`);
+    }
+  }
+  const styleDelivery = generatedSsrHost.styleDelivery;
+  if (!isRecord(styleDelivery)) {
+    errors.push('corpus.generatedSsrHost.styleDelivery must be an object');
+  } else {
+    const counts: number[] = [];
+    for (const field of ['authored', 'sharedComponentSheets'] as const) {
+      const value = styleDelivery[field];
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+        errors.push(
+          `corpus.generatedSsrHost.styleDelivery.${field} must be a non-negative integer`,
+        );
+      } else {
+        counts.push(value);
+      }
+    }
+    if (counts.length === 2 && counts[0] === 0 && counts[1] === 0) {
+      errors.push('corpus.generatedSsrHost.styleDelivery must deliver at least one sheet');
+    }
   }
   return errors;
 }

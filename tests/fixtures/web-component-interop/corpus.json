@@ -31,7 +31,8 @@
     "lightChildSlot": "x",
     "lightChildText": "light & child",
     "styleClass": "interop-styled",
-    "styleColor": "rgb(12, 34, 56)"
+    "styleColor": "rgb(12, 34, 56)",
+    "styleDelivery": { "authored": 1, "sharedComponentSheets": 1 }
   },
   "components": [
     {

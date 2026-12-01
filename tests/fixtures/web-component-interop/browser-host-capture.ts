@@ -37,6 +37,7 @@ export function installGeneratedHostCapture({
     shadow: ShadowRoot | null;
     claimMutations: number;
     styleLinkCount: number;
+    styleLinkHrefs: string[];
     styleColor: string | null;
   };
   const globals = globalThis as typeof globalThis & {
@@ -64,6 +65,7 @@ export function installGeneratedHostCapture({
     shadow: null,
     claimMutations: 0,
     styleLinkCount: 0,
+    styleLinkHrefs: [],
     styleColor: null,
   };
   globals.__oeSsrHostCapture = capture;
@@ -107,8 +109,13 @@ export function installGeneratedHostCapture({
         capture.firstChild = shadow?.firstChild ?? null;
         capture.lastChild = shadow?.lastChild ?? null;
         capture.lightChild = host.querySelector(`[slot="${lightChildSlot}"]`) as HTMLElement | null;
-        capture.styleLinkCount =
-          shadow?.querySelectorAll('link[rel="stylesheet"][data-oe-static-styles]').length ?? 0;
+        capture.styleLinkHrefs =
+          shadow === null || shadow === undefined
+            ? []
+            : [...shadow.querySelectorAll('link[rel="stylesheet"][data-oe-static-styles]')].map(
+                (link) => link.getAttribute('href') ?? '',
+              );
+        capture.styleLinkCount = capture.styleLinkHrefs.length;
         const styledElement = shadow?.querySelector(`.${styleClass}`) as HTMLElement | null;
         capture.styleColor = styledElement === null ? null : getComputedStyle(styledElement).color;
         if (shadow !== null) {

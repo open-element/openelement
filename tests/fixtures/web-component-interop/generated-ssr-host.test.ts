@@ -30,6 +30,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { transformIslandSource } from '@openelement/element/build-utils';
 import { compileGeneratedElementIfAdmitted } from '@openelement/compiler';
+import { extractRequestTimeStyleLinks } from '../../lib/qualify-harness/style-links.ts';
+import { analyzeGeneratedSsrStyleLinks } from './ssr-verify.ts';
 
 const fixtureRoot = new URL('./', import.meta.url);
 
@@ -155,4 +157,125 @@ test('the pre-M11 client-only generated host boundary is unchanged', async () =>
   expect(compiled!.code).toContain('root: "shadow-open"');
   expect(compiled!.code).toContain('properties: []');
   expect(compiled!.code).not.toContain('customElements.define');
+});
+
+/** The two delivered sheets of the real fixture: authored sidecar + shared component. */
+const AUTHORED_SHEET = '/client/assets/8adb788950ca.css';
+const SHARED_COMPONENT_SHEET = '/client/assets/3aac6aa3c2af.css';
+const DELIVERED_SHEETS = [AUTHORED_SHEET, SHARED_COMPONENT_SHEET];
+
+/** One canonical marked DSD link spelling. */
+function markedLink(href: string): string {
+  return `<link rel="stylesheet" href="${href}" data-oe-static-styles />`;
+}
+
+/** A generated shadow host region with the given links inside/after the template. */
+function styleLinkRegion(inside: readonly string[], outside: readonly string[] = []): string {
+  return (
+    `<interop-generated-ssr-card id="generated-ssr-host"><template shadowrootmode="open">` +
+    inside.map(markedLink).join('') +
+    '<article part="card"><h2 class="interop-styled"><!--oe:t:0-->a "b" &lt;c&gt;<!--oe:/t:0--></h2></article>' +
+    '</template>' +
+    outside.map(markedLink).join('') +
+    '<span slot="x">light &amp; child</span></interop-generated-ssr-card>'
+  );
+}
+
+test('the intended two-link DSD delivery (authored + shared component sheet) is accepted', () => {
+  const analysis = analyzeGeneratedSsrStyleLinks(
+    styleLinkRegion(DELIVERED_SHEETS),
+    tag,
+    DELIVERED_SHEETS,
+  );
+  expect(analysis.failures).toEqual([]);
+  expect(analysis.markedHrefs).toEqual(DELIVERED_SHEETS);
+  expect(analysis.insideTemplate).toBe(true);
+});
+
+test('the two-link DSD contract fails closed on every falsification of the rule', () => {
+  // One link per delivered sheet: a duplicate is refused even at the right count.
+  const duplicate = analyzeGeneratedSsrStyleLinks(
+    styleLinkRegion([AUTHORED_SHEET, AUTHORED_SHEET]),
+    tag,
+    DELIVERED_SHEETS,
+  );
+  expect(
+    duplicate.failures.some((failure) => failure.includes('duplicate marked stylesheet link')),
+  ).toBe(true);
+
+  // A link after `</template>` cannot reach the shadow tree: it is not inside.
+  const outside = analyzeGeneratedSsrStyleLinks(
+    styleLinkRegion([AUTHORED_SHEET], [SHARED_COMPONENT_SHEET]),
+    tag,
+    DELIVERED_SHEETS,
+  );
+  expect(outside.insideTemplate).toBe(false);
+  expect(
+    outside.failures.some((failure) => failure.includes('is not inside the DSD template')),
+  ).toBe(true);
+
+  // A missing link is never silently accepted.
+  const missing = analyzeGeneratedSsrStyleLinks(
+    styleLinkRegion([AUTHORED_SHEET]),
+    tag,
+    DELIVERED_SHEETS,
+  );
+  expect(
+    missing.failures.some((failure) =>
+      failure.includes('exactly one marked stylesheet link per delivered sheet'),
+    ),
+  ).toBe(true);
+
+  // The seeded order is the intended contract (authored first, shared last).
+  const swapped = analyzeGeneratedSsrStyleLinks(
+    styleLinkRegion([SHARED_COMPONENT_SHEET, AUTHORED_SHEET]),
+    tag,
+    DELIVERED_SHEETS,
+  );
+  expect(
+    swapped.failures.some((failure) =>
+      failure.includes("do not match the build's seeded delivery list"),
+    ),
+  ).toBe(true);
+
+  // An unmarked link is not a DSD static-style carrier and does not count.
+  const unmarked = analyzeGeneratedSsrStyleLinks(
+    styleLinkRegion(DELIVERED_SHEETS).replace(' data-oe-static-styles', ''),
+    tag,
+    DELIVERED_SHEETS,
+  );
+  expect(
+    unmarked.failures.some((failure) =>
+      failure.includes('exactly one marked stylesheet link per delivered sheet'),
+    ),
+  ).toBe(true);
+
+  // A tag the build seeded no row for is a delivery regression, not "nothing to check".
+  const noSeed = analyzeGeneratedSsrStyleLinks(styleLinkRegion([]), tag, []);
+  expect(noSeed.failures.some((failure) => failure.includes('seeded no style-link row'))).toBe(
+    true,
+  );
+});
+
+test('the generated-entry style-link seed is read as data and fails closed when malformed', () => {
+  // The bundled entry also carries the setter's declaration: the reader must
+  // select the CALL (array-literal argument), never the declaration.
+  const entry =
+    'function __setRequestTimeStyleSheetUrls(urls, islandEntries) { use(urls, islandEntries); }\n' +
+    `__setRequestTimeStyleSheetUrls(${JSON.stringify([SHARED_COMPONENT_SHEET])}, ` +
+    `${JSON.stringify([[tag, DELIVERED_SHEETS]])});`;
+  const seed = extractRequestTimeStyleLinks(entry);
+  expect(seed.componentSheets).toEqual([SHARED_COMPONENT_SHEET]);
+  expect(seed.byTag.get(tag)).toEqual(DELIVERED_SHEETS);
+
+  expect(() => extractRequestTimeStyleLinks('const unrelated = 1;')).toThrow(/not found/);
+  expect(() => extractRequestTimeStyleLinks('__setRequestTimeStyleSheetUrls([], 3);')).toThrow();
+  expect(() =>
+    extractRequestTimeStyleLinks(
+      `__setRequestTimeStyleSheetUrls([], ${JSON.stringify([
+        [tag, DELIVERED_SHEETS],
+        [tag, DELIVERED_SHEETS],
+      ])});`,
+    ),
+  ).toThrow(/more than once/);
 });

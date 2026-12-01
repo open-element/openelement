@@ -125,6 +125,7 @@ export async function verifyBrowser(
       lightChildText: corpus.generatedSsrHost.lightChildText,
       styleClass: corpus.generatedSsrHost.styleClass,
       styleColor: corpus.generatedSsrHost.styleColor,
+      styleDelivery: corpus.generatedSsrHost.styleDelivery,
     };
     const evaluateInput = {
       components,
@@ -209,6 +210,28 @@ export async function verifyBrowser(
     }
     if (!ssrHostClaim.lightChildProjected) {
       ssrHostFailures.push('the page light child is not projected by the host slot after upgrade');
+    }
+    const expectedStyleLinks =
+      corpus.generatedSsrHost.styleDelivery.authored +
+      corpus.generatedSsrHost.styleDelivery.sharedComponentSheets;
+    if (ssrHostClaim.styleLinkExpected !== expectedStyleLinks) {
+      ssrHostFailures.push(
+        `the probe expected ${ssrHostClaim.styleLinkExpected} DSD stylesheet link(s), the corpus ` +
+          `styleDelivery declares ${expectedStyleLinks}`,
+      );
+    }
+    if (ssrHostClaim.styleLinkCount !== expectedStyleLinks) {
+      ssrHostFailures.push(
+        `the DSD shadow root declares ${ssrHostClaim.styleLinkCount} marked stylesheet link(s) ` +
+          `${JSON.stringify(ssrHostClaim.styleLinkHrefs)}; the authored delivery is ` +
+          `${expectedStyleLinks} (authored + shared component sheet)`,
+      );
+    }
+    if (new Set(ssrHostClaim.styleLinkHrefs).size !== ssrHostClaim.styleLinkHrefs.length) {
+      ssrHostFailures.push(
+        `the DSD shadow root declares duplicate marked stylesheet links ` +
+          `${JSON.stringify(ssrHostClaim.styleLinkHrefs)}`,
+      );
     }
     if (!ssrHostClaim.styleApplied) {
       ssrHostFailures.push(

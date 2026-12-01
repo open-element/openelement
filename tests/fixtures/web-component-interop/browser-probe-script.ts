@@ -84,6 +84,7 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
     lightChildText: string;
     styleClass: string;
     styleColor: string;
+    styleDelivery: { authored: number; sharedComponentSheets: number };
   };
   const componentInput = input.components as ComponentInput[];
   const generatedHostInput = input.generatedHost as GeneratedHostInput;
@@ -557,6 +558,7 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
         shadow: ShadowRoot | null;
         claimMutations: number;
         styleLinkCount: number;
+        styleLinkHrefs: string[];
         styleColor: string | null;
       };
     }
@@ -595,6 +597,8 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
       contentStableAfterUpgrade: false,
       lightChildProjected: false,
       styleLinkCount: 0,
+      styleLinkHrefs: [],
+      styleLinkExpected: 0,
       styleApplied: false,
       styleSurvivedClaim: false,
     };
@@ -620,10 +624,19 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
     const innerHTMLNow = shadow !== null ? shadow.innerHTML : '';
     const textNow = shadow !== null ? (shadow.textContent ?? '') : '';
     const liveProps = host as (HTMLElement & { title?: unknown; note?: unknown }) | null;
-    const styleLinkCountNow =
+    const styleLinkHrefsNow =
       shadow === null
-        ? 0
-        : shadow.querySelectorAll('link[rel="stylesheet"][data-oe-static-styles]').length;
+        ? []
+        : [...shadow.querySelectorAll('link[rel="stylesheet"][data-oe-static-styles]')].map(
+            (link) => link.getAttribute('href') ?? '',
+          );
+    const styleLinkCountNow = styleLinkHrefsNow.length;
+    // The build's intended delivery, declared by the fixture corpus: the
+    // authored sidecar sheet(s) plus the app-wide shared component sheet.
+    const styleLinkExpected =
+      generatedSsrHostInput.styleDelivery.authored +
+      generatedSsrHostInput.styleDelivery.sharedComponentSheets;
+    const styleLinkHrefsDistinct = new Set(styleLinkHrefsNow).size === styleLinkCountNow;
     const styledNow =
       shadow === null
         ? null
@@ -666,14 +679,21 @@ export async function runBrowserProbeScript(input: BrowserProbeInput) {
       contentStableAfterUpgrade: capture.textContent === textNow,
       lightChildProjected: capture.lightChild !== null && capture.lightChild.assignedSlot !== null,
       styleLinkCount: styleLinkCountNow,
+      styleLinkHrefs: styleLinkHrefsNow,
+      styleLinkExpected,
       // The stylesheet is a declarative resource the browser fetches after
       // parsing; the applied value is read on the live DSD tree once the
       // page is quiet, not in the pre-definition microtask (a network fetch
       // is not guaranteed to have completed there in every engine).
       styleApplied: styleColorNow === generatedSsrHostInput.styleColor,
+      // One link per delivered sheet, identical before and after the claim, no
+      // duplicates: the claim must neither append nor delete a DSD link.
       styleSurvivedClaim:
         capture.styleLinkCount === styleLinkCountNow &&
-        styleLinkCountNow === 1 &&
+        capture.styleLinkHrefs.length === styleLinkHrefsNow.length &&
+        capture.styleLinkHrefs.every((href, index) => href === styleLinkHrefsNow[index]) &&
+        styleLinkCountNow === styleLinkExpected &&
+        styleLinkHrefsDistinct &&
         styleColorNow === generatedSsrHostInput.styleColor,
     };
   })();

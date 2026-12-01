@@ -9,6 +9,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { extractSsrAdmissionPlan } from '../../lib/qualify-harness/admission-plan.ts';
 import { findServerEntry } from '../../lib/qualify-harness/build-router.ts';
+import {
+  extractRequestTimeStyleLinks,
+  type RequestTimeStyleLinks,
+} from '../../lib/qualify-harness/style-links.ts';
 import { escapeRegExp } from '../../../tools/lib/text.ts';
 import { GENERATED_HOST_CLIENT_ONLY_REASON, requiredFrameworks } from './corpus-schema.ts';
 import type {
@@ -43,11 +47,192 @@ async function readRootPageHtml(distDir: string): Promise<string> {
   }
 }
 
+/** The comparison of a generated shadow host's marked links with the seeded list. */
+interface GeneratedSsrStyleLinkAnalysis {
+  readonly expected: readonly string[];
+  readonly markedHrefs: readonly string[];
+  readonly insideTemplate: boolean;
+  readonly failures: readonly string[];
+}
+
+/**
+ * Compare a generated shadow host's marked stylesheet links with the build's
+ * seeded delivery list for that tag.
+ *
+ * Intended after the class-lane deletion (#1805) P-1b delivery: a generated
+ * shadow host's DSD template declares ONE marked link per delivered sheet — the
+ * island's authored `styles` sheet(s) first, then the app-wide shared COMPONENT
+ * stylesheet when the island's statically admitted class candidates reached it
+ * (a generated host has no class-lane `static styles`/`__utilityClasses` pair,
+ * so the class-candidate registry is the build-time authority and the shared
+ * sheet styles the shadow tree through the same content-addressed asset). Both
+ * links must be INSIDE the template (a document link cannot reach a shadow
+ * tree), name emitted client assets, and appear exactly once, in seeded order.
+ *
+ * Pure: the caller supplies the seeded list and the host region, so the
+ * negative controls in the fixture test can falsify every half of the rule
+ * without a build.
+ */
+export function analyzeGeneratedSsrStyleLinks(
+  region: string,
+  tag: string,
+  expected: readonly string[],
+): GeneratedSsrStyleLinkAnalysis {
+  const failures: string[] = [];
+  const templateOpen = region.search(/<template\b/i);
+  const templateClose = templateOpen >= 0 ? region.indexOf('</template>', templateOpen) : -1;
+  const marked: Array<{ href: string | null; at: number }> = [];
+  for (const match of region.matchAll(/<link\b[^>]*data-oe-static-styles[^>]*>/gi)) {
+    marked.push({
+      href: /\shref="([^"]+)"/i.exec(match[0])?.[1] ?? null,
+      at: match.index ?? -1,
+    });
+  }
+  const insideTemplate =
+    templateOpen >= 0 &&
+    templateClose > templateOpen &&
+    marked.every((entry) => entry.at > templateOpen && entry.at < templateClose);
+  if (expected.length === 0) {
+    failures.push(
+      `${tag}: the build seeded no style-link row for this generated host (its authored ` +
+        'sheet(s) and, when the shadow tree consumes it, the shared component sheet must be delivered)',
+    );
+  }
+  if (marked.length !== expected.length) {
+    failures.push(
+      `${tag}: the DSD template must declare exactly one marked stylesheet link per delivered ` +
+        `sheet (expected ${expected.length}: authored + shared component sheet), saw ${marked.length}`,
+    );
+  }
+  for (const entry of marked) {
+    if (!insideTemplate) {
+      failures.push(
+        `${tag}: marked stylesheet link ${JSON.stringify(entry.href)} is not inside the DSD template`,
+      );
+    }
+    if (entry.href === null) {
+      failures.push(`${tag}: a marked stylesheet link does not carry an href`);
+    }
+  }
+  const hrefs = marked.map((entry) => entry.href).filter((href): href is string => href !== null);
+  const duplicates = [...new Set(hrefs.filter((href, index) => hrefs.indexOf(href) !== index))];
+  for (const duplicate of duplicates) {
+    failures.push(`${tag}: duplicate marked stylesheet link ${JSON.stringify(duplicate)}`);
+  }
+  if (hrefs.length === marked.length) {
+    if (hrefs.length === expected.length && expected.some((url, index) => hrefs[index] !== url)) {
+      failures.push(
+        `${tag}: the marked stylesheet links ${JSON.stringify(hrefs)} do not match the build's ` +
+          `seeded delivery list ${JSON.stringify(expected)} (authored first, shared component sheet appended)`,
+      );
+    }
+  }
+  return { expected, markedHrefs: hrefs, insideTemplate, failures };
+}
+
+/** Read the emitted client asset a seeded stylesheet URL names, or report why not. */
+async function readEmittedCss(
+  distDir: string,
+  href: string,
+  tag: string,
+  failures: string[],
+): Promise<string | null> {
+  if (!href.includes('/client/assets/') || !href.endsWith('.css')) {
+    failures.push(
+      `${tag}: the stylesheet link ${JSON.stringify(href)} does not name an emitted client .css asset`,
+    );
+    return null;
+  }
+  try {
+    const text = await readFile(join(distDir, href.replace(/^\/+/, '')), 'utf8');
+    if (text.trim() === '') {
+      failures.push(`${tag}: the emitted stylesheet ${href} is empty`);
+      return null;
+    }
+    return text;
+  } catch {
+    failures.push(`${tag}: the stylesheet link ${href} names no emitted client asset`);
+    return null;
+  }
+}
+
+/**
+ * The intended two-link delivery, proven from build facts and emitted bytes:
+ * the seeded list has exactly the authored sheets followed by the app-wide
+ * shared component sheet; the DSD template declares exactly that list inside
+ * the template; the authored asset carries the authored rule; the shared asset
+ * is the shadow-applicable component sheet (`:host`), which is why the DSD —
+ * and not a document link — has to declare it.
+ *
+ * The fixture's authored truth is `styleDelivery` in `corpus.json`: the
+ * authored sheet count is the island's declared `styles` list; the shared
+ * component sheet count is what P-1b appends for a generated shadow host whose
+ * module contributed static class candidates. A regression on either side
+ * (missing/extra link, outside the template, duplicate, wrong asset, stale
+ * fixture fact) is a failure, never a skip.
+ */
+async function assertGeneratedSsrStyleDelivery(
+  distDir: string,
+  corpus: InteropCorpus,
+  seed: RequestTimeStyleLinks,
+  region: string,
+  failures: string[],
+): Promise<GeneratedSsrStyleLinkAnalysis> {
+  const host = corpus.generatedSsrHost;
+  const expected = seed.byTag.get(host.tag) ?? [];
+  const analysis = analyzeGeneratedSsrStyleLinks(region, host.tag, expected);
+  failures.push(...analysis.failures);
+  const delivery = host.styleDelivery;
+  const authored = expected.slice(0, delivery.authored);
+  const shared = expected.slice(delivery.authored);
+  if (expected.length !== delivery.authored + delivery.sharedComponentSheets) {
+    failures.push(
+      `${host.tag}: the build seeded ${expected.length} stylesheet link(s); the authored contract ` +
+        `is ${delivery.authored} authored + ${delivery.sharedComponentSheets} shared component sheet(s)`,
+    );
+  }
+  if (delivery.sharedComponentSheets > 0) {
+    if (seed.componentSheets.length !== delivery.sharedComponentSheets) {
+      failures.push(
+        `${host.tag}: the build seeded ${seed.componentSheets.length} app-wide shared component ` +
+          `sheet(s), the authored contract declares ${delivery.sharedComponentSheets}`,
+      );
+    }
+    if (shared.some((href, index) => href !== seed.componentSheets[index])) {
+      failures.push(
+        `${host.tag}: the shared component sheet must be appended after the authored sheet(s) ` +
+          `(seeded ${JSON.stringify(expected)}, component sheets ${JSON.stringify(seed.componentSheets)})`,
+      );
+    }
+  }
+  for (const href of authored) {
+    const css = await readEmittedCss(distDir, href, host.tag, failures);
+    if (css !== null && !css.includes(`.${host.styleClass}`)) {
+      failures.push(
+        `${host.tag}: the authored stylesheet ${href} does not carry the authored ` +
+          `.${host.styleClass} rule`,
+      );
+    }
+  }
+  for (const href of shared) {
+    const css = await readEmittedCss(distDir, href, host.tag, failures);
+    if (css !== null && !css.includes(':host')) {
+      failures.push(
+        `${host.tag}: the shared component stylesheet ${href} carries no :host rule; the DSD ` +
+          'declares it so the shadow tree can be styled, so it is not the shared component sheet',
+      );
+    }
+  }
+  return analysis;
+}
+
 export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<SsrEvidence> {
   const distDir = join(appDir, 'dist');
   const html = await readRootPageHtml(distDir);
   const entryPath = await findServerEntry(distDir);
-  const plan = extractSsrAdmissionPlan(await readFile(entryPath, 'utf8'));
+  const entryText = await readFile(entryPath, 'utf8');
+  const plan = extractSsrAdmissionPlan(entryText);
+  const styleLinkSeed = extractRequestTimeStyleLinks(entryText);
   const decisions = new Map(plan.decisions.map((decision) => [decision.tagName, decision]));
   const foreignComponents: SsrComponentEvidence[] = [];
   const failures: string[] = [];
@@ -243,22 +428,19 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
     generatedSsrLightChild > generatedSsrTemplateClose &&
     generatedSsrTemplateClose < generatedSsrLightChild;
   const generatedSsrRawScriptAbsent = !generatedSsrRegion.includes('<script');
-  // M09-2e / #1803: the shadow host's declared sheet must be a canonical marked
-  // link INSIDE the template (no JS required to apply it), exactly once.
-  const generatedSsrTemplateOpenIndex = generatedSsrRegion.search(/<template\b/i);
-  const styleLinkMatches = [
-    ...generatedSsrRegion.matchAll(/<link\b[^>]*data-oe-static-styles[^>]*>/gi),
-  ].map((match) => match[0]);
-  const styleLinkHref =
-    styleLinkMatches.length === 1
-      ? (/\shref="([^"]+)"/i.exec(styleLinkMatches[0]!)?.[1] ?? null)
-      : null;
-  const styleLinkInsideTemplate =
-    styleLinkMatches.length === 1 &&
-    generatedSsrTemplateOpenIndex >= 0 &&
-    generatedSsrTemplateClose > generatedSsrTemplateOpenIndex &&
-    generatedSsrRegion.indexOf(styleLinkMatches[0]!) > generatedSsrTemplateOpenIndex &&
-    generatedSsrRegion.indexOf(styleLinkMatches[0]!) < generatedSsrTemplateClose;
+  // M09-2e / #1803 + P-1b: the shadow host's delivered sheets are canonical
+  // marked links INSIDE the template (no JS required to apply them) — one per
+  // delivered sheet, no duplicates. The generated entry's seeded per-tag list is
+  // the build fact this asserts against, and the fixture's authored truth is
+  // corpus.generatedSsrHost.styleDelivery (authored sheet + shared component
+  // sheet).
+  const styleLinkAnalysis = await assertGeneratedSsrStyleDelivery(
+    distDir,
+    corpus,
+    styleLinkSeed,
+    generatedSsrRegion,
+    failures,
+  );
   const generatedSsrDecision = decisions.get(generatedSsr.tag) ?? null;
   const generatedSsrHostEvidence: GeneratedSsrHostSsrEvidence = {
     tag: generatedSsr.tag,
@@ -269,9 +451,12 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
     lightChildAfterTemplate: generatedSsrLightChildAfterTemplate,
     rawScriptAbsent: generatedSsrRawScriptAbsent,
     styleLinks: {
-      count: styleLinkMatches.length,
-      href: styleLinkHref,
-      insideTemplate: styleLinkInsideTemplate,
+      count: styleLinkAnalysis.markedHrefs.length,
+      hrefs: styleLinkAnalysis.markedHrefs,
+      insideTemplate: styleLinkAnalysis.insideTemplate,
+      expected: styleLinkAnalysis.expected,
+      authored: generatedSsr.styleDelivery.authored,
+      sharedComponentSheets: generatedSsr.styleDelivery.sharedComponentSheets,
     },
     admission: generatedSsrDecision
       ? { renderPath: generatedSsrDecision.renderPath, reason: generatedSsrDecision.reason }
@@ -297,28 +482,6 @@ export async function verifySsr(appDir: string, corpus: InteropCorpus): Promise<
   }
   if (!generatedSsrRawScriptAbsent) {
     failures.push(`${generatedSsr.tag}: raw script markup reached the generated host content`);
-  }
-  if (styleLinkMatches.length !== 1) {
-    failures.push(
-      `${generatedSsr.tag}: the DSD template must declare exactly one marked stylesheet link, ` +
-        `saw ${styleLinkMatches.length}`,
-    );
-  }
-  if (!styleLinkInsideTemplate) {
-    failures.push(
-      `${generatedSsr.tag}: the marked stylesheet link is not inside the DSD template ` +
-        `(href=${JSON.stringify(styleLinkHref)})`,
-    );
-  }
-  if (
-    styleLinkHref === null ||
-    !styleLinkHref.includes('/client/assets/') ||
-    !styleLinkHref.endsWith('.css')
-  ) {
-    failures.push(
-      `${generatedSsr.tag}: the marked stylesheet link does not name an emitted client asset ` +
-        `(href=${JSON.stringify(styleLinkHref)})`,
-    );
   }
   if (!generatedSsrDecision) {
     failures.push(`${generatedSsr.tag}: no admission decision was emitted`);
