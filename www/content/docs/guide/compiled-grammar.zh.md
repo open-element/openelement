@@ -592,3 +592,9 @@ export function AboutPage() { return <main><Child /></main>; }
 - [核心概念](/zh/guide/core-concepts)——这些法则降级到其上的元素与槽位模型。
 - [错误处理](/zh/guide/error-handling)——上文各错误码及其契约的目录。
 - [错误码](/zh/errors)——全部 `OEC9xxx` 诊断的生成参考表。
+
+## 补充：class 载体与展开快照
+
+- 同一元素只允许一个 class 载体：字面量 class 与动态 class 并存、或字面量 class 与展开携带的 `class` 键并存，都会被拒绝（`OEC9042`），字面量不会被静默覆盖。
+- `{...attrs}`（setup 对象字面量）是 setup 快照：之后成员值变化不会重写该属性；需要实时值请使用类型化 `props` 记录。
+- island/page root 的 `properties` 键必须是标识符，因此连字符属性（如 `aria-describedby`）不能声明为 island prop；响应式 aria 转发请使用 shared recipe child（带引号的类型成员 + props 展开）或既有显式属性通道。

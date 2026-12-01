@@ -421,7 +421,7 @@ The props table accepts `on` as an ordinary member. What is still true is that t
 
 ## Attributes are literals or admitted channels
 
-An attribute on an intrinsic element is either a literal or one of six dynamic channels: `attribute`, `boolean`, `property`, `class`, `event` and `ref`. `class` is a VALUE-SHAPE channel: the class-authoring/style pipeline's canonical coercion applies, so a string or number passes through, an array flattens in order, and a record contributes its truthy keys sorted — a shape outside those values fails closed instead of rendering `[object Object]`. The write is the same compare-write every other channel uses (server bytes and claim agree), and a value that coerces to empty REMOVES the class attribute instead of writing `class=""`. One class value per element: a literal `class` and a dynamic class on the same element are refused (`OEC9042`). `style` stays literal-only.
+An attribute on an intrinsic element is either a literal or one of six dynamic channels: `attribute`, `boolean`, `property`, `class`, `event` and `ref`. `class` is a VALUE-SHAPE channel: the class-authoring/style pipeline's canonical coercion applies, so a string or number passes through, an array flattens in order, and a record contributes its truthy keys sorted — a shape outside those values fails closed instead of rendering `[object Object]`. The write is the same compare-write every other channel uses (server bytes and claim agree), and a value that coerces to empty REMOVES the class attribute instead of writing `class=""`. One class value per element: a literal `class` and a dynamic class on the same element are refused (`OEC9042`), and the same rule covers a spread that carries a `class` key next to an authored literal `class` — the literal is never silently overridden. `style` stays literal-only.
 
 A JSX spread is admitted only when its KEY SET is statically determinable at the
 JSX site: the component's typed props record (`<input {...props} />`) or a
@@ -432,9 +432,11 @@ later explicit attribute (or spread key) overrides an earlier entry for the same
 DOM name — a spread before `name="fixed"` never wins, a spread after it does.
 Attribute values keep the channel's own removal rule (an `undefined`/`null`
 spread member removes the attribute; a boolean member keeps presence semantics
-and never renders `"false"`), `class` keeps the value-shape rule above, and a
+and never renders `"false"`), `class` keeps the value-shape rule above (one
+class carrier per element, including a spread-carried `class`), and a
 function-valued spread member installs as the explicit event channel does (no
-SSR bytes). Everything else refuses with the existing codes: a spread on a
+SSR bytes). An `attrs` spread is a setup SNAPSHOT: a later change to a member
+does not rewrite that attribute (use the typed `props` record for live values). Everything else refuses with the existing codes: a spread on a
 component reference, a source whose keys cannot be proven (a call, an imported
 object, a destructured props member, a rest/namespace member), a computed,
 method or nested-spread object member, and the reserved `key`/`ref` channels.
