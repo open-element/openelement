@@ -352,10 +352,6 @@
         "lines": 603
       },
       {
-        "path": "docs/architecture/shim-inventory.md",
-        "lines": 568
-      },
-      {
         "path": "docs/architecture/compiler-ir-and-abi-boundary.md",
         "lines": 508
       }
