@@ -1,3 +1,4 @@
+// esm-boundary:scanner — this file scans for CJS constructs, so it names them.
 /**
  * Packed-artifact policy: the pinned publint/attw versions, the runtime-free/node-free package sets, the runtime-surface and host-tooling allowlists, the CJS/node/retired-host patterns, the forbidden legacy paths and the publish-surface contract pairs.
  */
