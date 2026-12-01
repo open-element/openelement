@@ -39,7 +39,7 @@ import { compilerBehaviorDeclarations } from '../vite/internal/ssg/client-admiss
 import {
   createRecipeModuleGraphHost,
   type RecipeModuleGraphHost,
-} from '../vite/internal/recipe-module-graph.ts';
+} from '../vite/internal/recipe-module-graph-plugin.ts';
 import {
   recipeIslandPlan,
   recipeIslandPlanEntries,

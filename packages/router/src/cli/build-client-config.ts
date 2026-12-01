@@ -17,7 +17,7 @@ import { VITE_HELPER_CHUNK_NAME, viteHelperChunkName } from '../vite/internal/vi
 import { packageIslandChunkName } from '../vite/client-asset-manifest.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
 import { browserEntryBoundaryPlugin } from '../vite/internal/browser-entry-boundary.ts';
-import { recipeModuleGraphPlugin } from '../vite/internal/recipe-module-graph.ts';
+import { recipeModuleGraphPlugin } from '../vite/internal/recipe-module-graph-plugin.ts';
 import {
   resolveViteServerComponentSource,
   serverComponentAdmissionTags,

@@ -33,7 +33,6 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import type { Plugin } from 'vite';
 import {
   analyzeGeneratedComponentModule,
   isJsxModuleId,
@@ -48,6 +47,7 @@ import {
   type ModuleWalkDiagnostic,
   type ModuleWalkResolver,
 } from './module-graph-walk.ts';
+import { recipeGraphFactsKey, resolutionByImporter } from './recipe-graph-facts.ts';
 import type {
   PackageComponentModuleFact,
   PackageComponentSheet,
@@ -184,12 +184,6 @@ export interface RecipeModuleGraphScan {
   readonly packageSheetsByIsland: ReadonlyMap<string, readonly PackageComponentSheet[]>;
 }
 
-/** Reported scan boundaries (never silent, never fatal: a hole fails closed). */
-export const RecipeModuleScanDiagnosticCode = {
-  /** The walk stopped at its module bound, so the recipe set may be partial. */
-  MODULE_BOUND_EXCEEDED: 'OE_RECIPE_MODULE_GRAPH_MODULE_BOUND_EXCEEDED',
-} as const;
-
 /** One static import binding used as a JSX tag that resolves to a component export. */
 interface CandidateEdge {
   readonly importerFile: string;
@@ -200,100 +194,11 @@ interface CandidateEdge {
   readonly imported: string;
 }
 
-/**
- * Canonical, collision-free serialization of every fact a scan answers. Two
- * scans with the same string are interchangeable for every consumer (the module
- * admissions, the parent-side resolver answers, the walk boundaries and the
- * island seed set/root kinds are all encoded); nothing else the scan produces
- * is observable to the compiler lanes.
- */
-function recipeGraphFactsKey(input: {
-  readonly islandSeeds: ReadonlyArray<{
-    readonly moduleId: string;
-    readonly kinds: readonly RecipeRootKind[];
-  }>;
-  readonly modules: ReadonlyMap<string, GeneratedRecipeModuleAdmission>;
-  readonly edges: readonly RecipeModuleEdge[];
-  readonly resolutions: ReadonlyArray<readonly [string, string, string]>;
-  readonly packageComponents: ReadonlyMap<string, PackageComponentModuleFact>;
-  readonly packageConsumerKinds: ReadonlyMap<string, readonly RecipeRootKind[]>;
-  readonly packageSheetsByIsland: ReadonlyMap<string, readonly PackageComponentSheet[]>;
-  readonly notes: readonly ModuleWalkDiagnostic[];
-}): string {
-  const modules = [...input.modules]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([moduleId, admission]) => [
-      moduleId,
-      admission.components,
-      admission.children ?? [],
-      admission.consumers,
-      admission.cycle == null
-        ? null
-        : [admission.cycle.specifier, admission.cycle.imported, admission.cycle.chain],
-    ]);
-  // A package fact is a fact like any other: a manifest/artifact edit that
-  // changes the declared entries, the admitted components, the class tokens or
-  // the declared sheets must invalidate the modules compiled from the old
-  // facts (the dev watcher compares this key), so the whole declared surface is
-  // encoded, not just the module ids.
-  const packageComponents = [...input.packageComponents]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([moduleId, fact]) => [
-      moduleId,
-      fact.packageName,
-      fact.packageVersion,
-      fact.moduleSpecifier,
-      fact.components,
-      Object.entries(fact.entries).sort(([left], [right]) => left.localeCompare(right)),
-      fact.classCandidates,
-      fact.sheets.map((sheet) => sheet.specifier),
-      input.packageConsumerKinds.get(moduleId) ?? [],
-    ]);
-  // The package-sheet ATTRIBUTION is a fact like the package set itself: moving
-  // a composing island or editing the declared sheet list changes which root
-  // delivers which sheet, so it participates in the identity the dev watcher
-  // compares. Keyed by the island's STABLE module id (never the machine path),
-  // and only the declared specifiers are encoded — the resolve order is the
-  // manifest's own.
-  const packageSheetsByIsland = [...input.packageSheetsByIsland]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([islandFile, sheets]) => [islandFile, sheets.map((sheet) => sheet.specifier)]);
-  return JSON.stringify({
-    islandSeeds: input.islandSeeds,
-    modules,
-    edges: input.edges.map((edge) => [
-      edge.importerModuleId,
-      edge.targetModuleId,
-      edge.specifier,
-      edge.imported,
-    ]),
-    resolutions: input.resolutions,
-    packageComponents,
-    packageSheetsByIsland,
-    notes: input.notes.map((note) => [note.code, note.file ?? null]),
-  });
-}
-
-/** The specifier → resolved-file table the walk already proved. */
-function resolutionByImporter(
-  resolvedEdges: ReadonlyMap<
-    string,
-    ReadonlyArray<{ readonly specifier: string; readonly id: string }>
-  >,
-): ReadonlyMap<string, ReadonlyMap<string, string>> {
-  const resolution = new Map<string, Map<string, string>>();
-  for (const [importer, pairs] of resolvedEdges) {
-    const bySpecifier = new Map<string, string>();
-    for (const pair of pairs) {
-      // First resolution wins: the walk records one pair per (specifier, id), and
-      // a specifier resolving to two ids would be a resolver defect the bundler
-      // itself would surface — never something this scan invents an order for.
-      if (!bySpecifier.has(pair.specifier)) bySpecifier.set(pair.specifier, pair.id);
-    }
-    resolution.set(importer, bySpecifier);
-  }
-  return resolution;
-}
+/** Reported scan boundaries (never silent, never fatal: a hole fails closed). */
+export const RecipeModuleScanDiagnosticCode = {
+  /** The walk stopped at its module bound, so the recipe set may be partial. */
+  MODULE_BOUND_EXCEEDED: 'OE_RECIPE_MODULE_GRAPH_MODULE_BOUND_EXCEEDED',
+} as const;
 
 /**
  * Walk the island entries' static import graph and derive the authoritative
@@ -683,92 +588,5 @@ export async function scanRecipeModuleGraph(
       packageSheetsByIsland,
       notes,
     }),
-  };
-}
-
-/**
- * Whether a re-derived scan answers the SAME facts as the previous one.
- *
- * The dev watcher's invariant: only a fact change may invalidate the
- * fact-consuming modules and reload; a content edit that leaves the derived
- * facts identical (the common case, PR-02-A) must keep ordinary HMR. `null`
- * means "no previous scan", which is a change by definition.
- */
-export function recipeModuleGraphFactsChanged(
-  previous: RecipeModuleGraphScan | null,
-  next: RecipeModuleGraphScan,
-): boolean {
-  return previous === null || previous.factsKey !== next.factsKey;
-}
-
-/**
- * The mutable per-build/per-dev-server holder the hosts create BEFORE the
- * compiler plugin options exist and fill in `buildStart` (the recipe scan is
- * resolver-driven, and a Vite plugin's options are fixed at creation time). The
- * compiler transform runs only after every `buildStart` hook, so the holder is
- * always populated before the first module is compiled.
- */
-export interface RecipeModuleGraphHost {
-  current: RecipeModuleGraphScan | null;
-}
-
-/** Create one host's empty recipe-graph holder. */
-export function createRecipeModuleGraphHost(): RecipeModuleGraphHost {
-  return { current: null };
-}
-
-/** What {@link recipeModuleGraphPlugin}'s scan needs from its host. */
-export interface RecipeModuleGraphPluginOptions {
-  readonly root: string;
-  readonly workspaceRoot?: string;
-  /** The host's holder; its `current` is replaced by the finished scan. */
-  readonly host: RecipeModuleGraphHost;
-  /** The island entries as the same host admits them (files + root kinds). */
-  readonly islandSeeds: () => readonly RecipeModuleIslandSeed[];
-  /**
-   * Called once per published scan, after `host.current` holds it.
-   *
-   * The Router's client build is its one consumer (A18-04 I3): the join that
-   * turns the scan's per-island declared package sheets into island style
-   * declarations must run before the same build's style discovery reads the
-   * carrier. A scan the host publishes elsewhere (the dev server's own carrier)
-   * supplies its own join call, so the plugin stays free of style policy.
-   */
-  readonly onScan?: (scan: RecipeModuleGraphScan) => void;
-}
-
-/**
- * The `buildStart` scan plugin for the Router's two INLINE builds (client and
- * SSR). It must be mounted BEFORE the compiler plugin: Vite/rolldown runs every
- * `buildStart` hook before the first `transform`, so the recipe facts are complete
- * before any island is compiled — and it is the only writer of the build's facts.
- */
-export function recipeModuleGraphPlugin(options: RecipeModuleGraphPluginOptions): Plugin {
-  return {
-    name: 'open:recipe-module-graph',
-    enforce: 'pre',
-    async buildStart() {
-      const scan = await scanRecipeModuleGraph({
-        root: options.root,
-        workspaceRoot: options.workspaceRoot,
-        resolve: {
-          resolve: (specifier, importer) => this.resolve(specifier, importer),
-        },
-        islandSeeds: options.islandSeeds(),
-      });
-      options.host.current = scan;
-      options.onScan?.(scan);
-      for (const note of scan.notes) {
-        this.warn(
-          `[${note.code}] ${note.message}${note.file === undefined ? '' : ` (${note.file})`}`,
-        );
-      }
-      if (scan.recipeModuleCount > 0) {
-        this.info(
-          `Cross-module recipe graph: ${scan.recipeModuleCount} recipe module(s) reached from ` +
-            `${scan.islandSeedCount} island(s)`,
-        );
-      }
-    },
   };
 }

@@ -1,0 +1,133 @@
+/**
+ * The recipe graph's canonical fact serialization and change test (extracted
+ * from recipe-module-graph.ts).
+ *
+ * `recipeGraphFactsKey` is the one canonical, collision-free encoding of every
+ * fact a scan answers — the island seeds + root kinds, the module admissions,
+ * the admitted edges, the specifier resolution table, the precompiled package
+ * facts, and the walk boundaries — so two scans with the same key are
+ * interchangeable and the dev watcher can keep ordinary HMR when a content
+ * edit leaves the derived facts identical.
+ */
+
+import type { GeneratedRecipeModuleAdmission } from '@openelement/compiler';
+import type { ModuleWalkDiagnostic } from './module-graph-walk.ts';
+import type {
+  PackageComponentModuleFact,
+  PackageComponentSheet,
+} from './package-component-module.ts';
+import type {
+  RecipeModuleEdge,
+  RecipeModuleGraphScan,
+  RecipeRootKind,
+} from './recipe-module-graph.ts';
+
+/**
+ * Canonical, collision-free serialization of every fact a scan answers. Two
+ * scans with the same string are interchangeable for every consumer (the module
+ * admissions, the parent-side resolver answers, the walk boundaries and the
+ * island seed set/root kinds are all encoded); nothing else the scan produces
+ * is observable to the compiler lanes.
+ */
+export function recipeGraphFactsKey(input: {
+  readonly islandSeeds: ReadonlyArray<{
+    readonly moduleId: string;
+    readonly kinds: readonly RecipeRootKind[];
+  }>;
+  readonly modules: ReadonlyMap<string, GeneratedRecipeModuleAdmission>;
+  readonly edges: readonly RecipeModuleEdge[];
+  readonly resolutions: ReadonlyArray<readonly [string, string, string]>;
+  readonly packageComponents: ReadonlyMap<string, PackageComponentModuleFact>;
+  readonly packageConsumerKinds: ReadonlyMap<string, readonly RecipeRootKind[]>;
+  readonly packageSheetsByIsland: ReadonlyMap<string, readonly PackageComponentSheet[]>;
+  readonly notes: readonly ModuleWalkDiagnostic[];
+}): string {
+  const modules = [...input.modules]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([moduleId, admission]) => [
+      moduleId,
+      admission.components,
+      admission.children ?? [],
+      admission.consumers,
+      admission.cycle == null
+        ? null
+        : [admission.cycle.specifier, admission.cycle.imported, admission.cycle.chain],
+    ]);
+  // A package fact is a fact like any other: a manifest/artifact edit that
+  // changes the declared entries, the admitted components, the class tokens or
+  // the declared sheets must invalidate the modules compiled from the old
+  // facts (the dev watcher compares this key), so the whole declared surface is
+  // encoded, not just the module ids.
+  const packageComponents = [...input.packageComponents]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([moduleId, fact]) => [
+      moduleId,
+      fact.packageName,
+      fact.packageVersion,
+      fact.moduleSpecifier,
+      fact.components,
+      Object.entries(fact.entries).sort(([left], [right]) => left.localeCompare(right)),
+      fact.classCandidates,
+      fact.sheets.map((sheet) => sheet.specifier),
+      input.packageConsumerKinds.get(moduleId) ?? [],
+    ]);
+  // The package-sheet ATTRIBUTION is a fact like the package set itself: moving
+  // a composing island or editing the declared sheet list changes which root
+  // delivers which sheet, so it participates in the identity the dev watcher
+  // compares. Keyed by the island's STABLE module id (never the machine path),
+  // and only the declared specifiers are encoded — the resolve order is the
+  // manifest's own.
+  const packageSheetsByIsland = [...input.packageSheetsByIsland]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([islandFile, sheets]) => [islandFile, sheets.map((sheet) => sheet.specifier)]);
+  return JSON.stringify({
+    islandSeeds: input.islandSeeds,
+    modules,
+    edges: input.edges.map((edge) => [
+      edge.importerModuleId,
+      edge.targetModuleId,
+      edge.specifier,
+      edge.imported,
+    ]),
+    resolutions: input.resolutions,
+    packageComponents,
+    packageSheetsByIsland,
+    notes: input.notes.map((note) => [note.code, note.file ?? null]),
+  });
+}
+
+/** The specifier → resolved-file table the walk already proved. */
+export function resolutionByImporter(
+  resolvedEdges: ReadonlyMap<
+    string,
+    ReadonlyArray<{ readonly specifier: string; readonly id: string }>
+  >,
+): ReadonlyMap<string, ReadonlyMap<string, string>> {
+  const resolution = new Map<string, Map<string, string>>();
+  for (const [importer, pairs] of resolvedEdges) {
+    const bySpecifier = new Map<string, string>();
+    for (const pair of pairs) {
+      // First resolution wins: the walk records one pair per (specifier, id), and
+      // a specifier resolving to two ids would be a resolver defect the bundler
+      // itself would surface — never something this scan invents an order for.
+      if (!bySpecifier.has(pair.specifier)) bySpecifier.set(pair.specifier, pair.id);
+    }
+    resolution.set(importer, bySpecifier);
+  }
+  return resolution;
+}
+
+/**
+ * Whether a re-derived scan answers the SAME facts as the previous one.
+ *
+ * The dev watcher's invariant: only a fact change may invalidate the
+ * fact-consuming modules and reload; a content edit that leaves the derived
+ * facts identical (the common case, PR-02-A) must keep ordinary HMR. `null`
+ * means "no previous scan", which is a change by definition.
+ */
+export function recipeModuleGraphFactsChanged(
+  previous: RecipeModuleGraphScan | null,
+  next: RecipeModuleGraphScan,
+): boolean {
+  return previous === null || previous.factsKey !== next.factsKey;
+}

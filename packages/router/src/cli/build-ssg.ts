@@ -76,11 +76,11 @@ import {
   collectPackageIslandModuleSites,
   createGeneratedElementSiteResolver,
 } from '../vite/generated-element-site.ts';
+import type { RecipeModuleIslandSeed } from '../vite/internal/recipe-module-graph.ts';
 import {
   createRecipeModuleGraphHost,
   recipeModuleGraphPlugin,
-  type RecipeModuleIslandSeed,
-} from '../vite/internal/recipe-module-graph.ts';
+} from '../vite/internal/recipe-module-graph-plugin.ts';
 import { serverStyleAssetPlugin } from '../vite/internal/style-assets.ts';
 import {
   resolveViteServerComponentSource,

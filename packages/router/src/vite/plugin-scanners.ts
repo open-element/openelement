@@ -49,10 +49,8 @@ import { devAuthoredIslandStyleUrls } from './internal/style-assets.ts';
 import { resolveIslandDeliveryTags } from './internal/ssg/delivery.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
-import {
-  recipeModuleGraphFactsChanged,
-  type RecipeModuleGraphScan,
-} from './internal/recipe-module-graph.ts';
+import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
+import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
 import { collectShadowClassCandidates } from './internal/collect-shadow-candidates.ts';
 import { registerPackageComponentCandidates } from './internal/package-class-candidates.ts';
 import { serverComponentAdmissionTags } from './internal/server-component-host.ts';
