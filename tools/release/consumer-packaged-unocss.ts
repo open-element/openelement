@@ -158,11 +158,6 @@ async function main(): Promise<void> {
           },
           engines: { node: '>=24.2' },
           packageManager: 'pnpm@12.8.1',
-          pnpm: {
-            overrides: Object.fromEntries(
-              RETAINED_PACKAGE_NAMES.map((name) => [name, fileRef(name)]),
-            ),
-          },
         },
         null,
         2,
