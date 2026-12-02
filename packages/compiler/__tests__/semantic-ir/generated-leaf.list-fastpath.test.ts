@@ -1,13 +1,12 @@
 /**
  * A18-02 — keyed-list refresh fast paths (compiler-private).
  *
- * ONE semantics-preserving optimization is proven here at the emitted-module
- * level: the ORDER-UNCHANGED TAIL FAST PATH. The item-identity skip was
+ * These tests pin generated placement and matching fast paths. The item-identity skip was
  * withdrawn: it necessarily stops same-reference refreshes from repairing
  * outside DOM edits, which `docs/architecture/m08-list-wire.md` §4 documents
  * and `benchmarks/micro/generated-table.test.ts` pins. Alpha18 keeps that
  * guarantee (the target revision is an Owner decision, not a silent semantic
- * change), so only the placement tail is optimised:
+ * change).
  *
  * The placement tail is guarded by an element-wise identity check plus a
  * node-attachment check, so the `previousNodes` set / tail scan / reconcile call
@@ -61,10 +60,16 @@ describe('A18-02 — the item-identity skip stays withdrawn (documented repair g
     expect(module).not.toContain('itemOnly');
     // Same-reference refreshes must still run the entry update so the
     // compare-write repair of an outside DOM edit keeps working.
-    expect(module).toContain(
-      'used.add(found); found.item = item; found.update(item); next.push(found);',
-    );
+    expect(module).toContain('found.item = item; found.update(item); next.push(found);');
   });
+});
+
+test('mount and claim visit unused entries only when a previous entry was unmatched', () => {
+  const module = generate(KEYED_LIST);
+  expect(module).not.toMatch(/const (?:__oe_)?used = new Set\(\);/);
+  expect(module).toContain('if ((__oe_used?.size ?? __oe_next.length) < __oe_previous.length) {');
+  expect(module).toContain('if (count < previous.length) {');
+  expect(module).toContain('if (!used?.has(entry)) entry.owner.dispose(true);');
 });
 
 describe('A18-02 — order-unchanged tail fast path', () => {

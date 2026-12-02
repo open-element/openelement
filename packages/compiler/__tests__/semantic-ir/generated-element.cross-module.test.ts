@@ -190,7 +190,7 @@ describe('the parent island imports ONE static entry and calls the same phases',
     );
     expect(parent).toMatch(/const __oe_childProps\d+ = \{\n {4}label: "hello",\n {2}\};/);
     expect(parent).toMatch(
-      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[\] \};/,
+      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[\], propDepsFor: __oe_host\.propDepsFor\?\.child\(\[\]\) \};/,
     );
     expect(parent).toMatch(/const __oe_childScope\d+ = __oe_scope\.child\(\);/);
     expect(parent).toMatch(
@@ -244,7 +244,7 @@ export default function Root() {
     // The child host record names the parent signal so the child refreshes
     // through `host.propDeps`; nothing is cached at the call site.
     expect(code).toMatch(
-      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[count\] \};/,
+      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[count\], propDepsFor: __oe_host\.propDepsFor\?\.child\(\[\["label", \[count\], \[\]\]\]\) \};/,
     );
     expect(code).toMatch(/const count = __oe_requireBinding\("count"\);/);
   });

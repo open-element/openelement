@@ -93,6 +93,7 @@ export function emitListKeyFunction(
   keyFn: string,
   node: FunctionModelList,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
+  propDriven: boolean,
 ): { readonly dependencies: readonly Dependency[] } | null {
   if (node.key !== null) {
     const keyRecord = recordFor(state, node.key, records);
@@ -100,9 +101,8 @@ export function emitListKeyFunction(
     const outerKeyEntryName = state.entryNames.has(node.parameter);
     state.entryNames.add(node.parameter);
     const declared = declareReads(state, keyRecord);
+    const keyDeps = declared ? dependencyNames(state, keyRecord, propDriven) : null;
     if (!outerKeyEntryName) state.entryNames.delete(node.parameter);
-    if (!declared) return null;
-    const keyDeps = dependencyNames(state, keyRecord);
     if (keyDeps === null) return null;
     pushParts(
       state,
@@ -176,7 +176,13 @@ export function emitList(
     state.listDepth -= 1;
   }
 
-  const keyInfo = emitListKeyFunction(state, keyFn, node, records);
+  const keyInfo = emitListKeyFunction(
+    state,
+    keyFn,
+    node,
+    records,
+    dependencies.some(({ fromProps }) => fromProps),
+  );
   if (keyInfo === null) return;
   const keyDependencies: readonly Dependency[] = keyInfo.dependencies;
 
@@ -189,7 +195,6 @@ export function emitList(
     `const ${INTERNAL_PREFIX}matchEntry = ${LIST_ENTRY_MATCHER}(${INTERNAL_PREFIX}previous);`,
   );
   push(state, `const ${INTERNAL_PREFIX}next = [];`);
-  push(state, `const ${INTERNAL_PREFIX}used = new Set();`);
   push(
     state,
     `for (let ${INTERNAL_PREFIX}index = 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}items.length; ${INTERNAL_PREFIX}index++) {`,
@@ -208,7 +213,7 @@ export function emitList(
   state.indent += 1;
   push(
     state,
-    `${INTERNAL_PREFIX}used.add(${INTERNAL_PREFIX}found); ${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
+    `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
   );
   state.indent -= 1;
   push(state, `} else {`);
@@ -245,10 +250,29 @@ export function emitList(
   push(state, `}`);
   state.indent -= 1;
   push(state, `}`);
+  push(state, `const ${INTERNAL_PREFIX}used = ${INTERNAL_PREFIX}matchEntry.used;`);
   push(
     state,
-    `for (const ${INTERNAL_PREFIX}entry of ${INTERNAL_PREFIX}previous) if (!${INTERNAL_PREFIX}used.has(${INTERNAL_PREFIX}entry)) ${INTERNAL_PREFIX}entry.owner.dispose(true);`,
+    `if ((${INTERNAL_PREFIX}used?.size ?? ${INTERNAL_PREFIX}next.length) < ${INTERNAL_PREFIX}previous.length) {`,
   );
+  state.indent += 1;
+  push(
+    state,
+    `for (let ${INTERNAL_PREFIX}index = ${INTERNAL_PREFIX}used === undefined ? ${INTERNAL_PREFIX}next.length : 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}previous.length; ${INTERNAL_PREFIX}index++) {`,
+  );
+  state.indent += 1;
+  push(
+    state,
+    `const ${INTERNAL_PREFIX}entry = ${INTERNAL_PREFIX}previous[${INTERNAL_PREFIX}index];`,
+  );
+  push(
+    state,
+    `if (!${INTERNAL_PREFIX}used?.has(${INTERNAL_PREFIX}entry)) ${INTERNAL_PREFIX}entry.owner.dispose(true);`,
+  );
+  state.indent -= 1;
+  push(state, '}');
+  state.indent -= 1;
+  push(state, `}`);
   push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
   push(state, `if (${INTERNAL_PREFIX}parent !== null) {`);
   state.indent += 1;
@@ -329,13 +353,6 @@ export function emitList(
   );
   sink.push({ kind: 'spread', name: initialNodesVar });
   if (wire) sink.push({ kind: 'node', name: endVar });
-  const subscribed = new Set<string>();
-  const uniqueDependencies: Dependency[] = [];
-  for (const dependency of [...dependencies, ...keyDependencies]) {
-    if (subscribed.has(dependency.name)) continue;
-    subscribed.add(dependency.name);
-    uniqueDependencies.push(dependency);
-  }
-  emitDependencySubscriptions(state, uniqueDependencies, refreshVar, node.span);
+  emitDependencySubscriptions(state, [...dependencies, ...keyDependencies], refreshVar, node.span);
   registerRefresh(state, refreshVar);
 }

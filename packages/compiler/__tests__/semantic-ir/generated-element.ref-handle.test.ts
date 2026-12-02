@@ -283,14 +283,13 @@ describe('16b-REF node handle — emitted artifact contract (Node)', () => {
     expect(callsAuthoredRef(module)).toBe(false);
   });
 
-  test('R5 a module WITHOUT the intrinsic keeps the exact pre-16b-REF bytes (SHA-256 pins)', () => {
-    // Pins captured from the CLEAN tree before this change; the rule they guard
-    // is "admitting a fifth name moves nobody else's output".
+  test('R5 a module without the intrinsic keeps its artifact byte pins', () => {
+    // The ADR-0183 field selector changes the props-bearing client body pins.
     expect(hashBeforeFormFactorySplit(compileIsland('rbase-four', FOUR_INTRINSICS_SOURCE))).toBe(
-      '827b9c30395462ca535a5cdfcba9fe063f0abbeb9597842bbd1bfde11f043079',
+      '4c0777377411fd0cb31fb1733f464e8da6f5fb7ce0b79355ea4a436b00148b01',
     );
     expect(hashBeforeFormFactorySplit(compileIsland('rbase-plain', PLAIN_SOURCE))).toBe(
-      'f42169e087cb7fbb66ac5007244126501eddf2770fd91ce9ab8798375c39b097',
+      'dbf9b8fa6cbf1fc870db44adb196bcff375c8b7510637b8af9b30c4767c4c1f8',
     );
     expect(hashBeforeFormFactorySplit(compileIsland('rbase-local', LOCAL_SOURCE))).toBe(
       '11d72ce142ddf6a0895cf1bd137db0ead351b6642e8af4922e7a541a749bf5f1',

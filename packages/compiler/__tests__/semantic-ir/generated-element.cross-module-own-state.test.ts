@@ -211,15 +211,15 @@ export function Handle(props: { label: string }) {
     expect(functionText(code, 'Handle__ssr')).not.toContain('box');
   });
 
-  test('the island parent side is unchanged: one static entry import and the same child host record', () => {
+  test('the island parent uses one static entry import and the regular child host record', () => {
     const parent = compileParent();
     expect(parent).toContain(
       'import { __oe_component_Counter as __oe_extComponent0 } from "./counter.tsx";',
     );
-    // The child host literal is the shipped one: bindings + propDeps only. Own
-    // state introduces NO parent-side channel and no setup hand-off.
+    // The regular child host carries the coarse dependency list and optional
+    // field selector. The projection owns its own setup.
     expect(parent).toContain(
-      'const __oe_childHost2 = { bindings: __oe_host.bindings, propDeps: [] };',
+      'const __oe_childHost2 = { bindings: __oe_host.bindings, propDeps: [], propDepsFor: __oe_host.propDepsFor?.child([]) };',
     );
     expect(parent).not.toContain('setup:');
     // The parent's own state (a root signal here) is untouched by the change.

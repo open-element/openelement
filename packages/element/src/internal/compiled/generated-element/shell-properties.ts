@@ -46,7 +46,7 @@ export function createState(
 ): ElementState {
   const initial: Record<string, unknown> = Object.create(null);
   const propSeedOverrides = properties?.initialize(descriptor, initial) ?? null;
-  const tracked = createTrackedProps(initial);
+  const tracked = createTrackedProps(initial, { independentFields: true });
   return {
     descriptor,
     tracked,

@@ -44,6 +44,39 @@ function describeOrigin(origin: BindingOrigin): string {
   return 'the binding has no host classification';
 }
 
+function withoutErasedParentWrappers(expression: ts.Expression): ts.Expression {
+  while (
+    ts.isParenthesizedExpression(expression.parent) ||
+    ts.isNonNullExpression(expression.parent) ||
+    ts.isAsExpression(expression.parent) ||
+    ts.isTypeAssertionExpression(expression.parent) ||
+    ts.isSatisfiesExpression(expression.parent)
+  ) {
+    expression = expression.parent;
+  }
+  return expression;
+}
+
+/** Return the top-level field read at this occurrence, if the receiver stays local. */
+function directPropMember(identifier: ts.Identifier): string | null {
+  const receiver = withoutErasedParentWrappers(identifier);
+  const access = receiver.parent;
+  if (!ts.isPropertyAccessExpression(access) && !ts.isElementAccessExpression(access)) return null;
+  if (access.expression !== receiver) return null;
+
+  // A method or tag gets the props record as its JavaScript receiver.
+  const callee = withoutErasedParentWrappers(access);
+  if (
+    (ts.isCallExpression(callee.parent) && callee.parent.expression === callee) ||
+    (ts.isTaggedTemplateExpression(callee.parent) && callee.parent.tag === callee)
+  ) {
+    return null;
+  }
+  if (ts.isPropertyAccessExpression(access)) return access.name.text;
+  const key = access.argumentExpression;
+  return ts.isStringLiteralLike(key) || ts.isNumericLiteral(key) ? key.text : null;
+}
+
 export const analysisMethods = {
   // ── Context-sensitive fail-closed scans (§4) ─────────────────────────────
 
@@ -293,6 +326,7 @@ export const analysisMethods = {
     const dependencies: BindingId[] = [];
     const captures: BindingId[] = [];
     const resolvedByKey = new Map<string, MutableBinding>();
+    const propMembers = new Map<string, Set<string> | null>();
 
     const visit = (current: ts.Node): void => {
       if (ts.isIdentifier(current) && this.isValueReference(current)) {
@@ -333,6 +367,16 @@ export const analysisMethods = {
           binding.declarationSpan.start < node.getEnd();
         if (declaredInsideExpression) return;
         const key = bindingKey(binding.id);
+        if (binding.origin.form === 'prop-param' && propMembers.get(key) !== null) {
+          const field = directPropMember(current);
+          if (field === null) {
+            propMembers.set(key, null);
+          } else {
+            const fields = propMembers.get(key) ?? new Set<string>();
+            fields.add(field);
+            propMembers.set(key, fields);
+          }
+        }
         if (!seen.has(key)) {
           seen.add(key);
           resolvedByKey.set(key, binding);
@@ -381,7 +425,12 @@ export const analysisMethods = {
     }
     return {
       mode,
-      reads,
+      reads: reads.map((read) => {
+        const fields = propMembers.get(bindingKey(read.binding));
+        return fields === undefined
+          ? read
+          : { ...read, propMembers: fields === null ? null : [...fields] };
+      }),
       captures,
       dependencies,
       unresolvedReads,

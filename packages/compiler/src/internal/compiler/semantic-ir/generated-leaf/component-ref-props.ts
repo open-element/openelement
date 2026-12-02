@@ -7,6 +7,7 @@ import {
   recordFor,
   declareReads,
   dependencyNames,
+  type Dependency,
   pushParts,
   componentPropAdmitted,
   IDENTIFIER_PATTERN,
@@ -23,8 +24,38 @@ import { type IrSpan } from '../types.ts';
 export interface EmittedComponentRefProps {
   /** The `__oe_childProps<n>` variable, or `{}` for a prop-less reference. */
   readonly propsExpr: string;
-  /** `[<defining-scope signal names>, ...__oe_host.propDeps]` for the child host. */
-  readonly depList: string;
+  /** Dependency fields for the generated child host literal. */
+  readonly hostFields: string;
+}
+
+/** Preserve the old union and add a selector for callers that know the field names. */
+export function childPropHostFields(
+  host: string,
+  memberDependencies: ReadonlyMap<string, readonly Dependency[]>,
+): string {
+  const direct = new Set<string>();
+  let readsParentProps = false;
+  const rows: string[] = [];
+  for (const [name, dependencies] of memberDependencies) {
+    const sources: string[] = [];
+    let parent: readonly string[] | null = [];
+    for (const dependency of dependencies) {
+      if (dependency.fromProps) {
+        readsParentProps = true;
+        parent = dependency.propKeys ?? null;
+      } else {
+        direct.add(dependency.name);
+        sources.push(dependency.name);
+      }
+    }
+    if (sources.length > 0 || parent === null || parent.length > 0) {
+      rows.push(`[${JSON.stringify(name)}, [${sources.join(', ')}], ${JSON.stringify(parent)}]`);
+    }
+  }
+  const coarse = [...direct];
+  if (readsParentProps) coarse.push(`...${host}.propDeps`);
+  const selector = `, propDepsFor: ${host}.propDepsFor?.child([${rows.join(', ')}])`;
+  return `propDeps: [${coarse.join(', ')}]${selector}`;
 }
 
 /**
@@ -33,7 +64,7 @@ export interface EmittedComponentRefProps {
  * This helper is the module-local call site's exact shape, extracted for the
  * cross-module call sites so both sides pass the child the same object: a fresh
  * `{ get name() { return <lowered record>; } }` record built at the reference,
- * never a cached value. The returned `depList` is the defining-scope signal list
+ * never a cached value. The returned dependency fields describe the defining-scope sources
  * the child instance refreshes its prop-dependent slots through
  * (`host.propDeps`); it is empty for a static-only reference.
  *
@@ -77,8 +108,7 @@ export function emitComponentRefProps(
 
   // Pass 2: resolve the dynamic prop expressions (prologue reads + the defining
   // scope dependencies the child refreshes through) before emitting the record.
-  const propDeps = new Set<string>();
-  let needsParentProps = false;
+  const memberDependencies = new Map<string, readonly Dependency[]>();
   const resolved: Array<
     | { readonly kind: 'static'; readonly name: string; readonly value: string }
     | {
@@ -97,10 +127,7 @@ export function emitComponentRefProps(
     if (record === null || !declareReads(state, record)) return null;
     const dependencies = dependencyNames(state, record);
     if (dependencies === null) return null;
-    for (const dependency of dependencies) {
-      if (dependency.fromProps) needsParentProps = true;
-      else propDeps.add(dependency.name);
-    }
+    memberDependencies.set(prop.name, dependencies);
     resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
   }
   const id = state.counter.value++;
@@ -120,10 +147,8 @@ export function emitComponentRefProps(
     state.indent -= 1;
     push(state, '};');
   }
-  const depParts = [...propDeps];
-  if (needsParentProps) depParts.push(`...${hostExpr}.propDeps`);
   return {
     propsExpr: resolved.length > 0 || childrenExpr !== null ? propsVar : '{}',
-    depList: `[${depParts.join(', ')}]`,
+    hostFields: childPropHostFields(hostExpr, memberDependencies),
   };
 }

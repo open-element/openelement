@@ -395,6 +395,8 @@ export function generateLeafModule(
   if (body.includes(`${LIST_ENTRY_INDEX}(`) || body.includes(`${LIST_ENTRY_MATCHER}(`)) {
     // A reverse bucket lets each lookup consume the first unused occurrence
     // with pop(). Omit NaN because mount previously matched keys with ===.
+    // The matcher records a contiguous prefix with a cursor. Only a mismatch
+    // inside the remaining entries needs key buckets and a membership set.
     headerLines.push(
       `function ${LIST_ENTRY_INDEX}(entries, field, start = 0) {`,
       '  const byKey = new Map();',
@@ -412,14 +414,20 @@ export function generateLeafModule(
       `function ${LIST_ENTRY_MATCHER}(entries) {`,
       '  let index = 0;',
       '  let byKey;',
-      '  return (key) => {',
+      '  const match = (key) => {',
       '    if (byKey === undefined) {',
       '      const entry = entries[index];',
       '      if (entry !== undefined && entry.key === key) { index++; return entry; }',
+      '      if (index === entries.length) return;',
       `      byKey = ${LIST_ENTRY_INDEX}(entries, "key", index);`,
+      '      match.used = new Set(entries.slice(0, index));',
       '    }',
-      '    return byKey.get(key)?.pop();',
+      '    const entry = byKey.get(key)?.pop();',
+      '    if (entry !== undefined) match.used.add(entry);',
+      '    return entry;',
       '  };',
+      '  match.used = undefined;',
+      '  return match;',
       '}',
       '',
     );

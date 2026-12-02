@@ -231,10 +231,10 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
     }
   });
 
-  test('A8 hook-free modules stay byte-identical to their M11-3 baseline (SHA-256 pins)', () => {
-    // These pins are the "uses neither hook keeps the exact bytes" obligation,
-    // covering a hostless leaf, a generated element root with setup, one without
-    // setup, and a depth-1 nested-retention root.
+  test('A8 hook-free modules keep their artifact byte pins', () => {
+    // The ADR-0183 field selector changes the props-bearing client body pins.
+    // The fixtures cover a hostless leaf, element roots with and without setup,
+    // and a depth-1 nested-retention root.
     //
     // 2026-11-17 (M11-3): the baseline moved ONCE for a GLOBAL, mechanical
     // reason — the emitted leaf imports its runtime primitives from
@@ -258,7 +258,7 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
       '/proj/src/leaf.tsx',
     );
     expect(hashBeforeFormFactorySplit(generateLeafModule(hostlessPlain).module!)).toBe(
-      'b20d1a40affc168631728a4ee51079acf8007fa4edb287c11aac2f8be9f9160b',
+      '6a51e19954cf1a99295d7a505c21b6e8d466b5e0ca4d2bfda6bfedcea02f6e23',
     );
     const hostlessSetupSsr = functionText(hostlessWithSetupLeaf.module!, 'Hostless__ssr');
     expect(hashBeforeFormFactorySplit(hostlessSetupSsr)).toBe(
@@ -298,7 +298,7 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
     // Same B4 row as above: the light-root producer is one descriptor line.
     expect(rootPlain).toContain('  ssrProducer: PlainCard__ssr,');
     expect(hashBeforeFormFactorySplit(rootPlain)).toBe(
-      'ef0659e8e63ea38a51998739a073893ecab9a1b34b04aa0eaedcb79e6cc434d3',
+      '9118ef692c78ba109c75c9e3f7b94e38205612c3eb19f78d588c46d140e4307c',
     );
     expect(hashBeforeFormFactorySplit(functionText(rootPlain, 'PlainCard__ssr'))).toBe(
       '16e96344e5dc9cd26db72789d8bab36f12c2b815b15c646be3da4c383f28bef1',
@@ -320,7 +320,7 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
     // Same B4 row: one light-root producer line on a composable light host.
     expect(rootChild).toContain('  ssrProducer: Host__ssr,');
     expect(hashBeforeFormFactorySplit(rootChild)).toBe(
-      '32b9ea75adce82c8bd34d522f371a550311aa17769b4fca44d77e2a97cdc8411',
+      '43e4ec9ccb7da4840a819934ff1a55d630646b2027c5289bafd6f58ddb2be774',
     );
     expect(hashBeforeFormFactorySplit(functionText(rootChild, 'Host__ssr'))).toBe(
       'd361eae8d21a2959954c5ca83cf12b68887ed2fe5e4da21a21fd335259526863',

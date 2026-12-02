@@ -23,7 +23,7 @@
 import { expect, test } from 'vitest';
 import { effect, signal } from '../../src/internal/signal/framework.ts';
 import { LifetimeScope } from '../../src/internal/compiled/lifetime-scope.ts';
-import { createTrackedProps } from '../../src/internal/compiled/runtime/props.ts';
+import { bindPropWrites, createTrackedProps } from '../../src/internal/compiled/runtime/props.ts';
 import { createRecipe, insertRecipe } from '../../src/internal/compiled/runtime/recipe.ts';
 import { removeNodes } from '../../src/internal/compiled/runtime/values.ts';
 import { TestDocument, type TestElement } from './test-dom.ts';
@@ -302,5 +302,71 @@ test('ADR-0183 D-5: replace() and set() share the one version channel and the re
   expect(box.version.value).toBe(before + 1);
   expect(box.props).toBe(identity);
   expect(box.props.title).toBe('b');
+  dispose();
+});
+
+test('field selectors and tracked reads refresh once for a replacement without inspecting its backing', () => {
+  const box = createTrackedProps(
+    { heading: 'First', count: 1, unused: 'never read' },
+    { independentFields: true },
+  );
+  const connection = new LifetimeScope();
+  const effectReads: string[] = [];
+  const bindingReads: string[] = [];
+  const singleFieldReads: string[] = [];
+  const backingReads: string[] = [];
+  const disposePair = effect(() => {
+    effectReads.push(`${box.props.heading}:${box.props.count}`);
+  });
+  const disposeHeading = effect(() => {
+    singleFieldReads.push(box.props.heading);
+  });
+  bindPropWrites(
+    connection,
+    [...box.dependenciesFor(['heading', 'count']), ...box.dependenciesFor(['count'])],
+    () => bindingReads.push(`${box.props.heading}:${box.props.count}`),
+  );
+  box.set('count', 2);
+  box.set('count', 2);
+  expect(effectReads).toEqual(['First:1', 'First:2']);
+  expect(singleFieldReads).toEqual(['First']);
+  expect(bindingReads).toEqual(['First:2']);
+
+  const next = new Proxy(
+    { heading: 'Next', count: 3, unused: '' },
+    {
+      get(record, key, receiver) {
+        backingReads.push(String(key));
+        if (key === 'unused') throw new Error('unused prop evaluated');
+        return Reflect.get(record, key, receiver);
+      },
+      getOwnPropertyDescriptor() {
+        throw new Error('replacement backing inspected');
+      },
+    },
+  );
+  box.replace(next);
+  expect(effectReads).toEqual(['First:1', 'First:2', 'Next:3']);
+  expect(singleFieldReads).toEqual(['First', 'Next']);
+  expect(bindingReads).toEqual(['First:2', 'Next:3']);
+  expect(backingReads).toEqual(['heading', 'count', 'heading', 'heading', 'count']);
+  disposePair();
+  disposeHeading();
+  connection.dispose(false);
+});
+
+test('an accessor-backed record observes writes behind its JavaScript receiver', () => {
+  const box = createTrackedProps({
+    count: 1,
+    get heading() {
+      return String(this.count);
+    },
+  });
+  const values: string[] = [];
+  const dispose = effect(() => {
+    values.push(box.props.heading);
+  });
+  box.set('count', 2);
+  expect(values).toEqual(['1', '2']);
   dispose();
 });

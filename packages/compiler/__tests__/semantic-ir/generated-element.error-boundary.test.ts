@@ -219,20 +219,19 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     expect(module).toMatch(/import \{[^}]*\bguardUpdate\b[^}]*\} from "@openelement\/element/);
   });
 
-  test('B4 a module WITHOUT the intrinsic keeps the exact pre-16b-EB bytes (SHA-256 pins)', () => {
-    // Pins captured from the clean tree BEFORE the change; the rule they guard
-    // is "admitting a fourth name moves nobody else's output".
+  test('B4 a module without the intrinsic keeps its artifact byte pins', () => {
+    // The ADR-0183 field selector changes the props-bearing client body pins.
     expect(hashBeforeFormFactorySplit(compileIsland('pbase-hooked', THREE_INTRINSICS_SOURCE))).toBe(
-      '6a5f8c697e4172135ea7a0f230f0dc079489b380687d1e452b98a0bf39cc84cf',
+      '0340d79e403fed56cab659920050d1218fcd6c050ab6716e41a732abcc421198',
     );
     expect(hashBeforeFormFactorySplit(compileIsland('pbase-plain', PLAIN_SOURCE))).toBe(
-      'cf0343e9d45a8e8b3a99572c2860a217837e988e3430f832caa392059b094823',
+      '58162a6ccc752ff1c61edcbf088c3a57f1040e6894f1583d82693e7abd11b841',
     );
     const hooked = compileIsland('pbase-hooked-shape', THREE_INTRINSICS_SOURCE);
     expect(hooked).not.toContain('guardUpdate');
     expect(hooked).not.toContain('__oe_onError');
     expect(hooked).not.toContain('__oe_reportError');
-    // The two-name subscription form is preserved verbatim.
+    // An artifact without selector metadata uses the legacy subscription form.
     expect(functionText(hooked, 'Hooked__mount')).toContain(
       'bindSignalWrites(__oe_scope, __oe_propDep, "props", __oe_refresh',
     );

@@ -153,6 +153,8 @@ export interface ResolvedRead {
    * (`fromProps`) instead of a host binding.
    */
   readonly propMember?: string;
+  /** Direct members read from a named props record, or null when the record escapes. */
+  readonly propMembers?: readonly string[] | null;
 }
 
 /** An identifier an expression reads that resolves to nothing (a diagnostic). */

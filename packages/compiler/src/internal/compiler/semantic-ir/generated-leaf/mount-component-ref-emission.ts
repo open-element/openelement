@@ -16,6 +16,7 @@ import {
   recordFor,
   declareReads,
   dependencyNames,
+  type Dependency,
   pushParts,
   IDENTIFIER_PATTERN,
   diag,
@@ -24,7 +25,7 @@ import {
   registerExternalComponentUse,
   MOUNT_SUFFIX,
 } from './emission.ts';
-import { emitComponentRefProps } from './component-ref-props.ts';
+import { childPropHostFields, emitComponentRefProps } from './component-ref-props.ts';
 import { componentProjectsChildren } from './structure.ts';
 import {
   siteKeyLiteral,
@@ -119,7 +120,7 @@ function emitExternalComponentRef(
   const nodesVar = `${INTERNAL_PREFIX}childNodes${id}`;
   push(
     state,
-    `const ${hostVar} = { bindings: ${state.hostVar}.bindings, propDeps: ${props.depList} };`,
+    `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${props.hostFields} };`,
     span,
   );
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
@@ -282,8 +283,7 @@ export function emitComponentRef(
   // Pass 2: resolve the dynamic prop expressions (prologue reads + the defining
   // scope dependencies the child refreshes through) before emitting the record,
   // so the block below is one authored-order sequence.
-  const propDeps = new Set<string>();
-  let needsParentProps = false;
+  const memberDependencies = new Map<string, readonly Dependency[]>();
   type ResolvedProp =
     | { readonly kind: 'static'; readonly name: string; readonly value: string }
     | {
@@ -309,10 +309,7 @@ export function emitComponentRef(
       failed = true;
       continue;
     }
-    for (const dependency of dependencies) {
-      if (dependency.fromProps) needsParentProps = true;
-      else propDeps.add(dependency.name);
-    }
+    memberDependencies.set(prop.name, dependencies);
     resolved.push({
       kind: 'dynamic',
       name: prop.name,
@@ -341,19 +338,13 @@ export function emitComponentRef(
     push(state, '};');
   }
   const propsExpr = resolved.length > 0 || childrenRecipeVar !== null ? propsVar : '{}';
-  const depParts = [...propDeps];
-  if (needsParentProps) depParts.push(`...${state.hostVar}.propDeps`);
-  const depList = `[${depParts.join(', ')}]`;
+  const hostFields = childPropHostFields(state.hostVar, memberDependencies);
 
   if (!retained) {
     // The child instance's host record: the parent host bindings (so the child
     // resolves its own host reads from the same module-level record) plus the
     // defining-scope signals behind the passed prop expressions.
-    push(
-      state,
-      `const ${hostVar} = { bindings: ${state.hostVar}.bindings, propDeps: ${depList} };`,
-      span,
-    );
+    push(state, `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields} };`, span);
 
     // Fresh child scope, exception-safe mount, range cleanup before the parent
     // can append: the same ownership mapping the M04 mount contract uses.
@@ -386,7 +377,7 @@ export function emitComponentRef(
     : `() => ({})`;
   push(
     state,
-    `const ${setupHostVar} = { bindings: ${state.hostVar}.bindings, propDeps: ${depList}${childHostElementField(state, node)}${childPropertyChangeField(state, node)}${childErrorBoundaryField(state, node)}${childContextField(state, node)} };`,
+    `const ${setupHostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${childHostElementField(state, node)}${childPropertyChangeField(state, node)}${childErrorBoundaryField(state, node)}${childContextField(state, node)} };`,
     span,
   );
   push(
@@ -397,7 +388,7 @@ export function emitComponentRef(
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
   push(
     state,
-    `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)} };`,
+    `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)} };`,
     span,
   );
   push(state, `let ${nodesVar};`);

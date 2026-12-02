@@ -32,13 +32,14 @@ import {
   recordFor,
   declareReads,
   dependencyNames,
+  type Dependency,
   CLAIM_SUFFIX,
   MOUNT_SCOPE,
   externalComponentContextOf,
   externalComponentOf,
   registerExternalComponentUse,
 } from './emission.ts';
-import { emitComponentRefProps } from './component-ref-props.ts';
+import { childPropHostFields, emitComponentRefProps } from './component-ref-props.ts';
 import { crossModuleChildrenRecipeIds } from './children-channel.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
@@ -208,7 +209,7 @@ function emitClaimExternalComponentRef(
   const resultVar = `${INTERNAL_PREFIX}childClaimResult${id}`;
   push(
     state,
-    `const ${hostVar} = { bindings: ${state.hostVar}.bindings, propDeps: ${props.depList} };`,
+    `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${props.hostFields} };`,
     span,
   );
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
@@ -287,8 +288,7 @@ export function emitClaimComponentRef(
   const setupHostVar = `${INTERNAL_PREFIX}childSetupHost${id}`;
   const instanceVar = `${INTERNAL_PREFIX}childInstance${id}`;
   const failureVar = `${INTERNAL_PREFIX}childFailure${id}`;
-  const propDeps = new Set<string>();
-  let needsParentProps = false;
+  const memberDependencies = new Map<string, readonly Dependency[]>();
   type ResolvedProp =
     | { readonly kind: 'static'; readonly name: string; readonly value: string }
     | {
@@ -307,10 +307,7 @@ export function emitClaimComponentRef(
     if (record === null || !declareReads(state, record)) return;
     const dependencies = dependencyNames(state, record);
     if (dependencies === null) return;
-    for (const dependency of dependencies) {
-      if (dependency.fromProps) needsParentProps = true;
-      else propDeps.add(dependency.name);
-    }
+    memberDependencies.set(prop.name, dependencies);
     resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
   }
   if (resolved.length > 0 || childrenRecipeVar !== null) {
@@ -329,17 +326,11 @@ export function emitClaimComponentRef(
     state.indent -= 1;
     push(state, '};');
   }
-  const depParts = [...propDeps];
-  if (needsParentProps) depParts.push(`...${state.hostVar}.propDeps`);
   const propsExpr = resolved.length > 0 || childrenRecipeVar !== null ? propsVar : '{}';
-  const depList = `[${depParts.join(', ')}]`;
+  const hostFields = childPropHostFields(state.hostVar, memberDependencies);
 
   if (!retained) {
-    push(
-      state,
-      `const ${hostVar} = { bindings: ${state.hostVar}.bindings, propDeps: ${depList} };`,
-      span,
-    );
+    push(state, `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields} };`, span);
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
     push(state, `let ${nodesVar};`);
     push(state, 'try {');
@@ -366,7 +357,7 @@ export function emitClaimComponentRef(
     : `() => ({})`;
   push(
     state,
-    `const ${setupHostVar} = { bindings: ${state.hostVar}.bindings, propDeps: ${depList}${childHostElementField(state, node)}${childPropertyChangeField(state, node)}${childErrorBoundaryField(state, node)}${childContextField(state, node)} };`,
+    `const ${setupHostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${childHostElementField(state, node)}${childPropertyChangeField(state, node)}${childErrorBoundaryField(state, node)}${childContextField(state, node)} };`,
     span,
   );
   push(
@@ -377,7 +368,7 @@ export function emitClaimComponentRef(
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
   push(
     state,
-    `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)} };`,
+    `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)} };`,
     span,
   );
   push(state, `let ${nodesVar};`);

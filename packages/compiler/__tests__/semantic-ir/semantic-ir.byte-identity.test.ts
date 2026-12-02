@@ -19,8 +19,9 @@
  * suite merges both digest tables. The snapshot was captured at the L1 split
  * base commit (`76d62721e`) and re-anchored onto the wave-5 base commit
  * (`568a62367`), where every pre-existing case reproduced the same sha256, so a
- * green run is literally "BASE bytes, branch bytes, identical" for the whole
- * corpus.
+ * green run was a byte-identical comparison for the whole split corpus.
+ * Alpha18 subsequently changed the generated field selector and list update
+ * code. The current snapshot preserves that intentional emitted output.
  *
  * Regeneration is a deliberate act for an intentional emitted-bytes change (a
  * feature, not a refactor); see the testlib header for the command. Regenerating
@@ -56,7 +57,7 @@ interface ByteIdentityGolden {
 
 const WRITE_SNAPSHOT = process.env.OE_BYTE_IDENTITY_WRITE === '1';
 
-describe('semantic-IR byte identity against BASE 568a62367', () => {
+describe('semantic-IR byte identity against the recorded snapshot', () => {
   test('the corpus covers every emitter lane the split touches', () => {
     // A corpus that silently shrank would keep the gate green while covering
     // nothing, so the lane mix is pinned here as data.
@@ -83,13 +84,14 @@ describe('semantic-IR byte identity against BASE 568a62367', () => {
     expect(CORPUS.length).toBeGreaterThanOrEqual(34);
   });
 
-  test.runIf(WRITE_SNAPSHOT)('captures the BASE snapshot (explicit regeneration)', async () => {
+  test.runIf(WRITE_SNAPSHOT)('captures the snapshot (explicit regeneration)', async () => {
     const snapshot: ByteIdentityGolden = {
       version: 1,
       baseCommit: BYTE_IDENTITY_BASE_COMMIT,
       note:
         'Emitted bytes captured at the L1 split base commit, re-anchored for the wave-5 L2 ' +
-        'lane. Regenerate only for an intentional emitted-bytes change: ' +
+        'lane. Updated for the ADR-0183 field selector and keyed update work in Alpha18. ' +
+        'Regenerate only for an intentional emitted-bytes change: ' +
         'OE_BYTE_IDENTITY_WRITE=1 vitest run --project compiler.',
       cases: digestAll(),
     };
@@ -97,7 +99,7 @@ describe('semantic-IR byte identity against BASE 568a62367', () => {
   });
 
   test.skipIf(WRITE_SNAPSHOT)(
-    'every emitted artifact is byte-identical to the BASE snapshot',
+    'every emitted artifact is byte-identical to the recorded snapshot',
     async () => {
       const golden = JSON.parse(
         await readFile(BYTE_IDENTITY_GOLDEN_PATH, 'utf8'),

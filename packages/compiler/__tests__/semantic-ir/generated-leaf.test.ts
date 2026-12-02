@@ -41,7 +41,7 @@ describe('M05 leaf v2 — emitted module contract', () => {
       'const __oe_propsChanged = __oe_host.propsChanged; if (__oe_propsChanged === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: propsChanged");',
     );
     expect(module).toContain(
-      'const __oe_mountHost = { bindings: __oe_host.bindings, propDeps: [__oe_propsChanged] };',
+      'const __oe_mountHost = { bindings: __oe_host.bindings, propDeps: [__oe_propsChanged], propDepsFor: __oe_host.propDepsFor };',
     );
     expect(module).toContain(
       'for (const __oe_propDep of __oe_host.propDeps) bindSignalWrites(__oe_scope, __oe_propDep, "props"',
@@ -253,7 +253,7 @@ function C(props) { return <ul><Row text="x" /><Row text={props.label} /></ul>; 
     expect(module).not.toMatch(/const\s+text\s*=/);
     // A passed parent prop resolves to the parent's own props channel.
     expect(module).toContain(
-      'const __oe_childHost2 = { bindings: __oe_host.bindings, propDeps: [...__oe_host.propDeps] };',
+      'const __oe_childHost2 = { bindings: __oe_host.bindings, propDeps: [...__oe_host.propDeps], propDepsFor: __oe_host.propDepsFor?.child([["text", [], ["label"]]]) };',
     );
   });
 
@@ -264,7 +264,7 @@ function C(props) { const label = signal('a'); return <Row text={label.value} />
 `).module!;
     // The passed prop reads the parent signal: the child subscribes to it.
     expect(module).toContain(
-      'const __oe_childHost0 = { bindings: __oe_host.bindings, propDeps: [label] };',
+      'const __oe_childHost0 = { bindings: __oe_host.bindings, propDeps: [label], propDepsFor: __oe_host.propDepsFor?.child([["text", [label], []]]) };',
     );
     // Parent prologue declares the binding exactly like any other read.
     expect(module).toContain('const __oe_requireBinding = (name) =>');

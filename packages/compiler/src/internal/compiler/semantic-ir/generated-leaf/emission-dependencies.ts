@@ -216,8 +216,10 @@ export function isPropsRead(
 
 export interface Dependency {
   readonly name: string;
-  /** Props reads refresh through the host `propsChanged` signal (see contract). */
+  /** Props reads resolve through the host selector and legacy channel. */
   readonly fromProps: boolean;
+  /** Known members, or null for an access to the whole props record. */
+  readonly propKeys?: readonly string[] | null;
   /**
    * `16b-CTX`: a read of a component-local compiler-owned Signal (a `useContext`
    * consumer). It needs a real write subscription like any other dependency but
@@ -231,10 +233,17 @@ export interface Dependency {
 export function dependencyNames(
   state: EmitState,
   record: LoweredExpressionRecord,
+  includeKeyProps = false,
 ): readonly Dependency[] | null {
   const byKey = new Map(record.reads.map((read) => [bindingKey(read.binding), read]));
   const names: Dependency[] = [];
-  for (const id of record.dependencies) {
+  let propKeys: Set<string> | null = new Set<string>();
+  // A prop-driven list used to re-read every key on any prop write. Preserve
+  // the key's outer props reads when narrowing that already-live list.
+  const ids = includeKeyProps
+    ? record.reads.filter(isPropsRead).map(({ binding }) => binding)
+    : record.dependencies;
+  for (const id of ids) {
     const read = byKey.get(bindingKey(id));
     if (read === undefined) {
       diag(
@@ -297,12 +306,23 @@ export function dependencyNames(
       state.hostBindings.add(read.name);
       state.requiredBindings.add(read.name);
     }
-    // A destructured props read subscribes through the SAME `props` channel the
-    // named spelling names: the dependency label is the record, not the local
-    // spelling, so both spellings emit one subscription per expression and no
-    // authored local name leaks into the emitted binding text.
-    const name = read.propMember === undefined ? read.name : 'props';
-    if (!names.some((entry) => entry.name === name)) names.push({ name, fromProps, local });
+    if (fromProps) {
+      if (!names.some((entry) => entry.fromProps)) {
+        names.push({ name: 'props', fromProps: true, local });
+      }
+      const fields = read.propMember === undefined ? read.propMembers : [read.propMember];
+      if (fields == null) propKeys = null;
+      else for (const field of fields) propKeys?.add(field);
+    } else if (!names.some((entry) => entry.name === read.name)) {
+      names.push({ name: read.name, fromProps: false, local });
+    }
+  }
+  const propsIndex = names.findIndex((entry) => entry.fromProps);
+  if (propsIndex !== -1) {
+    names[propsIndex] = {
+      ...names[propsIndex]!,
+      propKeys: propKeys === null ? null : [...propKeys],
+    };
   }
   return names;
 }
@@ -350,7 +370,36 @@ export function emitDependencySubscriptions(
   const guarded = moduleUsesErrorBoundary(state)
     ? `guardUpdate(${handler}, ${state.hostVar}.${ERROR_REPORT_PROPERTY})`
     : handler;
+  const direct = new Set<string>();
+  const propKeys = new Set<string>();
+  let readsProps = false;
+  let readsWholeRecord = false;
   for (const dependency of dependencies) {
+    if (!dependency.fromProps) {
+      direct.add(dependency.name);
+      continue;
+    }
+    readsProps = true;
+    if (dependency.propKeys == null) readsWholeRecord = true;
+    else for (const key of dependency.propKeys) propKeys.add(key);
+  }
+  if (readsProps) {
+    const host = state.hostVar;
+    const sources = readsWholeRecord
+      ? `${host}.propDeps`
+      : `${host}.propDepsFor.select(${JSON.stringify([...propKeys])})`;
+    const allSources = direct.size === 0 ? sources : `[...${sources}, ${[...direct].join(', ')}]`;
+    push(
+      state,
+      `if (${host}.propDepsFor !== undefined) ${host}.propDepsFor.bind(${state.scopeVar}, ${allSources}, ${guarded}); else {`,
+      anchor,
+    );
+    state.indent += 1;
+  }
+  const subscribed = new Set<string>();
+  for (const dependency of dependencies) {
+    if (subscribed.has(dependency.name)) continue;
+    subscribed.add(dependency.name);
     if (dependency.fromProps) {
       push(
         state,
@@ -364,6 +413,10 @@ export function emitDependencySubscriptions(
       `bindSignalWrites(${state.scopeVar}, ${dependency.name}, ${JSON.stringify(dependency.name)}, ${guarded});`,
       anchor,
     );
+  }
+  if (readsProps) {
+    state.indent -= 1;
+    push(state, '}');
   }
 }
 

@@ -24,7 +24,6 @@ import {
   push,
   type SpanLike,
   originArgs,
-  type Dependency,
   emitDependencySubscriptions,
   registerRefresh,
 } from './emission.ts';
@@ -66,7 +65,6 @@ function emitClaimListSync(
   push(state, 'for (const key of keys) encodeListKey(key);');
   push(state, `const matchEntry = ${LIST_ENTRY_MATCHER}(previous);`);
   push(state, 'const next = [];');
-  push(state, 'const used = new Set();');
   push(state, 'for (let index = 0; index < items.length; index++) {');
   state.indent += 1;
   push(state, 'const item = items[index];');
@@ -74,7 +72,7 @@ function emitClaimListSync(
   push(state, 'const found = matchEntry(key);');
   push(state, 'if (found !== undefined) {');
   state.indent += 1;
-  push(state, 'used.add(found); found.item = item; found.update(item); next.push(found);');
+  push(state, 'found.item = item; found.update(item); next.push(found);');
   state.indent -= 1;
   push(state, '} else {');
   state.indent += 1;
@@ -93,13 +91,23 @@ function emitClaimListSync(
   push(state, '}');
   state.indent -= 1;
   push(state, '}');
-  push(state, 'for (const entry of previous) if (!used.has(entry)) {');
+  push(state, 'const used = matchEntry.used;');
+  push(state, 'const count = used?.size ?? Math.min(next.length, previous.length);');
+  push(state, 'if (count < previous.length) {');
   state.indent += 1;
   push(
     state,
     `if (strict) throw ${claimError(`server entry key has no client item at ${path}/each`, anchor)};`,
   );
-  push(state, 'entry.owner.dispose(true);');
+  push(
+    state,
+    'for (let index = used === undefined ? count : 0; index < previous.length; index++) {',
+  );
+  state.indent += 1;
+  push(state, 'const entry = previous[index];');
+  push(state, 'if (!used?.has(entry)) entry.owner.dispose(true);');
+  state.indent -= 1;
+  push(state, '}');
   state.indent -= 1;
   push(state, '}');
   emitClaimListPlacement(state, endVar);
@@ -119,19 +127,23 @@ function emitClaimListPlacement(state: EmitState, endVar: string): void {
   push(state, 'if (parent === null) return next;');
   push(state, `let reference = ${endVar};`);
   push(state, 'let nextIndex = next.length - 1;');
-  push(state, 'const hasInsertions = next.length > used.size;');
+  push(state, 'const hasInsertions = next.length > count;');
   push(state, 'let reordered = false;');
   push(state, 'let intact = true;');
   push(
     state,
-    'verifyOrder: for (let entryIndex = previous.length - 1; entryIndex >= 0; entryIndex--) {',
+    'verifyOrder: for (let entryIndex = (used === undefined ? count : previous.length) - 1; entryIndex >= 0; entryIndex--) {',
   );
   state.indent += 1;
   push(state, 'const entry = previous[entryIndex];');
+  push(state, 'if (used !== undefined) {');
+  state.indent += 1;
   push(state, 'if (!used.has(entry)) continue;');
   push(state, 'while (hasInsertions && !used.has(next[nextIndex])) nextIndex--;');
   push(state, 'if (entry !== next[nextIndex]) reordered = true;');
   push(state, 'nextIndex--;');
+  state.indent -= 1;
+  push(state, '}');
   push(state, 'for (let nodeIndex = entry.nodes.length - 1; nodeIndex >= 0; nodeIndex--) {');
   state.indent += 1;
   push(state, 'const node = entry.nodes[nodeIndex];');
@@ -227,7 +239,13 @@ export function emitClaimList(
     state.listDepth -= 1;
   }
   const keyFn = nextName(state, 'eachKey');
-  const keyInfo = emitListKeyFunction(state, keyFn, node, records);
+  const keyInfo = emitListKeyFunction(
+    state,
+    keyFn,
+    node,
+    records,
+    slot.dependencies.some(({ fromProps }) => fromProps),
+  );
   if (keyInfo === null) return;
   const keyDependencies = keyInfo.dependencies;
 
@@ -349,16 +367,10 @@ export function emitClaimList(
   phase2.push(() => {
     push(state, `for (const entry of ${seededVar}) entry.activate(entry.item);`);
   });
-  const subscribed = new Set<string>();
-  const uniqueDependencies: Dependency[] = [];
-  for (const dependency of [...slot.dependencies, ...keyDependencies]) {
-    if (subscribed.has(dependency.name)) continue;
-    subscribed.add(dependency.name);
-    uniqueDependencies.push(dependency);
-  }
-  if (uniqueDependencies.length > 0) {
+  const combinedDependencies = [...slot.dependencies, ...keyDependencies];
+  if (combinedDependencies.length > 0) {
     phase2.push(() => {
-      emitDependencySubscriptions(state, uniqueDependencies, refreshVar, node.span);
+      emitDependencySubscriptions(state, combinedDependencies, refreshVar, node.span);
     });
   }
   phase2.push(() => {

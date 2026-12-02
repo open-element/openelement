@@ -450,11 +450,10 @@ describe('T4 depth-1 nested-instance wiring — artifact contract', () => {
     expect(ledgerText(module)).toEqual([]);
     expect(module).not.toContain('__oe_host.instance');
     expect(module).not.toContain('__oe_setup = __oe_host.setup');
-    // Captured from HEAD `2545e0ac6` by running that tree's generator on the
-    // same source/id/site (byte equality verified against the primed baseline
-    // tree; the pin makes the fallback a regression contract).
+    // The ADR-0183 selector updates child host literals even when ledger
+    // wiring falls back. The earlier mount-cycle verdict below still holds.
     expect(hashBeforeFormFactorySplit(module)).toBe(
-      '5c0b2a05fc86cb3ece4ac08a17c8c7d389426ef1723327012e7e79cfe893ddbc',
+      'b0ed5c9d41d2b47f3b6fe49e7b8548d1d58f56e0b06730b7c275a78b100093d5',
     );
     // A reachable root reference keeps the existing mount-cycle refusal, and the
     // marker adds no diagnostic: with and without the root marker the refusal is

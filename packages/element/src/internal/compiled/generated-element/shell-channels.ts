@@ -10,6 +10,7 @@
  * runtime: `shell-properties.ts` imports the internals attach point from here,
  * never the other way around.
  */
+import { propDependencyChannel } from '../runtime/props.ts';
 import { frameworkError } from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { retainGeneratedInstance } from './driver-ownership.ts';
@@ -275,6 +276,9 @@ export function hostFor(
                 instance: state.instance ?? undefined,
                 props,
                 propsChanged: state.propsChanged,
+                propDepsFor: propDependencyChannel((names) =>
+                  names === null ? [state.propsChanged] : state.tracked.dependenciesFor(names),
+                ),
               },
               element,
             ),

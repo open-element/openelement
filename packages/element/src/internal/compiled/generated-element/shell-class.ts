@@ -140,8 +140,8 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
       // surviving setup state).
       const hadInstance = state.instance !== null;
       let connection: LifetimeScope | null = null;
-      let retainedProps = state.renderedProps;
-      let refreshProps = false;
+      const previousRenderedProps = state.renderedProps;
+      let retainedProps = previousRenderedProps;
       try {
         const parent = rootFor(this, state);
         // 2026-11-20 client style adoption: a client-only island's shadow root
@@ -203,11 +203,6 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
             if (state.connection === connection) state.renderedProps = snapshotProps(state);
           });
           state.renderedProps = retainedProps ?? snapshotProps(state);
-          refreshProps =
-            retainedProps !== null &&
-            normalized.properties.some(
-              ({ name }) => !Object.is(retainedProps?.[name], state.tracked.read(name)),
-            );
         }
         state.connection = connection;
         state.projection = projection;
@@ -310,8 +305,12 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
         // still-pending islands stay in the shared pool for their own upgrade.
         finishGeneratedConnection(this, state);
       }
-      if (refreshProps && state.connection === connection)
-        state.tracked.replace(snapshotProps(state));
+      if (previousRenderedProps !== null && state.connection === connection) {
+        const changedProps = normalized.properties
+          .filter(({ name }) => !Object.is(previousRenderedProps[name], state.tracked.read(name)))
+          .map(({ name }) => name);
+        state.tracked.invalidate(changedProps);
+      }
     }
 
     disconnectedCallback(): void {
