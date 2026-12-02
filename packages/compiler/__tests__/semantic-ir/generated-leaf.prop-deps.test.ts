@@ -18,8 +18,9 @@ test('the root selects static fields and retains the legacy revision fallback', 
   const module = generate(`function C(props) { return <p>{props.text}</p>; }
 `).module!;
   expect(module).toContain('propDeps: [__oe_propsChanged], propDepsFor: __oe_host.propDepsFor');
-  expect(module).toContain('.propDepsFor.select(["text"])');
-  expect(module).toContain('of __oe_host.propDeps) bindSignalWrites');
+  expect(module.match(/^function __oe_bindPropWrites\(/gm)).toHaveLength(1);
+  expect(module.match(/__oe_bindPropWrites\(__oe_host, __oe_scope, \["text"\],/g)).toHaveLength(2);
+  expect(module).toContain('of host.propDeps) bindSignalWrites');
 });
 
 test('D-6: a child instance channel is the parent defining-scope signal of each passed prop', () => {
@@ -52,8 +53,21 @@ test('computed keys and method receivers keep a whole-record dependency', () => 
   return <div>{props[props.key]}{(props.read as () => string)()}{props.title + props['count']}</div>;
 }`);
   expect(result.diagnostics).toEqual([]);
-  expect(result.module!.match(/propDepsFor\.bind\(__oe_scope, __oe_host\.propDeps,/g)).toHaveLength(
+  expect(result.module!.match(/__oe_bindPropWrites\(__oe_host, __oe_scope, null,/g)).toHaveLength(
     4,
   );
-  expect(result.module!.match(/propDepsFor\.select\(\["title","count"\]\)/g)).toHaveLength(2);
+  expect(
+    result.module!.match(/__oe_bindPropWrites\(__oe_host, __oe_scope, \["title","count"\],/g),
+  ).toHaveLength(2);
+});
+
+test('legacy mixed dependencies are registered in the original read order', () => {
+  const module = generate(`import { signal } from '@openelement/element';
+function C(props) {
+  const first = signal('');
+  const last = signal('');
+  return <p>{first.value + props.text + last.value}</p>;
+}`).module!;
+  expect(module.match(/\[\[first, "first"\], null, \[last, "last"\]\]/g)).toHaveLength(2);
+  expect(module).toContain('for (const source of orderedSources ?? [null])');
 });

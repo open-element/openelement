@@ -360,9 +360,7 @@ function C(props) { return <Frame><i>a</i><b>b</b></Frame>; }
     expect(module).toMatch(/bindSignalWrites\(__oe_recipeScope\d+, n, "n"/);
     // A defining-component props read inside the children fragment refreshes
     // through the parent host's propDeps, still bound on the recipe instance.
-    expect(module).toMatch(
-      /for \(const __oe_propDep of __oe_host\.propDeps\) bindSignalWrites\(__oe_recipeScope\d+, __oe_propDep, "props"/,
-    );
+    expect(module).toMatch(/__oe_bindPropWrites\(__oe_host, __oe_recipeScope\d+, \[[^\]]+\]/);
     // The recipe scope is the one handed to the recipe mount, never the child
     // component's own mount scope.
     const recipeScope = module.match(/mount\((__oe_recipeScope\d+)\)/)?.[1];

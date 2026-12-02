@@ -210,7 +210,7 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     const mount = functionText(module, 'ErrCard__mount');
     // A tracked slot's subscription is guarded; the refresh function itself is
     // unchanged, so the mount-time initial call still throws into the shell.
-    expect(mount).toContain('bindSignalWrites(__oe_scope, __oe_propDep, "props", guardUpdate(');
+    expect(mount).toMatch(/__oe_bindPropWrites\(__oe_host, __oe_scope, \[[^\]]+\], guardUpdate\(/);
     expect(mount).toContain('__oe_host.__oe_reportError');
     // The DOM event listener is guarded the same way.
     expect(mount).toContain('const __oe_eventListener2 = guardUpdate((event) => ');
@@ -222,18 +222,18 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
   test('B4 a module without the intrinsic keeps its artifact byte pins', () => {
     // The ADR-0183 field selector changes the props-bearing client body pins.
     expect(hashBeforeFormFactorySplit(compileIsland('pbase-hooked', THREE_INTRINSICS_SOURCE))).toBe(
-      '0340d79e403fed56cab659920050d1218fcd6c050ab6716e41a732abcc421198',
+      'd1c2de3aed4998fa8b3cc8ab25c1600dc40f090f8b80b436224454356a5da7b0',
     );
     expect(hashBeforeFormFactorySplit(compileIsland('pbase-plain', PLAIN_SOURCE))).toBe(
-      '58162a6ccc752ff1c61edcbf088c3a57f1040e6894f1583d82693e7abd11b841',
+      '18136635b5f36d7107c92efe622f0349975ac4ae0e5d65c88bec5b83cc2ba739',
     );
     const hooked = compileIsland('pbase-hooked-shape', THREE_INTRINSICS_SOURCE);
     expect(hooked).not.toContain('guardUpdate');
     expect(hooked).not.toContain('__oe_onError');
     expect(hooked).not.toContain('__oe_reportError');
-    // An artifact without selector metadata uses the legacy subscription form.
+    // Without the intrinsic, the subscription receives the unwrapped refresh.
     expect(functionText(hooked, 'Hooked__mount')).toContain(
-      'bindSignalWrites(__oe_scope, __oe_propDep, "props", __oe_refresh',
+      '__oe_bindPropWrites(__oe_host, __oe_scope, ["seed"], __oe_refresh',
     );
   });
 

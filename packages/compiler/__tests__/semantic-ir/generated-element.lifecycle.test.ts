@@ -258,7 +258,7 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
       '/proj/src/leaf.tsx',
     );
     expect(hashBeforeFormFactorySplit(generateLeafModule(hostlessPlain).module!)).toBe(
-      '6a51e19954cf1a99295d7a505c21b6e8d466b5e0ca4d2bfda6bfedcea02f6e23',
+      'dd2bde2ba03cd89c928feed637f36d9faa776419b4941229ddd55f48f1a71ff0',
     );
     const hostlessSetupSsr = functionText(hostlessWithSetupLeaf.module!, 'Hostless__ssr');
     expect(hashBeforeFormFactorySplit(hostlessSetupSsr)).toBe(
@@ -298,7 +298,7 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
     // Same B4 row as above: the light-root producer is one descriptor line.
     expect(rootPlain).toContain('  ssrProducer: PlainCard__ssr,');
     expect(hashBeforeFormFactorySplit(rootPlain)).toBe(
-      '9118ef692c78ba109c75c9e3f7b94e38205612c3eb19f78d588c46d140e4307c',
+      'bb419610c463854f5b3f3e12c2aa2745b5fe029b0ff755db4832ec017b587709',
     );
     expect(hashBeforeFormFactorySplit(functionText(rootPlain, 'PlainCard__ssr'))).toBe(
       '16e96344e5dc9cd26db72789d8bab36f12c2b815b15c646be3da4c383f28bef1',

@@ -252,7 +252,7 @@ export default function Root() {
   test('the child mounts one subscription over the parent dependency list', () => {
     const recipe = compileChild();
     expect(recipe.code).toMatch(
-      /for \(const __oe_propDep of __oe_host\.propDeps\) bindSignalWrites\(__oe_scope, __oe_propDep, "props", __oe_refresh\d+\);/,
+      /__oe_bindPropWrites\(__oe_host, __oe_scope, \["label"\], __oe_refresh\d+\);/,
     );
     // The child text write reads the props getter afresh on every refresh.
     expect(recipe.code).toMatch(/displayValue\(\(props \. label\)\)/);

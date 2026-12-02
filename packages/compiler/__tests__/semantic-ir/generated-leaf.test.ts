@@ -43,9 +43,7 @@ describe('M05 leaf v2 — emitted module contract', () => {
     expect(module).toContain(
       'const __oe_mountHost = { bindings: __oe_host.bindings, propDeps: [__oe_propsChanged], propDepsFor: __oe_host.propDepsFor };',
     );
-    expect(module).toContain(
-      'for (const __oe_propDep of __oe_host.propDeps) bindSignalWrites(__oe_scope, __oe_propDep, "props"',
-    );
+    expect(module).toMatch(/__oe_bindPropWrites\(__oe_host, __oe_scope, \[[^\]]+\], __oe_refresh/);
   });
 
   test('emits detached nodes only: the mount never appends to a host element', () => {

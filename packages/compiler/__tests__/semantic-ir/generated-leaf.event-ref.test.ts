@@ -568,8 +568,9 @@ describe('update path rewrites the ref-attached node in place', () => {
     // both slots, so this is the real update path.
     expect(moduleText).toContain(`${elementName}.setAttribute("title"`);
     const propsBindings =
-      moduleText.match(/bindSignalWrites\(__oe_scope, __oe_propDep, "props", __oe_refresh\d+\)/g) ??
-      [];
+      moduleText.match(
+        /__oe_bindPropWrites\(__oe_host, __oe_scope, \[[^\]]+\], __oe_refresh\d+\)/g,
+      ) ?? [];
     expect(propsBindings.length).toBeGreaterThanOrEqual(2);
     // Mount and claim are the only install sites; the update path adds none.
     expect(moduleText.match(/const __oe_refCleanup\d+ = /g)?.length).toBe(2);

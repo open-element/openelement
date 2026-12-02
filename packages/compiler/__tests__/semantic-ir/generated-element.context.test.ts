@@ -484,7 +484,7 @@ describe('16b-CTX context intrinsics — emitted artifact contract (Node)', () =
       '}\n' +
       'export default Hooked;\n';
     expect(hashBeforeFormFactorySplit(compileIsland('rbase-four', FOUR_INTRINSICS_SOURCE))).toBe(
-      '4c0777377411fd0cb31fb1733f464e8da6f5fb7ce0b79355ea4a436b00148b01',
+      '0d305fe3bc85f29b180a1f0ad4cd01388dad03225a9249f5c2ca68917f3a8c5b',
     );
     const PLAIN_SOURCE =
       REF_TEST_SIDECAR +
@@ -493,7 +493,7 @@ describe('16b-CTX context intrinsics — emitted artifact contract (Node)', () =
       '}\n' +
       'export default Plain;\n';
     expect(hashBeforeFormFactorySplit(compileIsland('rbase-plain', PLAIN_SOURCE))).toBe(
-      'dbf9b8fa6cbf1fc870db44adb196bcff375c8b7510637b8af9b30c4767c4c1f8',
+      '943174d338e7ca07985e2570b8c2f1c7ce1b413b21f3e2608721644231bfb708',
     );
     const LOCAL_SOURCE =
       REF_TEST_SIDECAR +

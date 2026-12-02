@@ -30,6 +30,7 @@ import { findMountCycle, moduleUsesContext, planRetention } from './instance-emi
 import { moduleUsesSharedClaimCursor, collectStaticClassCandidates } from './structure.ts';
 import { emitComponent } from './component-emission.ts';
 import { CLAIM_ACTIVATION } from './claim-emission.ts';
+import { PROP_WRITE_BINDING, PROP_WRITE_BINDING_HELPER } from './emission-dependencies.ts';
 
 export type { ExpressionPlacement } from './emission.ts';
 export { collectStaticClassCandidates } from './structure.ts';
@@ -431,6 +432,9 @@ export function generateLeafModule(
       '}',
       '',
     );
+  }
+  if (chunks.some((line) => line.trimStart().startsWith(`${PROP_WRITE_BINDING}(`))) {
+    headerLines.push(...PROP_WRITE_BINDING_HELPER);
   }
   if (sharedClaimCursor) {
     headerLines.push('let __oe_claimCursor = null;', `let ${CLAIM_ACTIVATION} = null;`, '');

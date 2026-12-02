@@ -363,8 +363,8 @@ whose live values changed.
 
 The existing `propsChanged` and `propDeps` channels remain available to
 previously generated modules. New modules use the optional host selector and
-fall back to the same whole-record path when the selector is absent. That
-selector uses the same subscription owner and signal engine. The public
+fall back to the same whole-record path when the selector is absent. One module-local helper serves the client phases and uses the same
+subscription owner and signal engine. The public
 descriptor types, runtime exports and component ABI version stay unchanged.
 
 Arbitrary backing records can carry accessors whose result depends on sibling

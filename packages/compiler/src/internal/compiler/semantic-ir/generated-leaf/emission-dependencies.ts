@@ -26,13 +26,25 @@ import { importContextOf } from './emission-context.ts';
 import { moduleUsesErrorBoundary } from './emission-features.ts';
 import { COMPONENT_PROP_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 
-/**
- * The module-level mount's host record: the parent-provided host bindings plus
- * the defining-scope signals a child instance refreshes props reads through.
- * The root factory supplies `[host.propsChanged]`; a component-reference call
- * site supplies the parent bindings its prop expressions depend on.
- */
-const MOUNT_DEP_LOOP = `${INTERNAL_PREFIX}propDep`;
+export const PROP_WRITE_BINDING = `${INTERNAL_PREFIX}bindPropWrites`;
+
+/** Shared by client phases. The legacy branch keeps the original subscription order. */
+export const PROP_WRITE_BINDING_HELPER = [
+  `function ${PROP_WRITE_BINDING}(host, scope, fields, refresh, orderedSources) {`,
+  '  const channel = host.propDepsFor;',
+  '  if (channel !== undefined) {',
+  '    const sources = fields === null ? host.propDeps : channel.select(fields);',
+  '    channel.bind(scope, orderedSources === undefined ? sources : [...sources, ...orderedSources.flatMap((source) => source === null ? [] : [source[0]])], refresh);',
+  '    return;',
+  '  }',
+  '  for (const source of orderedSources ?? [null]) {',
+  '    if (source === null) {',
+  '      for (const propDep of host.propDeps) bindSignalWrites(scope, propDep, "props", refresh);',
+  '    } else bindSignalWrites(scope, source[0], source[1], refresh);',
+  '  }',
+  '}',
+  '',
+] as const;
 
 function bindingKey(id: BindingId): string {
   return `${id.scope.path}#${id.name}#${id.declarationOrder}`;
@@ -370,53 +382,42 @@ export function emitDependencySubscriptions(
   const guarded = moduleUsesErrorBoundary(state)
     ? `guardUpdate(${handler}, ${state.hostVar}.${ERROR_REPORT_PROPERTY})`
     : handler;
-  const direct = new Set<string>();
   const propKeys = new Set<string>();
+  const ordered = new Map<string, Dependency>();
   let readsProps = false;
   let readsWholeRecord = false;
   for (const dependency of dependencies) {
-    if (!dependency.fromProps) {
-      direct.add(dependency.name);
-      continue;
-    }
-    readsProps = true;
-    if (dependency.propKeys == null) readsWholeRecord = true;
-    else for (const key of dependency.propKeys) propKeys.add(key);
-  }
-  if (readsProps) {
-    const host = state.hostVar;
-    const sources = readsWholeRecord
-      ? `${host}.propDeps`
-      : `${host}.propDepsFor.select(${JSON.stringify([...propKeys])})`;
-    const allSources = direct.size === 0 ? sources : `[...${sources}, ${[...direct].join(', ')}]`;
-    push(
-      state,
-      `if (${host}.propDepsFor !== undefined) ${host}.propDepsFor.bind(${state.scopeVar}, ${allSources}, ${guarded}); else {`,
-      anchor,
-    );
-    state.indent += 1;
-  }
-  const subscribed = new Set<string>();
-  for (const dependency of dependencies) {
-    if (subscribed.has(dependency.name)) continue;
-    subscribed.add(dependency.name);
+    if (!ordered.has(dependency.name)) ordered.set(dependency.name, dependency);
     if (dependency.fromProps) {
-      push(
-        state,
-        `for (const ${MOUNT_DEP_LOOP} of ${state.hostVar}.propDeps) bindSignalWrites(${state.scopeVar}, ${MOUNT_DEP_LOOP}, ${JSON.stringify(dependency.name)}, ${guarded});`,
-        anchor,
-      );
-      continue;
+      readsProps = true;
+      if (dependency.propKeys == null) readsWholeRecord = true;
+      else for (const key of dependency.propKeys) propKeys.add(key);
     }
-    push(
-      state,
-      `bindSignalWrites(${state.scopeVar}, ${dependency.name}, ${JSON.stringify(dependency.name)}, ${guarded});`,
-      anchor,
-    );
   }
   if (readsProps) {
-    state.indent -= 1;
-    push(state, '}');
+    const fields = readsWholeRecord ? 'null' : JSON.stringify([...propKeys]);
+    // A null source marks the props subscription's slot in the legacy order.
+    const direct =
+      ordered.size === 1
+        ? ''
+        : `, [${[...ordered.values()]
+            .map(({ name, fromProps }) =>
+              fromProps ? 'null' : `[${name}, ${JSON.stringify(name)}]`,
+            )
+            .join(', ')}]`;
+    push(
+      state,
+      `${PROP_WRITE_BINDING}(${state.hostVar}, ${state.scopeVar}, ${fields}, ${guarded}${direct});`,
+      anchor,
+    );
+    return;
+  }
+  for (const { name } of ordered.values()) {
+    push(
+      state,
+      `bindSignalWrites(${state.scopeVar}, ${name}, ${JSON.stringify(name)}, ${guarded});`,
+      anchor,
+    );
   }
 }
 
