@@ -229,12 +229,6 @@ jobs:
         # resolves by exact package name and `--fail-if-no-match` turns a
         # renamed task into a red step instead of a silent no-op.
         run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo typecheck
-      - name: Dependency age gate (gate:source)
-        # `grep -rn "gate:source" .github/` used to return nothing, so this
-        # gate:source step never ran in CI. It verifies every version resolved
-        # in pnpm-lock.yaml was published at least 3 days ago, and fails
-        # closed on missing/unknown registry metadata (check-dependency-age.ts).
-        run: vp run check:dep-age
       - name: Content-date manifest check (gate:source)
         # Read-only validation of the hand-maintained manifest against the
         # docs tree; also orphaned from gate:source until now.

@@ -15,9 +15,8 @@ import { join } from 'node:path';
 /**
  * Does a pnpm-workspace.yaml text declare workspace members? Pure, textual:
  * `packages:` with a non-empty inline value, or with block list items
- * indented under the key (the scan stops at the next top-level key, so list
- * items belonging to later keys — minimumReleaseAgeExclude entries and the
- * like — never count). `packages: []`, a bare `packages:` with nothing under
+ * indented under the key. The scan stops at the next top-level key.
+ * `packages: []`, a bare `packages:` with nothing under
  * it, or no `packages:` key at all (the Vite+ scaffold form) declare none.
  */
 export function declaresWorkspaceMembers(yaml: string): boolean {
@@ -48,9 +47,7 @@ export function declaresWorkspaceMembers(yaml: string): boolean {
  * none. The read is itself the existence check (only ENOENT means "not
  * shipped"; any other IO error fails the step), and the write happens solely
  * on that ENOENT path — the app directory is this harness's fresh scaffold,
- * so no second writer can race the create-if-missing window. pnpm may later
- * rewrite the marker file itself (recording approved minimumReleaseAgeExclude
- * entries); that is pnpm's own bookkeeping, not a clobber.
+ * so no second writer can race the create-if-missing window.
  */
 export async function ensureOwnWorkspaceRoot(appDir: string): Promise<void> {
   const workspacePath = join(appDir, 'pnpm-workspace.yaml');

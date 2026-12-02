@@ -177,7 +177,6 @@ export const CI_STEP_EVIDENCE: ReadonlyMap<string, CiStepEvidence> = new Map([
     '@openelement/tools-repo#typecheck',
     { layer: 'base', where: 'lint job, "Tools typecheck (gate:source)"' },
   ],
-  ['check:dep-age', { layer: 'base', where: 'lint job, "Dependency age gate (gate:source)"' }],
   ['@openelement/element#test', { layer: 'base', where: 'test job, "Element tests"' }],
   ['@openelement/router#test', { layer: 'base', where: 'test job, "Router tests"' }],
   [

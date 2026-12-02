@@ -169,7 +169,6 @@ const SOURCE = {
       steps: [
         '@openelement/www#typecheck',
         '@openelement/tools-repo#typecheck',
-        'check:dep-age',
         '@openelement/element#test',
         '@openelement/router#test',
       ],

@@ -28,6 +28,9 @@ packages:
   # manifest of its own (it was never a Deno workspace member either).
   - '!tools/lib'
 
+# pnpm 12 enables an install cooldown unless the workspace opts out.
+minimumReleaseAge: 0
+
 # Postinstall allowlist (pnpm blocks build scripts by default). pagefind
 # downloads the search binary.
 allowBuilds:

@@ -31,7 +31,7 @@ function workspace(
 
 test('gate steps use the internal pkg#task notation, resolved by exact package name', () => {
   const layers = new Map([
-    ['gate:source', ['check:dep-age', '@openelement/www#check:content']],
+    ['gate:source', ['lint', '@openelement/www#check:content']],
     ['gate:release', ['@openelement/ui#ui-cem:check']],
   ]);
   // The package NAME selects, exactly as gate.ts parses it.
@@ -41,7 +41,7 @@ test('gate steps use the internal pkg#task notation, resolved by exact package n
   expect(gateMember(layers, 'www', 'check:content')).toBeUndefined();
   expect(gateMember(layers, '@openelement/www', 'check:absent')).toBeUndefined();
   // A bare step is a root script, not a package task.
-  expect(gateMember(layers, '@openelement/tools-repo', 'check:dep-age')).toBeUndefined();
+  expect(gateMember(layers, '@openelement/tools-repo', 'lint')).toBeUndefined();
 });
 
 test('generator/emitter classification is green only when both rules hold', () => {
@@ -137,7 +137,7 @@ test('a descriptor-form gate resolves to the coordinator step list, not the flag
 
 test('gate ordering also scans the root release:check aggregator', () => {
   const repoTasks = {
-    'gate:source': 'node tools/repo/gate.ts check:dep-age',
+    'gate:source': 'node tools/repo/gate.ts lint',
     'gate:release': 'node tools/repo/gate.ts @openelement/ui#ui-manifest:check',
   };
   const rootTasks = {

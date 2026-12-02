@@ -28,9 +28,9 @@ const HISTORICAL_DIGESTS: Readonly<Record<string, string>> = {
   // when that package merged into `@openelement/fixture-router-static-only`.
   // The merged static-only gate runs both builds (root zero-island + `/sub/`
   // base-path) and the three-engine base-path browser proof; it stays in the
-  // release `fixtures` phase, so its coverage has one owner. 20 steps, down
-  // from 21.
-  source: '9e9c574bb2f7690183522586f0342abd6a4eee7d4371c9e2eaf02fbfa641fca9',
+  // release `fixtures` phase, so its coverage has one owner. Re-pinned at
+  // 19 steps after retiring the dependency publish-date check.
+  source: '784c6704deb9aa0e92e6abd0ac57a3cab58988a04ebf249ae9e46d480c55631c',
   packed: '2e89afc470edcec9d94d9917b0a623a0ed7aadc1cb327e42e69b4bd07d362d58',
 };
 

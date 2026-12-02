@@ -43,7 +43,7 @@ them findable and keeps the gaps visible.
 | 认证 / 授权 / 会话（A01/A07） | application | — | — | — | 框架不提供；不由矩阵声称 |
 | 限流 / WAF / DDoS（A04/A10） | infrastructure | — | — | — | 框架不提供 |
 | 密钥 / 配置管理（A02） | infrastructure | — | — | — | 框架不提供 |
-| 依赖与供应链（A06/A08） | framework + CI | build | `pnpm-lock.yaml`、`check-dependency-age`、provenance/OIDC 发布 | `tools/repo/check-dependency-age.ts` 测试、release workflow | 无 |
+| 依赖与供应链（A06/A08） | framework + CI | build | `pnpm-lock.yaml` 冻结安装、provenance/OIDC 发布 | `tools/release/publish-npm.test.ts`、release workflow | 依赖可在发布后立即纳入工作区 |
 
 ## 2. 最小门禁（O11 待批；若批，则这样断言）
 

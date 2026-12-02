@@ -91,9 +91,9 @@ cross-system boundaries need a consumer test and an entry in the
 
 Open the failed job in [AutoFlow CI](./.github/workflows/autoflow-ci.yml).
 Base CI checks pull requests and pushes to `main`. The local
-`tools/repo#gate:source` (20 steps: 19 `@`-qualified tasks plus `check:dep-age`)
-runs through `vp run verify:core`. Sixteen of those steps also
-run in CI through the fast jobs. The request-time and static-only fixture gates
+`tools/repo#gate:source` (19 steps) runs through `vp run verify:core`.
+Fifteen of those steps also run in CI through the fast jobs. The request-time
+and static-only fixture gates
 run in Full qualification (the static-only gate builds both the root zero-island
 app and the merged `/sub/` base-path app). Run `shims:check` and `adr-index:check` locally.
 

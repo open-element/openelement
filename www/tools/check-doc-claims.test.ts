@@ -41,16 +41,11 @@ function authorities(overrides: Partial<Authorities> = {}): Authorities {
     gateSteps: new Map([
       [
         '@openelement/tools-repo#gate:source',
-        [
-          '@openelement/tools-repo#typecheck',
-          'check:dep-age',
-          '@openelement/tools-repo#seams:check',
-        ],
+        ['@openelement/tools-repo#typecheck', '@openelement/tools-repo#seams:check'],
       ],
     ]),
     ciSteps: new Map([
       ['@openelement/tools-repo#typecheck', { layer: 'base', where: 'test fixture' }],
-      ['check:dep-age', { layer: 'base', where: 'test fixture' }],
     ]),
     ciJobs: new Map([
       ['lint', 1],
@@ -70,9 +65,7 @@ function pick(findings: ReturnType<typeof run>, ...rules: string[]) {
   return findings.filter((finding) => rules.includes(finding.rule));
 }
 
-/** The same CONTRIBUTING header with both numbers wrong, for the seeded-drift test. */
-const WRONG_CONTRIBUTING =
-  '`tools/repo#gate:source` (13\nsteps: twelve `@`-qualified tasks plus `check:dep-age`';
+const WRONG_CONTRIBUTING = '`tools/repo#gate:source` (13\nsteps)';
 
 function run(files: Record<string, string>, overrides: Partial<Authorities> = {}) {
   return checkDocClaims({
@@ -84,8 +77,7 @@ function run(files: Record<string, string>, overrides: Partial<Authorities> = {}
   });
 }
 
-const CONTRIBUTING_HEADER =
-  '`tools/repo#gate:source` (three\nsteps: two `@`-qualified tasks plus `check:dep-age`';
+const CONTRIBUTING_HEADER = '`tools/repo#gate:source` (two\nsteps)';
 
 describe('version literals', () => {
   test('an unpublished version is a finding, a published one is not', () => {
@@ -259,13 +251,12 @@ describe('commands', () => {
 describe('gate counts and CI claims', () => {
   test('a wrong step count is a finding', () => {
     const findings = run({ 'CONTRIBUTING.md': WRONG_CONTRIBUTING });
-    // Two numbers in the claim: the total and the `@`-task split.
-    expect(findings.filter((finding) => finding.rule === 'gate-count')).toHaveLength(2);
+    expect(findings.filter((finding) => finding.rule === 'gate-count')).toHaveLength(1);
   });
 
   test('the authoritative counts pass', () => {
     const findings = run({
-      'CONTRIBUTING.md': `${CONTRIBUTING_HEADER}\nTwo of those steps also\nrun in CI through the fast jobs`,
+      'CONTRIBUTING.md': `${CONTRIBUTING_HEADER}\nOne of those steps also\nrun in CI through the fast jobs`,
     });
     expect(findings.filter((finding) => finding.rule.startsWith('gate-count'))).toEqual([]);
   });

@@ -57,7 +57,6 @@ export function checkGateCounts(files: Map<string, string>, corpus: Corpus): Fin
   const findings: Finding[] = [];
   const sourceGate = '@openelement/tools-repo#gate:source';
   const steps = corpus.authorities.gateSteps.get(sourceGate) ?? [];
-  const atTasks = steps.filter((step) => step.startsWith('@')).length;
   const baseLayer = steps.filter((step) => corpus.authorities.ciSteps.get(step)?.layer === 'base');
 
   interface Site {
@@ -71,9 +70,8 @@ export function checkGateCounts(files: Map<string, string>, corpus: Corpus): Fin
   const sites: Site[] = [
     {
       file: 'CONTRIBUTING.md',
-      pattern:
-        /`tools\/repo#gate:source` \((\w+)\s+steps: (\w+)\s+`@`-qualified tasks plus `check:dep-age`/,
-      expected: [steps.length, atTasks],
+      pattern: /`tools\/repo#gate:source` \((\w+)\s+steps\)/,
+      expected: [steps.length],
       rule: 'gate-count',
       what: 'gate:source step count',
     },
