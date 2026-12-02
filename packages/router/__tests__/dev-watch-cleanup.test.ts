@@ -130,7 +130,7 @@ async function configuredPlugin(dir: string, normal: boolean) {
 test('dev startup scans walk the optimized dependency’s client source from a custom Vite cache', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'oe-watch-optimize-'));
   const routesDir = join(dir, 'routes');
-  const layout = join(dir, 'layout.tsx');
+  const routeFile = join(routesDir, 'index.tsx');
   const browserEntry = join(dir, 'browser.js');
   const missing = join(dir, 'missing.js');
   const optimized = join(dir, 'custom-vite-cache/deps/conditional.js');
@@ -138,7 +138,7 @@ test('dev startup scans walk the optimized dependency’s client source from a c
   const core = (
     createOpenPlugin({
       routesDir,
-      layout: { tagName: 'app-layout', import: layout },
+      layout: false,
     }) as Hooked[]
   ).find((plugin) => (plugin as { name?: string }).name === 'open:core')!;
   const fake = createFakeServer(dir, new FakeWatcher(), [], [], false);
@@ -169,8 +169,10 @@ test('dev startup scans walk the optimized dependency’s client source from a c
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   try {
     await mkdir(routesDir);
-    await writeFile(join(routesDir, 'index.tsx'), INDEX_ROUTE);
-    await writeFile(layout, "import 'conditional';\nimport 'virtual:probe';\nimport 'external';\n");
+    await writeFile(
+      routeFile,
+      `${INDEX_ROUTE}\nimport 'conditional';\nimport 'virtual:probe';\nimport 'external';\n`,
+    );
     await writeFile(browserEntry, "import './missing.js';\n");
     await core.configureServer!(server);
     expect(resolveId).toHaveBeenCalledWith('./missing.js', browserEntry);
@@ -179,7 +181,7 @@ test('dev startup scans walk the optimized dependency’s client source from a c
     await core.buildStart!();
 
     expect(resolveId).toHaveBeenCalledWith('./missing.js', browserEntry);
-    expect(resolveId).toHaveBeenCalledWith('external', layout);
+    expect(resolveId).toHaveBeenCalledWith('external', routeFile);
     expect(isOptimizedDepFile).not.toHaveBeenCalledWith(externalFile);
     expect(ssrResolveId).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(

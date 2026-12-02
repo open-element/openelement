@@ -71,6 +71,8 @@ const realKey = (file: string): string => {
 };
 
 export interface DevStyleSession {
+  /** Release the previous Vite configuration before resolving the new one. */
+  reset(): void;
   /** The project root; both channels learn it in `configResolved`. */
   setRoot(root: string): void;
   /** The current integration, built on first demand. */
@@ -89,6 +91,7 @@ export function createDevStyleSession(state: OpenPluginState): DevStyleSession {
   let integration: StyleBuildIntegration | undefined;
   let building: Promise<StyleBuildIntegration | undefined> | undefined;
   let listening = false;
+  let configGeneration = 0;
   /** Every configuration input this session has ever seen. */
   const configurationInputs = new Set<string>();
   const listeners = new Set<() => void>();
@@ -101,7 +104,7 @@ export function createDevStyleSession(state: OpenPluginState): DevStyleSession {
     server?.watcher.add(file);
   };
 
-  const build = async (): Promise<StyleBuildIntegration | undefined> => {
+  const build = async (generation: number): Promise<StyleBuildIntegration | undefined> => {
     const projectRoot = root;
     if (projectRoot === undefined) return undefined;
     const plan = stylePlanForApp(
@@ -119,20 +122,23 @@ export function createDevStyleSession(state: OpenPluginState): DevStyleSession {
       documentCandidates: () => state.classCandidates.allLight(),
       sources: () => new Map(),
     });
-    for (const file of resolved.provider.watchFiles) watch(file);
+    if (generation === configGeneration) {
+      for (const file of resolved.provider.watchFiles) watch(file);
+    }
     return resolved;
   };
 
   const resolve = async (): Promise<StyleBuildIntegration | undefined> => {
-    building ??= build().then(
+    const generation = configGeneration;
+    building ??= build(generation).then(
       (resolved) => {
-        integration = resolved;
+        if (generation === configGeneration) integration = resolved;
         return resolved;
       },
       (error: unknown) => {
         // A failed build is not cached: the next demand retries, so a broken
         // configuration is fixable without restarting the dev server.
-        building = undefined;
+        if (generation === configGeneration) building = undefined;
         throw error;
       },
     );
@@ -141,13 +147,26 @@ export function createDevStyleSession(state: OpenPluginState): DevStyleSession {
 
   /** Rebuild the engine's generator from the configuration as it is now. */
   const rebuild = async (reason: string): Promise<void> => {
+    const generation = configGeneration;
     log.info(`style configuration changed (${reason}) — rebuilding the engine’s generator`);
     building = undefined;
     await resolve();
-    for (const listener of listeners) listener();
+    if (generation === configGeneration) {
+      for (const listener of listeners) listener();
+    }
   };
 
   return {
+    reset() {
+      configGeneration += 1;
+      server = undefined;
+      integration = undefined;
+      building = undefined;
+      listening = false;
+      configurationInputs.clear();
+      listeners.clear();
+    },
+
     setRoot(value: string) {
       root = value;
     },
@@ -166,8 +185,9 @@ export function createDevStyleSession(state: OpenPluginState): DevStyleSession {
       server = value;
       if (listening) return;
       listening = true;
+      const generation = configGeneration;
       const react = (file: string): void => {
-        if (!configurationInputs.has(realKey(file))) return;
+        if (generation !== configGeneration || !configurationInputs.has(realKey(file))) return;
         void rebuild(file).catch((error: unknown) => {
           // The handled rejection is the operator's only signal (#1616): the
           // report names the failure's code per the envelope, and the safe

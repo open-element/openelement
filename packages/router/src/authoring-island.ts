@@ -237,6 +237,7 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
     throw authoringError(
       IslandErrorCode.DESCRIPTOR_SHAPE,
       `${ERROR_PREFIX} defineIslandConfig() dsd must be a boolean. ` +
+        'Write dsd: true or dsd: false, or omit dsd. ' +
         'The build carries dsd as compatibility metadata. ' +
         'Use root to choose the DOM boundary and hydrate to choose client delivery.',
     );

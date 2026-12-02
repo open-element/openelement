@@ -84,6 +84,8 @@ export interface DerivationNote {
 
 /** What the derivation produced, before the explicit list is merged in. */
 export interface DerivedAdmission {
+  /** The static source closure used to derive this admission set. */
+  readonly files: readonly string[];
   /** Valid manifests of the derived packages, sorted by package name. */
   readonly manifests: OpenElementPackageManifest[];
   /** Package-owned element modules whose owner has no valid manifest. */
@@ -322,6 +324,7 @@ export async function deriveAdmittedPackages(
   }
 
   return {
+    files: walk.files,
     manifests,
     manifestLess,
     dynamicUnproven: dynamicUnproven.sort(

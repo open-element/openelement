@@ -30,7 +30,7 @@ import {
   syncEntryDescriptor,
 } from './plugin-scan-phase1.ts';
 import { deriveDevRouteDocumentStyleLinks } from './plugin-rescans.ts';
-import { scanPackageIslandsInto } from './plugin-scan-packages.ts';
+import { collectPackageAdmission, publishPackageAdmission } from './plugin-scan-packages.ts';
 import { scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';
 import { scanCemClassificationsInto, scanForeignTagsInto } from './plugin-scan-surface.ts';
 
@@ -38,7 +38,6 @@ export { generateEntry } from './plugin-entry.ts';
 export type { DetectCemPackages, ForeignTagScanner } from './plugin-scan-surface.ts';
 export { scanCemClassificationsInto, scanForeignTagsInto } from './plugin-scan-surface.ts';
 export { refreshRecipeModuleGraph, scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';
-export { scanPackageIslandsInto } from './plugin-scan-packages.ts';
 export { rescanIslands, rescanRoutes } from './plugin-rescans.ts';
 export { registerPageLocalStyleDeclarations } from './plugin-scan-phase1.ts';
 
@@ -83,7 +82,7 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // Auto admission derives the package set from the scanned graph, so
         // the admission scan runs on EVERY build now — the value may be an
         // explicit list, 'auto'/'manual', or omitted (auto default).
-        await scanPackageIslandsInto(state, routes);
+        publishPackageAdmission(state, await collectPackageAdmission(state, routes));
 
         // Cache routes for lazy load() regeneration.
         state.ctx.phase1.cachedRoutes = routes;

@@ -185,6 +185,10 @@ export interface OpenPluginState {
   resolveModule?: ModuleWalkResolver;
   /** Dev client resolver with optimized IDs mapped to the source IDs Vite selected. */
   devScanResolver?: ModuleWalkResolver;
+  /** Current package-admission source closure for dev edits to local dependencies. */
+  packageAdmissionFiles?: readonly string[];
+  /** Package names added to the options' SSR externalization override by discovery. */
+  derivedNoExternal?: readonly string[];
   /**
    * The authoritative cross-module recipe graph for THIS plugin instance
    * (ADR-0185 D-1/D-2/D-5, PR2 B4). Filled by the buildStart scan and refreshed
@@ -237,7 +241,7 @@ function applyResolvedOptions(state: OpenPluginState, merged: FrameworkOptions):
  * whose href passes the protocol blocklist.
  */
 export function setFrameworkStylesheets(state: OpenPluginState, hrefs: readonly string[]): void {
-  if (hrefs.length === 0) return;
+  if (hrefs.length === 0 && state.frameworkStylesheets.length === 0) return;
   const previous = new Set(state.frameworkStylesheets);
   const existing = state.resolvedOptions.inject?.stylesheets ?? [];
   const kept = existing.filter(
@@ -408,6 +412,18 @@ export function createConfigHooks(
 ): Pick<Plugin, 'config' | 'configResolved'> {
   return {
     async config(userConfig, env) {
+      // Inline Vite plugin instances can survive a server restart. The new
+      // config supplies its own framework stylesheet links and admission set.
+      setFrameworkStylesheets(state, []);
+      if (state.derivedNoExternal !== undefined) {
+        const previous = new Set(state.derivedNoExternal);
+        const ssr = state.resolvedOptions.ssr;
+        state.resolvedOptions.ssr = {
+          ...ssr,
+          noExternal: ssr?.noExternal?.filter((id) => typeof id !== 'string' || !previous.has(id)),
+        };
+        state.derivedNoExternal = undefined;
+      }
       if (userConfig.resolve?.alias) {
         state.ctx.phase1.userResolveAlias = mergeAliasOptions(
           userConfig.resolve.alias as Record<string, string> | Alias[],

@@ -201,6 +201,10 @@ export function devStylePlugin(state: OpenPluginState, session: DevStyleSession)
     enforce: 'pre',
 
     configResolved(config) {
+      peer = undefined;
+      entryOptions = undefined;
+      generated = undefined;
+      session.reset();
       // The entry's identity is known now; whether the pipeline EXISTS is
       // decided in `configureServer` below, where a declared package
       // requirement is visible — the manifest scan runs in
