@@ -128,6 +128,7 @@ export function reconcileEachEntries(
   }
   const ordered = next.map((entry) => oldPosition.get(entry) ?? -1);
   const stable = longestIncreasingStablePositions(ordered);
+  const moveBefore = (parent as Partial<ParentNode>).moveBefore;
   let reference = tail;
   for (let index = next.length - 1; index >= 0; index -= 1) {
     const entry = next[index]!;
@@ -141,8 +142,12 @@ export function reconcileEachEntries(
     }
     for (let nodeIndex = entry.nodes.length - 1; nodeIndex >= 0; nodeIndex -= 1) {
       const node = entry.nodes[nodeIndex]!;
-      if (node.parentNode !== parent || node.nextSibling !== reference) {
-        parent.insertBefore(node, reference);
+      const attached = node.parentNode === parent;
+      if (!attached || node.nextSibling !== reference) {
+        // An existing child shares the parent's tree. Fresh or displaced
+        // nodes need insertion, which can cross trees.
+        if (attached && typeof moveBefore === 'function') moveBefore.call(parent, node, reference);
+        else parent.insertBefore(node, reference);
       }
       reference = node;
     }

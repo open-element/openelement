@@ -108,7 +108,11 @@ Claimed lists use the same minimal placement as mounted lists when their
 prior entry runs are intact. An outside edit that detaches or reorders a node
 triggers backward placement against the live DOM. In the Chromium distant-swap
 test, an intact 1,000-entry list moves only two entries (their markers and
-rows) and the stationary row keeps its focus and selection.
+rows) and the stationary row keeps its focus and selection. When the parent
+supports `moveBefore()`, placement uses it for nodes already attached to that
+parent. A moved row keeps its focused control and selection, and custom
+elements with `connectedMoveCallback()` receive the platform move callback.
+Fresh or displaced nodes and parents without `moveBefore()` use insertion.
 
 A duplicate claimed insert is re-claimable: the inserted entry carries its own
 `oe:k:` marker, so `dispose(false)` + a fresh claim adopts every occurrence.
@@ -292,7 +296,9 @@ The Alpha18 Chromium follow-up in
 `packages/compiler/__tests__/semantic-ir/generated-leaf.keyed-work.browser.test.ts`
 exercises the retained mount-only arm. It covers in-place binding repair,
 a literal input default through refresh and arm switches, and rebuild after
-removal of a direct branch node.
+removal of a direct branch node. It also covers an outside replacement of a
+nested descendant, a static attribute edit, and a focused row moved through
+the native and fallback placement paths.
 
 ## 9. Review closure
 

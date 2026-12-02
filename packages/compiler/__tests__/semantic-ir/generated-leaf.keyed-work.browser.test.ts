@@ -338,7 +338,7 @@ test.each(['mount', 'claim', 'mount with entry condition'] as const)(
 test('a retained row arm keeps child state, repairs live bindings and releases on switch or error', async () => {
   const generated = fixture(
     SOURCE(
-      '{item.enabled ? <article data-id={item.id}><oe-keyed-state /><input value="seed" /><h2>{item.label}</h2></article> : <i>off<input value={item.label} /></i>}',
+      '{item.enabled ? <article data-id={item.id} title="authored"><oe-keyed-state /><input value="seed" /><h2>{item.label}</h2></article> : <i>off<input value={item.label} /></i>}',
     ),
   );
   await prepare(generated);
@@ -411,6 +411,23 @@ test('a retained row arm keeps child state, repairs live bindings and releases o
         control.defaultValue === 'seed';
       const retainedLifecycle = { ...lifecycle };
 
+      // Retained mounted bindings address their original nodes. Replacing a
+      // descendant or editing a literal attribute does not rebuild the arm.
+      const boundHeading = firstBranch.querySelector('h2')!;
+      const outsideHeading = document.createElement('h2');
+      outsideHeading.textContent = 'outside descendant';
+      boundHeading.replaceWith(outsideHeading);
+      firstBranch.title = 'outside static attribute';
+      row.label = 'New binding value';
+      items.value = [row];
+      const leavesNestedStructureAndStaticAttributes =
+        entry.querySelector('article') === firstBranch &&
+        firstBranch.querySelector('h2') === outsideHeading &&
+        outsideHeading.textContent === 'outside descendant' &&
+        boundHeading.textContent === 'New binding value' &&
+        firstBranch.title === 'outside static attribute';
+      row.label = 'Updated';
+
       const failure = new Error('row label failure');
       let catchesOriginal = false;
       try {
@@ -444,7 +461,8 @@ test('a retained row arm keeps child state, repairs live bindings and releases o
         repairedChild instanceof Child &&
         repairedChild !== recoveredChild &&
         repairedChild.isConnected &&
-        entry.textContent === 'Updated';
+        entry.textContent === 'Updated' &&
+        entry.querySelector('article')!.title === 'authored';
 
       const beforeSwitch = entry.querySelector('input')!;
       beforeSwitch.value = 'second draft';
@@ -471,6 +489,7 @@ test('a retained row arm keeps child state, repairs live bindings and releases o
         repaired,
         retainsDirtyValue,
         retainedLifecycle,
+        leavesNestedStructureAndStaticAttributes,
         catchesOriginal,
         clearedOnError,
         recovered,
@@ -488,6 +507,7 @@ test('a retained row arm keeps child state, repairs live bindings and releases o
       repaired: true,
       retainsDirtyValue: true,
       retainedLifecycle: { constructed: 1, connected: 1, disconnected: 0 },
+      leavesNestedStructureAndStaticAttributes: true,
       catchesOriginal: true,
       clearedOnError: true,
       recovered: true,
@@ -501,3 +521,88 @@ test('a retained row arm keeps child state, repairs live bindings and releases o
     await page.close();
   }
 });
+
+test.each(['native', 'fallback'] as const)(
+  'moving a focused keyed row with %s placement',
+  async (placement) => {
+    await prepare(fixture(SOURCE('<oe-keyed-move /><input />{item.label}')));
+    try {
+      const result = await page.evaluate((placement) => {
+        const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+          __oeRuntime: RuntimePage;
+          __oeModule: PageModule;
+        };
+        const lifecycle = { connected: 0, moved: 0, disconnected: 0 };
+        customElements.define(
+          'oe-keyed-move',
+          class extends HTMLElement {
+            connectedCallback() {
+              lifecycle.connected++;
+            }
+            connectedMoveCallback() {
+              lifecycle.moved++;
+            }
+            disconnectedCallback() {
+              lifecycle.disconnected++;
+            }
+          },
+        );
+        const host = document.createElement('main');
+        document.body.append(host);
+        const first = { key: 1, id: 'first', label: 'First' };
+        const second = { key: 2, id: 'second', label: 'Second' };
+        const items = runtime.signal([first, second]);
+        const scope = new runtime.LifetimeScope();
+        const recipe = factories.createKeyedWorkRecipe!(scope, {
+          props: {},
+          bindings: { items, open: runtime.signal(true) },
+        });
+        const projection = runtime.insertRecipe(scope, recipe, host);
+
+        const list = host.querySelector('ul')!;
+        const supportsMove = typeof list.moveBefore === 'function';
+        if (placement === 'fallback')
+          Object.defineProperty(list, 'moveBefore', { value: undefined });
+        const [firstRow, secondRow] = list.querySelectorAll('li');
+        const input = firstRow!.querySelector('input')!;
+        input.value = 'draft';
+        input.focus();
+        input.setSelectionRange(1, 3);
+        const startedFocused = document.activeElement === input;
+
+        // The stable chain keeps the second row. The focused first row moves.
+        items.value = [second, first];
+        const result = {
+          supportsMove,
+          startedFocused,
+          orderAndIdentity:
+            list.firstElementChild === secondRow && list.lastElementChild === firstRow,
+          sameInput: firstRow!.querySelector('input') === input,
+          focused: document.activeElement === input,
+          value: input.value,
+          selection: [input.selectionStart, input.selectionEnd],
+          lifecycle: { ...lifecycle },
+        };
+        projection.dispose(true);
+        scope.dispose();
+        host.remove();
+        return result;
+      }, placement);
+      const native = placement === 'native';
+      expect(result).toMatchObject({
+        supportsMove: true,
+        startedFocused: true,
+        orderAndIdentity: true,
+        sameInput: true,
+        focused: native,
+        value: 'draft',
+        lifecycle: native
+          ? { connected: 2, moved: 1, disconnected: 0 }
+          : { connected: 3, moved: 0, disconnected: 1 },
+      });
+      if (native) expect(result.selection).toEqual([1, 3]);
+    } finally {
+      await page.close();
+    }
+  },
+);

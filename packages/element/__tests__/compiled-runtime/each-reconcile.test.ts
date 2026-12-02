@@ -117,12 +117,17 @@ test('a new front entry places only itself', () => {
   expect(parent.childNodes.indexOf(marker)).toEqual(0);
 });
 
-test('a stable entry whose nodes were detached is still placed', () => {
+test('a stable entry whose nodes were detached is reinserted even with moveBefore', () => {
   const { doc, parent, tail, entries, firstNodes } = fixture(60);
   const stableMarker = firstNodes[30]!;
   const stableElement = entries[30]!.nodes[1] as FElement;
   parent.removeChild(stableMarker);
   parent.removeChild(stableElement);
+  Object.defineProperty(parent, 'moveBefore', {
+    value() {
+      throw new Error('Detached nodes must be inserted');
+    },
+  });
   doc.resetCounts();
   reconcileEachEntries(entries.slice(), parent, tail, entries);
   // Exactly the detached entry returns; nothing else moved. Its marker sits
