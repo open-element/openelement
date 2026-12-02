@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import {
   assertConsumerDoesNotResolveIntoRepository,
   assertPackedTarballsFresh,
@@ -263,9 +263,11 @@ export async function assembleUiAppliance(tmp: string): Promise<UiAppliance> {
     );
   }
 
-  // The dependency-only utility probe (S-C2/S-13): compiled + packed here,
-  // installed into the appliance as a tarball.
-  const widgetTarball = await packUtilityWidget(tmp);
+  // Exercise literal spaces and tildes in the archive path on every runner.
+  const widgetPacks = 'widget packs~1';
+  const widgetPackDir = join(tmp, widgetPacks);
+  await mkdir(widgetPackDir);
+  const widgetTarball = await packUtilityWidget(widgetPackDir);
 
   // --- Appliance 1: the ui dependency + the framework declaration ---
   const starter = join(tmp, 'starter');
@@ -290,8 +292,9 @@ export async function assembleUiAppliance(tmp: string): Promise<UiAppliance> {
   // The browser probe (gap B) resolves @playwright/test from inside the
   // starter, exactly as the starter leg supplies its own probe pin.
   manifest.devDependencies['@playwright/test'] = PW_PROBE_PIN;
-  // The dependency-only utility probe: installed from ITS OWN fresh tarball.
-  manifest.dependencies['@acme/utility-widget'] = pathToFileURL(widgetTarball).href;
+  // A relative file: spec gives pnpm a literal path to the scratch archive.
+  manifest.dependencies['@acme/utility-widget'] =
+    `file:../${widgetPacks}/${basename(widgetTarball)}`;
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
   // OWNER DECISION (alpha15 option B): the shipped scaffold is
