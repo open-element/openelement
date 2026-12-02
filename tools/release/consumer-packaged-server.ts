@@ -9,11 +9,11 @@
  * port-closed assertions it serves.
  */
 
-import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatError } from '@openelement/element';
 import { SERVER_READY_TIMEOUT_MS, reservePort } from './consumer-packaged-process.ts';
+import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
 
 /**
  * One consumer lifecycle server: reserve a port, boot the packed app's
@@ -44,183 +44,73 @@ export interface ConsumerServerExercise {
 }
 
 export async function exerciseServer(spec: ConsumerServerExercise): Promise<number> {
-  const { label, cwd, env = {}, probes } = spec;
-  const port = await reservePort();
-  const { command, args } = spec.launch(port);
-  const server = spawn(command, args, {
+  const { label, cwd, probes } = spec;
+  const port = await runConsumerServer(
+    label,
+    spec.launch,
     cwd,
-    env: {
-      ...process.env,
-      ...env,
-      OPEN_ELEMENT_PORT: String(port),
-      OPEN_ELEMENT_HOST: '127.0.0.1',
+    spec.env,
+    probes[0]![0],
+    async (baseUrl) => {
+      for (const [path, marker] of probes) {
+        const response = await fetch(`${baseUrl}${path}`, {
+          signal: AbortSignal.timeout(SERVER_READY_TIMEOUT_MS),
+        });
+        const body = await response.text();
+        if (response.status !== 200 || !body.includes(marker)) {
+          throw new Error(
+            `${label} probe ${path} failed: status=${response.status}, missing marker ${marker}`,
+          );
+        }
+      }
+      if (spec.afterReady) await spec.afterReady(baseUrl);
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    // Own process group: the stop below must signal pnpm's node/sh
-    // grandchildren (vite, cli/start) too, not just pnpm — orphaned
-    // grandchildren keep the inherited stdio pipes open and the piped-output
-    // pumps keep this process from ever exiting the success path (observed on
-    // macOS; the same teardown contract as withServer above).
-    detached: true,
-  });
-  let exited = false;
-  server.addListener('exit', () => {
-    exited = true;
-  });
-  const stdoutChunks: Uint8Array[] = [];
-  const stderrChunks: Uint8Array[] = [];
-  void (async () => {
-    for await (const chunk of server.stdout!) stdoutChunks.push(chunk);
-  })();
-  void (async () => {
-    for await (const chunk of server.stderr!) stderrChunks.push(chunk);
-  })();
-  const stdoutText = () =>
-    new TextDecoder().decode(Buffer.concat(stdoutChunks.map((c) => Buffer.from(c))));
-  const stderrText = () =>
-    new TextDecoder().decode(Buffer.concat(stderrChunks.map((c) => Buffer.from(c))));
-  try {
-    const baseUrl = `http://127.0.0.1:${port}`;
-    let ready = false;
-    const deadline = Date.now() + SERVER_READY_TIMEOUT_MS;
-    while (Date.now() < deadline && !exited) {
-      try {
-        const response = await fetch(`${baseUrl}${probes[0]![0]}`);
-        await response.text();
-        ready = true;
-        break;
-      } catch {
-        await new Promise((resolveWait) => setTimeout(resolveWait, 150));
-      }
-    }
-    if (!ready) {
-      throw new Error(
-        `${label} did not become ready within ${SERVER_READY_TIMEOUT_MS}ms:\n${stdoutText()}\n${stderrText()}`,
-      );
-    }
-    for (const [path, marker] of probes) {
-      const response = await fetch(`${baseUrl}${path}`);
-      const body = await response.text();
-      if (response.status !== 200 || !body.includes(marker)) {
-        throw new Error(
-          `${label} probe ${path} failed: status=${response.status}, missing marker ${marker}`,
-        );
-      }
-    }
-    if (spec.afterReady) await spec.afterReady(baseUrl);
-    console.log(`${label} passed (port ${port}).`);
-  } catch (error) {
-    // Preserve the server-side cause of a failed probe (the dev leg's KR-10
-    // regression surfaces as SSR output, not as an exit code).
-    const failure = error instanceof Error ? error : new Error(String(error));
-    failure.message = `${failure.message}\n${stdoutText().slice(-8000)}\n${stderrText().slice(-8000)}`;
-    throw failure;
-  } finally {
-    if (!exited) {
-      try {
-        // Negative pid: signal the whole process group (see detached above).
-        process.kill(-server.pid!, 'SIGTERM');
-      } catch {
-        // process group already gone
-      }
-    }
-    await new Promise((resolveSettled) => {
-      if (exited) resolveSettled(null);
-      else server.addListener('exit', () => resolveSettled(null));
-    });
-  }
+  );
+  console.log(`${label} passed (port ${port}).`);
   return port;
 }
 
-/**
- * Boot one long-running server (a consumer package.json script through pnpm:
- * the vite dev server or cli/start), wait for it to answer HTTP, run the
- * probe callback against it, then stop it. A green exit alone is not
- * lifecycle evidence: the packed artifacts must actually serve the documented
- * routes over the wire.
- * `argsFor` receives the reserved port so servers configured by CLI flag (the
- * vite dev server) and by env (cli/start) share this lifecycle.
- * Resolves to the port so callers can assert the port is freed after stop.
- */
-export async function withServer(
+/** Run a packed `pnpm run` server script and return its port after teardown. */
+export function withServer(
   label: string,
   script: string,
   argsFor: (port: number) => string[],
   cwd: string,
   probe: (baseUrl: string) => Promise<void>,
 ): Promise<number> {
-  const port = await reservePort();
-  const server = spawn('pnpm', ['run', script, ...argsFor(port)], {
+  return runConsumerServer(
+    label,
+    (port) => ({ command: 'pnpm', args: ['run', script, ...argsFor(port)] }),
     cwd,
-    env: { ...process.env, OPEN_ELEMENT_PORT: String(port), OPEN_ELEMENT_HOST: '127.0.0.1' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    // Own process group: the stop below must signal pnpm's node/sh
-    // grandchildren (vite, cli/start) too, not just pnpm. Orphaned
-    // grandchildren keep the inherited stdio pipes open, and the piped-output
-    // pumps below keep this process alive — the success path never exits
-    // (same teardown contract as the packed-starter harness).
-    detached: true,
-  });
-  let exited = false;
-  server.addListener('exit', () => {
-    exited = true;
-  });
+    undefined,
+    '/',
+    probe,
+  );
+}
 
-  const stdoutChunks: Uint8Array[] = [];
-  const stderrChunks: Uint8Array[] = [];
-  void (async () => {
-    for await (const chunk of server.stdout!) stdoutChunks.push(chunk);
-  })();
-  void (async () => {
-    for await (const chunk of server.stderr!) stderrChunks.push(chunk);
-  })();
-  const stdoutText = () =>
-    new TextDecoder().decode(Buffer.concat(stdoutChunks.map((c) => Buffer.from(c))));
-  const stderrText = () =>
-    new TextDecoder().decode(Buffer.concat(stderrChunks.map((c) => Buffer.from(c))));
-  let failure: unknown;
+async function runConsumerServer(
+  label: string,
+  launch: ConsumerServerExercise['launch'],
+  cwd: string,
+  env: ConsumerServerExercise['env'],
+  readyPath: string,
+  probe: (baseUrl: string) => Promise<void>,
+): Promise<number> {
+  const port = await reservePort();
+  const { command, args } = launch(port);
+  await using server = await startConsumerProcess(command, args, {
+    cwd,
+    serverPort: port,
+    env: { ...env, OPEN_ELEMENT_PORT: String(port), OPEN_ELEMENT_HOST: '127.0.0.1' },
+  });
+  const baseUrl = `http://127.0.0.1:${port}`;
+  await waitForConsumerServer(server, baseUrl + readyPath, label, SERVER_READY_TIMEOUT_MS);
   try {
-    const baseUrl = `http://127.0.0.1:${port}`;
-    let ready = false;
-    const deadline = Date.now() + SERVER_READY_TIMEOUT_MS;
-    while (Date.now() < deadline && !exited) {
-      try {
-        const response = await fetch(`${baseUrl}/`);
-        await response.text();
-        ready = true;
-        break;
-      } catch {
-        await new Promise((resolveWait) => setTimeout(resolveWait, 150));
-      }
-    }
-    if (!ready) {
-      throw new Error(`${label} did not become ready within ${SERVER_READY_TIMEOUT_MS}ms`);
-    }
     await probe(baseUrl);
   } catch (error) {
-    failure = error;
-  } finally {
-    if (!exited) {
-      try {
-        // Negative pid: signal the whole process group (see detached above).
-        process.kill(-server.pid!, 'SIGTERM');
-      } catch {
-        // process group already gone
-      }
-    }
-    await new Promise((resolveSettled) => {
-      if (exited) resolveSettled(null);
-      else server.addListener('exit', () => resolveSettled(null));
+    throw new Error(`${label}: ${String(error)}\n${server.output().slice(-12_000)}`, {
+      cause: error,
     });
-  }
-  if (failure) {
-    // Preserve the server-side cause of a failed dev/build probe. Drain only
-    // after stopping the process; awaiting live pipes on a readiness timeout
-    // would itself hang qualification forever.
-    throw new Error(
-      `${label}: ${String(failure)}\n${stdoutText().slice(-12000)}\n${stderrText().slice(-12000)}`,
-      { cause: failure },
-    );
   }
   return port;
 }
@@ -287,24 +177,4 @@ export function editConsumerSource(tmp: string, path: string, from: string, to: 
   }
   writeFileSync(file, text.replace(from, to));
   return text;
-}
-
-/** After a dev server stops, its port must refuse connections (no leftover). */
-export async function assertPortClosed(
-  port: number,
-  label: string,
-  timeoutMs = 30_000,
-): Promise<void> {
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`${baseUrl}/`);
-      await response.text();
-      await delay(200);
-    } catch {
-      return;
-    }
-  }
-  throw new Error(`${label}: ${baseUrl} still answers after stop — server or port leaked`);
 }

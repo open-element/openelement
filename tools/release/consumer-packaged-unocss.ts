@@ -53,14 +53,14 @@
  * which is the "no framework grammar, one engine" claim in its installable form.
  */
 
-import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { assertPackedTarballsFresh, reservePort, runConsumer } from './consumer-packaged-shared.ts';
+import { assertPackedTarballsFresh, runConsumer } from './consumer-packaged-shared.ts';
 import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
 import { consumerPnpmOverridesYaml } from './consumer-packaged-shared.ts';
+import { withServer } from './consumer-packaged-server.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { readPackages } from '../lib/package-graph.ts';
 
@@ -88,7 +88,6 @@ import {
   BROWSER_TIMEOUT_MS,
   BUILD_TIMEOUT_MS,
   INSTALL_TIMEOUT_MS,
-  SERVER_READY_TIMEOUT_MS,
   repoRoot,
 } from './consumer-packaged-unocss-constants.ts';
 
@@ -362,76 +361,33 @@ async function main(): Promise<void> {
     const devDetail = await devConsumptionSession(app);
     console.log(`Phase D: ${devDetail}.`);
 
-    const port = await reservePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
-    const server = spawn('pnpm', ['start'], {
-      cwd: app,
-      env: { ...process.env, OPEN_ELEMENT_PORT: String(port), OPEN_ELEMENT_HOST: '127.0.0.1' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      // Own process group: the stop below must reach pnpm's node/sh
-      // grandchildren too, or they keep the stdio pipes open and this process
-      // never exits.
-      detached: true,
-    });
-    let exited = false;
-    server.addListener('exit', () => {
-      exited = true;
-    });
-    const chunks: Uint8Array[] = [];
-    void (async () => {
-      for await (const chunk of server.stdout!) chunks.push(chunk as Uint8Array);
-    })();
-    void (async () => {
-      for await (const chunk of server.stderr!) chunks.push(chunk as Uint8Array);
-    })();
-    const serverOutput = () =>
-      new TextDecoder().decode(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))));
-    try {
-      let ready = false;
-      const deadline = Date.now() + SERVER_READY_TIMEOUT_MS;
-      while (Date.now() < deadline && !exited) {
-        try {
-          const response = await fetch(`${baseUrl}/`);
-          await response.text();
-          ready = true;
-          break;
-        } catch {
-          await new Promise((resolveWait) => setTimeout(resolveWait, 150));
-        }
-      }
-      if (!ready) {
-        throw new Error(`the packed start server never answered:\n${serverOutput()}`);
-      }
-
-      const engineFailures: string[] = [];
-      for (const engine of ['chromium', 'firefox', 'webkit']) {
-        const probe = await runConsumer('node', ['pw-probe.mjs', baseUrl, engine], app, {
-          timeoutMs: BROWSER_TIMEOUT_MS,
-        });
-        if (!probe.success) {
-          engineFailures.push(`${engine}:\n${probe.output.slice(0, 4000)}`);
-        } else {
-          for (const line of probe.output.split('\n')) {
-            if (line.includes('PASS packed UnoCSS consumer')) console.log(line.trim());
+    await withServer(
+      'Packed UnoCSS start server',
+      'start',
+      () => [],
+      app,
+      async (baseUrl) => {
+        const engineFailures: string[] = [];
+        for (const engine of ['chromium', 'firefox', 'webkit']) {
+          const probe = await runConsumer('node', ['pw-probe.mjs', baseUrl, engine], app, {
+            timeoutMs: BROWSER_TIMEOUT_MS,
+          });
+          if (!probe.success) {
+            engineFailures.push(`${engine}:\n${probe.output.slice(0, 4000)}`);
+          } else {
+            for (const line of probe.output.split('\n')) {
+              if (line.includes('PASS packed UnoCSS consumer')) console.log(line.trim());
+            }
           }
         }
-      }
-      if (engineFailures.length > 0) {
-        throw new Error(
-          `the packed UnoCSS engine matrix failed on ${engineFailures.length}/3 engines:\n` +
-            engineFailures.join('\n'),
-        );
-      }
-    } finally {
-      if (!exited) {
-        try {
-          process.kill(-server.pid!, 'SIGTERM');
-        } catch {
-          server.kill('SIGTERM');
+        if (engineFailures.length > 0) {
+          throw new Error(
+            `the packed UnoCSS engine matrix failed on ${engineFailures.length}/3 engines:\n` +
+              engineFailures.join('\n'),
+          );
         }
-      }
-      await new Promise((resolveStop) => setTimeout(resolveStop, 500));
-    }
+      },
+    );
     console.log(
       'Packed UnoCSS consumer: install, typecheck, build, dev consumption, start and the ' +
         'three-engine matrix (with the shadow layout) passed.',

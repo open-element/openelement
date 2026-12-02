@@ -8,7 +8,7 @@
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { win32 } from 'node:path';
+import { resolve, win32 } from 'node:path';
 import { expect, test } from 'vitest';
 import {
   planWin32Spawn as planSpawn,
@@ -16,6 +16,7 @@ import {
   spawnCommandSync,
   type Win32SpawnEnv,
 } from './node-command.ts';
+import { vpExecutable } from './vp-dispatch.ts';
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
 const systemRoot = 'C:\\Windows';
@@ -54,7 +55,7 @@ test('planWin32Spawn is a no-op on POSIX platforms', () => {
   );
 });
 
-test('planWin32Spawn leaves extension-bearing and path-qualified commands untouched', () => {
+test('planWin32Spawn leaves explicit native paths untouched', () => {
   const everything = () => true;
   const env = { PATH: 'C:\\tools', PATHEXT: DEFAULT_PATHEXT };
   expect(planWin32Spawn('node.exe', ['--version'], 'win32', env, everything)).toEqual(null);
@@ -63,6 +64,23 @@ test('planWin32Spawn leaves extension-bearing and path-qualified commands untouc
   );
   expect(planWin32Spawn('C:\\tools\\tool', [], 'win32', env, everything)).toEqual(null);
   expect(planWin32Spawn('C:tool', [], 'win32', env, everything)).toEqual(null);
+});
+
+test('planWin32Spawn wraps an explicitly selected absolute batch shim', () => {
+  const shim = 'C:\\repo with spaces\\node_modules\\.bin\\vp.cmd';
+  const env = { PATH: 'C:\\other-tools', PATHEXT: DEFAULT_PATHEXT };
+  expect(planWin32Spawn(shim, ['run', 'site:build'], 'win32', env, files())).toEqual({
+    file: systemCmd,
+    args: [...batchFlags, `""${shim}" run site:build"`],
+    verbatim: true,
+  });
+});
+
+test.runIf(process.platform === 'win32')('executes the workspace vp.cmd shim', async () => {
+  const cwd = resolve(import.meta.dirname, '../..');
+  const result = await spawnCommand(vpExecutable(cwd), { cwd, args: ['--version'] });
+  expect(result.success, Buffer.from(result.stderr).toString()).toBe(true);
+  expect(Buffer.from(result.stdout).toString()).toMatch(/\d+\.\d+/);
 });
 
 test('planWin32Spawn spawns a resolved .exe directly with verbatim args (no shell)', () => {

@@ -9,10 +9,10 @@
  * source edit surfacing as 500, and the packed island upgrading.
  */
 
-import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { reservePort, runConsumer } from './consumer-packaged-shared.ts';
+import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
 import { BROWSER_TIMEOUT_MS, DEV_BOOT_TIMEOUT_MS } from './consumer-packaged-unocss-constants.ts';
 import {
   documentSheetUrl,
@@ -49,37 +49,20 @@ import {
 export async function devConsumptionSession(app: string): Promise<string> {
   const port = await reservePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const dev = spawn(
-    'pnpm',
-    ['run', 'dev', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-    {
-      cwd: app,
-      env: { ...process.env, OPEN_ELEMENT_PORT: String(port), OPEN_ELEMENT_HOST: '127.0.0.1' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      // Own process group: the stop below must reach pnpm's node/sh
-      // grandchildren (the vite server) too, or they keep the stdio pipes open
-      // and this process never exits (same teardown contract as `oe start`).
-      detached: true,
-    },
-  );
-  let exited = false;
-  dev.addListener('exit', () => {
-    exited = true;
-  });
-  const chunks: Uint8Array[] = [];
-  void (async () => {
-    for await (const chunk of dev.stdout!) chunks.push(chunk as Uint8Array);
-  })();
-  void (async () => {
-    for await (const chunk of dev.stderr!) chunks.push(chunk as Uint8Array);
-  })();
-  const devOutput = () =>
-    new TextDecoder().decode(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))));
-
   const configPath = join(app, 'uno.config.ts');
   const labPath = join(app, 'app', 'islands', 'packed-lab.tsx');
   const configOriginal = await readFile(configPath, 'utf8');
   const labOriginal = await readFile(labPath, 'utf8');
+  await using dev = await startConsumerProcess(
+    'pnpm',
+    ['run', 'dev', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    {
+      cwd: app,
+      serverPort: port,
+      env: { OPEN_ELEMENT_PORT: String(port), OPEN_ELEMENT_HOST: '127.0.0.1' },
+    },
+  );
+  await waitForConsumerServer(dev, baseUrl, 'Packed UnoCSS dev server', DEV_BOOT_TIMEOUT_MS);
   try {
     // 1. Live SSR: the whole tree renders, DSD templates included.
     const ssrMarkers = ['packed-lab', 'probe-card', 'probe-shadow-layout', 'probe-nested-page'];
@@ -244,19 +227,11 @@ export async function devConsumptionSession(app: string): Promise<string> {
     );
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`the dev consumption session failed: ${detail}\n${devOutput().slice(-4000)}`, {
+    throw new Error(`the dev consumption session failed: ${detail}\n${dev.output().slice(-4000)}`, {
       cause: error,
     });
   } finally {
     await writeFile(configPath, configOriginal, 'utf8');
     await writeFile(labPath, labOriginal, 'utf8');
-    if (!exited) {
-      try {
-        process.kill(-dev.pid!, 'SIGTERM');
-      } catch {
-        dev.kill('SIGTERM');
-      }
-    }
-    await new Promise((resolveStop) => setTimeout(resolveStop, 500));
   }
 }

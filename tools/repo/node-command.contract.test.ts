@@ -11,12 +11,16 @@
  * future reshuffle of the module cannot silently change the observable
  * contract.
  */
+import { spawnSync } from 'node:child_process';
 import { afterEach, expect, test } from 'vitest';
+import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { spawnCommand, spawnCommandSync } from './node-command.ts';
 import { classifyTestExit, describeNativeCrash } from './check-coverage.ts';
 
 const NODE = process.execPath;
+const isWindows = process.platform === 'win32';
+const selfTerminate = isWindows ? { code: 1, signal: null } : { code: 143, signal: 'SIGTERM' };
 const decoder = new TextDecoder();
 
 afterEach(() => {
@@ -32,6 +36,26 @@ test('clean exit resolves with success, code 0 and a null signal', async () => {
   expect(result.stderr.length).toEqual(0);
 });
 
+test('run-in forwards inherited stdout and stderr through its process boundary', async () => {
+  const cwd = resolve(import.meta.dirname, '../..');
+  const runIn = join(cwd, 'tools', 'repo', 'run-in.ts');
+  const result = await spawnCommand(NODE, {
+    cwd,
+    args: [
+      runIn,
+      '--root',
+      cwd,
+      '--',
+      NODE,
+      '-e',
+      "console.log('stdout'); console.error('stderr');",
+    ],
+  });
+  expect(result.success).toBe(true);
+  expect(decoder.decode(result.stdout).trim()).toBe('stdout');
+  expect(decoder.decode(result.stderr).trim()).toBe('stderr');
+});
+
 test('non-zero exit resolves with the child code and success false', async () => {
   const result = await spawnCommand(NODE, { args: ['-e', 'process.exit(7)'] });
   expect(result.success).toBe(false);
@@ -39,51 +63,50 @@ test('non-zero exit resolves with the child code and success false', async () =>
   expect(result.signal).toEqual(null);
 });
 
-test('signal termination reports the signal name and 128 + signal number', async () => {
+test('self-termination preserves Node exit status on each platform', async () => {
   const terminated = await spawnCommand(NODE, {
-    args: ['-e', "process.kill(process.pid, 'SIGTERM')"],
-  });
-  expect(terminated.success).toBe(false);
-  expect(terminated.signal).toEqual('SIGTERM');
-  expect(terminated.code).toEqual(143);
-
-  const killed = await spawnCommand(NODE, {
-    args: ['-e', "process.kill(process.pid, 'SIGKILL')"],
-  });
-  expect(killed.success).toBe(false);
-  expect(killed.signal).toEqual('SIGKILL');
-  expect(killed.code).toEqual(137);
-});
-
-test('the signal exit code feeds check-coverage native-crash classification (#1278)', async () => {
-  // The retry harness only retries codes >= 128 (the shell 128 + signal
-  // convention); a real assertion failure (code 1) must stay non-retryable.
-  const abort = await spawnCommand(NODE, { args: ['-e', 'process.abort()'] });
-  expect(abort.signal).toEqual('SIGABRT');
-  expect(abort.code).toEqual(134);
-  expect(classifyTestExit(abort.code)).toEqual('native-crash');
-  expect(describeNativeCrash(abort.code)).toContain('SIGABRT');
-  expect(classifyTestExit(1)).toEqual('test-failure');
-  expect(classifyTestExit(0)).toEqual('ok');
-});
-
-test('spawnCommand resolves (never rejects) for a signal-killed child', async () => {
-  // run-in.ts passes `code` straight to process.exit and gate.ts compares it
-  // to 0; a null code would silently turn a killed gate step into success.
-  const result = await spawnCommand(NODE, {
     args: ['-e', "process.kill(process.pid, 'SIGTERM')"],
     stdout: 'inherit',
     stderr: 'inherit',
   });
-  expect(typeof result.code).toEqual('number');
-  expect(result.code).toEqual(143);
-  expect(result.success).toBe(false);
+  // POSIX reports a signal; Windows emulates process.kill(pid) with
+  // TerminateProcess and the parent sees an ordinary nonzero exit.
+  expect(terminated).toMatchObject({ success: false, ...selfTerminate });
+
+  const killed = await spawnCommand(NODE, {
+    args: ['-e', "process.kill(process.pid, 'SIGKILL')"],
+  });
+  expect(killed).toMatchObject({
+    success: false,
+    ...(isWindows ? { code: 1, signal: null } : { code: 137, signal: 'SIGKILL' }),
+  });
+});
+
+test('the native abort exit status and coverage retry classification are preserved (#1278)', async () => {
+  const args = ['-e', 'process.abort()'];
+  const abort = await spawnCommand(NODE, { args });
+  expect(abort.success).toBe(false);
+  if (isWindows) {
+    const native = spawnSync(NODE, args);
+    expect(native.error).toBeUndefined();
+    expect(native.status).not.toBeNull();
+    expect(native.status).not.toBe(0);
+    expect(native.signal).toBeNull();
+    expect(abort).toMatchObject({ code: native.status, signal: null });
+  } else {
+    expect(abort).toMatchObject({ code: 134, signal: 'SIGABRT' });
+    expect(describeNativeCrash(abort.code)).toContain('SIGABRT');
+  }
+  // The classifier separately accepts the conventional POSIX exit code even
+  // when the Windows runner cannot generate a POSIX signal exit itself.
+  expect(classifyTestExit(134)).toEqual('native-crash');
+  expect(classifyTestExit(1)).toEqual('test-failure');
+  expect(classifyTestExit(0)).toEqual('ok');
 });
 
 test('abort kills the child with SIGTERM and still resolves', async () => {
-  // consumer-packaged-shared.runProcess() turns a timeout into a reported
-  // failure only because the wait resolves; an AbortError rejection would
-  // escape the timeout diagnostics.
+  // A caller-directed abort uses Node's child handle. Unlike process.kill on
+  // a Windows PID, the ChildProcess records the requested signal for close.
   const controller = new AbortController();
   const pending = spawnCommand(NODE, {
     args: ['-e', 'setInterval(() => {}, 1000)'],
@@ -160,8 +183,7 @@ test('spawnCommandSync captures output and throws on a missing binary', () => {
   const terminated = spawnCommandSync(NODE, {
     args: ['-e', "process.kill(process.pid, 'SIGTERM')"],
   });
-  expect(terminated.code).toEqual(143);
-  expect(terminated.signal).toEqual('SIGTERM');
+  expect(terminated).toMatchObject({ success: false, ...selfTerminate });
 
   expect(() => spawnCommandSync('oe-n1-definitely-missing-binary', {})).toThrow();
 });

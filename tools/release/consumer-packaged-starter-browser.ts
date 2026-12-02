@@ -13,16 +13,15 @@
  * element.ts and the fixture e2e tasks. Args: <baseUrl> <chromium|firefox|webkit>.
  */
 
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { reservePort, runConsumer } from './consumer-packaged-shared.ts';
+import { runConsumer } from './consumer-packaged-shared.ts';
+import { withServer } from './consumer-packaged-server.ts';
 import {
   BROWSER_TIMEOUT_MS,
   PACKED_BROWSERS,
-  SERVER_READY_TIMEOUT_MS,
   repoRoot,
 } from './consumer-packaged-starter-constants.ts';
 
@@ -101,91 +100,38 @@ try {
 
 /** Boot the starter's `start` script, run the three-browser matrix, then stop it. */
 export async function runStarterBrowserMatrix(starter: string): Promise<void> {
-  const port = await reservePort();
-  const server = spawn('pnpm', ['run', 'start'], {
-    cwd: starter,
-    env: { ...process.env, OPEN_ELEMENT_PORT: String(port), OPEN_ELEMENT_HOST: '127.0.0.1' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    // Own process group: the stop below must signal pnpm's node/sh
-    // grandchildren (vite, cli/start) too, not just pnpm. Orphaned
-    // grandchildren keep the inherited stdio pipes open, and the piped-output
-    // pumps above keep this process alive — the success path never exits
-    // (observed on macOS: vite + cli/start survivors on the walkthrough ports).
-    detached: true,
-  });
-  let exited = false;
-  server.addListener('exit', () => {
-    exited = true;
-  });
-  const stdoutChunks: Uint8Array[] = [];
-  const stderrChunks: Uint8Array[] = [];
-  void (async () => {
-    for await (const chunk of server.stdout!) stdoutChunks.push(chunk);
-  })();
-  void (async () => {
-    for await (const chunk of server.stderr!) stderrChunks.push(chunk);
-  })();
-  const stdoutText = () =>
-    new TextDecoder().decode(Buffer.concat(stdoutChunks.map((c) => Buffer.from(c))));
-  const stderrText = () =>
-    new TextDecoder().decode(Buffer.concat(stderrChunks.map((c) => Buffer.from(c))));
-  try {
-    const baseUrl = `http://127.0.0.1:${port}`;
-    let ready = false;
-    const deadline = Date.now() + SERVER_READY_TIMEOUT_MS;
-    while (Date.now() < deadline && !exited) {
-      try {
-        const response = await fetch(`${baseUrl}/`);
-        await response.text();
-        ready = true;
-        break;
-      } catch {
-        await new Promise((resolveWait) => setTimeout(resolveWait, 150));
+  await withServer(
+    'Packed starter browser host',
+    'start',
+    () => [],
+    starter,
+    async (baseUrl) => {
+      const probePath = join(starter, 'pw-starter-probe.ts');
+      await writeFile(probePath, PW_STARTER_PROBE_SCRIPT);
+      const failures: string[] = [];
+      for (const browserName of PACKED_BROWSERS) {
+        const probe = await runConsumer(
+          process.execPath,
+          [probePath, baseUrl, browserName],
+          starter,
+          { timeoutMs: BROWSER_TIMEOUT_MS },
+        );
+        if (probe.success && probe.output.includes(`STARTER-BROWSER-OK ${browserName}`)) {
+          console.log(`PASS starter / ${browserName} / pass`);
+        } else {
+          failures.push(`starter / ${browserName} / FAIL:\n${probe.output.slice(-2000)}`);
+          console.log(`FAIL starter / ${browserName} / fail`);
+        }
       }
-    }
-    if (!ready) {
-      throw new Error(
-        `Packed starter browser host did not become ready within ${SERVER_READY_TIMEOUT_MS}ms:\n${stdoutText()}\n${stderrText()}`,
-      );
-    }
-    const probePath = join(starter, 'pw-starter-probe.ts');
-    await writeFile(probePath, PW_STARTER_PROBE_SCRIPT);
-    const failures: string[] = [];
-    for (const browserName of PACKED_BROWSERS) {
-      const probe = await runConsumer(
-        process.execPath,
-        [probePath, baseUrl, browserName],
-        starter,
-        { timeoutMs: BROWSER_TIMEOUT_MS },
-      );
-      if (probe.success && probe.output.includes(`STARTER-BROWSER-OK ${browserName}`)) {
-        console.log(`PASS starter / ${browserName} / pass`);
-      } else {
-        failures.push(`starter / ${browserName} / FAIL:\n${probe.output.slice(-2000)}`);
-        console.log(`FAIL starter / ${browserName} / fail`);
+      if (failures.length > 0) {
+        throw new Error(
+          `Packed starter browser matrix failed (${failures.length}/${PACKED_BROWSERS.length} browsers):\n` +
+            failures.join('\n'),
+        );
       }
-    }
-    if (failures.length > 0) {
-      throw new Error(
-        `Packed starter browser matrix failed (${failures.length}/${PACKED_BROWSERS.length} browsers):\n` +
-          failures.join('\n'),
-      );
-    }
-    console.log('Packed starter browser matrix passed (chromium+firefox+webkit).');
-  } finally {
-    if (!exited) {
-      try {
-        // Negative pid: signal the whole process group (see detached above).
-        process.kill(-server.pid!, 'SIGTERM');
-      } catch {
-        // process group already gone
-      }
-    }
-    await new Promise((resolveSettled) => {
-      if (exited) resolveSettled(null);
-      else server.addListener('exit', () => resolveSettled(null));
-    });
-  }
+    },
+  );
+  console.log('Packed starter browser matrix passed (chromium+firefox+webkit).');
 }
 
 // The walkthrough is guarded by `import.meta.main` (the node-hosted tool
@@ -206,26 +152,15 @@ const DOCS_SITE_TIMEOUT_MS = 6 * 60_000;
 
 export async function buildCandidateDocsSite(): Promise<string> {
   const dist = join(repoRoot, 'www/dist');
-  const built = await new Promise<boolean>((settled) => {
-    const child = spawn('pnpm', ['run', 'site:build'], {
-      cwd: repoRoot,
-      stdio: ['ignore', 'ignore', 'inherit'],
-      detached: false,
-    });
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      settled(false);
-    }, DOCS_SITE_TIMEOUT_MS);
-    child.addListener('exit', (code) => {
-      clearTimeout(timer);
-      settled(code === 0);
-    });
+  const built = await runConsumer('pnpm', ['run', 'site:build'], repoRoot, {
+    timeoutMs: DOCS_SITE_TIMEOUT_MS,
   });
-  if (!built || !existsSync(join(dist, 'errors/index.html'))) {
+  if (!built.success || !existsSync(join(dist, 'errors/index.html'))) {
     throw new Error(
       'the candidate docs build did not produce www/dist/errors — the agent round needs the ' +
         '/errors page this release ships. Run `pnpm run site:build` at the repository root to see ' +
-        'the failure.',
+        'the failure.\n' +
+        built.output.slice(-12_000),
     );
   }
   return dist;

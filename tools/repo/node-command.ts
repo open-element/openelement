@@ -19,7 +19,9 @@
  *   #1278), run-in/gate pass `code` to process.exit where node's `code: null`
  *   would exit 0, and the release harnesses print it in failure diagnostics.
  *   node-command.contract.test.ts pins the numbers and the classifier link.
- * - `signal` carries the terminating signal name, else null.
+ * - `signal` carries the terminating signal name reported by Node, else null.
+ *   Windows commands terminated via a PID can report only a nonzero exit
+ *   code. Do not infer a signal from that code.
  * - A passed `env` merges over the parent environment (node's raw option
  *   replaces it wholesale and would drop PATH); an absent/empty env inherits
  *   the parent untouched.
@@ -193,10 +195,10 @@ function cmdShellPlan(
  *   `shell: true` was rejected on purpose: it drags every extension-less
  *   command's args through cmd parsing; resolution keeps the shell scoped to
  *   the shim class that genuinely requires it.
- * - No hit, or an extension-bearing or path-qualified command
- *   → null: spawn exactly as before (CreateProcess keeps its own PATH + `.exe`
- *   search). On POSIX this always returns null, so posix behavior is
- *   unchanged.
+ * - An explicitly selected absolute `.cmd`/`.bat` (such as the workspace's
+ *   own vp shim) uses the same system `cmd.exe` plan.
+ * - No hit or another explicit path/extension → null: CreateProcess keeps
+ *   its own PATH + `.exe` search. POSIX also returns null.
  */
 export function planWin32Spawn(
   command: string,
@@ -207,8 +209,9 @@ export function planWin32Spawn(
   context: { cwd?: string; systemRoot?: string },
 ): SpawnPlan | null {
   if (platform !== 'win32') return null;
-  // Path-qualified and extension-bearing commands are out of scope: they spawn
-  // unchanged today (CreateProcess handles both) and must keep doing so.
+  if (win32.isAbsolute(command) && /\.(?:bat|cmd)$/i.test(command)) {
+    return cmdShellPlan(command, args, context.systemRoot);
+  }
   if (/[:\\/]/.test(command) || /\.[^\\/]+$/.test(command)) return null;
   const cwd = context.cwd ?? process.cwd();
   const extensions = (envRead(env, 'PATHEXT') ?? DEFAULT_PATHEXT).split(';');
@@ -269,57 +272,75 @@ function timeoutSignal(
   return { signal: combined, clear: () => clearTimeout(timer) };
 }
 
-export async function spawnCommand(
+/** Open the child immediately for callers that own its output and lifecycle. */
+export function spawnCommandChild(
   command: string,
-  options: CommandOptions = {},
-): Promise<CommandResult> {
+  options: Omit<CommandOptions, 'timeoutMs'> & { detached?: boolean } = {},
+) {
   const {
     args = [],
     cwd,
     env,
     signal,
-    timeoutMs,
     stdin = 'inherit',
     stdout = 'piped',
     stderr = 'piped',
+    detached,
   } = options;
   const childEnv = mergedEnv(env);
   const plan = spawnPlanFor(command, args, childEnv, cwd);
-  const { signal: effectiveSignal, clear } = timeoutSignal(timeoutMs, signal);
-  const child = spawn(plan?.file ?? command, plan?.args ?? args, {
+  return spawn(plan?.file ?? command, plan?.args ?? args, {
     cwd,
     env: childEnv,
-    signal: effectiveSignal,
+    signal,
+    detached,
     stdio: [NODE_STDIO[stdin], NODE_STDIO[stdout], NODE_STDIO[stderr]],
     ...(plan?.verbatim ? { argv0: `"${plan.file}"`, windowsVerbatimArguments: true } : {}),
   });
-  const stdoutChunks: Buffer[] = [];
-  const stderrChunks: Buffer[] = [];
-  const out = child.stdout;
-  const err = child.stderr;
-  if (stdout === 'piped' && out) out.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
-  if (stderr === 'piped' && err) err.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
-  const status = await new Promise<{ code: number | null; signal: string | null }>(
-    (resolve, reject) => {
-      child.on('error', (error: Error) => {
-        // An aborted child on node 24 emits an ABORT_ERR 'error' event and a
-        // SIGTERM 'close' (observed in both orders); the wait below must resolve
-        // with the SIGTERM status, so the abort path never rejects. A genuine
-        // spawn failure (ENOENT/EACCES) rejects.
-        if (!effectiveSignal?.aborted) reject(error);
-      });
-      child.on('close', (code, sig) => {
-        resolve({ code, signal: sig });
-      });
-    },
-  );
-  clear();
-  const result = exitStatus(status.code, status.signal);
-  return {
-    ...result,
-    stdout: stdout === 'piped' ? Buffer.concat(stdoutChunks) : new Uint8Array(0),
-    stderr: stderr === 'piped' ? Buffer.concat(stderrChunks) : new Uint8Array(0),
-  };
+}
+
+export async function spawnCommand(
+  command: string,
+  options: CommandOptions = {},
+): Promise<CommandResult> {
+  const { timeoutMs, signal, stdout = 'piped', stderr = 'piped', ...childOptions } = options;
+  const { signal: effectiveSignal, clear } = timeoutSignal(timeoutMs, signal);
+  try {
+    const child = spawnCommandChild(command, {
+      ...childOptions,
+      signal: effectiveSignal,
+      stdout,
+      stderr,
+    });
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    const out = child.stdout;
+    const err = child.stderr;
+    if (stdout === 'piped' && out) out.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+    if (stderr === 'piped' && err) err.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+    const status = await new Promise<{ code: number | null; signal: string | null }>(
+      (resolve, reject) => {
+        child.on('error', (error: Error) => {
+          // An aborted child on node 24 emits an ABORT_ERR 'error' event and a
+          // SIGTERM 'close' (observed in both orders); the wait below must resolve
+          // with the SIGTERM status, so the abort path never rejects. A genuine
+          // spawn failure (ENOENT/EACCES) rejects.
+          if (!effectiveSignal?.aborted) reject(error);
+        });
+        child.on('close', (code, sig) => {
+          resolve({ code, signal: sig });
+        });
+      },
+    );
+    const result = exitStatus(status.code, status.signal);
+    return {
+      ...result,
+      stdout: stdout === 'piped' ? Buffer.concat(stdoutChunks) : new Uint8Array(0),
+      stderr: stderr === 'piped' ? Buffer.concat(stderrChunks) : new Uint8Array(0),
+    };
+  } finally {
+    clear();
+  }
 }
 
 /** Synchronous sibling of `spawnCommand`: same shape, throws on spawn failure. */

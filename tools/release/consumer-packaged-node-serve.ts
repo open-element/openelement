@@ -17,7 +17,6 @@
  * cli/start, so plain node (or bun) boots the Nitro server entry built from
  * the packed app via the packed @openelement/router/nitro-mount.
  */
-import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -29,6 +28,7 @@ import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import { NITRO_VERSION } from './nitro-compatibility.ts';
 import { assertPackedTarballsFresh, reservePort, runProcess } from './consumer-packaged-shared.ts';
+import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
 import {
   checkPackagedPublicFiles,
   checkPublishOutput,
@@ -88,7 +88,6 @@ for (const tarball of [routerTarball, elementTarball, protocolTarball, compilerT
 await assertPackedTarballsFresh([routerTarball, elementTarball, protocolTarball, compilerTarball]);
 
 const tmp = await mkdtemp(join(tmpdir(), `openelement-packed-serve-${runtime}-`));
-let server: import('node:child_process').ChildProcess | undefined;
 try {
   // The Node leg also runs Vite dev. npm leaves the router's optional peer
   // absent unless the scratch app declares it, as the generated starter does.
@@ -334,65 +333,18 @@ export default function PackedLive(props: { xText: string }) {
 
   // Reserve a loopback port with the shared bind-and-close probe.
   const port = await reservePort();
-  server = spawn(runtime, [nitroEntry], {
+  await using server = await startConsumerProcess(runtime, [nitroEntry], {
     cwd: tmp,
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1' },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    serverPort: port,
+    env: { PORT: String(port), HOST: '127.0.0.1' },
   });
-  let exited = false;
-  let exitCode: number | null = null;
-  let exitSignal: string | null = null;
-  server.addListener('exit', (code: number | null, signal: NodeJS.Signals | null) => {
-    exited = true;
-    exitCode = code;
-    exitSignal = signal;
-  });
-  const serverOutput: Uint8Array[] = [];
-  void (async () => {
-    try {
-      for await (const chunk of server.stdout!) serverOutput.push(chunk);
-    } catch {
-      /* pipe closed on kill */
-    }
-  })();
-  void (async () => {
-    try {
-      for await (const chunk of server.stderr!) serverOutput.push(chunk);
-    } catch {
-      /* pipe closed on kill */
-    }
-  })();
-  const serverLog = () => {
-    const text = new TextDecoder().decode(
-      serverOutput.reduce((acc, c) => {
-        const merged = new Uint8Array(acc.length + c.length);
-        merged.set(acc);
-        merged.set(c, acc.length);
-        return merged;
-      }, new Uint8Array(0)),
-    );
-    return text.slice(-4000);
-  };
   const baseUrl = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + SERVER_READY_TIMEOUT_MS;
-  let ready = false;
-  while (Date.now() < deadline && !exited) {
-    try {
-      const response = await fetch(`${baseUrl}/`);
-      await response.text();
-      ready = true;
-      break;
-    } catch {
-      await new Promise((resolveWait) => setTimeout(resolveWait, 200));
-    }
-  }
-  if (!ready) {
-    throw new Error(
-      `packed serve did not become ready within ${SERVER_READY_TIMEOUT_MS}ms` +
-        ` (runtime=${runtime}, exited=${exited}, code=${exitCode}, signal=${exitSignal}, url=${baseUrl}/)\n` +
-        `--- server output (tail) ---\n${serverLog()}`,
-    );
-  }
+  await waitForConsumerServer(
+    server,
+    baseUrl,
+    `Packed serve (${runtime})`,
+    SERVER_READY_TIMEOUT_MS,
+  );
   const home = await (await fetch(`${baseUrl}/`)).text();
   if (!home.includes('packed-node-serve home')) {
     throw new Error('packed serve / missing the static home marker');
@@ -476,10 +428,5 @@ export default function PackedLive(props: { xText: string }) {
     );
   }
 } finally {
-  try {
-    server?.kill('SIGTERM');
-  } catch {
-    // Already exited; temp-dir removal below is the cleanup that matters.
-  }
   await rm(tmp, { recursive: true });
 }

@@ -2,7 +2,7 @@
  * consumer-packaged-process.ts — the subprocess and port primitives of the
  * packed-artifact consumer harness (tools/release/consumer-packaged-shared.ts).
  *
- * One timeout/AbortSignal subprocess runner shared by every packaged consumer
+ * One bounded subprocess runner shared by every packaged consumer
  * leg, the consumers' convenience runners, the ephemeral-port reservation, and
  * the hermetic-resolution check that keeps a scratch consumer resolving through
  * its own node_modules instead of back into the repository.
@@ -11,8 +11,8 @@
 import { createServer } from 'node:net';
 import { readdirSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { spawnCommand } from '../repo/node-command.ts';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { startConsumerProcess, waitForProcessClose } from './consumer-process-tree.ts';
 
 export const repoRoot = resolve(import.meta.dirname!, '../..');
 // Generous ceilings for the real SSG build and cold-cache vite/dev server
@@ -41,57 +41,35 @@ export interface ProcessRunResult {
 }
 
 export interface ProcessRunOptions {
-  /** Abort (SIGTERM) the child after this many ms and report the timeout. */
+  /** Stop the process tree after this many ms (defaults to the build deadline). */
   timeoutMs?: number;
   /** Merged over the parent environment (node-command semantics). */
   env?: Record<string, string>;
 }
 
-/**
- * The one timeout/AbortSignal subprocess runner for the packed-consumer
- * harnesses (app legs, starter, node-serve, router, ui all delegate here).
- * spawnCommand resolves — not rejects — when the abort signal kills the
- * subprocess, so the timeout is tracked explicitly to report it instead of
- * an empty failure.
- */
+/** Run a packed consumer command with output capture and a bounded lifetime. */
 export async function runProcess(
   command: string,
   args: string[],
   cwd: string,
   options: ProcessRunOptions = {},
 ): Promise<ProcessRunResult> {
-  const { timeoutMs, env } = options;
-  const controller = new AbortController();
-  let timedOut = false;
-  const timeoutId =
-    timeoutMs === undefined
-      ? undefined
-      : setTimeout(() => {
-          timedOut = true;
-          controller.abort();
-        }, timeoutMs);
+  const { timeoutMs = BUILD_TIMEOUT_MS, env } = options;
+  const child = await startConsumerProcess(command, args, { cwd, env, stdin: 'inherit' });
+  let status;
   try {
-    const result = await spawnCommand(command, {
-      args,
-      cwd,
-      stdout: 'piped',
-      stderr: 'piped',
-      env,
-      ...(timeoutMs === undefined ? {} : { signal: controller.signal }),
-    });
-    const decoder = new TextDecoder();
-    const output = decoder.decode(result.stdout) + decoder.decode(result.stderr);
-    if (timedOut) {
-      return {
-        success: false,
-        timedOut: true,
-        output: `Timed out after ${timeoutMs}ms: ${command} ${args.join(' ')}\n${output}`,
-      };
-    }
-    return { success: result.success, output, timedOut: false };
+    status = await waitForProcessClose(child.closed, timeoutMs);
   } finally {
-    clearTimeout(timeoutId);
+    await child[Symbol.asyncDispose]();
   }
+  if (!status) {
+    return {
+      success: false,
+      timedOut: true,
+      output: `Timed out after ${timeoutMs}ms: ${command} ${args.join(' ')}\n${child.output()}`,
+    };
+  }
+  return { success: status.code === 0, output: child.output(), timedOut: false };
 }
 
 /**
@@ -138,17 +116,6 @@ export function reservePort(): Promise<number> {
 }
 
 /**
- * One consumer lifecycle server: reserve a port, boot the packed app's
- * dev/start command, wait until it answers the first probe over the wire,
- * assert every `[path, marker]` probe, optionally run the browser matrix while
- * the server is up, then stop the whole process group.
- *
- * A green exit alone is not lifecycle evidence: the packed artifacts must
- * actually serve the documented routes. The starter and ui-app harnesses each
- * spelled this server lifecycle out twice (and drifted in the failure path);
- * this is the one implementation both now call.
-
-/**
  * A packed consumer must resolve its dependencies through the scratch
  * project's node_modules, never back into the repository (a workspace link
  * would qualify source, not the packed artifact). One implementation, three
@@ -173,7 +140,8 @@ export async function assertConsumerDoesNotResolveIntoRepository(
   }
   for (const path of candidates) {
     const resolved = await realpath(path).catch(() => path);
-    if (resolved === repoRoot || resolved.startsWith(`${repoRoot}/`)) {
+    const fromRepo = relative(repoRoot, resolved);
+    if (!isAbsolute(fromRepo) && fromRepo !== '..' && !fromRepo.startsWith(`..${sep}`)) {
       throw new Error(
         `${consumer} resolved a dependency into the repository: ${path} -> ${resolved}`,
       );

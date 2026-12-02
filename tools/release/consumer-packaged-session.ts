@@ -11,12 +11,7 @@
 import { formatError } from '@openelement/element';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  assertPortClosed,
-  editConsumerSource,
-  pollDevPage,
-  withServer,
-} from './consumer-packaged-server.ts';
+import { editConsumerSource, pollDevPage, withServer } from './consumer-packaged-server.ts';
 import { type PackedAppOutcome, attempt } from './consumer-packaged-cells.ts';
 import {
   postInvalid,
@@ -60,7 +55,7 @@ export async function devSession(spec: PackedAppLegSpec, tmp: string): Promise<s
     String(port),
     '--strictPort',
   ];
-  const firstPort = await withServer(label, 'dev', devArgs, tmp, async (baseUrl) => {
+  await withServer(label, 'dev', devArgs, tmp, async (baseUrl) => {
     // 1. Live SSR over the wire: same probe set the production modes answer.
     await runGetProbes(spec, baseUrl);
     await postInvalid(baseUrl);
@@ -121,17 +116,9 @@ export async function devSession(spec: PackedAppLegSpec, tmp: string): Promise<s
   });
 
   // 5. Stop lifecycle: the port must be freed, and a fresh boot must serve.
-  await assertPortClosed(firstPort, label);
-  const secondPort = await withServer(
-    `${label} (restart)`,
-    'dev',
-    devArgs,
-    tmp,
-    async (baseUrl) => {
-      await pollDevPage(baseUrl, '/', { present: [spec.probes[0].markers[0]] }, 'dev restart');
-    },
-  );
-  await assertPortClosed(secondPort, `${label} (restart)`);
+  await withServer(`${label} (restart)`, 'dev', devArgs, tmp, async (baseUrl) => {
+    await pollDevPage(baseUrl, '/', { present: [spec.probes[0].markers[0]] }, 'dev restart');
+  });
 
   return 'dev server: routes/forms/404 live, continuation ok, component+route edits reflected, broken edit = 500 (no stale success), stop frees port, restart serves';
 }
