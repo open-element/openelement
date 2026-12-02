@@ -46,7 +46,11 @@ export function emitClaimAttributeWrite(
     // removed). Claim adopts the server class first, then repairs only when the
     // client value differs, so a claimed element keeps its borrowed DOM.
     const valueVar = nextName(state, 'classValue');
-    pushParts(state, [`const ${valueVar} = classValueOf((`, { record }, `${accessor}));`], anchor);
+    pushParts(
+      state,
+      [`const ${valueVar} = ${state.helpers.use('classValueOf')}((`, { record }, `${accessor}));`],
+      anchor,
+    );
     push(state, `if (${valueVar} === "") {`, anchor);
     push(
       state,

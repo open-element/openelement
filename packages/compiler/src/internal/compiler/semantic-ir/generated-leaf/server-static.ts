@@ -19,6 +19,7 @@ import {
   staticElementDirectory,
   slotNameOf,
 } from './structure.ts';
+import type { EmissionHelpers } from './runtime-imports.ts';
 import { TAG_PATTERN, CLIENT_ONLY_ATTRIBUTE_CHANNELS } from './emission.ts';
 
 /**
@@ -43,6 +44,7 @@ import { TAG_PATTERN, CLIENT_ONLY_ATTRIBUTE_CHANNELS } from './emission.ts';
  * forbids.
  */
 export function staticSsrDirectory(
+  helpers: EmissionHelpers,
   ranges: readonly FunctionModelNode[],
   slots: SlotAnchors | null,
 ): string | null {
@@ -53,25 +55,26 @@ export function staticSsrDirectory(
     // `oe:r` pair. The SSR form is the same tree: markers stop at this range
     // layer. Emitting markers into the interior would put nested comments
     // there and the directory parser would refuse its own SSR output.
-    const inner = staticSsrNode(range, false, slots);
+    const inner = staticSsrNode(helpers, range, false, slots);
     if (inner === null) return null;
     parts.push(
-      `"<!--" + markerText(rangeMarker(${ordinal})) + "-->"`,
+      `"<!--" + ${helpers.use('markerText')}(${helpers.use('rangeMarker')}(${ordinal})) + "-->"`,
       inner,
-      `"<!--" + markerText(rangeMarker(${ordinal}, true)) + "-->"`,
+      `"<!--" + ${helpers.use('markerText')}(${helpers.use('rangeMarker')}(${ordinal}, true)) + "-->"`,
     );
   }
   return parts.length === 0 ? '""' : parts.join(' + ');
 }
 
 export function staticSsrExpression(
+  helpers: EmissionHelpers,
   nodes: readonly FunctionModelNode[],
   markers: boolean,
   slots: SlotAnchors | null,
 ): string | null {
   const parts: string[] = [];
   for (const node of normalizeTextRuns(nodes)) {
-    const part = staticSsrNode(node, markers, slots);
+    const part = staticSsrNode(helpers, node, markers, slots);
     if (part === null) return null;
     parts.push(part);
   }
@@ -82,13 +85,14 @@ export function literalText(value: string): string {
   return JSON.stringify(value);
 }
 
-export function staticSsrNode(
+function staticSsrNode(
+  helpers: EmissionHelpers,
   node: FunctionModelNode,
   markers: boolean,
   slots: SlotAnchors | null,
 ): string | null {
-  if (node.kind === 'text') return `escapeText(${literalText(node.value)})`;
-  if (node.kind === 'fragment') return staticSsrExpression(node.children, markers, slots);
+  if (node.kind === 'text') return `${helpers.use('escapeText')}(${literalText(node.value)})`;
+  if (node.kind === 'fragment') return staticSsrExpression(helpers, node.children, markers, slots);
   if (node.kind !== 'element') return null;
   if (!TAG_PATTERN.test(node.tag)) return null;
   // alpha16 nested-expansion: a DASH tag is a nested custom-element host, and a
@@ -123,7 +127,7 @@ export function staticSsrNode(
       [
         '" "',
         literalText(`${attribute.name}="`),
-        `escapeAttrValue(${literalText(staticValue)})`,
+        `${helpers.use('escapeAttrValue')}(${literalText(staticValue)})`,
         literalText('"'),
       ].join(' + '),
     );
@@ -138,8 +142,8 @@ export function staticSsrNode(
   const directory = markers ? staticElementDirectory(node.children) : null;
   const children =
     directory === null
-      ? staticSsrExpression(node.children, markers, slots)
-      : staticSsrDirectory(directory, slots);
+      ? staticSsrExpression(helpers, node.children, markers, slots)
+      : staticSsrDirectory(helpers, directory, slots);
   if (children === null) return null;
   const close = `"</${node.tag}>"`;
   // The slot anchor brackets the slot ELEMENT'S INTERIOR, not the element: the
@@ -166,9 +170,9 @@ export function staticSsrNode(
     open,
     ...attributes,
     '">"',
-    `"<!--" + markerText(slotAnchorMarker(${ordinal}, ${literalText(name)})) + "-->"`,
+    `"<!--" + ${helpers.use('markerText')}(${helpers.use('slotAnchorMarker')}(${ordinal}, ${literalText(name)})) + "-->"`,
     children,
-    `"<!--" + markerText(slotAnchorMarker(${ordinal}, ${literalText(name)}, true)) + "-->"`,
+    `"<!--" + ${helpers.use('markerText')}(${helpers.use('slotAnchorMarker')}(${ordinal}, ${literalText(name)}, true)) + "-->"`,
     close,
   ].join(' + ');
 }

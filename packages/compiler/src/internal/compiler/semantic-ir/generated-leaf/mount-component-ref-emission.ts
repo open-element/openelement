@@ -338,7 +338,7 @@ export function emitComponentRef(
     push(state, '};');
   }
   const propsExpr = resolved.length > 0 || childrenRecipeVar !== null ? propsVar : '{}';
-  const hostFields = childPropHostFields(state.hostVar, memberDependencies);
+  const hostFields = childPropHostFields(state, state.hostVar, memberDependencies);
 
   if (!retained) {
     // The child instance's host record: the parent host bindings (so the child
@@ -382,7 +382,7 @@ export function emitComponentRef(
   );
   push(
     state,
-    `const ${instanceVar} = retainChildInstance(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
+    `const ${instanceVar} = ${state.helpers.use('retainChildInstance')}(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
     span,
   );
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
@@ -410,7 +410,7 @@ export function emitComponentRef(
   push(state, `try { ${scopeVar}.dispose(true); } catch (failure) { ${failureVar} = failure; }`);
   push(
     state,
-    `try { releaseChildInstance(${state.hostVar}.instance, ${siteKey}); } catch (failure) { ${failureVar} ??= failure; }`,
+    `try { ${state.helpers.use('releaseChildInstance')}(${state.hostVar}.instance, ${siteKey}); } catch (failure) { ${failureVar} ??= failure; }`,
   );
   push(state, `throw ${failureVar} ?? error;`);
   state.indent -= 1;

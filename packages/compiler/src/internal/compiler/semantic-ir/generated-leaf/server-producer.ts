@@ -16,6 +16,7 @@
  * contract/shared primitives only).
  */
 
+import type { EmissionHelpers } from './runtime-imports.ts';
 import {
   type FunctionModelNode,
   type FunctionModelComponent,
@@ -274,11 +275,19 @@ export function emitDynamicSsrFunction(
   /** ADR-0183 D-4: this body is the element root's producer (see `EmitState`). */
   elementRootBinding: boolean,
   crossModuleChildren: boolean,
+  helpers: EmissionHelpers,
 ): SsrEmission | null {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
   const composition = treeHasComposition(component.roots);
-  const state = ssrEmitState(component, file, propsName, componentByName, projectsChildren);
+  const state = ssrEmitState(
+    component,
+    file,
+    propsName,
+    componentByName,
+    projectsChildren,
+    helpers,
+  );
   state.crossModuleChildren = crossModuleChildren;
   if (elementRootBinding) state.elementRootBinding = true;
   if (!assertTextBoundaryContext(state, component.roots)) return failedSsr(state);
@@ -372,8 +381,8 @@ export function emitDynamicSsrFunction(
         state,
         [
           resource.kind === 'computed'
-            ? `const ${resource.name} = computed(`
-            : `const ${resource.name} = signal((`,
+            ? `const ${resource.name} = ${state.helpers.use('computed')}(`
+            : `const ${resource.name} = ${state.helpers.use('signal')}((`,
           { record },
           resource.kind === 'computed' ? ');' : '));',
         ],

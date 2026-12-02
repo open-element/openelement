@@ -18,6 +18,7 @@
  * covers the emitted-element families.
  */
 
+import type { EmissionHelpers } from './runtime-imports.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
@@ -82,6 +83,7 @@ export function emitComponent(
   claimStyleLinkPrefix: boolean,
   lightRoot: boolean,
   crossModuleChildren: boolean,
+  helpers: EmissionHelpers,
   /**
    * A18-06 increment B: this module is a CROSS-MODULE recipe child, so every
    * component's own `signal`/`computed` resources are created per projection
@@ -113,6 +115,8 @@ export function emitComponent(
   });
   const state: EmitState = {
     component,
+    helpers,
+    usesPropSelector: false,
     lines: [],
     physicalLine: 0,
     indent: 1,
@@ -141,17 +145,14 @@ export function emitComponent(
     ssrRecipeVars: new Map(),
     ssrChildrenRenderVar: null,
     directorySource: `${file}#${component.name}`,
-    usesStaticSiblingDirectoryConsumer: false,
     claimCursorShared: false,
     claimStyleLinkPrefix: false,
     claimAdoptedVar: null,
     claimActivationVar: null,
-    usesClaimRecipe: false,
     emitDirectoryMarkers: claimable,
     emitTextBoundaries: claimable,
     textOrdinals: textSlotOrdinals(component.roots),
     claimEntry: null,
-    usesLeafClaimMismatch: false,
     retention,
     retainBody: retention !== null && retention.rootName === component.name,
     leafBody: retention?.leafBodies.has(component.name) === true,
@@ -451,7 +452,7 @@ export function emitComponent(
   if (state.retainBody) {
     // 16b-LC depth >= 2: capture the token only when a retained child is
     // itself a retaining body; a depth-1 module keeps the bare call bytes.
-    const beginCall = `beginInstancePass(${MOUNT_HOST}.instance)`;
+    const beginCall = `${state.helpers.use('beginInstancePass')}(${MOUNT_HOST}.instance)`;
     push(
       state,
       state.retention?.transaction === true
@@ -510,7 +511,8 @@ export function emitComponent(
       appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
     }
   }
-  if (state.retainBody) push(state, `endInstancePass(${MOUNT_HOST}.instance);`);
+  if (state.retainBody)
+    push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
   push(state, `return ${INTERNAL_PREFIX}nodes;`);
 
   return assembleComponent({

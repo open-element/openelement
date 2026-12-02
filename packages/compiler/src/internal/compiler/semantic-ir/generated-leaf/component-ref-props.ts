@@ -30,6 +30,7 @@ export interface EmittedComponentRefProps {
 
 /** Preserve the old union and add a selector for callers that know the field names. */
 export function childPropHostFields(
+  state: EmitState,
   host: string,
   memberDependencies: ReadonlyMap<string, readonly Dependency[]>,
 ): string {
@@ -54,6 +55,7 @@ export function childPropHostFields(
   }
   const coarse = [...direct];
   if (readsParentProps) coarse.push(`...${host}.propDeps`);
+  state.usesPropSelector = true;
   const selector = `, propDepsFor: ${host}.propDepsFor?.child([${rows.join(', ')}])`;
   return `propDeps: [${coarse.join(', ')}]${selector}`;
 }
@@ -149,6 +151,6 @@ export function emitComponentRefProps(
   }
   return {
     propsExpr: resolved.length > 0 || childrenExpr !== null ? propsVar : '{}',
-    hostFields: childPropHostFields(hostExpr, memberDependencies),
+    hostFields: childPropHostFields(state, hostExpr, memberDependencies),
   };
 }

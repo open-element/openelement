@@ -73,20 +73,18 @@ export function emitClaimedDirectory(
   parentVar: string,
   ranges: readonly FunctionModelNode[],
 ): string[] {
-  // Recorded from the emitted call site, not inferred from the text later.
-  state.usesStaticSiblingDirectoryConsumer = true;
   const directory = nextName(state, 'directory');
   const declaration = ranges.map((range) => `[${declaredStaticLiteral(range)}]`).join(', ');
   push(
     state,
-    `const ${directory} = openStaticSiblingDirectory(${parentVar}, [${declaration}], ${JSON.stringify(state.directorySource)});`,
+    `const ${directory} = ${state.helpers.use('openStaticSiblingDirectory')}(${parentVar}, [${declaration}], ${JSON.stringify(state.directorySource)});`,
   );
   const adopted: string[] = [];
   ranges.forEach((range, ordinal) => {
     const claim = nextName(state, 'range');
     push(
       state,
-      `const ${claim} = claimStaticSiblingRange(${directory}, ${ordinal}, ${state.scopeVar}, () => {});`,
+      `const ${claim} = ${state.helpers.use('claimStaticSiblingRange')}(${directory}, ${ordinal}, ${state.scopeVar}, () => {});`,
       range.span,
     );
     const interior = nextName(state, 'el');
@@ -113,10 +111,9 @@ export function emitClaimElementNamespace(
   where: string,
   anchor?: SpanLike,
 ): void {
-  state.usesLeafClaimMismatch = true;
   push(
     state,
-    `assertElementInNamespace(${nodeExpr}, ${JSON.stringify(
+    `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(
       namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE,
     )}, ${JSON.stringify(where)}${originArgs(anchor)});`,
   );
@@ -128,10 +125,9 @@ export function emitClaimHtmlNamespace(
   where: string,
   anchor?: SpanLike,
 ): void {
-  state.usesLeafClaimMismatch = true;
   push(
     state,
-    `assertElementInHtmlNamespace(${nodeExpr}, ${JSON.stringify(where)}${originArgs(anchor)});`,
+    `${state.helpers.use('assertElementInHtmlNamespace')}(${nodeExpr}, ${JSON.stringify(where)}${originArgs(anchor)});`,
   );
 }
 
@@ -188,9 +184,8 @@ export function emitClaimStaticAttributeSeed(
   const assertion = nestedHost
     ? 'assertNestedHostStaticAttributeSeed'
     : 'assertStaticAttributeSeed';
-  state.usesLeafClaimMismatch = true;
   push(
     state,
-    `${assertion}(${elementVar}, [${declared}], ${JSON.stringify(where)}, ${skip}${originArgs(anchor)});`,
+    `${state.helpers.use(assertion)}(${elementVar}, [${declared}], ${JSON.stringify(where)}, ${skip}${originArgs(anchor)});`,
   );
 }

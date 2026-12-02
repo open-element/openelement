@@ -55,13 +55,13 @@ export function emitSsrDynamicAttribute(
     const valueVar = nextName(state, 'classValue');
     pushParts(
       state,
-      [`const ${valueVar} = classValueOf((`, { record }, `${accessor}));`],
+      [`const ${valueVar} = ${state.helpers.use('classValueOf')}((`, { record }, `${accessor}));`],
       attribute.span,
     );
     push(state, `if (${valueVar} !== "") {`, attribute.span);
     push(
       state,
-      `  ${outVar}.push(${JSON.stringify(' class="')}, escapeAttrValue(${valueVar}), ${JSON.stringify('"')});`,
+      `  ${outVar}.push(${JSON.stringify(' class="')}, ${state.helpers.use('escapeAttrValue')}(${valueVar}), ${JSON.stringify('"')});`,
       attribute.span,
     );
     if (pairsVar !== undefined)
@@ -114,7 +114,7 @@ export function emitSsrDynamicAttribute(
   push(state, `  assertSafeUrlAttribute(${literal}, ${valueVar});`, attribute.span);
   push(
     state,
-    `  ${outVar}.push(${JSON.stringify(` ${attribute.name}="`)}, escapeAttrValue(${valueVar}), ${JSON.stringify('"')});`,
+    `  ${outVar}.push(${JSON.stringify(` ${attribute.name}="`)}, ${state.helpers.use('escapeAttrValue')}(${valueVar}), ${JSON.stringify('"')});`,
     attribute.span,
   );
   if (pairsVar !== undefined)

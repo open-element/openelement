@@ -46,24 +46,23 @@ export const CLAIM_ACTIVATION = `${INTERNAL_PREFIX}claimPhase2`;
  * optional authored `anchor` only makes the runtime append its additive
  * ` (authored file:line:column)` suffix.
  */
-export function claimError(detail: string, anchor?: SpanLike): string {
-  return `leafClaimMismatch(${JSON.stringify(detail)}${originArgs(anchor)})`;
+export function claimError(state: EmitState, detail: string, anchor?: SpanLike): string {
+  return `${state.helpers.use('leafClaimMismatch')}(${JSON.stringify(detail)}${originArgs(anchor)})`;
 }
 
 /** Same, for a generated detail expression (the strict list seed mismatch). */
-export function claimErrorFrom(detailExpr: string, anchor?: SpanLike): string {
-  return `leafClaimMismatch(${detailExpr}${originArgs(anchor)})`;
+export function claimErrorFrom(state: EmitState, detailExpr: string, anchor?: SpanLike): string {
+  return `${state.helpers.use('leafClaimMismatch')}(${detailExpr}${originArgs(anchor)})`;
 }
 
-/** Throw the leaf mismatch. Sets the runtime import flag. */
+/** Emit a conditional leaf-claim mismatch. */
 export function emitClaimMismatch(
   state: EmitState,
   condition: string,
   detail: string,
   anchor?: SpanLike,
 ): void {
-  state.usesLeafClaimMismatch = true;
-  push(state, `if (${condition}) throw ${claimError(detail, anchor)};`);
+  push(state, `if (${condition}) throw ${claimError(state, detail, anchor)};`);
 }
 
 export function emitClaimTake(

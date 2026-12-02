@@ -78,7 +78,7 @@ function pushNestedHostExpansion(
   push(state, `const ${kidsHtmlVar} = ${kidsVar}.join("");`, node.span);
   push(
     state,
-    `${outVar}.push(nestedHost(${state.hostVar}, { tag: ${JSON.stringify(node.tag)}, attributes: ${pairsVar}, open: ${htmlVar}, children: ${kidsHtmlVar}, groups: ${groupsVar}, hasChildren: ${node.children.length > 0}, fallback: ${htmlVar} + ${kidsHtmlVar} + ${JSON.stringify(`</${node.tag}>`)} }));`,
+    `${outVar}.push(${state.helpers.use('nestedHost')}(${state.hostVar}, { tag: ${JSON.stringify(node.tag)}, attributes: ${pairsVar}, open: ${htmlVar}, children: ${kidsHtmlVar}, groups: ${groupsVar}, hasChildren: ${node.children.length > 0}, fallback: ${htmlVar} + ${kidsHtmlVar} + ${JSON.stringify(`</${node.tag}>`)} }));`,
     node.span,
   );
 }
@@ -269,7 +269,7 @@ export function emitDynamicSsrElement(
       push(state, `${selectMultipleVar} = ${multipleValueVar} !== null;`, attribute.span);
       push(
         state,
-        `if (${multipleValueVar} !== null) ${bytesVar}.push(${JSON.stringify(' multiple="')}, escapeAttrValue(${multipleValueVar}), ${JSON.stringify('"')});`,
+        `if (${multipleValueVar} !== null) ${bytesVar}.push(${JSON.stringify(' multiple="')}, ${state.helpers.use('escapeAttrValue')}(${multipleValueVar}), ${JSON.stringify('"')});`,
         attribute.span,
       );
       continue;
@@ -299,7 +299,7 @@ export function emitDynamicSsrElement(
       const ssrValue = BOOLEAN_ATTRIBUTES.has(attribute.name.toLowerCase()) ? '' : attribute.value;
       push(
         state,
-        `${bytesVar}.push(${JSON.stringify(` ${attribute.name}="`)}, escapeAttrValue(${literalText(ssrValue)}), ${JSON.stringify('"')});`,
+        `${bytesVar}.push(${JSON.stringify(` ${attribute.name}="`)}, ${state.helpers.use('escapeAttrValue')}(${literalText(ssrValue)}), ${JSON.stringify('"')});`,
         attribute.span,
       );
       if (pairsVar !== undefined) {
@@ -334,7 +334,7 @@ export function emitDynamicSsrElement(
   if (slotOrdinal !== null && slotName !== null) {
     push(
       state,
-      `${childVar}.push("<!--", markerText(slotAnchorMarker(${slotOrdinal}, ${literalText(slotName)})), "-->");`,
+      `${childVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('slotAnchorMarker')}(${slotOrdinal}, ${literalText(slotName)})), "-->");`,
       node.span,
     );
   }
@@ -358,14 +358,14 @@ export function emitDynamicSsrElement(
     for (const [ordinal, range] of directory.entries()) {
       push(
         state,
-        `${childVar}.push("<!--", markerText(rangeMarker(${ordinal})), "-->");`,
+        `${childVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('rangeMarker')}(${ordinal})), "-->");`,
         range.span,
       );
       if (!walk(state, [range], childVar, false, records, slots, undefined, childFormContext))
         return false;
       push(
         state,
-        `${childVar}.push("<!--", markerText(rangeMarker(${ordinal}, true)), "-->");`,
+        `${childVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('rangeMarker')}(${ordinal}, true)), "-->");`,
         range.span,
       );
     }
@@ -384,7 +384,7 @@ export function emitDynamicSsrElement(
     );
     push(
       state,
-      `${outVar}.push(escapeText(${textareaTextVar}.startsWith("\\n") ? "\\n" + ${textareaTextVar} : ${textareaTextVar}));`,
+      `${outVar}.push(${state.helpers.use('escapeText')}(${textareaTextVar}.startsWith("\\n") ? "\\n" + ${textareaTextVar} : ${textareaTextVar}));`,
       node.span,
     );
     state.indent -= 1;
@@ -402,7 +402,7 @@ export function emitDynamicSsrElement(
   if (slotOrdinal !== null && slotName !== null) {
     push(
       state,
-      `${childVar}.push("<!--", markerText(slotAnchorMarker(${slotOrdinal}, ${literalText(slotName)}, true)), "-->");`,
+      `${childVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('slotAnchorMarker')}(${slotOrdinal}, ${literalText(slotName)}, true)), "-->");`,
       node.span,
     );
   }
@@ -414,12 +414,12 @@ export function emitDynamicSsrElement(
     const optionEffectiveValue = nextName(state, 'optionEffectiveValue');
     push(
       state,
-      `const ${optionEffectiveValue} = ${optionValueVar} === null ? selectOptionValue(${optionTextVar}.join("")) : ${optionValueVar};`,
+      `const ${optionEffectiveValue} = ${optionValueVar} === null ? ${state.helpers.use('selectOptionValue')}(${optionTextVar}.join("")) : ${optionValueVar};`,
       node.span,
     );
     push(
       state,
-      `if (selectOptionSelected(${activeSelect.value}, ${optionEffectiveValue}, ${activeSelect.multiple}, ${activeSelect.state})) ${optionOpenVar}.push(${JSON.stringify(' selected=""')});`,
+      `if (${state.helpers.use('selectOptionSelected')}(${activeSelect.value}, ${optionEffectiveValue}, ${activeSelect.multiple}, ${activeSelect.state})) ${optionOpenVar}.push(${JSON.stringify(' selected=""')});`,
       node.span,
     );
     push(state, `${optionOpenVar}.push(">");`, node.span);

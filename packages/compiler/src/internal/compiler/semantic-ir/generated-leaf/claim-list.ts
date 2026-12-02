@@ -62,7 +62,8 @@ function emitClaimListSync(
   // updated to an unsupported key throws the internal unsupported identity with
   // the claimed DOM, owners and entries untouched. The refresh assignment keeps
   // the previous entry list, so the next legal signal value can recover.
-  push(state, 'for (const key of keys) encodeListKey(key);');
+  push(state, `for (const key of keys) ${state.helpers.use('encodeListKey')}(key);`);
+  state.helpers.needsListMatching = true;
   push(state, `const matchEntry = ${LIST_ENTRY_MATCHER}(previous);`);
   push(state, 'const next = [];');
   push(state, 'for (let index = 0; index < items.length; index++) {');
@@ -83,8 +84,11 @@ function emitClaimListSync(
   push(state, `built = ${entryCreateFn}(owner, item);`);
   state.indent -= 1;
   push(state, '} catch (error) { owner.dispose(true); throw error; }');
-  push(state, 'const token = encodeListKey(key);');
-  push(state, 'built.nodes.unshift(emitComment(entryKeyMarker(token)));');
+  push(state, `const token = ${state.helpers.use('encodeListKey')}(key);`);
+  push(
+    state,
+    `built.nodes.unshift(${state.helpers.use('emitComment')}(${state.helpers.use('entryKeyMarker')}(token)));`,
+  );
   push(state, 'owner.addRangeCleanup(() => removeNodes(built.nodes));');
   push(state, 'next.push({ key, item, owner, nodes: built.nodes, update: built.update });');
   state.indent -= 1;
@@ -97,7 +101,7 @@ function emitClaimListSync(
   state.indent += 1;
   push(
     state,
-    `if (strict) throw ${claimError(`server entry key has no client item at ${path}/each`, anchor)};`,
+    `if (strict) throw ${claimError(state, `server entry key has no client item at ${path}/each`, anchor)};`,
   );
   push(
     state,
@@ -160,7 +164,7 @@ function emitClaimListPlacement(state: EmitState, endVar: string): void {
   push(state, '}');
   push(
     state,
-    `if (!intact || reordered || hasInsertions) reconcileEachEntries(next, parent, ${endVar}, intact && reordered ? previous : []);`,
+    `if (!intact || reordered || hasInsertions) ${state.helpers.use('reconcileEachEntries')}(next, parent, ${endVar}, intact && reordered ? previous : []);`,
   );
 }
 
@@ -201,7 +205,7 @@ export function emitClaimList(
   push(state, `const ${anchorVar} = ${cursor}.node;`, node.span);
   push(
     state,
-    `assertEachAnchor(${anchorVar}, ${JSON.stringify(`${here}/each/anchor`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertEachAnchor')}(${anchorVar}, ${JSON.stringify(`${here}/each/anchor`)}${originArgs(node.span)});`,
     node.span,
   );
   push(state, `${cursor}.node = ${anchorVar}.nextSibling;`);
@@ -260,13 +264,13 @@ export function emitClaimList(
   const parsedVar = nextName(state, 'entryParsed');
   push(
     state,
-    `const ${parsedVar} = ${markerVar} !== null && ${markerVar}.nodeType === 8 ? parseEntryKeyMarker(${markerVar}.nodeValue) : null;`,
+    `const ${parsedVar} = ${markerVar} !== null && ${markerVar}.nodeType === 8 ? ${state.helpers.use('parseEntryKeyMarker')}(${markerVar}.nodeValue) : null;`,
   );
   push(state, `if (${parsedVar} === null) break;`);
   const tokenVar = nextName(state, 'entryToken');
   push(
     state,
-    `const ${tokenVar} = readEntryKeyMarker(${markerVar}, ${JSON.stringify(`${here}/each/entry`)}${originArgs(node.span)});`,
+    `const ${tokenVar} = ${state.helpers.use('readEntryKeyMarker')}(${markerVar}, ${JSON.stringify(`${here}/each/entry`)}${originArgs(node.span)});`,
   );
   push(state, `${cursor}.node = ${markerVar}.nextSibling;`);
   const ownerVar = nextName(state, 'entryOwner');
@@ -297,7 +301,7 @@ export function emitClaimList(
   push(state, '}');
   push(
     state,
-    `assertEachEndMarker(${cursor}.node, ${JSON.stringify(`${here}/each/end`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertEachEndMarker')}(${cursor}.node, ${JSON.stringify(`${here}/each/end`)}${originArgs(node.span)});`,
     node.span,
   );
   const endVar = nextName(state, 'eachEnd');
@@ -314,15 +318,24 @@ export function emitClaimList(
   push(state, `for (let index = 0; index < ${itemsVar}.length; index++) {`);
   state.indent += 1;
   push(state, `const key = ${keyFn}(${itemsVar}[index], index);`);
-  push(state, `${keysVar}.push(key); ${tokensVar}.push(tryEncodeListKey(key));`);
+  push(
+    state,
+    `${keysVar}.push(key); ${tokensVar}.push(${state.helpers.use('tryEncodeListKey')}(key));`,
+  );
   state.indent -= 1;
   push(state, '}');
   const mismatchVar = nextName(state, 'seedMismatch');
-  push(state, `const ${mismatchVar} = entrySeedMismatch(${wireTokensVar}, ${tokensVar});`);
+  push(
+    state,
+    `const ${mismatchVar} = ${state.helpers.use('entrySeedMismatch')}(${wireTokensVar}, ${tokensVar});`,
+  );
   // The detail stays a generated expression; the origin is still the authored
   // list node, so the strict seed mismatch reports where the list was written.
   const seedDetail = `${mismatchVar} + ${JSON.stringify(` at ${here}/each`)}`;
-  push(state, `if (${mismatchVar} !== null) throw ${claimErrorFrom(seedDetail, node.span)};`);
+  push(
+    state,
+    `if (${mismatchVar} !== null) throw ${claimErrorFrom(state, seedDetail, node.span)};`,
+  );
   const seedByToken = nextName(state, 'seedByToken');
   push(state, `const ${seedByToken} = ${LIST_ENTRY_INDEX}(${seededVar}, "token");`);
   push(state, `for (let index = 0; index < ${itemsVar}.length; index++) {`);
@@ -338,7 +351,7 @@ export function emitClaimList(
   push(state, '}');
   push(
     state,
-    `for (const entry of ${seededVar}) if (!entry.assigned) throw ${claimError(`server entry key has no client item at ${here}/each`, node.span)};`,
+    `for (const entry of ${seededVar}) if (!entry.assigned) throw ${claimError(state, `server entry key has no client item at ${here}/each`, node.span)};`,
   );
 
   const entriesVar = nextName(state, 'eachEntries');

@@ -65,7 +65,7 @@ export function emitConditionClaim(
   push(state, `const ${anchorVar} = ${cursor}.node;`, node.span);
   push(
     state,
-    `assertWhenAnchor(${anchorVar}, ${JSON.stringify(`${here}/anchor`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertWhenAnchor')}(${anchorVar}, ${JSON.stringify(`${here}/anchor`)}${originArgs(node.span)});`,
     node.span,
   );
   push(state, `${cursor}.node = ${anchorVar}.nextSibling;`);
@@ -148,7 +148,7 @@ export function emitConditionClaim(
     push(state, `if (${activeVar} === ${activeValue}) {`);
     state.indent += 1;
     if (claimFn !== null) {
-      push(state, `if (isWhenEndMarker(${cursor}.node)) {`);
+      push(state, `if (${state.helpers.use('isWhenEndMarker')}(${cursor}.node)) {`);
       state.indent += 1;
       push(state, `${insertVar} = true;`);
       state.indent -= 1;
@@ -172,7 +172,7 @@ export function emitConditionClaim(
 
   push(
     state,
-    `assertWhenEndMarker(${cursor}.node, ${JSON.stringify(`${here}/end`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertWhenEndMarker')}(${cursor}.node, ${JSON.stringify(`${here}/end`)}${originArgs(node.span)});`,
     node.span,
   );
   const endVar = nextName(state, 'whenEnd');
@@ -223,7 +223,7 @@ export function emitConditionClaim(
   const elseCall = elseCreate === null ? '[]' : `${elseCreate}(${branchOwnerVar})`;
   push(
     state,
-    `${branchNodesVar} = runUntracked(() => ${nextVar} === 1 ? ${thenCall} : ${elseCall});`,
+    `${branchNodesVar} = ${state.helpers.use('runUntracked')}(() => ${nextVar} === 1 ? ${thenCall} : ${elseCall});`,
   );
   state.indent -= 1;
   if (emitsRetentionReleaseText(state)) {

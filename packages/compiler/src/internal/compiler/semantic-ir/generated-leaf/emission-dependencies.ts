@@ -365,6 +365,7 @@ export function emitDependencySubscriptions(
     readonly ignoreSignalValue?: boolean;
   },
 ): void {
+  if (dependencies.length === 0) return;
   const handler = options?.ignoreSignalValue === true ? `() => ${refreshVar}()` : refreshVar;
   // `16b-EB`: a module that registers an `onError` handler submits its refresh
   // closures through the executor's existing `guardUpdate` (the ONE
@@ -380,7 +381,7 @@ export function emitDependencySubscriptions(
   // fact that forwards the sink through the host literals, so a new emission
   // site cannot forget the guard.
   const guarded = moduleUsesErrorBoundary(state)
-    ? `guardUpdate(${handler}, ${state.hostVar}.${ERROR_REPORT_PROPERTY})`
+    ? `${state.helpers.use('guardUpdate')}(${handler}, ${state.hostVar}.${ERROR_REPORT_PROPERTY})`
     : handler;
   const propKeys = new Set<string>();
   const ordered = new Map<string, Dependency>();
@@ -395,6 +396,8 @@ export function emitDependencySubscriptions(
     }
   }
   if (readsProps) {
+    state.usesPropSelector = true;
+    state.helpers.needsPropWriteBinding = true;
     const fields = readsWholeRecord ? 'null' : JSON.stringify([...propKeys]);
     // A null source marks the props subscription's slot in the legacy order.
     const direct =

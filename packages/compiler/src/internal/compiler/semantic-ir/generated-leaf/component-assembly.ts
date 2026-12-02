@@ -57,14 +57,8 @@ export interface EmittedComponent {
   readonly placements: readonly ExpressionPlacement[];
   /** The emitted root setup factory name, or null for a non-root/no-setup chunk. */
   readonly rootInstanceFactory: string | null;
-  /** True when this component's generated claim calls the directory consumer. */
-  readonly usesStaticSiblingDirectoryConsumer?: boolean;
-  /** True when this component's generated claim calls `claimRecipe`. */
-  readonly usesClaimRecipe?: boolean;
   /** True when the emitted recipe carries the captured claim body. */
   readonly hasClaim?: boolean;
-  /** True when the emitted claim throws the leaf mismatch. */
-  readonly usesLeafClaimMismatch?: boolean;
 }
 
 /** Everything the tail needs from the component's emitted state. */
@@ -183,23 +177,6 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
   const forwardedContext = moduleUsesContext(state)
     ? `, ${CONTEXT_SCOPE_PROPERTY}: ${INTERNAL_PREFIX}host.${CONTEXT_SCOPE_PROPERTY}`
     : '';
-  const forwardedPropSelector = state.lines.some((line) => line.includes('.propDepsFor'))
-    ? `, propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor`
-    : '';
-  if (state.requiresPropsChanged) {
-    // The root instance's defining scope is the host props channel: the
-    // original OEIR_LEAF_MISSING_VALUE contract stays at factory creation.
-    factoryLines.push(
-      `  const ${INTERNAL_PREFIX}propsChanged = ${INTERNAL_PREFIX}host.propsChanged; if (${INTERNAL_PREFIX}propsChanged === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: propsChanged");`,
-    );
-    factoryLines.push(
-      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: [${INTERNAL_PREFIX}propsChanged], propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor${forwardedInstance}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
-    );
-  } else {
-    factoryLines.push(
-      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: []${forwardedPropSelector}${forwardedInstance}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
-    );
-  }
   const claim =
     state.diagnostics.length === 0
       ? emitClaimFunction(
@@ -220,6 +197,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
           retention,
           claimStyleLinkPrefix,
           crossModuleChildren,
+          state.helpers,
           projectionOwnState,
         )
       : null;
@@ -234,6 +212,24 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
       segments: [],
       placements: [],
     };
+  }
+  if (state.requiresPropsChanged) {
+    // The root instance's defining scope is the host props channel: the
+    // original OEIR_LEAF_MISSING_VALUE contract stays at factory creation.
+    factoryLines.push(
+      `  const ${INTERNAL_PREFIX}propsChanged = ${INTERNAL_PREFIX}host.propsChanged; if (${INTERNAL_PREFIX}propsChanged === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: propsChanged");`,
+    );
+    factoryLines.push(
+      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: [${INTERNAL_PREFIX}propsChanged], propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor${forwardedInstance}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
+    );
+  } else {
+    const forwardedPropSelector =
+      state.usesPropSelector || claim?.usesPropSelector === true
+        ? `, propDepsFor: ${INTERNAL_PREFIX}host.propDepsFor`
+        : '';
+    factoryLines.push(
+      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: []${forwardedPropSelector}${forwardedInstance}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
+    );
   }
   const recipeFields = [
     '  return createRecipe({',
@@ -270,6 +266,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
           lightRoot,
           rootInstance ?? null,
           crossModuleChildren,
+          state.helpers,
           projectionOwnState,
         );
   if (ssr !== null && ssr.diagnostics.length > 0) {
@@ -300,10 +297,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
     requiredProps: [...state.requiredProps].sort(),
     requiresPropsChanged: state.requiresPropsChanged,
     rootInstanceFactory: rootSetup ? GENERATED_ROOT_INSTANCE_NAME : null,
-    usesStaticSiblingDirectoryConsumer: claim?.usesStaticSiblingDirectoryConsumer === true,
-    usesClaimRecipe: claim?.usesClaimRecipe === true,
     hasClaim: claim !== null,
-    usesLeafClaimMismatch: claim?.usesLeafClaimMismatch === true,
     segments: [
       ...setupSegments,
       ...state.segments.map((segment) => ({

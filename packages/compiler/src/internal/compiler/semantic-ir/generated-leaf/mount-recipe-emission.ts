@@ -203,7 +203,11 @@ export function emitMountedDirectory(
   ranges.forEach((range, ordinal) => {
     const span = range.span;
     const start = nextName(state, 'mark');
-    push(state, `const ${start} = emitComment(rangeMarker(${ordinal}));`, span);
+    push(
+      state,
+      `const ${start} = ${state.helpers.use('emitComment')}(${state.helpers.use('rangeMarker')}(${ordinal}));`,
+      span,
+    );
     appendGeneratedNode(state, target, start);
     const sink: SinkEntry[] = [];
     emitNode(state, range, sink, records, false);
@@ -211,7 +215,11 @@ export function emitMountedDirectory(
       if (entry.kind === 'node') appendGeneratedNode(state, target, entry.name);
     }
     const end = nextName(state, 'mark');
-    push(state, `const ${end} = emitComment(rangeMarker(${ordinal}, true));`, span);
+    push(
+      state,
+      `const ${end} = ${state.helpers.use('emitComment')}(${state.helpers.use('rangeMarker')}(${ordinal}, true));`,
+      span,
+    );
     appendGeneratedNode(state, target, end);
   });
 }

@@ -112,7 +112,7 @@ export function emitClientOnlyInstall(
   if (attribute.channel === 'event') {
     push(
       state,
-      `if (typeof ${handlerVar} !== "function") throw leafRuntimeError(${quoteGeneratedJavaScriptValue(EVENT_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
+      `if (typeof ${handlerVar} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(EVENT_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
       span,
     );
     const eventName = clientOnlyEventName(attribute.name);
@@ -135,7 +135,7 @@ export function emitClientOnlyInstall(
     push(
       state,
       moduleUsesErrorBoundary(state)
-        ? `const ${listenerVar} = guardUpdate((event) => ${handlerVar}(event), ${state.hostVar}.${ERROR_REPORT_PROPERTY});`
+        ? `const ${listenerVar} = ${state.helpers.use('guardUpdate')}((event) => ${handlerVar}(event), ${state.hostVar}.${ERROR_REPORT_PROPERTY});`
         : `const ${listenerVar} = (event) => ${handlerVar}(event);`,
       span,
     );
@@ -153,7 +153,7 @@ export function emitClientOnlyInstall(
   }
   push(
     state,
-    `if (typeof ${handlerVar} !== "function") throw leafRuntimeError(${quoteGeneratedJavaScriptValue(REF_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
+    `if (typeof ${handlerVar} !== "function") throw ${state.helpers.use('leafRuntimeError')}(${quoteGeneratedJavaScriptValue(REF_HANDLER_INVALID)}, ${quoteGeneratedJavaScriptValue(`${attribute.name} handler is not callable`)}${originArgs(span)});`,
     span,
   );
   const cleanupVar = nextName(state, 'refCleanup');
@@ -183,7 +183,11 @@ export function emitAttributeWrite(
     // Compare-write like every other channel, so `false`/`null`/`[]`/`{}` from
     // a spread or a removed class token cannot leave a stale token behind.
     const valueVar = nextName(state, 'classValue');
-    pushParts(state, [`const ${valueVar} = classValueOf((`, { record }, `${accessor}));`], anchor);
+    pushParts(
+      state,
+      [`const ${valueVar} = ${state.helpers.use('classValueOf')}((`, { record }, `${accessor}));`],
+      anchor,
+    );
     push(state, `if (${valueVar} === "") {`, anchor);
     push(
       state,

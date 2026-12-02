@@ -12,6 +12,7 @@ import type {
   FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
 import type { IrDiagnostic } from '../types.ts';
+import type { EmissionHelpers } from './runtime-imports.ts';
 import type { EmissionSegment } from '../../semantic-core/source-map.ts';
 
 /** One lowered-expression placement in the emitted module (compiler-private). */
@@ -47,6 +48,9 @@ export interface EmitState {
    * state on the projection scope the parent handed it.
    */
   projectionOwnState?: boolean;
+  readonly helpers: EmissionHelpers;
+  /** This mount or claim body uses the field-specific host props channel. */
+  usesPropSelector: boolean;
   readonly lines: string[];
   /**
    * Physical generated lines emitted so far in this chunk. `lines` holds one
@@ -132,12 +136,6 @@ export interface EmitState {
   /** `file#Component` label passed to a static sibling directory. */
   directorySource: string;
   /**
-   * True once this emitted chunk calls `openStaticSiblingDirectory` (the
-   * generated claim). The module header imports the directory consumer only
-   * when at least one component chunk needs it; mount emission alone does not.
-   */
-  usesStaticSiblingDirectoryConsumer: boolean;
-  /**
    * M07-1: claim walks `__oe_claimCursor` so a nested recipe or component claim
    * continues the parent sibling list instead of restarting at `parent.childNodes`.
    * Static-only claims leave this false and keep the M07a local cursor.
@@ -154,8 +152,6 @@ export interface EmitState {
    * enclosing cursor owner has validated its final structure.
    */
   claimActivationVar: string | null;
-  /** True once this claim chunk calls `claimRecipe`. */
-  usesClaimRecipe: boolean;
   /**
    * ADR-0175 D-2. Mount emits range markers only when this component emits a
    * claim function. A pure-mount tree leaves the flag false.
@@ -185,8 +181,6 @@ export interface EmitState {
     readonly refreshes: string[];
     readonly activate: Array<() => void>;
   } | null;
-  /** True once this chunk throws the leaf-claim mismatch. */
-  usesLeafClaimMismatch: boolean;
   /**
    * Depth-1 nested-retention plan (`16b-LC retained-child`), or null when this module emits
    * today's bytes. Reference sites resolve their retained-vs-legacy emission

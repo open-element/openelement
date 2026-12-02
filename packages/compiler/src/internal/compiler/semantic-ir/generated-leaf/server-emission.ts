@@ -8,6 +8,7 @@
  * are cohesive sibling modules (Alpha18 L1 split).
  */
 
+import { EmissionHelpers } from './runtime-imports.ts';
 import {
   type FunctionModelNode,
   type FunctionModelComponent,
@@ -58,6 +59,7 @@ export function emitSsrFunction(
    * root's fail-closed `null` renderer and its pre-existing bytes.
    */
   crossModuleChildren: boolean,
+  helpers: EmissionHelpers,
   /**
    * A18-06 increment B: this module is a CROSS-MODULE recipe child, so its own
    * `signal`/`computed` resources are created per render INSIDE the producer —
@@ -72,12 +74,15 @@ export function emitSsrFunction(
   // resulting map so a static and a dynamic tree cannot disagree about an
   // ordinal. A null map means "emit nothing" — the byte-identity cases, where no
   // emission site is reached at all.
+  // The static walk can refuse a later node after emitting earlier fragments.
+  const staticHelpers = new EmissionHelpers();
   const state = ssrEmitState(
     component,
     file,
     component.propsParam,
     componentByName,
     componentProjectsChildren(component),
+    staticHelpers,
   );
   const enabled = lightSlotAnchorsEnabled(state, lightRoot);
   if (state.diagnostics.length > 0) return failedSsr(state);
@@ -87,11 +92,12 @@ export function emitSsrFunction(
   const slots = enabled ? ssrSlotAnchorOrdinals(component.roots) : null;
   let expression: string | null;
   if (rootDirectory !== null) {
-    expression = staticSsrDirectory(rootDirectory, slots);
+    expression = staticSsrDirectory(staticHelpers, rootDirectory, slots);
   } else {
-    expression = staticSsrExpression(component.roots, true, slots);
+    expression = staticSsrExpression(staticHelpers, component.roots, true, slots);
   }
   if (expression !== null) {
+    helpers.mergeRuntime(staticHelpers);
     return {
       lines: [
         `export function ${component.name}${SSR_SUFFIX}() {`,
@@ -104,7 +110,8 @@ export function emitSsrFunction(
       placements: [],
     };
   }
-  return emitDynamicSsrFunction(
+  const dynamicHelpers = new EmissionHelpers();
+  const emitted = emitDynamicSsrFunction(
     file,
     component,
     records,
@@ -112,5 +119,8 @@ export function emitSsrFunction(
     slots,
     (rootComponent !== null && component.name === rootComponent) || ownStateProducer,
     crossModuleChildren,
+    dynamicHelpers,
   );
+  if (emitted !== null && emitted.diagnostics.length === 0) helpers.mergeRuntime(dynamicHelpers);
+  return emitted;
 }

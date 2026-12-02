@@ -129,7 +129,7 @@ export function emitClaimInto(
       emitClaimTake(state, cursor, start, `${here}/text-start`, node.span);
       push(
         state,
-        `assertTextSlotMarker(${start}, ${ordinal}, false, ${JSON.stringify(`${here}/text-start`)}${originArgs(node.span)});`,
+        `${state.helpers.use('assertTextSlotMarker')}(${start}, ${ordinal}, false, ${JSON.stringify(`${here}/text-start`)}${originArgs(node.span)});`,
         node.span,
       );
       const slotText = nextName(state, 'slotText');
@@ -144,7 +144,7 @@ export function emitClaimInto(
       emitClaimTake(state, cursor, end, `${here}/text-end`, node.span);
       push(
         state,
-        `assertTextSlotMarker(${end}, ${ordinal}, true, ${JSON.stringify(`${here}/text-end`)}${originArgs(node.span)});`,
+        `${state.helpers.use('assertTextSlotMarker')}(${end}, ${ordinal}, true, ${JSON.stringify(`${here}/text-end`)}${originArgs(node.span)});`,
         node.span,
       );
       adopt(start);
@@ -284,7 +284,7 @@ export function emitClaimInto(
         //     child check stays: a foreign node injected there is still drift.
         emitClaimMismatch(
           state,
-          `!isExpandedLightRootHost(${name}) && ${name}.firstChild !== null`,
+          `!${state.helpers.use('isExpandedLightRootHost')}(${name}) && ${name}.firstChild !== null`,
           `extra node at ${here}`,
           node.span,
         );
@@ -293,7 +293,10 @@ export function emitClaimInto(
         // fallback when the caller produced no visible children. If it received
         // caller content, the shared marker makes both upgrade orders fail
         // closed before either side can claim through the other.
-        push(state, `if (isExpandedLightRootHost(${name})) { /* child-owned fallback */ } else {`);
+        push(
+          state,
+          `if (${state.helpers.use('isExpandedLightRootHost')}(${name})) { /* child-owned fallback */ } else {`,
+        );
         state.indent += 1;
         emitClaimChildren();
         state.indent -= 1;

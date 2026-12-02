@@ -176,6 +176,6 @@ export function emitJoinTransaction(state: EmitState): void {
   push(state, `const ${TRANSACTION_VAR} = ${MOUNT_HOST}.txn;`);
   push(
     state,
-    `if (${TRANSACTION_VAR} !== undefined) joinInstancePass(${MOUNT_HOST}.instance, ${TRANSACTION_VAR});`,
+    `if (${TRANSACTION_VAR} !== undefined) ${state.helpers.use('joinInstancePass')}(${MOUNT_HOST}.instance, ${TRANSACTION_VAR});`,
   );
 }

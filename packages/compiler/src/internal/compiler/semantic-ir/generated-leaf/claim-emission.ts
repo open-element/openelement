@@ -17,6 +17,7 @@
  * (entry -> families, walk -> contract/shared primitives only).
  */
 
+import type { EmissionHelpers } from './runtime-imports.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type IrDiagnostic } from '../types.ts';
@@ -111,12 +112,7 @@ interface ClaimEmission {
   readonly diagnostics: readonly IrDiagnostic[];
   readonly segments: readonly EmissionSegment[];
   readonly placements: readonly ExpressionPlacement[];
-  /** True when the emitted claim calls the directory consumer. */
-  readonly usesStaticSiblingDirectoryConsumer?: boolean;
-  /** True when the emitted claim calls `claimRecipe`. */
-  readonly usesClaimRecipe?: boolean;
-  /** True when the emitted claim throws the leaf mismatch. */
-  readonly usesLeafClaimMismatch?: boolean;
+  readonly usesPropSelector?: boolean;
 }
 
 export function emitClaimFunction(
@@ -140,6 +136,7 @@ export function emitClaimFunction(
   retention: RetentionPlan | null,
   claimStyleLinkPrefix: boolean,
   crossModuleChildren: boolean,
+  helpers: EmissionHelpers,
   /**
    * A18-06 increment B: a cross-module recipe child's own reactive resources
    * are created PER PROJECTION inside this claim body (the child has no retained
@@ -156,6 +153,8 @@ export function emitClaimFunction(
   const propsName = component.propsParam;
   const state: EmitState = {
     component,
+    helpers,
+    usesPropSelector: false,
     lines: [],
     physicalLine: 0,
     indent: 1,
@@ -184,17 +183,14 @@ export function emitClaimFunction(
     ssrRecipeVars: new Map(),
     ssrChildrenRenderVar: null,
     directorySource: `${file}#${component.name}`,
-    usesStaticSiblingDirectoryConsumer: false,
     claimCursorShared: useShared,
     claimStyleLinkPrefix: claimStyleLinkPrefix && rootComponent,
     claimAdoptedVar: null,
     claimActivationVar: null,
-    usesClaimRecipe: false,
     emitDirectoryMarkers: false,
     emitTextBoundaries: true,
     textOrdinals: textSlotOrdinals(component.roots),
     claimEntry: null,
-    usesLeafClaimMismatch: false,
     retention,
     retainBody: retention !== null && retention.rootName === component.name,
     leafBody: retention?.leafBodies.has(component.name) === true,
@@ -220,7 +216,7 @@ export function emitClaimFunction(
   if (state.retainBody) {
     // 16b-LC depth >= 2: capture the token only when a retained child is
     // itself a retaining body; a depth-1 module keeps the bare call bytes.
-    const beginCall = `beginInstancePass(${MOUNT_HOST}.instance)`;
+    const beginCall = `${state.helpers.use('beginInstancePass')}(${MOUNT_HOST}.instance)`;
     push(
       state,
       state.retention?.transaction === true
@@ -358,17 +354,17 @@ export function emitClaimFunction(
       CLAIM_PARENT,
       true,
     );
-    state.usesLeafClaimMismatch = true;
     push(
       state,
-      `if (__oe_cursorOwned && __oe_claimCursor.node !== null) throw ${claimError('extra node at /', component.span)};`,
+      `if (__oe_cursorOwned && __oe_claimCursor.node !== null) throw ${claimError(state, 'extra node at /', component.span)};`,
     );
     emitPhase2Steps(state, phase2);
     emitClaimActivationCapture(state, activationSteps);
     state.indent -= 1;
     emitClaimOwnerFinally(state);
     emitClaimActivationDrain(state, activationSteps);
-    if (state.retainBody) push(state, `endInstancePass(${MOUNT_HOST}.instance);`);
+    if (state.retainBody)
+      push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
     push(state, `return ${adoptedVar};`);
   }
   if (state.diagnostics.length > 0) {
@@ -381,7 +377,8 @@ export function emitClaimFunction(
   }
   if (!useShared) {
     emitPhase2Steps(state, phase2);
-    if (state.retainBody) push(state, `endInstancePass(${MOUNT_HOST}.instance);`);
+    if (state.retainBody)
+      push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
     push(state, `return ${rootAdoptedVar};`);
   }
 
@@ -418,10 +415,8 @@ export function emitClaimFunction(
   const shift = fragmentLineCount(prologue);
   return {
     lines: [...prologue, ...state.lines, '}', ''],
+    usesPropSelector: state.usesPropSelector,
     diagnostics: [],
-    usesStaticSiblingDirectoryConsumer: state.usesStaticSiblingDirectoryConsumer,
-    usesClaimRecipe: state.usesClaimRecipe,
-    usesLeafClaimMismatch: state.usesLeafClaimMismatch,
     segments: state.segments.map((segment) => ({
       ...segment,
       generatedLine: segment.generatedLine + shift,

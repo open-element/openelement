@@ -21,16 +21,12 @@ import {
   LIST_ENTRY_INDEX,
   LIST_ENTRY_MATCHER,
 } from './emission.ts';
-import {
-  GENERATED_LEAF_RUNTIME_SPECIFIER,
-  OPTIONAL_RUNTIME_IMPORTS,
-  RUNTIME_IMPORTS,
-} from './runtime-imports.ts';
+import { GENERATED_LEAF_RUNTIME_SPECIFIER, EmissionHelpers } from './runtime-imports.ts';
 import { findMountCycle, moduleUsesContext, planRetention } from './instance-emission.ts';
 import { moduleUsesSharedClaimCursor, collectStaticClassCandidates } from './structure.ts';
 import { emitComponent } from './component-emission.ts';
 import { CLAIM_ACTIVATION } from './claim-emission.ts';
-import { PROP_WRITE_BINDING, PROP_WRITE_BINDING_HELPER } from './emission-dependencies.ts';
+import { PROP_WRITE_BINDING_HELPER } from './emission-dependencies.ts';
 
 export type { ExpressionPlacement } from './emission.ts';
 export { collectStaticClassCandidates } from './structure.ts';
@@ -265,15 +261,13 @@ export function generateLeafModule(
     };
   }
   const chunks: string[] = [];
+  const helpers = new EmissionHelpers();
   const diagnostics: IrDiagnostic[] = [];
   const requiredBindings = new Set<string>();
   const requiredProps = new Set<string>();
   const segments: EmissionSegment[] = [];
   const placements: ExpressionPlacement[] = [];
   let requiresPropsChanged = false;
-  let usesStaticSiblingDirectoryConsumer = false;
-  let usesClaimRecipe = false;
-  let usesLeafClaimMismatch = false;
   let rootClaim = false;
   // T3 / 16b-LC-1: the root setup factory emitted by the component chunk (at
   // most one component is the root), reported from the SAME decision that
@@ -307,6 +301,7 @@ export function generateLeafModule(
       // other component's bytes untouched.
       options.lightRoot === true && component.name === options.rootInstance,
       options.crossModuleChildren === true,
+      helpers,
       options.projectionOwnState === true,
     );
     diagnostics.push(...emitted.diagnostics);
@@ -316,9 +311,6 @@ export function generateLeafModule(
     for (const name of emitted.requiredBindings) requiredBindings.add(name);
     for (const name of emitted.requiredProps) requiredProps.add(name);
     requiresPropsChanged ||= emitted.requiresPropsChanged;
-    usesStaticSiblingDirectoryConsumer ||= emitted.usesStaticSiblingDirectoryConsumer === true;
-    usesClaimRecipe ||= emitted.usesClaimRecipe === true;
-    usesLeafClaimMismatch ||= emitted.usesLeafClaimMismatch === true;
     // Component chunks are concatenated in module order: rebase this component's
     // segment/placement lines onto the lines already emitted before it.
     const lineOffset = fragmentLineCount(chunks);
@@ -353,14 +345,7 @@ export function generateLeafModule(
       diagnostics,
     };
   }
-  const body = chunks.join('\n');
-  const runtimeImports: string[] = [...RUNTIME_IMPORTS];
-  for (const optional of OPTIONAL_RUNTIME_IMPORTS) {
-    if (optional.predicate(body, usesClaimRecipe, usesStaticSiblingDirectoryConsumer)) {
-      runtimeImports.push(optional.symbol);
-    }
-  }
-  if (runtimeImports.length !== RUNTIME_IMPORTS.length) runtimeImports.sort();
+  const runtimeImports = helpers.runtimeImports();
   const authoredImports = [...importContext.used.values()]
     .sort((left, right) =>
       left.specifier === right.specifier
@@ -393,7 +378,7 @@ export function generateLeafModule(
     ...externalImports,
     '',
   ];
-  if (body.includes(`${LIST_ENTRY_INDEX}(`) || body.includes(`${LIST_ENTRY_MATCHER}(`)) {
+  if (helpers.needsListMatching) {
     // A reverse bucket lets each lookup consume the first unused occurrence
     // with pop(). Omit NaN because mount previously matched keys with ===.
     // The matcher records a contiguous prefix with a cursor. Only a mismatch
@@ -433,7 +418,7 @@ export function generateLeafModule(
       '',
     );
   }
-  if (chunks.some((line) => line.trimStart().startsWith(`${PROP_WRITE_BINDING}(`))) {
+  if (helpers.needsPropWriteBinding) {
     headerLines.push(...PROP_WRITE_BINDING_HELPER);
   }
   if (sharedClaimCursor) {

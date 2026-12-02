@@ -117,7 +117,11 @@ export function emitDynamicSsrNodes(
       if (formContext?.optionText !== undefined) {
         push(state, `${formContext.optionText}.push(${literalText(node.value)});`, node.span);
       }
-      push(state, `${outVar}.push(escapeText(${literalText(node.value)}));`, node.span);
+      push(
+        state,
+        `${outVar}.push(${state.helpers.use('escapeText')}(${literalText(node.value)}));`,
+        node.span,
+      );
       continue;
     }
     if (node.kind === 'fragment') {
@@ -152,21 +156,25 @@ export function emitDynamicSsrNodes(
       }
       push(
         state,
-        `${outVar}.push("<!--", markerText(textSlotMarker(${ordinal})), "-->");`,
+        `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('textSlotMarker')}(${ordinal})), "-->");`,
         node.span,
       );
       if (textValueVar !== undefined) {
-        push(state, `${outVar}.push(escapeText(${textValueVar}));`, node.span);
+        push(
+          state,
+          `${outVar}.push(${state.helpers.use('escapeText')}(${textValueVar}));`,
+          node.span,
+        );
       } else {
         pushParts(
           state,
-          [`${outVar}.push(escapeText(displayValue((`, { record }, '))));'], // displayValue((expr))
+          [`${outVar}.push(${state.helpers.use('escapeText')}(displayValue((`, { record }, '))));'], // displayValue((expr))
           node.span,
         );
       }
       push(
         state,
-        `${outVar}.push("<!--", markerText(textSlotMarker(${ordinal}, true)), "-->");`,
+        `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('textSlotMarker')}(${ordinal}, true)), "-->");`,
         node.span,
       );
       continue;
@@ -181,7 +189,11 @@ export function emitDynamicSsrNodes(
       // Keep the control markers in `outVar`, the caller's raw fallback bytes.
       // A selected branch may project roots into different slot parents, so a
       // single when range cannot be copied into the expanded groups safely.
-      push(state, `${outVar}.push("<!--", markerText(MARKERS.when), "-->");`, node.span);
+      push(
+        state,
+        `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.when), "-->");`,
+        node.span,
+      );
       push(state, `if (${testVar}) {`, node.span);
       state.indent += 1;
       const thenOrdinals = state.textOrdinals;
@@ -233,7 +245,11 @@ export function emitDynamicSsrNodes(
       }
       state.indent -= 1;
       push(state, '}', node.span);
-      push(state, `${outVar}.push("<!--", markerText(MARKERS.whenEnd), "-->");`, node.span);
+      push(
+        state,
+        `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.whenEnd), "-->");`,
+        node.span,
+      );
       continue;
     }
     if (node.kind === 'list') {
@@ -248,7 +264,11 @@ export function emitDynamicSsrNodes(
       // unexpanded fallback. Projected groups are individual slot-owned roots;
       // placing one each range around roots in different slots would split its
       // start/end markers across unrelated parent nodes.
-      push(state, `${outVar}.push("<!--", markerText(MARKERS.each), "-->");`, node.span);
+      push(
+        state,
+        `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.each), "-->");`,
+        node.span,
+      );
       const indexVar = nextName(state, 'eachIndex');
       push(state, `for (let ${indexVar} = 0; ${indexVar} < ${itemsVar}.length; ${indexVar}++) {`);
       state.indent += 1;
@@ -265,16 +285,24 @@ export function emitDynamicSsrNodes(
         }
         pushParts(
           state,
-          [`const ${tokenVar} = encodeListKey((`, { record: keyRecord }, '));'],
+          [
+            `const ${tokenVar} = ${state.helpers.use('encodeListKey')}((`,
+            { record: keyRecord },
+            '));',
+          ],
           node.key.span,
         );
       } else {
         // Unkeyed lists keep mount's positional key contract (index is the key).
-        push(state, `const ${tokenVar} = encodeListKey(${indexVar});`, node.span);
+        push(
+          state,
+          `const ${tokenVar} = ${state.helpers.use('encodeListKey')}(${indexVar});`,
+          node.span,
+        );
       }
       push(
         state,
-        `${outVar}.push("<!--", markerText(entryKeyMarker(${tokenVar})), "-->");`,
+        `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('entryKeyMarker')}(${tokenVar})), "-->");`,
         node.span,
       );
       const outerOrdinals = state.textOrdinals;
@@ -301,7 +329,11 @@ export function emitDynamicSsrNodes(
       if (!entriesEmitted) return false;
       state.indent -= 1;
       push(state, '}');
-      push(state, `${outVar}.push("<!--", markerText(MARKERS.eachEnd), "-->");`, node.span);
+      push(
+        state,
+        `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.eachEnd), "-->");`,
+        node.span,
+      );
       continue;
     }
     if (node.kind === 'component-ref') {

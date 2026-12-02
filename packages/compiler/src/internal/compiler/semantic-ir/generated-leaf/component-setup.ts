@@ -314,8 +314,8 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
           setupState,
           [
             resource.kind === 'computed'
-              ? `const ${resource.name} = computed(`
-              : `const ${resource.name} = signal((`,
+              ? `const ${resource.name} = ${setupState.helpers.use('computed')}(`
+              : `const ${resource.name} = ${setupState.helpers.use('signal')}((`,
             { record },
             resource.kind === 'computed' ? ');' : '));',
           ],

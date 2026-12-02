@@ -150,14 +150,23 @@ export function emitList(
   const keyFn = `${INTERNAL_PREFIX}eachKey${id}`;
   const refreshVar = `${INTERNAL_PREFIX}eachRefresh${id}`;
 
-  push(state, `const ${anchorVar} = emitComment(MARKERS.each);`, node.span);
+  push(
+    state,
+    `const ${anchorVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.each);`,
+    node.span,
+  );
   sink.push({ kind: 'node', name: anchorVar });
   // The list wire (end marker + per-entry key marker) exists only when this
   // component emits a claim/SSR. A mount-only component keeps its historical
   // shape: no inert comments and no second marker vocabulary to maintain.
   const wire = state.emitTextBoundaries;
   const endVar = `${INTERNAL_PREFIX}eachEnd${id}`;
-  if (wire) push(state, `const ${endVar} = emitComment(MARKERS.eachEnd);`, node.span);
+  if (wire)
+    push(
+      state,
+      `const ${endVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.eachEnd);`,
+      node.span,
+    );
   push(state, `let ${entriesVar} = [];`);
   state.listDepth += 1;
   try {
@@ -190,6 +199,7 @@ export function emitList(
   state.indent += 1;
   pushParts(state, [`const ${INTERNAL_PREFIX}items = (`, { record: itemsRecord }, ');']);
   push(state, `const ${INTERNAL_PREFIX}previous = ${entriesVar};`);
+  state.helpers.needsListMatching = true;
   push(
     state,
     `const ${INTERNAL_PREFIX}matchEntry = ${LIST_ENTRY_MATCHER}(${INTERNAL_PREFIX}previous);`,
@@ -234,8 +244,14 @@ export function emitList(
     // string comparison input, never decoded; an unsupported runtime key keeps
     // mount tolerant with the mount-only `u` payload.
     const tokenVar = nextName(state, 'token');
-    push(state, `const ${tokenVar} = tryEncodeListKey(${INTERNAL_PREFIX}key);`);
-    push(state, `${INTERNAL_PREFIX}built.nodes.unshift(emitComment(entryKeyMarker(${tokenVar})));`);
+    push(
+      state,
+      `const ${tokenVar} = ${state.helpers.use('tryEncodeListKey')}(${INTERNAL_PREFIX}key);`,
+    );
+    push(
+      state,
+      `${INTERNAL_PREFIX}built.nodes.unshift(${state.helpers.use('emitComment')}(${state.helpers.use('entryKeyMarker')}(${tokenVar})));`,
+    );
   }
   push(
     state,
@@ -334,7 +350,7 @@ export function emitList(
   }
   push(
     state,
-    `reconcileEachEntries(${INTERNAL_PREFIX}next, ${INTERNAL_PREFIX}parent, ${INTERNAL_PREFIX}tail, ${INTERNAL_PREFIX}previous);`,
+    `${state.helpers.use('reconcileEachEntries')}(${INTERNAL_PREFIX}next, ${INTERNAL_PREFIX}parent, ${INTERNAL_PREFIX}tail, ${INTERNAL_PREFIX}previous);`,
   );
   state.indent -= 1;
   push(state, `}`);

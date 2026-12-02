@@ -267,7 +267,11 @@ export function emitNode(
       const ordinal = textOrdinal(state, node);
       if (ordinal === null) return;
       const boundaryStart = nextName(state, 'textStart');
-      push(state, `const ${boundaryStart} = emitComment(textSlotMarker(${ordinal}));`, node.span);
+      push(
+        state,
+        `const ${boundaryStart} = ${state.helpers.use('emitComment')}(${state.helpers.use('textSlotMarker')}(${ordinal}));`,
+        node.span,
+      );
       sink.push({ kind: 'node', name: boundaryStart });
       const boundaryEnd = nextName(state, 'textEnd');
       textVar = nextName(state, 'text');
@@ -275,7 +279,7 @@ export function emitNode(
       sink.push({ kind: 'node', name: textVar });
       push(
         state,
-        `const ${boundaryEnd} = emitComment(textSlotMarker(${ordinal}, true));`,
+        `const ${boundaryEnd} = ${state.helpers.use('emitComment')}(${state.helpers.use('textSlotMarker')}(${ordinal}, true));`,
         node.span,
       );
       sink.push({ kind: 'node', name: boundaryEnd });

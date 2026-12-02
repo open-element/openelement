@@ -147,7 +147,7 @@ export function emitBranchRelease(state: EmitState, ownerVar: string): void {
   push(state, `try { ${ownerVar}.dispose(true); } catch (failure) { ${failureVar} = failure; }`);
   push(
     state,
-    `try { releaseUnderStructuralScope(${ownerVar}); } catch (failure) { ${failureVar} ??= failure; }`,
+    `try { ${state.helpers.use('releaseUnderStructuralScope')}(${ownerVar}); } catch (failure) { ${failureVar} ??= failure; }`,
   );
   push(state, `if (${failureVar} !== null) throw ${failureVar};`);
   state.indent -= 1;
@@ -175,7 +175,7 @@ export function emitBranchRollback(
   push(state, `try { ${branchOwnerVar}.dispose(true); } catch { /* construction error wins */ }`);
   push(
     state,
-    `try { releaseUnderStructuralScope(${branchOwnerVar}); } catch { /* construction error wins */ }`,
+    `try { ${state.helpers.use('releaseUnderStructuralScope')}(${branchOwnerVar}); } catch { /* construction error wins */ }`,
   );
   push(state, `throw error;`);
   state.indent -= 1;
@@ -212,7 +212,10 @@ function emitSameArmRefresh(
   push(state, `if (previous?.nextSibling === ${end}) {`);
   state.indent += 1;
   push(state, `const branchOwner = ${owner};`);
-  push(state, `try { runUntracked(${branch}.refresh); return; } catch (error) {`);
+  push(
+    state,
+    `try { ${state.helpers.use('runUntracked')}(${branch}.refresh); return; } catch (error) {`,
+  );
   state.indent += 1;
   // Keep the original branch error and the same empty, retryable state as a
   // failed rebuild. An authored getter can throw during an in-place refresh.
@@ -260,7 +263,11 @@ export function emitCondition(
   const retainsArm = retainThen || retainElse;
   const branchVar = `${INTERNAL_PREFIX}whenBranch${id}`;
 
-  push(state, `const ${anchorVar} = emitComment(MARKERS.when);`, node.span);
+  push(
+    state,
+    `const ${anchorVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.when);`,
+    node.span,
+  );
   sink.push({ kind: 'node', name: anchorVar });
   if (consequentFn !== null) {
     emitNodesBuilder(
@@ -317,7 +324,7 @@ export function emitCondition(
   const elseCall = alternateFn === null ? empty : `${alternateFn}(${INTERNAL_PREFIX}branchOwner)`;
   push(
     state,
-    `${builtVar} = runUntracked(() => ${INTERNAL_PREFIX}next === 1 ? ${thenCall} : ${elseCall});`,
+    `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${INTERNAL_PREFIX}next === 1 ? ${thenCall} : ${elseCall});`,
   );
   state.indent -= 1;
   if (emitsRetentionReleaseText(state)) {
@@ -371,7 +378,11 @@ export function emitCondition(
     state,
     `${activeVar} = ${initialTestVar} ? 1 : ${alternateFn === null ? 0 : 2}; ${ownerVar} = ${initialOwnerVar};`,
   );
-  push(state, `const ${endVar} = emitComment(MARKERS.whenEnd);`, node.span);
+  push(
+    state,
+    `const ${endVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.whenEnd);`,
+    node.span,
+  );
   sink.push({ kind: 'spread', name: initialNodesVar });
   sink.push({ kind: 'node', name: endVar });
   emitDependencySubscriptions(state, dependencies, refreshVar, node.span, {

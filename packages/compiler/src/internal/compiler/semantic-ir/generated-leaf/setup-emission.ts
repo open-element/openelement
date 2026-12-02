@@ -34,8 +34,8 @@ export function emitSetupBinding(state: EmitState, local: SetupLocal): void {
       state,
       [
         local.kind === 'computed'
-          ? `const ${local.name} = computed(`
-          : `const ${local.name} = signal((`,
+          ? `const ${local.name} = ${state.helpers.use('computed')}(`
+          : `const ${local.name} = ${state.helpers.use('signal')}((`,
         { record: local.record },
         local.kind === 'computed' ? ');' : '));',
       ],

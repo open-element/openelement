@@ -98,11 +98,10 @@ export function emitClaimInsertion(
     );
     return;
   }
-  state.usesClaimRecipe = true;
   const projection = nextName(state, 'projection');
   push(
     state,
-    `const ${projection} = claimRecipe(${state.scopeVar}, ${recipeVar}, ${parentExpr});`,
+    `const ${projection} = ${state.helpers.use('claimRecipe')}(${state.scopeVar}, ${recipeVar}, ${parentExpr});`,
     node.span,
   );
   emitClaimCollectedList(state, `${projection}.nodes`, collect);
@@ -125,7 +124,6 @@ export function emitClaimChildrenProjection(
     );
     return;
   }
-  state.usesClaimRecipe = true;
   const projection = nextName(state, 'childrenProjection');
   // A18-06: the caller-owned recipe's claim body walks THIS module's range, but
   // it lives in the caller's module scope, so it cannot read this module's claim
@@ -136,7 +134,7 @@ export function emitClaimChildrenProjection(
   // at the right positions.
   push(
     state,
-    `const ${projection} = claimRecipe(${state.scopeVar}, ${recipeVar}, ${parentExpr}${state.crossModuleChildren ? ', __oe_claimCursor' : ''});`,
+    `const ${projection} = ${state.helpers.use('claimRecipe')}(${state.scopeVar}, ${recipeVar}, ${parentExpr}${state.crossModuleChildren ? ', __oe_claimCursor' : ''});`,
     node.span,
   );
   emitClaimCollectedList(state, `${projection}.nodes`, collect);
@@ -327,7 +325,7 @@ export function emitClaimComponentRef(
     push(state, '};');
   }
   const propsExpr = resolved.length > 0 || childrenRecipeVar !== null ? propsVar : '{}';
-  const hostFields = childPropHostFields(state.hostVar, memberDependencies);
+  const hostFields = childPropHostFields(state, state.hostVar, memberDependencies);
 
   if (!retained) {
     push(state, `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields} };`, span);
@@ -362,7 +360,7 @@ export function emitClaimComponentRef(
   );
   push(
     state,
-    `const ${instanceVar} = retainChildInstance(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
+    `const ${instanceVar} = ${state.helpers.use('retainChildInstance')}(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
     span,
   );
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
@@ -389,7 +387,7 @@ export function emitClaimComponentRef(
   push(state, `try { ${scopeVar}.dispose(false); } catch (failure) { ${failureVar} = failure; }`);
   push(
     state,
-    `try { releaseChildInstance(${state.hostVar}.instance, ${siteKey}); } catch (failure) { ${failureVar} ??= failure; }`,
+    `try { ${state.helpers.use('releaseChildInstance')}(${state.hostVar}.instance, ${siteKey}); } catch (failure) { ${failureVar} ??= failure; }`,
   );
   push(state, `throw ${failureVar} ?? error;`);
   state.indent -= 1;
@@ -464,8 +462,10 @@ export function emitClaimTimeRecipes(
       state,
       `source: ${JSON.stringify(`${file}#${state.component.name}:${recipe.id.replace(/^#/, '')}`)},`,
     );
-    state.usesLeafClaimMismatch = true;
-    push(state, `mount() { throw ${claimError('claim-time recipe has no mount', recipe.span)}; },`);
+    push(
+      state,
+      `mount() { throw ${claimError(state, 'claim-time recipe has no mount', recipe.span)}; },`,
+    );
     // A cross-module children recipe accepts the caller's live cursor object so
     // the walk starts at the caller's position and the caller's own cursor keeps
     // advancing (the object is shared, not copied). The restore below returns
@@ -520,10 +520,9 @@ export function emitClaimTimeRecipes(
       parentParam,
       true,
     );
-    state.usesLeafClaimMismatch = true;
     push(
       state,
-      `if (__oe_cursorOwned && __oe_claimCursor.node !== null) throw ${claimError('extra node at /', recipe.span)};`,
+      `if (__oe_cursorOwned && __oe_claimCursor.node !== null) throw ${claimError(state, 'extra node at /', recipe.span)};`,
     );
     emitPhase2Steps(state, phase2);
     emitClaimActivationCapture(state, activationSteps);

@@ -8,6 +8,7 @@
  * record makes that contract explicit in one place.
  */
 
+import type { EmissionHelpers } from './runtime-imports.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
@@ -48,9 +49,12 @@ export function ssrEmitState(
   propsName: string | null,
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
   projectsChildren: boolean,
+  helpers: EmissionHelpers,
 ): EmitState {
   return {
     component,
+    helpers,
+    usesPropSelector: false,
     lines: [],
     physicalLine: 0,
     indent: 1,
@@ -82,17 +86,14 @@ export function ssrEmitState(
     ssrRecipeVars: new Map(),
     ssrChildrenRenderVar: projectsChildren ? SSR_CHILDREN_RENDER : null,
     directorySource: `${file}#${component.name}`,
-    usesStaticSiblingDirectoryConsumer: false,
     claimCursorShared: false,
     claimStyleLinkPrefix: false,
     claimAdoptedVar: null,
     claimActivationVar: null,
-    usesClaimRecipe: false,
     emitDirectoryMarkers: false,
     emitTextBoundaries: true,
     textOrdinals: textSlotOrdinals(component.roots),
     claimEntry: null,
-    usesLeafClaimMismatch: false,
     // SSR producers never mount a logical instance: no ledger text.
     retention: null,
     retainBody: false,
