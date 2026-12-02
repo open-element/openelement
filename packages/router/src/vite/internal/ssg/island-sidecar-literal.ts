@@ -11,7 +11,11 @@ import type { LocalIslandPropertyConfig, LocalIslandPropertyDefault } from './is
 
 export function staticOpenElementError(message: string): OpenElementError {
   return new OpenElementError(
-    `Invalid static island metadata export "openElement": ${message}. Accepted shape: export const openElement = defineIslandConfig({ ssr?: boolean, dsd?: boolean, hydrate?: "load" | "idle" | "visible" | "media" | "only", media?: string, styles?: readonly string[], root?: "light" | "shadow", delegatesFocus?: boolean, formAssociated?: boolean, properties?: Record<string, { reflect?: boolean, attribute?: string | false, default?: string | number | boolean }>, tag?: string }).`,
+    `Invalid static island metadata export "openElement": ${message}. ` +
+      'Pass a static object literal, for example ' +
+      `export const openElement = defineIslandConfig({ tag: 'my-island', root: 'closed', hydrate: 'none', ssr: true }). ` +
+      'See https://openelement.org/guide/islands-and-ssr/ for delivery options and ' +
+      'https://openelement.org/guide/compiled-grammar/ for the component grammar.',
     {
       code: 'ISLAND_METADATA_ERROR',
       statusCode: 500,

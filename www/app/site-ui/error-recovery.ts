@@ -21,10 +21,13 @@ export const recoveryGuides = {
   },
   setup: {
     en: {
-      href: '/guide/compiled-grammar#setup-declares-state-one-return',
+      href: '/guide/compiled-grammar#setup-declares-state-early-return-guards-one-final-output',
       label: 'Component setup',
     },
-    zh: { href: '/guide/compiled-grammar#setup-声明状态-只有一个-return', label: '组件 setup' },
+    zh: {
+      href: '/guide/compiled-grammar#setup-声明状态-提前-return-守卫-最后只有一个输出',
+      label: '组件 setup',
+    },
   },
   jsx: {
     en: { href: '/guide/compiled-grammar#jsx-composes-by-tag', label: 'JSX composition' },

@@ -4,13 +4,14 @@
 
 import type { HydrationStrategy } from './framework.ts';
 
-/** Per-island delivery options (hydration strategy, SSR/DSD participation). */
+/** Per-island delivery options (hydration strategy and build metadata). */
 export interface IslandOptions {
   /** Hydration strategy:
    *   - 'load': load immediately when module is imported
    *   - 'idle': defer to requestIdleCallback (default)
    *   - 'visible': use IntersectionObserver to defer until element is visible
-   *   - 'only': client-only render, no DSD/SSR output
+   *   - 'only': render in the browser only
+   *   - 'none': omit the client chunk
    *
    * Named `hydrate` to match `defineIslandConfig()` in the Router package —
    * one option name across both packages.
@@ -18,12 +19,9 @@ export interface IslandOptions {
   hydrate?: HydrationStrategy;
 
   /**
-   * Whether to use DSD for SSR rendering of this island.
-   *
-   * Honored by the build-side island scan (via `defineIslandConfig`), not by
-   * `defineIsland()` itself: passing it in `IslandOptions` has no runtime
-   * effect.
-   * @default true
+   * Compatibility metadata read by the build-side island scan from
+   * `defineIslandConfig`. The component root determines whether server
+   * rendering emits Declarative Shadow DOM.
    */
   dsd?: boolean;
 

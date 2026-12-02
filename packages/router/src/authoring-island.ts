@@ -1,10 +1,4 @@
-// Module split (ADR-0189): this module owns the ISLAND DELIVERY surface — the island config types, the accepted field vocabulary and defineIslandConfig()'s normalize/validate pass. Island authoring is one declaration, so its schema and its one entry function live together; the boundary is unchanged: no Vite/build import.
-/**
- * @openelement/router - the island delivery surface of the authoring API
- *
- * Extracted from `authoring.ts` (1298 lines) by the Alpha18 size pass: the
- * authoring contract is unchanged, only its module boundary moved.
- */
+/** Island delivery declarations and their normalization in `defineIslandConfig`. */
 import { ERROR_PREFIX, HYDRATION_STRATEGIES, isValidTagName } from '@openelement/element/authoring';
 import { hasControlCharacter } from './internal/control-characters.ts';
 import { authoringError, IslandErrorCode } from './internal/error-codes.ts';
@@ -71,15 +65,16 @@ export interface IslandPropertyConfig {
     | { readonly html: string };
 }
 
-/** Per-island delivery configuration (SSR/DSD participation and hydration strategy). */
+/** Per-island rendering and client delivery configuration. */
 export interface IslandConfig {
+  /** Whether the server renders the island's content. */
   ssr?: boolean;
+  /** Compatibility metadata carried by the build. The root controls DSD markup. */
   dsd?: boolean;
   /**
-   * Delivery strategy for this island: one of the four element hydration
-   * triggers ('load' | 'idle' | 'visible' | 'only' — the element package's
-   * `HydrationStrategy`), or the router-level 'media' delivery strategy,
-   * which fetches the chunk only while the required `media` query matches.
+   * Client delivery strategy. The `load`, `idle` and `visible` strategies
+   * schedule imports. The `media` strategy requires a matching media query.
+   * Use `only` for browser-only rendering and `none` to omit the client chunk.
    */
   hydrate?: IslandDeliveryStrategy;
   /** Media query required by the `media` delivery strategy. */
@@ -235,16 +230,15 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
     throw authoringError(
       IslandErrorCode.DESCRIPTOR_SHAPE,
       `${ERROR_PREFIX} defineIslandConfig() ssr must be a boolean. ` +
-        'Write ssr: true to server-render the island, or ssr: false to ship it client-only.',
+        'Write ssr: true to render the island content on the server, or ssr: false to omit it.',
     );
   }
   if (config.dsd !== undefined && typeof config.dsd !== 'boolean') {
     throw authoringError(
       IslandErrorCode.DESCRIPTOR_SHAPE,
       `${ERROR_PREFIX} defineIslandConfig() dsd must be a boolean. ` +
-        'Write dsd: true to keep this island in the client entry, or dsd: false to leave it out. ' +
-        'This flag only feeds the client-entry predicate — it never adds or omits DSD markup. ' +
-        "To omit DSD markup, declare the component light-DOM via @element(tag, { root: 'light' }).",
+        'The build carries dsd as compatibility metadata. ' +
+        'Use root to choose the DOM boundary and hydrate to choose client delivery.',
     );
   }
   if (config.hydrate !== undefined && !HYDRATION_STRATEGY_SET.has(config.hydrate)) {
