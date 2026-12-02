@@ -270,7 +270,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 ### 15. `@openelement/url-pattern-list` 维护 fork——保留为平台边缘（附评估结论）
 
 - 所有者：router 路由核（`route-table.ts:1-2` 独一消费点；独立仓库
-  `open-element/url-pattern-list` 维护 fork，npm 0.6.3，
+  `open-element/url-pattern-list` 维护 fork，npm 0.6.4，
   `packages/router/package.json`；供给链已有 provenance 闸
   `tests/fixtures/url-pattern-list-audit`）。
 - 方向：URLPatternList（多模式优先级匹配数据结构）→ RouteTable 索引。

@@ -35,7 +35,7 @@
     "@openelement/compiler": "workspace:*",
     "@openelement/element": "workspace:*",
     "@openelement/protocol": "workspace:*",
-    "@openelement/url-pattern-list": "0.6.3",
+    "@openelement/url-pattern-list": "0.6.4",
     "marked": "^15.0.0",
     "mime": "^4.1.0",
     "pathe": "^2.0.3",
