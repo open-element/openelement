@@ -28,11 +28,6 @@ packages:
   # manifest of its own (it was never a Deno workspace member either).
   - '!tools/lib'
 
-# Supply-chain guard carried over from the former Deno
-# `minimumDependencyAge: "P3D"`: registry entries must have existed for at
-# least 3 days (4320 minutes) before they are eligible for resolution.
-minimumReleaseAge: 4320
-
 # Postinstall allowlist (pnpm blocks build scripts by default). pagefind
 # downloads the search binary.
 allowBuilds:

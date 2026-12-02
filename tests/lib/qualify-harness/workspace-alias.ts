@@ -118,7 +118,7 @@ export async function applyWorkspaceAliases(
 /**
  * Install the app's npm dependencies with pnpm. The app directory must be its
  * OWN workspace root: the repository's pnpm-workspace.yaml (membership globs,
- * minimumReleaseAge policy, allowBuilds allowlist, root lockfile) governs THIS
+ * allowBuilds allowlist, root lockfile) governs THIS
  * checkout, not a consumer project that merely sits inside it — the same
  * contract the starter smoke documents for its clean-machine simulation.
  * ensureOwnWorkspaceRoot (workspace-isolation.ts) provides that isolation

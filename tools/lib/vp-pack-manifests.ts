@@ -104,8 +104,7 @@ export function stagingPackageJsonFor(
  * dev-dependencies (the aliased `vite` among them). Workspace members are
  * excluded — they resolve through the `node_modules/@openelement/` symlinks,
  * never the registry (their pinned in-tree versions do not exist on npm
- * until the release publishes, and the minimumReleaseAge policy would
- * block them anyway). Registry peers that no member declares as dependencies
+ * until the release publishes). Registry peers that no member declares as dependencies
  * (lit, marked, ...) are deliberately absent too: tsdown keeps declared peers
  * external without resolving them.
  */

@@ -9,9 +9,7 @@
  * projects).
  *
  * Versions (2026-10-02): vitest / @vitest/browser / @vitest/browser-playwright
- * pinned to 5.0.2 — newest of the stable 5.x line older than the workspace
- * `minimumReleaseAge: 4320` guard (5.0.3 shipped 2026-09-30, inside the
- * 3-day window). Peer range `vite ^6.4 || ^7 || ^8` matches vite 8.0.16;
+ * pinned to 5.0.2. Peer range `vite ^6.4 || ^7 || ^8` matches vite 8.0.16;
  * engines `^22.12 || ^24 || >=26` match the Node >= 24 floor.
  *
  * Coverage of the Deno.test census (B3 inventory): every existing Deno.test
