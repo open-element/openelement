@@ -20,23 +20,27 @@
  *  - an unavailable artifact classifies as UNRUN with a non-zero exit code.
  */
 
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import { COMPONENT_ABI_DIAGNOSTIC } from '../../packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts';
 import {
   ArtifactHashMismatchError,
   ArtifactTamperedError,
+  CACHE_FORMAT,
   CacheError,
   OfflineCacheIncompleteError,
   artifactKey,
+  cacheEntryKey,
   cacheFilePath,
   ensureArtifact,
   readCacheManifest,
   sha256Bytes,
   sha256File,
+  verifyMaterializedArtifact,
   writeCacheManifest,
   type CacheManifest,
 } from '../../tests/fixtures/abi-matrix/cache.ts';
@@ -324,6 +328,57 @@ describe('cell expectation algebra', () => {
 
 // ─── cache: hash-verified, fail-closed ────────────────────────────────────
 
+interface CacheWorkerResult {
+  readonly outcome: string;
+  readonly path: string;
+}
+
+/** Run a real independent Node process against the cache (not Promise-only locking). */
+function runCacheWorker(options: {
+  cacheDir: string;
+  artifact: ArtifactEntry;
+  key: string;
+  fileName: string;
+  bytes: string;
+  marker: string;
+}): Promise<CacheWorkerResult> {
+  const cacheModule = pathToFileURL(join(MATRIX_DIR, 'cache.ts')).href;
+  const source = `
+    import { appendFileSync } from 'node:fs';
+    import { ensureArtifact } from ${JSON.stringify(cacheModule)};
+    const result = await ensureArtifact({
+      artifactId: 'component-package-a18',
+      artifact: ${JSON.stringify(options.artifact)},
+      cacheDir: ${JSON.stringify(options.cacheDir)},
+      key: ${JSON.stringify(options.key)},
+      offline: false,
+      generate: async () => {
+        appendFileSync(${JSON.stringify(options.marker)}, ${JSON.stringify(`${options.key}\n`)});
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        return new Map([[${JSON.stringify(options.fileName)}, Buffer.from(${JSON.stringify(options.bytes)})]]);
+      },
+    });
+    console.log(JSON.stringify({ outcome: result.outcome, path: result.files[${JSON.stringify(options.fileName)}].path }));
+  `;
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', source]);
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+    child.on('error', reject);
+    child.on('close', (status, signal) => {
+      if (status !== 0) {
+        reject(
+          new Error(`cache worker status=${String(status)} signal=${String(signal)}\n${stderr}`),
+        );
+      } else {
+        resolve(JSON.parse(stdout) as CacheWorkerResult);
+      }
+    });
+  });
+}
+
 describe('artifact cache', () => {
   const artifact: ArtifactEntry = loadLock().artifacts['component-package-a18']!;
   const key = 'candidate:tree:overlay:1.0.0-alpha.18:g1';
@@ -348,7 +403,7 @@ describe('artifact cache', () => {
     const first = await ensureArtifact(request(cacheDir), manifest);
     expect(first.outcome).toBe('generated');
     writeCacheManifest(cacheDir, manifest);
-    expect(sha256File(cacheFilePath(cacheDir, 'component-package-a18', fileName))).toBe(
+    expect(sha256File(cacheFilePath(cacheDir, 'component-package-a18', key, fileName))).toBe(
       sha256Bytes(bytes),
     );
 
@@ -374,7 +429,10 @@ describe('artifact cache', () => {
     const manifest = readCacheManifest(cacheDir);
     await ensureArtifact(request(cacheDir), manifest);
     writeCacheManifest(cacheDir, manifest);
-    writeFileSync(cacheFilePath(cacheDir, 'component-package-a18', fileName), 'tampered bytes');
+    writeFileSync(
+      cacheFilePath(cacheDir, 'component-package-a18', key, fileName),
+      'tampered bytes',
+    );
 
     let regenerated = 0;
     const outcome = ensureArtifact(
@@ -390,9 +448,9 @@ describe('artifact cache', () => {
     await expect(outcome).rejects.toBeInstanceOf(ArtifactTamperedError);
     await expect(outcome).rejects.toThrow(/TAMPERED/);
     expect(regenerated).toBe(0);
-    expect(readFileSync(cacheFilePath(cacheDir, 'component-package-a18', fileName), 'utf8')).toBe(
-      'tampered bytes',
-    );
+    expect(
+      readFileSync(cacheFilePath(cacheDir, 'component-package-a18', key, fileName), 'utf8'),
+    ).toBe('tampered bytes');
   });
 
   test('a pinned artifact generated with the wrong bytes fails closed before caching', async () => {
@@ -414,7 +472,11 @@ describe('artifact cache', () => {
       ),
     ).rejects.toBeInstanceOf(ArtifactHashMismatchError);
     // Nothing was committed to the cache: no manifest entry, no file.
-    expect(readCacheManifest(cacheDir).entries['component-package-a17']).toBeUndefined();
+    expect(
+      readCacheManifest(cacheDir).entries[
+        cacheEntryKey('component-package-a17', artifactKey('component-package-a17', pinned))
+      ],
+    ).toBeUndefined();
   });
 
   test('an incomplete offline cache is UNRUN-shaped, never a pass', async () => {
@@ -451,6 +513,13 @@ describe('artifact cache', () => {
     );
     expect(changed.outcome).toBe('generated');
     expect(changed.files[fileName]!.sha256).toBe(sha256Bytes(Buffer.from('second generation')));
+    expect(changed.files[fileName]!.path).not.toBe(
+      cacheFilePath(cacheDir, 'component-package-a18', key, fileName),
+    );
+    expect(
+      readFileSync(cacheFilePath(cacheDir, 'component-package-a18', key, fileName), 'utf8'),
+    ).toBe('component package bytes\n');
+    expect(Object.keys(manifest.entries)).toHaveLength(2);
   });
 
   test('a generator producing an undeclared file fails closed', async () => {
@@ -472,9 +541,57 @@ describe('artifact cache', () => {
     ).rejects.toBeInstanceOf(CacheError);
   });
 
+  test('rehashes an artifact again immediately before use', async () => {
+    const cacheDir = scratch();
+    const materialized = await ensureArtifact(request(cacheDir), readCacheManifest(cacheDir));
+    writeFileSync(materialized.files[fileName]!.path, 'changed after materialization');
+    expect(() => verifyMaterializedArtifact(materialized)).toThrow(ArtifactTamperedError);
+  });
+
+  test('separate processes cannot overwrite different candidate keys', async () => {
+    const cacheDir = scratch();
+    const marker = join(cacheDir, 'generations.log');
+    const [first, second] = await Promise.all([
+      runCacheWorker({ cacheDir, artifact, key, fileName, bytes: 'first key', marker }),
+      runCacheWorker({
+        cacheDir,
+        artifact,
+        key: `${key}-other`,
+        fileName,
+        bytes: 'second key',
+        marker,
+      }),
+    ]);
+    expect(first.path).not.toBe(second.path);
+    expect(readFileSync(first.path, 'utf8')).toBe('first key');
+    expect(readFileSync(second.path, 'utf8')).toBe('second key');
+    expect(Object.keys(readCacheManifest(cacheDir).entries)).toHaveLength(2);
+  });
+
+  test('the cross-process mutex generates a shared key exactly once', async () => {
+    const cacheDir = scratch();
+    const marker = join(cacheDir, 'generations.log');
+    const worker = () =>
+      runCacheWorker({ cacheDir, artifact, key, fileName, bytes: 'one generation', marker });
+    const results = await Promise.all([worker(), worker()]);
+    expect(results.map((result) => result.outcome).sort()).toEqual(['cache-hit', 'generated']);
+    expect(readFileSync(marker, 'utf8').trim().split('\n')).toHaveLength(1);
+    expect(readFileSync(results[0]!.path, 'utf8')).toBe('one generation');
+  });
+
+  test('a format-1 cache is refused instead of reusing non-isolated paths', () => {
+    const cacheDir = scratch();
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(join(cacheDir, 'manifest.json'), '{"cacheFormat":1,"entries":{}}\n');
+    expect(() => readCacheManifest(cacheDir)).toThrow(/Format-1 paths were not key-isolated/);
+  });
+
   test('a corrupt cache manifest fails closed (never reads as empty)', () => {
     const cacheDir = scratch();
-    writeCacheManifest(cacheDir, { cacheFormat: 1, entries: {} } satisfies CacheManifest);
+    writeCacheManifest(cacheDir, {
+      cacheFormat: CACHE_FORMAT,
+      entries: {},
+    } satisfies CacheManifest);
     writeFileSync(join(cacheDir, 'manifest.json'), '{not json');
     expect(() => readCacheManifest(cacheDir)).toThrow(/not readable JSON/);
   });

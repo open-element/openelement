@@ -10,5 +10,12 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["lock.ts", "cache.ts", "fetch-artifacts.ts", "matrix-support.ts", "run-matrix.ts"]
+  "include": [
+    "lock.ts",
+    "cache.ts",
+    "fetch-artifacts.ts",
+    "matrix-install.ts",
+    "matrix-support.ts",
+    "run-matrix.ts"
+  ]
 }

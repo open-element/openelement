@@ -444,12 +444,20 @@ export function createRouter(options: RouterOptions): RouterInstance {
     // Firefox can emit a follow-up navigate with downloadRequest=null for
     // the same download anchor. Preserve the originating element's policy.
     const downloadLink = event.sourceElement?.hasAttribute('download') ?? false;
+    const matched = resolveTarget(routerUrlFor(target));
+    // History mode intercepts only declared routes. Hash mode also owns an
+    // unmatched same-document route destination: the fragment is already the
+    // router's address space, so it must rematch to null and notify rather than
+    // leaving router state stale after the browser URL changed. The adapter's
+    // classification still excludes in-page anchors and other documents.
+    const unmatchedHashRoute =
+      matched === null && mode === 'hash' && adapter.isRouteNavigation(target);
     if (
       !event.canIntercept ||
       event.downloadRequest !== null ||
       downloadLink ||
       target.origin !== location.origin ||
-      !resolveTarget(routerUrlFor(target))
+      (matched === null && !unmatchedHashRoute)
     )
       return;
     const ticket = navigationState.issue('native');

@@ -286,9 +286,8 @@ export function rewriteRelativeDeclarationSpecifiers(text: string): string {
 
 /** The declaration file a relative `.js`/extensionless specifier resolves to under `dist/`. */
 function declarationTarget(fromDistPath: string, specifier: string): string | null {
-  const segment = specifier.slice(2);
-  const joined = posix.join(posix.dirname(fromDistPath), segment);
-  if (joined.startsWith('../') || joined === '..') return null;
+  const joined = posix.join(posix.dirname(fromDistPath), specifier);
+  if (!joined.startsWith('dist/')) return null;
   if (joined.endsWith('.js')) return `${joined.slice(0, -'.js'.length)}.d.ts`;
   if (joined.endsWith('.d.ts')) return joined;
   if (posix.extname(joined) === '') return `${joined}.d.ts`;

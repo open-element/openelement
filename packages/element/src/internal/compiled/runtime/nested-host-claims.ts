@@ -19,12 +19,15 @@
  *   or the element's class is a compiled generated element carrying the shell's
  *   `__oeTag`) has a closed runtime-writer set — the ONE
  *   `GENERATED_RUNTIME_ONLY_ATTRIBUTES` fact — so its seed keeps the exact-set
- *   check with those names excluded;
- * - a FOREIGN host's writer is unknown and unbounded (measured on the interop
- *   corpus: Ionic/Stencil sets `class` and `aria-disabled` on its own host
- *   before the generated page's claim adopts the tree), so only the attributes
- *   the parent authored participate in the seed check: each must still be
- *   present, in authored order, with its exact value, while extra
+ *   check with those names excluded. An unregistered host, an unavailable
+ *   registry, or a registry failure stays on this strict path: server markup
+ *   can precede registration, so unknown ownership is not evidence of a
+ *   foreign runtime writer;
+ * - a REGISTERED FOREIGN host's writer is unknown and unbounded (measured on
+ *   the interop corpus: Ionic/Stencil sets `class` and `aria-disabled` on its
+ *   own host before the generated page's claim adopts the tree), so only the
+ *   attributes the parent authored participate in the seed check: each must
+ *   still be present, in authored order, with its exact value, while extra
  *   child-managed attributes are tolerated.
  *
  * Strictness is unchanged for everything the parent did author: a missing or
@@ -91,34 +94,32 @@ function staticAuthoredAttributeSeedMismatch(
   return null;
 }
 
+type NestedHostOwnership = 'framework' | 'foreign' | 'unknown';
+
 /**
- * True when the framework owns a nested custom-element host, i.e. its host
- * attribute surface is the framework's own runtime contract: the server wrote
- * the light-root ownership marker, or the element's class is a compiled
- * generated element (it carries the shell's `__oeTag` identity). A FOREIGN
- * third-party host has neither, so its runtime-managed attributes are opaque to
- * the framework.
+ * Classify a nested host only when the registry provides positive evidence.
+ * The server marker and a registered non-empty `__oeTag` identify framework
+ * ownership; a registered constructor without that identity is foreign.
+ * An unregistered constructor, absent registry, or registry exception remains
+ * unknown because a deferred framework class is indistinguishable at claim
+ * time and the server's attributes remain authoritative.
  */
-function frameworkOwnsNestedHost(element: Element): boolean {
-  if (element.hasAttribute(DATA_OE_LIGHT)) return true;
-  // The `customElements` registry may be absent (an SSR/pooled DOM); an
-  // unregistered host is treated as foreign, which is also the only observable
-  // state a not-yet-defined framework host can have at claim time.
-  const registry =
-    element.ownerDocument?.defaultView?.customElements ??
-    (typeof customElements === 'undefined' ? undefined : customElements);
-  if (registry === undefined) return false;
+function nestedHostOwnership(element: Element): NestedHostOwnership {
+  if (element.hasAttribute(DATA_OE_LIGHT)) return 'framework';
   try {
+    const registry =
+      element.ownerDocument?.defaultView?.customElements ??
+      (typeof customElements === 'undefined' ? undefined : customElements);
+    if (registry === undefined) return 'unknown';
     const constructor = registry.get(element.localName) as
       | { readonly __oeTag?: unknown }
       | undefined;
-    return (
-      constructor !== undefined &&
-      typeof constructor.__oeTag === 'string' &&
-      constructor.__oeTag !== ''
-    );
+    if (constructor === undefined) return 'unknown';
+    return typeof constructor.__oeTag === 'string' && constructor.__oeTag !== ''
+      ? 'framework'
+      : 'foreign';
   } catch {
-    return false;
+    return 'unknown';
   }
 }
 
@@ -134,7 +135,7 @@ export function assertNestedHostStaticAttributeSeed(
   dynamicNames: readonly string[] = [],
   origin?: ClaimOrigin,
 ): void {
-  if (frameworkOwnsNestedHost(element)) {
+  if (nestedHostOwnership(element) !== 'foreign') {
     const authoredStatic = new Set(declared.map((entry) => entry.name.toLowerCase()));
     const runtimeOnly = [...GENERATED_RUNTIME_ONLY_ATTRIBUTES].filter(
       (name) => !authoredStatic.has(name.toLowerCase()),

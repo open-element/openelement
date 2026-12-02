@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { buildComponentPackage } from '../../src/package.ts';
@@ -125,12 +125,6 @@ describe('buildComponentPackage — emitted package', () => {
     const library = createLibrary(defaultLibraryFiles());
     const built = buildComponentPackage({ root: library.root, outDir: library.outDir() });
     const modules = publishedModules(built);
-    const moduleTexts = new Map(
-      modules.map((module) => [
-        module.moduleSpecifier,
-        readStaged(built.packageRoot, module.distModulePath),
-      ]),
-    );
     expect(() =>
       validateStagedPackage({
         root: library.root,
@@ -139,7 +133,6 @@ describe('buildComponentPackage — emitted package', () => {
         manifest: built.componentManifest,
         runtimeVersion: elementVersion(),
         modules,
-        moduleTexts,
         files: built.files,
         rootMetadataFiles: [],
       }),
@@ -227,12 +220,6 @@ describe('buildComponentPackage — emitted package', () => {
     const library = createLibrary(defaultLibraryFiles());
     const built = buildComponentPackage({ root: library.root, outDir: library.outDir() });
     const modules = publishedModules(built);
-    const moduleTexts = new Map(
-      modules.map((module) => [
-        module.moduleSpecifier,
-        readStaged(built.packageRoot, module.distModulePath),
-      ]),
-    );
     expect(
       built.files.some(
         (file) => (file.endsWith('.ts') || file.endsWith('.tsx')) && !file.endsWith('.d.ts'),
@@ -250,7 +237,6 @@ describe('buildComponentPackage — emitted package', () => {
           manifest,
           runtimeVersion: elementVersion(),
           modules,
-          moduleTexts,
           files: built.files,
           rootMetadataFiles: [],
         });
@@ -437,6 +423,39 @@ describe('buildComponentPackage — fail-closed inputs', () => {
     );
   });
 
+  test('source manifest: the protocol ./manifest export is reserved', () => {
+    const files = [
+      ...withFile(
+        defaultLibraryFiles(),
+        'package.json',
+        JSON.stringify({
+          name: '@acme/leaf-kit',
+          version: '1.0.0',
+          type: 'module',
+          exports: {
+            './leaf': './src/leaf.tsx',
+            './manifest': './src/manifest.tsx',
+          },
+        }),
+      ),
+      {
+        path: 'src/manifest.tsx',
+        content:
+          'export function Manifest(props: { readonly label: string }) {\n' +
+          '  return <p>{props.label}</p>;\n}\n',
+      },
+    ];
+    const library = createLibrary(files);
+    const outDir = library.outDir();
+    const error = expectBuildError(
+      () => buildComponentPackage({ root: library.root, outDir }),
+      CODES.SOURCE_MANIFEST_INVALID,
+    );
+    expect(error.message).toContain('"./manifest"');
+    expect(error.message).toContain('reserved');
+    expectNoPartialOutput(outDir);
+  });
+
   test('MODULE_UNREADABLE: the exports target does not exist', () => {
     const files = defaultLibraryFiles().filter((file) => file.path !== 'src/leaf.tsx');
     const library = createLibrary(files);
@@ -619,12 +638,6 @@ describe('validateStagedPackage — self-check against the shipped consumer vali
     const library = createLibrary(defaultLibraryFiles());
     const built = buildComponentPackage({ root: library.root, outDir: library.outDir() });
     const modules = publishedModules(built);
-    const moduleTexts = new Map(
-      modules.map((module) => [
-        module.moduleSpecifier,
-        readStaged(built.packageRoot, module.distModulePath),
-      ]),
-    );
     // A document whose declared phases disagree with the frozen lane bytes is
     // rejected by the same `readComponentManifest` the consumer host calls.
     const wrongPhases = assembleComponentManifest({
@@ -644,7 +657,33 @@ describe('validateStagedPackage — self-check against the shipped consumer vali
           manifest: wrongPhases,
           runtimeVersion: built.componentManifest.runtime.version,
           modules,
-          moduleTexts,
+          files: built.files,
+          rootMetadataFiles: [],
+        }),
+      CODES.MANIFEST_REJECTED,
+    );
+  });
+
+  test('witnesses the module bytes on disk, not the recorded in-memory text', () => {
+    const library = createLibrary(defaultLibraryFiles());
+    const built = buildComponentPackage({ root: library.root, outDir: library.outDir() });
+    const modules = publishedModules(built);
+    const leaf = modules.find((module) => module.exportKey === './leaf')!;
+    const tampered = readStaged(built.packageRoot, leaf.distModulePath).replace(
+      '__oe_component_Leaf',
+      '__oe_component_Tampered',
+    );
+    expect(tampered).toContain('__oe_component_Tampered');
+    writeFileSync(join(built.packageRoot, ...leaf.distModulePath.split('/')), tampered, 'utf8');
+    expectBuildError(
+      () =>
+        validateStagedPackage({
+          root: library.root,
+          stagedRoot: built.packageRoot,
+          packageJson: built.packageJson,
+          manifest: built.componentManifest,
+          runtimeVersion: built.componentManifest.runtime.version,
+          modules,
           files: built.files,
           rootMetadataFiles: [],
         }),

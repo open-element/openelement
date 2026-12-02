@@ -55,7 +55,6 @@ import {
   ensureArtifact,
   readCacheManifest,
   sha256Bytes,
-  writeCacheManifest,
   type CacheManifest,
   type MaterializedArtifact,
 } from './cache.ts';
@@ -618,7 +617,6 @@ export async function resolveAllArtifacts(
       },
       manifest,
     );
-    writeCacheManifest(cacheDir, manifest);
     artifacts[artifactId] = {
       artifactId,
       key,

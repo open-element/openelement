@@ -291,10 +291,6 @@ export function buildComponentPackage(
     }
     writeStagedText(tempRoot, 'package.json', `${JSON.stringify(packageJson, null, 2)}\n`);
     const files = listStagedFiles(tempRoot);
-    const moduleTexts = new Map<string, string>();
-    for (const module of compiled) {
-      moduleTexts.set(module.discovered.moduleSpecifier, module.moduleText);
-    }
     validateStagedPackage({
       root,
       stagedRoot: tempRoot,
@@ -302,7 +298,6 @@ export function buildComponentPackage(
       manifest,
       runtimeVersion: runtime.version,
       modules: publishedModules,
-      moduleTexts,
       files,
       rootMetadataFiles: rootMetadata,
     });

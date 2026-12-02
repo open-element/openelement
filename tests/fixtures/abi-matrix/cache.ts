@@ -13,28 +13,39 @@
  *    commit that shows the new hash);
  *  - a missing file or a changed cache key (different commit/integrity/tree) is
  *    a cache MISS: fetch or generate it (or fail closed when offline);
- *  - a complete cache key entry is verified against its recorded hash before
- *    use; a partial same-key entry regenerates and re-records (no comparison
- *    with the prior manifest), so the recorded sha256 is provenance for a
- *    candidate-tree
- *    artifact regenerated from the same content key with a different sha256
- *    fails closed (non-deterministic generator or tamper).
+ *  - every key owns a separate directory and manifest entry. A cache-wide,
+ *    cross-process mutex covers read/generate/write so two candidates cannot
+ *    overwrite one another and two runners cannot generate the same key twice;
+ *  - bytes are rehashed on every cache hit and again immediately before a cell
+ *    uses the returned paths.
  *
  * The fetch/generate work is injected so the rules are unit-testable without
  * network, git or npm; `fetch-artifacts.ts` supplies the real implementations.
  */
 
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { ArtifactEntry } from './lock.ts';
 
 /** Cache directory name under the fixture (git-ignored; CI caches it). */
 export const CACHE_DIR_NAME = '.cache';
-/** Cache layout generation; bump to invalidate every entry. */
-export const CACHE_FORMAT = 1;
+/** Cache layout generation; format 1 shared paths across keys and is unsafe. */
+export const CACHE_FORMAT = 2;
 /** Generator format generation; part of every cache key so a generator change misses. */
 export const GENERATOR_FORMAT = 1;
+
+const LOCK_TIMEOUT_MS = 20 * 60_000;
+const LOCK_STALE_MS = 30 * 60_000;
 
 /** One artifact's recorded cache state. */
 export interface CacheEntry {
@@ -132,9 +143,23 @@ export function sha256File(file: string): string {
   return sha256Bytes(readFileSync(file));
 }
 
-/** Cache path of one materialized file. */
-export function cacheFilePath(cacheDir: string, artifactId: string, fileName: string): string {
-  return join(cacheDir, artifactId, fileName);
+function keyDigest(key: string): string {
+  return sha256Bytes(Buffer.from(key, 'utf8'));
+}
+
+/** Stable manifest key. Unlike format 1, changing a candidate key retains both entries. */
+export function cacheEntryKey(artifactId: string, key: string): string {
+  return `${artifactId}:${keyDigest(key)}`;
+}
+
+/** Cache path of one materialized file, isolated by the complete content key. */
+export function cacheFilePath(
+  cacheDir: string,
+  artifactId: string,
+  key: string,
+  fileName: string,
+): string {
+  return join(cacheDir, 'artifacts', artifactId, keyDigest(key), fileName);
 }
 
 /** An absent cache directory reads as an empty manifest (first run). */
@@ -155,11 +180,12 @@ export function readCacheManifest(cacheDir: string): CacheManifest {
     parsed === null ||
     (parsed as { cacheFormat?: unknown }).cacheFormat !== CACHE_FORMAT ||
     typeof (parsed as { entries?: unknown }).entries !== 'object' ||
-    (parsed as { entries?: unknown }).entries === null
+    (parsed as { entries?: unknown }).entries === null ||
+    Array.isArray((parsed as { entries?: unknown }).entries)
   ) {
     throw new CacheError(
       `cache manifest ${file} is not a format-${String(CACHE_FORMAT)} manifest; fail closed — ` +
-        'delete the cache directory to rebuild it from source.',
+        'rebuild the cache from source. Format-1 paths were not key-isolated and are not reused.',
     );
   }
   return parsed as CacheManifest;
@@ -169,9 +195,54 @@ export function readCacheManifest(cacheDir: string): CacheManifest {
 export function writeCacheManifest(cacheDir: string, manifest: CacheManifest): void {
   mkdirSync(cacheDir, { recursive: true });
   const file = join(cacheDir, 'manifest.json');
-  const tmp = `${file}.tmp-${String(process.pid)}`;
+  const tmp = `${file}.tmp-${String(process.pid)}-${randomUUID()}`;
   writeFileSync(tmp, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   renameSync(tmp, file);
+}
+
+/**
+ * Serialize the full read/generate/write transaction across processes. Key-only
+ * locks would still lose unrelated manifest entries during concurrent writes.
+ */
+async function withCacheLock<T>(cacheDir: string, work: () => Promise<T>): Promise<T> {
+  mkdirSync(cacheDir, { recursive: true });
+  const lockDir = join(cacheDir, '.mutex');
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  for (;;) {
+    try {
+      mkdirSync(lockDir);
+      writeFileSync(
+        join(lockDir, 'owner.json'),
+        `${JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString() })}\n`,
+        'utf8',
+      );
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      try {
+        if (Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
+          throw new CacheError(
+            `cache mutex ${lockDir} is stale; inspect the interrupted matrix process before ` +
+              "deleting it. The matrix does not steal an active writer's lock.",
+          );
+        }
+      } catch (error) {
+        if (error instanceof CacheError) throw error;
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      if (Date.now() >= deadline) {
+        throw new CacheError(
+          `timed out waiting for cache mutex ${lockDir}; the matrix is UNRUN-safe`,
+        );
+      }
+      await delay(20);
+    }
+  }
+  try {
+    return await work();
+  } finally {
+    rmSync(lockDir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -245,6 +316,12 @@ function verifyCachedFiles(
 ):
   | { ok: true; files: Record<string, { path: string; sha256: string }> }
   | { ok: false; reason: 'missing' } {
+  if (entry.artifactId !== request.artifactId || entry.key !== request.key) {
+    throw new CacheError(
+      `cache entry ${cacheEntryKey(request.artifactId, request.key)} names the wrong artifact/key; ` +
+        'fail closed rather than following a corrupt manifest pointer.',
+    );
+  }
   const files: Record<string, { path: string; sha256: string }> = {};
   for (const [fileName, recorded] of Object.entries(entry.files)) {
     const pinned = pinnedSha(request.artifactId, request.artifact, fileName);
@@ -255,7 +332,7 @@ function verifyCachedFiles(
           'the cache from the declared source.',
       );
     }
-    const path = cacheFilePath(request.cacheDir, request.artifactId, fileName);
+    const path = cacheFilePath(request.cacheDir, request.artifactId, request.key, fileName);
     if (!existsSync(path)) return { ok: false, reason: 'missing' };
     const actual = sha256File(path);
     if (actual !== recorded) {
@@ -275,13 +352,29 @@ function verifyCachedFiles(
   return { ok: true, files };
 }
 
+/** Rehash returned paths immediately before consumption, outside the cache lock too. */
+export function verifyMaterializedArtifact(
+  artifact: Pick<MaterializedArtifact, 'artifactId' | 'files'>,
+): void {
+  for (const [fileName, file] of Object.entries(artifact.files)) {
+    if (!existsSync(file.path)) {
+      throw new CacheError(
+        `artifact ${artifact.artifactId}/${fileName} disappeared before use; fail closed.`,
+      );
+    }
+    const actual = sha256File(file.path);
+    if (actual !== file.sha256) {
+      throw new ArtifactTamperedError(artifact.artifactId, fileName, file.sha256, actual);
+    }
+  }
+}
+
 /** Verify the bytes a fetch/generate step produced, then commit them to the cache. */
 function storeProduced(
   request: EnsureRequest,
   produced: Map<string, Buffer>,
   provenance: CacheEntry['provenance'],
-): MaterializedArtifact {
-  const files: Record<string, { path: string; sha256: string }> = {};
+): CacheEntry {
   const recorded: Record<string, string> = {};
   const declared = new Set(request.artifact.outputs.map((output) => output.fileName));
   for (const fileName of produced.keys()) {
@@ -305,71 +398,104 @@ function storeProduced(
     if (pinned !== null && pinned !== sha256) {
       throw new ArtifactHashMismatchError(request.artifactId, fileName, pinned, sha256);
     }
-    const path = cacheFilePath(request.cacheDir, request.artifactId, fileName);
+    const path = cacheFilePath(request.cacheDir, request.artifactId, request.key, fileName);
     mkdirSync(dirname(path), { recursive: true });
-    const tmp = `${path}.tmp-${String(process.pid)}`;
+    const tmp = `${path}.tmp-${String(process.pid)}-${randomUUID()}`;
     writeFileSync(tmp, bytes);
     renameSync(tmp, path);
-    files[fileName] = { path, sha256 };
     recorded[fileName] = sha256;
   }
   return {
     artifactId: request.artifactId,
     key: request.key,
-    outcome: provenance === 'registry' ? 'fetched' : 'generated',
-    files,
-  };
-}
-
-/**
- * Materialize one artifact under the fail-closed rules above.
- * Mutates `manifest.entries[artifactId]` on a miss; the caller persists it.
- */
-export async function ensureArtifact(
-  request: EnsureRequest,
-  manifest: CacheManifest,
-): Promise<MaterializedArtifact> {
-  const entry = manifest.entries[request.artifactId];
-  if (entry !== undefined && entry.key === request.key) {
-    const verified = verifyCachedFiles(request, entry);
-    if (verified.ok) {
-      return {
-        artifactId: request.artifactId,
-        key: request.key,
-        outcome: 'cache-hit',
-        files: verified.files,
-      };
-    }
-    // A lost file is a cache miss, not tampering: fall through and rebuild.
-  }
-
-  if (request.offline) throw new OfflineCacheIncompleteError(request.artifactId, request.key);
-
-  const produce = request.fetch ?? request.generate;
-  if (produce === undefined) {
-    throw new CacheError(`artifact ${request.artifactId} has no source to materialize it from.`);
-  }
-  const produced = await produce();
-  const materialized = storeProduced(
-    request,
-    produced,
-    request.fetch === undefined ? 'generated' : 'registry',
-  );
-  manifest.entries[request.artifactId] = {
-    artifactId: request.artifactId,
-    key: request.key,
-    provenance: request.fetch === undefined ? 'generated' : 'registry',
+    provenance,
     generator: request.artifact.generator,
     recordedAt: new Date().toISOString(),
-    files: Object.fromEntries(
-      Object.entries(materialized.files).map(([fileName, file]) => [fileName, file.sha256]),
-    ),
+    files: recorded,
   };
-  return materialized;
 }
 
-/** Remove one artifact's cache directory (used by an explicit --refresh of one artifact). */
+function cacheHit(request: EnsureRequest, entry: CacheEntry): MaterializedArtifact | undefined {
+  const verified = verifyCachedFiles(request, entry);
+  if (!verified.ok) return undefined;
+  return {
+    artifactId: request.artifactId,
+    key: request.key,
+    outcome: 'cache-hit',
+    files: verified.files,
+  };
+}
+
+function mirrorManifest(target: CacheManifest, source: CacheManifest): void {
+  for (const key of Object.keys(target.entries)) delete target.entries[key];
+  Object.assign(target.entries, source.entries);
+}
+
+/** Materialize one artifact under the fail-closed, cross-process cache rules. */
+export async function ensureArtifact(
+  request: EnsureRequest,
+  manifest: CacheManifest = readCacheManifest(request.cacheDir),
+): Promise<MaterializedArtifact> {
+  if (request.offline) {
+    const current = readCacheManifest(request.cacheDir);
+    const entry = current.entries[cacheEntryKey(request.artifactId, request.key)];
+    if (entry !== undefined) {
+      const hit = cacheHit(request, entry);
+      if (hit !== undefined) {
+        mirrorManifest(manifest, current);
+        return hit;
+      }
+    }
+    throw new OfflineCacheIncompleteError(request.artifactId, request.key);
+  }
+
+  return await withCacheLock(request.cacheDir, async () => {
+    // Always re-read after acquiring the mutex: the caller's object may predate
+    // another process's committed artifact and must never overwrite its entries.
+    const current = readCacheManifest(request.cacheDir);
+    const entryId = cacheEntryKey(request.artifactId, request.key);
+    const entry = current.entries[entryId];
+    if (entry !== undefined) {
+      const hit = cacheHit(request, entry);
+      if (hit !== undefined) {
+        mirrorManifest(manifest, current);
+        return hit;
+      }
+      // A lost file is a cache miss, not tampering: fall through and rebuild.
+    }
+
+    const produce = request.fetch ?? request.generate;
+    if (produce === undefined) {
+      throw new CacheError(`artifact ${request.artifactId} has no source to materialize it from.`);
+    }
+    const produced = await produce();
+    const recorded = storeProduced(
+      request,
+      produced,
+      request.fetch === undefined ? 'generated' : 'registry',
+    );
+    current.entries[entryId] = recorded;
+    writeCacheManifest(request.cacheDir, current);
+    const verified = verifyCachedFiles(request, recorded);
+    if (!verified.ok) {
+      throw new CacheError(
+        `artifact ${request.artifactId} disappeared while it was being committed; fail closed.`,
+      );
+    }
+    mirrorManifest(manifest, current);
+    return {
+      artifactId: request.artifactId,
+      key: request.key,
+      outcome: request.fetch === undefined ? 'generated' : 'fetched',
+      files: verified.files,
+    };
+  });
+}
+
+/** Remove every key's cache directory for one artifact. */
 export function dropArtifact(cacheDir: string, artifactId: string, manifest: CacheManifest): void {
-  rmSync(join(cacheDir, artifactId), { recursive: true, force: true });
-  delete manifest.entries[artifactId];
+  rmSync(join(cacheDir, 'artifacts', artifactId), { recursive: true, force: true });
+  for (const [entryId, entry] of Object.entries(manifest.entries)) {
+    if (entry.artifactId === artifactId) delete manifest.entries[entryId];
+  }
 }

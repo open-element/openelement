@@ -33,15 +33,16 @@
  * closed with the same coded identity. The claim must never be silenced into
  * accepting whatever markup it finds.
  *
- * FOREIGN third-party hosts are the one widened case (measured on the interop
- * corpus): a foreign custom element's own runtime may write host attributes at
- * upgrade (Ionic/Stencil sets `class` and `aria-disabled` on its own host before
- * the generated page's claim adopts the tree), and the framework cannot
- * enumerate that writer. The claim therefore verifies only the attributes the
- * PARENT authored on a foreign host — present, in authored order, exact value —
- * and tolerates extra child-managed attributes. The rows below pin both halves:
- * the foreign runtime write is adopted, and a missing/wrong authored static is
- * still drift.
+ * REGISTERED FOREIGN third-party hosts are the one widened case (measured on
+ * the interop corpus): a foreign custom element's own runtime may write host
+ * attributes at upgrade (Ionic/Stencil sets `class` and `aria-disabled` on its
+ * own host before the generated page's claim adopts the tree), and the framework
+ * cannot enumerate that writer. The claim therefore verifies only the attributes
+ * the PARENT authored on a foreign host — present, in authored order, exact
+ * value — and tolerates extra child-managed attributes. An unregistered tag is
+ * UNKNOWN instead and keeps strict exact-set validation. The rows below pin both
+ * halves of the registered-foreign rule: the foreign runtime write is adopted,
+ * and a missing/wrong authored static is still drift.
  *
  * The bytes exercised are the emitted `<Name>__ssr` producer's own output with
  * a render-supplied expander (the same call shape the shell/host record uses);
@@ -186,8 +187,9 @@ async function claimRun(
    * - `foreign-runtime-attributes`: a FOREIGN custom-element runtime defines
    *   itself and writes its own host attributes at upgrade (the measured
    *   Ionic/Stencil shape);
-   * - `wrong-authored-attribute` / `missing-authored-attribute`: drift of a
-   *   static attribute the parent authored.
+   * - `wrong-authored-attribute` / `missing-authored-attribute`: register a
+   *   minimal third-party host, then drift a static attribute the parent
+   *   authored.
    */
   mutate?:
     | 'inject-foreign-child'
@@ -213,6 +215,11 @@ async function claimRun(
         const interior = nested.firstChild;
         if (mutation === 'inject-foreign-child') {
           nested.appendChild(document.createElement('span'));
+        }
+        if (mutation === 'wrong-authored-attribute' || mutation === 'missing-authored-attribute') {
+          // Registered foreign, not unknown: this constructor deliberately has
+          // no __oeTag. Each claimRun uses a fresh page, so define it only once.
+          customElements.define('x-child', class extends HTMLElement {});
         }
         if (mutation === 'wrong-authored-attribute') {
           nested.setAttribute('id', 'other');

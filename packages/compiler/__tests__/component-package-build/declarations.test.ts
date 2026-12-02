@@ -184,6 +184,33 @@ describe('declaration text transforms', () => {
     );
   });
 
+  test('declaration closure preserves a parent-relative specifier inside dist', () => {
+    expect(() =>
+      validateDeclarationClosure([
+        {
+          distPath: 'dist/nested/leaf.d.ts',
+          text: "import type { SharedProps } from '../shared/props.js';\nexport declare function Leaf(): void;\n",
+        },
+        { distPath: 'dist/shared/props.d.ts', text: 'export interface SharedProps {}\n' },
+      ]),
+    ).not.toThrow();
+  });
+
+  test('declaration closure refuses a relative import that escapes dist', () => {
+    expectBuildError(
+      () =>
+        validateDeclarationClosure([
+          {
+            distPath: 'dist/leaf.d.ts',
+            text: "import type { Outside } from '../outside.js';\nexport declare function Leaf(): void;\n",
+          },
+          // This decoy is where the old slice(2) resolution incorrectly looked.
+          { distPath: 'dist/outside.d.ts', text: 'export interface Outside {}\n' },
+        ]),
+      CODES.DECLARATION_CLOSURE,
+    );
+  });
+
   test('declaration closure refuses a relative import with no shipped target', () => {
     try {
       validateDeclarationClosure([

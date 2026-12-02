@@ -356,6 +356,53 @@ test('hash mode: a same-document fragment route is still intercepted', async () 
   }
 });
 
+test('hash mode: a native unmatched route commits null router state and notifies', async () => {
+  const browser = installFakeBrowser('#/public');
+  let changes = 0;
+  const router = createRouter({
+    mode: 'hash',
+    routes: [{ path: '/public', tagName: 'public-page' }],
+    onChange: () => {
+      changes++;
+    },
+  });
+  try {
+    const event = browser.jumpTo('#/missing');
+    await flushBrowserNavigation();
+    expect(event.intercepted).toEqual(true);
+    expect(router.currentPath).toEqual('/missing');
+    expect(router.currentRoute).toEqual(null);
+    expect(changes).toEqual(1);
+    expect(browser.path()).toEqual('/missing');
+  } finally {
+    router.dispose();
+    browser.restore();
+  }
+});
+
+test('hash mode: a programmatic unmatched route commits null router state and notifies', async () => {
+  const browser = installFakeBrowser('#/public');
+  let changes = 0;
+  const router = createRouter({
+    mode: 'hash',
+    routes: [{ path: '/public', tagName: 'public-page' }],
+    onChange: () => {
+      changes++;
+    },
+  });
+  try {
+    await router.navigate('/also-missing');
+    expect(browser.announced.at(-1)?.intercepted).toEqual(true);
+    expect(router.currentPath).toEqual('/also-missing');
+    expect(router.currentRoute).toEqual(null);
+    expect(changes).toEqual(1);
+    expect(browser.path()).toEqual('/also-missing');
+  } finally {
+    router.dispose();
+    browser.restore();
+  }
+});
+
 test('programmatic navigations are latest-wins: a slow stale guard cannot roll back a newer navigation (#1023)', async () => {
   const browser = installFakeBrowser('/start');
   let releaseGuard!: () => void;

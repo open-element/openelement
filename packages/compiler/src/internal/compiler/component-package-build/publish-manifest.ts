@@ -19,7 +19,7 @@
  * text mutators depend on that formatting; the producer unit suite pins it.
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import {
   COMPONENT_ABI_VERSION,
@@ -238,8 +238,6 @@ export interface StagedPackageGuardInput {
   readonly manifest: ComponentManifest;
   readonly runtimeVersion: string;
   readonly modules: readonly PublishedModule[];
-  /** Module specifier → the compiled module text written to the staged tree. */
-  readonly moduleTexts: ReadonlyMap<string, string>;
   /** Every staged package-relative POSIX path, sorted. */
   readonly files: readonly string[];
   /** Root metadata files copied verbatim (outside `files`). */
@@ -403,11 +401,16 @@ export function validateStagedPackage(input: StagedPackageGuardInput): void {
     throwManifestRejected(cause);
   }
   for (const row of validated.components) {
-    const moduleText = input.moduleTexts.get(row.module);
-    if (moduleText === undefined) {
+    const module = moduleBySpecifier.get(row.module)!;
+    let moduleText: string;
+    try {
+      moduleText = readFileSync(resolve(stagedRoot, module.distModulePath), 'utf8');
+    } catch (cause) {
       buildFail(
         COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.STAGING_INVALID,
-        `no staged module text was recorded for ${JSON.stringify(row.module)}`,
+        `the staged module bytes for ${JSON.stringify(row.module)} cannot be read from ` +
+          module.distModulePath,
+        { file: module.distModulePath, cause },
       );
     }
     try {

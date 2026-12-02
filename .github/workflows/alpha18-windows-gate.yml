@@ -35,13 +35,9 @@ jobs:
   windows-packed-consumer:
     name: Windows packed consumer (A18-01)
     runs-on: windows-latest
-    # 40 minutes. The Windows gate proves the two Windows-only properties:
-    # #1836 (the packed starter's client build) and tarball consumption by the
-    # independent ABI harness. The full starter matrix and the packed app
-    # consumer are already part of the 13-instance ubuntu/macOS contract; their
-    # Windows re-runs cost >20 minutes each without adding Windows signal. The
-    # job ceiling is a runner-variance guard; steps still fail closed.
-    timeout-minutes: 40
+    # 75 minutes: the packed consumers install, build and browser-probe a
+    # starter and an app from tarballs; the cap is a runner-variance guard.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -87,22 +83,15 @@ jobs:
             ${{ runner.os }}-packed-consumer-npm-
       - name: Pack the candidate release tarballs
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
-      - name: Packed starter consumer (published-shape build path, build-only)
+      - name: Packed starter consumer (published-shape build path)
         # The alpha.17 Windows failure was the generated starter's client
         # island build; this installs the packed tarballs into a fresh starter
-        # and builds it on windows-latest. The server/browser/docs legs are
-        # skipped here — they are qualified on ubuntu/macOS, and on Windows they
-        # are what made this step run for 90+ minutes.
-        timeout-minutes: 25
-        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged:build-only
-      # The packed APP consumer is deliberately NOT re-run on Windows. Its
-      # class (route mode, framework mode, browser client build from tarballs)
-      # is already proven by the 13-instance qualification contract on
-      # ubuntu/macOS; on windows-latest the same npm-install-bound leg needs
-      # >20 minutes and adds no Windows-specific signal. The Windows-only
-      # failure class (#1836: the generated starter's client build) is the
-      # build-only leg above, and the ABI harness below proves tarball
-      # consumption on Windows.
+        # and builds it on windows-latest.
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
+      - name: Packed app consumer (native)
+        # Full router/app packed proof: route mode, framework mode and the
+        # browser client build from tarballs only.
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
       - name: Component ABI consumer (tarball harness)
         # Alpha18 productization gate: the independent package consumer
         # harness, Chromium phases and the C3 mismatch matrix.

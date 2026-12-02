@@ -20,7 +20,7 @@
  * runtime pin, which is precisely the axis the cross-version cells exercise.
  */
 
-import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -30,18 +30,8 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import {
-  COMPONENT_ABI_VERSION,
-  COMPONENT_MANIFEST_SCHEMA_VERSION,
-  type ComponentManifest,
-  type ComponentManifestComponent,
-} from '../../../packages/protocol/src/manifest.ts';
-import {
-  validateComponentPackage,
-  witnessComponentEntry,
-} from '../../../packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts';
 import { APP_SOURCE_DIR } from '../abi-package/stock-consumer-support.ts';
 import {
   deriveExpectation,
@@ -49,6 +39,33 @@ import {
   type MatrixCell,
   type MatrixLock,
 } from './lock.ts';
+import {
+  extractDiagnosticCode,
+  installMatrixApp,
+  matchesStockBuildRefusal,
+  runStockBuild,
+  type InstallReport,
+} from './matrix-install.ts';
+
+/** Structural manifest types only; all values and validators come from the fresh app. */
+export interface ComponentManifestComponent {
+  readonly module: string;
+  readonly export: string;
+  readonly entry: string;
+  readonly phases: readonly string[];
+  readonly source?: string;
+  readonly styles?: readonly string[];
+  readonly classCandidates?: readonly string[];
+}
+
+export interface ComponentManifest {
+  readonly schemaVersion: number;
+  readonly abiVersion: number;
+  readonly packageName: string;
+  readonly packageVersion: string;
+  readonly runtime: { readonly package: string; readonly version: string };
+  readonly components: readonly ComponentManifestComponent[];
+}
 
 /** The verified artifacts one cell installs. */
 export interface CellArtifactPaths {
@@ -75,22 +92,6 @@ export interface MatrixApp {
   readonly islandFile: string;
 }
 
-/** How the fresh app was installed (the npm peer pin is the first fail-closed layer). */
-export interface InstallReport {
-  readonly mode: 'plain' | 'legacy-peer-deps';
-  /** The plain attempt was refused by npm's peer resolution before any install happened. */
-  readonly plainRefused: boolean;
-  /** `ERESOLVE`/`ETARGET`/other npm code of the refused plain attempt. */
-  readonly plainCode?: string;
-  readonly plainOutput: string;
-}
-
-export interface StockBuildOutcome {
-  readonly ok: boolean;
-  readonly exitCode: number;
-  readonly output: string;
-}
-
 /** The installed facts the independent validator is handed (never guessed). */
 export interface InstalledFacts {
   readonly packageRoot: string;
@@ -98,6 +99,8 @@ export interface InstalledFacts {
   readonly packageVersion: string;
   readonly runtimeVersion: string;
   readonly runtimeRoot: string;
+  readonly compilerRoot: string;
+  readonly protocolRoot: string;
   readonly manifest: ComponentManifest;
   /** The declared row for the composed `Leaf` export. */
   readonly declaredRow: ComponentManifestComponent;
@@ -163,7 +166,11 @@ export interface CellRun {
   readonly witness: WitnessReport;
   readonly validator: ValidatorReport;
   readonly stockBuild: {
-    readonly exitCode: number;
+    readonly exitCode: number | null;
+    readonly completed: boolean;
+    readonly timedOut: boolean;
+    readonly signal: NodeJS.Signals | null;
+    readonly spawnError?: string;
     readonly outcome: 'pass' | 'refused';
     readonly code?: string;
     readonly message?: string;
@@ -203,6 +210,14 @@ export function writeMatrixApp(
 ): MatrixApp {
   mkdirSync(join(root, 'routes'), { recursive: true });
   mkdirSync(join(root, 'islands'), { recursive: true });
+  mkdirSync(join(root, '.artifacts'), { recursive: true });
+  const staged = Object.fromEntries(
+    Object.entries(artifacts).map(([role, source]) => {
+      const target = join(root, '.artifacts', basename(source));
+      copyFileSync(source, target);
+      return [role, `file:.artifacts/${basename(source)}`];
+    }),
+  ) as Record<keyof CellArtifactPaths, string>;
   copyFileSync(join(APP_SOURCE_DIR, 'vite.config.ts'), join(root, 'vite.config.ts'));
   copyFileSync(join(APP_SOURCE_DIR, 'tsconfig.json'), join(root, 'tsconfig.json'));
   writeFileSync(
@@ -213,11 +228,11 @@ export function writeMatrixApp(
         private: true,
         type: 'module',
         dependencies: {
-          '@openelement/element': `file:${artifacts.elementTarball}`,
-          '@openelement/protocol': `file:${artifacts.protocolTarball}`,
-          '@openelement/compiler': `file:${artifacts.compilerTarball}`,
-          '@openelement/router': `file:${artifacts.routerTarball}`,
-          '@acme/leaf-kit': `file:${artifacts.packageTarball}`,
+          '@openelement/element': staged.elementTarball,
+          '@openelement/protocol': staged.protocolTarball,
+          '@openelement/compiler': staged.compilerTarball,
+          '@openelement/router': staged.routerTarball,
+          '@acme/leaf-kit': staged.packageTarball,
           vite: '8.1.6',
         },
         devDependencies: { '@hono/vite-dev-server': '0.25.3', hono: '4.12.0' },
@@ -269,69 +284,6 @@ export default function AbiMatrixCard() {
   return { root, routeFile, islandFile };
 }
 
-/**
- * Install the app from its `file:` tarballs.
- *
- * The artifacts declare EXACT peerDependencies on the runtime they were built
- * against (the package-manager half of the exact-pin policy), and the staged A18
- * toolchain declares the not-yet-published `@openelement/element@<target>` — so
- * npm's own peer resolution refuses most of these cells before a build runs. The
- * matrix always attempts the plain install first and records that refusal, then
- * proceeds with `--legacy-peer-deps` so the PRODUCT's build-time validator is the
- * thing under test (the package manager must not be the only gate). Cell 4, whose
- * pins all agree, must install plainly.
- */
-export function installMatrixApp(root: string): InstallReport {
-  const args = ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1'];
-  const plain = spawnSync('npm', args, { cwd: root, encoding: 'utf8', timeout: 6 * 60_000 });
-  if (plain.status === 0) {
-    return { mode: 'plain', plainRefused: false, plainOutput: '' };
-  }
-  const plainOutput = `${plain.stdout ?? ''}\n${plain.stderr ?? ''}`;
-  const plainCode = /npm error code ([A-Z0-9]+)/.exec(plainOutput)?.[1];
-  const peerShaped =
-    plainCode === 'ERESOLVE' || plainCode === 'ETARGET' || /peer/i.test(plainOutput);
-  must(
-    peerShaped,
-    `npm install failed for a reason other than the peer pin (${String(plain.status)}):\n${plainOutput}`,
-  );
-  // The refused attempt may leave a partial tree; start the bypass from clean.
-  spawnSync('rm', ['-rf', join(root, 'node_modules'), join(root, 'package-lock.json')]);
-  const legacy = spawnSync('npm', [...args, '--legacy-peer-deps'], {
-    cwd: root,
-    encoding: 'utf8',
-    timeout: 6 * 60_000,
-  });
-  must(
-    legacy.status === 0,
-    `npm install --legacy-peer-deps failed in the matrix app (${String(legacy.status)}):\n` +
-      `${legacy.stdout ?? ''}\n${legacy.stderr ?? ''}`,
-  );
-  return { mode: 'legacy-peer-deps', plainRefused: true, plainCode, plainOutput };
-}
-
-/** Run the INSTALLED Router build CLI (the stock product path) in the app. */
-export function runStockBuild(root: string): StockBuildOutcome {
-  const result = spawnSync(
-    process.execPath,
-    [join(root, 'node_modules/@openelement/router/src/cli/build.js')],
-    { cwd: root, encoding: 'utf8', timeout: 5 * 60_000 },
-  );
-  return {
-    ok: result.status === 0,
-    exitCode: result.status ?? -1,
-    output: `${result.stdout ?? ''}\n${result.stderr ?? ''}`,
-  };
-}
-
-/** The first component-ABI diagnostic token in one log/string. */
-export function extractDiagnosticCode(text: string): string | undefined {
-  return (
-    /OEIR_COMPONENT_PACKAGE_[A-Z_]+/.exec(text)?.[0] ??
-    /OE_[A-Z_]*(?:PACKAGE|COMPONENT)[A-Z_]*/.exec(text)?.[0]
-  );
-}
-
 /** The version the diagnostic reports as the package's declared pin. */
 export function extractExpectedVersion(text: string): string | undefined {
   return /runtime\.version is "([^"]+)"/.exec(text)?.[1];
@@ -374,6 +326,8 @@ export async function loadInstalledFacts(root: string): Promise<InstalledFacts> 
   const runtimeVersion = (
     JSON.parse(readFileSync(join(runtimeRoot, 'package.json'), 'utf8')) as { version: string }
   ).version;
+  const compilerRoot = realpathSync(join(root, 'node_modules/@openelement/compiler'));
+  const protocolRoot = realpathSync(join(root, 'node_modules/@openelement/protocol'));
   const manifestModule = (await import(
     pathToFileURL(join(packageRoot, 'dist/manifest.js')).href
   )) as {
@@ -393,6 +347,8 @@ export async function loadInstalledFacts(root: string): Promise<InstalledFacts> 
     packageVersion: pkg.version,
     runtimeVersion,
     runtimeRoot,
+    compilerRoot,
+    protocolRoot,
     manifest,
     declaredRow,
     moduleSpecifier: declaredRow.module,
@@ -410,29 +366,86 @@ function diagnosticOf(error: unknown): { code?: string; message: string } {
   };
 }
 
+interface InstalledCompiler {
+  readonly validateComponentPackage: (input: {
+    readonly manifest: ComponentManifest;
+    readonly moduleSpecifier: string;
+    readonly moduleText: string;
+    readonly packageName: string;
+    readonly packageVersion: string;
+    readonly runtimeVersion: string;
+    readonly runtimeRoot: string;
+  }) => readonly ComponentManifestComponent[];
+  readonly witnessComponentEntry: (
+    moduleText: string,
+    moduleSpecifier: string,
+    row: ComponentManifestComponent,
+  ) => void;
+}
+
+async function importInstalledFile(file: string): Promise<Record<string, unknown>> {
+  must(existsSync(file), `installed toolchain file is missing: ${file}`);
+  const url = pathToFileURL(file);
+  // A content query makes tamper-injection tests and repeated cells observe the
+  // bytes on disk now, rather than a previous dynamic import's ESM cache entry.
+  url.searchParams.set(
+    'abi-matrix-sha256',
+    createHash('sha256').update(readFileSync(file)).digest('hex'),
+  );
+  return (await import(url.href)) as Record<string, unknown>;
+}
+
+/** Load only exact files shipped in this fresh app's installed tarballs. */
+async function loadInstalledToolchain(facts: InstalledFacts): Promise<{
+  compiler: InstalledCompiler;
+  schemaVersion: number;
+  abiVersion: number;
+}> {
+  const compilerFile = join(
+    facts.compilerRoot,
+    'src/internal/compiler/semantic-ir/generated-element/component-package.js',
+  );
+  const protocolFile = join(facts.protocolRoot, 'src/manifest.js');
+  const [compilerModule, protocolModule] = await Promise.all([
+    importInstalledFile(compilerFile),
+    importInstalledFile(protocolFile),
+  ]);
+  must(
+    typeof compilerModule.validateComponentPackage === 'function' &&
+      typeof compilerModule.witnessComponentEntry === 'function',
+    `the installed compiler at ${facts.compilerRoot} does not ship validator/witness functions`,
+  );
+  const schemaVersion = protocolModule.COMPONENT_MANIFEST_SCHEMA_VERSION;
+  const abiVersion = protocolModule.COMPONENT_ABI_VERSION;
+  must(
+    typeof schemaVersion === 'number' && typeof abiVersion === 'number',
+    `the installed protocol at ${facts.protocolRoot} does not ship numeric schema/ABI constants`,
+  );
+  return { compiler: compilerModule as unknown as InstalledCompiler, schemaVersion, abiVersion };
+}
+
 /**
- * The independent compiler validator/witness path: call the shipped validator
- * with the installed facts. The witness row runs even for a cross-version cell,
- * because the ABI entry shape and the runtime pin are independent checks — a
- * cross-version artifact must still WITNESS cleanly, proving the failure is the
- * pin and not a corrupt artifact.
+ * The independent compiler validator/witness path: dynamically call the exact
+ * installed shipped modules with installed facts. No repository compiler or
+ * protocol implementation participates in this verdict.
  */
-export function runIndependentValidation(facts: InstalledFacts): {
+export async function runIndependentValidation(facts: InstalledFacts): Promise<{
   witness: WitnessReport;
   validator: ValidatorReport;
   versions: VersionReport;
-} {
-  const pin = (facts.manifest.runtime as { version?: string } | undefined)?.version ?? '';
+}> {
+  const { compiler, schemaVersion, abiVersion } = await loadInstalledToolchain(facts);
+  const pin = facts.manifest.runtime.version;
   const versions: VersionReport = {
     schema: {
       declared: facts.manifest.schemaVersion,
-      supported: COMPONENT_MANIFEST_SCHEMA_VERSION,
-      match: facts.manifest.schemaVersion === COMPONENT_MANIFEST_SCHEMA_VERSION,
+      supported: schemaVersion,
+      match: facts.manifest.schemaVersion === schemaVersion,
     },
     abi: {
       declared: facts.manifest.abiVersion,
-      supported: COMPONENT_ABI_VERSION,
-      match: facts.manifest.abiVersion === COMPONENT_ABI_VERSION,
+      supported: abiVersion,
+      match: facts.manifest.abiVersion === abiVersion,
     },
     runtime: {
       packagePin: pin,
@@ -442,7 +455,7 @@ export function runIndependentValidation(facts: InstalledFacts): {
   };
   let witness: WitnessReport;
   try {
-    witnessComponentEntry(facts.moduleText, facts.moduleSpecifier, facts.declaredRow);
+    compiler.witnessComponentEntry(facts.moduleText, facts.moduleSpecifier, facts.declaredRow);
     witness = { entry: facts.declaredRow.entry, accepted: true };
   } catch (error) {
     const diagnostic = diagnosticOf(error);
@@ -450,7 +463,7 @@ export function runIndependentValidation(facts: InstalledFacts): {
   }
   let validator: ValidatorReport;
   try {
-    const rows = validateComponentPackage({
+    const rows = compiler.validateComponentPackage({
       manifest: facts.manifest,
       moduleSpecifier: facts.moduleSpecifier,
       moduleText: facts.moduleText,
@@ -510,6 +523,8 @@ export async function runCell(options: {
   readonly artifacts: CellArtifactPaths;
   readonly artifactShas: CellRun['artifacts'];
   readonly root: string;
+  readonly cacheDir: string;
+  readonly offline?: boolean;
 }): Promise<CellRun> {
   const { lock, cell, artifacts, artifactShas, root } = options;
   const expected = deriveExpectation(lock, cell);
@@ -529,7 +544,12 @@ export async function runCell(options: {
 
   mkdirSync(root, { recursive: true });
   const app = writeMatrixApp(root, cell, artifacts);
-  const install = installMatrixApp(app.root);
+  const install = installMatrixApp(app.root, {
+    cellId: cell.id,
+    cacheDir: options.cacheDir,
+    offline: options.offline,
+    allowLegacyFallback: expected.outcome === 'mismatch',
+  });
   add(
     'install: tarball-only fresh app',
     'resolved from file: tarballs, never the repository',
@@ -539,11 +559,18 @@ export async function runCell(options: {
   );
   add(
     'install: npm peer pin (package-manager gate)',
-    install.plainRefused ? 'plain install refused by exact peer pins' : 'plain install accepted',
+    expected.outcome === 'green'
+      ? 'plain npm ci succeeds; no legacy fallback'
+      : 'plain npm ci observes ERESOLVE or ETARGET, then legacy ci reaches the product validator',
     install.plainRefused
       ? `refused (${String(install.plainCode)}) then --legacy-peer-deps`
-      : 'accepted',
-    true,
+      : `accepted (status ${String(install.plain.status)})`,
+    expected.outcome === 'green'
+      ? install.mode === 'plain' && !install.plainRefused && install.installed.status === 0
+      : install.mode === 'legacy-peer-deps' &&
+          install.plainRefused &&
+          (install.plainCode === 'ERESOLVE' || install.plainCode === 'ETARGET') &&
+          install.installed.status === 0,
     install.plainRefused
       ? 'recorded as the first fail-closed layer; the product build validator is still exercised below'
       : 'every declared peer pin agrees with the installed runtime',
@@ -558,7 +585,7 @@ export async function runCell(options: {
     `runtime resolved at ${facts.runtimeRoot}`,
   );
 
-  const { witness, validator, versions } = runIndependentValidation(facts);
+  const { witness, validator, versions } = await runIndependentValidation(facts);
   const generation = lock.artifacts[cell.package]!.generation;
   const lockSchema = lock.versions.schema[generation];
   const lockAbi = lock.versions.abi[generation];
@@ -666,10 +693,11 @@ export async function runCell(options: {
     };
     add(
       'stock Router build: fails closed',
-      `non-zero exit with ${String(expected.code)}`,
-      `exit ${String(build.exitCode)}${code === undefined ? '' : ` (${code})`}`,
-      !build.ok && code === expected.code,
-      '',
+      `completed non-zero exit with ${String(expected.code)}`,
+      `exit ${String(build.exitCode)}, signal ${String(build.signal)}, timedOut ${String(build.timedOut)}` +
+        (code === undefined ? '' : ` (${code})`),
+      matchesStockBuildRefusal(build, expected.code),
+      build.spawnError ?? '',
     );
     add(
       'stock Router build: names expected/actual versions',
@@ -711,6 +739,10 @@ export async function runCell(options: {
     validator,
     stockBuild: {
       exitCode: build.exitCode,
+      completed: build.completed,
+      timedOut: build.timedOut,
+      signal: build.signal,
+      spawnError: build.spawnError,
       outcome: build.ok ? 'pass' : 'refused',
       code,
       message: stockMessage,

@@ -40,6 +40,7 @@
 
 import { join } from 'node:path';
 import {
+  fail,
   freePort,
   must,
   preClaimPage,
@@ -577,42 +578,58 @@ async function runEngine(
   await runHostAttrRow(engine, browser, clean);
 }
 
+export interface StockBrowserMatrixDependencies {
+  readonly loadPlaywright?: () => Promise<typeof import('playwright')>;
+  readonly serve?: typeof startStaticServer;
+  readonly executeEngine?: typeof runEngine;
+}
+
+const I5_CHECK = 'I5 three-engine stock-path lifecycle';
+
 /**
  * Run the I5 three-engine lifecycle matrix over the app the driver already
  * built (`assertGreenBuild`). No rebuild: the rows read the SAME `dist-public`
- * the I2/I3/I4 rows qualified.
+ * the I2/I3/I4 rows qualified. Every named engine is required: an UNRUN is
+ * retained as diagnostic evidence, but can never produce a passing I5 gate.
  */
-export async function runStockBrowserMatrix(app: StockApp): Promise<void> {
-  let playwright: typeof import('playwright') | null = null;
-  try {
-    playwright = await import('playwright');
-  } catch (error) {
-    recordUnrun('I5-three-engine', `playwright unavailable: ${String(error)}`);
-    return;
-  }
+export async function runStockBrowserMatrix(
+  app: StockApp,
+  dependencies: StockBrowserMatrixDependencies = {},
+): Promise<void> {
+  const loadPlaywright = dependencies.loadPlaywright ?? (() => import('playwright'));
+  const serve = dependencies.serve ?? startStaticServer;
+  const executeEngine = dependencies.executeEngine ?? runEngine;
+  const playwright = await loadPlaywright().catch((error: unknown) => {
+    const detail = `playwright unavailable: ${String(error)}`;
+    recordUnrun('I5-three-engine', detail);
+    fail(I5_CHECK, `0 of ${ENGINE_NAMES.length} required engines ran; ${detail}`);
+  });
   const port = await freePort();
-  const clean = await startStaticServer(join(app.root, 'dist-public'), port);
+  const clean = await serve(join(app.root, 'dist-public'), port);
   // The claim-rollback row serves ONE document whose packaged-component SSR
   // boundary markers disagree with the authored template. Everything else on
   // that server is the published output.
   const corruptPort = await freePort();
-  const corrupt = await startStaticServer(join(app.root, 'dist-public'), corruptPort, {
+  const corrupt = await serve(join(app.root, 'dist-public'), corruptPort, {
     transformHtml: (html, pathname) =>
       pathname === LIVE_ROUTE ? html.replaceAll('<!--oe:t:0-->', '<!--oe:t:1-->') : html,
   });
   /** The engines that actually ran and their real versions (engine honesty). */
   const ran: string[] = [];
+  const unrun: string[] = [];
   try {
     for (const engine of ENGINE_NAMES) {
       let browser: import('playwright').Browser;
       try {
         browser = await playwright[engine].launch();
       } catch (error) {
-        recordUnrun(`I5-browser-${engine}`, `${engine} unavailable: ${String(error)}`);
+        const detail = `${engine} unavailable: ${String(error)}`;
+        recordUnrun(`I5-browser-${engine}`, detail);
+        unrun.push(detail);
         continue;
       }
       try {
-        await runEngine(engine, browser, clean, corrupt);
+        await executeEngine(engine, browser, clean, corrupt);
         ran.push(`${engine}@${browser.version()}`);
       } finally {
         await browser.close();
@@ -622,9 +639,11 @@ export async function runStockBrowserMatrix(app: StockApp): Promise<void> {
     await clean.close();
     await corrupt.close();
   }
-  record(
-    'I5 three-engine stock-path lifecycle',
-    `${ran.length === ENGINE_NAMES.length ? 'all' : `${ran.length} of`} ${ENGINE_NAMES.length} ` +
-      `engine(s) ran the SSR->claim->update->dispose matrix: ${ran.join(', ') || 'none'}`,
-  );
+  const summary =
+    `${ran.length} of ${ENGINE_NAMES.length} engine(s) ran the ` +
+    `SSR->claim->update->dispose matrix: ${ran.join(', ') || 'none'}`;
+  if (ran.length !== ENGINE_NAMES.length) {
+    fail(I5_CHECK, `${summary}; required engine(s) UNRUN: ${unrun.join(' | ')}`);
+  }
+  record(I5_CHECK, summary);
 }

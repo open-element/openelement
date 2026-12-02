@@ -129,9 +129,10 @@ removed; the only interface changes are additive and optional.
 - The CRM deployment evidence is a **local single-host production deployment**;
   public/TLS/multi-instance deployment is out of scope.
 - Server-rendered composing shadow islands remain an explicit coded refusal.
-- The giant-file reduction continues after this release (roadmap: compiler
-  emission modules, element shell, remaining router/build-client and fixture
-  drivers, docs pages).
+- The file-size grandfather ledger is fully repaid: `check` scans 1,851 files
+  with none above the ceilings and zero ledger entries; three append-only ADR
+  historical records remain ratcheted. The ceilings continue to prevent
+  regression, but line counts do not establish design quality.
 
 ## 1.0.0-alpha.17
 

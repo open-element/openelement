@@ -121,6 +121,12 @@ export function readSourceInput(root: string): SourceBuildInput {
           'package generation; list the authored module as "./<subpath>": "./src/<subpath>.tsx".',
       );
     }
+    if (exportKey === './manifest') {
+      sourceManifestFail(
+        'the authored package.json export "./manifest" is reserved for the generated protocol ' +
+          'manifest; choose a different component subpath',
+      );
+    }
     let subpath: string;
     let sourceFile: string;
     let distStem: string;

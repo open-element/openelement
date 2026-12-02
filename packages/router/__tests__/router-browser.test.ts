@@ -260,6 +260,7 @@ test('hash mode: fragment-carried route commits on the Navigation API, non-route
                 '<script type="module" src="/proof.js"></script>' +
                   '<a href="#/b" id="route-link">b</a>' +
                   '<a href="#section" id="frag-link">frag</a>' +
+                  '<a href="#/missing" id="missing-link">missing</a>' +
                   '<div style="height:3000px"></div><div id="section">target</div>',
               );
               return;
@@ -307,10 +308,34 @@ test('hash mode: fragment-carried route commits on the Navigation API, non-route
         expect(await page.evaluate('window.guards.length'), type.name()).toEqual(3);
         expect(await page.evaluate('window.changes.length'), type.name()).toEqual(3);
         expect(Number(await page.evaluate('scrollY')), type.name()).toBeGreaterThan(0);
+        // An unmatched fragment-carried route still commits the address and
+        // router state, but has no current route and runs no guard.
+        await page.evaluate('document.querySelector("#missing-link").click()');
+        await page.waitForFunction(
+          'location.hash === "#/missing" && window.router.currentPath === "/missing"',
+        );
+        expect(await page.evaluate('location.hash'), type.name()).toEqual('#/missing');
+        expect(await page.evaluate('window.router.currentPath'), type.name()).toEqual('/missing');
+        expect(await page.evaluate('window.router.currentRoute'), type.name()).toEqual(null);
+        expect(await page.evaluate('window.changes.length'), type.name()).toEqual(4);
+        expect(await page.evaluate('window.guards.length'), type.name()).toEqual(3);
+        expect(documentRequests, type.name()).toEqual(1);
+        // Programmatic unmatched navigation has the same commit semantics.
+        await page.evaluate('window.router.navigate("/also-missing")');
+        await page.waitForFunction(
+          'location.hash === "#/also-missing" && window.router.currentPath === "/also-missing"',
+        );
+        expect(await page.evaluate('location.hash'), type.name()).toEqual('#/also-missing');
+        expect(await page.evaluate('window.router.currentPath'), type.name()).toEqual(
+          '/also-missing',
+        );
+        expect(await page.evaluate('window.router.currentRoute'), type.name()).toEqual(null);
+        expect(await page.evaluate('window.changes.length'), type.name()).toEqual(5);
+        expect(await page.evaluate('window.guards.length'), type.name()).toEqual(3);
         // Every navigation above stayed in this document: one HTML response.
         expect(documentRequests, type.name()).toEqual(1);
         console.log(
-          `${type.name()} ${browser.version()}: hash route commits + native non-route fragment PASS`,
+          `${type.name()} ${browser.version()}: hash route commits + native non-route fragment + unmatched routes PASS`,
         );
       } finally {
         await browser.close();

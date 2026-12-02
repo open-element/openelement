@@ -39,7 +39,7 @@ import {
   resolveAllArtifacts,
   type ResolvedArtifacts,
 } from './fetch-artifacts.ts';
-import { CacheError } from './cache.ts';
+import { CacheError, verifyMaterializedArtifact } from './cache.ts';
 import {
   LockValidationError,
   compareCell,
@@ -47,6 +47,7 @@ import {
   type MatrixCell,
   type MatrixLock,
 } from './lock.ts';
+import { OfflineInstallIncompleteError } from './matrix-install.ts';
 import { runCell, type CellArtifactPaths, type CellRun } from './matrix-support.ts';
 
 const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -106,7 +107,7 @@ export interface MatrixFailureClassification {
 
 export function classifyMatrixFailure(error: unknown): MatrixFailureClassification {
   const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-  if (error instanceof ArtifactUnavailableError) {
+  if (error instanceof ArtifactUnavailableError || error instanceof OfflineInstallIncompleteError) {
     return { status: 'UNRUN', exitCode: 3, reason: error.message };
   }
   if (error instanceof LockValidationError) {
@@ -133,6 +134,11 @@ function artifactPaths(
         `(${cell.package}, ${cell.runtime}, toolchain-a18)`,
     );
   }
+  // Resolution verified these paths once; rehash immediately before this cell
+  // consumes them so post-resolution tampering cannot slip through.
+  verifyMaterializedArtifact(packageArtifact);
+  verifyMaterializedArtifact(runtimeArtifact);
+  verifyMaterializedArtifact(toolchain);
   // Outputs are addressed by the release tarball name prefix the lock records.
   const byName = (files: Record<string, { path: string }>, prefix: string): string => {
     const entry = Object.entries(files).find(([fileName]) => fileName.startsWith(prefix));
@@ -254,6 +260,8 @@ async function main(): Promise<void> {
           artifacts: artifactPaths(lock, cell, resolved),
           artifactShas: artifactEvidence(lock, cell, resolved),
           root: join(scratch, cell.id),
+          cacheDir: resolved.cacheDir,
+          offline: options.offline,
         });
         const problems = [...run.problems, ...compareCell(lock, cell, run.observation)];
         const status = problems.length === 0 ? 'PASS' : 'FAIL';
@@ -265,6 +273,7 @@ async function main(): Promise<void> {
         }
         for (const problem of problems) console.error(`FAIL ${cell.id}: ${problem}`);
       } catch (error) {
+        if (error instanceof OfflineInstallIncompleteError) throw error;
         const message = error instanceof Error ? error.message : String(error);
         cells.push(failedCell(lock, cell, resolved, message));
         console.error(`FAIL ${cell.id}: ${message}`);
@@ -294,7 +303,7 @@ async function main(): Promise<void> {
         artifactId: error instanceof ArtifactUnavailableError ? error.artifactId : 'unknown',
       };
       evidence.cells = [];
-      evidence.summary = { cells: 0, passed: 0, failed: 0, unrun: 0 };
+      evidence.summary = { cells: 0, passed: 0, failed: 0, unrun: 1 };
       console.error(`UNRUN A18-05 ABI matrix — ${classification.reason}`);
     } else {
       console.error(`FAIL A18-05 ABI matrix — ${classification.reason}`);
@@ -326,7 +335,13 @@ function failedCell(
       emitted: cell.expect.outcome === 'green',
     },
     artifacts: artifactEvidence(lock, cell, resolved),
-    install: { mode: 'plain', plainRefused: false, plainOutput: '' },
+    install: {
+      mode: 'plain',
+      plainRefused: false,
+      plainOutput: '',
+      plain: { status: null, signal: null, timedOut: false, spawnError: message },
+      installed: { status: null, signal: null, timedOut: false, spawnError: message },
+    },
     installed: { packageName: '', packageVersion: '', runtimeVersion: '', runtimeRoot: '' },
     versions: {
       schema: { declared: 0, supported: lock.versions.schema.a18, match: false },
@@ -339,7 +354,16 @@ function failedCell(
     },
     witness: { entry: '', accepted: false },
     validator: { accepted: false, rows: 0 },
-    stockBuild: { exitCode: -1, outcome: 'refused', rendered: false, emitted: false },
+    stockBuild: {
+      exitCode: null,
+      completed: false,
+      timedOut: false,
+      signal: null,
+      spawnError: message,
+      outcome: 'refused',
+      rendered: false,
+      emitted: false,
+    },
     observation: {
       outcome: cell.expect.outcome,
       code: cell.expect.code,
