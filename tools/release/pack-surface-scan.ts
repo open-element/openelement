@@ -1,7 +1,7 @@
 /**
  * Pack-surface scans: internal-reference, metadata, bin-target, undocumented-subpath, module-scope-global-write and seam-install rules with their declared-path/glob matchers, scanPackedPackage and the tarball text decoder.
  */
-import { escapeRegExp } from '../lib/text.ts';
+import { createFilter } from 'vite';
 import { type PackedMetadata, packedMetadata } from './npm-manifest.ts';
 import type { PackSurfaceViolation } from './pack-surface-patterns.ts';
 import {
@@ -380,15 +380,24 @@ export function findUndeclaredSeamInstalls(
   files: ReadonlyMap<string, string>,
 ): PackSurfaceViolation[] {
   if (sideEffects === true || sideEffects === undefined) return [];
-  const declared = Array.isArray(sideEffects)
-    ? (sideEffects as unknown[]).filter((entry): entry is string => typeof entry === 'string')
+  const patterns = Array.isArray(sideEffects)
+    ? sideEffects.filter((entry): entry is string => typeof entry === 'string')
     : [];
+  // Use the same matcher and basename expansion as Vite's sideEffects
+  // resolver. A leading "./" retains package-root anchoring. Archive paths
+  // are already package-relative, so no filesystem base is needed.
+  const declared = patterns.length
+    ? createFilter(
+        patterns.map((entry) => (entry.includes('/') ? entry.replace(/^\.\//, '') : `**/${entry}`)),
+        undefined,
+        { resolve: false },
+      )
+    : undefined;
   const violations: PackSurfaceViolation[] = [];
   for (const [archivePath, text] of files) {
     const path = archivePath.replace(/^package\//, '');
-    if (!path.endsWith('.js')) continue;
+    if (!path.endsWith('.js') || declared?.(path)) continue;
     for (const install of findModuleScopeSeamInstalls(text)) {
-      if (declared.some((entry) => matchesDeclaredPath(entry, path))) continue;
       violations.push({
         packageName,
         path,
@@ -399,39 +408,6 @@ export function findUndeclaredSeamInstalls(
     }
   }
   return violations;
-}
-
-/**
- * Whether one `sideEffects` array entry covers one shipped path. Entries are
- * package-relative (`./src/index.js`); npm matches them as globs, so `*` spans
- * one path segment (`./src/*.js`) and `**` spans any number of them
- * (`./src/**`). The leading `./` is optional in npm's own reading, so it is
- * stripped before matching.
- */
-function matchesDeclaredPath(entry: string, path: string): boolean {
-  return globToRegExp(entry.replace(/^\.\//, '')).test(path);
-}
-
-/** npm-style glob -> anchored RegExp for package-relative paths. */
-function globToRegExp(pattern: string): RegExp {
-  let source = '';
-  for (let index = 0; index < pattern.length; index++) {
-    const char = pattern[index];
-    if (char === '*' && pattern[index + 1] === '*') {
-      source += '.*';
-      index++;
-      // A globstar directly before a separator also consumes that separator,
-      // so `src/**` covers `src/a.js` (which has no separator after `src`).
-      if (pattern[index + 1] === '/') index++;
-      continue;
-    }
-    if (char === '*') {
-      source += '[^/]*';
-      continue;
-    }
-    source += escapeRegExp(char);
-  }
-  return new RegExp(`^${source}$`);
 }
 
 /** Decode one archive member as UTF-8 text, or null when it is binary. */

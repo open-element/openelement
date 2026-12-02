@@ -13,6 +13,7 @@ import {
   findMissingBinTargets,
   findModuleScopeGlobalWrites,
   findModuleScopeSeamInstalls,
+  findUndeclaredSeamInstalls,
   findUndocumentedSubpaths,
   scanPackedPackage,
 } from './pack-surface-scan.ts';
@@ -403,7 +404,7 @@ test('pack surface: an undeclared seam install fails, a declared one passes', ()
   expect(undeclared.length).toEqual(1);
   expect(undeclared[0].path).toContain(INSTALLER_PATH);
 
-  // Wildcards and a flat `true` are honoured the way npm reads them.
+  // Wildcards and a flat `true` are honoured by the bundler.
   for (const declared of [[`./${INSTALLER_PATH}`, './src/index.js'], ['./src/**'], true] as const) {
     expect(seam(declared), `must pass with sideEffects=${JSON.stringify(declared)}`).toEqual([]);
   }
@@ -415,4 +416,49 @@ test('pack surface: an undeclared seam install fails, a declared one passes', ()
   expect(importerOnly[0].path).toContain(INSTALLER_PATH);
 
   expect(packedMetadata('@openelement/element').sideEffects).toBe(false);
+});
+
+test('pack surface: sideEffects globs preserve directory and basename boundaries', () => {
+  const installers = [
+    'install.js',
+    'src/install.js',
+    'src/preinstall.js',
+    'src/nested/install.js',
+    'src/nested/preinstall.js',
+    'src/nested/Install.js',
+    'src/.internal/install.js',
+  ];
+  const files = new Map(installers.map((path) => [`package/${path}`, 'installProbe();']));
+  const excluded = (entry: string) =>
+    findUndeclaredSeamInstalls('@openelement/element', [entry], files).map(({ path }) => path);
+
+  expect(excluded('src/**/install.js')).toEqual([
+    'install.js',
+    'src/preinstall.js',
+    'src/nested/preinstall.js',
+    'src/nested/Install.js',
+  ]);
+  expect(excluded('install.js')).toEqual([
+    'src/preinstall.js',
+    'src/nested/preinstall.js',
+    'src/nested/Install.js',
+  ]);
+  expect(excluded('./install.js')).toEqual(installers.slice(1));
+  expect(excluded('./src/*.js')).toEqual([
+    'install.js',
+    'src/nested/install.js',
+    'src/nested/preinstall.js',
+    'src/nested/Install.js',
+    'src/.internal/install.js',
+  ]);
+  expect(excluded('src')).toEqual(installers);
+});
+
+test('pack surface: sideEffects globs accept Windows path separators', () => {
+  const path = String.raw`src\nested\install.js`;
+  const files = new Map([[`package/${path}`, 'installProbe();']]);
+
+  expect(findUndeclaredSeamInstalls('@openelement/element', ['src/**/install.js'], files)).toEqual(
+    [],
+  );
 });
