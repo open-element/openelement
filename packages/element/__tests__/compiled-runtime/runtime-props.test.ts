@@ -22,8 +22,13 @@
 
 import { expect, test } from 'vitest';
 import { effect, signal } from '../../src/internal/signal/framework.ts';
+import { runBatched } from '../../src/internal/signal/preact-engine.ts';
 import { LifetimeScope } from '../../src/internal/compiled/lifetime-scope.ts';
-import { bindPropWrites, createTrackedProps } from '../../src/internal/compiled/runtime/props.ts';
+import {
+  bindPropWrites,
+  createTrackedProps,
+  propDependencyChannel,
+} from '../../src/internal/compiled/runtime/props.ts';
 import { createRecipe, insertRecipe } from '../../src/internal/compiled/runtime/recipe.ts';
 import { removeNodes } from '../../src/internal/compiled/runtime/values.ts';
 import { TestDocument, type TestElement } from './test-dom.ts';
@@ -369,4 +374,32 @@ test('an accessor-backed record observes writes behind its JavaScript receiver',
   box.set('count', 2);
   expect(values).toEqual(['1', '2']);
   dispose();
+});
+
+test('a shared binding observes forwarded parent and child signals once per batch', () => {
+  const parent = signal(0);
+  const child = signal(0);
+  const scope = new LifetimeScope();
+  const channel = propDependencyChannel(() => [parent]).child([['label', [], ['parentLabel']]]);
+  const writes: Array<[number, number]> = [];
+  channel.bind(scope, [...channel.select(['label']), child], () => {
+    writes.push([parent.value, child.value]);
+  });
+
+  child.value = 1;
+  parent.value = 1;
+  runBatched(() => {
+    child.value = 2;
+    parent.value = 2;
+  });
+  expect(writes).toEqual([
+    [0, 1],
+    [1, 1],
+    [2, 2],
+  ]);
+
+  scope.dispose(false);
+  child.value = 3;
+  parent.value = 3;
+  expect(writes).toHaveLength(3);
 });

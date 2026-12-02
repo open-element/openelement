@@ -15,14 +15,14 @@
  *  1. SSR -> claim: the served SSR markup renders before activation (scripts
  *     blocked) and the upgraded light island adopts it in place, seeding the
  *     declared host property from the serialized attribute;
- *  2. update: a click on the island's own signal control updates the PACKAGED
- *     component in place (node identity stable, no child list rewrite), and the
- *     independent second instance is untouched;
+ *  2. update: the island's own signal and its host property independently
+ *     update the same PACKAGED text slot in place. The second instance stays
+ *     unchanged;
  *  3. disconnect/reconnect: a detached island keeps its retained region and
  *     instance; a host-property write while detached applies on reconnect to
  *     the SAME retained nodes (LC-0);
- *  4. dispose: explicit teardown removes the owned region, and a later connect
- *     mounts a fresh instance (dispose is not disconnect);
+ *  4. dispose: explicit teardown removes the owned region and stops writes to
+ *     the old text slot. A later connect mounts a fresh instance;
  *  5. claim-failure rollback: a document whose packaged-component SSR boundary
  *     markers disagree with the claim fails with the coded
  *     `OEIR_LEAF_CLAIM_MISMATCH`, the borrowed DOM stays byte-intact, the
@@ -140,47 +140,44 @@ async function runLightLifecycleRows(
 
   // ── 2. update: in-place write on one instance only ───────────────────────
   const update = await claimed.evaluate(async () => {
-    const first = document.querySelector('stock-live#first') as HTMLElement;
-    const second = document.querySelector('stock-live#second') as HTMLElement;
-    const leaf = first.querySelector('.leaf');
-    const counts = { characterData: 0, childList: 0 };
-    const observer = new MutationObserver((items) => {
-      for (const item of items) {
-        if (item.type === 'characterData') counts.characterData += 1;
-        if (item.type === 'childList') counts.childList += 1;
-      }
-    });
+    const first = document.querySelector('stock-live#first') as HTMLElement & { label: string };
+    const second = document.querySelector('stock-live#second')!;
+    const leaf = first.querySelector('.leaf')!;
+    const slot = [...leaf.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
     observer.observe(first, { subtree: true, childList: true, characterData: true });
-    first.querySelector('#bump')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    await new Promise((done) => setTimeout(done, 120));
-    const result = {
-      counts,
-      sameNode: first.querySelector('.leaf') === leaf,
-      firstText: first.textContent ?? '',
-      secondText: second.textContent ?? '',
-    };
+    async function capture(write: () => void) {
+      write();
+      await new Promise((done) => setTimeout(done, 0));
+      const changes = mutations.splice(0);
+      return {
+        first: leaf.textContent?.trim(),
+        second: second.querySelector('.leaf')?.textContent?.trim(),
+        mutations: changes.map((change) => change.type),
+        sameSlot: changes[0]?.target === slot && first.querySelector('.leaf') === leaf,
+      };
+    }
+    const signal = await capture(() => first.querySelector<HTMLButtonElement>('#bump')!.click());
+    const hostProperty = await capture(() => {
+      first.label = 'gamma';
+    });
     observer.disconnect();
-    return result;
+    return { signal, hostProperty };
   });
   must(
-    update.counts.characterData >= 1 && update.counts.childList === 0,
-    `the packaged component update rewrote structure instead of the text slot: ` +
-      `${JSON.stringify(update.counts)}`,
-  );
-  must(update.sameNode, 'the update replaced the packaged component node');
-  must(
-    normalizeText(update.firstText) === 'bump alpha-1',
-    `the packaged component did not update in place: ${normalizeText(update.firstText)}`,
-  );
-  must(
-    normalizeText(update.secondText) === 'bump beta-0',
-    `an update leaked into the independent instance: ${normalizeText(update.secondText)}`,
+    update.signal.first === 'alpha-1' &&
+      update.hostProperty.first === 'gamma-1' &&
+      Object.values(update).every(
+        (write) =>
+          write.sameSlot && write.mutations.join() === 'characterData' && write.second === 'beta-0',
+      ),
+    `the signal and host property should each update the same packaged text slot once: ${JSON.stringify(update)}`,
   );
   recordRow(
     rowId(engine, 'update-in-place'),
-    'one characterData write, stable node, independent instance untouched',
-    `${update.counts.characterData} characterData / ${update.counts.childList} childList writes; ` +
-      'second instance beta-0',
+    'one characterData write to the same slot per source, independent instance untouched',
+    `signal → ${update.signal.first}, host property → ${update.hostProperty.first}; second ${update.signal.second}`,
     'PASS',
   );
 
@@ -188,20 +185,26 @@ async function runLightLifecycleRows(
   const reconnect = await claimed.evaluate(async () => {
     const host = document.querySelector('stock-live#second') as HTMLElement & { label: string };
     const leaf = host.querySelector('.leaf');
+    const button = host.querySelector<HTMLButtonElement>('#bump')!;
     // Advance the retained instance's own signal BEFORE detaching, so the row
     // proves the instance state (not only the DOM) survives the disconnect.
-    host.querySelector('#bump')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    button.click();
     await new Promise((done) => setTimeout(done, 120));
     const parent = host.parentNode!;
     parent.removeChild(host);
     host.label = 'delta';
+    button.click();
     await new Promise((done) => setTimeout(done, 120));
     const whileDetached = host.textContent ?? '';
     parent.appendChild(host);
     await new Promise((done) => setTimeout(done, 250));
+    const after = host.textContent ?? '';
+    button.click();
+    await new Promise((done) => setTimeout(done, 0));
     return {
       whileDetached: whileDetached.replace(/\s+/g, ' ').trim(),
-      after: (host.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      after: after.replace(/\s+/g, ' ').trim(),
+      afterClick: host.querySelector('.leaf')?.textContent?.trim(),
       sameNode: host.querySelector('.leaf') === leaf,
       label: host.label,
     };
@@ -219,10 +222,11 @@ async function runLightLifecycleRows(
   );
   must(reconnect.sameNode, 'the reconnect did not retain the packaged component node');
   must(reconnect.label === 'delta', `the reconnected host lost its property: ${reconnect.label}`);
+  must(reconnect.afterClick === 'delta-2', 'the reconnected signal control did not resume writes');
   recordRow(
     rowId(engine, 'disconnect-reconnect'),
     'retained region + instance; detached prop write applies on reconnect',
-    `detached="${reconnect.whileDetached}", reconnected="${reconnect.after}", same node`,
+    `detached="${reconnect.whileDetached}", reconnected="${reconnect.after}", click → ${reconnect.afterClick}, same node`,
     'PASS',
   );
 
@@ -232,12 +236,16 @@ async function runLightLifecycleRows(
       label: string;
       dispose: () => void;
     };
-    const hadLeaf = host.querySelectorAll('.leaf').length;
+    const leaf = host.querySelector('.leaf')!;
+    const button = host.querySelector<HTMLButtonElement>('#bump')!;
     host.dispose();
+    host.label = 'epsilon';
+    button.click();
     await new Promise((done) => setTimeout(done, 120));
     const afterDispose = {
       leaf: host.querySelectorAll('.leaf').length,
       children: host.childNodes.length,
+      oldText: leaf.textContent?.trim(),
     };
     // A later connect must MOUNT, not adopt a teardown leftover.
     const parent = host.parentNode!;
@@ -245,27 +253,26 @@ async function runLightLifecycleRows(
     parent.appendChild(host);
     await new Promise((done) => setTimeout(done, 250));
     return {
-      hadLeaf,
       afterDispose,
       remountedLeaf: host.querySelectorAll('.leaf').length,
       remountedText: (host.textContent ?? '').replace(/\s+/g, ' ').trim(),
-      label: host.label,
     };
   });
-  must(dispose.hadLeaf === 1, `the dispose row started without the packaged component`);
   must(
-    dispose.afterDispose.leaf === 0 && dispose.afterDispose.children === 0,
-    `dispose left the owned region behind: ${JSON.stringify(dispose.afterDispose)}`,
+    dispose.afterDispose.leaf === 0 &&
+      dispose.afterDispose.children === 0 &&
+      dispose.afterDispose.oldText === 'delta-2',
+    `dispose should remove the region and stop writes to the old text slot: ${JSON.stringify(dispose.afterDispose)}`,
   );
   must(
-    dispose.remountedLeaf === 1 && dispose.remountedText === 'bump delta-0',
+    dispose.remountedLeaf === 1 && dispose.remountedText === 'bump epsilon-0',
     `the post-dispose connect did not mount a fresh instance: ` +
       `${dispose.remountedLeaf} node(s), "${dispose.remountedText}"`,
   );
   recordRow(
     rowId(engine, 'dispose-remount'),
-    'teardown removes the owned region; a later connect mounts fresh',
-    `${dispose.afterDispose.children} child(ren) after dispose, remounted ` +
+    'teardown stops writes and removes the owned region; a later connect mounts fresh',
+    `${dispose.afterDispose.children} child(ren) after dispose, old text ${dispose.afterDispose.oldText}, remounted ` +
       `"${dispose.remountedText}"`,
     'PASS',
   );
