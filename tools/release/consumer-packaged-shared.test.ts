@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   DECLARATION_LEAK_PATTERN,
+  assertConsumerDoesNotResolveIntoRepository,
   assertPackedTarballsFresh,
   consumerPnpmOverridesYaml,
   declarationTypeEdges,
@@ -87,6 +88,48 @@ test('consumerPnpmOverridesYaml seals every packed package to its file: tarball'
     { name: '@openelement/ui', path: '/tmp/packs/ui.tgz' },
   ]) {
     expect(yaml).toContain(`'${name}': 'file:${path}'`);
+  }
+});
+
+test('packed dependency isolation checks physical paths in both discovery modes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'packed-consumer-path-'));
+  const nodeModules = join(dir, 'node_modules');
+  const scope = join(nodeModules, '@openelement');
+  const selected = { requiredPackages: ['@openelement/selected'] };
+  try {
+    await mkdir(join(scope, 'selected'), { recursive: true });
+    await expect(
+      assertConsumerDoesNotResolveIntoRepository(nodeModules, 'Consumer', selected),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertConsumerDoesNotResolveIntoRepository(nodeModules, 'Consumer'),
+    ).resolves.toBeUndefined();
+
+    await rm(join(scope, 'selected'), { recursive: true });
+    await expect(
+      assertConsumerDoesNotResolveIntoRepository(nodeModules, 'Consumer', selected),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+    await symlink(join(repoRoot, 'packages', 'element'), join(scope, 'selected'), 'junction');
+    await expect(
+      assertConsumerDoesNotResolveIntoRepository(nodeModules, 'Consumer', selected),
+    ).rejects.toThrow('Consumer resolved a dependency into the repository');
+    await expect(
+      assertConsumerDoesNotResolveIntoRepository(nodeModules, 'Consumer'),
+    ).rejects.toThrow('Consumer resolved a dependency into the repository');
+    const repositoryRoot = join(dir, 'checkout-alias');
+    await symlink(repoRoot, repositoryRoot, 'junction');
+    try {
+      await expect(
+        assertConsumerDoesNotResolveIntoRepository(nodeModules, 'Consumer', {
+          ...selected,
+          repositoryRoot,
+        }),
+      ).rejects.toThrow('Consumer resolved a dependency into the repository');
+    } finally {
+      await rm(repositoryRoot);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

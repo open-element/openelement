@@ -1,36 +1,12 @@
 /**
  * consumer-packaged-unocss-assertions.ts — the staging and page-shape
  * assertions of the packed-artifact UnoCSS consumer walkthrough
- * (tools/release/consumer-packaged-unocss.ts): the hermetic-resolution check,
- * the probe-token uniqueness guard, and the page fetch/poll helpers plus the
+ * (tools/release/consumer-packaged-unocss.ts): the probe-token uniqueness
+ * guard and the page fetch/poll helpers plus the
  * two stylesheet-channel URL readers the dev session asserts over the wire.
  */
 
-import { readdirSync } from 'node:fs';
-import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
-import { DEV_FEEDBACK_TIMEOUT_MS, repoRoot } from './consumer-packaged-unocss-constants.ts';
-
-export async function assertNoRepositoryResolution(nodeModules: string): Promise<void> {
-  const candidates: string[] = [];
-  for (const entry of readdirSync(nodeModules, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue;
-    const path = join(nodeModules, entry.name);
-    if (entry.name.startsWith('@') && entry.isDirectory()) {
-      for (const nested of readdirSync(path, { withFileTypes: true })) {
-        candidates.push(join(path, nested.name));
-      }
-    } else {
-      candidates.push(path);
-    }
-  }
-  for (const path of candidates) {
-    const resolved = await realpath(path).catch(() => path);
-    if (resolved === repoRoot || resolved.startsWith(`${repoRoot}/`)) {
-      throw new Error(`The packed consumer resolved a dependency into the repository: ${path}`);
-    }
-  }
-}
+import { DEV_FEEDBACK_TIMEOUT_MS } from './consumer-packaged-unocss-constants.ts';
 
 /**
  * The probe tokens whose EXCLUSIVITY the shadow-layout assertions rely on:

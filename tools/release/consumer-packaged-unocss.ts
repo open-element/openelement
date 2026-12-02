@@ -57,9 +57,13 @@ import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { assertPackedTarballsFresh, runConsumer } from './consumer-packaged-shared.ts';
+import {
+  assertConsumerDoesNotResolveIntoRepository,
+  assertPackedTarballsFresh,
+  consumerPnpmOverridesYaml,
+  runConsumer,
+} from './consumer-packaged-shared.ts';
 import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
-import { consumerPnpmOverridesYaml } from './consumer-packaged-shared.ts';
 import { withServer } from './consumer-packaged-server.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { readPackages } from '../lib/package-graph.ts';
@@ -78,10 +82,7 @@ import {
 } from './consumer-packaged-unocss-sources.ts';
 import { PROBE } from './consumer-packaged-unocss-probe.ts';
 import { PW_DEV_PROBE } from './consumer-packaged-unocss-dev-probe.ts';
-import {
-  assertNoRepositoryResolution,
-  assertProbeTokenUniqueness,
-} from './consumer-packaged-unocss-assertions.ts';
+import { assertProbeTokenUniqueness } from './consumer-packaged-unocss-assertions.ts';
 import { devConsumptionSession } from './consumer-packaged-unocss-dev-session.ts';
 
 import {
@@ -245,7 +246,10 @@ async function main(): Promise<void> {
       timeoutMs: INSTALL_TIMEOUT_MS,
     });
     if (!install.success) throw new Error(`pnpm install failed:\n${install.output}`);
-    await assertNoRepositoryResolution(join(app, 'node_modules'));
+    await assertConsumerDoesNotResolveIntoRepository(
+      join(app, 'node_modules'),
+      'Packed UnoCSS consumer',
+    );
 
     // ── Phase A: the first-party UI package under UnoCSS ────────────────────
     // `@openelement/ui` declares its role table as a Tailwind `@theme` source

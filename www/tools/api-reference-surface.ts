@@ -15,6 +15,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import type { PackageInfo } from '../../tools/lib/package-graph.ts';
+import { relativePathWithin } from '../../tools/lib/relative-path-within.ts';
 
 export const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -108,9 +109,7 @@ export function resolveAlias(checker: ts.TypeChecker, symbol: ts.Symbol): ts.Sym
 }
 
 function repoRelativePath(file: string, repoRoot: string): string {
-  return resolve(file).startsWith(`${resolve(repoRoot)}/`)
-    ? resolve(file).slice(resolve(repoRoot).length + 1)
-    : file;
+  return relativePathWithin(repoRoot, file) || file;
 }
 
 /**

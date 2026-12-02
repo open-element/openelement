@@ -1,11 +1,12 @@
 /** Packed UI consumer: fresh TypeScript project installs the UI tarball and typechecks. */
 import { tmpdir } from 'node:os';
 import {
+  assertConsumerDoesNotResolveIntoRepository,
   assertPackedTarballsFresh,
   runConsumer,
   walkPackedDeclarations,
 } from './consumer-packaged-shared.ts';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
@@ -66,12 +67,13 @@ try {
     'PASS packaged-ui install — UI + element tarballs installed under an empty npm cache',
   );
 
-  for (const name of ['@openelement/ui', '@openelement/element']) {
-    const resolved = await realpath(join(tmp, 'node_modules', ...name.split('/')));
-    if (resolved === repoRoot || resolved.startsWith(`${repoRoot}/`)) {
-      throw new Error(`Packed UI consumer resolved ${name} into the repository: ${resolved}`);
-    }
-  }
+  await assertConsumerDoesNotResolveIntoRepository(
+    join(tmp, 'node_modules'),
+    'Packed UI consumer',
+    {
+      requiredPackages: ['@openelement/ui', '@openelement/element'],
+    },
+  );
   console.log('PASS packaged-ui boundary — no dependency resolves into the repository');
 
   writeFileSync(

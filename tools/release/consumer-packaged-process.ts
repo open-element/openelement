@@ -11,7 +11,8 @@
 import { createServer } from 'node:net';
 import { readdirSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
+import { relativePathWithin } from '../lib/relative-path-within.ts';
 import { startConsumerProcess, waitForProcessClose } from './consumer-process-tree.ts';
 
 export const repoRoot = resolve(import.meta.dirname!, '../..');
@@ -116,16 +117,35 @@ export function reservePort(): Promise<number> {
 }
 
 /**
- * A packed consumer must resolve its dependencies through the scratch
- * project's node_modules, never back into the repository (a workspace link
- * would qualify source, not the packed artifact). One implementation, three
- * consumers: the starter, the UI appliance and the UnoCSS leg each had their
- * own copy.
+ * A packed consumer must resolve dependencies through its scratch node_modules.
+ * When the proof names required packages, resolve those paths strictly.
  */
 export async function assertConsumerDoesNotResolveIntoRepository(
   nodeModules: string,
   consumer: string,
+  options: { requiredPackages?: readonly string[]; repositoryRoot?: string } = {},
 ): Promise<void> {
+  const { requiredPackages, repositoryRoot = repoRoot } = options;
+  const physicalRoot = await realpath(repositoryRoot);
+  const candidates =
+    requiredPackages?.map((name) => join(nodeModules, name)) ?? dependencyPaths(nodeModules);
+  for (const path of candidates) {
+    const resolved = requiredPackages
+      ? await realpath(path)
+      : await realpath(path).catch(() => null);
+    const fromRepo =
+      resolved === null
+        ? relativePathWithin(repositoryRoot, path)
+        : relativePathWithin(physicalRoot, resolved);
+    if (fromRepo !== undefined) {
+      throw new Error(
+        `${consumer} resolved a dependency into the repository: ${path} -> ${resolved ?? path}`,
+      );
+    }
+  }
+}
+
+function dependencyPaths(nodeModules: string): string[] {
   const candidates: string[] = [];
   for (const entry of readdirSync(nodeModules, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;
@@ -138,13 +158,5 @@ export async function assertConsumerDoesNotResolveIntoRepository(
       candidates.push(path);
     }
   }
-  for (const path of candidates) {
-    const resolved = await realpath(path).catch(() => path);
-    const fromRepo = relative(repoRoot, resolved);
-    if (!isAbsolute(fromRepo) && fromRepo !== '..' && !fromRepo.startsWith(`..${sep}`)) {
-      throw new Error(
-        `${consumer} resolved a dependency into the repository: ${path} -> ${resolved}`,
-      );
-    }
-  }
+  return candidates;
 }

@@ -18,7 +18,7 @@
  * the packed app via the packed @openelement/router/nitro-mount.
  */
 import { tmpdir } from 'node:os';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 
 import { join, resolve } from 'node:path';
@@ -27,7 +27,12 @@ import { DEV_SERVER_STARTER_PIN } from '../../packages/create/src/version.ts';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import { NITRO_VERSION } from './nitro-compatibility.ts';
-import { assertPackedTarballsFresh, reservePort, runProcess } from './consumer-packaged-shared.ts';
+import {
+  assertConsumerDoesNotResolveIntoRepository,
+  assertPackedTarballsFresh,
+  reservePort,
+  runProcess,
+} from './consumer-packaged-shared.ts';
 import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
 import {
   checkPackagedPublicFiles,
@@ -141,18 +146,19 @@ try {
   if (!install.success) throw new Error(`Packed serve installation failed:\n${install.output}`);
   console.log(`PASS packed-serve-${runtime} install — tarballs installed under an empty npm cache`);
 
-  for (const name of [
-    '@openelement/router',
-    '@openelement/element',
-    'vite',
-    'hono',
-    ...Object.keys(devDependencies),
-  ]) {
-    const resolved = await realpath(join(tmp, 'node_modules', ...name.split('/')));
-    if (resolved === repoRoot || resolved.startsWith(`${repoRoot}/`)) {
-      throw new Error(`Packed serve consumer resolved ${name} into the repository: ${resolved}`);
-    }
-  }
+  await assertConsumerDoesNotResolveIntoRepository(
+    join(tmp, 'node_modules'),
+    'Packed serve consumer',
+    {
+      requiredPackages: [
+        '@openelement/router',
+        '@openelement/element',
+        'vite',
+        'hono',
+        ...Object.keys(devDependencies),
+      ],
+    },
+  );
   console.log(`PASS packed-serve-${runtime} boundary — no dependency resolves into the repository`);
 
   // Nitro deploy contract: the packed app is served on the target runtime
