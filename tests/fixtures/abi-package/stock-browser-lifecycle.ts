@@ -427,9 +427,10 @@ async function runShadowRows(
   const shadowPage = await browser.newPage();
   await shadowPage.goto(`${clean.url}${SHADOW_ROUTE}`, { waitUntil: 'load' });
   await shadowPage.waitForFunction(() => customElements.get('stock-shadow') !== undefined);
-  await shadowPage.waitForFunction(
-    () => document.querySelector('stock-shadow')?.shadowRoot?.adoptedStyleSheets.length === 2,
-  );
+  await shadowPage.waitForFunction(() => {
+    const sheets = document.querySelector('stock-shadow')?.shadowRoot?.adoptedStyleSheets;
+    return sheets?.length === 3 && sheets.every((sheet) => sheet.cssRules.length > 0);
+  });
   const shadowMount = await shadowPage.evaluate(() => {
     return [...document.querySelectorAll('stock-shadow')].map((host) => {
       const root = host.shadowRoot!;
@@ -444,9 +445,9 @@ async function runShadowRows(
   must(
     shadowMount.every(
       (state) =>
-        state.sheets === 2 && state.badgeWeight === '600' && state.authoredSpacing === '3px',
+        state.sheets === 3 && state.badgeWeight === '600' && state.authoredSpacing === '3px',
     ),
-    `the client-only shadow root did not adopt both sheets with their styles applied: ` +
+    `the client-only shadow root did not apply the local and ordered package sheets: ` +
       JSON.stringify(shadowMount),
   );
   const shadowUpdate = await shadowPage.evaluate(async () => {
@@ -492,7 +493,7 @@ async function runShadowRows(
     `the shadow dispose left its owned region/styles behind: ${JSON.stringify(shadowDispose.after)}`,
   );
   must(
-    shadowDispose.remountedSheets === 2 &&
+    shadowDispose.remountedSheets === 3 &&
       shadowDispose.remountedText === 'bump shadow-0' &&
       shadowDispose.remountedWeight === '600',
     `the post-dispose shadow connect did not mount a styled fresh root: ` +
@@ -500,7 +501,7 @@ async function runShadowRows(
   );
   recordRow(
     rowId(engine, 'shadow-lifecycle'),
-    'two adopted sheets applied; mount->update->dispose->remount, instances independent',
+    'local and ordered package sheets applied through mount, update, dispose and remount',
     `${shadowMount[0]!.sheets} adopted sheets (package 600 / authored ${shadowMount[0]!.authoredSpacing}); ` +
       `update ${JSON.stringify(shadowUpdate)}; dispose ${JSON.stringify(shadowDispose.after)}; ` +
       `remount ${shadowDispose.remountedSheets} sheets`,

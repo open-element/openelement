@@ -87,6 +87,22 @@ describe('declaration emit', () => {
     );
   });
 
+  test('refuses a helper declaration that would overwrite the published manifest', () => {
+    const files = libraryWithTypeHelper(TSCONFIG).map((file) =>
+      file.path === 'src/shared/props.ts'
+        ? { ...file, path: 'src/manifest.ts' }
+        : { ...file, content: file.content.replace('./shared/props.ts', './manifest.ts') },
+    );
+    const library = createLibrary(files);
+    const previous = createLibrary([{ path: 'dist/manifest.d.ts', content: 'previous output' }]);
+    const failure = expectBuildError(
+      () => buildComponentPackage({ root: library.root, outDir: previous.root }),
+      CODES.STAGING_INVALID,
+    );
+    expect(failure.file).toBe('dist/manifest.d.ts');
+    expect(readStaged(previous.root, 'dist/manifest.d.ts')).toBe('previous output');
+  });
+
   test('accepts an inline type-only relative import (`import { type X }`)', () => {
     const files = libraryWithTypeHelper(TSCONFIG).map((file) =>
       file.path === 'src/leaf.tsx'

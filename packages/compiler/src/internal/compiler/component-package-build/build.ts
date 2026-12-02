@@ -31,19 +31,21 @@
  * filesystem helpers and the atomic publish step.
  */
 
-import { randomBytes } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ComponentManifest } from '@openelement/protocol/manifest';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
 import { emitPackageDeclarations } from './declarations.ts';
@@ -101,30 +103,78 @@ export interface BuiltComponentPackage {
   readonly modules: readonly BuiltComponentModule[];
 }
 
-/** Refuse an outDir that would delete the source tree or stage inside `src/`. */
-function guardOutputDirectory(root: string, outDir: string): void {
-  if (outDir === root) {
+/** Resolve directory aliases even when some of the output path doesn't exist yet. */
+function physicalPath(path: string): string {
+  const parent = dirname(path);
+  if (parent === path || lstatSync(path, { throwIfNoEntry: false }) !== undefined) {
+    return realpathSync.native(path);
+  }
+  return join(physicalPath(parent), basename(path));
+}
+
+function containsPath(directory: string, path: string): boolean {
+  const fromDirectory = relative(directory, path);
+  return (
+    fromDirectory !== '..' && !fromDirectory.startsWith(`..${sep}`) && !isAbsolute(fromDirectory)
+  );
+}
+
+/** Refuse an outDir that overlaps the source tree and resolve its staging path. */
+function guardOutputDirectory(root: string, outDir: string): string {
+  const src = join(root, 'src');
+  let physicalRoot: string;
+  let physicalSrc: string;
+  let stagingPath: string;
+  let physicalOut: string;
+  let outputIsDirectory: boolean;
+  try {
+    physicalRoot = realpathSync.native(root);
+    physicalSrc = existsSync(src) ? realpathSync.native(src) : join(physicalRoot, 'src');
+    // Publication replaces the directory entry itself, even when it is a link.
+    stagingPath = join(physicalPath(dirname(outDir)), basename(outDir));
+    const outputExists = lstatSync(stagingPath, { throwIfNoEntry: false }) !== undefined;
+    physicalOut = outputExists ? realpathSync.native(stagingPath) : stagingPath;
+    outputIsDirectory = !outputExists || statSync(physicalOut).isDirectory();
+  } catch (cause) {
+    buildFail(
+      COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.STAGING_INVALID,
+      `cannot verify the staged publish root ${outDir} is separate from the authored tree`,
+      { cause },
+    );
+  }
+  if (!outputIsDirectory) {
+    buildFail(
+      COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.STAGING_INVALID,
+      `the staged publish root ${outDir} must be a directory`,
+    );
+  }
+  const outputPaths = [outDir, stagingPath, physicalOut];
+  if (outputPaths.includes(root) || outputPaths.includes(physicalRoot)) {
     buildFail(
       COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.STAGING_INVALID,
       'the staged publish root must not be the source root; stage to a separate directory ' +
         '(`dist-package`) and publish that',
     );
   }
-  const rootInsideOut = relative(outDir, root);
-  if (!rootInsideOut.startsWith('..') && !isAbsolute(rootInsideOut)) {
+  if (outputPaths.some((path) => containsPath(path, root) || containsPath(path, physicalRoot))) {
     buildFail(
       COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.STAGING_INVALID,
       `the staged publish root ${outDir} contains the library root; publishing would delete the ` +
         'authored tree. Stage to a child directory instead.',
     );
   }
-  const outFromRoot = relative(root, outDir);
-  if (outFromRoot === 'src' || outFromRoot.startsWith(`src${sep}`)) {
+  const sourcePaths = [src, join(physicalRoot, 'src'), physicalSrc];
+  if (
+    outputPaths.some((path) =>
+      sourcePaths.some((source) => containsPath(source, path) || containsPath(path, source)),
+    )
+  ) {
     buildFail(
       COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.STAGING_INVALID,
-      'the staged publish root must not live inside the authored src/ tree',
+      'the staged publish root must be separate from the authored src/ tree',
     );
   }
+  return stagingPath;
 }
 
 /** Every file under `directory`, package-relative POSIX, sorted. */
@@ -141,11 +191,21 @@ function listStagedFiles(directory: string, prefix = ''): string[] {
   return files;
 }
 
-/** Write one text file, creating parents. */
+/** Write one staged text file without replacing an earlier output. */
 function writeStagedText(stagedRoot: string, relativePath: string, text: string): void {
   const target = join(stagedRoot, ...relativePath.split('/'));
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, text, 'utf8');
+  try {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, text, { encoding: 'utf8', flag: 'wx' });
+  } catch (cause) {
+    const code = (cause as NodeJS.ErrnoException).code;
+    if (code !== 'EEXIST' && code !== 'ENOTDIR') throw cause;
+    buildFail(
+      COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.STAGING_INVALID,
+      'multiple build outputs claim this staged path; rename the authored module or type helper',
+      { file: relativePath, cause },
+    );
+  }
 }
 
 function writeStagedBytes(stagedRoot: string, relativePath: string, bytes: Buffer): void {
@@ -172,7 +232,7 @@ export function buildComponentPackage(
       `the component-library root ${root} is not a directory`,
     );
   }
-  guardOutputDirectory(root, outDir);
+  const stagingPath = guardOutputDirectory(root, outDir);
   const source = readSourceInput(root);
   const runtime = resolveRuntimeFromLibrary(root);
   const protocolVersion = resolveProtocolVersion();
@@ -252,10 +312,12 @@ export function buildComponentPackage(
     dependencies: source.dependencies,
   });
   const manifestModule = renderManifestModule(manifest);
-  const tempRoot = `${outDir}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
-  rmSync(tempRoot, { recursive: true, force: true });
-  mkdirSync(tempRoot, { recursive: true });
+  mkdirSync(dirname(stagingPath), { recursive: true });
+  const scratch = mkdtempSync(`${stagingPath}.tmp-`);
+  const tempRoot = join(scratch, 'package');
+  const backup = join(scratch, 'previous');
   let published = false;
+  let hadPrevious = false;
   try {
     for (const module of compiled) {
       writeStagedText(tempRoot, module.discovered.distModulePath, module.moduleText);
@@ -304,12 +366,9 @@ export function buildComponentPackage(
     // Publish the staging directory: move the previous output aside, rename the
     // new tree into place, then drop the backup. A failed rename restores the
     // previous output instead of leaving no package at all.
-    const backup = `${outDir}.old-${process.pid}`;
-    rmSync(backup, { recursive: true, force: true });
-    let hadPrevious = false;
-    if (existsSync(outDir)) {
+    if (existsSync(stagingPath)) {
       try {
-        renameSync(outDir, backup);
+        renameSync(stagingPath, backup);
         hadPrevious = true;
       } catch (cause) {
         buildFail(
@@ -321,17 +380,27 @@ export function buildComponentPackage(
       }
     }
     try {
-      renameSync(tempRoot, outDir);
+      renameSync(tempRoot, stagingPath);
       published = true;
     } catch (cause) {
-      if (hadPrevious) renameSync(backup, outDir);
+      if (hadPrevious) {
+        try {
+          renameSync(backup, stagingPath);
+          hadPrevious = false;
+        } catch (restoreCause) {
+          buildFail(
+            COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.OUTPUT_EXISTS,
+            `the staging directory cannot replace ${outDir}; the previous output remains at ${backup}`,
+            { cause: new AggregateError([cause, restoreCause]) },
+          );
+        }
+      }
       buildFail(
         COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.OUTPUT_EXISTS,
         `the staging directory cannot be renamed into ${outDir}`,
         { cause },
       );
     }
-    if (hadPrevious) rmSync(backup, { recursive: true, force: true });
     return {
       packageRoot: outDir,
       packageJson,
@@ -344,6 +413,6 @@ export function buildComponentPackage(
       })),
     };
   } finally {
-    if (!published) rmSync(tempRoot, { recursive: true, force: true });
+    rmSync(published || !hadPrevious ? scratch : tempRoot, { recursive: true, force: true });
   }
 }

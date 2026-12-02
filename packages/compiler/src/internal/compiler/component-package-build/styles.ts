@@ -14,14 +14,15 @@
  *
  * The rule is deliberately narrow and fails closed: a binding/default/namespace
  * import from a `.css` specifier, a bare CSS specifier, an `export … from`
- * sheet, a dynamic CSS import, a missing sheet, or a sheet that resolves outside
- * `<root>/src/` is one coded `OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID`.
+ * sheet, a dynamic CSS import, a missing sheet, a sheet outside `<root>/src/`,
+ * or an undeclared local CSS resource is one coded `OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID`.
  */
 
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
+import { validateStylesheetReferences } from './stylesheet-references.ts';
 
 /** One authored sheet a module imports. */
 export interface ModuleSheet {
@@ -37,7 +38,7 @@ export interface ModuleSheet {
 
 /** The sheets one module declares and the manifest row specifiers they publish. */
 export interface ModuleStyles {
-  /** Sorted, de-duplicated `./styles/…` specifiers for the module's rows. */
+  /** `./styles/…` specifiers in first authored import order for the module's rows. */
   readonly styles: readonly string[];
   /** The resolved sheets, de-duplicated by published path. */
   readonly sheets: readonly ModuleSheet[];
@@ -90,6 +91,7 @@ function resolveSheet(root: string, sourceFile: string, specifier: string): Modu
       cause,
     );
   }
+  validateStylesheetReferences(bytes.toString('utf8'), `src/${relToSrc}`);
   return {
     published: `./styles/${relToSrc}`,
     relToSrc,
@@ -176,12 +178,10 @@ export function scanModuleStyles(input: {
         'declared home in a precompiled component package.',
     );
   }
-  const sortedSheets = [...sheets.values()].sort((left, right) =>
-    left.published < right.published ? -1 : left.published > right.published ? 1 : 0,
-  );
+  const authoredSheets = [...sheets.values()];
   return {
-    styles: sortedSheets.map((sheet) => sheet.published),
-    sheets: sortedSheets,
+    styles: authoredSheets.map((sheet) => sheet.published),
+    sheets: authoredSheets,
   };
 }
 

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { buildComponentPackage } from '../../src/package.ts';
@@ -613,17 +613,98 @@ describe('buildComponentPackage — fail-closed inputs', () => {
     expectNoPartialOutput(outDir);
   });
 
-  test('STAGING_INVALID: outDir is the source root / contains it', () => {
+  test('STAGING_INVALID: outDir is the source root, contains it, or lives in src', () => {
+    const container = createLibrary(
+      defaultLibraryFiles().map((file) => ({ ...file, path: `..library/${file.path}` })),
+    );
+    const root = join(container.root, '..library');
+    const src = join(root, 'src');
+    for (const outDir of [root, container.root, src, join(src, 'dist-package')]) {
+      expectBuildError(() => buildComponentPackage({ root, outDir }), CODES.STAGING_INVALID);
+    }
+    expect(existsSync(join(src, 'leaf.tsx'))).toBe(true);
+    expectNoPartialOutput(join(src, 'dist-package'));
+  });
+
+  test('STAGING_INVALID: directory aliases cannot bypass the authored tree guard', () => {
+    const container = createLibrary(
+      defaultLibraryFiles().map((file) => ({ ...file, path: `parent/library/${file.path}` })),
+    );
+    const parent = join(container.root, 'parent');
+    const root = join(parent, 'library');
+    const src = join(root, 'src');
+    const parentAlias = join(container.root, 'parent-alias');
+    const srcAlias = join(container.root, 'src-alias');
+    symlinkSync(parent, parentAlias, 'junction');
+    symlinkSync(src, srcAlias, 'junction');
+    symlinkSync(createLibrary([]).root, join(src, 'outside-link'), 'junction');
+    for (const outDir of [
+      parentAlias,
+      join(parentAlias, 'library'),
+      srcAlias,
+      join(srcAlias, 'new', 'dist-package'),
+      join(srcAlias, 'outside-link'),
+    ]) {
+      expectBuildError(() => buildComponentPackage({ root, outDir }), CODES.STAGING_INVALID);
+    }
+    expectBuildError(
+      () => buildComponentPackage({ root: join(parentAlias, 'library'), outDir: parent }),
+      CODES.STAGING_INVALID,
+    );
+    expect(existsSync(join(src, 'leaf.tsx'))).toBe(true);
+    expectNoPartialOutput(join(src, 'new'));
+  });
+
+  test('STAGING_INVALID: outDir cannot contain an aliased authored src tree', () => {
+    const files = defaultLibraryFiles();
+    const library = createLibrary(files.filter((file) => !file.path.startsWith('src/')));
+    const source = createLibrary(files.filter((file) => file.path.startsWith('src/')));
+    symlinkSync(join(source.root, 'src'), join(library.root, 'src'), 'junction');
+    expectBuildError(
+      () => buildComponentPackage({ root: library.root, outDir: source.root }),
+      CODES.STAGING_INVALID,
+    );
+    expect(stagedExists(source.root, 'src/leaf.tsx')).toBe(true);
+  });
+
+  test('STAGING_INVALID: an existing file cannot be replaced by a publish directory', () => {
     const library = createLibrary(defaultLibraryFiles());
+    const outDir = join(library.root, 'package.json');
+    const authoredManifest = readFileSync(outDir, 'utf8');
     expectBuildError(
-      () => buildComponentPackage({ root: library.root, outDir: library.root }),
+      () => buildComponentPackage({ root: library.root, outDir }),
       CODES.STAGING_INVALID,
     );
-    const parent = library.root.slice(0, library.root.lastIndexOf('/'));
-    expectBuildError(
-      () => buildComponentPackage({ root: library.root, outDir: parent }),
-      CODES.STAGING_INVALID,
+    expect(readFileSync(outDir, 'utf8')).toBe(authoredManifest);
+  });
+
+  test('publishes through a safe directory alias to a new nested directory', () => {
+    const library = createLibrary(defaultLibraryFiles());
+    const container = createLibrary([]);
+    const alias = join(library.root, 'output-alias');
+    symlinkSync(container.root, alias, 'junction');
+    const outDir = join(alias, 'new', 'dist-package');
+    const built = buildComponentPackage({ root: library.root, outDir });
+    expect(built.packageRoot).toBe(outDir);
+    expect(stagedExists(join(container.root, 'new', 'dist-package'), 'dist/manifest.js')).toBe(
+      true,
     );
+  });
+
+  test('replacing an output leaves an authored sibling with a former backup name intact', () => {
+    const libraryName = `dist-package.old-${process.pid}`;
+    const files = defaultLibraryFiles();
+    const container = createLibrary([
+      ...files.map((file) => ({ ...file, path: `${libraryName}/${file.path}` })),
+      { path: 'dist-package/old.txt', content: 'previous output' },
+    ]);
+    const root = join(container.root, libraryName);
+    const outDir = container.outDir();
+    buildComponentPackage({ root, outDir });
+    expect(stagedExists(outDir, 'dist/manifest.js')).toBe(true);
+    expect(readStaged(root, 'package.json')).toBe(files[0]!.content);
+    expect(stagedExists(outDir, 'old.txt')).toBe(false);
+    expect(readdirSync(container.root).sort()).toEqual(['dist-package', libraryName]);
   });
 
   test('the producer diagnostic family is exported and namespaced', () => {

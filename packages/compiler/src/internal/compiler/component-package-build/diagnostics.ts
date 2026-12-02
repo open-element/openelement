@@ -35,7 +35,7 @@ export const COMPONENT_PACKAGE_BUILD_DIAGNOSTIC = {
   RUNTIME_IMPORT_UNSUPPORTED: 'OE_COMPONENT_PACKAGE_BUILD_RUNTIME_IMPORT_UNSUPPORTED',
   /** A component module imports a bare package that the source `package.json` does not declare and that is not a managed `@openelement/*` peer. */
   DEPENDENCY_UNDECLARED: 'OE_COMPONENT_PACKAGE_BUILD_DEPENDENCY_UNDECLARED',
-  /** The authored CSS carrier is not a side-effect relative `.css` import under `src/`, the sheet is missing, or it escapes `src/`. */
+  /** A stylesheet import, resource reference or generated CSS export is invalid. */
   STYLE_INVALID: 'OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID',
   /** The declaration program reports diagnostics or the declaration emit failed. */
   DECLARATION_FAILED: 'OE_COMPONENT_PACKAGE_BUILD_DECLARATION_FAILED',

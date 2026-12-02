@@ -19,6 +19,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@csstools/css-tokenizer": "4.0.3",
     "@openelement/protocol": "workspace:*",
     "typescript": "6.0.3"
   },

@@ -131,7 +131,7 @@ export function renderManifestModule(document: ComponentManifest): {
   };
 }
 
-/** One authored sheet's published exports (fixture parity: `./<stem>.css` + the literal path). */
+/** One authored sheet's published exports (its src-relative alias and the literal path). */
 export interface PublishedSheet {
   /** Path relative to `src/`, POSIX, e.g. `leaf.css`. */
   readonly relToSrc: string;
@@ -175,8 +175,21 @@ export function assemblePublishedPackageJson(input: {
     // Fixture parity: the sheet's authored name is importable directly
     // (`@acme/leaf-kit/leaf.css`), and the literal package path the manifest
     // declares is exported too, so a host may resolve either form verbatim.
-    exports[`./${sheet.relToSrc}`] = sheet.published;
-    exports[sheet.published] = sheet.published;
+    for (const key of [`./${sheet.relToSrc}`, sheet.published]) {
+      const existing = exports[key];
+      if (existing !== undefined && existing !== sheet.published) {
+        buildFail(
+          COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.STYLE_INVALID,
+          `the sheet ${JSON.stringify(sheet.published)} claims export ${JSON.stringify(key)}, ` +
+            `which already points to ${exportTargets(existing)
+              .map((target) => JSON.stringify(target))
+              .join(', ')}. ` +
+            'Rename the source sheet or the conflicting export subpath.',
+          { file: `src/${sheet.relToSrc}` },
+        );
+      }
+      exports[key] = sheet.published;
+    }
   }
   pkg['exports'] = exports;
   pkg['files'] = input.sheets.length === 0 ? ['dist'] : ['dist', 'styles'];

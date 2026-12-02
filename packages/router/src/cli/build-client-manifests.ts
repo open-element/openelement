@@ -26,7 +26,10 @@ import {
   requireEntryStaticGraphFreeOfRuntime,
 } from '../vite/internal/element-runtime-chunk.ts';
 import { requireViteHelperChunk } from '../vite/internal/vite-helper-chunk.ts';
-import { islandStyleDeclarations } from '../vite/internal/island-style-declarations.ts';
+import {
+  islandStyleDeclarations,
+  islandStyleScopeTag,
+} from '../vite/internal/island-style-declarations.ts';
 import {
   setClientIslandStyleAssets,
   setClientIslandUtilityTags,
@@ -235,11 +238,7 @@ export async function finalizeClientBuild(
       const key = styleRequestModuleId(
         declaration.moduleId,
         specifier,
-        declaration.root === 'shadow'
-          ? undefined
-          : declaration.scopeTag === null
-            ? undefined
-            : (declaration.scopeTag ?? declaration.tagName),
+        islandStyleScopeTag(declaration),
       );
       const emitted = ctx.clientStyleAssetFiles.get(key);
       if (emitted === undefined) {

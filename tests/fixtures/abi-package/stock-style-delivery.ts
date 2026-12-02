@@ -6,21 +6,19 @@
  * fail-closed matrix). This row set is the delivery half, over the SAME fresh
  * app and the SAME installed tarballs:
  *
- *  - a LIGHT island that composes a packaged component gets its declared sheet
- *    as the existing content-addressed `@scope (<island-tag>)` asset, recorded
- *    in the emitted artifact manifest and declared by exactly ONE document
- *    `<link>` — the SAME carrier a local island's authored sheet rides;
- *  - a SHADOW island that composes a packaged component gets the sheet's
- *    authored bytes (unscoped) declared by exactly one marked `<link>` INSIDE
- *    the DSD template — a document link cannot reach a shadow tree;
+ *  - a LIGHT island gets its package sheets as content-addressed
+ *    `@scope (<island-tag>)` assets, recorded in the artifact manifest and
+ *    declared by document `<link>`s in authored order;
+ *  - a CLIENT-ONLY SHADOW island adopts the unscoped package sheets in
+ *    authored order alongside its local sheet;
  *  - a NON-COMPOSING local island keeps its own `@scope` asset and link,
  *    untouched (no second emitter, no overwrite);
  *  - a declared sheet that escapes the installed package (or disappears) fails
  *    closed with a coded diagnostic and nothing emitted; an unhonourable root
- *    (client-only shadow) is a coded refusal, never a silent drop; an installed
+ *    (server-rendered shadow composition) is a coded refusal; an installed
  *    package nothing composes with a broken sheet is never read;
- *  - Chromium: the styles are APPLIED before claim (SSR markup + link/DSD) and
- *    after claim (the upgraded roots), for both root kinds.
+ *  - Chromium: the later package sheet wins before and after light-root claim
+ *    and after client-only shadow activation.
  *
  * Run through the driver:
  *   node tests/fixtures/abi-package/run-stock-consumer.ts
@@ -161,20 +159,29 @@ function buildMustPass(app: StockApp, label: string): string {
 
 // ─── the green delivery rows ───────────────────────────────────────────────
 
-/** A light-root island's composed package sheet: document asset + one link. */
+/** The light root receives both package sheets in authored order. */
 function assertLightDelivery(app: StockApp): void {
+  const base = findAsset(
+    app,
+    (asset) => asset.css.includes(`@scope (${LIGHT_TAG})`) && asset.css.includes('#765432'),
+    "for the light island's package base sheet",
+  );
   const leaf = findAsset(
     app,
     (asset) => asset.css.includes(`@scope (${LIGHT_TAG})`) && asset.css.includes('#123456'),
     "for the light island's composed package sheet",
   );
-  assertManifestRecords(app, leaf);
-  const href = `/client/assets/${leaf.fileName}`;
+  const links = [base, leaf].map((asset) => {
+    assertManifestRecords(app, asset);
+    return styleLink(`/client/assets/${asset.fileName}`);
+  });
   const html = publishedHtml(app, LIGHT_ROUTE);
+  for (const link of links) {
+    must(countOccurrences(html, link) === 1, `the served light page must declare ${link} once`);
+  }
   must(
-    countOccurrences(html, styleLink(href)) === 1,
-    `the served light page must declare the package sheet ${href} exactly once; ` +
-      `found ${countOccurrences(html, styleLink(href))}`,
+    html.indexOf(links[0]!) < html.indexOf(links[1]!),
+    'the light links changed CSS import order',
   );
   must(
     html.includes(`<p class="leaf">`),
@@ -182,9 +189,8 @@ function assertLightDelivery(app: StockApp): void {
   );
   recordRow(
     'I3-light-asset-link-manifest',
-    'one @scope asset, recorded, one document link',
-    `@scope (${LIGHT_TAG}) asset ${leaf.fileName} recorded in publish-manifest.json, ` +
-      'declared once in the served HTML',
+    'two @scope assets recorded and linked in authored order',
+    `@scope (${LIGHT_TAG}) assets ${base.fileName} and ${leaf.fileName} linked in order`,
     'PASS',
   );
 }
@@ -227,8 +233,13 @@ function assertLocalNonRegression(app: StockApp): void {
   );
 }
 
-/** A client-only shadow island's composed package sheet: adopted by its root. */
-function assertShadowDelivery(app: StockApp): void {
+/** The client-only shadow root receives both package sheets without document links. */
+function assertShadowDelivery(app: StockApp, mode: 'open' | 'closed'): void {
+  const base = findAsset(
+    app,
+    (asset) => !asset.css.includes('@scope') && /font-weight:\s*500\b/.test(asset.css),
+    "for the shadow island's package base sheet",
+  );
   const badge = findAsset(
     app,
     (asset) => asset.css.includes('font-weight') && asset.css.includes('600'),
@@ -239,8 +250,6 @@ function assertShadowDelivery(app: StockApp): void {
     `the shadow sheet ${badge.fileName} must ship the authored bytes verbatim (no @scope), got: ` +
       badge.css,
   );
-  assertManifestRecords(app, badge);
-  const href = `/client/assets/${badge.fileName}`;
   const html = publishedHtml(app, SHADOW_ROUTE);
   must(
     html.includes(`<${SHADOW_TAG}`),
@@ -253,18 +262,32 @@ function assertShadowDelivery(app: StockApp): void {
     !html.includes('shadowrootmode'),
     'a client-only shadow island must not ship a declarative shadow root',
   );
-  must(
-    !html.includes(href),
-    `the client-only shadow island's sheet ${href} must not be linked from the document ` +
-      '(its delivery is the module-graph import the shell adopts)',
-  );
+  for (const asset of [base, badge]) {
+    assertManifestRecords(app, asset);
+    const href = `/client/assets/${asset.fileName}`;
+    must(!html.includes(href), `the client-only shadow island linked ${href} from the document`);
+  }
   recordRow(
-    'I3-shadow-client-adoption',
-    'one verbatim asset, adopted by the client-only shadow root',
-    `asset ${badge.fileName} (no @scope) recorded in the manifest; no document link, no DSD ` +
-      '(the shipped client-only style path)',
+    mode === 'open' ? 'I3-shadow-client-adoption' : 'I3-closed-shadow-client-build',
+    `two unscoped assets for a client-only ${mode} shadow root`,
+    `assets ${base.fileName} and ${badge.fileName} recorded in the manifest for client imports`,
     'PASS',
   );
+}
+
+/** Exercise the same package imports through the closed-root production asset join. */
+function buildClosedShadow(app: StockApp): void {
+  const island = join(app.root, 'islands', `${SHADOW_TAG}.tsx`);
+  const openSource = readFileSync(island, 'utf8');
+  const closedSource = openSource.replace("root: 'shadow'", "root: 'closed'");
+  must(closedSource !== openSource, 'the stock island did not declare an open shadow root');
+  try {
+    writeFile(island, closedSource);
+    buildMustPass(app, 'I3 client-only closed shadow build');
+    assertShadowDelivery(app, 'closed');
+  } finally {
+    writeFile(island, openSource);
+  }
 }
 
 // ─── coded refusals + reachability ─────────────────────────────────────────
@@ -482,10 +505,10 @@ async function runBrowserRows(app: StockApp): Promise<void> {
     const shadowAfter = await browser.newPage();
     await shadowAfter.goto(`${server.url}/shadow`, { waitUntil: 'load' });
     await shadowAfter.waitForFunction(() => customElements.get('stock-shadow') !== undefined);
-    await shadowAfter.waitForFunction(
-      (tag) => (document.querySelector(tag)?.shadowRoot?.adoptedStyleSheets.length ?? 0) > 0,
-      SHADOW_TAG,
-    );
+    await shadowAfter.waitForFunction((tag) => {
+      const sheets = document.querySelector(tag)?.shadowRoot?.adoptedStyleSheets;
+      return sheets?.length === 3 && sheets.every((sheet) => sheet.cssRules.length > 0);
+    }, SHADOW_TAG);
     const adopted = await shadowAfter.evaluate((tag) => {
       const root = document.querySelector(tag)?.shadowRoot;
       if (root === null || root === undefined) return { sheets: 0, weight: '', rules: '' };
@@ -505,10 +528,13 @@ async function runBrowserRows(app: StockApp): Promise<void> {
       adopted.weight === '600',
       `post-activation shadow .badge font-weight was ${adopted.weight}`,
     );
-    must(adopted.rules.includes('.badge'), 'the adopted sheet does not carry the .badge rule');
+    must(
+      /\.badge\s*\{[^}]*font-weight:\s*500\b/.test(adopted.rules),
+      'the shadow root did not adopt the competing base rule',
+    );
     record(
       'browser: client-only shadow composes the package sheet into its adopted stylesheets',
-      `Chromium: ${adopted.sheets} adopted sheet(s), .badge font-weight 600, rule text present`,
+      `Chromium: ${adopted.sheets} adopted sheets, later .badge font-weight 600 wins over 500`,
     );
   } finally {
     await server.close();
@@ -556,12 +582,17 @@ async function runDevStyleRows(app: StockApp): Promise<void> {
       sheets.get(composed[0]!)!.includes(`@scope (${LIGHT_TAG})`),
       'the dev package sheet is not the island-scoped sheet bytes',
     );
+    const base = declared.filter((url) => sheets.get(url)!.includes('#765432'));
+    must(
+      base.length === 1 && declared.indexOf(base[0]!) < declared.indexOf(composed[0]!),
+      'the dev light links changed CSS import order',
+    );
     const local = declared.filter((url) => sheets.get(url)!.includes('letter-spacing'));
     must(local.length === 1, 'the dev light page must keep the local non-regression sheet');
     recordRow(
       'I3-dev-light-sheet',
       'dev document links serve the @scope sheets',
-      'one composed @scope (stock-card) sheet and the local @scope (local-card) sheet, 200 text/css',
+      'two composed @scope (stock-card) sheets in order and the local @scope (local-card) sheet',
       'PASS',
     );
 
@@ -601,8 +632,9 @@ export async function runStockStyleDeliveryRows(
   buildMustPass(app, 'I3 green build');
   assertLightDelivery(app);
   assertLocalNonRegression(app);
-  assertShadowDelivery(app);
+  assertShadowDelivery(app, 'open');
   await runBrowserRows(app);
+  buildClosedShadow(app);
 
   runStyleNegativeRows(app, backup, fixtureRoot);
   assertUnhonourableRootRefusal(app);

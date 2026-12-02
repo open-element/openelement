@@ -133,6 +133,7 @@ ${decoder.decode(npmPack.stderr)}`,
     'dist/manifest.d.ts',
     'styles/leaf.css',
     'styles/badge.css',
+    'styles/z-base.css',
     'package.json',
   ]) {
     if (!files.includes(required)) throw new Error(`the fixture tarball misses ${required}`);

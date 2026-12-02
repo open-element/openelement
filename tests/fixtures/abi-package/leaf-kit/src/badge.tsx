@@ -1,3 +1,4 @@
+import './z-base.css';
 import './badge.css';
 
 /** Props of the packaged `Badge` component. */

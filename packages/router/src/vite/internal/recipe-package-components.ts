@@ -187,7 +187,8 @@ export async function scanPackageComponentBoundary(
   // recipe adjacency, collecting the package facts each reached module imports.
   // A sheet one package declares twice (or two reached packages declaring the
   // same file) is ONE sheet: the dedupe key is the resolved file, so the
-  // consumer emits one asset and one link per file.
+  // consumer emits one asset and one link per file. Keep the first encounter
+  // in the closure and each component's manifest order for the CSS cascade.
   const packageSheetsByIslandByFile = new Map<string, readonly PackageComponentSheet[]>();
   {
     for (const islandFile of input.islandFiles) {
@@ -208,12 +209,7 @@ export async function scanPackageComponentBoundary(
         }
       }
       if (sheets.size === 0) continue;
-      packageSheetsByIslandByFile.set(
-        islandFile,
-        [...sheets.values()].sort((left, right) =>
-          left.file < right.file ? -1 : left.file > right.file ? 1 : 0,
-        ),
-      );
+      packageSheetsByIslandByFile.set(islandFile, [...sheets.values()]);
     }
   }
 

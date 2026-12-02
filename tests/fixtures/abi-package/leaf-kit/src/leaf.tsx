@@ -1,3 +1,4 @@
+import './z-base.css';
 import './leaf.css';
 
 /** Props of the packaged `Leaf` component (a metric-free primitive slot in v1). */

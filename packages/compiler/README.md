@@ -31,6 +31,11 @@ declarations are emitted from the typed TSX — there is no per-component table
 and no hand-written published manifest. Failures are coded
 `OE_COMPONENT_PACKAGE_BUILD_*` diagnostics (see ADR-0187).
 
+Declare each local stylesheet with its own side-effect import. Within a sheet,
+use data URLs, fragment references, site-root URLs supplied by the host or
+remote URLs. The producer reports `OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID`
+for package-relative and filesystem resource references, including `@import`.
+
 ## Boundary
 
 Applications that use Router get the compiler through
