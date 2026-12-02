@@ -28,8 +28,7 @@ export function createProductionBuildPlan(ctx: OpenElementBuildContext): BuildPl
     islands: [
       ...ctx.phase1.islandTagNames.map((tagName, index) => ({
         tagName,
-        // #460: join() emits drive-letter backslash paths on Windows; convert
-        // to a Vite-resolvable specifier (root-relative or /@fs/).
+        // Keep the same local import spelling as the generated entry.
         modulePath: fsPathToModuleSpecifier(
           join(root, ctx.phase3.islandsDir, ctx.phase1.islandFiles[index] ?? ''),
           root,

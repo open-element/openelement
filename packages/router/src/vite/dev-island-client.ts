@@ -139,6 +139,7 @@ export function devIslandClientPlugin(
   ctx: OpenElementBuildContext,
 ): Plugin {
   let base = '/';
+  let root = process.cwd();
 
   return {
     name: 'open:dev-island-client',
@@ -158,6 +159,7 @@ export function devIslandClientPlugin(
 
     configResolved(config) {
       base = config.base || '/';
+      root = config.root;
     },
 
     resolveId(id) {
@@ -186,7 +188,6 @@ export function devIslandClientPlugin(
 
     load(id) {
       if (id !== RESOLVED_CLIENT_ENTRY_ID) return;
-      const root = process.cwd();
       const islandsDir = options.islandsDir || DEFAULT_ISLANDS_DIR;
       // #569: an island-free app with data-open-enhance forms still needs the
       // client entry — it carries the form-enhancement layer.
