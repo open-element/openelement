@@ -88,8 +88,8 @@ export interface Fixture {
   readonly loaded: Record<string, unknown>;
 }
 
-export function fixture(): Fixture {
-  const front = compileFunctionModule(SOURCE, FILE, { importClassifier: CLASSIFIER });
+export function fixture(source = SOURCE): Fixture {
+  const front = compileFunctionModule(source, FILE, { importClassifier: CLASSIFIER });
   expect(front.diagnostics).toEqual([]);
   const generated = generateLeafModule(front.module!);
   expect(generated.diagnostics.map((item) => item.message)).toEqual([]);
@@ -184,8 +184,7 @@ export async function teardownSuite(): Promise<void> {
   if (runtimeBundleDir !== '') rmSync(runtimeBundleDir, { recursive: true, force: true });
 }
 
-export async function prepare(): Promise<Fixture> {
-  const generated = fixture();
+export async function prepare(generated = fixture()): Promise<Fixture> {
   page = await browser.newPage();
   await page.addScriptTag({ content: runtimeBundle });
   await page.addScriptTag({ content: harnessModule(generated.module) });

@@ -1,0 +1,325 @@
+/**
+ * Deterministic keyed-list work inside real Chromium. Show the per-operation
+ * measurements by adding --disable-console-intercept to the compiler test.
+ * DOM counts include detached construction, wire markers and node moves.
+ */
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import {
+  SETUPSUITE_TIMEOUT,
+  fixture,
+  page,
+  prepare,
+  setupSuite,
+  ssr,
+  teardownSuite,
+  type PageModule,
+  type RuntimePage,
+} from './generated-leaf.claim-list-testlib.ts';
+
+const SOURCE = (body: string) => `import { signal } from '@openelement/element';
+function KeyedWork(props) {
+  const items = signal([]);
+  const open = signal(true);
+  return <section>
+    {open.value ? <b data-probe-branch="">open</b> : <i data-probe-branch="">closed</i>}
+    <ul>{items.value.map((item) => <li key={item.key} data-id={item.id}>${body}</li>)}</ul>
+  </section>;
+}
+`;
+
+// The authored getters count expression evaluations. These two probes see the
+// previous-entry key reads, which are private to the generated matcher.
+function instrumentMatcher(module: string): string {
+  const sites = [
+    ['if (entry !== undefined && entry.key === key)', 'positions += Number(entry !== undefined)'],
+    ['const key = entry[field];', 'indexed++'],
+  ] as const;
+  for (const [site, counter] of sites) {
+    expect(module.split(site), site).toHaveLength(2);
+    module = module.replace(site, `window.__oeKeyedWork.${counter}; ${site}`);
+  }
+  return module;
+}
+
+beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
+afterAll(teardownSuite);
+
+test.each(['mount', 'claim', 'mount with entry condition'] as const)(
+  '1,000 keyed rows in Chromium (%s)',
+  async (mode) => {
+    // Conditions inside a keyed row are currently mount-only. Keep the
+    // claimable fixture identical apart from the entry body.
+    const conditional = mode === 'mount with entry condition';
+    const generated = fixture(
+      SOURCE(
+        conditional
+          ? '{item.enabled ? <span data-row-branch=""><input />{item.label}</span> : null}'
+          : '{item.label}',
+      ),
+    );
+    const original = Array.from({ length: 1000 }, (_, key) => ({
+      key,
+      enabled: true,
+      id: String(key),
+      label: `Row ${key}`,
+    }));
+    const html =
+      mode === 'claim'
+        ? ssr(generated.loaded, 'KeyedWork')(
+            {},
+            {
+              bindings: { items: { value: original }, open: { value: true } },
+            },
+          )
+        : '';
+    await prepare({ ...generated, module: instrumentMatcher(generated.module) });
+    try {
+      const result = await page.evaluate(
+        ({ html, original, mode }) => {
+          const keyReads = { positions: 0, indexed: 0 };
+          const globals = window as unknown as {
+            __oeRuntime: RuntimePage;
+            __oeModule: PageModule;
+            __oeKeyedWork: typeof keyReads;
+          };
+          globals.__oeKeyedWork = keyReads;
+          const runtime = globals.__oeRuntime;
+          const host = document.createElement('main');
+          if (mode === 'claim') host.innerHTML = html;
+          document.body.append(host);
+          const rows = () => [...host.querySelectorAll('li')];
+          const borrowed = rows();
+          const branch = () => host.querySelector('[data-probe-branch]');
+          const borrowedBranch = branch();
+
+          const evaluations = { keys: 0, attributes: 0, labels: 0, conditions: 0 };
+          const instrumentRow = (data: (typeof original)[number]) => ({
+            data,
+            get key() {
+              evaluations.keys++;
+              return data.key;
+            },
+            get id() {
+              evaluations.attributes++;
+              return data.id;
+            },
+            get enabled() {
+              evaluations.conditions++;
+              return data.enabled;
+            },
+            get label() {
+              evaluations.labels++;
+              return data.label;
+            },
+          });
+          const items = runtime.signal(original.map(instrumentRow));
+          const open = runtime.signal(true);
+          const scope = new runtime.LifetimeScope();
+          const recipe = globals.__oeModule.createKeyedWorkRecipe!(scope, {
+            props: {},
+            bindings: { items, open },
+          });
+
+          const observer = new MutationObserver(() => {});
+          const watch = { subtree: true, childList: true, attributes: true, characterData: true };
+          observer.observe(host, watch);
+          const created = { rows: 0, branches: 0, rowBranches: 0 };
+          const createElement = document.createElement;
+          const createTextNode = document.createTextNode;
+          // Newly created nodes are detached while their first bindings run.
+          // Observe from creation to count those writes during mount as well.
+          document.createElement = ((tag, options) => {
+            const element = createElement.call(document, tag, options);
+            observer.observe(element, watch);
+            if (tag === 'li') created.rows++;
+            if (tag === 'b' || tag === 'i') created.branches++;
+            if (tag === 'span') created.rowBranches++;
+            return element;
+          }) as typeof document.createElement;
+          document.createTextNode = (data) => {
+            const text = createTextNode.call(document, data);
+            observer.observe(text, { characterData: true });
+            return text;
+          };
+
+          const readCounts = () => {
+            const dom = { attributes: 0, text: 0, addedNodes: 0, removedNodes: 0 };
+            const destroyed = { rows: 0, branches: 0, rowBranches: 0 };
+            for (const record of observer.takeRecords()) {
+              if (record.type === 'attributes') dom.attributes++;
+              if (record.type === 'characterData') dom.text++;
+              dom.addedNodes += record.addedNodes.length;
+              dom.removedNodes += record.removedNodes.length;
+              for (const node of record.removedNodes) {
+                // Moves also have removal records. The moved nodes are still live.
+                if (!(node instanceof Element) || node.isConnected) continue;
+                if (node.matches('li')) destroyed.rows++;
+                if (node.matches('[data-probe-branch]')) destroyed.branches++;
+                if (node.matches('[data-row-branch]')) destroyed.rowBranches++;
+              }
+            }
+            const counts = {
+              ...keyReads,
+              evaluations: { ...evaluations },
+              dom,
+              created: { ...created },
+              destroyed,
+            };
+            keyReads.positions = keyReads.indexed = 0;
+            evaluations.keys =
+              evaluations.attributes =
+              evaluations.labels =
+              evaluations.conditions =
+                0;
+            created.rows = created.branches = created.rowBranches = 0;
+            return counts;
+          };
+
+          try {
+            const projection =
+              mode === 'claim'
+                ? runtime.claimRecipe(scope, recipe, host)
+                : runtime.insertRecipe(scope, recipe, host);
+            const initial = readCounts();
+            const initialRows = rows();
+            const initialBranch = branch();
+            const sameOutput = () => {
+              const current = rows();
+              return (
+                current.length === items.value.length &&
+                items.value.every(({ data }, index) => {
+                  const row = current[index];
+                  return (
+                    row === initialRows[data.key] &&
+                    row?.getAttribute('data-id') === data.id &&
+                    row.textContent === data.label
+                  );
+                })
+              );
+            };
+            const seeded =
+              sameOutput() &&
+              (mode !== 'claim' ||
+                (borrowedBranch === initialBranch &&
+                  borrowed.every((row, index) => row === initialRows[index])));
+
+            const input = initialRows[0]?.querySelector('input');
+            if (input) {
+              input.value = 'typed';
+              input.focus();
+              input.setSelectionRange(1, 3);
+            }
+            const focusedBeforeUpdate = input !== null && document.activeElement === input;
+            items.value = items.value.map((row, index) =>
+              index % 10 === 0 ? instrumentRow({ ...row.data, label: `${row.data.label}!` }) : row,
+            );
+            const update100 = readCounts();
+            const replaced = sameOutput();
+            const updatedInput = initialRows[0]?.querySelector('input');
+            const focus =
+              input && updatedInput
+                ? {
+                    focusedBeforeUpdate,
+                    sameInput: updatedInput === input,
+                    keepsValue: updatedInput.value === 'typed',
+                    keepsFocus: document.activeElement === updatedInput,
+                    keepsSelection:
+                      updatedInput.selectionStart === 1 && updatedInput.selectionEnd === 3,
+                  }
+                : null;
+
+            items.value[0]!.data.label = 'Mutated';
+            items.value[0]!.data.id = 'Mutated ID';
+            items.value = items.value.slice();
+            const updateSameObject = readCounts();
+            const mutated = sameOutput();
+
+            initialRows[0]!.setAttribute('data-id', 'outside edit');
+            observer.takeRecords();
+            items.value = items.value.slice();
+            const repair = readCounts();
+            const repaired = sameOutput();
+
+            const swapped = items.value.slice();
+            [swapped[1], swapped[998]] = [swapped[998]!, swapped[1]!];
+            items.value = swapped;
+            const swap = readCounts();
+            const moved = sameOutput();
+
+            items.value = items.value.filter((row) => row.data.key !== 5);
+            const remove = readCounts();
+            const removed = sameOutput() && !initialRows[5]!.isConnected;
+
+            const keptBranch = branch() === initialBranch && initialBranch?.textContent === 'open';
+            open.value = false;
+            const toggle = readCounts();
+            const toggled =
+              branch()?.textContent === 'closed' && !initialBranch?.isConnected && sameOutput();
+
+            projection.dispose(true);
+            return {
+              counts: { initial, update100, updateSameObject, repair, swap, remove, toggle },
+              focus,
+              behavior: {
+                seeded,
+                replaced,
+                mutated,
+                repaired,
+                moved,
+                removed,
+                keptBranch,
+                toggled,
+              },
+            };
+          } finally {
+            document.createElement = createElement;
+            document.createTextNode = createTextNode;
+            observer.disconnect();
+            scope.dispose();
+            host.remove();
+          }
+        },
+        { html, original, mode },
+      );
+
+      console.log(
+        `[keyed-work] ${mode} ${JSON.stringify({ ...result.counts, focus: result.focus })}`,
+      );
+      const { initial, update100, updateSameObject, repair, swap, remove, toggle } = result.counts;
+      expect(initial.created.rows).toBe(mode === 'claim' ? 0 : 1000);
+      expect(remove.destroyed.rows).toBe(1);
+      expect(toggle).toMatchObject({ created: { branches: 1 }, destroyed: { branches: 1 } });
+      if (mode === 'claim') {
+        expect(initial.dom).toEqual({ attributes: 0, text: 0, addedNodes: 0, removedNodes: 0 });
+      }
+      if (conditional) {
+        expect(initial.created.rowBranches).toBe(1000);
+        expect(result.focus?.focusedBeforeUpdate).toBe(true);
+      } else {
+        expect(update100.dom).toEqual({ attributes: 0, text: 100, addedNodes: 0, removedNodes: 0 });
+        expect(updateSameObject.dom).toEqual({
+          attributes: 1,
+          text: 1,
+          addedNodes: 0,
+          removedNodes: 0,
+        });
+        expect(repair.dom).toEqual({ attributes: 1, text: 0, addedNodes: 0, removedNodes: 0 });
+        expect(swap.dom).toEqual({ attributes: 0, text: 0, addedNodes: 4, removedNodes: 4 });
+        expect(remove.dom).toEqual({ attributes: 0, text: 0, addedNodes: 0, removedNodes: 2 });
+      }
+
+      expect(result.behavior).toEqual({
+        seeded: true,
+        replaced: true,
+        mutated: true,
+        repaired: true,
+        moved: true,
+        removed: true,
+        keptBranch: true,
+        toggled: true,
+      });
+    } finally {
+      await page.close();
+    }
+  },
+);
