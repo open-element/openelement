@@ -239,12 +239,16 @@ function List(props) {
     // ...but BOTH generated subscription sites (mount + claim) subscribe through
     // a value-dropping arrow, so `propsChanged`'s numeric value is not a force.
     const conditionSubscriptions =
-      module.match(/bindSignalWrites\([^\n]*"props", \(\) => __oe_whenRefresh\d+\(\)\);/g) ?? [];
+      module.match(
+        /__oe_bindPropWrites\(__oe_host, __oe_scope, \["open"\], \(\) => __oe_whenRefresh\d+\(\)\);/g,
+      ) ?? [];
     expect(conditionSubscriptions).toHaveLength(2);
-    expect(module).not.toMatch(/"props", __oe_whenRefresh\d+\);/);
+    expect(module).not.toMatch(/\["open"\], __oe_whenRefresh\d+\);/);
     // The ordinary text refresh keeps the raw callback (it ignores the value).
-    expect(module).toMatch(/bindSignalWrites\([^\n]*"props", __oe_refresh\d+\);/);
-    expect(module).not.toMatch(/"props", \(\) => __oe_refresh\d+\(\)\);/);
+    expect(module).toMatch(
+      /__oe_bindPropWrites\(__oe_host, __oe_scope, \["title"\], __oe_refresh\d+\);/,
+    );
+    expect(module).not.toMatch(/\["title"\], \(\) => __oe_refresh\d+\(\)\);/);
   });
 
   test('an entry condition keeps the explicit forced refresh path', () => {
