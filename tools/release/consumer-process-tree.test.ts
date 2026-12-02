@@ -14,21 +14,21 @@ test('a package script forwards arguments and releases its grandchild server por
       join(cwd, 'package.json'),
       JSON.stringify({
         private: true,
-        scripts: { serve: 'node serve.cjs' },
+        scripts: { serve: 'node serve.mjs' },
       }),
     );
     await writeFile(
-      join(cwd, 'serve.cjs'),
-      `const { spawn } = require('node:child_process');
+      join(cwd, 'serve.mjs'),
+      `import { spawn } from 'node:child_process';
 const [port, marker] = process.argv.slice(2);
-const script = \`const { createServer } = require('node:http');
+const script = \`import { createServer } from 'node:http';
 const [port, marker] = process.argv.slice(1);
 process.on('SIGTERM', () => {});
 const server = createServer((request, response) => response.end(marker));
 server.listen(Number(port), '127.0.0.1');
 setTimeout(() => process.exit(0), 20_000);
 \`;
-const child = spawn(process.execPath, ['-e', script, port, marker], { stdio: 'inherit' });
+const child = spawn(process.execPath, ['--input-type=module', '-e', script, port, marker], { stdio: 'inherit' });
 child.on('exit', (code) => process.exit(code ?? 1));`,
     );
     const port = await reservePort();
@@ -59,22 +59,26 @@ child.on('exit', (code) => process.exit(code ?? 1));`,
 test('an exited launcher with a surviving listener fails its teardown check', async () => {
   const port = await reservePort();
   const url = `http://127.0.0.1:${port}`;
-  const listener = `const { createServer } = require('node:http');
+  const listener = `import { createServer } from 'node:http';
 const server = createServer((request, response) => {
   response.end('orphan fixture');
   if (request.url === '/stop') server.close(() => process.exit(0));
 });
 server.listen(${port}, '127.0.0.1');
 setTimeout(() => process.exit(0), 15_000);`;
-  const launcher = `const { spawn } = require('node:child_process');
-spawn(process.execPath, ['-e', ${JSON.stringify(listener)}], {
+  const launcher = `import { spawn } from 'node:child_process';
+spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(listener)}], {
   detached: true,
   stdio: 'ignore',
 }).unref();`;
-  const app = await startConsumerProcess(process.execPath, ['-e', launcher], {
-    cwd: tmpdir(),
-    serverPort: port,
-  });
+  const app = await startConsumerProcess(
+    process.execPath,
+    ['--input-type=module', '-e', launcher],
+    {
+      cwd: tmpdir(),
+      serverPort: port,
+    },
+  );
   try {
     expect(await app.closed).toEqual({ code: 0, signal: null });
     await expect
