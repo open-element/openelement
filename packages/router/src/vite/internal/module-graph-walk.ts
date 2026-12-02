@@ -38,8 +38,11 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-import { analyzeModuleSemantics } from '@openelement/compiler';
+import {
+  analyzeStaticImports,
+  dynamicImportSpecifiersOf,
+  type ModuleScanSources,
+} from './scan-module-sources.ts';
 import { createLogger } from '@openelement/element';
 
 const log = createLogger('module-graph-walk');
@@ -180,6 +183,7 @@ export async function walkModuleGraph(
   seeds: Iterable<string>,
   options: {
     maxModules?: number;
+    sources?: ModuleScanSources;
     collectDynamicImports?: boolean;
     /**
      * Record {@link ModuleGraphFacts} from the walk's own per-module source
@@ -190,6 +194,8 @@ export async function walkModuleGraph(
     recordGraph?: boolean;
   } = {},
 ): Promise<ModuleWalkResult> {
+  const analyze = options.sources?.analyzeStaticImports ?? analyzeStaticImports;
+  const dynamicImportsOf = options.sources?.dynamicImportSpecifiersOf ?? dynamicImportSpecifiersOf;
   const maxModules = options.maxModules ?? DEFAULT_MAX_MODULES;
   const files: string[] = [];
   const visited = new Set<string>();
@@ -247,11 +253,11 @@ export async function walkModuleGraph(
       continue;
     }
     if (options.collectDynamicImports === true) {
-      for (const specifier of dynamicImportSpecifiersOf(source, file)) {
+      for (const specifier of dynamicImportsOf(source, file)) {
         dynamicImports.push({ specifier, importer: file });
       }
     }
-    const analysis = staticSpecifiersOf(source, file);
+    const analysis = staticSpecifiersOf(source, file, analyze);
     if (analysis.failure !== undefined) {
       skipped.analysisFailed += 1;
       const message =
@@ -356,9 +362,10 @@ export async function walkModuleGraph(
 function staticSpecifiersOf(
   source: string,
   file: string,
+  analyze: typeof analyzeStaticImports,
 ): { specifiers: readonly string[]; referencedTags: readonly string[]; failure?: unknown } {
   try {
-    const facts = analyzeModuleSemantics(source, file, { collectSpecifiers: true });
+    const facts = analyze(source, file);
     return {
       specifiers: facts.moduleSpecifiers ?? [],
       // The SAME analysis call supplies both facts (no second parse): the tags
@@ -369,39 +376,4 @@ function staticSpecifiersOf(
   } catch (failure) {
     return { specifiers: [], referencedTags: [], failure };
   }
-}
-
-/**
- * The dynamic `import('literal')` specifiers one source spells — the facts a
- * static walk cannot follow, recorded so a caller can diagnose them instead of
- * guessing. A non-literal (computed) argument is invisible here by the same
- * contract: nothing statically provable, nothing reported.
- */
-function dynamicImportSpecifiersOf(source: string, file: string): readonly string[] {
-  const specifiers: string[] = [];
-  let sourceFile: ts.SourceFile;
-  try {
-    sourceFile = ts.createSourceFile(
-      file,
-      source,
-      ts.ScriptTarget.Latest,
-      /* setParentNodes */ false,
-      file.endsWith('.tsx') || file.endsWith('.jsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    );
-  } catch {
-    return specifiers;
-  }
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments.length === 1 &&
-      ts.isStringLiteralLike(node.arguments[0]!)
-    ) {
-      specifiers.push(node.arguments[0]!.text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  ts.forEachChild(sourceFile, visit);
-  return specifiers;
 }

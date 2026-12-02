@@ -15,6 +15,7 @@
 import process from 'node:process';
 import type { Plugin } from 'vite';
 import type { OpenPluginState } from './plugin-config.ts';
+import { createModuleScanSources } from './internal/scan-module-sources.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import { createLogger, formatError, OpenElementError } from '@openelement/element';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
@@ -56,21 +57,24 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
           this.resolve(specifier, importer) as ReturnType<ModuleWalkResolver['resolve']>,
       };
 
+      // Vite can enter buildStart while its earlier package scan resolves an
+      // import. Both scans can use those source facts until configureServer exits.
+      const sources = state.devStartupSources ?? createModuleScanSources();
       try {
-        const routes = await scanRoutesAndStaticComponents(state);
+        const routes = await scanRoutesAndStaticComponents(state, sources);
         const islandsRoot = await scanIslandsIntoCtx(state);
         const islandFiles = state.ctx.phase1.islandFiles;
 
         // The declared-tag provider (the site resolver's second source). Runs
         // after the island scan so its seeds include the island files, and
         // before any transform can ask the resolver for a site fact.
-        await scanDeclaredTagsInto(state, routes);
+        await scanDeclaredTagsInto(state, routes, sources);
 
         // ADR-0185 D-1/D-2 (PR2 B4): the dev host's authoritative cross-module
         // recipe graph. After the declared-tag scan (its root-kind facts read
         // the same declarations) and before the first transform can ask the
         // compiler for an imported component module.
-        await scanRecipeModuleGraphInto(state);
+        await scanRecipeModuleGraphInto(state, sources);
 
         // BL-7 / #1818: the scans above run before the recipe facts exist, so a
         // module that composes an imported component carries the conservative
@@ -82,7 +86,7 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // Auto admission derives the package set from the scanned graph, so
         // the admission scan runs on EVERY build now — the value may be an
         // explicit list, 'auto'/'manual', or omitted (auto default).
-        publishPackageAdmission(state, await collectPackageAdmission(state, routes));
+        publishPackageAdmission(state, await collectPackageAdmission(state, routes, { sources }));
 
         // Cache routes for lazy load() regeneration.
         state.ctx.phase1.cachedRoutes = routes;
@@ -136,7 +140,7 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // admission plan come from the same object. The returned code string
         // is discarded — the call populates entryDescriptor, which
         // virtualEntryPlugin.load() renders from.
-        await deriveDevRouteDocumentStyleLinks(state);
+        await deriveDevRouteDocumentStyleLinks(state, sources);
         syncEntryDescriptor(state, routes);
         const pageRoutes = routes.filter((r) => r.type === 'page' && !r.special);
         // URL forms, not route modules: the route layer answers the

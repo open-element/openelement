@@ -41,7 +41,7 @@ import { createLogger } from '@openelement/element';
 import { collectShadowClassCandidates } from './internal/collect-shadow-candidates.ts';
 import { STYLE_LINKS_VIRTUAL_ID } from './internal/element-style-links.ts';
 import { islandStyleDeclarations } from './internal/island-style-declarations.ts';
-import { devAuthoredIslandStyleUrls } from './internal/style-assets.ts';
+import { devAuthoredIslandStyleUrls } from './internal/style-assets-dev.ts';
 import { isJsxModuleId } from '@openelement/compiler';
 import type { DevStyleSession } from './internal/dev-style-session.ts';
 import { reportRecoveryFailure } from './internal/build-diagnostics.ts';

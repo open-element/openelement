@@ -27,6 +27,7 @@ import {
 import { RESOLVED_ENTRY_ID } from './plugin-virtual-modules.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import type { OpenPluginState } from './plugin-config.ts';
+import { createModuleScanSources } from './internal/scan-module-sources.ts';
 import { realPathKey } from './internal/real-path-key.ts';
 
 const log = createLogger('router-vite');
@@ -195,9 +196,11 @@ export function createConfigureServerHook(
         if (state.devScanResolver === devScanResolver) state.devScanResolver = undefined;
         if (state.resolveModule === devScanResolver) state.resolveModule = undefined;
       };
+      const startupSources = createModuleScanSources();
+      state.devStartupSources = startupSources;
       try {
         if (container !== undefined || Array.isArray(state.resolvedOptions.packageIslands)) {
-          await scanStartupPackageIslands(state, devScanResolver);
+          await scanStartupPackageIslands(state, devScanResolver, startupSources);
         }
       } catch (error) {
         // A failed scan installed nothing; do not leave a placeholder for a
@@ -205,6 +208,8 @@ export function createConfigureServerHook(
         if (registrations.get(server) === registration) registrations.delete(server);
         releaseDevScanResolver();
         throw error;
+      } finally {
+        if (state.devStartupSources === startupSources) state.devStartupSources = undefined;
       }
       // If this server closed while the scan was in flight (Vite flipped its
       // watcher flag, or closeBundle already cancelled the placeholder), add

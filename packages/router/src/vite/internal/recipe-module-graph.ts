@@ -33,6 +33,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import type { ModuleScanSources } from './scan-module-sources.ts';
 import {
   analyzeGeneratedComponentModule,
   isJsxModuleId,
@@ -79,16 +80,12 @@ export interface ScanRecipeModuleGraphInput {
   readonly workspaceRoot?: string;
   /** The BUILD's resolver (`this.resolve`), never a path convention. */
   readonly resolve: ModuleWalkResolver;
+  readonly sources?: ModuleScanSources;
   /** The local island entries whose import closures define the recipe set. */
   readonly islandSeeds: readonly RecipeModuleIslandSeed[];
   /** The walk's module bound, forwarded to `walkModuleGraph` (tests only). */
   readonly maxModules?: number;
-  /**
-   * Dev scan-refresh cache token: Node's ESM loader caches the installed
-   * package manifest module by URL, so a RE-SCAN that must observe an edited
-   * manifest passes a fresh token here. Builds scan once and omit it (their
-   * manifest edits are a rebuild, not an invalidate).
-   */
+  /** Dev rescans pass a fresh URL token to bypass Node's package-manifest cache. */
   readonly cacheBusting?: string;
 }
 
@@ -254,6 +251,7 @@ export async function scanRecipeModuleGraph(
   const walk = await walkModuleGraph(input.resolve, [...islandKindsByFile.keys()], {
     ...(input.maxModules === undefined ? {} : { maxModules: input.maxModules }),
     recordGraph: true,
+    sources: input.sources,
   });
   const graph = walk.graph;
   if (graph === undefined) {

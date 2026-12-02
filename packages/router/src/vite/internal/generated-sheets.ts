@@ -32,7 +32,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'pathe';
 import type { Plugin } from 'vite';
-import { cssAssetUrl, fetchSheetAdapterModule, styleAssetFileName } from './style-assets.ts';
+import { cssAssetUrl } from './style-assets-edge.ts';
+import { fetchSheetAdapterModule, styleAssetFileName } from './style-assets-identity.ts';
 
 /** Placeholder prefix a rebased `url()` target carries. */
 const URL_PLACEHOLDER_PREFIX = '__OE_COMPONENT_URL__';

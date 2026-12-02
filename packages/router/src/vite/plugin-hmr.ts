@@ -25,7 +25,7 @@ import {
   styleEdgesForFile,
 } from '@openelement/compiler';
 import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
-import { styleAssetGraphId } from './internal/style-assets.ts';
+import { styleAssetGraphId } from './internal/style-assets-identity.ts';
 import { devClientModulePath } from './internal/dev-client-path.ts';
 import {
   resolveViteServerComponentSource,

@@ -18,17 +18,9 @@ import { serializeClientAssetsModule } from '@openelement/protocol/client-assets
 import type { OpenElementBuildContext } from './build-context.ts';
 import { join } from 'pathe';
 import { createLogger } from '@openelement/element';
-import { cleanSsrArtifacts, postProcessClientIslandBuild } from './internal/ssg/index.ts';
 import { stylePlanForApp } from './internal/style-plan.ts';
 import { stylesheetLinkTag } from './head-injection.ts';
-import {
-  collectBuildArtifacts,
-  createProductionBuildPlan,
-  writeBuildEvidence,
-} from './build-plan.ts';
 import { DEFAULT_OUT_DIR } from './internal/paths.ts';
-import { readSsgOutputManifest } from './internal/ssg/output-manifest.ts';
-import { authoredPublicPaths, writePublishOutput } from './internal/publish-manifest.ts';
 
 const log = createLogger('build');
 
@@ -95,6 +87,19 @@ export function buildPlugin(
         log.warn('open:build skipped Phase 2/3 because no OpenElementBuildContext was provided.');
         return;
       }
+
+      // The dev server uses the same plugin list, but it never finalizes build output.
+      const [
+        { collectBuildArtifacts, createProductionBuildPlan, writeBuildEvidence },
+        { cleanSsrArtifacts, postProcessClientIslandBuild },
+        { readSsgOutputManifest },
+        { authoredPublicPaths, writePublishOutput },
+      ] = await Promise.all([
+        import('./build-plan.ts'),
+        import('./internal/ssg/build-postprocess.ts'),
+        import('./internal/ssg/output-manifest.ts'),
+        import('./internal/publish-manifest.ts'),
+      ]);
 
       // Serialize SSR noExternal patterns (RegExp -> marker objects)
       const ssrNoExternal = (

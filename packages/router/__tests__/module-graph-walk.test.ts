@@ -19,7 +19,7 @@
  * and a dynamic-only dependency (explicitly outside the static contract).
  */
 
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { build, type Plugin } from 'vite';
@@ -28,6 +28,8 @@ import {
   ModuleWalkDiagnosticCode,
   walkModuleGraph,
 } from '../src/vite/internal/module-graph-walk.ts';
+
+import { createModuleScanSources } from '../src/vite/internal/scan-module-sources.ts';
 
 const FIXTURE = join(import.meta.dirname!, '../__test_fixtures__/module-walk');
 const ROOT = FIXTURE;
@@ -355,4 +357,35 @@ test('the graph facts bind each authored specifier to its resolved module (recor
   for (const edge of outcome.resolvedEdges) {
     expect(outcome.files, `${edge.id} from ${edge.specifier}`).toContain(edge.id);
   }
+});
+
+test('shared scan facts follow fresh source and resolver answers', async () => {
+  const source = join(FIXTURE, 'app/shared-scan.ts');
+  const targetA = join(FIXTURE, 'app/components/cycle-a.ts');
+  const targetB = join(FIXTURE, 'app/components/shared.ts');
+  const fixedTime = new Date('2020-01-01T00:00:00Z');
+
+  writeFileSync(source, "import 'alias-a'; void import('lazy-a');");
+  utimesSync(source, fixedTime, fixedTime);
+  const options = { sources: createModuleScanSources(), collectDynamicImports: true };
+  const resolveTo = (id: string) => ({
+    resolve: (specifier: string) => Promise.resolve(specifier.startsWith('alias-') ? { id } : null),
+  });
+
+  expect((await walkModuleGraph(resolveTo(targetA), [source], options)).files).toContain(targetA);
+  // Unchanged bytes must hit the live resolver even when the parser facts were reused.
+  expect((await walkModuleGraph(resolveTo(targetB), [source], options)).files).toEqual([
+    source,
+    targetB,
+  ]);
+
+  writeFileSync(source, "import 'alias-b'; void import('lazy-b');");
+  utimesSync(source, fixedTime, fixedTime);
+  const edit = await walkModuleGraph(
+    { resolve: (specifier) => Promise.resolve(specifier === 'alias-b' ? { id: targetB } : null) },
+    [source],
+    options,
+  );
+  expect(edit.files).toEqual([source, targetB]);
+  expect(edit.dynamicImports).toEqual([{ specifier: 'lazy-b', importer: source }]);
 });

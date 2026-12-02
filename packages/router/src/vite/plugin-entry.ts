@@ -11,8 +11,9 @@
  */
 
 import type { OpenElementPackageManifest, RouteEntry } from './framework.ts';
-import { buildEntryDescriptor, renderEntry } from './internal/ssg/index.ts';
-import type { EntryDescriptor } from './internal/ssg/index.ts';
+import type { EntryDescriptor } from '@openelement/protocol/ssg';
+import { buildEntryDescriptor } from './internal/ssg/entry-descriptor.ts';
+import { renderEntry } from './internal/ssg/entry-orchestrator.ts';
 import { phase1GeneratedHostFacts } from './internal/ssg/generated-host-facts.ts';
 import { routeDocumentStyleLinks } from './internal/ssg/route-style-links.ts';
 import type { OpenPluginState } from './plugin-config.ts';

@@ -24,6 +24,7 @@ import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
 import { type ClassCandidateRegistry, createClassCandidateRegistry } from '@openelement/compiler';
+import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
 import type { RecipeIslandPlan } from './internal/recipe-island-plan.ts';
@@ -42,7 +43,7 @@ import {
   DEFAULT_ROUTES_DIR,
 } from './internal/paths.ts';
 import { OpenElementBuildContext } from './build-context.ts';
-import type { EntryDescriptor } from './internal/ssg/index.ts';
+import type { EntryDescriptor } from '@openelement/protocol/ssg';
 import { generateEntry } from './plugin-scanners.ts';
 import { VIRTUAL_BUILD_TRIGGER_ID } from './plugin-virtual-modules.ts';
 import { WorkspaceAnchorErrorCode } from '../internal/error-codes.ts';
@@ -185,6 +186,8 @@ export interface OpenPluginState {
   resolveModule?: ModuleWalkResolver;
   /** Dev client resolver with optimized IDs mapped to the source IDs Vite selected. */
   devScanResolver?: ModuleWalkResolver;
+  /** Present only while configureServer is running its initial package scan. */
+  devStartupSources?: ModuleScanSources;
   /** Current package-admission source closure for dev edits to local dependencies. */
   packageAdmissionFiles?: readonly string[];
   /** Package names added to the options' SSR externalization override by discovery. */

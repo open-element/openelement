@@ -11,20 +11,23 @@
 import process from 'node:process';
 import { join } from 'pathe';
 import type { RouteEntry } from './framework.ts';
+import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import {
   fileToTagName,
-  scanIslandMeta,
-  scanIslands,
   scanRoutes,
-  scanStaticComponents,
   takeRouteScanDiagnostics,
-} from './internal/ssg/index.ts';
+} from './internal/ssg/route-scanner.ts';
+import { scanStaticComponents } from './internal/ssg/static-component-scanner.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { scanDeclaredElementTags } from './internal/ssg/declared-element-tags.ts';
 import { setPhase1GeneratedHostFacts } from './internal/ssg/generated-host-facts.ts';
 import { registerIslandStyleDeclaration } from './internal/island-style-declarations.ts';
-import { registerPackageIslandStyleDeclarations } from './internal/ssg/island-scanner.ts';
+import {
+  registerPackageIslandStyleDeclarations,
+  scanIslandMeta,
+  scanIslands,
+} from './internal/ssg/island-scanner.ts';
 import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
 import { createLogger } from '@openelement/element';
 import { generateEntry } from './plugin-entry.ts';
@@ -32,7 +35,10 @@ import { generateEntry } from './plugin-entry.ts';
 const log = createLogger('router-vite');
 
 /** Scan routes + static components into ctx; returns the route entries. */
-export async function scanRoutesAndStaticComponents(state: OpenPluginState): Promise<RouteEntry[]> {
+export async function scanRoutesAndStaticComponents(
+  state: OpenPluginState,
+  sources?: ModuleScanSources,
+): Promise<RouteEntry[]> {
   const routes = await scanRoutes(state.resolvedOptions.routesDir!, '', {
     root: state.viteRoot ?? process.cwd(),
     workspaceRoot: state.workspaceRoot,
@@ -70,6 +76,7 @@ export async function scanRoutesAndStaticComponents(state: OpenPluginState): Pro
     islandsDir: state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
     routes,
     resolve,
+    sources,
   });
   state.ctx.phase1.staticComponents = staticScan.declarations;
   // The page-local components' declared sheets (P-2). They are RE-registered here
@@ -108,6 +115,7 @@ export async function scanRoutesAndStaticComponents(state: OpenPluginState): Pro
 export async function scanDeclaredTagsInto(
   state: OpenPluginState,
   routes: readonly RouteEntry[],
+  sources?: ModuleScanSources,
 ): Promise<void> {
   const resolve = state.resolveModule;
   const root = state.viteRoot ?? process.cwd();
@@ -146,6 +154,7 @@ export async function scanDeclaredTagsInto(
     workspaceRoot: state.workspaceRoot,
     resolve,
     seeds,
+    sources,
     // An .mdx route's tag derives from its route-relative path, so the scan needs
     // the same routes dir the lowering gets.
     routesDir,

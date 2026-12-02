@@ -10,6 +10,7 @@
 
 import process from 'node:process';
 import { resolve } from 'pathe';
+import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 import { islandStyleDeclarations } from './internal/island-style-declarations.ts';
@@ -18,7 +19,7 @@ import {
   deliveredIslandStyleTags,
   setRouteDocumentStyleLinks,
 } from './internal/ssg/route-style-links.ts';
-import { devAuthoredIslandStyleUrls } from './internal/style-assets.ts';
+import { devAuthoredIslandStyleUrls } from './internal/style-assets-dev.ts';
 import {
   registerPageLocalStyleDeclarations,
   scanDeclaredTagsInto,
@@ -89,7 +90,10 @@ export async function rescanIslands(state: OpenPluginState): Promise<void> {
  * into the island map but never reached the document head — the card rendered
  * unstyled in dev while the build styled it.
  */
-export async function deriveDevRouteDocumentStyleLinks(state: OpenPluginState): Promise<void> {
+export async function deriveDevRouteDocumentStyleLinks(
+  state: OpenPluginState,
+  sources?: ModuleScanSources,
+): Promise<void> {
   const declarations = islandStyleDeclarations();
   if (declarations.length === 0) return;
   const islandMeta = state.ctx.phase1.islandMeta as Record<
@@ -149,6 +153,7 @@ export async function deriveDevRouteDocumentStyleLinks(state: OpenPluginState): 
     // the type honest instead of asserting it.
     resolve: state.resolveModule as NonNullable<typeof state.resolveModule>,
     lightIslandTags: tags.light,
+    sources,
     islandStyleUrls,
     // Only when the app really has one: the helper's absent-map branch is the
     // "no page-declared sheet" path, so an app without one keeps its exact

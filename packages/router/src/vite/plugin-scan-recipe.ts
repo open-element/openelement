@@ -8,6 +8,7 @@
  * changed for the watcher.
  */
 
+import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
@@ -75,8 +76,11 @@ function publishRecipeModuleGraphScan(state: OpenPluginState, scan: RecipeModule
  * declarations) and before any transform can ask the compiler. An island rescan
  * re-runs it: adding/removing an island changes the entry set.
  */
-export async function scanRecipeModuleGraphInto(state: OpenPluginState): Promise<void> {
-  const scan = await deriveRecipeModuleGraphScan(state);
+export async function scanRecipeModuleGraphInto(
+  state: OpenPluginState,
+  sources?: ModuleScanSources,
+): Promise<void> {
+  const scan = await deriveRecipeModuleGraphScan(state, sources);
   if (scan === null) {
     // A scan path that never captured the bundler resolver keeps the pre-slice
     // behavior: no recipe facts.

@@ -17,6 +17,7 @@ import { scanRecipeModuleGraph } from './internal/recipe-module-graph.ts';
 import { recipeIslandPlan, recipeIslandPlanEntries } from './internal/recipe-island-plan.ts';
 import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
+import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 
 /**
@@ -43,6 +44,7 @@ function recipeScanCacheBusting(): string {
  */
 export async function deriveRecipeModuleGraphScan(
   state: OpenPluginState,
+  sources?: ModuleScanSources,
 ): Promise<RecipeModuleGraphScan | null> {
   const resolve = state.resolveModule;
   const root = state.viteRoot ?? process.cwd();
@@ -63,6 +65,7 @@ export async function deriveRecipeModuleGraphScan(
     ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
     resolve,
     islandSeeds: recipePlan.seeds(),
+    sources,
     // DEV ONLY: every re-derivation re-reads installed package manifests, so an
     // edited manifest/package is picked up (and refused) on the refresh path
     // instead of being masked by the ESM module cache. A production build runs

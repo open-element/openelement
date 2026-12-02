@@ -11,13 +11,16 @@
 import process from 'node:process';
 import { resolve as resolvePath } from 'pathe';
 import type { OpenElementPackageManifest, RouteEntry } from './framework.ts';
+import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import {
   buildPackageIslandDecls,
   registerPackageIslandStyleDeclarations,
 } from './internal/ssg/island-scanner.ts';
-import { scanIslands, scanPackageManifests, scanRoutes } from './internal/ssg/index.ts';
+import { scanIslands } from './internal/ssg/island-scanner.ts';
+import { scanPackageManifests } from './internal/ssg/package-manifest-scan.ts';
+import { scanRoutes } from './internal/ssg/route-scanner.ts';
 import {
   deriveAdmittedPackages,
   mergeAdmittedManifests,
@@ -41,6 +44,7 @@ interface PackageAdmission {
 export async function scanStartupPackageIslands(
   state: OpenPluginState,
   resolver: ModuleWalkResolver,
+  sources?: ModuleScanSources,
 ): Promise<void> {
   const previousRoutes = state.ctx.phase1.cachedRoutes;
   const root = state.viteRoot ?? process.cwd();
@@ -54,7 +58,11 @@ export async function scanStartupPackageIslands(
           }),
           scanIslands(resolvePath(root, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR)),
         ]);
-  const admission = await collectPackageAdmission(state, routes, resolver, islandFiles);
+  const admission = await collectPackageAdmission(state, routes, {
+    resolve: resolver,
+    islandFiles,
+    sources,
+  });
   // Vite may run buildStart on the first resolveId. Its full admission
   // already owns the current routes when this startup pass returns.
   if (state.devScanResolver === resolver && state.ctx.phase1.cachedRoutes === previousRoutes) {
@@ -73,8 +81,15 @@ export async function scanStartupPackageIslands(
 export async function collectPackageAdmission(
   state: OpenPluginState,
   routes: readonly RouteEntry[],
-  resolve = state.resolveModule,
-  islandFiles: readonly string[] = state.ctx.phase1.islandFiles,
+  {
+    resolve = state.resolveModule,
+    islandFiles = state.ctx.phase1.islandFiles,
+    sources,
+  }: {
+    resolve?: ModuleWalkResolver;
+    islandFiles?: readonly string[];
+    sources?: ModuleScanSources;
+  } = {},
 ): Promise<PackageAdmission> {
   const declared = state.resolvedOptions.packageIslands;
   const mode: 'auto' | 'manual' = declared === 'manual' ? 'manual' : 'auto';
@@ -94,6 +109,7 @@ export async function collectPackageAdmission(
       ? await deriveAdmittedPackages({
           root,
           resolve,
+          sources,
           routes,
           routesDir: state.resolvedOptions.routesDir!,
           islandsDir: state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,

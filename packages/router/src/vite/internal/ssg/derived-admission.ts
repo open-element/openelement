@@ -28,10 +28,9 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve } from 'pathe';
-import { analyzeModuleSemantics } from '@openelement/compiler';
 import type { OpenElementPackageManifest, RouteEntry } from '../../framework.ts';
 import { createLogger } from '@openelement/element';
-import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
+import { analyzeRouterModule, type ModuleScanSources } from '../scan-module-sources.ts';
 import {
   buildError,
   describeError,
@@ -67,6 +66,7 @@ export interface DeriveAdmissionInput {
    * truncation behavior is testable without pathological fixtures.
    */
   maxModules?: number;
+  sources?: ModuleScanSources;
 }
 
 /**
@@ -115,11 +115,13 @@ export interface DerivedAdmission {
 export async function deriveAdmittedPackages(
   input: DeriveAdmissionInput,
 ): Promise<DerivedAdmission> {
+  const analyze = input.sources?.analyzeRouterModule ?? analyzeRouterModule;
   const root = resolve(input.root);
   const seeds = derivationSeeds(root, input);
   const walk = await walkModuleGraph(input.resolve, seeds, {
     collectDynamicImports: true,
     maxModules: input.maxModules,
+    sources: input.sources,
   });
   // The derivation's notes (Tier-2): each catch below keeps the walk alive —
   // one unreadable module must not erase the derivation — and adds its reason
@@ -173,9 +175,7 @@ export async function deriveAdmittedPackages(
     // owner package". Never a path or import-list guess.
     let isElementModule = false;
     try {
-      const semantics = analyzeModuleSemantics(source, file, {
-        vocabulary: ROUTER_MODULE_VOCABULARY,
-      });
+      const semantics = analyze(source, file);
       isElementModule =
         semantics.definedCustomElementTags.length > 0 || semantics.hasGeneratedElementSidecar;
     } catch (e) {
@@ -306,9 +306,7 @@ export async function deriveAdmittedPackages(
     }
     let defined: readonly string[] = [];
     try {
-      defined = analyzeModuleSemantics(source, id, {
-        vocabulary: ROUTER_MODULE_VOCABULARY,
-      }).definedCustomElementTags;
+      defined = analyze(source, id).definedCustomElementTags;
     } catch (e) {
       notes.push({
         code: PackageAdmissionErrorCode.MODULE_UNREADABLE,

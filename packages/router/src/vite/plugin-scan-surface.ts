@@ -15,10 +15,10 @@ import type { IslandDecl } from '@openelement/protocol/ssg';
 import type { OpenPluginState } from './plugin-config.ts';
 import {
   detectAndClassifyCemPackages,
-  fileToTagName,
-  scanForeignTags,
-} from './internal/ssg/index.ts';
-import type { CemDetectionResult, ForeignTagScanResult } from './internal/ssg/index.ts';
+  type CemDetectionResult,
+} from './internal/ssg/cem-scanner.ts';
+import { scanForeignTags, type ForeignTagScanResult } from './internal/ssg/foreign-tag-scanner.ts';
+import { fileToTagName } from './internal/ssg/route-scanner.ts';
 import { resolveIslandDeliveryTags } from './internal/ssg/delivery.ts';
 import { DEFAULT_ROUTES_DIR } from './internal/paths.ts';
 import {

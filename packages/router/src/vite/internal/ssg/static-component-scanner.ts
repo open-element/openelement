@@ -1,5 +1,6 @@
 /** Discover compiled static components reachable from local route imports. */
 import { readFileSync } from 'node:fs';
+import { analyzeRouterModule, type ModuleScanSources } from '../scan-module-sources.ts';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'pathe';
 import type { RouteEntry } from '../../framework.ts';
@@ -55,6 +56,7 @@ export interface ScanStaticComponentsOptions {
    * truncation behavior is testable without pathological fixtures.
    */
   maxModules?: number;
+  sources?: ModuleScanSources;
 }
 
 /** What one static-component scan produced, including what it could not. */
@@ -253,6 +255,7 @@ function readPageComponentSpecifier(
 export async function scanStaticComponents(
   options: ScanStaticComponentsOptions,
 ): Promise<StaticComponentScanResult> {
+  const analyze = options.sources?.analyzeRouterModule ?? analyzeRouterModule;
   const root = resolve(options.root);
   const routeRoot = resolve(root, options.routesDir);
   const islandRoot = resolve(root, options.islandsDir);
@@ -261,6 +264,7 @@ export async function scanStaticComponents(
     .map((route) => resolve(routeRoot, route.filePath));
   const walk = await walkModuleGraph(options.resolve, seeds, {
     maxModules: options.maxModules,
+    sources: options.sources,
   });
   // The walk's boundaries travel on the result — the bound stop leads, and
   // the walk's own per-module diagnostics follow — so every caller reports
@@ -328,9 +332,7 @@ export async function scanStaticComponents(
     } catch {
       continue;
     }
-    const semantics = analyzeModuleSemantics(source, file, {
-      vocabulary: ROUTER_MODULE_VOCABULARY,
-    });
+    const semantics = analyze(source, file);
     const collect = !inside(routeRoot, file) && !inside(islandRoot, file);
     // A CLASS static component carries its tag in the `@element` decorator
     // (`defaultCompiledTag`); a GENERATED-lane page-local component carries it in

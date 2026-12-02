@@ -34,6 +34,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import type { ModuleScanSources } from '../scan-module-sources.ts';
 import { existsSync } from 'node:fs';
 import { relative, isAbsolute } from 'pathe';
 import { isJsxModuleId, stableModuleId } from '@openelement/compiler';
@@ -87,6 +88,7 @@ export interface ScanDeclaredElementTagsInput {
    * explicit field exists so a truncated walk is testable.
    */
   readonly maxModules?: number;
+  readonly sources?: ModuleScanSources;
 }
 
 export interface ScanDeclaredElementTagsResult {
@@ -167,6 +169,7 @@ export async function scanDeclaredElementTags(
   const seeds = [...input.seeds].filter((seed) => existsSync(seed));
   const walk = await walkModuleGraph(input.resolve, seeds, {
     maxModules: input.maxModules,
+    sources: input.sources,
   });
   const notes: ModuleWalkDiagnostic[] = [];
   if (walk.truncated) {
