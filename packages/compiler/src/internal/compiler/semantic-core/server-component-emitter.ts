@@ -165,6 +165,7 @@ export class ConstructorEmitter {
       }
       if (part.k === 'each') {
         const signal = this.identifier(part.signal, 'the list sink');
+        // codeql[js/bad-code-sanitization] Standalone TS emission, not HTML: recursive children use JSON-quoted literals and OEC9032-validated identifiers, covered by server-component-codegen-boundary.
         return `${this.parameter}.${signal}.map((item) => ${this.node(part.item[0])}).join('')`;
       }
       return this.fail(

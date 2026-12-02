@@ -30,7 +30,7 @@ import {
 } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PACKAGE_VERSION } from '../../../tools/repo/project-constants.ts';
 
@@ -298,6 +298,9 @@ export function installApp(appRoot: string): void {
 
 export function writeEvidence(path: string, evidence: Record<string, unknown>): void {
   mkdirSync(dirname(path), { recursive: true });
+  // This JSON-only artifact intentionally preserves bounded HTTP failure excerpts from
+  // the fixture's loopback servers; they are never executed or reused as paths.
+  // codeql[js/http-to-file-access]
   writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, 'utf8');
 }
 
@@ -387,13 +390,20 @@ export function startStaticServer(
   port: number,
   options: StaticServerOptions = {},
 ): Promise<StaticServer> {
-  const root = join(dir);
+  const root = resolve(dir);
   const server = createHttpServer((request, response) => {
     const pathname = decodeURIComponent((request.url ?? '/').split('?', 1)[0] ?? '/');
-    let file = join(root, pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
+    let file = resolve(root, pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
+    // Contain the decoded request before ANY filesystem probe. The separator
+    // also refuses sibling paths such as `/root-other` that share root's prefix.
+    if (!file.startsWith(`${root}${sep}`)) {
+      response.statusCode = 404;
+      response.end('not found');
+      return;
+    }
     if (existsSync(file) && !statSync(file).isFile()) file = join(file, 'index.html');
     if (!existsSync(file) && existsSync(`${file}.html`)) file = `${file}.html`;
-    if (!existsSync(file) || !file.startsWith(root)) {
+    if (!existsSync(file)) {
       response.statusCode = 404;
       response.end('not found');
       return;

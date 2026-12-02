@@ -337,7 +337,7 @@ describe('npm install and process completion', () => {
       join(packageDir, 'package.json'),
       `${JSON.stringify({ name: 'registry-fixture', version: '1.0.0', main: 'index.js' })}\n`,
     );
-    writeFileSync(join(packageDir, 'index.js'), 'module.exports = 1;\n');
+    writeFileSync(join(packageDir, 'index.js'), 'export default 1;\n');
     const packed = spawnSync('npm', ['pack', '--ignore-scripts'], {
       cwd: packageDir,
       encoding: 'utf8',
@@ -349,46 +349,8 @@ describe('npm install and process completion', () => {
     const tarBytes = readFileSync(join(packageDir, tarName));
     const integrity = `sha512-${createHash('sha512').update(tarBytes).digest('base64')}`;
     const worker = new Worker(
-      `
-        const { createServer } = require('node:http');
-        const { parentPort, workerData } = require('node:worker_threads');
-        let hits = 0;
-        let origin = '';
-        const server = createServer((request, response) => {
-          hits += 1;
-          if (request.url === '/registry-fixture') {
-            response.setHeader('content-type', 'application/json');
-            response.end(JSON.stringify({
-              name: 'registry-fixture',
-              'dist-tags': { latest: '1.0.0' },
-              versions: {
-                '1.0.0': {
-                  name: 'registry-fixture',
-                  version: '1.0.0',
-                  dist: {
-                    tarball: origin + '/registry-fixture-1.0.0.tgz',
-                    integrity: workerData.integrity,
-                  },
-                },
-              },
-            }));
-          } else if (request.url === '/registry-fixture-1.0.0.tgz') {
-            response.setHeader('content-type', 'application/octet-stream');
-            response.end(Buffer.from(workerData.tarBytes));
-          } else {
-            response.statusCode = 404;
-            response.end('not found');
-          }
-        });
-        parentPort.on('message', (message) => {
-          if (message.type === 'read-hits') parentPort.postMessage({ type: 'hits', hits });
-        });
-        server.listen(0, '127.0.0.1', () => {
-          origin = 'http://127.0.0.1:' + String(server.address().port);
-          parentPort.postMessage({ type: 'listening', origin });
-        });
-      `,
-      { eval: true, workerData: { tarBytes, integrity } },
+      new URL('../../tests/fixtures/abi-matrix/registry-worker.js', import.meta.url),
+      { workerData: { tarBytes, integrity } },
     );
     const origin = await new Promise<string>((resolve) => {
       const onMessage = (message: { type?: string; origin?: string }): void => {
@@ -428,7 +390,7 @@ describe('npm install and process completion', () => {
       expect(await registryHitCount(worker)).toBe(hitsBeforeOffline);
       expect(
         readFileSync(join(offlineRoot, 'node_modules/registry-fixture/index.js'), 'utf8'),
-      ).toContain('module.exports');
+      ).toContain('export default');
 
       const incompleteCache = join(fixture, 'incomplete-cache');
       const lockDir = join(incompleteCache, 'install-locks/offline-green');

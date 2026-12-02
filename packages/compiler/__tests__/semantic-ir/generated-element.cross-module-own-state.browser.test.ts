@@ -308,6 +308,7 @@ for (const engine of engines()) {
       // nothing.
       // The wire carries text-boundary markers between slots; the slot VALUES
       // are what the child's own state produced.
+      // codeql[js/incomplete-multi-character-sanitization] Test-only projection of compiler-owned SSR bytes for assertions; the result is never rendered as HTML.
       const text = ownStateFixture.wire.replace(/<!--[^>]*-->/g, '');
       expect(text).toContain('class="counter"');
       expect(text).toContain('2:4:P:p');

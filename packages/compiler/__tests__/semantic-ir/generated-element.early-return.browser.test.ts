@@ -315,6 +315,7 @@ afterAll(async () => {
 
 /** Strip SSR comment markers so branch text can be asserted verbatim. */
 function plain(html: string): string {
+  // codeql[js/incomplete-multi-character-sanitization, js/bad-tag-filter] Test-only removal of single-line, compiler-owned SSR markers before text assertions; never rendered as HTML and not an HTML sanitizer.
   return html.replace(/<!--.*?-->/g, '');
 }
 

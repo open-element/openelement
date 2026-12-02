@@ -174,6 +174,7 @@ interface PageResponse {
  * bytes carry `<!--oe:t:N-->` markers between dynamic slots, so a rendered-value
  * assertion must not depend on them.
  */
+// codeql[js/incomplete-multi-character-sanitization] Test-only removal of compiler-owned SSR markers before text assertions; the result is never rendered as HTML.
 const visibleText = (body: string): string => body.replace(/<!--[^>]*-->/g, '');
 
 async function getPage(handle: DevHandle, path = '/'): Promise<PageResponse> {

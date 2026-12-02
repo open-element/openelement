@@ -269,6 +269,12 @@ export async function spawnCommand(
   } = options;
   const { signal: effectiveSignal, clear } = timeoutSignal(timeoutMs, signal);
   const plan = spawnPlanFor(command, args, env);
+  // Executing the local caller's chosen program is this helper's explicit API,
+  // not a remote-input privilege boundary. Direct spawns preserve argv and never
+  // use a shell; only a resolved Windows batch shim needs cmd.exe, with its path
+  // and every argument passed through quoteForCmd (which also rejects '%').
+  // codeql[js/shell-command-injection-from-environment] -- PATH/PATHEXT select a regular-file executable; they are not interpolated into a POSIX shell.
+  // codeql[js/indirect-command-line-injection] -- argv boundaries are preserved; the required cmd.exe shim route strictly quotes each argument.
   const child = spawn(plan?.file ?? command, plan?.args ?? args, {
     cwd,
     env: mergedEnv(env),
@@ -318,6 +324,12 @@ export function spawnCommandSync(command: string, options: CommandOptions = {}):
     stderr = 'piped',
   } = options;
   const plan = spawnPlanFor(command, args, env);
+  // Same trust and quoting boundary as spawnCommand above: caller-selected local
+  // execution, shell-free argv for direct spawns, and quoteForCmd for every part
+  // of the Windows batch-shim command line. Neither alert identifies a remote
+  // input path or an unquoted shell argument.
+  // codeql[js/shell-command-injection-from-environment] -- PATH/PATHEXT select a regular-file executable; they are not interpolated into a POSIX shell.
+  // codeql[js/indirect-command-line-injection] -- argv boundaries are preserved; the required cmd.exe shim route strictly quotes each argument.
   const result = spawnSync(plan?.file ?? command, plan?.args ?? args, {
     cwd,
     env: mergedEnv(env),
