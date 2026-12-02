@@ -294,7 +294,18 @@ test.each(['mount', 'claim', 'mount with entry condition'] as const)(
       }
       if (conditional) {
         expect(initial.created.rowBranches).toBe(1000);
-        expect(result.focus?.focusedBeforeUpdate).toBe(true);
+        expect(result.focus).toEqual({
+          focusedBeforeUpdate: true,
+          sameInput: true,
+          keepsValue: true,
+          keepsFocus: true,
+          keepsSelection: true,
+        });
+        expect(update100).toMatchObject({
+          dom: { attributes: 0, text: 100, addedNodes: 0, removedNodes: 0 },
+          created: { rowBranches: 0 },
+          destroyed: { rowBranches: 0 },
+        });
       } else {
         expect(update100.dom).toEqual({ attributes: 0, text: 100, addedNodes: 0, removedNodes: 0 });
         expect(updateSameObject.dom).toEqual({
@@ -323,3 +334,170 @@ test.each(['mount', 'claim', 'mount with entry condition'] as const)(
     }
   },
 );
+
+test('a retained row arm keeps child state, repairs live bindings and releases on switch or error', async () => {
+  const generated = fixture(
+    SOURCE(
+      '{item.enabled ? <article data-id={item.id}><oe-keyed-state /><input value="seed" /><h2>{item.label}</h2></article> : <i>off<input value={item.label} /></i>}',
+    ),
+  );
+  await prepare(generated);
+  try {
+    const result = await page.evaluate(() => {
+      const { __oeRuntime: runtime, __oeModule: factories } = window as unknown as {
+        __oeRuntime: RuntimePage;
+        __oeModule: PageModule;
+      };
+      const lifecycle = { constructed: 0, connected: 0, disconnected: 0 };
+      class Child extends HTMLElement {
+        draft = '';
+        constructor() {
+          super();
+          lifecycle.constructed++;
+        }
+        connectedCallback() {
+          lifecycle.connected++;
+        }
+        disconnectedCallback() {
+          lifecycle.disconnected++;
+        }
+      }
+      customElements.define('oe-keyed-state', Child);
+      const host = document.createElement('main');
+      document.body.append(host);
+      const row = { key: 0, enabled: false, id: 'initial', label: 'Initial' };
+      const items = runtime.signal([row]);
+      const scope = new runtime.LifetimeScope();
+      const recipe = factories.createKeyedWorkRecipe!(scope, {
+        props: {},
+        bindings: { items, open: runtime.signal(true) },
+      });
+      const projection = runtime.insertRecipe(scope, recipe, host);
+
+      const entry = host.querySelector('li')!;
+      const initialControl = entry.querySelector('input')!;
+      const startsClosed = entry.textContent === 'off' && initialControl.value === 'Initial';
+      row.label = 'Still off';
+      items.value = [row];
+      const updatedControl = entry.querySelector('input')!;
+      const propertyArmRebuilt =
+        updatedControl !== initialControl && updatedControl.value === 'Still off';
+      row.enabled = true;
+      items.value = [row];
+      const firstBranch = entry.querySelector('article')!;
+      const child = firstBranch.querySelector('oe-keyed-state') as Child;
+      child.draft = 'draft';
+      const control = firstBranch.querySelector('input')!;
+      const startsSeeded = control.value === 'seed' && control.defaultValue === 'seed';
+      control.value = 'typed';
+
+      // The item is still the same object, and the two bindings see both a
+      // changed model and the live DOM edits on the retained branch.
+      row.label = 'Updated';
+      row.id = 'updated';
+      items.value = [row];
+      firstBranch.setAttribute('data-id', 'outside');
+      firstBranch.querySelector('h2')!.firstChild!.nodeValue = 'outside';
+      items.value = [row];
+      const repaired =
+        firstBranch === entry.querySelector('article') &&
+        firstBranch.getAttribute('data-id') === 'updated' &&
+        firstBranch.textContent === 'Updated' &&
+        firstBranch.querySelector('oe-keyed-state') === child &&
+        child.draft === 'draft';
+      const retainsDirtyValue =
+        firstBranch.querySelector('input') === control &&
+        control.value === 'typed' &&
+        control.defaultValue === 'seed';
+      const retainedLifecycle = { ...lifecycle };
+
+      const failure = new Error('row label failure');
+      let catchesOriginal = false;
+      try {
+        items.value = [
+          {
+            ...row,
+            get label() {
+              throw failure;
+            },
+          },
+        ];
+      } catch (error) {
+        catchesOriginal = error === failure;
+      }
+      const clearedOnError = !firstBranch.isConnected && entry.textContent === '';
+
+      items.value = [row];
+      const recoveredChild = entry.querySelector('oe-keyed-state') as Child;
+      const recovered =
+        entry.textContent === 'Updated' &&
+        recoveredChild instanceof Child &&
+        recoveredChild !== child &&
+        recoveredChild.draft === '';
+
+      // A top-level arm node removed by outside code needs the regular
+      // placement path even if the authored predicate still selects that arm.
+      entry.querySelector('article')!.remove();
+      items.value = [row];
+      const repairedChild = entry.querySelector('oe-keyed-state') as Child;
+      const reattached =
+        repairedChild instanceof Child &&
+        repairedChild !== recoveredChild &&
+        repairedChild.isConnected &&
+        entry.textContent === 'Updated';
+
+      const beforeSwitch = entry.querySelector('input')!;
+      beforeSwitch.value = 'second draft';
+      row.enabled = false;
+      items.value = [row];
+      const closes =
+        entry.textContent === 'off' &&
+        !repairedChild.isConnected &&
+        !beforeSwitch.isConnected &&
+        host.querySelector('li') === entry;
+      row.enabled = true;
+      items.value = [row];
+      const reopened = entry.querySelector('input')!;
+      const resetsWhenReopened =
+        reopened !== beforeSwitch && reopened.value === 'seed' && reopened.defaultValue === 'seed';
+      projection.dispose(true);
+      scope.dispose();
+      const disposed = host.childNodes.length === 0;
+      host.remove();
+      return {
+        startsClosed,
+        propertyArmRebuilt,
+        startsSeeded,
+        repaired,
+        retainsDirtyValue,
+        retainedLifecycle,
+        catchesOriginal,
+        clearedOnError,
+        recovered,
+        reattached,
+        closes,
+        resetsWhenReopened,
+        disposed,
+        lifecycle,
+      };
+    });
+    expect(result).toEqual({
+      startsClosed: true,
+      propertyArmRebuilt: true,
+      startsSeeded: true,
+      repaired: true,
+      retainsDirtyValue: true,
+      retainedLifecycle: { constructed: 1, connected: 1, disconnected: 0 },
+      catchesOriginal: true,
+      clearedOnError: true,
+      recovered: true,
+      reattached: true,
+      closes: true,
+      resetsWhenReopened: true,
+      disposed: true,
+      lifecycle: { constructed: 4, connected: 4, disconnected: 4 },
+    });
+  } finally {
+    await page.close();
+  }
+});
