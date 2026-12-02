@@ -65,31 +65,22 @@ function staticAuthoredAttributeSeedMismatch(
   declared: readonly DeclaredStaticAttribute[],
   dynamicNames: readonly string[] = [],
 ): string | null {
-  const live = liveStaticAttributeSeed(element, dynamicNames);
-  let cursor = 0;
-  for (const expected of declared) {
+  const authoredNames = new Set(declared.map(({ name }) => name.toLowerCase()));
+  const live = liveStaticAttributeSeed(element, dynamicNames).filter(({ name }) =>
+    authoredNames.has(name),
+  );
+  for (const [index, expected] of declared.entries()) {
     const name = expected.name.toLowerCase();
-    let matched = -1;
-    for (let index = cursor; index < live.length; index += 1) {
-      if (live[index]?.name === name) {
-        matched = index;
-        break;
+    const actual = live[index];
+    if (actual?.name !== name) {
+      if (actual === undefined || !live.some((attribute) => attribute.name === name)) {
+        return `static attribute ${name} is missing from the nested host seed`;
       }
-    }
-    if (matched === -1) {
-      return `static attribute ${name} is missing from the nested host seed`;
-    }
-    if (matched !== cursor) {
-      return `static attribute ${name} is out of order (found ${live[cursor]?.name})`;
-    }
-    const actual = live[matched];
-    if (actual === undefined) {
-      return `static attribute ${name} is missing from the nested host seed`;
+      return `static attribute ${name} is out of order (found ${actual.name})`;
     }
     if (actual.value !== expected.value) {
       return `static attribute ${name} has value ${JSON.stringify(actual.value)}, declared ${JSON.stringify(expected.value)}`;
     }
-    cursor += 1;
   }
   return null;
 }

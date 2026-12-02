@@ -41,8 +41,8 @@
  * the PARENT authored on a foreign host — present, in authored order, exact
  * value — and tolerates extra child-managed attributes. An unregistered tag is
  * UNKNOWN instead and keeps strict exact-set validation. The rows below pin both
- * halves of the registered-foreign rule: the foreign runtime write is adopted,
- * and a missing/wrong authored static is still drift.
+ * halves of the registered-foreign rule: the foreign runtime writes are adopted,
+ * and a missing, reordered, or wrong authored static is still drift.
  *
  * The bytes exercised are the emitted `<Name>__ssr` producer's own output with
  * a render-supplied expander (the same call shape the shell/host record uses);
@@ -65,7 +65,7 @@ const FILE = '/proj/src/nested-host-claim.tsx';
  * Three components: `Page` carries only the dynamic `marker` slot on the nested
  * host; `Hosted` also declares a STATIC `class`, so the seed-strictness rows
  * can prove an authored static value is still checked; `Foreign` declares
- * STATIC `id` rows on a host the framework does not own, which is the row set
+ * STATIC `id` and `title` on a host the framework does not own, which is the row set
  * the third-party runtime-write tolerance is measured on.
  */
 const SOURCE = `function Page(props) {
@@ -77,7 +77,7 @@ function Hosted(props) {
 function Foreign(props) {
   return (
     <main id="wrap">
-      <x-child id="t" marker={props.marker}></x-child>
+      <x-child id="t" title="authored" marker={props.marker}></x-child>
     </main>
   );
 }
@@ -184,18 +184,18 @@ async function claimRun(
   /**
    * Optional DOM mutation applied between parse and claim:
    * - `inject-foreign-child`: a child node added by a non-expanded host;
-   * - `foreign-runtime-attributes`: a FOREIGN custom-element runtime defines
-   *   itself and writes its own host attributes at upgrade (the measured
-   *   Ionic/Stencil shape);
-   * - `wrong-authored-attribute` / `missing-authored-attribute`: register a
-   *   minimal third-party host, then drift a static attribute the parent
-   *   authored.
+   * - `foreign-runtime-attributes` / `interleaved-runtime-attributes`: a
+   *   foreign custom element writes its own host attributes at upgrade;
+   * - the authored-attribute mutations register a minimal foreign host and
+   *   drift the parent's static seed.
    */
   mutate?:
     | 'inject-foreign-child'
     | 'foreign-runtime-attributes'
+    | 'interleaved-runtime-attributes'
     | 'wrong-authored-attribute'
-    | 'missing-authored-attribute',
+    | 'missing-authored-attribute'
+    | 'reordered-authored-attributes',
 ): Promise<ClaimRun> {
   const page = await openGeneratedPage(browser, bundle, FIXTURE);
   try {
@@ -216,7 +216,11 @@ async function claimRun(
         if (mutation === 'inject-foreign-child') {
           nested.appendChild(document.createElement('span'));
         }
-        if (mutation === 'wrong-authored-attribute' || mutation === 'missing-authored-attribute') {
+        if (
+          mutation === 'wrong-authored-attribute' ||
+          mutation === 'missing-authored-attribute' ||
+          mutation === 'reordered-authored-attributes'
+        ) {
           // Registered foreign, not unknown: this constructor deliberately has
           // no __oeTag. Each claimRun uses a fresh page, so define it only once.
           customElements.define('x-child', class extends HTMLElement {});
@@ -227,7 +231,15 @@ async function claimRun(
         if (mutation === 'missing-authored-attribute') {
           nested.removeAttribute('id');
         }
-        if (mutation === 'foreign-runtime-attributes') {
+        if (mutation === 'reordered-authored-attributes') {
+          const id = nested.id;
+          nested.removeAttribute('id');
+          nested.id = id;
+        }
+        if (
+          mutation === 'foreign-runtime-attributes' ||
+          mutation === 'interleaved-runtime-attributes'
+        ) {
           // A third-party runtime: define the tag AFTER parsing, then write its
           // own host state in the upgrade callbacks (exactly what Ionic/Stencil
           // does before the generated page's claim runs).
@@ -235,8 +247,16 @@ async function claimRun(
             'x-child',
             class extends HTMLElement {
               connectedCallback(): void {
+                const interleave = mutation === 'interleaved-runtime-attributes';
+                const { id, title } = this;
+                if (interleave) {
+                  this.removeAttribute('id');
+                  this.removeAttribute('title');
+                }
                 this.setAttribute('class', 'hydrated host-owned');
+                if (interleave) this.id = id;
                 this.setAttribute('aria-disabled', 'true');
+                if (interleave) this.title = title;
               }
             },
           );
@@ -381,6 +401,25 @@ describe('nested custom-element host claim (Chromium LOCAL)', () => {
     expect(attributes.get('aria-disabled')).toBe('true');
   });
 
+  test('a FOREIGN host keeps leading and interleaved runtime attributes when the authored seed matches', async () => {
+    const html = render('Foreign', { marker: 'server value' }, () => undefined);
+    const result = await claimRun(
+      'Foreign',
+      html,
+      { marker: 'client value' },
+      'interleaved-runtime-attributes',
+    );
+    expect(result.ok, String(result.message)).toBe(true);
+    expect(result.adoptedMain).toBe(true);
+    expect(result.liveAttributes).toEqual([
+      ['marker', 'client value'],
+      ['class', 'hydrated host-owned'],
+      ['id', 't'],
+      ['aria-disabled', 'true'],
+      ['title', 'authored'],
+    ]);
+  });
+
   test('a FOREIGN host wrong authored static value still fails closed', async () => {
     // Tolerance is only for attributes the parent did NOT author: an authored
     // static row keeps the exact value check.
@@ -407,6 +446,20 @@ describe('nested custom-element host claim (Chromium LOCAL)', () => {
     expect(result.ok).toBe(false);
     expect(result.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
     expect(result.message).toContain('static attribute id is missing from the nested host seed');
+  });
+
+  test('a FOREIGN host reordered authored static seed still fails closed', async () => {
+    const html = render('Foreign', { marker: 'server value' }, () => undefined);
+    const result = await claimRun(
+      'Foreign',
+      html,
+      { marker: 'client value' },
+      'reordered-authored-attributes',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe('OEIR_LEAF_CLAIM_MISMATCH');
+    expect(result.message).toContain('static attribute id is out of order (found title)');
+    expect(result.marker).toBe('server value');
   });
 
   test('a foreign child inside a NON-expanded nested host is still drift', async () => {

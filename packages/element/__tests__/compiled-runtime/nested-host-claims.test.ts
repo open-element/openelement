@@ -61,3 +61,15 @@ test('a registered foreign host still tolerates its own extra attributes', () =>
   const registry = { get: () => class ForeignHost {} } as unknown as TestRegistry;
   expect(() => assertSeed(nestedHost(registry))).not.toThrow();
 });
+
+test('a registered generated host without a light marker keeps the strict attribute seed check', () => {
+  const registry = {
+    get: () =>
+      class GeneratedHost {
+        static readonly __oeTag = 'oe-deferred-child';
+      },
+  } as unknown as TestRegistry;
+  expect(() => assertSeed(nestedHost(registry))).toThrow(
+    'static attribute seed count is 2, declared 1 at /0/nested',
+  );
+});
