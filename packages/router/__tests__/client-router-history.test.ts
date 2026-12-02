@@ -380,6 +380,40 @@ test('hash mode: a native unmatched route commits null router state and notifies
   }
 });
 
+test.each(['https://router.test/nested/index', 'file:///C:/nested/index.html'])(
+  'hash mode keeps an invalid authority-shaped fragment in path space (%s)',
+  async (documentUrl) => {
+    const browser = installFakeBrowser(`${documentUrl}#//[`);
+    const changes: string[] = [];
+    const router = createRouter({
+      mode: 'hash',
+      routes: [{ path: '/public', tagName: 'public-page' }],
+      onChange: () => {
+        changes.push(router.currentPath);
+      },
+    });
+    try {
+      expect(router.currentPath).toEqual('//[');
+      expect(router.currentRoute).toBeNull();
+      expect(changes).toEqual([]);
+
+      browser.jumpTo(`${documentUrl}#/public`);
+      await flushBrowserNavigation();
+      expect(router.currentRoute?.tagName).toEqual('public-page');
+      const event = browser.jumpTo(`${documentUrl}#//[`);
+      await flushBrowserNavigation();
+
+      expect(event.intercepted).toBe(true);
+      expect(router.currentPath).toEqual('//[');
+      expect(router.currentRoute).toBeNull();
+      expect(changes).toEqual(['/public', '//[']);
+    } finally {
+      router.dispose();
+      browser.restore();
+    }
+  },
+);
+
 test('hash mode: a programmatic unmatched route commits null router state and notifies', async () => {
   const browser = installFakeBrowser('#/public');
   let changes = 0;

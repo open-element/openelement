@@ -162,18 +162,18 @@ export function createRouter(options: RouterOptions): RouterInstance {
     return resolution.kind === 'match' ? resolution : null;
   }
 
-  /**
-   * Router-space URL of a browser destination. History mode addresses the
-   * document path, so this is the destination itself; hash mode addresses the
-   * fragment, so the driver's route path is resolved against the live base —
-   * the same router-space resolution `rematch` applies to `current()`.
-   */
-  function routerUrlFor(destination: URL): URL {
-    return new URL(adapter.routePath(destination), location.href);
+  function routeUrl(path: string): URL {
+    if (mode === 'history') return new URL(path, location.href);
+    // Resolve against the document root with a path-relative prefix, so
+    // leading slashes or backslashes in a hash route cannot form an authority.
+    const base = new URL(location.href);
+    base.pathname = '/';
+    const relative = path.startsWith('/') ? `.${path}` : `./${path}`;
+    return new URL(relative, base);
   }
 
   function rematch(raw = adapter.current()): void {
-    const u = new URL(raw, location.href);
+    const u = routeUrl(raw);
     const search = u.search;
     const matched = resolveTarget(u);
 
@@ -257,7 +257,10 @@ export function createRouter(options: RouterOptions): RouterInstance {
     }
 
     // Run guard if we have a matching target route
-    const u = new URL(path, location.href);
+    const u =
+      mode === 'hash'
+        ? routeUrl(adapter.routePath(new URL(adapter.hrefFor(path))))
+        : routeUrl(path);
     if (mode === 'history' && u.origin !== new URL(location.href).origin) {
       if (navOptions.replace) location.replace(u.href);
       else location.assign(u.href);
@@ -330,7 +333,7 @@ export function createRouter(options: RouterOptions): RouterInstance {
     if (navigationState.disposed) return;
     if (navigationState.isDuplicateLanding(landed)) return;
     try {
-      const u = new URL(landed, location.href);
+      const u = routeUrl(landed);
       const matched = resolveTarget(u);
       if (matched?.route.guard) {
         const result = await matched.route.guard();
@@ -444,7 +447,7 @@ export function createRouter(options: RouterOptions): RouterInstance {
     // Firefox can emit a follow-up navigate with downloadRequest=null for
     // the same download anchor. Preserve the originating element's policy.
     const downloadLink = event.sourceElement?.hasAttribute('download') ?? false;
-    const matched = resolveTarget(routerUrlFor(target));
+    const matched = resolveTarget(routeUrl(adapter.routePath(target)));
     // History mode intercepts only declared routes. Hash mode also owns an
     // unmatched same-document route destination: the fragment is already the
     // router's address space, so it must rematch to null and notify rather than

@@ -8,6 +8,7 @@ test('Navigation API: three-browser push/replace/traversal and stale guard regre
       window.changes=[];
       window.router=createRouter({mode:'history', routes:[
         {path:'/',tagName:'home-page'}, {path:'/a',tagName:'a-page'}, {path:'/b',tagName:'b-page'},
+        {path:'/nested/start',tagName:'nested-start-page'}, {path:'/nested/child',tagName:'nested-child-page'},
         {path:'/slow',tagName:'slow-page',guard:()=>new Promise(r=>window.releaseGuard=r)},
         {path:'/download',tagName:'download-page'}, {path:'/redirect',tagName:'redirect-page',guard:async()=>'/b'}, {path:'/blocked',tagName:'blocked-page',guard:async()=>false}
       ],onChange:()=>window.changes.push(window.router.currentPath)});`;
@@ -108,6 +109,14 @@ test('Navigation API: three-browser push/replace/traversal and stale guard regre
         await page.mouse.click(link.x + link.width / 2, link.y + link.height / 2);
         expect((await downloaded).suggestedFilename()).toEqual('proof.txt');
         expect(await page.evaluate('window.router.currentPath')).toEqual('/b');
+        await page.evaluate('window.router.navigate("/nested/start")');
+        await page.evaluate(
+          'const a=document.querySelector("#link"); a.removeAttribute("download"); a.href="child?q=1"; a.click()',
+        );
+        await page.waitForFunction('window.router.currentPath === "/nested/child?q=1"');
+        expect(await page.evaluate('window.router.searchParams.get("q")')).toEqual('1');
+        await page.evaluate('window.router.replace("start")');
+        expect(await page.evaluate('window.router.currentPath')).toEqual('/nested/start');
         await page.route('https://external.invalid/**', (route) =>
           route.fulfill({ contentType: 'text/html', body: '<p>external document</p>' }),
         );
@@ -234,7 +243,8 @@ test('hash mode: fragment-carried route commits on the Navigation API, non-route
       window.router = createRouter({mode:'hash', routes:[
         {path:'/',tagName:'home-page'},
         {path:'/a',tagName:'a-page',guard:async()=>{window.guards.push('/a');return true;}},
-        {path:'/b',tagName:'b-page',guard:async()=>{window.guards.push('/b');return true;}}
+        {path:'/b',tagName:'b-page',guard:async()=>{window.guards.push('/b');return true;}},
+        {path:'//[bad/:id',tagName:'double-slash-page',guard:()=>{window.guards.push('double-slash');return true;}}
       ],onChange:()=>window.changes.push(window.router.currentPath)});`;
   let documentRequests = 0;
   const server = await createServer({
@@ -261,6 +271,7 @@ test('hash mode: fragment-carried route commits on the Navigation API, non-route
                   '<a href="#/b" id="route-link">b</a>' +
                   '<a href="#section" id="frag-link">frag</a>' +
                   '<a href="#/missing" id="missing-link">missing</a>' +
+                  '<a href="#//[bad/%E0%A4%A?q=a%2Bb+two#inner" id="double-slash-link">double slash</a>' +
                   '<div style="height:3000px"></div><div id="section">target</div>',
               );
               return;
@@ -334,6 +345,49 @@ test('hash mode: fragment-carried route commits on the Navigation API, non-route
         expect(await page.evaluate('window.guards.length'), type.name()).toEqual(3);
         // Every navigation above stayed in this document: one HTML response.
         expect(documentRequests, type.name()).toEqual(1);
+        const fragmentRoute = '//[bad/%E0%A4%A?q=a%2Bb+two#inner';
+        const documentUrl = `http://127.0.0.1:${address.port}/nested/index?document=outside`;
+        const readRoute = () =>
+          page.evaluate(`[
+            window.router.currentPath, window.router.currentRoute?.tagName,
+            window.router.params.id, [...window.router.searchParams], location.hash, location.search
+          ]`);
+        const expected = [
+          fragmentRoute,
+          'double-slash-page',
+          '%E0%A4%A',
+          [['q', 'a+b two']],
+          `#${fragmentRoute}`,
+          '?document=outside',
+        ];
+        await page.goto(`${documentUrl}#${fragmentRoute}`);
+        await page.waitForFunction('window.router');
+        expect(await readRoute(), type.name()).toEqual(expected);
+        await page.evaluate('window.router.navigate("/a")');
+        await page.evaluate('document.querySelector("#double-slash-link").click()');
+        await page.waitForFunction('window.router.currentRoute?.tagName === "double-slash-page"');
+        expect(await readRoute(), type.name()).toEqual(expected);
+        await page.evaluate('navigation.back().finished');
+        expect(await page.evaluate('window.router.currentPath'), type.name()).toEqual('/a');
+        await page.evaluate('navigation.back().finished');
+        expect(await readRoute(), type.name()).toEqual(expected);
+        await page.evaluate('window.router.navigate("/a")');
+        await page.evaluate((path) => {
+          const router = (
+            window as unknown as { router: { navigate(path: string): Promise<void> } }
+          ).router;
+          return router.navigate('#' + path);
+        }, fragmentRoute);
+        expect(await readRoute(), type.name()).toEqual(expected);
+        expect(await page.evaluate('window.guards'), type.name()).toEqual([
+          '/a',
+          'double-slash',
+          '/a',
+          'double-slash',
+          '/a',
+          'double-slash',
+        ]);
+        expect(documentRequests, type.name()).toEqual(2);
         console.log(
           `${type.name()} ${browser.version()}: hash route commits + native non-route fragment + unmatched routes PASS`,
         );
