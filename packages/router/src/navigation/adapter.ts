@@ -1,5 +1,3 @@
-import { createNavigationApiAdapter } from './navigation-api.ts';
-
 /**
  * Browser navigation driver seam for the client router.
  *
@@ -64,6 +62,4 @@ export interface NavigationAdapter {
 }
 
 /** Create the driver for `mode` (the router's history/hash addressing shape). */
-export function createNavigationAdapter(mode: 'history' | 'hash'): NavigationAdapter {
-  return createNavigationApiAdapter(mode);
-}
+export { createNavigationApiAdapter as createNavigationAdapter } from './navigation-api.ts';

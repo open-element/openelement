@@ -96,16 +96,6 @@ function describe(value: unknown): string {
 }
 
 /**
- * The one way a generated-leaf claim reports a mismatch. Generated modules
- * call this instead of constructing the error and its options themselves, so
- * the code, phase and recoverability live here too.
- *
- * The optional `origin` only appends ` (authored file:line:column)` to the
- * message. The code, phase, severity, recoverability and the existing DOM path
- * in `detail` are unchanged, and no structured position field is added to the
- * error.
- */
-/**
  * The ONE coded-error constructor for generated-leaf runtime failures that are
  * not structural claim mismatches (currently the event/ref invalid-callable
  * guard). The code is an internal identity (`OEIR_...`), never a public
@@ -120,6 +110,16 @@ export function leafRuntimeError(
   return frameworkError(code, locatedDetail(detail, origin), { phase: 'csr' });
 }
 
+/**
+ * The one way a generated-leaf claim reports a mismatch. Generated modules
+ * call this instead of constructing the error and its options themselves, so
+ * the code, phase and recoverability live here too.
+ *
+ * The optional `origin` only appends ` (authored file:line:column)` to the
+ * message. The code, phase, severity, recoverability and the existing DOM path
+ * in `detail` are unchanged, and no structured position field is added to the
+ * error.
+ */
 export function leafClaimMismatch(detail: string, origin?: ClaimOrigin): OpenElementError {
   return new OpenElementError(`${LEAF_CLAIM_MISMATCH}: ${locatedDetail(detail, origin)}`, {
     code: LEAF_CLAIM_MISMATCH,

@@ -267,6 +267,34 @@ test('ssgRender - output mkdir failure aborts the build with the fs error (#674)
   }
 });
 
+test('ssgRender preserves the original response body error as the cause', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-prerender-body-error-'));
+  try {
+    const cause = new Error('response stream interrupted');
+    const app = createWinterCgApp();
+    app.use(
+      '*',
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(cause);
+            },
+          }),
+          { headers: { 'Content-Type': 'text/html' } },
+        ),
+    );
+    const error = await assertRejectsIncludes(
+      () => ssgRender(createMockBundle({ default: app }), { root, outDir: './dist' }),
+      Error,
+      'Error processing response: response stream interrupted',
+    );
+    expect(error.cause).toBe(cause);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('ssgRender - static non-200 routes fail the build (#600)', async () => {
   const outDir = './dist-test-ssg-render-non200';
   await rm(outDir, { recursive: true }).catch(() => {});

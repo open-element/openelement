@@ -55,6 +55,7 @@ export type FrameworkOptions = ElementFrameworkOptions & {
   unocss?: boolean | UnocssOptions;
 };
 
+// Local declarations keep router plugin augmentation separate from the protocol.
 /** Blog options stored in the adapter build context. */
 export interface OpenElementBlogOptions {
   contentDir?: string;

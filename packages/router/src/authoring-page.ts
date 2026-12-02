@@ -1,10 +1,4 @@
-// Module split (ADR-0189): this module owns the PAGE surface — the page descriptor types, the compiled class / server function discriminants, definePage() and the default request-to-props projection. Page authoring is one shape, so its types and its one entry function live together; the boundary is unchanged: no Vite/build import.
-/**
- * @openelement/router - the page surface of the authoring API
- *
- * Extracted from `authoring.ts` (1298 lines) by the Alpha18 size pass: the
- * authoring contract is unchanged, only its module boundary moved.
- */
+/** Page descriptors, `definePage`, and the default projection from request data to page props. */
 import { ERROR_PREFIX, isDangerousKey } from '@openelement/element/authoring';
 import { authoringError, PageErrorCode } from './internal/error-codes.ts';
 

@@ -1,26 +1,13 @@
-// Module split (ADR-0189): the authoring API is one kernel-free surface — page authoring, island delivery validation and the canonical control-flow predicates — split into four sibling modules (page surface, island surface, island shape admission, signals) that this entry re-exports so a route module importing @openelement/router still never pulls Vite or build tooling into the runtime graph; the boundary is unchanged: no Vite/build imports, and the generated server runtime reaches the canonical predicates through this same leaf.
 /**
- * @openelement/router - application authoring API for the compiled architecture.
+ * Application authoring API for pages, islands, and request control flow.
+ * Route modules and the generated server runtime can use this entry without
+ * pulling Vite or build tooling into their runtime graphs.
  *
- * This file is intentionally free of Vite/build imports. Route modules can
- * import from @openelement/router without pulling Vite tooling into the runtime
- * graph.
- *
- * Decision 0143: a route module's default export is the COMPILED page
- * element class itself — `@element('page-home') export default class
- * HomePage extends OpenElement { ... }` produced by the
- * `open:compiled-element` transform. `definePage(Class, descriptor?)`
- * attaches the page descriptor (head, route, renderIntent, the props
- * projector and the error projector) to that class as the `openElementPage`
- * static the pipeline reads; it never creates classes and never holds a
- * render function. There is no runtime JSX render path.
- *
- * The server function page form (alpha15) is the SAME call over the module's
- * exported TSX component function: the compiler has lowered it to a
- * generative HTML constructor, and definePage admits it as a
- * `kind: 'function-page'` descriptor whose render IS that function. This is
- * the only page form that carries a render function, and the function is
- * always compiler output — never authored HTML strings.
+ * A route can default-export its compiled page element class directly.
+ * `definePage(Component, descriptor?)` attaches an `openElementPage`
+ * descriptor to either a compiled page element class or the route's exported
+ * server function component. In the function form, the compiler-lowered
+ * component becomes the descriptor's render function.
  */
 
 export {

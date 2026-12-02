@@ -1,10 +1,4 @@
-// Module split (ADR-0189): this module owns the authoring API's CONTROL-FLOW SIGNALS — redirect, not-found and the action-failure outcome — the values a loader/action throws or returns and the canonical predicates the server runtime classifies them with. They are one kernel-free vocabulary, so they live together; the boundary is unchanged: no Vite/build import.
-/**
- * @openelement/router - authoring signals: redirect / not-found / action outcome
- *
- * Extracted from `authoring.ts` (1298 lines) by the Alpha18 size pass: the
- * authoring contract is unchanged, only its module boundary moved.
- */
+/** Redirect and not-found signals, action failure results, and their classification predicates. */
 import { ERROR_PREFIX } from '@openelement/element/authoring';
 import { OpenElementError } from '@openelement/element/authoring';
 

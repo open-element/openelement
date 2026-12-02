@@ -1,10 +1,4 @@
-// Module split (ADR-0189): this module owns the island declaration's RUNTIME SHAPE ADMISSION — the per-field validators for media, tags, styles and the typed-property table. The same accepted shapes the static scan reads are checked here in one place; the boundary is unchanged: no Vite/build import and no registration.
-/**
- * @openelement/router - island declaration runtime shape admission
- *
- * Extracted from `authoring.ts` (1298 lines) by the Alpha18 size pass: the
- * authoring contract is unchanged, only its module boundary moved.
- */
+/** Runtime validation of island media queries, tag names, styles, and property declarations. */
 import { isValidTagName } from '@openelement/element/authoring';
 import {
   camelToKebab,
