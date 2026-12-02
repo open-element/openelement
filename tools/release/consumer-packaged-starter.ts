@@ -109,9 +109,7 @@ async function main(): Promise<void> {
       }
       console.log(`Packed starter typecheck passed for ${PACKAGE_VERSION}.`);
 
-      // Lifecycle leg 3 — test: the starter's own test script must run green
-      // (no test files today; the leg pins the script wiring for when the
-      // starter ships real tests).
+      // Lifecycle leg 3 — run the starter's shipped Node test for /api/ping.
       const test = await runConsumer('pnpm', ['run', 'test'], starter);
       if (!test.success) throw new Error(`Packed starter test script failed:\n${test.output}`);
       console.log('Packed starter test script passed.');

@@ -89,8 +89,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   // the lockfile that install wrote).
   expect('packageManager' in manifest).toBeFalsy();
   expect(manifest.scripts.typecheck).toEqual('tsc --noEmit');
-  // The starter ships no test files today; the runner must permit that
-  // (the Node counterpart of the retired --permit-no-files task).
+  // The built-in runner discovers the shipped tests/ping.test.ts.
   expect(manifest.scripts.test).toEqual('node --test');
   // Lifecycle scripts run the router's bin by NAME: npm materializes the
   // shim from the packed router manifest at install time, so the scripts
