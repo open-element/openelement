@@ -15,7 +15,7 @@
  * check-generator-gates.ts (enforces the per-class wiring rules). This
  * module is neutral: it reads files, never exits.
  */
-import { join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import fastGlob from 'fast-glob';
 import { parse } from 'yaml';
@@ -144,13 +144,14 @@ export async function readWorkspaces(repoRoot: string): Promise<WorkspaceTasks[]
       );
     }
     const dir = resolve(rootDir, member);
-    if (dir !== rootDir && !dir.startsWith(`${rootDir}/`)) {
+    const fromRoot = relative(rootDir, dir);
+    if (isAbsolute(fromRoot) || fromRoot === '..' || fromRoot.startsWith(`..${sep}`)) {
       throw new Error(`pnpm-workspace.yaml: workspace '${member}' escapes the repository root`);
     }
     // Duplicate detection runs on the canonical repository-relative identity,
     // so 'alpha', './alpha' and 'foo/../alpha' cannot describe the same
     // workspace twice (raw-string dedupe let them through).
-    const identity = dir === rootDir ? '.' : relative(rootDir, dir);
+    const identity = fromRoot.split(sep).join('/') || '.';
     // Symlinked members that resolve to the same directory are one workspace.
     // The physical key is registered even when it equals the raw identity:
     // on a canonical filesystem the first member only stores its raw key, and
@@ -296,12 +297,12 @@ export async function discoverScriptFiles(
       const maxDepth = index === 0 ? 1 : Infinity;
       for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
         if (entry.isDirectory() || !entry.name.endsWith('.ts')) continue;
-        const entryPath = `${entry.parentPath}/${entry.name}`;
-        if (entryPath.slice(dir.length + 1).split('/').length > maxDepth) continue;
+        const entryPath = join(entry.parentPath, entry.name);
+        if (relative(dir, entryPath).split(sep).length > maxDepth) continue;
         if (!isCandidate(entry.name)) continue;
         out.push({
           workspace: ws.workspace,
-          script: entryPath.slice(ws.dir.length + 1),
+          script: relative(ws.dir, entryPath).split(sep).join('/'),
           abs: entryPath,
         });
       }

@@ -1,5 +1,5 @@
 /** Derive article page modules and their test inventory from localized content. */
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
@@ -301,25 +301,26 @@ async function main(): Promise<void> {
   const unexpected: string[] = [];
 
   for (const [dir, maxDepth] of managedDirectories()) {
+    const managedPath = join(siteRoot, dir);
     let dirExists = true;
     try {
-      if (!(await stat(join(siteRoot, dir))).isDirectory()) dirExists = false;
+      if (!(await stat(managedPath)).isDirectory()) dirExists = false;
     } catch {
       dirExists = false;
     }
     if (!dirExists) continue;
-    for (const entry of await readdir(join(siteRoot, dir), {
+    for (const entry of await readdir(managedPath, {
       recursive: true,
       withFileTypes: true,
     })) {
       if (entry.isDirectory()) continue;
-      const entryPath = `${entry.parentPath}/${entry.name}`;
-      const depth = entryPath.slice(join(siteRoot, dir).length + 1).split('/').length;
+      const entryPath = join(entry.parentPath, entry.name);
+      const depth = relative(managedPath, entryPath).split(sep).length;
       if (depth > maxDepth) continue;
       // Editor/OS droppings (.DS_Store) are not route sources; everything else
       // is held to the ownership rule below.
       if (entry.name.startsWith('.')) continue;
-      const rel = relative(siteRoot, entryPath);
+      const rel = relative(siteRoot, entryPath).split(sep).join('/');
       if (expected.has(rel)) continue;
       const isSymlink = entry.isSymbolicLink();
       const source = isSymlink ? '' : ((await readIfPresent(entryPath)) ?? '');
