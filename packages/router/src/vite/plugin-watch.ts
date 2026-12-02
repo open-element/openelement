@@ -25,6 +25,7 @@ import {
   scanPackageIslandsInto,
 } from './plugin-scanners.ts';
 import { RESOLVED_ENTRY_ID } from './plugin-virtual-modules.ts';
+import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import { realPathKey } from './internal/real-path-key.ts';
@@ -158,30 +159,29 @@ export function createConfigureServerHook(
       // Register the placeholder BEFORE the scan await: a close landing in
       // that window must be attributable to this exact server and cancellable.
       registrations.set(server, registration);
-      // A18-04 I2: package I/O needs installed files, and the client dev
-      // environment maps a bare dependency to its optimised-dep proxy
-      // (`/node_modules/.vite/deps/…`). Capture the SSR environment's resolver
-      // here — configureServer runs before any buildStart, so the scans below
-      // always have it — and let the scan's resolver fall back to it for those
-      // proxy ids. Same bundler, different environment; no path convention.
-      // `server.environments` is a Vite 8 surface; a host that drives this hook
-      // with a partial server (tests, older wrappers) simply has no SSR answer
-      // and the scan keeps the environment's own resolution.
-      const ssrEnvironment = server.environments?.['ssr'];
-      const devSsrResolveModule = {
-        resolve: (async (
-          specifier: string,
-          importer?: string,
-        ): Promise<{ id: string; external?: boolean | 'absolute' | 'relative' } | null> => {
-          const container = ssrEnvironment?.pluginContainer ?? server.pluginContainer;
-          if (container === undefined) return null;
-          const answer = await container.resolveId(specifier, importer);
-          return answer === null || answer === undefined
-            ? null
-            : { id: answer.id, external: answer.external };
-        }) as NonNullable<OpenPluginState['devSsrResolveModule']>['resolve'],
+      // Vite can return an optimized ID before writing the prebundle. The
+      // optimizer records the resolved client source as soon as it assigns that
+      // ID, so both scans walk the real file with the original client conditions.
+      const client = server.environments?.client;
+      const container = client?.pluginContainer ?? server.pluginContainer;
+      const devScanResolver: ModuleWalkResolver = {
+        async resolve(specifier, importer) {
+          const answer = await container?.resolveId(specifier, importer);
+          if (answer == null) return null;
+          if (answer.external) return answer;
+          const optimizer = client?.depsOptimizer;
+          if (optimizer?.isOptimizedDepFile(answer.id) !== true) return answer;
+          const file = answer.id.split('?', 1)[0];
+          const source = optimizer.metadata.depInfoList.find((entry) => entry.file === file)?.src;
+          return source === undefined ? answer : { ...answer, id: source };
+        },
       };
-      state.devSsrResolveModule = devSsrResolveModule;
+      state.devScanResolver = devScanResolver;
+      const releaseDevScanResolver = (): void => {
+        // On restart the outgoing server closes after the new resolver is installed.
+        if (state.devScanResolver === devScanResolver) state.devScanResolver = undefined;
+        if (state.resolveModule === devScanResolver) state.resolveModule = undefined;
+      };
       // Vite runs this hook BEFORE `buildStart`, and the Tailwind dev channels
       // resolve their plan in their own `configureServer` — so the package
       // manifest scan runs here first: a declared compilation requirement
@@ -189,19 +189,14 @@ export function createConfigureServerHook(
       // those hooks decide the pipeline exists. Same function as buildStart's
       // scan (idempotent): the routes have not been scanned yet, so the
       // derivation walks the islands/layouts it can see, and buildStart's pass
-      // completes the set from the full graph. The dev server's own plugin
-      // container stands in for the buildStart resolver capture.
+      // completes the set from the full graph with the same resolver.
       try {
-        await scanPackageIslandsInto(state, [], {
-          resolve: (specifier, importer) =>
-            server.pluginContainer.resolveId(specifier, importer) as ReturnType<
-              import('./internal/module-graph-walk.ts').ModuleWalkResolver['resolve']
-            >,
-        });
+        await scanPackageIslandsInto(state, [], devScanResolver);
       } catch (error) {
         // A failed scan installed nothing; do not leave a placeholder for a
         // later closeBundle to replay.
         if (registrations.get(server) === registration) registrations.delete(server);
+        releaseDevScanResolver();
         throw error;
       }
       // If this server closed while the scan was in flight (Vite flipped its
@@ -213,6 +208,7 @@ export function createConfigureServerHook(
         watcherClosedState(server) === true
       ) {
         if (registrations.get(server) === registration) registrations.delete(server);
+        releaseDevScanResolver();
         return;
       }
       const absoluteRoutesDir = realPathKey(
@@ -514,11 +510,7 @@ export function createConfigureServerHook(
       const cleanup = () => {
         if (closed) return;
         closed = true;
-        // The replace-before-close restart order means the replacement's
-        // resolver may already be installed: only this server's capture is ours.
-        if (state.devSsrResolveModule === devSsrResolveModule) {
-          state.devSsrResolveModule = undefined;
-        }
+        releaseDevScanResolver();
         // closeBundle deletes the entry itself; a direct cleanup must not leave
         // a stale registration behind either.
         if (registrations.get(server) === registration) registrations.delete(server);

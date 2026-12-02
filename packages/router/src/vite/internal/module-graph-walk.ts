@@ -284,7 +284,7 @@ export async function walkModuleGraph(
         unresolvedEdges?.push({ importer: file, specifier });
         continue;
       }
-      if (resolved.external === true) {
+      if (resolved.external) {
         skipped.external += 1;
         continue;
       }

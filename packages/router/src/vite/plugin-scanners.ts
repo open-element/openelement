@@ -43,40 +43,18 @@ export { rescanIslands, rescanRoutes } from './plugin-rescans.ts';
 export { registerPageLocalStyleDeclarations } from './plugin-scan-phase1.ts';
 
 const log = createLogger('router-vite');
-/**
- * Whether a resolved id is Vite's optimised-dependency PROXY rather than a
- * file (dev client environment only): `/node_modules/.vite/deps/<name>.js`.
- * Such an id names no installed package the host can anchor, so package I/O
- * re-asks the SSR environment (A18-04 I2).
- */
-function isViteOptimizedDepId(id: string): boolean {
-  return id.replace(/\\/g, '/').includes('/node_modules/.vite/deps/');
-}
 
 /** Create the `buildStart` hook of `open:core` over the shared plugin state. */
 export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buildStart'> {
   return {
     async buildStart() {
       state.ctx.reset();
-      // This phase owns discovery, so it captures the plugin context's resolver
-      // here: route/static-component reachability must be the BUNDLER's
-      // (relative, `package.json` imports, alias — defect B), and a dev rescan
-      // has no plugin context of its own to ask.
-      const environmentResolve = (specifier: string, importer?: string) =>
-        this.resolve(specifier, importer) as ReturnType<ModuleWalkResolver['resolve']>;
-      state.resolveModule = {
-        // A18-04 I2: a dev CLIENT environment answers a bare dependency with
-        // its optimised-dep proxy, which no scan can read (and which is not an
-        // installed package identity). Ask the SSR environment for the
-        // installed file instead — the same bundler's answer for the same
-        // specifier, never a path convention. Builds and non-proxied ids take
-        // the environment's own answer unchanged.
-        resolve: async (specifier, importer) => {
-          const answer = await environmentResolve(specifier, importer);
-          if (answer === null || !isViteOptimizedDepId(answer.id)) return answer;
-          const installed = await state.devSsrResolveModule?.resolve(specifier, importer);
-          return installed ?? answer;
-        },
+      // Dev reuses the resolver captured by configureServer, including on
+      // rescans. Builds use their own plugin context so both paths follow the
+      // bundler's relative paths, package imports, and aliases.
+      state.resolveModule = state.devScanResolver ?? {
+        resolve: (specifier, importer) =>
+          this.resolve(specifier, importer) as ReturnType<ModuleWalkResolver['resolve']>,
       };
 
       try {

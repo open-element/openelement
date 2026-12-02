@@ -284,7 +284,7 @@ export async function deriveAdmittedPackages(
       });
       continue;
     }
-    if (resolved === null || resolved.external === true) continue;
+    if (resolved === null || resolved.external) continue;
     const id = resolved.id.split('?', 1)[0]!;
     const packageName = owningPackageName(id);
     if (packageName === undefined || packageName === appPackageName) continue;

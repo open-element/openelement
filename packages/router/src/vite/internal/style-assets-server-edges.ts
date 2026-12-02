@@ -269,7 +269,7 @@ async function discoverServerRenderedModules(
     } catch {
       continue;
     }
-    if (resolved === null || resolved.external === true) continue;
+    if (resolved === null || resolved.external) continue;
     roots.push(resolved.id.split('?', 1)[0]!);
   }
   if (roots.length === 0) {
