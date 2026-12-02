@@ -607,18 +607,18 @@ export async function runStockBrowserMatrix(
   });
   const port = await freePort();
   const clean = await serve(join(app.root, 'dist-public'), port);
-  // The claim-rollback row serves ONE document whose packaged-component SSR
-  // boundary markers disagree with the authored template. Everything else on
-  // that server is the published output.
-  const corruptPort = await freePort();
-  const corrupt = await serve(join(app.root, 'dist-public'), corruptPort, {
-    transformHtml: (html, pathname) =>
-      pathname === LIVE_ROUTE ? html.replaceAll('<!--oe:t:0-->', '<!--oe:t:1-->') : html,
-  });
   /** The engines that actually ran and their real versions (engine honesty). */
   const ran: string[] = [];
   const unrun: string[] = [];
+  let corrupt: StaticServer | undefined;
   try {
+    // The claim-rollback row serves one document with SSR boundary markers
+    // that disagree with the authored template.
+    const corruptPort = await freePort();
+    corrupt = await serve(join(app.root, 'dist-public'), corruptPort, {
+      transformHtml: (html, pathname) =>
+        pathname === LIVE_ROUTE ? html.replaceAll('<!--oe:t:0-->', '<!--oe:t:1-->') : html,
+    });
     for (const engine of ENGINE_NAMES) {
       let browser: import('playwright').Browser;
       try {
@@ -637,8 +637,7 @@ export async function runStockBrowserMatrix(
       }
     }
   } finally {
-    await clean.close();
-    await corrupt.close();
+    await Promise.all([clean.close(), corrupt?.close()]);
   }
   const summary =
     `${ran.length} of ${ENGINE_NAMES.length} engine(s) ran the ` +

@@ -169,13 +169,9 @@ interface PageResponse {
   readonly body: string;
 }
 
-/**
- * The document's TEXT without the generated text-boundary comments: the SSR
- * bytes carry `<!--oe:t:N-->` markers between dynamic slots, so a rendered-value
- * assertion must not depend on them.
- */
-// codeql[js/incomplete-multi-character-sanitization] Test-only removal of compiler-owned SSR markers before text assertions; the result is never rendered as HTML.
-const visibleText = (body: string): string => body.replace(/<!--[^>]*-->/g, '');
+/** The shared child's three SSR text slots, including their boundary markers. */
+const CHILD_SSR_TEXT =
+  /<!--oe:t:([0-9]+)-->from-child<!--oe:\/t:\1-->:<!--oe:t:([0-9]+)-->2<!--oe:\/t:\2-->:<!--oe:t:([0-9]+)-->4<!--oe:\/t:\3-->/;
 
 async function getPage(handle: DevHandle, path = '/'): Promise<PageResponse> {
   const response = await fetch(`${handle.base}${path}`);
@@ -235,8 +231,7 @@ test(
     //    the child's own SSR initial state is live inside the shadow template.
     const initial = await waitForPage(
       handle,
-      (response) =>
-        response.status === 200 && visibleText(response.body).includes('from-child:2:4'),
+      (response) => response.status === 200 && CHILD_SSR_TEXT.test(response.body),
       'the composed page to render the shared child',
     );
     expect(initial.body).toContain('class="probe-card"');
@@ -295,10 +290,11 @@ test(
     //    SSR transform is exactly the ADR-0185 symptom this pins.
     const updated = await waitForPage(
       handle,
-      (response) => response.status === 200 && visibleText(response.body).includes('v2'),
+      (response) =>
+        response.status === 200 && response.body.includes('<span class="edit-marker">v2</span>'),
       'the served document to pick up the child edit',
     );
-    expect(visibleText(updated.body)).toContain('from-child:2:4');
+    expect(updated.body).toMatch(CHILD_SSR_TEXT);
 
     // 5. The client must reload ONCE and show the new child text with no claim
     //    mismatch (the server and client module graphs agree).
@@ -368,7 +364,7 @@ test(
       (response) => response.status === 200 && response.body.includes('v2'),
       'the composed page to recover after the export is restored',
     );
-    expect(visibleText(recovered.body)).toContain('from-child:2:4');
+    expect(recovered.body).toMatch(CHILD_SSR_TEXT);
     // The recovery happened on the same server object (never a restart).
     expect(handle.server.httpServer?.listening).toBe(true);
     // Bounded, not a storm: the rename edit legitimately takes the hot-update

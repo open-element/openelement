@@ -302,16 +302,17 @@ for (const engine of engines()) {
       await browser?.close();
     });
 
-    test('SSR bytes carry the child’s deterministic initial state', () => {
+    test('SSR bytes carry the child’s deterministic initial state', async () => {
       // Emitted producers only: the child's own signal/computed/snapshot values
       // are evaluated on the server; the ref handle and the event channel render
       // nothing.
-      // The wire carries text-boundary markers between slots; the slot VALUES
-      // are what the child's own state produced.
-      // codeql[js/incomplete-multi-character-sanitization] Test-only projection of compiler-owned SSR bytes for assertions; the result is never rendered as HTML.
-      const text = ownStateFixture.wire.replace(/<!--[^>]*-->/g, '');
-      expect(text).toContain('class="counter"');
-      expect(text).toContain('2:4:P:p');
+      const text = await page.evaluate((html) => {
+        const template = document.createElement('template');
+        template.innerHTML = html;
+        return template.content.querySelector('.counter b.own')?.textContent;
+      }, ownStateFixture.wire);
+      expect(ownStateFixture.wire).toContain('class="counter"');
+      expect(text).toBe('2:4:P:p');
       expect(ownStateFixture.wire).toContain('class="parent-own"');
       expect(ownStateFixture.wire).not.toContain('onclick');
     });

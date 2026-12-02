@@ -313,12 +313,6 @@ afterAll(async () => {
   if (tempDir !== '') rmSync(tempDir, { recursive: true, force: true });
 });
 
-/** Strip SSR comment markers so branch text can be asserted verbatim. */
-function plain(html: string): string {
-  // codeql[js/incomplete-multi-character-sanitization, js/bad-tag-filter] Test-only removal of single-line, compiler-owned SSR markers before text assertions; never rendered as HTML and not an HTML sanitizer.
-  return html.replace(/<!--.*?-->/g, '');
-}
-
 interface BranchState {
   denied: boolean;
   empty: boolean;
@@ -683,19 +677,18 @@ describe('generated-element early-return guards (Chromium)', () => {
       }, CLAIM_TAG);
       expect(result.errors).toEqual([]);
       // The server producer emits exactly the authored branch (SSR per branch).
-      const emptyHtml = plain(result.html.emptyHtml);
-      const populatedHtml = plain(result.html.populatedHtml);
-      const deniedHtml = plain(result.html.deniedHtml);
-      expect(emptyHtml).toContain('<p');
-      expect(emptyHtml).toContain('none');
-      expect(emptyHtml).not.toContain('denied:A');
+      const { emptyHtml, populatedHtml, deniedHtml } = result.html;
+      expect(emptyHtml).toContain('<p id="empty" class="empty">none</p>');
+      expect(emptyHtml).not.toContain('id="denied"');
       expect(emptyHtml).not.toContain('data-id');
       expect(populatedHtml).toContain('data-id="r1"');
       expect(populatedHtml).toContain('data-id="r2"');
       expect(populatedHtml).toContain('>One<');
       expect(populatedHtml).toContain('>Two<');
       expect(populatedHtml).not.toContain('none');
-      expect(deniedHtml).toContain('denied:A:0');
+      expect(deniedHtml).toMatch(
+        /denied:<!--oe:t:[0-9]+-->A<!--oe:\/t:[0-9]+-->:<!--oe:t:[0-9]+-->0<!--oe:\/t:[0-9]+-->/,
+      );
       expect(deniedHtml).not.toContain('data-id');
       // The claim ADOPTS the authored server nodes by identity (in-place
       // adoption), not by re-mounting an equivalent tree.
@@ -844,10 +837,10 @@ describe('generated-element early-return guards (Chromium)', () => {
         };
       }, CHAIN_CLAIM_TAG);
       expect(claimed.errors).toEqual([]);
-      expect(plain(claimed.html.a)).toContain('a:L');
-      expect(plain(claimed.html.b)).toContain('b:L');
-      expect(plain(claimed.html.c)).toContain('c:L');
-      expect(plain(claimed.html.a)).not.toContain('b:L');
+      expect(claimed.html.a).toMatch(/a:<!--oe:t:[0-9]+-->L<!--oe:\/t:[0-9]+-->/);
+      expect(claimed.html.b).toMatch(/b:<!--oe:t:[0-9]+-->L<!--oe:\/t:[0-9]+-->/);
+      expect(claimed.html.c).toMatch(/c:<!--oe:t:[0-9]+-->L<!--oe:\/t:[0-9]+-->/);
+      expect(claimed.html.a).not.toContain('id="mode-b"');
       expect(claimed.aState).toEqual({ a: 'a:L', b: null, c: null });
       expect(claimed.aToB).toEqual({ a: null, b: 'b:L', c: null });
       expect(claimed.cState).toEqual({ a: null, b: null, c: 'c:L' });

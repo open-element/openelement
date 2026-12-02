@@ -21,16 +21,16 @@ import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PACKAGE_VERSION } from '../../../tools/repo/project-constants.ts';
 
@@ -86,8 +86,14 @@ export function fail(name: string, detail: string): never {
   throw new Error(`${name}: ${detail}`);
 }
 
-export function must(condition: unknown, message: string): asserts condition {
+/** Keep live HTTP details in the optional terminal diagnostic. */
+export function must(
+  condition: unknown,
+  message: string,
+  diagnostic?: () => string,
+): asserts condition {
   if (!condition) {
+    if (diagnostic !== undefined) console.error(diagnostic());
     failures.push(message);
     throw new Error(message);
   }
@@ -298,9 +304,6 @@ export function installApp(appRoot: string): void {
 
 export function writeEvidence(path: string, evidence: Record<string, unknown>): void {
   mkdirSync(dirname(path), { recursive: true });
-  // This JSON-only artifact intentionally preserves bounded HTTP failure excerpts from
-  // the fixture's loopback servers; they are never executed or reused as paths.
-  // codeql[js/http-to-file-access]
   writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, 'utf8');
 }
 
@@ -384,50 +387,81 @@ const STATIC_MIME: Readonly<Record<string, string>> = {
   '.json': 'application/json; charset=utf-8',
 };
 
+interface StaticAsset {
+  readonly body: Buffer;
+  readonly contentType: string;
+}
+
+/** Snapshot the completed fixture build before accepting any requests. */
+function loadStaticFiles(root: string): Map<string, StaticAsset> {
+  const files = new Map<string, StaticAsset>();
+
+  function visit(dir: string, prefix: string): void {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const file = join(dir, entry.name);
+      const pathname = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) visit(file, pathname);
+      else if (entry.isFile()) {
+        files.set(pathname, {
+          body: readFileSync(file),
+          contentType: STATIC_MIME[extname(entry.name)] ?? 'application/octet-stream',
+        });
+      }
+    }
+  }
+
+  if (!lstatSync(root).isDirectory()) throw new Error(`invalid fixture output directory: ${root}`);
+  visit(root, '');
+  return files;
+}
+
 /** Serve the published output under `dir` on one free port. */
-export function startStaticServer(
+export async function startStaticServer(
   dir: string,
   port: number,
   options: StaticServerOptions = {},
 ): Promise<StaticServer> {
-  const root = resolve(dir);
+  const files = loadStaticFiles(resolve(dir));
   const server = createHttpServer((request, response) => {
-    const pathname = decodeURIComponent((request.url ?? '/').split('?', 1)[0] ?? '/');
-    let file = resolve(root, pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
-    // Contain the decoded request before ANY filesystem probe. The separator
-    // also refuses sibling paths such as `/root-other` that share root's prefix.
-    if (!file.startsWith(`${root}${sep}`)) {
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent((request.url ?? '/').split('?', 1)[0] ?? '/');
+    } catch {
+      response.statusCode = 400;
+      response.end('invalid path');
+      return;
+    }
+
+    const key = pathname.replace(/\/$/, '');
+    const asset =
+      pathname === '/'
+        ? files.get('/index.html')
+        : (files.get(key) ?? files.get(`${key}/index.html`) ?? files.get(`${key}.html`));
+    if (asset === undefined) {
       response.statusCode = 404;
       response.end('not found');
       return;
     }
-    if (existsSync(file) && !statSync(file).isFile()) file = join(file, 'index.html');
-    if (!existsSync(file) && existsSync(`${file}.html`)) file = `${file}.html`;
-    if (!existsSync(file)) {
-      response.statusCode = 404;
-      response.end('not found');
-      return;
-    }
-    let body: Buffer | string = readFileSync(file);
-    if (options.transformHtml !== undefined && file.endsWith('.html')) {
-      body = options.transformHtml(body.toString('utf8'), pathname);
-    }
+
+    const body =
+      options.transformHtml !== undefined && asset.contentType === STATIC_MIME['.html']
+        ? options.transformHtml(asset.body.toString('utf8'), pathname)
+        : asset.body;
     response.statusCode = 200;
-    response.setHeader('Content-Type', STATIC_MIME[extname(file)] ?? 'application/octet-stream');
+    response.setHeader('Content-Type', asset.contentType);
     response.end(body);
   });
-  return new Promise((resolveServer, rejectServer) => {
-    server.listen(port, '127.0.0.1', () => {
-      resolveServer({
-        url: `http://127.0.0.1:${port}`,
-        close: () =>
-          new Promise<void>((resolveClose) => {
-            server.close(() => resolveClose());
-          }),
-      });
-    });
-    server.on('error', rejectServer);
+  await new Promise<void>((resolveListen, rejectListen) => {
+    server.on('error', rejectListen);
+    server.listen(port, '127.0.0.1', resolveListen);
   });
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () =>
+      new Promise<void>((resolveClose) => {
+        server.close(() => resolveClose());
+      }),
+  };
 }
 
 /**

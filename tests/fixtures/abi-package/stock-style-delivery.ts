@@ -47,6 +47,7 @@ import {
   computedStyle,
   preClaimPage,
   startStaticServer,
+  type StaticServer,
   type StockApp,
 } from './stock-consumer-support.ts';
 
@@ -471,9 +472,10 @@ async function runBrowserRows(app: StockApp): Promise<void> {
     recordUnrun('I3-browser-styles', `chromium unavailable: ${String(error)}`);
     return;
   }
-  const port = await freePort();
-  const server = await startStaticServer(join(app.root, 'dist-public'), port);
+  let server: StaticServer | undefined;
   try {
+    const port = await freePort();
+    server = await startStaticServer(join(app.root, 'dist-public'), port);
     // LIGHT: the document link styles the SSR markup before claim, and the
     // claimed root keeps the same computed style afterwards.
     const lightBefore = await preClaimPage(browser, `${server.url}/`);
@@ -537,8 +539,7 @@ async function runBrowserRows(app: StockApp): Promise<void> {
       `Chromium: ${adopted.sheets} adopted sheets, later .badge font-weight 600 wins over 500`,
     );
   } finally {
-    await server.close();
-    await browser.close();
+    await Promise.all([server?.close(), browser.close()]);
   }
 }
 
@@ -566,7 +567,11 @@ async function runDevStyleRows(app: StockApp): Promise<void> {
     const sheets = new Map<string, string>();
     for (const url of declared) {
       const answer = await httpGet(`${baseUrl}${url}`);
-      must(answer.status === 200, `the dev sheet ${url} answered ${answer.status}`);
+      must(
+        answer.status === 200,
+        'the dev server must serve the declared stylesheet',
+        () => `the dev sheet ${url} answered ${answer.status}`,
+      );
       sheets.set(url, answer.body);
     }
     const composed = declared.filter((url) => sheets.get(url)!.includes('#123456'));
@@ -602,7 +607,8 @@ async function runDevStyleRows(app: StockApp): Promise<void> {
     const shadowModule = (await httpGet(`${baseUrl}/islands/stock-shadow.tsx`)).body;
     must(
       /import __oeStyle0 from "[^"]*oe-style-asset[^"]*"/.test(shadowModule),
-      `the dev shadow island module does not import the packaged sheet edge:\n${shadowModule.slice(0, 800)}`,
+      'the dev shadow island module does not import the packaged sheet edge',
+      () => shadowModule.slice(0, 800),
     );
     recordRow(
       'I3-dev-shadow-client-import',

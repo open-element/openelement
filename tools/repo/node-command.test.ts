@@ -6,14 +6,32 @@
  * win32 surface is exercised here on POSIX hosts; the POSIX path itself is
  * asserted to be a no-op.
  */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { statSync } from 'node:fs';
+import { win32 } from 'node:path';
 import { expect, test } from 'vitest';
-import { planWin32Spawn } from './node-command.ts';
+import {
+  planWin32Spawn as planSpawn,
+  spawnCommand,
+  spawnCommandSync,
+  type Win32SpawnEnv,
+} from './node-command.ts';
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
+const systemRoot = 'C:\\Windows';
+const systemCmd = win32.join(systemRoot, 'System32', 'cmd.exe');
+const batchFlags = ['/d', '/s', '/v:off', '/c'];
+const { join } = win32;
+
+function planWin32Spawn(
+  command: string,
+  args: readonly string[],
+  platform: string,
+  env: Win32SpawnEnv,
+  isFile: (path: string) => boolean,
+) {
+  return planSpawn(command, args, platform, env, isFile, { systemRoot });
+}
 
 /** File probe over an explicit candidate set (exact strings, case-sensitive). */
 function files(...candidates: string[]): (path: string) => boolean {
@@ -44,6 +62,7 @@ test('planWin32Spawn leaves extension-bearing and path-qualified commands untouc
     null,
   );
   expect(planWin32Spawn('C:\\tools\\tool', [], 'win32', env, everything)).toEqual(null);
+  expect(planWin32Spawn('C:tool', [], 'win32', env, everything)).toEqual(null);
 });
 
 test('planWin32Spawn spawns a resolved .exe directly with verbatim args (no shell)', () => {
@@ -59,7 +78,7 @@ test('planWin32Spawn spawns a resolved .exe directly with verbatim args (no shel
   ).toEqual({ file: git, args: ['status', '--porcelain'], verbatim: false });
 });
 
-test('planWin32Spawn routes a resolved .cmd shim through cmd.exe /d /s /c', () => {
+test('planWin32Spawn routes a resolved .cmd shim through system cmd.exe with expansion disabled', () => {
   const npm = join('C:\\tools', 'npm.CMD');
   expect(
     planWin32Spawn(
@@ -70,8 +89,8 @@ test('planWin32Spawn routes a resolved .cmd shim through cmd.exe /d /s /c', () =
       files(npm),
     ),
   ).toEqual({
-    file: 'cmd.exe',
-    args: ['/d', '/s', '/c', `"${npm} install --no-audit"`],
+    file: systemCmd,
+    args: [...batchFlags, `"${npm} install --no-audit"`],
     verbatim: true,
   });
 });
@@ -87,22 +106,29 @@ test('planWin32Spawn reads a PascalCase Path block case-insensitively (Windows e
     PATHEXT?: string;
   };
   expect(planWin32Spawn('npm', ['install'], 'win32', env, files(npm))).toEqual({
-    file: 'cmd.exe',
-    args: ['/d', '/s', '/c', `"${npm} install"`],
+    file: systemCmd,
+    args: [...batchFlags, `"${npm} install"`],
     verbatim: true,
   });
 });
 
-test('planWin32Spawn honors a comspec override', () => {
+test('planWin32Spawn ignores a per-child shell override', () => {
   const npm = join('C:\\tools', 'npm.CMD');
-  const plan = planWin32Spawn(
-    'npm',
-    [],
-    'win32',
-    { PATH: 'C:\\tools', PATHEXT: DEFAULT_PATHEXT, comspec: 'C:\\Windows\\system32\\cmd.exe' },
-    files(npm),
+  const env = { PATH: 'C:\\tools', comspec: 'C:\\tools\\shell.exe' };
+  expect(planWin32Spawn('npm', [], 'win32', env, files(npm))?.file).toEqual(systemCmd);
+});
+
+test('planWin32Spawn requires an absolute system root only for a resolved batch shim', () => {
+  const env = { PATH: 'C:\\tools' };
+  const probe = files(join(env.PATH, 'npm.CMD'));
+  expect(() => planSpawn('npm', [], 'win32', env, probe, {})).toThrow(
+    /absolute Windows SystemRoot/,
   );
-  expect(plan?.file).toEqual('C:\\Windows\\system32\\cmd.exe');
+  expect(() => planSpawn('npm', [], 'win32', env, probe, { systemRoot: 'Windows' })).toThrow(
+    /absolute Windows SystemRoot/,
+  );
+  const native = join(env.PATH, 'node.EXE');
+  expect(planSpawn('node', [], 'win32', env, files(native), {})?.file).toEqual(native);
 });
 
 test('planWin32Spawn prefers the PATHEXT order: .exe wins over .cmd', () => {
@@ -119,12 +145,12 @@ test('planWin32Spawn prefers the PATHEXT order: .exe wins over .cmd', () => {
   ).toEqual({ file: exe, args: [], verbatim: false });
 });
 
-test('planWin32Spawn wraps non-exe PATHEXT hits (e.g. .JS) through cmd.exe like the shell would', () => {
+test('planWin32Spawn skips PATHEXT file associations', () => {
   const js = join('C:\\a', 'tool.JS');
+  const exe = join('C:\\a', 'tool.EXE');
   expect(
-    planWin32Spawn('tool', [], 'win32', { PATH: 'C:\\a', PATHEXT: '.JS;.EXE' }, files(js))
-      ?.verbatim,
-  ).toEqual(true);
+    planWin32Spawn('tool', [], 'win32', { PATH: 'C:\\a', PATHEXT: '.JS;.EXE' }, files(js, exe)),
+  ).toEqual({ file: exe, args: [], verbatim: false });
 });
 
 test('planWin32Spawn falls back to the default PATHEXT when unset', () => {
@@ -171,69 +197,90 @@ test('planWin32Spawn cmd-quotes arguments with spaces and the resolved shim path
       files(npm),
     ),
   ).toEqual({
-    file: 'cmd.exe',
+    file: systemCmd,
     // The spaced shim path is quoted inside the line; /s then strips only the
     // outer pair, leaving `"<npm>" install "<arg>"` for cmd to parse.
-    args: ['/d', '/s', '/c', `""${npm}" install "file:C:\\my dir\\x.tgz""`],
+    args: [...batchFlags, `""${npm}" install "file:C:\\my dir\\x.tgz""`],
     verbatim: true,
   });
 });
 
-test('planWin32Spawn doubles embedded quotes and preserves empty args through the cmd route', () => {
+test('planWin32Spawn preserves empty arguments through the cmd route', () => {
   const npm = join('C:\\tools', 'npm.CMD');
   expect(
     planWin32Spawn(
       'npm',
-      ['exec', 'say "hi"', ''],
+      ['exec', ''],
       'win32',
       { PATH: 'C:\\tools', PATHEXT: DEFAULT_PATHEXT },
       files(npm),
     ),
   ).toEqual({
-    file: 'cmd.exe',
-    args: ['/d', '/s', '/c', `"${npm} exec "say ""hi""" """`],
+    file: systemCmd,
+    args: [...batchFlags, `"${npm} exec """`],
     verbatim: true,
   });
 });
 
-test('planWin32Spawn fails closed on an argument containing % (cmd expands %VAR% even inside quotes)', () => {
-  const npm = join('C:\\tools', 'npm.CMD');
-  expect(() =>
-    planWin32Spawn(
-      'npm',
-      ['install', 'pkg@1%PATH%'],
-      'win32',
-      { PATH: 'C:\\tools', PATHEXT: DEFAULT_PATHEXT },
-      files(npm),
-    ),
-  ).toThrow(/%/);
+test.each(['100%', 'say "hi"', 'line\nspace', 'line\rspace', 'prefix\0suffix'])(
+  'planWin32Spawn rejects batch argument %j without changing native argv',
+  (arg) => {
+    const npm = join('C:\\tools', 'npm.CMD');
+    const node = join('C:\\tools', 'node.EXE');
+    expect(() =>
+      planWin32Spawn(
+        'npm',
+        ['install', arg],
+        'win32',
+        { PATH: 'C:\\tools', PATHEXT: DEFAULT_PATHEXT },
+        files(npm),
+      ),
+    ).toThrow(/cannot pass .* through cmd\.exe/);
+    expect(
+      planWin32Spawn('node', [arg], 'win32', { PATH: 'C:\\tools' }, files(node))?.args,
+    ).toEqual([arg]);
+  },
+);
+
+test('planWin32Spawn pins a relative PATH hit to the child working directory', () => {
+  const shim = 'C:\\project\\tools\\shim.CMD';
+  const plan = planSpawn('shim', [], 'win32', { PATH: 'tools' }, files(shim), {
+    cwd: 'C:\\project',
+    systemRoot,
+  });
+  expect(plan?.args.at(-1)).toEqual(`"${shim}"`);
 });
 
-test('planWin32Spawn resolves against a real filesystem probe (production probe shape)', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'oe-node-command-test-'));
-  try {
-    const npm = join(dir, 'npm.CMD');
-    await writeFile(npm, '@echo off\r\n');
-    // Mirror of the production isFile probe (node-command.ts keeps it private).
-    const isFile = (path: string): boolean => {
-      try {
-        return statSync(path).isFile();
-      } catch {
-        return false;
+test.runIf(process.platform === 'win32')(
+  'batch shim forwards supported argv in both launch modes',
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'oe-node-command-test-'));
+    try {
+      const tools = 'tool shims!';
+      const bin = join(dir, tools);
+      await mkdir(bin);
+      await writeFile(
+        join(bin, 'echo-argv.cjs'),
+        'console.log(JSON.stringify(process.argv.slice(2)));',
+      );
+      await writeFile(join(bin, 'shim.cmd'), `@"${process.execPath}" "%~dp0echo-argv.cjs" %*\r\n`);
+      const args = ['file:C:\\package dir\\archive.tgz', 'A & B!', ''];
+      const options = { args, cwd: dir, env: { PATH: tools, comspec: 'missing-cmd.exe' } };
+
+      for (const result of [
+        await spawnCommand('shim', options),
+        spawnCommandSync('shim', options),
+      ]) {
+        expect(result.success, Buffer.from(result.stderr).toString()).toBe(true);
+        expect(JSON.parse(Buffer.from(result.stdout).toString())).toEqual(args);
       }
-    };
-    const plan = planWin32Spawn('npm', ['install'], 'win32', { PATH: dir }, isFile);
-    expect(plan?.verbatim).toEqual(true);
-    expect(plan?.args.join(' ')).toContain(npm);
-    // A directory (not a regular file) must not resolve.
-    expect(planWin32Spawn('npm', ['install'], 'win32', { PATH: tmpdir() }, isFile)).toEqual(null);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 test('spawnCommand timeoutMs kills the child and resolves with the SIGTERM status', async () => {
-  const { spawnCommand } = await import('./node-command.ts');
   const started = Date.now();
   const result = await spawnCommand(process.execPath, {
     args: ['-e', 'setTimeout(() => {}, 60_000)'],
@@ -246,8 +293,7 @@ test('spawnCommand timeoutMs kills the child and resolves with the SIGTERM statu
   expect(Date.now() - started).toBeLessThan(5_000);
 });
 
-test('spawnCommandSync timeoutMs returns the killed status instead of throwing', async () => {
-  const { spawnCommandSync } = await import('./node-command.ts');
+test('spawnCommandSync timeoutMs returns the killed status instead of throwing', () => {
   const started = Date.now();
   const result = spawnCommandSync(process.execPath, {
     args: ['-e', 'setTimeout(() => {}, 60_000)'],

@@ -51,7 +51,11 @@ export async function runDevRows(
       90_000,
     );
     const page = await httpGet(`${baseUrl}/`);
-    must(page.status === 200, `the dev server answered / with ${page.status}`);
+    must(
+      page.status === 200,
+      'the dev server must serve the index',
+      () => `the dev server answered / with ${page.status}`,
+    );
     for (const expected of ['<p class="leaf">', 'hello', '<div class="card">']) {
       must(
         page.body.includes(expected),
@@ -66,7 +70,8 @@ export async function runDevRows(
     const islandModule = await devIslandModule(baseUrl);
     must(
       islandModule.includes('__oe_component_Leaf'),
-      `the dev-transformed island does not import the declared packaged entry:\n${islandModule.slice(0, 800)}`,
+      'the dev-transformed island does not import the declared packaged entry',
+      () => islandModule.slice(0, 800),
     );
     record(
       'dev: transformed island imports the declared entry',

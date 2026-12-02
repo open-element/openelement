@@ -60,6 +60,8 @@ jobs:
           fi
           echo "Windows gate bound to ${actual}"
       - uses: ./.github/actions/setup-node-workspace
+      - name: Check Windows subprocess launch
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo node-command:check
       # Windows-safe browser install. The shared `install-browsers` composite
       # action spawns `./node_modules/.bin/playwright`, which is a POSIX shim;
       # on windows-latest the pnpm bin is a .cmd wrapper and the spawn fails

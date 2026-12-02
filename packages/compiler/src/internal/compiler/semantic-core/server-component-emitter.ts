@@ -6,16 +6,11 @@
  * `__h`/`__t`/`__ssr`/direct-call code. Static attribute values are
  * compile-time literals; every dynamic value enters through a helper boundary.
  *
- * Code-construction boundary (CodeQL js/bad-code-sanitization #4238, FRM-05):
- * every value this class splices into the generated module is either an
- * `JSON.stringify`-quoted string literal (the ECMAScript QuoteJSONString
- * escaping for a TS string literal) or a name validated by `identifier()`
- * below; ordering-comparison operands are finite numeric literals only
- * (protocol `conditionLiteralAllowed`). The artifact is a standalone TS module
- * returned to the host build's transform — never inlined into HTML — so the
- * query's script-embedding model does not apply. Evidence and the hostile-input
- * regression live in this batch's REL-02 CodeQL disposition record and in the
- * server-component-codegen-boundary regression test.
+ * The emitter produces a standalone TS module for the host build's transform.
+ * Each JSON.stringify call reported by CodeQL #4281 (the relocated #4238)
+ * writes a literal in that module. `identifier()` checks names emitted by this
+ * class. Lowering admits only finite numeric ordering operands and supplies
+ * source expressions from the application module's parsed AST.
  */
 
 import ts from 'typescript';
@@ -30,23 +25,6 @@ import {
 /** The one identifier shape the generated module may carry (see `identifier`). */
 const CODEGEN_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
-/**
- * The generated-constructor expression builder: one walk over the lowered
- * tree that turns admitted nodes into `__h`/`__t`/`__ssr`/direct-call code.
- * Static attribute values are compile-time literals; every dynamic value
- * enters through a helper boundary.
- *
- * Code-construction boundary (CodeQL js/bad-code-sanitization #4238, FRM-05):
- * every value this class splices into the generated module is either an
- * `JSON.stringify`-quoted string literal (the ECMAScript QuoteJSONString
- * escaping for a TS string literal) or a name validated by `identifier()`
- * below; ordering-comparison operands are finite numeric literals only
- * (protocol `conditionLiteralAllowed`). The artifact is a standalone TS module
- * returned to the host build's transform — never inlined into HTML — so the
- * query's script-embedding model does not apply. Evidence and the hostile-input
- * regression live in this batch's REL-02 CodeQL disposition record and in the
- * server-component-codegen-boundary regression test.
- */
 export class ConstructorEmitter {
   // Plain field declarations, not parameter properties: the compiler's
   // shipped source runs under Node's strip-only transform inside packed
@@ -165,7 +143,8 @@ export class ConstructorEmitter {
       }
       if (part.k === 'each') {
         const signal = this.identifier(part.signal, 'the list sink');
-        // codeql[js/bad-code-sanitization] Standalone TS emission, not HTML: recursive children use JSON-quoted literals and OEC9032-validated identifiers, covered by server-component-codegen-boundary.
+        // The mapper body is a constructor expression emitted from the lowered
+        // item tree. Its literal boundary is covered by server-component-codegen-boundary.
         return `${this.parameter}.${signal}.map((item) => ${this.node(part.item[0])}).join('')`;
       }
       return this.fail(
