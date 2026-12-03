@@ -23,13 +23,11 @@ export const OPENELEMENT_VERSION = `v${SOURCE_VERSION}`;
 export const PUBLISHED_PACKAGE_COUNT = PACKAGE_COUNT;
 
 /**
- * The prerelease version every published package serves on npm `latest`
+ * The prerelease version recorded for every published package on npm `latest`
  * (release-state `latestPrerelease`, cross-checked against the per-package
- * `latest` blocks by the generator). It is registry truth, not a publish
- * promise: a stale record fails the generation step rather than printing a
- * version npm does not serve.
+ * `latest` blocks by the generator). The ledger date records when npm was queried.
  */
-export const CURRENT_ALPHA_VERSION = LATEST_PRERELEASE_VERSION;
+export const HISTORICAL_PRERELEASE_VERSION = LATEST_PRERELEASE_VERSION;
 
 /**
  * Copy spelling for a small count. Site chrome uses words, never digits or

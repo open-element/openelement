@@ -12,6 +12,7 @@
     "test": "vitest run --root .. --project www",
     "pagefind": "node build-pagefind.ts",
     "e2e:browsers": "node ../tools/repo/site-e2e-run.ts --retries 1",
+    "observe:npm-tags": "node ../tools/repo/run-in.ts --root .. -- node www/tools/observe-npm-tags.ts",
     "generate:content": "node ../tools/repo/run-in.ts --root .. -- node www/tools/generate-site-content-data.ts",
     "check:content-data": "node ../tools/repo/run-in.ts --root .. -- node www/tools/generate-site-content-data.ts --check",
     "check:site-budget": "node ../tools/repo/run-in.ts --root .. -- node www/tools/check-site-budget.ts",

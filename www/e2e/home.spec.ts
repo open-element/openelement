@@ -345,10 +345,14 @@ test('the demo head reports the island as hydrated once it wakes', async ({ page
   await expect(state).toContainText('Use + to count');
 });
 
-test('the hero makes one version claim and the theme control is live on home', async ({ page }) => {
+test('the hero labels the source version and the theme control is live on home', async ({
+  page,
+}) => {
   await page.goto('/');
   const version = await page.locator('.home-release-version').textContent();
-  expect(version).toMatch(/^\d+\.\d+\.\d+-alpha\.\d+$/);
+  expect(version).toMatch(/^v\d+\.\d+\.\d+-alpha\.\d+$/);
+  await expect(page.locator('.home-release')).toContainText('Source checkout');
+  await expect(page.locator('[data-release-status]')).toContainText('Historical npm snapshot');
   await expect(page.locator('.home-window-stamp')).not.toContainText('alpha.');
   await expect(page.locator('open-theme-toggle')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeVisible();

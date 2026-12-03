@@ -4,7 +4,8 @@ import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/locale.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import '#site-ui/open-reading-shell.tsx';
-import { CURRENT_ALPHA_VERSION, OPENELEMENT_VERSION, PUBLISHED_LATEST } from '../data/version.ts';
+import { OPENELEMENT_VERSION } from '../data/version.ts';
+import { releaseStatus } from '../data/release-status.ts';
 
 export const meta = { section: '', label: 'Changelog', order: 20 };
 
@@ -18,8 +19,11 @@ const content = {
     title: 'Changelog',
     description:
       'See what changed in past releases and check which versions are available on npm and in the source checkout.',
-    npmTitle: 'Published on npm',
-    npmNote: 'Run the command below to check the live tags for the starter.',
+    npmTitle: 'npm dist-tags',
+    observedColumn: 'Build observation',
+    snapshotColumn: 'Historical snapshot',
+    npmNote:
+      'Packages can receive a tag at different times, and tags can point back to an earlier version. Run the command below to check live starter tags.',
     sourceTitle: 'Source checkout',
     sourceNote: 'Build the starter from the checkout to run the examples in the current guides.',
     previewLabel: 'Preview the source checkout',
@@ -34,8 +38,11 @@ const content = {
   zh: {
     title: '更新日志',
     description: '查看各次发布的变更，以及 npm 已发布版本和当前源码版本。',
-    npmTitle: 'npm 已发布版本',
-    npmNote: '运行下面的命令，查看脚手架当前的 npm 标签。',
+    npmTitle: 'npm 发布标签',
+    observedColumn: '构建时观测',
+    snapshotColumn: '历史快照',
+    npmNote:
+      '各个包的标签更新时间可能不同，同一标签也可能回退到旧版。运行下面的命令，查看脚手架实时 npm 标签。',
     sourceTitle: '当前源码',
     sourceNote: '从当前源码构建脚手架，即可运行当前指南里的示例。',
     previewLabel: '预览当前源码',
@@ -53,8 +60,15 @@ export function PageChangelog(props: {
   description: string;
   npmTitle: string;
   npmNote: string;
-  npmVersion: string;
-  packages: Array<{ key: string; name: string; version: string; href: string }>;
+  observedLabel: string;
+  snapshotColumn: string;
+  historyDate: string;
+  packages: Array<{
+    name: string;
+    href: string;
+    observedTags: string;
+    historicalTags: string;
+  }>;
   sourceTitle: string;
   sourceVersion: string;
   sourceNote: string;
@@ -104,22 +118,27 @@ export function PageChangelog(props: {
         </div>
         <section id='published' class='mb-10 pt-6' tabindex='-1'>
           <h2 class='mb-3 text-2xl font-extrabold text-foreground'>{props.npmTitle}</h2>
-          <p class='mb-4 flex flex-wrap items-baseline gap-3'>
-            <span class='rounded-md bg-primary px-2 py-1 font-mono text-xs font-bold text-primary-foreground'>
-              latest
-            </span>
-            <strong class='font-mono text-lg text-foreground'>{props.npmVersion}</strong>
+          <p class='mb-2 text-muted-foreground'>{props.observedLabel}</p>
+          <p class='mb-4 text-muted-foreground'>
+            {props.snapshotColumn} <time dateTime={props.historyDate}>{props.historyDate}</time>
           </p>
           <ul class='mb-4 max-w-[480px] divide-y divide-border border-y border-border'>
             {props.packages.map((pkg) => (
               <li
-                key={pkg.key}
+                key={pkg.name}
                 class='flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 font-mono text-sm'
               >
                 <a class='wrap-anywhere text-primary underline' href={pkg.href}>
                   {pkg.name}
                 </a>
-                <span class='text-muted-foreground'>{pkg.version}</span>
+                <span class='w-full text-xs text-muted-foreground'>
+                  <span class='block' data-observed-tags>
+                    {pkg.observedTags}
+                  </span>
+                  <span class='block' data-historical-tags>
+                    {pkg.historicalTags}
+                  </span>
+                </span>
               </li>
             ))}
           </ul>
@@ -159,14 +178,16 @@ export default definePage(PageChangelog, {
   },
   props({ locale }) {
     const resolved = contentLocale(locale ?? 'en');
+    const copy = content[resolved];
+    const { packages, ...status } = releaseStatus(resolved);
     return {
-      ...content[resolved],
-      npmVersion: CURRENT_ALPHA_VERSION,
-      packages: Object.entries(PUBLISHED_LATEST).map(([name, version]) => ({
-        key: name,
-        name,
-        version,
-        href: `https://www.npmjs.com/package/${name}`,
+      ...copy,
+      ...status,
+      packages: packages.map((pkg) => ({
+        name: pkg.name,
+        href: pkg.href,
+        observedTags: `${copy.observedColumn} · latest ${pkg.latest} · alpha ${pkg.alpha}`,
+        historicalTags: `${copy.snapshotColumn} · latest ${pkg.historicLatest} · alpha ${pkg.historicAlpha}`,
       })),
       sourceVersion: OPENELEMENT_VERSION,
       stateHref: registryStateUrl,

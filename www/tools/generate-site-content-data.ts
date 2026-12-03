@@ -18,6 +18,7 @@
 import { loadCollectionData, writeCollectionDataModule } from '../lib/content.ts';
 import { highlightSiteCode } from '../lib/markdown.ts';
 import { quickstartCommandCount } from '../lib/quickstart.ts';
+import { parseNpmTagObservation } from '../lib/npm-tag-observation.ts';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { articleCollections } from '../content-collections.ts';
@@ -119,6 +120,7 @@ const releaseState = JSON.parse(
   await readFile(join(siteRoot, '../docs/release/release-state.json'), 'utf8'),
 ) as {
   sourceVersion: string;
+  registry: { verifiedAt: string };
   packages: Array<{
     name: string;
     status?: 'published' | 'unpublished';
@@ -128,6 +130,17 @@ const releaseState = JSON.parse(
   commonCompleteVersion?: string | null;
 };
 const sourceVersion = releaseState.sourceVersion;
+const names = releaseState.packages.map(({ name }) => name);
+const observationFile = process.env.OPENELEMENT_NPM_OBSERVATION_FILE;
+const npmObservation = observationFile
+  ? parseNpmTagObservation(await readFile(observationFile, 'utf8'), names)
+  : null;
+const historicalTags = Object.fromEntries(
+  releaseState.packages.map(({ name, registry }) => [
+    name,
+    { latest: registry?.latest, alpha: registry?.alpha },
+  ]),
+);
 // Schema v4 (#1557): only published packages carry dist-tags; an unpublished
 // package has no @alpha tag and cannot vote on the published claim.
 const publishedPackages = releaseState.packages.filter((pkg) => pkg.status !== 'unpublished');
@@ -225,9 +238,12 @@ export const SOURCE_LINE_PUBLISHED = ${sourceLinePublished};
 export const ALPHA_RESOLVES_TO = '${alphaResolvesTo}';
 /** release-state packages[] length: the published consumer surface size. */
 export const PACKAGE_COUNT = ${releaseState.packages.length};
-/** The prerelease every published package serves on \`latest\`. */
+/** The prerelease recorded for every published package on \`latest\`. */
 export const LATEST_PRERELEASE_VERSION = '${latestPrereleaseVersion}';
 export const PUBLISHED_LATEST = ${JSON.stringify(publishedLatest)};
+export const HISTORICAL_REGISTRY_DATE = ${JSON.stringify(releaseState.registry.verifiedAt)};
+export const HISTORICAL_NPM_TAGS = ${JSON.stringify(historicalTags)};
+export const NPM_TAG_OBSERVATION = ${JSON.stringify(npmObservation)};
 export const UNRELEASED_PACKAGES = ${JSON.stringify(unreleasedPackages)};
 export const COMMON_PUBLISHED_VERSION: string | null = ${JSON.stringify(commonCompleteVersion)};
 `,
