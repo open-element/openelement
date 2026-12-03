@@ -16,10 +16,14 @@ const response = `(name) => new Response(name, { headers: { 'X-Route': name } })
 beforeAll(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'oe-api-route-precedence-')));
   await mkdir(join(root, 'node_modules/@openelement'), { recursive: true });
-  await symlink(join(repo, 'packages/router'), join(root, 'node_modules/@openelement/router'));
-  await symlink(join(repo, 'packages/element'), join(root, 'node_modules/@openelement/element'));
-  await symlink(join(repo, 'node_modules/vite'), join(root, 'node_modules/vite'));
-  await symlink(join(repo, 'packages/router/node_modules/hono'), join(root, 'node_modules/hono'));
+  for (const [source, target] of [
+    ['packages/router', '@openelement/router'],
+    ['packages/element', '@openelement/element'],
+    ['node_modules/vite', 'vite'],
+    ['packages/router/node_modules/hono', 'hono'],
+  ]) {
+    await symlink(join(repo, source), join(root, 'node_modules', target), 'junction');
+  }
   await writeFile(join(root, 'package.json'), '{"type":"module"}');
   await writeFile(
     join(root, 'vite.config.ts'),
@@ -80,7 +84,16 @@ function launch(command: string, args: string[], env?: NodeJS.ProcessEnv) {
   let output = '';
   child.stdout.on('data', (chunk) => (output += chunk));
   child.stderr.on('data', (chunk) => (output += chunk));
-  return { child, output: () => output };
+  child.on('error', (error) => (output += String(error)));
+  const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+  return {
+    closed,
+    output: () => output,
+    stop: async () => {
+      if (child.pid && child.exitCode === null && child.signalCode === null) child.kill();
+      await closed;
+    },
+  };
 }
 
 async function launchWorkerd(workerd: string, port: number) {
@@ -145,7 +158,7 @@ test.each(hosts)(
   async (host) => {
     if (host !== 'dev') {
       const build = launch(process.execPath, [cli, 'build']);
-      const [code] = await once(build.child, 'exit');
+      const code = await build.closed;
       expect(code, build.output()).toBe(0);
     }
 
@@ -165,7 +178,6 @@ test.each(hosts)(
               OPEN_ELEMENT_PORT: String(port),
             },
           );
-    const exited = once(server.child, 'exit');
     try {
       const ready = expect
         .poll(
@@ -180,7 +192,7 @@ test.each(hosts)(
         .toBe('static');
       await Promise.race([
         ready,
-        exited.then(() => {
+        server.closed.then(() => {
           throw new Error(server.output());
         }),
       ]);
@@ -205,8 +217,7 @@ test.each(hosts)(
         expect(await context.json()).toEqual(['worker-binding', 'function']);
       }
     } finally {
-      server.child.kill();
-      await exited;
+      await server.stop();
     }
   },
   40_000,
