@@ -29,6 +29,7 @@ import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import { createModuleScanSources } from './internal/scan-module-sources.ts';
 import { realPathKey } from './internal/real-path-key.ts';
+import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
 
 const log = createLogger('router-vite');
 
@@ -320,6 +321,8 @@ export function createConfigureServerHook(
               const scanIslandsNow = islandDirty;
               const scanRecipeNow = recipeDirty;
               const scanPackagesNow = packageDirty || scanRoutesNow || scanIslandsNow;
+              const previousRecipeGraph = state.recipeModuleGraph;
+              const changedFile = latestChangedFile;
               routeDirty = false;
               islandDirty = false;
               recipeDirty = false;
@@ -349,29 +352,25 @@ export function createConfigureServerHook(
                   state.packageAdmissionFiles = admission.derived?.files;
                 }
               }
-              // The recipe graph is re-derived only when this pass is a
-              // component-module edit: an island rescan already re-derived it
-              // above (an island add/remove changes the seed set), so a second
-              // derivation would be a duplicate. The facts are compared by
-              // identity, and only a CHANGE invalidates/reloads: a content edit
-              // that leaves the facts identical keeps its ordinary HMR path.
+              // The island rescan already republishes the graph. A request may
+              // have cached a transform using the old facts while it was scanning.
+              // Compare the republished graph without deriving it a second time.
               let recipeFactsChanged = false;
-              const recipeConsumerFiles: string[] = [];
-              if (scanRecipeNow && !scanIslandsNow) {
-                recipeConsumerFiles.push(...(state.recipeModuleGraph?.factConsumerFiles ?? []));
+              if (scanIslandsNow) {
+                const next = state.recipeModuleGraph;
+                recipeFactsChanged =
+                  next === null
+                    ? previousRecipeGraph !== null
+                    : recipeModuleGraphFactsChanged(previousRecipeGraph, next);
+              } else if (scanRecipeNow) {
                 try {
                   recipeFactsChanged = await refreshRecipeModuleGraph(state);
                 } catch (err: unknown) {
-                  // The last good facts stay published; the transform keeps
-                  // failing closed with the compiler's coded diagnostic. Report
-                  // through the dev recovery channel instead of poisoning the
-                  // queue — the next edit gets a fresh re-derivation.
+                  // Keep the last good graph and let the next edit retry.
                   if (closed) return;
                   reportRecoveryFailure(log, 'Recipe graph re-derive failed', err);
                 }
                 if (closed) return;
-                recipeConsumerFiles.push(...(state.recipeModuleGraph?.factConsumerFiles ?? []));
-                if (recipeFactsChanged) recipeConsumerFiles.push(latestChangedFile);
               }
               const descriptorChanged = scanRoutesNow || scanIslandsNow;
               if (!descriptorChanged && !recipeFactsChanged) {
@@ -386,15 +385,19 @@ export function createConfigureServerHook(
                 // ADR-0185 limitation). Invalidate the fact-consuming modules in
                 // EVERY environment (client and SSR keep separate graphs) before
                 // the reload, then the virtual entries as before.
+                const recipeConsumerFiles = new Set([
+                  ...(previousRecipeGraph?.factConsumerFiles ?? []),
+                  ...(state.recipeModuleGraph?.factConsumerFiles ?? []),
+                  changedFile,
+                ]);
                 const invalidated: string[] = [];
                 for (const graph of environmentModuleGraphs(server)) {
-                  for (const consumerFile of new Set(recipeConsumerFiles)) {
+                  for (const consumerFile of recipeConsumerFiles) {
                     invalidateModuleFile(graph, consumerFile, invalidated);
                   }
                 }
                 log.info(
-                  `Cross-module recipe facts changed: ${new Set(recipeConsumerFiles).size} ` +
-                    `module(s) invalidated`,
+                  `Cross-module recipe facts changed: ${recipeConsumerFiles.size} module(s) invalidated`,
                 );
               }
               invalidateVirtualEntries([

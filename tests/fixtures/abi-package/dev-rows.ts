@@ -14,6 +14,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import {
+  errorMessage,
   failures,
   freePort,
   httpGet,
@@ -69,7 +70,7 @@ export async function runDevRows(
 
     const islandModule = await devIslandModule(baseUrl);
     must(
-      islandModule.includes('__oe_component_Leaf'),
+      /\b__oe_component_Leaf\b/.test(islandModule),
       'the dev-transformed island does not import the declared packaged entry',
       () => islandModule.slice(0, 800),
     );
@@ -112,7 +113,14 @@ export async function runDevRows(
     setIslandLabel(app.islandFile, 'updated-dev-2');
     await waitFor(
       'the dev scan refresh to pick up the changed manifest',
-      async () => (await devIslandModule(baseUrl)).includes('__oe_component_Leaf_v2'),
+      async () => {
+        const module = await devIslandModule(baseUrl);
+        return (
+          module.includes('updated-dev-2') &&
+          /\b__oe_component_Leaf_v2\b/.test(module) &&
+          !/\b__oe_component_Leaf\b/.test(module)
+        );
+      },
       60_000,
     );
     record(
@@ -143,6 +151,10 @@ export async function runDevRows(
       'the scan-refresh path reported OEIR_COMPONENT_PACKAGE_ENTRY_MISSING',
     );
     return { port };
+  } catch (error) {
+    throw new Error(`${errorMessage(error)}\nStock dev output:\n${server.output().slice(-8000)}`, {
+      cause: error,
+    });
   } finally {
     await server.stop();
     restoreInstalledPackage(app, backup);
