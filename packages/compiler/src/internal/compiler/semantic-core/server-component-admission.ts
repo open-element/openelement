@@ -2,7 +2,7 @@
  * Server-only TSX function components: the admission half.
  *
  * The compile entry admits named exports with an authored JSX return. Functions
- * and block arrows share the body grammar; expression arrows use its output
+ * and synchronous block arrows share the body grammar; expression arrows use its output
  * grammar. The props parameter is a plain identifier with an inline object
  * type. Other JSX-carrying exports fail closed with a source-located refusal.
  *
