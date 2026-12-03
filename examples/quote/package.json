@@ -9,10 +9,6 @@
     "typecheck": "tsc --noEmit",
     "test:browser": "node test-browser.mjs"
   },
-  "dependencies": {
-    "@openelement/element": "1.0.0-alpha.18",
-    "@openelement/router": "1.0.0-alpha.18"
-  },
   "devDependencies": {
     "@hono/vite-dev-server": "^0.25.3",
     "hono": "^4.13.16",
