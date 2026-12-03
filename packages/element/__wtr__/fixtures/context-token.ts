@@ -1,0 +1,18 @@
+import { createContext } from '../../src/internal/core/signal-context.ts';
+import type { WritableSignal } from '../../src/internal/signal/index.ts';
+
+export const themeContext = createContext(Symbol('theme'), 'theme-default');
+export const themeWrites: string[] = [];
+
+// Observe every bridge write, including a duplicate of the current value.
+// Subscriber callbacks would coalesce identical writes and hide that defect.
+export function observeTheme(theme: WritableSignal<string>): void {
+  const { get, set } = Object.getOwnPropertyDescriptor(theme, 'value')!;
+  Object.defineProperty(theme, 'value', {
+    get,
+    set(value: string) {
+      themeWrites.push(value);
+      set!.call(theme, value);
+    },
+  });
+}

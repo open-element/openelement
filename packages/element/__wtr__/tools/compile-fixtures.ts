@@ -75,6 +75,18 @@ const fixtures: FixtureSpec[] = [
     tag: 'wtr-field',
   },
   {
+    source: join(suite, 'fixtures/wtr-context-provider.tsx'),
+    id: 'wtr-context-provider.tsx',
+    out: 'wtr-context-provider.ts',
+    tag: 'wtr-context-provider',
+  },
+  {
+    source: join(suite, 'fixtures/wtr-context-reader.tsx'),
+    id: 'wtr-context-reader.tsx',
+    out: 'wtr-context-reader.ts',
+    tag: 'wtr-context-reader',
+  },
+  {
     // Production UI fixtures use the same compiler entry. Their helpers
     // resolve to packages/ui/src through the element-browser project's aliases.
     source: join(elementPkg, '../ui/src/open-dialog.tsx'),

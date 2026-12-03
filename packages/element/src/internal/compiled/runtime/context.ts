@@ -425,6 +425,10 @@ export class CompiledContextService {
   disconnect(): void {
     if (!this.#connected) return;
     this.#connected = false;
+    // A DOM-derived link lasts only for this connection. Drop it before any
+    // cleanup so the old parent cannot reconnect or dispose this anchor.
+    // Hostless owners keep their creating parent across disconnects.
+    if (this.#findParent !== null) this.#setParent(null);
     this.#onConnection?.(false);
     for (const child of [...this.#children]) child.disconnect();
     const subscriptions = [...this.#subscriptions.values()];
@@ -446,9 +450,7 @@ export class CompiledContextService {
     this.#providerCleanups.clear();
     this.#consumers.clear();
     this.#ownedProviders.clear();
-    const previous = this.#parent;
-    if (previous !== null) previous.#children.delete(this);
-    this.#parent = null;
+    this.#setParent(null);
     this.#disposed = true;
   }
 
@@ -458,8 +460,10 @@ export class CompiledContextService {
   }
 
   #linkParent(): boolean {
-    if (this.#findParent === null) return false;
-    const parent = this.#findParent();
+    return this.#findParent !== null && this.#setParent(this.#findParent());
+  }
+
+  #setParent(parent: CompiledContextService | null): boolean {
     if (parent === this.#parent) return false;
     if (this.#parent !== null) this.#parent.#children.delete(this);
     this.#parent = parent;
