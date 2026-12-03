@@ -16,13 +16,13 @@ order: 90
 | SSR | 在服务端把页面渲染为 HTML：静态路由在构建期，`renderIntent: { mode: 'dynamic' }` 路由按请求 | 首个响应里包含什么 |
 | Islands | 按模块选择进入客户端投递，声明在组件旁 | 组件的 chunk 是否、以及何时被拉取、其行为何时绑定 |
 
-**Root：light 还是 shadow。** 每个生成元素都由默认导出的函数组件与 `defineIslandConfig` sidecar 组成。sidecar 的 `root` 字段决定组件内容的渲染位置：`light` 是默认值，`shadow` 声明 open shadow root，`closed` 声明封装的 shadow root。shadow root 都通过 Declarative Shadow DOM 交付；两种情况下都由同一编译器处理，root 选择改变的是样式可达范围，也不决定组件是否交互。
+**Root：light 还是 shadow。** 每个生成元素都由默认导出的函数组件与 `defineIslandConfig` sidecar 组成。sidecar 的 `root` 字段决定组件内容的渲染位置：`light` 是默认值，`shadow` 声明 open shadow root，`closed` 声明封装的 shadow root。服务端渲染的 shadow root 通过 Declarative Shadow DOM 交付。root 的选择决定样式可达范围。
 
 **DSD 是浏览器格式，不是客户端框架。** Declarative Shadow DOM 是平台 HTML 格式：`<template shadowrootmode="open">` 由 HTML 解析器解析成真正的 shadow root，不需要脚本；closed root 使用 `shadowrootmode="closed"`。生成的 HTML 用 DSD 作为 shadow-root 组件的线上格式，因此标记在任何客户端模块被拉取之前就可读、已样式化。DSD 与交互性无关：DSD 组件也完全可以保持静态。
 
 **先服务端 HTML，再浏览器 upgrade。** 服务端把编译组件序列化为 HTML——静态路由在构建期，动态路由按请求，两边是同一份程序。light DOM 本来就在文档里；DSD 被解析成 shadow root。对于已声明的 island，生成的客户端模块会定义 Custom Element，浏览器随后 upgrade 它：编译后的 claim 对已经存在的 DOM 应用同一份程序，并绑定模板声明过的处理器。sidecar 的 `properties` 项定义宿主可访问的属性与 attribute 通道。不会重建树，不会用字符串查找绑定，也不会从 `data-*` attribute 合成事件。没有客户端模块的组件会保留服务端渲染的标记与样式。
 
-**Islands 决定的是“在哪、何时”，不是渲染模式。** island 是通过 `defineIslandConfig({ hydrate, ssr, dsd })` 选择进入客户端投递的模块；`hydrate` 选择浏览器何时 import 它——`load`、`idle`、`visible`、`media` 或 `only`——构建会逐页记录它实际到达哪些 island，所以页面只拉取自己 manifest 里点名的 chunk。island 与静态组件都使用生成的函数组件形式，可以渲染到 light DOM 或 DSD shadow root；`ssr` 与 `dsd` 说明服务端是否序列化它，`only` 则跳过 SSR。island 增加的只是必须在浏览器里运行的那部分：状态、处理器、生命周期。
+**Island 投递。** 在 `defineIslandConfig` 中，`ssr` 决定服务端是否序列化组件内容，`root` 决定内容以 light DOM 还是 DSD 交付。构建保留 `dsd` 作为兼容性元数据。`hydrate` 控制浏览器端投递，包括只交付服务端 HTML 的 `'none'` 和只在浏览器渲染的 `'only'`。构建会逐页记录可达的 island，所以每个页面只拉取自己 manifest 里点名的 chunk。island 为组件增加在浏览器中运行的状态、处理器和生命周期。
 
 整条路径，一行一个阶段：
 
@@ -75,7 +75,6 @@ export const openElement = defineIslandConfig({
   tag: 'profile-counter',
   hydrate: 'visible',
   ssr: true,
-  dsd: true,
   root: 'shadow',
 });
 
@@ -89,7 +88,7 @@ export default function ProfileCounter() {
 }
 ```
 
-默认导出是函数组件；`defineIslandConfig` sidecar 声明它的 tag、root、宿主属性与投递策略。`hydrate` 决定模块何时被 import——`'load'` 用于首屏关键控件，尽早导入并升级，`'idle'` 用于可以等待的工作，`'visible'` 用于接近视口才重要的组件，`'media'` 用于按能力门控的加载（chunk 只在 island `media` 字段声明的查询匹配期间拉取），`'only'` 用于跳过 SSR 的浏览器专用组件。`'none'` 仅交付服务端 HTML：服务端照常序列化该组件，但构建永不发射它的 chunk——组件零客户端 JavaScript，同时保留 manifest 里的 island 记录。`ssr` 与 `dsd` 说明服务端是否序列化该组件。构建会逐页记录结果，因此页面永远到不了的 island 永远不会被执行。
+默认导出是函数组件。`defineIslandConfig` sidecar 声明它的 tag、root、宿主属性与投递策略。`hydrate` 决定模块何时被 import——`'load'` 用于首屏关键控件，尽早导入并升级，`'idle'` 用于可以等待的工作，`'visible'` 用于接近视口才重要的组件，`'media'` 用于按能力门控的加载（chunk 只在 island `media` 字段声明的查询匹配期间拉取），`'only'` 用于跳过 SSR 的浏览器专用组件。将 `ssr: true` 与 `hydrate: 'none'` 搭配使用，组件只交付服务端 HTML，保留 manifest 中的 island 记录，客户端 JavaScript 为零。构建会逐页记录结果，因此页面永远到不了的 island 永远不会被执行。
 
 upgrade 本身是浏览器的 Custom Element 机制。编译生成的服务端渲染器输出 Declarative Shadow DOM。浏览器定义生成元素之后，claim 函数会把模板声明的处理器绑定到现有 DOM。attribute-backed 值来自 sidecar 的 `properties` 声明。不会重建树，不会用字符串查找绑定，也不会从 attribute 合成事件。
 
@@ -101,7 +100,7 @@ upgrade 本身是浏览器的 Custom Element 机制。编译生成的服务端�
 
 ## Light islands
 
-island 的 root 在 `defineIslandConfig` sidecar 中声明：`root: 'light'` 会把子节点放入文档树；`root: 'shadow'` 或 `root: 'closed'` 则通过 Declarative Shadow DOM 交付，分别形成 open 或 closed shadow 边界。这个设置也决定组件的样式边界：
+island 在 `defineIslandConfig` sidecar 中声明 root。`root: 'light'` 把子节点放入文档树。`root: 'shadow'` 和 `root: 'closed'` 分别把子节点放入 open 和 closed shadow root，服务端序列化组件时用 Declarative Shadow DOM 交付这两种 root。这个设置也决定组件的样式边界：
 
 ```tsx
 export const openElement = defineIslandConfig({
@@ -144,7 +143,7 @@ Light island 是 utility-first 样式的实际路径。shadow root 是一道样�
 
 ## Hydration 边界
 
-边界是声明的，不是被发现的。island 模块在所导出的组件旁用 `defineIslandConfig({ hydrate, ssr, dsd })` 选择进入，构建会把结果逐页记录进 island manifest：每个页面一份 JSON 产物，包含路由以及每个 island 的标签、chunk URL、层级与策略。生成的客户端入口只 import 该页面声明的模块，因此页面的客户端图谱是其自身 metadata 的直接结果。
+island 模块在所导出的组件旁用 `defineIslandConfig({ hydrate, ssr, root })` 声明投递策略。构建会把结果逐页记录进 island manifest。每个页面对应一份 JSON 产物，其中包含路由、每个 island 的标签、层级与策略，以及已发射的 chunk URL。生成的客户端入口只导入该页面允许投递的模块。
 
 因为 manifest 与 HTML 一同产出，构建产物无需打开客户端 bundle 就能回答「这个页面加载哪些 JavaScript，什么时候加载」。
 
@@ -183,7 +182,9 @@ openElement 使用浏览器的 Custom Element upgrade 机制。SSG 先写出 HTM
 - `load` — 为首屏控件（如导航与主题）立即导入。
 - `idle` — 在浏览器空闲时间为非关键交互组件导入。
 - `visible` — 当 island 接近视口时导入。
+- `media` — 在声明的媒体查询匹配时导入。
 - `only` — 对无法产出可靠 DSD 的纯浏览器组件跳过 SSR。
+- `none` — 省略客户端 chunk。搭配 `ssr: true` 时只交付服务端 HTML。
 
 ## Props 不是事件
 

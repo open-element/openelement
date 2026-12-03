@@ -12,591 +12,66 @@
  * fallback).
  */
 
-import { rm } from 'node:fs/promises';
-import process from 'node:process';
-import { existsSync } from 'node:fs';
-import { join, resolve } from 'pathe';
-import { pathToFileURL } from 'node:url';
 import { normalizePath } from 'vite';
-import type {
-  CompatibilityClassification,
-  FrameworkOptions,
-  HydrationStrategy,
-  OpenElementPackageManifest,
-  RouteEntry,
-} from '../vite/framework.ts';
-import type { EntryDescriptor, IslandDecl, StaticComponentDecl } from '@openelement/protocol/ssg';
+import { join, resolve } from 'pathe';
 import { ISLAND_ADMISSION } from '@openelement/protocol/island-admission';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import { elementStyleLinksPlugin } from '../vite/internal/element-style-links.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
-import {
-  clientIslandStyleAssets,
-  clientIslandUtilityTags,
-} from '../vite/internal/island-style-build-assets.ts';
-import {
-  islandStyleDeclarations,
-  registerIslandStyleDeclaration,
-} from '../vite/internal/island-style-declarations.ts';
-import {
-  buildRouteDocumentStyleLinks,
-  deliveredIslandStyleTags,
-  islandStyleEntryLinks,
-  setRouteDocumentStyleLinks,
-  type RouteDocumentStyleLinks,
-} from '../vite/internal/ssg/route-style-links.ts';
-import {
-  admittedTailwindDeclarations,
-  buildPackageIslandDecls,
-} from '../vite/internal/ssg/island-scanner.ts';
-import { buildError, RouteScanErrorCode } from '../internal/error-codes.ts';
-import {
-  buildEntryDescriptor,
-  fileToTagName,
-  renderEntry,
-  scanIslandMeta,
-  scanIslands,
-  scanRoutes,
-  scanStaticComponents,
-  ssgRender,
-} from '../vite/internal/ssg/index.ts';
+import { clientIslandStyleAssets } from '../vite/internal/island-style-build-assets.ts';
+import { islandStyleEntryLinks } from '../vite/internal/ssg/route-style-links.ts';
+import { buildPackageIslandDecls } from '../vite/internal/ssg/island-scanner.ts';
+import { ssgRender } from '../vite/internal/ssg/index.ts';
 import { SsrRenderError } from '@openelement/element/build-utils';
 import { createLogger, formatError } from '@openelement/element';
 import { createSsgRenderEvidence } from './ssg-render.ts';
 import { mdxPlugin } from '../vite/plugin-mdx.ts';
 import { quoteGeneratedJavaScriptValue } from '../vite/internal/ssg/codegen-literals.ts';
-import { formatDiagnosticLine, recordBuildDiagnostic } from '../vite/internal/build-diagnostics.ts';
-import {
-  generateCustomElementsPolyfill,
-  generateSsrPolyfillBanner,
-} from '../vite/internal/ssg/index.ts';
+import { generateCustomElementsPolyfill } from '../vite/internal/ssg/index.ts';
 import { clearStyleRequests, compiledElementPlugin, stableModuleId } from '@openelement/compiler';
 import {
   collectPackageIslandModuleSites,
   createGeneratedElementSiteResolver,
 } from '../vite/generated-element-site.ts';
+import type { RecipeModuleIslandSeed } from '../vite/internal/recipe-module-graph.ts';
 import {
   createRecipeModuleGraphHost,
   recipeModuleGraphPlugin,
-  type RecipeModuleIslandSeed,
-} from '../vite/internal/recipe-module-graph.ts';
+} from '../vite/internal/recipe-module-graph-plugin.ts';
 import { serverStyleAssetPlugin } from '../vite/internal/style-assets.ts';
-import {
-  resolveViteServerComponentSource,
-  serverComponentAdmissionTags,
-} from '../vite/internal/server-component-host.ts';
+import { resolveViteServerComponentSource } from '../vite/internal/server-component-host.ts';
 import { normalizeViteAliases } from '../vite/alias-utils.ts';
-import {
-  CHUNK_SIZE_WARNING_LIMIT_KB,
-  DEFAULT_ISLANDS_DIR,
-  DEFAULT_OUT_DIR,
-  DEFAULT_ROUTES_DIR,
-} from '../vite/internal/paths.ts';
+import { CHUNK_SIZE_WARNING_LIMIT_KB } from '../vite/internal/paths.ts';
+import { finalizePureStaticOutput, ssrBundleImportUrl } from './build-ssg-output.ts';
+import { prepareSsgInputs, type BuildSSGOptions } from './build-ssg-prep.ts';
 
-const log = createLogger('build-ssg');
-
-/**
- * file:// URL for the dynamic import of the built SSR bundle (issue #1220,
- * M13). pathToFileURL percent-encodes spaces, `#`, `?`, and non-ASCII bytes
- * and handles Windows drive letters; string concatenation mis-resolved such
- * project paths. Same correct usage as internal/static-serve.ts.
- */
-export function ssrBundleImportUrl(ssrBundlePath: string): string {
-  return pathToFileURL(ssrBundlePath).href;
-}
-
-/**
- * Finalize a pure-static build's output (#953). The build-time SSR bundle in
- * \`dist/server\` must not survive a build that produced no request-time server
- * entry (no \`renderIntent 'dynamic'\` route and no action): the directory is
- * server code, and static hosting must never serve it. The removal therefore
- * has to be verifiable, not assumed:
- *
- *   - the request-time entry (\`dist/server/index.js\`) keeps the directory as
- *     deployable contract output and nothing is removed;
- *   - an absent directory is reported as nothing-to-remove, never as a removal;
- *   - a removal that raises, or that leaves the directory behind, fails the
- *     build with the underlying error — a stale bundle the build claims to have
- *     removed is exactly the state this boundary exists to prevent.
- *
- * @returns \`true\` only when the directory was present and is gone afterwards.
- */
-export async function finalizePureStaticOutput(
-  ssrOutDir: string,
-  io: {
-    exists?: (path: string) => boolean;
-    remove?: (path: string) => Promise<void>;
-    info?: (message: string) => void;
-  } = {},
-): Promise<boolean> {
-  const exists = io.exists ?? existsSync;
-  const remove = io.remove ?? ((path: string) => rm(path, { recursive: true, force: true }));
-  const info = io.info ?? ((message: string) => log.info(message));
-  if (exists(join(ssrOutDir, 'index.js'))) return false;
-  if (!exists(ssrOutDir)) return false;
-  let removalError: unknown = null;
-  try {
-    await remove(ssrOutDir);
-  } catch (error) {
-    removalError = error;
-  }
-  if (exists(ssrOutDir)) {
-    const cause =
-      removalError instanceof Error
-        ? removalError
-        : new Error(
-            removalError === null
-              ? 'the directory still exists after fs.rm(recursive, force)'
-              : String(removalError),
-          );
-    throw new SsrRenderError(
-      'pure-static build: the build-time SSR bundle (dist/server) could not be removed; ' +
-        'server code must never ship to static hosting',
-      cause,
-    );
-  }
-  info('Pure-static build: removed build-time SSR bundle (dist/server)');
-  return true;
-}
+export { buildSsgEntryDescriptor } from './build-ssg-descriptor.ts';
+export { finalizePureStaticOutput, ssrBundleImportUrl } from './build-ssg-output.ts';
 
 const VIRTUAL_SSG_ENTRY_ID = 'virtual:open-ssg-entry';
 const RESOLVED_SSG_ENTRY_ID = '\0' + VIRTUAL_SSG_ENTRY_ID;
-interface BuildSSGOptions {
-  root?: string;
-  outDir?: string;
-  routesDir?: string;
-  islandsDir?: string;
-  middleware?: FrameworkOptions['middleware'];
-  islandTagNames?: string[];
-  /** Phase 1 discoveries reused by the production BuildPlan path. */
-  routes?: RouteEntry[];
-  islandFiles?: string[];
-  islandMeta?: Record<string, Partial<import('@openelement/protocol/ssg').IslandDecl>>;
-  staticComponents?: StaticComponentDecl[];
-  /**
-   * The build's own module resolver (`this.resolve`), used only when
-   * `staticComponents` was not supplied by Phase 1: the discovery walk needs the
-   * bundler's reachability (relative, `package.json` imports, alias), and
-   * without it the scan fails closed rather than falling back to a narrower
-   * walk of its own.
-   */
-  resolve?: import('../vite/internal/module-graph-walk.ts').ModuleWalkResolver;
-  packageManifests?: OpenElementPackageManifest[];
-  /** CEM-derived compatibility classifications from Phase 1 auto-detection. */
-  cemClassifications?: CompatibilityClassification[];
-  /** #979: foreign WC tags discovered in page/island JSX (Phase 1). */
-  foreignTags?: string[];
-  /** @security Injected as raw HTML without sanitization */
-  headExtras?: string;
-  allowHeadExtrasScripts?: boolean;
-  html?: { lang?: string; title?: string };
-  layout?: FrameworkOptions['layout'];
-  layouts?: FrameworkOptions['layouts'];
-  upgradeStrategy?: HydrationStrategy;
-  /** Page renderer; only native exists. Defaults to ctx.options.renderer. */
-  renderer?: 'native';
-  resolveAlias?: Record<string, string> | import('vite').Alias[];
-  base?: string;
-  /**
-   * View Transitions API configuration.
-   * When true (default), links the same-origin stylesheet that opts
-   * prerendered HTML into cross-document View Transitions.
-   * Set to false to disable.
-   * @default true
-   */
-  viewTransition?: boolean;
-  /**
-   * Speculation Rules API configuration.
-   * Enables browser prefetch/prerender of pages before the user navigates.
-   * Can be a boolean (true = auto-generate from routes) or explicit rules.
-   */
-  speculation?: boolean | import('@openelement/protocol/ssg').SpeculationRulesOptions;
-  /**
-   * Policy for dynamic-route render failures during SSG.
-   * See SsgRenderOptions.dynamicRouteFailure. Defaults to 'fail'.
-   */
-  dynamicRouteFailure?: 'fail' | 'warn';
-}
 
-/** Resolved inputs for the SSG entry descriptor (Phase 1 discoveries + Phase 3 options). */
-interface SsgEntryDescriptorInputs {
-  routes: RouteEntry[];
-  routesDir: string;
-  islandsDir: string;
-  middleware?: FrameworkOptions['middleware'];
-  islandTagNames: string[];
-  islandFiles: string[];
-  islandMeta: Record<string, Partial<IslandDecl>>;
-  staticComponents: StaticComponentDecl[];
-  packageManifests: OpenElementPackageManifest[];
-  cemClassifications: CompatibilityClassification[];
-  /** #979: foreign WC tags from the Phase 1 scan (defaults to none). */
-  foreignTags?: string[];
-  /** @security Injected as raw HTML without sanitization */
-  headExtras?: string;
-  allowHeadExtrasScripts?: boolean;
-  html?: { lang?: string; title?: string };
-  upgradeStrategy: HydrationStrategy;
-  layout?: FrameworkOptions['layout'];
-  layouts?: FrameworkOptions['layouts'];
-  /** Page renderer — threaded from FrameworkOptions. */
-  renderer?: 'native';
-  /** Declared project locales — threaded from the build context. */
-  i18n?: { locales: string[]; defaultLocale: string };
-  /**
-   * Per-route document stylesheet URLs for generated light-root islands
-   * (derived in buildSSG before this builder runs; the descriptor carries it as
-   * build-only data for the entry's head-style seed).
-   */
-  routeDocumentStyleLinks?: RouteDocumentStyleLinks;
-}
-
-/**
- * Derive the per-route document stylesheet URLs for generated light-root
- * islands (Alpha16 retained stylesheet delivery).
- *
- * The fact is a build product: ONE module walk over the page-route seeds records
- * per-module edges and compiler-referenced tags, then an in-memory closure per
- * route intersects those with the styled-island tag set and joins the Phase 2
- * emitted URLs. A walk boundary (bound stop, analysis failure) or a missing
- * bundler resolver makes the map partially derived, so it fails the build: an
- * under-linked page is a styled light root shipping without its sheet.
- */
-async function deriveRouteDocumentStyleLinks(input: {
-  ctx: OpenElementBuildContext;
-  root: string;
-  routesDir: string;
-  routes: readonly RouteEntry[];
-  islandMeta: Record<string, Partial<IslandDecl>>;
-  resolve: import('../vite/internal/module-graph-walk.ts').ModuleWalkResolver | undefined;
-}): Promise<RouteDocumentStyleLinks> {
-  const declarations = islandStyleDeclarations();
-  if (declarations.length === 0) return {};
-  const tags = deliveredIslandStyleTags(
-    declarations,
-    input.islandMeta as Record<
-      string,
-      { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
-    >,
-  );
-  if (tags.light.size === 0) return {};
-  if (input.resolve === undefined) {
-    throw buildError(
-      RouteScanErrorCode.DOCUMENT_STYLE_LINKS_INCOMPLETE,
-      '[openElement] styled light-root generated islands need their document stylesheet links, ' +
-        'but this build has no module resolver to derive the per-route fact (no Phase 1 ' +
-        'resolver was supplied). Shipping the islands unstyled is not an option, so the build ' +
-        'fails instead.',
-    );
-  }
-  // A page module's OWN declared sheets (P-2b): resolved here from the carrier the
-  // static scan filled, keyed by the page's tag, and reported per ROUTE because
-  // that is where the document link list is consumed.
-  const pageModuleStyleUrls = new Map<string, readonly string[]>();
-  const pageTags = new Map<string, string>();
-  const routeRoot = resolve(input.root, input.routesDir);
-  for (const route of input.routes) {
-    if (route.type !== 'page' || route.special) continue;
-    pageTags.set(resolve(routeRoot, route.filePath), route.path);
-  }
-  for (const declaration of declarations) {
-    // The declaration's `filePath` is the module's absolute id (a page module has
-    // no islands-relative path), while a route is spelled project-relative. Both
-    // are the same file, so the join normalizes through `resolve`.
-    const routePath = pageTags.get(resolve(declaration.filePath));
-    if (routePath === undefined) continue;
-    const urls = clientIslandStyleAssets(input.ctx).get(declaration.tagName);
-    if (urls !== undefined) pageModuleStyleUrls.set(routePath, urls);
-  }
-  const result = await buildRouteDocumentStyleLinks({
-    root: input.root,
-    routes: input.routes,
-    routesDir: input.routesDir,
-    resolve: input.resolve,
-    lightIslandTags: tags.light,
-    islandStyleUrls: clientIslandStyleAssets(input.ctx),
-    ...(pageModuleStyleUrls.size === 0 ? {} : { pageModuleStyleUrls }),
-  });
-  for (const note of result.notes) {
-    const envelope = {
-      code: note.code,
-      severity: 'warning',
-      phase: 'build',
-      message: note.message,
-      ...(note.file === undefined ? {} : { file: note.file }),
-    } as const;
-    recordBuildDiagnostic(envelope);
-    log.warn(formatDiagnosticLine(envelope));
-  }
-  if (result.incomplete) {
-    throw buildError(
-      RouteScanErrorCode.DOCUMENT_STYLE_LINKS_INCOMPLETE,
-      '[openElement] route document stylesheet discovery was incomplete (the reported ' +
-        'diagnostics name the module boundary), so some pages carrying a styled light-root ' +
-        'generated island would ship without its sheet; the build fails instead of emitting an ' +
-        'unstyled page.',
-    );
-  }
-  return result.links;
-}
-
-/**
- * Build the SSG entry descriptor and sync its SSR admission plan into ctx.
- *
- * Single descriptor instantiation: the admission plan and the emitted SSG
- * entry code come from the same descriptor, and
- * ctx.phase1.ssrAdmissionPlan is synced from it so the render evidence
- * (createSsgRenderEvidence) reads the same plan the SSG entry was generated
- * from.
- *
- * inputs.cemClassifications must carry the Phase 1 CEM classifications.
- * Without them the SSG admission plan falls back to the conservative package
- * default (client-only) for CEM 'ssr-capable' islands, diverging from the
- * dev/SSR entry and corrupting the synced plan + evidence.
- */
-export function buildSsgEntryDescriptor(
-  inputs: SsgEntryDescriptorInputs,
-  ctx: OpenElementBuildContext,
-): EntryDescriptor {
-  const descriptor = buildEntryDescriptor(inputs.routes, {
-    routesDir: inputs.routesDir,
-    islandsDir: inputs.islandsDir,
-    middleware: inputs.middleware,
-    ssg: true,
-    islandTagNames: inputs.islandTagNames,
-    islandFiles: inputs.islandFiles,
-    islandMeta: inputs.islandMeta,
-    staticComponents: inputs.staticComponents,
-    packageManifests: inputs.packageManifests,
-    cemClassifications: inputs.cemClassifications,
-    foreignTags: inputs.foreignTags || [],
-    headExtras: inputs.headExtras,
-    allowHeadExtrasScripts: inputs.allowHeadExtrasScripts,
-    html: inputs.html,
-    upgradeStrategy: inputs.upgradeStrategy,
-    layout: inputs.layout,
-    layouts: inputs.layouts,
-    declaredElementTags: ctx.phase1.declaredElementTags,
-    declaredElementHostExports: ctx.phase1.declaredElementHostExports,
-    renderer: inputs.renderer,
-    i18n: inputs.i18n,
-    routeDocumentStyleLinks: inputs.routeDocumentStyleLinks,
-  });
-  ctx.phase1.ssrAdmissionPlan = descriptor.ssrAdmissionPlan;
-  return descriptor;
-}
+const log = createLogger('build-ssg');
 
 async function buildSSG(
   options: BuildSSGOptions = {},
   ctx: OpenElementBuildContext,
 ): Promise<void> {
-  const root = options.root || ctx.phase3.root || process.cwd();
-  const outDir = options.outDir || ctx.phase3.outDir || DEFAULT_OUT_DIR;
-  const routesDir = options.routesDir || ctx.phase3.routesDir || DEFAULT_ROUTES_DIR;
-  const islandsDir = options.islandsDir || ctx.phase3.islandsDir || DEFAULT_ISLANDS_DIR;
-  const layout = options.layout ?? ctx.phase3.layout;
-  const layouts = options.layouts ?? ctx.phase3.layouts;
-  const renderer = options.renderer ?? ctx.options.renderer ?? 'native';
-
-  // Read island metadata from ctx (no .openElement/ fallback)
-  const islandTagNames = options.islandTagNames || ctx.phase1.islandTagNames || [];
-  const islandMeta = options.islandMeta || ctx.phase1.islandMeta || {};
-  const packageManifests = options.packageManifests || ctx.phase1.packageManifests || [];
-  const metadataResolveAlias =
-    options.resolveAlias ||
-    (ctx.phase1.userResolveAlias as Record<string, string> | import('vite').Alias[] | undefined);
-
-  // Read options from ctx
-  if (!options.headExtras) options.headExtras = ctx.phase3.headExtras || undefined;
-  if (options.allowHeadExtrasScripts === undefined) {
-    options.allowHeadExtrasScripts = ctx.phase3.allowHeadExtrasScripts;
-  }
-  if (!options.html) options.html = ctx.phase3.html || undefined;
-  if (!options.middleware) options.middleware = ctx.phase3.middleware || undefined;
-  if (!options.upgradeStrategy) options.upgradeStrategy = ctx.phase3.upgradeStrategy;
-  if (!options.base) options.base = ctx.phase3.base;
-  if (options.viewTransition === undefined) options.viewTransition = ctx.phase3.viewTransition;
-  if (!options.speculation) options.speculation = ctx.phase3.speculation || undefined;
-
-  // The component stylesheet URL (alpha15 S lane): Phase 2 emitted one shared,
-  // content-addressed asset for the compiler's shadow-root class candidates,
-  // and its public address is base-joined exactly like the client asset
-  // manifest's URLs — the DSD `<link>` and the client fetch adapter therefore
-  // name one resource. Empty when the app declares no Tailwind entry or no
-  // shadow candidates (the element seam then folds to no link).
-  const componentStyleSheetUrls = ctx.componentStyleSheet
-    ? [`${options.base}client/${ctx.componentStyleSheet.fileName}`]
-    : [];
-  // Every styled generated island, BOTH roots (F16). A shadow host's urls seed its
-  // own DSD template; a LIGHT host's urls are also needed here because a light
-  // child nested inside a shadow tree cannot declare anything itself — its content
-  // lands in the ENCLOSING template, which finds the urls through this map. The
-  // shadow-only filter that used to be here is what left a nested light card
-  // unstyled.
-  const styledShadowTags = new Set([
-    ...deliveredIslandStyleTags(
-      islandStyleDeclarations(),
-      ctx.phase1.islandMeta as Record<
-        string,
-        { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
-      >,
-    ).shadow,
-    ...deliveredIslandStyleTags(
-      islandStyleDeclarations(),
-      ctx.phase1.islandMeta as Record<
-        string,
-        { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
-      >,
-    ).light,
-    // A page-local GENERATED shadow component (P-2) has no island declaration —
-    // its identity is the sidecar's own tag — but its DSD template is a shadow
-    // root that must declare its sheets like any other. Admitted here so the
-    // entry seeds an island-entry row for it (an authored `styles` list when it
-    // has one, the shared component sheet when it does not).
-    ...(ctx.phase1.staticComponents ?? [])
-      .filter((component) => component.root === 'shadow')
-      .map((component) => component.tagName),
-    // ...and its LIGHT page-local counterpart, whose sheet is lifted into whatever
-    // template it is nested in.
-    ...(ctx.phase1.staticComponents ?? [])
-      .filter((component) => component.root === 'light')
-      .map((component) => component.tagName),
-  ]);
-  // A generated shadow host has no emitted class static to carry the class
-  // lane's `__oeUtilityClasses` fact, so the manifest declaration is the
-  // build-time authority for "this component's shadow tree needs the app's
-  // shared utility sheet".
-  const utilityRequiredTags = new Set([
-    // A page-local GENERATED shadow component (P-2) declares no `styles`: the
-    // class-candidate registry is the only fact saying its utilities live in the
-    // shared sheet. Phase 2 recorded it, so this channel carries it too.
-    ...clientIslandUtilityTags(ctx),
-    ...admittedTailwindDeclarations(ctx.phase1.packageManifests, ctx.phase1.packageIslandDecls)
-      .filter((fact) => fact.required)
-      .map((fact) => fact.tagName),
-  ]);
-  if (componentStyleSheetUrls.length > 0) {
-    log.info(`Component stylesheet linked into DSD: ${componentStyleSheetUrls.join(', ')}`);
-  }
-
-  // Generate SSG entry code (all statically imported — no cycle with the
-  // internal/ssg barrel, #847).
-  const routes =
-    options.routes ??
-    (await scanRoutes(routesDir, '', {
-      root,
-      workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
-    }));
-  const staticComponents =
-    options.staticComponents ??
-    (await (async () => {
-      if (options.resolve === undefined) {
-        // Reachability must be the BUNDLER's; see BuildSSGOptions.resolve.
-        throw new Error(
-          '[openElement] buildSSG needs staticComponents (Phase 1) or a resolver to ' +
-            'discover them with the bundler’s own reachability',
-        );
-      }
-      const staticScan = await scanStaticComponents({
-        root,
-        routesDir,
-        islandsDir,
-        routes,
-        resolve: options.resolve,
-      });
-      // The walk's boundaries reach the developer the same way the plugin
-      // path reports them (#1612): the envelope is recorded for the exit, and
-      // the human line carries the `[CODE]` token. A truncated registry is a
-      // reported fact, never a silent one.
-      for (const diagnostic of staticScan.notes) {
-        const envelope = {
-          code: diagnostic.code,
-          severity: 'warning',
-          phase: 'build',
-          message: diagnostic.message,
-          ...(diagnostic.file !== undefined ? { file: diagnostic.file } : {}),
-        } as const;
-        recordBuildDiagnostic(envelope);
-        log.warn(formatDiagnosticLine(envelope));
-      }
-      return staticScan.declarations;
-    })());
-
-  const islandsRoot = join(root, islandsDir);
-  const ssgIslandFiles = options.islandFiles ?? (await scanIslands(islandsRoot));
-  const ssgIslandTagNames =
-    islandTagNames.length > 0 ? islandTagNames : ssgIslandFiles.map((f) => fileToTagName(f));
-  const ssgIslandMeta: Record<string, Partial<IslandDecl>> = Object.keys(islandMeta).length > 0
-    ? islandMeta
-    : await scanIslandMeta(islandsRoot, ssgIslandFiles, root);
-  // The SSG host may run its OWN island scan (the standalone `build` path passes no
-  // pre-scanned meta), and that scan RESETS the style-declaration carrier — so the
-  // PAGE-LOCAL generated components' declarations (P-2) are put back AFTER it. They
-  // have no islands-dir entry for that scan to rediscover, so the reset would
-  // otherwise drop a page-local component's sheet silently.
-  for (const declaration of ctx.phase1.pageLocalStyleDeclarations ?? []) {
-    registerIslandStyleDeclaration(declaration);
-  }
-  // Per-route document stylesheet links for generated LIGHT-root islands
-  // (Alpha16 retained stylesheet delivery): ONE module walk + in-memory closure,
-  // derived before the descriptor so the entry's literal data channel is never
-  // stale. The carrier is the internal build fact; no public context field.
-  const routeStyleLinks = await deriveRouteDocumentStyleLinks({
-    ctx,
+  const {
     root,
+    outDir,
     routesDir,
-    routes,
-    islandMeta: ssgIslandMeta,
-    resolve: options.resolve,
-  });
-  setRouteDocumentStyleLinks(ctx, routeStyleLinks);
-  // Single descriptor instantiation: the SSR admission plan and the emitted
-  // SSG entry code come from the same descriptor, so they can never diverge.
-  // cemClassifications come from Phase 1 (plugin.ts buildStart auto-detection)
-  // so the SSG plan matches the dev/SSR plan.
-  const ssgDescriptor = buildSsgEntryDescriptor(
-    {
-      routes,
-      routeDocumentStyleLinks: routeStyleLinks,
-      routesDir,
-      islandsDir,
-      middleware: options.middleware,
-      islandTagNames: ssgIslandTagNames,
-      islandFiles: ssgIslandFiles,
-      islandMeta: ssgIslandMeta,
-      staticComponents,
-      packageManifests,
-      cemClassifications: options.cemClassifications || ctx.phase1.cemClassifications || [],
-      // #979: foreign tags come from the same Phase 1 scan so the SSG plan
-      // matches the dev/SSR plan (single descriptor instantiation).
-      foreignTags: options.foreignTags || ctx.phase1.foreignTags || [],
-      headExtras: options.headExtras,
-      allowHeadExtrasScripts: options.allowHeadExtrasScripts,
-      html: options.html,
-      upgradeStrategy: options.upgradeStrategy || 'idle',
-      layout,
-      layouts,
-      renderer,
-      i18n: ctx.plugins.i18nOptions ?? undefined,
-    },
-    ctx,
-  );
-  // This is the exact server admission set the emitted entry registers: its
-  // SSR-admitted islands plus its retained static components. Function-page
-  // composition, the runtime nested-host expander, and the compiler must all
-  // see the same set or a generated child can compile but remain an empty host
-  // at render time.
-  const ssrRenderableTags = serverComponentAdmissionTags(
-    ssgDescriptor.staticComponents,
-    ssgDescriptor.ssrAdmissionPlan.renderableTags,
-  );
-
-  // The native banner imports StyleSheet from @openelement/element.
-  const ssgEntryCode = generateSsrPolyfillBanner() + '\n' + renderEntry(ssgDescriptor);
-  // Bare specifiers resolve through the alias table this build ships —
-  // normalizeViteAliases over ctx.phase1.userResolveAlias, the outer resolved
-  // config's actual alias — and through the package manager's node_modules
-  // layout. There is no separate import map to consult.
+    islandsDir,
+    ssgIslandFiles,
+    ssgIslandTagNames,
+    ssgIslandMeta,
+    componentStyleSheetUrls,
+    styledShadowTags,
+    utilityRequiredTags,
+    ssrRenderableTags,
+    ssgEntryCode,
+    metadataResolveAlias,
+  } = await prepareSsgInputs(options, ctx);
 
   try {
     const { build: viteBuild } = await import('vite');

@@ -169,26 +169,26 @@ What we measure, and the commands that reproduce each row.
 
 ### Output size
 
-Measured on 2026-11-28 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
+Measured on 2026-12-02 from the docs site's own build (`vp run site:build`). Total static output is the sum of every regular file under `www/dist`, including hidden build metadata. The figures and search index are inside the measured tree, so writing down a new total may move the next build by a few bytes. `check:doc-figures` allows ±1% for the total and checks the page, URL and manifest counts exactly.
 
 | Metric                 | Value                                               |
 | ---------------------- | --------------------------------------------------- |
 | Pre-rendered documents | 66 HTML files                                       |
 | URLs in `sitemap.xml`  | 64                                                  |
-| Total static output    | 12.2 MiB (12,822,268 B)                              |
+| Total static output    | 12.3 MiB (12,940,153 B)                              |
 | Island manifests       | 66 — one per page                                   |
-| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.4 MiB |
+| Search index           | 32 pages per locale (en, zh), 64 fragments, 1.5 MiB |
 
 ```bash
 # Regenerate everything below first.
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 12,822,268 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 12,940,153 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # page_count 32 per locale
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,496,997 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,569,687 B
 ```
 
 ### Island bundles
@@ -197,20 +197,20 @@ The docs site builds with openElement. The table shows the raw and gzip sizes of
 
 | Chunk                         | Raw bytes | gzip -9 |
 | ----------------------------- | --------- | ------- |
-| Element-bearing JavaScript (7 files) | 65,485 | 23,410 |
-| `island-open-button` | 14,203 | 3,312 |
-| `island-open-code-block` | 7,761 | 2,508 |
-| `island-open-copy-button` | 11,655 | 2,836 |
-| `island-open-counter` | 8,338 | 2,236 |
+| Element-bearing JavaScript (7 files) | 67,207 | 23,979 |
+| `island-open-button` | 14,175 | 3,436 |
+| `island-open-code-block` | 7,761 | 2,509 |
+| `island-open-copy-button` | 11,839 | 2,969 |
+| `island-open-counter` | 8,516 | 2,372 |
 | `island-open-layer-strip` | 3,857 | 1,651 |
-| `island-open-page-rail` | 35,421 | 7,063 |
-| `island-open-registry-lookup` | 27,936 | 7,349 |
-| `island-open-search` | 84,369 | 16,760 |
-| `island-open-site-menu` | 6,127 | 2,298 |
-| `island-open-source-toggle` | 6,653 | 2,263 |
-| `island-open-theme-toggle` | 18,244 | 3,796 |
+| `island-open-page-rail` | 36,373 | 7,392 |
+| `island-open-registry-lookup` | 28,014 | 7,479 |
+| `island-open-search` | 84,670 | 17,175 |
+| `island-open-site-menu` | 6,127 | 2,299 |
+| `island-open-source-toggle` | 6,861 | 2,387 |
+| `island-open-theme-toggle` | 18,494 | 3,926 |
 | `open-search-combobox` | 108,610 | 35,527 |
-| `client.js` | 4,690 | 2,129 |
+| `client.js` | 4,690 | 2,126 |
 
 ```bash
 for file in www/dist/client/islands/*.js; do
@@ -224,9 +224,9 @@ Each route's payload includes all chunks named in its island manifest, the share
 
 | Route                    | Client payload (raw) | Distinct chunks |
 | ------------------------ | -------------------- | --------------- |
-| `/guide/mdx` | 222,561 B | 16 |
-| `/guide/getting-started` | 222,561 B | 16 |
-| `/` | 209,882 B | 18 |
+| `/guide/mdx` | 225,786 B | 16 |
+| `/guide/getting-started` | 225,786 B | 16 |
+| `/` | 212,725 B | 18 |
 
 Across 66 page manifests the site declares 11 island tags in 318 entries. Every page declares `open-search`, `open-site-menu` and `open-theme-toggle`. The site declares `open-page-rail` on 52 pages, `open-code-block` on 46 pages and `open-button` on 8 pages. In both languages, the homepage and contributing guide declare `open-copy-button`, and the error and API references declare `open-registry-lookup`. Both versions of the homepage declare `open-counter`, `open-layer-strip` and `open-source-toggle`.
 

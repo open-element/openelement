@@ -21,7 +21,10 @@
   },
   "include": [
     "app",
+    "e2e",
     "check-zero-island.ts",
-    "vite.config.ts"
+    "build-base-path.ts",
+    "vite.config.ts",
+    "vite.base-path.config.ts"
   ]
 }

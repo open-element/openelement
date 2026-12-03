@@ -6,7 +6,8 @@
   "description": "Independent precompiled component package fixture (PR3): builds a component tarball and qualifies a fresh consumer app against it.",
   "scripts": {
     "qualify": "node run-consumer.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "qualify:stock": "node run-stock-consumer.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.59.1",

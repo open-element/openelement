@@ -26,7 +26,7 @@ export type ComponentLayer = 'dsd-static' | 'dsd-interactive' | 'pure-island' | 
  * for the `HydrationStrategy` union. Consumed by island/registry validation and
  * re-exported from the element root for app and build adapters. */
 export const HYDRATION_STRATEGIES = ['load', 'idle', 'visible', 'only', 'none'] as const;
-/** Island hydration trigger: 'load' | 'idle' | 'visible' | 'only'. */
+/** How an island is scheduled for hydration, or whether it hydrates at all. */
 export type HydrationStrategy = (typeof HYDRATION_STRATEGIES)[number];
 /** Where an island's resolved hydration strategy came from. */
 export type StrategySource = 'default' | 'manifest' | 'component' | 'route';

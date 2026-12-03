@@ -134,6 +134,7 @@ async function prerenderStaticPages(
       hooks.onError(
         new Error(
           `Error processing response: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          { cause: error },
         ),
       );
       continue;

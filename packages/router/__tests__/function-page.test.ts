@@ -20,368 +20,32 @@
  * assertions see the wire bytes and the boundary codes a browser/deploy would.
  * Direct renderFunctionPage calls stay on the synchronous string contract.
  */
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import ts from 'typescript';
-import {
-  analyzeModuleSemantics,
-  compiledElementPlugin,
-  compileServerComponentModule,
-} from '@openelement/compiler';
-import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
-import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
-import { definePage } from '../src/index.ts';
-import { PageErrorCode } from '../src/internal/error-codes.ts';
-import {
-  renderFunctionPage,
-  renderFunctionPageAwaited,
-} from '../src/vite/internal/server-runtime/page-render.ts';
-import { createServerComponentSourceResolver } from '../src/vite/internal/server-component-host.ts';
-import { collectShadowClassCandidates } from '../src/vite/internal/collect-shadow-candidates.ts';
-import { createClassCandidateRegistry } from '@openelement/compiler';
+import { compileServerComponentModule } from '@openelement/compiler';
 import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderPageRoute } from '../src/vite/internal/ssg/entry-codegen.ts';
 import { renderSsgSection } from '../src/vite/internal/ssg/entry-render-ssg.ts';
-import { renderEntry } from '../src/vite/internal/ssg/entry-orchestrator.ts';
 import { renderNotFoundRoute } from '../src/vite/internal/ssg/entry-not-found-codegen.ts';
-import { generateClientEntry } from '../src/vite/internal/ssg/entry-client-codegen.ts';
-import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
-
-/** The coded rejection one call raised. */
-function codeOf(fn: () => unknown): string {
-  try {
-    fn();
-  } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    if (typeof code === 'string') return code;
-    throw error;
-  }
-  throw new Error('the call returned; a coded rejection was expected');
-}
-
-/** A minimal compiled element class: a real ES class carrying the program statics. */
-function makeCompiledPageClass(tag: string): CustomElementConstructor {
-  const Page = class {
-    render() {}
-  } as unknown as CustomElementConstructor;
-  Object.defineProperty(Page, '__partProgram', {
-    value: { version: 2, tag },
-    writable: true,
-    configurable: true,
-  });
-  return Page;
-}
-
-// ─── 1. definePage: the function-page branch (the runtime discriminant) ─────
-
-test('definePage admits an arrow component as a function page (kind function-page, render: first)', () => {
-  const render = (props: Record<string, unknown>) => `<p>${String(props.title ?? '')}</p>`;
-  const page = definePage(render as unknown as never);
-  const descriptor = (page as unknown as { openElementPage: Record<string, unknown> })
-    .openElementPage;
-  expect(descriptor.kind).toEqual('function-page');
-  expect(descriptor.render).toEqual(render);
-  expect(descriptor.renderIntent).toEqual({ mode: 'static' });
-});
-
-test('definePage admits a plain function declaration as a function page', () => {
-  function Page(props: Record<string, unknown>) {
-    return `<p>${String(props.title ?? '')}</p>`;
-  }
-  const page = definePage(Page as unknown as never);
-  const descriptor = (page as unknown as { openElementPage: Record<string, unknown> })
-    .openElementPage;
-  expect(descriptor.kind).toEqual('function-page');
-  expect(descriptor.render).toEqual(Page);
-  // The descriptor rides the function itself — the module default export.
-  expect(page).toEqual(Page);
-});
-
-test('a compiled page class (real ES class) stays on the class branch (kind page)', () => {
-  const Page = makeCompiledPageClass('about-page');
-  const page = definePage(Page);
-  const descriptor = (page as unknown as { openElementPage: Record<string, unknown> })
-    .openElementPage;
-  expect(descriptor.kind).toEqual('page');
-  expect(descriptor.render).toEqual(undefined);
-});
-
-test('a plain (uncompiled) ES class stays on the class branch — the existing contract', () => {
-  class HandwrittenPage {}
-  const page = definePage(HandwrittenPage as unknown as CustomElementConstructor);
-  const descriptor = (page as unknown as { openElementPage: Record<string, unknown> })
-    .openElementPage;
-  expect(descriptor.kind).toEqual('page');
-});
-
-test('a non-function first argument is still NOT_COMPILED_CLASS with the existing message', () => {
-  assertThrowsIncludes(
-    // @ts-expect-error — exercising the runtime contract
-    () => definePage({}),
-    Error,
-    'requires the compiled page element class',
-  );
-  assertThrowsIncludes(
-    // @ts-expect-error — exercising the runtime contract
-    () => definePage(42),
-    Error,
-    'never definePage(HomePage(), …)',
-  );
-});
-
-test('function pages validate the descriptor projectors like class pages', () => {
-  const render = (props: Record<string, unknown>) => String(props.title ?? '');
-  assertThrowsIncludes(
-    () => definePage(render as unknown as never, { props: 'nope' as never }),
-    Error,
-    'props must be a projector function',
-  );
-  assertThrowsIncludes(
-    () => definePage(render as unknown as never, { renderIntent: { mode: 'dynmaic' as never } }),
-    Error,
-    "renderIntent.mode must be 'static' or 'dynamic'",
-  );
-  // Unknown descriptor fields stay rejected on the function branch too.
-  assertThrowsIncludes(
-    () => definePage(render as unknown as never, { render: () => null } as never),
-    Error,
-    'top-level "render"',
-  );
-});
-
-test('all page shapes reject the retired renderIntent.stream channel at authoring time', () => {
-  const render = (props: Record<string, unknown>) => String(props.title ?? '');
-  assertThrowsIncludes(
-    () =>
-      definePage(render as unknown as never, {
-        renderIntent: { mode: 'dynamic', stream: { defer: ['first'] } },
-      }),
-    Error,
-    'renderIntent.stream is not supported on page routes',
-  );
-  const Page = makeCompiledPageClass('stream-page');
-  assertThrowsIncludes(
-    () => definePage(Page, { renderIntent: { mode: 'dynamic', stream: { defer: ['first'] } } }),
-    Error,
-    'renderIntent.stream is not supported on page routes',
-  );
-});
-
-// ─── 2. module-analysis: the pageComponentName fact ─────────────────────────
-
-const FACTS_FILE = '/proj/app/routes/about.tsx';
-
-test('pageComponentName records the definePage default-export first argument', () => {
-  const source = [
-    "import { definePage } from '@openelement/router';",
-    'export function AboutPage(props: { title: string }) { return <main>{props.title}</main>; }',
-    'export default definePage(AboutPage);',
-  ].join('\n');
-  const facts = analyzeModuleSemantics(source, FACTS_FILE, {
-    vocabulary: ROUTER_MODULE_VOCABULARY,
-  });
-  expect(facts.definePage).toEqual(true);
-  expect(facts.pageComponentName).toEqual('AboutPage');
-  expect(facts.serverFunctionComponents).toEqual(['AboutPage']);
-});
-
-test('pageComponentName is order-independent: the default export may precede the declaration', () => {
-  const source = [
-    "import { definePage } from '@openelement/router';",
-    'export default definePage(AboutPage);',
-    'export function AboutPage(props: { title: string }) { return <main>{props.title}</main>; }',
-  ].join('\n');
-  const facts = analyzeModuleSemantics(source, FACTS_FILE, {
-    vocabulary: ROUTER_MODULE_VOCABULARY,
-  });
-  expect(facts.pageComponentName).toEqual('AboutPage');
-  expect(facts.serverFunctionComponents).toEqual(['AboutPage']);
-});
-
-test('pageComponentName is spread-conditional: absent for class pages and plain modules', () => {
-  const classPage = [
-    "import { definePage } from '@openelement/router';",
-    'export default definePage(HomePage);',
-  ].join('\n');
-  expect(
-    analyzeModuleSemantics(classPage, FACTS_FILE, { vocabulary: ROUTER_MODULE_VOCABULARY })
-      .pageComponentName,
-  ).toEqual(undefined);
-  expect(analyzeModuleSemantics('export const x = 1;', FACTS_FILE).pageComponentName).toEqual(
-    undefined,
-  );
-});
-
-// ─── 3. route-scanner: the functionPage admission ───────────────────────────
-
-const FUNCTION_ROUTE_SOURCE = [
-  "import { definePage } from '@openelement/router';",
-  '',
-  'export const loader = async () => ({ title: "About" });',
-  '',
-  'export function AboutPage(props: { title: string }) {',
-  '  return <main class="about-page"><h1>{props.title}</h1></main>;',
-  '}',
-  '',
-  'export default definePage(AboutPage, { head: { title: "About" } });',
-].join('\n');
-
-async function scanOneRoute(fileName: string, source: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'oe-function-page-'));
-  await writeFile(join(dir, fileName), source, 'utf8');
-  const routes = await scanRoutes(dir);
-  expect(routes).toHaveLength(1);
-  return routes[0];
-}
-
-test('the scanner admits export default definePage(ExportedComponent) as a function page', async () => {
-  const route = await scanOneRoute('about.tsx', FUNCTION_ROUTE_SOURCE);
-  expect(route.functionPage).toEqual('AboutPage');
-  expect(route.definePage).toEqual(true);
-});
-
-test('an inline-arrow definePage argument is never admitted (no runtime JSX escape)', async () => {
-  const route = await scanOneRoute(
-    'about.tsx',
-    [
-      "import { definePage } from '@openelement/router';",
-      'export default definePage((props) => <main>{props.title}</main>);',
-    ].join('\n'),
-  );
-  expect(route.functionPage).toEqual(undefined);
-});
-
-test('an unexported component argument is never admitted', async () => {
-  const route = await scanOneRoute(
-    'about.tsx',
-    [
-      "import { definePage } from '@openelement/router';",
-      'function Local(props: { title: string }) { return <main>{props.title}</main>; }',
-      'export default definePage(Local);',
-    ].join('\n'),
-  );
-  expect(route.functionPage).toEqual(undefined);
-});
-
-test('a definePage route over an imported class keeps its class-page shape', async () => {
-  const route = await scanOneRoute(
-    'about.tsx',
-    [
-      "import { definePage } from '@openelement/router';",
-      "import { AboutPage } from '../components/about-page.tsx';",
-      'export default definePage(AboutPage, { head: { title: "About" } });',
-    ].join('\n'),
-  );
-  expect(route.functionPage).toEqual(undefined);
-  expect(route.definePage).toEqual(true);
-});
-
-// ─── 4. descriptor + generated entry wiring ─────────────────────────────────
-
-const functionRoute: RouteEntry = {
-  path: '/about',
-  filePath: 'about.tsx',
-  type: 'page',
-  varName: 'pageAbout',
-  definePage: true,
-  functionPage: 'AboutPage',
-};
-
-test('buildEntryDescriptor carries functionPage into the page route declaration', () => {
-  const desc = buildEntryDescriptor([functionRoute], { ssg: true });
-  expect(desc.pageRoutes[0].functionPage).toEqual('AboutPage');
-});
-
-test('the generated entry registers nothing for a function page (zero element classes)', () => {
-  const entry = renderEntry(buildEntryDescriptor([functionRoute], { ssg: true }));
-  expect(entry).not.toContain('__registerSsrComponent(__resolvePageTag($pageAbout)');
-  // The handler renders through the descriptor render via the one runtime seam.
-  expect(entry).toContain('renderFunctionPageAwaited as __renderFunctionPageAwaited');
-  expect(entry).toContain('await __renderFunctionPageAwaited(__page,');
-  expect(entry).not.toContain('renderFunctionPage as __renderFunctionPage');
-});
-
-test('the function-page GET handler emits no __ssr call for its route', () => {
-  const desc = buildEntryDescriptor([functionRoute], {});
-  const lines: string[] = [];
-  renderPageRoute(
-    lines,
-    desc.pageRoutes[0],
-    desc.renderers,
-    { title: 't', lang: 'en', headExtras: '', allowHeadExtrasScripts: false },
-    false,
-  );
-  const handler = lines.join('\n');
-  expect(handler).toContain('await __renderFunctionPageAwaited(__page,');
-  expect(handler).not.toContain('__ssr(');
-});
-
-test('an island-free function page ships no client entry (hasClientEntry false)', () => {
-  const entry = renderEntry(buildEntryDescriptor([functionRoute], { ssg: true }));
-  // The dev client-script descriptor is compile-time-disabled for this entry.
-  expect(entry).toContain('devClientScriptSrc: import.meta.env.DEV && false ?');
-});
-
-test('a function page composing an island keeps island delivery wiring (true)', () => {
-  const desc = buildEntryDescriptor([functionRoute], {
-    ssg: true,
-    islandTagNames: ['open-counter'],
-    islandFiles: ['open-counter.ts'],
-  });
-  const entry = renderEntry(desc);
-  expect(entry).toContain('devClientScriptSrc: import.meta.env.DEV && true ?');
-  expect(entry).toContain('"open-counter": "/app/islands/open-counter.ts"');
-});
-
-// ─── 5. The real pipeline harness: compiled fixture → executed entry ────────
-
-const ROUTE_FILE = '/proj/app/routes/about.tsx';
+import {
+  FUNCTION_ROUTE_SOURCE,
+  PENDING_PAGE,
+  ROUTE_FILE,
+  XSS_ROUTE,
+  blockUntilSuspended,
+  functionRoute,
+  productionTransform,
+} from './function-page-testlib.ts';
 
 let scratch: string;
+
 let serial = 0;
 
-beforeAll(async () => {
-  // The generated harness imports the same BARE specifiers a compiled route
-  // module does ('@openelement/router', '@openelement/router/server-runtime',
-  // '@openelement/element/server'), which resolve by walking node_modules
-  // from the importing file. No ancestor link can be relied on: the repo
-  // root links only its own devDependencies (compiler/element/ui — see the
-  // lockfile's root importer) and packages/router carries no self-link, so a
-  // scratch dir under either one cannot resolve '@openelement/router' in a
-  // clean install. This machine happened to carry a hand-made absolute
-  // `node_modules/@openelement/router` link, which is why a repo-root
-  // invocation passed locally while the canonical one
-  // (`vp run @openelement/router#test` → vitest from packages/router) failed
-  // on CI with `Cannot find package '@openelement/router'` for all eight
-  // harness-driven tests.
-  //
-  // The scratch dir therefore carries its OWN node_modules with links to the
-  // workspace packages, so resolution is identical under any cwd and any
-  // install layout. The anchor is this file's location, never
-  // `process.cwd()`.
-  const repoRoot = join(import.meta.dirname, '..', '..', '..');
-  scratch = join(repoRoot, 'node_modules', '.oe-function-page');
-  await rm(scratch, { recursive: true, force: true });
-  const scope = join(scratch, 'node_modules', '@openelement');
-  await mkdir(scope, { recursive: true });
-  for (const name of ['router', 'element'] as const) {
-    await symlink(join(repoRoot, 'packages', name), join(scope, name), 'dir');
-  }
-});
-
-afterAll(async () => {
-  if (scratch) await rm(scratch, { recursive: true, force: true });
-});
-
-/**
- * The real-runtime miniatures the generated entries reference: the true
- * `renderFunctionPage` seam and the true props projector are imported; only
- * pure wrapping/document helpers are miniatured (the html-page.test pattern).
- */
 const HARNESS_RUNTIME = `
 import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta } from '@openelement/router/server-runtime';
 const __propsRuntime = createPagePropsRuntime({ dangerousKeys: new Set(['__proto__', 'constructor', 'prototype', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__', 'hasOwnProperty']) });
@@ -411,7 +75,6 @@ function __resolvePageDocument(head, context) {
 }
 `;
 
-/** Load the request-time GET handler over the compiled fixture (real runtime seams). */
 async function loadRequestTimeHandler(
   routes: RouteEntry[],
   routeModuleFile: string,
@@ -464,7 +127,6 @@ export async function run(path) {
   return mod.run;
 }
 
-/** Load the SSG renderRoute section over the compiled fixture (real runtime seams). */
 async function loadSsgRenderRoute(routes: RouteEntry[], routeModuleFile: string) {
   const desc = buildEntryDescriptor(routes, { ssg: true, layout: false });
   const harness = `
@@ -484,7 +146,6 @@ ${renderSsgSection(desc)}
   return mod.renderRoute;
 }
 
-/** Write the compiled fixture module and return its scratch file name. */
 async function writeCompiledRoute(source: string): Promise<string> {
   const compiled = compileServerComponentModule(source, ROUTE_FILE);
   if (compiled === null) throw new Error('the fixture route compiled to nothing');
@@ -497,17 +158,53 @@ async function writeCompiledRoute(source: string): Promise<string> {
   return name;
 }
 
-const XSS_ROUTE = [
-  "import { definePage } from '@openelement/router';",
-  '',
-  "export const loader = async () => ({ bio: '<script>alert(1)</script>' });",
-  '',
-  'export function BioPage(props: { bio: string }) {',
-  '  return <article class="bio"><p>{props.bio}</p></article>;',
-  '}',
-  '',
-  'export default definePage(BioPage, { head: { title: "Bio" } });',
-].join('\n');
+async function writeTransformedRoute(
+  source: string,
+  id = ROUTE_FILE,
+  resolve?: (specifier: string, importer: string) => string | null,
+): Promise<{ file: string; code: string }> {
+  const code = await productionTransform(source, id, resolve);
+  const js = ts.transpileModule(code, {
+    fileName: id,
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  }).outputText;
+  const file = `route-${serial++}.mjs`;
+  await writeFile(join(scratch, file), js);
+  return { file, code };
+}
+
+beforeAll(async () => {
+  // The generated harness imports the same BARE specifiers a compiled route
+  // module does ('@openelement/router', '@openelement/router/server-runtime',
+  // '@openelement/element/server'), which resolve by walking node_modules
+  // from the importing file. No ancestor link can be relied on: the repo
+  // root links only its own devDependencies (compiler/element/ui — see the
+  // lockfile's root importer) and packages/router carries no self-link, so a
+  // scratch dir under either one cannot resolve '@openelement/router' in a
+  // clean install. This machine happened to carry a hand-made absolute
+  // `node_modules/@openelement/router` link, which is why a repo-root
+  // invocation passed locally while the canonical one
+  // (`vp run @openelement/router#test` → vitest from packages/router) failed
+  // on CI with `Cannot find package '@openelement/router'` for all eight
+  // harness-driven tests.
+  //
+  // The scratch dir therefore carries its OWN node_modules with links to the
+  // workspace packages, so resolution is identical under any cwd and any
+  // install layout. The anchor is this file's location, never
+  // `process.cwd()`.
+  const repoRoot = join(import.meta.dirname, '..', '..', '..');
+  scratch = join(repoRoot, 'node_modules', '.oe-function-page');
+  await rm(scratch, { recursive: true, force: true });
+  const scope = join(scratch, 'node_modules', '@openelement');
+  await mkdir(scope, { recursive: true });
+  for (const name of ['router', 'element'] as const) {
+    await symlink(join(repoRoot, 'packages', name), join(scope, name), 'dir');
+  }
+});
+
+afterAll(async () => {
+  if (scratch) await rm(scratch, { recursive: true, force: true });
+});
 
 test('request time: a hostile loader payload is escaped by the compiled constructor (real bytes)', async () => {
   const routeModule = await writeCompiledRoute(XSS_ROUTE);
@@ -626,341 +323,6 @@ test('SSG renderRoute: the function-page error projector re-renders with status 
   expect(result.errors).toHaveLength(1);
   expect(result.errors[0].message).toEqual('loader exploded');
 });
-
-test('a function-page-only project admits no islands and no static components', () => {
-  const desc = buildEntryDescriptor([functionRoute], { ssg: true });
-  expect(desc.islands).toEqual([]);
-  expect(desc.staticComponents).toEqual([]);
-  // No islands and no enhanced forms → no client entry exists to ship.
-  expect(desc.islands.length > 0 || desc.hasEnhancedForms === true).toEqual(false);
-});
-
-// ─── 6. The render seam: coded fail-closed behavior ─────────────────────────
-
-test('createServerComponentSourceResolver probes relative spellings and fails open-to-null', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'oe-function-page-resolve-'));
-  try {
-    await writeFile(join(dir, 'shell.tsx'), `export function Shell() { return <div></div>; }`);
-    await writeFile(join(dir, 'header.ts'), `export function Header() { return <p></p>; }`);
-    await mkdir(join(dir, 'parts'), { recursive: true });
-    await writeFile(join(dir, 'parts', 'index.tsx'), `export const x = 1;`);
-    const resolve = createServerComponentSourceResolver({ root: dir });
-    const importer = join(dir, 'about.tsx');
-    expect(resolve('./shell.tsx', importer)?.source).toContain('export function Shell()');
-    expect(resolve('./header', importer)?.source).toContain('export function Header()');
-    expect(resolve('./parts', importer)?.source).toContain('export const x = 1;');
-    // Unreadable targets answer null — the compile turns that into its own
-    // coded unresolvable-import rejection.
-    expect(await resolve('./missing.tsx', importer)).toEqual(null);
-    expect(await resolve('not-a-real-package-xyz', importer)).toEqual(null);
-  } finally {
-    await rm(dir, { recursive: true }).catch(() => {});
-  }
-});
-
-test('a non-source import (JSON data module) resolves to null — its bytes never reach the parser', async () => {
-  // A route module importing a `.json` data module is ordinary authored
-  // source shape (www's 404 imports its redirect table). The resolver feeds
-  // the compiler, which parses every answer as TSX; handing it the JSON bytes
-  // crashed the parse with an unrelated TypeScript emit failure instead of
-  // composing nothing. A non-source spelling answers null, so the import is
-  // simply not a composition candidate.
-  const dir = await mkdtemp(join(tmpdir(), 'oe-function-page-resolve-json-'));
-  try {
-    await writeFile(join(dir, 'table.json'), `{"redirects":[]}`);
-    await writeFile(join(dir, 'page.css'), `.a{}`);
-    const resolve = createServerComponentSourceResolver({ root: dir });
-    const importer = join(dir, 'about.tsx');
-    expect(await resolve('./table.json', importer)).toEqual(null);
-    expect(await resolve('./page.css', importer)).toEqual(null);
-  } finally {
-    await rm(dir, { recursive: true }).catch(() => {});
-  }
-});
-
-test('an explicit non-source import is never satisfied by a source sibling', async () => {
-  // `./table.json` names the JSON data module — never the `table.json.ts`
-  // that happens to sit beside it. Suffix probing may only append to a
-  // spelling that can carry source: an explicit non-source extension is a
-  // different module identity, and inventing a source file for it would hand
-  // the parser a module the page never imported. The answer must not depend
-  // on which unrelated files exist in the directory.
-  const dir = await mkdtemp(join(tmpdir(), 'oe-function-page-resolve-nonsource-'));
-  try {
-    await writeFile(join(dir, 'table.json'), `{"redirects":[]}`);
-    await writeFile(
-      join(dir, 'table.json.ts'),
-      `export function Ghost(props: { label: string }) { return <b>{props.label}</b>; }`,
-    );
-    await writeFile(join(dir, 'page.css'), `.a{}`);
-    await writeFile(join(dir, 'page.css.ts'), `export const sheet = 1;`);
-    await mkdir(join(dir, 'parts.v2'), { recursive: true });
-    await writeFile(join(dir, 'parts.v2', 'index.ts'), `export const v2 = 1;`);
-    const resolve = createServerComponentSourceResolver({ root: dir });
-    const importer = join(dir, 'about.tsx');
-    expect(await resolve('./table.json', importer)).toEqual(null);
-    expect(await resolve('./page.css', importer)).toEqual(null);
-    // The sibling source files are real and reachable through their OWN
-    // spellings — the rejection is the identity rule, not a blanket ban.
-    expect(resolve('./table.json.ts', importer)?.source).toContain('export function Ghost');
-    // A dotted DIRECTORY keeps its bundler resolution: index probing names
-    // another module identity, not a source suffix appended to this spelling.
-    expect(resolve('./parts.v2', importer)?.source).toContain('export const v2');
-  } finally {
-    await rm(dir, { recursive: true }).catch(() => {});
-  }
-});
-
-test('extension resolution still resolves every real source candidate', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'oe-function-page-resolve-positive-'));
-  try {
-    await writeFile(join(dir, 'plain.ts'), `export const kind = 'ts';`);
-    await writeFile(join(dir, 'view.tsx'), `export const kind = 'tsx';`);
-    await writeFile(join(dir, 'mod.mts'), `export const kind = 'mts';`);
-    await writeFile(join(dir, 'legacy.js'), `export const kind = 'js';`);
-    await mkdir(join(dir, 'parts'), { recursive: true });
-    await writeFile(join(dir, 'parts', 'index.tsx'), `export const kind = 'index-tsx';`);
-    const resolve = createServerComponentSourceResolver({ root: dir });
-    const importer = join(dir, 'about.tsx');
-    // Explicit source spellings read that file.
-    expect(resolve('./plain.ts', importer)?.source).toContain("'ts'");
-    expect(resolve('./view', importer)).toEqual({
-      fileName: join(dir, 'view.tsx'),
-      source: `export const kind = 'tsx';`,
-    });
-    expect(resolve('./mod.mts', importer)?.source).toContain("'mts'");
-    // Extensionless spellings keep probing the whole candidate list.
-    expect(resolve('./mod', importer)?.source).toContain("'mts'");
-    expect(resolve('./legacy', importer)?.source).toContain("'js'");
-    // A `.js` spelling whose file is authored `.ts` (the TS ESM import
-    // rewrite) still resolves through the stripped stem.
-    expect(resolve('./plain.js', importer)?.source).toContain("'ts'");
-    // Directory spellings resolve their index.
-    expect(resolve('./parts', importer)?.source).toContain("'index-tsx'");
-  } finally {
-    await rm(dir, { recursive: true }).catch(() => {});
-  }
-});
-
-test('a page importing ./table.json composes nothing from a neighbouring table.json.ts', async () => {
-  // Consumer form: the compile-time composition channel must never adopt a
-  // module the page did not import. The real source sibling composes by call;
-  // the JSON import is answered with nothing, so its JSX child fails closed
-  // with the compiler's own coded rejection instead of the unrelated
-  // "Debug Failure. Output generation failed" the sibling's bytes produced.
-  const dir = await mkdtemp(join(tmpdir(), 'oe-function-page-compose-json-'));
-  try {
-    await writeFile(join(dir, 'table.json'), `{"redirects":[]}`);
-    await writeFile(
-      join(dir, 'table.json.ts'),
-      `export function Ghost(props: { label: string }) { return <b>{props.label}</b>; }`,
-    );
-    await writeFile(
-      join(dir, 'shell.tsx'),
-      `export function Shell(props: { label: string }) { return <div>{props.label}</div>; }`,
-    );
-    const importer = join(dir, 'about.tsx');
-    const resolve = createServerComponentSourceResolver({ root: dir });
-    const compile = (source: string): ReturnType<typeof compileServerComponentModule> =>
-      compileServerComponentModule(source, importer, {
-        resolveModule: (specifier) => resolve(specifier, importer) ?? undefined,
-      });
-    const composed = compile(
-      [
-        "import { Shell } from './shell.tsx';",
-        'export function AboutPage(props: { label: string }) {',
-        '  return <main><Shell label={props.label}></Shell></main>;',
-        '}',
-      ].join('\n'),
-    );
-    expect(composed).not.toEqual(null);
-    expect(composed!.code).toContain('Shell(');
-    expect(() =>
-      compile(
-        [
-          "import { Ghost } from './table.json';",
-          'export function OtherPage(props: { label: string }) {',
-          '  return <main><Ghost label={props.label}></Ghost></main>;',
-          '}',
-        ].join('\n'),
-      ),
-    ).toThrowError(/OEC9032/);
-  } finally {
-    await rm(dir, { recursive: true }).catch(() => {});
-  }
-});
-
-test('renderFunctionPage refuses a page whose render is not a function', () => {
-  expect(() => renderFunctionPage({ kind: 'function-page' }, {})).toThrowError(
-    /function page render is not a function/,
-  );
-  expect(codeOf(() => renderFunctionPage({ kind: 'function-page' }, {}))).toEqual(
-    PageErrorCode.FUNCTION_RENDER,
-  );
-  expect(codeOf(() => renderFunctionPage(null, {}))).toEqual(PageErrorCode.FUNCTION_RENDER);
-});
-
-test('renderFunctionPage refuses props carrying children — the composition channel is compiler-owned', () => {
-  const page = { kind: 'function-page', render: () => '<p>x</p>' };
-  expect(codeOf(() => renderFunctionPage(page, { children: '<script>alert(1)</script>' }))).toEqual(
-    PageErrorCode.FUNCTION_PROPS,
-  );
-  // A benign call renders through the descriptor render untouched.
-  const benign = { kind: 'function-page', render: (_props?: unknown) => '<p>ok</p>' };
-  const syncHtml: string = renderFunctionPage(benign, { title: 'x' });
-  expect(syncHtml).toEqual('<p>ok</p>');
-  expect(typeof syncHtml).toEqual('string');
-});
-
-// ─── 7. Resource collection: light-root class candidates ────────────────────
-
-test('the shadow-candidate collection registers a function page module light-root candidates', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'oe-function-page-candidates-'));
-  try {
-    const file = 'about.tsx';
-    await writeFile(join(dir, file), FUNCTION_ROUTE_SOURCE, 'utf8');
-    const candidates = createClassCandidateRegistry();
-    const contributed = await collectShadowClassCandidates({
-      root: dir,
-      modules: [{ path: file }],
-      candidates,
-    });
-    expect(contributed).toBeGreaterThan(0);
-    expect(candidates.forModule(join(dir, file))).toContain('about-page');
-    // Light-root registration: the document-sheet view carries the tokens.
-    expect(candidates.allLight()).toContain('about-page');
-  } finally {
-    await rm(dir, { recursive: true }).catch(() => {});
-  }
-});
-
-// ─── 8. M14 full-await: production transform → published awaited seam ───────
-
-test('renderFunctionPageAwaited is Promise<string>; a sync render still fulfills with that string', async () => {
-  const awaitedHtml: Promise<string> = renderFunctionPageAwaited(
-    { render: () => '<p>later</p>' },
-    {},
-  );
-  expect(await awaitedHtml).toEqual('<p>later</p>');
-});
-
-test('the sync seam still String()s a thenable and does not observe it', async () => {
-  let observed = 0;
-  const promise = Promise.resolve('<p>hidden</p>');
-  const originalThen = promise.then.bind(promise);
-  promise.then = ((...args: Parameters<Promise<string>['then']>) => {
-    observed += 1;
-    return originalThen(...args);
-  }) as Promise<string>['then'];
-  const coerced: string = renderFunctionPage({ render: () => promise }, {});
-  expect(coerced).toEqual('[object Promise]');
-  expect(observed).toEqual(0);
-  await promise;
-});
-
-test('renderFunctionPageAwaited rejects with the original reason', async () => {
-  const reason = new Error('boom-origin');
-  const awaited = renderFunctionPageAwaited({ render: () => Promise.reject(reason) }, {});
-  await expect(awaited).rejects.toBe(reason);
-});
-
-test('the awaited seam uses the same synchronous boundary codes', () => {
-  expect(codeOf(() => renderFunctionPageAwaited({ kind: 'function-page' }, {}))).toEqual(
-    PageErrorCode.FUNCTION_RENDER,
-  );
-  const page = { render: () => '<p>x</p>' };
-  expect(codeOf(() => renderFunctionPageAwaited(page, { children: '<script>' }))).toEqual(
-    PageErrorCode.FUNCTION_PROPS,
-  );
-});
-
-function productionTransform(
-  source: string,
-  id: string,
-  resolve?: (specifier: string, importer: string) => string | null,
-): Promise<string> {
-  const plugin = compiledElementPlugin(
-    resolve === undefined ? {} : { resolveServerComponentModule: resolve },
-  );
-  const transform = plugin.transform;
-  if (typeof transform !== 'function') {
-    throw new Error('compiledElementPlugin transform is not a function');
-  }
-  return Promise.resolve(
-    transform.call(
-      {
-        error(message: unknown): never {
-          throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
-        },
-      } as never,
-      source,
-      id,
-    ),
-  ).then((result) => {
-    if (
-      result === null ||
-      result === undefined ||
-      typeof result === 'string' ||
-      !('code' in result)
-    ) {
-      throw new Error(`production transform did not emit a module for ${id}`);
-    }
-    return result.code;
-  });
-}
-
-async function writeTransformedRoute(
-  source: string,
-  id = ROUTE_FILE,
-  resolve?: (specifier: string, importer: string) => string | null,
-): Promise<{ file: string; code: string }> {
-  const code = await productionTransform(source, id, resolve);
-  const js = ts.transpileModule(code, {
-    fileName: id,
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-  }).outputText;
-  const file = `route-${serial++}.mjs`;
-  await writeFile(join(scratch, file), js);
-  return { file, code };
-}
-
-/**
- * Let the real handler reach its first unresolved await, and fail if HTML
- * already exists. The tracked promise is returned inside a record: an async
- * function that returned the promise itself would adopt it and never come
- * back while the handler is still pending.
- */
-async function blockUntilSuspended<T>(work: Promise<T>): Promise<{ tracked: Promise<T> }> {
-  let settled = false;
-  const tracked = work.then(
-    (value) => {
-      settled = true;
-      return value;
-    },
-    (error: unknown) => {
-      settled = true;
-      throw error;
-    },
-  );
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(settled).toEqual(false);
-  return { tracked };
-}
-
-const PENDING_PAGE = [
-  "import { definePage } from '@openelement/router';",
-  'export const gate: { resolve?: (value: string) => void } = {};',
-  'export function pending() {',
-  '  return new Promise<string>((resolve) => {',
-  '    gate.resolve = resolve;',
-  '  });',
-  '}',
-  'export const loader = async () => ({});',
-  'export async function AboutPage() {',
-  '  return <p>{await pending()}</p>;',
-  '}',
-  'export default definePage(AboutPage, { head: { title: "About" } });',
-].join('\n');
 
 test('production transform → request handler: no HTML until the awaited value settles', async () => {
   const { file, code } = await writeTransformedRoute(PENDING_PAGE);
@@ -1173,12 +535,4 @@ test('the sync production transform still emits the original HTML through the aw
   expect(status).toEqual(200);
   expect(html).toContain('<h1>About</h1>');
   expect(html).toContain('class="about-page"');
-});
-
-test('a function page does not put server helpers or the page function on the client entry', () => {
-  const client = generateClientEntry([]);
-  expect(client).not.toContain('@openelement/element/server');
-  expect(client).not.toContain('renderFunctionPage');
-  expect(client).not.toContain('AboutPage');
-  expect(client).not.toContain('__h(');
 });

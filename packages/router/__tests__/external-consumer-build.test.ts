@@ -59,7 +59,7 @@ async function write(joinPath: string, content: string): Promise<void> {
 }
 
 async function buildFixture(): Promise<Fixture> {
-  const created = await mkdtemp(join(tmpdir(), 'oe-external-consumer-'));
+  const created = await mkdtemp(join(tmpdir(), 'oe external-consumer ~ '));
   // Node resolution answers realpaths, so every expected module id must be
   // built from the real root (macOS tmpdir() hands out a /var/... path whose
   // realpath is /private/var).
@@ -142,13 +142,14 @@ async function buildFixture(): Promise<Fixture> {
   await write(
     join(appDir, 'vite.config.ts'),
     [
+      "import { fileURLToPath } from 'node:url';",
       "import { openElement } from '@openelement/router/vite';",
       "import { defineConfig } from 'vite';",
       '',
       'export default defineConfig({',
       '  resolve: {',
       '    alias: {',
-      "      '@shared': new URL('./app/shared', import.meta.url).pathname,",
+      "      '@shared': fileURLToPath(new URL('./app/shared', import.meta.url)),",
       '    },',
       '    // A custom browser condition: only a client build carrying the',
       "    // resolved config's condition list can resolve '@acme/conditions/flavor'",
@@ -477,7 +478,7 @@ afterAll(async () => {
   }
 });
 
-test('external consumer: both islands attribute to exactly one emitted chunk each', async () => {
+test('external consumer in a path with spaces: local and package islands each emit one chunk', async () => {
   const distDir = join(fixture.appDir, 'dist');
   const clientIslands = await readdir(join(distDir, 'client', 'islands'));
   // The local island chunk (named by the islandsDir rule) and the package
@@ -534,7 +535,7 @@ test('external consumer: the client chunk bundles the browser condition and the 
   expect(code).not.toContain('server-extension-priority');
 });
 
-test('external consumer: dev SSR resolves the same nested JSX as the production build', async () => {
+test('external consumer in a path with spaces: dev serves both JSX SSR and the island entry', async () => {
   const { createServer } = await import('vite');
   const previousCwd = process.cwd();
   process.chdir(fixture.appDir);
@@ -556,11 +557,18 @@ test('external consumer: dev SSR resolves the same nested JSX as the production 
       await listening;
       const address = server.address();
       if (address === null || typeof address === 'string') throw new Error('No loopback address');
-      const response = await fetch(`http://127.0.0.1:${address.port}/proof-jsx`);
+      const origin = `http://127.0.0.1:${address.port}`;
+      const response = await fetch(`${origin}/proof-jsx`);
       const html = await response.text();
       expect(response.status, html).toBe(200);
       expect(html).toContain('<h1>JSX authoring</h1>');
       expect(html).toContain('<h2>Explicit TSX import</h2>');
+      const entry = await fetch(`${origin}/client/islands/client.js`, {
+        headers: { accept: 'text/javascript' },
+      });
+      const code = await entry.text();
+      expect(entry.status, code).toBe(200);
+      expect(code).toContain('/app/islands/oe-proof-counter.tsx');
     } finally {
       try {
         if (server.listening) {

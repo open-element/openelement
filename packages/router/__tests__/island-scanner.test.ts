@@ -76,7 +76,7 @@ export const openElement = defineIslandConfig({
 /**
  * `root` is a published `IslandConfig` field the runtime already validates;
  * the static scan used to reject it (the documented-contract/build
- * disagreement), and now accepts the same two values with the same
+ * disagreement), and now accepts the same values with the same
  * fail-closed literal rule as the other keys.
  */
 test('readIslandConfig: accepts the documented root key', () => {
@@ -107,13 +107,20 @@ test('readIslandConfig: throws on unsupported root literal', () => {
   assertThrowsIncludes(() => readIslandConfig(source), Error, 'unsupported value');
 });
 
-test('readIslandConfig: the accepted-shape message advertises root', () => {
+test('readIslandConfig: the diagnostic shows an accepted SSR-only closed root', () => {
   const error = assertThrowsIncludes(
     () => readIslandConfig(`export const openElement = defineIslandConfig({ root: 1 });\n`),
     Error,
-    'root?: "light" | "shadow"',
+    'openElement.root must be a static literal',
   );
-  expect(error.message).toContain('Accepted shape:');
+  const example = error.message.match(/export const openElement = defineIslandConfig\(\{[^}]+\}\)/);
+  expect(example).not.toBeNull();
+  expect(readIslandConfig(example![0])).toMatchObject({
+    root: 'closed',
+    hydrate: 'none',
+    ssr: true,
+  });
+  expect(error.message).toContain('https://openelement.org/guide/islands-and-ssr/');
 });
 
 /**
@@ -182,17 +189,6 @@ test('readIslandConfig: delegatesFocus true requires root "shadow"', () => {
       'openElement.delegatesFocus requires root: "shadow"',
     );
   }
-});
-
-test('readIslandConfig: the accepted-shape message advertises delegatesFocus', () => {
-  const error = assertThrowsIncludes(
-    () =>
-      readIslandConfig(`export const openElement = defineIslandConfig({ delegatesFocus: 1 });
-`),
-    Error,
-    'delegatesFocus?: boolean',
-  );
-  expect(error.message).toContain('Accepted shape:');
 });
 
 /**
@@ -363,13 +359,12 @@ export const openElement = defineIslandConfig({ properties: { count: { default: 
   assertThrowsIncludes(() => readIslandConfig(spread), Error, 'must not contain spreads');
 });
 
-test('readIslandConfig: the accepted-shape message advertises properties', () => {
-  const error = assertThrowsIncludes(
+test('readIslandConfig: requires an object literal for properties', () => {
+  assertThrowsIncludes(
     () => readIslandConfig(`export const openElement = defineIslandConfig({ properties: 1 });\n`),
     Error,
-    'properties?: Record<string, { reflect?: boolean, attribute?: string | false, default?: string | number | boolean }>',
+    'openElement.properties must be an object of static property entries',
   );
-  expect(error.message).toContain('Accepted shape:');
 });
 
 test('readIslandConfig: throws on duplicate property names independent of the attribute channel', () => {
@@ -426,11 +421,10 @@ export const openElement = defineIslandConfig({ tag: configuredTag });
   }
 });
 
-test('readIslandConfig: the accepted-shape message advertises tag', () => {
-  const error = assertThrowsIncludes(
+test('readIslandConfig: requires a string literal for tag', () => {
+  assertThrowsIncludes(
     () => readIslandConfig(`export const openElement = defineIslandConfig({ tag: 1 });\n`),
     Error,
-    'tag?: string',
+    'openElement.tag must be a static literal',
   );
-  expect(error.message).toContain('Accepted shape:');
 });

@@ -210,7 +210,7 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     const mount = functionText(module, 'ErrCard__mount');
     // A tracked slot's subscription is guarded; the refresh function itself is
     // unchanged, so the mount-time initial call still throws into the shell.
-    expect(mount).toContain('bindSignalWrites(__oe_scope, __oe_propDep, "props", guardUpdate(');
+    expect(mount).toMatch(/__oe_bindPropWrites\(__oe_host, __oe_scope, \[[^\]]+\], guardUpdate\(/);
     expect(mount).toContain('__oe_host.__oe_reportError');
     // The DOM event listener is guarded the same way.
     expect(mount).toContain('const __oe_eventListener2 = guardUpdate((event) => ');
@@ -219,22 +219,21 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     expect(module).toMatch(/import \{[^}]*\bguardUpdate\b[^}]*\} from "@openelement\/element/);
   });
 
-  test('B4 a module WITHOUT the intrinsic keeps the exact pre-16b-EB bytes (SHA-256 pins)', () => {
-    // Pins captured from the clean tree BEFORE the change; the rule they guard
-    // is "admitting a fourth name moves nobody else's output".
+  test('B4 a module without the intrinsic keeps its artifact byte pins', () => {
+    // The ADR-0183 field selector changes the props-bearing client body pins.
     expect(hashBeforeFormFactorySplit(compileIsland('pbase-hooked', THREE_INTRINSICS_SOURCE))).toBe(
-      '6a5f8c697e4172135ea7a0f230f0dc079489b380687d1e452b98a0bf39cc84cf',
+      'd1c2de3aed4998fa8b3cc8ab25c1600dc40f090f8b80b436224454356a5da7b0',
     );
     expect(hashBeforeFormFactorySplit(compileIsland('pbase-plain', PLAIN_SOURCE))).toBe(
-      'cf0343e9d45a8e8b3a99572c2860a217837e988e3430f832caa392059b094823',
+      '18136635b5f36d7107c92efe622f0349975ac4ae0e5d65c88bec5b83cc2ba739',
     );
     const hooked = compileIsland('pbase-hooked-shape', THREE_INTRINSICS_SOURCE);
     expect(hooked).not.toContain('guardUpdate');
     expect(hooked).not.toContain('__oe_onError');
     expect(hooked).not.toContain('__oe_reportError');
-    // The two-name subscription form is preserved verbatim.
+    // Without the intrinsic, the subscription receives the unwrapped refresh.
     expect(functionText(hooked, 'Hooked__mount')).toContain(
-      'bindSignalWrites(__oe_scope, __oe_propDep, "props", __oe_refresh',
+      '__oe_bindPropWrites(__oe_host, __oe_scope, ["seed"], __oe_refresh',
     );
   });
 
@@ -359,7 +358,10 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     expect(frontendCodes(wrap('onError(async () => {});'))).toEqual(['OEC9042']);
 
     // NON-TOP-LEVEL placement: inside a nested block/expression it is not a
-    // direct setup statement, so the component-body grammar keeps its refusal.
+    // direct setup statement. Since `16b-ER` a top-level `if` is read as an
+    // early-return guard, so this shape refuses at the guarded block with the
+    // guard form code instead of the generic statement code — still a
+    // source-located refusal at the authored statement.
     expect(
       frontendCodes(
         importLine +
@@ -368,7 +370,7 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
           '  return <p>{props.x}</p>;\n' +
           '}\n',
       ),
-    ).toEqual(['OEC9041']);
+    ).toEqual(['OEC9042']);
     // Statement-level but not a call at all: unchanged grammar refusal. (A
     // `const hook = onError;` declaration is NOT a refusal — it is an ordinary
     // setup local reading a value, exactly as it is for the other three names.)

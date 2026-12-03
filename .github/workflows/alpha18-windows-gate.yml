@@ -60,6 +60,8 @@ jobs:
           fi
           echo "Windows gate bound to ${actual}"
       - uses: ./.github/actions/setup-node-workspace
+      - name: Check Windows subprocess launch
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo node-command:check
       # Windows-safe browser install. The shared `install-browsers` composite
       # action spawns `./node_modules/.bin/playwright`, which is a POSIX shim;
       # on windows-latest the pnpm bin is a .cmd wrapper and the spawn fails
@@ -69,21 +71,34 @@ jobs:
         shell: bash
         timeout-minutes: 15
         run: node node_modules/playwright/cli.js install chromium firefox webkit
+      # The consumer harness caches npm downloads under the runner temp dir; on
+      # Windows that cache is the difference between a ~15-minute and a
+      # ~3-minute packed install. Persisting it across runs keeps the gate
+      # bounded without weakening the hermetic seal (the tarballs are still the
+      # only framework source).
+      - name: Cache the packed-consumer npm downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/openelement-packed-consumer-npm-cache-v1
+          key: ${{ runner.os }}-packed-consumer-npm-${{ hashFiles('pnpm-lock.yaml', 'packages/*/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-packed-consumer-npm-
       - name: Pack the candidate release tarballs
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
       - name: Packed starter consumer (published-shape build path)
         # The alpha.17 Windows failure was the generated starter's client
         # island build; this installs the packed tarballs into a fresh starter
         # and builds it on windows-latest.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged
       - name: Packed app consumer (native)
         # Full router/app packed proof: route mode, framework mode and the
         # browser client build from tarballs only.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
       - name: Component ABI consumer (tarball harness)
         # Alpha18 productization gate: the independent package consumer
         # harness, Chromium phases and the C3 mismatch matrix.
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
+        timeout-minutes: 15
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
       - name: Archive Windows gate diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -18,6 +18,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
+import { sha256Hex } from '../lib/deterministic-tar.ts';
 
 export const ASSETS_DIR = 'www/public/assets';
 export const MANIFEST_PATH = `${ASSETS_DIR}/manifest.json`;
@@ -78,17 +79,8 @@ export interface AssetFile {
   sha256: string;
 }
 
-const HEX = '0123456789abcdef';
-
-export function toHex(bytes: Uint8Array): string {
-  let out = '';
-  for (const byte of bytes) out += HEX[byte >> 4] + HEX[byte & 0x0f];
-  return out;
-}
-
 export async function sha256File(path: string | URL): Promise<string> {
-  const bytes = await readFile(path);
-  return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  return sha256Hex(new Uint8Array(await readFile(path)));
 }
 
 export function isMediaPath(path: string): boolean {

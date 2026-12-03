@@ -38,7 +38,8 @@ import {
   ServeErrorCode,
 } from '../../packages/router/src/internal/error-codes.ts';
 import { ErrorCode } from '../../packages/protocol/src/errors.ts';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { COMPILER_CODE_MAP_SOURCES, extractCodeMapCodes } from './error-reference-code-maps.ts';
 import process from 'node:process';
 
 export const ERROR_REFERENCE_ARTIFACT = 'www/app/data/_generated-error-reference.ts';
@@ -61,8 +62,31 @@ const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const COMPILER_SOURCES = [
   'packages/compiler/src/internal/compiler/semantic-core/analyze-module.ts',
   'packages/compiler/src/internal/compiler/semantic-core/compiler-diagnostics.ts',
-  'packages/compiler/src/internal/compiler/semantic-core/lower-program.ts',
+  // The Alpha18 big-pass split the lowering stage by concern; the diagnostic
+  // literals live in these modules, not in the 12-line re-export entry. Listing
+  // the entry would silently drop every OEC code the stage declares (the gate now
+  // fails closed on a listed source that yields no literals, below).
+  'packages/compiler/src/internal/compiler/semantic-core/lower-program-core.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/lower-program-element.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/lower-program-component.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/lower-program-expression.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/lower-program-list.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/lower-program-await.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/lower-program-support.ts',
   'packages/compiler/src/internal/compiler/semantic-core/module-analysis.ts',
+  // Authoring-grammar diagnostics (#1819/#1820 and the earlier cross-module
+  // slice) were raised from these modules but never documented on /errors; the
+  // widened source-coverage gate now requires every compiler OEC literal to be
+  // catalogued, so their raising sites are listed here.
+  'packages/compiler/src/internal/compiler/semantic-core/props-parameter.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/jsx-attributes.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/function-frontend.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/function-model.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/function-frontend-lifecycle.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/function-frontend-declarations.ts',
+  'packages/compiler/src/internal/compiler/semantic-ir/generated-element/compile.ts',
+  'packages/compiler/src/internal/compiler/semantic-ir/generated-element/recipe-module.ts',
+  'packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts',
 ];
 
 /** One error code as it appears on `/errors`. */
@@ -366,6 +390,25 @@ export async function buildErrorReference(): Promise<ErrorReferenceBuild> {
       existing.occurrences += entry.occurrences;
     }
   }
+  for (const relativePath of COMPILER_CODE_MAP_SOURCES) {
+    const absolute = join(repoRoot, relativePath);
+    let text: string;
+    try {
+      text = await readFile(absolute, 'utf8');
+    } catch (error) {
+      failures.push(`${relativePath}: unreadable (${error})`);
+      continue;
+    }
+    for (const entry of extractCodeMapCodes(text)) {
+      if (compilerEntries.has(entry.code)) continue;
+      compilerEntries.set(entry.code, {
+        message: entry.message,
+        path: relativePath,
+        line: entry.line,
+        occurrences: 1,
+      });
+    }
+  }
   for (const [code, entry] of compilerEntries) {
     push({
       code,
@@ -456,12 +499,28 @@ export function renderErrorReferenceModule(build: ErrorReferenceBuild): string {
 
 /** The compiler-source OEC literals, for the coverage assertions in the gate. */
 export async function compilerCodeLiterals(): Promise<Set<string>> {
+  // Scan the whole compiler implementation tree rather than the message-source
+  // list: a file split can move every OEC literal into new sibling modules while
+  // leaving the old path readable, and a catalog built only from the list would
+  // silently drop those codes. Any literal found outside the listed sources
+  // therefore fails the coverage assertion and names the module to document.
   const literals = new Set<string>();
-  for (const relativePath of COMPILER_SOURCES) {
-    const text = await readFile(join(repoRoot, relativePath), 'utf8');
-    const extraction = extractCompilerCodes(text, relativePath);
-    for (const code of extraction.literals) literals.add(code);
-  }
+  const roots = ['packages/compiler/src/internal/compiler'];
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(join(repoRoot, dir), { withFileTypes: true })) {
+      const relativePath = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+        await walk(relativePath);
+        continue;
+      }
+      if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) continue;
+      const text = await readFile(join(repoRoot, relativePath), 'utf8');
+      const extraction = extractCompilerCodes(text, relativePath);
+      for (const code of extraction.literals) literals.add(code);
+    }
+  };
+  for (const root of roots) await walk(root);
   return literals;
 }
 

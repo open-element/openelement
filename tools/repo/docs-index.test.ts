@@ -19,23 +19,22 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
+import { checkDocsIndex, writeDocsIndex } from './docs-index.ts';
 import {
   ARCH_DIR,
   ARCH_INDEX_PATH,
-  checkDocsIndex,
   GOVERNING_ENTRY_PATH,
   HISTORY_PATH,
   LEGACY_ADR_DIR,
   LEGACY_README_PATH,
   parseFrontMatter,
-  renderLegacyRegister,
-  writeDocsIndex,
   type DocsIndexDeps,
   type DocsIndexReport,
   type DocsIndexViolation,
   type HistoryEntry,
   type HistoryFile,
-} from './docs-index.ts';
+} from './docs-index-model.ts';
+import { renderLegacyRegister } from './docs-index-render.ts';
 
 const COMMIT = 'a'.repeat(40);
 const BASELINE_DATE = '2026-11-10';

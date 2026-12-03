@@ -1,30 +1,43 @@
-/** Compose the generated entry points for each component. */
+/**
+ * Compose the generated entry points for each component.
+ *
+ * `emitComponent` is the component chunk's orchestration: it builds the one
+ * `EmitState`, validates the authored identifiers and text boundaries, resolves
+ * the retained owner tree (hooks + context), plans and emits the retained setup
+ * factories, emits the mount body, and hands the tail to the assembly step.
+ * The concern-specific siblings (Alpha18 wave 5) own the mechanisms:
+ *
+ * - `component-setup.ts` / `component-leaf-setup.ts` — the root and leaf
+ *   retained setup factories and their disposer scheduler;
+ * - `component-assembly.ts` — the module-level mount prologue/recipe factory,
+ *   the claim and SSR phases, the chunk offsets and the `EmittedComponent`
+ *   result.
+ *
+ * The split is a verbatim move: every emitted line, source-map segment,
+ * placement and diagnostic is identical, and the byte-identity corpus gate
+ * covers the emitted-element families.
+ */
 
-import { type IrDiagnostic } from '../types.ts';
+import type { EmissionHelpers } from './runtime-imports.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
+  type EmitState,
   type ExpressionPlacement,
   type RetentionPlan,
-  type EmitState,
-  MOUNT_SCOPE,
-  MOUNT_HOST,
-  INTERNAL_PREFIX,
   IDENTIFIER_PATTERN,
-  diag,
-  recordFor,
-  declareReads,
   toIrSpan,
-  pushParts,
-  push,
-  fragmentLineCount,
+  MOUNT_HOST,
   MOUNT_PROPS,
+  MOUNT_SCOPE,
   TRANSACTION_VAR,
-  MOUNT_SUFFIX,
-  moduleUsesErrorBoundary,
-  ERROR_REPORT_PROPERTY,
-  CLAIM_SUFFIX,
+  INTERNAL_PREFIX,
+  diag,
+  externalComponentContextOf,
+  push,
+  declareReads,
+  recordFor,
 } from './emission.ts';
 import {
   componentProjectsChildren,
@@ -35,35 +48,12 @@ import {
   emissionNodes,
 } from './structure.ts';
 import {
-  type SetupLocal,
   componentUsesContextIntrinsic,
   type AdmittedLifecycleHook,
-  GENERATED_ROOT_INSTANCE_NAME,
-  GENERATED_ROOT_CONNECT_RECORD,
-  ROOT_SETUP_RECORD,
-  ROOT_SETUP_REQUIRE,
-  emitContextScopeDeclaration,
-  emitContextProviders,
-  emitSetupBinding,
-  GENERATED_ROOT_CONNECT_ENV_RECORD,
-  TEARDOWN_SIGNAL_VAR,
-  HOST_ELEMENT_PROPERTY,
-  STATES_PROPERTY,
-  PROPERTY_CHANGE_PROPERTY,
-  ERROR_HANDLER_PROPERTY,
-  GENERATED_CONTEXT_SCOPE_RECORD,
-  LEAF_SETUP_SUFFIX,
   emitSetupAlias,
   ROOT_SETUP_HOST_PROPERTY,
   LEAF_SETUP_HOST_PROPERTY,
   emitJoinTransaction,
-  emitLifecycleReplay,
-  emitLifecycleEnvReplay,
-  moduleUsesLifecycleEnv,
-  moduleUsesHostAccess,
-  moduleUsesPropertyChange,
-  moduleUsesContext,
-  CONTEXT_SCOPE_PROPERTY,
 } from './instance-emission.ts';
 import {
   emitRecipes,
@@ -72,83 +62,15 @@ import {
   emitNode,
   appendSinkToArray,
 } from './mount-emission.ts';
-import { emitClaimFunction } from './claim-emission.ts';
-import { emitSsrFunction } from './server-emission.ts';
-
-interface EmittedComponent {
-  readonly lines: string[];
-  readonly diagnostics: readonly IrDiagnostic[];
-  readonly requiredBindings: readonly string[];
-  readonly requiredProps: readonly string[];
-  readonly requiresPropsChanged: boolean;
-  readonly segments: readonly EmissionSegment[];
-  readonly placements: readonly ExpressionPlacement[];
-  /** The emitted root setup factory name, or null for a non-root/no-setup chunk. */
-  readonly rootInstanceFactory: string | null;
-  /** True when this component's generated claim calls the directory consumer. */
-  readonly usesStaticSiblingDirectoryConsumer?: boolean;
-  /** True when this component's generated claim calls `claimRecipe`. */
-  readonly usesClaimRecipe?: boolean;
-  /** True when the emitted recipe carries the captured claim body. */
-  readonly hasClaim?: boolean;
-  /** True when the emitted claim throws the leaf mismatch. */
-  readonly usesLeafClaimMismatch?: boolean;
-}
-
-interface SetupFactoryStep {
-  readonly order: number;
-  readonly emit: () => void;
-}
-
-function emitDisposeHook(state: EmitState, hook: AdmittedLifecycleHook): void {
-  if (hook.receivesEnv) {
-    pushParts(
-      state,
-      [
-        `${INTERNAL_PREFIX}owner.add(() => (`,
-        { record: hook.record },
-        `)({ host: ${MOUNT_HOST}.${HOST_ELEMENT_PROPERTY}, signal: ${TEARDOWN_SIGNAL_VAR}, states: ${MOUNT_HOST}.${STATES_PROPERTY} }));`,
-      ],
-      hook.span,
-    );
-    return;
-  }
-  pushParts(state, [`${INTERNAL_PREFIX}owner.add((`, { record: hook.record }, '));'], hook.span);
-}
-
-function prepareDisposeHooks(state: EmitState, hooks: readonly AdmittedLifecycleHook[]): void {
-  if (hooks.some((hook) => hook.receivesEnv)) {
-    push(state, `const ${TEARDOWN_SIGNAL_VAR} = ${INTERNAL_PREFIX}owner.signal;`);
-  }
-}
-
-function setupOrder(span: { readonly line: number; readonly column: number }): number {
-  return span.line * 100_000 + span.column;
-}
-
-/** Register a disposer before any later initializer that might throw. */
-function emitSetupSteps(
-  state: EmitState,
-  declarations: readonly SetupFactoryStep[],
-  hooks: readonly AdmittedLifecycleHook[],
-): readonly AdmittedLifecycleHook[] {
-  const last = declarations.at(-1);
-  if (last === undefined || hooks.every((hook) => setupOrder(hook.span) >= last.order)) {
-    for (const declaration of declarations) declaration.emit();
-    return hooks;
-  }
-  prepareDisposeHooks(state, hooks);
-  const steps = [
-    ...declarations,
-    ...hooks.map((hook) => ({
-      order: setupOrder(hook.span),
-      emit: () => emitDisposeHook(state, hook),
-    })),
-  ];
-  steps.sort((left, right) => left.order - right.order);
-  for (const step of steps) step.emit();
-  return [];
-}
+import { collectComponentLocals } from './resource-locals.ts';
+import { emitSetupBinding } from './setup-emission.ts';
+import { type EmittedComponent, assembleComponent } from './component-assembly.ts';
+import {
+  type ComponentSetupInputs,
+  emitRootSetupFactory,
+  planRootSetup,
+} from './component-setup.ts';
+import { emitLeafSetupFactory, planLeafSetup } from './component-leaf-setup.ts';
 
 export function emitComponent(
   file: string,
@@ -160,6 +82,17 @@ export function emitComponent(
   retention: RetentionPlan | null,
   claimStyleLinkPrefix: boolean,
   lightRoot: boolean,
+  crossModuleChildren: boolean,
+  helpers: EmissionHelpers,
+  /**
+   * A18-06 increment B: this module is a CROSS-MODULE recipe child, so every
+   * component's own `signal`/`computed` resources are created per projection
+   * inside its own mount/claim/SSR phase (no shell instance, no setup record).
+   * False for every island/leaf module: their binding resources are created by
+   * the retained root factory or supplied through `host.bindings`, exactly as
+   * before.
+   */
+  projectionOwnState = false,
 ): EmittedComponent {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
@@ -170,12 +103,20 @@ export function emitComponent(
     declaredRecipeIds.add(resource.recipeId);
     recipeNames.add(resource.name);
   }
+  // B2/A18-06: an imported tag is claimable on the same terms as a module-local
+  // reference, so the claimability walk must see the emission's resolved
+  // targets. The context is registered on this component before emission (see
+  // `generateLeafModule`), so one lookup answers it — no second table.
+  const externalTargets = externalComponentContextOf(component)?.byName;
   const claimable = componentClaimable(component, {
     componentByName,
     stack: new Set(),
+    ...(externalTargets === undefined ? {} : { externalComponents: externalTargets }),
   });
   const state: EmitState = {
     component,
+    helpers,
+    usesPropSelector: false,
     lines: [],
     physicalLine: 0,
     indent: 1,
@@ -204,22 +145,21 @@ export function emitComponent(
     ssrRecipeVars: new Map(),
     ssrChildrenRenderVar: null,
     directorySource: `${file}#${component.name}`,
-    usesStaticSiblingDirectoryConsumer: false,
     claimCursorShared: false,
     claimStyleLinkPrefix: false,
     claimAdoptedVar: null,
     claimActivationVar: null,
-    usesClaimRecipe: false,
     emitDirectoryMarkers: claimable,
     emitTextBoundaries: claimable,
     textOrdinals: textSlotOrdinals(component.roots),
     claimEntry: null,
-    usesLeafClaimMismatch: false,
     retention,
     retainBody: retention !== null && retention.rootName === component.name,
     leafBody: retention?.leafBodies.has(component.name) === true,
     retainsChildren: retention?.retainingBodies.has(component.name) === true,
     claimTimeRecipeDepth: 0,
+    crossModuleChildren,
+    projectionOwnState,
   };
   if (claimable && !assertTextBoundaryContext(state, component.roots)) {
     return {
@@ -245,71 +185,10 @@ export function emitComponent(
       column: 1,
     });
   }
-  // Resources: signal/computed names are host bindings; local snapshots are
-  // evaluated inside the mount (setup mode), preserving M03 semantics. For the
-  // root they move into the `__oe_rootInstance` factory (T3 / 16b-LC-1).
-  const localLines: SetupLocal[] = [];
-  for (const resource of component.resources) {
-    if (!IDENTIFIER_PATTERN.test(resource.name) || resource.name.startsWith(INTERNAL_PREFIX)) {
-      diag(
-        state,
-        'OEIR_LEAF_INVALID_BINDING',
-        `resource '${resource.name}' is not usable`,
-        resource.span,
-      );
-      continue;
-    }
-    if (resource.kind === 'ref') {
-      // `16b-REF`: a handle is a compiler-owned value, not a lowered snapshot;
-      // only its OPTIONAL notification record needs read classification. A
-      // DECLARED notification that cannot be resolved fails closed through
-      // `recordFor`'s own diagnostic — it never silently degrades to the
-      // handle-only form, which would drop the author's callback.
-      if (resource.expression === null) {
-        localLines.push({ name: resource.name, kind: 'ref', record: null, span: resource.span });
-        continue;
-      }
-      const record = recordFor(state, resource.expression, records);
-      if (record === null || !declareReads(state, record)) continue;
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'ref', record, span: resource.span });
-      continue;
-    }
-    if (resource.kind === 'host') {
-      // `16b-REF` / `useHost`: the owning element is a host-record field the
-      // retained factory reads — no lowered expression and no read
-      // classification, and deliberately NOT a host binding (a binding lookup
-      // would demand the name from the module's `bindings` channel, which is a
-      // different thing entirely).
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'host', record: null, span: resource.span });
-      continue;
-    }
-    if (resource.kind === 'context') {
-      // `16b-CTX`: the consumer signal is built by the retained factory, so a
-      // reconnect writes into the SAME object. Only the TOKEN expression needs
-      // read classification here.
-      if (resource.expression === null) continue;
-      const record = recordFor(state, resource.expression, records);
-      if (record === null || !declareReads(state, record)) continue;
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'context', record, span: resource.span });
-      continue;
-    }
-    if (resource.kind === 'local') {
-      // A reusable JSX value has no lowered initializer: its recipe is emitted
-      // by `emitRecipes` only when at least one insertion site references it.
-      if (resource.recipeId !== null || resource.expression === null) continue;
-      const record = recordFor(state, resource.expression, records);
-      if (record === null) continue;
-      if (!declareReads(state, record)) continue;
-      state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'local', record, span: resource.span });
-      continue;
-    }
-    state.hostBindings.add(resource.name);
-    state.requiredBindings.add(resource.name);
-  }
+  // A18-06 increment B: the resource classification is ONE shared pass, so the
+  // mount and claim bodies can never disagree about which resource is a local
+  // capture and which is a host-binding demand.
+  const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
   if (state.diagnostics.length > 0) {
     return {
       lines: [],
@@ -472,39 +351,25 @@ export function emitComponent(
   // non-root component (and a root with no setup snapshot) keeps today's bytes
   // exactly. `generateElementModule` passes the option only for site modules.
   //
-  // A root setup that reads a HOST BINDING cannot be evaluated by the instance
-  // factory: the shell's `instanceHostFor` carries props/propsChanged only (no
-  // bindings record) and T3 adds no binding channel. The lane's unchanged
-  // `UNBOUND_BINDING` gate refuses such a module; keeping `rootSetup` false
-  // here preserves the pre-change emitted text instead of writing a factory
-  // that references a name it never declares.
-  // ADR-0183 D-4: `rootBindingResources`/`rootBindingNames` were computed above
-  // (the hook gate consumes them too); the setup-local check below reuses them.
-  const setupReadsHostBinding = localLines.some((line) =>
-    (line.record?.reads ?? []).some(
-      (read) =>
-        !rootBindingNames.has(read.name) &&
-        !rootBindingNames.has(read.binding.name) &&
-        (state.hostBindings.has(read.name) ||
-          state.hostBindings.has(read.binding.name) ||
-          state.requiredBindings.has(read.name) ||
-          state.requiredBindings.has(read.binding.name)),
-    ),
-  );
-  // `16b-CTX`: a provider is element-lifetime setup work exactly like a hook, so
-  // it forces the retained factory on the component that owns it.
-  const providersOnRoot =
-    rootInstance === component.name && componentUsesContextIntrinsic(component);
-  const hooksOnRoot = rootInstance === component.name && admittedHooks.length > 0;
-  const rootSetup =
-    rootInstance === component.name &&
-    (localLines.length > 0 || hooksOnRoot || providersOnRoot || rootBindingResources.length > 0) &&
-    !setupReadsHostBinding;
-  // A component ALIASES the retained record only when the record can satisfy
-  // every read the body needs. That is: it has setup locals, or it uses a context
-  // intrinsic (whose owner scope the factory carries). A HOOK-only root is the
-  // pre-existing shape and keeps its exact bytes, so it falls through.
-  const aliasesSetupRecord = localLines.length > 0 || componentUsesContextIntrinsic(component);
+
+  const setupInputs: ComponentSetupInputs = {
+    component,
+    state,
+    records,
+    propsName,
+    localLines,
+    admittedHooks,
+    connectHooks,
+    disposeHooks,
+    changeHooks,
+    errorHooks,
+    rootBindingResources,
+    rootBindingNames,
+    rootInstance,
+  };
+  const { rootSetup, aliasesSetupRecord, hooksOnRoot, providersOnRoot } =
+    planRootSetup(setupInputs);
+
   if ((hooksOnRoot || providersOnRoot) && !rootSetup) {
     // The factory is the ONLY carrier of the admitted hooks, so a setup shape
     // that cannot host the factory fails closed here instead of emitting an
@@ -535,274 +400,23 @@ export function emitComponent(
       placements: [],
     };
   }
-  let setupLines: string[] = [];
-  let setupSegments: EmissionSegment[] = [];
-  let setupPlacements: ExpressionPlacement[] = [];
-  if (rootSetup) {
-    // Fail-closed belt: the factory and alias names are compiler-owned fixed
-    // names. The `__oe_` prefix refusal above makes an authored collision
-    // impossible and `nextName` always emits a counter suffix; refusing here
-    // keeps a model that bypassed both from emitting a duplicate declaration.
-    const fixedNames: readonly string[] = [
-      GENERATED_ROOT_INSTANCE_NAME,
-      GENERATED_ROOT_CONNECT_RECORD,
-      ROOT_SETUP_RECORD,
-      ROOT_SETUP_REQUIRE,
-    ];
-    const authoredNames = new Set<string>([
-      component.name,
-      ...component.resources.map((resource) => resource.name),
-    ]);
-    const collision = fixedNames.find((name) => authoredNames.has(name));
-    if (collision !== undefined) {
-      diag(
-        state,
-        'OEIR_LEAF_INVALID_ARTIFACT',
-        `the root instance setup name '${collision}' collides with an authored identifier`,
-        component.span,
-      );
-    } else if (localLines.some((line) => line.name === propsName)) {
-      // A setup local named like the props parameter would emit a duplicate
-      // `const` when the factory carries the props alias (B2). Impossible in
-      // admitted source; fail closed instead of shipping an unparseable module.
-      diag(
-        state,
-        'OEIR_LEAF_INVALID_BINDING',
-        `the root setup local collides with the props parameter '${String(propsName)}'`,
-        component.span,
-      );
-    }
-    if (state.diagnostics.length > 0) {
-      return {
-        lines: [],
-        diagnostics: state.diagnostics,
-        requiredBindings: [],
-        requiredProps: [],
-        requiresPropsChanged: false,
-        rootInstanceFactory: null,
-        segments: [],
-        placements: [],
-      };
-    }
-    const setupReadsProps =
-      // ADR-0183 D-4: a binding resource's initializer/derivation evaluates
-      // INSIDE this factory, so a props read there needs the same alias a setup
-      // local's read does.
-      rootBindingResources.some((resource) =>
-        (records.get(resource.expression?.id ?? '')?.reads ?? []).some(
-          (read) => read.name === 'props' || read.binding.name === 'props',
-        ),
-      ) ||
-      localLines.some((line) =>
-        (line.record?.reads ?? []).some(
-          (read) => read.name === 'props' || read.binding.name === 'props',
-        ),
-      ) ||
-      admittedHooks.some((hook) =>
-        hook.record.reads.some((read) => read.name === 'props' || read.binding.name === 'props'),
-      ) ||
-      // `16b-CTX`: the PROVIDER thunks also live in the retained factory, so a
-      // thunk reading props needs the same alias. Without this the emitted
-      // factory references an undeclared `props`.
-      component.contextProviders.some((provider) =>
-        [records.get(provider.token.id), records.get(provider.value.id)].some((record) =>
-          (record?.reads ?? []).some(
-            (read) => read.name === 'props' || read.binding.name === 'props',
-          ),
-        ),
-      ) ||
-      // `16b-CTX`: a consumer's TOKEN is usually an import, but it may read
-      // props too, and the consumer declaration itself lives in the factory.
-      component.resources.some(
-        (resource) =>
-          resource.kind === 'context' &&
-          (records
-            .get(resource.expression?.id ?? '')
-            ?.reads.some((read) => read.name === 'props' || read.binding.name === 'props') ??
-            false),
-      );
-    const setupPrologue: string[] = [
-      `function ${GENERATED_ROOT_INSTANCE_NAME}(${INTERNAL_PREFIX}owner, ${MOUNT_HOST}) {`,
-    ];
-    if (setupReadsProps && propsName !== null) {
-      // The shell passes the live frozen props record into `createInstance`;
-      // the factory snapshots its getters' VALUES once at first connect. That
-      // is the accepted ADR-0173 setup-once limitation: a prop seeded after the
-      // first connect is not observed by retained setup (mount/claim keep
-      // reading the same live record for non-setup reads).
-      setupPrologue.push(`  const ${propsName} = ${MOUNT_HOST}.props;`);
-    }
-    const setupState: EmitState = {
-      ...state,
+
+  const rootFactory = rootSetup ? emitRootSetupFactory(setupInputs) : null;
+  if (rootFactory !== null && rootFactory.diagnostics.length > 0) {
+    return {
       lines: [],
-      physicalLine: 0,
+      diagnostics: rootFactory.diagnostics,
+      requiredBindings: [],
+      requiredProps: [],
+      requiresPropsChanged: false,
+      rootInstanceFactory: null,
       segments: [],
       placements: [],
-      segmentKeys: new Set(),
     };
-    // `16b-CTX` ordering: scope, then PROVIDERS, then locals. A component that
-    // both provides and consumes must read its OWN value, so the provider has to
-    // be published before the consumer declaration resolves. A root provides on
-    // the element anchor itself, so its provider also covers every depth-1 child.
-    emitContextScopeDeclaration(setupState, component, false);
-    emitContextProviders(setupState, component.contextProviders, records);
-    // ADR-0183 D-4: the binding resources are created ONCE per element (this
-    // factory runs once per retained instance) and returned in the record the
-    // shell keeps as `bindings`, so mount/claim resolve them through their
-    // existing `host.bindings[name]` prologue.
-    //
-    // A binding resource and a setup local share ONE authored declaration
-    // order: a derived node may read a local snapshot declared above it
-    // (`const chrome = strings(props.locale); const label = computed(() => chrome.x)`),
-    // which is the shape every site module with shared copy has. Emitting all
-    // resources first would put `const label = computed(...)` above the
-    // `const chrome = ...` it captures — a TDZ at runtime that no diagnostic
-    // would catch. The merge is by authored `span.start`, which is the same
-    // order the frontend lowered them in.
-    type FactoryDecl = {
-      readonly name: string;
-      /** Authored position key: the lane's spans are 1-based line + column. */
-      readonly order: number;
-      readonly emit: () => void;
-    };
-    const factoryDecls: FactoryDecl[] = [];
-    for (const resource of rootBindingResources) {
-      const record = recordFor(setupState, resource.expression!, records);
-      if (record === null || !declareReads(setupState, record)) {
-        return {
-          lines: [],
-          diagnostics: state.diagnostics,
-          requiredBindings: [],
-          requiredProps: [],
-          requiresPropsChanged: false,
-          rootInstanceFactory: null,
-          segments: [],
-          placements: [],
-        };
-      }
-      factoryDecls.push({
-        name: resource.name,
-        order: setupOrder(resource.span),
-        emit: () => {
-          pushParts(
-            setupState,
-            [
-              resource.kind === 'computed'
-                ? `const ${resource.name} = computed(`
-                : `const ${resource.name} = signal((`,
-              { record },
-              resource.kind === 'computed' ? ');' : '));',
-            ],
-            resource.span,
-          );
-        },
-      });
-    }
-    for (const line of localLines) {
-      factoryDecls.push({
-        name: line.name,
-        order: setupOrder(line.span),
-        emit: () => emitSetupBinding(setupState, line),
-      });
-    }
-    factoryDecls.sort((left, right) => left.order - right.order);
-    const lateDisposeHooks = emitSetupSteps(setupState, factoryDecls, disposeHooks);
-    // `16b-LC` option 1a: the connect callbacks are RECORDED, not replayed
-    // here. The root mount/claim prologue replays them on the per-connection
-    // scope, so "setup runs once" and "the callback runs on every connection"
-    // stay separate phases with no second lifecycle engine.
-    if (connectHooks.length > 0) {
-      const legacyConnectHooks = connectHooks.filter((hook) => !hook.receivesEnv);
-      const envConnectHooks = connectHooks.filter((hook) => hook.receivesEnv);
-      if (legacyConnectHooks.length > 0) {
-        push(setupState, `const ${GENERATED_ROOT_CONNECT_RECORD} = [];`);
-      }
-      for (const hook of legacyConnectHooks) {
-        pushParts(
-          setupState,
-          [`${GENERATED_ROOT_CONNECT_RECORD}.push((`, { record: hook.record }, '));'],
-          hook.span,
-        );
-      }
-      // Env-form callbacks get their OWN retained record: the replay passes the
-      // env argument only for this form, so an all-zero-argument module keeps
-      // its exact pre-env bytes (see the record constant's comment).
-      if (envConnectHooks.length > 0) {
-        push(setupState, `const ${GENERATED_ROOT_CONNECT_ENV_RECORD} = [];`);
-      }
-      for (const hook of envConnectHooks) {
-        pushParts(
-          setupState,
-          [`${GENERATED_ROOT_CONNECT_ENV_RECORD}.push((`, { record: hook.record }, '));'],
-          hook.span,
-        );
-      }
-    }
-    // `onDispose` registers on the element/island instance owner the shell
-    // hands the factory: the existing LifetimeScope teardown cascade owns it
-    // (once, after the connection/projection cleanups, LIFO, first-error rule).
-    // An env-form callback is wrapped so the owner's own `signal` is read at
-    // teardown: `LifetimeScope.dispose` aborts it BEFORE any cleanup runs, so
-    // the callback observes an aborted signal. The signal is created here (once
-    // per instance) so the abort is teardown-start, not first-callback.
-    prepareDisposeHooks(setupState, lateDisposeHooks);
-    for (const hook of lateDisposeHooks) emitDisposeHook(setupState, hook);
-    for (const hook of changeHooks) {
-      // Registration only: the shell owns the listener list, the env it builds
-      // and the teardown clearing. The channel check keeps a hand-built
-      // descriptor without the runtime property a no-op instead of a crash.
-      pushParts(
-        setupState,
-        [
-          `if (${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY} !== undefined) ${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY}((`,
-          { record: hook.record },
-          '));',
-        ],
-        hook.span,
-      );
-    }
-    for (const hook of errorHooks) {
-      // `16b-EB` registration only. The SHELL owns both capture points (the
-      // connect/claim catch it already had, and the update-phase sink below),
-      // the env it builds, and the teardown clearing; generated code never calls
-      // the callback itself, so there is no second error channel. The callback
-      // is handed to the channel verbatim: the shell always calls it with the
-      // `{ host, signal, states, error }` env, and a zero-parameter authored
-      // callback simply ignores it (same contract as the change channel's
-      // event).
-      pushParts(
-        setupState,
-        [
-          `if (${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY} !== undefined) ${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY}((`,
-          { record: hook.record },
-          '));',
-        ],
-        hook.span,
-      );
-    }
-    const recordFields = factoryDecls.map((declaration) => declaration.name);
-    if (componentUsesContextIntrinsic(component)) {
-      recordFields.push(GENERATED_CONTEXT_SCOPE_RECORD);
-    }
-    if (connectHooks.some((hook) => !hook.receivesEnv)) {
-      recordFields.push(GENERATED_ROOT_CONNECT_RECORD);
-    }
-    if (connectHooks.some((hook) => hook.receivesEnv)) {
-      recordFields.push(GENERATED_ROOT_CONNECT_ENV_RECORD);
-    }
-    const setupReturn =
-      recordFields.length === 0 ? '  return {};' : `  return { ${recordFields.join(', ')} };`;
-    setupLines = [...setupPrologue, ...setupState.lines, setupReturn, '}', ''];
-    const setupShift = fragmentLineCount(setupPrologue);
-    setupSegments = setupState.segments.map((segment) => ({
-      ...segment,
-      generatedLine: segment.generatedLine + setupShift,
-    }));
-    setupPlacements = setupState.placements.map((placement) => ({
-      ...placement,
-      generatedLine: placement.generatedLine + setupShift,
-    }));
   }
+  let setupLines: readonly string[] = rootFactory?.lines ?? [];
+  let setupSegments: readonly EmissionSegment[] = rootFactory?.segments ?? [];
+  let setupPlacements: readonly ExpressionPlacement[] = rootFactory?.placements ?? [];
 
   // 16b-LC retained-child: a LEAF instance body evaluates its setup exactly once on the
   // ledger-owned retained scope. The retaining reference site calls this
@@ -812,188 +426,25 @@ export function emitComponent(
   // needs no factory at all; a hook-only depth-1 child DOES need this one
   // factory (it is the only carrier of the retained callbacks — no second
   // lifecycle engine).
-  const leafSetup =
-    state.leafBody &&
-    (localLines.length > 0 || admittedHooks.length > 0 || componentUsesContextIntrinsic(component));
-  if (leafSetup) {
-    // Belt mirroring the root factory: the alias names are compiler-owned and
-    // an authored identifier cannot carry the `__oe_` prefix; refusing here
-    // keeps a model that bypassed both from emitting a duplicate declaration.
-    const fixedNames: readonly string[] = [
-      ROOT_SETUP_RECORD,
-      ROOT_SETUP_REQUIRE,
-      GENERATED_ROOT_CONNECT_RECORD,
-    ];
-    const authoredNames = new Set<string>([
-      component.name,
-      ...component.resources.map((resource) => resource.name),
-    ]);
-    const collision = fixedNames.find((name) => authoredNames.has(name));
-    if (collision !== undefined) {
-      diag(
-        state,
-        'OEIR_LEAF_INVALID_ARTIFACT',
-        `the leaf instance setup name '${collision}' collides with an authored identifier`,
-        component.span,
-      );
-    } else if (propsName !== null && localLines.some((line) => line.name === propsName)) {
-      diag(
-        state,
-        'OEIR_LEAF_INVALID_BINDING',
-        `the leaf setup local collides with the props parameter '${String(propsName)}'`,
-        component.span,
-      );
-    }
-    if (state.diagnostics.length > 0) {
-      return {
-        lines: [],
-        diagnostics: state.diagnostics,
-        requiredBindings: [],
-        requiredProps: [],
-        requiresPropsChanged: false,
-        rootInstanceFactory: null,
-        segments: [],
-        placements: [],
-      };
-    }
-    const setupReadsProps =
-      localLines.some((line) =>
-        (line.record?.reads ?? []).some(
-          (read) => read.name === 'props' || read.binding.name === 'props',
-        ),
-      ) ||
-      admittedHooks.some((hook) =>
-        hook.record.reads.some((read) => read.name === 'props' || read.binding.name === 'props'),
-      ) ||
-      // `16b-CTX`: the provider THUNKS and the consumer TOKENS also live in the
-      // retained factory, so either reading props needs the same alias. Without
-      // this the emitted factory references an undeclared `props` (a runtime
-      // ReferenceError on the first connect).
-      component.contextProviders.some((provider) =>
-        [records.get(provider.token.id), records.get(provider.value.id)].some((record) =>
-          (record?.reads ?? []).some(
-            (read) => read.name === 'props' || read.binding.name === 'props',
-          ),
-        ),
-      ) ||
-      component.resources.some(
-        (resource) =>
-          resource.kind === 'context' &&
-          (records
-            .get(resource.expression?.id ?? '')
-            ?.reads.some((read) => read.name === 'props' || read.binding.name === 'props') ??
-            false),
-      );
-    const setupPrologue: string[] = [
-      `function ${component.name}${LEAF_SETUP_SUFFIX}(${INTERNAL_PREFIX}owner, ${MOUNT_PROPS}, ${MOUNT_HOST}) {`,
-    ];
-    if (setupReadsProps && propsName !== null) {
-      // The retaining site passes the per-read props record it built for the
-      // reference; setup snapshots its getter VALUES once. This is the same
-      // accepted ADR-0173 setup-once limitation the root factory has.
-      setupPrologue.push(`  const ${propsName} = ${MOUNT_PROPS};`);
-    }
-    const setupState: EmitState = {
-      ...state,
+
+  const { leafSetup } = planLeafSetup(setupInputs);
+  const leafFactory = leafSetup ? emitLeafSetupFactory(setupInputs) : null;
+  if (leafFactory !== null && leafFactory.diagnostics.length > 0) {
+    return {
       lines: [],
-      physicalLine: 0,
+      diagnostics: leafFactory.diagnostics,
+      requiredBindings: [],
+      requiredProps: [],
+      requiresPropsChanged: false,
+      rootInstanceFactory: null,
       segments: [],
       placements: [],
-      segmentKeys: new Set(),
     };
-    // `16b-CTX`: a hostless component owns a CHILD of the anchor scope, so its
-    // providers are invisible to its siblings and visible to its subtree. Same
-    // ordering as the root factory: the provider publishes before a consumer of
-    // the SAME component resolves.
-    emitContextScopeDeclaration(setupState, component, true);
-    emitContextProviders(setupState, component.contextProviders, records);
-    const lateDisposeHooks = emitSetupSteps(
-      setupState,
-      localLines.map((line) => ({
-        order: setupOrder(line.span),
-        emit: () => emitSetupBinding(setupState, line),
-      })),
-      disposeHooks,
-    );
-    // `16b-LC` nested/hostless depth-1: the connect callbacks are RECORDED in
-    // the same retained setup record the locals use; the child mount/claim
-    // prologue replays them on its per-projection scope. `onDispose` registers
-    // on the retained instance owner, so the ledger's structural release /
-    // owner teardown cascades it exactly once (LIFO, first-error rule). The env
-    // form mirrors the root factory: its own retained record, and a wrapper
-    // that reads the retained owner's signal at teardown.
-    if (connectHooks.some((hook) => !hook.receivesEnv)) {
-      push(setupState, `const ${GENERATED_ROOT_CONNECT_RECORD} = [];`);
-    }
-    for (const hook of connectHooks) {
-      if (hook.receivesEnv) continue;
-      pushParts(
-        setupState,
-        [`${GENERATED_ROOT_CONNECT_RECORD}.push((`, { record: hook.record }, '));'],
-        hook.span,
-      );
-    }
-    if (connectHooks.some((hook) => hook.receivesEnv)) {
-      push(setupState, `const ${GENERATED_ROOT_CONNECT_ENV_RECORD} = [];`);
-    }
-    for (const hook of connectHooks) {
-      if (!hook.receivesEnv) continue;
-      pushParts(
-        setupState,
-        [`${GENERATED_ROOT_CONNECT_ENV_RECORD}.push((`, { record: hook.record }, '));'],
-        hook.span,
-      );
-    }
-    prepareDisposeHooks(setupState, lateDisposeHooks);
-    for (const hook of lateDisposeHooks) emitDisposeHook(setupState, hook);
-    for (const hook of changeHooks) {
-      pushParts(
-        setupState,
-        [
-          `if (${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY} !== undefined) ${MOUNT_HOST}.${PROPERTY_CHANGE_PROPERTY}((`,
-          { record: hook.record },
-          '));',
-        ],
-        hook.span,
-      );
-    }
-    for (const hook of errorHooks) {
-      // `16b-EB`: same registration shape as the root factory. The child's setup
-      // host carries the channel because the retaining reference site forwarded
-      // it (see `childErrorBoundaryField`), so both the handler list and the
-      // update-phase sink belong to the ONE enclosing generated element.
-      pushParts(
-        setupState,
-        [
-          `if (${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY} !== undefined) ${MOUNT_HOST}.${ERROR_HANDLER_PROPERTY}((`,
-          { record: hook.record },
-          '));',
-        ],
-        hook.span,
-      );
-    }
-    const setupFields = localLines.map((line) => line.name);
-    if (componentUsesContextIntrinsic(component)) {
-      setupFields.push(GENERATED_CONTEXT_SCOPE_RECORD);
-    }
-    if (connectHooks.some((hook) => !hook.receivesEnv)) {
-      setupFields.push(GENERATED_ROOT_CONNECT_RECORD);
-    }
-    if (connectHooks.some((hook) => hook.receivesEnv)) {
-      setupFields.push(GENERATED_ROOT_CONNECT_ENV_RECORD);
-    }
-    const setupReturn =
-      setupFields.length === 0 ? '  return {};' : `  return { ${setupFields.join(', ')} };`;
-    setupLines = [...setupPrologue, ...setupState.lines, setupReturn, '}', ''];
-    const setupShift = fragmentLineCount(setupPrologue);
-    setupSegments = setupState.segments.map((segment) => ({
-      ...segment,
-      generatedLine: segment.generatedLine + setupShift,
-    }));
-    setupPlacements = setupState.placements.map((placement) => ({
-      ...placement,
-      generatedLine: placement.generatedLine + setupShift,
-    }));
+  }
+  if (leafFactory !== null) {
+    setupLines = leafFactory.lines;
+    setupSegments = leafFactory.segments;
+    setupPlacements = leafFactory.placements;
   }
 
   // 16b-LC retained-child: the ROOT retaining body opens exactly one instance pass before
@@ -1001,7 +452,7 @@ export function emitComponent(
   if (state.retainBody) {
     // 16b-LC depth >= 2: capture the token only when a retained child is
     // itself a retaining body; a depth-1 module keeps the bare call bytes.
-    const beginCall = `beginInstancePass(${MOUNT_HOST}.instance)`;
+    const beginCall = `${state.helpers.use('beginInstancePass')}(${MOUNT_HOST}.instance)`;
     push(
       state,
       state.retention?.transaction === true
@@ -1060,219 +511,30 @@ export function emitComponent(
       appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
     }
   }
-  if (state.retainBody) push(state, `endInstancePass(${MOUNT_HOST}.instance);`);
+  if (state.retainBody)
+    push(state, `${state.helpers.use('endInstancePass')}(${MOUNT_HOST}.instance);`);
   push(state, `return ${INTERNAL_PREFIX}nodes;`);
 
-  // The component body lives in one module-level mount so a component reference
-  // and the exported root factory share exactly one emitted body per module.
-  const mountPrologue: string[] = [
-    `function ${component.name}${MOUNT_SUFFIX}(${MOUNT_SCOPE}, ${MOUNT_PROPS}, ${MOUNT_HOST}) {`,
-  ];
-  if (propsName !== null) {
-    mountPrologue.push(`  const ${propsName} = ${MOUNT_PROPS};`);
-    state.requiredProps.add(propsName);
-  }
-  if (state.requiredBindings.size > 0) {
-    mountPrologue.push(
-      `  const ${INTERNAL_PREFIX}requireBinding = (name) => { const value = ${MOUNT_HOST}.bindings[name]; if (value === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: " + name); return value; };`,
-    );
-    for (const binding of [...state.requiredBindings].sort()) {
-      mountPrologue.push(
-        `  const ${binding} = ${INTERNAL_PREFIX}requireBinding(${JSON.stringify(binding)});`,
-      );
-    }
-  }
-  // `16b-LC`: the mount is a connection too, so the same retained connect
-  // callbacks replay on this fresh per-connection scope. A retained depth-1
-  // hostless child reads them from its own setup record (`host.setup`); the
-  // root keeps the unchanged `host.bindings` spelling (byte-identical).
-  if (connectHooks.some((hook) => !hook.receivesEnv)) {
-    for (const line of emitLifecycleReplay(rootSetup ? 'bindings' : 'setup')) {
-      mountPrologue.push(line);
-    }
-  }
-  if (connectHooks.some((hook) => hook.receivesEnv)) {
-    for (const line of emitLifecycleEnvReplay(rootSetup ? 'bindings' : 'setup')) {
-      mountPrologue.push(line);
-    }
-  }
-  const mountHostVar = `${INTERNAL_PREFIX}mountHost`;
-  const factoryLines: string[] = [
-    `export function create${component.name}Recipe(${INTERNAL_PREFIX}owner, ${INTERNAL_PREFIX}host) {`,
-  ];
-  // 16b-LC retained-child: the root retaining body reads the logical instance scope from its
-  // host record, so the factory forwards the shell's `instance` field. Only the
-  // root component of a retained module changes bytes; every other factory keeps
-  // today's literal exactly.
-  const forwardedInstance = state.retainBody ? `, instance: ${INTERNAL_PREFIX}host.instance` : '';
-  // Env-form callbacks read the owning element from the host record. The shell
-  // attaches it; this literal carries it into the mount/claim host the replay
-  // prologues read. Guests: modules without the env form keep today's bytes.
-  const forwardedHostElement =
-    moduleUsesLifecycleEnv(state) || moduleUsesHostAccess(state)
-      ? `, ${HOST_ELEMENT_PROPERTY}: ${INTERNAL_PREFIX}host.${HOST_ELEMENT_PROPERTY}, ${STATES_PROPERTY}: ${INTERNAL_PREFIX}host.${STATES_PROPERTY}`
-      : '';
-  // The change channel rides the same literal for the depth-1 child setup host.
-  const forwardedPropertyChange = moduleUsesPropertyChange(state)
-    ? `, ${PROPERTY_CHANGE_PROPERTY}: ${INTERNAL_PREFIX}host.${PROPERTY_CHANGE_PROPERTY}`
-    : '';
-  // `16b-EB`: the registration channel AND the update-phase sink ride the same
-  // literal, so the root setup can register its handler and the body's refresh
-  // subscriptions can be guarded. Guests: modules without the intrinsic keep
-  // today's bytes, including every two-argument `guardUpdate(fn)` call, which
-  // then keeps the pre-`16b-EB` propagating form.
-  const forwardedErrorBoundary = moduleUsesErrorBoundary(state)
-    ? `, ${ERROR_HANDLER_PROPERTY}: ${INTERNAL_PREFIX}host.${ERROR_HANDLER_PROPERTY}, ${ERROR_REPORT_PROPERTY}: ${INTERNAL_PREFIX}host.${ERROR_REPORT_PROPERTY}`
-    : '';
-  // `16b-CTX`: the channel rides the same literal, so the mount/claim body's
-  // consumer alias and the setup factory's provider registration resolve the one
-  // element scope. Guests: modules without the intrinsic keep today's bytes.
-  const forwardedContext = moduleUsesContext(state)
-    ? `, ${CONTEXT_SCOPE_PROPERTY}: ${INTERNAL_PREFIX}host.${CONTEXT_SCOPE_PROPERTY}`
-    : '';
-  if (state.requiresPropsChanged) {
-    // The root instance's defining scope is the host props channel: the
-    // original OEIR_LEAF_MISSING_VALUE contract stays at factory creation.
-    factoryLines.push(
-      `  const ${INTERNAL_PREFIX}propsChanged = ${INTERNAL_PREFIX}host.propsChanged; if (${INTERNAL_PREFIX}propsChanged === undefined) throw new Error("OEIR_LEAF_MISSING_VALUE: propsChanged");`,
-    );
-    factoryLines.push(
-      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: [${INTERNAL_PREFIX}propsChanged]${forwardedInstance}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
-    );
-  } else {
-    factoryLines.push(
-      `  const ${mountHostVar} = { bindings: ${INTERNAL_PREFIX}host.bindings, propDeps: []${forwardedInstance}${forwardedHostElement}${forwardedPropertyChange}${forwardedErrorBoundary}${forwardedContext} };`,
-    );
-  }
-  const claim =
-    state.diagnostics.length === 0
-      ? emitClaimFunction(
-          file,
-          component,
-          records,
-          componentByName,
-          sharedClaimCursor,
-          rootSetup,
-          aliasesSetupRecord,
-          rootInstance === component.name,
-          connectHooks.some((hook) => !hook.receivesEnv)
-            ? rootSetup
-              ? 'bindings'
-              : 'setup'
-            : null,
-          connectHooks.some((hook) => hook.receivesEnv) ? (rootSetup ? 'bindings' : 'setup') : null,
-          retention,
-          claimStyleLinkPrefix,
-        )
-      : null;
-  if (claim !== null && claim.diagnostics.length > 0) {
-    return {
-      lines: [],
-      diagnostics: [...state.diagnostics, ...claim.diagnostics],
-      requiredBindings: [...state.requiredBindings].sort(),
-      requiredProps: [...state.requiredProps].sort(),
-      requiresPropsChanged: state.requiresPropsChanged,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
-  }
-  const recipeFields = [
-    '  return createRecipe({',
-    `    definitionOwner: ${INTERNAL_PREFIX}owner,`,
-    `    source: ${JSON.stringify(`${file}#${component.name}`)},`,
-    '    mount(__oe_scope) {',
-    `      return ${component.name}${MOUNT_SUFFIX}(${MOUNT_SCOPE}, ${INTERNAL_PREFIX}host.props, ${mountHostVar});`,
-    '    },',
-  ];
-  if (claim !== null) {
-    recipeFields.push(
-      '    claim(__oe_scope, __oe_props, __oe_parent) {',
-      `      return ${component.name}${CLAIM_SUFFIX}(${MOUNT_SCOPE}, ${INTERNAL_PREFIX}host.props, ${mountHostVar}, __oe_parent);`,
-      '    },',
-    );
-  }
-  recipeFields.push('  });', '}', '');
-  factoryLines.push(...recipeFields);
-  const mountLines = [...mountPrologue, ...state.lines, '}', ''];
-  const claimLines = claim?.lines ?? [];
-  // M08-1a/M08-1b: a component that can claim existing DOM also emits the HTML
-  // it would have produced, so the same proof surface exists on both sides. It
-  // is appended after the claim chunk, which keeps every already-recorded
-  // segment/placement line offset untouched.
-  const ssr =
-    claim === null
-      ? null
-      : emitSsrFunction(
-          file,
-          component,
-          rootDirectory,
-          records,
-          componentByName,
-          lightRoot,
-          rootInstance ?? null,
-        );
-  if (ssr !== null && ssr.diagnostics.length > 0) {
-    return {
-      lines: [],
-      diagnostics: [...state.diagnostics, ...ssr.diagnostics],
-      requiredBindings: [...state.requiredBindings].sort(),
-      requiredProps: [...state.requiredProps].sort(),
-      requiresPropsChanged: state.requiresPropsChanged,
-      rootInstanceFactory: null,
-      segments: [],
-      placements: [],
-    };
-  }
-  const ssrLines = ssr?.lines ?? [];
-  // Chunk offsets are physical lines: a multi-line lowered expression inside an
-  // earlier chunk occupies more generated lines than one array element. The
-  // root setup factory (when emitted) is the component chunk's first fragment,
-  // so every later chunk shifts by its ACTUAL line count — never a constant.
-  const setupShift = fragmentLineCount(setupLines);
-  const claimShift = setupShift + fragmentLineCount(mountLines) + fragmentLineCount(factoryLines);
-  const ssrShift = claimShift + fragmentLineCount(claimLines);
-  const shift = setupShift + fragmentLineCount(mountPrologue);
-  return {
-    lines: [...setupLines, ...mountLines, ...factoryLines, ...claimLines, ...ssrLines],
-    diagnostics: state.diagnostics,
-    requiredBindings: [...state.requiredBindings].sort(),
-    requiredProps: [...state.requiredProps].sort(),
-    requiresPropsChanged: state.requiresPropsChanged,
-    rootInstanceFactory: rootSetup ? GENERATED_ROOT_INSTANCE_NAME : null,
-    usesStaticSiblingDirectoryConsumer: claim?.usesStaticSiblingDirectoryConsumer === true,
-    usesClaimRecipe: claim?.usesClaimRecipe === true,
-    hasClaim: claim !== null,
-    usesLeafClaimMismatch: claim?.usesLeafClaimMismatch === true,
-    segments: [
-      ...setupSegments,
-      ...state.segments.map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + shift,
-      })),
-      ...(claim?.segments ?? []).map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + claimShift,
-      })),
-      ...(ssr?.segments ?? []).map((segment) => ({
-        ...segment,
-        generatedLine: segment.generatedLine + ssrShift,
-      })),
-    ],
-    placements: [
-      ...setupPlacements,
-      ...state.placements.map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + shift,
-      })),
-      ...(claim?.placements ?? []).map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + claimShift,
-      })),
-      ...(ssr?.placements ?? []).map((placement) => ({
-        ...placement,
-        generatedLine: placement.generatedLine + ssrShift,
-      })),
-    ],
-  };
+  return assembleComponent({
+    file,
+    component,
+    state,
+    records,
+    componentByName,
+    propsName,
+    rootDirectory,
+    lightRoot,
+    rootInstance,
+    retention,
+    sharedClaimCursor,
+    claimStyleLinkPrefix,
+    crossModuleChildren,
+    projectionOwnState,
+    rootSetup,
+    aliasesSetupRecord,
+    connectHooks,
+    setupLines,
+    setupSegments,
+    setupPlacements,
+  });
 }

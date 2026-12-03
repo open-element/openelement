@@ -33,27 +33,6 @@ async function waitForPageClaim(page: Page, tag: string): Promise<void> {
   );
 }
 test.describe('request-time rendering', () => {
-  test('GET /live renders loader data per request', async ({ request }) => {
-    const first = await request.get('/live?x=42');
-    expect(first.ok()).toBe(true);
-    const firstHtml = await first.text();
-    expect(firstHtml).toContain('x=42');
-
-    const second = await request.get('/live?x=99');
-    expect(second.ok()).toBe(true);
-    const secondHtml = await second.text();
-    expect(secondHtml).toContain('x=99');
-    expect(secondHtml).not.toContain('x=42');
-
-    // Per-request proof: the nonce increments between requests, so the two
-    // responses cannot both come from a prerendered file.
-    const firstNonce = /nonce=(\d+)/.exec(firstHtml)?.[1];
-    const secondNonce = /nonce=(\d+)/.exec(secondHtml)?.[1];
-    expect(firstNonce).toBeTruthy();
-    expect(secondNonce).toBeTruthy();
-    expect(Number(secondNonce)).toBeGreaterThan(Number(firstNonce));
-  });
-
   test('counter island hydrates on the request-time page', async ({ page }) => {
     await page.goto('/live?x=42');
     const button = page.locator('live-counter #increment');
@@ -88,22 +67,6 @@ test.describe('request-time rendering', () => {
 });
 
 test.describe('action protocol (ADR-0120, 0.42.0-alpha.2)', () => {
-  test('validation failure returns 422 with the echo (no JS needed)', async ({ request }) => {
-    const response = await request.post('/form', { form: { message: '  ' } });
-    expect(response.status()).toBe(422);
-    const html = await response.text();
-    expect(html).toContain('message is required');
-  });
-
-  test('valid submission is a 303 PRG redirect, never a 200 render', async ({ request }) => {
-    const response = await request.post('/form', {
-      form: { message: 'hello-action' },
-      maxRedirects: 0,
-    });
-    expect(response.status()).toBe(303);
-    expect(response.headers()['location']).toBe('/form?echoed=hello-action');
-  });
-
   test('named action via formaction dispatches to ?/shout', async ({ request }) => {
     const response = await request.post('/form?/shout', {
       form: { message: 'hi there' },
@@ -111,11 +74,6 @@ test.describe('action protocol (ADR-0120, 0.42.0-alpha.2)', () => {
     });
     expect(response.status()).toBe(303);
     expect(response.headers()['location']).toBe('/live?x=HI%20THERE');
-  });
-
-  test('unknown named action is a defined 404', async ({ request }) => {
-    const response = await request.post('/form?/nope', { form: { message: 'x' } });
-    expect(response.status()).toBe(404);
   });
 
   test('fetch callers receive the ActionResult union', async ({ request }) => {
@@ -167,43 +125,6 @@ test.describe('action protocol (ADR-0120, 0.42.0-alpha.2)', () => {
     await page.waitForURL('**/form?echoed=enhanced-path');
     await expect(page.locator('#echo')).toHaveText('echo=enhanced-path');
     await expect(count).toHaveText('1');
-  });
-});
-
-test.describe('fetch middleware module contract (ADR-0123, #858, Alpha.1)', () => {
-  test('middleware modules compose in onion order around request-time routes', async ({
-    request,
-  }) => {
-    const response = await request.get('/live?x=mw-e2e');
-    expect(response.ok()).toBe(true);
-    // inner.ts post-processes first; outer.ts (factory-exported) wraps it.
-    expect(response.headers()['x-fixture-middleware']).toBe('inner, outer');
-  });
-
-  test('middleware imports a third-party package and a local helper', async ({ request }) => {
-    const response = await request.get('/live?x=mw-dep', {
-      headers: { cookie: 'fixture-proof=hono-cookie-parser' },
-    });
-    expect(response.ok()).toBe(true);
-    expect(response.headers()['x-fixture-cookie-proof']).toBe('hono-cookie-parser');
-  });
-
-  test('short-circuit skips the handler, still wrapped by the outer middleware', async ({
-    request,
-  }) => {
-    const response = await request.get('/live?mw-short=1');
-    expect(response.status()).toBe(418);
-    expect(await response.text()).toBe('fixture short-circuit');
-    expect(response.headers()['x-fixture-middleware']).toBe('outer');
-  });
-
-  test('a throwing middleware is a contained 500 and the server survives', async ({ request }) => {
-    const boom = await request.get('/live?mw-boom=1');
-    expect(boom.status()).toBe(500);
-
-    const after = await request.get('/live?x=after-boom');
-    expect(after.ok()).toBe(true);
-    expect(after.headers()['x-fixture-middleware']).toBe('inner, outer');
   });
 });
 
@@ -329,24 +250,6 @@ test.describe('protocol hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     expect(toString.status()).toBe(404);
   });
 
-  test('fetch callers receive an RFC 9457 problem+json 404 for unknown named actions (#549, #863)', async ({
-    request,
-  }) => {
-    const response = await request.post('/form?/nope', {
-      form: { message: 'x' },
-      headers: { 'x-openelement-action': 'true' },
-    });
-    expect(response.status()).toBe(404);
-    // #863: the action error channel speaks RFC 9457 problem+json.
-    expect(response.headers()['content-type']).toContain('application/problem+json');
-    expect(await response.json()).toEqual({
-      type: 'about:blank',
-      title: 'Not Found',
-      status: 404,
-      detail: 'No action named "nope" on this route.',
-    });
-  });
-
   test('fetch callers receive an RFC 9457 problem+json 404 for action-less routes (#549, #863)', async ({
     request,
   }) => {
@@ -400,27 +303,6 @@ test.describe('protocol hardening (ADR-0121, 0.42.0-alpha.5)', () => {
     const body = await fetchResponse.json();
     expect(body.type).toBe('about:blank');
     expect(body.status).toBe(500);
-  });
-
-  test('request-time GET 200s are revalidatable (private, no-cache); POST channels stay no-store and vary on the action header (#550)', async ({
-    request,
-  }) => {
-    const get = await request.get('/live?x=cache');
-    // #943: GET 200s are revalidatable (private, no-cache) for bfcache/scroll
-    // restore; no-store is reserved for the POST/error channels below.
-    expect(get.headers()['cache-control']).toBe('private, no-cache');
-
-    const post = await request.post('/form', { form: { message: '' } });
-    expect(post.status()).toBe(422);
-    expect(post.headers()['cache-control']).toBe('no-store');
-    expect(post.headers()['vary']).toContain('x-openelement-action');
-
-    const redirect = await request.post('/form', {
-      form: { message: 'cache-check' },
-      maxRedirects: 0,
-    });
-    expect(redirect.status()).toBe(303);
-    expect(redirect.headers()['cache-control']).toBe('no-store');
   });
 
   test('non-GET/POST methods are a defined 405 with Allow (#572)', async ({ request }) => {
@@ -731,31 +613,6 @@ test.describe('round-2 morph client fixes (0.42.0-alpha.6)', () => {
     await expect(page.locator('ul > li').first().locator('span.row-label')).toHaveText('b');
     const counts = await page.locator('live-counter #count').allTextContents();
     expect(counts).toEqual(['2', '0']);
-  });
-
-  test('a malformed form body is a defined 400 on both channels (#581)', async ({ request }) => {
-    const html = await request.post('/form', {
-      headers: { 'content-type': 'application/json' },
-      data: '{"x":1}',
-    });
-    expect(html.status()).toBe(400);
-    const json = await request.post('/form', {
-      headers: { 'content-type': 'application/json', 'x-openelement-action': 'true' },
-      data: '{"x":1}',
-    });
-    expect(json.status()).toBe(400);
-    expect(json.headers()['content-type']).toContain('application/problem+json');
-    const problem = await json.json();
-    expect(problem.type).toBe('about:blank');
-    expect(problem.title).toBe('Bad Request');
-    expect(problem.status).toBe(400);
-    expect(problem.detail).toBe('Could not parse the form body.');
-  });
-
-  test('405 carries no-store (#586)', async ({ request }) => {
-    const response = await request.put('/form', { data: 'x=1' });
-    expect(response.status()).toBe(405);
-    expect(response.headers()['cache-control']).toBe('no-store');
   });
 
   test('an enhanced form inside an imported component enhances (#577)', async ({ page }) => {

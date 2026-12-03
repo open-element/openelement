@@ -66,6 +66,107 @@ test('static entry guard permits the resolved document-services closure and refu
   ).toThrow(/statically reaches the shared element runtime: islands\/client\.js/);
 });
 
+// --- #1836 / A18-01: the document-services identity must come from the graph --
+//
+// The resolver can answer the document-services entry in a form the parsed
+// graph is not keyed by: on win32 `fileURLToPath` emits native `\` separators
+// while Vite/Rollup store POSIX module ids. Walking the resolver form then
+// silently yields a one-module closure; the incomplete exclusion set groups the
+// document-services modules into the element runtime, and B2's entry guard
+// (correctly) refuses the build. These cases express the divergence as strings
+// — the graph is the same file set, only the id FORM differs — so they run on
+// macOS/Linux/Windows CI and fail on the pre-fix walk.
+
+const GRAPH_ELEMENT_PACKAGE_ROOT =
+  'C:/app/node_modules/.pnpm/@openelement+element@1.0.0-acme_acme/node_modules/@openelement/element';
+const GRAPH_ROUTER_PACKAGE_ROOT =
+  'C:/app/node_modules/.pnpm/@openelement+router@1.0.0-acme_acme/node_modules/@openelement/router';
+const GRAPH_DOCUMENT_SERVICES_ROOT = `${GRAPH_ROUTER_PACKAGE_ROOT}/src/vite/internal/ssg/element-document-services.js`;
+const GRAPH_DOCUMENT_SERVICES = `${GRAPH_ELEMENT_PACKAGE_ROOT}/src/document-services.js`;
+const GRAPH_DOCUMENT_SERVICES_CAPTURE = `${GRAPH_ELEMENT_PACKAGE_ROOT}/src/internal/compiled/runtime/pre-upgrade-events.js`;
+const GRAPH_DOCUMENT_SERVICES_REPLAY = `${GRAPH_ELEMENT_PACKAGE_ROOT}/src/internal/compiled/runtime/pre-upgrade-replay-hook.js`;
+const GRAPH_DOCUMENT_SERVICES_MODULES = new Map<string, readonly string[]>([
+  [GRAPH_DOCUMENT_SERVICES_ROOT, [GRAPH_DOCUMENT_SERVICES]],
+  [GRAPH_DOCUMENT_SERVICES, [GRAPH_DOCUMENT_SERVICES_CAPTURE]],
+  [GRAPH_DOCUMENT_SERVICES_CAPTURE, [GRAPH_DOCUMENT_SERVICES_REPLAY]],
+  [GRAPH_DOCUMENT_SERVICES_REPLAY, []],
+]);
+const graphDocumentServiceIds = [...GRAPH_DOCUMENT_SERVICES_MODULES.keys()];
+const getGraphModuleInfo = (id: string) =>
+  GRAPH_DOCUMENT_SERVICES_MODULES.has(id)
+    ? { importedIds: GRAPH_DOCUMENT_SERVICES_MODULES.get(id)! }
+    : null;
+/** The same file, in the id form `fileURLToPath` answers on win32. */
+const win32DocumentServicesResolverId = GRAPH_DOCUMENT_SERVICES_ROOT.replaceAll('/', '\\');
+
+test('document-services closure walks the graph-native id, not the win32 resolver id form', () => {
+  // A 3-argument call is the identity boundary: the resolver-answered id plus
+  // the ids the bundler actually parsed. The pre-fix code ignores the parsed
+  // ids, walks the win32 form, misses the graph key, and returns the root only.
+  const closure = documentServiceModuleIds(
+    win32DocumentServicesResolverId,
+    getGraphModuleInfo,
+    graphDocumentServiceIds,
+  );
+  expect(closure.has(GRAPH_DOCUMENT_SERVICES_ROOT)).toBe(true);
+  expect(closure.has(GRAPH_DOCUMENT_SERVICES)).toBe(true);
+  expect(closure.has(GRAPH_DOCUMENT_SERVICES_CAPTURE)).toBe(true);
+  expect(closure.has(GRAPH_DOCUMENT_SERVICES_REPLAY)).toBe(true);
+});
+
+test('win32 resolver id form: the B2 entry-graph guard accepts the resolved closure', () => {
+  const closure = documentServiceModuleIds(
+    win32DocumentServicesResolverId,
+    getGraphModuleInfo,
+    graphDocumentServiceIds,
+  );
+  const identity = { packageRoot: GRAPH_ELEMENT_PACKAGE_ROOT, documentServices: closure };
+
+  // The eager document-services surface is excluded from the runtime identity,
+  // so a document-services module in the entry's static closure is not one.
+  expect(isDocumentServiceModule(GRAPH_DOCUMENT_SERVICES_CAPTURE, identity)).toBe(true);
+  expect(elementRuntimeChunkName(GRAPH_DOCUMENT_SERVICES_CAPTURE, identity)).toBeUndefined();
+
+  // The exact shape of the Windows CI failure: one emitted runtime chunk that
+  // carries a document-services module, reached statically from the entry.
+  const emitted: ClientBuildChunk[] = [
+    {
+      fileName: 'islands/client.js',
+      isEntry: true,
+      facadeModuleId: GRAPH_DOCUMENT_SERVICES_ROOT,
+      modules: { [GRAPH_DOCUMENT_SERVICES_ROOT]: {} },
+      imports: ['islands/element-runtime~client-abc123.js'],
+    },
+    {
+      fileName: 'islands/element-runtime~client-abc123.js',
+      facadeModuleId: GRAPH_DOCUMENT_SERVICES_CAPTURE,
+      modules: { [GRAPH_DOCUMENT_SERVICES_CAPTURE]: {} },
+      imports: [],
+    },
+  ];
+  expect(() => requireEntryStaticGraphFreeOfRuntime(emitted, identity)).not.toThrow();
+});
+
+test('an unmatched graph-native form fails closed instead of yielding a partial closure', () => {
+  // Case and extension differences are NOT bridged: there is no blanket case
+  // folding and no suffix guessing, because either would be an identity guess.
+  // A genuinely unresolvable root must be a coded identity error — an
+  // incomplete exclusion set is exactly what ships the runtime in the floor.
+  const unmatched = [
+    GRAPH_DOCUMENT_SERVICES_ROOT.replace('C:/', 'c:/'),
+    GRAPH_DOCUMENT_SERVICES_ROOT.replace(/\.js$/, '.ts'),
+    'D:/somewhere-else/element-document-services.js',
+  ];
+  for (const resolverId of unmatched) {
+    const error = assertThrowsIncludes(
+      () => documentServiceModuleIds(resolverId, getGraphModuleInfo, graphDocumentServiceIds),
+      OpenElementError,
+      'normalized id form',
+    );
+    expect(error.code).toEqual(ClientBuildErrorCode.ELEMENT_RUNTIME_IDENTITY_UNRESOLVED);
+  }
+});
+
 const tempRoots: string[] = [];
 
 afterAll(async () => {

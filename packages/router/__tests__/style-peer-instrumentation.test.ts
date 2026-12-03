@@ -76,15 +76,22 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { expect, test } from 'vitest';
+import { afterAll, expect, test } from 'vitest';
 import { PresetErrorCode } from '../src/internal/error-codes.ts';
+import { createUnocssTestApp } from './unocss-test-app.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const routerSrc = join(here, '../src');
 const routerPackageJson = join(here, '../package.json');
 const ROUTER_SRC_URL = pathToFileURL(routerSrc).href;
-/** The fixture whose `unocss` install the adapter resolves from the app root. */
-const UNOCSS_FIXTURE_ROOT = realpathSync(join(here, '../../../tests/fixtures/router-unocss-probe'));
+/**
+ * The synthesized application root whose `unocss` install the adapter resolves
+ * from the app root (Alpha18 fixtures-reducibility S4 retired the tracked probe
+ * fixture; the real install boundary is the packed consumer leg).
+ */
+const app = createUnocssTestApp();
+const UNOCSS_APP_ROOT = realpathSync(app.root);
+afterAll(() => app.cleanup());
 
 /**
  * The hook module, registered through `--import` before the probe runs. The
@@ -442,7 +449,7 @@ test('an explicit UnoCSS declaration drives the real engine through the real pip
   // peer is resolved from the APPLICATION root (the real consumer path), and
   // the real Vite build — not the probe — drives exactly one compile of each
   // sheet, whose bytes are UnoCSS's own output.
-  const trace = probe(UNOCSS_FIXTURE_ROOT, {
+  const trace = probe(UNOCSS_APP_ROOT, {
     unocss: { theme: ['app/styles/tokens.css'] },
     candidates: ['gap-2', 'px-6', 'rounded-lg', 'bg-primary/14'],
     documentCandidates: ['mt-9'],

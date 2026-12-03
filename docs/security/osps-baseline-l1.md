@@ -1,5 +1,10 @@
 # OSPS Baseline Level 1 self-assessment
 
+**Status: point-in-time snapshot, not current evidence.** This is the only OSPS
+record in the tree, but it assesses the 2026-10-29 tree at `5a170a5` and has not
+been revalidated for the current release line; its evidence line numbers may have
+drifted. Re-run the assessment at the current candidate SHA before citing it.
+
 This document records OpenElement's self-assessment against the OpenSSF Open Source Project Security (OSPS) Baseline, version `v2026.08.28`, at Maturity Level 1 (`maturity-1`). It covers the active Level 1 assessment requirements with a status and evidence path for each. It is a maintainer self-assessment for downstream consumers, not a certification, an audit, or a claim of compliance; `Partial` rows identify controls whose evidence depends on settings outside the repository. Assessment date: 2026-10-29, against repository commit `5a170a5`.
 
 ## Source and scope

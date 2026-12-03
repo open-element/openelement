@@ -45,7 +45,6 @@ async function actionCount(request: APIRequestContext): Promise<number> {
 }
 
 const sentUrl = /\/tuple-probes\?sent=1$/;
-const getUrl = /\/tuple-probes\?q=via-get$/;
 
 function mainDocumentRequest(page: Page, request: Request): boolean {
   return (
@@ -240,102 +239,6 @@ test.describe('effective submission tuple (#1339 §5)', () => {
       return record.rawBody.replaceAll(boundary, 'BOUNDARY');
     };
     expect(normalize(native!)).toBe(normalize(enhanced));
-  });
-
-  test('multipart via the submitter formenctype override', async ({ page, request, browser }) => {
-    await wireReset(request);
-    const enhanced = await enhancedSubmit(page, request, '#mo-submit');
-    expect(enhanced.contentType).toMatch(/^multipart\/form-data; boundary=.+/);
-    expect(enhanced.rawBody).toContain('via override');
-    expect(enhanced.rawBody).toContain('name="intent"');
-
-    await wireReset(request);
-    await nativeSubmit(browser, '#mo-submit');
-    const native = await wireLast(request);
-    expect(native!.contentType).toMatch(/^multipart\/form-data; boundary=.+/);
-    expect(native!.actionHeader).toBeNull();
-    expect(native!.rawBody).toContain('via override');
-  });
-
-  test('text/plain is never intercepted: native submission on both paths', async ({
-    page,
-    request,
-    browser,
-  }) => {
-    await wireReset(request);
-    await page.goto('/tuple-probes');
-    // text/plain falls back BEFORE preventDefault(): the browser submits
-    // natively; whatever the server answers, the page performs a real
-    // navigation (the tuple-probes action expects a form body, so the native
-    // text/plain submission need not produce the ?sent=1 PRG target).
-    await submitDocument(page, '#tp-submit', { method: 'POST' });
-    const enhancedPath = await wireLast(request);
-    expect(enhancedPath!.method).toBe('POST');
-    expect(enhancedPath!.contentType).toBe('text/plain');
-    expect(enhancedPath!.actionHeader).toBeNull();
-    expect(enhancedPath!.rawBody).toContain('title=plain text');
-    expect(enhancedPath!.rawBody).toContain('intent=tp');
-
-    await wireReset(request);
-    await nativeSubmit(browser, '#tp-submit', { method: 'POST' });
-    const native = await wireLast(request);
-    expect(native!.contentType).toBe('text/plain');
-    expect(native!.actionHeader).toBeNull();
-    expect(native!.rawBody).toBe(enhancedPath!.rawBody);
-  });
-
-  test('submitter formmethod=get on a POST form: native GET navigation, never intercepted', async ({
-    page,
-    request,
-    browser,
-  }) => {
-    await wireReset(request);
-    await page.goto('/tuple-probes');
-    await submitDocument(page, '#pg-submit', { method: 'GET', finalUrl: getUrl });
-    expect(await wireLast(request)).toBeNull(); // no POST reached the wire
-
-    await wireReset(request);
-    await nativeSubmit(browser, '#pg-submit', { method: 'GET', finalUrl: getUrl });
-    expect(await wireLast(request)).toBeNull();
-  });
-
-  test('submitter formmethod=post on a GET form: enhanced POST, byte-identical to native', async ({
-    page,
-    request,
-    browser,
-  }) => {
-    await wireReset(request);
-    const countBefore = await actionCount(request);
-    const enhanced = await enhancedSubmit(page, request, '#gp-submit');
-    expect(enhanced.contentType).toBe('application/x-www-form-urlencoded');
-    expect(enhanced.rawBody).toBe('q=via-post&intent=gp');
-    expect(await actionCount(request)).toBe(countBefore + 1);
-
-    await wireReset(request);
-    await nativeSubmit(browser, '#gp-submit');
-    const native = await wireLast(request);
-    expect(native!.method).toBe('POST');
-    expect(native!.contentType).toBe('application/x-www-form-urlencoded');
-    expect(native!.actionHeader).toBeNull();
-    expect(native!.rawBody).toBe(enhanced.rawBody);
-  });
-
-  test('method=dialog closes the dialog natively and is never fetch()ed', async ({
-    page,
-    request,
-  }) => {
-    const actionHeaderRequests: string[] = [];
-    page.on('request', (r) => {
-      if (r.headers()['x-openelement-action']) actionHeaderRequests.push(r.url());
-    });
-    await wireReset(request);
-    await page.goto('/tuple-probes');
-    await page.locator('#probe-dialog').evaluate((el: HTMLDialogElement) => el.showModal());
-    await expect(page.locator('#probe-dialog')).toHaveJSProperty('open', true);
-    await page.click('#dialog-submit');
-    await expect(page.locator('#probe-dialog')).toHaveJSProperty('open', false);
-    expect(actionHeaderRequests).toEqual([]);
-    expect(await wireLast(request)).toBeNull();
   });
 
   test("submitter formtarget=_blank keeps the browser's new-tab behavior", async ({

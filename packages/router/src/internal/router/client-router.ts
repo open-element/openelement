@@ -1,13 +1,14 @@
 /**
  * @openelement/router/internal/router/client-router - URLPattern/RouteTable client router.
  *
- * Supports history (pushState), hash, and auto-detection modes.
- * URLPattern owns pathname grammar; RouteTable owns declaration order,
- * separate query/captures, and HTTP policy. There are no client-local route
- * grammars or compatibility matchers: browser navigation and the other route
- * consumers share one semantic owner. The address-bar transport is the
- * navigation driver seam (navigation/adapter.ts): this file never calls
- * history.pushState/popstate plumbing directly.
+ * Supports history (pathname+search addressing), hash (fragment addressing),
+ * and auto-detection modes. URLPattern owns pathname grammar; RouteTable owns
+ * declaration order, separate query/captures, and HTTP policy. There are no
+ * client-local route grammars or compatibility matchers: browser navigation
+ * and the other route consumers share one semantic owner. The address-bar
+ * transport is the Navigation-API driver (navigation/adapter.ts): this file
+ * never calls history.pushState/popstate plumbing directly, and the browser
+ * floor is "engines with the Navigation API" (ADR-0188).
  */
 import { createNavigationAdapter, type NavigationAdapter } from '../../navigation/adapter.ts';
 import { NavigationState, type NavigationTicket } from './navigation-state.ts';
@@ -161,8 +162,18 @@ export function createRouter(options: RouterOptions): RouterInstance {
     return resolution.kind === 'match' ? resolution : null;
   }
 
+  function routeUrl(path: string): URL {
+    if (mode === 'history') return new URL(path, location.href);
+    // Resolve against the document root with a path-relative prefix, so
+    // leading slashes or backslashes in a hash route cannot form an authority.
+    const base = new URL(location.href);
+    base.pathname = '/';
+    const relative = path.startsWith('/') ? `.${path}` : `./${path}`;
+    return new URL(relative, base);
+  }
+
   function rematch(raw = adapter.current()): void {
-    const u = new URL(raw, location.href);
+    const u = routeUrl(raw);
     const search = u.search;
     const matched = resolveTarget(u);
 
@@ -216,23 +227,19 @@ export function createRouter(options: RouterOptions): RouterInstance {
    * (#1036): pushing left the vetoed entry sitting directly below the
    * restored copy, so the next back re-landed on the vetoed URL and bounced
    * again, trapping every earlier entry behind the guard (the user could
-   * never back out past the guard). Under the Navigation API the rewrite
-   * goes through a marked replace navigation; elsewhere history.replaceState
-   * fires no popstate/hashchange. Neither re-enters commitBrowserNavigation
-   * for the router's own restore.
+   * never back out past the guard).
    */
   function restoreBlockedEntry(): void {
-    if (adapter.kind === 'navigation-api') {
-      // An intercepted traverse must be superseded by a real navigation to
-      // leave the vetoed URL. history.replaceState fires a navigate event
-      // (navigationType "replace") for it; the one-shot marker armed here lets
-      // onNativeNavigate recognize that event as the router's own restore
-      // and intercept it without rematch/notify — an unintercepted replace
-      // races the in-flight traverse and does not land. The marker is armed
-      // as an absolute href so it compares directly against the navigate
-      // event's already-resolved destination URL.
-      navigationState.armRestore(new URL(currentPath, location.href).href);
-    }
+    // An intercepted traverse must be superseded by a real navigation to
+    // leave the vetoed URL. history.replaceState fires a navigate event
+    // (navigationType "replace") for it — in history mode and for a hash-only
+    // fragment rewrite alike; the one-shot marker armed here lets
+    // onNativeNavigate recognize that event as the router's own restore and
+    // intercept it without rematch/notify, which is what supersedes the
+    // in-flight traverse. The marker is armed as an absolute href so it
+    // compares directly against the navigate event's already-resolved
+    // destination URL.
+    navigationState.armRestore(adapter.hrefFor(currentPath));
     adapter.rewrite(currentPath);
   }
 
@@ -250,7 +257,10 @@ export function createRouter(options: RouterOptions): RouterInstance {
     }
 
     // Run guard if we have a matching target route
-    const u = new URL(path, location.href);
+    const u =
+      mode === 'hash'
+        ? routeUrl(adapter.routePath(new URL(adapter.hrefFor(path))))
+        : routeUrl(path);
     if (mode === 'history' && u.origin !== new URL(location.href).origin) {
       if (navOptions.replace) location.replace(u.href);
       else location.assign(u.href);
@@ -286,33 +296,13 @@ export function createRouter(options: RouterOptions): RouterInstance {
     }
 
     if (!navigationState.owns(ticket)) return;
-    if (adapter.kind === 'navigation-api') {
-      // Under the Navigation API the commit point is the navigate event:
-      // onPending fires when onNativeNavigate intercepts it (the guard above
-      // already passed), so a vetoed navigation cancels nothing.
-      await adapter.navigate(path, {
-        replace: navOptions.replace,
-        info: checkedNavigation,
-      });
-      return;
-    }
-    // Ownership point: every guard passed and this navigation still holds the
-    // latest ticket. Only now is pending execution invalidated — a navigation
-    // that was vetoed above never owned intent and left it running (#1343).
-    retireOwnedStream(ticket);
-    options.onPending?.();
-    // Deliberately not awaited: the fallback commit is synchronous (the
-    // address-bar move and the state reconciliation below must stay one
-    // turn — no window for a newer navigation to interleave).
-    adapter.navigate(path, { replace: navOptions.replace });
-    // The router now owns the address bar, so the browser-event dedup key no
-    // longer describes it: it may still name the URL an earlier guard
-    // restore/redirect rewrote the landed entry to, and a genuine back onto
-    // that entry must not be deduped away. commitBrowserNavigation re-derives
-    // the key in its finally block after browser-driven processing.
-    navigationState.recordLanding(null);
-    rematch();
-    notifyChange();
+    // The commit point is the navigate event: onPending fires when
+    // onNativeNavigate intercepts it (the guard above already passed), so a
+    // vetoed navigation cancels nothing.
+    await adapter.navigate(path, {
+      replace: navOptions.replace,
+      info: checkedNavigation,
+    });
   }
 
   function navigate(path: string): Promise<void> {
@@ -329,23 +319,21 @@ export function createRouter(options: RouterOptions): RouterInstance {
   /**
    * Reconcile router state after the browser itself moved the history
    * pointer (back/forward buttons, direct hash edits). The landed URL
-   * cannot be withheld the way commitNavigation withholds pushState, so
-   * a rejected guard rewrites the landed entry back to the previous URL,
-   * and a guard redirect replaces the landed entry with the redirect target.
+   * cannot be withheld the way commitNavigation withholds the address-bar
+   * commit, so a rejected guard rewrites the landed entry back to the
+   * previous URL, and a guard redirect replaces the landed entry with the
+   * redirect target.
    *
-   * Dedup of consecutive browser events landing on the same URL (rapid
-   * popstate/hashchange bursts) so guards and onChange do not run twice for
-   * what is effectively a single navigation is the machine's
-   * `isDuplicateLanding`/`recordLanding` pair.
+   * Dedup of consecutive browser-driven navigate events landing on the same
+   * URL so guards and onChange do not run twice for what is effectively a
+   * single navigation is the machine's `isDuplicateLanding`/`recordLanding`
+   * pair.
    */
-  async function commitBrowserNavigation(
-    ticket: NavigationTicket,
-    landed = adapter.current(),
-  ): Promise<void> {
+  async function commitBrowserNavigation(ticket: NavigationTicket, landed: string): Promise<void> {
     if (navigationState.disposed) return;
     if (navigationState.isDuplicateLanding(landed)) return;
     try {
-      const u = new URL(landed, location.href);
+      const u = routeUrl(landed);
       const matched = resolveTarget(u);
       if (matched?.route.guard) {
         const result = await matched.route.guard();
@@ -390,30 +378,6 @@ export function createRouter(options: RouterOptions): RouterInstance {
     }
   }
 
-  // Serialize browser-driven navigations: guards are async, and rapid
-  // back/forward sequences must resolve in order against the latest URL.
-  let browserNavigationQueue: Promise<void> = Promise.resolve();
-
-  function onBrowserNavigation(): void {
-    if (navigationState.disposed) return;
-    // No onPending at event time: the guard in commitBrowserNavigation may
-    // veto this traversal, and a veto must leave the current route's pending
-    // render untouched (#1343 review).
-    const ticket = navigationState.issue('browser');
-    browserNavigationQueue = browserNavigationQueue
-      .then(() => (navigationState.owns(ticket) ? commitBrowserNavigation(ticket) : undefined))
-      .catch((err) => {
-        if (!navigationState.owns(ticket)) return;
-        // Intentional fail-open: a rejected guard or a router error must not
-        // wedge the queue or leave the UI inconsistent with the address bar,
-        // so we log and converge to the real URL instead of rethrowing.
-        log.error('browser navigation failed:', err);
-        rematch();
-        navigationState.recordLanding(currentPath);
-        notifyChange();
-      });
-  }
-
   function dispose(): void {
     if (navigationState.disposed) return;
     // Supersede every guard ticket issued before disposal — browser and
@@ -445,6 +409,7 @@ export function createRouter(options: RouterOptions): RouterInstance {
       }
     }
     const isOwn = eventInfo === checkedNavigation;
+    const target = new URL(event.destination.url);
     if (!isOwn) {
       // Native POST forms carry formData: leave to browser/server unless an
       // explicit action-navigation protocol claims them (none yet — the SPA
@@ -456,31 +421,46 @@ export function createRouter(options: RouterOptions): RouterInstance {
       // Reload defaults to the browser; app data refresh never poses as reload.
       const navigationType = (event as NavigateEvent & { navigationType?: string }).navigationType;
       if (navigationType === 'reload') return;
-      // Fragment-only in history mode: preserve native scroll, don't cancel
-      // unrelated navigations or run guard. Hash-router semantics
-      // are separate (the Navigation API driver is history-only).
-      try {
-        const probe = new URL(event.destination.url);
+      if (mode === 'history') {
+        // Fragment-only in history mode: preserve native scroll, don't cancel
+        // unrelated navigations or run guard. The route lives in pathname +
+        // search there, so a destination that only differs in the fragment
+        // belongs to the browser.
         if (
-          probe.origin === location.origin &&
-          probe.pathname === location.pathname &&
-          probe.search === location.search
+          target.origin === location.origin &&
+          target.pathname === location.pathname &&
+          target.search === location.search
         )
           return;
-      } catch {
-        // Malformed destination URL falls through to normal handling below.
+      } else if (!adapter.isRouteNavigation(target)) {
+        // Hash mode carries the route in the fragment of THIS document: a
+        // same-document destination whose fragment is `#/…` (or empty = the
+        // root route) is a router path, any other fragment is an in-page
+        // anchor, and a destination on another document (`/other`,
+        // `/other#/a`) is a real document navigation even when its fragment
+        // is route-shaped (F-1, ADR-0188 D-3). Everything the driver does not
+        // classify as a route stays with the browser: native scroll/document
+        // load, no guard, no rematch, no onChange.
+        return;
       }
     }
-    const target = new URL(event.destination.url);
     // Firefox can emit a follow-up navigate with downloadRequest=null for
     // the same download anchor. Preserve the originating element's policy.
     const downloadLink = event.sourceElement?.hasAttribute('download') ?? false;
+    const matched = resolveTarget(routeUrl(adapter.routePath(target)));
+    // History mode intercepts only declared routes. Hash mode also owns an
+    // unmatched same-document route destination: the fragment is already the
+    // router's address space, so it must rematch to null and notify rather than
+    // leaving router state stale after the browser URL changed. The adapter's
+    // classification still excludes in-page anchors and other documents.
+    const unmatchedHashRoute =
+      matched === null && mode === 'hash' && adapter.isRouteNavigation(target);
     if (
       !event.canIntercept ||
       event.downloadRequest !== null ||
       downloadLink ||
       target.origin !== location.origin ||
-      !resolveTarget(target)
+      (matched === null && !unmatchedHashRoute)
     )
       return;
     const ticket = navigationState.issue('native');
@@ -503,12 +483,13 @@ export function createRouter(options: RouterOptions): RouterInstance {
     event.intercept({
       handler: async () => {
         if (event.signal.aborted || !navigationState.owns(ticket)) return;
+        const landed = adapter.routePath(target);
         if (isOwn) {
           navigationState.recordLanding(null);
-          rematch(target.pathname + target.search);
+          rematch(landed);
           notifyChange();
         } else {
-          await commitBrowserNavigation(ticket, target.pathname + target.search);
+          await commitBrowserNavigation(ticket, landed);
         }
       },
     });
@@ -516,13 +497,9 @@ export function createRouter(options: RouterOptions): RouterInstance {
 
   // ─── Initialization ───────────────────────────────────────────
 
-  // The driver decides which event class announces browser-driven
-  // navigations: navigate events (interceptable) under the Navigation API,
-  // popstate/hashchange elsewhere. dispose() runs the disposer below.
-  const unsubscribeDriver =
-    adapter.kind === 'navigation-api'
-      ? adapter.onNavigate(onNativeNavigate)
-      : adapter.onNavigate(onBrowserNavigation);
+  // The Navigation-API driver announces browser-driven navigations as
+  // interceptable navigate events. dispose() runs the disposer below.
+  const unsubscribeDriver = adapter.onNavigate(onNativeNavigate);
 
   // Initial match
   rematch();

@@ -7,9 +7,13 @@
  * rendering. A capability module may expose one or many element constructors.
  */
 
-import type { ClientIslandEntry, IslandDeliveryStrategy } from '@openelement/protocol/ssg';
+import type {
+  ClientIslandEntry,
+  IslandDecl,
+  IslandDeliveryStrategy,
+} from '@openelement/protocol/ssg';
 export type { IslandDeliveryStrategy } from '@openelement/protocol/ssg';
-import { HYDRATION_STRATEGIES, isValidTagName } from '@openelement/element';
+import { HYDRATION_STRATEGIES, isValidTagName, type HydrationStrategy } from '@openelement/element';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import { isInvalidIslandMedia } from '../../../internal/island-media.ts';
 import { buildError, DeliveryErrorCode } from '../../../internal/error-codes.ts';
@@ -160,3 +164,67 @@ export function validateIslandDeliveryExportNames(
   }
   return result;
 }
+
+// Island render-directive resolution and delivery-tag expansion (kept with the
+// delivery contracts they resolve, not in the scanner that calls them).
+/**
+ * Single source of truth for island render directives: the
+ * `hydrate === 'only' ? false : meta?.ssr` coercion and the
+ * `hydrate || upgradeStrategy || 'idle'` fallback are defined here once, and
+ * every consumer (plugin.ts, entry-descriptor.ts, island-scanner.ts,
+ * build-client.ts) resolves through them.
+ */
+
+/** Coerce ssr/dsd for client:only islands: hydrate 'only' forces both off. */
+export function resolveIslandSsrDsd(meta: {
+  ssr?: boolean;
+  dsd?: boolean;
+  hydrate?: HydrationStrategy | IslandDeliveryStrategy;
+  media?: string;
+}): { ssr?: boolean; dsd?: boolean } {
+  const clientOnly = meta.hydrate === 'only';
+  return {
+    ssr: clientOnly ? false : meta.ssr,
+    dsd: clientOnly ? false : meta.dsd,
+  };
+}
+
+/** Effective island upgrade strategy: island metadata -> configured upgrade strategy -> 'idle'. */
+export function resolveIslandHydrate(
+  hydrate: IslandDeliveryStrategy | undefined,
+  upgradeStrategy?: HydrationStrategy,
+): IslandDeliveryStrategy;
+export function resolveIslandHydrate(
+  hydrate: HydrationStrategy | IslandDeliveryStrategy | undefined,
+  upgradeStrategy?: HydrationStrategy,
+): IslandDeliveryStrategy {
+  return hydrate || upgradeStrategy || 'idle';
+}
+
+/**
+ * Expand a one-to-many capability declaration for the server-side admission
+ * graph. The compiler/runtime artifact remains the single module authority;
+ * this expansion only gives each delivered native tag its own admission and
+ * registration identity.
+ */
+export function expandIslandDeliveryDecl(island: IslandDecl): IslandDecl[] {
+  const delivery = island as IslandDecl & {
+    tags?: readonly string[];
+    tagNames?: readonly string[];
+    exportNames?: Readonly<Record<string, string>>;
+  };
+  const hasDeliveryTags = delivery.tags !== undefined || delivery.tagNames !== undefined;
+  const tags = hasDeliveryTags
+    ? resolveIslandDeliveryTags(island.tagName, delivery.tags, delivery.tagNames, island.tagName)
+    : [island.tagName];
+  const exportNames = validateIslandDeliveryExportNames(delivery.exportNames, tags, island.tagName);
+  const { tags: _tags, tagNames: _tagNames, exportNames: _exportNames, ...base } = delivery;
+  return tags.map((tagName) => ({
+    ...base,
+    tagName,
+    ...(exportNames?.[tagName] === undefined ? {} : { exportName: exportNames[tagName] }),
+  })) as IslandDecl[];
+}
+
+/** Package island declaration with delivery aliases resolved. */
+export type DeliveryIslandDecl = IslandDecl & IslandDeliveryMeta;

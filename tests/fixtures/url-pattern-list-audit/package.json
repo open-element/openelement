@@ -4,6 +4,6 @@
   "version": "0.0.0",
   "description": "Lockfile fixture for npm registry signature and provenance verification.",
   "dependencies": {
-    "@openelement/url-pattern-list": "0.6.0"
+    "@openelement/url-pattern-list": "0.6.4"
   }
 }

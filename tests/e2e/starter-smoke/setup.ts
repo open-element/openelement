@@ -364,7 +364,7 @@ async function main(): Promise<void> {
 
   // Clean-machine simulation: the generated starter must install as its OWN
   // workspace root. The repository's pnpm-workspace.yaml (membership globs,
-  // minimumReleaseAge policy, allowBuilds allowlist, root lockfile) governs
+  // allowBuilds allowlist, root lockfile) governs
   // THIS checkout, not a consumer project that merely sits inside it. Its
   // overrides pin every framework package — transitive workspace deps of the
   // packed tarballs included — to this checkout's tarballs. The carrier is

@@ -3,7 +3,7 @@
  * as tests: the two code-construction boundaries of the server function
  * component emitter, driven with hostile input instead of asserted in prose.
  *
- * CodeQL alert #4238 reports "code construction depends on an improperly
+ * CodeQL alerts #4238 and #4281 report "code construction depends on an improperly
  * sanitized value" at the emitter's concatenation sites. Neither reported
  * mechanism is an injection gap in the emitted artifact's context:
  *
@@ -121,6 +121,23 @@ describe('literal boundary: a hostile value cannot leave its quoted slot', () =>
       // docblock and the disposition's consumer-context table).
       expect(code).toContain(JSON.stringify(value));
     }
+  });
+
+  test('a list item preserves its attribute and text literals in the generated mapper', () => {
+    const title = 'path\\name, "quoted"\n<example>';
+    const label = 'Example "label"';
+    const code = emittedModule(`
+      export function Card(props: { rows: Array<{ id: string; label: string }> }) {
+        return <ul>{props.rows.map((row) =>
+          <li key={row.id} title={${JSON.stringify(title)}}><b>${label}</b>{row.label}</li>
+        )}</ul>;
+      }
+    `);
+    expect(typescriptParser.parseModule(code, FILE).syntaxDiagnostics).toEqual([]);
+    const literals = literalTexts(code);
+    expect(literals).toContain(title);
+    expect(literals).toContain(label);
+    expect(code).toContain('__t(item.label)');
   });
 
   test('the escape set is JS-literal escaping only: </script> and U+2028 stay raw inside the literal', () => {

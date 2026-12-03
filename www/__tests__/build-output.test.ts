@@ -427,6 +427,8 @@ test('build output: island runtime is shared and preloaded only by pages that re
     [
       'src/document-services.ts',
       'src/internal/core/deep-fragment.ts',
+      'src/internal/compiled/runtime/pre-upgrade-capture.ts',
+      'src/internal/compiled/runtime/pre-upgrade-event-path.ts',
       'src/internal/compiled/runtime/pre-upgrade-events.ts',
       'src/internal/compiled/runtime/pre-upgrade-replay-hook.ts',
     ].map((file) => `${elementRoot}/${file}`),

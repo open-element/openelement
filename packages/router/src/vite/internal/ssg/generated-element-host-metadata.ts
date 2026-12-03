@@ -42,8 +42,10 @@
 
 import {
   CompiledElementError,
+  compileGeneratedElementCrossModuleIfAdmitted,
   compileGeneratedElementIfAdmitted,
   isJsxModuleId,
+  type GeneratedComponentModuleResolver,
   type GeneratedElementSite,
 } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
@@ -160,6 +162,24 @@ export function ownsGeneratedLaneKind(
   return kind !== undefined && GENERATED_LANE_OWNED_KINDS.has(kind);
 }
 
+/**
+ * One declared component whose scan-side generated-host resolution was a
+ * CONSERVATIVE refusal — the single-module compile could not see the build's
+ * cross-module recipe facts. A host that later derives those facts re-resolves
+ * the row through the cross-module entry (`resolveGeneratedElementHost` with
+ * `componentModules`); the refusal itself is never presented as an identity.
+ */
+export interface DeclaredElementHostRefusal {
+  /** The project-anchored compiler module id (`stableModuleId`). */
+  readonly moduleId: string;
+  /** The module's absolute file path (the post-scan re-read source). */
+  readonly file: string;
+  /** The tag the module's sidecar declared (the site fact of the re-resolution). */
+  readonly tagName: string;
+  /** The authored descriptor root, or undefined when none was pinned. */
+  readonly root: 'light' | 'shadow' | 'closed' | undefined;
+}
+
 /** The carrier field the scan adds to one island metadata record. */
 export interface GeneratedElementHostCarrier {
   /**
@@ -194,6 +214,21 @@ export interface ResolveGeneratedElementHostInput {
    * does not admit the module (the transform would decline it too).
    */
   readonly site: GeneratedElementSite | null;
+  /**
+   * The build's authoritative cross-module recipe facts (ADR-0185 D-1), or
+   * `null`/absent when this host has none yet.
+   *
+   * The scan-side resolution normally uses the SINGLE-module compiler entry:
+   * the island/declared-tag scans run before a Vite host's `buildStart` recipe
+   * scan, so they cannot know which imported JSX tags resolve to recipe
+   * modules. A module that composes an imported component is therefore refused
+   * by that entry (`OEIR_LEAF_UNKNOWN_COMPONENT`) even though the transform
+   * admits it through the cross-module entry. When the host HAS the facts (a
+   * post-scan re-resolution), the same compile runs through the cross-module
+   * entry the transform uses, so the identity is the module's real emitted
+   * identity instead of the conservative refusal.
+   */
+  readonly componentModules?: GeneratedComponentModuleResolver | null;
 }
 
 /**
@@ -229,6 +264,10 @@ export function resolveGeneratedElementHost(
     // refusal is carried as `lane-refused` with the compiler's own diagnostics
     // (never an omitted record, never an invented lane/producer).
     //
+    // A host that HAS the facts re-runs this resolution after its recipe scan
+    // (`plugin-scanners.ts` `refreshGeneratedElementHostIdentities`), passing
+    // `componentModules`; a composing module then records its real identity.
+    //
     // The consequence is a LANE-FACT DISAGREEMENT, not a refusal: `lane-refused`
     // is not an owned kind, so `client-island-entries.ts:65` omits
     // `generatedLane` and `entry-client-codegen.ts:67-84` emits the legacy
@@ -240,9 +279,15 @@ export function resolveGeneratedElementHost(
     // class lane keeps the delivery (the pre-slice behavior), and a host that
     // has the facts compiles the module through the cross-module entry instead
     // (`dev-style-components.ts`, `style-assets.ts`).
-    compiled = compileGeneratedElementIfAdmitted(input.source, input.moduleId, {
-      site: input.site,
-    });
+    compiled =
+      input.componentModules === undefined || input.componentModules === null
+        ? compileGeneratedElementIfAdmitted(input.source, input.moduleId, {
+            site: input.site,
+          })
+        : compileGeneratedElementCrossModuleIfAdmitted(input.source, input.moduleId, {
+            site: input.site,
+            componentModules: input.componentModules,
+          });
   } catch (error) {
     if (error instanceof CompiledElementError) {
       // The compiler's own refusal is metadata here: the scan does not throw

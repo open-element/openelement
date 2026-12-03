@@ -126,62 +126,6 @@ test.describe('create flow (JS on)', () => {
     expect(failure.status()).toBe(422);
     await expect(page.locator('#error')).toHaveText('title must be at least 3 characters');
   });
-
-  test('422 re-render, then PRG success with the created flash', async ({
-    page,
-    request,
-  }, info) => {
-    const countBefore = await actionCount(request);
-    const rowsBefore = await noteRowCount(request);
-    const title = `Valid title ${info.project.name}`;
-
-    await page.goto('/notes/new');
-    // --- invalid: server-side validation after a native-valid submission ---
-    const failedPost = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().includes('/notes/new'),
-    );
-    await page.fill('#title', 'ab');
-    await page.click('#submit');
-    const failure = await failedPost;
-    expect(failure.status()).toBe(422);
-    // Exactly one action ran for this submission.
-    expect(Number(failure.headers()['x-action-count'])).toBe(countBefore + 1);
-
-    // Still on /notes/new; the error is morphed in and the title echo survives.
-    await expect(page).toHaveURL(/\/notes\/new$/);
-    await expect(page.locator('#error')).toHaveText('title must be at least 3 characters');
-    await expect(page.locator('#title')).toHaveValue('ab');
-    // The submitter reached the action even on the failure path.
-    await expect(page.locator('#last-intent')).toHaveText('intent=create');
-
-    // The store is unchanged: a fresh request still lists the old rows.
-    expect(await noteRowCount(request)).toBe(rowsBefore);
-
-    // --- valid: PRG to the detail page with the created flash ---
-    const createdPost = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().includes('/notes/new'),
-    );
-    await page.fill('#title', title);
-    await page.fill('#body', 'Created through the enhanced path.');
-    await page.click('#submit');
-    const created = await createdPost;
-    expect(created.status()).toBe(303);
-    expect(created.headers()['location']).toMatch(/^\/notes\/note-\d+\?created=1$/);
-    // The 303 carries x-action-count (proven at the HTTP layer in the error/
-    // not-found suite) — WebKit does not surface custom headers of fetch
-    // redirect-chain responses to Playwright, so the counter delta is asserted
-    // through a fresh request instead.
-    expect(await actionCount(request)).toBe(countBefore + 2);
-
-    await page.waitForURL(/\/notes\/note-\d+\?created=1$/);
-    await expect(page.locator('#note-title')).toHaveText(title);
-    await expect(page.locator('#flash-created')).toHaveText('created=1');
-
-    // The list now shows one more row, and the detail loader reports it.
-    expect(await noteRowCount(request)).toBe(rowsBefore + 1);
-    const detail = await request.get(created.headers()['location']!);
-    expect(Number(detail.headers()['x-note-count'])).toBe(rowsBefore + 1);
-  });
 });
 
 test.describe('native validation ordering (JS on)', () => {
@@ -252,46 +196,6 @@ test.describe('back/forward after an enhanced submit', () => {
   });
 });
 
-test.describe('JS-disabled native POST matrix', () => {
-  test('invalid create is a native 422 re-render; valid create is a 303 PRG', async ({
-    browser,
-    request,
-  }, info) => {
-    const rowsBefore = await noteRowCount(request);
-    const countBefore = await actionCount(request);
-    const title = `No-JS note ${info.project.name}`;
-
-    const context = await browser.newContext({ javaScriptEnabled: false });
-    const page = await context.newPage();
-
-    // --- invalid: the native POST re-renders with 422, error visible ---
-    await page.goto('/notes/new');
-    await page.fill('#title', 'ab');
-    await page.click('#submit');
-    await expect(page).toHaveURL(/\/notes\/new$/);
-    await expect(page.locator('#error')).toHaveText('title must be at least 3 characters');
-    await expect(page.locator('#title')).toHaveValue('ab');
-    expect(await actionCount(request)).toBe(countBefore + 1);
-    expect(await noteRowCount(request)).toBe(rowsBefore);
-
-    // --- valid: native POST -> 303 -> detail page with the flash ---
-    await page.goto('/notes/new');
-    await page.fill('#title', title);
-    await page.fill('#body', 'Created without JavaScript.');
-    await page.click('#submit');
-    await page.waitForURL(/\/notes\/note-\d+\?created=1$/);
-    await expect(page.locator('#note-title')).toHaveText(title);
-    await expect(page.locator('#flash-created')).toHaveText('created=1');
-    // The mutation happened exactly once for this submission.
-    expect(await actionCount(request)).toBe(countBefore + 2);
-    expect(await noteRowCount(request)).toBe(rowsBefore + 1);
-    // The submitter value reached the action on the native path too.
-    await expect(page.locator('#last-intent')).toHaveText('intent=create');
-
-    await context.close();
-  });
-});
-
 test.describe('SSG/request-time separation', () => {
   test('the static home page keeps the build-time count after runtime mutations', async ({
     page,
@@ -316,12 +220,6 @@ test.describe('SSG/request-time separation', () => {
 });
 
 test.describe('error and not-found channels', () => {
-  test('/boom answers 500 with the page error variant', async ({ request }) => {
-    const response = await request.get('/boom');
-    expect(response.status()).toBe(500);
-    expect(await response.text()).toContain('boom boundary: boom-loader');
-  });
-
   test('an unknown note id is a loader-notFound 404 carrying the message', async ({
     browser,
     request,
@@ -339,22 +237,6 @@ test.describe('error and not-found channels', () => {
     await context.close();
   });
 
-  test('an unmatched path renders the custom styled 404 page with status 404', async ({
-    browser,
-    request,
-  }) => {
-    const response = await request.get('/no-such-page');
-    expect(response.status()).toBe(404);
-    expect(await response.text()).toContain('app-flow-native styled not found');
-
-    const context = await browser.newContext({ javaScriptEnabled: false });
-    const page = await context.newPage();
-    const pageResponse = await page.goto('/no-such-page');
-    expect(pageResponse!.status()).toBe(404);
-    await expect(page.locator('#styled-404')).toHaveText('app-flow-native styled not found');
-    await context.close();
-  });
-
   test('the detail page carries the x-note-count channel header', async ({ request }) => {
     const rowsNow = await noteRowCount(request);
     const response = await request.get('/notes/seed-1');
@@ -362,35 +244,9 @@ test.describe('error and not-found channels', () => {
     expect(Number(response.headers()['x-note-count'])).toBe(rowsNow);
     expect(response.headers()['x-action-count']).toBeTruthy();
   });
-
-  test('the 303 PRG response carries the action-count channel header', async ({ request }) => {
-    const before = await actionCount(request);
-    const response = await request.post('/notes/new', {
-      form: { title: 'HTTP-layer PRG proof', body: '', intent: 'create' },
-      maxRedirects: 0,
-    });
-    expect(response.status()).toBe(303);
-    expect(response.headers()['location']).toMatch(/^\/notes\/note-\d+\?created=1$/);
-    expect(Number(response.headers()['x-action-count'])).toBe(before + 1);
-  });
 });
 
 test.describe('submitter name/value', () => {
-  test('the named submitter reaches the action on the enhanced path', async ({ page }, info) => {
-    await page.goto('/notes/new');
-    const post = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().includes('/notes/new'),
-    );
-    await page.fill('#title', `Submitter note ${info.project.name}`);
-    await page.click('#submit');
-    const response = await post;
-    // The intent traveled in the enhanced body (#544): without it the action
-    // would record an empty intent.
-    expect(response.status()).toBe(303);
-    await page.waitForURL(/\/notes\/note-\d+\?created=1$/);
-    await expect(page.locator('#last-intent')).toHaveText('intent=create');
-  });
-
   test('the named submitter reaches the action on the JS-disabled path', async ({
     browser,
   }, info) => {

@@ -1,0 +1,197 @@
+{
+  "lockFormat": 1,
+  "task": "A18-05 ABI compatibility matrix (#1837) \u2014 exact-version matrix inputs",
+  "policy": "No tarball or binary is committed. The A17 element runtime comes from the npm registry at the exact published version with its dist.integrity pinned here; the A17 compiled component package is generated in CI from the pinned Alpha17 published tree (its own fixture staging \u2014 Alpha17 predates the producer entry) and verified against the sha256 below; the A18 inputs are built from the candidate tree under test. Everything lands in a git-ignored .cache/ and every file is hash-verified fail-closed before a cell runs (owner artifact policy, reports/r20-a18-05-artifact-policy.md).",
+  "versions": {
+    "schema": {
+      "constant": "COMPONENT_MANIFEST_SCHEMA_VERSION",
+      "a17": 1,
+      "a18": 1,
+      "semantics": "componentManifest document-format generation. Matched exactly and independently of abiVersion and runtime.version; a required metadata field change bumps it (ADR-0186 D-6)."
+    },
+    "abi": {
+      "constant": "COMPONENT_ABI_VERSION",
+      "a17": 1,
+      "a18": 1,
+      "semantics": "Emitted frozen entry/phase contract generation (mount/claim/ssr plus the source label). Matched exactly and independently of schemaVersion and runtime.version; a new phase member or signature change is a new generation, not an additive field (ADR-0186 D-4/D-6)."
+    },
+    "runtime": {
+      "package": "@openelement/element",
+      "a17": "1.0.0-alpha.17",
+      "a18": "1.0.0-alpha.18",
+      "semantics": "Exact @openelement/element version the compiled bytes were built against, compared exactly with the version the consumer resolves. No range and no N\u22121 window; a package must be repacked per element release (ADR-0186 D-6)."
+    }
+  },
+  "claims": {
+    "matrix": "The four cells prove the exact-pin contract only: the two matching-version cells consume and render; the two cross-version cells fail closed with OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH (naming expected and actual versions) and emit nothing.",
+    "nMinusOne": "Not promised. An N\u22121 compatibility window is a Beta-before policy decision that needs its own measured pair matrix; this lock does not widen the consumer's accepted generation.",
+    "abiV2": "Not established. ABI v2 would be a new generation (ADR-0186 D-4), not an additive field; no cell claims it and no ABI v2 constant exists.",
+    "versionsIndependent": "schemaVersion, abiVersion and runtime.version are three independent exact checks: the A17 and A18 artifacts in this lock carry the same schema/ABI generations and differ only in the runtime pin, which is exactly what the cross-version cells exercise."
+  },
+  "candidate": {
+    "note": "The A18 side of the matrix is built from the candidate tree at run time, never from a committed artifact. When the candidate tree's version is already targetVersion the run packs it directly; while the tree is still 1.0.0-alpha.17 the runner stages the target version with the release tooling in a TEMPORARY worktree (the repository version is not changed) so the runtime pins of the two generations are genuinely distinct.",
+    "targetVersion": "1.0.0-alpha.18",
+    "versionBump": {
+      "when": "candidate packages/element/package.json version !== targetVersion",
+      "command": "node tools/repo/version-bump.ts <targetVersion> --write",
+      "fromVersions": [
+        "1.0.0-alpha.17"
+      ]
+    },
+    "finalQualification": "This lock stages the A18 side by a temp-tree version bump while the candidate tree is still 1.0.0-alpha.17. After the real 1.0.0-alpha.18 bump lands, the matrix MUST be re-run: the runner switches to direct candidate-tree mode on its own, and the re-run evidence is the qualification record (the temp-bump evidence is a pre-bump rehearsal)."
+  },
+  "artifacts": {
+    "element-a17": {
+      "kind": "element-runtime",
+      "source": {
+        "type": "npm",
+        "spec": "@openelement/element@1.0.0-alpha.17",
+        "registry": "https://registry.npmjs.org/",
+        "tarballUrl": "https://registry.npmjs.org/@openelement/element/-/element-1.0.0-alpha.17.tgz",
+        "integrity": "sha512-1vyfRk6FJsd6KOGfOwgnf1YD/Rzgi5Om9Qr9c/x8aV68ZQiQS1INaaWuwwQBFO32DTZLMhtmlPdC87JO//ZzbA=="
+      },
+      "version": "1.0.0-alpha.17",
+      "outputs": [
+        {
+          "role": "element",
+          "fileName": "openelement-element-1.0.0-alpha.17.tgz",
+          "sha256": "bb4e6208570feb3630322689dc765e4cbd1ec8b2fbb1bf67e7d121e917612105"
+        }
+      ],
+      "generator": "npm registry tarball \u2014 verify dist.integrity (sha512) then sha256 before use; never committed",
+      "generation": "a17"
+    },
+    "component-package-a17": {
+      "kind": "component-package",
+      "source": {
+        "type": "repo",
+        "commit": "17a91d29fdfa20616d83ffb2996ce08821df4f6e",
+        "reachableFrom": "origin/main",
+        "producerEntry": false,
+        "note": "Alpha17 predates the @openelement/compiler/package producer entry (ADR-0187), so that tree's own fixture staging is the generator; the staging still copies the compiler's returned entryName/classCandidates verbatim."
+      },
+      "version": "1.0.0",
+      "runtimePin": "1.0.0-alpha.17",
+      "outputs": [
+        {
+          "role": "package",
+          "fileName": "acme-leaf-kit-1.0.0.tgz",
+          "sha256": "5489b5c1719239ccf94629a9e7b446d714ba8fa70143062eb249308389d3d385"
+        }
+      ],
+      "generator": "git worktree add --detach <tmp> 17a91d29f && pnpm install --frozen-lockfile && node tests/fixtures/abi-package/build-fixture.ts <out>",
+      "generation": "a17"
+    },
+    "element-a18": {
+      "kind": "element-runtime",
+      "source": {
+        "type": "candidate-tree",
+        "targetVersion": "1.0.0-alpha.18"
+      },
+      "version": "1.0.0-alpha.18",
+      "outputs": [
+        {
+          "role": "element",
+          "fileName": "openelement-element-1.0.0-alpha.18.tgz",
+          "sha256": null
+        }
+      ],
+      "sha256Policy": "recorded per run \u2014 the cache manifest and the evidence JSON carry the sha256; one candidate content key must always yield the same bytes or the run fails closed",
+      "generator": "pack:dry-run in the candidate tree (direct when it is already targetVersion, otherwise in a temporary worktree after version-bump --write)",
+      "generation": "a18"
+    },
+    "toolchain-a18": {
+      "kind": "runtime-toolchain",
+      "source": {
+        "type": "candidate-tree",
+        "targetVersion": "1.0.0-alpha.18"
+      },
+      "version": "1.0.0-alpha.18",
+      "outputs": [
+        {
+          "role": "protocol",
+          "fileName": "openelement-protocol-1.0.0-alpha.18.tgz",
+          "sha256": null
+        },
+        {
+          "role": "compiler",
+          "fileName": "openelement-compiler-1.0.0-alpha.18.tgz",
+          "sha256": null
+        },
+        {
+          "role": "router",
+          "fileName": "openelement-router-1.0.0-alpha.18.tgz",
+          "sha256": null
+        }
+      ],
+      "sha256Policy": "recorded per run \u2014 same content-key determinism rule as element-a18",
+      "generator": "pack:dry-run in the same candidate tree as element-a18",
+      "generation": "a18"
+    },
+    "component-package-a18": {
+      "kind": "component-package",
+      "source": {
+        "type": "candidate-tree",
+        "targetVersion": "1.0.0-alpha.18"
+      },
+      "version": "1.0.0",
+      "runtimePin": "1.0.0-alpha.18",
+      "outputs": [
+        {
+          "role": "package",
+          "fileName": "acme-leaf-kit-1.0.0.tgz",
+          "sha256": null
+        }
+      ],
+      "sha256Policy": "recorded per run \u2014 same content-key determinism rule as element-a18",
+      "generator": "node tests/fixtures/abi-package/build-fixture.ts <out> in the same candidate tree as the A18 runtime (@openelement/compiler/package producer entry)",
+      "generation": "a18"
+    }
+  },
+  "cells": [
+    {
+      "id": "a17-package__a17-element",
+      "label": "A17 package \u00d7 A17 element",
+      "package": "component-package-a17",
+      "runtime": "element-a17",
+      "expect": {
+        "outcome": "green"
+      }
+    },
+    {
+      "id": "a17-package__a18-element",
+      "label": "A17 package \u00d7 A18 element",
+      "package": "component-package-a17",
+      "runtime": "element-a18",
+      "expect": {
+        "outcome": "mismatch",
+        "code": "OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH",
+        "expectedVersion": "1.0.0-alpha.17",
+        "actualVersion": "1.0.0-alpha.18",
+        "emitted": false
+      }
+    },
+    {
+      "id": "a18-package__a17-element",
+      "label": "A18 package \u00d7 A17 element",
+      "package": "component-package-a18",
+      "runtime": "element-a17",
+      "expect": {
+        "outcome": "mismatch",
+        "code": "OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH",
+        "expectedVersion": "1.0.0-alpha.18",
+        "actualVersion": "1.0.0-alpha.17",
+        "emitted": false
+      }
+    },
+    {
+      "id": "a18-package__a18-element",
+      "label": "A18 package \u00d7 A18 element",
+      "package": "component-package-a18",
+      "runtime": "element-a18",
+      "expect": {
+        "outcome": "green"
+      }
+    }
+  ]
+}

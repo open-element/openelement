@@ -7,7 +7,8 @@
  */
 
 import type { Plugin } from 'vite';
-import { generateCustomElementsPolyfill, renderEntry } from './internal/ssg/index.ts';
+import { renderEntry } from './internal/ssg/entry-orchestrator.ts';
+import { generateCustomElementsPolyfill } from './internal/ssg/ssr-polyfills.ts';
 import { generateEntry } from './plugin-scanners.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 

@@ -10,7 +10,7 @@
 
 import { expect, test } from 'vitest';
 import { OpenElementBuildContext } from '../src/vite/build-context.ts';
-import { buildSsgEntryDescriptor } from '../src/cli/build-ssg.ts';
+import { buildSsgEntryDescriptor } from '../src/cli/build-ssg-descriptor.ts';
 import { createSsgRenderEvidence } from '../src/cli/ssg-render.ts';
 import { buildEntryDescriptor, renderEntry } from '../src/vite/internal/ssg/index.ts';
 import type {

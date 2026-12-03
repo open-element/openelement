@@ -23,7 +23,11 @@ const REEXPORTERS = [
 ];
 const CONSUMERS = [
   'packages/element/src/server.ts',
-  'packages/compiler/src/internal/compiler/semantic-core/lower-program.ts',
+  // The server-component lowering was split by pass in the Alpha18 bigpass-l2
+  // lane; the void-element consumers are the element and list lowering modules
+  // (the entry re-exports the class only).
+  'packages/compiler/src/internal/compiler/semantic-core/lower-program-element.ts',
+  'packages/compiler/src/internal/compiler/semantic-core/lower-program-list.ts',
 ];
 
 /** The full HTML Standard void-element set (param included). */

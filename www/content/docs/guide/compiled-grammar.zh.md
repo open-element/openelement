@@ -20,7 +20,7 @@ section: 'Core'
 | setup 声明状态，只有一个 return | `signal(...)`、`computed(...)`、`const` 绑定、箭头辅助函数、内置调用、最终唯一一个 `return` | 嵌套的 `function` 声明、`if` 语句或第二个 `return`（`OEC9041`） |
 | 正文返回一个 JSX 元素 | 恰好一个被返回的 JSX 元素 | 字符串或其它非 JSX 返回值（`OEC9040`） |
 | JSX 按标签组合 | 内置标签、自定义元素宿主、同一模块内声明的组件，以及从本次构建编译为组件配方模块的模块里**具名**导入的函数组件（ADR-0185） | 通过默认/命名空间/动态导入的组件、来自本次构建未编译模块的组件，或子模块未承认的导出（`OEIR_LEAF_UNKNOWN_COMPONENT`、`OEIR_GENERATED_ELEMENT_COMPONENT_*`） |
-| 属性是 JSX 表达式 | 字面量值，以及动态的 `attribute` / `boolean` / `property` / `event` / `ref` 通道 | 展开（`OEC9042`）；动态的 `class` 或 `style` 通道（`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`） |
+| 属性是 JSX 表达式 | 字面量值、动态的 `attribute` / `boolean` / `property` / `class` / `event` / `ref` 通道，以及键集静态可确定的展开（类型化 props 记录或 setup 对象字面量） | 键集不可证明或在组件引用上的展开（`OEC9042`）；动态的 `style` 通道，或字面量 class 与动态 class 并存（`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`、`OEC9042`） |
 | 分支是 JSX 或 null | `{cond ? <b/> : <i/>}` 与 `{cond ? <b/> : null}` | 文本分支、嵌套三元（`OEC9042`） |
 | `innerHTML` 不在本范式内 | 什么都不承认——见下文 | 任何 `innerHTML` sink（`OEC9044`） |
 | 生命周期是根 setup 里的内置调用 | 根正文里的 `onConnect`、`onDispose`、`onPropertyChange`、`onError` | 没有保留正文持有的 hook（`OEIR_LEAF_INVALID_ARTIFACT`） |
@@ -92,7 +92,7 @@ export function MyCard__ssrHost(props, lightChildren) { … }
 
 ## props 是一张声明的表
 
-组件的输入只经过一条通道：带类型的 `props` 形参。它的每个成员都必须在 sidecar 里有对应的 `properties` 行，而每一行也必须点名一个类型成员。这个形参是有名字、非泛型、就地书写的对象类型——解构形参、rest 形参、可选成员，以及导入的或泛型的类型，全都在文法之外：编译器读不懂的形状会悄悄从属性通道里掉出去。
+组件的输入只经过一条通道：带类型的 `props` 形参。它的每个成员都必须在 sidecar 里有对应的 `properties` 行，而每一行也必须点名一个类型成员。这个形参是就地书写的、非泛型的对象类型，可以写成命名记录（`props: { start: number }`，按 `props.start` 读取），也可以写成一层的解构模式（`{ start }: { start: number }`，直接读取 `start`）。解构写法会被降到同一个命名记录上：每个成员读都是实时的 props 读（逐次求值的 getter 语义），因此由它初始化的派生局部仍是 setup 快照，而读本身会更新。rest 元素、默认值、嵌套模式、可选成员，以及导入的或泛型的类型都在文法之外：编译器读不懂的形状会悄悄从属性通道里掉出去。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -109,6 +109,15 @@ export const openElement = defineIslandConfig({
 
 export default function MyCounter(props: { start: number }) {
   return <div class='counter-row'><span id='count'>{props.start}</span></div>;
+}
+```
+
+解构写法直接读取同一批成员；编译器把它降到同一个记录上，因此 sidecar 表与更新语义都不变：
+
+```tsx
+export default function MyCounter({ start }: { start: number }) {
+  const initial = start; // setup 快照（普通局部）
+  return <div class='counter-row'><span id='count'>{start}</span><i>{initial}</i></div>;
 }
 ```
 
@@ -207,9 +216,22 @@ function helper(): string { return 'a'; }
 
 这条法则的后半段讲的是*读取*。组件正文从不触碰的模块局部声明是惰性的、无害的；构建只拒绝正文真正读到的标识符。
 
-## setup 声明状态，只有一个 return
+## setup 声明状态、提前 return 守卫，最后只有一个输出
 
-组件正文是一个 setup 函数，而不是一个通用方法。它可以声明 `signal` 与 `computed` 值、普通 `const` 绑定、箭头辅助函数，以及生命周期内置函数——然后以一个 `return` 结束，返回一个 JSX 元素。嵌套的 `function` 声明、`if` 语句或提前 return，都在被承认的语句文法之外。
+组件正文是一个 setup 函数，而不是一个通用方法。它可以声明 `signal` 与 `computed` 值、普通 `const` 绑定、箭头辅助函数，以及生命周期内置函数。然后它要么以一个 `return` 结束、返回一个 JSX 元素，要么写出业务组件常见的提前 return 形态：
+
+```tsx
+export default function CustomerList(props: { denied: boolean; empty: boolean; label: string }) {
+  const label = props.label;
+  if (props.denied) return <p class="denied">No access</p>;
+  if (props.empty) return <p class="empty">None yet</p>;
+  return <p class="full">{label}</p>;
+}
+```
+
+每个 `if (<条件>) return <JSX/>;` 都是一个守卫：条件按书写顺序求值，第一个为真的守卫渲染自己的分支，最后的 `return` 是兜底分支。`else if` / `else return <JSX/>` 链同样被承认；当所有路径都 return 时，链可以是完备的（不再需要最后的 `return`）；只含一个 return 的块（`if (x) { return <jsx/>; }`）是同一种形态加了花括号。守卫会被降级为内联 `{cond ? <A/> : <B/>}` 已经在用的同一个条件块，因此 SSR 渲染出所书写的分支，claim 原地接管它，之后条件变化会替换分支并释放前一个分支的 DOM 与订阅。
+
+边界：派生的局部值仍然是**快照**（对 props 的 `const` 读取在每次 setup 中只求值一次，更新时不会重跑——需要响应式派生请用 `computed`）；第一个守卫之后的声明或副作用会被拒绝；守卫分支必须恰好是一个 `return <JSX/>`；完备链之后的 `return` 会被当作不可达而拒绝。嵌套的 `function` 声明仍在被承认的语句文法之外，组件守卫式的 `if` 不能写进 JSX 内部（JSX 里只承认表达式）。
 
 ```tsx
 import { computed, signal } from '@openelement/element';
@@ -236,20 +258,29 @@ export default function MyProfile(props: { name: string }) {
 // 拒绝：嵌套的函数声明 —— OEC9041
 export default function MyProfile() { function fmt(v: number) { return String(v); } return <p>{fmt(1)}</p>; }
 
-// 拒绝：return 之前的控制流 —— OEC9041
-export default function MyProfile() { if (ready) return <b>a</b>; return <i>b</i>; }
+// 拒绝：第一个守卫之后的声明 —— OEC9041
+export default function P(props: { ok: boolean }) { if (props.ok) return <b>a</b>; const x = props.ok; return <p>{x}</p>; }
+
+// 拒绝：守卫分支里的副作用 —— OEC9041（分支就是一个 return）
+export default function P(props: { ok: boolean }) { if (props.ok) { props.ok; return <b>a</b>; } return <i>b</i>; }
 
 // 拒绝：根本没有 JSX 返回 —— OEC9040
 export default function MyProfile() { return 'hello'; }
 ```
 
-注意这里*没有*被限制的东西：return 之前由 props 算出的 `const` 是被承认的（`const text = props.label + '!'`），箭头辅助函数也被承认，而 `function` 声明不被承认。两条前端在这里是有意不同的——函数前端承认表达式形态的 setup，而不是语句形态的 setup。
+注意这里*没有*被限制的东西：守卫之前由 props 算出的 `const` 是被承认的（`const text = props.label + '!'`），箭头辅助函数也被承认，而 `function` 声明不被承认。两条前端在这里是有意不同的——函数前端承认表达式形态的 setup，而不是语句形态的 setup。
 
 ## JSX 按标签组合
 
 标记里写的是 HTML 标签、自定义元素宿主和同模块组件。自定义元素宿主按它注册的标签查找，所以宿主模块要导入子组件的模块来完成注册；同一文件里声明的兄弟组件按标识符被承认。
 
-从*另一个*模块导入的组件走跨模块函数组件这一片（ADR-0185）：导入必须是静态的**具名**导入，指向一个具名函数组件的导出，并且该子模块必须是本次构建编译的组件配方模块。子模块随后导出冻结的 mount/claim/SSR 条目，且没有元素类——自定义元素的唯一所有者仍然是岛模块。子组件本身留在静态叶子语法内：具名 props 形参、原语文本与属性槽；没有自己的 `signal`/`computed`/`local`/`ref`/`context` 资源、条件、列表、生命周期内置调用或 `props.children` 投射。默认/命名空间/动态导入、未解析的模块、未被承认的导出、跨模块引用上的 JSX children，以及一个模块被承认为两种角色，都会在创作位置以编码诊断失败关闭。
+从*另一个*模块导入的组件走跨模块函数组件这一片（ADR-0185）：导入必须是静态的**具名**导入，指向一个具名函数组件的导出，并且该子模块必须是本次构建编译的组件配方模块。子模块随后导出冻结的 mount/claim/SSR 条目，且没有元素类——自定义元素的唯一所有者仍然是岛模块。子组件本身留在配方子语法内：具名或一层解构的 props 形参、原语文本与属性槽、由调用方拥有的 `props.children` 投射，以及对其他已承认配方模块的 JSX 引用（深度 2 组合，同一套冻结条目 ABI）。它仍然没有 `context`/`host` 资源、条件、列表、生命周期内置调用或可复用 JSX 值；但它可以拥有每次投射一份的 `signal`/`computed`/`local`/`ref` 资源（以及让这些状态可被观察的 `event`/`ref` DOM 写入通道，见下文*自身状态*）。默认/命名空间/动态导入、未解析的模块、未被承认的导出、一个模块被承认为两种角色、循环的配方图，以及子组件投射 `props.children` 但引用没有传入 JSX children，都会在创作位置（标签或导入）以编码诊断失败关闭。
+
+**自身状态。** 配方子组件可以声明自己的 `signal`、`computed`、`local` 快照与 `ref` 句柄资源，以及让这些状态可被观察的客户端 DOM 写入通道（`onClick` 一类事件属性、`ref={handle}`）。子组件没有 shell 实例，调用方也不会传入 bindings 记录，因此每个资源都在子组件自己的 mount/claim 体开头**按投射创建一次**、并在其 SSR 生产者中按每次渲染创建一次——这与已有的 setup 本地快照在非保留子组件中“只求值一次”的位置相同——其追踪槽在父组件创建的投射 scope 上订阅。因此更新只重渲染子组件自己的槽，父组件的 `dispose` 会连同自身订阅一起释放子组件的订阅。claim 用*同一*初始化表达式重新创建状态，所以值无法在服务端复现的初始化式（`Math.random()`、`Date.now()`、零参数的 `new Date()`/`Date()` 调用）会以 `OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_NONDETERMINISTIC` 拒绝——渲染字节与被 claim 的状态必须描述同一个值。这一形态**不新增 setup 成员**：冻结条目仍是四成员 ABI v1 对象，父组件侧不变（一条静态导入、原有的 `{ bindings, propDeps }` 子 host 记录）。父 props 更新仍通过既有的逐读 getter/`propDeps` 通道刷新子组件的 props 槽，与子组件自身状态相互独立。`context`/`host` 资源、生命周期内置调用、条件、列表与可复用 JSX 值仍在本片之外，预编译包生产者继续沿用对自身状态的拒绝。
+
+**在 dev 中编辑共享子组件。** 子模块编辑会重新推导宿主的配方图。当编辑改变了推导出的事实（例如被引用的导出消失）时，所有基于旧事实编译的消费者岛与配方模块会在两个 dev 环境里失效，页面以编译器带编码、带创作位置的诊断失败关闭，直到编辑被还原——不会保留过期导入，也不需要重启。当编辑没有改变事实时，子模块会被重新编译并走有界的整页刷新路径，消费者岛用新的子组件字节重新渲染，服务端与客户端模块图保持一致（不会出现 claim 不匹配）。热更新形状比较用与 transform 相同的承认事实编译该模块（`props.children`、深度 2 解析器与自身状态），所以产物文本未变化的编辑会保留普通 Vite HMR，而不是强制刷新。
+
+`props.children` 是**调用方拥有**的值。父组件的 JSX children 被下降为一个 mount 配方；子组件在每个 `{props.children}` 投射点插入它、原地接管服务端字节（节点身份与内联 JSX children 相同），父组件的所有权树在销毁时释放子组件拥有的范围。SSR 把父组件生成的 children 渲染函数同步渲染进子组件字节，投射内容内部的更新是 children 配方体自己的订阅工作。该通道走普通的 `props.children` 槽：冻结条目仍然是四成员 ABI v1 对象，`ssr(props, host)` 签名不变，不引入第三个阶段参数。children *属性值*（`children={…}`）不是投射通道，会被拒绝。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -287,6 +318,40 @@ export default function MyDashboard() { return <div><ChildCard label="x" /></div
 // …_MODULE_UNRESOLVED（本次构建未编译该模块）、…_EXPORT_REFUSED（子模块未承认该名字）。
 import ChildCard from './child-card.tsx';
 export default function MyDashboard() { return <div><ChildCard label="x" /></div>; }
+```
+
+```tsx
+// app/islands/customer-form.tsx —— 一个带 JSX children 的跨模块子组件
+import { defineIslandConfig } from '@openelement/router';
+import { CustomerFields } from '../components/customer-fields.tsx';
+
+export const openElement = defineIslandConfig({ tag: 'crm-customer-form', properties: { name: { default: '' } } });
+
+export default function CustomerForm(props: { name: string }) {
+  return (
+    <CustomerFields label='Customer'>
+      <input name='name' value={props.name} />
+    </CustomerFields>
+  );
+}
+```
+
+```text
+// app/components/customer-fields.tsx —— 子组件在创作位置投射 children 通道，
+// 节点身份由调用方持有；深度 2 表示该模块也可以组合另一个已承认的配方模块
+// （它自己对该冻结条目的静态导入，图闭包会承认孙模块）。
+import { FieldGroup } from './field-group.tsx';
+export function CustomerFields(props: { label: string }) {
+  return <fieldset class='fields'><FieldGroup label={props.label} />{props.children}</fieldset>;
+}
+
+// 父组件侧拒绝 —— OEIR_LEAF_MISSING_CHILDREN：子组件投射 props.children 但该
+// 引用没有传入 JSX children。
+// 配方子组件侧拒绝 —— OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED：条件、
+// 列表、自有响应式资源、可复用 JSX 值、同模块组件引用；预编译包组件不得投射
+// children（冻结的包 ABI v1 没有调用方拥有的 children 通道）。
+// 图事实拒绝 —— OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_CYCLE 落在创作导入处；
+// 目标是岛时 OEIR_GENERATED_ELEMENT_MODULE_ROLE_CONFLICT。
 ```
 
 ## `innerHTML` 不在本范式内
@@ -394,7 +459,9 @@ export default function MyToggle(props: { enabled: boolean }) {
 
 ## 属性是字面量或受承认的通道
 
-内置元素上的属性，要么是字面量，要么是五种动态通道之一：`attribute`、`boolean`、`property`、`event` 与 `ref`。这个集合就是全部——`class` 与 `style` 仅限字面量，因为计算出来的 class 或 style 需要一条 leaf 切片并不安装的通道，请求它会以 `OEIR_LEAF_UNSUPPORTED_ATTRIBUTE` 失败关闭，而不是发出一条永远不会生效的规则。展开被拒绝的理由更深：它的键集是运行时事实，服务端与浏览器没有可达成一致的共同形态。
+内置元素上的属性，要么是字面量，要么是六种动态通道之一：`attribute`、`boolean`、`property`、`class`、`event` 与 `ref`。`class` 是一条值形态（VALUE-SHAPE）通道：沿用 class 创作/样式管线既有的规范转换——字符串或数字原样通过，数组按顺序摊平，记录取真值键并排序——超出这些值形态的输入失败关闭，而不是渲染 `[object Object]`。写入与其他通道使用同一个比较-写入（服务端字节与认领一致）；转换结果为空时 REMOVE class 属性，而不是写入 `class=""`。每个元素只有一个 class 值：同一元素上字面量 `class` 与动态 class 并存会被拒绝（`OEC9042`）。`style` 仍仅限字面量。
+
+JSX 展开只有在 JSX 位置的键集静态可确定时才被承认：组件的类型化 props 记录（`<input {...props} />`），或组件内 `const attrs = { … }` 对象字面量（`<input {...attrs} />`）。展开会按源码顺序降级为逐通道的显式写入，因此 SSR、认领与更新走与显式写法完全相同的逐属性规则；后面的显式属性（或展开键）覆盖前面同名的条目——写在 `name="fixed"` 之前的展开不会赢，写在它之后则会。属性值保留各自的通道移除规则（`undefined`/`null` 的展开成员移除该属性；布尔成员保持 presence 语义，绝不渲染 `"false"`），`class` 沿用上面的值形态规则，函数值的展开成员与显式 event 通道一样安装处理器（不产生 SSR 字节）。其余情况以既有编码拒绝：组件引用上的展开、键集不可证明的来源（调用、导入对象、解构后的 props 成员、rest/命名空间成员）、计算属性/方法/嵌套展开的成员，以及保留的 `key`/`ref` 通道。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -406,9 +473,11 @@ export const openElement = defineIslandConfig({
 
 export default function MyLink(props: { href: string; active: boolean }) {
   return (
-    // `class` 保持字面量；动态的事实走 `attribute` 通道。
-    // 计算出来的 class 需要一条本范式不安装的通道。
-    <a class='link' title={`See ${props.href}`} href={props.href} data-active={props.active}>
+    // 响应式 class 通道：本例只需要字符串。
+    // 数组（`[props.tone, props.active && 'is-active']`）与记录
+    // （`{ link: true, 'link-active': props.active }`）都是受承认的值形态。
+    <a class={props.active ? 'link link-active' : 'link'} title={`See ${props.href}`}
+       href={props.href} data-active={props.active}>
       Docs
     </a>
   );
@@ -419,11 +488,26 @@ export default function MyLink(props: { href: string; active: boolean }) {
 // 拒绝：展开没有可序列化的形态 —— OEC9042
 export default function MyLink(props: { href: string }) { return <a {...props}>Docs</a>; }
 
-// 拒绝：`class` 与 `style` 只取字面量——动态值在 leaf 切片之外，
+// 拒绝：`style` 只取字面量——动态值在 leaf 切片之外，
 // OEIR_LEAF_UNSUPPORTED_ATTRIBUTE
-export default function MyLink(props: { active: boolean }) {
-  return <a class={props.active ? 'link link-active' : 'link'}>Docs</a>;
+export default function MyLink(props: { color: string }) {
+  return <a style={props.color}>Docs</a>;
 }
+
+// 拒绝：每个元素只有一个 class 值——同一元素上字面量 class 与动态 class
+// 并存会产生歧义，OEC9042
+export default function MyLink(props: { active: boolean }) {
+  return <a class='link' class={props.active ? 'link-active' : undefined}>Docs</a>;
+}
+```
+
+```text
+// 拒绝：展开需要静态可确定的键集——未标注类型的 props 参数、调用、导入对象或
+// 解构成员都是 OEC9042
+export default function MyLink(props) { return <a {...props}>Docs</a>; }
+
+// 拒绝：组件引用上的展开不在文法之内 —— OEC9042
+export default function MyLink(props) { return <Child {...props} />; }
 ```
 
 ## 生命周期是根 setup 里的内置调用
@@ -548,3 +632,19 @@ export function AboutPage() { return <main><Child /></main>; }
 - [核心概念](/zh/guide/core-concepts)——这些法则降级到其上的元素与槽位模型。
 - [错误处理](/zh/guide/error-handling)——上文各错误码及其契约的目录。
 - [错误码](/zh/errors)——全部 `OEC9xxx` 诊断的生成参考表。
+
+## 补充：class 载体与展开快照
+
+- 同一元素只允许一个 class 载体：字面量 class 与动态 class 并存、或字面量 class 与展开携带的 `class` 键并存，都会被拒绝（`OEC9042`），字面量不会被静默覆盖。
+- `{...attrs}`（setup 对象字面量）是 setup 快照：之后成员值变化不会重写该属性；需要实时值请使用类型化 `props` 记录。
+- island/page root 的 `properties` 键必须是标识符，因此连字符属性（如 `aria-describedby`）不能声明为 island prop；响应式 aria 转发请使用 shared recipe child（带引号的类型成员 + props 展开）或既有显式属性通道。
+
+### 跨模块 children 与 depth-2 边界
+
+三条边界以编码诊断 fail-closed，且不属于已准入切片：
+
+- recipe 子组件在**孙组件引用**上编写 JSX children（`OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED`，定位到子模块导出）；
+- recipe 子组件的投影 children 内部出现跨模块组件引用（`OEIR_LEAF_UNSUPPORTED_COMPONENT`，定位到作者标签）；
+- 父侧在条件/列表内部组合组件引用时仍为 **mount-only**（无 claim/SSR 产物），服务器标记不会被生成。
+
+recipe 子组件可以拥有 `signal`/`computed`/`local`/`ref` 状态以及 event/ref 写通道；状态按投影创建一次、不跨模块保留，非确定性初始化（`Math.random()`、`Date.now()`、零参 `new Date()`/`Date()`）会被拒绝，确保 SSR 字节与 claim 状态描述同一个值。

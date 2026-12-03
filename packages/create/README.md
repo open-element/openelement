@@ -130,8 +130,8 @@ builds the starter against the checkout’s packages.
   is a hard error, and an unknown key fails the build with the accepted-key
   list.
 - `app/` - the showcase application:
-  - `app/routes/` — page routes (`/`, `/about`, the styled 404), prerendered
-    at build time (SSG)
+  - `app/routes/` — `/` and `/about` are prerendered at build time (SSG).
+    The styled 404 renders at request time.
   - `app/routes/api/ping.ts` — a request-time server route returning
     `Response.json`
   - `app/islands/` — the two islands (`my-counter` hydrating on idle,

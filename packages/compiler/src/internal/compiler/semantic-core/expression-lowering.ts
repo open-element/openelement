@@ -38,14 +38,34 @@
 
 import ts from 'typescript';
 import type { ScopeDiagnostic, SourceSpan } from './scope-resolution.ts';
+import {
+  collectContextRefusals,
+  isJsxNode,
+  isValueIdentifier,
+  refusal,
+  sourceSpan,
+} from './expression-refusals.ts';
+export { isJsxNode } from './expression-refusals.ts';
 import type { EmissionSegment } from './source-map.ts';
 import { collectErasureBoundaryRefusals, eraseTypeScriptSyntax } from './type-erasure.ts';
+import {
+  markerNamespaceFor,
+  scanLoweringMarkers,
+  stripMarkers,
+  type MarkerOccurrence,
+} from './expression-lowering-markers.ts';
+
+// The marker text protocol moved to `expression-lowering-markers.ts`; re-export
+// the surface the entry exposed so internal consumers keep the same specifier.
+export {
+  markerNamespaceFor,
+  scanLoweringMarkers,
+  type MarkerOccurrence,
+  type MarkerScan,
+} from './expression-lowering-markers.ts';
 
 /** Bump when the marker/print/erasure pipeline changes; recorded in the registry. */
 export const EXPRESSION_LOWERING_TRANSFORM_VERSION = 'alpha16a-m03-i3.1';
-
-/** Prefix of the synthetic marker namespace (derived from the source hash). */
-const MARKER_PREFIX = '__oe_lm_';
 
 /** A recipe reference supplied by the caller: `callee("id")` replaces the JSX. */
 export interface RecipeReference {
@@ -84,6 +104,16 @@ export interface LowerExpressionTextOptions {
    */
   readonly recipeReference: (jsx: ts.Node) => RecipeReference | undefined;
   /**
+   * A18-06 / #1820: rewrites one VALUE-position identifier into another
+   * expression while keeping the authored range. The expression registry uses
+   * it to lower a destructured props member (`function C({ a })`) to the named
+   * props record read (`props.a`) instead of a body-scope local, so the read
+   * keeps the per-read getter semantics. Returning `undefined` leaves the
+   * identifier untouched (every module without a destructured props parameter
+   * keeps byte-identical lowering).
+   */
+  readonly rewriteIdentifier?: (identifier: ts.Identifier) => ts.Expression | undefined;
+  /**
    * Internal test seam: observes the `TransformationResult` lifecycle. The
    * production registry never passes it. `created`/`disposed` are called exactly
    * once per transform when the pipeline reached the transform at all.
@@ -107,181 +137,7 @@ export interface LoweredExpressionText {
   readonly diagnostics: readonly ScopeDiagnostic[];
 }
 
-/** One observed synthetic marker occurrence (internal test seam). */
-export interface MarkerOccurrence {
-  readonly kind: 's' | 'e';
-  readonly id: number;
-  readonly start: number;
-  readonly end: number;
-}
-
-/** The result of one marker scan (internal test seam). */
-export interface MarkerScan {
-  readonly occurrences: readonly MarkerOccurrence[];
-  readonly diagnostics: readonly string[];
-}
-
-/** `true` for the JSX nodes M03 replaces with recipe references. */
-export function isJsxNode(node: ts.Node): boolean {
-  return ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node);
-}
-
 // ─── Spans / diagnostics ────────────────────────────────────────────────────
-
-function sourceSpan(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
-}
-
-function refusal(
-  sourceFile: ts.SourceFile,
-  node: ts.Node,
-  code: string,
-  message: string,
-): ScopeDiagnostic {
-  return { severity: 'error', code, message, span: sourceSpan(sourceFile, node), origin: 'source' };
-}
-
-// ─── Fail-closed refusal facts (context matrix + erasure boundary) ──────────
-
-/** Whether `node` is an identifier occurrence evaluated as a value. */
-function isValueIdentifier(node: ts.Identifier): boolean {
-  const parent = node.parent as ts.Node | undefined;
-  if (parent === undefined) return true;
-  if (ts.isPropertyAccessExpression(parent)) return parent.expression === node;
-  if (ts.isQualifiedName(parent)) return false;
-  if (ts.isPropertyAssignment(parent)) return parent.name !== node;
-  if (ts.isShorthandPropertyAssignment(parent)) return parent.name === node;
-  if (ts.isBindingElement(parent)) return false;
-  if (ts.isVariableDeclaration(parent) || ts.isParameter(parent)) return false;
-  if (
-    ts.isFunctionDeclaration(parent) ||
-    ts.isFunctionExpression(parent) ||
-    ts.isClassDeclaration(parent) ||
-    ts.isClassExpression(parent) ||
-    ts.isMethodDeclaration(parent) ||
-    ts.isPropertyDeclaration(parent) ||
-    ts.isGetAccessorDeclaration(parent) ||
-    ts.isSetAccessorDeclaration(parent)
-  ) {
-    return false;
-  }
-  if (
-    ts.isImportClause(parent) ||
-    ts.isImportSpecifier(parent) ||
-    ts.isNamespaceImport(parent) ||
-    ts.isImportEqualsDeclaration(parent) ||
-    ts.isExportSpecifier(parent) ||
-    ts.isNamespaceExport(parent)
-  ) {
-    return false;
-  }
-  if (ts.isLabeledStatement(parent)) return false;
-  if (ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) return false;
-  if (ts.isJsxAttribute(parent) || ts.isJsxNamespacedName(parent) || ts.isMetaProperty(parent)) {
-    return false;
-  }
-  return true;
-}
-
-/** Collect the M03-B §6 context-sensitive constructs (JSX interiors excluded). */
-function collectContextRefusals(
-  sourceFile: ts.SourceFile,
-  root: ts.Node,
-  diagnostics: ScopeDiagnostic[],
-): void {
-  const visit = (node: ts.Node): void => {
-    // JSX subtrees are recipe interiors (separate expressions owned by the
-    // recipe walk), not part of the lowered expression's own evaluation.
-    if (isJsxNode(node)) return;
-    if (node.kind === ts.SyntaxKind.ThisKeyword) {
-      diagnostics.push(
-        refusal(
-          sourceFile,
-          node,
-          'OEIR_UNSUPPORTED_THIS',
-          'a function component has no `this`; use the props parameter',
-        ),
-      );
-      return;
-    }
-    if (node.kind === ts.SyntaxKind.SuperKeyword) {
-      diagnostics.push(
-        refusal(sourceFile, node, 'OEIR_UNSUPPORTED_SUPER', '`super` is not part of the model'),
-      );
-      return;
-    }
-    if (
-      ts.isMetaProperty(node) &&
-      node.keywordToken === ts.SyntaxKind.NewKeyword &&
-      node.name.text === 'target'
-    ) {
-      diagnostics.push(
-        refusal(
-          sourceFile,
-          node,
-          'OEIR_UNSUPPORTED_NEW_TARGET',
-          '`new.target` is not part of the function-component model',
-        ),
-      );
-      return;
-    }
-    if (ts.isAwaitExpression(node)) {
-      diagnostics.push(
-        refusal(
-          sourceFile,
-          node,
-          'OEIR_AWAIT_OUTSIDE_ASYNC',
-          '`await` is only admitted inside an async server component (M14); not in M03',
-        ),
-      );
-      return;
-    }
-    if (ts.isYieldExpression(node)) {
-      diagnostics.push(
-        refusal(
-          sourceFile,
-          node,
-          'OEIR_UNSUPPORTED_GENERATOR',
-          'generators are not part of the function-component model',
-        ),
-      );
-      return;
-    }
-    if (ts.isIdentifier(node) && node.text === 'arguments' && isValueIdentifier(node)) {
-      diagnostics.push(
-        refusal(
-          sourceFile,
-          node,
-          'OEIR_UNSUPPORTED_ARGUMENTS',
-          '`arguments` is not part of the function-component model',
-        ),
-      );
-      return;
-    }
-    if (ts.isIdentifier(node) && node.text === 'eval' && isValueIdentifier(node)) {
-      diagnostics.push(
-        refusal(
-          sourceFile,
-          node,
-          'OEIR_DYNAMIC_SCOPE',
-          'eval introduces dynamic scope; forbidden by the static resolution model',
-        ),
-      );
-      return;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(root);
-}
 
 // ─── JSX → recipe reference replacement (1:1, same authored position) ──────
 
@@ -341,6 +197,17 @@ function replaceJsxReferences(
         replaced.add(positioned);
         return positioned;
       }
+      // A18-06 / #1820: a resolved destructured-props read becomes the named
+      // record read. The replacement keeps the authored range, so provenance,
+      // anchors and source maps still point at the authored identifier.
+      if (
+        options.rewriteIdentifier !== undefined &&
+        ts.isIdentifier(node) &&
+        isValueIdentifier(node)
+      ) {
+        const rewritten = options.rewriteIdentifier(node);
+        if (rewritten !== undefined) return ts.setTextRange(rewritten, node);
+      }
       // Erasure runs in the same traversal/print as the JSX substitution, so
       // one transform + one printer pass covers both (M03-B Route 3).
       const erased = eraseTypeScriptSyntax(node, visit);
@@ -364,121 +231,6 @@ function replaceJsxReferences(
       }
     },
   };
-}
-
-// ─── Marker printing (adopted M1, production port of M03-I-0) ───────────────
-
-/** FNV-1a over the authored text; only makes the marker namespace compile-specific. */
-function hashText(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index++) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(36);
-}
-
-/**
- * The marker namespace for one source file. Namespace is extended while it
- * occurs in the authored text, so an author comment can never collide with a
- * synthetic marker (I-0 rule; regression-tested by the prototype).
- */
-export function markerNamespaceFor(sourceFile: ts.SourceFile): string {
-  let namespace = `${MARKER_PREFIX}${hashText(sourceFile.text)}_`;
-  while (sourceFile.text.includes(namespace)) namespace += 'x';
-  return namespace;
-}
-
-/** One pass over the printed text; anything that is not a namespace marker is untouched. */
-export function scanLoweringMarkers(
-  markedText: string,
-  namespace: string,
-  expectedIds: ReadonlySet<number>,
-): MarkerScan {
-  const diagnostics: string[] = [];
-  const occurrences: MarkerOccurrence[] = [];
-  const escaped = namespace.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`/\\*${escaped}([se])(\\d+)\\*/`, 'g');
-  for (const match of markedText.matchAll(pattern)) {
-    const start = match.index ?? 0;
-    occurrences.push({
-      kind: match[1] as 's' | 'e',
-      id: Number(match[2]),
-      start,
-      end: start + match[0].length,
-    });
-  }
-  const counts = new Map<string, number>();
-  for (const occurrence of occurrences) {
-    if (!expectedIds.has(occurrence.id)) {
-      diagnostics.push(`unknown marker id ${occurrence.id} in the printed output`);
-      continue;
-    }
-    const key = `${occurrence.kind}${occurrence.id}`;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  for (const [key, count] of counts) {
-    if (count > 1) diagnostics.push(`marker ${key} appears ${count} times (expected exactly once)`);
-  }
-  for (const id of expectedIds) {
-    if (!counts.has(`s${id}`)) diagnostics.push(`start marker ${id} is missing`);
-    if (!counts.has(`e${id}`)) diagnostics.push(`end marker ${id} is missing`);
-  }
-  const starts = new Set(
-    occurrences.filter((occurrence) => occurrence.kind === 's').map((o) => o.id),
-  );
-  const ends = new Set(
-    occurrences.filter((occurrence) => occurrence.kind === 'e').map((o) => o.id),
-  );
-  for (const id of starts) if (!ends.has(id)) diagnostics.push(`marker ${id} is unpaired (no end)`);
-  for (const id of ends)
-    if (!starts.has(id)) diagnostics.push(`marker ${id} is unpaired (no start)`);
-  return { occurrences, diagnostics };
-}
-
-interface StrippedMap {
-  readonly text: string;
-  toStripped(markedOffset: number): number;
-}
-
-/** Remove marker ranges and build a prefix-sum index for O(log n) lookups. */
-function stripMarkers(
-  markedText: string,
-  ranges: ReadonlyArray<{ start: number; end: number }>,
-): StrippedMap {
-  const ordered = [...ranges].sort((left, right) => left.start - right.start);
-  const removed: Array<{ start: number; end: number; removedBefore: number }> = [];
-  let removedTotal = 0;
-  for (const range of ordered) {
-    removed.push({ start: range.start, end: range.end, removedBefore: removedTotal });
-    removedTotal += range.end - range.start;
-  }
-  let text = '';
-  let cursor = 0;
-  for (const range of ordered) {
-    text += markedText.slice(cursor, range.start);
-    cursor = range.end;
-  }
-  text += markedText.slice(cursor);
-  const toStripped = (markedOffset: number): number => {
-    let low = 0;
-    let high = removed.length - 1;
-    let index = -1;
-    while (low <= high) {
-      const middle = (low + high) >> 1;
-      if (removed[middle]!.start < markedOffset) {
-        index = middle;
-        low = middle + 1;
-      } else {
-        high = middle - 1;
-      }
-    }
-    if (index < 0) return markedOffset;
-    const range = removed[index]!;
-    const inside = Math.min(markedOffset, range.end) - range.start;
-    return markedOffset - range.removedBefore - inside;
-  };
-  return { text, toStripped };
 }
 
 interface MarkedTarget {

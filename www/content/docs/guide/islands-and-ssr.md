@@ -16,13 +16,13 @@ The terms that run through this guide are not competing defaults: they answer tw
 | SSR | rendering a page to HTML on the server: at build time for static routes, per request for `renderIntent: { mode: 'dynamic' }` routes | what the first response contains |
 | Islands | a per-module opt-in for client delivery, declared next to the component | whether and when a component's chunk is fetched and its behavior binds |
 
-**Root: light or shadow.** A generated element pairs a default-exported function component with a `defineIslandConfig` sidecar. Its `root` field chooses where the content renders: `light` is the default, `shadow` declares an open shadow root, and `closed` declares an encapsulated shadow root. Shadow roots are delivered as Declarative Shadow DOM; the compiler produces the component either way, while the choice changes styling reach — neither mode is “the interactive one.”
+**Root: light or shadow.** A generated element pairs a default-exported function component with a `defineIslandConfig` sidecar. Its `root` field chooses where the content renders: `light` is the default, `shadow` declares an open shadow root, and `closed` declares an encapsulated shadow root. Server-rendered shadow roots are delivered as Declarative Shadow DOM. The choice of root controls styling reach.
 
 **DSD is a browser format, not a client framework.** Declarative Shadow DOM is a platform HTML format: `<template shadowrootmode="open">` is parsed into a real shadow root by the HTML parser, without script; a closed root uses `shadowrootmode="closed"`. The generated markup uses DSD as the wire format for shadow-root components, so it is readable and styled before any client module is fetched. DSD says nothing about interactivity: a DSD component can be completely static.
 
 **Server HTML, then browser upgrade.** The server serializes the compiled component to HTML — at build time for static routes, per request for dynamic ones. Light DOM is already part of the document; DSD is parsed into a shadow root. For a declared island, the generated client module defines its Custom Element and the browser upgrades it: the compiled claim applies the same program to the DOM that is already there and binds the handlers the template declared. The sidecar's `properties` rows define any host-facing property and attribute channels. No tree is rebuilt, no binding is looked up by string, and no event is synthesized from a `data-*` attribute. Components without a client module keep their server-rendered markup and styling.
 
-**Islands are WHERE and WHEN, not a rendering mode.** An island is a module that opts into client delivery with `defineIslandConfig({ hydrate, ssr, dsd })`; `hydrate` selects when the browser imports it — `load`, `idle`, `visible`, `media` or `only` — and the build records which islands each page reaches, so a page fetches only the chunks its own manifest names. An island uses the same generated function-component form as a static component and can render into light DOM or a DSD shadow root; `ssr` and `dsd` say whether the server serializes it at all, and `only` skips SSR. What the island adds is the part that needs the browser: state, handlers, lifecycle.
+**Island delivery.** In `defineIslandConfig`, `ssr` controls whether the server serializes component content, and `root` determines whether that content is light DOM or DSD. The build carries `dsd` as compatibility metadata. `hydrate` controls browser delivery, including server-only delivery with `'none'` and browser-only rendering with `'only'`. The build records which islands each page reaches, so a page fetches only the chunks its own manifest names. An island adds browser-side state, handlers and lifecycle behavior.
 
 The whole path, one stage per line:
 
@@ -76,7 +76,6 @@ export const openElement = defineIslandConfig({
   tag: 'profile-counter',
   hydrate: 'visible',
   ssr: true,
-  dsd: true,
   root: 'shadow',
 });
 
@@ -90,7 +89,7 @@ export default function ProfileCounter() {
 }
 ```
 
-The default export is a function component; the `defineIslandConfig` sidecar declares its tag, root, host properties and delivery policy. `hydrate` selects when the module is imported — `'load'` for first-screen controls, imported and upgraded as early as possible, `'idle'` for work that can wait, `'visible'` for components that matter as they approach the viewport, `'media'` for capability-gated loading (the chunk loads only while the query declared in the island's `media` field matches), and `'only'` for browser-only components that skip SSR. `'none'` delivers only server HTML: the server still serializes the component, but the build never emits its chunk, so the component costs zero client JavaScript while keeping its island manifest entry. `ssr` and `dsd` state whether the server serializes the component at all. The build records the result per page, so an island that a page never reaches is never executed.
+The default export is a function component. The `defineIslandConfig` sidecar declares its tag, root, host properties and delivery policy. `hydrate` selects when the module is imported — `'load'` for first-screen controls, imported and upgraded as early as possible, `'idle'` for work that can wait, `'visible'` for components that matter as they approach the viewport, `'media'` for capability-gated loading (the chunk loads only while the query declared in the island's `media` field matches), and `'only'` for browser-only components that skip SSR. Set `ssr: true` with `hydrate: 'none'` to deliver the component as server HTML with an island manifest entry and zero client JavaScript. The build records the result per page, so an island that a page never reaches is never executed.
 
 The upgrade itself is the browser's Custom Element mechanism. The compiled server renderer produces Declarative Shadow DOM. Once the browser defines the generated element, the claim function binds the template's handlers to the existing DOM. Attribute-backed values come from the sidecar's `properties` declarations. No tree is rebuilt, no binding is discovered by string lookup, and no event is synthesized from an attribute.
 
@@ -102,7 +101,7 @@ Both strategies that otherwise get a single chance are covered. After an `'idle'
 
 ## Light islands
 
-An island's root is declared in its `defineIslandConfig` sidecar: `root: 'light'` puts its children in the document tree, while `root: 'shadow'` or `root: 'closed'` delivers them in Declarative Shadow DOM with an open or closed shadow boundary. The same setting controls the component's style boundary:
+An island declares its root in the `defineIslandConfig` sidecar. `root: 'light'` puts its children in the document tree. `root: 'shadow'` and `root: 'closed'` place them in an open or closed shadow root, respectively. The server uses Declarative Shadow DOM for those roots when it serializes the component. The root also controls the component's style boundary:
 
 ```tsx
 export const openElement = defineIslandConfig({
@@ -145,7 +144,7 @@ The same classification admits third-party elements (standard Custom Elements, L
 
 ## Hydration boundary
 
-The boundary is declared, not discovered. An island module opts in next to the component it exports with `defineIslandConfig({ hydrate, ssr, dsd })`, and the build records the outcome per page in an island manifest: one JSON artifact per page carrying the route and, for each island, its tag, chunk URL, layer and strategy. The generated client entry imports only the modules that page declares, so a page's client graph is a direct consequence of its own metadata.
+An island module declares its delivery strategy next to the component it exports with `defineIslandConfig({ hydrate, ssr, root })`. The build records the outcome per page in an island manifest, a JSON artifact with the route and each island's tag, chunk URL when emitted, layer and strategy. The generated client entry imports only the modules that page admits.
 
 Because the manifest is emitted next to the HTML, the built output answers "which JavaScript does this page load, and when?" without opening the client bundle.
 
@@ -184,7 +183,9 @@ A component that declares a light root renders its content into light DOM with n
 - `load` — Import immediately for first-paint controls such as navigation and theme.
 - `idle` — Import during idle time for non-critical interactive components.
 - `visible` — Import when the island approaches the viewport.
+- `media` — Import while the declared media query matches.
 - `only` — Skip SSR for browser-only components that cannot produce reliable DSD.
+- `none` — Omit the client chunk. Use with `ssr: true` to deliver server HTML alone.
 
 ## Props Are Not Events
 

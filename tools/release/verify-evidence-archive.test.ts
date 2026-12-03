@@ -4,25 +4,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import {
-  checkContentLength,
-  describeSamples,
-  downloadArchive,
-  EVIDENCE_LIMITS,
-  parseArchiveClaims,
   parseArgs,
+  verifyAlpha15EvidenceArchive,
+  verifyEvidenceArchive,
+} from './verify-evidence-archive.ts';
+import {
+  describeSamples,
+  parseArchiveClaims,
   parseJfbDocRatios,
   parseSha256Manifest,
+  recomputeJfb,
+  type JfbRawResult,
+} from './verify-evidence-archive-measurements.ts';
+import {
+  checkContentLength,
+  downloadArchive,
+  EVIDENCE_LIMITS,
   manifestEntryPath,
   parseTarVerboseListing,
   readArchiveMembers,
-  recomputeJfb,
   unsafeMemberName,
   validateArchiveMembers,
-  verifyAlpha15EvidenceArchive,
-  verifyEvidenceArchive,
   type ArchiveMember,
-  type JfbRawResult,
-} from './verify-evidence-archive.ts';
+} from './verify-evidence-archive-members.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const ARCHIVE = join(ROOT, '.artifacts/release-evidence/alpha15-ab-jfb-evidence.tar.zst');

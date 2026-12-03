@@ -21,209 +21,16 @@ import {
   LIST_ENTRY_INDEX,
   LIST_ENTRY_MATCHER,
 } from './emission.ts';
+import { GENERATED_LEAF_RUNTIME_SPECIFIER, EmissionHelpers } from './runtime-imports.ts';
 import { findMountCycle, moduleUsesContext, planRetention } from './instance-emission.ts';
 import { moduleUsesSharedClaimCursor, collectStaticClassCandidates } from './structure.ts';
 import { emitComponent } from './component-emission.ts';
 import { CLAIM_ACTIVATION } from './claim-emission.ts';
+import { PROP_WRITE_BINDING_HELPER } from './emission-dependencies.ts';
 
 export type { ExpressionPlacement } from './emission.ts';
 export { collectStaticClassCandidates } from './structure.ts';
-
-/** Compiler-private runtime entry the emitted module imports from. */
-// M11-3: the generated leaf imports its primitives from the CLOSED leaf entry,
-// never from the `internal/compiled/runtime` facade. The facade re-exports the
-// generic executor's three endpoints and their kernels, so importing it put the
-// whole executor in every generated island chunk (measured at M10-P1: one
-// 64-module `element-runtime-<hash>.js` reachable from all eight www islands).
-// The leaf entry re-exports the same symbols from their ORIGIN modules and
-// nothing else; see its module doc for why each import site matters.
-export const GENERATED_LEAF_RUNTIME_SPECIFIER =
-  '@openelement/element/internal/compiled/leaf-runtime';
-
-const RUNTIME_IMPORTS = [
-  'assertSafeUrlAttribute',
-  'attributeValueOf',
-  'bindSignalWrites',
-  'createRecipe',
-  'displayValue',
-  'insertRecipe',
-  'removeNodes',
-] as const;
-
-/**
- * Runtime symbols a generated module imports only when it uses them. The
- * predicate reads the emitted body, so a new emission site cannot forget to
- * register its import (the symbol is named in the call it emits).
- */
-const OPTIONAL_RUNTIME_IMPORTS: readonly {
-  readonly symbol: string;
-  readonly predicate: (body: string, usesClaimRecipe: boolean, usesDirectory: boolean) => boolean;
-}[] = [
-  { symbol: 'claimRecipe', predicate: (_body, usesClaimRecipe) => usesClaimRecipe },
-  { symbol: 'leafClaimMismatch', predicate: (body) => body.includes('leafClaimMismatch(') },
-  { symbol: 'leafRuntimeError', predicate: (body) => body.includes('leafRuntimeError(') },
-  {
-    symbol: 'selectOptionSelected',
-    predicate: (body) => body.includes('selectOptionSelected('),
-  },
-  {
-    symbol: 'selectOptionValue',
-    predicate: (body) => body.includes('selectOptionValue('),
-  },
-  // alpha16 nested-expansion: the emitted producer routes every custom-element
-  // tag through this ONE helper, which asks the render's host to expand it.
-  { symbol: 'nestedHost', predicate: (body) => body.includes('nestedHost(') },
-  // Keyed-list placement (each blocks): the emitted sync tail names this ONE
-  // helper, whose LIS rule leaves the stable chain untouched and moves exactly
-  // the displaced entries.
-  { symbol: 'reconcileEachEntries', predicate: (body) => body.includes('reconcileEachEntries(') },
-  // ADR-0183 D-4: a root-owned binding declared in the retained setup factory
-  // (a `signal`/`computed` resource) and the SSR producer's per-render copy are
-  // the only emitters of these calls.
-  { symbol: 'signal', predicate: (body) => body.includes('= signal((') },
-  { symbol: 'computed', predicate: (body) => body.includes('= computed(') },
-  {
-    symbol: 'assertElementInHtmlNamespace',
-    predicate: (body) => body.includes('assertElementInHtmlNamespace('),
-  },
-  {
-    symbol: 'assertElementInNamespace',
-    predicate: (body) => body.includes('assertElementInNamespace('),
-  },
-  {
-    symbol: 'assertStaticAttributeSeed',
-    predicate: (body) => body.includes('assertStaticAttributeSeed('),
-  },
-  // alpha16 nested-expansion, claim half: a dash tag's seed is checked through
-  // the host-aware assertion (runtime-only child attributes are not the parent's
-  // seed), and a childless host's expanded light interior is consumed opaquely
-  // instead of walked.
-  {
-    symbol: 'assertNestedHostStaticAttributeSeed',
-    predicate: (body) => body.includes('assertNestedHostStaticAttributeSeed('),
-  },
-  {
-    symbol: 'isExpandedLightRootHost',
-    predicate: (body) => body.includes('isExpandedLightRootHost('),
-  },
-  { symbol: 'emitComment', predicate: (body) => body.includes('emitComment(') },
-  { symbol: 'escapeAttrValue', predicate: (body) => body.includes('escapeAttrValue(') },
-  { symbol: 'escapeText', predicate: (body) => body.includes('escapeText(') },
-  { symbol: 'rangeMarker', predicate: (body) => body.includes('rangeMarker(') },
-  { symbol: 'MARKERS', predicate: (body) => body.includes('MARKERS.') },
-  { symbol: 'markerText', predicate: (body) => body.includes('markerText(') },
-  {
-    symbol: 'assertTextSlotMarker',
-    predicate: (body) => body.includes('assertTextSlotMarker('),
-  },
-  {
-    symbol: 'textSlotMarker',
-    predicate: (body) => body.includes('textSlotMarker('),
-  },
-  {
-    symbol: 'slotAnchorMarker',
-    predicate: (body) => body.includes('slotAnchorMarker('),
-  },
-  {
-    symbol: 'assertWhenAnchor',
-    predicate: (body) => body.includes('assertWhenAnchor('),
-  },
-  {
-    symbol: 'assertWhenEndMarker',
-    predicate: (body) => body.includes('assertWhenEndMarker('),
-  },
-  {
-    symbol: 'isWhenEndMarker',
-    predicate: (body) => body.includes('isWhenEndMarker('),
-  },
-  {
-    symbol: 'assertEachAnchor',
-    predicate: (body) => body.includes('assertEachAnchor('),
-  },
-  {
-    symbol: 'assertEachEndMarker',
-    predicate: (body) => body.includes('assertEachEndMarker('),
-  },
-  {
-    symbol: 'parseEntryKeyMarker',
-    predicate: (body) => body.includes('parseEntryKeyMarker('),
-  },
-  {
-    symbol: 'readEntryKeyMarker',
-    predicate: (body) => body.includes('readEntryKeyMarker('),
-  },
-  {
-    symbol: 'entrySeedMismatch',
-    predicate: (body) => body.includes('entrySeedMismatch('),
-  },
-  {
-    symbol: 'entryKeyMarker',
-    predicate: (body) => body.includes('entryKeyMarker('),
-  },
-  {
-    symbol: 'encodeListKey',
-    predicate: (body) => body.includes('encodeListKey('),
-  },
-  {
-    symbol: 'tryEncodeListKey',
-    predicate: (body) => body.includes('tryEncodeListKey('),
-  },
-  {
-    symbol: 'runUntracked',
-    predicate: (body) => body.includes('runUntracked('),
-  },
-  // `16b-EB`: the update-phase isolation contract. Registered by the same body
-  // predicate, so a module without an `onError` handler never imports it.
-  {
-    symbol: 'guardUpdate',
-    predicate: (body) => body.includes('guardUpdate('),
-  },
-  {
-    symbol: 'claimStaticSiblingRange',
-    predicate: (_body, _usesClaimRecipe, usesDirectory) => usesDirectory,
-  },
-  {
-    symbol: 'openStaticSiblingDirectory',
-    predicate: (_body, _usesClaimRecipe, usesDirectory) => usesDirectory,
-  },
-  // 16b-LC retained-child depth-1 nested retention: the root pass bracket, the ref-site
-  // retain/release and the R1–R6 structural release text name these runtime
-  // functions, so the same body predicate registers their imports.
-  {
-    symbol: 'retainChildInstance',
-    predicate: (body) => body.includes('retainChildInstance('),
-  },
-  {
-    symbol: 'releaseChildInstance',
-    predicate: (body) => body.includes('releaseChildInstance('),
-  },
-  {
-    symbol: 'releaseUnderStructuralScope',
-    predicate: (body) => body.includes('releaseUnderStructuralScope('),
-  },
-  {
-    symbol: 'beginInstancePass',
-    predicate: (body) => body.includes('beginInstancePass('),
-  },
-  {
-    symbol: 'endInstancePass',
-    predicate: (body) => body.includes('endInstancePass('),
-  },
-  {
-    // 16b-LC depth >= 2: a retained body that retains its own children joins the
-    // root attempt's transaction token and never commits.
-    symbol: 'joinInstancePass',
-    predicate: (body) => body.includes('joinInstancePass('),
-  },
-  // `16b-CTX` SERVER side: the per-render owner scope a producer creates when it
-  // is the module root of the render. Registered by the body predicate like the
-  // other optional symbols, so a module that never renders a context consumer
-  // does not import it (and keeps its graph and bytes).
-  {
-    symbol: 'createRenderContextScope',
-    predicate: (body) => body.includes('createRenderContextScope('),
-  },
-];
+export { GENERATED_LEAF_RUNTIME_SPECIFIER } from './runtime-imports.ts';
 
 export interface GeneratedLeafModule {
   /** Emitted ESM module; `null` when any diagnostic was emitted (fail closed). */
@@ -369,6 +176,26 @@ export function generateLeafModule(
      * generated-element lane never sets it and keeps the structural answer.
      */
     readonly forceSharedClaimCursor?: boolean;
+    /**
+     * A18-06: emit the CROSS-MODULE side of the `children` channel. The recipe
+     * lane is the only caller: its module receives caller-owned children
+     * recipes, so a `{props.children}` claim must hand the caller-owned recipe
+     * claim its own live cursor position (the caller's recipe closure walks THIS
+     * module's DOM range), and the exported `ssr` wrapper must read the caller's
+     * renderer from `props.children` instead of failing closed. The
+     * generated-element lane omits it: an island root has no caller, and its
+     * pre-existing bytes stay identical.
+     */
+    readonly crossModuleChildren?: boolean;
+    /**
+     * A18-06 increment B: this module is a CROSS-MODULE recipe child. Every
+     * component's own `signal`/`computed`/`local`/`ref` resources become
+     * PER-PROJECTION values created by its own mount/claim body and by the SSR
+     * producer, instead of being demanded from a host `bindings` record. No
+     * setup member is added to the frozen entry: the projection scope the parent
+     * hands the phase calls owns the subscriptions.
+     */
+    readonly projectionOwnState?: boolean;
   } = {},
 ): GeneratedLeafModule {
   const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
@@ -434,15 +261,13 @@ export function generateLeafModule(
     };
   }
   const chunks: string[] = [];
+  const helpers = new EmissionHelpers();
   const diagnostics: IrDiagnostic[] = [];
   const requiredBindings = new Set<string>();
   const requiredProps = new Set<string>();
   const segments: EmissionSegment[] = [];
   const placements: ExpressionPlacement[] = [];
   let requiresPropsChanged = false;
-  let usesStaticSiblingDirectoryConsumer = false;
-  let usesClaimRecipe = false;
-  let usesLeafClaimMismatch = false;
   let rootClaim = false;
   // T3 / 16b-LC-1: the root setup factory emitted by the component chunk (at
   // most one component is the root), reported from the SAME decision that
@@ -475,6 +300,9 @@ export function generateLeafModule(
       // anchor exactly where the serializer can consume it and leaves every
       // other component's bytes untouched.
       options.lightRoot === true && component.name === options.rootInstance,
+      options.crossModuleChildren === true,
+      helpers,
+      options.projectionOwnState === true,
     );
     diagnostics.push(...emitted.diagnostics);
     if (emitted.diagnostics.length > 0) continue;
@@ -483,9 +311,6 @@ export function generateLeafModule(
     for (const name of emitted.requiredBindings) requiredBindings.add(name);
     for (const name of emitted.requiredProps) requiredProps.add(name);
     requiresPropsChanged ||= emitted.requiresPropsChanged;
-    usesStaticSiblingDirectoryConsumer ||= emitted.usesStaticSiblingDirectoryConsumer === true;
-    usesClaimRecipe ||= emitted.usesClaimRecipe === true;
-    usesLeafClaimMismatch ||= emitted.usesLeafClaimMismatch === true;
     // Component chunks are concatenated in module order: rebase this component's
     // segment/placement lines onto the lines already emitted before it.
     const lineOffset = fragmentLineCount(chunks);
@@ -520,14 +345,7 @@ export function generateLeafModule(
       diagnostics,
     };
   }
-  const body = chunks.join('\n');
-  const runtimeImports: string[] = [...RUNTIME_IMPORTS];
-  for (const optional of OPTIONAL_RUNTIME_IMPORTS) {
-    if (optional.predicate(body, usesClaimRecipe, usesStaticSiblingDirectoryConsumer)) {
-      runtimeImports.push(optional.symbol);
-    }
-  }
-  if (runtimeImports.length !== RUNTIME_IMPORTS.length) runtimeImports.sort();
+  const runtimeImports = helpers.runtimeImports();
   const authoredImports = [...importContext.used.values()]
     .sort((left, right) =>
       left.specifier === right.specifier
@@ -560,9 +378,11 @@ export function generateLeafModule(
     ...externalImports,
     '',
   ];
-  if (body.includes(`${LIST_ENTRY_INDEX}(`) || body.includes(`${LIST_ENTRY_MATCHER}(`)) {
+  if (helpers.needsListMatching) {
     // A reverse bucket lets each lookup consume the first unused occurrence
     // with pop(). Omit NaN because mount previously matched keys with ===.
+    // The matcher records a contiguous prefix with a cursor. Only a mismatch
+    // inside the remaining entries needs key buckets and a membership set.
     headerLines.push(
       `function ${LIST_ENTRY_INDEX}(entries, field, start = 0) {`,
       '  const byKey = new Map();',
@@ -580,17 +400,26 @@ export function generateLeafModule(
       `function ${LIST_ENTRY_MATCHER}(entries) {`,
       '  let index = 0;',
       '  let byKey;',
-      '  return (key) => {',
+      '  const match = (key) => {',
       '    if (byKey === undefined) {',
       '      const entry = entries[index];',
       '      if (entry !== undefined && entry.key === key) { index++; return entry; }',
+      '      if (index === entries.length) return;',
       `      byKey = ${LIST_ENTRY_INDEX}(entries, "key", index);`,
+      '      match.used = new Set(entries.slice(0, index));',
       '    }',
-      '    return byKey.get(key)?.pop();',
+      '    const entry = byKey.get(key)?.pop();',
+      '    if (entry !== undefined) match.used.add(entry);',
+      '    return entry;',
       '  };',
+      '  match.used = undefined;',
+      '  return match;',
       '}',
       '',
     );
+  }
+  if (helpers.needsPropWriteBinding) {
+    headerLines.push(...PROP_WRITE_BINDING_HELPER);
   }
   if (sharedClaimCursor) {
     headerLines.push('let __oe_claimCursor = null;', `let ${CLAIM_ACTIVATION} = null;`, '');

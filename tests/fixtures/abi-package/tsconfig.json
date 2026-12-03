@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["build-fixture.ts", "run-consumer.ts"]
+  "include": ["build-fixture.ts", "harness/module-identity.ts", "run-consumer.ts", "run-stock-consumer.ts"]
 }

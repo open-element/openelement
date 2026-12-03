@@ -468,13 +468,9 @@ describe('16b-CTX context intrinsics — emitted artifact contract (Node)', () =
     expect(occurrences(module, '.owner()')).toBe(3);
   });
 
-  test('C6 a module WITHOUT the intrinsics keeps the exact pre-16b-CTX bytes (16b-REF SHA pins)', () => {
-    // These pins are the `16b-REF` ones, captured from the CLEAN tree before that
-    // change, over the SAME fixtures that suite pins. They still hold here,
-    // which is the "adding two admitted names moves nobody else's output"
-    // obligation. The shared-sidecar fixture is spelled exactly as the ref suite
-    // spells it (the emitted bytes depend on it, so a re-spelling would pin a
-    // different module).
+  test('C6 a module without the intrinsics keeps its artifact byte pins', () => {
+    // Same fixtures as the ref suite. The ADR-0183 field selector changes the
+    // props-bearing client bodies; the fixture with no props binding keeps its prior pin.
     const FOUR_INTRINSICS_SOURCE =
       REF_TEST_SIDECAR +
       "import { onConnect, onDispose, onPropertyChange, onError } from '@openelement/element';\n" +
@@ -488,7 +484,7 @@ describe('16b-CTX context intrinsics — emitted artifact contract (Node)', () =
       '}\n' +
       'export default Hooked;\n';
     expect(hashBeforeFormFactorySplit(compileIsland('rbase-four', FOUR_INTRINSICS_SOURCE))).toBe(
-      '827b9c30395462ca535a5cdfcba9fe063f0abbeb9597842bbd1bfde11f043079',
+      '0d305fe3bc85f29b180a1f0ad4cd01388dad03225a9249f5c2ca68917f3a8c5b',
     );
     const PLAIN_SOURCE =
       REF_TEST_SIDECAR +
@@ -497,7 +493,7 @@ describe('16b-CTX context intrinsics — emitted artifact contract (Node)', () =
       '}\n' +
       'export default Plain;\n';
     expect(hashBeforeFormFactorySplit(compileIsland('rbase-plain', PLAIN_SOURCE))).toBe(
-      'f42169e087cb7fbb66ac5007244126501eddf2770fd91ce9ab8798375c39b097',
+      '943174d338e7ca07985e2570b8c2f1c7ce1b413b21f3e2608721644231bfb708',
     );
     const LOCAL_SOURCE =
       REF_TEST_SIDECAR +

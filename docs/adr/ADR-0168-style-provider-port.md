@@ -207,3 +207,22 @@ Added 2026-11-15 to complete the P7 four-question record; no decision text chang
    cross-engine identical bytes or per-engine parity of every Tailwind-only
    configuration surface — the boundary is the framework's, not the engines
    becoming each other.
+
+## Amendment (2026-12-01): the UnoCSS probe fixture retired
+
+Alpha18 fixtures-reducibility S4 retired the `tests/fixtures/router-unocss-probe`
+workspace package after its coverage moved. The decision text above is
+unchanged; only the qualification surface it names moved:
+
+- the packed acceptance is now `@openelement/tools-release#consumer:packaged-unocss`
+  (`tools/release/consumer-packaged-unocss.ts`): the six pack tarballs plus
+  `unocss` and `open-props` in a scratch application OUTSIDE the repository,
+  with the install, typecheck, build (document + component sheets), dev and
+  three-engine computed-style cells — the install-boundary proof the workspace
+  fixture could never be, because a workspace probe resolves the peer through
+  the repository's own `node_modules`;
+- the router unit suites (`style-provider`, `dev-unocss`, `unocss-resolution`,
+  `generated-sheets`, `style-peer-instrumentation`) synthesize their own
+  application root (`packages/router/__tests__/unocss-test-app.ts`) with the
+  same `uno.config.ts`, token source, app payload and resolution shape, so
+  every assertion they carried is still made.

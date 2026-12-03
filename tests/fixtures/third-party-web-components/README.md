@@ -62,24 +62,3 @@ node tests/fixtures/third-party-web-components/qualify.ts
 
 Set `OPEN_ELEMENT_KEEP_THIRD_PARTY_WC_SMOKE=1` to keep the generated temp app
 for inspection.
-
-## T1 snapshot prototype
-
-`snapshot:prototype` captures a pinned Lit fixture's _structure_ in a
-headless browser, removes volatile Lit comment markers, hashes the exact
-package/bundle/tool/browser/inputs, reads an ephemeral cache by key — a miss
-before the write, a hit after it, and a miss again for a simulated version
-bump — and serves a generated DSD demo route without JavaScript. The same run
-observes upgrade node identity and focus; failed upgrade keeps
-`highestPassedTier: null`. It neither caches request data nor qualifies T1 or
-a third-party T2 adapter. The release workflow uploads the report as advisory
-evidence, never as a publishing gate.
-
-```sh
-OPEN_ELEMENT_T1_PROTOTYPE_REPORT=/tmp/openelement-t1-report.json \
-  pnpm --dir tests/fixtures/third-party-web-components run snapshot:prototype
-```
-
-Set `OPEN_ELEMENT_KEEP_T1_PROTOTYPE=1` to retain the generated demo and
-cache for inspection; otherwise both are removed after the proof. The version
-change in the report is simulated, not a dependency upgrade.

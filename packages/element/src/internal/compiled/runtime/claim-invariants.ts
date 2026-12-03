@@ -6,9 +6,14 @@
  *
  *   1. the claim parent, its element ancestors and each claimed element are in
  *      the HTML namespace;
- *   2. each claimed element's static attribute seed is exactly the declared
+ *   2. each claimed element's static attribute seed matches the declared
  *      ordered set (names compared after HTML ASCII case folding, because the
- *      DOM exposes HTML attribute names lowercased; values compared exactly);
+ *      DOM exposes HTML attribute names lowercased; values compared exactly).
+ *      An intrinsic element must match it EXACTLY; a nested custom-element host
+ *      is compared by the sibling rule module (`./nested-host-claims.ts`):
+ *      a framework-owned host exempts the framework's closed runtime-only set,
+ *      a foreign host tolerates the attributes its own runtime writes at
+ *      upgrade;
  *   3. each dynamic-text slot consumes one expected start/end comment pair with
  *      a matching canonical ordinal at the current position;
  *   4. a structural mismatch is reported as one catalogued internal identity.
@@ -35,10 +40,7 @@ import { DATA_OE_LIGHT } from '@openelement/protocol/part-program';
 // or the C-1 defect class returns as a fourth hand-written list. The leaf is
 // DOM-free (it only names strings), so importing it here cannot pull the shell
 // or the executor into a generated island chunk.
-import {
-  DATA_OE_LIGHT_PROJECTION,
-  GENERATED_RUNTIME_ONLY_ATTRIBUTES,
-} from '../generated-element/runtime-only-host-attributes.ts';
+import { DATA_OE_LIGHT_PROJECTION } from '../generated-element/runtime-only-host-attributes.ts';
 import { LIST_KEY_UNSUPPORTED } from './list-key.ts';
 import {
   parseEachMarker,
@@ -94,16 +96,6 @@ function describe(value: unknown): string {
 }
 
 /**
- * The one way a generated-leaf claim reports a mismatch. Generated modules
- * call this instead of constructing the error and its options themselves, so
- * the code, phase and recoverability live here too.
- *
- * The optional `origin` only appends ` (authored file:line:column)` to the
- * message. The code, phase, severity, recoverability and the existing DOM path
- * in `detail` are unchanged, and no structured position field is added to the
- * error.
- */
-/**
  * The ONE coded-error constructor for generated-leaf runtime failures that are
  * not structural claim mismatches (currently the event/ref invalid-callable
  * guard). The code is an internal identity (`OEIR_...`), never a public
@@ -118,6 +110,16 @@ export function leafRuntimeError(
   return frameworkError(code, locatedDetail(detail, origin), { phase: 'csr' });
 }
 
+/**
+ * The one way a generated-leaf claim reports a mismatch. Generated modules
+ * call this instead of constructing the error and its options themselves, so
+ * the code, phase and recoverability live here too.
+ *
+ * The optional `origin` only appends ` (authored file:line:column)` to the
+ * message. The code, phase, severity, recoverability and the existing DOM path
+ * in `detail` are unchanged, and no structured position field is added to the
+ * error.
+ */
 export function leafClaimMismatch(detail: string, origin?: ClaimOrigin): OpenElementError {
   return new OpenElementError(`${LEAF_CLAIM_MISMATCH}: ${locatedDetail(detail, origin)}`, {
     code: LEAF_CLAIM_MISMATCH,
@@ -125,6 +127,29 @@ export function leafClaimMismatch(detail: string, origin?: ClaimOrigin): OpenEle
     severity: 'error',
     recoverable: false,
   });
+}
+
+/**
+ * The live static attribute seed: the element's attributes with the names the
+ * claim writes itself (dynamic slots) removed. Names are HTML-ASCII-case folded
+ * because the DOM exposes HTML attribute names lowercased.
+ */
+export function liveStaticAttributeSeed(
+  element: Element,
+  dynamicNames: readonly string[],
+): { name: string; value: string }[] {
+  const { attributes } = element;
+  const skip = new Set(dynamicNames.map((name) => name.toLowerCase()));
+  const live: { name: string; value: string }[] = [];
+  for (let index = 0; index < attributes.length; index += 1) {
+    const attribute = attributes.item(index);
+    if (attribute === null) continue;
+    const name = attribute.name.toLowerCase();
+    // A slot the claim writes itself is not part of the static seed.
+    if (skip.has(name)) continue;
+    live.push({ name, value: attribute.value });
+  }
+  return live;
 }
 
 /**
@@ -138,17 +163,7 @@ export function staticAttributeSeedMismatch(
   declared: readonly DeclaredStaticAttribute[],
   dynamicNames: readonly string[] = [],
 ): string | null {
-  const { attributes } = element;
-  const skip = new Set(dynamicNames.map((name) => name.toLowerCase()));
-  const live: { name: string; value: string }[] = [];
-  for (let index = 0; index < attributes.length; index += 1) {
-    const attribute = attributes.item(index);
-    if (attribute === null) continue;
-    const name = attribute.name.toLowerCase();
-    // A slot the claim writes itself is not part of the static seed.
-    if (skip.has(name)) continue;
-    live.push({ name, value: attribute.value });
-  }
+  const live = liveStaticAttributeSeed(element, dynamicNames);
   if (live.length !== declared.length) {
     return `static attribute seed count is ${live.length}, declared ${declared.length}`;
   }
@@ -182,43 +197,6 @@ export function assertStaticAttributeSeed(
 ): void {
   const reason = staticAttributeSeedMismatch(element, declared, dynamicNames);
   if (reason !== null) throw leafClaimMismatch(`${reason} at ${where}`, origin);
-}
-
-/**
- * The static attribute seed of a NESTED custom-element host.
- *
- * A nested host's live tag carries two families:
- *
- *   1. the attributes the PARENT template authored — the parent's static seed and
- *      its dynamic slots, exactly as for an intrinsic element; and
- *   2. attributes the CHILD's own runtime/serializer manages: the server's
- *      light-root ownership marker, the theme broadcaster's mirror (written at the
- *      child's OWN connect, which under chunked island loading can precede the
- *      parent's upgrade), and the child's JSON prop seed.
- *
- * Family 2 is not server drift and never part of the parent's seed, so the same
- * check as {@linkcode assertStaticAttributeSeed} runs with those names excluded.
- * The exemption applies to custom-element hosts. A name the parent declares
- * static is not
- * excluded: an authored value keeps the exact check (the runtime-only set names
- * child state, not an authored row).
- *
- * Strictness is unchanged for everything the parent did author: a missing or
- * reordered static attribute, a wrong value, or an extra NON-runtime attribute
- * still reports the same `OEIR_LEAF_CLAIM_MISMATCH`.
- */
-export function assertNestedHostStaticAttributeSeed(
-  element: Element,
-  declared: readonly DeclaredStaticAttribute[],
-  where: string,
-  dynamicNames: readonly string[] = [],
-  origin?: ClaimOrigin,
-): void {
-  const authoredStatic = new Set(declared.map((entry) => entry.name.toLowerCase()));
-  const runtimeOnly = [...GENERATED_RUNTIME_ONLY_ATTRIBUTES].filter(
-    (name) => !authoredStatic.has(name.toLowerCase()),
-  );
-  assertStaticAttributeSeed(element, declared, where, [...dynamicNames, ...runtimeOnly], origin);
 }
 
 /**

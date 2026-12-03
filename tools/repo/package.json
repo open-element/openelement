@@ -1,7 +1,7 @@
 {
   "name": "@openelement/tools-repo",
   "private": true,
-  "version": "1.0.0-alpha.17",
+  "version": "1.0.0-alpha.18",
   "type": "module",
   "scripts": {
     "browser-graph:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-browser-entry-graph.ts",
@@ -26,7 +26,9 @@
     "docs-index:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/docs-index.ts",
     "docs-index:write": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/docs-index.ts --write",
     "test:coverage:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-coverage.ts --threshold 81 --branch-threshold 74 --function-threshold 81",
+    "node-command:check": "node ../../tools/repo/run-in.ts --root ../.. -- vitest run --project tools tools/repo/node-command.test.ts tools/repo/node-command.contract.test.ts tools/release/consumer-process-tree.test.ts",
     "component-abi:check": "node ../../tools/repo/run-in.ts --root ../.. -- vitest run --project compiler packages/compiler/__tests__/semantic-ir/component-package.test.ts packages/compiler/__tests__/semantic-ir/generated-element.component-abi-freeze.test.ts",
+    "component-package:build:check": "node ../../tools/repo/run-in.ts --root ../.. -- vitest run --project compiler packages/compiler/__tests__/component-package-build",
     "component-abi:consumer:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tests/fixtures/abi-package/run-consumer.ts --evidence .tmp/component-abi-evidence.json",
     "gate:ts7:shadow": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/ts7-shadow-gate.ts",
     "validation:boundary-check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-validation-boundary.ts",
@@ -36,12 +38,14 @@
     "url-pattern-list:provenance": "node ../../tools/repo/run-in.ts --root ../.. -- npm ci --prefix tests/fixtures/url-pattern-list-audit --ignore-scripts --no-audit --no-fund && node ../../tools/repo/run-in.ts --root ../.. -- npm audit signatures --prefix tests/fixtures/url-pattern-list-audit --ignore-scripts",
     "hooks:install": "git -C ../.. config core.hooksPath .githooks && chmod +x ../../.githooks/pre-commit ../../.githooks/pre-push",
     "hooks:uninstall": "git -C ../.. config --unset core.hooksPath",
-    "gate:source": "node ../../tools/repo/gate.ts @openelement/www#check:theme-init @openelement/tools-repo#generate:all @openelement/www#typecheck @openelement/tools-repo#typecheck check:dep-age @openelement/element#test @openelement/router#test @openelement/tools-repo#lint:markdown @openelement/tools-repo#vp:selector-flags:check @openelement/tools-repo#seams:check @openelement/tools-repo#output-discipline:check @openelement/tools-repo#constitution-parity:check @openelement/tools-repo#shims:check @openelement/tools-repo#adr-index:check @openelement/tools-repo#docs-index:check @openelement/www#check:content-dates @openelement/www#check:doc-claims @openelement/tools-repo#interface:snapshot @openelement/fixture-router-request-time#gate @openelement/fixture-router-base-path#gate @openelement/element#browser:gate",
-    "gate:release": "node ../../tools/repo/gate.ts @openelement/ui#ui-manifest:check @openelement/ui#ui-cem:check @openelement/www#check:theme-init @openelement/tools-repo#generate:all @openelement/www#check:api-reference @openelement/www#check:errors @openelement/www#check:error-codes @openelement/www#check:install-command @openelement/www#check:content-data @openelement/www#check:article-routes @openelement/tools-repo#generator-gates:check @openelement/tools-repo#product:classification:check @openelement/www#typecheck @openelement/tools-release#graph:check @openelement/tools-repo#deps:vite-check @openelement/tools-repo#esm:boundary-check @openelement/tools-repo#export-files:check @openelement/tools-repo#url-pattern-list:provenance @openelement/tools-repo#release:state-machine:check @openelement/tools-release#registry-drift:check @openelement/tools-repo#signals:check-protocol-boundary @openelement/tools-repo#assets:check-provenance @openelement/tools-repo#workspace:links:check @openelement/tools-repo#seams:check @openelement/tools-repo#output-discipline:check @openelement/tools-repo#constitution-parity:check @openelement/tools-repo#validation:boundary-check build site:build @openelement/www#check:nav @openelement/www#check:links @openelement/www#check:machine-paths @openelement/www#check:doc-figures @openelement/www#check:theme-tokens @openelement/www#check:content @openelement/www#check:doc-claims @openelement/tools-repo#retired-api:check @openelement/www#check:retired-url @openelement/tools-repo#component-abi:check @openelement/tools-repo#test:coverage:check @openelement/fixture-router-static-only#gate @openelement/fixture-router-native-framework#gate @openelement/fixture-router-ui-dogfood#gate @openelement/fixture-site-light-probe#gate @openelement/fixture-web-component-interop#typecheck @openelement/fixture-web-component-interop#test @openelement/element#browser:gate:full @openelement/e2e-starter-smoke#gate @openelement/fixture-router-nitro#typecheck @openelement/fixture-router-nitro#proof:node @openelement/fixture-router-nitro#proof:workers @openelement/www#e2e:browsers @openelement/tools-release#reference-payload:check",
+    "gate:source": "node ../../tools/repo/gate.ts --descriptor source",
+    "gate:release": "node ../../tools/repo/gate.ts --descriptor release",
     "typecheck": "node ../../tools/repo/run-in.ts --root ../.. -- tsc --noEmit -p tools/tsconfig.json",
     "release:registry-check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-release-state-machine.ts",
     "product:classification:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-product-classification.ts",
-    "fixtures:typecheck:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-fixture-typecheck-coverage.ts"
+    "fixtures:typecheck:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-fixture-typecheck-coverage.ts",
+    "component-abi:stock-consumer:check": "node ../../tools/repo/run-in.ts --root ../.. -- node --test tests/fixtures/abi-package/stock-browser-lifecycle.test.ts && node ../../tools/repo/run-in.ts --root ../.. -- node tests/fixtures/abi-package/run-stock-consumer.ts --evidence .tmp/component-abi-stock-evidence.json",
+    "component-abi:matrix:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tests/fixtures/abi-matrix/run-matrix.ts --evidence .tmp/component-abi-matrix-evidence.json"
   },
   "devDependencies": {
     "@types/node": "26.5.0",

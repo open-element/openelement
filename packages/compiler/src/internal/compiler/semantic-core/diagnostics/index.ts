@@ -83,6 +83,17 @@ export function diagnosticMessage(diagnostic: ts.Diagnostic): string {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ');
 }
 
+/**
+ * The ONE authored diagnostic code that a build host outside this package
+ * gates on: the conservative "JSX tag this single-module compile cannot
+ * resolve" refusal. The generated-leaf emitters spell it from this constant,
+ * and the Router's island style admission (which decides on the compiler's own
+ * refusal record — GH issue #1847) imports the same symbol instead of copying
+ * the literal across the package seam. A rename is then a compile error at
+ * every consumer, never a silently re-instated dropped sheet (P6/P8).
+ */
+export const UNKNOWN_COMPONENT_DIAGNOSTIC_CODE = 'OEIR_LEAF_UNKNOWN_COMPONENT';
+
 // ─── Envelope projection (#1612) ─────────────────────────────────────
 //
 // The structured record above stays the producer's truth; the envelope is the

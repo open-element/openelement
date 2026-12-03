@@ -28,10 +28,9 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve } from 'pathe';
-import { analyzeModuleSemantics } from '@openelement/compiler';
 import type { OpenElementPackageManifest, RouteEntry } from '../../framework.ts';
 import { createLogger } from '@openelement/element';
-import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
+import { analyzeRouterModule, type ModuleScanSources } from '../scan-module-sources.ts';
 import {
   buildError,
   describeError,
@@ -67,6 +66,7 @@ export interface DeriveAdmissionInput {
    * truncation behavior is testable without pathological fixtures.
    */
   maxModules?: number;
+  sources?: ModuleScanSources;
 }
 
 /**
@@ -84,6 +84,8 @@ export interface DerivationNote {
 
 /** What the derivation produced, before the explicit list is merged in. */
 export interface DerivedAdmission {
+  /** The static source closure used to derive this admission set. */
+  readonly files: readonly string[];
   /** Valid manifests of the derived packages, sorted by package name. */
   readonly manifests: OpenElementPackageManifest[];
   /** Package-owned element modules whose owner has no valid manifest. */
@@ -113,11 +115,13 @@ export interface DerivedAdmission {
 export async function deriveAdmittedPackages(
   input: DeriveAdmissionInput,
 ): Promise<DerivedAdmission> {
+  const analyze = input.sources?.analyzeRouterModule ?? analyzeRouterModule;
   const root = resolve(input.root);
   const seeds = derivationSeeds(root, input);
   const walk = await walkModuleGraph(input.resolve, seeds, {
     collectDynamicImports: true,
     maxModules: input.maxModules,
+    sources: input.sources,
   });
   // The derivation's notes (Tier-2): each catch below keeps the walk alive —
   // one unreadable module must not erase the derivation — and adds its reason
@@ -171,9 +175,7 @@ export async function deriveAdmittedPackages(
     // owner package". Never a path or import-list guess.
     let isElementModule = false;
     try {
-      const semantics = analyzeModuleSemantics(source, file, {
-        vocabulary: ROUTER_MODULE_VOCABULARY,
-      });
+      const semantics = analyze(source, file);
       isElementModule =
         semantics.definedCustomElementTags.length > 0 || semantics.hasGeneratedElementSidecar;
     } catch (e) {
@@ -216,6 +218,19 @@ export async function deriveAdmittedPackages(
         packageName,
         module: owners.get(packageName)!,
         reason: 'the package does not resolve under its own name for the manifest scan',
+      });
+      continue;
+    }
+    if (load.status === 'component-manifest') {
+      // A package that ships the ADDITIVE precompiled-component document has
+      // no CE declarations to admit — the same verdict the manifest-less class
+      // states, with the accurate reason (it is not a missing channel).
+      manifestLess.push({
+        packageName,
+        module: owners.get(packageName)!,
+        reason:
+          'the package ships only a componentManifest (precompiled component package); ' +
+          'it declares no custom-element declarations',
       });
       continue;
     }
@@ -271,7 +286,7 @@ export async function deriveAdmittedPackages(
       });
       continue;
     }
-    if (resolved === null || resolved.external === true) continue;
+    if (resolved === null || resolved.external) continue;
     const id = resolved.id.split('?', 1)[0]!;
     const packageName = owningPackageName(id);
     if (packageName === undefined || packageName === appPackageName) continue;
@@ -291,9 +306,7 @@ export async function deriveAdmittedPackages(
     }
     let defined: readonly string[] = [];
     try {
-      defined = analyzeModuleSemantics(source, id, {
-        vocabulary: ROUTER_MODULE_VOCABULARY,
-      }).definedCustomElementTags;
+      defined = analyze(source, id).definedCustomElementTags;
     } catch (e) {
       notes.push({
         code: PackageAdmissionErrorCode.MODULE_UNREADABLE,
@@ -309,6 +322,7 @@ export async function deriveAdmittedPackages(
   }
 
   return {
+    files: walk.files,
     manifests,
     manifestLess,
     dynamicUnproven: dynamicUnproven.sort(

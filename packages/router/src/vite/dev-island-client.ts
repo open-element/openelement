@@ -25,7 +25,7 @@ import type { Plugin } from 'vite';
 import type { FrameworkOptions } from './framework.ts';
 import type { OpenElementBuildContext } from './build-context.ts';
 
-import { generateClientEntry } from './internal/ssg/index.ts';
+import { generateClientEntry } from './internal/ssg/entry-client-codegen.ts';
 import { resolveElementDocumentServicesModule } from './internal/ssg/entry-client-codegen.ts';
 import type { DevLiveStyleSheetGroup } from './internal/ssg/entry-client-codegen.ts';
 import { buildClientIslandEntries } from './internal/ssg/client-island-entries.ts';
@@ -34,7 +34,7 @@ import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { compilerBehaviorDeclarations } from './internal/ssg/client-admission.ts';
 import { runtimeModulePath } from './internal/runtime-module-path.ts';
 import { islandStyleDeclarations } from './internal/island-style-declarations.ts';
-import { devAuthoredIslandStyleGraphIds } from './internal/style-assets.ts';
+import { devAuthoredIslandStyleGraphIds } from './internal/style-assets-dev.ts';
 
 const VIRTUAL_CLIENT_ENTRY_ID = 'virtual:open-client-entry';
 // Exported for plugin.ts: the dev watcher invalidates this module when the
@@ -139,6 +139,7 @@ export function devIslandClientPlugin(
   ctx: OpenElementBuildContext,
 ): Plugin {
   let base = '/';
+  let root = process.cwd();
 
   return {
     name: 'open:dev-island-client',
@@ -158,6 +159,7 @@ export function devIslandClientPlugin(
 
     configResolved(config) {
       base = config.base || '/';
+      root = config.root;
     },
 
     resolveId(id) {
@@ -186,7 +188,6 @@ export function devIslandClientPlugin(
 
     load(id) {
       if (id !== RESOLVED_CLIENT_ENTRY_ID) return;
-      const root = process.cwd();
       const islandsDir = options.islandsDir || DEFAULT_ISLANDS_DIR;
       // #569: an island-free app with data-open-enhance forms still needs the
       // client entry — it carries the form-enhancement layer.

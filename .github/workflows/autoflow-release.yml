@@ -354,13 +354,27 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-node-workspace
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version-file: .node-version
+      # Node is set up by the workspace composite above (same `.node-version`
+      # resolution); this job configures no cache or registry URL, so a second
+      # setup-node step here only re-ran the same install.
       - uses: ./.github/actions/install-browsers
       # -w pins the workspace ROOT's gate:release: the bare task name would
       # also match @openelement/tools-repo#gate:release and run the train
       # twice. --no-cache: the train must execute, never replay a task cache.
+      # A18-05 (#1837): the ABI compatibility matrix materializes real artifacts
+      # — @openelement/element@1.0.0-alpha.17 from the npm registry, the Alpha17
+      # component package generated from the pinned Alpha17 tree, and the candidate
+      # A18 tarballs. The cache is git-ignored and EVERY restored file is
+      # sha256-verified by tests/fixtures/abi-matrix/fetch-artifacts.ts before a
+      # cell runs, so a stale restored cache can only cause a rebuild, never a
+      # false pass; a registry outage reports UNRUN (never PASS).
+      - name: ABI matrix artifact cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: tests/fixtures/abi-matrix/.cache
+          key: abi-matrix-${{ runner.os }}-${{ hashFiles('tests/fixtures/abi-matrix/abi-matrix.lock.json', 'tests/fixtures/abi-package/leaf-kit/**', 'packages/*/package.json', 'packages/*/src/**', 'tools/lib/**/*.ts', 'tools/release/**/*.ts', 'tools/repo/version-bump.ts', 'tools/repo/project-constants.ts', 'docs/release/release-state.json', 'pnpm-lock.yaml') }}
+          restore-keys: |
+            abi-matrix-${{ runner.os }}-
       - name: Run the release train gate
         run: vp run --no-cache --fail-if-no-match -w gate:release
 

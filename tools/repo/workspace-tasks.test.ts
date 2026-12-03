@@ -10,7 +10,12 @@
 import { expect, test } from 'vitest';
 import { assertRejectsIncludes } from '../../tests/lib/vitest-asserts.ts';
 import { dirname, join } from 'node:path';
-import { emitterEntries, generatorEntries, readWorkspaces } from './workspace-tasks.ts';
+import {
+  discoverScriptFiles,
+  emitterEntries,
+  generatorEntries,
+  readWorkspaces,
+} from './workspace-tasks.ts';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
@@ -55,6 +60,24 @@ test('readWorkspaces: reads every member with its script graph', async () => {
       expect(workspaces.map((ws) => ws.workspace)).toEqual(['packages/alpha', 'packages/beta']);
       expect(workspaces[0].tasks['generate:x']).toEqual('node tools/generate-x.ts');
       expect(workspaces[1].tasks).toEqual({});
+    },
+  );
+});
+
+test('readWorkspaces: containment uses path segments rather than a string prefix', async () => {
+  await withFixture(
+    {
+      'pnpm-workspace.yaml': 'packages:\n  - ..local/nested\n',
+      '..local/nested/package.json': workspaceManifest({}),
+    },
+    async (root) => {
+      expect((await readWorkspaces(root)).map((ws) => ws.workspace)).toEqual(['..local/nested']);
+      for (const member of ['..', '../sibling/workspace']) {
+        await writeFile(join(root, 'pnpm-workspace.yaml'), `packages:\n  - ${member}\n`);
+        await expect(readWorkspaces(root)).rejects.toThrow(
+          `workspace '${member}' escapes the repository root`,
+        );
+      }
     },
   );
 });
@@ -192,9 +215,18 @@ test('generator and emitter discovery derive from the script graph', async () =>
         'emit:bar': 'node tools/emit-bar.ts',
         build: 'node build.ts',
       }),
+      'pkg/tools/nested/generate-owned.ts': '',
+      'pkg/sources/nested/generate-ignored.ts': '',
     },
     async (root) => {
       const workspaces = await readWorkspaces(root);
+      expect(await discoverScriptFiles(workspaces)).toEqual([
+        {
+          workspace: 'pkg',
+          script: 'tools/nested/generate-owned.ts',
+          abs: join(root, 'pkg', 'tools', 'nested', 'generate-owned.ts'),
+        },
+      ]);
       expect(generatorEntries(workspaces)).toEqual([
         { workspace: 'pkg', taskKey: 'generate:foo', script: 'tools/generate-foo.ts' },
       ]);
@@ -221,7 +253,7 @@ test('readWorkspaces: symlinked members resolving to one directory are duplicate
       'alpha/package.json': workspaceManifest({}),
     },
     async (root) => {
-      await symlink(join(root, 'alpha'), join(root, 'alias'), 'dir');
+      await symlink(join(root, 'alpha'), join(root, 'alias'), 'junction');
       await assertRejectsIncludes(
         () => readWorkspaces(root),
         Error,

@@ -65,8 +65,7 @@ export function buildClientIslandEntries(options: {
       const generatedLane = ownsGeneratedLaneKind(readGeneratedElementHost(meta)?.kind);
       return {
         tagName,
-        // #460: resolve() emits drive-letter backslash paths on Windows; convert
-        // to a Vite-resolvable specifier (root-relative or /@fs/).
+        // The Vite specifier omits the installation directory for local files.
         modulePath: fsPathToModuleSpecifier(
           resolve(
             root,

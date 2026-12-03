@@ -63,7 +63,14 @@ export {
   type GeneratedComponentImportRef,
   type GeneratedComponentModuleAnalysis,
 } from './internal/compiler/semantic-ir/generated-element/component-modules.ts';
-export { compileGeneratedRecipeModuleIfAdmitted } from './internal/compiler/semantic-ir/generated-element/recipe-module.ts';
+export {
+  compileGeneratedRecipeModuleIfAdmitted,
+  // BL-10 / #1818: the in-build recipe admission policy, ONE source shared by
+  // the Vite transform and a host build's style discovery (both compile the
+  // same recipe module; a private copy in either host would silently drop the
+  // shapes the other admits).
+  IN_BUILD_RECIPE_MODULE_OPTIONS,
+} from './internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 // ADR-0186 (PR3 C2): the consumer-side validator for a package's
 // `componentManifest` (protocol manifest types + the two frozen constants).
 // A host that consumes PRECOMPILED component packages reads the package's
@@ -95,6 +102,10 @@ export type {
 export {
   diagnosticPluginError,
   type PluginDiagnosticError,
+  // The ONE authored code a host outside this package gates on: the Router's
+  // island style admission reads the compiler's refusal record by this shared
+  // symbol (GH issue #1847), so the literal cannot drift across the seam.
+  UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
 } from './internal/compiler/semantic-core/diagnostics/index.ts';
 // The unified machine-readable consumption surface (#1612): the compiler's
 // already-structured OEC diagnostics projected onto the protocol envelope the

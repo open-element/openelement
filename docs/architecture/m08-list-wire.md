@@ -108,7 +108,11 @@ Claimed lists use the same minimal placement as mounted lists when their
 prior entry runs are intact. An outside edit that detaches or reorders a node
 triggers backward placement against the live DOM. In the Chromium distant-swap
 test, an intact 1,000-entry list moves only two entries (their markers and
-rows) and the stationary row keeps its focus and selection.
+rows) and the stationary row keeps its focus and selection. When the parent
+supports `moveBefore()`, placement uses it for nodes already attached to that
+parent. A moved row keeps its focused control and selection, and custom
+elements with `connectedMoveCallback()` receive the platform move callback.
+Fresh or displaced nodes and parents without `moveBefore()` use insertion.
 
 A duplicate claimed insert is re-claimable: the inserted entry carries its own
 `oe:k:` marker, so `dispose(false)` + a fresh claim adopts every occurrence.
@@ -148,6 +152,21 @@ text keeps the same node and its selection.
 Mounted keyed entries also compare refreshed `data-*` attributes on native
 HTML elements. The refresh coerces the expression before reading the current
 attribute so a real change, removal or outside edit still produces a write.
+
+In a mounted keyed entry, the compiler retains an eligible conditional arm
+when the predicate selects the same arm and its direct nodes remain between
+the branch markers. Its bindings refresh from the current item on the
+existing nodes. An uncontrolled input preserves its dirty value and its
+literal default during that refresh. Switching arms disposes the old
+owner, so returning to the input arm creates a control with the literal
+default again. A displaced direct node also takes the branch rebuild path.
+
+The compare-writes repair values on the existing bound nodes. Replacing a
+nested descendant can leave a binding attached to the displaced node, and
+edits to static attributes can persist until a branch is rebuilt. The branch
+range check covers the direct nodes between its markers. It runs during
+mounted updates, independently of structural checks on the parsed SSR tree
+before claim.
 
 ### 4.1 Permitted seed state (the single M08 definition)
 
@@ -204,11 +223,13 @@ if a key is unsupported; it never returns a half string.
 
 Composition inside an entry stays **mount-only** in this slice, with no module
 diagnostic: a nested condition, nested list, component reference, insertion
-site, children projection or `property` channel inside an entry template keeps
-the whole component mount-only. A list inside a reusable-JSX element recipe is
-also kept mount-only by the `treeHasList` gate until it has a real
-browser/consumer test of its own. A list under a restricted parser context
-(e.g. `textarea`) is refused the same way: no unreadable wire, no partial
+site or children projection inside an entry template keeps the whole component
+mount-only. A supported leaf `property` binding inside an entry can claim.
+For example, SSR emits an input's bound `value` as an attribute, and claim
+activates the property binding after verifying structure. A list inside a
+reusable-JSX element recipe stays mount-only under the `treeHasList` gate
+until it has a real browser consumer test of its own. A list under a
+restricted parser context (e.g. `textarea`) is refused the same way: no unreadable wire, no partial
 producer. The actual M08 target is the authored S2 Board with the condition as
 a **sibling** of the list; an entry-internal condition is not required and is
 not claimed.
@@ -236,7 +257,8 @@ Not claimed by this slice:
 - Firefox/WebKit/M13 qualification, a packed consumer, production wiring, a
   public ABI or a release;
 - entry-internal conditions/lists/composition, component-reference SSR,
-  insertion-site SSR, children-projection SSR, `property` and void channels;
+  insertion-site SSR, children-projection SSR and the dedicated void-element
+  claim qualification;
 - a request-scoped props/bindings lifecycle;
 - update-period zero-mutation acceptance, mismatch recovery and reseeding.
 
@@ -269,6 +291,14 @@ Full projects at the same head: `@openelement/compiler` 52 files / 892 tests,
 `@openelement/element` 117 files / 871 tests. The queue/condition consolidation
 is the merged baseline `431f1df59`; the list work is a separate commit so a
 future review can revert it without reverting the queue fix.
+
+The Alpha18 Chromium follow-up in
+`packages/compiler/__tests__/semantic-ir/generated-leaf.keyed-work.browser.test.ts`
+exercises the retained mount-only arm. It covers in-place binding repair,
+a literal input default through refresh and arm switches, and rebuild after
+removal of a direct branch node. It also covers an outside replacement of a
+nested descendant, a static attribute edit, and a focused row moved through
+the native and fallback placement paths.
 
 ## 9. Review closure
 

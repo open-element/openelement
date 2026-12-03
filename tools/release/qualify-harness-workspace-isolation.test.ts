@@ -46,11 +46,7 @@ test('declaresWorkspaceMembers: inline and block member listings declare members
 });
 
 test('declaresWorkspaceMembers: list items under later keys never count', () => {
-  // minimumReleaseAgeExclude-style entries belong to their own key; scanning
-  // past the next top-level key would false-positive on them.
-  expect(declaresWorkspaceMembers("packages: []\nminimumReleaseAgeExclude:\n  - 'x@1.0.0'\n")).toBe(
-    false,
-  );
+  expect(declaresWorkspaceMembers("packages:\npublicHoistPattern:\n  - '*eslint*'\n")).toBe(false);
 });
 
 test('ensureOwnWorkspaceRoot keeps a shipped catalog-bearing file byte-intact', async () => {

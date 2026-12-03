@@ -1,3 +1,4 @@
+import { win32 } from 'node:path';
 import { expect, test } from 'vitest';
 import { apiReference } from '../app/data/_generated-api-reference.ts';
 import { englishExportOverrides } from '../app/data/api-reference-en.ts';
@@ -14,6 +15,13 @@ type ExportRow = {
 const exports = apiReference.packages.flatMap<ExportRow>((pkg) =>
   pkg.subpaths.flatMap<ExportRow>((subpath) => subpath.exports),
 );
+
+test('published API source links use repository-relative paths', () => {
+  const invalid = exports
+    .map(({ source }) => source.path)
+    .filter((path) => win32.isAbsolute(path) || /^[a-z]:/i.test(path) || path.includes('\\'));
+  expect(invalid).toEqual([]);
+});
 
 test('each authored API description applies to one source declaration across its exports', () => {
   const sourceGroups = Map.groupBy(exports, apiReferenceSourceKey);

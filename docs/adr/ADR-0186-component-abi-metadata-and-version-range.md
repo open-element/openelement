@@ -1,6 +1,6 @@
 # ADR-0186: ABI metadata and version range for precompiled component packages
 
-- Status: **ACCEPTED** (C6, 2026-11-29: the D-8 gate is closed — the clean-SHA harness at `64f9a859d` covers the three claim rows `team-pr3/lead-rulings.md` #3 requires in addition to C2/C3/C4; the delivered union tree was re-recorded at the integration tip `c725c9b1a` by full qualification [run 46220262578](https://github.com/open-element/openelement/actions/runs/46220262578) — 25/25 C3 rows — see [Gate status](#gate-status-c6-2026-11-29) and the integration-tip re-record below)
+- Status: **ACCEPTED / AMENDED** (C6, 2026-11-29: the D-8 gate is closed — the clean-SHA harness at `64f9a859d` covers the three claim rows `team-pr3/lead-rulings.md` #3 requires in addition to C2/C3/C4; the delivered union tree was re-recorded at the integration tip `c725c9b1a` by full qualification [run 46220262578](https://github.com/open-element/openelement/actions/runs/46220262578) — 25/25 C3 rows — see [Gate status](#gate-status-c6-2026-11-29) and the integration-tip re-record below) (Update 2026-12-01: AMENDED by the A18-04 component-package productization lane — I1 delivered the supported producer entry (ADR-0187), I2 delivered stock-Router discovery/validation of package components, and I6 retired the fixture app's hand-written host adapter; see [Delivered surface amendment (2026-12-01)](#delivered-surface-amendment-2026-12-01).)
 - Date: 2026-11-29
 - Owner authorization: the C6 round closes the D-8 gate under `team-pr3/lead-rulings.md` #3's then-condition (all three claim rows recorded at one clean commit) and accepts this record. This is the PR3 decision carrier of the three-PR Alpha17 delivery (PR1 #1824, PR2 ADR-0185, PR3 this record); acceptance claims the build-time package-boundary contract below — not a publication, registry, milestone, gate or release.
 - Amends: nothing.
@@ -65,7 +65,7 @@ Also green at C6 (historical; the integration-tip record below states the curren
 
 What this acceptance records as landed: `packages/protocol/src/manifest.ts` (schema types + `COMPONENT_MANIFEST_SCHEMA_VERSION`/`COMPONENT_ABI_VERSION`), the compiler validator/artifact witness (`.../component-package.ts`) and its additive facade export, the router host/duplicate-copy code families and guards, the fixture package + fresh consumer app + harness (`tests/fixtures/abi-package/`), this record, and the C5 freeze pin test + release-gate member.
 
-What is deliberately not landed: a supported in-tree packaging/publishing pipeline (staging is fixture-local, `tests/fixtures/abi-package/build-fixture.ts`; a package build must copy the compiler's returned `entryName`/`classCandidates` verbatim), stock router auto-discovery of package components (the consumer host adapter supplies the facts; only the duplicate-runtime guard is mounted in the production client build), any range/multi-generation support, and any registry/signing/provenance mechanism.
+What is deliberately not landed (Update 2026-12-01: the producer half is delivered — `@openelement/compiler/package` per ADR-0187; staging is now a thin producer wrapper; publication/registry/range remain not landed): a supported in-tree packaging/publishing pipeline (staging is fixture-local, `tests/fixtures/abi-package/build-fixture.ts`; a package build must copy the compiler's returned `entryName`/`classCandidates` verbatim), stock router auto-discovery of package components (the consumer host adapter supplies the facts; only the duplicate-runtime guard is mounted in the production client build) (Update 2026-12-01: delivered by A18-04 I2 — the stock Router resolves, validates and absorbs the package I/O itself; the fixture app no longer supplies an adapter, see [Delivered surface amendment (2026-12-01)](#delivered-surface-amendment-2026-12-01)), any range/multi-generation support, and any registry/signing/provenance mechanism.
 
 ## Integration-tip re-record (2026-11-29 — pre-closure tip `c725c9b1a`)
 
@@ -121,10 +121,10 @@ landed" list above as an explicit three-way split.
   `c725c9b1a`, fixture-only and Chromium-only).
 - **Accepted, not delivered.** Stock router auto-discovery of package components: a consumer
   supplies the component-module facts through its own host adapter (as the fixture app does), and
-  only the duplicate-runtime guard is mounted in the production client build. A supported in-tree
+  only the duplicate-runtime guard is mounted in the production client build. (Update 2026-12-01: delivered by A18-04 I2 — the stock Router resolves, validates and answers the component-module facts itself — and the fixture app's hand-written adapter was retired to harness-only by I6; see [Delivered surface amendment (2026-12-01)](#delivered-surface-amendment-2026-12-01).) A supported in-tree
   package build/publish toolchain: staging is fixture-local
   (`tests/fixtures/abi-package/build-fixture.ts`), and a package build must copy the compiler's
-  returned `entryName`/`classCandidates` verbatim. A publication/version-compatibility policy: no
+  returned `entryName`/`classCandidates` verbatim. (Update 2026-12-01: the producer half is delivered — the supported programmatic producer entry `@openelement/compiler/package` (ADR-0187) replaced fixture-local staging in A18-04 I1; publication/registry remains not delivered.) A publication/version-compatibility policy: no
   registry, signing, provenance, npm-publish or package-semver policy is delivered — the delivered
   compatibility policy is the exact `schemaVersion`/`abiVersion`/`runtime.version` pin plus a
   repack per element release. Range/multi-generation support is likewise not delivered, and
@@ -134,11 +134,60 @@ landed" list above as an explicit three-way split.
   error, library-TSX recompilation or a runtime registry); a measured successor record may add an
   optional range later (D-6).
 
+## Delivered surface amendment (2026-12-01)
+
+This section amends the 2026-11-29 delivered-surface snapshot above without rewriting it: the A18-04
+component-package productization lane (I1/I2/I3/I6) changed the split it recorded.
+
+- **Delivered since that snapshot.** The supported programmatic producer entry
+  `@openelement/compiler/package` (`buildComponentPackage`, ADR-0187) replaced fixture-local staging
+  (I1). Stock-Router discovery and validation of precompiled component packages: the Router's own
+  build/dev resolver resolves a bare specifier to the installed package, loads `componentManifest`
+  through the one shared loader, validates it with the shared `validateComponentPackage` (schema / ABI
+  / exact runtime pin, phase set, declared-entry artifact witness, row-to-artifact identity, style
+  existence), and answers the compiler's existing `generatedComponentModule` capability — one
+  implementation shared by build and dev, reachability-bounded so an installed-but-uncomposed package
+  never fails a build, every failure the existing coded diagnostic with nothing emitted (I2; verified
+  independently on a tarball-installed fresh app with no hand-written adapter and no workspace alias,
+  while the fixture ABI harness stayed green at 25/25 C3 rows). The fixture app was rebuilt as a plain
+  stock consumer app (`tests/fixtures/abi-package/app/`: a `vite.config.ts` mounting
+  `openElement()`, a page route hosting the island, and the island composing the packaged component)
+  and the hand-written host adapter left the consumer story (I6). The adapter survives ONLY as the
+  independent harness's host-contract simulator
+  (`tests/fixtures/abi-package/harness/host-contract.js`): it feeds the compiler's host capability by
+  hand so the compiler/validator proof does not trust the Router. It is not a consumer requirement.
+- **CSS asset delivery for packaged components (I3, 2026-12-01).** A consumed package component's
+  `componentManifest`-declared sheets ride the SHIPPED style pipeline as if the consuming island's
+  authored `openElement.styles` list had declared them (one carrier, one Vite-CSS-processed,
+  content-addressed `.css` asset, no second emitter/hash/manifest): a LIGHT root gets the native
+  `@scope (<island-tag>)` projection and exactly one document `<link>`; a CLIENT-ONLY SHADOW root gets
+  the compiler-emitted module-graph import the shell adopts into the shadow root it creates; a
+  SERVER-RENDERED composing shadow root has no compiler-proven DSD host producer, so the existing
+  coded shadow-carrier refusal (`OE_ISLAND_STYLE_SHADOW_UNWIRED`) refuses instead of silently
+  dropping the sheet. Declared sheets are resolved inside the installed package (real path), and a
+  missing or escaping sheet fails closed with the existing `OE_PACKAGE_COMPONENT_STYLES_MISSING`
+  family; an installed package nothing composes is still never read. Local (non-composing) island
+  sheets and the declared class-candidate admission are unchanged. Evidence: stock-consumer harness
+  rows `I3-*` (packed-tarball fresh app, no adapter/alias: asset + manifest record + exactly-one
+  document link, client-only shadow adoption, local non-regression, coded refusals, dev resources)
+  and Chromium styling before/after claim on the stock path; the independent harness stays at 25/25
+  C3 rows.
+- **Delivered after that lane (Update 2026-12-01, commit `d15fee6b3`).** Package `.d.ts` consumption in
+  the stock path (I4: installed exports publish `types`, consumer `tsc` names the installed
+  declarations, wrong props fail with TS2322 and a missing declaration with TS7016) and the
+  three-browser stock-path end-to-end proof SSR → claim → update → dispose with independent
+  instances, disconnect/reconnect and claim-failure rollback (I5: Chromium 147.0.7727.15 / Firefox
+  148.0.2 / WebKit 26.4, 28/28 verifier rows; packaged sheet + composing-authored sheet applied
+  before/after activation). Evidence: `r19-a18-04-i4-i5-f1.md`, `r19-verify-i45.md`. Publication/
+  registry/signing/provenance, a package SemVer policy and range/multi-generation support remain not
+  delivered.
+- **Rejected or deferred.** Unchanged from the list above.
+
 ## Consequences
 
 Positive: a compiled component package becomes consumable by a fresh app without library TSX or aliases; incompatibility is caught at build time with package/component, expected/actual and action diagnostics before any import row is emitted; the frozen surface is small enough to state in one page and to pin with one contract test; style/class data that cannot be recovered from shipped bytes gets one declared home instead of a second artifact reader; the PR2 lane does not change; duplicates and server spill continue to be caught by the existing guards rather than new machinery.
 
-Negative and limits: an exact runtime pin makes every component package rebuild on every element release (the accepted cost of a verifiable first generation); a range is deferred, so ecosystem convenience is explicitly not promised; the claim cursor contract is the most delicate piece — C3-13 exercises claim-failure rollback and the C6 rows C3-16/C3-17 exercise claim-then-update on a claimed projection and disconnect/reconnect retention, so the claim contract is covered at the recorded fixture scope; metadata is a build-time declaration, so the consumer enforces declared-vs-installed consistency and an artifact witness, not provenance or signatures; automatic class-candidate scoping for components imported by roots of different kinds needs the attribution work ADR-0185 D-5 assigned to B4 and is not promised here; no supported in-tree packaging pipeline for recipe packages exists yet — staging is fixture-local (`tests/fixtures/abi-package/build-fixture.ts`) and a package build must copy the compiler's returned `entryName`/`classCandidates` verbatim, while a supported single-writer staging step remains future work; the interface snapshot gained additive symbols in protocol and the compiler facade and was regenerated with the repository writer in C2 (C5 `interface:snapshot` reports 6 packages matching).
+Negative and limits (Update 2026-12-01: the supported in-tree packaging half is now delivered — `@openelement/compiler/package`, ADR-0187; the staging wrapper is no longer the only path, while publication/registry and ranges remain not landed): an exact runtime pin makes every component package rebuild on every element release (the accepted cost of a verifiable first generation); a range is deferred, so ecosystem convenience is explicitly not promised; the claim cursor contract is the most delicate piece — C3-13 exercises claim-failure rollback and the C6 rows C3-16/C3-17 exercise claim-then-update on a claimed projection and disconnect/reconnect retention, so the claim contract is covered at the recorded fixture scope; metadata is a build-time declaration, so the consumer enforces declared-vs-installed consistency and an artifact witness, not provenance or signatures; automatic class-candidate scoping for components imported by roots of different kinds needs the attribution work ADR-0185 D-5 assigned to B4 and is not promised here; no supported in-tree packaging pipeline for recipe packages exists yet — staging is fixture-local (`tests/fixtures/abi-package/build-fixture.ts`) and a package build must copy the compiler's returned `entryName`/`classCandidates` verbatim, while a supported single-writer staging step remains future work; the interface snapshot gained additive symbols in protocol and the compiler facade and was regenerated with the repository writer in C2 (C5 `interface:snapshot` reports 6 packages matching).
 
 ## Alternatives rejected
 
@@ -152,10 +201,10 @@ Negative and limits: an exact runtime pin makes every component package rebuild 
 ## What this record does not prove
 
 - **The freeze is the build-time package-boundary contract, qualified by fixture evidence only.** The clean C6 record covers the C2 fixture, the C3 matrix, the C4 row and the three claim rows ruling #3 requires; the integration-tip record re-runs all of them at the delivered union tree. The claim-then-update and disconnect/reconnect rows drive the packaged entry's own `ssr`/`claim` phases directly (the harness supplies the compiled parent's call site as a claim-only recipe) and detach/re-insert the claimed DOM; they qualify that entry contract, not a stock-router consumer or the shell's disconnect/revive lifecycle.
-- **No consumer qualification beyond the fixture.** The C6 clean record and the integration-tip full-qualification record ([run 46220262578](https://github.com/open-element/openelement/actions/runs/46220262578) at `c725c9b1a…`) qualify one fixture package (`@acme/leaf-kit`), one fresh consumer app and one engine (Chromium 147.0.7727.15) — C6 at `64f9a859d…`, the delivered union tree at `c725c9b1a…`; no other consumer, package, bundler configuration or framework is exercised. The fixture app owns its host adapter: stock router auto-discovery of package components is not qualified and is not promised here.
+- **No consumer qualification beyond the fixture (Update 2026-12-01: the stock-Router consumer path is now qualified by A18-04 I2/I3/I4/I5 on packed tarballs — the independent fixture harness remains one of two paths).** The C6 clean record and the integration-tip full-qualification record ([run 46220262578](https://github.com/open-element/openelement/actions/runs/46220262578) at `c725c9b1a…`) qualify one fixture package (`@acme/leaf-kit`), one fresh consumer app and one engine (Chromium 147.0.7727.15) — C6 at `64f9a859d…`, the delivered union tree at `c725c9b1a…`; no other consumer, package, bundler configuration or framework is exercised. The fixture app owns its host adapter: stock router auto-discovery of package components is not qualified and is not promised here. (Update 2026-12-01: the fixture app no longer owns a host adapter. A18-04 I2 delivered and independently verified the stock-Router consumer path at fixture scope, and I6 retired the adapter to the independent harness's host-contract input; the qualification boundary is otherwise unchanged — one fixture package, one fresh consumer app, build + dev render/update only on the stock path, no other consumer/package/bundler/framework, and I3/I4/I5 remain unproven.)
 - **No registry, publication, signing, provenance or distribution mechanism**, and no package semver/dependency policy. The frozen contract is a build-time package-boundary contract, not an npm-publishing support statement.
 - **No range semantics and no multi-generation support**: v1 accepts exactly one ABI generation and one exact runtime version; a package must be repacked per element release (the accepted cost of D-6).
-- **No HMR/dev guarantee**, no child-edit invalidation, and no cross-engine matrix: only Chromium ran; Firefox/WebKit were not exercised.
+- **No HMR/dev guarantee**, no child-edit invalidation (Update 2026-12-01: child-edit dev invalidation and the #1827 recovery path are delivered for the in-build recipe lane by A18-06 #1818), and no cross-engine matrix for the C2/C3 fixture path: only Chromium ran there; the A18-04 I5 stock-path lifecycle matrix did run on Chromium, Firefox and WebKit.
 - **No component-internal compatibility**: markup, DOM structure, props semantics and reactivity remain governed by the TSX author contract and ADR-0183; style bytes and class-token values are explicitly not frozen (C3-14 compatible control).
 - **No claim for the Alpha16 custom-element half of TSX-21, and no TSX-23/TSX-30 claim**: the C4 row exercises the cross-module component recipe / precompiled ABI half only.
 - **No CE descriptor/package-island reopening**: descriptor rows and the generated-element ABI keep their own contract (ADR-0181).

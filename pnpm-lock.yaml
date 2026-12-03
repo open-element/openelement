@@ -254,6 +254,9 @@ importers:
 
   packages/compiler:
     dependencies:
+      '@csstools/css-tokenizer':
+        specifier: 4.0.3
+        version: 4.0.3
       '@openelement/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -316,8 +319,8 @@ importers:
         specifier: workspace:*
         version: link:../protocol
       '@openelement/url-pattern-list':
-        specifier: 0.6.0
-        version: 0.6.0
+        specifier: 0.6.4
+        version: 0.6.4
       marked:
         specifier: ^15.0.0
         version: 15.0.12
@@ -336,9 +339,6 @@ importers:
       typescript:
         specifier: 6.0.3
         version: 6.0.3
-      unocss:
-        specifier: ^66.10.0
-        version: 66.10.0(@devframes/hub@1.2.3(crossws@0.4.15(srvx@1.0.5))(devframe@1.2.3(cac@7.0.1)(srvx@1.0.5)))(cac@7.0.1)(crossws@0.4.15(srvx@1.0.5))(rolldown@1.0.3)(srvx@1.0.5)(vite@8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
       vite:
         specifier: 8.1.6
         version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
@@ -355,9 +355,15 @@ importers:
       hono:
         specifier: 4.13.11
         version: 4.13.11
+      open-props:
+        specifier: 1.7.23
+        version: 1.7.23
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
+      unocss:
+        specifier: 66.10.0
+        version: 66.10.0(@devframes/hub@1.2.3(crossws@0.4.15(srvx@1.0.5))(devframe@1.2.3(cac@7.0.1)(srvx@1.0.5)))(cac@7.0.1)(crossws@0.4.15(srvx@1.0.5))(rolldown@1.0.3)(srvx@1.0.5)(vite@8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/ui:
     dependencies:
@@ -386,22 +392,6 @@ importers:
       '@playwright/test':
         specifier: 1.59.1
         version: 1.59.1
-
-  tests/fixtures/router-base-path:
-    dependencies:
-      '@openelement/element':
-        specifier: workspace:*
-        version: link:../../../packages/element
-      '@openelement/router':
-        specifier: workspace:*
-        version: link:../../../packages/router
-    devDependencies:
-      '@playwright/test':
-        specifier: 1.59.1
-        version: 1.59.1
-      vite:
-        specifier: 8.1.6
-        version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
 
   tests/fixtures/router-native-framework:
     dependencies:
@@ -476,6 +466,9 @@ importers:
         specifier: ^4.12
         version: 4.13.11
     devDependencies:
+      '@playwright/test':
+        specifier: 1.59.1
+        version: 1.59.1
       vite:
         specifier: 8.1.6
         version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
@@ -507,31 +500,6 @@ importers:
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
-      vite:
-        specifier: 8.1.6
-        version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
-
-  tests/fixtures/router-unocss-probe:
-    dependencies:
-      '@openelement/element':
-        specifier: workspace:*
-        version: link:../../../packages/element
-      '@openelement/router':
-        specifier: workspace:*
-        version: link:../../../packages/router
-      hono:
-        specifier: ^4.12
-        version: 4.13.11
-      open-props:
-        specifier: 1.7.23
-        version: 1.7.23
-      unocss:
-        specifier: 66.10.0
-        version: 66.10.0(@devframes/hub@1.2.3(crossws@0.4.15(srvx@1.0.5))(devframe@1.2.3(cac@7.0.1)(srvx@1.0.5)))(cac@7.0.1)(crossws@0.4.15(srvx@1.0.5))(rolldown@1.0.3)(srvx@1.0.5)(vite@8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1))
-    devDependencies:
-      '@playwright/test':
-        specifier: 1.59.1
-        version: 1.59.1
       vite:
         specifier: 8.1.6
         version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
@@ -721,6 +689,10 @@ packages:
   '@blazediff/core@1.10.0':
     resolution: {integrity: sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ==}
 
+  '@csstools/css-tokenizer@4.0.3':
+    resolution: {integrity: sha512-gdkFe/Z4KU1q8Y5S3GYScXGcOnO56dgWwIs5+97Ij1VIKISItOIUlCXUq4VLbdnRclF+SSQ49sLsn3KeV111AA==}
+    engines: {node: '>=20.19.0'}
+
   '@devframes/hub@1.2.3':
     resolution: {integrity: sha512-Z5WtKK0+UxEZizo1wpRFEYR3y9UtbQk50k47dvtOgn/z/F8lpj4/nbH9HfAIDH6Z7s0vfhvQQQW6U5OnaYMM0g==}
     peerDependencies:
@@ -883,8 +855,8 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
-  '@openelement/url-pattern-list@0.6.0':
-    resolution: {integrity: sha512-djz6c4tih8BL1lonjr41iuoWGGF5pOgldEE0wOB/hzLLB4rS1MQHRQ2X3zM2XxnB6SX5Fphxx7uwTN/+ZDH//g==}
+  '@openelement/url-pattern-list@0.6.4':
+    resolution: {integrity: sha512-D678p76m29pHd4FAEJ+GkR2Y/mhkh1S5SWR/FAxLiyrdL5uLLje3I9llgLIqtGqzdlbAzv9QJyWGdgnJ1ieadQ==}
 
   '@oxc-parser/binding-android-arm-eabi@0.131.0':
     resolution: {integrity: sha512-t2xicr9pfzkSRYx5aPqZqlLaayIwJTqgQ81Jor31Xep2nGyL2Aq3d0K5wOfeR7VevaSdxaS9dzSQP9xDwn8fDg==}
@@ -3415,6 +3387,8 @@ snapshots:
 
   '@blazediff/core@1.10.0': {}
 
+  '@csstools/css-tokenizer@4.0.3': {}
+
   '@devframes/hub@1.2.3(crossws@0.4.15(srvx@1.0.5))(devframe@1.2.3(cac@7.0.1)(srvx@1.0.5))':
     dependencies:
       destr: 2.0.5
@@ -3587,7 +3561,7 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
 
-  '@openelement/url-pattern-list@0.6.0': {}
+  '@openelement/url-pattern-list@0.6.4': {}
 
   '@oxc-parser/binding-android-arm-eabi@0.131.0':
     optional: true

@@ -5,6 +5,9 @@
  * with the repository's canonical status shape. The semantics are explicit
  * here because importers depend on them:
  *
+ * - The local tool caller chooses the executable, working directory, and child
+ *   environment. Direct launches pass an argument array to Node. Windows batch
+ *   launches validate and quote each token before calling the system cmd.exe.
  * - A child that exits non-zero or is killed by a signal resolves with
  *   `success: false`; only a spawn failure (missing binary, ENOENT/EACCES)
  *   rejects (async) or throws (sync). Callers treat "could not start"
@@ -16,7 +19,9 @@
  *   #1278), run-in/gate pass `code` to process.exit where node's `code: null`
  *   would exit 0, and the release harnesses print it in failure diagnostics.
  *   node-command.contract.test.ts pins the numbers and the classifier link.
- * - `signal` carries the terminating signal name, else null.
+ * - `signal` carries the terminating signal name reported by Node, else null.
+ *   Windows commands terminated via a PID can report only a nonzero exit
+ *   code. Do not infer a signal from that code.
  * - A passed `env` merges over the parent environment (node's raw option
  *   replaces it wholesale and would drop PATH); an absent/empty env inherits
  *   the parent untouched.
@@ -35,7 +40,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { constants } from 'node:os';
-import { join } from 'node:path';
+import { win32 } from 'node:path';
 import process from 'node:process';
 
 export interface CommandResult {
@@ -60,6 +65,13 @@ export interface CommandOptions {
   env?: Record<string, string | undefined>;
   /** Abort kills the child (SIGTERM); the wait resolves, it does not reject. */
   signal?: AbortSignal;
+  /**
+   * Kill the child (SIGTERM) after this many milliseconds. The wait resolves
+   * with the SIGTERM status exactly like an abort; spawn failures still reject
+   * (async) or throw (sync). Useful for harness subprocesses whose callers
+   * cannot carry a signal (sync spawn sites).
+   */
+  timeoutMs?: number;
   stdin?: 'inherit' | 'null';
   stdout?: CommandStdio;
   stderr?: CommandStdio;
@@ -114,53 +126,79 @@ export interface SpawnPlan {
 
 /** The env keys win32 resolution reads (injectable for tests). */
 export interface Win32SpawnEnv {
-  comspec?: string;
   PATH?: string;
   PATHEXT?: string;
+}
+
+/**
+ * Case-insensitive environment read. Windows environment blocks are
+ * case-insensitive (`Path`/`PATH`/`path` are one variable), while a plain JS
+ * object built from `{...process.env, ...override}` preserves whatever case
+ * the parent happened to use and is therefore case-SENSITIVE. Reading PATH /
+ * PATHEXT through a literal `env.PATH` is how the packed-starter consumer's
+ * `spawn npm` failed with ENOENT on the Windows gate (run 46440860409): the
+ * runner's block spells it `Path`, the lookalike key `PATH` was absent, the
+ * win32 planner found no candidates and fell back to a raw spawn of `npm`.
+ */
+function envRead(env: Win32SpawnEnv, name: 'PATH' | 'PATHEXT'): string | undefined {
+  const direct = env[name];
+  if (direct !== undefined) return direct;
+  const lower = name.toLowerCase();
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() !== lower) continue;
+    const value = (env as Record<string, string | undefined>)[key];
+    if (value !== undefined) return value;
+  }
+  return undefined;
 }
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
 
 /**
- * Conservative cmd.exe argument quoting: whitespace and shell metacharacters
- * force double quotes (they are literal inside quotes), embedded quotes double.
+ * Quote a batch-command token. Percent expansion happens inside quotes, and a
+ * batch shim may reinsert the token when it forwards its arguments. Reject
+ * embedded quotes and line breaks so the surrounding quotes stay intact.
  */
 function quoteForCmd(arg: string): string {
-  // cmd expands %VAR% even inside double quotes, so such an argument cannot be
-  // passed faithfully through a .cmd shim — fail closed instead of corrupting it.
-  if (arg.includes('%')) {
-    throw new Error(`cannot pass an argument containing '%' through cmd.exe: ${arg}`);
+  if (/[%"\r\n]/.test(arg) || arg.includes('\0')) {
+    throw new Error('cannot pass percent signs, quotes, line breaks, or NUL through cmd.exe');
   }
-  if (arg === '') return '""';
-  const escaped = arg.replaceAll('"', '""');
-  return /[\s"&|<>^()]/.test(escaped) ? `"${escaped}"` : escaped;
+  return arg === '' || /[\s&|<>^()]/.test(arg) ? `"${arg}"` : arg;
 }
 
-function cmdShellPlan(resolved: string, args: readonly string[], env: Win32SpawnEnv): SpawnPlan {
+function cmdShellPlan(
+  resolved: string,
+  args: readonly string[],
+  systemRoot: string | undefined,
+): SpawnPlan {
+  if (!systemRoot || !/^[a-z]:[\\/]/i.test(systemRoot)) {
+    throw new Error('an absolute Windows SystemRoot is required to start a batch shim');
+  }
   const line = [resolved, ...args].map(quoteForCmd).join(' ');
-  // /d skips AutoRun registry scripts; /s makes cmd strip exactly the outer
-  // quote pair below — the same ['cmd.exe','/d','/s','/c','"<line>"'] shape
-  // node itself builds for shell:true.
-  return { args: ['/d', '/s', '/c', `"${line}"`], file: env.comspec ?? 'cmd.exe', verbatim: true };
+  // Skip AutoRun, disable delayed expansion, and strip only the outer quotes.
+  return {
+    args: ['/d', '/s', '/v:off', '/c', `"${line}"`],
+    file: win32.join(systemRoot, 'System32', 'cmd.exe'),
+    verbatim: true,
+  };
 }
 
 /**
  * Resolve an extension-less command the way cmd.exe would (PATH x PATHEXT) and
  * return the spawn target:
  *
- * - `.exe`/`.com` hit → direct spawn with verbatim args, identical to the POSIX
- *   path (no shell parsing anywhere).
- * - `.cmd`/`.bat` (or any other PATHEXT hit) → `cmd.exe /d /s /c` wrapper. npm
+ * - `.exe`/`.com` hit → direct spawn with an argument array, like POSIX.
+ * - `.cmd`/`.bat` hit → system `cmd.exe` wrapper. npm
  *   and pnpm on win32 are `.cmd` shims: CreateProcess appends only `.exe`, and
  *   node refuses to spawn `.cmd`/`.bat` without a shell (the CVE-2024-27980
  *   EINVAL hardening), so a resolved shim must go through cmd.exe. Blanket
  *   `shell: true` was rejected on purpose: it drags every extension-less
  *   command's args through cmd parsing; resolution keeps the shell scoped to
  *   the shim class that genuinely requires it.
- * - No hit, or a command that already carries an extension or a path separator
- *   → null: spawn exactly as before (CreateProcess keeps its own PATH + `.exe`
- *   search). On POSIX this always returns null, so posix behavior is
- *   unchanged.
+ * - An explicitly selected absolute `.cmd`/`.bat` (such as the workspace's
+ *   own vp shim) uses the same system `cmd.exe` plan.
+ * - No hit or another explicit path/extension → null: CreateProcess keeps
+ *   its own PATH + `.exe` search. POSIX also returns null.
  */
 export function planWin32Spawn(
   command: string,
@@ -168,23 +206,27 @@ export function planWin32Spawn(
   platform: string,
   env: Win32SpawnEnv,
   isFile: (path: string) => boolean,
+  context: { cwd?: string; systemRoot?: string },
 ): SpawnPlan | null {
   if (platform !== 'win32') return null;
-  // Path-qualified and extension-bearing commands are out of scope: they spawn
-  // unchanged today (CreateProcess handles both) and must keep doing so.
-  if (/[\\/]/.test(command) || /\.[^\\/]+$/.test(command)) return null;
-  const extensions = (env.PATHEXT ?? DEFAULT_PATHEXT).split(';');
-  for (const rawDir of (env.PATH ?? '').split(';')) {
+  if (win32.isAbsolute(command) && /\.(?:bat|cmd)$/i.test(command)) {
+    return cmdShellPlan(command, args, context.systemRoot);
+  }
+  if (/[:\\/]/.test(command) || /\.[^\\/]+$/.test(command)) return null;
+  const cwd = context.cwd ?? process.cwd();
+  const extensions = (envRead(env, 'PATHEXT') ?? DEFAULT_PATHEXT).split(';');
+  for (const rawDir of (envRead(env, 'PATH') ?? '').split(';')) {
     // Legacy PATH entries may carry surrounding quotes.
     const dir = rawDir.replace(/^"(.*)"$/, '$1');
     if (dir === '') continue;
     for (const ext of extensions) {
-      if (ext === '') continue;
-      const candidate = join(dir, command + ext);
+      if (!/^\.(?:com|exe|bat|cmd)$/i.test(ext)) continue;
+      // Probe and execute the same absolute path even when the child changes cwd.
+      const candidate = win32.resolve(cwd, dir, command + ext);
       if (!isFile(candidate)) continue;
-      return /\.(exe|com)$/i.test(candidate)
+      return /^\.(exe|com)$/i.test(ext)
         ? { args: [...args], file: candidate, verbatim: false }
-        : cmdShellPlan(candidate, args, env);
+        : cmdShellPlan(candidate, args, context.systemRoot);
     }
   }
   return null;
@@ -206,15 +248,35 @@ function isFile(path: string): boolean {
 function spawnPlanFor(
   command: string,
   args: readonly string[],
-  env: CommandOptions['env'],
+  env: NodeJS.ProcessEnv | undefined,
+  cwd: string | undefined,
 ): SpawnPlan | null {
-  return planWin32Spawn(command, args, process.platform, mergedEnv(env) ?? process.env, isFile);
+  // Per-child environment overrides may select a tool through PATH. The system
+  // interpreter is part of the parent process's Windows installation.
+  return planWin32Spawn(command, args, process.platform, env ?? process.env, isFile, {
+    cwd,
+    systemRoot: process.env.SystemRoot,
+  });
 }
 
-export async function spawnCommand(
+/** Combine a caller signal with an optional timeout into one abort signal. */
+function timeoutSignal(
+  timeoutMs: number | undefined,
+  signal: AbortSignal | undefined,
+): { signal: AbortSignal | undefined; clear: () => void } {
+  if (timeoutMs === undefined) return { signal, clear: () => {} };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const combined =
+    signal === undefined ? controller.signal : AbortSignal.any([signal, controller.signal]);
+  return { signal: combined, clear: () => clearTimeout(timer) };
+}
+
+/** Open the child immediately for callers that own its output and lifecycle. */
+export function spawnCommandChild(
   command: string,
-  options: CommandOptions = {},
-): Promise<CommandResult> {
+  options: Omit<CommandOptions, 'timeoutMs'> & { detached?: boolean } = {},
+) {
   const {
     args = [],
     cwd,
@@ -223,41 +285,62 @@ export async function spawnCommand(
     stdin = 'inherit',
     stdout = 'piped',
     stderr = 'piped',
+    detached,
   } = options;
-  const plan = spawnPlanFor(command, args, env);
-  const child = spawn(plan?.file ?? command, plan?.args ?? args, {
+  const childEnv = mergedEnv(env);
+  const plan = spawnPlanFor(command, args, childEnv, cwd);
+  return spawn(plan?.file ?? command, plan?.args ?? args, {
     cwd,
-    env: mergedEnv(env),
+    env: childEnv,
     signal,
+    detached,
     stdio: [NODE_STDIO[stdin], NODE_STDIO[stdout], NODE_STDIO[stderr]],
-    ...(plan?.verbatim ? { windowsVerbatimArguments: true } : {}),
+    ...(plan?.verbatim ? { argv0: `"${plan.file}"`, windowsVerbatimArguments: true } : {}),
   });
-  const stdoutChunks: Buffer[] = [];
-  const stderrChunks: Buffer[] = [];
-  const out = child.stdout;
-  const err = child.stderr;
-  if (stdout === 'piped' && out) out.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
-  if (stderr === 'piped' && err) err.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
-  const status = await new Promise<{ code: number | null; signal: string | null }>(
-    (resolve, reject) => {
-      child.on('error', (error: Error) => {
-        // An aborted child on node 24 emits an ABORT_ERR 'error' event and a
-        // SIGTERM 'close' (observed in both orders); the wait below must resolve
-        // with the SIGTERM status, so the abort path never rejects. A genuine
-        // spawn failure (ENOENT/EACCES) rejects.
-        if (!signal?.aborted) reject(error);
-      });
-      child.on('close', (code, sig) => {
-        resolve({ code, signal: sig });
-      });
-    },
-  );
-  const result = exitStatus(status.code, status.signal);
-  return {
-    ...result,
-    stdout: stdout === 'piped' ? Buffer.concat(stdoutChunks) : new Uint8Array(0),
-    stderr: stderr === 'piped' ? Buffer.concat(stderrChunks) : new Uint8Array(0),
-  };
+}
+
+export async function spawnCommand(
+  command: string,
+  options: CommandOptions = {},
+): Promise<CommandResult> {
+  const { timeoutMs, signal, stdout = 'piped', stderr = 'piped', ...childOptions } = options;
+  const { signal: effectiveSignal, clear } = timeoutSignal(timeoutMs, signal);
+  try {
+    const child = spawnCommandChild(command, {
+      ...childOptions,
+      signal: effectiveSignal,
+      stdout,
+      stderr,
+    });
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    const out = child.stdout;
+    const err = child.stderr;
+    if (stdout === 'piped' && out) out.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
+    if (stderr === 'piped' && err) err.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+    const status = await new Promise<{ code: number | null; signal: string | null }>(
+      (resolve, reject) => {
+        child.on('error', (error: Error) => {
+          // An aborted child on node 24 emits an ABORT_ERR 'error' event and a
+          // SIGTERM 'close' (observed in both orders); the wait below must resolve
+          // with the SIGTERM status, so the abort path never rejects. A genuine
+          // spawn failure (ENOENT/EACCES) rejects.
+          if (!effectiveSignal?.aborted) reject(error);
+        });
+        child.on('close', (code, sig) => {
+          resolve({ code, signal: sig });
+        });
+      },
+    );
+    const result = exitStatus(status.code, status.signal);
+    return {
+      ...result,
+      stdout: stdout === 'piped' ? Buffer.concat(stdoutChunks) : new Uint8Array(0),
+      stderr: stderr === 'piped' ? Buffer.concat(stderrChunks) : new Uint8Array(0),
+    };
+  } finally {
+    clear();
+  }
 }
 
 /** Synchronous sibling of `spawnCommand`: same shape, throws on spawn failure. */
@@ -267,20 +350,33 @@ export function spawnCommandSync(command: string, options: CommandOptions = {}):
     cwd,
     env,
     signal,
+    timeoutMs,
     stdin = 'inherit',
     stdout = 'piped',
     stderr = 'piped',
   } = options;
-  const plan = spawnPlanFor(command, args, env);
+  const childEnv = mergedEnv(env);
+  const plan = spawnPlanFor(command, args, childEnv, cwd);
   const result = spawnSync(plan?.file ?? command, plan?.args ?? args, {
     cwd,
-    env: mergedEnv(env),
+    env: childEnv,
     signal,
+    ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
     stdio: [NODE_STDIO[stdin], NODE_STDIO[stdout], NODE_STDIO[stderr]],
-    ...(plan?.verbatim ? { windowsVerbatimArguments: true } : {}),
+    ...(plan?.verbatim ? { argv0: `"${plan.file}"`, windowsVerbatimArguments: true } : {}),
   });
-  // A spawn failure (ENOENT/EACCES) throws with the underlying node error.
-  if (result.error) throw result.error;
+  // A spawn failure (ENOENT/EACCES) throws with the underlying node error; a
+  // timeout is a termination, not a spawn failure, and resolves like an abort.
+  if (result.error) {
+    if ((result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
+      return {
+        ...exitStatus(null, 'SIGTERM'),
+        stdout: stdout === 'piped' ? (result.stdout ?? new Uint8Array(0)) : new Uint8Array(0),
+        stderr: stderr === 'piped' ? (result.stderr ?? new Uint8Array(0)) : new Uint8Array(0),
+      };
+    }
+    throw result.error;
+  }
   const status = exitStatus(result.status, result.signal);
   return {
     ...status,

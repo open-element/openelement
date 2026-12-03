@@ -37,7 +37,7 @@ export function createStateGeneratedElementSiteResolver(
 ): GeneratedElementSiteResolver {
   let packageSiteDecls: unknown;
   let packageSites: ReadonlyMap<string, string> = new Map();
-  return createGeneratedElementSiteResolver(
+  const resolved = createGeneratedElementSiteResolver(
     state.resolvedOptions.islandsDir!,
     () => {
       const decls = state.ctx.phase1.packageIslandDecls;
@@ -59,4 +59,15 @@ export function createStateGeneratedElementSiteResolver(
     // needs the same directory the lowering gets.
     state.resolvedOptions.routesDir,
   );
+  // A18-04 I3: a client-only SHADOW island's composed package sheets ride the
+  // site fact as the module-graph specifiers the compiler emits and the shell
+  // adopts into the root it creates. The plan joins them during the same dev
+  // scan that publishes the recipe facts; every other island shape keeps its
+  // existing carrier, so only this one addition is made.
+  return (moduleId) => {
+    const facts = resolved(moduleId);
+    if (facts === null) return null;
+    const styles = state.recipeIslandPlan?.packageStyles(moduleId);
+    return styles === undefined ? facts : { ...facts, styles };
+  };
 }

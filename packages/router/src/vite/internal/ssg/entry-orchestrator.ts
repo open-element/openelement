@@ -49,29 +49,19 @@ import { validateIslandModuleSpecifier } from './entry-generators.ts';
 import { renderActionRoute, renderPageRoute } from './entry-codegen.ts';
 import { renderNotFoundRoute } from './entry-not-found-codegen.ts';
 import {
-  pageRouteTagExpr,
   readRouteDocumentStyleLinks,
   renderImport,
   routeDocumentStyleLinksLiteralLines,
 } from './entry-route-helpers.ts';
 import { renderApiRoute, renderMiddleware } from './entry-server-codegen.ts';
 import { renderSsgSection } from './entry-render-ssg.ts';
-import { readGeneratedElementHost } from './generated-element-host-metadata.ts';
-import { isFunctionPage, pageKindOf } from './page-classification.ts';
 import { localeRouteAliases, NOT_FOUND_ROUTE_PATH } from './page-url-forms.ts';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import { buildError, DescriptorErrorCode } from '../../../internal/error-codes.ts';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import { selectRendererAdapter } from './renderer-adapter.ts';
-
-/**
- * The exact identifier grammar a compiler-emitted generated host export name
- * must satisfy before it is interpolated into a static named import. The
- * compiler derives `${rootName}__ssrHost` from an already-validated identifier,
- * so this gate only refuses a hand-built/forged descriptor carrier; it is not a
- * naming rule (the name itself is always the compiler's return value).
- */
-const GENERATED_HOST_EXPORT_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+import { resolveGeneratedHostProducers } from './entry-host-producers.ts';
+import { renderSsrRegistrations } from './entry-ssr-registration.ts';
 
 /**
  * One module import the generated entry embeds: `import * as $v from <q>`.
@@ -113,77 +103,7 @@ export function renderEntry(desc: EntryDescriptor): string {
   const adapter = selectRendererAdapter(desc.renderer);
   for (const island of desc.islands) validateIslandModuleSpecifier(island.modulePath);
 
-  // --- M11 generated host producers: compiler fact -> static named import ---
-  // The island scan resolved one compiler-owned host identity per local island
-  // (`generatedElementHost`); the descriptor re-attaches it. Only an
-  // ssr-admitted island whose identity is `producer` gets the host pairing: the
-  // name is the compiler's `ssrHostExport` return value, read (never re-derived
-  // and never scanned from the namespace). Every other island keeps its
-  // existing class-registration bytes.
-  const ssrRenderableTags = new Set(ssrAdmissionPlan.renderableTags);
-  const ssrIslands = desc.islands.filter((island) => ssrRenderableTags.has(island.tagName));
-  const generatedHostExports = new Map<string, string>();
-  for (const island of ssrIslands) {
-    // The island META carries the identity for a module the island scan saw. A
-    // page-local component is not in that scan: its identity is the
-    // static-component record's compiler-returned export (P-2/P-4), which is the
-    // SAME fact read through the same resolver at scan time. One pairing channel,
-    // two producers of the fact — never a derived name.
-    const staticProducer = (desc.staticComponents ?? []).find(
-      (component) => component.tagName === island.tagName,
-    )?.generatedHostExport;
-    const identity =
-      readGeneratedElementHost(island) ??
-      (staticProducer === undefined
-        ? undefined
-        : {
-            kind: 'producer' as const,
-            component: island.tagName,
-            ssrHostExport: staticProducer,
-          });
-    if (
-      identity === undefined ||
-      identity.kind === 'lane-declined' ||
-      identity.kind === 'lane-refused'
-    ) {
-      continue;
-    }
-    if (identity.kind === 'light-producer') continue;
-    if (identity.kind === 'light-no-producer') {
-      if (island.ssr === true) {
-        throw buildError(
-          DescriptorErrorCode.MODULE_IMPORT,
-          `[openElement] SSR-admitted generated light island <${island.tagName}> has no ` +
-            'compiler-emitted render producer. Set openElement.ssr to false for a client-only ' +
-            'island, or use a component shape that emits an SSR producer.',
-        );
-      }
-      continue;
-    }
-    if (identity.kind === 'missing-producer') {
-      // Shadow lane the compiler admitted, but no `<Name>__ssr` was emitted, so
-      // there is no host artifact to serve: this island would fail every nested
-      // render with PROGRAM_MISSING at request time. Fail closed at build with
-      // the existing coded descriptor refusal instead of generating entry bytes
-      // the build could never honour.
-      throw buildError(
-        DescriptorErrorCode.MODULE_IMPORT,
-        `[openElement] SSR-admitted generated island <${island.tagName}> has no compiler-emitted ` +
-          'host producer (the shadow leaf emitted no __ssr). Set openElement.ssr to false for ' +
-          'a client-only island, or make the component emit the content-only __ssr producer.',
-      );
-    }
-    // kind === 'producer': the compiler-owned emitted export identity.
-    if (!GENERATED_HOST_EXPORT_IDENTIFIER.test(identity.ssrHostExport)) {
-      throw buildError(
-        DescriptorErrorCode.MODULE_IMPORT,
-        `[openElement] the compiler-returned generated host producer export ` +
-          `${JSON.stringify(identity.ssrHostExport)} for island <${island.tagName}> is not a ` +
-          'valid JavaScript identifier and cannot be statically imported.',
-      );
-    }
-    generatedHostExports.set(island.tagName, identity.ssrHostExport);
-  }
+  const { ssrIslands, generatedHostExports } = resolveGeneratedHostProducers(desc);
 
   lines.push(
     "import { createRouteMiddleware as __createRouteMiddleware } from '@openelement/router/http';",
@@ -458,112 +378,14 @@ export function renderEntry(desc: EntryDescriptor): string {
   lines.push('export const __setRequestTimeClientScript = __app.setRequestTimeClientScript;');
   lines.push('');
 
-  // --- Register page components in SSR customElements registry ---
-  {
-    lines.push('// Idempotent customElements.define for SSR (dev + SSG)');
-    lines.push('// #952/#1339: the define wrapper, the registration-ownership map, and the');
-    lines.push('// fail-closed conflict rule are the imported registry guard');
-    lines.push('// (@openelement/router/server-runtime — security.ts); the marker constants it');
-    lines.push('// reads are protocol values pinned by registry-marker-drift.test.ts.');
-    lines.push('');
-    // #952: entry-side registration ownership tracking. Since #960
-    // (registration decoupling) a definePage route's page class registration
-    // is decoupled from the module's tagName export; since #1276 (B1.3-F1) the
-    // registered tag resolves from the compiled Part Program
-    // (__resolvePageTag), with the path-derived tag as fallback. Compiled
-    // modules never self-register, so the entry owns every registration. The ownership
-    // guard still covers dev re-evaluation — overwriting a fresh
-    // self-registered class with the entry's page class would recurse when
-    // its compiled program emits the same tag. The entry therefore only
-    // overwrites registrations it made itself.
-    // alpha15 server lane: a server function page is skipped — its default
-    // export is the compiled component function, and no element class exists
-    // to register.
-    for (const route of desc.pageRoutes) {
-      // A server function page owns no element class; a generated element page
-      // is registered by the island registration below (the registry guard
-      // pairs the class and its compiler-emitted host producer atomically).
-      // Registering it here again would clear that pair (ADR-0181 A4).
-      if (isFunctionPage(route) || pageKindOf(route) === 'generated-element-page') continue;
-      const tagNameExpr = pageRouteTagExpr(route.varName, route.tagName);
-      lines.push(
-        `try { __registerSsrComponent(${tagNameExpr}, ${route.varName}.default); } catch (err) { console.error('[ssg] Failed to register route custom element ${tagNameExpr}:', err); throw err; }`,
-      );
-    }
-    for (const layoutModule of layoutModuleList) {
-      // A generated layout registers through the SAME pair channel an island
-      // uses: `__registerSsrComponent` alone would register a class with no
-      // Part Program, and every render of it would fail PROGRAM_MISSING. The
-      // class path stays byte-identical for a class layout.
-      const register =
-        layoutModule.hostExport === undefined
-          ? `__registerSsrComponent(${quoteGeneratedJavaScriptValue(layoutModule.tagName)}, ${layoutModule.varName}.default)`
-          : `__registerSsrIsland(${quoteGeneratedJavaScriptValue(layoutModule.tagName)}, ${layoutModule.varName}.default, __layouthost_${layoutModule.tagName.replace(/-/g, '_')})`;
-      lines.push(
-        `try { ${register}; } catch (err) { console.error('[ssg] Failed to register layout custom element ${quoteGeneratedJavaScriptValue(
-          layoutModule.tagName,
-        )}:', err); throw err; }`,
-      );
-    }
-    for (const component of staticComponentModules) {
-      // A GENERATED page-local component is registered as the host PAIR (P-2):
-      // it carries no Part Program, so a class-only registration fails every
-      // render with PROGRAM_MISSING. The same channel an island and a generated
-      // layout use, with the compiler-returned export name.
-      const register =
-        component.generatedHostExport === undefined
-          ? `__registerSsrComponent(${quoteGeneratedJavaScriptValue(component.tagName)}, ${component.varName}.default)`
-          : `__registerSsrIsland(${quoteGeneratedJavaScriptValue(component.tagName)}, ${component.varName}.default, __statichost_${component.varName})`;
-      lines.push(
-        `try { ${register}; } catch (err) { console.error('[ssg] Failed to register static component <${component.tagName}>:', err); throw err; }`,
-      );
-    }
-    lines.push('');
-  }
-
-  // --- Register island components in SSR customElements registry ---
-  for (const island of ssrIslands) {
-    const varName = `__island_${island.tagName.replace(/-/g, '_')}`;
-    lines.push(`import * as ${varName} from ${quoteGeneratedJavaScriptValue(island.modulePath)}`);
-    const hostExport = generatedHostExports.get(island.tagName);
-    if (hostExport !== undefined) {
-      // Static named import of the compiler-owned host export: the bundler
-      // resolves/renames it, and a lost export is a BUILD error rather than a
-      // silent runtime miss. The name is the descriptor carrier's fact, never a
-      // namespace suffix scan.
-      const hostVar = `__ssrhost_${island.tagName.replace(/-/g, '_')}`;
-      lines.push(
-        `import { ${hostExport} as ${hostVar} } from ${quoteGeneratedJavaScriptValue(island.modulePath)}`,
-      );
-    }
-  }
-  for (const island of ssrIslands) {
-    const varName = `__island_${island.tagName.replace(/-/g, '_')}`;
-    const componentVar = `__island_component_${island.tagName.replace(/-/g, '_')}`;
-    const componentExport = island.exportName
-      ? `?.[${quoteGeneratedJavaScriptValue(island.exportName)}]`
-      : '?.default';
-    lines.push(`const ${componentVar} = ${varName}${componentExport}`);
-    lines.push(`if (${componentVar}) {`);
-    const hostExport = generatedHostExports.get(island.tagName);
-    if (hostExport === undefined) {
-      lines.push(
-        `  try { __registerSsrComponent(${quoteGeneratedJavaScriptValue(
-          island.tagName,
-        )}, ${componentVar}); } catch (err) { console.error('[ssg] Failed to register island custom element <${island.tagName}>:', err); throw err; }`,
-      );
-    } else {
-      const hostVar = `__ssrhost_${island.tagName.replace(/-/g, '_')}`;
-      lines.push(
-        `  try { __registerSsrIsland(${quoteGeneratedJavaScriptValue(
-          island.tagName,
-        )}, ${componentVar}, ${hostVar}); } catch (err) { console.error('[ssg] Failed to register island custom element <${island.tagName}>:', err); throw err; }`,
-      );
-    }
-    lines.push(`}`);
-  }
-  lines.push('');
-
+  renderSsrRegistrations(
+    lines,
+    desc,
+    ssrIslands,
+    generatedHostExports,
+    layoutModuleList,
+    staticComponentModules,
+  );
   // --- Startup stream guards ---
   // The class lane's startup stream assertion and its Part-Program read
   // retired with the lane (C09, 2026-11-24): no emitted page kind carries a

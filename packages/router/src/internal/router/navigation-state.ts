@@ -2,14 +2,15 @@
  * @openelement/router/internal/router/navigation-state - the client router's
  * explicit navigation state machine (#1385).
  *
- * client-router.ts unifies History, the Navigation API and hash navigation
- * through three pieces of shared mutable state that only make sense together:
- * a monotonic ticket sequence (latest-wins, #1023), the dedup key of the last
- * browser-landed URL, and the one-shot marker of the router's own guard-veto
- * restore (#1036). Each was commented where it was used, but their
- * interaction — ownership-point cancellation (#1343 review) versus
- * Navigation-API interception and abort-bumped tickets — was spread across
- * four functions at once.
+ * client-router.ts drives history and hash addressing through one
+ * Navigation-API transport and unifies the flows through three pieces of
+ * shared mutable state that only make sense together: a monotonic ticket
+ * sequence (latest-wins, #1023), the dedup key of the last browser-landed
+ * URL, and the one-shot marker of the router's own guard-veto restore
+ * (#1036). Each was commented where it was used, but their interaction —
+ * ownership-point cancellation (#1343 review) versus Navigation-API
+ * interception and abort-bumped tickets — was spread across four functions
+ * at once.
  *
  * This module is the single owner of those invariants. The router asks it
  * three questions and nothing else:
@@ -36,7 +37,7 @@
  * Which entry point issued a ticket. The kind never changes a decision — it
  * exists so tickets are self-describing in diagnostics and invariant tests.
  */
-export type NavigationKind = 'programmatic' | 'browser' | 'native';
+export type NavigationKind = 'programmatic' | 'native';
 
 /** One issued navigation: its monotonic `id` and the entry point that issued it. */
 export interface NavigationTicket {

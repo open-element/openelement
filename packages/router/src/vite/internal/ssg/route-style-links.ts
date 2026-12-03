@@ -13,6 +13,7 @@
  */
 
 import { resolve } from 'pathe';
+import type { ModuleScanSources } from '../scan-module-sources.ts';
 import type { RouteEntry } from '../../framework.ts';
 import type { IslandStyleDeclaration } from '../island-style-declarations.ts';
 import { resolveIslandDeliveryTags } from './delivery.ts';
@@ -173,6 +174,7 @@ export interface BuildRouteDocumentStyleLinksInput {
   islandStyleUrls: ReadonlyMap<string, readonly string[]>;
   /** The walk's module bound (production default when omitted). */
   maxModules?: number;
+  sources?: ModuleScanSources;
 }
 
 export interface BuildRouteDocumentStyleLinksResult {
@@ -213,6 +215,7 @@ export async function buildRouteDocumentStyleLinks(
   const walk = await walkModuleGraph(input.resolve, seedFiles, {
     maxModules: input.maxModules,
     recordGraph: true,
+    sources: input.sources,
   });
   if (walk.graph === undefined) {
     // The walk owns the option; a missing graph with `recordGraph: true` is an

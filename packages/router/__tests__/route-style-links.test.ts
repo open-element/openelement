@@ -268,33 +268,36 @@ describe('buildRouteDocumentStyleLinks', () => {
     );
   });
 
-  test("a resolver's explicit external verdict stays a deliberate skip", async () => {
-    const externalResolver: ModuleWalkResolver = {
-      resolve(specifier, importer) {
-        if (specifier === 'external-pkg') {
-          return Promise.resolve({ id: 'external-pkg', external: true });
-        }
-        return fileResolver().resolve(specifier, importer);
-      },
-    };
-    const seed = join(root, 'app/routes/external.tsx');
-    const walk = await walkModuleGraph(externalResolver, [seed], { recordGraph: true });
-    expect(walk.skipped.external).toBeGreaterThan(0);
-    expect(walk.skipped.unresolved).toBe(0);
-    expect(walk.graph?.unresolvedEdges).toEqual([]);
+  test.each([true, 'absolute', 'relative'] as const)(
+    'external verdict %s stays a deliberate skip',
+    async (external) => {
+      const externalResolver: ModuleWalkResolver = {
+        resolve(specifier, importer) {
+          if (specifier === 'external-pkg') {
+            return Promise.resolve({ id: join(root, 'external-pkg.js'), external });
+          }
+          return fileResolver().resolve(specifier, importer);
+        },
+      };
+      const seed = join(root, 'app/routes/external.tsx');
+      const walk = await walkModuleGraph(externalResolver, [seed], { recordGraph: true });
+      expect(walk.skipped.external).toBeGreaterThan(0);
+      expect(walk.skipped.unresolved).toBe(0);
+      expect(walk.graph?.unresolvedEdges).toEqual([]);
 
-    const result = await buildRouteDocumentStyleLinks({
-      root,
-      routes: [route('/external', 'external.tsx')],
-      routesDir: 'app/routes',
-      resolve: externalResolver,
-      lightIslandTags: LIGHT_TAGS,
-      islandStyleUrls: ISLAND_STYLE_URLS,
-    });
-    expect(result.incomplete).toBe(false);
-    expect(result.notes).toEqual([]);
-    expect(result.links['/external']).toEqual(['/client/assets/a-hash.css']);
-  });
+      const result = await buildRouteDocumentStyleLinks({
+        root,
+        routes: [route('/external', 'external.tsx')],
+        routesDir: 'app/routes',
+        resolve: externalResolver,
+        lightIslandTags: LIGHT_TAGS,
+        islandStyleUrls: ISLAND_STYLE_URLS,
+      });
+      expect(result.incomplete).toBe(false);
+      expect(result.notes).toEqual([]);
+      expect(result.links['/external']).toEqual(['/client/assets/a-hash.css']);
+    },
+  );
 
   test('treats an unreadable route source as an incomplete closure, never a silent hole', async () => {
     const result = await buildRouteDocumentStyleLinks({

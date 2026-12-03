@@ -28,7 +28,7 @@ import { expect, test } from 'vitest';
 import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderPageRoute } from '../src/vite/internal/ssg/entry-codegen.ts';
 import { renderSsgSection } from '../src/vite/internal/ssg/entry-render-ssg.ts';
-import { filterHeadExtrasForRoute, headFragmentsForRoute } from '../src/vite/app-config.ts';
+import { filterHeadExtrasForRoute, headFragmentsForRoute } from '../src/vite/app-config-head.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
 
 const HEAD = {

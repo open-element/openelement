@@ -1,0 +1,374 @@
+/** Emit keyed/unkeyed list entries and their in-place reconciliation. */
+import { appendSinkToArray, type SinkEntry } from './mount-sink.ts';
+
+import {
+  type FunctionModelNode,
+  type FunctionModelList,
+} from '../../semantic-core/function-frontend.ts';
+import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import {
+  type EmitState,
+  push,
+  INTERNAL_PREFIX,
+  LIST_ENTRY_MATCHER,
+  type SpanLike,
+  nextName,
+  recordFor,
+  declareReads,
+  dependencyNames,
+  pushParts,
+  emitDependencySubscriptions,
+  registerRefresh,
+  type Dependency,
+  IDENTIFIER_PATTERN,
+  diag,
+} from './emission.ts';
+import { emissionNodes, textSlotOrdinals } from './structure.ts';
+import { emitNode } from './mount-dispatch.ts';
+
+/**
+ * Emit the per-entry list builder: binds the authored mapper parameter, builds
+ * the entry's detached nodes on the entry owner scope and returns an `update`
+ * hook so a keyed reuse re-evaluates the entry's refresh closures in place
+ * (DOM identity is preserved; per-read props replacement stays M06b/M07).
+ */
+export function emitEntryBuilder(
+  state: EmitState,
+  functionName: string,
+  scopeParam: string,
+  itemParam: string,
+  itemName: string,
+  hasKey: boolean,
+  nodes: readonly FunctionModelNode[],
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  anchor: SpanLike,
+): void {
+  push(state, `function ${functionName}(${scopeParam}, ${itemParam}) {`, anchor);
+  state.indent += 1;
+  const outerScope = state.scopeVar;
+  const outerOrdinals = state.textOrdinals;
+  const outerKeyedEntry = state.keyedEntry;
+  state.scopeVar = scopeParam;
+  state.keyedEntry = hasKey;
+  // Save/restore rather than add/delete: a nested list entry may shadow the same
+  // mapper name, and deleting it on the way out would hide the outer entry-local
+  // reads (refresh registration and `declareReads` both consult this set).
+  const outerEntryNames = state.entryNames.has(itemName);
+  state.entryNames.add(itemName);
+  // Every generated builder is its own text chunk: entry-local ordinals restart
+  // at 0 and top-level static runs use the normalized view the claim/SSR walk
+  // consumes. Mount, claim-create and SSR all go through this same chunk view.
+  const prepared = emissionNodes(state, nodes);
+  state.textOrdinals = textSlotOrdinals(prepared);
+  push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
+  push(state, `let ${itemName} = ${itemParam};`);
+  const collector: string[] = [];
+  state.refreshStack.push(collector);
+  for (const node of prepared) {
+    const sink: SinkEntry[] = [];
+    emitNode(state, node, sink, records);
+    appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
+  }
+  state.refreshStack.pop();
+  if (!outerEntryNames) state.entryNames.delete(itemName);
+  const updateBody = [`${itemName} = next;`, ...collector.map((name) => `${name}(true);`)].join(
+    ' ',
+  );
+  push(state, `return { nodes: ${INTERNAL_PREFIX}nodes, update(next) { ${updateBody} } };`);
+  state.textOrdinals = outerOrdinals;
+  state.scopeVar = outerScope;
+  state.keyedEntry = outerKeyedEntry;
+  state.indent -= 1;
+  push(state, '}');
+}
+
+/**
+ * Emit one list key thunk. Unkeyed lists keep the mount contract: the key is
+ * the item index, a finite number, so claim/SSR encode the same positional
+ * identity rather than inventing a second unkeyed rule. The mapper parameter is
+ * entry-local while the key record is validated; outer reads remain tracked.
+ */
+export function emitListKeyFunction(
+  state: EmitState,
+  keyFn: string,
+  node: FunctionModelList,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  propDriven: boolean,
+): { readonly dependencies: readonly Dependency[] } | null {
+  if (node.key !== null) {
+    const keyRecord = recordFor(state, node.key, records);
+    if (keyRecord === null) return null;
+    const outerKeyEntryName = state.entryNames.has(node.parameter);
+    state.entryNames.add(node.parameter);
+    const declared = declareReads(state, keyRecord);
+    const keyDeps = declared ? dependencyNames(state, keyRecord, propDriven) : null;
+    if (!outerKeyEntryName) state.entryNames.delete(node.parameter);
+    if (keyDeps === null) return null;
+    pushParts(
+      state,
+      [
+        `function ${keyFn}(${INTERNAL_PREFIX}eachItem, ${INTERNAL_PREFIX}eachIndex) { const ${node.parameter} = ${INTERNAL_PREFIX}eachItem; return (`,
+        { record: keyRecord },
+        '); }',
+      ],
+      node.key.span,
+    );
+    return { dependencies: keyDeps };
+  }
+  push(
+    state,
+    `function ${keyFn}(${INTERNAL_PREFIX}eachItem, ${INTERNAL_PREFIX}eachIndex) { return ${INTERNAL_PREFIX}eachIndex; }`,
+    node.span,
+  );
+  return { dependencies: [] };
+}
+
+/** Emit `each`/map reconciliation with per-entry owners, keys and in-place updates. */
+export function emitList(
+  state: EmitState,
+  node: FunctionModelList,
+  sink: SinkEntry[],
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+): void {
+  const itemsRecord = recordFor(state, node.items, records);
+  if (itemsRecord === null || !declareReads(state, itemsRecord)) return;
+  const dependencies = dependencyNames(state, itemsRecord);
+  if (dependencies === null) return;
+  if (!IDENTIFIER_PATTERN.test(node.parameter) || node.parameter.startsWith(INTERNAL_PREFIX)) {
+    diag(
+      state,
+      'OEIR_LEAF_INVALID_BINDING',
+      `list mapper parameter '${node.parameter}' is not usable`,
+      node.span,
+    );
+    return;
+  }
+  const id = state.counter.value++;
+  const anchorVar = `${INTERNAL_PREFIX}eachAnchor${id}`;
+  const entriesVar = `${INTERNAL_PREFIX}eachEntries${id}`;
+  const entryFn = `${INTERNAL_PREFIX}eachEntry${id}`;
+  const keyFn = `${INTERNAL_PREFIX}eachKey${id}`;
+  const refreshVar = `${INTERNAL_PREFIX}eachRefresh${id}`;
+
+  push(
+    state,
+    `const ${anchorVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.each);`,
+    node.span,
+  );
+  sink.push({ kind: 'node', name: anchorVar });
+  // The list wire (end marker + per-entry key marker) exists only when this
+  // component emits a claim/SSR. A mount-only component keeps its historical
+  // shape: no inert comments and no second marker vocabulary to maintain.
+  const wire = state.emitTextBoundaries;
+  const endVar = `${INTERNAL_PREFIX}eachEnd${id}`;
+  if (wire)
+    push(
+      state,
+      `const ${endVar} = ${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.eachEnd);`,
+      node.span,
+    );
+  push(state, `let ${entriesVar} = [];`);
+  state.listDepth += 1;
+  try {
+    emitEntryBuilder(
+      state,
+      entryFn,
+      `${INTERNAL_PREFIX}eachScope${id}`,
+      `${INTERNAL_PREFIX}eachItem${id}`,
+      node.parameter,
+      node.key !== null,
+      node.template,
+      records,
+      node.span,
+    );
+  } finally {
+    state.listDepth -= 1;
+  }
+
+  const keyInfo = emitListKeyFunction(
+    state,
+    keyFn,
+    node,
+    records,
+    dependencies.some(({ fromProps }) => fromProps),
+  );
+  if (keyInfo === null) return;
+  const keyDependencies: readonly Dependency[] = keyInfo.dependencies;
+
+  push(state, `function ${refreshVar}() {`, node.span);
+  state.indent += 1;
+  pushParts(state, [`const ${INTERNAL_PREFIX}items = (`, { record: itemsRecord }, ');']);
+  push(state, `const ${INTERNAL_PREFIX}previous = ${entriesVar};`);
+  state.helpers.needsListMatching = true;
+  push(
+    state,
+    `const ${INTERNAL_PREFIX}matchEntry = ${LIST_ENTRY_MATCHER}(${INTERNAL_PREFIX}previous);`,
+  );
+  push(state, `const ${INTERNAL_PREFIX}next = [];`);
+  push(
+    state,
+    `for (let ${INTERNAL_PREFIX}index = 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}items.length; ${INTERNAL_PREFIX}index++) {`,
+  );
+  state.indent += 1;
+  push(state, `const ${INTERNAL_PREFIX}item = ${INTERNAL_PREFIX}items[${INTERNAL_PREFIX}index];`);
+  push(
+    state,
+    `const ${INTERNAL_PREFIX}key = ${keyFn}(${INTERNAL_PREFIX}item, ${INTERNAL_PREFIX}index);`,
+  );
+  push(
+    state,
+    `const ${INTERNAL_PREFIX}found = ${INTERNAL_PREFIX}matchEntry(${INTERNAL_PREFIX}key);`,
+  );
+  push(state, `if (${INTERNAL_PREFIX}found !== undefined) {`);
+  state.indent += 1;
+  push(
+    state,
+    `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
+  );
+  state.indent -= 1;
+  push(state, `} else {`);
+  state.indent += 1;
+  push(state, `const ${INTERNAL_PREFIX}owner = ${state.scopeVar}.child();`);
+  push(state, `let ${INTERNAL_PREFIX}built;`);
+  push(state, `try {`);
+  state.indent += 1;
+  push(
+    state,
+    `${INTERNAL_PREFIX}built = ${entryFn}(${INTERNAL_PREFIX}owner, ${INTERNAL_PREFIX}item);`,
+  );
+  state.indent -= 1;
+  push(state, `} catch (error) { ${INTERNAL_PREFIX}owner.dispose(true); throw error; }`);
+  if (wire) {
+    // One marker per entry, created exactly when the entry is created and
+    // unshifted into its node list so it moves/disposes with it. The token is a
+    // string comparison input, never decoded; an unsupported runtime key keeps
+    // mount tolerant with the mount-only `u` payload.
+    const tokenVar = nextName(state, 'token');
+    push(
+      state,
+      `const ${tokenVar} = ${state.helpers.use('tryEncodeListKey')}(${INTERNAL_PREFIX}key);`,
+    );
+    push(
+      state,
+      `${INTERNAL_PREFIX}built.nodes.unshift(${state.helpers.use('emitComment')}(${state.helpers.use('entryKeyMarker')}(${tokenVar})));`,
+    );
+  }
+  push(
+    state,
+    `${INTERNAL_PREFIX}owner.addRangeCleanup(() => removeNodes(${INTERNAL_PREFIX}built.nodes));`,
+  );
+  push(
+    state,
+    `const ${INTERNAL_PREFIX}entry = { key: ${INTERNAL_PREFIX}key, item: ${INTERNAL_PREFIX}item, owner: ${INTERNAL_PREFIX}owner, nodes: ${INTERNAL_PREFIX}built.nodes, update: ${INTERNAL_PREFIX}built.update };`,
+  );
+  push(state, `${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}entry);`);
+  state.indent -= 1;
+  push(state, `}`);
+  state.indent -= 1;
+  push(state, `}`);
+  push(state, `const ${INTERNAL_PREFIX}used = ${INTERNAL_PREFIX}matchEntry.used;`);
+  push(
+    state,
+    `if ((${INTERNAL_PREFIX}used?.size ?? ${INTERNAL_PREFIX}next.length) < ${INTERNAL_PREFIX}previous.length) {`,
+  );
+  state.indent += 1;
+  push(
+    state,
+    `for (let ${INTERNAL_PREFIX}index = ${INTERNAL_PREFIX}used === undefined ? ${INTERNAL_PREFIX}next.length : 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}previous.length; ${INTERNAL_PREFIX}index++) {`,
+  );
+  state.indent += 1;
+  push(
+    state,
+    `const ${INTERNAL_PREFIX}entry = ${INTERNAL_PREFIX}previous[${INTERNAL_PREFIX}index];`,
+  );
+  push(
+    state,
+    `if (!${INTERNAL_PREFIX}used?.has(${INTERNAL_PREFIX}entry)) ${INTERNAL_PREFIX}entry.owner.dispose(true);`,
+  );
+  state.indent -= 1;
+  push(state, '}');
+  state.indent -= 1;
+  push(state, `}`);
+  push(state, `const ${INTERNAL_PREFIX}parent = ${anchorVar}.parentNode;`);
+  push(state, `if (${INTERNAL_PREFIX}parent !== null) {`);
+  state.indent += 1;
+  // A18-02 order-unchanged fast path: when `next` is element-wise identical to
+  // `previous` and every entry's first node is attached to this parent, the
+  // placement outcome is "no moves" by construction — the LIS rule leaves every
+  // attached unchanged entry exactly where it is. Skip ONLY the previousNodes
+  // set / tail scan and the reconcile call; detached nodes, reorders, and
+  // insert/remove fall back to the full placement path below. This is the same
+  // no-op test `reconcileEachEntries` performs first, hoisted so the 1000-entry
+  // set and the helper call disappear from an unchanged refresh.
+  const unchangedOrderVar = `${INTERNAL_PREFIX}unchangedOrder`;
+  push(
+    state,
+    `let ${unchangedOrderVar} = ${INTERNAL_PREFIX}next.length === ${INTERNAL_PREFIX}previous.length;`,
+  );
+  push(state, `if (${unchangedOrderVar}) {`);
+  state.indent += 1;
+  push(
+    state,
+    `for (let ${INTERNAL_PREFIX}index = 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}next.length; ${INTERNAL_PREFIX}index++) {`,
+  );
+  state.indent += 1;
+  push(state, `const ${INTERNAL_PREFIX}entry = ${INTERNAL_PREFIX}next[${INTERNAL_PREFIX}index];`);
+  // `?.` keeps an empty-node entry (no `nodes[0]`) on the conservative path;
+  // the helper never treats such an entry as "unchanged" either.
+  push(
+    state,
+    `if (${INTERNAL_PREFIX}entry !== ${INTERNAL_PREFIX}previous[${INTERNAL_PREFIX}index] || ${INTERNAL_PREFIX}entry.nodes[0]?.parentNode !== ${INTERNAL_PREFIX}parent) { ${unchangedOrderVar} = false; break; }`,
+  );
+  state.indent -= 1;
+  push(state, `}`);
+  state.indent -= 1;
+  push(state, `}`);
+  push(state, `if (!${unchangedOrderVar}) {`);
+  state.indent += 1;
+  // Keyed placement: the list owns the siblings AFTER the anchor. Find the tail
+  // reference (first following sibling that is not a current entry node), then
+  // hand the placement to the ONE leaf-runtime helper. Its LIS rule leaves the
+  // stable chain untouched — an unchanged node (and a focused element inside
+  // it) is never re-inserted, and a distant swap moves exactly the swapped
+  // entries, where the inline backward walk re-inserted every entry between
+  // the swap and the tail (measured 997 of 1000, 2026-11-24).
+  if (wire) {
+    // The list end is the fixed tail: every entry node belongs before it and a
+    // following sibling can never be mistaken for a list node.
+    push(state, `const ${INTERNAL_PREFIX}tail = ${endVar};`);
+  } else {
+    push(state, `const ${INTERNAL_PREFIX}previousNodes = new Set();`);
+    push(
+      state,
+      `for (const ${INTERNAL_PREFIX}entry of ${INTERNAL_PREFIX}previous) for (const ${INTERNAL_PREFIX}node of ${INTERNAL_PREFIX}entry.nodes) ${INTERNAL_PREFIX}previousNodes.add(${INTERNAL_PREFIX}node);`,
+    );
+    push(state, `let ${INTERNAL_PREFIX}tail = ${anchorVar}.nextSibling;`);
+    push(
+      state,
+      `while (${INTERNAL_PREFIX}tail !== null && ${INTERNAL_PREFIX}previousNodes.has(${INTERNAL_PREFIX}tail)) ${INTERNAL_PREFIX}tail = ${INTERNAL_PREFIX}tail.nextSibling;`,
+    );
+  }
+  push(
+    state,
+    `${state.helpers.use('reconcileEachEntries')}(${INTERNAL_PREFIX}next, ${INTERNAL_PREFIX}parent, ${INTERNAL_PREFIX}tail, ${INTERNAL_PREFIX}previous);`,
+  );
+  state.indent -= 1;
+  push(state, `}`);
+  state.indent -= 1;
+  push(state, `}`);
+  push(state, `${entriesVar} = ${INTERNAL_PREFIX}next;`);
+  state.indent -= 1;
+  push(state, '}');
+
+  push(state, `${refreshVar}();`);
+  const initialNodesVar = `${INTERNAL_PREFIX}eachInitialNodes${id}`;
+  push(state, `const ${initialNodesVar} = [];`);
+  push(
+    state,
+    `for (const ${INTERNAL_PREFIX}entry of ${entriesVar}) for (const ${INTERNAL_PREFIX}node of ${INTERNAL_PREFIX}entry.nodes) ${initialNodesVar}.push(${INTERNAL_PREFIX}node);`,
+  );
+  sink.push({ kind: 'spread', name: initialNodesVar });
+  if (wire) sink.push({ kind: 'node', name: endVar });
+  emitDependencySubscriptions(state, [...dependencies, ...keyDependencies], refreshVar, node.span);
+  registerRefresh(state, refreshVar);
+}

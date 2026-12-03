@@ -58,258 +58,35 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { DiagnosticEnvelope, DiagnosticReport } from '@openelement/protocol/diagnostics';
+import type {
+  AgentRoundOptions,
+  AgentRoundTranscript,
+  StyleFixPlan,
+} from './packed-agent-round-contract.ts';
 import {
-  type DiagnosticEnvelope,
-  type DiagnosticReport,
-  parseDiagnosticReport,
-} from '@openelement/protocol/diagnostics';
-
-/** The documented failure class the round introduces (refused style source). */
-export const AGENT_ROUND_CODE = 'OE_ISLAND_DESCRIPTOR_SHAPE';
-
-/** The probe route: a new route file is discovered by convention, no config. */
-export const AGENT_PROBE_ROUTE = 'app/routes/agent-probe.tsx';
-/** The deliberately broken component the route renders. */
-export const AGENT_PROBE_COMPONENT = 'app/components/agent-probe-card.tsx';
-/** The sheet the fix creates (the admitted style source form). */
-export const AGENT_PROBE_SHEET = 'app/components/agent-probe-card.css';
-/** The probe tag — the token the delivered rule and the built markup carry. */
-export const AGENT_PROBE_TAG = 'agent-probe-card';
-/** Copy marker proving the repaired page actually rendered. */
-export const AGENT_PROBE_MARKER = 'Agent workflow probe';
-/** The build's machine-readable exit document (relative to the app root). */
-export const AGENT_DIAGNOSTICS_FILE = '.openElement/agent-round-diagnostics.json';
-
-/**
- * The public error reference the failing code must be documented on. This is
- * the docs surface the envelope's code names — `/errors` is the published
- * catalogue "every `OEC####` / `OE_*` diagnostic code with its message"
- * (`www/public/llms.txt`, the published consumer index).
- */
-export const DOCS_ERROR_REFERENCE_PATH = '/errors';
-
-/** The public docs origin; overridable for hermetic or mirrored runs. */
-export const DEFAULT_DOCS_ORIGIN = 'https://openelement.org';
-
-/**
- * Upper bound on the docs lookup. An external outage must fail the round in
- * bounded time with the external attribution, not hang the packed gate.
- */
-const DOCS_FETCH_TIMEOUT_MS = 30_000;
-
-/** One command's outcome, the shape `runProcess` in the shared module returns. */
-export interface AgentRoundCommandResult {
-  success: boolean;
-  output: string;
-}
-
-export interface AgentRoundOptions {
-  /** The installed consumer app (the packed starter) the round operates on. */
-  appDir: string;
-  /** Run one command inside the app; the caller owns process wiring. */
-  run(command: string, args: readonly string[], label: string): Promise<AgentRoundCommandResult>;
-  /** Progress output; defaults to stdout. */
-  log?(line: string): void;
-  /** Injected for tests; defaults to the global fetch. */
-  fetchImpl?: typeof fetch;
-  /** Public docs origin; defaults to {@linkcode DEFAULT_DOCS_ORIGIN}. */
-  docsOrigin?: string;
-  /**
-   * What an UNREACHABLE docs origin means. `'fail'` (default) fails the round
-   * with DocsUnreachableError, labelled "docs origin unreachable (external)" —
-   * an availability failure, not a candidate defect. `'skip'` records a loud
-   * skip for an explicitly offline run only. A docs page that RESOLVES but is
-   * missing or does not carry the code is a candidate defect and always fails;
-   * it is never skippable.
-   */
-  docsWhenUnreachable?: 'fail' | 'skip';
-}
-
-/** What the round leaves behind for the gate log (the closure evidence). */
-export interface AgentRoundTranscript {
-  failureCode: string;
-  failureMessage: string;
-  fixHint: string;
-  docs: { status: 'resolved' | 'skipped'; url?: string; detail: string };
-  brokenBuildFailed: true;
-  fixedBuildClean: true;
-  deliveredRule: string;
-}
-
-/** The fix the public artifacts prescribe, in applicable form. */
-export interface StyleFixPlan {
-  /** App-relative path of the `.css` sheet the fix writes. */
-  sheetPath: string;
-  /** The relative `.css` specifier the sidecar's `styles` arrays. */
-  stylesSpecifier: string;
-}
-
-/** A coded failure the round refuses to continue past. */
-export class AgentRoundError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'AgentRoundError';
-  }
-}
-
-/**
- * The public docs origin could not be reached at all (offline, DNS, TLS,
- * timeout) — EXTERNAL, i.e. not evidence about the candidate. The round fails
- * with this class by default so the gate log can distinguish an outage from a
- * candidate docs defect; only an explicit offline run may skip it.
- */
-export class DocsUnreachableError extends AgentRoundError {
-  constructor(message: string) {
-    super(message);
-    this.name = 'DocsUnreachableError';
-  }
-}
-
-/**
- * The broken component: the sidecar's `styles` carries an inline sheet string
- * instead of the admitted array of relative `.css` specifiers. The router
- * refuses the shape when the build evaluates the module
- * (`OE_ISLAND_DESCRIPTOR_SHAPE`), so the diagnostic's own message names the
- * repair. The root is 'shadow' because the route renders this component as a
- * generated page root, and a light root emits no DSD host producer (the
- * boundary the router itself reports).
- */
-const BROKEN_COMPONENT_SOURCE = `/**
- * agent-probe-card — the qualification's deliberately broken component.
- *
- * Presentation is authored as an inline sheet string inside the sidecar's
- * \`styles\`. The admitted form is an array of relative .css specifiers the
- * build resolves against this module; the router refuses the string when the
- * module is evaluated.
- */
-import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
-  tag: '${AGENT_PROBE_TAG}',
-  root: 'shadow',
-  styles: \`
-.${AGENT_PROBE_TAG} {
-  color: rgb(1, 2, 3);
-}
-\`,
-});
-
-export default function AgentProbeCard() {
-  return <div class='${AGENT_PROBE_TAG}'>${AGENT_PROBE_MARKER}</div>;
-}
-`;
-
-/** The route that renders the probe, so the compiler has to compile it. */
-const PROBE_ROUTE_SOURCE = `/** The agent-workflow qualification's probe route (packed-consumer gate only). */
-import { definePage } from '@openelement/router';
-import AgentProbeCard from '../components/agent-probe-card.tsx';
-
-export default definePage(AgentProbeCard, {
-  head: { title: 'Agent workflow probe' },
-});
-`;
-
-/** The sheet the fix writes — the same rule, now a real style source. */
-const PROBE_SHEET_SOURCE = `/* agent-probe-card — written by the documented fix (file-based styles). */
-.${AGENT_PROBE_TAG} {
-  color: rgb(1, 2, 3);
-}
-`;
-
-/** Write one app-relative file, creating the directories it needs. */
-async function writeAppFile(appDir: string, relativePath: string, text: string): Promise<void> {
-  const path = join(appDir, relativePath);
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, text);
-}
-
-/**
- * The repaired component: the admitted form the diagnostic prescribes — the
- * sheet as a real `.css` file beside the module, arrayed as a relative
- * specifier in the sidecar's `styles`. The build resolves the specifier
- * against the module and emits the sheet through the style plan; the module
- * itself imports nothing.
- */
-function fixedComponentSource(plan: StyleFixPlan): string {
-  return `/**
- * agent-probe-card — repaired from the public artifacts alone: the diagnostic
- * named the form and the docs page resolved the code.
- */
-import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
-  tag: '${AGENT_PROBE_TAG}',
-  root: 'shadow',
-  styles: ['${plan.stylesSpecifier}'],
-});
-
-export default function AgentProbeCard() {
-  return <div class='${AGENT_PROBE_TAG}'>${AGENT_PROBE_MARKER}</div>;
-}
-`;
-}
-
-/** Write the break into the app: the probe component and its route. */
-export async function breakAppWithRefusedStyleSource(appDir: string): Promise<void> {
-  await writeAppFile(appDir, AGENT_PROBE_COMPONENT, BROKEN_COMPONENT_SOURCE);
-  await writeAppFile(appDir, AGENT_PROBE_ROUTE, PROBE_ROUTE_SOURCE);
-}
-
-/**
- * Read the machine-readable exit document the packed build CLI wrote.
- *
- * The envelope is read from the FILE — the documented channel — and parsed by
- * the public parser. A failed build that wrote no document is a harness
- * failure in its own right: the round can only qualify what it can read.
- */
-export async function readBuildDiagnosticsReport(
-  appDir: string,
-  buildOutput: string,
-): Promise<DiagnosticReport> {
-  const path = join(appDir, AGENT_DIAGNOSTICS_FILE);
-  if (!existsSync(path)) {
-    throw new AgentRoundError(
-      `the packed build failed but wrote no diagnostics document at ${AGENT_DIAGNOSTICS_FILE} — ` +
-        `the #1612 machine-readable exit did not reach the file. Build output:\n${buildOutput}`,
-    );
-  }
-  const text = await readFile(path, 'utf8');
-  try {
-    return parseDiagnosticReport(text);
-  } catch (cause) {
-    throw new AgentRoundError(
-      `the diagnostics document at ${AGENT_DIAGNOSTICS_FILE} did not parse as an ` +
-        `openelement.diagnostics/1 report: ${(cause as Error).message}`,
-    );
-  }
-}
-
-/**
- * The fix hint the environment must carry: the migration recipe, not a code
- * alone. The three shapes the refusal's own message names — the `.css` file
- * target, the `styles` array form, and the style plan that resolves and emits
- * the sheet — are exactly what an agent needs to repair the app from the
- * diagnostic alone.
- */
-function fixRecipeOf(diagnostic: DiagnosticEnvelope): string {
-  const text = `${diagnostic.message}\n${diagnostic.hint ?? ''}`;
-  const missing = [
-    [/\.css\b/i, 'the `.css` file target'],
-    [/\bstyles\b/i, 'the `styles` array'],
-    [/style plan/i, 'the style plan that resolves and emits the sheet'],
-  ]
-    .filter(([pattern]) => !(pattern as RegExp).test(text))
-    .map(([, label]) => label as string);
-  if (missing.length > 0) {
-    throw new AgentRoundError(
-      `the diagnostic for ${diagnostic.code} does not carry a fix a reader can apply from public ` +
-        `artifacts alone — missing ${missing.join(', ')}. Message: ${diagnostic.message}`,
-    );
-  }
-  return text.trim();
-}
+  AGENT_DIAGNOSTICS_FILE,
+  AGENT_PROBE_COMPONENT,
+  AGENT_PROBE_MARKER,
+  AGENT_PROBE_SHEET,
+  AGENT_PROBE_TAG,
+  AGENT_ROUND_CODE,
+  AgentRoundError,
+  DEFAULT_DOCS_ORIGIN,
+  DOCS_ERROR_REFERENCE_PATH,
+  DOCS_FETCH_TIMEOUT_MS,
+  DocsUnreachableError,
+} from './packed-agent-round-contract.ts';
+import {
+  PROBE_SHEET_SOURCE,
+  breakAppWithRefusedStyleSource,
+  fixRecipeOf,
+  fixedComponentSource,
+  readBuildDiagnosticsReport,
+  writeAppFile,
+} from './packed-agent-round-probe.ts';
 
 /** The documented failure the round qualifies: one error envelope, with its fix. */
 export interface QualifiedFailure {

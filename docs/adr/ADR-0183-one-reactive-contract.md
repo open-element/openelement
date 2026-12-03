@@ -3,7 +3,7 @@
 - Status: **ACCEPTED** (owner direction 2026-11-20, in-session; implementation pending)
 - Date: 2026-11-20
 - Owner direction: 2026-11-20 — "一个引擎、一个订阅接线、一个生命周期范围、一个衍生状态合同"; the same session directed that a P6/P8 defect of this class is fixed at the architecture level rather than patched, and that the props duplication recorded in §Context is a bug to be fixed with priority.
-- Amends: nothing. It records a decision about mechanisms that already ship, and a defect the repository's own gates failed to catch.
+- Amendment (2026-12-02): the field-level props decision below supersedes D-5’s coarse invalidation granularity and D-6’s measured producer shapes.
 - Related: ADR-0173, ADR-0174, ADR-0180, ADR-0181, ADR-0182, ADR-0163 (seams), [the design constitution](../architecture/design-principles.md), [the M04 runtime-primitive record](https://github.com/open-element/openelement/blob/fc55986d7966da2c2e67cae253e536ca4b898e6e/docs/architecture/alpha16-18-progress.md), [the M09-0 shell record](https://github.com/open-element/openelement/blob/8d50588914ea32f7b76ad8280d66496449273f29/docs/architecture/m09-generated-element-shell.md)
 
 ## Context
@@ -336,3 +336,39 @@ Evidence: compiler 96 files / 1387 tests passed; element 133 / 1043; `vp run
 check` 5/5 PASS; `interface:snapshot` regenerated (`leaf-runtime` publishes the
 two factories). Next in the order: D-6 (`propDeps`) measurement, then the
 migrations this unblocks.
+
+## Amendment (2026-12-02): field-level props invalidation
+
+A title-only write in the coarse implementation also ran the root’s condition
+and list expressions. In Chromium the mounted fixture read title twice,
+condition once and items once. The claimed fixture read title once and
+condition once. These counts justified narrowing the subscription for a known
+field.
+
+The resolver records every statically named field of a props parameter that
+a binding reads. A destructured argument carries the original member name.
+An escaped record, a computed key or a method or tag that receives the record
+as its receiver keeps a whole-record subscription. A prop-driven keyed list
+includes the outer props read by its key in that list’s subscription. Keys for
+lists driven by other sources retain their existing evaluation schedule.
+
+The shell’s backing rows are independent stored values. One props record
+creates field signals on demand, and the generated mount and claim subscribe
+to the same engine through the existing lifecycle owner. A child retains its
+per-read getters and forwards the defining-scope sources of the selected
+fields, including through the next component reference. A write that affects
+several selected fields publishes one transaction and refreshes a binding
+once. Reconnecting claims the retained snapshot before refreshing the fields
+whose live values changed.
+
+The existing `propsChanged` and `propDeps` channels remain available to
+previously generated modules. New modules use the optional host selector and
+fall back to the same whole-record path when the selector is absent. One module-local helper serves the client phases and uses the same
+subscription owner and signal engine. The public
+descriptor types, runtime exports and component ABI version stay unchanged.
+
+Arbitrary backing records can carry accessors whose result depends on sibling
+fields through their receiver. Those records use whole-record invalidation.
+Replacing an arbitrary record publishes all known fields once. The
+replacement never enumerates the new backing or evaluates a getter to infer
+equality. Value equality on a shell field write still uses `Object.is`.

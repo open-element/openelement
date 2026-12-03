@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
+import { toHex } from '../lib/deterministic-tar.ts';
 import {
   type AssetFile,
   checkAssetsProvenance,
   isMediaPath,
   scanAssetsProvenance,
-  toHex,
 } from './check-assets-provenance.ts';
 
 const SHA_A = 'a'.repeat(64);

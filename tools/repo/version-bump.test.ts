@@ -17,15 +17,23 @@ import {
   ADMITTED_TARGET_SOURCE,
   ADMITTED_TWIN_FIXTURE,
   GENERATED_MANIFEST,
-  historicalReleaseNameFindings,
-  inconsistencyFailures,
   isReleaseLineShape,
   PACKAGE_CONFIGS,
-  planVersionBump,
-  readConfigVersion,
-  readGeneratedManifestVersion,
   RELEASE_STATE,
   README_SOURCE_LINES,
+  VERSION_SOURCE,
+  WORKSPACE_ROOT_CONFIG,
+  workspaceMemberConfigPaths,
+} from './version-bump-targets.ts';
+import {
+  historicalReleaseNameFindings,
+  validateVersion,
+  SHIPPED_SCAN_ALLOWLIST,
+  shippedScanAllowlisted,
+} from './version-bump-shipped.ts';
+import {
+  readConfigVersion,
+  readGeneratedManifestVersion,
   resolvePackageSubset,
   rewriteAdmittedTarget,
   rewriteConfigVersion,
@@ -33,13 +41,8 @@ import {
   rewriteReadmeSourceLine,
   rewriteReleaseState,
   rewriteTwinFixture,
-  SHIPPED_SCAN_ALLOWLIST,
-  shippedScanAllowlisted,
-  validateVersion,
-  VERSION_SOURCE,
-  WORKSPACE_ROOT_CONFIG,
-  workspaceMemberConfigPaths,
-} from './version-bump.ts';
+} from './version-bump-rewrites.ts';
+import { inconsistencyFailures, planVersionBump } from './version-bump.ts';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 

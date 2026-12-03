@@ -68,36 +68,3 @@ export async function parseTarGz(bytes: Uint8Array): Promise<TarEntry[]> {
   const raw = new Uint8Array(await new Response(stream).arrayBuffer());
   return parseTar(raw);
 }
-
-/**
- * Bind a final tarball to its package name and candidate version. Returns
- * explicit failures; never throws for malformed input.
- */
-export async function auditTarballPackage(
-  bytes: Uint8Array,
-  expectedName: string,
-  expectedVersion: string,
-): Promise<string[]> {
-  let entries: TarEntry[];
-  try {
-    entries = await parseTarGz(bytes);
-  } catch (error) {
-    return [`archive unreadable or unsafe: ${error instanceof Error ? error.message : error}`];
-  }
-  const manifest = entries.find((entry) => entry.path === 'package/package.json');
-  if (!manifest) return ['archive is missing package/package.json'];
-  let record: Record<string, unknown>;
-  try {
-    record = JSON.parse(new TextDecoder().decode(manifest.data)) as Record<string, unknown>;
-  } catch {
-    return ['package/package.json is not valid JSON'];
-  }
-  const failures: string[] = [];
-  if (record.name !== expectedName) {
-    failures.push(`package name ${JSON.stringify(record.name)} != ${expectedName}`);
-  }
-  if (record.version !== expectedVersion) {
-    failures.push(`package version ${JSON.stringify(record.version)} != ${expectedVersion}`);
-  }
-  return failures;
-}

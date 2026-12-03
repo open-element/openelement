@@ -91,13 +91,11 @@ scripts stay the single source of truth, pnpm stays the package manager, and
 | `@openelement/create` | `packages/create` |
 | `@openelement/e2e-starter-smoke` | `tests/e2e/starter-smoke` |
 | `@openelement/element` | `packages/element` |
-| `@openelement/fixture-router-base-path` | `tests/fixtures/router-base-path` |
 | `@openelement/fixture-router-native-framework` | `tests/fixtures/router-native-framework` |
 | `@openelement/fixture-router-nitro` | `tests/fixtures/router-nitro` |
 | `@openelement/fixture-router-request-time` | `tests/fixtures/router-request-time` |
 | `@openelement/fixture-router-static-only` | `tests/fixtures/router-static-only` |
 | `@openelement/fixture-router-ui-dogfood` | `tests/fixtures/router-ui-dogfood` |
-| `@openelement/fixture-router-unocss-probe` | `tests/fixtures/router-unocss-probe` |
 | `@openelement/fixture-site-light-probe` | `tests/fixtures/site-light-probe` |
 | `@openelement/fixture-third-party-web-components` | `tests/fixtures/third-party-web-components` |
 | `@openelement/fixture-web-component-interop` | `tests/fixtures/web-component-interop` |
@@ -201,14 +199,14 @@ graph; it does not execute the gate.
 <!-- derived:gates:start -->
 | Gate | Steps, in order (the first failure stops the gate) |
 | --- | --- |
-| `vp run check` | `fmt:check` → `lint` → `typecheck` → `@openelement/tools-repo#lint:markdown` → `@openelement/www#check:public-docs` |
+| `vp run check` | `fmt:check` → `lint` → `typecheck` → `@openelement/tools-repo#lint:markdown` → `@openelement/www#check:public-docs` → `check:file-size` |
 | `vp run gate:release` | `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed` |
 | `vp run release:check` | `@openelement/ui#ui-manifest:check` → `@openelement/ui#ui-cem:check` → `@openelement/www#check:theme-init` → `@openelement/tools-repo#generate:all` → `@openelement/tools-repo#release:registry-check` → `@openelement/tools-repo#gate:release` → `@openelement/tools-release#gate:packed` → `@openelement/tools-release#publish:npm:dry-run` |
 | `vp run saas:verify` | `@openelement/saas#check` → `@openelement/saas#test` |
 | `vp run saas:workers` | `@openelement/saas#build` → `@openelement/saas#nitro:build-workers` → `@openelement/tools-repo#workers:boundary-check` |
 | `vp run site:build` | `@openelement/www#build` |
 | `vp run site:verify` | `site:build` → `@openelement/www#check:links` → `@openelement/www#check:theme-tokens` → `@openelement/www#check:content` → `@openelement/tools-repo#retired-api:check` |
-| `vp run test:e2e` | `site:build` → `@openelement/www#e2e:browsers` → `@openelement/fixture-router-native-framework#e2e` |
+| `vp run test:e2e` | `site:build` → `@openelement/www#e2e:browsers` → `@openelement/fixture-router-native-framework#gate` |
 | `vp run verify` | `check` → `test` → `@openelement/tools-repo#gate:source` → `saas:verify` → `saas:workers` → `@openelement/tools-release#gate:packed` |
 | `vp run verify:core` | `@openelement/tools-repo#gate:source` → `@openelement/tools-release#gate:packed` |
 <!-- derived:gates:end -->

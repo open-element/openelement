@@ -7,7 +7,7 @@ import { buildCriticalHeadExtras } from '../../src/vite/internal/ssg/critical-as
 import { generateClientEntry } from '../../src/vite/internal/ssg/entry-client-codegen.ts';
 import { createIslandScheduler } from '../../src/vite/internal/ssg/island-scheduler.ts';
 import { readIslandConfig } from '../../src/vite/internal/ssg/island-scanner.ts';
-import { buildSsrAdmissionPlan } from '../../src/vite/internal/ssg/entry-descriptor.ts';
+import { buildSsrAdmissionPlan } from '../../src/vite/internal/ssg/ssr-admission-plan.ts';
 import { OpenElementBuildContext } from '../../src/vite/build-context.ts';
 import { findReachableIslandTags } from '../../src/cli/build-client.ts';
 import { compilerBehaviorDeclarations } from '../../src/vite/internal/ssg/client-admission.ts';

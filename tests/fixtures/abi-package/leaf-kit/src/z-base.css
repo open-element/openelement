@@ -1,0 +1,8 @@
+/* The component sheet wins only if both selectors keep their authored order. */
+.leaf {
+  color: #765432;
+}
+
+.badge {
+  font-weight: 500;
+}

@@ -31,15 +31,54 @@ export interface ElementRuntimeIdentity {
 export function documentServiceModuleIds(
   root: string,
   getModuleInfo: (id: string) => { importedIds: readonly string[] } | null,
+  graphModuleIds?: Iterable<string>,
 ): ReadonlySet<string> {
+  // The resolver-answered id is not necessarily the id the parsed graph is
+  // keyed by (a plugin-resolved path can be in native-separator form while the
+  // graph stores the bundler's POSIX form). Walking from it would silently
+  // return an incomplete closure, so cross to a graph-native id first — and
+  // fail closed when no graph id matches: an incomplete exclusion set drags
+  // the runtime into the page floor instead of excluding it.
+  let rootId = root;
+  if (graphModuleIds !== undefined) {
+    const graphRoot = graphNativeModuleId(root, graphModuleIds);
+    if (graphRoot === undefined || getModuleInfo(graphRoot) === null) {
+      throw buildError(
+        ClientBuildErrorCode.ELEMENT_RUNTIME_IDENTITY_UNRESOLVED,
+        `The client build resolved the document-services entry to ${root}, but the parsed ` +
+          `module graph carries no module in that normalized id form — the document-services ` +
+          `closure cannot be resolved from the graph, and a partial exclusion set would ship ` +
+          `the element runtime in the page floor`,
+      );
+    }
+    rootId = graphRoot;
+  }
   const seen = new Set<string>();
-  const ids = [root];
+  const ids = [rootId];
   for (const id of ids) {
     if (seen.has(id)) continue;
     seen.add(id);
     ids.push(...(getModuleInfo(id)?.importedIds ?? []));
   }
   return new Set([...seen].map(normalizeModuleId));
+}
+
+/**
+ * The bundler's own module id for a resolver-answered id: the first parsed id
+ * with the same normalized form (query stripped, separators POSIX), or
+ * undefined when the graph carries none. This is identity resolution against
+ * the graph the build actually parsed, never a path-suffix guess and never a
+ * case fold.
+ */
+export function graphNativeModuleId(
+  resolverId: string,
+  graphModuleIds: Iterable<string>,
+): string | undefined {
+  const wanted = normalizeModuleId(resolverId);
+  for (const moduleId of graphModuleIds) {
+    if (normalizeModuleId(moduleId) === wanted) return moduleId;
+  }
+  return undefined;
 }
 
 function normalizeModuleId(id: string): string {

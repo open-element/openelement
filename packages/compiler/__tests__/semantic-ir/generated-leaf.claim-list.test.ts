@@ -226,7 +226,7 @@ function PropsParam(p) {
     expect(tree.requiredProps).toEqual(['p']);
     expect(tree.requiredBindings).toEqual(['items']);
     expect(tree.requiresPropsChanged).toBe(false);
-    expect(tree.module).not.toContain('for (const __oe_propDep of __oe_host.propDeps)');
+    expect(tree.module).not.toContain('__oe_bindPropWrites(');
     const api = instantiate(tree.module!);
     expect(
       ssr(api, 'PropsParam')({}, { bindings: { items: { value: [{ id: 'a', label: 'A' }] } } }),

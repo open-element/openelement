@@ -64,14 +64,6 @@ const BOUNDARY =
 /** Characters scanned backward/forward from a core term for a negation. */
 const NEGATION_WINDOW = 96;
 
-/** Split prose into clauses on sentence, semicolon, and line boundaries. */
-export function classifyClauses(text: string): string[] {
-  return text
-    .split(/[.!?。！？;；\n]+/u)
-    .map((clause) => clause.trim())
-    .filter((clause) => clause.length > 0);
-}
-
 /**
  * Parentheticals do not change the relation; mask them before scanning.
  *

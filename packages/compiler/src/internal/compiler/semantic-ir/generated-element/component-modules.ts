@@ -25,6 +25,7 @@ import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
 import { typescriptParser } from '../../semantic-core/parse-module.ts';
 import type { IrDiagnostic } from '../types.ts';
 import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
+import { componentProjectsChildren } from '../generated-leaf/structure.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
   GENERATED_ELEMENT_IMPORT_CLASSIFIER,
@@ -151,6 +152,13 @@ export interface GeneratedComponentImportRef {
  */
 export interface GeneratedComponentModuleAnalysis {
   readonly components: readonly string[];
+  /**
+   * The exported components whose body projects `props.children` (A18-06). The
+   * children channel is a caller-owned recipe, so its presence is a property of
+   * the child's body the parent must know before it emits a reference with no
+   * JSX children; it is projected from the SAME function model the lanes emit.
+   */
+  readonly children: readonly string[];
   readonly imports: readonly GeneratedComponentImportRef[];
 }
 
@@ -178,9 +186,11 @@ export function analyzeGeneratedComponentModule(
   const module = frontend.module;
   const localComponents = new Set(module.components.map((component) => component.name));
   const exported = exportedFunctionNames(parsed.sourceFile);
-  const components = module.components
+  const exportedComponents = module.components.filter((component) => exported.has(component.name));
+  const components = exportedComponents.map((component) => component.name).sort();
+  const children = exportedComponents
+    .filter((component) => componentProjectsChildren(component))
     .map((component) => component.name)
-    .filter((name) => exported.has(name))
     .sort();
   const importsByLocal = new Map((module.imports ?? []).map((entry) => [entry.local, entry]));
   // Refs are collected in authored order; a binding used twice is ONE import
@@ -204,7 +214,7 @@ export function analyzeGeneratedComponentModule(
       form: binding.form,
     });
   }
-  return { components, imports };
+  return { components, children, imports };
 }
 
 /**
@@ -327,7 +337,13 @@ export function resolveExternalComponents(
     if (!canonical.has(identity)) {
       canonical.set(identity, {
         identity,
-        entryName: recipeEntryName(binding.imported),
+        projectsChildren: fact.children?.includes(binding.imported) === true,
+        // ADR-0186 D-3: a host that read a precompiled package's
+        // `componentManifest` answers the DECLARED entry for this export; the
+        // naming convention is only the in-build lane's fallback (its host is
+        // the same emitter the convention describes) and keeps every existing
+        // host's bytes identical.
+        entryName: fact.entries?.[binding.imported] ?? recipeEntryName(binding.imported),
         // The FIRST authored specifier for this identity is the emitted one; the
         // resolved identity stays the dedupe key.
         specifier: binding.specifier,

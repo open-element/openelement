@@ -28,6 +28,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
+import { escapeRegExp } from '../lib/text.ts';
 
 export interface PackageJsonPins {
   packageManager?: string;
@@ -73,10 +74,6 @@ function matchOne(text: string, pattern: RegExp, what: string): string {
   const match = pattern.exec(text);
   if (!match?.[1]) throw new Error(`${what} is missing or unreadable`);
   return match[1].trim();
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Extract the pins from their owner files (pure; no filesystem access). */

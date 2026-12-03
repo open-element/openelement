@@ -1,0 +1,241 @@
+/**
+ * The declared-property runtime for a generated element: row normalization
+ * (name/attribute/default validation), default materialisation and the
+ * property-write guards for the property-only non-primitive family.
+ *
+ * Split out of `descriptor.ts` (Alpha18 wave-5 size pass); every declaration
+ * below is the original file's text, moved verbatim. The descriptor
+ * normalization in `descriptor.ts` consumes `normalizeProperty`; this module
+ * never imports `descriptor.ts`, so the family stays acyclic.
+ */
+import {
+  camelToKebab,
+  forbiddenSinkReason,
+  isSafeAttributeName,
+} from '@openelement/protocol/forbidden-sinks';
+import { AuthoringErrorCode, frameworkError } from '@openelement/protocol/errors';
+import {
+  coercePropertyValue,
+  type PropertyConversionRecord,
+} from '../../core/property-conversion.ts';
+import { isTrustedHtmlValue, trustedHtml } from '../../core/security.ts';
+import {
+  descriptorError,
+  type GeneratedElementProperty,
+  type NormalizedProperty,
+} from './descriptor-contract.ts';
+
+const PROPERTY_TYPES: ReadonlySet<string> = new Set([
+  'string',
+  'number',
+  'boolean',
+  'array',
+  'object',
+  'trustedHtml',
+]);
+const NON_PRIMITIVE_PROPERTY_TYPES: ReadonlySet<string> = new Set([
+  'array',
+  'object',
+  'trustedHtml',
+]);
+
+/**
+ * Property names that would replace platform/lifecycle surface on the element
+ * prototype. A descriptor that asks for one is a compiler bug, not a fallback.
+ */
+const RESERVED_PROPERTY_NAMES: ReadonlySet<string> = new Set([
+  'constructor',
+  'connectedCallback',
+  'disconnectedCallback',
+  'attributeChangedCallback',
+  'adoptedCallback',
+  'observedAttributes',
+  'dispose',
+  'formAssociatedCallback',
+  'formResetCallback',
+  'formStateRestoreCallback',
+  'formDisabledCallback',
+]);
+
+/** Internal write guards for the property-only non-primitive family. */
+const PROPERTY_TYPE_MISMATCH = 'OEIR_SHELL_PROPERTY_TYPE_MISMATCH';
+const UNTRUSTED_HTML_PROPERTY = 'OEIR_SHELL_UNTRUSTED_HTML_PROPERTY';
+
+export function normalizeProperty(property: GeneratedElementProperty): NormalizedProperty {
+  const name = property.name;
+  if (typeof name !== 'string' || name.length === 0) {
+    descriptorError('property name must be a non-empty string');
+  }
+  if (RESERVED_PROPERTY_NAMES.has(name)) {
+    descriptorError(`property name "${name}" collides with the element lifecycle surface`);
+  }
+  const sinkReason = forbiddenSinkReason('prop', name);
+  if (sinkReason !== null) {
+    descriptorError(`property name "${name}" is not admissible: ${sinkReason}`);
+  }
+  if (!PROPERTY_TYPES.has(property.type)) {
+    descriptorError(`property "${name}" has unsupported type ${String(property.type)}`);
+  }
+
+  if (NON_PRIMITIVE_PROPERTY_TYPES.has(property.type)) {
+    // Property-only retention: no attribute/JSON channel, no reflection, an
+    // explicit default carrier, and a write that never promotes an arbitrary
+    // value (plain object/string) into trustedHtml.
+    if (property.attribute !== null) {
+      descriptorError(
+        `property "${name}" type ${property.type} is property-only and must declare ` +
+          'attribute: null (no attribute or JSON wire exists for it)',
+      );
+    }
+    if (property.reflect === true) {
+      descriptorError(
+        `property "${name}" type ${property.type} cannot reflect: it has no attribute`,
+      );
+    }
+    if (property.type === 'trustedHtml') {
+      if (typeof property.default !== 'string') {
+        descriptorError(
+          `property "${name}" trustedHtml default must be the generated literal HTML string`,
+        );
+      }
+      return {
+        name,
+        attribute: null,
+        type: property.type,
+        reflect: false,
+        defaultHtml: property.default,
+      };
+    }
+    if (typeof property.default !== 'function') {
+      descriptorError(
+        `property "${name}" ${property.type} default must be a generated fresh-literal factory ` +
+          '(the descriptor never holds a mutable module-level default)',
+      );
+    }
+    return {
+      name,
+      attribute: null,
+      type: property.type,
+      reflect: false,
+      defaultFactory: property.default as () => unknown,
+    };
+  }
+
+  let attribute: string | null;
+  if (property.attribute === undefined) {
+    attribute = camelToKebab(name);
+  } else if (property.attribute === null) {
+    attribute = null;
+  } else if (typeof property.attribute === 'string' && property.attribute.length > 0) {
+    attribute = property.attribute.toLowerCase();
+  } else {
+    descriptorError(`property "${name}" has an invalid attribute name`);
+  }
+
+  if (attribute !== null && !isSafeAttributeName(attribute)) {
+    descriptorError(
+      `property "${name}" attribute "${attribute}" is not a safe HTML attribute name`,
+      AuthoringErrorCode.UNSAFE_ATTRIBUTE_NAME,
+      'validation',
+    );
+  }
+  const defaultForType: string | number | boolean =
+    property.type === 'boolean' ? false : property.type === 'number' ? 0 : '';
+  const rawDefault = property.default;
+  if (
+    rawDefault !== undefined &&
+    typeof rawDefault !== 'string' &&
+    typeof rawDefault !== 'number' &&
+    typeof rawDefault !== 'boolean'
+  ) {
+    descriptorError(
+      `property "${name}" default must be a ${property.type} primitive value; a factory/literal ` +
+        'carrier belongs only to a property-only non-primitive row',
+    );
+  }
+  const defaultValue =
+    typeof rawDefault === 'string' ||
+    typeof rawDefault === 'number' ||
+    typeof rawDefault === 'boolean'
+      ? rawDefault
+      : defaultForType;
+  if (typeof defaultValue !== property.type) {
+    descriptorError(
+      `property "${name}" default must be a ${property.type}, got ${typeof defaultValue}`,
+    );
+  }
+  if (property.reflect === true && attribute === null) {
+    descriptorError(`property "${name}" requests reflection but declares no attribute`);
+  }
+
+  const conversion: PropertyConversionRecord = {
+    type: property.type,
+    converter: property.type,
+    default: defaultValue,
+  };
+
+  return {
+    name,
+    attribute,
+    type: property.type,
+    reflect: property.reflect === true,
+    defaultValue,
+    conversion,
+  };
+}
+
+/** Materialise one property's default for one owner (instance or SSR render). */
+export function materialiseDefault(property: NormalizedProperty): unknown {
+  if (property.defaultFactory !== undefined) return property.defaultFactory();
+  if (property.type === 'trustedHtml') return trustedHtml(property.defaultHtml ?? '');
+  return property.defaultValue;
+}
+
+/**
+ * The write guard for one declared property. Primitives keep the landed
+ * coercion; array/object accept only a caller-owned value of the declared
+ * shape (preserved by reference, never cloned); trustedHtml accepts only a
+ * value this module branded (a plain `{ html }` object or a string fails
+ * closed).
+ */
+export function coercePropertyWrite(property: NormalizedProperty, value: unknown): unknown {
+  if (property.type === 'array') {
+    if (!Array.isArray(value)) {
+      throw frameworkError(
+        PROPERTY_TYPE_MISMATCH,
+        `[generated-element] property "${property.name}" expects an array value`,
+        { phase: 'csr' },
+      );
+    }
+    return value;
+  }
+  if (property.type === 'object') {
+    const prototype =
+      typeof value === 'object' && value !== null ? Object.getPrototypeOf(value) : undefined;
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      Array.isArray(value) ||
+      (prototype !== Object.prototype && prototype !== null)
+    ) {
+      throw frameworkError(
+        PROPERTY_TYPE_MISMATCH,
+        `[generated-element] property "${property.name}" expects a plain object value`,
+        { phase: 'csr' },
+      );
+    }
+    return value;
+  }
+  if (property.type === 'trustedHtml') {
+    if (!isTrustedHtmlValue(value)) {
+      throw frameworkError(
+        UNTRUSTED_HTML_PROPERTY,
+        `[generated-element] property "${property.name}" requires a value created by ` +
+          'trustedHtml(); a plain object or string is not promoted',
+        { phase: 'csr' },
+      );
+    }
+    return value;
+  }
+  return coercePropertyValue(property.conversion!, value);
+}

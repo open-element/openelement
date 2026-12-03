@@ -19,11 +19,9 @@
  * - each getter reads the current backing value on every read (per-read rule);
  * - {@linkcode TrackedProps.replace} swaps the whole backing record in one
  *   write, so existing effects re-run and event handlers that read the prop at
- *   dispatch time see the new value — never a stale capture;
- * - tracking granularity is one version signal per props record (the coarse
- *   option §4.3 recommends starting with). This is an invalidation-channel
- *   choice only: no read is cached, so the observable evaluation contract is
- *   unchanged.
+ *   dispatch time see the new value.
+ * - each field owns its revision. A selector derives one notification from the
+ *   fields it watches without evaluating any props getter.
  *
  * The props shape is the compile-time known prop set: getters are defined for
  * the keys present at creation and replacement must carry the same shape.
@@ -31,8 +29,12 @@
  * @module ./props.ts
  */
 
-import { signal } from '../../signal/framework.ts';
-import type { WritableSignal } from '../../signal/types.ts';
+import type { SignalLike } from '@openelement/protocol/signal';
+import type { LifetimeScope } from '../lifetime-scope.ts';
+import { bindSignalWrites, runUntracked } from './bindings.ts';
+import { computed, signal } from '../../signal/framework.ts';
+import { runBatched } from '../../signal/preact-engine.ts';
+import type { ReadonlySignal, WritableSignal } from '../../signal/types.ts';
 
 /**
  * The replaceable props of one component instance.
@@ -43,13 +45,12 @@ import type { WritableSignal } from '../../signal/types.ts';
 export interface TrackedProps<T extends object> {
   /** The stable per-instance props record (read-only). */
   readonly props: Readonly<T>;
-  /**
-   * The ONE invalidation channel for this record (ADR-0183 D-2/D-5): every
-   * getter read and every write in this module goes through this one signal.
-   * A second channel for the same record (a counter beside it, a manual dirty
-   * flag, a hand-rolled listener) is a defect against that record.
-   */
+  /** Whole-record revision for previously emitted modules and shell bookkeeping. */
   readonly version: WritableSignal<number>;
+  /** Subscribe to a statically known set of fields without reading their values. */
+  dependenciesFor(names: readonly string[]): readonly ReadonlySignal<number>[];
+  /** Publish changes from live props after claiming a retained render snapshot. */
+  invalidate(names: readonly string[]): void;
   /** Replace the backing values; the getter record identity, effects and DOM stay. */
   replace(next: T): void;
   /**
@@ -67,47 +68,80 @@ export interface TrackedProps<T extends object> {
   read<K extends keyof T & string>(name: K): T[K];
 }
 
-/**
- * Build one instance's replaceable props from its initial backing values.
- *
- * The returned getters are plain accessors over one version signal: a read
- * performed inside an effect tracks that signal, so a replacement invalidates
- * exactly the bindings that read a prop — and every read still evaluates the
- * getter, as the approved per-read contract requires.
- */
-export function createTrackedProps<T extends object>(initial: T): TrackedProps<T> {
-  let backing: T = initial;
-  // A monotonic version signal rather than a signal OF the record: writing one
-  // key must not copy the whole record, and every reader only needs "did
-  // anything change". Reads through the getters below register this signal, so
-  // an effect (and therefore a `computed`) is invalidated by exactly the writes
-  // that changed a value; an equal write bumps nothing.
-  const version = signal(0);
+/** Build one stable props record with per-read accessors over replaceable backing. */
+export function createTrackedProps<T extends object>(
+  initial: T,
+  options?: { readonly independentFields: true },
+): TrackedProps<T> {
+  let backing = initial;
+  let independentFields = options?.independentFields === true;
   const props = {} as Record<string, unknown>;
-  for (const key of Object.keys(initial)) {
+  const keys = Object.keys(initial);
+  const revisions = new Map<string, WritableSignal<number> | undefined>(
+    keys.map((name) => [name, undefined]),
+  );
+  const version = signal(0);
+
+  function fieldFor(name: string): WritableSignal<number> {
+    let field = revisions.get(name);
+    if (field === undefined) {
+      field = signal(0);
+      revisions.set(name, field);
+    }
+    return field;
+  }
+
+  function latestOf(fields: Iterable<ReadonlySignal<number>>): number {
+    let latest = 0;
+    for (const field of fields) latest = Math.max(latest, field.value);
+    return latest;
+  }
+
+  const invalidate = (names: readonly string[]): void => {
+    if (names.length === 0) return;
+    const next = runUntracked(() => version.value) + 1;
+    runBatched(() => {
+      for (const name of names) {
+        const field = revisions.get(name);
+        if (field !== undefined) field.value = next;
+      }
+      version.value = next;
+    });
+  };
+
+  for (const key of keys) {
     Object.defineProperty(props, key, {
       enumerable: true,
-      configurable: false,
       get: () => {
-        // The tracked read: `version` is read BEFORE the value so a dependency
-        // is registered even for a value that happens to be `undefined`.
-        version.value;
+        (independentFields ? fieldFor(key) : version).value;
         return backing[key as keyof T];
       },
     });
   }
+
   Object.freeze(props);
   const record: TrackedProps<T> = {
     props: props as Readonly<T>,
     version,
+    dependenciesFor(names) {
+      if (!independentFields) return [version];
+      const fields = names.filter((name) => revisions.has(name)).map(fieldFor);
+      if (fields.length <= 1) return fields;
+      return [computed(() => latestOf(fields))];
+    },
+    invalidate,
     replace(next: T): void {
       backing = next;
-      version.value += 1;
+      independentFields = false;
+      if (keys.length > 0) invalidate(keys);
+      else version.value += 1;
     },
     set<K extends keyof T & string>(name: K, value: T[K]): boolean {
       if (Object.is(backing[name], value)) return false;
       backing[name] = value;
-      version.value += 1;
+      if (independentFields) invalidate([name]);
+      else if (keys.length > 0) invalidate(keys);
+      else version.value += 1;
       return true;
     },
     read<K extends keyof T & string>(name: K): T[K] {
@@ -116,3 +150,58 @@ export function createTrackedProps<T extends object>(initial: T): TrackedProps<T
   };
   return Object.freeze(record);
 }
+
+/** Subscribe once to a generated binding's statically selected sources. */
+export function bindPropWrites(
+  scope: LifetimeScope,
+  sources: readonly SignalLike[],
+  refresh: (value: unknown) => void,
+): void {
+  const unique = [...new Set(sources)];
+  if (unique.length === 0) return;
+  const source =
+    unique.length === 1 ? unique[0]! : computed(() => unique.map((dependency) => dependency.value));
+  bindSignalWrites(scope, source, 'props', (value) => runUntracked(() => refresh(value)));
+}
+
+type PropNames = readonly string[] | null;
+type ChildPropSources = readonly [name: string, sources: readonly SignalLike[], parent: PropNames];
+
+interface PropDependencyChannel {
+  select(names: PropNames): readonly SignalLike[];
+  bind: typeof bindPropWrites;
+  child(rows: readonly ChildPropSources[]): PropDependencyChannel;
+}
+
+/** Forward child-field dependencies without moving or evaluating the parent's getters. */
+export function propDependencyChannel(
+  select: PropDependencyChannel['select'],
+): PropDependencyChannel {
+  return {
+    select,
+    bind: bindPropWrites,
+    child(rows) {
+      if (rows.length === 0) return staticChildChannel;
+      const members = new Map(rows.map((row) => [row[0], row] as const));
+      return propDependencyChannel((names) => {
+        const sources = new Set<SignalLike>();
+        const parentNames = new Set<string>();
+        let readsParentRecord = false;
+        for (const name of names ?? members.keys()) {
+          const row = members.get(name);
+          if (row === undefined) continue;
+          for (const source of row[1]) sources.add(source);
+          if (row[2] === null) readsParentRecord = true;
+          else for (const parentName of row[2]) parentNames.add(parentName);
+        }
+        if (readsParentRecord || parentNames.size > 0) {
+          for (const source of select(readsParentRecord ? null : [...parentNames]))
+            sources.add(source);
+        }
+        return [...sources];
+      });
+    },
+  };
+}
+
+const staticChildChannel = propDependencyChannel(() => []);

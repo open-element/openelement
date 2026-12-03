@@ -2,8 +2,10 @@
  * DX-02 browser automation — morph + preserve contracts on the native fixture.
  *
  * Existing coverage this file deliberately does NOT repeat:
- *   - `app-flow.spec.ts` pins the enhanced 422 re-render ("the error is morphed
- *     in and the title echo survives") and the PRG target rendering;
+ *   - `router-request-time/e2e/live.spec.ts` pins the enhanced 422 re-render
+ *     and the PRG target (the native-fixture copy of those rows was trimmed in
+ *     the Alpha18 fixtures reducibility S1; `app-flow.spec.ts` keeps this
+ *     fixture's native app flow);
  *   - `enhance-guards.spec.ts` pins the interception guards (no-JS, target,
  *     cross-origin, GET, anchors) and, since FRM-07A, the `open:enhance-ready`
  *     readiness barrier before a click can observe an enhanced state;

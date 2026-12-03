@@ -4,18 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { CI_BASE_LISTING, CI_RUN_INSTANCES } from '../repo/ci-qualification.ts';
-import {
-  collectEvidence,
-  createFixtureSource,
-  evaluateDocument,
-  jobBaseId,
-  parseArgs,
-  renderChecklist,
-  type EvidenceFixtures,
-  type RawJob,
-  type RawRun,
-} from './evidence-bind.ts';
-import { assessEvidence } from './release-preflight.ts';
+import { parseArgs } from './evidence-bind.ts';
+import { collectEvidence, evaluateDocument } from './evidence-bind-collect.ts';
+import { type EvidenceFixtures, type RawJob, type RawRun } from './evidence-bind-contract.ts';
+import { renderChecklist } from './evidence-bind-render.ts';
+import { createFixtureSource, jobBaseId } from './evidence-bind-source.ts';
+import { assessEvidence } from './release-preflight-gates.ts';
 
 const SHA = 'ef5da43e45d887b214841a99c26d3f8d2dac358b';
 const OTHER_SHA = '8f0e22c03053ebbdb81cb82e88810b3054c238b2';

@@ -7,7 +7,7 @@ test('stream FSM retires only a live pending token at the ownership point', () =
   expect(state.streamStatus).toEqual('pending');
   const vetoed = state.issue('programmatic');
   expect(state.streamStatus, 'an attempted navigation has no side effect').toEqual('pending');
-  const winning = state.issue('browser');
+  const winning = state.issue('native');
   expect(state.retireStream(vetoed, 'request-1')).toEqual(false);
   expect(state.retireStream(winning, 'wrong-request')).toEqual(false);
   expect(state.retireStream(winning, 'request-1')).toEqual(true);
@@ -25,7 +25,7 @@ test('stream FSM retires only a live pending token at the ownership point', () =
 test('stream FSM leaves guards, aborted traversal, duplicate and BFCache state alone', () => {
   const state = new NavigationState();
   state.observeStream('request-1');
-  const guarded = state.issue('browser');
+  const guarded = state.issue('native');
   expect(state.streamStatus).toEqual('pending');
   state.armRestore('https://router.test/current');
   expect(

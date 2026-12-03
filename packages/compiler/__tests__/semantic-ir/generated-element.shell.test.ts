@@ -71,11 +71,17 @@ const OLD_BACKEND_MODULE_SUFFIXES = [
  * it can no longer stand for "a generated module without a claim".
  *
  * `NoClaim` is that boundary today, and it is a REAL generated artifact, not a
- * hand-written fake recipe: a condition nested inside a condition branch stays
- * mount-only by the leaf's own claimability rule (the condition arm refuses
- * `insideTemplate`, generated-leaf/generate.ts:4409), so the generated module
- * carries no `__claim`, no `__ssr`, and a `createNoClaimRecipe` whose recipe has
- * only `mount`. The shell's fail-closed row uses exactly that boundary.
+ * hand-written fake recipe: a COMPONENT REFERENCE inside a condition branch stays
+ * mount-only by the leaf's own claimability rule (the condition arm refuses a
+ * composition chunk child, generated-leaf/structure.ts `nodeClaimable`), so the
+ * generated module carries no `__claim`, no `__ssr`, and a
+ * `createNoClaimRecipe` whose recipe has only `mount`. The shell's fail-closed
+ * row uses exactly that boundary.
+ *
+ * 16b-ER (early-return guards) admits a CONDITION and a LIST nested inside a
+ * condition branch (the multi-guard and populated-branch claim shapes);
+ * composition stays the mount-only boundary so this row keeps a real no-claim
+ * artifact.
  */
 const SOURCE = `
 function Profile(props) {
@@ -87,8 +93,11 @@ function Conditional(props) {
 function Toggle(props) {
   return <div><input value={props.ok} />on</div>;
 }
+function NoClaimBadge(props) {
+  return <b>x</b>;
+}
 function NoClaim(props) {
-  return <div>{props.ok ? <section>{props.inner ? <b>x</b> : <i>y</i>}</section> : null}</div>;
+  return <div>{props.ok ? <NoClaimBadge /> : null}</div>;
 }
 `;
 
@@ -124,8 +133,8 @@ function generatedModule(): string {
   // and the boundary that used to separate it from `Profile` is gone.
   expect(module).toContain('function Toggle__claim');
   expect(module).toContain('function Toggle__ssr');
-  // The fail-closed row needs a real module with NO claim; a nested condition
-  // inside a branch is not claimable, so the leaf emits only mount. Pinned here
+  // The fail-closed row needs a real module with NO claim; composition inside a
+  // condition branch is not claimable, so the leaf emits only mount. Pinned here
   // so the row can never silently become vacuous again if the compiler later
   // admits that shape.
   expect(module).toContain('function NoClaim__mount');

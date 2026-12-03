@@ -20,7 +20,6 @@
     "allowImportingTsExtensions": true
   },
   "include": [
-    "qualify.ts",
-    "snapshot-prototype.ts"
+    "qualify.ts"
   ]
 }

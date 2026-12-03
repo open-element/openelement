@@ -30,7 +30,7 @@ import { createCompilerHooks } from './plugin-hmr.ts';
 import { createBuildStartHook } from './plugin-scanners.ts';
 import { createConfigureServerHook } from './plugin-watch.ts';
 import { createVirtualEntryPlugin, VIRTUAL_ENTRY_ID } from './plugin-virtual-modules.ts';
-import { devStyleAssetPlugin } from './internal/style-assets.ts';
+import { devStyleAssetPlugin } from './internal/style-assets-dev.ts';
 
 /** Internal-only third argument of {@linkcode createOpenPlugin}. */
 export interface CreateOpenPluginInternalOptions {

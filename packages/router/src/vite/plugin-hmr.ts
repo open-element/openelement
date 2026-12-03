@@ -25,13 +25,17 @@ import {
   styleEdgesForFile,
 } from '@openelement/compiler';
 import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
-import { styleAssetGraphId } from './internal/style-assets.ts';
+import { styleAssetGraphId } from './internal/style-assets-identity.ts';
 import { devClientModulePath } from './internal/dev-client-path.ts';
 import {
   resolveViteServerComponentSource,
   serverComponentAdmissionTags,
 } from './internal/server-component-host.ts';
 import type { OpenPluginState } from './plugin-config.ts';
+import {
+  packageFactForModuleId,
+  registerPackageComponentCandidates,
+} from './internal/package-class-candidates.ts';
 
 /**
  * Create the `transform`/`handleHotUpdate` hooks of `open:core` over the
@@ -53,6 +57,35 @@ export function createCompilerHooks(
   // host supplies it (M09-1b). The SAME closure feeds the recipe graph scan's
   // root-kind facts (see plugin-scanners.ts `scanRecipeModuleGraphInto`).
   const generatedElementSite = createStateGeneratedElementSiteResolver(state);
+  /**
+   * The ONE option set the dev host hands the recipe lane, shared by the
+   * transform hook and the hot-update shape comparison. Keeping it one function
+   * is what makes the two call sites compile the same module: the hot-update
+   * check used to pass only `{ recipeModule, site }`, so any edit to a
+   * children-projecting or depth-2 recipe module threw inside its own comparison
+   * and the module could never be recognised as shape-unchanged (the A18-06
+   * verifier's G1). It also carries the A18-06 increment-B own-state admission,
+   * so dev composes exactly what the builds compose.
+   */
+  const recipeCompileOptions = (
+    moduleId: string,
+    site: ReturnType<typeof generatedElementSite>,
+  ): Parameters<typeof compileGeneratedRecipeModuleIfAdmitted>[2] | null => {
+    const recipeModule = state.recipeModuleGraph?.modules.get(moduleId) ?? null;
+    if (recipeModule === null) return null;
+    return {
+      recipeModule,
+      site,
+      // Depth-2 (A18-06): a recipe child's own imported JSX tags resolve through
+      // the same scan facts the island transform uses, so dev and build compose
+      // the same closure.
+      componentModules: state.recipeModuleGraph?.resolve ?? null,
+      // A18-06: dev composes the same children channel the builds do.
+      crossModuleChildren: true,
+      // A18-06 increment B: and the same per-projection own state.
+      ownState: true,
+    };
+  };
 
   // A generated module's emitted text IS the shape: any edit re-evaluates the
   // class construction and the appended tail, and an already-upgraded element
@@ -79,11 +112,11 @@ export function createCompilerHooks(
         // derived from the island entries' import closure. A marked module is a
         // content-only generated leaf plus its frozen entries, never a page; a
         // module marked in BOTH roles fails closed with the coded role conflict.
-        const recipeModule = state.recipeModuleGraph?.modules.get(moduleId) ?? null;
+        const recipeOptions = recipeCompileOptions(moduleId, site);
         const recipeResult =
-          recipeModule === null
+          recipeOptions === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, { recipeModule, site });
+            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, recipeOptions);
         const generatedResult =
           recipeResult === null && site !== null
             ? compileGeneratedElementCrossModuleIfAdmitted(code, moduleId, {
@@ -130,7 +163,7 @@ export function createCompilerHooks(
           state.classCandidates.registerRootKinds(
             id,
             recipeResult.classCandidates,
-            recipeModule?.consumers ?? [],
+            state.recipeModuleGraph?.modules.get(moduleId)?.consumers ?? [],
           );
         } else if (generatedResult !== null) {
           // A generated Native Custom Element (P-1 / P-1c, 2026-11-21). The lane
@@ -150,11 +183,28 @@ export function createCompilerHooks(
             shadow: false,
           });
         } else {
-          // A shipped artifact module carries its candidates (S5-B): the dev
-          // binding registers the packed form exactly as the build binding.
-          state.classCandidates.register(id, compiledArtifactClassCandidates(code, id) ?? [], {
-            shadow: true,
-          });
+          const packageFact = packageFactForModuleId(state.recipeModuleGraph, moduleId, (file) =>
+            stableModuleId(file, state.viteRoot, state.workspaceRoot),
+          );
+          if (packageFact !== undefined) {
+            // A18-04 I2: a PRECOMPILED package component carries no class
+            // tokens in its shipped bytes, so the shipped-artifact branch below
+            // would register "none" and erase the tokens its componentManifest
+            // declares. The manifest facts are the truth here; they were
+            // already admitted by the scan and this write restates them for the
+            // sheet scope of each composing root kind.
+            registerPackageComponentCandidates(
+              state.classCandidates,
+              state.recipeModuleGraph,
+              packageFact,
+            );
+          } else {
+            // A shipped artifact module carries its candidates (S5-B): the dev
+            // binding registers the packed form exactly as the build binding.
+            state.classCandidates.register(id, compiledArtifactClassCandidates(code, id) ?? [], {
+              shadow: true,
+            });
+          }
         }
         if (recipeResult !== null) {
           // Same shape as the build host: the content-only leaf plus its frozen
@@ -239,11 +289,15 @@ export function createCompilerHooks(
         // text is its shape, because a changed class construction (island) or a
         // changed frozen entry (recipe) is unsafe to patch in place.
         const site = generatedElementSite(moduleId);
-        const recipeModule = state.recipeModuleGraph?.modules.get(moduleId) ?? null;
+        // The SAME options the transform used (G1): the hot-update comparison
+        // must compile the module it is comparing, or a children-projecting /
+        // depth-2 recipe edit always falls into the catch below and loses its
+        // shape record.
+        const recipeOptions = recipeCompileOptions(moduleId, site);
         const recipeResult =
-          recipeModule === null
+          recipeOptions === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(source, moduleId, { recipeModule, site });
+            : compileGeneratedRecipeModuleIfAdmitted(source, moduleId, recipeOptions);
         const generatedResult =
           recipeResult === null && site !== null
             ? compileGeneratedElementCrossModuleIfAdmitted(source, moduleId, {

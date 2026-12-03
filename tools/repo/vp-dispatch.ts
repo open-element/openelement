@@ -62,7 +62,8 @@ export function vpTaskArgv(pkg: string, task: string): string[] {
  * with a diagnosis, never fall back to another dispatcher.
  */
 export function vpExecutable(repoRoot: string): string {
-  const executable = join(repoRoot, 'node_modules', '.bin', 'vp');
+  const bin = process.platform === 'win32' ? 'vp.cmd' : 'vp';
+  const executable = join(repoRoot, 'node_modules', '.bin', bin);
   try {
     accessSync(executable, constants.X_OK);
   } catch {

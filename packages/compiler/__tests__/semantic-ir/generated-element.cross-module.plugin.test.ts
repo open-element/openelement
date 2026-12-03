@@ -100,6 +100,20 @@ function transformHook(options: CompiledElementPluginOptions): TransformHook {
   );
 }
 
+/**
+ * A transform hook whose Vite project root is resolved, the shape a real build
+ * has: the plugin anchors `stableModuleId` on `config.root` first. Tests that
+ * only pass `workspaceRoot` never exercise that anchor.
+ */
+function transformHookAtRoot(options: CompiledElementPluginOptions, root: string): TransformHook {
+  const plugin = compiledElementPlugin(options) as unknown as {
+    configResolved(config: { root: string }): void;
+    transform: TransformHook;
+  };
+  plugin.configResolved({ root });
+  return plugin.transform.bind(transformContext);
+}
+
 /** Run a transform that is expected to throw, and return the reported record. */
 async function refuses(
   hook: TransformHook,
@@ -183,6 +197,80 @@ describe('B2c plugin wiring: recipe lane before the server function lane', () =>
     expect(reported.diagnostics?.map((diagnostic) => diagnostic.code)).toContain(
       GENERATED_ELEMENT_DIAGNOSTIC.MODULE_ROLE_CONFLICT,
     );
+  });
+});
+
+describe('Windows module identity: the generated lane admits a win32 Vite id', () => {
+  // The C2 harness (tests/fixtures/abi-package/run-consumer.ts) hand-writes the
+  // site fact keyed by the documented compiler identity and feeds it Vite's
+  // win32 id spelling. Before the identity fix, `stableModuleId` only anchored
+  // ids starting with `/`, so every Windows id stayed absolute, the harness's
+  // site predicate missed, the generated lane went inert, and the AUTHORED
+  // cross-module import (`import { Leaf } from '@acme/leaf-kit/leaf'`) reached
+  // Rolldown — the Windows ABI gate's `[MISSING_EXPORT] "Leaf"`.
+  const WIN_ROOT = 'C:/Users/RUNNER~1/AppData/Local/Temp/oe-abi-c2/app';
+  // A caller-supplied anchor may still be the native spelling.
+  const WIN_ROOT_NATIVE = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\oe-abi-c2\\app';
+
+  const WINDOWS_ISLAND_SOURCE = `import { Leaf } from '@acme/leaf-kit/leaf';
+
+function defineIslandConfig<T>(config: T): T {
+  return config;
+}
+
+export const openElement = defineIslandConfig({ root: 'light', ssr: true });
+
+export default function Root() {
+  return (
+    <div class="root">
+      <Leaf label="hello" />
+    </div>
+  );
+}
+`;
+
+  test('the C2 harness host facts see the documented project-relative id', async () => {
+    const siteIds: string[] = [];
+    const importerIds: string[] = [];
+    const hook = transformHookAtRoot(
+      {
+        workspaceRoot: WIN_ROOT_NATIVE,
+        // Exactly the C2 harness's hand-written fact: the documented identity.
+        generatedElementSite: (moduleId) => {
+          siteIds.push(moduleId);
+          return moduleId === 'island.tsx' ? { tag: 'x-abi-root' } : null;
+        },
+        // The harness's host-contract simulator answers the packaged module's
+        // admitted component; the declared entry is the convention name here,
+        // so the fact carries no `entries` map (same shape as the harness).
+        generatedComponentModule: (specifier, importerModuleId) => {
+          importerIds.push(importerModuleId);
+          return specifier === '@acme/leaf-kit/leaf'
+            ? { moduleId: 'node_modules/@acme/leaf-kit/dist/leaf.js', components: ['Leaf'] }
+            : null;
+        },
+      },
+      WIN_ROOT,
+    );
+
+    const result = await hook(WINDOWS_ISLAND_SOURCE, `${WIN_ROOT}/island.tsx`);
+
+    // The module is owned by the generated lane: it is rewritten, not passed
+    // through to the bundler with the authored named import intact.
+    expect(result).not.toBeNull();
+    const externalImports = importRows(result!.code).filter((row) =>
+      row.includes('from "@acme/leaf-kit/leaf"'),
+    );
+    expect(externalImports).toEqual([
+      'import { __oe_component_Leaf as __oe_extComponent0 } from "@acme/leaf-kit/leaf";',
+    ]);
+    expect(importRows(result!.code).some((row) => /\{\s*Leaf\s*\}/.test(row))).toBe(false);
+
+    // Both host facts are keyed by the project-relative POSIX identity, exactly
+    // as documented — that is what makes the hand-written harness resolver and
+    // the Router's production resolver agree on Windows.
+    expect(siteIds).toContain('island.tsx');
+    expect(importerIds).toEqual(['island.tsx']);
   });
 });
 
@@ -393,4 +481,144 @@ describe('B4 class-candidate attribution: recipe module consumers', () => {
     expect(registry.has()).toBe(false);
     expect(registry.all()).toEqual([]);
   });
+});
+
+// ─── A18-06 / #1818: props.children + depth-2 through the real plugin ──────
+
+/**
+ * The depth-2 closure and the caller-owned children channel are HOST-fact
+ * driven: the plugin must hand the recipe lane the same `generatedComponentModule`
+ * resolver the island lane gets, or a recipe child's own imported tag keeps the
+ * pre-depth-2 refusal. This builds the three-module chain through the real Vite
+ * graph (SSR and client) and pins the captured compiler output of each module.
+ */
+describe('A18-06 end-to-end build: children channel + depth-2 recipe closure', () => {
+  const DEEP_ROOT = `${SIDECAR}import { Frame } from '../components/frame.tsx';
+export default function DeepRoot() {
+  return <div class="deep-root"><Frame label="hello"><b class="only">kid</b></Frame></div>;
+}
+`;
+
+  const FRAME = `import { Leaf } from './leaf.tsx';
+export function Frame(props) {
+  return <p class="frame">{props.label}<Leaf label={props.label} /><span class="slot">{props.children}</span></p>;
+}
+`;
+
+  const LEAF = `export function Leaf(props) {
+  return <i class="leaf">{props.label}</i>;
+}
+`;
+
+  const ROOT_ID = 'app/islands/deep-root.tsx';
+  const FRAME_ID = 'app/components/frame.tsx';
+  const LEAF_ID = 'app/components/leaf.tsx';
+
+  function deepOptions(): CompiledElementPluginOptions {
+    return {
+      generatedElementSite: (moduleId) => (moduleId === ROOT_ID ? { tag: 'x-deep-root' } : null),
+      generatedRecipeModule: (moduleId) => {
+        if (moduleId === FRAME_ID) return { components: ['Frame'], children: ['Frame'] };
+        if (moduleId === LEAF_ID) return { components: ['Leaf'] };
+        return null;
+      },
+      generatedComponentModule: (specifier) => {
+        if (specifier === '../components/frame.tsx') {
+          return { moduleId: FRAME_ID, components: ['Frame'], children: ['Frame'] };
+        }
+        if (specifier === './leaf.tsx') return { moduleId: LEAF_ID, components: ['Leaf'] };
+        return null;
+      },
+    };
+  }
+
+  async function buildDeep(root: string, entry: string, ssr: boolean) {
+    const captured = new Map<string, string>();
+    const result = await build({
+      configFile: false,
+      root,
+      logLevel: 'error',
+      resolve: {
+        alias: [
+          {
+            find: /^@openelement\/element\/internal\/compiled\/leaf-runtime$/,
+            replacement: LEAF_RUNTIME_ENTRY,
+          },
+          {
+            find: /^@openelement\/element\/internal\/compiled\/generated-element\/shell$/,
+            replacement: SHELL_ENTRY,
+          },
+        ],
+      },
+      oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
+      plugins: [compiledElementPlugin(deepOptions()), capturePlugin(captured)],
+      ...(ssr ? { ssr: { noExternal: true } } : {}),
+      build: {
+        write: false,
+        minify: false,
+        target: 'esnext',
+        ssr: ssr ? true : undefined,
+        outDir: join(root, ssr ? 'dist-ssr' : 'dist-client'),
+        rollupOptions: { input: { entry } },
+      },
+    });
+    const outputs = Array.isArray(result) ? result : [result];
+    const chunks = outputs.flatMap((output) =>
+      'output' in output
+        ? (output.output as Array<{ type: string; code?: string }>)
+            .filter((item) => item.type === 'chunk' && item.code !== undefined)
+            .map((item) => item.code!)
+        : [],
+    );
+    return { chunks, captured };
+  }
+
+  test('the recipe child resolves its own imported grandchild and the children wrapper', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-a18-06-deep-')));
+    fixtureRoots.push(root);
+    mkdirSync(join(root, 'app/islands'), { recursive: true });
+    mkdirSync(join(root, 'app/components'), { recursive: true });
+    writeFileSync(join(root, 'app/islands/deep-root.tsx'), DEEP_ROOT);
+    writeFileSync(join(root, 'app/components/frame.tsx'), FRAME);
+    writeFileSync(join(root, 'app/components/leaf.tsx'), LEAF);
+    const entry = join(root, 'entry.ts');
+    writeFileSync(
+      entry,
+      "import DeepRoot from './app/islands/deep-root.tsx';\nexport default DeepRoot;\n",
+    );
+
+    const ssr = await buildDeep(root, entry, true);
+    const client = await buildDeep(root, entry, false);
+    expect(ssr.chunks.length).toBeGreaterThan(0);
+    expect(client.chunks.length).toBeGreaterThan(0);
+    // Every module compiled through the lane pipeline (no half-compiled module).
+    const rootModule = ssr.captured.get(join(root, 'app/islands/deep-root.tsx'))!;
+    const frameModule = ssr.captured.get(join(root, 'app/components/frame.tsx'))!;
+    const leafModule = ssr.captured.get(join(root, 'app/components/leaf.tsx'))!;
+    expect(rootModule).toBeDefined();
+    expect(frameModule).toBeDefined();
+    expect(leafModule).toBeDefined();
+
+    // The island imports the child's frozen entry from the authored specifier.
+    expect(
+      importRows(rootModule).filter((row) => row.includes('from "../components/frame.tsx"')),
+    ).toEqual([
+      'import { __oe_component_Frame as __oe_extComponent0 } from "../components/frame.tsx";',
+    ]);
+    // DEPTH-2: the recipe child emits its own static import of the grandchild
+    // entry and calls its phases.
+    expect(importRows(frameModule).filter((row) => row.includes('from "./leaf.tsx"'))).toEqual([
+      'import { __oe_component_Leaf as __oe_extComponent0 } from "./leaf.tsx";',
+    ]);
+    expect(frameModule).toContain('__oe_extComponent0.mount(');
+    expect(frameModule).toContain('__oe_extComponent0.ssr(');
+    // The children channel: the child's exported wrapper reads the caller's
+    // renderer from props.children (ABI v1's ssr(props, host) unchanged).
+    expect(frameModule).toContain(
+      'return __oe_ssrComponent_Frame(__oe_props, __oe_host, __oe_props.children ?? null);',
+    );
+    // Both built graphs carry the deepest rendered markers.
+    expect(ssr.chunks.join('\n')).toContain('leaf');
+    expect(client.chunks.join('\n')).toContain('leaf');
+  }, 120_000);
 });

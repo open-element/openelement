@@ -114,6 +114,16 @@ export function islandStyleScopeTag(declaration: IslandStyleDeclaration): string
 const declarations = new Map<string, IslandStyleDeclaration>();
 
 /**
+ * How many authoritative resets this process has performed. Writers that keep
+ * bookkeeping about records they previously saw (the package-sheet delivery
+ * join, `ssg/package-component-styles.ts`) compare the value they recorded with
+ * the current one: a reset means every record those writers described is gone,
+ * so their bookkeeping is stale and must be dropped instead of applied to the
+ * records the scan re-registered.
+ */
+let resetGeneration = 0;
+
+/**
  * Drop every record. The scan calls it first so the carrier is AUTHORITATIVE
  * for the scan that just ran: an island whose `styles` declaration was removed
  * cannot leave a stale record behind (the same rule the class-candidate
@@ -121,12 +131,38 @@ const declarations = new Map<string, IslandStyleDeclaration>();
  */
 export function resetIslandStyleDeclarations(): void {
   declarations.clear();
+  resetGeneration += 1;
+}
+
+/**
+ * The carrier's authoritative-reset generation (see {@linkcode resetGeneration}).
+ *
+ * A writer whose state describes the CURRENT carrier records reads this after a
+ * re-derivation and re-derives when it changed; a writer with no cross-run state
+ * never needs it.
+ */
+export function islandStyleDeclarationGeneration(): number {
+  return resetGeneration;
 }
 
 /** Record one accepted declaration (idempotent per module id — rescans replace). */
 export function registerIslandStyleDeclaration(declaration: IslandStyleDeclaration): void {
   const moduleId = normalizeModuleId(declaration.moduleId);
   declarations.set(moduleId, { ...declaration, moduleId });
+}
+
+/**
+ * Drop one record (its module id, separator-normalized).
+ *
+ * The package-sheet delivery join (`ssg/package-component-styles.ts`) owns
+ * records it CREATED for an island that declares no authored sheets; when a
+ * re-derivation stops composing the package, the record must leave the carrier
+ * with the fact. An island-scan-authored record is never removed this way — a
+ * rescan already owns that reset, and a filtered record's remaining authored
+ * specifiers are re-registered by the join instead.
+ */
+export function unregisterIslandStyleDeclaration(moduleId: string): void {
+  declarations.delete(normalizeModuleId(moduleId));
 }
 
 /** Every record, in registration order (the build consumer's iteration source). */

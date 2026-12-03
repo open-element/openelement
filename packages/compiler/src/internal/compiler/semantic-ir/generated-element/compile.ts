@@ -315,7 +315,27 @@ function compileGeneratedElement(
     // style declaration left a styleless `ssr: false` island looking like an
     // SSR island to the emitter (F16 — the emitter now reads this fact directly).
     clientOnly: admission.clientOnly,
-    ...(admission.declaresStyles ? { styles: admission.styles } : {}),
+    // A18-04 I3: a precompiled component package's declared sheets reach the
+    // compiler as the site fact's host-resolved specifiers. Only a CLIENT-ONLY
+    // SHADOW island consumes them: no server render means no DSD template, so
+    // the shipped path is the client module-graph import + shell adoption. They
+    // ride the SAME declared-styles channel (one list, one adoption path); any
+    // other shape delivers through its own carrier, where an import would be a
+    // second delivery of one resource.
+    ...(admission.declaresStyles ||
+    (admission.clientOnly &&
+      (admission.root === 'shadow-open' || admission.root === 'shadow-closed') &&
+      (options.site.styles?.length ?? 0) > 0)
+      ? {
+          styles: [
+            ...(admission.declaresStyles ? admission.styles : []),
+            ...(admission.clientOnly &&
+            (admission.root === 'shadow-open' || admission.root === 'shadow-closed')
+              ? (options.site.styles ?? [])
+              : []),
+          ],
+        }
+      : {}),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
     ...(externalComponents === undefined ? {} : { externalComponents }),
   });

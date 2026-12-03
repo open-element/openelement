@@ -24,8 +24,10 @@ import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
 import { type ClassCandidateRegistry, createClassCandidateRegistry } from '@openelement/compiler';
+import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
+import type { RecipeIslandPlan } from './internal/recipe-island-plan.ts';
 import { hasInlineFrameworkOptions } from '../config.ts';
 import { normalizeViteAliases } from './alias-utils.ts';
 import { detectAppConfigFile, resolveAppConfig } from './app-config.ts';
@@ -41,7 +43,7 @@ import {
   DEFAULT_ROUTES_DIR,
 } from './internal/paths.ts';
 import { OpenElementBuildContext } from './build-context.ts';
-import type { EntryDescriptor } from './internal/ssg/index.ts';
+import type { EntryDescriptor } from '@openelement/protocol/ssg';
 import { generateEntry } from './plugin-scanners.ts';
 import { VIRTUAL_BUILD_TRIGGER_ID } from './plugin-virtual-modules.ts';
 import { WorkspaceAnchorErrorCode } from '../internal/error-codes.ts';
@@ -182,6 +184,14 @@ export interface OpenPluginState {
    * imports, alias (defect B) — both on the first scan and on a dev rescan.
    */
   resolveModule?: ModuleWalkResolver;
+  /** Dev client resolver with optimized IDs mapped to the source IDs Vite selected. */
+  devScanResolver?: ModuleWalkResolver;
+  /** Present only while configureServer is running its initial package scan. */
+  devStartupSources?: ModuleScanSources;
+  /** Current package-admission source closure for dev edits to local dependencies. */
+  packageAdmissionFiles?: readonly string[];
+  /** Package names added to the options' SSR externalization override by discovery. */
+  derivedNoExternal?: readonly string[];
   /**
    * The authoritative cross-module recipe graph for THIS plugin instance
    * (ADR-0185 D-1/D-2/D-5, PR2 B4). Filled by the buildStart scan and refreshed
@@ -190,6 +200,12 @@ export interface OpenPluginState {
    * parent-side resolver. Null until the first scan.
    */
   recipeModuleGraph: RecipeModuleGraphScan | null;
+  /**
+   * The same scan's island plan (A18-04 I3). The dev transform asks it for a
+   * client-only shadow island's composed package-sheet specifiers, which ride
+   * the compiler's site fact as the module-graph import the shell adopts.
+   */
+  recipeIslandPlan?: RecipeIslandPlan | null;
   /**
    * The RESOLVED Vite config, captured in `configResolved`. The scan-time
    * package admission derivation runs AFTER this hook returned (in
@@ -228,7 +244,7 @@ function applyResolvedOptions(state: OpenPluginState, merged: FrameworkOptions):
  * whose href passes the protocol blocklist.
  */
 export function setFrameworkStylesheets(state: OpenPluginState, hrefs: readonly string[]): void {
-  if (hrefs.length === 0) return;
+  if (hrefs.length === 0 && state.frameworkStylesheets.length === 0) return;
   const previous = new Set(state.frameworkStylesheets);
   const existing = state.resolvedOptions.inject?.stylesheets ?? [];
   const kept = existing.filter(
@@ -399,6 +415,18 @@ export function createConfigHooks(
 ): Pick<Plugin, 'config' | 'configResolved'> {
   return {
     async config(userConfig, env) {
+      // Inline Vite plugin instances can survive a server restart. The new
+      // config supplies its own framework stylesheet links and admission set.
+      setFrameworkStylesheets(state, []);
+      if (state.derivedNoExternal !== undefined) {
+        const previous = new Set(state.derivedNoExternal);
+        const ssr = state.resolvedOptions.ssr;
+        state.resolvedOptions.ssr = {
+          ...ssr,
+          noExternal: ssr?.noExternal?.filter((id) => typeof id !== 'string' || !previous.has(id)),
+        };
+        state.derivedNoExternal = undefined;
+      }
       if (userConfig.resolve?.alias) {
         state.ctx.phase1.userResolveAlias = mergeAliasOptions(
           userConfig.resolve.alias as Record<string, string> | Alias[],

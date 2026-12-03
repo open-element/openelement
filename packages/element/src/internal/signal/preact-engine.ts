@@ -8,6 +8,7 @@
  */
 
 import {
+  batch as preactBatch,
   computed as preactComputed,
   effect as preactEffect,
   signal as preactSignal,
@@ -66,3 +67,6 @@ export function effect(fn: () => void | Unsubscribe): Unsubscribe {
 export function runUntracked<T>(fn: () => T): T {
   return preactUntracked(fn);
 }
+
+/** Publish multiple writes as one reactive transaction. */
+export const runBatched = preactBatch;

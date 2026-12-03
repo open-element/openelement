@@ -34,7 +34,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import process from 'node:process';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { Plugin, ViteDevServer } from 'vite';
 import { openElement } from '../src/vite/app-vite.ts';
 import {
@@ -155,7 +155,7 @@ function writeFixture(): void {
 function writeFixtureAt(dir: string, cardUtility: string): void {
   rmSync(dir, { recursive: true, force: true });
   const dirs = [
-    'app/routes',
+    'app/routes/api',
     'app/components',
     'app/styles',
     'app/islands',
@@ -178,6 +178,11 @@ function writeFixtureAt(dir: string, cardUtility: string): void {
   );
   writeFileSync(join(dir, 'app/islands/dev-counter.tsx'), DEV_COUNTER_TSX, 'utf8');
   writeFileSync(join(dir, 'app/routes/index.tsx'), INDEX_ROUTE, 'utf8');
+  writeFileSync(
+    join(dir, 'app/routes/api/ping.ts'),
+    'export default function ping() { return Response.json({ pong: true }); }',
+    'utf8',
+  );
   writeFileSync(
     join(dir, 'package.json'),
     JSON.stringify({ name: 'tailwind-dev-delivery-fixture', private: true, type: 'module' }),
@@ -346,10 +351,93 @@ test('dev document head carries the compiled entry sheet (#1582)', async () => {
   expect(css).toMatch(/body\s*\{[^}]*margin:\s*0/);
 });
 
+const NAVIGATION_HEADERS = { accept: 'text/html', 'sec-fetch-dest': 'document' };
+
+test('a successful HTML navigation warms the browser CSS request after the response', async () => {
+  const base = '/preview/';
+  const cssUrl = tailwindEntryUrl(base);
+  const entry = tailwindEntryPath(FIXTURE_DIR).replaceAll('\\', '/');
+  const releaseTransform = Promise.withResolvers<void>();
+  let transforms = 0;
+  const probe: Plugin = {
+    name: 'test:tailwind-warmup',
+    enforce: 'post',
+    config: () => ({ base }),
+    async transform(_code, id) {
+      if (id !== `${entry}?direct`) return;
+      transforms += 1;
+      await releaseTransform.promise;
+    },
+  };
+  const handle = await bootDev([...openElement(TAILWIND_ON), probe]);
+  handles.push(handle);
+  const client = handle.server.environments.client;
+  const warmup = vi.spyOn(client, 'warmupRequest');
+  const browserTransform = vi.spyOn(client, 'transformRequest');
+  const directUrl = `${ENTRY_URL}?direct`;
+  const warmedEntry = () => warmup.mock.calls.some(([url]) => url === directUrl);
+
+  try {
+    const json = await fetch(`${handle.base}${base}api/ping`, { headers: NAVIGATION_HEADERS });
+    expect(json.status).toBe(200);
+    expect(await json.json()).toEqual({ pong: true });
+    const missing = await fetch(`${handle.base}${base}missing`, { headers: NAVIGATION_HEADERS });
+    expect(missing.status).toBe(404);
+    await missing.text();
+    const plain = await fetch(`${handle.base}${base}`, { headers: { accept: 'text/html' } });
+    expect(plain.status).toBe(200);
+    await plain.text();
+    const head = await fetch(`${handle.base}${base}`, {
+      method: 'HEAD',
+      headers: NAVIGATION_HEADERS,
+    });
+    expect(head.status).toBe(200);
+    expect(warmedEntry()).toBe(false);
+
+    const html = await fetch(`${handle.base}${base}`, { headers: NAVIGATION_HEADERS });
+    expect(html.status).toBe(200);
+    expect(await html.text()).toContain(`href="${cssUrl}"`);
+    expect(warmedEntry()).toBe(true);
+    await expect.poll(() => transforms, { timeout: 5000 }).toBe(1);
+    const [css] = await Promise.all([
+      fetchEntryCss(handle, '', cssUrl),
+      expect
+        .poll(() => browserTransform.mock.calls.some(([url]) => url === directUrl), {
+          timeout: 5000,
+        })
+        .toBe(true)
+        .then(() => releaseTransform.resolve()),
+    ]);
+    expect(css).toMatch(COMPILED_SCALE_MARKER);
+    expect(transforms).toBe(1);
+  } finally {
+    releaseTransform.resolve();
+  }
+});
+
+test.each([
+  { server: { preTransformRequests: false } },
+  { environments: { client: { dev: { preTransformRequests: false } } } },
+])('Tailwind respects Vite preTransformRequests opt-outs (%j)', async (config) => {
+  const handle = await bootDev([
+    ...openElement(TAILWIND_ON),
+    { name: 'test:disable-tailwind-warmup', config: () => config },
+  ]);
+  handles.push(handle);
+  const warmup = vi.spyOn(handle.server.environments.client, 'warmupRequest');
+  const html = await fetch(handle.base, { headers: NAVIGATION_HEADERS });
+  expect(html.status).toBe(200);
+  expect(await html.text()).toContain(`href="${ENTRY_URL}"`);
+  expect(warmup.mock.calls).not.toContainEqual([`${ENTRY_URL}?direct`]);
+  expect(await fetchEntryCss(handle)).toMatch(COMPILED_SCALE_MARKER);
+});
+
 test('a theme.css edit hot-updates the delivered sheet (#1582)', async () => {
   const handle = await bootDev(openElement(TAILWIND_ON));
   handles.push(handle);
-  // Prime the module graph with the served entry, as a browsing client would.
+  const page = await fetch(handle.base, { headers: NAVIGATION_HEADERS });
+  expect(page.status).toBe(200);
+  await page.text();
   await fetchEntryCss(handle);
 
   const original = await readFile(THEME_PATH, 'utf8');

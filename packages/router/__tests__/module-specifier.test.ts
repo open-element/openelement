@@ -12,9 +12,13 @@ import { normalizeSeparators } from '@openelement/element/build-utils';
 // pin the path -> specifier conversion for both POSIX and Win32 input forms
 // without needing a Windows host.
 
-test('fsPathToModuleSpecifier keeps POSIX absolute paths unchanged', () => {
-  expect(fsPathToModuleSpecifier('/home/u/proj/app/islands/counter.ts', '/home/u/proj')).toEqual(
-    '/home/u/proj/app/islands/counter.ts',
+test('fsPathToModuleSpecifier omits the project directory on POSIX', () => {
+  const root = '/home/u/Project with spaces ~';
+  expect(fsPathToModuleSpecifier(`${root}/app/islands/counter.ts`, root)).toEqual(
+    '/app/islands/counter.ts',
+  );
+  expect(fsPathToModuleSpecifier(`${root}-other/counter.ts`, root)).toEqual(
+    `${root}-other/counter.ts`,
   );
 });
 

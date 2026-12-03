@@ -18,32 +18,8 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 `tools/repo/check-shims.ts`（`@openelement/tools-repo#shims:check`，跑在
 `gate:source` 里）机器校验。
 
-## English summary
-
-`shim-inventory.md` is the P5 shim registry: every compatibility layer,
-adapter and polyfill in the tree, with its owner, direction, reason to exist,
-retirement condition and disposition. Dispositions are a closed set — **delete
-now** (`现在删`), **delete when the condition lands** (`条件到即删`), **keep as a
-platform edge** (`保留为平台边缘`) — plus `已删` for a retirement that has already
-executed. A registered shim without a written retirement condition is a defect.
-
-`tools/repo/check-shims.ts` (`@openelement/tools-repo#shims:check`) reads this
-file in `gate:source`: every row's location must exist and be Git-tracked (or be
-struck through and absent, for an executed retirement), every row must have a
-detail section carrying an owner and a non-empty retirement condition, and every
-`path:line` citation must stay inside its file. The full English translation of
-the prose below is an alpha16 candidate; this summary plus the machine-checked
-table is the contract today.
-
-方向一栏回答"谁写、谁读"——P8 接缝（见
-[seams.md](./seams.md)）在跨界工件上有常驻守卫测试；本表
-回答的是另一个问题："这块代码为什么还活着、平台/工具链追上来时删什么"。
-两表互补，不重复登记守卫。
-
-盘点基线：alpha10（`ca4671c75`），2026-10-07，工作树干净。扫描范围：
-`packages/ tools/ www/ apps/ tests/` 全量源码，关键词 shim / polyfill /
-adapter / compat / fallback / 退役 / "Delete when" / deno；再对每处命中
-逐个读码定性。
+（本页只保留登记表与逐条详情；英文契约摘要、审计排除项、注销史与复审机制见
+[登记簿维护页](./shim-registry-maintenance.md)。）
 
 ## 汇总表
 
@@ -54,7 +30,7 @@ adapter / compat / fallback / 退役 / "Delete when" / deno；再对每处命中
 | 4 | dev/SSR 内联 sheet 适配器（#1553） | `packages/router/src/vite/internal/style-assets.ts` | 保留为平台边缘（dev 半边已移除；SSR 文本待 server-only CSS 资产发现） |
 | 5 | `ShimStyleSheet`（SSR 侧 CSSStyleSheet） | `packages/element/src/internal/core/style-sheet.ts` | 保留为平台边缘 |
 | 6 | SSR 全局垫片（CSSStyleSheet banner + customElements stub） | `packages/router/src/vite/internal/ssg/ssr-polyfills.ts` | 保留为平台边缘 |
-| 7 | 浏览器怪癖台账（#579/#604/#610） | `packages/router/src/vite/internal/ssg/morph-webkit-fix.ts`、`packages/router/src/vite/internal/ssg/form-enhance.ts` | 保留为平台边缘（各条目自带删除条件） |
+| 7 | 浏览器怪癖台账（#579/#604/#610） | `packages/router/src/vite/internal/ssg/morph-webkit-fix.ts`、`packages/router/src/vite/internal/ssg/form-enhance.ts` | 保留为平台边缘（各条目自带删除条件；#604 于 2026-12-01 复测仍未满足，见 §7） |
 | 8 | `@lit-labs/ssr` 全局 DOM shim | ~~`packages/router/src/lit-ssr.ts`~~ | **已删（ADR-0152 2026-11-08 零兼容退役）** |
 | 9 | Nitro mount 适配 | `packages/router/src/nitro-mount.ts` | 保留为平台边缘（P5 明示的部署边界） |
 | 10 | node:http `serveFetch` 适配 | `packages/router/src/internal/node-http.ts` | 保留为平台边缘 |
@@ -67,7 +43,7 @@ adapter / compat / fallback / 退役 / "Delete when" / deno；再对每处命中
 | 17 | 渲染器适配缝（native / lit；lit 分支已删） | ~~`packages/router/src/lit.ts`~~、~~`packages/router/src/lit-ssr.ts`~~（native 选择缝保留于 `packages/router/src/vite/internal/ssg/renderer-adapter.ts`） | **已删（ADR-0152 2026-11-08 零兼容退役；native 为唯一渲染器）** |
 | 18 | legacy 虚拟入口 id（`virtual:open-hono-entry`，ADR-0152） | `packages/router/src/vite/plugin-virtual-modules.ts` | 条件到即删（随下一次产物命名不兼容变更一起改名） |
 | 19 | ~~Part Program 执行器（旧执行后端）~~ **已删除（Alpha16，2026-11-25）** | ~~packages/element/src/internal/compiled/facade-host.ts~~（原执行器入口；`runtime/error-boundary.ts`、`stream-state.ts` 与 class lane 同一变更集删除） | **已删（Alpha16，2026-11-25，`8d5058891`）**（class lane 删除时执行器作为同一变更集移除。生成 lane 的 shell 通过 `generated-element/shell.ts` 自行 mount/claim，`leaf-runtime.ts` 是叶子端的闭合集合，从不导入这些端点——已实测 `element-runtime` chunk 不再包含执行器。孤儿模块 `stream-state.ts` / `runtime/error-boundary.ts` 由 `vp-pack` 的“has no packed .js”门禁抓出并一并删除，那正是该门禁存在的理由。） |
-| 20 | ~~Class authoring API（旧作者面）~~ | ~~packages/element/src/open-element-implementation.ts~~（`OpenElement` 基类；`open-element-configuration.ts`、`error-boundary.ts` 的类形状同属该面，随 class lane 删除；`base.ts` 当时保留为 entry 子路径，Alpha17 已随 `./base` 退役，见 ADR-0184）；router 侧判别/产物读取仍在树内、服务生成 lane 的编译页类：`packages/router/src/authoring.ts:456`（`isElementPageClass` 的 ES class 形状判别）、`packages/router/src/vite/internal/server-runtime/renderer-runtime.ts:146`（`resolveCompiledPageTag` 读编译产物 `__partProgram.tag`）、`packages/router/src/vite/internal/ssg/entry-descriptor.ts:467`（页面路由 `defaultTagName` 载体） | **已删（Alpha16，2026-11-25，`8d5058891`）**（ADR-0173 第四轮批准零兼容退役；class lane 随 Alpha16 删除，公开面只保留 Native Custom Element 边界，不留适配器。C-1/C-3 能力清单证据与 starter/文档迁移此前已落地。） |
+| 20 | ~~Class authoring API（旧作者面）~~ | ~~packages/element/src/open-element-implementation.ts~~（`OpenElement` 基类；`open-element-configuration.ts`、`error-boundary.ts` 的类形状同属该面，随 class lane 删除；`base.ts` 当时保留为 entry 子路径，Alpha17 已随 `./base` 退役，见 ADR-0184）；router 侧判别/产物读取仍在树内、服务生成 lane 的编译页类：`packages/router/src/authoring-page.ts:260`（`isElementPageClass` 的 ES class 形状判别）、`packages/router/src/vite/internal/server-runtime/renderer-runtime.ts:146`（`resolveCompiledPageTag` 读编译产物 `__partProgram.tag`）、`packages/router/src/vite/internal/ssg/entry-descriptor.ts:231`（页面路由 `defaultTagName` 载体） | **已删（Alpha16，2026-11-25，`8d5058891`）**（ADR-0173 第四轮批准零兼容退役；class lane 随 Alpha16 删除，公开面只保留 Native Custom Element 边界，不留适配器。C-1/C-3 能力清单证据与 starter/文档迁移此前已落地。） |
 | 21 | 生成宿主注册对（M11 垂直切片，ADR-0181） | `packages/router/src/vite/internal/server-runtime/security.ts`（`registerIsland`）+ `packages/protocol/src/registry-markers.ts`（`SSR_REGISTRY_GENERATED_HOSTS`） | 条件到即删（P1 在 tracked 依赖图工件上对全部适用应用判 MET 后随 M11-3 入口切换删除） |
 | 22 | 私有实例保留账本（ADR-0181） | `packages/element/src/internal/compiled/runtime/instance-ledger.ts`（编译器发射的模块经 `packages/element/src/internal/compiled/leaf-runtime.ts` re-export；`packages/element/src/internal/compiled/generated-element/shell.ts` 直接导入） | 条件到即删（Alpha17 预编译分发取代发射式保留计划、且无发射模块再 import 该账本） |
 | 23 | browser-entry-graph 观测工件与检查器（temporary-by-intent） | `packages/router/src/vite/internal/browser-entry-graph.ts`、`browser-entry-graph-artifact.ts`、`tools/repo/check-browser-entry-graph.ts` | 条件到即删（P1 判 MET 且该证据并入 release 门禁后移除一次性检查器；工件本身不进入发布面） |
@@ -75,29 +51,12 @@ adapter / compat / fallback / 退役 / "Delete when" / deno；再对每处命中
 | 26 | rolldown-vite `buildStart` 诊断面 workaround（#1616 报告先行契约） | `packages/router/src/vite/internal/build-diagnostics.ts`（"The interim contract, until the bundler is fixed"，条目引用 `:91`） | 条件到即删（rolldown-vite 修复对应缺陷后删除） |
 | 27 | #1558 前已发布产物的样式边兼容读 | ~~compiled-artifact-style-requests.ts~~ | **已删（Alpha17）** |
 | 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~packages/ui/src/register.ts~~ | **已删（Alpha16 线；该 shim 写的 breaking-alpha 条件已满足）** |
+| 29 | 客户端路由导航驱动回退（History API → Navigation API，A18-03 P1） | ~~`packages/router/src/navigation/pushstate-fallback.ts`~~（回退 driver；seam 现由 `packages/router/src/navigation/navigation-api.ts` 单一 driver 拥有） | **已删（A18-03 P1，2026-11-30，ADR-0188）** |
 
 没有"现在删"项：扫描发现的文本级残余（脚本头部陈旧的 `deno run` 用法
 散文）已在 alpha8/alpha10 清理；其余命中要么已含书面退役条件，要么是
 平台缺口本身。（2026-10-13 追加：第 12 项的退役条件随后到期并由 N-1 重塑
 执行——形状仿真已删，模块改为一等 spawn 助手，见条目详情；其余结论不变。）
-（2026-11-06 追加：第 3 项「CSS 双适配器」已注销——惰性的
-`nativeSheetAdapterModule` 生成器与 `NATIVE_CSS_MODULE_SCRIPTS` 判定常量一并
-删除，`style-assets.ts` 只发 fetch 一种形态；双适配器不复存在，因此不再是
-待退役垫片，整行与详情小节一并移除。ADR-0164 附录 B/C 保留为支持矩阵的
-历史证据。编号 3 留空不复用，避免历史引用错位。）
-（2026-11-08 追加：第 8 项「`@lit-labs/ssr` 全局 DOM shim」已注销——
-ADR-0152 当日 owner ruling 判定第一方 Lit renderer 零兼容退役，两个公共
-入口与可选 peer 依赖一并删除；该 shim 随入口消失，不再是待退役垫片。
-编号 8 保留在表中并标记「已删」，不复用。）
-（2026-11-08 追加：第 17 项「渲染器适配缝（native / lit）」的退役条件同日
-到期并执行——lit 侧入口 `lit.ts` / `lit-ssr.ts` 随第一方 Lit renderer 零兼容
-退役删除，生成入口、服务端运行时与客户端构建只保留 native 分叉；
-`renderer-adapter.ts` 收敛为 native 单模式，并对已退役的 `'lit'` 值显式抛出
-迁移错误（迁移信号，不是兼容窗口）。该行标记「已删」，编号 17 保留不复用；
-native 选择缝是主产物，不再作为垫片登记。）
-（2026-11-28 追加：第 19/20 项原记的 class lane 删除日期 2026-11-22 与提交
-不符——删除提交是 `8d5058891`（#1805），提交日期 2026-11-25；表格与详情小节
-的退役日期已按该提交更正，退役事实与条目内容不变。）
 
 ## 条目详情
 
@@ -180,13 +139,32 @@ native 选择缝是主产物，不再作为垫片登记。）
   模块头即"KNOWN-BROWSER-QUIRKS 反腐台账"）。
 - 方向：客户端运行时 → 浏览器引擎差异。
 - 退役条件（P5；各条目自带删除条件，条件到即删对应条目及其 workaround，无需另行
-  评审；2026-10 现状条件未到）：#579 DSD 只由 HTML parser 实例化，DOMParser
-  树保持惰性 `instantiateDsd()` 先于插入手动实例化 → "所有引擎对 DOMParser 树
-  实例化 DSD"即删；#604 WebKit 对 parser-inert 文档迁入 shadow root 的元素永久跳过
-  升级，`repairShadowUpgrades()` 重插补票 → "WebKit 在 adoption 时
-  升级此类元素"即删；#610 submit 事件并非每个引擎都 composed，文档级监听看不见 DSD 内
-  表单，`attachSubmit()` 逐 shadow root 挂接 → "submit 全引擎
+  评审；2026-10 现状条件未到，2026-12-01 #604 复测仍未满足）：#579 DSD 只由
+  HTML parser 实例化，DOMParser 树保持惰性 `instantiateDsd()` 先于插入手动实例化
+  → "所有引擎对 DOMParser 树实例化 DSD"即删；#604 WebKit 对 parser-inert 文档迁入
+  shadow root 的元素永久跳过升级，`repairShadowUpgrades()` 重插补票 → "WebKit 在
+  adoption 时升级此类元素"即删；#610 submit 事件并非每个引擎都 composed，文档级监听
+  看不见 DSD 内表单，`attachSubmit()` 逐 shadow root 挂接 → "submit 全引擎
   composed（或表单不再住 shadow root）"即删。
+- **#604 条件复测（2026-12-01，A18-03 pilot 2 复核；结论：未满足，保留 workaround）**：
+  独立复核（`.codex-alpha18/reports/r10-verify-webkit.md`，结论 FAIL）在合格的三引擎矩阵（Chromium / Firefox / WebKit；确切构建号见
+  [ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md)）上证明 WebKit 对三条真实产品 morph 路径仍需要补票——删除后嵌套自定义元素保持未升级：
+  ① hydrated-island 替换，incoming DSD 内含已定义嵌套元素（s5）；
+  ② morph 插入一个已定义的自定义元素宿主，其 DSD shadow 内容含已定义嵌套元素（s7）；
+  ③ 同一插入路径，嵌套定义随 island 模块加载才落地（island-loaded hook，s8）。
+  触发因子是 shadow root 的宿主为**未升级的自定义元素**：普通宿主会原生升级，
+  `customElements.upgrade()` 与重插宿主都修不好，只有重插嵌套元素（即本 workaround）
+  能修好；补票范围因而确在合格矩阵之内。所以"WebKit 在 adoption 时升级此类元素"这一
+  退役条件在合格矩阵上**未满足**。r6 审计的 probe4/probe5（元素被直接 adoption 进
+  **已存在的 live shadow root**）与新回归行的普通宿主 + late 定义形状都不在删除的补票
+  范围内，不能作为条件满足的证据（更正记录见
+  `.codex-alpha18/reports/r6-a18-03-lane-b-inventory.md` §0.2/§5）。
+  删除尝试分支 `alpha18/platform-webkit` @ `6526e23e5`（A18-03 pilot 2）**未合入**，
+  其"条件满足/已退役"表述不是主线记录，主线继续保留 workaround。
+  永久回归钉：`packages/router/__tests__/morph-webkit-upgrade-pin.browser.test.ts`
+  （chromium/firefox/webkit 26.4 三引擎上断言 upgraded/constructed/connected；把补票
+  打桩为 no-op 时 webkit 的 s5/s7/s8 三行转红、恢复后全绿，控制行保证断言非空转）。
+  复测日期：2026-12-01。
 - 处置：保留为平台边缘。台账纪律已内建：条件到即删对应条目及其
   workaround，无需另行评审。
 
@@ -292,9 +270,9 @@ native 选择缝是主产物，不再作为垫片登记。）
 ### 15. `@openelement/url-pattern-list` 维护 fork——保留为平台边缘（附评估结论）
 
 - 所有者：router 路由核（`route-table.ts:1-2` 独一消费点；独立仓库
-  `open-element/url-pattern-list` 维护 fork，npm 0.6.0，
-  `packages/router/package.json:40`；供给链已有 provenance 闸
-  `tests/fixtures/url-pattern-list-audit` + `minimumReleaseAge`）。
+  `open-element/url-pattern-list` 维护 fork，npm 0.6.4，
+  `packages/router/package.json`；供给链已有 provenance 闸
+  `tests/fixtures/url-pattern-list-audit`）。
 - 方向：URLPatternList（多模式优先级匹配数据结构）→ RouteTable 索引。
 - 评估结论（本任务对 issue #1559 候选 3 的回答）：**该包不是
   URLPattern 的 polyfill，Baseline 评估对它不构成退役条件。**
@@ -393,42 +371,6 @@ native 选择缝是主产物，不再作为垫片登记。）
   Native Custom Element 边界，不留适配器。
 - 处置：**已删**（Alpha16，2026-11-25）。
 
-## 审计中排除的非垫片（避免下次重查）
-
-- `jsx-runtime.ts` / `jsx-dev-runtime.ts`：标准 JSX runtime 入口点，
-  平台形状本身。
-- `createRuntimeAdapter` / `composeFetchMiddleware`（element
-  `build-utils`）：P3 宿主集成缝，消费点
-  `packages/router/src/vite/internal/server-runtime/app.ts:200`；是
-  设计的扩展点，不是兼容层。
-- `critical-assets.ts` / `minifyCriticalStyleBlocks`：文档头通道的
-  关键资源管线，与 #1543 的 JS 内嵌 CSS 无关。
-- `tools/lib/compatibility-date.ts`、`check-retired-api-refs.ts`、
-  `pack-surface.ts` 等：门禁工具，是退役的执行者而非待退役者。
-- `packages/element/__tests__/compiled-runtime/test-engine.ts`：
-  测试替身，不交付。
-- `packages/element/src/internal/core/html-escape.ts:256`、
-  `packages/element/src/internal/core/security.ts:15` 等处注释里的"retired"：已偿
-  债务的墓碑记录，指认的是删掉的东西。
-- `tests/fixtures/url-pattern-list-audit`：供给链证明 fixture（#15 的
-  守卫），非运行时代码。
-
-## 复审机制
-
-本登记簿由"平台追账评审"（[design-principles](./design-principles.md#platform-catch-up-review)；
-逐版本记录见 [此前发布周期的记录](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/release/platform-catch-up.md)）按 release 周期驱动：每周期逐行重估"条件到即删"的到期情况与
-"平台边缘"的追账进度，新 shim 入场时必须同时入表并写死条件。与
-[seams.md](./seams.md) 的分工：接缝表管"谁写谁读、守卫
-在哪"，本表管"为何存在、何时能删"；同一工件两边都该有一行，交叉引用
-即可，不重复维护事实。
-
-机器面：`tools/repo/check-shims.ts`（`@openelement/tools-repo#shims:check`）
-在 `gate:source` 里读本文件——汇总表每行的位置必须存在且被 Git 跟踪
-（已删行相反：划线且不存在）、每个编号必须有详情小节且带非空的所有者与
-退役条件、每条 `path:line` 引用必须落在文件行数内。评审结论改的是文字，
-机器守住的是"登记项不会没有主人、不会没有退役条件、不会指向不存在的
-路径"。
-
 ### 21. 生成宿主注册对（M11 垂直切片）——条件到即删
 
 - 所有者：router server-runtime 注册守卫（`installSsrRegistryGuard` 是唯一写者）。
@@ -515,3 +457,28 @@ native 选择缝是主产物，不再作为垫片登记。）
   （原"空注册表且幂等"行改写为"该面已退役而非仅空"，并仍断言每个元素由构建注册）。
 - **不是缺口**：六个 first-party 元素依旧各自导出并通过构建自行注册；删除的是一次
   空调用，不是任何元素。
+
+### 29. 客户端路由导航驱动回退（History API）——**已退役**（A18-03 P1，2026-11-30，ADR-0188）
+
+- 所有者（历史）：router 客户端导航驱动缝（`packages/router/src/navigation/adapter.ts`
+  的 driver 联合与 `typeof navigation !== 'undefined'` feature detect；回退实现
+  `pushstate-fallback.ts` 已随本项删除，seam 现由
+  `packages/router/src/navigation/navigation-api.ts` 的单一 Navigation-API driver 承担）。
+- 方向（历史）：无 Navigation API 的引擎上的地址栏传输——history pushState/
+  replaceState 加 popstate（history 模式）/hashchange（hash 模式）；有 API 时由
+  原生 driver 接管。
+- 退役条件：**已执行**——所限定引擎矩阵（Chromium / Firefox / WebKit；确切构建号
+  记录在 [ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md) 的合格矩阵里）
+  全部原生提供 Navigation API 且 `intercept`
+  可用（A18-03 lane A probe，`reports/r6-a18-03-lane-a-evidence/`），feature
+  detect 在该矩阵上恒选原生 driver，于是回退是矩阵上的死代码；owner 批准把
+  「engines with the Navigation API」定为浏览器下限（ADR-0188，与 ADR-0154
+  的 native-URLPattern-only 立场同一读法）。A18-03 P1 删除该文件、driver 联合/
+  feature detect 与 client-router 的 fallback-only 分支；hash 模式的运输随之
+  迁到 `navigation.navigate('#…')`，由新增三引擎浏览器行钉住（route commits、
+  非路由 fragment 原生滚动、无 router change/guard）。
+- 保留的契约：路由匹配、guard、导航状态机（latest-wins、browser-landing
+  dedup、guard-veto restore）与公开 `RouterMode` / `router-client` 导出不变；
+  无 payload 增量、无新增 runtime；下限语句记录在
+  [router-and-server-runtime.md](./router-and-server-runtime.md)。
+- 处置：**已删**（A18-03 P1；[ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md)）。

@@ -103,13 +103,11 @@ describe('coverage scanner on synthetic trees', () => {
 describe('live-tree drift guard', () => {
   /** Every application-shaped surface that must keep its standing task. */
   const EXPECTED_COVERED = [
-    'router-base-path',
     'router-native-framework',
     'router-nitro',
     'router-request-time',
     'router-static-only',
     'router-ui-dogfood',
-    'router-unocss-probe',
     'site-light-probe',
     'starter-smoke',
     'third-party-web-components',

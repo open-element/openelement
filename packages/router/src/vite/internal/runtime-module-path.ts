@@ -10,10 +10,14 @@
 
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { normalizeSeparators } from '@openelement/element/build-utils';
 
 /** Resolve a router runtime module path: TypeScript source, else staged .js. */
 export function runtimeModulePath(relativeSource: string): string {
   const sourcePath = fileURLToPath(new URL(relativeSource, import.meta.url));
-  if (existsSync(sourcePath)) return sourcePath;
-  return sourcePath.replace(/\.(?:[cm]?ts|tsx)$/, '.js');
+  // Bundler module ids are POSIX on every platform (Vite/Rollup convention);
+  // fileURLToPath answers native separators on win32, so a Windows build would
+  // hand the resolver an id that is not the id the parsed graph stores.
+  if (existsSync(sourcePath)) return normalizeSeparators(sourcePath);
+  return normalizeSeparators(sourcePath.replace(/\.(?:[cm]?ts|tsx)$/, '.js'));
 }

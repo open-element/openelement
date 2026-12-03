@@ -102,6 +102,22 @@ export interface GeneratedElementSite {
    * from the sidecar here — the host owns the site fact.
    */
   readonly root?: 'light' | 'shadow' | 'closed';
+  /**
+   * Declared stylesheets the host resolved for this module from EXTERNAL,
+   * package-declared facts (A18-04 I3; ADR-0186 D-5), as module-graph
+   * specifiers relative to THIS module (the host answers per module, so the
+   * specifier names the installed file).
+   *
+   * The compiler never infers these: a precompiled component package declares
+   * its sheets in `componentManifest` metadata the compiler cannot read, so the
+   * HOST owns the resolution and this is the one hand-off. They are consumed
+   * only for a CLIENT-ONLY SHADOW island: it has no server render and no DSD
+   * template, so the shipped style path is a real module-graph import + shell
+   * adoption into the shadow root. Every other island shape delivers package
+   * sheets through its existing carrier (document link / DSD marked link), so
+   * this fact is ignored when it could only duplicate a delivery.
+   */
+  readonly styles?: readonly string[];
 }
 
 /** Host hook for the site fact; returning null keeps the lane inert. */
@@ -311,6 +327,16 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
    */
   RECIPE_COMPONENT_UNSUPPORTED: 'OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED',
   /**
+   * A18-06 increment B: a cross-module recipe child may own per-projection
+   * reactive state (`signal`/`computed`) and setup snapshots (`local`), but the
+   * server renderer and the claim both evaluate the same initializer, so an
+   * initializer whose value the server cannot reproduce (a wall-clock or RNG
+   * read) would make the claimed state disagree with the rendered bytes. The
+   * lane refuses it at the child's authored export instead of shipping a child
+   * whose SSR value and claimed value are different values with no diagnostic.
+   */
+  RECIPE_COMPONENT_NONDETERMINISTIC: 'OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_NONDETERMINISTIC',
+  /**
    * ADR-0185 D-2: the named export the host admitted is not a function component
    * of the module (an `export function` whose body returns JSX), so no frozen
    * entry can name it.
@@ -358,11 +384,32 @@ export interface GeneratedComponentModuleFact {
   /** Named function-component exports admitted by the recipe lane. */
   readonly components: readonly string[];
   /**
+   * ADR-0186 D-3: the DECLARED entry export name for each admitted component
+   * (authored export name → the frozen entry the module actually exports),
+   * when the host read it from a package's `componentManifest`. A
+   * precompiled package declares its own entry names, so the consumer must
+   * import the declared one and must never re-derive it from a naming
+   * convention; the map is therefore authoritative for every key it carries.
+   * Omitted for the in-build recipe lane, whose host is the compiler's own
+   * emitter — there the convention derivation ({@link recipeEntryName}) IS
+   * the declared name, so answering without the map keeps every existing
+   * host's bytes identical.
+   */
+  readonly entries?: Readonly<Record<string, string>>;
+  /**
    * True when the host ALSO admitted this module as a generated element island.
    * Composition roles are exclusive (ADR-0185 D-2): the island module exports a
    * CE class/default export, not recipe entries, so the lane refuses the pair.
    */
   readonly island?: boolean;
+  /**
+   * The admitted exports that project `props.children`. The children channel is
+   * a caller-owned mount recipe (A18-06): a reference that passes no JSX
+   * children to such a child has no recipe to insert, which the parent can only
+   * refuse at the authored tag if the host states the fact. Omitted means "no
+   * admitted export projects children" (every pre-children host answer).
+   */
+  readonly children?: readonly string[];
 }
 
 /** Host hook resolving a component specifier; null/undefined keeps it refused. */
@@ -404,6 +451,14 @@ export interface GeneratedRecipeCycleFact {
  */
 export interface GeneratedRecipeModuleAdmission {
   readonly components?: readonly string[] | null;
+  /**
+   * The admitted exports that project `props.children` (A18-06). The host
+   * derives this from the same compiler analysis it uses to admit the module
+   * (`analyzeGeneratedComponentModule`), and re-answers it through
+   * {@link GeneratedComponentModuleFact.children} so a parent can fail closed on
+   * a children-projecting child that the reference passes no children.
+   */
+  readonly children?: readonly string[] | null;
   /**
    * The descriptor root kinds of the roots whose import closure reaches this
    * module. The plugin registers the module's class tokens once per kind (D-5);

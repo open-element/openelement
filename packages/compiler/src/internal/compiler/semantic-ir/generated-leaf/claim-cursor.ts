@@ -1,0 +1,236 @@
+/**
+ * Claim-phase cursor and activation primitives.
+ *
+ * Split from `claim-emission.ts` (Alpha18 L1) so the claim walk, the per-node
+ * write families and this machinery each stay under the file-size ceiling. This
+ * module owns the shared `{node}` cursor contract, the module-level activation
+ * queue (M08-2 B2) and its owner/nested discipline, the compare-write slot
+ * scheduler, and the mismatch helper every claim family reports through. The
+ * namespace/directory assertions are a node-write primitive
+ * (`claim-node-write.ts`).
+ *
+ * `CLAIM_ACTIVATION` is defined here and re-exported from `claim-emission.ts`,
+ * so that module's served surface keeps its import path.
+ */
+
+import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { type FunctionExpressionRef } from '../../semantic-core/function-frontend.ts';
+import {
+  INTERNAL_PREFIX,
+  type EmitState,
+  nextName,
+  push,
+  type SpanLike,
+  originArgs,
+  type Dependency,
+  recordFor,
+  declareReads,
+  dependencyNames,
+  emitDependencySubscriptions,
+} from './emission.ts';
+import { type InputValueClaim } from './claim-attribute-write.ts';
+
+/**
+ * Module-level activation queue for the shared-cursor claim path (M08-2 B2).
+ * The cursor owner initializes it, nested component/recipe claims append to it,
+ * and the owner captures it in `try`, clears it in `finally`, then drains the
+ * captured local after the whole enclosing structure validated. A verify throw
+ * therefore leaves no module-level queue behind.
+ */
+export const CLAIM_ACTIVATION = `${INTERNAL_PREFIX}claimPhase2`;
+
+/**
+ * The emitted mismatch expression. The message prefix, the code and the error
+ * options live in the runtime (`claim-invariants.ts`); the compiler names the
+ * helper and passes the detail, so no contract string is restated here. The
+ * optional authored `anchor` only makes the runtime append its additive
+ * ` (authored file:line:column)` suffix.
+ */
+export function claimError(state: EmitState, detail: string, anchor?: SpanLike): string {
+  return `${state.helpers.use('leafClaimMismatch')}(${JSON.stringify(detail)}${originArgs(anchor)})`;
+}
+
+/** Same, for a generated detail expression (the strict list seed mismatch). */
+export function claimErrorFrom(state: EmitState, detailExpr: string, anchor?: SpanLike): string {
+  return `${state.helpers.use('leafClaimMismatch')}(${detailExpr}${originArgs(anchor)})`;
+}
+
+/** Emit a conditional leaf-claim mismatch. */
+export function emitClaimMismatch(
+  state: EmitState,
+  condition: string,
+  detail: string,
+  anchor?: SpanLike,
+): void {
+  push(state, `if (${condition}) throw ${claimError(state, detail, anchor)};`);
+}
+
+export function emitClaimTake(
+  state: EmitState,
+  cursor: string,
+  name: string,
+  where: string,
+  anchor?: SpanLike,
+): void {
+  push(state, `const ${name} = ${cursor}.node;`);
+  emitClaimMismatch(state, `${name} == null`, `missing node at ${where}`, anchor);
+  push(state, `${cursor}.node = ${name}.nextSibling;`);
+}
+
+export function emitClaimCursorEnd(
+  state: EmitState,
+  cursor: string,
+  where: string,
+  anchor?: SpanLike,
+): void {
+  emitClaimMismatch(state, `${cursor}.node !== null`, `extra node at ${where}`, anchor);
+}
+
+interface PreparedSlot {
+  readonly record: LoweredExpressionRecord;
+  readonly dependencies: readonly Dependency[];
+}
+
+export function prepareClaimSlot(
+  state: EmitState,
+  expression: FunctionExpressionRef,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+): PreparedSlot | null {
+  const record = recordFor(state, expression, records);
+  if (record === null || !declareReads(state, record)) return null;
+  const dependencies = dependencyNames(state, record);
+  if (dependencies === null) return null;
+  return { record, dependencies };
+}
+
+/**
+ * M08-2 B2: emit pending phase-2 steps at their current lexical position.
+ *
+ * The shared-cursor path wraps each emission in a closure pushed onto the
+ * module-level activation queue, so block-scoped node bindings stay visible
+ * while no subscription/write runs before the cursor owner has validated the
+ * whole enclosing structure. That owner captures the queue in `try`, clears the
+ * module global in `finally`, and drains the captured local afterwards. The
+ * non-shared path keeps inline emission: its root structure check already runs
+ * first (and its bindings are function scoped, so deferring would add no
+ * safety).
+ */
+export function emitPhase2Steps(state: EmitState, steps: readonly (() => void)[]): void {
+  if (steps.length === 0) return;
+  const activation = state.claimActivationVar;
+  if (activation === null) {
+    for (const step of steps) step();
+    return;
+  }
+  for (const step of steps) {
+    push(state, `${activation}.push(() => {`);
+    state.indent += 1;
+    step();
+    state.indent -= 1;
+    push(state, '});');
+  }
+}
+
+/**
+ * Emit the shared-cursor owner check plus queue initialization. A nested claim
+ * finds the module cursor non-null, appends to the owner's queue and never
+ * initializes, captures, clears or drains it. The returned local is the
+ * owner-only handoff slot: the success-path capture lands here and the
+ * `finally` clears the module global on both exits.
+ */
+export function emitClaimQueueInit(state: EmitState, parentExpr: string): string {
+  const stepsVar = nextName(state, 'phase2Steps');
+  push(state, `let ${stepsVar} = null;`);
+  push(state, `const ${INTERNAL_PREFIX}cursorOwned = ${INTERNAL_PREFIX}claimCursor === null;`);
+  push(
+    state,
+    `if (${INTERNAL_PREFIX}cursorOwned) { ${INTERNAL_PREFIX}claimCursor = { node: ${parentExpr}.firstChild }; ${CLAIM_ACTIVATION} = []; }`,
+  );
+  return stepsVar;
+}
+
+/**
+ * Success-only handoff. Emitted after the final structure check and every
+ * owner-level phase-2 push, immediately before the `finally`: a verify throw
+ * therefore never reaches it, while a successful owner detaches the queue from
+ * the module global before the first step runs.
+ */
+export function emitClaimActivationCapture(state: EmitState, stepsVar: string): void {
+  if (state.claimActivationVar !== CLAIM_ACTIVATION) return;
+  push(state, `if (${INTERNAL_PREFIX}cursorOwned) ${stepsVar} = ${CLAIM_ACTIVATION};`);
+}
+
+/**
+ * Owner-only release. Runs on success and on every pre-drain throw: cursor and
+ * module queue both become null. A nested claim (`cursorOwned` false) is a
+ * no-op, so it never detaches the enclosing owner's queue.
+ */
+export function emitClaimOwnerFinally(state: EmitState, restore?: string): void {
+  push(
+    state,
+    `} finally { if (${INTERNAL_PREFIX}cursorOwned) { ${INTERNAL_PREFIX}claimCursor = null; ${CLAIM_ACTIVATION} = null; }${restore === undefined ? '' : ` ${restore}`} }`,
+  );
+}
+
+/**
+ * Drain the queue the owner captured in its `try`. Owner-only and success-only
+ * by construction: the local array is already detached from the module global,
+ * so an activation reentry started by a step owns a different queue and cannot
+ * overwrite or extend this drain.
+ */
+export function emitClaimActivationDrain(state: EmitState, stepsVar: string): void {
+  if (state.claimActivationVar !== CLAIM_ACTIVATION) return;
+  const stepVar = nextName(state, 'phase2Step');
+  push(state, `if (${INTERNAL_PREFIX}cursorOwned) {`);
+  state.indent += 1;
+  push(state, `for (const ${stepVar} of ${stepsVar}) ${stepVar}();`);
+  state.indent -= 1;
+  push(state, '}');
+}
+
+/**
+ * Emit the initial write plus its refresh subscription. A zero-dependency slot
+ * writes once and registers nothing. The write callback is the claim-period
+ * helper: an equal value skips the DOM API, and a dependency still subscribes.
+ */
+export function emitClaimSlot(
+  state: EmitState,
+  dependencies: readonly Dependency[],
+  anchor: SpanLike,
+  write: (inputValueClaim?: InputValueClaim) => void,
+  adoptsInputValue = false,
+): void {
+  const entry = state.claimEntry;
+  // Outside a list-entry claim a zero-dependency slot is one write. Inside one
+  // the slot must stay re-runnable: a keyed reuse rebinds the mapper parameter
+  // and `update(next)` forces the same named refresh (the M06b2c rule).
+  if (dependencies.length === 0 && entry === null && !adoptsInputValue) {
+    write();
+    return;
+  }
+  const refresh = nextName(state, 'refresh');
+  const inputValueClaim = adoptsInputValue
+    ? { first: nextName(state, 'firstValueWrite'), previous: nextName(state, 'previousValue') }
+    : undefined;
+  if (inputValueClaim !== undefined) {
+    push(state, `let ${inputValueClaim.first} = true;`, anchor);
+    push(state, `let ${inputValueClaim.previous};`, anchor);
+  }
+  push(state, `function ${refresh}() {`, anchor);
+  state.indent += 1;
+  write(inputValueClaim);
+  state.indent -= 1;
+  push(state, `}`);
+  if (entry !== null) {
+    entry.refreshes.push(refresh);
+    entry.activate.push(() => {
+      push(state, `${refresh}();`);
+      if (dependencies.length > 0) {
+        emitDependencySubscriptions(state, dependencies, refresh, anchor);
+      }
+    });
+    return;
+  }
+  push(state, `${refresh}();`);
+  emitDependencySubscriptions(state, dependencies, refresh, anchor);
+}

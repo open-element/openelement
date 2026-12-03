@@ -105,3 +105,9 @@ and modules reject the legacy `jsr:`, `@jsr/`, `@std/`, and `npm:@jsr/`
 spellings instead of filtering them, and the dependency-age gate does not query
 `npm.jsr.io`. This restates the decision's existing scope; it is not a new
 policy.
+
+## Amendment (2026-12-02, dependency release timing)
+
+The repository retired the lockfile publish-date check and set
+`minimumReleaseAge: 0` in `pnpm-workspace.yaml` so the workspace can install
+packages as soon as the registry publishes them.

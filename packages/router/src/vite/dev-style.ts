@@ -201,6 +201,10 @@ export function devStylePlugin(state: OpenPluginState, session: DevStyleSession)
     enforce: 'pre',
 
     configResolved(config) {
+      peer = undefined;
+      entryOptions = undefined;
+      generated = undefined;
+      session.reset();
       // The entry's identity is known now; whether the pipeline EXISTS is
       // decided in `configureServer` below, where a declared package
       // requirement is visible — the manifest scan runs in
@@ -278,6 +282,34 @@ export function devStylePlugin(state: OpenPluginState, session: DevStyleSession)
             `${tailwindEntryUrl(base)} and linked in the document head`,
         );
         await callPeerHook(plugins, 'configureServer', this, [server]);
+
+        // Start compiling after the HTML is sent, while the browser discovers
+        // the link. Vite's CSS middleware strips the base and adds ?direct for
+        // a stylesheet request, so the browser joins the same pending transform.
+        const client = server.environments.client;
+        if (server.config.server.preTransformRequests && client.config.dev.preTransformRequests) {
+          const directUrl = `${tailwindEntryUrl('/')}?direct`;
+          server.middlewares.use((request, response, next) => {
+            if (
+              request.method === 'GET' &&
+              request.headers['sec-fetch-dest'] === 'document' &&
+              request.headers.accept?.includes('text/html')
+            ) {
+              response.once('finish', () => {
+                const contentType = response.getHeader('content-type');
+                if (
+                  response.statusCode >= 200 &&
+                  response.statusCode < 300 &&
+                  typeof contentType === 'string' &&
+                  /^text\/html(?:\s*;|$)/i.test(contentType)
+                ) {
+                  void client.warmupRequest(directUrl);
+                }
+              });
+            }
+            next();
+          });
+        }
         return;
       }
 

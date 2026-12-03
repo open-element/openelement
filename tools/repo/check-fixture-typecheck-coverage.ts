@@ -53,7 +53,7 @@ export const COVERAGE_WAIVERS: Record<string, { directory: string; reason: strin
       'the app/ tree hosts the CDN-served third-party corpus (lit, shoelace, ' +
       'material web, fast-element, ionic) through import maps; the dependency ' +
       'universe is intentionally undeclared, so only the node drivers ' +
-      '(qualify.ts, snapshot-prototype.ts) typecheck',
+      '(qualify.ts) typecheck',
   },
   'web-component-interop': {
     directory: 'app',
@@ -65,23 +65,15 @@ export const COVERAGE_WAIVERS: Record<string, { directory: string; reason: strin
   'abi-package': {
     directory: 'app',
     reason:
-      'the app/ source is a consumer harness materialized into a temporary ' +
-      'directory by run-consumer.ts, where the packaged component tarballs are ' +
-      'installed; a standing typecheck task cannot resolve those installed ' +
-      'packages, and the harness typechecks the materialized app itself',
+      'the stock consumer app/ and the independent harness sources ' +
+      '(harness/app) are materialized into temporary directories by ' +
+      'run-stock-consumer.ts / run-consumer.ts, where the packaged component ' +
+      'tarballs are installed; a standing typecheck task cannot resolve those ' +
+      'installed packages, and both harnesses typecheck their materialized app ' +
+      'themselves (run-consumer.ts the harness app, run-stock-consumer.ts the ' +
+      'stock app against the INSTALLED package declarations — A18-04 I4)',
   },
 };
-
-export interface FixtureCoverage {
-  /** Fixture (package) directory name relative to the application root. */
-  name: string;
-  /** True when the directory holds application-shaped sources. */
-  applicationShaped: boolean;
-  /** package.json declares scripts.typecheck. */
-  hasTypecheckScript: boolean;
-  /** A tsconfig.json exists in the package root. */
-  hasTsconfig: boolean;
-}
 
 export interface CoverageReport {
   covered: string[];

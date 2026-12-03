@@ -3,7 +3,7 @@
 > Status: **verified by the `tests/fixtures/router-request-time#e2e:browsers` gate in
 > the CI release gate (three engines)** — both shapes are exercised end-to-end by
 > the request-time fixture
-> (`fixtures/router-request-time/`: `/register` with
+> (`tests/fixtures/router-request-time/`: `/register` with
 > zod, `/subscribe` with valibot, 422/303 asserted in three engines).
 
 The framework is deliberately validation-agnostic: an action receives the

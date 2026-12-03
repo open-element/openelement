@@ -190,7 +190,7 @@ describe('the parent island imports ONE static entry and calls the same phases',
     );
     expect(parent).toMatch(/const __oe_childProps\d+ = \{\n {4}label: "hello",\n {2}\};/);
     expect(parent).toMatch(
-      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[\] \};/,
+      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[\], propDepsFor: __oe_host\.propDepsFor\?\.child\(\[\]\) \};/,
     );
     expect(parent).toMatch(/const __oe_childScope\d+ = __oe_scope\.child\(\);/);
     expect(parent).toMatch(
@@ -244,7 +244,7 @@ export default function Root() {
     // The child host record names the parent signal so the child refreshes
     // through `host.propDeps`; nothing is cached at the call site.
     expect(code).toMatch(
-      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[count\] \};/,
+      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[count\], propDepsFor: __oe_host\.propDepsFor\?\.child\(\[\["label", \[count\], \[\]\]\]\) \};/,
     );
     expect(code).toMatch(/const count = __oe_requireBinding\("count"\);/);
   });
@@ -252,7 +252,7 @@ export default function Root() {
   test('the child mounts one subscription over the parent dependency list', () => {
     const recipe = compileChild();
     expect(recipe.code).toMatch(
-      /for \(const __oe_propDep of __oe_host\.propDeps\) bindSignalWrites\(__oe_scope, __oe_propDep, "props", __oe_refresh\d+\);/,
+      /__oe_bindPropWrites\(__oe_host, __oe_scope, \["label"\], __oe_refresh\d+\);/,
     );
     // The child text write reads the props getter afresh on every refresh.
     expect(recipe.code).toMatch(/displayValue\(\(props \. label\)\)/);
@@ -478,18 +478,15 @@ export default function Root() {
     );
   });
 
-  test('JSX children on a cross-module reference are refused', () => {
-    expect(() =>
-      compileParent('<div class="root"><Child label="x">body</Child></div>', {
-        resolver: (specifier) => childResolver(specifier),
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        diagnostics: expect.arrayContaining([
-          expect.objectContaining({ code: 'OEIR_LEAF_UNSUPPORTED_CHILDREN' }),
-        ]),
-      }),
-    );
+  test('JSX children on a cross-module reference lower the caller-owned recipe', () => {
+    // A18-06 / #1818: the caller-owned children recipe crosses the emitted
+    // import in the same `props.children` slot the module-local path uses, so
+    // the reference is admitted (the child's entry shape is unchanged).
+    const code = compileParent('<div class="root"><Child label="x">body</Child></div>', {
+      resolver: (specifier) => childResolver(specifier),
+    });
+    expect(code).toMatch(/const __oe_childProps\d+ = \{\s*children: __oe_recipe\d+,/);
+    expect(code).not.toContain('OEIR_LEAF_UNSUPPORTED_CHILDREN');
   });
 
   test('a child outside the static leaf grammar is refused at its export', () => {
@@ -504,7 +501,7 @@ export default function Root() {
       },
       {
         source: `function Inner(props) {\n  return <i>{props.label}</i>;\n}\nexport function Child(props) {\n  return <p class="child"><Inner label={props.label} /></p>;\n}\n`,
-        reason: /composes further child nodes/,
+        reason: /composes a component declared in the same module/,
       },
       {
         source: `export function Child(props) {\n  return <p class="child" onClick={() => props.onClick()}>{props.label}</p>;\n}\n`,

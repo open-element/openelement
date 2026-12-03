@@ -1,9 +1,11 @@
 # Using Third-Party Web Components
 
-The Universal WC qualification gate validates direct consumption of mature Web
-Components libraries inside OpenElement apps. The pinned evidence targets are
-Lit, Shoelace, Material Web, FAST Element 3.0.2, Ionic 8.8.18 as real
-Stencil-compiled output, and a bare native custom element.
+The release gate's `third-party` phase validates direct consumption of mature
+Web Components libraries inside OpenElement apps through the
+`@openelement/fixture-third-party-web-components` fixture (typecheck + smoke).
+The pinned evidence targets are Lit, Shoelace, Material Web, FAST Element
+3.0.2, Ionic 8.8.18 as real Stencil-compiled output, and a bare native custom
+element.
 
 ## Recommended Pattern
 
@@ -192,7 +194,7 @@ Run the fixture with:
 pnpm --dir tests/fixtures/third-party-web-components run smoke
 ```
 
-The fixture source lives under `fixtures/third-party-web-components/` and is copied
+The fixture source lives under `tests/fixtures/third-party-web-components/` and is copied
 into a fresh generated OpenElement app during the smoke run.
 The same run prints the deterministic capability matrix to standard output so
 CI can retain it as ordinary job output without committing generated evidence.

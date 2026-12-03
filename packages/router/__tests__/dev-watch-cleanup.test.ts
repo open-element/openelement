@@ -127,6 +127,77 @@ async function configuredPlugin(dir: string, normal: boolean) {
   return { core, routesDir, ...handle };
 }
 
+test('dev startup scans walk the optimized dependency’s client source from a custom Vite cache', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'oe-watch-optimize-'));
+  const routesDir = join(dir, 'routes');
+  const routeFile = join(routesDir, 'index.tsx');
+  const browserEntry = join(dir, 'browser.js');
+  const missing = join(dir, 'missing.js');
+  const optimized = join(dir, 'custom-vite-cache/deps/conditional.js');
+  const externalFile = join(dir, 'custom-vite-cache/deps/external.js');
+  const core = (
+    createOpenPlugin({
+      routesDir,
+      layout: false,
+    }) as Hooked[]
+  ).find((plugin) => (plugin as { name?: string }).name === 'open:core')!;
+  const fake = createFakeServer(dir, new FakeWatcher(), [], [], false);
+  const resolveId = vi.fn((specifier: string) => {
+    if (specifier === 'conditional') return Promise.resolve({ id: `${optimized}?v=hash` });
+    if (specifier === 'virtual:probe') return Promise.resolve({ id: '\0virtual:probe' });
+    if (specifier === 'external') {
+      return Promise.resolve({ id: externalFile, external: 'absolute' as const });
+    }
+    if (specifier === './missing.js') return Promise.resolve({ id: missing });
+    return Promise.resolve(null);
+  });
+  const ssrResolveId = vi.fn(() => Promise.resolve({ id: join(dir, 'node.js') }));
+  const isOptimizedDepFile = vi.fn((id: string) => id.startsWith(optimized) || id === externalFile);
+  const server = Object.assign(fake.server as object, {
+    pluginContainer: { resolveId },
+    environments: {
+      client: {
+        depsOptimizer: {
+          isOptimizedDepFile,
+          metadata: { depInfoList: [{ file: optimized, src: browserEntry }] },
+        },
+        pluginContainer: { resolveId },
+      },
+      ssr: { pluginContainer: { resolveId: ssrResolveId } },
+    },
+  });
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    await mkdir(routesDir);
+    await writeFile(
+      routeFile,
+      `${INDEX_ROUTE}\nimport 'conditional';\nimport 'virtual:probe';\nimport 'external';\n`,
+    );
+    await writeFile(browserEntry, "import './missing.js';\n");
+    await core.configureServer!(server);
+    expect(resolveId).toHaveBeenCalledWith('./missing.js', browserEntry);
+
+    resolveId.mockClear();
+    await core.buildStart!();
+
+    expect(resolveId).toHaveBeenCalledWith('./missing.js', browserEntry);
+    expect(resolveId).toHaveBeenCalledWith('external', routeFile);
+    expect(isOptimizedDepFile).not.toHaveBeenCalledWith(externalFile);
+    expect(ssrResolveId).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(`[OE_MODULE_WALK_SOURCE_UNREADABLE] ${missing}`),
+    );
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining(optimized));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining(externalFile));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('virtual:probe'));
+  } finally {
+    warn.mockRestore();
+    fake.watcher.closed = true;
+    core.closeBundle!();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('normal and middleware server shapes share the closeBundle cleanup, idempotently', async () => {
   for (const normal of [true, false]) {
     const dir = await mkdtemp(join(tmpdir(), 'oe-watch-cleanup-'));

@@ -7,11 +7,10 @@
  * valid URL paths: Vite cannot resolve a bare `C:/...` import, and the island
  * specifier validator rejects drive-letter paths as URL schemes (#460).
  *
- * POSIX absolute paths are returned unchanged (existing behavior). Windows
- * drive-letter paths are normalized to forward slashes and rewritten to the
- * specifier forms Vite actually resolves: root-relative (`/app/islands/x.tsx`)
- * when the file lives under the Vite root, otherwise the `/@fs/` absolute
- * convention (`/@fs/C:/elsewhere/x.tsx`).
+ * A file under the Vite root uses a root-relative specifier on every platform.
+ * This keeps the installation directory, which may contain spaces, out of the
+ * validated import. Outside the root, POSIX paths keep their absolute spelling
+ * and Windows drive paths use Vite's `/@fs/` convention.
  */
 
 import { normalizeSeparators } from '@openelement/element/build-utils';
@@ -26,11 +25,9 @@ const WINDOWS_DRIVE_PATH_RE = /^[A-Za-z]:\//;
  */
 export function fsPathToModuleSpecifier(absolutePath: string, root: string): string {
   const path = normalizeSeparators(absolutePath);
-  if (!WINDOWS_DRIVE_PATH_RE.test(path)) return path;
-
   const normalizedRoot = normalizeSeparators(root).replace(/\/+$/, '');
   if (path.startsWith(`${normalizedRoot}/`)) {
     return path.slice(normalizedRoot.length);
   }
-  return `/@fs/${path}`;
+  return WINDOWS_DRIVE_PATH_RE.test(path) ? `/@fs/${path}` : path;
 }

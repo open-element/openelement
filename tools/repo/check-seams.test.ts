@@ -40,15 +40,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import {
-  checkSeams,
-  checkSeamsMarkdown,
-  formatSeamsSummary,
-  readBaseOwnerState,
-  splitTableCells,
-  type SeamCheckOptions,
-  type SeamViolation,
-} from './check-seams.ts';
+import { checkSeams, formatSeamsSummary, readBaseOwnerState } from './check-seams.ts';
+import { splitTableCells, type SeamViolation } from './check-seams-evidence.ts';
+import { checkSeamsMarkdown, type SeamCheckOptions } from './check-seams-rows.ts';
 import { spawnCommandSync } from './node-command.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -432,7 +426,7 @@ test('a repo guard script (check-*.ts) is accepted as a guard artifact', () => {
 test('a fixture-relative guard token resolves against the fixture directory named earlier', () => {
   const report = checkSeamsMarkdown(
     registry([
-      `| Sample | owner | writer → reader | \`artifact\` | ${VACCINE} \`tests/fixtures/router-unocss-probe\`; \`e2e/probe.spec.ts\` |`,
+      `| Sample | owner | writer → reader | \`artifact\` | ${VACCINE} \`tests/fixtures/router-static-only\`; \`e2e/base-path.spec.ts\` |`,
     ]),
     repoRoot,
   );

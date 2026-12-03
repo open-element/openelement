@@ -12,20 +12,24 @@ packages:
   # Own npm ci + audit-signature universe with its own package-lock; never a
   # workspace member (url-pattern-list:provenance installs it standalone).
   - '!tests/fixtures/url-pattern-list-audit'
-  # Harness-only fixture tree (build-fixture.ts + run-consumer.ts + app source)
-  # that stages a component package and a consumer app into temporary
-  # directories; it is never installed as a workspace member, so the
-  # tests/fixtures/* glob must skip it (its standing task is `typecheck`, which
-  # the fixture-typecheck inventory reads from its own manifest).
+  # Harness-only fixture tree that stages a component package and consumers into
+  # temporary directories: `app/` is the STOCK consumer story, `harness/` holds
+  # the independent harness's workload and its host-contract simulator
+  # (build-fixture.ts + run-*.ts remain the drivers). It is never installed as a
+  # workspace member, so the tests/fixtures/* glob must skip it (its standing
+  # task is `typecheck`, which the fixture-typecheck inventory reads from its
+  # own manifest).
   - '!tests/fixtures/abi-package'
+  # A18-05 exact-version ABI matrix: harness-only tree that materializes pinned
+  # artifacts into a git-ignored cache and installs them into temporary apps
+  # outside the repository; nothing links it, so it is not a workspace member.
+  - '!tests/fixtures/abi-matrix'
   # Shared script library consumed by path from tools/repo+tools/release; no
   # manifest of its own (it was never a Deno workspace member either).
   - '!tools/lib'
 
-# Supply-chain guard carried over from the former Deno
-# `minimumDependencyAge: "P3D"`: registry entries must have existed for at
-# least 3 days (4320 minutes) before they are eligible for resolution.
-minimumReleaseAge: 4320
+# pnpm 12 enables an install cooldown unless the workspace opts out.
+minimumReleaseAge: 0
 
 # Postinstall allowlist (pnpm blocks build scripts by default). pagefind
 # downloads the search binary.
