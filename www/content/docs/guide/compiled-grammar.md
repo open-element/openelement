@@ -20,13 +20,13 @@ The static composition examples below describe the local Alpha19 candidate; publ
 | Only primitives take the attribute channel | `string`, `number` and `boolean` rows | an array, object or `trustedHtml` row without `attribute: false` (`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`) |
 | Module scope is imports, the sidecar and the component | imports, `export const openElement`, the default export | a module-local `const` or `function` the component body reads (`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`) |
 | Setup and guards | setup resources, ordinary locals and conditional early returns | unsupported side effects or resource declarations after a guard (`OEC9041`) |
-| The body returns one JSX element | exactly one returned JSX element | a string or other non-JSX return (`OEC9040`) |
+| The body has a structural root | JSX roots and admitted guard returns, including text on a branch | a text-only root with no JSX structure (`OEC9040`) |
 | JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module, and a statically bound default or named function-component import, including aliases and barrel re-exports, from an admitted recipe module (ADR-0185) | a dynamic or unresolved component value, an uncompiled module, or an export the child module did not admit (`OEIR_LEAF_UNKNOWN_COMPONENT`, `OEIR_GENERATED_ELEMENT_COMPONENT_*`) |
 | Attributes are JSX expressions | literal values, dynamic `attribute` / `boolean` / `property` / `class` / `event` / `ref` channels, and spreads whose key set is statically determinable (the typed props record or a setup object literal) | an intrinsic-element spread with an unprovable key set (`OEC9042`); a dynamic `style` channel, or a literal class next to a dynamic class (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`, `OEC9042`) |
-| Branches are JSX or null | `{cond ? <b/> : <i/>}` and `{cond ? <b/> : null}` | a text branch, a nested ternary (`OEC9042`) |
+| Branches include JSX, text or null | supported conditional JSX and text branches | unsupported dynamic shapes receive a source-located diagnostic |
 | `innerHTML` is out of this lane | nothing — see below | any `innerHTML` sink (`OEC9044`) |
 | Lifecycle is intrinsic calls in root setup | `onConnect`, `onDispose`, `onPropertyChange`, `onError` in the root body | a hook no retained body owns (`OEIR_LEAF_INVALID_ARTIFACT`) |
-| A page is a server function | the route module's own exported component wrapped by `definePage` | a local `const` before the return, an event handler, an imported component as JSX (`OEC9031`, `OEC9032`) |
+| A page is a server function | a route component wrapped by `definePage`, with local values, guards and statically admitted imported children | event handlers or unsupported dynamic component values (`OEC9031`, `OEC9032`) |
 
 ## One component per module
 
@@ -234,7 +234,7 @@ export default function CustomerList(props: { denied: boolean; empty: boolean; l
 
 Each `if (<condition>) return <JSX/>;` is a guard: the condition is evaluated in authored order, the first true one renders its branch, and the final `return` is the fall-through branch. An `else if` / `else return <JSX/>` chain is admitted too, and the chain may be total (no final `return`) when every path returns; a one-return block (`if (x) { return <jsx/>; }`) is the same shape with braces. Guards are lowered to the same conditional block an inline `{cond ? <A/> : <B/>}` already produces, so SSR renders the authored branch, the claim adopts it in place, and a later condition change replaces the branch and releases the previous branch's DOM and subscriptions.
 
-The boundaries: a derived local stays a SNAPSHOT (a `const` read of props is evaluated once per setup, not re-run on update — use `computed` for a reactive derivation); ordinary local declarations after a guard run only on its continuation; resource declarations after a guard and standalone side effects are refused; a guard branch must be exactly one `return <JSX/>`; and a `return` after a total chain is refused as unreachable. A nested `function` declaration is outside the admitted statement grammar, and a component-guard `if` cannot appear inside JSX (only expressions can).
+The boundaries: a derived local stays a SNAPSHOT (a `const` read of props is evaluated once per setup, not re-run on update — use `computed` for a reactive derivation); ordinary local declarations after a guard run only on its continuation; resource declarations after a guard and standalone side effects are refused; guard returns may also produce supported text expressions; and a `return` after a total chain is refused as unreachable. A nested `function` declaration is outside the admitted statement grammar, and a component-guard `if` cannot appear inside JSX (only expressions can).
 
 ```tsx
 import { computed, signal } from '@openelement/element';
@@ -432,7 +432,7 @@ A text expression creates a reactive slot and updates independently of its surro
 
 ## Branches are JSX or null
 
-A conditional lowers to a `when` block, so each branch is one JSX element — or `null` for absence. A text branch and a nested ternary are refused: neither has a representable branch shape, and folding them into one condition is the fix.
+A conditional can select JSX, supported text expressions or `null`. Guard and mixed JSX/text returns preserve their authored order; a text-only root without JSX structure remains outside this element lane.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -449,11 +449,9 @@ export default function MyStatus(props: { ready: boolean }) {
 ```
 
 ```text
-// rejected: a text branch is not a block branch — OEC9042
+// admitted: a conditional can return text
 export default function MyStatus(props: { ready: boolean }) { return <div>{props.ready ? 'yes' : 'no'}</div>; }
 
-// rejected: one condition per block; a nested ternary has no representation — OEC9042
-export default function MyStatus(props: { ready: boolean }) { return <div>{props.ready ? (props.busy ? <b>a</b> : <b>b</b>) : <i>c</i>}</div>; }
 ```
 
 ## Handlers are functions
@@ -651,18 +649,19 @@ export default definePage(AboutPage, {
 ```
 
 ```text
-// rejected: a local const before the return — a server function component is
-// one return of one JSX element (OEC9032)
+// admitted: a local value before the return
 export function AboutPage(props: { title: string }) { const t = props.title + '!'; return <main>{t}</main>; }
 
 // rejected: event handlers are a client-only construct — interactivity belongs
 // to an island module (OEC9031)
 export function AboutPage() { return <button onClick={() => {}}>x</button>; }
 
-// rejected: a server function component composes by direct call, not by a JSX
-// reference to an imported component (OEC9032)
+// admitted: Child is statically imported from its server component module
+import Child from '../components/child.tsx';
 export function AboutPage() { return <main><Child /></main>; }
 ```
+
+An async server component can await a whole JSX text child or a whole nested server-component prop. Await in an attribute, a condition or a local initializer remains unsupported. Server composition requires an admitted static binding; a barrel is not automatically admitted.
 
 A page that needs state, handlers or lifecycle is not a server function page: it is a route module that wraps a compiled component, and that component is an island if it must run in the browser. [Islands and SSR](/guide/islands-and-ssr) states the shipping contract each form buys.
 

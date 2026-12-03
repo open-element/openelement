@@ -20,13 +20,13 @@ section: 'Core'
 | 只有原语走 attribute 通道 | `string`、`number` 与 `boolean` 行 | 未声明 `attribute: false` 的数组、对象或 `trustedHtml` 行（`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`） |
 | 模块作用域只有 import、sidecar 和组件 | import、`export const openElement`、默认导出 | 组件正文会读取的模块局部 `const` 或 `function`（`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`） |
 | setup 与守卫 | setup 资源、普通局部值与条件提前 return | 不受支持的副作用或守卫后的资源声明（`OEC9041`） |
-| 正文返回一个 JSX 元素 | 恰好一个被返回的 JSX 元素 | 字符串或其它非 JSX 返回值（`OEC9040`） |
+| 正文具有结构化根 | JSX 根及已准入的守卫返回值，包括分支中的文本 | 没有 JSX 结构的纯文本根（`OEC9040`） |
 | JSX 按标签组合 | 内置标签、自定义元素宿主、同一模块内声明的组件，以及从已承认配方模块静态绑定的默认或具名函数组件（支持别名与 barrel 重导出，ADR-0185） | 动态组件值、来自本次构建未编译模块的组件，或子模块未承认的导出（`OEIR_LEAF_UNKNOWN_COMPONENT`、`OEIR_GENERATED_ELEMENT_COMPONENT_*`） |
 | 属性是 JSX 表达式 | 字面量值、动态的 `attribute` / `boolean` / `property` / `class` / `event` / `ref` 通道，以及键集静态可确定的展开（类型化 props 记录或 setup 对象字面量） | 内置元素上键集不可证明的展开（`OEC9042`）；动态的 `style` 通道，或字面量 class 与动态 class 并存（`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`、`OEC9042`） |
-| 分支是 JSX 或 null | `{cond ? <b/> : <i/>}` 与 `{cond ? <b/> : null}` | 文本分支、嵌套三元（`OEC9042`） |
+| 分支可包含 JSX、文本或 null | 受支持的条件 JSX 与文本分支 | 不支持的动态形态会给出源码位置诊断 |
 | `innerHTML` 不在本范式内 | 什么都不承认——见下文 | 任何 `innerHTML` sink（`OEC9044`） |
 | 生命周期是根 setup 里的内置调用 | 根正文里的 `onConnect`、`onDispose`、`onPropertyChange`、`onError` | 没有保留正文持有的 hook（`OEIR_LEAF_INVALID_ARTIFACT`） |
-| 页面是服务端函数 | 路由模块自己导出的组件，由 `definePage` 包起来 | return 前的局部 `const`、事件处理器、作为 JSX 的导入组件（`OEC9031`、`OEC9032`） |
+| 页面是服务端函数 | 由 `definePage` 包裹的路由组件，可使用局部值、守卫及静态准入的导入子组件 | 事件处理器或不支持的动态组件值（`OEC9031`、`OEC9032`） |
 
 ## 一模块一组件
 
@@ -233,7 +233,7 @@ export default function CustomerList(props: { denied: boolean; empty: boolean; l
 
 每个 `if (<条件>) return <JSX/>;` 都是一个守卫：条件按书写顺序求值，第一个为真的守卫渲染自己的分支，最后的 `return` 是兜底分支。`else if` / `else return <JSX/>` 链同样被承认；当所有路径都 return 时，链可以是完备的（不再需要最后的 `return`）；只含一个 return 的块（`if (x) { return <jsx/>; }`）是同一种形态加了花括号。守卫会被降级为内联 `{cond ? <A/> : <B/>}` 已经在用的同一个条件块，因此 SSR 渲染出所书写的分支，claim 原地接管它，之后条件变化会替换分支并释放前一个分支的 DOM 与订阅。
 
-边界：派生的局部值仍然是**快照**（对 props 的 `const` 读取在每次 setup 中只求值一次，更新时不会重跑——需要响应式派生请用 `computed`）；守卫之后的普通局部声明仅在后续路径求值；守卫之后的资源声明和独立副作用仍会被拒绝；守卫分支必须恰好是一个 `return <JSX/>`；完备链之后的 `return` 会被当作不可达而拒绝。嵌套的 `function` 声明仍在被承认的语句文法之外，组件守卫式的 `if` 不能写进 JSX 内部（JSX 里只承认表达式）。
+边界：派生的局部值仍然是**快照**（对 props 的 `const` 读取在每次 setup 中只求值一次，更新时不会重跑——需要响应式派生请用 `computed`）；守卫之后的普通局部声明仅在后续路径求值；守卫之后的资源声明和独立副作用仍会被拒绝；守卫返回值也可以是受支持的文本表达式；完备链之后的 `return` 会被当作不可达而拒绝。嵌套的 `function` 声明仍在被承认的语句文法之外，组件守卫式的 `if` 不能写进 JSX 内部（JSX 里只承认表达式）。
 
 ```tsx
 import { computed, signal } from '@openelement/element';
@@ -424,7 +424,7 @@ export default function MyTotal(props: { label: string; price: number }) {
 
 ## 分支是 JSX 或 null
 
-条件会降级为一个 `when` 块，因此每个分支是一个 JSX 元素——或者 `null` 表示缺席。文本分支与嵌套三元被拒绝：两者都没有可表示的分支形状，把它们折进一个条件才是正解。
+条件可以选择 JSX、受支持的文本表达式或 `null`。守卫以及 JSX 与文本混合的返回保留书写顺序；没有 JSX 结构的纯文本根仍不属于此元素范式。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -441,11 +441,9 @@ export default function MyStatus(props: { ready: boolean }) {
 ```
 
 ```text
-// 拒绝：文本分支不是块分支 —— OEC9042
+// 承认：条件可以返回文本
 export default function MyStatus(props: { ready: boolean }) { return <div>{props.ready ? 'yes' : 'no'}</div>; }
 
-// 拒绝：每个块只带一个条件；嵌套三元没有可表示的形态 —— OEC9042
-export default function MyStatus(props: { ready: boolean }) { return <div>{props.ready ? (props.busy ? <b>a</b> : <b>b</b>) : <i>c</i>}</div>; }
 ```
 
 ## 处理器是函数
@@ -628,18 +626,19 @@ export default definePage(AboutPage, {
 ```
 
 ```text
-// 拒绝：return 之前的局部 const —— 服务端函数组件是
-// 一个 JSX 元素的一次 return（OEC9032）
+// 承认：return 之前的局部值
 export function AboutPage(props: { title: string }) { const t = props.title + '!'; return <main>{t}</main>; }
 
 // 拒绝：事件处理器是纯客户端构造——交互性属于
 // island 模块（OEC9031）
 export function AboutPage() { return <button onClick={() => {}}>x</button>; }
 
-// 拒绝：服务端函数组件按直接调用组合，而不是按对导入组件的
-// JSX 引用（OEC9032）
+// 承认：Child 从其服务端组件模块静态导入
+import Child from '../components/child.tsx';
 export function AboutPage() { return <main><Child /></main>; }
 ```
+
+异步服务端组件可以对完整的 JSX 文本子项或完整的嵌套服务端组件 prop 使用 await。属性、条件或局部初始化式中的 await 仍不支持。服务端组合需要准入的静态绑定；barrel 不会自动获得准入。
 
 需要状态、处理器或生命周期的页面不是服务端函数页面：那是一个包着编译组件的路由模块，而那个组件如果必须在浏览器里运行，就是一个 island。[Islands 与 SSR](/zh/guide/islands-and-ssr) 说明了每种形态买到的交付契约。
 
