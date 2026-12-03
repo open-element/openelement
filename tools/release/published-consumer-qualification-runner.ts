@@ -7,7 +7,7 @@
  * a platform-specific command fails.
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runWithOutput } from '../lib/process.ts';
@@ -20,10 +20,12 @@ import {
   tail,
   writeReport,
 } from './published-consumer-options.ts';
+import { releaseLineStarterContract } from './published-consumer-release-line.ts';
 import {
-  assertStarterIsPackageManagerNeutral,
-  releaseLineVitePin,
-} from './published-consumer-release-line.ts';
+  assertPublishedStarterInstall,
+  preparePublishedStarter,
+  runtimeOnlyStarterManifest,
+} from './published-consumer-install.ts';
 import { NODE_RUNTIME_SMOKE_SOURCE, VITE_SMOKE_SOURCE } from './published-consumer-smoke.ts';
 
 export async function qualificationMain(): Promise<void> {
@@ -62,6 +64,7 @@ export async function qualificationMain(): Promise<void> {
   };
 
   try {
+    const release = await releaseLineStarterContract(options.version);
     if (options.mode === 'starter' || options.mode === 'all') {
       // The create package declares its npm bins in the packed manifest
       // (npm-manifest.ts CREATE_BIN); the qualification installs the published
@@ -88,40 +91,40 @@ export async function qualificationMain(): Promise<void> {
       await runStep(
         'generate exact-version starter',
         'npm',
-        ['exec', createBinName(), '--', 'starter'],
+        ['exec', createBinName(), '--', 'starter', '--no-install'],
         root,
       );
       const starter = join(root, 'starter');
-      const manifest = JSON.parse(await readFile(join(starter, 'package.json'), 'utf8')) as {
-        dependencies: Record<string, string>;
-        devDependencies: Record<string, string>;
-      };
-      for (const pkg of ['router', 'element']) {
-        const actual = manifest.dependencies[`@openelement/${pkg}`];
-        // The scaffold rides the 1.0 line with a caret range (owner ruling
-        // 2026-10-09), so the generated specifier names the published version
-        // as its lower bound rather than an exact pin.
-        const expected = `^${options.version}`;
-        if (actual !== expected) {
-          throw new Error(
-            `starter dependency @openelement/${pkg}=${actual}, expected the published ${expected}`,
-          );
-        }
-      }
-      // The published starter is the package-manager-neutral form (alpha15+):
-      // it pins `vite` itself at its own release's version and ships no
-      // pnpm-only specifier or workspace file. Asserted BEFORE the install so
-      // a scaffold that regressed to the retired Vite+ catalog form fails the
-      // gate with the precise cause instead of dying inside pnpm's resolver.
-      // The pin comes from the qualified version's own release tag, not from
-      // this checkout (#1717): `main`'s toolchain moved on after alpha.15
-      // shipped and the published artifact did not.
-      await assertStarterIsPackageManagerNeutral(
+      const manifest = await preparePublishedStarter(
         starter,
         'Published starter',
-        await releaseLineVitePin(options.version),
+        options.version,
+        release,
       );
       await runStep('install starter dependencies', 'pnpm', ['install'], starter);
+      await assertPublishedStarterInstall(starter, options.version, release, 'development');
+
+      const production = join(root, 'starter-production');
+      await mkdir(production);
+      await writeFile(join(production, 'package.json'), manifest);
+      await runStep(
+        'install production starter dependencies',
+        'npm',
+        ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'],
+        production,
+      );
+      await assertPublishedStarterInstall(production, options.version, release, 'production');
+
+      const runtimeOnly = join(root, 'starter-runtime-only');
+      await mkdir(runtimeOnly);
+      await writeFile(join(runtimeOnly, 'package.json'), runtimeOnlyStarterManifest(manifest));
+      await runStep(
+        'install runtime-only starter dependencies',
+        'npm',
+        ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'],
+        runtimeOnly,
+      );
+      await assertPublishedStarterInstall(runtimeOnly, options.version, release, 'runtime-only');
       for (const task of ['typecheck', 'test', 'build']) {
         await runStep(`starter ${task}`, 'pnpm', ['run', task], starter);
       }
@@ -132,7 +135,7 @@ export async function qualificationMain(): Promise<void> {
       await mkdir(nodeConsumer);
       await writeFile(
         join(nodeConsumer, 'package.json'),
-        JSON.stringify(nodeConsumerManifest(options.version), null, 2),
+        JSON.stringify(nodeConsumerManifest(options.version, release.pin), null, 2),
       );
       await writeFile(join(nodeConsumer, 'smoke.mjs'), NODE_RUNTIME_SMOKE_SOURCE);
       await writeFile(join(nodeConsumer, 'vite-entry.mjs'), VITE_SMOKE_SOURCE);

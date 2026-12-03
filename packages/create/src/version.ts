@@ -13,10 +13,9 @@ export const TAILWIND_STARTER_PIN = '4.3.3';
 /**
  * The dev-server pair the generated starter carries in devDependencies: the
  * `@hono/vite-dev-server` peer the router's dev server loads lazily, and the
- * `hono` peer that package declares. They ride devDependencies — a production
- * install (`npm install --omit=dev`) never resolves either — while their
- * ranges stay caret, tracking the router's own optional-peer ranges (the test
- * suite anchors this copy to the shipped template).
+ * `hono` peer that package declares. Their devDependency ranges track the
+ * router's optional peer ranges. npm can retain an optional peer listed
+ * in devDependencies even when asked to omit development packages.
  */
 export const DEV_SERVER_STARTER_PIN = '^0.25.3';
 export const HONO_STARTER_PIN = '^4.13.16';

@@ -36,9 +36,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   // B5 (ADR-0161): the import map collapsed into plain npm dependencies.
   // Subpaths (jsx-runtime, /vite, /nitro-mount, ...) resolve through the
   // published packages' own exports maps — they are never separate pins.
-  // Owner ruling 2026-10-09: only the two RUNTIME packages stay here, so
-  // `npm install --omit=dev` in a production image installs exactly the
-  // surface the built app imports.
+  // The app declares only the two framework packages as direct runtime dependencies.
   expect(Object.keys(manifest.dependencies).sort()).toEqual([
     '@openelement/element',
     '@openelement/router',

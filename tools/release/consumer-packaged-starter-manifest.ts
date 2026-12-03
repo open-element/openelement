@@ -65,8 +65,8 @@ export async function qualifyPackedStarterManifest(
   // keeps all styling in platform CSS files, so the runtime surface is the two
   // framework packages; the dev-server pair
   // (`@hono/vite-dev-server` + its `hono` peer) rides devDependencies — it is
-  // loaded lazily by the dev server only, so a production install
-  // (`npm install --omit=dev`) never pulls it (owner ruling 2026-10-09).
+  // loaded lazily by the dev server. npm can retain an optional peer that
+  // appears in devDependencies even when omitting development packages.
   const productDependencies = ['@openelement/element', '@openelement/router'];
   if (Object.keys(manifest.dependencies).sort().join('\n') !== productDependencies.join('\n')) {
     throw new Error(
