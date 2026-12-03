@@ -219,6 +219,18 @@ function ssrReachableLocalResourceNames(
     }
     if (node.kind === 'condition') {
       collect(node.test);
+      const walkSelection = (steps: NonNullable<typeof node.guardSelection>['steps']): void => {
+        for (const step of steps) {
+          if (step.kind === 'locals') {
+            for (const local of step.locals) collect(local.initializer);
+          } else if (step.kind === 'test') {
+            collect(step.test);
+            walkSelection(step.then);
+            walkSelection(step.otherwise);
+          }
+        }
+      };
+      if (node.guardSelection !== undefined) walkSelection(node.guardSelection.steps);
       for (const test of node.andTests ?? []) collect(test);
       for (const local of node.consequentLocals ?? []) collect(local.initializer);
       for (const local of node.alternateLocals ?? []) collect(local.initializer);

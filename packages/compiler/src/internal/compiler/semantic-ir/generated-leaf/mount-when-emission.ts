@@ -1,3 +1,4 @@
+import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 /** Emit conditional (`when`) replacement, branch ownership and nested builders. */
 import { STREAM_FRAME_FORBIDDEN_TAGS } from '@openelement/protocol/stream-frame-policy';
 import { appendSinkToArray, type SinkEntry } from './mount-sink.ts';
@@ -311,8 +312,11 @@ export function emitCondition(
   if (retainsArm) push(state, `let ${branchVar} = null;`);
   push(state, `function ${refreshVar}(force) {`, node.span);
   state.indent += 1;
-  const select = alternateFn === null ? `? 1 : 0` : `? 1 : 2`;
-  pushParts(state, [`const ${INTERNAL_PREFIX}next = (`, ...test.parts, `) ${select};`]);
+  const selectsReturn = node.guardSelection !== undefined;
+  const returnsIn = (value: string): string =>
+    selectsReturn ? `${value} > ${GUARD_FALLTHROUGH}` : `${value} === 1`;
+  const select = selectsReturn ? '' : alternateFn === null ? ' ? 1 : 0' : ' ? 1 : 2';
+  pushParts(state, [`const ${INTERNAL_PREFIX}next = (`, ...test.parts, `)${select};`]);
   push(state, `if (!force && ${INTERNAL_PREFIX}next === ${activeVar}) return;`);
   if (retainsArm) {
     emitSameArmRefresh(state, anchorVar, endVar, activeVar, ownerVar, branchVar);
@@ -338,7 +342,7 @@ export function emitCondition(
   const elseCall = alternateFn === null ? empty : `${alternateFn}(${INTERNAL_PREFIX}branchOwner)`;
   push(
     state,
-    `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${INTERNAL_PREFIX}next === 1 ? ${thenCall} : ${elseCall});`,
+    `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${returnsIn(`${INTERNAL_PREFIX}next`)} ? ${thenCall} : ${elseCall});`,
   );
   state.indent -= 1;
   if (emitsRetentionReleaseText(state)) {
@@ -380,7 +384,10 @@ export function emitCondition(
   state.indent += 1;
   const initialThen = consequentFn === null ? empty : `${consequentFn}(${initialOwnerVar})`;
   const initialElse = alternateFn === null ? empty : `${alternateFn}(${initialOwnerVar})`;
-  push(state, `${initialBuiltVar} = ${initialTestVar} ? ${initialThen} : ${initialElse};`);
+  push(
+    state,
+    `${initialBuiltVar} = ${selectsReturn ? returnsIn(initialTestVar) : initialTestVar} ? ${initialThen} : ${initialElse};`,
+  );
   state.indent -= 1;
   push(state, `} catch (error) { ${initialOwnerVar}.dispose(true); throw error; }`);
   if (retainsArm) {
@@ -390,7 +397,7 @@ export function emitCondition(
   push(state, `${initialOwnerVar}.addRangeCleanup(() => removeNodes(${initialNodesVar}));`);
   push(
     state,
-    `${activeVar} = ${initialTestVar} ? 1 : ${alternateFn === null ? 0 : 2}; ${ownerVar} = ${initialOwnerVar};`,
+    `${activeVar} = ${selectsReturn ? initialTestVar : `${initialTestVar} ? 1 : ${alternateFn === null ? 0 : 2}`}; ${ownerVar} = ${initialOwnerVar};`,
   );
   push(
     state,

@@ -112,13 +112,36 @@ export interface FunctionModelBranchLocal {
   readonly binding: BindingId;
   readonly initializer: FunctionExpressionRef;
   readonly span: SourceSpan;
+  /** A local evaluated by the enclosing guard selector and captured on return. */
+  readonly guardCapture?: { readonly selector: number; readonly index: number };
 }
+
+/** Reuse the existing alternate-arm key; real guard returns use higher keys. */
+export const GUARD_FALLTHROUGH = 2;
+
+/** A lexical guard selector chooses a return without projecting any DOM. */
+export type FunctionModelGuardStep =
+  | { readonly kind: 'locals'; readonly locals: readonly FunctionModelBranchLocal[] }
+  | {
+      readonly kind: 'test';
+      readonly test: FunctionExpressionRef;
+      readonly then: readonly FunctionModelGuardStep[];
+      readonly otherwise: readonly FunctionModelGuardStep[];
+    }
+  | { readonly kind: 'select'; readonly arm: number; readonly captures: readonly BindingId[] };
 
 export interface FunctionModelCondition {
   readonly kind: 'condition';
   readonly test: FunctionExpressionRef;
   /** Ordered short-circuit tests with the same fallthrough arm. */
   readonly andTests?: readonly FunctionExpressionRef[];
+  /** Shared fallback selection for a statement with returning and falling-through paths. */
+  readonly guardSelection?: {
+    readonly selector: number;
+    readonly steps: readonly FunctionModelGuardStep[];
+  };
+  /** A nested choice among actual returns selected by the enclosing guard. */
+  readonly guardMatch?: { readonly selector: number; readonly arm: number };
   readonly consequent: readonly FunctionModelNode[];
   readonly alternate: readonly FunctionModelNode[] | null;
   readonly consequentLocals?: readonly FunctionModelBranchLocal[];

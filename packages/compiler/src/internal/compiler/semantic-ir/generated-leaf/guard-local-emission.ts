@@ -12,6 +12,10 @@ import {
   type EmitState,
 } from './emission.ts';
 
+export function guardResultName(selector: number): string {
+  return `${INTERNAL_PREFIX}guardResult${selector}`;
+}
+
 /** Emit lexical declarations only in the selected arm's generated body. */
 export function withGuardLocals<T>(
   state: EmitState,
@@ -34,6 +38,15 @@ export function withGuardLocals<T>(
           'OEIR_LEAF_INVALID_BINDING',
           `binding '${name}' is not a usable identifier`,
           toIrSpan(local.initializer),
+        );
+        continue;
+      }
+      if (local.guardCapture !== undefined) {
+        const { selector, index } = local.guardCapture;
+        pushParts(
+          state,
+          [`const ${name} = ${guardResultName(selector)}[${index + 1}];`],
+          local.span,
         );
         continue;
       }

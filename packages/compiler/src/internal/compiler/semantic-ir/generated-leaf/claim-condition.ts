@@ -1,3 +1,4 @@
+import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 /**
  * Claim one condition (`when` region).
  *
@@ -143,8 +144,11 @@ export function emitConditionClaim(
   const testVar = nextName(state, 'whenTest');
   pushParts(state, [`const ${testVar} = (`, ...slot.parts, ');'], node.span);
   const activeVar = nextName(state, 'whenActive');
+  const selectsReturn = node.guardSelection !== undefined;
+  const returnsIn = (value: string): string =>
+    selectsReturn ? `${value} > ${GUARD_FALLTHROUGH}` : `${value} === 1`;
   const emptyActive = elseCreate === null ? 0 : 2;
-  push(state, `let ${activeVar} = ${testVar} ? 1 : ${emptyActive};`);
+  push(state, `let ${activeVar} = ${selectsReturn ? testVar : `${testVar} ? 1 : ${emptyActive}`};`);
   const ownerVar = nextName(state, 'whenOwner');
   const nodesVar = nextName(state, 'whenNodes');
   const adoptedVar = nextName(state, 'whenAdopted');
@@ -155,7 +159,10 @@ export function emitConditionClaim(
   push(state, `let ${insertVar} = false;`);
 
   const verifyBranch = (activeValue: number, claimFn: string | null): void => {
-    push(state, `if (${activeVar} === ${activeValue}) {`);
+    push(
+      state,
+      `if (${activeValue === 1 ? returnsIn(activeVar) : `${activeVar} === ${activeValue}`}) {`,
+    );
     state.indent += 1;
     if (claimFn !== null) {
       push(state, `if (${state.helpers.use('isWhenEndMarker')}(${cursor}.node)) {`);
@@ -212,7 +219,11 @@ export function emitConditionClaim(
   const refreshParentVar = nextName(state, 'whenParent');
   push(state, `function ${refreshVar}(force) {`, node.span);
   state.indent += 1;
-  pushParts(state, [`const ${nextVar} = (`, ...slot.parts, `) ? 1 : ${emptyActive};`], node.span);
+  pushParts(
+    state,
+    [`const ${nextVar} = (`, ...slot.parts, selectsReturn ? ');' : `) ? 1 : ${emptyActive};`],
+    node.span,
+  );
   push(state, `if (!force && ${nextVar} === ${activeVar}) return;`);
   push(state, `${activeVar} = -1;`);
   if (emitsRetentionReleaseText(state)) {
@@ -229,7 +240,7 @@ export function emitConditionClaim(
   const elseCall = elseCreate === null ? '[]' : `${elseCreate}(${branchOwnerVar})`;
   push(
     state,
-    `${branchNodesVar} = ${state.helpers.use('runUntracked')}(() => ${nextVar} === 1 ? ${thenCall} : ${elseCall});`,
+    `${branchNodesVar} = ${state.helpers.use('runUntracked')}(() => ${returnsIn(nextVar)} ? ${thenCall} : ${elseCall});`,
   );
   state.indent -= 1;
   if (emitsRetentionReleaseText(state)) {
@@ -274,7 +285,7 @@ export function emitConditionClaim(
       state.indent += 1;
       const insertThen = thenCreate === null ? '[]' : `${thenCreate}(${ownerVar})`;
       const insertElse = elseCreate === null ? '[]' : `${elseCreate}(${ownerVar})`;
-      push(state, `${insertNodesVar} = ${activeVar} === 1 ? ${insertThen} : ${insertElse};`);
+      push(state, `${insertNodesVar} = ${returnsIn(activeVar)} ? ${insertThen} : ${insertElse};`);
       state.indent -= 1;
       push(state, `} catch (error) { ${ownerVar}.dispose(true); throw error; }`);
       push(state, `const ${insertParentVar} = ${endVar}.parentNode;`);

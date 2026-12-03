@@ -1,3 +1,4 @@
+import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 /**
  * The dynamic SSR node walk.
  *
@@ -196,7 +197,11 @@ export function emitDynamicSsrNodes(
         `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.when), "-->");`,
         node.span,
       );
-      push(state, `if (${testVar}) {`, node.span);
+      push(
+        state,
+        `if (${testVar}${node.guardSelection === undefined ? '' : ` > ${GUARD_FALLTHROUGH}`}) {`,
+        node.span,
+      );
       state.indent += 1;
       const thenOrdinals = state.textOrdinals;
       const preparedThen = emissionNodes(state, node.consequent);

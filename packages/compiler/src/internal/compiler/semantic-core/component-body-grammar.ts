@@ -8,11 +8,13 @@
 /** Lower render setup and early returns onto the existing condition model. */
 
 import ts from 'typescript';
+import { GUARD_FALLTHROUGH } from './function-model.ts';
 import type { EvaluationMode, SourceSpan } from './scope-resolution.ts';
 import type {
   FunctionExpressionRef,
   FunctionModelBranchLocal,
   FunctionModelCondition,
+  FunctionModelGuardStep,
   FunctionModelNode,
 } from './function-frontend.ts';
 
@@ -106,12 +108,22 @@ export function isComponentShape(candidate: ComponentBodyCandidate): boolean {
   return (
     values.length > 0 &&
     (values.every((value) => value !== undefined && isJsxLike(value)) ||
-      values.some(
-        (value) =>
-          value !== undefined &&
-          (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value)),
-      ))
+      values.some((value) => value !== undefined && containsJsxValue(value)))
   );
+}
+
+function containsJsxValue(node: ts.Node): boolean {
+  const value = unwrap(node);
+  if (ts.isConditionalExpression(value)) {
+    return containsJsxValue(value.whenTrue) || containsJsxValue(value.whenFalse);
+  }
+  if (
+    ts.isBinaryExpression(value) &&
+    value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+  ) {
+    return containsJsxValue(value.right);
+  }
+  return ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value);
 }
 
 /**
@@ -301,6 +313,28 @@ function guardOutput(host: ComponentBodyHost, node: ts.Expression): readonly Fun
   if (ts.isStringLiteralLike(value)) {
     return [{ kind: 'text', value: value.text, span: spanOf(host.sourceFile, value) }];
   }
+  if (ts.isConditionalExpression(value)) {
+    const test = host.expression(value.condition, 'inline');
+    if (test === null) return [];
+    return [
+      {
+        kind: 'condition',
+        test,
+        consequent: guardOutput(host, value.whenTrue),
+        alternate: guardOutput(host, value.whenFalse),
+        span: spanOf(host.sourceFile, value),
+      },
+    ];
+  }
+  if (
+    (ts.isIdentifier(value) && value.text !== 'undefined') ||
+    ts.isPropertyAccessExpression(value)
+  ) {
+    const expression = host.expression(value, 'inline');
+    return expression === null
+      ? []
+      : [{ kind: 'dynamic-text', expression, span: spanOf(host.sourceFile, value) }];
+  }
   return host.branch(node);
 }
 
@@ -312,6 +346,144 @@ function nestedFallthroughGuard(statement: ts.IfStatement): ts.IfStatement | und
   return ts.isIfStatement(child) && child.elseStatement === undefined ? child : undefined;
 }
 
+function alwaysReturns(statement: ts.Statement): boolean {
+  if (ts.isReturnStatement(statement)) return true;
+  if (ts.isBlock(statement)) return statement.statements.some(alwaysReturns);
+  return (
+    ts.isIfStatement(statement) &&
+    statement.elseStatement !== undefined &&
+    alwaysReturns(statement.thenStatement) &&
+    alwaysReturns(statement.elseStatement)
+  );
+}
+
+function needsSharedFallback(statement: ts.IfStatement): boolean {
+  const nested = nestedFallthroughGuard(statement);
+  if (nested !== undefined) return needsSharedFallback(nested);
+  return (
+    ((ts.isBlock(statement.thenStatement) || ts.isIfStatement(statement.thenStatement)) &&
+      !alwaysReturns(statement.thenStatement)) ||
+    (statement.elseStatement !== undefined &&
+      ts.isBlock(statement.elseStatement) &&
+      !alwaysReturns(statement.elseStatement))
+  );
+}
+
+/**
+ * A selector for partially-returning lexical arms. The source is evaluated as
+ * a statement sequence. Every fallthrough selects the same alternate; each
+ * actual return selects a distinct arm and carries the values it evaluated.
+ */
+function buildSharedFallbackGuard(
+  host: ComponentBodyHost,
+  statement: ts.IfStatement,
+  test: FunctionExpressionRef,
+  continuation: GuardArm,
+): FunctionModelCondition | null {
+  const span = spanOf(host.sourceFile, statement);
+  const selector = span.start;
+  const arms: GuardArm[] = [];
+  let invalid = false;
+
+  function visit(
+    node: ts.Statement,
+    visible: readonly FunctionModelBranchLocal[],
+    steps: FunctionModelGuardStep[],
+  ): void {
+    if (ts.isBlock(node)) {
+      const scoped = [...visible];
+      let returned = false;
+      for (const child of node.statements) {
+        if (returned) {
+          host.fail(
+            child,
+            CODES.statement,
+            'this statement is unreachable: the preceding guard chain returns on every path',
+          );
+          invalid = true;
+          break;
+        }
+        if (ts.isVariableStatement(child)) {
+          const locals = host.branchLocals(child);
+          steps.push({ kind: 'locals', locals });
+          scoped.push(...locals);
+        } else {
+          visit(child, scoped, steps);
+        }
+        returned = alwaysReturns(child);
+      }
+      return;
+    }
+    if (ts.isIfStatement(node)) {
+      const ref = node === statement ? test : host.expression(node.expression, 'inline');
+      if (ref === null) {
+        invalid = true;
+        return;
+      }
+      const then: FunctionModelGuardStep[] = [];
+      const otherwise: FunctionModelGuardStep[] = [];
+      visit(node.thenStatement, visible, then);
+      if (node.elseStatement !== undefined) visit(node.elseStatement, visible, otherwise);
+      steps.push({ kind: 'test', test: ref, then, otherwise });
+      return;
+    }
+    if (ts.isReturnStatement(node) && node.expression !== undefined) {
+      const arm = GUARD_FALLTHROUGH + 1 + arms.length;
+      const captures = [...new Map(visible.map((local) => [local.binding.name, local])).values()];
+      arms.push({
+        nodes: guardOutput(host, node.expression),
+        locals: captures.map((local, index) => ({ ...local, guardCapture: { selector, index } })),
+      });
+      steps.push({ kind: 'select', arm, captures: captures.map((local) => local.binding) });
+      return;
+    }
+    host.fail(
+      node,
+      CODES.statement,
+      `statement '${statementKindName(node)}' is outside the admitted component grammar`,
+    );
+    invalid = true;
+  }
+
+  const steps: FunctionModelGuardStep[] = [];
+  visit(statement, [], steps);
+  if (invalid) return null;
+  if (arms.length === 0) {
+    host.fail(statement, CODES.statement, 'an early-return guard must return on at least one path');
+    return null;
+  }
+
+  let matched = arms.at(-1)!;
+  for (let index = arms.length - 2; index >= 0; index -= 1) {
+    const arm = arms[index]!;
+    matched = {
+      locals: [],
+      nodes: [
+        {
+          kind: 'condition',
+          test,
+          span,
+          guardMatch: { selector, arm: GUARD_FALLTHROUGH + 1 + index },
+          consequent: arm.nodes,
+          alternate: matched.nodes,
+          ...(arm.locals.length > 0 ? { consequentLocals: arm.locals } : {}),
+          ...(matched.locals.length > 0 ? { alternateLocals: matched.locals } : {}),
+        },
+      ],
+    };
+  }
+  return {
+    kind: 'condition',
+    test,
+    span,
+    guardSelection: { selector, steps },
+    consequent: matched.nodes,
+    alternate: continuation.nodes,
+    ...(matched.locals.length > 0 ? { consequentLocals: matched.locals } : {}),
+    ...(continuation.locals.length > 0 ? { alternateLocals: continuation.locals } : {}),
+  };
+}
+
 function buildGuard(
   host: ComponentBodyHost,
   statement: ts.IfStatement,
@@ -319,6 +491,10 @@ function buildGuard(
 ): { readonly node: FunctionModelCondition; readonly terminal: boolean } | null {
   const test = host.expression(statement.expression, 'inline');
   if (test === null) return null;
+  if (continuation !== null && needsSharedFallback(statement)) {
+    const node = buildSharedFallbackGuard(host, statement, test, continuation);
+    return node === null ? null : { node, terminal: false };
+  }
   const andTests: FunctionExpressionRef[] = [];
   let guard = statement;
   if (continuation !== null) {
