@@ -8,6 +8,8 @@ section: 'Core'
 
 每个编译组件都是一个模块：它默认导出一个函数组件，旁边放着一份 `defineIslandConfig` sidecar。编译器把这一对降级为一个 Native Custom Element——一个构建作者所写树的构造器，外加（对 shadow root 而言）服务端渲染所用的宿主生成器。这份文法是封闭的：编译器无法降级的写法会在构建期以带码诊断失败，而不是把运行时解释器发到浏览器。本页即速查表——先一表列出全部法则，再逐条给出可用示例与失败形态。
 
+下述静态组合写法针对本地 Alpha19 候选；已发布的 Alpha18 包可能仍有较早的限制。
+
 ## 法则一览
 
 | 法则 | 编译器承认 | 编译器拒绝 |
@@ -275,6 +277,21 @@ export default function MyProfile() { return 'hello'; }
 标记里写的是 HTML 标签、自定义元素宿主和同模块组件。自定义元素宿主按它注册的标签查找，所以宿主模块要导入子组件的模块来完成注册；同一文件里声明的兄弟组件按标识符被承认。
 
 从*另一个*模块导入的组件走跨模块函数组件这一片（ADR-0185）：导入必须静态解析到已承认的函数组件导出，支持默认和具名导入、别名及 barrel 重导出，并且该子模块必须是本次构建编译的组件配方模块。子模块随后导出冻结的 mount/claim/SSR 条目，且没有元素类——自定义元素的唯一所有者仍然是岛模块。子组件本身留在配方子语法内：具名或一层解构的 props 形参、原语文本与属性槽、由调用方拥有的 `props.children` 投射，以及对其他已承认配方模块的 JSX 引用（没有固定组合深度限制）。它仍然没有 `context`/`host` 资源、条件、列表、生命周期内置调用或可复用 JSX 值；但它可以拥有每次投射一份的 `signal`/`computed`/`local`/`ref` 资源（以及让这些状态可被观察的 `event`/`ref` DOM 写入通道，见下文*自身状态*）。动态组件值、未解析的模块、未被承认的导出、一个模块被承认为两种角色、循环的配方图，以及子组件投射 `props.children` 但引用没有传入 JSX children，都会在创作位置（标签或导入）以编码诊断失败关闭。
+
+例如在 island 中，barrel 可以为同一子组件导出默认绑定与具名别名：
+
+```tsx
+// card.tsx
+export default function Card(props: { label: string }) { return <strong>{props.label}</strong>; }
+// barrel.ts
+export { default, default as NamedCard } from './card.tsx';
+// island 模块（在其 JSX 内使用）
+import Card from '../components/barrel.ts';
+import { NamedCard as AliasCard } from '../components/barrel.ts';
+// <Card label='Default' /><AliasCard label='Named' />
+```
+
+这里是 island 的静态配方绑定；服务端函数页有自己的准入规则，不能假设所有 barrel 形式在那里都可用。
 
 **自身状态。** 配方子组件可以声明自己的 `signal`、`computed`、`local` 快照与 `ref` 句柄资源，以及让这些状态可被观察的客户端 DOM 写入通道（`onClick` 一类事件属性、`ref={handle}`）。子组件没有 shell 实例，调用方也不会传入 bindings 记录，因此每个资源都在子组件自己的 mount/claim 体开头**按投射创建一次**、并在其 SSR 生产者中按每次渲染创建一次——这与已有的 setup 本地快照在非保留子组件中“只求值一次”的位置相同——其追踪槽在父组件创建的投射 scope 上订阅。因此更新只重渲染子组件自己的槽，父组件的 `dispose` 会连同自身订阅一起释放子组件的订阅。claim 用*同一*初始化表达式重新创建状态，所以值无法在服务端复现的初始化式（`Math.random()`、`Date.now()`、零参数的 `new Date()`/`Date()` 调用）会以 `OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_NONDETERMINISTIC` 拒绝——渲染字节与被 claim 的状态必须描述同一个值。这一形态**不新增 setup 成员**：冻结条目仍是四成员 ABI v1 对象，父组件侧不变（一条静态导入、原有的 `{ bindings, propDeps }` 子 host 记录）。父 props 更新仍通过既有的逐读 getter/`propDeps` 通道刷新子组件的 props 槽，与子组件自身状态相互独立。`context`/`host` 资源、生命周期内置调用、条件、列表与可复用 JSX 值仍在本片之外，预编译包生产者继续沿用对自身状态的拒绝。
 
@@ -637,12 +654,6 @@ export function AboutPage() { return <main><Child /></main>; }
 - `{...attrs}`（setup 对象字面量）是 setup 快照：之后成员值变化不会重写该属性；需要实时值请使用类型化 `props` 记录。
 - island/page root 的 `properties` 键必须是标识符，因此连字符属性（如 `aria-describedby`）不能声明为 island prop；响应式 aria 转发请使用 shared recipe child（带引号的类型成员 + props 展开）或既有显式属性通道。
 
-### 跨模块 children 与 depth-2 边界
+### 跨模块 children 与组合边界
 
-三条边界以编码诊断 fail-closed，且不属于已准入切片：
-
-- recipe 子组件在**孙组件引用**上编写 JSX children（`OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED`，定位到子模块导出）；
-- recipe 子组件的投影 children 内部出现跨模块组件引用（`OEIR_LEAF_UNSUPPORTED_COMPONENT`，定位到作者标签）；
-- 父侧在条件/列表内部组合组件引用时仍为 **mount-only**（无 claim/SSR 产物），服务器标记不会被生成。
-
-recipe 子组件可以拥有 `signal`/`computed`/`local`/`ref` 状态以及 event/ref 写通道；状态按投影创建一次、不跨模块保留，非确定性初始化（`Math.random()`、`Date.now()`、零参 `new Date()`/`Date()`）会被拒绝，确保 SSR 字节与 claim 状态描述同一个值。
+本地候选支持跨更深的已承认配方图使用静态默认和具名绑定、别名与重导出。JSX children 仍由调用方持有；经 `props.children` 静态可证明的转发保留其所有权和清理。未知投射值与任意一等 JavaScript 组件值仍不支持。条件生命周期调用和键集未知的内置 DOM 展开仍以带源码位置的诊断失败。例如在独立示例的 `counter.tsx` 第 11 行添加 `if (count.value > 0) onConnect(() => {});` 可通过类型检查，但候选构建会在 `counter.tsx:11:24` 报 `OEC9042`：提前返回守卫分支必须是单个 JSX return。

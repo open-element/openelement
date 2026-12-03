@@ -189,7 +189,7 @@ export default function HelloCounter(props) {
 }
 ```
 
-在 `/hello` 页面已有的 `<section>` 中添加 `<hello-counter label='Clicks'></hello-counter>`。标签名来自 island 文件名。先检查首次响应中的 Shadow DOM 标记，再点击已升级的按钮，确认计数递增。每个元素在挂载期间各自保留状态。同一套 JSX 文法也支持条件渲染、带键的列表以及通过同文件函数组件投影的子节点。动态选择组件和导入其他模块的无宿主组件配方超出当前文法范围。[编译模块文法](/zh/guide/compiled-grammar)
+在 `/hello` 页面已有的 `<section>` 中添加 `<hello-counter label='Clicks'></hello-counter>`。标签名来自 island 文件名。先检查首次响应中的 Shadow DOM 标记，再点击已升级的按钮，确认计数递增。每个元素在挂载期间各自保留状态。同一套 JSX 文法也支持条件渲染、带键的列表以及通过同文件函数组件投影的子节点。静态导入的已承认无宿主组件配方也可组合；动态选择组件仍超出当前文法范围。[编译模块文法](/zh/guide/compiled-grammar)
 
 ## 构建与部署
 
@@ -241,5 +241,14 @@ npm run preview
 打开输出的 URL，点击 **Count: 0**，按钮应变为 **Count: 1**。项目没有 Router 依赖。`vite.config.js` 向 `element` 传入 `generatedElementSite`：回调匹配相对于 Vite 根目录的 `counter.tsx`，并返回 `{ tag: 'proof-counter', root: 'shadow' }`。这些值与 `openElement` sidecar 一致。如果缺少映射或路径不匹配，构建可能报无法解析 `react/jsx-runtime`；请检查回调和相对根目录的路径。
 
 编译器导出生成的构造器。`register.js` 显式调用 `customElements.define('proof-counter', Counter)`，`index.html` 加载该入口。元素连接时挂载到 shadow root；断开时释放连接资源，同一个元素重新连接时恢复投影并保留实例状态。新元素从零开始。
+
+如果要使用**本地候选**而不是已发布的 Alpha18 包，先在干净的源码检出中运行 `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack` 生成候选 tarball。在复制出的 `my-counter` 中将 `OE_REPO` 设为该检出的绝对路径，再安装三份匹配的产物：
+
+```bash
+OE_REPO=/absolute/path/to/openelement
+npm install "$OE_REPO/packages/protocol/openelement-protocol-1.0.0-alpha.18.tgz" "$OE_REPO/packages/element/openelement-element-1.0.0-alpha.18.tgz" "$OE_REPO/packages/compiler/openelement-compiler-1.0.0-alpha.18.tgz"
+```
+
+本地候选中，可将示例 sidecar 改为 `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };`，仍需保留显式的 `generatedElementSite` 映射和注册。重新运行 `npm run build` 与 `npm run preview`。已发布 Alpha18 示例保留身份辅助函数；配合映射使用普通对象是候选能力，不代表已发布包支持它。
 
 运行时包是 `@openelement/element`；`@openelement/compiler` 和 Vite 是构建依赖。其他打包器可以通过 `@openelement/compiler` 以编程方式驱动编译器，并将输出接入自己的流水线。

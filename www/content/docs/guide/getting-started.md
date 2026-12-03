@@ -189,7 +189,7 @@ export default function HelloCounter(props) {
 }
 ```
 
-Add `<hello-counter label='Clicks'></hello-counter>` inside the `/hello` page's `<section>`. The island filename supplies the tag. Verify that the first response contains the shadow markup and that clicking the upgraded button increments the count. Each element keeps its own state while it is mounted. The same JSX grammar supports conditional markup, keyed lists and children projected through a same-file function component. Dynamic component selection and imported hostless component recipes are outside this grammar. [Compiled Module Grammar](/guide/compiled-grammar)
+Add `<hello-counter label='Clicks'></hello-counter>` inside the `/hello` page's `<section>`. The island filename supplies the tag. Verify that the first response contains the shadow markup and that clicking the upgraded button increments the count. Each element keeps its own state while it is mounted. The same JSX grammar supports conditional markup, keyed lists and children projected through a same-file function component. Static imports of admitted hostless component recipes also compose; dynamic component selection remains outside this grammar. [Compiled Module Grammar](/guide/compiled-grammar)
 
 ## Build and deploy
 
@@ -241,5 +241,14 @@ npm run preview
 Open the printed URL and click **Count: 0**; it becomes **Count: 1**. This project has no Router dependency. Its `vite.config.js` passes `generatedElementSite` to `element`: the callback matches `counter.tsx` relative to the Vite root and returns `{ tag: 'proof-counter', root: 'shadow' }`. Those values match the `openElement` sidecar. If the mapping is missing or the path does not match, the build can fail to resolve `react/jsx-runtime`; check the callback and its root-relative path.
 
 The compiler exports the generated constructor. `register.js` explicitly calls `customElements.define('proof-counter', Counter)` and `index.html` loads that entry. On connection the element mounts in its shadow root. Disconnecting releases connection resources; reconnecting the same element restores its projection and retained instance state. A new element starts at zero.
+
+For a **local candidate** rather than the published Alpha18 packages, first produce the candidate tarballs in a clean source checkout with `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack`. From the copied `my-counter` directory, set `OE_REPO` to that checkout's absolute path and install all three matching tarballs:
+
+```bash
+OE_REPO=/absolute/path/to/openelement
+npm install "$OE_REPO/packages/protocol/openelement-protocol-1.0.0-alpha.18.tgz" "$OE_REPO/packages/element/openelement-element-1.0.0-alpha.18.tgz" "$OE_REPO/packages/compiler/openelement-compiler-1.0.0-alpha.18.tgz"
+```
+
+In that candidate, the example's sidecar can instead be `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };` while retaining the explicit `generatedElementSite` mapping and registration. Run `npm run build` and `npm run preview` again. Alpha18's published example keeps its identity helper; the plain-object form with that mapping is a candidate capability, not a claim about the published package.
 
 The runtime package is `@openelement/element`; `@openelement/compiler` and Vite are build dependencies. Other bundlers can drive the compiler programmatically through `@openelement/compiler` and integrate the output into their own pipeline.

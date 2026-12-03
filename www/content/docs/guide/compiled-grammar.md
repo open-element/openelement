@@ -8,6 +8,8 @@ section: 'Core'
 
 Every compiled component is one module that default-exports a function component beside a `defineIslandConfig` sidecar. The compiler lowers that pair into a Native Custom Element — a constructor that builds the authored tree, plus, for a shadow root, the host producer the server renders. The grammar is closed: a construct the compiler cannot lower fails the build with a coded diagnostic instead of shipping a runtime interpreter. This page is the cheat sheet — the laws in one table, then each law with a working example and the shape that fails.
 
+The static composition examples below describe the local Alpha19 candidate; published Alpha18 packages may retain earlier restrictions.
+
 ## The laws
 
 | Law | The compiler admits | The compiler rejects |
@@ -276,6 +278,21 @@ Note what is *not* restricted here: a `const` computed from props before the gua
 Markup names HTML tags, custom-element hosts and same-module components. A custom-element host is looked up by its registered tag, so the host module imports the child's module to register it; a sibling component declared in the same file is admitted by identifier.
 
 A component imported from *another* module composes through the cross-module function-component slice (ADR-0185): the import must be statically resolved to an admitted function-component export; default and named imports, aliases and barrel re-exports are supported, and the child module must be one this build compiles as a component recipe module. The child module then exports frozen mount/claim/SSR entries and no element class — the island module stays the one owner of the custom element. The child itself stays inside the recipe-child grammar: a named or one-level destructured props parameter, primitive text and attribute slots, the caller-owned `props.children` projection, its own per-projection `signal`/`computed`/`local`/`ref` resources (with the `event`/`ref` DOM write channels — see *Own state* below), and JSX references to other admitted recipe modules (without a fixed composition-depth limit). It still owns no `context`/`host` resources, conditions, lists, lifecycle intrinsics or reusable JSX values. Dynamic component values, an unresolved module, a non-admitted export, a module admitted in two roles, a cyclic recipe graph, and a children-projecting child referenced with no JSX children all fail closed with a coded diagnostic at the authored tag or import.
+
+In an island, for example, a barrel can export a default and a named alias of the same child:
+
+```tsx
+// card.tsx
+export default function Card(props: { label: string }) { return <strong>{props.label}</strong>; }
+// barrel.ts
+export { default, default as NamedCard } from './card.tsx';
+// island module (inside its JSX)
+import Card from '../components/barrel.ts';
+import { NamedCard as AliasCard } from '../components/barrel.ts';
+// <Card label='Default' /><AliasCard label='Named' />
+```
+
+These are static recipe bindings in an island; server function pages use their own admission rules, so do not assume every barrel form works there.
 
 **Own state.** A recipe child may declare its own `signal`, `computed`, `local` snapshot and `ref` handle resources, plus the client-only DOM write channels that make them observable (`onClick`-style event attributes and `ref={handle}`). The child has no shell instance and its caller supplies no bindings record, so each resource is created **once per projection** at the head of the child's own mount/claim body and once per render inside its SSR producer — the same evaluated-once position a setup local already has — and its tracked slots subscribe on the projection scope the parent created. Updates therefore re-render only the child's own slots, and the parent's `dispose` releases the child's subscriptions with its own. The claim re-creates the state from the *same* initializer, so an initializer whose value the server cannot reproduce (`Math.random()`, `Date.now()`, a zero-argument `new Date()`/`Date()` call) is refused with `OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_NONDETERMINISTIC` — the rendered bytes and the claimed state must describe one value. This shape adds **no setup member**: the frozen entry stays the four-member ABI v1 object and the parent side is unchanged (one static import, the shipped `{ bindings, propDeps }` child host record). Parent-prop updates still refresh the child's prop slots through the shipped per-read getter/`propDeps` channel, independently of the child's own state. `context`/`host` resources, lifecycle intrinsics, conditions, lists and reusable JSX values remain outside this slice, and the precompiled package producer keeps its pre-slice refusal of own state.
 
@@ -654,12 +671,6 @@ A page that needs state, handlers or lifecycle is not a server function page: it
 - [Error Handling](/guide/error-handling) — where the codes above are catalogued with their contracts.
 - [Error codes](/errors) — the generated reference table for every `OEC9xxx` diagnostic.
 
-### Cross-module children and depth-2 boundaries
+### Cross-module children and composition boundaries
 
-Three boundaries fail closed with coded, source-located diagnostics and are outside the admitted slice:
-
-- a recipe child authoring JSX children **on a grandchild reference** (`OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_UNSUPPORTED` at the child export);
-- a cross-module component reference inside the projected children of a recipe child (`OEIR_LEAF_UNSUPPORTED_COMPONENT` at the authored tag);
-- composing a component reference inside a condition or list on the parent side stays **mount-only** (no claim/SSR producer), so its server markup cannot be generated.
-
-A recipe child may own `signal`/`computed`/`local`/`ref` state and the event/ref write channels. State is created once per projection, is not retained across module boundaries, and non-deterministic initializers (`Math.random()`, `Date.now()`, zero-argument `new Date()`/`Date()`) are refused so SSR bytes and claimed state always describe one value.
+The candidate supports static default and named bindings, aliases and re-exports across deeper admitted recipe graphs. JSX children remain caller-owned; statically provable forwarding through `props.children` preserves their ownership and cleanup. Unknown projection values and arbitrary first-class JavaScript component values remain unsupported. Conditional lifecycle calls and unknown intrinsic DOM spread keys still fail with a source-located diagnostic. For example, adding `if (count.value > 0) onConnect(() => {});` at line 11 of the standalone `counter.tsx` type-checks, but the candidate build reports `counter.tsx:11:24`, `OEC9042`: an early-return guard branch must contain a single JSX return.
