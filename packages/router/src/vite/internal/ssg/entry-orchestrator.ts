@@ -436,16 +436,9 @@ export function renderEntry(desc: EntryDescriptor): string {
     renderActionRoute(lines, route, desc.renderers, docConfig, desc.isSSG, routeDocumentStyleLinks);
   }
 
-  // --- Shared dispatch: the WinterCG route middleware over the populated
-  // handler records (the composition must follow the page/action emissions —
-  // createRouteMiddleware reads each record at call time); the 405/Allow
-  // responder is the factory-bound dispatch module (#572). ---
-  lines.push(`const __routeMiddleware = __createRouteMiddleware([`);
-  if (desc.apiRoutes.length > 0) {
-    // Method-keyed API records dispatch ahead of pages (the API section used
-    // to mount before the page catch-all; the RouteTable keeps that order).
-    lines.push(`  ...__apiRouteRecords,`);
-  }
+  // --- Shared dispatch: register ordered records after their handlers exist. ---
+  lines.push(`const __routeRecords = [`);
+  if (desc.apiRoutes.length > 0) lines.push(`  ...__apiRouteRecords,`);
   for (const route of desc.pageRoutes) {
     // The SSG pass materializes the /404 document from its canonical page
     // handler. The dev entry hands direct requests to the styled terminal.
@@ -456,11 +449,11 @@ export function renderEntry(desc: EntryDescriptor): string {
       )}, handlers: __pageHandlers[${quoteGeneratedJavaScriptValue(route.path)}] },`,
     );
   }
-  lines.push(`], { methodNotAllowed: __methodNotAllowed });`);
+  lines.push(`];`);
 
   // The page aliases read the same documents the static build emits. The
   // strict table keeps exact API and page matches, including method checks.
-  // The app owns one route layer, between the fn-form API mounts and the 404.
+  // The app owns one strict route layer, with aliases as a GET/HEAD fallback.
   const pageAliases = desc.pageRoutes
     .filter((route) => route.path !== '/' && route.path !== NOT_FOUND_ROUTE_PATH)
     .map((route) => ({ id: route.filePath, path: route.path, canonicalPath: route.path }));
@@ -475,13 +468,15 @@ export function renderEntry(desc: EntryDescriptor): string {
       );
     }
     lines.push(`], { trailingSlash: "ignore" });`);
-    lines.push(`app.route((request, next) => __routeMiddleware(request, () =>`);
+    lines.push(
+      `app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed }, (request, next) =>`,
+    );
     lines.push(
       `  request.method === "GET" || request.method === "HEAD" ? __pageUrlMiddleware(request, next) : next(),`,
     );
-    lines.push(`));`);
+    lines.push(`);`);
   } else {
-    lines.push(`app.route(__routeMiddleware);`);
+    lines.push(`app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });`);
   }
   lines.push('');
 

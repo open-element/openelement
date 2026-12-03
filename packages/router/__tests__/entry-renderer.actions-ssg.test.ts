@@ -216,8 +216,8 @@ test('renderEntry: ADR-0121 hardening wiring is present in the action codegen', 
   // restoration); the no-store baseline above still guards every other kind.
   expect(code).toContain("c.header('Cache-Control', 'private, no-cache');");
   // #572: non-GET/POST methods on page routes are a defined 405.
-  expect(code).toContain('const __routeMiddleware = __createRouteMiddleware([');
-  expect(code).toContain('app.route(__routeMiddleware);');
+  expect(code).toContain('const __routeRecords = [');
+  expect(code).toContain('app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });');
   // The Hono↔WinterCG bridge is the factory's own bridge, destructured once
   // (ADR-0160 rule a, #1470 block e — the bridge creation moved into
   // createGeneratedApp; the 405 responder is the factory-bound dispatch

@@ -140,6 +140,22 @@ function methodsFor(route: RouteRecord): string[] {
   return methods.sort();
 }
 
+/** Apply method policy to the path winner selected by the table. */
+export function resolveRouteMethod<T extends RouteRecord>(
+  winner: RouteMatch<T>,
+  method: string,
+): Exclude<RouteResolution<T>, { kind: 'not-found' }> {
+  const requested = method.toUpperCase();
+  const allow = methodsFor(winner.route);
+  if (!allow.includes(requested)) return { kind: 'method-not-allowed', allow };
+  const explicit = winner.route.methods?.map((m) => m.toUpperCase()) ?? ['GET'];
+  return {
+    kind: 'match',
+    ...winner,
+    method: requested === 'HEAD' && !explicit.includes('HEAD') ? 'GET' : requested,
+  };
+}
+
 function decodeComponent(value: string, plusAsSpace = false): string {
   const normalized = plusAsSpace ? value.replace(/\+/g, ' ') : value;
   try {
@@ -244,15 +260,7 @@ export class RouteTable<T extends RouteRecord> {
   resolve(input: string | URL, search = '', method = 'GET'): RouteResolution<T> {
     const winner = this.match(input, search);
     if (!winner) return { kind: 'not-found' };
-    const requested = method.toUpperCase();
-    const allow = methodsFor(winner.route);
-    if (!allow.includes(requested)) return { kind: 'method-not-allowed', allow };
-    const explicit = winner.route.methods?.map((m) => m.toUpperCase()) ?? ['GET'];
-    return {
-      kind: 'match',
-      ...winner,
-      method: requested === 'HEAD' && !explicit.includes('HEAD') ? 'GET' : requested,
-    };
+    return resolveRouteMethod(winner, method);
   }
 
   candidateCount(input: string | URL): number {

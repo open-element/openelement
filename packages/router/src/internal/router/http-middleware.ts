@@ -1,0 +1,92 @@
+import type { HttpHandler, HttpRouteContext, HttpRouteRecord } from '../../http.ts';
+import { resolveRouteMethod, RouteTable, type RouteTableOptions } from './route-table.ts';
+
+function runHandlers(
+  handlers: readonly HttpHandler[],
+  request: Request,
+  context: HttpRouteContext,
+  next: () => Promise<Response>,
+  index = 0,
+): Promise<Response> {
+  return index < handlers.length
+    ? Promise.resolve(
+        handlers[index](request, context, () =>
+          runHandlers(handlers, request, context, next, index + 1),
+        ),
+      )
+    : next();
+}
+
+/** Generated entries also register a function that receives every method. */
+export type ServerRouteRecord =
+  | HttpRouteRecord
+  | (Omit<HttpRouteRecord, 'handlers'> & { handlers: HttpHandler });
+
+export type HttpRouteMiddlewareOptions = RouteTableOptions & {
+  methodNotAllowed?: (request: Request, allow: readonly string[]) => Response | Promise<Response>;
+};
+
+export function createHttpRouteMiddleware(
+  records: readonly ServerRouteRecord[],
+  options: HttpRouteMiddlewareOptions = {},
+): (request: Request, next: () => Promise<Response>) => Promise<Response> {
+  const routes = records.map(({ handlers, ...record }) => {
+    if (typeof handlers === 'function') return { ...record, handlers: [handlers] };
+    const methods: string[] = [];
+    const dispatch = new Map<string, HttpHandler[]>();
+    for (const [name, handler] of Object.entries(handlers)) {
+      const method = name.toUpperCase();
+      if (dispatch.has(method)) {
+        throw new TypeError(`Duplicate ${method} handler for ${record.id ?? record.path}`);
+      }
+      if (!/^[!#$%&'*+.^_`|~0-9A-Z-]+$/.test(method)) {
+        throw new TypeError(`Invalid HTTP method: ${name}`);
+      }
+      methods.push(method);
+      dispatch.set(method, typeof handler === 'function' ? [handler] : [...handler]);
+      if (!dispatch.get(method)?.length) {
+        throw new TypeError(`Empty ${method} handler for ${record.path}`);
+      }
+    }
+    if (!methods.length) throw new TypeError(`No handlers for ${record.path}`);
+    return { ...record, methods, dispatch };
+  });
+  const table = new RouteTable(routes, undefined, options);
+  return async (request, next) => {
+    const url = new URL(request.url);
+    const match = table.match(url);
+    if (!match) return next();
+    const { route } = match;
+    let handlers: readonly HttpHandler[];
+    if ('handlers' in route) {
+      handlers = route.handlers;
+    } else {
+      const resolution = resolveRouteMethod(match, request.method);
+      if (resolution.kind === 'method-not-allowed') {
+        if (options.methodNotAllowed) return options.methodNotAllowed(request, resolution.allow);
+        return new Response('Method Not Allowed', {
+          status: 405,
+          headers: {
+            'Content-Type': 'text/plain; charset=UTF-8',
+            Allow: resolution.allow.join(', '),
+          },
+        });
+      }
+      handlers = route.dispatch.get(resolution.method)!;
+    }
+    const context: HttpRouteContext = {
+      params: match.params,
+      searchParams: match.searchParams,
+      url,
+    };
+    let response = await runHandlers(handlers, request, context, next);
+    if (request.method === 'HEAD') {
+      response = new Response(null, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
+    }
+    return response;
+  };
+}

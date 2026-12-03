@@ -128,12 +128,12 @@ test('only the GET/HEAD page fallback ignores trailing slashes', () => {
   ];
   const code = renderEntry(buildEntryDescriptor([...pageRoutes, ...apiRoutes], { i18n: I18N }));
   const strictTable = code
-    .split('const __routeMiddleware = ')[1]!
+    .split('const __routeRecords = ')[1]!
     .split('const __pageUrlMiddleware')[0];
   const pageTable = code.split('const __pageUrlMiddleware = ')[1]!.split('app.route(')[0];
   expect(strictTable).toContain('...__apiRouteRecords');
   expect(strictTable).toContain('path: "/docs", handlers: __pageHandlers["/docs"]');
-  expect(strictTable).toContain('], { methodNotAllowed: __methodNotAllowed });');
+  expect(code).toContain('app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed }');
   expect(strictTable).not.toContain('trailingSlash');
   expect(strictTable).not.toContain('path: "/zh/docs"');
   expect(code).toContain('id: "api/probe.ts", path: "/api/probe", handlers:');
@@ -141,7 +141,9 @@ test('only the GET/HEAD page fallback ignores trailing slashes', () => {
   expect(pageTable).toContain('path: "/docs", handlers: { GET: __pageHandlers["/docs"].GET }');
   expect(pageTable).not.toContain('__apiRouteRecords');
   expect(pageTable).toContain('], { trailingSlash: "ignore" });');
-  expect(code).toContain('app.route((request, next) => __routeMiddleware(request, () =>');
+  expect(code).toContain(
+    'app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed }, (request, next) =>',
+  );
   expect(code).toContain(
     'request.method === "GET" || request.method === "HEAD" ? __pageUrlMiddleware(request, next) : next()',
   );
