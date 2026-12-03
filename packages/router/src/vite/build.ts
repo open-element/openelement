@@ -71,6 +71,7 @@ export function buildPlugin(
   ctx?: OpenElementBuildContext,
 ): Plugin {
   let config: ResolvedConfig;
+  let failed = false;
 
   return {
     name: 'open:build',
@@ -79,9 +80,19 @@ export function buildPlugin(
       config = resolvedConfig;
     },
 
-    async closeBundle() {
-      // Only run in build mode (not dev)
-      if (config.command !== 'build') return;
+    buildStart() {
+      failed = false;
+    },
+
+    buildEnd(error) {
+      if (error) failed = true;
+    },
+
+    async closeBundle(error) {
+      // Vite 8 may close again without the error after Rolldown closes a failed
+      // build. Both calls must leave the original failure in charge.
+      if (error) failed = true;
+      if (config.command !== 'build' || failed) return;
 
       if (!ctx) {
         log.warn('open:build skipped Phase 2/3 because no OpenElementBuildContext was provided.');

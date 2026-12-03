@@ -64,7 +64,6 @@ import { dirname, relative } from 'node:path';
 import { registerStyleEdges } from '@openelement/compiler';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, IslandErrorCode } from '../../../internal/error-codes.ts';
-import { reportScanFatal } from '../build-diagnostics.ts';
 import {
   islandStyleDeclarationFor,
   islandStyleDeclarationGeneration,
@@ -145,17 +144,15 @@ export function applyPackageComponentStyleDeclarations(
     // client-only shadow shape is deliverable (the compiler-emitted import the
     // shell adopts); this one is the coded refusal in the existing family.
     if (!island.clientOnly && (island.root === 'shadow' || island.root === 'closed')) {
-      throw reportScanFatal(
-        buildError(
-          IslandErrorCode.STYLE_SHADOW_UNWIRED,
-          `Island "${island.filePath}" (<${island.tagName}>) composes a precompiled component ` +
-            'package that declares a stylesheet on a SERVER-RENDERED shadow root. A composing ' +
-            'shadow island has no compiler-proven DSD host producer (the island scan predates ' +
-            'the recipe facts), so no template can declare the canonical style link and the ' +
-            'sheet would be silently lost. Render the island client-only (ssr: false — the ' +
-            'compiler-emitted import is adopted by the shadow root), change the root to ' +
-            "'light' (the document link reaches it), or remove the package's declared styles.",
-        ),
+      throw buildError(
+        IslandErrorCode.STYLE_SHADOW_UNWIRED,
+        `Island "${island.filePath}" (<${island.tagName}>) composes a precompiled component ` +
+          'package that declares a stylesheet on a SERVER-RENDERED shadow root. A composing ' +
+          'shadow island has no compiler-proven DSD host producer (the island scan predates ' +
+          'the recipe facts), so no template can declare the canonical style link and the ' +
+          'sheet would be silently lost. Render the island client-only (ssr: false — the ' +
+          'compiler-emitted import is adopted by the shadow root), change the root to ' +
+          "'light' (the document link reaches it), or remove the package's declared styles.",
       );
     }
     const moduleId = normalizeSeparators(island.moduleId);

@@ -14,7 +14,6 @@ import {
   IslandErrorCode,
   PackageIslandErrorCode,
 } from '../../../internal/error-codes.ts';
-import { reportScanFatal } from '../build-diagnostics.ts';
 import type { DeclaredStyleSource } from '../style-plan.ts';
 import { STYLE_DIALECTS } from '../style-dialect.ts';
 import { type GeneratedElementHostIdentity } from './generated-element-host-metadata.ts';
@@ -358,17 +357,15 @@ export function admitIslandStyles(input: {
         });
         return [...input.styles];
       }
-      throw reportScanFatal(
-        buildError(
-          ISLAND_STYLES_SHADOW_UNWIRED_CODE,
-          `Island "${input.filePath}" (<${input.tagName}>) declares openElement.styles on a ` +
-            'shadow-root generated element whose leaf emitted no compiled DSD host producer, ' +
-            'so there is no template the canonical style link could be declared in. The ' +
-            'declared sheets would be silently lost, so the build fails closed: give the ' +
-            "component a claimable/SSR-capable shadow shape, set root: 'light', or remove styles. " +
-            'A client-only island (ssr: false) does not need a producer: it may declare styles ' +
-            'and the browser adopts the emitted import (GH issue #1800).',
-        ),
+      throw buildError(
+        ISLAND_STYLES_SHADOW_UNWIRED_CODE,
+        `Island "${input.filePath}" (<${input.tagName}>) declares openElement.styles on a ` +
+          'shadow-root generated element whose leaf emitted no compiled DSD host producer, ' +
+          'so there is no template the canonical style link could be declared in. The ' +
+          'declared sheets would be silently lost, so the build fails closed: give the ' +
+          "component a claimable/SSR-capable shadow shape, set root: 'light', or remove styles. " +
+          'A client-only island (ssr: false) does not need a producer: it may declare styles ' +
+          'and the browser adopts the emitted import (GH issue #1800).',
       );
     case 'lane-refused': {
       // #1847: the scan's single-module compile has no cross-module recipe facts
@@ -428,31 +425,27 @@ export function admitIslandStyles(input: {
       // the host producer for it (the generated entry cannot pair one from a
       // `lane-refused` identity). Dropping the sheet is the defect, so fail
       // closed with the existing coded shadow-carrier refusal.
-      throw reportScanFatal(
-        buildError(
-          ISLAND_STYLES_SHADOW_UNWIRED_CODE,
-          `Island "${input.filePath}" (<${input.tagName}>) composes an imported component and ` +
-            'declares openElement.styles on a SERVER-RENDERED shadow root. The island scan ' +
-            'cannot prove the cross-module transform emits the compiled DSD host producer the ' +
-            'canonical style link would be declared in, so the sheet would be silently lost and ' +
-            'the build fails closed. Set ssr: false on the island (the browser creates the root ' +
-            "and adopts the emitted import), change it to root: 'light', or remove styles " +
-            '(GH issue #1847).',
-        ),
+      throw buildError(
+        ISLAND_STYLES_SHADOW_UNWIRED_CODE,
+        `Island "${input.filePath}" (<${input.tagName}>) composes an imported component and ` +
+          'declares openElement.styles on a SERVER-RENDERED shadow root. The island scan ' +
+          'cannot prove the cross-module transform emits the compiled DSD host producer the ' +
+          'canonical style link would be declared in, so the sheet would be silently lost and ' +
+          'the build fails closed. Set ssr: false on the island (the browser creates the root ' +
+          "and adopts the emitted import), change it to root: 'light', or remove styles " +
+          '(GH issue #1847).',
       );
     }
     case 'lane-declined':
-      throw reportScanFatal(
-        buildError(
-          ISLAND_STYLES_LANE_UNSUPPORTED_CODE,
-          `Island "${input.filePath}" (<${input.tagName}>) declares openElement.styles but the ` +
-            'compiler did not admit it as a generated-element island ' +
-            `(${input.identity.reason}). A class island declares its sheets through \`.css\` ` +
-            'imports arrayed in `static styles`, and this field would be silently dropped, so the ' +
-            "build fails closed: move the sheets to the component's static styles, or author the " +
-            'island as a generated (default-exported function) island. Generated-island style ' +
-            'adoption is GH issue #1800.',
-        ),
+      throw buildError(
+        ISLAND_STYLES_LANE_UNSUPPORTED_CODE,
+        `Island "${input.filePath}" (<${input.tagName}>) declares openElement.styles but the ` +
+          'compiler did not admit it as a generated-element island ' +
+          `(${input.identity.reason}). A class island declares its sheets through \`.css\` ` +
+          'imports arrayed in `static styles`, and this field would be silently dropped, so the ' +
+          "build fails closed: move the sheets to the component's static styles, or author the " +
+          'island as a generated (default-exported function) island. Generated-island style ' +
+          'adoption is GH issue #1800.',
       );
   }
 }

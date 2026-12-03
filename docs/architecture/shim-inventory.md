@@ -48,7 +48,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 | 22 | 私有实例保留账本（ADR-0181） | `packages/element/src/internal/compiled/runtime/instance-ledger.ts`（模块门面）；`packages/element/src/internal/compiled/runtime/instance-ledger-core.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-retention.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-passes.ts`（拆分实现）；`packages/element/src/internal/compiled/generated-element/shell-state.ts`（直接运行时消费者） | 条件到即删（预编译分发取代发射式保留计划、且无编译器发射模块再 import 该账本） |
 | 23 | browser-entry-graph 观测工件与检查器（temporary-by-intent） | `packages/router/src/vite/internal/browser-entry-graph.ts`、`packages/router/src/vite/internal/browser-entry-graph-artifact.ts`、`tools/repo/check-browser-entry-graph.ts` | 条件到即删（P1 判 MET 且该证据并入 release 门禁后移除一次性检查器；工件本身不进入发布面） |
 | 24 | server-rendered shadow island 缺少 producer 时的 `OE_ISLAND_STYLE_SHADOW_UNWIRED` 拒绝（ADR-0181） | `packages/router/src/vite/internal/ssg/island-scanner.ts`、`packages/router/src/vite/internal/ssg/island-style-admission.ts`、`packages/router/src/vite/internal/ssg/package-component-styles.ts` | 条件到即删（server-rendered 生成岛全部获得 producer） |
-| 26 | rolldown-vite `buildStart` 诊断面 workaround（#1616 报告先行契约） | `packages/router/src/vite/internal/build-diagnostics.ts`（"The interim contract, until the bundler is fixed"，条目引用 `:91`） | 条件到即删（rolldown-vite 修复对应缺陷后删除） |
+| 26  | rolldown-vite `buildStart` 诊断先行垫片（#1616）                                                   | `packages/router/src/vite/internal/build-diagnostics.ts`（`reportScanFatal` 已删除）                                                                                                                                                                                                                                                                                                                                            | **已删（Alpha19）**                                                                                                                                                                                                                                                                                                                                             |
 | 27 | #1558 前已发布产物的样式边兼容读 | ~~packages/router/src/vite/internal/compiled-artifact-style-requests.ts~~ | **已删（Alpha17）** |
 | 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~packages/ui/src/register.ts~~ | **已删（Alpha16 线；该 shim 写的 breaking-alpha 条件已满足）** |
 | 29 | 客户端路由导航驱动回退（History API → Navigation API，A18-03 P1） | ~~packages/router/src/navigation/pushstate-fallback.ts~~（回退 driver；seam 现由 `packages/router/src/navigation/navigation-api.ts` 单一 driver 拥有） | **已删（A18-03 P1，2026-11-30，ADR-0188）** |
@@ -420,13 +420,12 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 - 退役条件：server-rendered 生成岛全部获得 producer 后，删除剩余的
   `missing-producer` 拒绝。
 
-### 26. rolldown-vite `buildStart` 诊断面 workaround——条件到即删
+### 26. rolldown-vite `buildStart` 诊断先行垫片——**已退役**（Alpha19）
 
-- 所有者：router 构建诊断（`reportScanFatal`——scan-phase fatal 的唯一"报告先行"缝，`packages/router/src/vite/internal/build-diagnostics.ts:84-103`）。
-- 方向：scan-phase fatal → 诊断信封双通道（人读 `[CODE] …` 行进构建日志 + 信封记录供机器可读 exit 重放）→ 返回错误、由 raise 点保留自己的 `throw`。
-- 存在原因：rolldown-vite 8 的 `buildStart` 错误面不把抛出的消息带给 CLI（alpha15 基线上即已存在的上游缺陷）：只 throw 的 scan-phase fatal 是开发者永远看不见的诊断——构建带着半空的 scan 继续走，随后以误导性的下游错误失败。
-- 退役条件：rolldown-vite 修复该缺陷——`buildStart` 抛出的错误消息能原样到达 CLI——且修复版本进入受支持矩阵后，删除"报告先行"的中间契约，raise 点恢复直接 throw。上游修复是平台事件，条件到即删。
-- 处置：条件到即删。
+- 所有者：Router 构建诊断。原扫描器在抛出前通过 `reportScanFatal` 打印并登记 fatal，防止 CLI 只显示误导性的下游 SSG 失败。
+- 退役条件：**已执行**。最低与锁定的 Vite 版本都能将扫描错误送达 CLI，同时阻止失败后的后续阶段。
+- 退役证据：Vite 8.0.0 和 8.1.6 的原生构建错误都保留 `pluginCode`、源位置和 `cause`。失败后两版都会调用 `buildEnd(error)`，随后调用 `closeBundle(error)` 和第二次不带错误的 `closeBundle`。生产插件保留失败状态并跳过后续阶段，原错误继续到达 CLI。
+- 处置：**已删**。扫描器直接抛出错误，CLI 从 `open:core` 的 `buildStart` 错误恢复诊断。独立的 warning、编译器记录和真正的空路由错误守卫保留。消费端见 `packages/router/__tests__/error-qualification-matrix.test.ts`。
 
 ### 27. #1558 前已发布产物的样式边兼容读——**已退役**（Alpha17）
 

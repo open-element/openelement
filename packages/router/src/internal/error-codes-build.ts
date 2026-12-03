@@ -336,8 +336,7 @@ export const PackageComponentErrorCode = {
  *
  * Two severity tiers, per the two-level semantics of scan degradation: the
  * two UNAVAILABLE codes are fatal classes — the whole scan CHANNEL crashed,
- * so the build fails closed (log-before-throw through `reportScanFatal`)
- * instead of shipping a silently half-empty scan. The rest are per-item
+ * so the build fails closed with a diagnostic from the scan. The rest are per-item
  * degradation classes — one broken input (an unparseable manifest, an
  * unreadable module, a vanished file) is skipped with a structured reason
  * while the rest of the scan proceeds, and the reason reaches the developer

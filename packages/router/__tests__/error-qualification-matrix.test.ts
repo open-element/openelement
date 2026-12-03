@@ -21,22 +21,10 @@
  * │ recovery: descriptor rescan           │ OE_ROUTE_SCAN_* (the cause's code)        │ plugin-watch.ts rescan queue                │
  * └───────────────────────────────────────┴───────────────────────────────────────────┴─────────────────────────────────────────────┘
  *
- * THE SWALLOW CLASS AND ITS GUARD. On rolldown-vite 8 the bundler's buildStart
- * error surface does not carry the thrown message to the CLI (pre-existing;
- * verified on the alpha15 baseline): a scan-phase fatal that only THROWS never
- * reaches the developer — the build walks on with a half-empty scan and fails
- * later with a misleading downstream error. The interim contract is
- * log-before-throw through ONE seam (`reportScanFatal`): every scan-phase fatal
- * reports its envelope on the build log and into the machine-readable exit
- * record BEFORE throwing. The workaround itself is guarded: every scan row
- * below drives the REAL raise site and fails unless the `[CODE]` line reached
- * the console AND the envelope was recorded — deleting the report call on any
- * class turns its row (and the matrix) red.
- *
- * The bundled failure is proven END TO END once: a real CLI build of an
- * external-layout app whose scan fails must print the scan fatal's coded line
- * and carry the same codes in the `--diagnostics-file` document, beside the
- * downstream SSG verdict, exiting 1.
+ * The scan rows drive the real raise sites and require a coded error with
+ * its cause. The external-layout fixture exercises the native Vite build and
+ * dev boundaries, checks both production exit channels, then fixes the input
+ * and requires the complete build to succeed.
  *
  * The hydration fatals' reporting half of the matrix is ELEMENT-owned:
  * packages/element/__tests__/hydration-fatal-qualification.test.ts.
@@ -130,13 +118,7 @@ interface FatalRow {
   drive: () => Promise<unknown>;
 }
 
-/**
- * One matrix row: the class's fatal must (a) reach — the `[CODE]` line is on
- * the console BEFORE the throw (the log-before-throw guard: deleting the
- * report call turns this red), (b) name its code on BOTH channels — the human
- * line and the recorded envelope the machine-readable exit replays — and
- * (c) stay fail-closed (the drive rejects; the scan never returns half work).
- */
+/** Drive the real producer and read its thrown failure at the exit boundary. */
 async function expectScanFatalRow(row: FatalRow): Promise<void> {
   resetBuildExitRecords();
   const capture = captureConsoleError();
@@ -149,27 +131,15 @@ async function expectScanFatalRow(row: FatalRow): Promise<void> {
     capture.spy.mockRestore();
   }
   expect(thrown, `${row.name}: the class stays fail-closed`).toBeInstanceOf(OpenElementError);
-  expect((thrown as OpenElementError).code, `${row.name}: the code`).toEqual(row.code);
-
-  const humanLine = capture.lines.find((line) => line.includes(`[${row.code}]`));
-  expect(
-    humanLine,
-    `${row.name}: the coded line must reach the build log before the throw ` +
-      `(log-before-throw, #1616); saw: ${JSON.stringify(capture.lines)}`,
-  ).toBeTruthy();
-
-  const envelopes = takeBuildDiagnostics();
-  const envelope = envelopes.find((candidate) => candidate.code === row.code);
-  expect(
-    envelope,
-    `${row.name}: the envelope must be recorded for the machine-readable exit; ` +
-      `recorded: ${envelopes.map((candidate) => candidate.code).join(', ')}`,
-  ).toBeTruthy();
-  expect(envelope?.severity, `${row.name}: a fatal is an error`).toEqual('error');
-  expect(envelope?.phase, `${row.name}: the scan is a build-phase fact`).toEqual('build');
+  expect(thrown, row.name).toMatchObject({ code: row.code });
+  expect(buildFailureEnvelopes(thrown), row.name).toContainEqual(
+    expect.objectContaining({ code: row.code, severity: 'error', phase: 'build' }),
+  );
+  expect(capture.lines, row.name).toEqual([]);
+  expect(takeBuildDiagnostics(), row.name).toEqual([]);
 }
 
-// ─── §1 The scan-phase fatal class (the buildStart swallow class) ────
+// ─── §1 The scan-phase fatal class ───────────────────────────────────
 
 test('matrix · scan: an explicitly listed package that is not installed reports and fails closed', async () => {
   await expectScanFatalRow({
@@ -289,8 +259,7 @@ test('matrix · scan: a manifest import that fails in transport classifies and s
   expect((thrown as Error).message, 'the cause survives the rethrow').toContain(
     'matrix transport probe',
   );
-  // The wrapper's report of this subclass is envelope-shaped: the raw error
-  // walks as UNKNOWN plus its cause — recorded so the exit carries it.
+  // The uncoded transport failure remains UNKNOWN at the exit boundary.
   const envelopes = buildFailureEnvelopes(thrown).map((envelope) => envelope.code);
   expect(envelopes, 'the raw transport error still walks into the envelope').toContain('UNKNOWN');
 });
@@ -438,8 +407,7 @@ export default definePage({
 test('matrix · scan: a buildStart scan failure is reported through the wrapper, with its cause', async () => {
   // Two route files folding to one shape: scanRoutes' own coded refusal
   // (OE_ROUTE_SCAN_EQUIVALENT_FILES), which the buildStart boundary wraps as
-  // the phase-surface class. The wrapper must REPORT (the bundler swallows the
-  // throw on rolldown-vite 8) and preserve the cause for the exit walk.
+  // the phase-surface class. Its cause is available to the exit walker.
   const dir = await mkdtemp(join(tmpdir(), 'oe-matrix-wrapper-'));
   tempRoots.push(dir);
   const routesDir = join(dir, 'routes');
@@ -466,23 +434,14 @@ test('matrix · scan: a buildStart scan failure is reported through the wrapper,
   }
   expect(thrown, 'the wrapper stays fail-closed').toBeInstanceOf(OpenElementError);
   expect((thrown as OpenElementError).code).toEqual('ROUTE_SCAN_ERROR');
-  expect(
-    capture.lines.some((line) => line.includes('[ROUTE_SCAN_ERROR]')),
-    'the wrapper reports before throwing',
-  ).toBeTruthy();
-  const envelopes = takeBuildDiagnostics();
-  expect(envelopes.map((candidate) => candidate.code)).toContain('ROUTE_SCAN_ERROR');
-  const envelope = envelopes.find((candidate) => candidate.code === 'ROUTE_SCAN_ERROR')!;
-  expect(envelope.severity).toEqual('error');
-  expect(envelope.phase).toEqual('build');
-  // The cause survives: the producer's verdict rides the exit walk even when
-  // the bundler drops the wrapper itself.
+  expect(capture.lines).toEqual([]);
+  expect(takeBuildDiagnostics()).toEqual([]);
   expect((thrown as OpenElementError).cause).toBeInstanceOf(Error);
   expect(((thrown as OpenElementError).cause as Error).message).toContain('Equivalent route files');
-  expect(
-    buildFailureEnvelopes(thrown).map((candidate) => candidate.code),
-    'the exit walk carries the producer code under the phase surface',
-  ).toContain('OE_ROUTE_SCAN_EQUIVALENT_FILES');
+  expect(buildFailureEnvelopes(thrown)).toMatchObject([
+    { code: 'ROUTE_SCAN_ERROR', severity: 'error', phase: 'build' },
+    { code: 'OE_ROUTE_SCAN_EQUIVALENT_FILES', severity: 'error', phase: 'build' },
+  ]);
 });
 
 // ─── §2 The SSG fatal class ──────────────────────────────────────────
@@ -725,15 +684,21 @@ test('matrix · recovery: the re-register pass cannot reject, so the sheet never
 
 // ─── §4 The end-to-end transcript (a real build through the bundler) ──
 
-/**
- * The swallowed-class proof, end to end: an external-layout app whose scan
- * fails at buildStart. On rolldown-vite 8 the bundler drops the thrown error —
- * before #1616 the transcript carried NO trace of it and the operator saw only
- * the downstream `OE_SSG_ROUTE_INFO_EMPTY`. The contract now: the scan fatal's
- * coded line reaches the human transcript, the machine-readable file carries
- * the scan envelope beside the SSG verdict, and the build still exits 1.
- */
-test('matrix · e2e: a real build whose scan fails reports the fatal through both channels', async () => {
+async function fixtureNode(cwd: string, ...args: string[]) {
+  const child = spawn(process.execPath, args, { cwd });
+  const exit = new Promise<number>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code) => resolve(code ?? -1));
+  });
+  const [code, stdout, stderr] = await Promise.all([
+    exit,
+    Array.fromAsync(child.stdout),
+    Array.fromAsync(child.stderr),
+  ]);
+  return { code, stdout: stdout.join(''), stderr: stderr.join('') };
+}
+
+test('matrix · e2e: a native scan failure reaches both CLI channels and stops later phases', async () => {
   const created = await mkdtemp(join(tmpdir(), 'oe-matrix-e2e-'));
   const root = await realpath(created);
   tempRoots.push(created);
@@ -762,18 +727,18 @@ test('matrix · e2e: a real build whose scan fails reports the fatal through bot
       "import { openElement } from '@openelement/router/vite';",
       "import { defineConfig } from 'vite';",
       '',
-      'export default defineConfig({ base: "/", plugins: [openElement()] });',
-      '',
-    ].join('\n'),
-  );
-  // The authored mistake: a packageIslands entry naming an uninstalled package
-  // — a scan-phase fatal raised inside buildStart, the bundler's swallow zone.
-  await write(
-    appDir,
-    'openelement.config.ts',
-    [
-      "import { defineConfig } from '@openelement/router';",
-      "export default defineConfig({ packageIslands: ['oe-matrix-e2e-missing-pkg'] });",
+      'const plugins = openElement();',
+      "const core = plugins.find((plugin) => plugin.name === 'open:core');",
+      'const scan = core.buildStart;',
+      'core.buildStart = async function () {',
+      '  try { await scan.call(this); } catch (error) {',
+      "    if (error.cause?.code === 'OE_ROUTE_SCAN_EQUIVALENT_FILES') {",
+      "      error.loc = { file: 'app/routes/about.tsx', line: 1, column: 0 };",
+      '    }',
+      '    throw error;',
+      '  }',
+      '};',
+      'export default defineConfig({ base: "/", plugins });',
       '',
     ].join('\n'),
   );
@@ -803,37 +768,96 @@ test('matrix · e2e: a real build whose scan fails reports the fatal through bot
     ].join('\n'),
   );
 
-  const build = spawn(
-    process.execPath,
-    [ROUTER_CLI, 'build', '--diagnostics-file=oe-matrix-diagnostics.json'],
-    { cwd: appDir },
-  );
-  let transcript = '';
-  build.stdout.on('data', (chunk) => (transcript += chunk));
-  build.stderr.on('data', (chunk) => (transcript += chunk));
-  const exitCode = await new Promise<number>((resolve) =>
-    build.on('exit', (code) => resolve(code ?? -1)),
-  );
+  // Two equivalent files both define /about.
+  await write(appDir, 'app/routes/about.tsx', "export { default } from './index.tsx';");
+  await write(appDir, 'app/routes/about/index.tsx', "export { default } from '../index.tsx';");
 
-  // (c) SAFE STATE: the build fails; nothing green is pretended.
-  expect(exitCode, `the build must fail:\n${transcript}`).toEqual(1);
-  // (a) REACH: the scan fatal's coded line is on the transcript — the line the
-  // bundler's swallow would otherwise bury. Deleting any scan-fatal
-  // log-before-throw turns this assertion red.
-  expect(transcript, 'the wrapper report reaches the transcript').toContain('[ROUTE_SCAN_ERROR]');
-  // (b) CODE: the machine channel carries the scan envelope beside the
-  // downstream SSG verdict — the harness JSON.parses the FILE, never greps.
-  const report = JSON.parse(
-    await readFile(join(appDir, 'oe-matrix-diagnostics.json'), 'utf8'),
-  ) as DiagnosticReport;
+  const build = await fixtureNode(
+    appDir,
+    ROUTER_CLI,
+    'build',
+    '--diagnostics=json',
+    '--diagnostics-file=oe-matrix-diagnostics.json',
+  );
+  const transcript = build.stdout + build.stderr;
+  expect(build.code, transcript).toEqual(1);
+  expect(transcript.match(/\[ROUTE_SCAN_ERROR\]/g)).toHaveLength(1);
+  expect(transcript).toContain('Route scan failed:');
+  expect(transcript).toContain('(app/routes/about.tsx:1:1)');
+  expect(transcript).toContain('[OE_ROUTE_SCAN_EQUIVALENT_FILES]');
+  expect(transcript).not.toMatch(/Phase 1 complete|\[2\/3\]|\[3\/3\]|OE_SSG_ROUTE_INFO_EMPTY/);
+  await expect(readFile(join(appDir, 'dist', 'index.html'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+
+  const wire = await readFile(join(appDir, 'oe-matrix-diagnostics.json'), 'utf8');
+  expect(build.stderr.split('\n').filter((line) => line.startsWith('{"format":'))).toEqual([
+    wire.trimEnd(),
+  ]);
+  const report = JSON.parse(wire) as DiagnosticReport;
   expect(report.format).toEqual(DIAGNOSTIC_REPORT_FORMAT);
   expect(report.ok).toEqual(false);
-  const codes = report.diagnostics.map((diagnostic) => diagnostic.code);
-  expect(
-    codes.filter((code) => code.startsWith('PACKAGE_')),
-    `the scan fatal rides the machine report; codes: ${codes.join(', ')}`,
-  ).not.toEqual([]);
-  expect(codes, 'the downstream SSG fatal is on the same aggregate').toContain(
-    SsgRenderErrorCode.ROUTE_INFO_EMPTY,
+  expect(report.diagnostics).toMatchObject([
+    {
+      code: 'ROUTE_SCAN_ERROR',
+      severity: 'error',
+      phase: 'build',
+      file: 'app/routes/about.tsx',
+      line: 1,
+      column: 1,
+    },
+    { code: 'OE_ROUTE_SCAN_EQUIVALENT_FILES', severity: 'error', phase: 'build' },
+  ]);
+
+  const dev = await fixtureNode(appDir, ROUTER_CLI, 'dev');
+  expect(dev.code, dev.stdout + dev.stderr).toEqual(1);
+  expect(dev.stderr).toContain('Equivalent route files');
+  expect(dev.stderr, dev.stdout + dev.stderr).toMatch(
+    /Dev failed: \[OE_ROUTE_SCAN_EQUIVALENT_FILES\]/,
   );
+
+  await rm(join(appDir, 'app', 'routes', 'about'), { recursive: true });
+  await rm(join(appDir, 'app', 'routes', 'about.tsx'));
+  // Keep a real package-admission failure on the original CLI path too.
+  await write(
+    appDir,
+    'openelement.config.ts',
+    "export default { packageIslands: ['oe-matrix-e2e-missing-pkg'] };",
+  );
+  const badPackage = await fixtureNode(appDir, ROUTER_CLI, 'build', '--diagnostics=json');
+  expect(badPackage.code, badPackage.stdout + badPackage.stderr).toBe(1);
+  expect(badPackage.stderr).toContain('[PACKAGE_MANIFEST_ERROR]');
+  expect(badPackage.stderr).toContain('does not export a manifest');
+  expect(badPackage.stderr).not.toContain(SsgRenderErrorCode.ROUTE_INFO_EMPTY);
+  const devPackage = await fixtureNode(appDir, ROUTER_CLI, 'dev');
+  expect(devPackage.code, devPackage.stdout + devPackage.stderr).toBe(1);
+  expect(devPackage.stderr).toContain('[PACKAGE_MANIFEST_ERROR]');
+  await rm(join(appDir, 'openelement.config.ts'));
+  const fixed = await fixtureNode(appDir, ROUTER_CLI, 'build', '--diagnostics-file=fixed.json');
+  expect(fixed.code, fixed.stdout + fixed.stderr).toEqual(0);
+  expect(fixed.stdout).toContain('Phase 1 complete');
+  expect(fixed.stdout).toContain('[2/3] Client island build - complete');
+  expect(await readFile(join(appDir, 'dist', 'index.html'), 'utf8')).toContain('matrix');
+  await expect(readFile(join(appDir, 'fixed.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  const fixedDev = await fixtureNode(
+    appDir,
+    '--input-type=module',
+    '--eval',
+    `import { createServer } from 'vite';
+     import assert from 'node:assert/strict';
+     const server = await createServer({
+       configLoader: 'native',
+       server: { host: '127.0.0.1', port: 0 },
+     });
+     try {
+       await server.listen();
+       const address = server.httpServer.address();
+       const response = await fetch('http://127.0.0.1:' + address.port + '/');
+       assert.equal(response.status, 200);
+       assert.match(await response.text(), /matrix/);
+     } finally {
+       await server.close();
+     }`,
+  );
+  expect(fixedDev.code, fixedDev.stdout + fixedDev.stderr).toEqual(0);
 }, 240_000);

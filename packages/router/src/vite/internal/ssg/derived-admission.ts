@@ -36,7 +36,6 @@ import {
   describeError,
   PackageAdmissionErrorCode,
 } from '../../../internal/error-codes.ts';
-import { reportScanFatal } from '../build-diagnostics.ts';
 import { owningPackageName, owningPackageRoot, packageNameAt } from '../package-identity.ts';
 import { walkModuleGraph, type ModuleWalkResolver } from '../module-graph-walk.ts';
 import { loadPackageManifest } from './island-scanner.ts';
@@ -250,13 +249,11 @@ export async function deriveAdmittedPackages(
       // does not carry the thrown message to the CLI on rolldown-vite 8
       // (pre-existing; verified on the alpha15 baseline), and a coded
       // diagnostic that never reaches the developer is not a diagnostic.
-      throw reportScanFatal(
-        buildError(
-          'PACKAGE_MANIFEST_ERROR',
-          `Invalid manifest in ${packageName}: ${load.reason}. ` +
-            'The package is imported by this app as a component package; fix its manifest export ' +
-            '(packageName + declarations) or stop importing its element modules.',
-        ),
+      throw buildError(
+        'PACKAGE_MANIFEST_ERROR',
+        `Invalid manifest in ${packageName}: ${load.reason}. ` +
+          'The package is imported by this app as a component package; fix its manifest export ' +
+          '(packageName + declarations) or stop importing its element modules.',
       );
     }
     throw load.error;
@@ -431,14 +428,12 @@ export function mergeAdmittedManifests(input: MergeAdmittedManifestsInput): Merg
     // Reported through the scan-phase fatal seam (#1616): the bundler's
     // buildStart error surface does not carry the thrown message to the CLI
     // on rolldown-vite 8 (pre-existing; verified on the alpha15 baseline).
-    throw reportScanFatal(
-      buildError(
-        PackageAdmissionErrorCode.TAG_CONFLICT,
-        `Two derived component packages claim the tag <${tag}>: "${names}". The scan cannot ` +
-          'pick an owner for a tag two packages both declare. Declare the intended owner in ' +
-          '`packageIslands` in openelement.config.ts (an explicit entry outranks a derived ' +
-          "claim), or stop importing one of the packages' element modules.",
-      ),
+    throw buildError(
+      PackageAdmissionErrorCode.TAG_CONFLICT,
+      `Two derived component packages claim the tag <${tag}>: "${names}". The scan cannot ` +
+        'pick an owner for a tag two packages both declare. Declare the intended owner in ' +
+        '`packageIslands` in openelement.config.ts (an explicit entry outranks a derived ' +
+        "claim), or stop importing one of the packages' element modules.",
     );
   }
 
