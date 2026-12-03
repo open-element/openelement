@@ -20,6 +20,9 @@
  * and foreign custom hosts emit their tag as-is.
  */
 
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
   ConstructorEmitter,
@@ -321,19 +324,62 @@ describe('discovery: analyzeModuleSemantics recognizes server function component
 });
 
 describe('admission: the shared walk is the one semantic authority', () => {
-  test('multi-statement bodies are outside the server grammar (single return)', () => {
-    let thrown: unknown;
+  test('a local value compiles as a declaration with an escaped text read', () => {
+    const result = compile(`
+      export function Card(props: { name: string }) {
+        const loud = props.name.toUpperCase();
+        return <p>{loud}</p>;
+      }
+    `);
+    expect(result.code).toContain('const loud = props.name.toUpperCase();');
+    expect(result.code).toContain('__t(loud)');
+  });
+
+  test('the server evaluates guards and locals in authored order and escapes text', async () => {
+    const result = compile(`
+      export function Quote(props: { blocked: boolean; explain: boolean; price: number; note: string }) {
+        if (props.blocked && props.explain) return 'Order <blocked>';
+        const total = props.price * 2;
+        const note = props.note;
+        return <p>{total}/{note}</p>;
+      }
+    `);
+    const dir = mkdtempSync(join(import.meta.dirname, '.tmp-guarded-server-'));
     try {
-      compile(`
-        export function Card(props: { name: string }) {
-          const loud = props.name.toUpperCase();
-          return <p>{loud}</p>;
-        }
-      `);
-    } catch (error) {
-      thrown = error;
+      const file = join(dir, 'page.ts');
+      writeFileSync(file, result.code);
+      const { Quote } = (await import(pathToFileURL(file).href)) as {
+        Quote: (props: {
+          blocked: boolean;
+          explain: boolean;
+          price: number;
+          note: string;
+        }) => string;
+      };
+      const reads: string[] = [];
+      const props = {
+        blocked: true,
+        get explain() {
+          reads.push('explain');
+          return true;
+        },
+        get price() {
+          reads.push('price');
+          return 6;
+        },
+        get note() {
+          reads.push('note');
+          return '<quote>';
+        },
+      };
+      expect(Quote(props)).toBe('Order &lt;blocked&gt;');
+      expect(reads.splice(0)).toEqual(['explain']);
+      props.blocked = false;
+      expect(Quote(props)).toBe('<p>12/&lt;quote&gt;</p>');
+      expect(reads).toEqual(['price', 'note']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    expect(thrown).toBeDefined();
   });
 
   test('raw-text tags are rejected by the same shared sink rule', () => {

@@ -25,8 +25,7 @@
  *
  * Executing the awaited HTML is the router function-page chain, which calls
  * the published renderFunctionPageAwaited seam. Emission rows use the direct
- * compile entry. Near-miss rows that the fact scan does not count (statements
- * before the return, a block-bodied async arrow) go through
+ * compile entry. Refusals in statement bodies and for block-bodied async arrows go through
  * `compiledElementPlugin`, the production transform: the admission bridge must
  * report OEC9032 and must not return null.
  *
@@ -169,12 +168,15 @@ function admissionRefusal(source: string): { returned: unknown; codes: string[] 
   }
 }
 
-async function expectProductionOEC9032(source: string): Promise<void> {
+async function expectProductionOEC9032(
+  source: string,
+  message = 'not an admitted server function component',
+): Promise<void> {
   const pluginResult = await productionRefusal(source);
   expect(pluginResult.returned).not.toBeNull();
   expect(pluginResult.returned).toBeUndefined();
   expect(pluginResult.message).toContain('OEC9032');
-  expect(pluginResult.message).toContain('not an admitted server function component');
+  expect(pluginResult.message).toContain(message);
   const admitted = admissionRefusal(source);
   expect(admitted.returned).not.toBeNull();
   expect(admitted.returned).toBeUndefined();
@@ -367,13 +369,16 @@ describe('full-await refusals stay located OEC9032', () => {
     ).toEqual(['OEC9032']);
   });
 
-  test('statements before the return fail closed on the production transform', async () => {
-    await expectProductionOEC9032(`
+  test('an await in a local initializer fails closed on the production transform', async () => {
+    await expectProductionOEC9032(
+      `
       export async function Page() {
         const title = await pending();
         return <p>{title}</p>;
       }
-    `);
+    `,
+      'a server guard or local initializer must be a synchronous value without JSX',
+    );
   });
 
   test('an await in an attribute is refused', () => {

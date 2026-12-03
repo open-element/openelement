@@ -33,7 +33,7 @@ interface AdmittedComponent {
   readonly parameter: string | null;
   readonly fields: CompiledField[];
   /** The returned JSX expression (the single return's expression). */
-  readonly returned: ts.Expression;
+  readonly body: ts.Block | ts.Expression;
   /** True for `export const X = (props) => jsx` (vs `export function X`). */
   readonly isArrow: boolean;
   /** `async function` / `async` arrow. Sync components stay sync in the artifact. */
@@ -125,14 +125,6 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
     if (statement.body === undefined || !ts.isBlock(statement.body)) {
       fail(statement, 'OEC9032', `server function component ${name} must have a body`);
     }
-    const returns = statement.body!.statements.filter(ts.isReturnStatement);
-    if (statement.body!.statements.length !== 1 || returns.length !== 1 || !returns[0].expression) {
-      fail(
-        statement.body ?? statement,
-        'OEC9007',
-        'a server function component must be a single return of one JSX element',
-      );
-    }
     const parameters = statement.parameters;
     if (parameters.length > 1) {
       fail(
@@ -158,7 +150,7 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
       name,
       parameter,
       fields,
-      returned: returns[0].expression!,
+      body: statement.body!,
       isArrow: false,
       isAsync,
       promiseFields,
@@ -188,7 +180,7 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
     name,
     parameter,
     fields,
-    returned: arrow.body as ts.Expression,
+    body: arrow.body,
     isArrow: true,
     isAsync: arrowModifiers.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword),
     promiseFields,

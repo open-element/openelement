@@ -176,8 +176,10 @@
       "serverComponentMeta": "19f8c34e651ec0ce2d43239dc4696b9f1aa749074b811a7688d29a55feb48562",
       "serverComponentModule": "0b6d61cf64fdc017a391f92559a60570e09efe2ee248453c7387d468cefb5be2"
     },
-    "sc-near-miss-refusal": {
-      "diagnostics": "87ce717d6cdc69a79c632b01a4042fe501ae0205226320a961841d7ee25e0f9d"
+    "sc-local-text": {
+      "serverComponentMap": "f9fd153b414b4f84469b29908386eb0c54e70f485bc647a25db5019cc15a588c",
+      "serverComponentMeta": "d6b8480e10628804e1bdf5aaa17fa35cf0b6c343f334115454362a22b52043dd",
+      "serverComponentModule": "1e01ae2d13325a61d5d6c88cff676773dbc8f9a421f4e8e4f30ea68ad365c3ee"
     },
     "analysis-class-registration": {
       "analysisFacts": "bb09e59e587aa23c306a4f27e4e26e0af7eec3d23b9d9e959c43ef6aa99f6136"

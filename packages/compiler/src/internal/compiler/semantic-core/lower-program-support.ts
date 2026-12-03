@@ -19,6 +19,8 @@ import { literalValue, primitiveText } from './analyze-module.ts';
 export interface ServerComponentBindings {
   /** The component function's single parameter (fixed `props` by admission). */
   readonly parameter: string;
+  /** Ordinary const bindings visible at this server return site. */
+  readonly localTextBindings?: ReadonlySet<string>;
   /** JSX identifier tag → the local binding the generated call targets. */
   readonly components: ReadonlyMap<string, string>;
   /** Custom-element host tags the build admitted as compiled components (`__ssr`). */

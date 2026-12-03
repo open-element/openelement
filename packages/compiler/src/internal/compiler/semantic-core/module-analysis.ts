@@ -73,11 +73,11 @@ export interface ModuleSemanticFacts {
    */
   pageComponentName?: string;
   /**
-   * The exported functions whose body is a single return of JSX — the
+   * The exported functions whose body returns JSX — the
    * server-only TSX function components this module declares (alpha15 server
    * lane). Discovery is structural and deterministic: `export function`
-   * declarations (named, not default) with exactly one return statement of a
-   * JSX element, or `export const` arrows with a JSX expression body. The
+   * declarations (named, not default) with a JSX return reached through blocks
+   * and guards, or `export const` arrows with a JSX expression body. The
    * fact is the cheap graph-walker face; admission and lowering stay the
    * compile entry's job (`compileServerComponentModule`), which fails closed
    * on everything this scan only reports. Sorted alphabetically.
@@ -167,9 +167,21 @@ function returnsJsx(expression: ts.Expression | undefined): boolean {
   return value !== undefined && (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value));
 }
 
+function hasServerJsxReturn(statement: ts.Statement): boolean {
+  if (ts.isReturnStatement(statement)) return returnsJsx(statement.expression);
+  if (ts.isBlock(statement)) return statement.statements.some(hasServerJsxReturn);
+  if (ts.isIfStatement(statement)) {
+    return (
+      hasServerJsxReturn(statement.thenStatement) ||
+      (statement.elseStatement !== undefined && hasServerJsxReturn(statement.elseStatement))
+    );
+  }
+  return false;
+}
+
 /**
  * The structural server function component shapes the fact scan reports:
- * a named `export function` whose body is exactly one `return <jsx>` or an
+ * a named `export function` with a JSX return or an
  * `export const` arrow whose expression body is JSX. The compile entry
  * (`compileServerComponentModule`) re-derives the same shapes with
  * fail-closed diagnostics; this scan only answers "is there something to
@@ -188,12 +200,7 @@ export function isExportedServerComponentDeclaration(statement: ts.Statement): b
     ) {
       return false;
     }
-    const returns = statement.body.statements.filter(ts.isReturnStatement);
-    return (
-      statement.body.statements.length === 1 &&
-      returns.length === 1 &&
-      returnsJsx(returns[0].expression)
-    );
+    return hasServerJsxReturn(statement.body);
   }
   if (ts.isVariableStatement(statement)) {
     const declarations = statement.declarationList.declarations;

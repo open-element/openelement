@@ -87,10 +87,8 @@ export class Lowering {
   >();
   readonly ssrCalls = new Set<string>();
   /**
-   * Server-lane await text slots (element id → the expression the constructor
-   * emitter splices in place of a tag). The text is built only from the
-   * admitted await grammar, then wrapped in `__t`, so it crosses the one
-   * text escape.
+   * Server-lane escaped local and await text slots (element id → the expression the constructor
+   * emitter splices in place of a tag). Every emitted value is wrapped in `__t` and crosses the same text boundary.
    */
   readonly serverExpressionSlots = new Map<string, string>();
   readonly server: ServerComponentBindings;

@@ -83,6 +83,11 @@ export const expressionMethods = {
     if (this.expressionContainsAwait(expr)) {
       this.fail(child, 'OEC9032', serverAwaitRefusal(this.refusedAwaitChildPosition(expr)));
     }
+    if (ts.isIdentifier(expr) && this.server.localTextBindings?.has(expr.text)) {
+      const id = this.nextElementId();
+      this.serverExpressionSlots.set(id, `__t(${expr.getText(this.sf)})`);
+      return this.addElement(id, 'slot', [], []);
+    }
     this.refusePromiseField(expr, child, 'child');
     const field = this.fieldAccess(expr);
     if (field) {

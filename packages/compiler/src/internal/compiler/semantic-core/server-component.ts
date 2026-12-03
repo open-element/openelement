@@ -2,7 +2,7 @@
  * Server-only TSX function components (alpha15 server lane): the admission
  * and generative lowering entry.
  *
- * An exported function returning one JSX element compiles to a plain TS
+ * An exported function returning JSX compiles to a plain TS
  * function that composes the Element server constructor helpers:
  *
  *   __h("article", { class: "card" }, [__h("h2", {}, [__t(props.name)])])
@@ -56,6 +56,7 @@ import {
   serverComponentValueImports,
 } from './server-component-admission.ts';
 import { ConstructorEmitter } from './server-component-emitter.ts';
+import { emitServerBody, type ServerBodyLine } from './server-component-body.ts';
 
 export { ConstructorEmitter } from './server-component-emitter.ts';
 
@@ -201,7 +202,7 @@ export function compileServerComponentModule(
       nearMiss,
       'OEC9032',
       'this exported function renders JSX but is not an admitted server function component ' +
-        '(a component is a single return of one JSX element) — runtime JSX has no interpreter ' +
+        '(a component needs an authored JSX return) — runtime JSX has no interpreter ' +
         'in the server lane; fix the shape or move it out of the module',
     );
   }
@@ -259,10 +260,8 @@ export function compileServerComponentModule(
     /** Single line for arrows; three pieces for function declarations. */
     single?: string;
     signature?: string;
-    bodyLine?: string;
-    closing?: string;
+    body?: readonly ServerBodyLine[];
     signatureNode: ts.Node;
-    bodyNode: ts.Node;
   }
   const generatedByStatement = new Map<ts.Statement, GeneratedComponent>();
   const classCandidates = new Set<string>();
@@ -275,31 +274,33 @@ export function compileServerComponentModule(
         : (statement as ts.FunctionDeclaration),
       fail,
     );
-    const lowering = new Lowering(sf, component.fields, {
-      ...serverBinding,
-      asyncFunction: component.isAsync,
-      promiseFields: component.promiseFields,
-    });
-    const root = lowering.lowerRoot(component.returned);
-    if (root.k !== 'el') {
-      fail(component.returned, 'OEC9007', 'a server function component must return one element');
-    }
-    for (const token of lowering.classCandidates) classCandidates.add(token);
-    const body = new ConstructorEmitter(sf, lowering, serverBinding.parameter, fail).emit(root);
+    const emitOutput = (output: ts.Expression, locals?: ReadonlySet<string>): string => {
+      if (ts.isStringLiteralLike(output)) return `__t(${JSON.stringify(output.text)})`;
+      const lowering = new Lowering(sf, component.fields, {
+        ...serverBinding,
+        asyncFunction: component.isAsync,
+        promiseFields: component.promiseFields,
+        localTextBindings: locals,
+      });
+      const root = lowering.lowerRoot(output);
+      if (root.k !== 'el') {
+        fail(output, 'OEC9007', 'a server function component must return one element');
+      }
+      for (const token of lowering.classCandidates) classCandidates.add(token);
+      return new ConstructorEmitter(sf, lowering, serverBinding.parameter, fail).emit(root);
+    };
     const parameterText = parameterTextOf(component);
     const piece: GeneratedComponent = {
       statement,
       name: component.name,
       signatureNode: statement,
-      bodyNode: component.returned,
     };
     const asyncKeyword = component.isAsync ? 'async ' : '';
-    if (component.isArrow) {
-      piece.single = `export const ${component.name} = ${asyncKeyword}(${parameterText}) => ${body};`;
-    } else {
+    if (ts.isBlock(component.body)) {
       piece.signature = `export ${asyncKeyword}function ${component.name}(${parameterText}) {`;
-      piece.bodyLine = `  return ${body};`;
-      piece.closing = '}';
+      piece.body = emitServerBody(sf, component.body, fail, emitOutput);
+    } else {
+      piece.single = `export const ${component.name} = ${asyncKeyword}(${parameterText}) => ${emitOutput(component.body)};`;
     }
     generatedByStatement.set(statement, piece);
   }
@@ -309,7 +310,7 @@ export function compileServerComponentModule(
   // replaced), recording one real source-map segment per generated line.
   const used = new Set<string>();
   for (const piece of generatedByStatement.values()) {
-    const text = piece.single ?? `${piece.signature}\n${piece.bodyLine}\n${piece.closing}`;
+    const text = piece.single ?? piece.body!.map((line) => line.code).join('\n');
     for (const helper of SERVER_HELPERS) {
       if (text.includes(`${helper}(`)) used.add(helper);
     }
@@ -353,9 +354,11 @@ export function compileServerComponentModule(
     }
     mapLine(codeLines.length + 1, piece.signatureNode, piece.name);
     codeLines.push(piece.signature!);
-    mapLine(codeLines.length + 1, piece.bodyNode);
-    codeLines.push(piece.bodyLine!);
-    codeLines.push(piece.closing!);
+    for (const line of piece.body!) {
+      mapLine(codeLines.length + 1, line.node);
+      codeLines.push(...line.code.split('\n'));
+    }
+    codeLines.push('}');
   }
   const code = `${codeLines.join('\n')}\n`;
   return {
