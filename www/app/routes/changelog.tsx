@@ -179,10 +179,11 @@ export default definePage(PageChangelog, {
   props({ locale }) {
     const resolved = contentLocale(locale ?? 'en');
     const copy = content[resolved];
-    const { packages, ...status } = releaseStatus(resolved);
+    const { historyDate, observedLabel, packages } = releaseStatus(resolved);
     return {
       ...copy,
-      ...status,
+      historyDate,
+      observedLabel,
       packages: packages.map((pkg) => ({
         name: pkg.name,
         href: pkg.href,

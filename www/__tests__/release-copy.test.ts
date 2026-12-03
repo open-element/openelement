@@ -127,3 +127,16 @@ test('a missing tag and an unavailable package are distinct, and history never f
     /ISO UTC/,
   );
 });
+
+test.each([
+  ['invalid calendar date', '2026-02-31T04:00:00.000Z', '1.0.0-alpha.16', /ISO UTC/],
+  ['non-version tag value', '2026-12-04T04:00:00.000Z', 'not-a-version', /invalid latest/],
+] as const)('tag observation rejects %s', (_label, observedAt, latest, error) => {
+  const names = releaseState.packages.map(({ name }) => name);
+  expect(() =>
+    parseNpmTagObservation(
+      JSON.stringify({ observedAt, packages: { [names[0]]: { latest } } }),
+      names,
+    ),
+  ).toThrow(error);
+});

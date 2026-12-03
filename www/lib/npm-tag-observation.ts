@@ -1,3 +1,5 @@
+import { tryParseLineVersion } from '../../tools/lib/version.ts';
+
 export interface NpmTags {
   latest?: string;
   alpha?: string;
@@ -19,10 +21,14 @@ export function parseNpmTagObservation(text: string, names: readonly string[]): 
     !isObject(value) ||
     typeof value.observedAt !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value.observedAt) ||
-    Number.isNaN(Date.parse(value.observedAt)) ||
     !isObject(value.packages)
   ) {
     throw new Error('npm tag observation must contain an ISO UTC observedAt and a packages object');
+  }
+
+  const timestamp = new Date(value.observedAt);
+  if (Number.isNaN(timestamp.valueOf()) || timestamp.toISOString() !== value.observedAt) {
+    throw new Error('npm tag observation timestamp must be a canonical ISO UTC date');
   }
 
   const packages: NpmTagObservation['packages'] = {};
@@ -37,7 +43,7 @@ export function parseNpmTagObservation(text: string, names: readonly string[]): 
     for (const tag of ['latest', 'alpha'] as const) {
       const version = tags[tag];
       if (version === undefined) continue;
-      if (typeof version !== 'string' || version.trim() === '') {
+      if (typeof version !== 'string' || !tryParseLineVersion(version)) {
         throw new Error(`invalid ${tag} value in npm observation for ${name}`);
       }
       entry[tag] = version;
