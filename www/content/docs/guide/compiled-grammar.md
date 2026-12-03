@@ -17,10 +17,10 @@ Every compiled component is one module that default-exports a function component
 | Props are a declared table | a typed props parameter (named record or a one-level destructured pattern) whose members match `properties` one-for-one | a typed member with no sidecar row, a sidecar row with no typed member (`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`), or a rest/default/nested props pattern (`OEC9042` / `OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED`) |
 | Only primitives take the attribute channel | `string`, `number` and `boolean` rows | an array, object or `trustedHtml` row without `attribute: false` (`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`) |
 | Module scope is imports, the sidecar and the component | imports, `export const openElement`, the default export | a module-local `const` or `function` the component body reads (`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`) |
-| Setup declares state, one return | `signal(...)`, `computed(...)`, `const` bindings, arrow helpers, intrinsic calls, one final `return` | a nested `function` declaration, an `if` statement or a second `return` (`OEC9041`) |
+| Setup and guards | setup resources, ordinary locals and conditional early returns | unsupported side effects or resource declarations after a guard (`OEC9041`) |
 | The body returns one JSX element | exactly one returned JSX element | a string or other non-JSX return (`OEC9040`) |
-| JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module, and a NAMED function-component import from a module this build compiled as a component recipe module (ADR-0185) | a component imported through a default/namespace/dynamic import, from a module this build does not compile, or as an export the child module did not admit (`OEIR_LEAF_UNKNOWN_COMPONENT`, `OEIR_GENERATED_ELEMENT_COMPONENT_*`) |
-| Attributes are JSX expressions | literal values, dynamic `attribute` / `boolean` / `property` / `class` / `event` / `ref` channels, and spreads whose key set is statically determinable (the typed props record or a setup object literal) | a spread with an unprovable key set or on a component reference (`OEC9042`); a dynamic `style` channel, or a literal class next to a dynamic class (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`, `OEC9042`) |
+| JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module, and a statically bound default or named function-component import, including aliases and barrel re-exports, from an admitted recipe module (ADR-0185) | a dynamic or unresolved component value, an uncompiled module, or an export the child module did not admit (`OEIR_LEAF_UNKNOWN_COMPONENT`, `OEIR_GENERATED_ELEMENT_COMPONENT_*`) |
+| Attributes are JSX expressions | literal values, dynamic `attribute` / `boolean` / `property` / `class` / `event` / `ref` channels, and spreads whose key set is statically determinable (the typed props record or a setup object literal) | an intrinsic-element spread with an unprovable key set (`OEC9042`); a dynamic `style` channel, or a literal class next to a dynamic class (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`, `OEC9042`) |
 | Branches are JSX or null | `{cond ? <b/> : <i/>}` and `{cond ? <b/> : null}` | a text branch, a nested ternary (`OEC9042`) |
 | `innerHTML` is out of this lane | nothing — see below | any `innerHTML` sink (`OEC9044`) |
 | Lifecycle is intrinsic calls in root setup | `onConnect`, `onDispose`, `onPropertyChange`, `onError` in the root body | a hook no retained body owns (`OEIR_LEAF_INVALID_ARTIFACT`) |
@@ -232,7 +232,7 @@ export default function CustomerList(props: { denied: boolean; empty: boolean; l
 
 Each `if (<condition>) return <JSX/>;` is a guard: the condition is evaluated in authored order, the first true one renders its branch, and the final `return` is the fall-through branch. An `else if` / `else return <JSX/>` chain is admitted too, and the chain may be total (no final `return`) when every path returns; a one-return block (`if (x) { return <jsx/>; }`) is the same shape with braces. Guards are lowered to the same conditional block an inline `{cond ? <A/> : <B/>}` already produces, so SSR renders the authored branch, the claim adopts it in place, and a later condition change replaces the branch and releases the previous branch's DOM and subscriptions.
 
-The boundaries: a derived local stays a SNAPSHOT (a `const` read of props is evaluated once per setup, not re-run on update — use `computed` for a reactive derivation); a declaration or side effect after the first guard is refused; a guard branch must be exactly one `return <JSX/>`; and a `return` after a total chain is refused as unreachable. A nested `function` declaration is outside the admitted statement grammar, and a component-guard `if` cannot appear inside JSX (only expressions can).
+The boundaries: a derived local stays a SNAPSHOT (a `const` read of props is evaluated once per setup, not re-run on update — use `computed` for a reactive derivation); ordinary local declarations after a guard run only on its continuation; resource declarations after a guard and standalone side effects are refused; a guard branch must be exactly one `return <JSX/>`; and a `return` after a total chain is refused as unreachable. A nested `function` declaration is outside the admitted statement grammar, and a component-guard `if` cannot appear inside JSX (only expressions can).
 
 ```tsx
 import { computed, signal } from '@openelement/element';
@@ -259,7 +259,7 @@ export default function MyProfile(props: { name: string }) {
 // rejected: a nested function declaration — OEC9041
 export default function MyProfile() { function fmt(v: number) { return String(v); } return <p>{fmt(1)}</p>; }
 
-// rejected: a declaration after the first guard — OEC9041
+// admitted: a declaration after the first guard runs on its continuation
 export default function P(props: { ok: boolean }) { if (props.ok) return <b>a</b>; const x = props.ok; return <p>{x}</p>; }
 
 // rejected: a side effect in a guard branch — OEC9041 (a branch is one return)
@@ -275,11 +275,11 @@ Note what is *not* restricted here: a `const` computed from props before the gua
 
 Markup names HTML tags, custom-element hosts and same-module components. A custom-element host is looked up by its registered tag, so the host module imports the child's module to register it; a sibling component declared in the same file is admitted by identifier.
 
-A component imported from *another* module composes through the cross-module function-component slice (ADR-0185): the import must be a static NAMED import of a named function-component export, and the child module must be one this build compiles as a component recipe module. The child module then exports frozen mount/claim/SSR entries and no element class — the island module stays the one owner of the custom element. The child itself stays inside the recipe-child grammar: a named or one-level destructured props parameter, primitive text and attribute slots, the caller-owned `props.children` projection, its own per-projection `signal`/`computed`/`local`/`ref` resources (with the `event`/`ref` DOM write channels — see *Own state* below), and JSX references to other admitted recipe modules (depth-2 composition, same frozen entry ABI). It still owns no `context`/`host` resources, conditions, lists, lifecycle intrinsics or reusable JSX values. Default/namespace/dynamic imports, an unresolved module, a non-admitted export, a module admitted in two roles, a cyclic recipe graph, and a children-projecting child referenced with no JSX children all fail closed with a coded diagnostic at the authored tag or import.
+A component imported from *another* module composes through the cross-module function-component slice (ADR-0185): the import must be statically resolved to an admitted function-component export; default and named imports, aliases and barrel re-exports are supported, and the child module must be one this build compiles as a component recipe module. The child module then exports frozen mount/claim/SSR entries and no element class — the island module stays the one owner of the custom element. The child itself stays inside the recipe-child grammar: a named or one-level destructured props parameter, primitive text and attribute slots, the caller-owned `props.children` projection, its own per-projection `signal`/`computed`/`local`/`ref` resources (with the `event`/`ref` DOM write channels — see *Own state* below), and JSX references to other admitted recipe modules (without a fixed composition-depth limit). It still owns no `context`/`host` resources, conditions, lists, lifecycle intrinsics or reusable JSX values. Dynamic component values, an unresolved module, a non-admitted export, a module admitted in two roles, a cyclic recipe graph, and a children-projecting child referenced with no JSX children all fail closed with a coded diagnostic at the authored tag or import.
 
 **Own state.** A recipe child may declare its own `signal`, `computed`, `local` snapshot and `ref` handle resources, plus the client-only DOM write channels that make them observable (`onClick`-style event attributes and `ref={handle}`). The child has no shell instance and its caller supplies no bindings record, so each resource is created **once per projection** at the head of the child's own mount/claim body and once per render inside its SSR producer — the same evaluated-once position a setup local already has — and its tracked slots subscribe on the projection scope the parent created. Updates therefore re-render only the child's own slots, and the parent's `dispose` releases the child's subscriptions with its own. The claim re-creates the state from the *same* initializer, so an initializer whose value the server cannot reproduce (`Math.random()`, `Date.now()`, a zero-argument `new Date()`/`Date()` call) is refused with `OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_NONDETERMINISTIC` — the rendered bytes and the claimed state must describe one value. This shape adds **no setup member**: the frozen entry stays the four-member ABI v1 object and the parent side is unchanged (one static import, the shipped `{ bindings, propDeps }` child host record). Parent-prop updates still refresh the child's prop slots through the shipped per-read getter/`propDeps` channel, independently of the child's own state. `context`/`host` resources, lifecycle intrinsics, conditions, lists and reusable JSX values remain outside this slice, and the precompiled package producer keeps its pre-slice refusal of own state.
 
-**Editing a shared child in dev.** A child-module edit re-derives the host recipe graph. When the edit changes the derived facts (for example the referenced export disappears) every consumer island and recipe module compiled from the old facts is invalidated in both dev environments and the page fails closed with the compiler's coded, source-located diagnostic until the edit is reverted — no stale import, no restart. When the edit leaves the facts identical, the child is re-compiled and takes the bounded full-reload path, so the consumer island re-renders with the new child bytes and the server and client module graphs agree (no claim mismatch). The hot-update shape comparison compiles the module with the same admission facts as the transform (`props.children`, the depth-2 resolver and own state), so an edit whose emitted text is unchanged keeps ordinary Vite HMR instead of forcing a reload.
+**Editing a shared child in dev.** A child-module edit re-derives the host recipe graph. When the edit changes the derived facts (for example the referenced export disappears) every consumer island and recipe module compiled from the old facts is invalidated in both dev environments and the page fails closed with the compiler's coded, source-located diagnostic until the edit is reverted — no stale import, no restart. When the edit leaves the facts identical, the child is re-compiled and takes the bounded full-reload path, so the consumer island re-renders with the new child bytes and the server and client module graphs agree (no claim mismatch). The hot-update shape comparison compiles the module with the same admission facts as the transform (`props.children`, the recipe resolver and own state), so an edit whose emitted text is unchanged keeps ordinary Vite HMR instead of forcing a reload.
 
 `props.children` is a **caller-owned** value. The parent's JSX children are lowered into one mount recipe; the child inserts it at each `{props.children}` projection, claims the server bytes in place with the same node identity as inline JSX children, and the parent's ownership tree releases the child-owned range on dispose. SSR renders the parent's generated children renderer synchronously into the child's bytes, and an update inside the projected content is the children recipe body's own subscription work. The channel rides the ordinary `props.children` slot: the frozen entry stays the four-member ABI v1 object, `ssr(props, host)` keeps its signature, and no third phase argument is introduced. A children *prop value* (`children={…}`) is not the projection channel and is refused.
 
@@ -314,10 +314,7 @@ export function ChildCard(props) { return <p class="card">{props.label}</p>; }
 import { ChildCard } from './child-card.tsx';
 export default function MyDashboard() { return <div><ChildCard label="x" /></div>; }
 
-// rejected: an import shape with no cross-module identity —
-// OEIR_GENERATED_ELEMENT_COMPONENT_IMPORT_FORM (default import shown; the
-// default slot is the module's role slot), …_MODULE_UNRESOLVED (the build does
-// not compile that module), …_EXPORT_REFUSED (the child did not admit the name).
+// Also admitted when the child module has a default component export:
 import ChildCard from './child-card.tsx';
 export default function MyDashboard() { return <div><ChildCard label="x" /></div>; }
 ```
@@ -340,7 +337,7 @@ export default function CustomerForm(props: { name: string }) {
 
 ```text
 // app/components/customer-fields.tsx — the child projects the children channel
-// exactly where it is authored, with the caller's node identity; depth-2 means
+// exactly where it is authored, with the caller's node identity.
 // this module may also compose another admitted recipe module (its own static
 // import of that frozen entry — the graph closure admits the grandchild module).
 import { FieldGroup } from './field-group.tsx';
@@ -483,8 +480,7 @@ and never renders `"false"`), `class` keeps the value-shape rule above (one
 class carrier per element, including a spread-carried `class`), and a
 function-valued spread member installs as the explicit event channel does (no
 SSR bytes). An `attrs` spread is a setup SNAPSHOT: a later change to a member
-does not rewrite that attribute (use the typed `props` record for live values). Everything else refuses with the existing codes: a spread on a
-component reference, a source whose keys cannot be proven (a call, an imported
+does not rewrite that attribute (use the typed `props` record for live values). Everything else refuses with the existing codes: a source whose keys cannot be proven (a call, an imported
 object, a destructured props member, a rest/namespace member), a computed,
 method or nested-spread object member, and the reserved `key`/`ref` channels.
 
@@ -510,7 +506,7 @@ export default function MyLink(props: { href: string; active: boolean }) {
 ```
 
 ```text
-// rejected: a spread has no serializable form — OEC9042
+// admitted: a typed props spread has statically known keys
 export default function MyLink(props: { href: string }) { return <a {...props}>Docs</a>; }
 
 // rejected: `style` takes a literal only — a dynamic value is outside the leaf
@@ -531,7 +527,7 @@ export default function MyLink(props: { active: boolean }) {
 // parameter, a call, an imported object or a destructured member is OEC9042
 export default function MyLink(props) { return <a {...props}>Docs</a>; }
 
-// rejected: a spread on a component reference is outside the grammar — OEC9042
+// admitted: a statically resolved component can receive a props spread
 export default function MyLink(props) { return <Child {...props} />; }
 ```
 

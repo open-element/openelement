@@ -129,7 +129,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 - 平台缺口：Node 无 DOM 注册表与样式表全局；这是"浏览器原语在服务端
   缺席"的最小补丁，不是第二个实现。
 - 退役条件：SSR 目标运行时原生提供 `customElements` + 可构造
-  `CSSStyleSheet`（Workers/Deno 具备、Node 不具备），或路由模块不再在
+  `CSSStyleSheet`（当前 Node 和 workerd 均缺少这些 DOM 全局；Deno 尚未实测），或路由模块不再在
   模块顶层 `define()`（设计变更）。
 - 处置：保留为平台边缘。
 
