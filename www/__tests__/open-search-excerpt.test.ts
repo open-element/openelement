@@ -81,3 +81,13 @@ test('no query term yields a boundary-starting excerpt without a mark', () => {
   expect(excerpt.text.startsWith('First sentence.')).toEqual(true);
   expect(excerpt.match).toEqual('');
 });
+
+test('prefers the complete Chinese query over an earlier segmented fallback', () => {
+  const excerpt = buildSearchExcerpt(
+    '这是由系统生成的介绍。路由与数据决定页面。',
+    '路由',
+    'zh',
+    '<mark>由</mark>',
+  );
+  expect(excerpt.match).toBe('路由');
+});

@@ -430,6 +430,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       // document.documentElement.lang — the same source the copy above uses —
       // so a zh page searches the zh segment with no extra filtering here.
       await module.init?.();
+      await module.options?.({ ranking: { metaWeights: { title: 25 } } });
       // The load outlives dialog closes; it must still belong to THIS
       // runtime's pipeline. A teardown deleted the pipeline and a reconnect
       // created a fresh one — the stale module never writes into the new
@@ -488,8 +489,11 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     const sequence = ++state.searchSequence;
     void state.pagefind
       .search(query)
-      .then((response) => Promise.all(response.results.slice(0, 10).map((result) => result.data())))
-      .then((hits) => {
+      .then(async (response) => ({
+        total: response.results.length,
+        hits: await Promise.all(response.results.slice(0, 10).map((result) => result.data())),
+      }))
+      .then(({ hits, total }) => {
         // Stale round (a newer query superseded it, or a close/reopen moved
         // the sequence) or a torn-down runtime: drop the result instead of
         // writing it.
@@ -510,7 +514,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
         const chrome = searchChromeStrings(searchLocale());
         nextHost.hits = hits.map((hit) => toHit(hit, query));
         nextHost.hasHits = true;
-        nextHost.resultCount = chrome.resultCount(nextHost.hits.length);
+        nextHost.resultCount = chrome.resultCount(nextHost.hits.length, total);
         announce(nextHost, nextHost.resultCount);
         runtime.syncHits(nextHost, nextHost.hits);
       })

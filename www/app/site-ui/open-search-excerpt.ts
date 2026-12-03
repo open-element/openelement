@@ -330,9 +330,11 @@ export function buildSearchExcerpt(
   const text = stripMachineFragments(source);
   if (!text) return { text: '', before: '', match: '', after: '' };
 
-  const terms = queryTerms(query);
-  if (fallbackPhrase && !terms.includes(fallbackPhrase)) terms.push(fallbackPhrase);
-  let located = locate(text, terms);
+  const fullQuery = normalizeExcerptText(query, locale);
+  const terms = queryTerms(fullQuery);
+  let located = locate(text, fullQuery ? [fullQuery] : []);
+  if (!located) located = locate(text, terms);
+  if (!located && fallbackPhrase) located = locate(text, [fallbackPhrase]);
   if (!located) {
     // No literal term (Pagefind may have matched a stem). Fall back to the
     // first sentence, still starting on a boundary.

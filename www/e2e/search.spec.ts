@@ -792,3 +792,65 @@ test.describe('Search session races', () => {
     expect(attempts).toBeGreaterThanOrEqual(2);
   });
 });
+
+test('Chinese full-query match ranks the routing guide first and reports the total', async ({
+  page,
+}) => {
+  await page.goto('/zh/');
+  await page.waitForFunction(() => customElements.get('open-search'));
+  await page.keyboard.press('Control+K');
+  const field = page.getByRole('combobox', { name: '搜索文档' });
+  await field.fill('路由');
+  const options = page.getByRole('option');
+  await expect(options.first()).toHaveAttribute('href', '/zh/guide/routing-and-data/', {
+    timeout: 30_000,
+  });
+  await expect(options.first().locator('mark')).toHaveText('路由');
+  const total = await page.evaluate(async () => {
+    const pagefindUrl = '/pagefind/pagefind.js';
+    const pagefind = await import(/* @vite-ignore */ pagefindUrl);
+    return (await pagefind.search('路由')).results.length as number;
+  });
+  const shown = Math.min(total, 10);
+  await expect(options).toHaveCount(shown);
+  await expect(page.locator('#open-search-count')).toHaveText(
+    total > shown ? `显示 ${shown} 条结果，共 ${total} 条` : `${shown} 条结果`,
+  );
+  await page.keyboard.press('ArrowDown');
+  await expect(field).toHaveAttribute(
+    'aria-activedescendant',
+    (await options.first().getAttribute('id'))!,
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: '搜索', exact: true }).first()).toBeFocused();
+});
+
+test('another Chinese title hit ranks first', async ({ page }) => {
+  await page.goto('/zh/');
+  await page.waitForFunction(() => customElements.get('open-search'));
+  await page.keyboard.press('Control+K');
+  await page.getByRole('combobox', { name: '搜索文档' }).fill('样式');
+  const first = page.getByRole('option').first();
+  await expect(first).toHaveAttribute('href', '/zh/guide/styling/', { timeout: 30_000 });
+  await expect(first.locator('mark')).toHaveText('样式');
+});
+
+test('English search distinguishes visible results from all matches', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => customElements.get('open-search'));
+  await page.keyboard.press('Control+K');
+  await page.getByRole('combobox', { name: 'Search documentation' }).fill('routing');
+  const options = page.getByRole('option');
+  await expect(options.first()).toHaveAttribute('href', '/guide/routing-and-data/', {
+    timeout: 30_000,
+  });
+  const total = await page.evaluate(async () => {
+    const pagefindUrl = '/pagefind/pagefind.js';
+    const pagefind = await import(/* @vite-ignore */ pagefindUrl);
+    return (await pagefind.search('routing')).results.length as number;
+  });
+  expect(total).toBeGreaterThan(10);
+  await expect(options).toHaveCount(10);
+  await expect(page.locator('#open-search-count')).toHaveText(`10 results shown of ${total}`);
+  await expect(page.locator('#open-search-status')).toHaveText(`10 results shown of ${total}`);
+});
