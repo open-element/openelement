@@ -184,3 +184,27 @@ test('open:core reports the compiler’s structured diagnostic, not a bare messa
   });
   expect((error[0] as { frame: string }).frame).toMatch(/\^+$/m);
 });
+
+test('open:core preserves a block arrow export and rejects bad JSX at its authored location', async () => {
+  const source = [
+    'export const BoundaryPage = (props: { visible: boolean }) => {',
+    '  const local = "text";',
+    '  return props.visible ? <div>{local}</div> : local;',
+    '};',
+  ].join('\n');
+  const transformed = await coreTransform().call(failingContext(), source, FILE);
+  expect(transformed).toMatchObject({
+    code: expect.stringContaining('export const BoundaryPage = (props: { visible: boolean }) => {'),
+  });
+  const badLine = '  return props.visible ? <div {...local} /> : local;';
+  const broken = source.replace('  return props.visible ? <div>{local}</div> : local;', badLine);
+  const { error, context } = recordingContext();
+  await expect(coreTransform().call(context, broken, FILE)).rejects.toThrow(/OEC9011/);
+  expect(error).toEqual([
+    expect.objectContaining({
+      loc: { file: FILE, line: 3, column: 31 },
+      frame: expect.stringContaining(badLine),
+      diagnostics: [expect.objectContaining({ code: 'OEC9011', line: 3, character: 31 })],
+    }),
+  ]);
+});

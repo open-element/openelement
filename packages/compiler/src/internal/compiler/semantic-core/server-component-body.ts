@@ -6,6 +6,27 @@ export interface ServerBodyLine {
   readonly node: ts.Node;
 }
 
+export function serverSynchronousValue(
+  source: ts.SourceFile,
+  value: ts.Expression,
+  fail: CompilerFail,
+): string {
+  const invalid = (node: ts.Node): boolean =>
+    ts.isJsxElement(node) ||
+    ts.isJsxFragment(node) ||
+    ts.isJsxSelfClosingElement(node) ||
+    ts.isAwaitExpression(node) ||
+    ts.forEachChild(node, invalid) === true;
+  if (invalid(value)) {
+    fail(
+      value,
+      'OEC9032',
+      'a server guard or local initializer must be a synchronous value without JSX',
+    );
+  }
+  return value.getText(source);
+}
+
 export function emitServerBody(
   source: ts.SourceFile,
   block: ts.Block,
@@ -15,22 +36,6 @@ export function emitServerBody(
   const lines: ServerBodyLine[] = [];
   const add = (code: string, node: ts.Node, depth: number): void => {
     lines.push({ code: `${'  '.repeat(depth)}${code}`, node });
-  };
-  const guardExpression = (value: ts.Expression): string => {
-    const invalid = (node: ts.Node): boolean =>
-      ts.isJsxElement(node) ||
-      ts.isJsxFragment(node) ||
-      ts.isJsxSelfClosingElement(node) ||
-      ts.isAwaitExpression(node) ||
-      ts.forEachChild(node, invalid) === true;
-    if (invalid(value)) {
-      fail(
-        value,
-        'OEC9032',
-        'a server guard or local initializer must be a synchronous value without JSX',
-      );
-    }
-    return value.getText(source);
   };
   const visitBlock = (scope: ts.Block, depth: number, enclosing: ReadonlySet<string>): boolean => {
     const locals = new Set(enclosing);
@@ -55,7 +60,7 @@ export function emitServerBody(
       return true;
     }
     if (ts.isIfStatement(statement)) {
-      add(`if (${guardExpression(statement.expression)}) {`, statement, depth);
+      add(`if (${serverSynchronousValue(source, statement.expression, fail)}) {`, statement, depth);
       const thenReturns = visitArm(statement.thenStatement, depth + 1, locals);
       const otherwise = statement.elseStatement;
       if (otherwise === undefined) {
@@ -76,7 +81,7 @@ export function emitServerBody(
         if (name === 'props' || name === '__h' || name === '__t' || name === '__ssr') {
           fail(declaration.name, 'OEC9032', `a server local cannot shadow '${name}'`);
         }
-        guardExpression(declaration.initializer);
+        serverSynchronousValue(source, declaration.initializer, fail);
         locals.add(name);
       }
       add(statement.getText(source), statement, depth);

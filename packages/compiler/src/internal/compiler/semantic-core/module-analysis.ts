@@ -162,9 +162,12 @@ export function serverComponentName(statement: ts.Statement): string {
 }
 
 function returnsJsx(expression: ts.Expression | undefined): boolean {
-  const value =
-    expression && ts.isParenthesizedExpression(expression) ? expression.expression : expression;
-  return value !== undefined && (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value));
+  if (expression === undefined) return false;
+  if (ts.isParenthesizedExpression(expression)) return returnsJsx(expression.expression);
+  if (ts.isConditionalExpression(expression)) {
+    return returnsJsx(expression.whenTrue) || returnsJsx(expression.whenFalse);
+  }
+  return ts.isJsxElement(expression) || ts.isJsxSelfClosingElement(expression);
 }
 
 function hasServerJsxReturn(statement: ts.Statement): boolean {
@@ -182,7 +185,7 @@ function hasServerJsxReturn(statement: ts.Statement): boolean {
 /**
  * The structural server function component shapes the fact scan reports:
  * a named `export function` with a JSX return or an
- * `export const` arrow whose expression body is JSX. The compile entry
+ * `export const` arrow that returns JSX from an expression or block. The compile entry
  * (`compileServerComponentModule`) re-derives the same shapes with
  * fail-closed diagnostics; this scan only answers "is there something to
  * compile here" for the module graph walker.
@@ -209,8 +212,9 @@ export function isExportedServerComponentDeclaration(statement: ts.Statement): b
     return (
       initializer !== undefined &&
       ts.isArrowFunction(initializer) &&
-      !ts.isBlock(initializer.body) &&
-      returnsJsx(initializer.body)
+      (ts.isBlock(initializer.body)
+        ? hasServerJsxReturn(initializer.body)
+        : returnsJsx(initializer.body))
     );
   }
   return false;

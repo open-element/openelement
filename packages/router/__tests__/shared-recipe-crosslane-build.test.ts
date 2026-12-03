@@ -28,9 +28,10 @@
  *     mutations, the child's own-state update, and dispose.
  */
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import ts from 'typescript';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { serveFetch } from '../src/internal/node-http.ts';
 import { createFetchHandler, importRequestTimeServer } from '../src/vite/internal/static-serve.ts';
@@ -388,3 +389,43 @@ test('an unsupported recipe-child shape still refuses with the recipe-lane code'
   expect(refusedShapeBuild.output).not.toContain('OEC9032');
   expect(refusedShapeBuild.output).not.toContain('OEC9011');
 });
+
+test('a block arrow page typechecks and builds escaped static HTML without a client graph', async () => {
+  const root = await createApp('oe-server-guard-arrow-');
+  const authored = join(root, 'app/routes/index.tsx');
+  await write(
+    authored,
+    `import { definePage } from '@openelement/router';
+export const Page = (props: { visible: boolean; text: boolean; model: { title: string; body: string } }) => {
+  const model = props.model;
+  const label = model.title.trim();
+  if (props.text) return label;
+  return props.visible ? <main title={label}>{model.body}</main> : label;
+};
+export default definePage(Page, {
+  renderIntent: { mode: 'static' },
+  props: () => ({ visible: true, text: false, model: { title: ' <quote> ', body: '<order>' } }),
+});
+`,
+  );
+  const program = ts.createProgram([authored], {
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    allowImportingTsExtensions: true,
+    jsx: ts.JsxEmit.ReactJSX,
+    jsxImportSource: '@openelement/element',
+  });
+  const diagnostics = ts.getPreEmitDiagnostics(program);
+  expect(
+    diagnostics.map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
+  ).toEqual([]);
+  const receipt = await runBuild(root);
+  expect(receipt.code, receipt.output).toBe(0);
+  const html = await readFile(join(root, 'dist/index.html'), 'utf8');
+  expect(html).toContain('<main title="&lt;quote&gt;">&lt;order&gt;</main>');
+  expect(html).not.toMatch(/<script\b|modulepreload/);
+}, 60_000);

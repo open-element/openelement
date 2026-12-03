@@ -1,13 +1,10 @@
 /**
  * Server-only TSX function components: the admission half.
  *
- * Extracted verbatim from `server-component.ts` (Alpha18 wave 5, L2) — the
- * shape authority the compile entry drives. An admitted server function
- * component is exactly one named `export function` whose body is a single
- * `return <jsx>`, or an `export const` arrow with a JSX expression body; the
- * props parameter, when present, is a plain identifier annotated inline as an
- * object type literal. Everything else that carries JSX fails closed with the
- * lane's coded refusals.
+ * The compile entry admits named exports with an authored JSX return. Functions
+ * and block arrows share the body grammar; expression arrows use its output
+ * grammar. The props parameter is a plain identifier with an inline object
+ * type. Other JSX-carrying exports fail closed with a source-located refusal.
  *
  * This module owns the authored-shape facts only: admission, near-miss
  * detection, exported composition scanning and the per-module import
@@ -32,9 +29,9 @@ interface AdmittedComponent {
   /** The declared props parameter name, when the component takes one. */
   readonly parameter: string | null;
   readonly fields: CompiledField[];
-  /** The returned JSX expression (the single return's expression). */
+  /** The authored block or expression body. */
   readonly body: ts.Block | ts.Expression;
-  /** True for `export const X = (props) => jsx` (vs `export function X`). */
+  /** True for an exported arrow binding, including a block body. */
   readonly isArrow: boolean;
   /** `async function` / `async` arrow. Sync components stay sync in the artifact. */
   readonly isAsync: boolean;
@@ -156,7 +153,7 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
       promiseFields,
     };
   }
-  // export const Name = (props) => jsx
+  // Keep the authored arrow export in both body forms.
   const declaration = (statement as ts.VariableStatement).declarationList.declarations[0];
   const arrow = declaration.initializer as ts.ArrowFunction;
   if (arrow.parameters.length > 1) {
@@ -260,14 +257,8 @@ function statementIsAsync(statement: ts.Statement): boolean {
 }
 
 /**
- * An exported function or arrow whose body contains JSX but is not the
- * admitted single-return shape. Statements before the return and a
- * block-bodied arrow are the shapes authors actually write; both carry JSX
- * the server lane cannot leave for a runtime JSX transform. Default exports
- * stay out: they are page/route surface, not composed components. The fact
- * scan ({@link isExportedServerComponentDeclaration}) does not count these,
- * so an admission bridge that stops on an empty component list would return
- * null and the host would pass the module through unchanged.
+ * A named export that contains JSX without returning it in an admitted position.
+ * The host must surface a refusal instead of leaving raw JSX in the module.
  */
 export function serverComponentNearMiss(
   sf: ts.SourceFile,

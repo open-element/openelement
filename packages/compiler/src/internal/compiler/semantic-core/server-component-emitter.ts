@@ -214,9 +214,11 @@ export class ConstructorEmitter {
         // widen the splice silently.
         const signal = this.identifier(part.signal, 'the class sink');
         const synthesized = this.lowering.synthesizedFields.find((field) => field.name === signal);
-        const value = synthesized
-          ? `(${synthesized.computed.body.getText(this.sf)})`
-          : this.attributeValue(part, 'the class sink');
+        const value =
+          this.lowering.serverAttributeReads?.get(part.index) ??
+          (synthesized
+            ? `(${synthesized.computed.body.getText(this.sf)})`
+            : `${this.parameter}.${signal}`);
         attrEntries.push(`${JSON.stringify('class')}: ${value}`);
         continue;
       }

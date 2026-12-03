@@ -43,6 +43,7 @@ import {
   serverComponentName,
 } from './module-analysis.ts';
 import { Lowering } from './lower-program.ts';
+import { unwrapExpression } from './analyze-module.ts';
 import { serverLocalRoot } from './lower-program-support.ts';
 import { type CompiledElementSourceMap, SourceMapSegmentBuilder } from './source-map.ts';
 import { typescriptParser } from './parse-module.ts';
@@ -57,7 +58,11 @@ import {
   serverComponentValueImports,
 } from './server-component-admission.ts';
 import { ConstructorEmitter } from './server-component-emitter.ts';
-import { emitServerBody, type ServerBodyLine } from './server-component-body.ts';
+import {
+  emitServerBody,
+  serverSynchronousValue,
+  type ServerBodyLine,
+} from './server-component-body.ts';
 
 export { ConstructorEmitter } from './server-component-emitter.ts';
 
@@ -258,9 +263,10 @@ export function compileServerComponentModule(
   interface GeneratedComponent {
     statement: ts.Statement;
     name: string;
-    /** Single line for arrows; three pieces for function declarations. */
+    /** Single line for expression arrows; a signature and body for block forms. */
     single?: string;
     signature?: string;
+    closing?: string;
     body?: readonly ServerBodyLine[];
     signatureNode: ts.Node;
   }
@@ -276,8 +282,13 @@ export function compileServerComponentModule(
       fail,
     );
     const emitOutput = (output: ts.Expression, locals?: ReadonlySet<string>): string => {
-      if (ts.isStringLiteralLike(output)) return `__t(${JSON.stringify(output.text)})`;
-      if (serverLocalRoot(output, locals) !== null) return `__t(${output.getText(sf)})`;
+      const value = unwrapExpression(output);
+      if (ts.isStringLiteralLike(value)) return `__t(${JSON.stringify(value.text)})`;
+      if (serverLocalRoot(value, locals) !== null) return `__t(${value.getText(sf)})`;
+      if (ts.isConditionalExpression(value)) {
+        const test = serverSynchronousValue(sf, value.condition, fail);
+        return `((${test}) ? ${emitOutput(value.whenTrue, locals)} : ${emitOutput(value.whenFalse, locals)})`;
+      }
       const lowering = new Lowering(sf, component.fields, {
         ...serverBinding,
         asyncFunction: component.isAsync,
@@ -299,7 +310,10 @@ export function compileServerComponentModule(
     };
     const asyncKeyword = component.isAsync ? 'async ' : '';
     if (ts.isBlock(component.body)) {
-      piece.signature = `export ${asyncKeyword}function ${component.name}(${parameterText}) {`;
+      piece.signature = component.isArrow
+        ? `export const ${component.name} = ${asyncKeyword}(${parameterText}) => {`
+        : `export ${asyncKeyword}function ${component.name}(${parameterText}) {`;
+      if (component.isArrow) piece.closing = '};';
       piece.body = emitServerBody(sf, component.body, fail, emitOutput);
     } else {
       piece.single = `export const ${component.name} = ${asyncKeyword}(${parameterText}) => ${emitOutput(component.body)};`;
@@ -360,7 +374,7 @@ export function compileServerComponentModule(
       mapLine(codeLines.length + 1, line.node);
       codeLines.push(...line.code.split('\n'));
     }
-    codeLines.push('}');
+    codeLines.push(piece.closing ?? '}');
   }
   const code = `${codeLines.join('\n')}\n`;
   return {
