@@ -62,6 +62,7 @@ interface Props {
 
 interface BuiltCounter {
   Element: CustomElementConstructor;
+  GuardLocals__ssr: (props: Props) => string;
   GuardLocals__ssrHost: (props: Props) => string;
   trace: string[];
 }
@@ -369,6 +370,88 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
           finalReads: 3,
           text: 'both',
         });
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  45_000,
+);
+
+const TEMPLATE_RETURN = `
+export const openElement = {
+  tag: 'oe-guard-locals', hydrate: 'load', root: 'shadow',
+  properties: { mode: { default: 'A' } },
+};
+
+export default function GuardLocals(props: {mode: string}) {
+  if (props.mode === 'A') return \`prefix-\${props.mode}\`;
+  return <p>{props.mode}</p>;
+}
+`;
+
+test.each(engines.map((engine) => [engine.name(), engine] as const))(
+  '%s renders an untagged template return in SSR, mount and claim',
+  async (_name, engine) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oe-template-return-')));
+    try {
+      await buildFixture(dir, TEMPLATE_RETURN);
+      const server = (await import(pathToFileURL(join(dir, 'dist/ssr.mjs')).href)) as BuiltCounter;
+      const reads: string[] = [];
+      const props = {
+        get mode() {
+          reads.push('mode');
+          return reads.length === 1 ? 'A' : '<interpolated>';
+        },
+        label: '',
+        empty: false,
+      };
+      expect(server.GuardLocals__ssr(props)).toContain('prefix-&lt;interpolated&gt;');
+      expect(reads).toEqual(['mode', 'mode']);
+      const markup = server.GuardLocals__ssrHost({ mode: 'A', label: '', empty: false });
+      expect(markup).toContain('prefix-A');
+
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage();
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
+        const result = await page.evaluate(
+          async ({ markup, tag }) => {
+            const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+            const frame = document.createElement('div');
+            frame.setHTMLUnsafe(markup);
+            const claimed = frame.firstElementChild as HTMLElement & { mode: string };
+            const root = claimed.shadowRoot!;
+            const textNode = () =>
+              [...root.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+            const original = textNode();
+            customElements.define(tag, window.guardLocals.Element);
+            document.body.append(frame);
+            const fresh = document.createElement(tag);
+            document.body.append(fresh);
+            await tick();
+            const initial = [root.textContent, fresh.shadowRoot!.textContent];
+            const adopted = original !== undefined && textNode() === original;
+            claimed.mode = '<other>';
+            await tick();
+            const changed = [root.textContent, root.innerHTML];
+            claimed.mode = 'A';
+            await tick();
+            return { initial, adopted, changed, returned: root.textContent };
+          },
+          { markup, tag: TAG },
+        );
+        expect(result.initial).toEqual(['prefix-A', 'prefix-A']);
+        expect(result.adopted).toBe(true);
+        expect(result.changed[0]).toBe('<other>');
+        expect(result.changed[1]).toContain('<p>');
+        expect(result.changed[1]).toContain('&lt;other&gt;');
+        expect(result.returned).toBe('prefix-A');
+        expect(errors).toEqual([]);
       } finally {
         await browser.close();
       }

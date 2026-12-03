@@ -3,6 +3,8 @@
 import ts from 'typescript';
 import { GUARD_FALLTHROUGH } from './function-model.ts';
 import type { EvaluationMode, SourceSpan } from './scope-resolution.ts';
+import { unwrapExpression as unwrap } from './scope-resolution-contract.ts';
+import { isTextRead } from './component-text-grammar.ts';
 import type {
   FunctionExpressionRef,
   FunctionModelBranchLocal,
@@ -44,23 +46,7 @@ export function spanOf(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
   };
 }
 
-/** Unwrap the transparent wrappers the admitted grammar allows around JSX. */
-export function unwrap(node: ts.Node): ts.Node {
-  let current = node;
-  for (;;) {
-    if (
-      ts.isParenthesizedExpression(current) ||
-      ts.isAsExpression(current) ||
-      ts.isSatisfiesExpression(current) ||
-      ts.isNonNullExpression(current) ||
-      ts.isTypeAssertionExpression(current)
-    ) {
-      current = current.expression;
-      continue;
-    }
-    return current;
-  }
-}
+export { unwrap };
 
 export function isJsxLike(node: ts.Node): boolean {
   return (
@@ -286,25 +272,6 @@ function buildGuardSequence(
     host.fail(block, CODES.statement, 'an early-return guard block must return on every path');
   }
   return continuation;
-}
-
-function isTextRead(node: ts.Node): boolean {
-  return (
-    (ts.isIdentifier(node) && node.text !== 'undefined') ||
-    ts.isPropertyAccessExpression(node) ||
-    isTextConcatenation(node)
-  );
-}
-
-/** Admit addition of ordinary text operands without admitting JSX values or arbitrary calls. */
-export function isTextConcatenation(node: ts.Node): boolean {
-  if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.PlusToken)
-    return false;
-  const operand = (expression: ts.Expression): boolean => {
-    const value = unwrap(expression);
-    return ts.isStringLiteralLike(value) || ts.isNumericLiteral(value) || isTextRead(value);
-  };
-  return operand(node.left) && operand(node.right);
 }
 
 function containsTextValue(node: ts.Expression): boolean {

@@ -19,8 +19,11 @@ export function Page(props: {
 }
 `;
 
-test('server returns scoped text and attributes after guards with ordinary escaping and URL checks', () => {
-  const artifact = compileServerComponentModule(source, FILE)!;
+const textReturns = ["'prefix-' + title", '`prefix-${title}`'];
+
+test.each(textReturns)('server escapes a guarded text return written as %s', (expression) => {
+  const authored = source.replace("'prefix-' + title", expression);
+  const artifact = compileServerComponentModule(authored, FILE)!;
   expect(artifact.code).not.toContain('customElements');
   const js = ts.transpileModule(artifact.code, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

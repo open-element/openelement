@@ -67,6 +67,18 @@ test('a guard directly returns concatenated text', () => {
   ).toThrow(/scoped-guard-probe\.tsx:\d+:\d+ - error OEC9042/);
 });
 
+test.each(['tag`prefix-${props.label}`', '`prefix-${<p/>}`'])(
+  'keeps a source-located refusal for a non-text template return (%s)',
+  (expression) => {
+    const invalid = source.replace("'prefix-' + value", expression);
+    expect(() =>
+      compileGeneratedElementIfAdmitted(invalid, 'app/islands/scoped-guard-probe.tsx', {
+        site: { tag: TAG },
+      }),
+    ).toThrow(/scoped-guard-probe\.tsx:\d+:\d+ - error OEC9042/);
+  },
+);
+
 test('admits JSX inside a guarded ternary with text returns on other paths', () => {
   const conditional = source
     .replace(
