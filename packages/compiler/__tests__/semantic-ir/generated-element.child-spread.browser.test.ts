@@ -136,6 +136,7 @@ const builds = engines.flatMap((engine) => [
   [engine.name(), 'JSX named import', engine, true, 'none'] as const,
   [engine.name(), 'TSX JSX projection relay', engine, false, 'projection'] as const,
   [engine.name(), 'TSX plain spread relay', engine, false, 'direct'] as const,
+  [engine.name(), 'TSX copied props relay', engine, false, 'copied'] as const,
   [engine.name(), 'JSX named import plain spread relay', engine, true, 'direct'] as const,
   [engine.name(), 'JSX local relay to named import', engine, true, 'mixed'] as const,
 ]);
@@ -151,10 +152,13 @@ test.each(builds)(
       const forwarded =
         relay === 'projection'
           ? '<Child {...props}>{props.children}</Child>'
-          : '<Child {...props}/>';
+          : relay === 'copied'
+            ? '<Child {...forwarded}/>'
+            : '<Child {...props}/>';
+      const copy = relay === 'copied' ? 'const forwarded = {...props};' : '';
       const tsxRelay = `
         function Relay(props: { before: string; after: string; optional?: string;
-          onPick?: () => void; children?: JSX.Element }) { return ${forwarded}; }
+          onPick?: () => void; children?: JSX.Element }) { ${copy} return ${forwarded}; }
       `;
       const jsxRelay = `
         import { Child } from './child.jsx';
@@ -347,6 +351,9 @@ test.each(builds)(
           children: 'A',
           log: snapshot('A'),
         };
+        expect(errors).toEqual([]);
+        // The copied value is a setup snapshot; its caller-owned recipe stays live.
+        const copied = relay === 'copied';
         expect(result).toEqual({
           adopted: true,
           retained: true,
@@ -354,25 +361,24 @@ test.each(builds)(
           mount: initial,
           disposed: [],
           reconnected: {
-            values: 'get-before-D/after-D/get-optional-D',
+            values: copied ? initial.values : 'get-before-D/after-D/get-optional-D',
             keys: initial.keys,
             children: 'D',
-            log: [...snapshot('C'), ...snapshot('D'), 'pick:D'],
+            log: [...snapshot('C'), ...snapshot('D'), copied ? 'pick:A' : 'pick:D'],
           },
           updated: {
-            values: 'get-before-B/after-B/-',
-            keys: 'before,after,onPick,children',
+            values: copied ? initial.values : 'get-before-B/after-B/-',
+            keys: copied ? initial.keys : 'before,after,onPick,children',
             children: 'B',
-            log: [...snapshot('B', false), 'pick:B'],
+            log: [...snapshot('B', false), copied ? 'pick:A' : 'pick:B'],
           },
           restored: {
-            values: 'get-before-C/after-C/get-optional-C',
+            values: copied ? initial.values : 'get-before-C/after-C/get-optional-C',
             keys: initial.keys,
             children: 'C',
-            log: [...snapshot('C'), 'pick:C'],
+            log: [...snapshot('C'), copied ? 'pick:A' : 'pick:C'],
           },
         });
-        expect(errors).toEqual([]);
       } finally {
         await browser.close();
       }

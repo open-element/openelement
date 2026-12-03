@@ -279,6 +279,32 @@ describe('JSX spread — source-located refusals', () => {
     expect(compiled.ssrHostExport).toBe('C__ssrHost');
   });
 
+  test('a copied props object that escapes cannot forward trusted children', () => {
+    const source =
+      sidecar('page-spread-escaped', '') +
+      `
+import type { JSX } from '@openelement/element/jsx-runtime';
+function Project(props: { children?: JSX.Element }) {
+  return <article>{props.children}</article>;
+}
+function Relay(props: { children?: JSX.Element }) {
+  const forwarded = {...props};
+  const altered = Object.assign(forwarded, { children: 'unowned' });
+  return <Project {...forwarded}/>;
+}
+export default function Review() {
+  return <Relay><p>owned</p></Relay>;
+}
+`;
+    const { diagnostics } = compileError(source, 'page-spread-escaped');
+    expect(diagnostics[0]).toMatchObject({
+      code: 'OEIR_LEAF_MISSING_CHILDREN',
+      file: FILE,
+      line: 16,
+      character: 10,
+    });
+  });
+
   test('a destructured parameter local is not a spreadable record', () => {
     const source =
       sidecar('page-spread-destructured', SPREAD_PROPERTIES) +

@@ -210,6 +210,7 @@ function emitSpreadProps(
     state.retention?.retainedRefs.has(node) &&
     state.retention.setupBodies.has(node.name);
   const dependencies: Dependency[] = [];
+  let lastSpread: LoweredExpressionRecord | null = null;
 
   push(state, `function ${assemble}() {`, span);
   state.indent += 1;
@@ -242,17 +243,32 @@ function emitSpreadProps(
       if (reads === null) return null;
       dependencies.push(...reads);
     }
+    if (operand.kind === 'spread') lastSpread = record;
     const prefix = operand.kind === 'spread' ? '...(' : `[${JSON.stringify(operand.name)}]: (`;
     pushParts(state, [prefix, { record }, '),'], operand.span);
   }
-  if (childrenExpr !== null) push(state, `children: ${childrenExpr},`, span);
+  const copiesChildren = node.forwardsChildren === 'copy';
+  if (childrenExpr !== null && !copiesChildren) push(state, `children: ${childrenExpr},`, span);
   state.indent -= 1;
   push(state, '};');
   // Spread operands still evaluate all own getters. Identity, refs and JSX
   // children are framework-owned channels after normal object assembly.
   push(state, `delete ${assembledProps}.key; delete ${assembledProps}.ref;`);
-  if (childrenExpr === null) {
+  if (childrenExpr === null || copiesChildren) {
     const diagnostic = `${span.file}:${span.line}:${span.column} - OEIR_LEAF_UNSUPPORTED_CHILDREN: '<${node.name}>' can only receive children from JSX children or the enclosing props recipe`;
+    if (copiesChildren && childrenExpr !== null && lastSpread !== null) {
+      // The frontend proved the last operand is an unmodified props copy.
+      // Preserve its key and rebind the recipe to the current connection.
+      pushParts(
+        state,
+        [
+          'if (Object.hasOwn(',
+          { record: lastSpread },
+          `, "children")) { ${assembledProps}.children = ${childrenExpr}; return ${assembledProps}; }`,
+        ],
+        span,
+      );
+    }
     push(
       state,
       `if (Object.hasOwn(${assembledProps}, "children")) throw new Error(${JSON.stringify(diagnostic)});`,

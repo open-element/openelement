@@ -30,6 +30,51 @@ import type {
 } from './function-model.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
+/** Find the initializer of this lexical binding, never a similarly named object. */
+function copiedPropsOperand(
+  builder: FunctionFrontendBuilder,
+  reference: ts.Identifier,
+): ts.Identifier | null {
+  const body = builder.currentComponentNode?.body;
+  const binding = builder.resolved.resolveIdentifier(reference);
+  if (binding?.origin.form !== 'local' || body === undefined || !ts.isBlock(body)) return null;
+  for (const statement of body.statements) {
+    if (
+      !ts.isVariableStatement(statement) ||
+      !(statement.declarationList.flags & ts.NodeFlags.Const)
+    )
+      continue;
+    for (const { name, initializer } of statement.declarationList.declarations) {
+      if (name.getStart() !== binding.declarationSpan.start || initializer === undefined) continue;
+      const value = unwrap(initializer);
+      if (!ts.isObjectLiteralExpression(value) || value.properties.length !== 1) return null;
+      const spread = value.properties[0]!;
+      if (!ts.isSpreadAssignment(spread)) return null;
+      const operand = unwrap(spread.expression);
+      if (!ts.isIdentifier(operand)) return null;
+      // The copy is ordinary data and may outlive the recipe's connection.
+      // Trust its children key only if the object cannot escape or be mutated.
+      const escapes = (node: ts.Node): boolean => {
+        if (
+          node !== name &&
+          ts.isIdentifier(node) &&
+          node.text === reference.text &&
+          builder.resolved.resolveIdentifier(node)?.declarationSpan.start ===
+            binding.declarationSpan.start
+        ) {
+          let wrapped: ts.Node = node;
+          while (ts.isExpression(wrapped.parent) && unwrap(wrapped.parent) === node)
+            wrapped = wrapped.parent;
+          return !ts.isJsxSpreadAttribute(wrapped.parent);
+        }
+        return ts.forEachChild(node, escapes) === true;
+      };
+      return escapes(body) ? null : operand;
+    }
+  }
+  return null;
+}
+
 function isComponentTag(tag: string): boolean {
   return /^[A-Z]/.test(tag);
 }
@@ -289,7 +334,7 @@ export const nodeMethods = {
     // owned by the component that authors the ref. A whitespace-only child list
     // builds no node and therefore passes no recipe (same as no children).
     let childrenRecipeId: string | null = null;
-    let forwardsChildren = false;
+    let forwardsChildren: FunctionModelComponentRef['forwardsChildren'];
     if (ts.isJsxElement(node) && node.children.length > 0) {
       const children = this.buildChildren(node.children);
       if (
@@ -313,15 +358,22 @@ export const nodeMethods = {
       // A later object could have overwritten the owned channel at runtime.
       const lastSpread = opening.attributes.properties.findLast(ts.isJsxSpreadAttribute);
       const value = lastSpread === undefined ? undefined : unwrap(lastSpread.expression);
-      if (
-        parameter !== undefined &&
-        value !== undefined &&
-        ts.isIdentifier(value) &&
-        this.resolved.resolveIdentifier(value)?.origin.form === 'prop-param'
-      ) {
+      if (parameter !== undefined && value !== undefined && ts.isIdentifier(value)) {
         const keys = propsParameterKeys(parameter);
-        forwardsChildren =
-          'members' in keys && keys.members.some(({ name }) => name === 'children');
+        if ('members' in keys && keys.members.some(({ name }) => name === 'children')) {
+          if (this.resolved.resolveIdentifier(value)?.origin.form === 'prop-param') {
+            forwardsChildren = true;
+          } else {
+            const operand = copiedPropsOperand(this, value);
+            if (
+              operand !== null &&
+              this.resolved.resolveIdentifier(operand)?.declarationSpan.start ===
+                parameter.name.getStart()
+            ) {
+              forwardsChildren = 'copy';
+            }
+          }
+        }
       }
     }
     return {
@@ -329,7 +381,7 @@ export const nodeMethods = {
       name: tag,
       props,
       ...(spreadProps === undefined ? {} : { spreadProps }),
-      ...(forwardsChildren ? { forwardsChildren: true } : {}),
+      ...(forwardsChildren === undefined ? {} : { forwardsChildren }),
       childrenRecipeId,
       span: spanOf(this.sourceFile, node),
     };

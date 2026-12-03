@@ -95,7 +95,7 @@ export interface FunctionModelComponentRef {
   /** Source-ordered JSX operands when this reference contains a spread. */
   readonly spreadProps?: readonly (FunctionModelAttribute | FunctionModelComponentSpread)[];
   /** Pass the incoming caller-owned children recipe to this reference. */
-  readonly forwardsChildren?: true;
+  readonly forwardsChildren?: true | 'copy';
   /**
    * The children recipe this reference passes as `props.children` (M06b2a,
    * JSX value model §4.4): non-null only for `<Frame>…</Frame>`, where the
