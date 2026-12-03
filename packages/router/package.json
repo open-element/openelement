@@ -39,14 +39,14 @@
     "marked": "^15.0.0",
     "mime": "^4.1.0",
     "pathe": "^2.0.3",
-    "postcss": "^8.5.28",
+    "postcss": "^8.5.34",
     "postcss-value-parser": "^4.2.0",
     "typescript": "6.0.3",
     "vite": "8.1.6"
   },
   "peerDependencies": {
     "vite": "^8.0.0",
-    "hono": "^4.12",
+    "hono": "^4.13.16",
     "@hono/vite-dev-server": "^0.25.3",
     "marked": "^15.0.0",
     "@tailwindcss/vite": "^4.3.0",
@@ -76,7 +76,7 @@
     "@jridgewell/trace-mapping": "0.3.31",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "26.5.0",
-    "hono": "4.13.11",
+    "hono": "4.13.16",
     "open-props": "1.7.23",
     "tailwindcss": "4.3.3",
     "unocss": "66.10.0"

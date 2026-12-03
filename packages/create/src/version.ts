@@ -19,4 +19,11 @@ export const TAILWIND_STARTER_PIN = '4.3.3';
  * suite anchors this copy to the shipped template).
  */
 export const DEV_SERVER_STARTER_PIN = '^0.25.3';
-export const HONO_STARTER_PIN = '^4.12';
+export const HONO_STARTER_PIN = '^4.13.16';
+
+// The upstream dev server still requires older majors at these two edges.
+// Every supported manager applies them at the generated project's root.
+export const DEV_SERVER_DEPENDENCY_OVERRIDES = {
+  '@hono/node-server': '2.1.6',
+  minimatch: '11.0.8',
+} as const;

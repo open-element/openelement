@@ -9,6 +9,7 @@
  * the smoke can never disagree about what the scaffold is.
  */
 
+import { readStarterPnpmOverrides } from '../../tests/lib/qualify-harness/workspace-isolation.ts';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { formatError } from '@openelement/element';
@@ -133,28 +134,9 @@ export function assertPackageManagerNeutralManifest(
   }
 }
 
-/** Reject a shipped workspace file before a package manager reports a misleading resolver error. */
-export async function assertStarterShipsNoWorkspaceFile(
-  starterDir: string,
-  context: string,
-): Promise<void> {
-  let shipped: string | null = null;
-  try {
-    shipped = await readFile(join(starterDir, 'pnpm-workspace.yaml'), 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
-  }
-  if (shipped !== null) {
-    throw new Error(
-      `${context} ships a pnpm-workspace.yaml; the package-manager-neutral scaffold must ` +
-        `carry no pnpm-specific file (the Vite+ catalog form is retired):\n${shipped.slice(0, 200)}`,
-    );
-  }
-}
-
 /**
  * The whole neutrality contract for one scaffolded starter directory: manifest
- * form plus the absence of a shipped workspace file. Both entry surfaces call
+ * form plus an optional, overrides-only pnpm file. Both entry surfaces call
  * this single function, so the matrix and the smoke can never disagree about
  * what the shipped form is. Both also resolve `releaseVite` from the release
  * they are qualifying, so neither compares a published artifact with this
@@ -175,5 +157,5 @@ export async function assertStarterIsPackageManagerNeutral(
     throw error;
   }
   assertPackageManagerNeutralManifest(manifestText, context, releaseVite);
-  await assertStarterShipsNoWorkspaceFile(starterDir, context);
+  await readStarterPnpmOverrides(starterDir, context);
 }

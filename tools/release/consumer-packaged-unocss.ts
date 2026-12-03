@@ -64,6 +64,7 @@ import {
   runConsumer,
 } from './consumer-packaged-shared.ts';
 import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
+import { consumerDevServerPnpmOverridesYaml } from './consumer-packaged-tarballs.ts';
 import { withServer } from './consumer-packaged-server.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { readPackages } from '../lib/package-graph.ts';
@@ -154,7 +155,7 @@ async function main(): Promise<void> {
             // explicitly — the same contract the app harnesses and the create
             // starter declare.
             '@hono/vite-dev-server': '^0.25.3',
-            hono: '4.12.0',
+            hono: '4.13.16',
           },
           engines: { node: '>=24.2' },
           packageManager: 'pnpm@12.8.1',
@@ -169,6 +170,7 @@ async function main(): Promise<void> {
       join(app, 'pnpm-workspace.yaml'),
       consumerPnpmOverridesYaml(
         RETAINED_PACKAGE_NAMES.map((name) => ({ name, path: tarballOf.get(name)! })),
+        consumerDevServerPnpmOverridesYaml(),
       ),
       'utf8',
     );

@@ -384,7 +384,7 @@ test('published Node smoke sources use the cross-release public runtime surface'
 // shipped form before it runs anything. The Vite+ catalog form is retired —
 // the scaffold pins `vite` itself (at its own release's version), declares no
 // `packageManager`, carries no pnpm-only `catalog:`/`vite-plus` specifier, and
-// ships NO pnpm-workspace.yaml. A create-side regression to any of those makes
+// keeps workspace settings limited to overrides. A create-side regression makes
 // the generated project installable only under pnpm; the guard must name it
 // before the install runs.
 
@@ -511,7 +511,7 @@ test('neutrality guard rejects a packageManager pin on the scaffold', () => {
   );
 });
 
-test('neutrality guard fails closed when the scaffold ships a pnpm-specific file', async () => {
+test('neutrality guard fails closed when the scaffold ships a pnpm catalog', async () => {
   const scaffold = await mkdtemp(join(tmpdir(), 'pcq-neutral-guard-file-'));
   await writeFile(
     join(scaffold, 'package.json'),
@@ -545,13 +545,13 @@ test('neutrality guard passes the neutral scaffold in place', async () => {
     'neutral starter',
     releaseLine(VITE_DEV_PIN),
   );
-  // The same directory with a workspace file added is exactly the regression.
+  // Workspace membership would introduce pnpm-specific installation behavior.
   await writeFile(join(scaffold, 'pnpm-workspace.yaml'), 'packages: []\n');
   await assertRejectsIncludes(
     () =>
       assertStarterIsPackageManagerNeutral(scaffold, 'neutral starter', releaseLine(VITE_DEV_PIN)),
     Error,
-    'must carry no pnpm-specific file',
+    'with settings beyond overrides',
   );
 });
 

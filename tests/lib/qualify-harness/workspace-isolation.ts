@@ -31,6 +31,26 @@ export function declaresWorkspaceMembers(yaml: string): boolean {
 }
 
 /**
+ * Accept a root-only overrides file or the older scaffold's absent file.
+ * Catalogs and workspace members would introduce pnpm-only requirements.
+ */
+export async function readStarterPnpmOverrides(appDir: string, context: string): Promise<string> {
+  const path = join(appDir, 'pnpm-workspace.yaml');
+  let yaml: string;
+  try {
+    yaml = await readFile(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return 'overrides:\n';
+    throw error;
+  }
+  const topLevel = yaml.split('\n').filter((line) => line.trim() !== '' && !/^[ #]/.test(line));
+  if (topLevel.join('\n') !== 'overrides:' || yaml.includes('catalog:')) {
+    throw new Error(`${context} ships a pnpm-workspace.yaml with settings beyond overrides`);
+  }
+  return `${yaml.trimEnd()}\n`;
+}
+
+/**
  * Make the scaffolded app its own pnpm workspace root WITHOUT ever clobbering
  * a catalog-bearing scaffold file. The Vite+ scaffold (alpha.14+) SHIPS a
  * pnpm-workspace.yaml, and that file is load-bearing: the scaffold manifest's

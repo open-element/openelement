@@ -21,7 +21,7 @@
  *
  *   install  the appliance's package.json resolves through a real pnpm install
  *            (the scaffold is package-manager neutral: it pins `vite` itself
- *            at the router's own version and ships no workspace file — the
+ *            at the router's own version and carries the scoped pnpm dev-server overrides — the
  *            harness writes its OWN overrides carrier into this scratch tree,
  *            see the pinning block before the install)
  *   dev      the router bin's dev server (`oe dev`) boots; /ui-lab SSR-renders

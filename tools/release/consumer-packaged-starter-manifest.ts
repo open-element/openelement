@@ -10,6 +10,7 @@
  * surface and proves neither node_modules tree borrows from the repository.
  */
 
+import { readStarterPnpmOverrides } from '../../tests/lib/qualify-harness/workspace-isolation.ts';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -26,6 +27,7 @@ import {
   HONO_STARTER_PIN,
   TAILWIND_STARTER_PIN,
 } from '../../packages/create/src/version.ts';
+import { assertInstalledDevServerOverrides } from './consumer-packaged-process.ts';
 import { NPM_INSTALL_TIMEOUT_MS } from './consumer-packaged-starter-constants.ts';
 import { type PackedStarterSetup } from './consumer-packaged-starter-setup.ts';
 
@@ -85,8 +87,7 @@ export async function qualifyPackedStarterManifest(
   // variant, no flag) carrying the #1530 showcase pages. The toolchain is
   // package-manager neutral (alpha15): the manifest PINS `vite` directly at
   // the version the router itself resolves, and carries no pnpm-only
-  // `vite-plus`/`catalog:` entry — the shipped scaffold has no workspace
-  // file to resolve one through.
+  // `vite-plus`/`catalog:` entry.
   if (manifest.devDependencies.vite !== VITE_DEV_PIN) {
     throw new Error(
       `Packed starter is not the package-manager-neutral form: devDependency vite=` +
@@ -199,33 +200,10 @@ export async function qualifyPackedStarterManifest(
   // surface above is asserted before this point.
   manifest.devDependencies['@playwright/test'] = PW_PROBE_PIN;
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  // OWNER DECISION (alpha15 option B): the shipped scaffold is
-  // package-manager neutral and carries NO pnpm-workspace.yaml, so the
-  // packed tarball pinning lives HERE — in the harness's own scratch tree —
-  // and never in the shipped payload. First prove the scaffold stayed
-  // neutral: the read is itself the existence check, and only ENOENT is the
-  // expected outcome (any other IO error fails the step). The shipped
-  // scaffold is the packed CLI's own output in this fresh temp directory,
-  // so no second writer can race a check-then-write window.
+  // Add the unpublished framework tarball pins to the scratch install
+  // while preserving the generated starter's dev-server overrides.
   const workspacePath = join(starter, 'pnpm-workspace.yaml');
-  let shippedWorkspace: string | null = null;
-  try {
-    shippedWorkspace = await readFile(workspacePath, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
-  }
-  if (shippedWorkspace !== null) {
-    throw new Error(
-      `Packed starter ships a pnpm-specific workspace file (${workspacePath}); the ` +
-        `package-manager-neutral scaffold must not:\n${shippedWorkspace.slice(0, 200)}`,
-    );
-  }
-  // Since #1557 the packed element/router tarballs carry transitive workspace
-  // pins (protocol, compiler at the exact current version) the registry does
-  // not have before release day — pnpm 12 reads overrides from the workspace
-  // file, so the qualification pins every framework package to this
-  // checkout's tarballs. This carrier is the HARNESS's own file: it never
-  // ships, and the scaffold's bytes are untouched.
+  const shippedOverrides = await readStarterPnpmOverrides(starter, 'Packed starter');
   const frameworkTarballs: Array<[string, string]> = [
     ['@openelement/protocol', tarballFor('@openelement/protocol')],
     ['@openelement/element', elementTarball],
@@ -234,9 +212,10 @@ export async function qualifyPackedStarterManifest(
   ];
   await writeFile(
     workspacePath,
-    `# Written by tools/release/consumer-packaged-starter.ts — harness-side pinning.\n` +
-      `# NOT part of the scaffold: the packed starter ships no workspace file.\n` +
-      consumerPnpmOverridesYaml(frameworkTarballs.map(([name, path]) => ({ name, path }))),
+    consumerPnpmOverridesYaml(
+      frameworkTarballs.map(([name, path]) => ({ name, path })),
+      shippedOverrides,
+    ),
   );
   const installStarter = await runConsumer('pnpm', ['install', '--no-frozen-lockfile'], starter, {
     timeoutMs: NPM_INSTALL_TIMEOUT_MS,
@@ -244,6 +223,7 @@ export async function qualifyPackedStarterManifest(
   if (!installStarter.success) {
     throw new Error(`Starter dependency install failed:\n${installStarter.output}`);
   }
+  await assertInstalledDevServerOverrides(starter);
 
   // A packed consumer is a closed world. Neither node_modules tree — the
   // tarball install above nor the starter's own pnpm install — may borrow

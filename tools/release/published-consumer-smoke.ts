@@ -245,7 +245,7 @@ export async function exactVersionStarterSmoke(version: string): Promise<void> {
     }
     // The package-manager-neutral form (alpha15+): the manifest pins `vite`
     // itself at its own release's version and carries no pnpm-only specifier,
-    // and the scaffold ships no workspace file — a scaffold that regressed to
+    // and limits workspace settings to dependency overrides. A scaffold that regressed to
     // the retired Vite+ catalog form is named here, before the install. The
     // expected pin is read from `version`'s release tag, never from this
     // checkout (#1717).

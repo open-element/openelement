@@ -11,6 +11,7 @@
  * (dev/typecheck/build/start) and the build assertions live in the entry.
  */
 
+import { readStarterPnpmOverrides } from '../../tests/lib/qualify-harness/workspace-isolation.ts';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -297,31 +298,10 @@ export async function assembleUiAppliance(tmp: string): Promise<UiAppliance> {
     `file:../${widgetPacks}/${basename(widgetTarball)}`;
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
-  // OWNER DECISION (alpha15 option B): the shipped scaffold is
-  // package-manager neutral and carries NO pnpm-workspace.yaml, so the
-  // packed tarball pinning lives HERE — in the harness's own scratch tree —
-  // and never in the shipped payload. First prove the scaffold stayed
-  // neutral: the read is itself the existence check, and only ENOENT is the
-  // expected outcome (any other IO error fails the step). The scaffold is
-  // the packed CLI's own output in this fresh temp directory, so no second
-  // writer can race a check-then-write window.
+  // Add the unpublished framework tarball pins to the scratch install
+  // while preserving the generated starter's dev-server overrides.
   const workspacePath = join(starter, 'pnpm-workspace.yaml');
-  let shippedWorkspace: string | null = null;
-  try {
-    shippedWorkspace = await readFile(workspacePath, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
-  }
-  if (shippedWorkspace !== null) {
-    throw new Error(
-      `Packed starter ships a pnpm-specific workspace file (${workspacePath}); the ` +
-        `package-manager-neutral scaffold must not:\n${shippedWorkspace.slice(0, 200)}`,
-    );
-  }
-  // Every framework package resolves to this checkout's tarballs (the #1557
-  // transitive workspace pins), so the legs qualify the packed artifacts
-  // end-to-end. This carrier is the HARNESS's own file: it never ships, and
-  // the scaffold's bytes are untouched.
+  const shippedOverrides = await readStarterPnpmOverrides(starter, 'Packed starter');
   const frameworkTarballs: Array<[string, string]> = [
     ['@openelement/protocol', tarballFor('@openelement/protocol')],
     ['@openelement/element', elementTarball],
@@ -331,9 +311,10 @@ export async function assembleUiAppliance(tmp: string): Promise<UiAppliance> {
   ];
   await writeFile(
     workspacePath,
-    `# Written by tools/release/consumer-packaged-ui-app.ts — harness-side pinning.\n` +
-      `# NOT part of the scaffold: the packed starter ships no workspace file.\n` +
-      consumerPnpmOverridesYaml(frameworkTarballs.map(([name, path]) => ({ name, path }))),
+    consumerPnpmOverridesYaml(
+      frameworkTarballs.map(([name, path]) => ({ name, path })),
+      shippedOverrides,
+    ),
   );
 
   const configPath = join(starter, 'openelement.config.ts');

@@ -66,7 +66,7 @@ test('source CLI generates the showcase starter with git init and the boxed hand
     // anywhere on disk (scaffold product assertions — the same surface the
     // starter-smoke gate drives).
     expect(existsSync(join(appDir, 'app', 'layout.tsx'))).toBeTruthy();
-    expect(existsSync(join(appDir, 'pnpm-workspace.yaml'))).toBeFalsy();
+    expect(readFileSync(join(appDir, 'pnpm-workspace.yaml'), 'utf8')).toContain('overrides:\n');
     expect('packageManager' in manifest).toBeFalsy();
     // The boxed handoff names the next commands, the docs, and the generator
     // version (a cached `npx` run resolves whatever copy it first downloaded,
@@ -548,12 +548,11 @@ test.skipIf(!pnpmAvailable)(
       expect(
         existsSync(join(tmpRoot, 'sample-app', 'app', 'components', 'page-home.tsx')),
       ).toBeFalsy();
-      // The manager-neutral scaffold survives the pack too: the layout ships,
-      // and no pnpm-only workspace file does. (The scaffold is generated with
-      // --no-install above, so this reads the shipped template surface; an
-      // install-time pnpm bookkeeping file cannot mask a template regression.)
+      // --no-install proves this overrides file came from the packed scaffold.
       expect(existsSync(join(tmpRoot, 'sample-app', 'app', 'layout.tsx'))).toBeTruthy();
-      expect(existsSync(join(tmpRoot, 'sample-app', 'pnpm-workspace.yaml'))).toBeFalsy();
+      expect(readFileSync(join(tmpRoot, 'sample-app', 'pnpm-workspace.yaml'), 'utf8')).toContain(
+        'overrides:\n',
+      );
       // No non-npm registry reference may ship in packed scaffolds, not just
       // workspace runs.
       // B5 (ADR-0161): the packed scaffold is a Node project — the
