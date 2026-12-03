@@ -1,11 +1,4 @@
-// Single-file cohesion is deliberate: this module is the component-body statement
-// grammar (setup statements + the `16b-ER` early-return guard slice + component
-// shape detection) and the `OEC9040` diagnostic vocabulary it speaks. It is one
-// semantic grouping, split out of the function frontend so that file can stay at
-// its served size; the frontend owns the model/expression lowering this grammar
-// drives, and the two meet at the {@linkcode ComponentBodyHost} port. Nothing
-// here is serialized, package-exported or written to disk.
-/** Lower render setup and early returns onto the existing condition model. */
+/** Lower component setup and early returns onto the private condition model. */
 
 import ts from 'typescript';
 import { GUARD_FALLTHROUGH } from './function-model.ts';
@@ -223,7 +216,7 @@ function buildStraightLineBody(
     host.fail(host.componentNode, CODES.shape, 'a component needs one JSX return');
     return null;
   }
-  return host.branch(returnExpression);
+  return buildComponentReturn(host, returnExpression);
 }
 
 interface GuardArm {
@@ -308,6 +301,31 @@ function buildGuardSequence(
   return continuation;
 }
 
+function isTextRead(node: ts.Node): boolean {
+  return (
+    (ts.isIdentifier(node) && node.text !== 'undefined') || ts.isPropertyAccessExpression(node)
+  );
+}
+
+function containsTextValue(node: ts.Expression): boolean {
+  const value = unwrap(node);
+  return ts.isConditionalExpression(value)
+    ? containsTextValue(value.whenTrue) || containsTextValue(value.whenFalse)
+    : ts.isStringLiteralLike(value) || isTextRead(value);
+}
+
+/** Share the guard output grammar only for mixed JSX/text conditional returns. */
+export function buildComponentReturn(
+  host: ComponentBodyHost,
+  output: ts.Expression,
+): readonly FunctionModelNode[] {
+  const value = unwrap(output);
+  if (ts.isConditionalExpression(value) && containsJsxValue(value) && containsTextValue(value)) {
+    return guardOutput(host, value);
+  }
+  return host.branch(output);
+}
+
 function guardOutput(host: ComponentBodyHost, node: ts.Expression): readonly FunctionModelNode[] {
   const value = unwrap(node);
   if (ts.isStringLiteralLike(value)) {
@@ -326,10 +344,7 @@ function guardOutput(host: ComponentBodyHost, node: ts.Expression): readonly Fun
       },
     ];
   }
-  if (
-    (ts.isIdentifier(value) && value.text !== 'undefined') ||
-    ts.isPropertyAccessExpression(value)
-  ) {
+  if (isTextRead(value)) {
     const expression = host.expression(value, 'inline');
     return expression === null
       ? []

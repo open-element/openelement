@@ -28,11 +28,13 @@ function Probe(props: {
 }) {
   if (props.a) {
     const value = props.trace.run?.('local', props.label) ?? props.label.toUpperCase();
-    if (props.b && value.length > 0) return <p id="first">{value}</p>;
-    else if (props.c) return value;
+    if (props.b && value.length > 0) {
+      const value = props.trace.run?.('shadow', props.label) ?? props.label;
+      return <p id="first">{value}</p>;
+    } else if (props.c) return value;
   }
-  const fallback = props.trace.run?.('fallback', props.label) ?? props.label;
-  return <p id="fallback">{fallback}</p>;
+  const value = props.trace.run?.('fallback', props.label) ?? props.label;
+  return <p id="fallback">{value}</p>;
 }
 export default Probe;
 `;
@@ -52,7 +54,7 @@ test('admits JSX inside a guarded ternary with text returns on other paths', () 
       'return <p id="first">{value}</p>;',
       'return props.c ? <p id="first">{value}</p> : value;',
     )
-    .replace('return <p id="fallback">{fallback}</p>;', 'return fallback;');
+    .replace('return <p id="fallback">{value}</p>;', 'return value;');
   const artifact = compileGeneratedElementIfAdmitted(
     conditional,
     'app/islands/scoped-guard-probe.tsx',
@@ -72,6 +74,57 @@ test('refuses instance lifecycle registration inside a partly returning guard', 
   ).toThrow(/OEC9041: statement 'ExpressionStatement' is outside the admitted component grammar/);
 });
 
+const shadowLet = source.replace('const value = props.trace.run', 'let value = props.trace.run');
+
+test('keeps a source-located refusal for a scoped let even when its shadowed name typechecks', () => {
+  expect(() =>
+    compileGeneratedElementIfAdmitted(shadowLet, 'app/islands/scoped-guard-probe.tsx', {
+      site: { tag: TAG },
+    }),
+  ).toThrow(
+    /scoped-guard-probe\.tsx:15:5 - error OEC9041: a guarded local must be a const declaration/,
+  );
+});
+
+const mixedSources = [
+  {
+    kind: 'block',
+    body: `function Probe(props: { a: boolean; label: string }) {
+      const text = props.label;
+      return props.a ? <p id="mixed">{text}</p> : text;
+    }
+    export default Probe;`,
+  },
+  {
+    kind: 'concise',
+    body: `const Probe = (props: { a: boolean; label: string }) =>
+      props.a ? <p id="mixed">{props.label}</p> : props.label;
+    export default Probe;`,
+  },
+].map(({ kind, body }) => {
+  const tag = `${TAG}-${kind}`;
+  const authored =
+    `
+import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({
+  tag: '${tag}', root: 'light',
+  properties: { a: { default: false }, label: { default: 'fallback' } },
+});
+` + body;
+  return { kind, tag, authored };
+});
+
+test.each(mixedSources)(
+  'emits a mixed JSX/text conditional in a straight-line $kind body',
+  ({ tag, authored }) => {
+    const artifact = compileGeneratedElementIfAdmitted(authored, `app/islands/${tag}.tsx`, {
+      site: { tag },
+    });
+    expect(artifact?.lightSsr).toBe(true);
+    expect(artifact?.code).toContain('Probe__claim');
+  },
+);
+
 interface ProbeProps {
   a: boolean;
   b: boolean;
@@ -86,6 +139,13 @@ declare global {
     __guardProbe: {
       Probe: CustomElementConstructor;
       Probe__ssr: (props: ProbeProps, host: { bindings: object }) => string;
+      mixed: Record<
+        string,
+        {
+          Element: CustomElementConstructor;
+          ssr: (props: Pick<ProbeProps, 'a' | 'label'>, host: { bindings: object }) => string;
+        }
+      >;
     };
   }
 }
@@ -96,19 +156,27 @@ let browserBundle: string;
 beforeAll(async () => {
   scratch = await mkdtemp(join(REPO_ROOT, 'node_modules/.scoped-guard-'));
   const authored = join(scratch, 'scoped-guard-probe.tsx');
-  await writeFile(authored, source);
-  const program = ts.createProgram([authored], {
-    strict: true,
-    skipLibCheck: true,
-    allowImportingTsExtensions: true,
-    paths: { '@openelement/router': [join(REPO_ROOT, 'packages/router/src/index.ts')] },
-    noEmit: true,
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    jsx: ts.JsxEmit.ReactJSX,
-    jsxImportSource: '@openelement/element',
-  });
+  const files: Array<readonly [string, string]> = [
+    [authored, source],
+    [join(scratch, 'scoped-guard-let.tsx'), shadowLet],
+    ...mixedSources.map(({ tag, authored }) => [join(scratch, `${tag}.tsx`), authored] as const),
+  ];
+  await Promise.all(files.map(([path, contents]) => writeFile(path, contents)));
+  const program = ts.createProgram(
+    files.map(([path]) => path),
+    {
+      strict: true,
+      skipLibCheck: true,
+      allowImportingTsExtensions: true,
+      paths: { '@openelement/router': [join(REPO_ROOT, 'packages/router/src/index.ts')] },
+      noEmit: true,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      jsx: ts.JsxEmit.ReactJSX,
+      jsxImportSource: '@openelement/element',
+    },
+  );
   const diagnostics = ts.getPreEmitDiagnostics(program);
   expect(
     diagnostics.map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
@@ -120,9 +188,23 @@ beforeAll(async () => {
   });
   expect(artifact?.lightSsr).toBe(true);
   await writeFile(join(scratch, 'generated.ts'), artifact!.code);
+  const mixedImports = await Promise.all(
+    mixedSources.map(async ({ kind, tag, authored }) => {
+      const result = compileGeneratedElementIfAdmitted(authored, `app/islands/${tag}.tsx`, {
+        site: { tag },
+      });
+      expect(result?.lightSsr).toBe(true);
+      await writeFile(join(scratch, `generated-${kind}.ts`), result!.code);
+      return `import ${kind}, { Probe__ssr as ${kind}Ssr } from './generated-${kind}.ts';`;
+    }),
+  );
   await writeFile(
     join(scratch, 'entry.ts'),
-    "import Probe, { Probe__ssr } from './generated.ts'; window.__guardProbe = { Probe, Probe__ssr };",
+    [
+      "import Probe, { Probe__ssr } from './generated.ts';",
+      ...mixedImports,
+      'window.__guardProbe = { Probe, Probe__ssr, mixed: { block: { Element: block, ssr: blockSsr }, concise: { Element: concise, ssr: conciseSsr } } };',
+    ].join('\n'),
   );
   await build({
     root: scratch,
@@ -154,12 +236,13 @@ for (const [engine, browserType] of Object.entries({ chromium, firefox, webkit }
       page.on('pageerror', (error) => errors.push(error.message));
       await page.addScriptTag({ path: browserBundle });
       const result = await page.evaluate((tag) => {
-        const { Probe, Probe__ssr } = window.__guardProbe;
+        const { Probe, Probe__ssr, mixed } = window.__guardProbe;
         const reads: string[] = [];
         const trace = {
           run: (name: string, label: string) => {
             reads.push(name);
-            return name === 'local' ? label.toUpperCase() : label;
+            if (name === 'local') return label.toUpperCase();
+            return name === 'shadow' ? `shadow:${label}` : label;
           },
         };
         const produce = (a: boolean, b: boolean, c: boolean) => {
@@ -246,29 +329,49 @@ for (const [engine, browserType] of Object.entries({ chromium, firefox, webkit }
         mounted.trace = trace;
         parent.append(mounted);
         const mountOrder = reads.splice(0);
-        return { server, claimOrder, claimIdentity, mountOrder, claim, mount: exercise(mounted) };
+        const mount = exercise(mounted);
+        const direct = Object.entries(mixed).map(([kind, { Element, ssr }]) => {
+          const directTag = `${tag}-${kind}`;
+          const rendered = ssr({ a: false, label: '<order>' }, { bindings: {} });
+          const wrapper = document.createElement('div');
+          wrapper.innerHTML = `<${directTag} label="&lt;order&gt;">${rendered}</${directTag}>`;
+          parent.append(wrapper);
+          const host = wrapper.firstElementChild as ProbeHost;
+          const serverText = [...host.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+          customElements.define(directTag, Element);
+          const adopted = serverText !== undefined && host.contains(serverText);
+          const initial = host.textContent;
+          host.a = true;
+          const updated = host.querySelector('#mixed')?.textContent;
+          return { adopted, initial, updated };
+        });
+        return { server, claimOrder, claimIdentity, mountOrder, claim, mount, direct };
       }, TAG);
       expect(errors).toEqual([]);
       expect(result.server.map(({ order }) => order)).toEqual([
         ['a', 'fallback'],
         ['a', 'local', 'b', 'c', 'fallback'],
-        ['a', 'local', 'b'],
+        ['a', 'local', 'b', 'shadow'],
         ['a', 'local', 'b', 'c'],
       ]);
       expect(result.server[0]!.html).toContain('id="fallback"');
       expect(result.server[1]!.html).toBe(result.server[0]!.html);
-      expect(result.server[2]!.html).toContain('id="first"');
+      expect(result.server[2]!.html).toContain('shadow:fallback');
       expect(result.server[3]!.html).toContain('FALLBACK');
       expect(result.server[3]!.html).not.toContain('<p');
       expect(result.claimIdentity).toBe(true);
       expect(result.claimOrder).toEqual(['fallback']);
       expect(result.mountOrder).toEqual(['fallback']);
+      expect(result.direct).toEqual([
+        { adopted: true, initial: '<order>', updated: '<order>' },
+        { adopted: true, initial: '<order>', updated: '<order>' },
+      ]);
       for (const scenario of [result.claim, result.mount]) {
         expect(scenario).toEqual({
           sameFallback: true,
           fallbackOrder: ['local'],
-          firstText: 'FALLBACK',
-          firstOrder: ['local'],
+          firstText: 'shadow:fallback',
+          firstOrder: ['local', 'shadow'],
           updatedLocalGuard: true,
           text: 'FALLBACK',
           textOrder: ['local'],

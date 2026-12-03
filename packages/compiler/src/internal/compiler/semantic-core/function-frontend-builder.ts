@@ -15,7 +15,12 @@
  * another.
  */
 import ts from 'typescript';
-import { buildComponentBody, CODES, spanOf } from './component-body-grammar.ts';
+import {
+  buildComponentBody,
+  buildComponentReturn,
+  CODES,
+  spanOf,
+} from './component-body-grammar.ts';
 import type { ComponentBodyHost } from './component-body-grammar.ts';
 import { classifyPropsParameter } from './props-parameter.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
@@ -39,7 +44,6 @@ import type {
   FunctionModelImport,
   FunctionModelLifecycleHook,
   FunctionModelModule,
-  FunctionModelNode,
   FunctionModelElement,
   FunctionModelComponentRef,
   FunctionModelRecipe,
@@ -203,24 +207,21 @@ export class FunctionFrontendBuilder {
       this.fail(node, CODES.shape, 'a function component must have a body');
       return null;
     }
-    let roots: readonly FunctionModelNode[] | null = null;
-    if (ts.isBlock(body)) {
-      // `16b-ER` — the component-body statement grammar lives in its own module;
-      // the builder supplies the model/expression lowering it drives.
-      const host: ComponentBodyHost = {
-        sourceFile: this.sourceFile,
-        componentNode: node,
-        setupStatement: (statement) =>
-          this.buildSetupStatement(statement, candidate, resources, lifecycle, contextProviders),
-        branchLocals: (statement) => this.buildBranchLocals(statement),
-        fail: (failing, code, message) => this.fail(failing, code, message),
-        expression: (expression, mode) => this.expression(expression, mode),
-        branch: (branch) => this.buildBranch(branch),
-      };
-      roots = buildComponentBody(host, body);
-    } else {
-      roots = this.buildBranch(body);
-    }
+    // The body grammar handles statement guards and the mixed JSX/text output
+    // shape shared by block and expression bodies.
+    const host: ComponentBodyHost = {
+      sourceFile: this.sourceFile,
+      componentNode: node,
+      setupStatement: (statement) =>
+        this.buildSetupStatement(statement, candidate, resources, lifecycle, contextProviders),
+      branchLocals: (statement) => this.buildBranchLocals(statement),
+      fail: (failing, code, message) => this.fail(failing, code, message),
+      expression: (expression, mode) => this.expression(expression, mode),
+      branch: (branch) => this.buildBranch(branch),
+    };
+    const roots = ts.isBlock(body)
+      ? buildComponentBody(host, body)
+      : buildComponentReturn(host, body);
     if (roots === null) return null;
 
     const recipes: FunctionModelRecipe[] = [];
