@@ -11,7 +11,10 @@
  * (dev/typecheck/build/start) and the build assertions live in the entry.
  */
 
-import { readStarterPnpmOverrides } from '../../tests/lib/qualify-harness/workspace-isolation.ts';
+import {
+  readStarterPnpmOverrides,
+  STARTER_DEV_SERVER_PNPM_OVERRIDES,
+} from '../repo/starter-pnpm-config.ts';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -301,7 +304,11 @@ export async function assembleUiAppliance(tmp: string): Promise<UiAppliance> {
   // Add the unpublished framework tarball pins to the scratch install
   // while preserving the generated starter's dev-server overrides.
   const workspacePath = join(starter, 'pnpm-workspace.yaml');
-  const shippedOverrides = await readStarterPnpmOverrides(starter, 'Packed starter');
+  const shippedOverrides = await readStarterPnpmOverrides(
+    starter,
+    'Packed starter',
+    STARTER_DEV_SERVER_PNPM_OVERRIDES,
+  );
   const frameworkTarballs: Array<[string, string]> = [
     ['@openelement/protocol', tarballFor('@openelement/protocol')],
     ['@openelement/element', elementTarball],

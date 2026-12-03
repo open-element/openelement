@@ -10,7 +10,10 @@
  * surface and proves neither node_modules tree borrows from the repository.
  */
 
-import { readStarterPnpmOverrides } from '../../tests/lib/qualify-harness/workspace-isolation.ts';
+import {
+  readStarterPnpmOverrides,
+  STARTER_DEV_SERVER_PNPM_OVERRIDES,
+} from '../repo/starter-pnpm-config.ts';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -203,7 +206,11 @@ export async function qualifyPackedStarterManifest(
   // Add the unpublished framework tarball pins to the scratch install
   // while preserving the generated starter's dev-server overrides.
   const workspacePath = join(starter, 'pnpm-workspace.yaml');
-  const shippedOverrides = await readStarterPnpmOverrides(starter, 'Packed starter');
+  const shippedOverrides = await readStarterPnpmOverrides(
+    starter,
+    'Packed starter',
+    STARTER_DEV_SERVER_PNPM_OVERRIDES,
+  );
   const frameworkTarballs: Array<[string, string]> = [
     ['@openelement/protocol', tarballFor('@openelement/protocol')],
     ['@openelement/element', elementTarball],

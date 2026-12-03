@@ -9,7 +9,7 @@
  * the smoke can never disagree about what the scaffold is.
  */
 
-import { readStarterPnpmOverrides } from '../../tests/lib/qualify-harness/workspace-isolation.ts';
+import { readStarterPnpmOverrides } from '../repo/starter-pnpm-config.ts';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { formatError } from '@openelement/element';

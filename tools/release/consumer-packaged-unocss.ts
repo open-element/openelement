@@ -56,6 +56,7 @@
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../repo/starter-pnpm-config.ts';
 import { join } from 'node:path';
 import {
   assertConsumerDoesNotResolveIntoRepository,
@@ -64,7 +65,6 @@ import {
   runConsumer,
 } from './consumer-packaged-shared.ts';
 import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
-import { consumerDevServerPnpmOverridesYaml } from './consumer-packaged-tarballs.ts';
 import { withServer } from './consumer-packaged-server.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { readPackages } from '../lib/package-graph.ts';
@@ -170,7 +170,7 @@ async function main(): Promise<void> {
       join(app, 'pnpm-workspace.yaml'),
       consumerPnpmOverridesYaml(
         RETAINED_PACKAGE_NAMES.map((name) => ({ name, path: tarballOf.get(name)! })),
-        consumerDevServerPnpmOverridesYaml(),
+        STARTER_DEV_SERVER_PNPM_OVERRIDES,
       ),
       'utf8',
     );

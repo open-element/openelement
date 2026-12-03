@@ -7,6 +7,7 @@
  * throws when any cell failed.
  */
 
+import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../repo/starter-pnpm-config.ts';
 import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -33,7 +34,6 @@ import { PW_DEV_WARMUP_SCRIPT, PW_PROBE_SCRIPT } from './consumer-packaged-probe
 import { assertIncludes } from './consumer-packaged-server.ts';
 import { combineFormOutcomes, devSession, serveSession } from './consumer-packaged-session.ts';
 import {
-  consumerDevServerPnpmOverridesYaml,
   consumerPnpmOverridesYaml,
   consumerScripts,
   consumerTsConfig,
@@ -75,7 +75,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
       for (const tarball of tarballs) dependencies[tarball.name] = `file:${tarball.path}`;
       writeFileSync(
         join(tmp, 'pnpm-workspace.yaml'),
-        consumerPnpmOverridesYaml(tarballs, consumerDevServerPnpmOverridesYaml()),
+        consumerPnpmOverridesYaml(tarballs, STARTER_DEV_SERVER_PNPM_OVERRIDES),
       );
       writeFileSync(
         join(tmp, 'package.json'),

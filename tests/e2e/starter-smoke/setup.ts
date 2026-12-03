@@ -23,7 +23,11 @@
  *   pnpm --dir tests/e2e/starter-smoke run setup   (pack + scaffold + install + build)
  */
 
-import { readStarterPnpmOverrides } from '../../lib/qualify-harness/workspace-isolation.ts';
+import {
+  formatPnpmOverrides,
+  readStarterPnpmOverrides,
+  STARTER_DEV_SERVER_PNPM_OVERRIDES,
+} from '../../../tools/repo/starter-pnpm-config.ts';
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -239,7 +243,7 @@ async function assertShowcaseStarter(manifestPath: string, starterDir: string): 
       );
     }
   }
-  await readStarterPnpmOverrides(starterDir, 'Starter smoke');
+  await readStarterPnpmOverrides(starterDir, 'Starter smoke', STARTER_DEV_SERVER_PNPM_OVERRIDES);
   for (const sheet of ['theme.css']) {
     if (!existsSync(join(starterDir, 'app', 'styles', sheet))) {
       throw new Error(`[starter-smoke setup] the generated starter is missing app/styles/${sheet}`);
@@ -295,11 +299,15 @@ async function writeHarnessOverrides(
   appDir: string,
   tarballs: Record<(typeof PACKAGES)[number], string>,
 ): Promise<void> {
-  const pins = STARTER_FRAMEWORK_PACKAGES.map(
-    (pkg) => `  "@openelement/${pkg}": ${pathToFileURL(tarballs[pkg]).href}`,
+  const overrides = await readStarterPnpmOverrides(appDir, 'Starter smoke');
+  const pins = STARTER_FRAMEWORK_PACKAGES.map((pkg) => [
+    `@openelement/${pkg}`,
+    pathToFileURL(tarballs[pkg]).href,
+  ]);
+  await writeFile(
+    join(appDir, 'pnpm-workspace.yaml'),
+    formatPnpmOverrides({ ...overrides, ...Object.fromEntries(pins) }),
   );
-  const yaml = await readStarterPnpmOverrides(appDir, 'Starter smoke');
-  await writeFile(join(appDir, 'pnpm-workspace.yaml'), yaml + pins.join('\n') + '\n');
 }
 
 async function main(): Promise<void> {
