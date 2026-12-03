@@ -506,7 +506,11 @@ function buildGuard(
 ): { readonly node: FunctionModelCondition; readonly terminal: boolean } | null {
   const test = host.expression(statement.expression, 'inline');
   if (test === null) return null;
-  if (continuation !== null && needsSharedFallback(statement)) {
+  if (
+    continuation !== null &&
+    needsSharedFallback(statement) &&
+    collectComponentReturns([statement]).length > 0
+  ) {
     const node = buildSharedFallbackGuard(host, statement, test, continuation);
     return node === null ? null : { node, terminal: false };
   }
