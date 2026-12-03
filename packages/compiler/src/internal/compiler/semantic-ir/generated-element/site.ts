@@ -261,7 +261,7 @@ export function admitGeneratedElementSite(
           fact.node,
           GENERATED_ELEMENT_DIAGNOSTIC.MISSING_SITE_MARKER,
           `the generated element site "${site.tag}" requires the island policy statement ` +
-            '`export const openElement = defineIslandConfig({ ... })` in the same module',
+            '`export const openElement = { ... }` or a statically readable policy helper in the same module',
         ),
       ],
     };

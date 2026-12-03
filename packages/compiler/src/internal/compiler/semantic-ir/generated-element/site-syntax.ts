@@ -10,10 +10,7 @@
  */
 
 import ts from 'typescript';
-import {
-  hasIslandPolicyStatement as locateIslandPolicyStatement,
-  islandPolicyObjectLiteral as locateIslandPolicyObjectLiteral,
-} from '../../semantic-core/island-policy-statement.ts';
+import { islandPolicyObjectLiteral as locateIslandPolicyObjectLiteral } from '../../semantic-core/island-policy-statement.ts';
 import { type SourceSpan } from '../../semantic-core/scope-resolution.ts';
 import type { IrDiagnostic } from '../types.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
@@ -63,18 +60,12 @@ export function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
   return (ts.getModifiers(node) ?? []).some((modifier) => modifier.kind === kind);
 }
 
-/**
- * The island policy statement locator lives in `semantic-core/island-policy-statement.ts`
- * — ONE definition shared with the module-semantics fact
- * `hasGeneratedElementSidecar`, so the two readers cannot disagree about which
- * statement is the policy. Re-exported through explicit forwarding bindings (not
- * `export { ... } from`) because the bundler's re-export handling of a name this
- * module ALSO imports left the inner call site unbound.
- */
-export const hasIslandPolicyStatement = (sourceFile: ts.SourceFile): boolean =>
-  locateIslandPolicyStatement(sourceFile);
+/** The host already admitted this site, so it can use a plain static object. */
+export const islandPolicyObjectLiteral = (sourceFile: ts.SourceFile) =>
+  locateIslandPolicyObjectLiteral(sourceFile, true);
 
-export const islandPolicyObjectLiteral = locateIslandPolicyObjectLiteral;
+export const hasIslandPolicyStatement = (sourceFile: ts.SourceFile): boolean =>
+  islandPolicyObjectLiteral(sourceFile) !== null;
 
 /**
  * The static string entries of a `styles` initializer. A non-array initializer

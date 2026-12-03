@@ -5,6 +5,7 @@
  *
  *   `export const openElement = defineIslandConfig({ ... })`   (router islands)
  *   `export const openElement = defineComponentConfig({ ... })` (ui components)
+ *   `export const openElement = { ... }` (an explicitly configured compiler site)
  *
  * Two independent readers need this shape: the generated-element lane (which
  * validates and reads the config) and the module-semantics fact
@@ -26,10 +27,12 @@ const SIDECAR_NAME = 'openElement';
  * Locate the sidecar's config object literal, or `null` when the module has
  * none. Exactly one `export const openElement = <call>({...})` statement is
  * recognized: extra modifiers, a multi-declaration list, a non-identifier name,
- * a non-call initializer or a non-object argument all mean "not the sidecar".
+ * a non-call initializer or a non-object argument all mean "not the sidecar"
+ * unless the caller already has an explicit compiler site and permits a const object.
  */
 export function islandPolicyObjectLiteral(
   sourceFile: ts.SourceFile,
+  allowDirectObject = false,
 ): ts.ObjectLiteralExpression | null {
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
@@ -40,7 +43,14 @@ export function islandPolicyObjectLiteral(
     const declaration = declarations[0]!;
     if (!ts.isIdentifier(declaration.name) || declaration.name.text !== SIDECAR_NAME) continue;
     const initializer = declaration.initializer;
-    if (initializer === undefined || !ts.isCallExpression(initializer)) continue;
+    if (initializer === undefined) continue;
+    if (
+      allowDirectObject &&
+      ts.isObjectLiteralExpression(initializer) &&
+      (statement.declarationList.flags & ts.NodeFlags.Const) !== 0
+    )
+      return initializer;
+    if (!ts.isCallExpression(initializer)) continue;
     if (initializer.arguments.length !== 1) continue;
     const descriptor = initializer.arguments[0]!;
     if (ts.isObjectLiteralExpression(descriptor)) return descriptor;

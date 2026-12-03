@@ -262,6 +262,17 @@ export default helper;
     expect(codes(laneError(source))).toEqual([GENERATED_ELEMENT_DIAGNOSTIC.NOT_A_COMPONENT]);
   });
 
+  test('an explicit generated site accepts a plain static policy object', () => {
+    const plain = PROFILE.replace(SIDECAR, "\nexport const openElement = { root: 'light' };\n");
+    const authored = compileGeneratedElementIfAdmitted(plain, FILE, { site: SITE });
+    const helper = compileGeneratedElementIfAdmitted(PROFILE, FILE, { site: SITE });
+    expect(authored?.code).toBe(helper?.code);
+    expect(compileGeneratedElementIfAdmitted(plain, FILE, { site: null })).toBeNull();
+
+    const dynamic = plain.replace("{ root: 'light' }", "{ ...policy, root: 'light' }");
+    expect(codes(laneError(dynamic))).toContain(GENERATED_ELEMENT_DIAGNOSTIC.ROOT_INVALID);
+  });
+
   test('a missing island sidecar refuses with OEIR_GENERATED_ELEMENT_MISSING_SITE_MARKER', () => {
     const source = `function Profile() {
   return <p>hello</p>;
