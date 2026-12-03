@@ -325,6 +325,7 @@ export default function MyDashboard(props: { label: string }) {
 // child-card.tsx — the child module: one NAMED function-component export and no
 // element class. The compiler emits its frozen recipe entry.
 export function ChildCard(props) { return <p class="card">{props.label}</p>; }
+export default ChildCard;
 
 // admitted: a named import of that export. The island emits ONE static import of
 // the frozen entry and calls its mount/claim/SSR phases.

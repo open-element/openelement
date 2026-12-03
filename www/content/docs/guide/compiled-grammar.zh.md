@@ -324,6 +324,7 @@ export default function MyDashboard(props: { label: string }) {
 // child-card.tsx —— 子模块：一个**具名**函数组件导出，没有元素类。
 // 编译器为它发出冻结的配方条目。
 export function ChildCard(props) { return <p class="card">{props.label}</p>; }
+export default ChildCard;
 
 // 承认：对该导出的具名导入。岛模块发出**一条**静态 import，并调用条目的
 // mount/claim/SSR 阶段函数。
