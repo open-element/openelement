@@ -37,13 +37,19 @@ import {
   runErrorHandlers,
   NO_LIVE_SCOPE_SIGNAL,
 } from './shell-channels.ts';
-import { stateOf, states } from './shell-state.ts';
+import { type ElementState, stateOf, states } from './shell-state.ts';
 import type {
   GeneratedElement,
   GeneratedElementConstructor,
   GeneratedElementFeatures,
 } from './shell-state.ts';
 import { lightSsrProducerWithoutRows } from './shell-light-ssr.ts';
+
+function disposeGeneratedContext(state: ElementState): void {
+  const context = state.context;
+  state.context = null;
+  context?.scope.dispose();
+}
 
 /** The compiler supplies the features its emitted module needs. */
 export function createGeneratedElementClassWithFeatures<P extends object = Record<string, unknown>>(
@@ -262,9 +268,8 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           // adopted on a root whose connect never completed: the retry
           // re-adopts through the same element-lifetime scope.
           () => state.styleScope.disconnect(),
-          // `16b-CTX`: a failed attempt leaves no published provider and no
-          // consumer bridge behind. Disconnect (not dispose) keeps the scope and
-          // its intents, so a retry republishes them on the next connect.
+          // Release the failed connection's providers and bridges. A reconnect
+          // keeps its setup intents; a failed first activation discards them too.
           () => state.context?.scope.disconnect(),
           () => connection?.dispose(false),
         ];
@@ -288,6 +293,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           release.push(() => features.ledger?.releaseRetainedChildren(instance));
           release.push(() => instance.dispose(true));
         }
+        if (!hadInstance) release.push(() => disposeGeneratedContext(state));
         releaseIgnoringErrors(release);
         // No handler: the pre-`16b-EB` rethrow, unchanged. With a handler the
         // boundary owns the error. A handler that itself throws REPLACES the
@@ -418,7 +424,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           // drops the owner tree, the provider records and the consumer
           // bridges; a later connect creates a NEW scope, which is what
           // "dispose is not disconnect" means for context too.
-          () => state.context?.scope.dispose(),
+          () => disposeGeneratedContext(state),
         ]);
         return;
       }
@@ -431,7 +437,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
       captureCleanupFailures([
         () => state.styleScope.disconnect(),
         () => projection?.dispose(true),
-        () => state.context?.scope.dispose(),
+        () => disposeGeneratedContext(state),
         // The projection's range cleanup normally removes the region; remove
         // the recorded owned range explicitly as well so a throwing cleanup
         // cannot leave it behind. This is still only the owned range: never

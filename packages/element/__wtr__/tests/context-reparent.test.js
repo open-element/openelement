@@ -1,10 +1,30 @@
 import { assert } from 'chai';
-import { themeWrites } from '../fixtures/context-token.ts';
+import { failNextThemeSetup, themeWrites } from '../fixtures/context-token.ts';
 import ContextProvider, { ContextProvider__ssr } from '../generated/wtr-context-provider.ts';
-import ContextReader from '../generated/wtr-context-reader.ts';
+import ContextReader, { ContextReader__ssr } from '../generated/wtr-context-reader.ts';
 
 customElements.define('wtr-context-provider', ContextProvider);
 customElements.define('wtr-context-reader', ContextReader);
+
+// Capture only the deliberate activation failures so each test can repair the
+// DOM and exercise the next native connectedCallback.
+function registerRetryHost(tag, ElementClass) {
+  customElements.define(
+    tag,
+    class extends ElementClass {
+      connectedCallback() {
+        this.connectionError = undefined;
+        try {
+          super.connectedCallback();
+        } catch (error) {
+          this.connectionError = error;
+        }
+      }
+    },
+  );
+}
+registerRetryHost('wtr-context-retry-reader', ContextReader);
+registerRetryHost('wtr-context-retry-provider', ContextProvider);
 
 let region;
 
@@ -103,7 +123,12 @@ describe('generated DOM context ownership', () => {
     const hostless = parent.querySelector('span');
     assert.strictEqual(hostless.textContent, 'v2');
     const observer = new MutationObserver(() => {});
-    observer.observe(parent, { childList: true, characterData: true, attributes: true, subtree: true });
+    observer.observe(parent, {
+      childList: true,
+      characterData: true,
+      attributes: true,
+      subtree: true,
+    });
     try {
       region.append(parent);
       assert.deepEqual(observer.takeRecords(), [], 'initial claim preserves matching server bytes');
@@ -117,4 +142,87 @@ describe('generated DOM context ownership', () => {
       observer.disconnect();
     }
   });
+});
+
+describe('generated context activation rollback', () => {
+  for (const failure of ['setup', 'claim']) {
+    it(`releases discarded consumer registrations after a failed first ${failure}`, () => {
+      const parent = mountProvider(1);
+      const reader = document.createElement('wtr-context-retry-reader');
+      if (failure === 'setup') failNextThemeSetup();
+      else reader.innerHTML = '<b>mismatched server markup</b>';
+
+      parent.append(reader);
+      assert.match(
+        reader.connectionError?.message ?? '',
+        failure === 'setup' ? /fixture setup failed/ : /OEIR_LEAF_CLAIM_MISMATCH/,
+      );
+      const attemptedWrites = failure === 'setup' ? [] : ['v1'];
+      assert.deepEqual(themeWrites, attemptedWrites);
+
+      parent.seed = 11;
+      assert.deepEqual(themeWrites, attemptedWrites, 'failed activation released the bridge');
+      reader.remove();
+      if (failure === 'claim') reader.innerHTML = ContextReader__ssr({}, { bindings: {} });
+      const serverParagraph = reader.querySelector('p');
+      parent.seed = 2;
+      parent.append(reader);
+      assert.isUndefined(reader.connectionError);
+
+      assert.strictEqual(reader.textContent, 'v2');
+      if (serverParagraph !== null) assert.strictEqual(reader.querySelector('p'), serverParagraph);
+      parent.seed = 3;
+      assert.strictEqual(reader.textContent, 'v3');
+      assert.deepEqual(themeWrites, [...attemptedWrites, 'v2', 'v3']);
+    });
+  }
+
+  it('keeps the retained consumer registration after a failed reconnect claim', () => {
+    const parent = mountProvider(1);
+    const reader = document.createElement('wtr-context-retry-reader');
+    parent.append(reader);
+    const paragraph = reader.querySelector('p');
+
+    reader.remove();
+    reader.innerHTML = '<b>mismatched reconnect markup</b>';
+    parent.seed = 2;
+    parent.append(reader);
+    assert.match(reader.connectionError?.message ?? '', /OEIR_LEAF_CLAIM_MISMATCH/);
+    parent.seed = 11;
+    assert.deepEqual(themeWrites, ['v1', 'v2'], 'failed reconnect released the bridge');
+
+    reader.remove();
+    reader.replaceChildren(paragraph);
+    parent.seed = 3;
+    parent.append(reader);
+    assert.isUndefined(reader.connectionError);
+    assert.strictEqual(reader.querySelector('p'), paragraph);
+    assert.strictEqual(reader.textContent, 'v3');
+    parent.seed = 4;
+    assert.strictEqual(reader.textContent, 'v4');
+    assert.deepEqual(themeWrites, ['v1', 'v2', 'v3', 'v4']);
+  });
+
+  for (const detach of [false, true]) {
+    it(`recreates provider context on remount after dispose(${detach})`, () => {
+      const parent = document.createElement('wtr-context-retry-provider');
+      parent.seed = 1;
+      region.append(parent);
+      const previousSpan = parent.querySelector('span');
+      assert.strictEqual(previousSpan.textContent, 'v1');
+
+      parent.remove();
+      parent.dispose(detach);
+      assert.strictEqual(parent.querySelector('span'), detach ? null : previousSpan);
+      parent.seed = 2;
+      region.append(parent);
+      assert.isUndefined(parent.connectionError);
+      const activeSpan = parent.querySelector('span');
+      if (detach) assert.notStrictEqual(activeSpan, previousSpan);
+      else assert.strictEqual(activeSpan, previousSpan);
+      assert.strictEqual(activeSpan.textContent, 'v2');
+      parent.seed = 3;
+      assert.strictEqual(activeSpan.textContent, 'v3');
+    });
+  }
 });

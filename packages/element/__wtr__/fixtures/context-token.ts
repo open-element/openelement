@@ -3,6 +3,11 @@ import type { WritableSignal } from '../../src/internal/signal/index.ts';
 
 export const themeContext = createContext(Symbol('theme'), 'theme-default');
 export const themeWrites: string[] = [];
+let failNextSetup = false;
+
+export function failNextThemeSetup(): void {
+  failNextSetup = true;
+}
 
 // Observe every bridge write, including a duplicate of the current value.
 // Subscriber callbacks would coalesce identical writes and hide that defect.
@@ -15,4 +20,8 @@ export function observeTheme(theme: WritableSignal<string>): void {
       set!.call(theme, value);
     },
   });
+  if (failNextSetup) {
+    failNextSetup = false;
+    throw new Error('fixture setup failed');
+  }
 }
