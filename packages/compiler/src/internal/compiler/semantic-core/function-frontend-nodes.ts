@@ -20,6 +20,7 @@ import type {
   FunctionExpressionRef,
   FunctionModelAttribute,
   FunctionModelComponentRef,
+  FunctionModelComponentSpread,
   FunctionModelDynamicAttribute,
   FunctionModelElement,
   FunctionModelFragment,
@@ -270,6 +271,18 @@ export const nodeMethods = {
       }
     }
     const props = this.buildAttributes(opening.attributes, tag, false);
+    const spreads: FunctionModelComponentSpread[] = [];
+    for (const attribute of opening.attributes.properties) {
+      if (!ts.isJsxSpreadAttribute(attribute)) continue;
+      const expression = this.expression(attribute.expression, this.currentEntryMode());
+      if (expression !== null) {
+        spreads.push({ kind: 'spread', expression, span: spanOf(this.sourceFile, attribute) });
+      }
+    }
+    const spreadProps =
+      spreads.length === 0
+        ? undefined
+        : [...props, ...spreads].sort((left, right) => left.span.start - right.span.start);
     // JSX children on a component reference are the children recipe passed as
     // `props.children` (JSX value model §4.4): one fragment recipe per ref site,
     // owned by the component that authors the ref. A whitespace-only child list
@@ -290,6 +303,7 @@ export const nodeMethods = {
       kind: 'component-ref',
       name: tag,
       props,
+      ...(spreadProps === undefined ? {} : { spreadProps }),
       childrenRecipeId,
       span: spanOf(this.sourceFile, node),
     };

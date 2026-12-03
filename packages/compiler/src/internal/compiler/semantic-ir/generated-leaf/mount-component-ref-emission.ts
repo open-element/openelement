@@ -1,10 +1,7 @@
 /** Emit module-local and cross-module function-component references. */
 import { type SinkEntry } from './mount-sink.ts';
 
-import {
-  type FunctionModelComponentRef,
-  type FunctionExpressionRef,
-} from '../../semantic-core/function-frontend.ts';
+import { type FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import { type IrSpan } from '../types.ts';
@@ -12,20 +9,12 @@ import {
   type EmitState,
   push,
   INTERNAL_PREFIX,
-  type SpanLike,
-  recordFor,
-  declareReads,
-  dependencyNames,
-  type Dependency,
-  pushParts,
-  IDENTIFIER_PATTERN,
   diag,
-  componentPropAdmitted,
   externalComponentOf,
   registerExternalComponentUse,
   MOUNT_SUFFIX,
 } from './emission.ts';
-import { childPropHostFields, emitComponentRefProps } from './component-ref-props.ts';
+import { emitComponentRefProps } from './component-ref-props.ts';
 import { componentProjectsChildren } from './structure.ts';
 import {
   siteKeyLiteral,
@@ -127,6 +116,7 @@ function emitExternalComponentRef(
   push(state, `let ${nodesVar};`);
   push(state, 'try {');
   state.indent += 1;
+  props.activate?.(scopeVar);
   push(
     state,
     `${nodesVar} = ${external.alias}.mount(${scopeVar}, ${props.propsExpr}, ${hostVar});`,
@@ -234,40 +224,13 @@ export function emitComponentRef(
     );
     return;
   }
-  // Pass 1: admit the prop DOM channels. `key` is list identity, consumed by the
-  // enclosing list emitter and never a DOM write or a child prop.
-  let refused = false;
-  const admitted: Array<
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly expression: FunctionExpressionRef;
-        readonly span: SpanLike;
-      }
-  > = [];
-  for (const attribute of node.props) {
-    if (attribute.name === 'key') continue;
-    if (attribute.name === 'children') {
-      diag(
-        state,
-        'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-        `'children' on component '<${node.name}>' must be authored as JSX children, not a prop value: it is the recipe projection channel (JSX value model §4.4)`,
-        span,
-      );
-      refused = true;
-      continue;
-    }
-    if (!componentPropAdmitted(state, attribute, node.name, span)) {
-      refused = true;
-      continue;
-    }
-    admitted.push(attribute);
-  }
-  if (refused) return;
 
   const id = state.counter.value++;
-  const propsVar = `${INTERNAL_PREFIX}childProps${id}`;
+  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar, {
+    id,
+  });
+  if (props === null) return;
+  const { propsExpr, hostFields } = props;
   const nodesVar = `${INTERNAL_PREFIX}childNodes${id}`;
   // 16b-LC retained-child: a site the module plan selected retains its child logical instance
   // on the ROOT element instance (depth-1). Every other site keeps today's text
@@ -279,66 +242,6 @@ export function emitComponentRef(
   const setupHostVar = `${INTERNAL_PREFIX}childSetupHost${id}`;
   const instanceVar = `${INTERNAL_PREFIX}childInstance${id}`;
   const failureVar = `${INTERNAL_PREFIX}childFailure${id}`;
-
-  // Pass 2: resolve the dynamic prop expressions (prologue reads + the defining
-  // scope dependencies the child refreshes through) before emitting the record,
-  // so the block below is one authored-order sequence.
-  const memberDependencies = new Map<string, readonly Dependency[]>();
-  type ResolvedProp =
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly record: LoweredExpressionRecord;
-        readonly span: SpanLike;
-      };
-  const resolved: ResolvedProp[] = [];
-  let failed = false;
-  for (const prop of admitted) {
-    if (prop.kind === 'static') {
-      resolved.push(prop);
-      continue;
-    }
-    const record = recordFor(state, prop.expression, records);
-    if (record === null || !declareReads(state, record)) {
-      failed = true;
-      continue;
-    }
-    const dependencies = dependencyNames(state, record);
-    if (dependencies === null) {
-      failed = true;
-      continue;
-    }
-    memberDependencies.set(prop.name, dependencies);
-    resolved.push({
-      kind: 'dynamic',
-      name: prop.name,
-      record,
-      span: prop.span,
-    });
-  }
-  if (failed) return;
-  if (resolved.length > 0 || childrenRecipeVar !== null) {
-    push(state, `const ${propsVar} = {`, span);
-    state.indent += 1;
-    // The children channel is a plain property holding the recipe object, not a
-    // per-read getter: inserting it (and refreshing its dynamic content) is the
-    // children recipe body's own subscription work (M06b2a).
-    if (childrenRecipeVar !== null) push(state, `children: ${childrenRecipeVar},`, span);
-    for (const prop of resolved) {
-      if (prop.kind === 'static') {
-        const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
-        push(state, `${key}: ${JSON.stringify(prop.value)},`);
-        continue;
-      }
-      const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
-      pushParts(state, [`get ${key}() { return (`, { record: prop.record }, '); },'], prop.span);
-    }
-    state.indent -= 1;
-    push(state, '};');
-  }
-  const propsExpr = resolved.length > 0 || childrenRecipeVar !== null ? propsVar : '{}';
-  const hostFields = childPropHostFields(state, state.hostVar, memberDependencies);
 
   if (!retained) {
     // The child instance's host record: the parent host bindings (so the child
@@ -352,6 +255,7 @@ export function emitComponentRef(
     push(state, `let ${nodesVar};`);
     push(state, `try {`);
     state.indent += 1;
+    props.activate?.(scopeVar);
     push(
       state,
       `${nodesVar} = ${node.name}${MOUNT_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar});`,
@@ -372,8 +276,11 @@ export function emitComponentRef(
   // shell host producer.
   const siteKey = siteKeyLiteral(span);
   const setupScopeVar = `${INTERNAL_PREFIX}setupScope${id}`;
+  const setupBody = `${node.name}${LEAF_SETUP_SUFFIX}(${setupScopeVar}, ${propsExpr}, ${setupHostVar})`;
   const setupCall = state.retention!.setupBodies.has(node.name)
-    ? `(${setupScopeVar}) => ${node.name}${LEAF_SETUP_SUFFIX}(${setupScopeVar}, ${propsExpr}, ${setupHostVar})`
+    ? props.retainedSpread === undefined
+      ? `(${setupScopeVar}) => ${setupBody}`
+      : `(${setupScopeVar}) => ({ ...${setupBody}, ${props.retainedSpread.entry} })`
     : `() => ({})`;
   push(
     state,
@@ -385,6 +292,7 @@ export function emitComponentRef(
     `const ${instanceVar} = ${state.helpers.use('retainChildInstance')}(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
     span,
   );
+  props.retainedSpread?.adopt(`${instanceVar}.record`);
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
   push(
     state,
@@ -394,6 +302,7 @@ export function emitComponentRef(
   push(state, `let ${nodesVar};`);
   push(state, `try {`);
   state.indent += 1;
+  props.activate?.(scopeVar);
   push(
     state,
     `${nodesVar} = ${node.name}${MOUNT_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar});`,

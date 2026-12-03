@@ -22,7 +22,7 @@ import {
   INTERNAL_PREFIX,
   RECIPE_REFERENCE_CALLEE,
 } from './emission-names.ts';
-import { type SpanLike, diag, push, toIrSpan } from './emission-text.ts';
+import { type SpanLike, diag, nextName, push, toIrSpan } from './emission-text.ts';
 import { importContextOf } from './emission-context.ts';
 import { moduleUsesErrorBoundary } from './emission-features.ts';
 import { COMPONENT_PROP_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
@@ -361,9 +361,13 @@ export function emitDependencySubscriptions(
      * `refresh(true)` calls.
      */
     readonly ignoreSignalValue?: boolean;
+    readonly scope?: string;
+    /** A spread refresh rebuilds one snapshot for a batch of direct writes. */
+    readonly combineDirect?: boolean;
   },
 ): void {
   if (dependencies.length === 0) return;
+  const scope = options?.scope ?? state.scopeVar;
   const handler = options?.ignoreSignalValue === true ? `() => ${refreshVar}()` : refreshVar;
   // `16b-EB`: a module that registers an `onError` handler submits its refresh
   // closures through the executor's existing `guardUpdate` (the ONE
@@ -408,15 +412,26 @@ export function emitDependencySubscriptions(
             .join(', ')}]`;
     push(
       state,
-      `${PROP_WRITE_BINDING}(${state.hostVar}, ${state.scopeVar}, ${fields}, ${guarded}${direct});`,
+      `${PROP_WRITE_BINDING}(${state.hostVar}, ${scope}, ${fields}, ${guarded}${direct});`,
       anchor,
     );
+    return;
+  }
+  if (options?.combineDirect && ordered.size > 1) {
+    const group = nextName(state, 'spreadSources');
+    const reads = [...ordered.keys()].map((name) => `${name}.value`);
+    push(
+      state,
+      `const ${group} = ${state.helpers.use('computed')}(() => [${reads.join(', ')}]);`,
+      anchor,
+    );
+    push(state, `bindSignalWrites(${scope}, ${group}, "component spread", ${guarded});`, anchor);
     return;
   }
   for (const { name } of ordered.values()) {
     push(
       state,
-      `bindSignalWrites(${state.scopeVar}, ${name}, ${JSON.stringify(name)}, ${guarded});`,
+      `bindSignalWrites(${scope}, ${name}, ${JSON.stringify(name)}, ${guarded});`,
       anchor,
     );
   }

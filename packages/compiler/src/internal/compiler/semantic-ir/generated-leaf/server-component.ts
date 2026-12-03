@@ -107,7 +107,9 @@ function emitSsrExternalComponentRef(
     );
     return false;
   }
-  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRenderVar);
+  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRenderVar, {
+    server: true,
+  });
   if (props === null) return false;
   registerExternalComponentUse(state.component, external);
   push(state, `${outVar}.push(${external.alias}.ssr(${props.propsExpr}, ${state.hostVar}));`, span);
@@ -189,70 +191,78 @@ export function emitSsrComponentRef(
     );
     return false;
   }
-  const admitted: Array<
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly expression: FunctionExpressionRef;
-        readonly span: SpanLike;
-      }
-  > = [];
-  let refused = false;
-  for (const attribute of node.props) {
-    if (attribute.name === 'key') continue;
-    if (attribute.name === 'children') {
-      diag(
-        state,
-        'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-        `'children' on component '<${node.name}>' must be authored as JSX children, not a prop value: it is the recipe projection channel (JSX value model §4.4)`,
-        span,
-      );
-      refused = true;
-      continue;
-    }
-    if (!componentPropAdmitted(state, attribute, node.name, span)) {
-      refused = true;
-      continue;
-    }
-    admitted.push(attribute);
-  }
-  if (refused) return false;
-  type ResolvedProp =
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly record: LoweredExpressionRecord;
-        readonly span: SpanLike;
-      };
-  const resolved: ResolvedProp[] = [];
-  for (const prop of admitted) {
-    if (prop.kind === 'static') {
-      resolved.push(prop);
-      continue;
-    }
-    const record = recordFor(state, prop.expression, records);
-    if (record === null || !declareReads(state, record)) return false;
-    resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
-  }
   let propsExpr = '{}';
-  if (resolved.length > 0) {
-    const id = state.counter.value++;
-    const propsVar = `${INTERNAL_PREFIX}childProps${id}`;
-    push(state, `const ${propsVar} = {`, span);
-    state.indent += 1;
-    for (const prop of resolved) {
-      const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
-      if (prop.kind === 'static') {
-        push(state, `${key}: ${JSON.stringify(prop.value)},`);
+  if (node.spreadProps !== undefined) {
+    const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRenderVar, {
+      server: true,
+    });
+    if (props === null) return false;
+    propsExpr = props.propsExpr;
+  } else {
+    const admitted: Array<
+      | { readonly kind: 'static'; readonly name: string; readonly value: string }
+      | {
+          readonly kind: 'dynamic';
+          readonly name: string;
+          readonly expression: FunctionExpressionRef;
+          readonly span: SpanLike;
+        }
+    > = [];
+    let refused = false;
+    for (const attribute of node.props) {
+      if (attribute.name === 'key') continue;
+      if (attribute.name === 'children') {
+        diag(
+          state,
+          'OEIR_LEAF_UNSUPPORTED_COMPONENT',
+          `'children' on component '<${node.name}>' must be authored as JSX children, not a prop value: it is the recipe projection channel (JSX value model §4.4)`,
+          span,
+        );
+        refused = true;
         continue;
       }
-      pushParts(state, [`get ${key}() { return (`, { record: prop.record }, '); },'], prop.span);
+      if (!componentPropAdmitted(state, attribute, node.name, span)) {
+        refused = true;
+        continue;
+      }
+      admitted.push(attribute);
     }
-    state.indent -= 1;
-    push(state, '};');
-    propsExpr = propsVar;
+    if (refused) return false;
+    type ResolvedProp =
+      | { readonly kind: 'static'; readonly name: string; readonly value: string }
+      | {
+          readonly kind: 'dynamic';
+          readonly name: string;
+          readonly record: LoweredExpressionRecord;
+          readonly span: SpanLike;
+        };
+    const resolved: ResolvedProp[] = [];
+    for (const prop of admitted) {
+      if (prop.kind === 'static') {
+        resolved.push(prop);
+        continue;
+      }
+      const record = recordFor(state, prop.expression, records);
+      if (record === null || !declareReads(state, record)) return false;
+      resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
+    }
+    if (resolved.length > 0) {
+      const id = state.counter.value++;
+      const propsVar = `${INTERNAL_PREFIX}childProps${id}`;
+      push(state, `const ${propsVar} = {`, span);
+      state.indent += 1;
+      for (const prop of resolved) {
+        const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
+        if (prop.kind === 'static') {
+          push(state, `${key}: ${JSON.stringify(prop.value)},`);
+          continue;
+        }
+        pushParts(state, [`get ${key}() { return (`, { record: prop.record }, '); },'], prop.span);
+      }
+      state.indent -= 1;
+      push(state, '};');
+      propsExpr = propsVar;
+    }
   }
   // `16b-CTX` SERVER side: a child producer whose subtree uses context takes the
   // render scope as its trailing argument. The scope is the CALLER's own

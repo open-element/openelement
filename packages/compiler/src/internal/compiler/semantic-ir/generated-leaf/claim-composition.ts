@@ -13,7 +13,6 @@
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
-  type FunctionExpressionRef,
   type FunctionModelInsertionSite,
   type FunctionModelChildrenProjection,
   type FunctionModelComponentRef,
@@ -24,22 +23,15 @@ import {
   INTERNAL_PREFIX,
   type EmitState,
   nextName,
-  pushParts,
   push,
-  type SpanLike,
-  IDENTIFIER_PATTERN,
   diag,
-  recordFor,
-  declareReads,
-  dependencyNames,
-  type Dependency,
   CLAIM_SUFFIX,
   MOUNT_SCOPE,
   externalComponentContextOf,
   externalComponentOf,
   registerExternalComponentUse,
 } from './emission.ts';
-import { childPropHostFields, emitComponentRefProps } from './component-ref-props.ts';
+import { emitComponentRefProps } from './component-ref-props.ts';
 import { crossModuleChildrenRecipeIds } from './children-channel.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
@@ -160,6 +152,7 @@ function emitClaimExternalComponentRef(
   parentExpr: string,
   collect: boolean,
   cursor: string,
+  phase2: Array<() => void>,
 ): void {
   const span: IrSpan = node.span;
   const external = externalComponentOf(state.component, node.name);
@@ -224,6 +217,7 @@ function emitClaimExternalComponentRef(
   state.indent -= 1;
   push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
   push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  if (props.activate !== undefined) phase2.push(() => props.activate?.(scopeVar));
   emitClaimCollectedList(state, nodesVar, collect);
 }
 
@@ -239,6 +233,7 @@ export function emitClaimComponentRef(
   parentExpr: string,
   collect: boolean,
   cursor: string,
+  phase2: Array<() => void>,
 ): void {
   const span: IrSpan = node.span;
   const target = state.componentByName.get(node.name);
@@ -247,7 +242,7 @@ export function emitClaimComponentRef(
     // reference; a tag that is neither local nor resolved keeps its authored
     // refusal here (the claimability walk already returned false for it, so
     // this is the defensive path for a malformed model).
-    emitClaimExternalComponentRef(state, node, records, parentExpr, collect, cursor);
+    emitClaimExternalComponentRef(state, node, records, parentExpr, collect, cursor, phase2);
     return;
   }
   const childrenRecipeVar =
@@ -261,21 +256,13 @@ export function emitClaimComponentRef(
     );
     return;
   }
-  const admitted: Array<
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly expression: FunctionExpressionRef;
-        readonly span: SpanLike;
-      }
-  > = [];
-  for (const attribute of node.props) {
-    if (attribute.name === 'key' || attribute.name === 'children') continue;
-    admitted.push(attribute);
-  }
+
   const id = state.counter.value++;
-  const propsVar = `${INTERNAL_PREFIX}childProps${id}`;
+  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar, {
+    id,
+  });
+  if (props === null) return;
+  const { propsExpr, hostFields } = props;
   // 16b-LC retained-child: the claim mirror of the mount site. The same authored span yields
   // the same site key, the retained record is reused (setup never re-runs) and
   // the per-connect claim scope stays parented on the structural owner.
@@ -286,47 +273,6 @@ export function emitClaimComponentRef(
   const setupHostVar = `${INTERNAL_PREFIX}childSetupHost${id}`;
   const instanceVar = `${INTERNAL_PREFIX}childInstance${id}`;
   const failureVar = `${INTERNAL_PREFIX}childFailure${id}`;
-  const memberDependencies = new Map<string, readonly Dependency[]>();
-  type ResolvedProp =
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly record: LoweredExpressionRecord;
-        readonly span: SpanLike;
-      };
-  const resolved: ResolvedProp[] = [];
-  for (const prop of admitted) {
-    if (prop.kind === 'static') {
-      resolved.push(prop);
-      continue;
-    }
-    const record = recordFor(state, prop.expression, records);
-    if (record === null || !declareReads(state, record)) return;
-    const dependencies = dependencyNames(state, record);
-    if (dependencies === null) return;
-    memberDependencies.set(prop.name, dependencies);
-    resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
-  }
-  if (resolved.length > 0 || childrenRecipeVar !== null) {
-    push(state, `const ${propsVar} = {`, span);
-    state.indent += 1;
-    if (childrenRecipeVar !== null) push(state, `children: ${childrenRecipeVar},`, span);
-    for (const prop of resolved) {
-      if (prop.kind === 'static') {
-        const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
-        push(state, `${key}: ${JSON.stringify(prop.value)},`);
-        continue;
-      }
-      const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
-      pushParts(state, [`get ${key}() { return (`, { record: prop.record }, '); },'], prop.span);
-    }
-    state.indent -= 1;
-    push(state, '};');
-  }
-  const propsExpr = resolved.length > 0 || childrenRecipeVar !== null ? propsVar : '{}';
-  const hostFields = childPropHostFields(state, state.hostVar, memberDependencies);
-
   if (!retained) {
     push(state, `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields} };`, span);
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
@@ -341,6 +287,7 @@ export function emitClaimComponentRef(
     state.indent -= 1;
     push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
     push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+    if (props.activate !== undefined) phase2.push(() => props.activate?.(scopeVar));
     emitClaimCollectedList(state, nodesVar, collect);
     return;
   }
@@ -350,8 +297,11 @@ export function emitClaimComponentRef(
   // reuses the mount-time record, so the claim does not re-evaluate setup.
   const siteKey = siteKeyLiteral(span);
   const setupScopeVar = `${INTERNAL_PREFIX}setupScope${id}`;
+  const setupBody = `${node.name}${LEAF_SETUP_SUFFIX}(${setupScopeVar}, ${propsExpr}, ${setupHostVar})`;
   const setupCall = state.retention!.setupBodies.has(node.name)
-    ? `(${setupScopeVar}) => ${node.name}${LEAF_SETUP_SUFFIX}(${setupScopeVar}, ${propsExpr}, ${setupHostVar})`
+    ? props.retainedSpread === undefined
+      ? `(${setupScopeVar}) => ${setupBody}`
+      : `(${setupScopeVar}) => ({ ...${setupBody}, ${props.retainedSpread.entry} })`
     : `() => ({})`;
   push(
     state,
@@ -363,6 +313,7 @@ export function emitClaimComponentRef(
     `const ${instanceVar} = ${state.helpers.use('retainChildInstance')}(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
     span,
   );
+  props.retainedSpread?.adopt(`${instanceVar}.record`);
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
   push(
     state,
@@ -393,6 +344,7 @@ export function emitClaimComponentRef(
   state.indent -= 1;
   push(state, `}`);
   push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  if (props.activate !== undefined) phase2.push(() => props.activate?.(scopeVar));
   emitClaimCollectedList(state, nodesVar, collect);
 }
 

@@ -234,6 +234,9 @@ function ssrReachableLocalResourceNames(
     }
     if (node.kind === 'component-ref') {
       walkAttributes(node.props);
+      for (const operand of node.spreadProps ?? []) {
+        if (operand.kind === 'spread') collect(operand.expression);
+      }
       if (node.childrenRecipeId !== null) walkRecipe(node.childrenRecipeId);
       return;
     }

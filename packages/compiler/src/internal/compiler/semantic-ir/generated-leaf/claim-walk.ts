@@ -105,7 +105,7 @@ export function emitClaimInto(
       return;
     }
     if (node.kind === 'component-ref') {
-      handlers.componentRef(state, node, records, parentExpr, collect, cursor);
+      handlers.componentRef(state, node, records, parentExpr, collect, cursor, phase2);
       return;
     }
     if (node.kind === 'text') {

@@ -33,6 +33,8 @@ export interface FunctionModelStaticAttribute {
   readonly kind: 'static';
   readonly name: string;
   readonly value: string;
+  /** A bare attribute on a spread-bearing component passes a boolean value. */
+  readonly bare?: true;
   readonly span: SourceSpan;
 }
 
@@ -80,10 +82,18 @@ export interface FunctionModelDynamicText {
   readonly span: SourceSpan;
 }
 
+export interface FunctionModelComponentSpread {
+  readonly kind: 'spread';
+  readonly expression: FunctionExpressionRef;
+  readonly span: SourceSpan;
+}
+
 export interface FunctionModelComponentRef {
   readonly kind: 'component-ref';
   readonly name: string;
   readonly props: readonly FunctionModelAttribute[];
+  /** Source-ordered JSX operands when this reference contains a spread. */
+  readonly spreadProps?: readonly (FunctionModelAttribute | FunctionModelComponentSpread)[];
   /**
    * The children recipe this reference passes as `props.children` (M06b2a,
    * JSX value model §4.4): non-null only for `<Frame>…</Frame>`, where the

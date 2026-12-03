@@ -257,15 +257,6 @@ describe('JSX spread — source-located refusals', () => {
         '  return <input {...attrs} />;\n}\nexport default C;\n',
       message: 'nested spreads',
     },
-    {
-      label: 'spread on a component reference',
-      source:
-        sidecar('page-spread-component', SPREAD_PROPERTIES) +
-        'function Child(props: { name: string }) {\n  return <b>{props.name}</b>;\n}\n' +
-        'function C(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
-        '  return <Child {...props} />;\n}\nexport default C;\n',
-      message: 'component reference',
-    },
   ];
   for (const entry of cases) {
     test(`a ${entry.label} refuses at the authored node`, () => {
@@ -276,6 +267,17 @@ describe('JSX spread — source-located refusals', () => {
       expect(diagnostic.line).toBeGreaterThan(1);
     });
   }
+
+  test('a component spread through the whole typed props record reaches all three phase bodies', () => {
+    const source =
+      sidecar('page-spread-component', SPREAD_PROPERTIES) +
+      'function Child(props: { name: string }) {\n  return <b>{props.name}</b>;\n}\n' +
+      'function C(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
+      '  return <Child {...props} />;\n}\nexport default C;\n';
+    const compiled = compileElement(source, 'page-spread-component');
+    expect(compiled.code).toMatch(/\.\.\.\(props\)/);
+    expect(compiled.ssrHostExport).toBe('C__ssrHost');
+  });
 
   test('a destructured parameter local is not a spreadable record', () => {
     const source =
