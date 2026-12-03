@@ -14,6 +14,7 @@ import {
 import { type IrSpan } from '../types.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { componentProjectsChildren } from './structure.ts';
+import { localComponentAcceptsReference } from './structure-claimability.ts';
 import {
   type EmitState,
   recordFor,
@@ -140,11 +141,11 @@ export function emitSsrComponentRef(
     // other unresolved tag keeps the authored refusal.
     return emitSsrExternalComponentRef(state, node, outVar, records);
   }
-  if (target.propsParam === null) {
+  if (!localComponentAcceptsReference(target, node)) {
     diag(
       state,
       'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' has no named props parameter (destructured or absent); component references need a named props parameter (M06b2 owns destructuring)`,
+      `component '<${node.name}>' does not declare a props parameter, but this reference passes props or children`,
       span,
     );
     return false;

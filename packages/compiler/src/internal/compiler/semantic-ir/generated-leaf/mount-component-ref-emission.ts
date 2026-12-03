@@ -16,6 +16,7 @@ import {
 } from './emission.ts';
 import { emitComponentRefProps } from './component-ref-props.ts';
 import { componentProjectsChildren } from './structure.ts';
+import { localComponentAcceptsReference } from './structure-claimability.ts';
 import {
   siteKeyLiteral,
   LEAF_SETUP_SUFFIX,
@@ -169,11 +170,11 @@ export function emitComponentRef(
     emitExternalComponentRef(state, node, sink, records);
     return;
   }
-  if (target.propsParam === null) {
+  if (!localComponentAcceptsReference(target, node)) {
     diag(
       state,
       'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' has no named props parameter (destructured or absent); component references need a named props parameter (M06b2 owns destructuring)`,
+      `component '<${node.name}>' does not declare a props parameter, but this reference passes props or children`,
       span,
     );
     return;

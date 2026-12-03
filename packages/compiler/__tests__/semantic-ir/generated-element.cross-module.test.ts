@@ -518,6 +518,26 @@ export default function Root() {
     }
   });
 
+  test.each(['<Badge><b>child</b></Badge>', '<Badge label="extra" />'])(
+    'rejects props and children on a parameterless local reference (%s)',
+    (ref) => {
+      expect(() =>
+        compileParent(`<div>${ref}</div>`, {
+          imports: 'function Badge() { return <em>badge</em>; }',
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          diagnostics: [
+            expect.objectContaining({
+              code: 'OEIR_LEAF_UNSUPPORTED_COMPONENT',
+              message: expect.stringContaining('this reference passes props or children'),
+            }),
+          ],
+        }),
+      );
+    },
+  );
+
   test('an in-build recipe reports a local mount cycle on the recursive JSX tag', () => {
     expect(() =>
       compileGeneratedRecipeModuleIfAdmitted(

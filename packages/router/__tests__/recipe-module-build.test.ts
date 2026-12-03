@@ -335,8 +335,9 @@ function Middle(props: { label: string }) {
   return <section id="depth-4"><Leaf label={props.label} /></section>;
 }
 function Leaf(props: { label: string }) {
-  return <section id="depth-5"><p id="bound-value">{props.label}</p></section>;
+  return <section id="depth-5"><p id="bound-value">{props.label}</p><Badge /><Badge key="keyed" /></section>;
 }
+function Badge() { return <em>Mounted</em>; }
 `,
       );
     if (hybrid)
@@ -421,13 +422,19 @@ export default function ProofCard(props: { suffix: string }) {
         project,
         deep || hybrid ? 'before/after' : 'before/inner/barrel/after',
         hybrid,
+        deep,
       );
     }
   },
   120_000,
 );
 
-async function verifyBindingInBrowsers(project: string, text: string, peer = false): Promise<void> {
+async function verifyBindingInBrowsers(
+  project: string,
+  text: string,
+  peer = false,
+  deep = false,
+): Promise<void> {
   const distDir = join(project, 'dist');
   const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
   const handler = createFetchHandler({ distDir, serverMod });
@@ -471,6 +478,11 @@ async function verifyBindingInBrowsers(project: string, text: string, peer = fal
           await expect.poll(() => output.textContent()).toBe(`${text}/updated`);
           expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
           if (peer) expect(await page.locator('#peer-value').textContent()).toBe(`${text}/updated`);
+          if (deep)
+            expect(await page.locator('#depth-5 em').allTextContents()).toEqual([
+              'Mounted',
+              'Mounted',
+            ]);
           const fresh = await island.evaluate((host) => {
             const mounted = document.createElement('proof-card');
             const old = host.querySelector('#bound-value');
@@ -479,7 +491,7 @@ async function verifyBindingInBrowsers(project: string, text: string, peer = fal
           });
           expect(fresh).toEqual({
             originalDetached: true,
-            freshText: peer ? text + text : text,
+            freshText: peer ? text + text : deep ? text + 'MountedMounted' : text,
           });
           expect(errors).toEqual([]);
         } finally {

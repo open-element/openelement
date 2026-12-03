@@ -10,6 +10,7 @@
 import type {
   FunctionModelAttribute,
   FunctionModelComponent,
+  FunctionModelComponentRef,
   FunctionModelModule,
   FunctionModelNode,
   FunctionModelRecipe,
@@ -36,6 +37,20 @@ export interface ClaimContext {
    * answer exactly (`undefined` ⇒ an unknown tag is not claimable).
    */
   readonly externalComponents?: ReadonlyMap<string, ExternalComponentTarget>;
+}
+
+/** A parameterless local component can receive a key, but no props or children. */
+export function localComponentAcceptsReference(
+  component: FunctionModelComponent,
+  ref: FunctionModelComponentRef,
+): boolean {
+  return (
+    component.propsParam !== null ||
+    (ref.childrenRecipeId === null &&
+      !ref.forwardsChildren &&
+      ref.spreadProps === undefined &&
+      ref.props.every((prop) => prop.name === 'key'))
+  );
 }
 
 export function recipeMap(component: FunctionModelComponent): Map<string, FunctionModelRecipe> {
@@ -171,7 +186,7 @@ export function nodeClaimable(
         if (recipe === undefined) return false;
         return nodeClaimable(recipe.target, component, ctx, 'none', context);
       }
-      if (target.propsParam === null) return false;
+      if (!localComponentAcceptsReference(target, node)) return false;
       if (componentOwnsReactiveResources(target)) return false;
       // The directory parent would be the shared sibling list, which the
       // consumer rejects unless it is exactly one directory. Not this slice.
