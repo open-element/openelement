@@ -129,6 +129,8 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/protocol/src/diagnostics.ts#DiagnosticReportParseError', 'parseDiagnosticReport 发现文本不是可读取的诊断报告时抛出的错误。'],
   ['packages/protocol/src/diagnostics.ts#DiagnosticSeverity', '区分导致构建失败的 error、可恢复问题 warning 和提示信息 info。'],
   ['packages/protocol/src/diagnostics.ts#errorToEnvelope', '将 OpenElementError 转换为统一的诊断记录结构。'],
+  ['packages/protocol/src/diagnostics.ts#ParsedDiagnosticEnvelope', '从报告读出的已校验诊断记录，保留生产方提供的严重级别和阶段字符串。'],
+  ['packages/protocol/src/diagnostics.ts#ParsedDiagnosticReport', '从文本解析并校验的诊断报告，保留生产方的构建结果及原始诊断记录。'],
   ['packages/protocol/src/diagnostics.ts#parseDiagnosticReport', '解析线格式中的一份诊断报告。'],
   ['packages/protocol/src/diagnostics.ts#serializeDiagnosticReport', '将报告序列化为供流或文件读取的一行文本，末尾不含换行。'],
   ['packages/protocol/src/errors.ts#AuthoringErrorCode', '编写组件的属性或声明时可能遇到的校验错误码。'],
