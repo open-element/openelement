@@ -95,7 +95,7 @@ export class ConstructorEmitter {
     return "''";
   }
 
-  private attributeValue(part: ProgramPart, what: string): string {
+  private attributeValue(part: Exclude<ProgramPart, { k: 'ref' }>, what: string): string {
     return (
       this.lowering.serverAttributeReads?.get(part.index) ??
       `${this.parameter}.${this.identifier(part.signal, what)}`
