@@ -61,7 +61,7 @@ export default definePage(HomePage, {
 /** The composing LIGHT island: it imports the shared recipe child. */
 const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
 import { defineIslandConfig } from '@openelement/router';
-import { Child } from '../components/shared-child.tsx';
+import { PublicChild as Child } from '../components/barrel.ts';
 
 export const openElement = defineIslandConfig({
   tag: 'probe-card',
@@ -93,6 +93,8 @@ export function Child(props: { label: string }) {
 `;
 
 const CHILD_PATH = join(FIXTURE_DIR, 'app/components/shared-child.tsx');
+const BARREL_PATH = join(FIXTURE_DIR, 'app/components/barrel.ts');
+const BARREL = "export { Child as PublicChild } from './shared-child.tsx';\n";
 
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
@@ -101,7 +103,8 @@ function writeFixture(): void {
   }
   writeFileSync(join(FIXTURE_DIR, 'index.html'), '<html><body></body></html>', 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/components/page-home.tsx'), PAGE_TSX, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/components/shared-child.tsx'), CHILD_TSX, 'utf8');
+  writeFileSync(CHILD_PATH, CHILD_TSX, 'utf8');
+  writeFileSync(BARREL_PATH, BARREL, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/probe-card.tsx'), ISLAND_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), ROUTE_TSX, 'utf8');
   writeFileSync(
@@ -373,3 +376,20 @@ test(
     expect(RELOAD_COUNT(handle, payloadsBefore)).toBeLessThanOrEqual(4);
   },
 );
+
+test('a rewritten barrel edit invalidates its consumers and preserves recovery', async () => {
+  writeFileSync(BARREL_PATH, BARREL.replace('PublicChild', 'OtherName'), 'utf8');
+  const rejected = await waitForPage(
+    handle,
+    (response) => response.status === 500 && response.body.includes('COMPONENT_MODULE_UNRESOLVED'),
+    'the authored island import to be rejected after the barrel stops re-exporting it',
+  );
+  expect(rejected.body).toMatch(/app\/islands\/probe-card\.tsx:[0-9]+:[0-9]+/);
+  writeFileSync(BARREL_PATH, BARREL, 'utf8');
+  const recovered = await waitForPage(
+    handle,
+    (response) => response.status === 200 && response.body.includes('v2'),
+    'the dev server to recover once the re-export is restored',
+  );
+  expect(recovered.body).toMatch(CHILD_SSR_TEXT);
+}, 120_000);

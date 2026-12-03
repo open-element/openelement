@@ -84,6 +84,7 @@ function recipeGraph(resolve: GeneratedComponentModuleResolver | null): RecipeMo
     modules: new Map(),
     edges: [],
     resolve: resolve ?? (() => null),
+    reexports: new Map(),
     notes: [],
     islandSeedCount: 1,
     recipeModuleCount: resolve === null ? 0 : 1,

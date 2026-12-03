@@ -11,6 +11,8 @@
  */
 
 import type { Plugin } from 'vite';
+import { stableModuleId } from '@openelement/compiler';
+import { rewriteRecipeReexports } from './recipe-component-edges.ts';
 import { scanRecipeModuleGraph } from './recipe-module-graph.ts';
 import type { RecipeModuleGraphScan, RecipeModuleIslandSeed } from './recipe-module-graph.ts';
 
@@ -60,6 +62,10 @@ export function recipeModuleGraphPlugin(options: RecipeModuleGraphPluginOptions)
   return {
     name: 'open:recipe-module-graph',
     enforce: 'pre',
+    transform(code, id) {
+      const moduleId = stableModuleId(id, options.root, options.workspaceRoot);
+      return rewriteRecipeReexports(code, id, options.host.current?.reexports.get(moduleId));
+    },
     async buildStart() {
       const scan = await scanRecipeModuleGraph({
         root: options.root,

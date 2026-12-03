@@ -21,6 +21,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import {
   mkdir,
   mkdtemp,
@@ -35,6 +36,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import ts from 'typescript';
+import { serveFetch } from '../src/internal/node-http.ts';
+import { createFetchHandler, importRequestTimeServer } from '../src/vite/internal/static-serve.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
@@ -106,7 +109,7 @@ export function CyclA() {
 `;
 
 const CYCLE_B = `/** @jsxImportSource @openelement/element */
-import { CyclA } from './cycl-a.tsx';
+import { ThroughBarrel as CyclA } from './cycle-barrel.ts';
 
 export function CyclB() {
   return <section class="cycle-b"><CyclA /></section>;
@@ -243,6 +246,11 @@ test('negative: a value read from the component module does not make it a recipe
 test('cycle: refused with the coded diagnostic at the authored import', async () => {
   await write(join(appDir, 'app', 'components', 'cycl-a.tsx'), CYCLE_A);
   await write(join(appDir, 'app', 'components', 'cycl-b.tsx'), CYCLE_B);
+  await write(
+    join(appDir, 'app', 'components', 'cycle-barrel.ts'),
+    "export { CyclA as ThroughBarrel } from './cycl-a.tsx';",
+  );
+
   await write(join(appDir, 'app', 'islands', 'proof-card.tsx'), islandSource('cycle'));
   const build = await runBuild(appDir);
   expect(build.code).not.toBe(0);
@@ -267,6 +275,11 @@ const BINDING_FIXTURES = [
     "import Child, { PublicChild as Alias, Other } from '../components/bound-child.jsx';",
     ['Child', 'Alias', 'Other'],
   ],
+  [
+    'barrel re-export',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
 ] as const;
 
 test.each(BINDING_FIXTURES)(
@@ -274,6 +287,9 @@ test.each(BINDING_FIXTURES)(
   async (_kind, importLine, tags) => {
     const project = await createFixture();
     const component = join(project, 'app/components/bound-child.jsx');
+    const barrel = join(project, 'app/components/barrel.ts');
+    const inner = join(project, 'app/components/inner.ts');
+    const after = join(project, 'app/components/after.ts');
     const sideEffects = join(project, 'app/components/order.ts');
     const island = join(project, 'app/islands/proof-card.tsx');
     await write(
@@ -290,18 +306,41 @@ export function Other(props) { return <span id="peer-value">{props.label}</span>
     );
     await write(sideEffects, `export const order: string[] = ['before'];`);
     await write(
+      inner,
+      `import { order } from './order.ts';
+export { default as InnerChild } from './bound-child.jsx';
+order.push('inner');
+`,
+    );
+    await write(
+      barrel,
+      `import { order } from './order.ts';
+export { InnerChild as BarrelChild } from './inner.ts';
+order.push('barrel');
+`,
+    );
+    await write(
+      after,
+      `import { order } from './order.ts';
+order.push('after');
+export function readOrder() { return order.join('/'); }
+`,
+    );
+    await write(
       island,
       `/** @jsxImportSource @openelement/element */
 import { defineIslandConfig } from '@openelement/router';
-import { order } from '../components/order.ts';
 ${importLine}
-export const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });
-export default function ProofCard() {
-  return <article>${tags.map((tag) => `<${tag} label={order.join('/')} />`).join('')}</article>;
+import { readOrder } from '../components/after.ts';
+export const openElement = defineIslandConfig({
+  hydrate: 'load', ssr: true, root: 'light', properties: { suffix: { default: '' } },
+});
+export default function ProofCard(props: { suffix: string }) {
+  return <article>${tags.map((tag) => `<${tag} label={readOrder() + props.suffix} />`).join('')}</article>;
 }
 `,
     );
-    const program = ts.createProgram([component, island, sideEffects], {
+    const program = ts.createProgram([component, island, sideEffects, barrel, inner, after], {
       allowJs: true,
       checkJs: true,
       strict: true,
@@ -330,6 +369,70 @@ export default function ProofCard() {
       expect(occurrences(output, 'bound-child.jsx#OrdinaryChild')).toBe(1);
       if (tags.length > 1) expect(output).toContain('peer-value');
     }
+    if (_kind === 'barrel re-export') await verifyBarrelInBrowsers(project);
   },
   120_000,
 );
+
+async function verifyBarrelInBrowsers(project: string): Promise<void> {
+  const distDir = join(project, 'dist');
+  const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
+  const handler = createFetchHandler({ distDir, serverMod });
+  const snapshot = await handler(new Request('http://localhost/'));
+  expect(snapshot.status).toBe(200);
+  expect(await snapshot.text()).toMatch(
+    /id="bound-value">[^\n]*before\/inner\/barrel\/after[^\n]*<\/p>/,
+  );
+  const preview = serveFetch({ hostname: '127.0.0.1', port: 0, handler });
+  try {
+    await once(preview, 'listening');
+    const address = preview.address();
+    if (address === null || typeof address === 'string') throw new Error('No loopback address');
+    const { chromium, firefox, webkit } = await import('playwright');
+    const engines =
+      process.env.OE_BROWSER_MATRIX === 'full' ? [chromium, firefox, webkit] : [chromium];
+    for (const engine of engines) {
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage();
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        const location = `http://127.0.0.1:${address.port}/`;
+        const release = Promise.withResolvers<void>();
+        await page.route('**/client/islands/island-proof-card-*.js', async (route) => {
+          await release.promise;
+          await route.continue();
+        });
+        try {
+          await page.goto(location, { waitUntil: 'commit' });
+          const output = page.locator('#bound-value');
+          const before = await output.elementHandle();
+          expect(await before!.textContent()).toBe('before/inner/barrel/after');
+          release.resolve();
+          await page.waitForFunction(() => customElements.get('proof-card') !== undefined);
+          expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
+          const island = page.locator('proof-card');
+          await island.evaluate((host) => {
+            (host as HTMLElement & { suffix: string }).suffix = '/updated';
+          });
+          await page.getByText('before/inner/barrel/after/updated', { exact: true }).waitFor();
+          expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
+          const fresh = await island.evaluate((host) => {
+            const mounted = document.createElement('proof-card');
+            const old = host.querySelector('#bound-value');
+            host.replaceWith(mounted);
+            return { originalDetached: !old?.isConnected, freshText: mounted.textContent };
+          });
+          expect(fresh).toEqual({ originalDetached: true, freshText: 'before/inner/barrel/after' });
+          expect(errors).toEqual([]);
+        } finally {
+          release.resolve();
+        }
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await new Promise<void>((resolve) => preview.close(() => resolve()));
+  }
+}

@@ -9,6 +9,7 @@
  * builds.
  */
 
+import { rewriteRecipeReexports } from './internal/recipe-component-edges.ts';
 import { readFile } from 'node:fs/promises';
 import type { Plugin } from 'vite';
 import {
@@ -106,6 +107,12 @@ export function createCompilerHooks(
         // class instead of leaving the island's function default export to throw
         // at `customElements.define`. The site closure is the host's admission
         // decision and the only one the lane has.
+        const forwarded = rewriteRecipeReexports(
+          code,
+          id,
+          state.recipeModuleGraph?.reexports.get(moduleId),
+        );
+        if (forwarded !== null) return forwarded;
         const site = generatedElementSite(moduleId);
         // ADR-0185 D-2 (PR2 B4): the RECIPE lane is asked BEFORE the server
         // function lane, with the admission fact the buildStart recipe-graph scan
@@ -320,6 +327,16 @@ export function createCompilerHooks(
           // reload is the bounded fail-closed path; an edit inside the same
           // emitted text shape retains the element module's live state through
           // ordinary Vite HMR.
+          // The browser can request its new document as soon as this hook
+          // sends the reload. Evict the edited recipe and its ESM importers
+          // now, before Vite's normal post-hook update walks the graphs.
+          if (recipeResult !== null) {
+            for (const { moduleGraph } of Object.values(hmr.server.environments ?? {})) {
+              for (const module of moduleGraph.getModulesByFile(hmr.file) ?? []) {
+                moduleGraph.invalidateModule(module, new Set(), hmr.timestamp, true);
+              }
+            }
+          }
           hmr.server.ws.send({ type: 'full-reload' });
           return [];
         }

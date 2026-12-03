@@ -12,6 +12,7 @@
 
 import type { GeneratedRecipeModuleAdmission } from '@openelement/compiler';
 import type { ModuleWalkDiagnostic } from './module-graph-walk.ts';
+import type { RecipeForwardedExport } from './recipe-component-edges.ts';
 import type {
   PackageComponentModuleFact,
   PackageComponentSheet,
@@ -37,6 +38,7 @@ export function recipeGraphFactsKey(input: {
   readonly modules: ReadonlyMap<string, GeneratedRecipeModuleAdmission>;
   readonly edges: readonly RecipeModuleEdge[];
   readonly resolutions: ReadonlyArray<readonly [string, string, string]>;
+  readonly reexports?: ReadonlyMap<string, ReadonlyMap<string, RecipeForwardedExport>>;
   readonly packageComponents: ReadonlyMap<string, PackageComponentModuleFact>;
   readonly packageConsumerKinds: ReadonlyMap<string, readonly RecipeRootKind[]>;
   readonly packageSheetsByIsland: ReadonlyMap<string, readonly PackageComponentSheet[]>;
@@ -90,6 +92,9 @@ export function recipeGraphFactsKey(input: {
       edge.imported,
     ]),
     resolutions: input.resolutions,
+    reexports: [...(input.reexports ?? [])]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([file, exports]) => [file, [...exports].sort(([a], [b]) => a.localeCompare(b))]),
     packageComponents,
     packageSheetsByIsland,
     notes: input.notes.map((note) => [note.code, note.file ?? null]),

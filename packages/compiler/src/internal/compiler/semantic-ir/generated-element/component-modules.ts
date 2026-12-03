@@ -184,6 +184,8 @@ export interface GeneratedComponentModuleAnalysis {
    */
   readonly children: readonly string[];
   readonly imports: readonly GeneratedComponentImportRef[];
+  /** Private in-build entry names for forwarding through authored re-exports. */
+  readonly entries?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -244,7 +246,14 @@ export function analyzeGeneratedComponentModule(
       form: binding.form,
     });
   }
-  return { components, children, imports };
+  return {
+    components,
+    children,
+    imports,
+    ...(includeLocalAliases
+      ? { entries: Object.fromEntries(components.map((name) => [name, recipeEntryName(name)])) }
+      : {}),
+  };
 }
 
 /**
