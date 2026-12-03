@@ -7,7 +7,7 @@
     "build": "oe build",
     "start": "oe start",
     "typecheck": "tsc --noEmit",
-    "test:browser": "node test-browser.mjs"
+    "test:browser": "node test-browser.js"
   },
   "devDependencies": {
     "@types/node": "26.5.0",

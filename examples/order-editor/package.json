@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "standalone:build": "vite build --config standalone.vite.config.js --outDir dist-test-standalone",
     "standalone:preview": "vite preview --config standalone.vite.config.js --outDir dist-test-standalone",
-    "test:browser": "node test-browser.mjs"
+    "test:browser": "node test-browser.js"
   },
   "dependencies": {
     "@openelement/element": "1.0.0-alpha.18",
