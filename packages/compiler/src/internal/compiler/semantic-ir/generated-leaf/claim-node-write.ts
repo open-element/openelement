@@ -44,9 +44,10 @@ export function emitClaimTextSlotWrite(
   slotVar: string,
   endVar: string,
   record: LoweredExpressionRecord,
+  value?: string,
 ): void {
   const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = displayValue((`, { record }, '));']);
+  pushParts(state, [`const ${valueVar} = displayValue((`, value ?? { record }, '));']);
   push(state, `if (${slotVar} === null) {`);
   push(state, `  if (${valueVar} !== "") {`);
   const lazyVar = nextName(state, 'text');

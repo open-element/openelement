@@ -38,7 +38,9 @@ export function emitClaimAttributeWrite(
   anchor: SpanLike,
   inputValueClaim?: InputValueClaim,
   accessor = '',
+  value?: string,
 ): void {
+  const read = value ?? { record };
   const literal = JSON.stringify(name);
   if (channel === 'class') {
     // The class value-shape channel: the same compare-write as mount/update,
@@ -48,7 +50,7 @@ export function emitClaimAttributeWrite(
     const valueVar = nextName(state, 'classValue');
     pushParts(
       state,
-      [`const ${valueVar} = ${state.helpers.use('classValueOf')}((`, { record }, `${accessor}));`],
+      [`const ${valueVar} = ${state.helpers.use('classValueOf')}((`, read, `${accessor}));`],
       anchor,
     );
     push(state, `if (${valueVar} === "") {`, anchor);
@@ -64,7 +66,7 @@ export function emitClaimAttributeWrite(
   }
   if (channel === 'boolean') {
     const valueVar = nextName(state, 'value');
-    pushParts(state, [`const ${valueVar} = Boolean((`, { record }, `${accessor}));`], anchor);
+    pushParts(state, [`const ${valueVar} = Boolean((`, read, `${accessor}));`], anchor);
     push(
       state,
       `if (${elementVar}.hasAttribute(${literal}) !== ${valueVar}) ${elementVar}.toggleAttribute(${literal}, ${valueVar});`,
@@ -83,7 +85,7 @@ export function emitClaimAttributeWrite(
       return;
     }
     const valueVar = nextName(state, 'value');
-    pushParts(state, [`const ${valueVar} = (`, { record }, `${accessor});`], anchor);
+    pushParts(state, [`const ${valueVar} = (`, read, `${accessor});`], anchor);
     if (inputValueClaim !== undefined) {
       const { first, previous } = inputValueClaim;
       // A shared prop version or keyed entry update may refresh this slot
@@ -114,11 +116,7 @@ export function emitClaimAttributeWrite(
     return;
   }
   const valueVar = nextName(state, 'value');
-  pushParts(
-    state,
-    [`const ${valueVar} = attributeValueOf((`, { record }, `${accessor}));`],
-    anchor,
-  );
+  pushParts(state, [`const ${valueVar} = attributeValueOf((`, read, `${accessor}));`], anchor);
   push(state, `if (${valueVar} === null) {`, anchor);
   push(
     state,

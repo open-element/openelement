@@ -29,6 +29,7 @@ import {
   emitDependencySubscriptions,
 } from './emission.ts';
 import { type InputValueClaim } from './claim-attribute-write.ts';
+import { emitRuntimeSignalSlot, type RuntimeSignalTracking } from './runtime-signal-slot.ts';
 
 /**
  * Module-level activation queue for the shared-cursor claim path (M08-2 B2).
@@ -209,13 +210,7 @@ export function emitClaimSlot(
     return;
   }
   const refresh = nextName(state, 'refresh');
-  const inputValueClaim = adoptsInputValue
-    ? { first: nextName(state, 'firstValueWrite'), previous: nextName(state, 'previousValue') }
-    : undefined;
-  if (inputValueClaim !== undefined) {
-    push(state, `let ${inputValueClaim.first} = true;`, anchor);
-    push(state, `let ${inputValueClaim.previous};`, anchor);
-  }
+  const inputValueClaim = adoptsInputValue ? emitInputValueClaim(state, anchor) : undefined;
   push(state, `function ${refresh}() {`, anchor);
   state.indent += 1;
   write(inputValueClaim);
@@ -233,4 +228,36 @@ export function emitClaimSlot(
   }
   push(state, `${refresh}();`);
   emitDependencySubscriptions(state, dependencies, refresh, anchor);
+}
+
+function emitInputValueClaim(state: EmitState, anchor: SpanLike): InputValueClaim {
+  const claim = {
+    first: nextName(state, 'firstValueWrite'),
+    previous: nextName(state, 'previousValue'),
+  };
+  push(state, `let ${claim.first} = true;`, anchor);
+  push(state, `let ${claim.previous};`, anchor);
+  return claim;
+}
+
+export function emitClaimRuntimeSignalSlot(
+  state: EmitState,
+  slot: PreparedSlot,
+  tracking: RuntimeSignalTracking,
+  anchor: SpanLike,
+  write: (value: string, valueClaim?: InputValueClaim) => void,
+  adoptsInputValue = false,
+  accessor = '',
+): void {
+  const entry = state.claimEntry;
+  const valueClaim = adoptsInputValue ? emitInputValueClaim(state, anchor) : undefined;
+  emitRuntimeSignalSlot(
+    state,
+    slot.record,
+    tracking,
+    anchor,
+    (value) => write(value, valueClaim),
+    entry === null ? undefined : (refresh) => entry.refreshes.push(refresh),
+    accessor,
+  );
 }

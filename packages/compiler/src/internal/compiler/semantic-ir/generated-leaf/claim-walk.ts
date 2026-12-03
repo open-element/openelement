@@ -16,6 +16,7 @@
  * `claim-walk-contract.ts` for the seam.
  */
 
+import { runtimeSignalTracking } from './runtime-signal-slot.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import {
@@ -40,6 +41,7 @@ import {
   emitClaimCursorEnd,
   emitClaimMismatch,
   emitClaimSlot,
+  emitClaimRuntimeSignalSlot,
   emitClaimTake,
   emitPhase2Steps,
   prepareClaimSlot,
@@ -150,11 +152,20 @@ export function emitClaimInto(
       adopt(start);
       adoptIf(slotText, `${slotText} !== null`);
       adopt(end);
-      phase2.push(() =>
-        emitClaimSlot(state, slot.dependencies, node.span, () =>
-          emitClaimTextSlotWrite(state, slotText, end, slot.record),
-        ),
-      );
+      const tracking = runtimeSignalTracking(state, slot.record, records, slot.dependencies);
+      if (tracking !== null) {
+        phase2.push(() =>
+          emitClaimRuntimeSignalSlot(state, slot, tracking, node.span, (value) =>
+            emitClaimTextSlotWrite(state, slotText, end, slot.record, value),
+          ),
+        );
+      } else {
+        phase2.push(() =>
+          emitClaimSlot(state, slot.dependencies, node.span, () =>
+            emitClaimTextSlotWrite(state, slotText, end, slot.record),
+          ),
+        );
+      }
       return;
     }
     if (node.kind === 'element') {
@@ -211,6 +222,32 @@ export function emitClaimInto(
           node.tag === 'input' &&
           channel === 'property' &&
           attributeName === 'value';
+        const tracking = runtimeSignalTracking(state, slot.record, records, slot.dependencies);
+        if (tracking !== null) {
+          phase2.push(() =>
+            emitClaimRuntimeSignalSlot(
+              state,
+              slot,
+              tracking,
+              span,
+              (value, inputValueClaim) =>
+                emitClaimAttributeWrite(
+                  state,
+                  name,
+                  attributeName,
+                  channel,
+                  slot.record,
+                  span,
+                  inputValueClaim,
+                  '',
+                  value,
+                ),
+              adoptsInputValue,
+              accessor,
+            ),
+          );
+          continue;
+        }
         phase2.push(() =>
           emitClaimSlot(
             state,

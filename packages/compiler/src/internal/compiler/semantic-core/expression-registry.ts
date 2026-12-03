@@ -42,6 +42,7 @@ import {
   type ReplacedJsxSpan,
 } from './expression-lowering.ts';
 import type { EmissionSegment } from './source-map.ts';
+import { collectRuntimeSignalReads, type RuntimeSignalReads } from './runtime-signal-reads.ts';
 import { bindingKey } from './scope-resolution.ts';
 import type {
   BindingId,
@@ -79,6 +80,7 @@ export interface LoweredExpressionRecord {
   readonly captures: readonly BindingId[];
   /** Subset of `reads`; the reactive reads a tracked slot subscribes to. */
   readonly dependencies: readonly BindingId[];
+  readonly runtimeSignalReads?: RuntimeSignalReads;
   /** A1 unresolved reads outside replaced JSX (always empty when a record exists). */
   readonly unresolvedReads: readonly UnresolvedRead[];
   /** Node-start anchors used to build the source-map segments. */
@@ -163,6 +165,7 @@ interface FilteredResolution {
   readonly reads: readonly ResolvedRead[];
   readonly captures: readonly BindingId[];
   readonly dependencies: readonly BindingId[];
+  readonly runtimeSignalReads?: RuntimeSignalReads;
   readonly unresolvedReads: readonly UnresolvedRead[];
   readonly diagnostics: readonly ScopeDiagnostic[];
 }
@@ -295,6 +298,10 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     const segments = anchorsToSegments(lowered.anchors, lowered.text, sourceFile);
     const id: ExprId = `${module.moduleId}#expr${ordinal}`;
     ordinal += 1;
+    const runtimeSignalReads =
+      mode === 'inline' || mode === 'setup' || mode === 'per-entry'
+        ? collectRuntimeSignalReads(node, module)
+        : undefined;
     const record: LoweredExpressionRecord = {
       id,
       lowered: lowered.text,
@@ -303,6 +310,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
       reads: resolved.reads,
       captures: resolved.captures,
       dependencies: resolved.dependencies,
+      ...(runtimeSignalReads === undefined ? {} : { runtimeSignalReads }),
       unresolvedReads: resolved.unresolvedReads,
       anchors: lowered.anchors,
       segments,

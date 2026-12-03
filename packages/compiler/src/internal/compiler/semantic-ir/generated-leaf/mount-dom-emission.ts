@@ -28,15 +28,17 @@ export function emitTextWrite(
   targetVar: string,
   record: LoweredExpressionRecord,
   compare = false,
+  value?: string,
 ): void {
+  const read = value ?? { record };
   if (!compare) {
-    pushParts(state, [`${targetVar}.nodeValue = displayValue((`, { record }, '));']);
+    pushParts(state, [`${targetVar}.nodeValue = displayValue((`, read, '));']);
     return;
   }
   // Evaluate and coerce once before reading the live node. An author edit can
   // differ from the previous render even when the expression returns the same value.
   const valueVar = `${INTERNAL_PREFIX}textValue`;
-  pushParts(state, [`const ${valueVar} = displayValue((`, { record }, '));']);
+  pushParts(state, [`const ${valueVar} = displayValue((`, read, '));']);
   push(state, `if (${targetVar}.nodeValue !== ${valueVar}) ${targetVar}.nodeValue = ${valueVar};`);
 }
 
@@ -174,7 +176,9 @@ export function emitAttributeWrite(
   anchor: SpanLike,
   compareLiveValue = false,
   accessor = '',
+  value?: string,
 ): void {
+  const read = value ?? { record };
   const literal = JSON.stringify(name);
   if (channel === 'class') {
     // The class channel is a VALUE-SHAPE write, not a string attribute: the
@@ -185,7 +189,7 @@ export function emitAttributeWrite(
     const valueVar = nextName(state, 'classValue');
     pushParts(
       state,
-      [`const ${valueVar} = ${state.helpers.use('classValueOf')}((`, { record }, `${accessor}));`],
+      [`const ${valueVar} = ${state.helpers.use('classValueOf')}((`, read, `${accessor}));`],
       anchor,
     );
     push(state, `if (${valueVar} === "") {`, anchor);
@@ -202,7 +206,7 @@ export function emitAttributeWrite(
   if (channel === 'boolean') {
     pushParts(
       state,
-      [`${elementVar}.toggleAttribute(${literal}, Boolean((`, { record }, `${accessor})));`],
+      [`${elementVar}.toggleAttribute(${literal}, Boolean((`, read, `${accessor})));`],
       anchor,
     );
     return;
@@ -217,15 +221,11 @@ export function emitAttributeWrite(
       );
       return;
     }
-    pushParts(state, [`${elementVar}[${literal}] = (`, { record }, `${accessor});`], anchor);
+    pushParts(state, [`${elementVar}[${literal}] = (`, read, `${accessor});`], anchor);
     return;
   }
   const valueVar = nextName(state, 'value');
-  pushParts(
-    state,
-    [`const ${valueVar} = attributeValueOf((`, { record }, `${accessor}));`],
-    anchor,
-  );
+  pushParts(state, [`const ${valueVar} = attributeValueOf((`, read, `${accessor}));`], anchor);
   if (compareLiveValue) {
     push(state, `if (${elementVar}.getAttribute(${literal}) === ${valueVar}) return;`, anchor);
   }

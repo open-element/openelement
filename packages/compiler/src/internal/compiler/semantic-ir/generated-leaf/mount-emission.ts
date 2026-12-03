@@ -24,6 +24,7 @@
  */
 
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
+import { emitRuntimeSignalSlot, runtimeSignalTracking } from './runtime-signal-slot.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type IrSpan } from '../types.ts';
 import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';
@@ -183,6 +184,30 @@ export function emitNode(
         compareEntryDataAttributes &&
         attribute.channel === 'attribute' &&
         attribute.name.toLowerCase().startsWith('data-');
+      const tracking = runtimeSignalTracking(state, record, records, dependencies);
+      if (tracking !== null) {
+        emitRuntimeSignalSlot(
+          state,
+          record,
+          tracking,
+          attribute.span,
+          (value) =>
+            emitAttributeWrite(
+              state,
+              varName,
+              attribute.name,
+              attribute.channel,
+              record,
+              attribute.span,
+              compareLiveValue,
+              '',
+              value,
+            ),
+          state.listDepth > 0 ? (refresh) => registerRefresh(state, refresh) : undefined,
+          attribute.accessor ?? '',
+        );
+        continue;
+      }
       if (dependencies.length === 0) {
         if (!readsEntryLocal(state, record)) {
           emitAttributeWrite(
@@ -287,6 +312,18 @@ export function emitNode(
       textVar = nextName(state, 'text');
       push(state, `const ${textVar} = document.createTextNode("");`, node.span);
       sink.push({ kind: 'node', name: textVar });
+    }
+    const tracking = runtimeSignalTracking(state, record, records, dependencies);
+    if (tracking !== null) {
+      emitRuntimeSignalSlot(
+        state,
+        record,
+        tracking,
+        node.span,
+        (value) => emitTextWrite(state, textVar, record, state.listDepth > 0, value),
+        state.listDepth > 0 ? (refresh) => registerRefresh(state, refresh) : undefined,
+      );
+      return;
     }
     if (dependencies.length === 0) {
       if (!readsEntryLocal(state, record)) {
