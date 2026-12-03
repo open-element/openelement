@@ -12,7 +12,7 @@
 
 import type { Plugin } from 'vite';
 import { stableModuleId } from '@openelement/compiler';
-import { rewriteRecipeReexports } from './recipe-component-edges.ts';
+import { appendRecipeReexports, rewriteRecipeReexports } from './recipe-component-edges.ts';
 import { scanRecipeModuleGraph } from './recipe-module-graph.ts';
 import type { RecipeModuleGraphScan, RecipeModuleIslandSeed } from './recipe-module-graph.ts';
 
@@ -62,9 +62,25 @@ export function recipeModuleGraphPlugin(options: RecipeModuleGraphPluginOptions)
   return {
     name: 'open:recipe-module-graph',
     enforce: 'pre',
-    transform(code, id) {
-      const moduleId = stableModuleId(id, options.root, options.workspaceRoot);
-      return rewriteRecipeReexports(code, id, options.host.current?.reexports.get(moduleId));
+    transform: {
+      // The compiler handles a module's own local components first. A normal
+      // barrel still has its authored re-exports, while compiled modules need
+      // the private forwarding exports added to their emitted phases.
+      order: 'post',
+      handler(code, id) {
+        const moduleId = stableModuleId(id, options.root, options.workspaceRoot);
+        const forwards = options.host.current?.reexports.get(moduleId);
+        if (forwards === undefined) return null;
+        const rewritten = rewriteRecipeReexports(code, id, forwards);
+        if (rewritten !== null) return rewritten;
+        if (
+          options.host.current?.modules.has(moduleId) ||
+          options.islandSeeds().some((seed) => seed.file === id)
+        ) {
+          return { code: appendRecipeReexports(code, forwards), map: null };
+        }
+        return null;
+      },
     },
     async buildStart() {
       const scan = await scanRecipeModuleGraph({

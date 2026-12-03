@@ -489,16 +489,19 @@ export async function scanRecipeModuleGraph(
   const resolve: GeneratedComponentModuleResolver = (specifier, importerModuleId) => {
     const targetStable = resolutionByStable.get(`${importerModuleId}\u0000${specifier}`);
     if (targetStable === undefined) return null;
+    const admission = modules.get(targetStable);
     const forwarded = reexports.get(targetStable);
     if (forwarded !== undefined) {
       return {
         moduleId: targetStable,
-        components: [...forwarded.keys()],
+        components: [...(admission?.components ?? []), ...forwarded.keys()],
         entries: Object.fromEntries([...forwarded].map(([name, row]) => [name, row.exportedEntry])),
-        children: [...forwarded.values()].filter((row) => row.children).map((row) => row.exported),
+        children: [
+          ...(admission?.children ?? []),
+          ...[...forwarded.values()].filter((row) => row.children).map((row) => row.exported),
+        ],
       };
     }
-    const admission = modules.get(targetStable);
     if (admission !== undefined) {
       return {
         moduleId: targetStable,

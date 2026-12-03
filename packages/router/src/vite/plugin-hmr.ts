@@ -9,7 +9,6 @@
  * builds.
  */
 
-import { rewriteRecipeReexports } from './internal/recipe-component-edges.ts';
 import { readFile } from 'node:fs/promises';
 import type { Plugin } from 'vite';
 import {
@@ -26,6 +25,10 @@ import {
   stableModuleId,
   styleEdgesForFile,
 } from '@openelement/compiler';
+import {
+  appendRecipeReexports,
+  rewriteRecipeReexports,
+} from './internal/recipe-component-edges.ts';
 import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
 import { styleAssetGraphId } from './internal/style-assets-identity.ts';
 import { devClientModulePath } from './internal/dev-client-path.ts';
@@ -105,12 +108,6 @@ export function createCompilerHooks(
         // class instead of leaving the island's function default export to throw
         // at `customElements.define`. The site closure is the host's admission
         // decision and the only one the lane has.
-        const forwarded = rewriteRecipeReexports(
-          code,
-          id,
-          state.recipeModuleGraph?.reexports.get(moduleId),
-        );
-        if (forwarded !== null) return forwarded;
         const site = generatedElementSite(moduleId);
         // ADR-0185 D-2 (PR2 B4): the RECIPE lane is asked BEFORE the server
         // function lane, with the admission fact the buildStart recipe-graph scan
@@ -118,6 +115,9 @@ export function createCompilerHooks(
         // content-only generated leaf plus its frozen entries, never a page; a
         // module marked in BOTH roles fails closed with the coded role conflict.
         const recipeOptions = recipeCompileOptions(moduleId, site);
+        const forwards = state.recipeModuleGraph?.reexports.get(moduleId);
+        const rewritten = rewriteRecipeReexports(code, id, forwards);
+        if (rewritten !== null && recipeOptions === null && site === null) return rewritten;
         const recipeResult =
           recipeOptions === null
             ? null
@@ -214,12 +214,24 @@ export function createCompilerHooks(
         if (recipeResult !== null) {
           // Same shape as the build host: the content-only leaf plus its frozen
           // entries, unchanged map.
-          return { code: recipeResult.code, map: recipeResult.map };
+          return {
+            code: appendRecipeReexports(
+              recipeResult.code,
+              rewritten === null ? undefined : forwards,
+            ),
+            map: recipeResult.map,
+          };
         }
         if (generatedResult !== null) {
           // Same shape as the build host: the leaf's unchanged map, no authored
           // source for the appended tail, no inline map comment to strip.
-          return { code: generatedResult.code, map: generatedResult.map };
+          return {
+            code: appendRecipeReexports(
+              generatedResult.code,
+              rewritten === null ? undefined : forwards,
+            ),
+            map: generatedResult.map,
+          };
         }
         if (serverResult !== null) {
           return { code: serverResult.code, map: serverResult.map };

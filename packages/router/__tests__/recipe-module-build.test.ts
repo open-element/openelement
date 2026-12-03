@@ -281,6 +281,11 @@ const BINDING_FIXTURES = [
     ['Alias'],
   ],
   ['deep mixed composition', "import Child from '../components/bound-child.jsx';", ['Child']],
+  [
+    'local component and re-export',
+    "import { Forward as Alias, Hybrid } from '../components/hybrid.tsx';",
+    ['Alias', 'Hybrid'],
+  ],
 ] as const;
 
 test.each(BINDING_FIXTURES)(
@@ -291,7 +296,10 @@ test.each(BINDING_FIXTURES)(
     const barrel = join(project, 'app/components/barrel.ts');
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
+    const barreled = _kind === 'barrel re-export';
     const deep = _kind === 'deep mixed composition';
+    const hybrid = _kind === 'local component and re-export';
+    const hybridFile = join(project, 'app/components/hybrid.tsx');
     const downstream = join(project, 'app/components/downstream.tsx');
     const sideEffects = join(project, 'app/components/order.ts');
     const island = join(project, 'app/islands/proof-card.tsx');
@@ -331,6 +339,16 @@ function Leaf(props: { label: string }) {
 }
 `,
       );
+    if (hybrid)
+      await write(
+        hybridFile,
+        `/** @jsxImportSource @openelement/element */
+export { default as Forward } from './bound-child.jsx';
+export function Hybrid(props: { label: string }) {
+  return <span id="peer-value">{props.label}</span>;
+}
+`,
+      );
     await write(sideEffects, `export const order: string[] = ['before'];`);
     await write(
       inner,
@@ -344,12 +362,14 @@ order.push('inner');
       `import { order } from './order.ts';
 export { InnerChild as BarrelChild } from './inner.ts';
 order.push('barrel');
+export const labelForValueConsumer = 'after';
 `,
     );
     await write(
       after,
       `import { order } from './order.ts';
-order.push('after');
+${barreled ? "import { labelForValueConsumer } from './barrel.ts';" : ''}
+order.push(${barreled ? 'labelForValueConsumer' : "'after'"});
 export function readOrder() { return order.join('/'); }
 `,
     );
@@ -396,14 +416,18 @@ export default function ProofCard(props: { suffix: string }) {
       expect(occurrences(output, 'bound-child.jsx#OrdinaryChild')).toBe(1);
       if (tags.length > 1) expect(output).toContain('peer-value');
     }
-    if (_kind === 'barrel re-export' || deep) {
-      await verifyBindingInBrowsers(project, deep ? 'before/after' : 'before/inner/barrel/after');
+    if (_kind === 'barrel re-export' || deep || hybrid) {
+      await verifyBindingInBrowsers(
+        project,
+        deep || hybrid ? 'before/after' : 'before/inner/barrel/after',
+        hybrid,
+      );
     }
   },
   120_000,
 );
 
-async function verifyBindingInBrowsers(project: string, text: string): Promise<void> {
+async function verifyBindingInBrowsers(project: string, text: string, peer = false): Promise<void> {
   const distDir = join(project, 'dist');
   const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
   const handler = createFetchHandler({ distDir, serverMod });
@@ -444,8 +468,9 @@ async function verifyBindingInBrowsers(project: string, text: string): Promise<v
           await island.evaluate((host) => {
             (host as HTMLElement & { suffix: string }).suffix = '/updated';
           });
-          await page.getByText(`${text}/updated`, { exact: true }).waitFor();
+          await expect.poll(() => output.textContent()).toBe(`${text}/updated`);
           expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
+          if (peer) expect(await page.locator('#peer-value').textContent()).toBe(`${text}/updated`);
           const fresh = await island.evaluate((host) => {
             const mounted = document.createElement('proof-card');
             const old = host.querySelector('#bound-value');
@@ -454,7 +479,7 @@ async function verifyBindingInBrowsers(project: string, text: string): Promise<v
           });
           expect(fresh).toEqual({
             originalDetached: true,
-            freshText: text,
+            freshText: peer ? text + text : text,
           });
           expect(errors).toEqual([]);
         } finally {

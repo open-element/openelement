@@ -180,3 +180,16 @@ export function rewriteRecipeReexports(
   }
   return emitted === code ? null : { code: emitted, map: null };
 }
+
+/** Append compiler-only exports without shifting the authored mappings of the compiled prefix. */
+export function appendRecipeReexports(
+  code: string,
+  forwards: ReadonlyMap<string, RecipeForwardedExport> | undefined,
+): string {
+  if (forwards === undefined) return code;
+  const lines = [...forwards.values()].map(
+    (row) =>
+      `export { ${row.sourceEntry} as ${row.exportedEntry} } from ${JSON.stringify(row.specifier)};`,
+  );
+  return `${code}\n${lines.join('\n')}\n`;
+}

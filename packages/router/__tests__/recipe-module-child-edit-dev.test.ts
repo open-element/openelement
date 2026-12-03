@@ -61,7 +61,7 @@ export default definePage(HomePage, {
 /** The composing LIGHT island: it imports the shared recipe child. */
 const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
 import { defineIslandConfig } from '@openelement/router';
-import { PublicChild as Child } from '../components/barrel.ts';
+import { Local, PublicChild as Child } from '../components/barrel.tsx';
 
 export const openElement = defineIslandConfig({
   tag: 'probe-card',
@@ -72,7 +72,7 @@ export const openElement = defineIslandConfig({
 });
 
 export default function ProbeCard(props: { label: string }) {
-  return <article class="probe-card"><Child label={props.label} /></article>;
+  return <article class="probe-card"><Child label={props.label} /><Local label={props.label} /></article>;
 }
 `;
 
@@ -93,8 +93,13 @@ export function Child(props: { label: string }) {
 `;
 
 const CHILD_PATH = join(FIXTURE_DIR, 'app/components/shared-child.tsx');
-const BARREL_PATH = join(FIXTURE_DIR, 'app/components/barrel.ts');
-const BARREL = "export { Child as PublicChild } from './shared-child.tsx';\n";
+const BARREL_PATH = join(FIXTURE_DIR, 'app/components/barrel.tsx');
+const BARREL = `/** @jsxImportSource @openelement/element */
+export { Child as PublicChild } from './shared-child.tsx';
+export function Local(props: { label: string }) {
+  return <p id="barrel-local">{props.label}</p>;
+}
+`;
 
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
@@ -239,6 +244,7 @@ test(
     );
     expect(initial.body).toContain('class="probe-card"');
     expect(initial.body).toContain('v1');
+    expect(initial.body).toMatch(/id="barrel-local">[^<]*<!--oe:t:[0-9]+-->from-child/);
 
     // 2. A real Chromium client claims the SSR bytes; record page errors (a
     //    stale module graph shows up as an uncaught OEIR_LEAF_CLAIM_MISMATCH on
@@ -349,7 +355,7 @@ test(
     // `COMPONENT_MODULE_UNRESOLVED` — either way the author gets the coded,
     // source-located refusal instead of a stale success.
     expect(failed.body).toMatch(
-      /OEIR_GENERATED_ELEMENT_(COMPONENT_MODULE_UNRESOLVED|RECIPE_EXPORT_MISSING)/,
+      /OEIR_GENERATED_ELEMENT_(COMPONENT_MODULE_UNRESOLVED|COMPONENT_EXPORT_REFUSED|RECIPE_EXPORT_MISSING)/,
     );
 
     // Restoring the export recovers on the same dev server: no restart, no
@@ -381,7 +387,7 @@ test('a rewritten barrel edit invalidates its consumers and preserves recovery',
   writeFileSync(BARREL_PATH, BARREL.replace('PublicChild', 'OtherName'), 'utf8');
   const rejected = await waitForPage(
     handle,
-    (response) => response.status === 500 && response.body.includes('COMPONENT_MODULE_UNRESOLVED'),
+    (response) => response.status === 500 && response.body.includes('COMPONENT_EXPORT_REFUSED'),
     'the authored island import to be rejected after the barrel stops re-exporting it',
   );
   expect(rejected.body).toMatch(/app\/islands\/probe-card\.tsx:[0-9]+:[0-9]+/);
