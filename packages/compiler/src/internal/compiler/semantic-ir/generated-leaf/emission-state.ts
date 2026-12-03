@@ -65,6 +65,8 @@ export interface EmitState {
   readonly requiredProps: Set<string>;
   readonly hostBindings: Set<string>;
   readonly localResources: Set<string>;
+  /** Lexical binding identities in enclosing early-return arms. */
+  guardLocals?: ReadonlySet<string>;
   counter: { value: number };
   readonly propsName: string | null;
   requiresPropsChanged: boolean;

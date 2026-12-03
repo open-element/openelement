@@ -350,11 +350,11 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
       source,
       'OEC9041',
       '{ props.a; return <p>a</p>; }',
-      'then-branch must be a single `return <JSX/>`',
+      'outside the admitted component grammar',
     );
   });
 
-  test('a declaration after a guard is refused at the declaration span', () => {
+  test('a declaration after a guard compiles on the guard continuation', () => {
     const source =
       guardPrefix +
       'function P(props: { a: boolean; b: boolean; label: string }) {\n' +
@@ -363,11 +363,26 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
       '  return <p>{x}</p>;\n' +
       '}\n' +
       'export default P;\n';
+    const compiled = compileElement(source, 'page-refusals');
+    expect(compiled.ssrHostExport).toBe('P__ssrHost');
+    expect(compiled.code).toMatch(/const x = \(props\s*\.\s*label\);/);
+  });
+
+  test('guarded resource declarations keep the instance-owned setup boundary', () => {
+    const source =
+      guardPrefix +
+      "import { signal } from '@openelement/element';\n" +
+      'function P(props: { a: boolean; b: boolean; label: string }) {\n' +
+      '  if (props.a) return <p>a</p>;\n' +
+      '  const resource = signal(0);\n' +
+      '  return <button onClick={() => resource.value++}>{resource.value}</button>;\n' +
+      '}\n' +
+      'export default P;\n';
     expectRefusal(
       source,
       'OEC9041',
-      'const x = props.label;',
-      'setup declarations and lifecycle intrinsics must precede the first early-return guard',
+      'resource = signal(0)',
+      'component resources belong in setup before the first guard',
     );
   });
 
@@ -427,7 +442,7 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
     expectRefusal(source, 'OEC9042', 'props.b;', 'else-branch must be a single `return <JSX/>`');
   });
 
-  test('a nested if inside a guard branch is refused (no nested control flow)', () => {
+  test('a nested guard block that falls through is refused at its final guard', () => {
     const source =
       guardPrefix +
       'function P(props: { a: boolean; b: boolean; label: string }) {\n' +
@@ -437,9 +452,9 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
       'export default P;\n';
     expectRefusal(
       source,
-      'OEC9042',
+      'OEC9041',
       'if (props.b) return <p>b</p>;',
-      'then-branch must be a single `return <JSX/>`',
+      'without an else must be followed by another guard or a final return',
     );
   });
 

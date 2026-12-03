@@ -6,6 +6,7 @@
  * re-exports this module's surface unchanged.
  */
 
+import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import type {
   FunctionExpressionRef,
   FunctionModelAttribute,
@@ -45,10 +46,6 @@ export const PROP_WRITE_BINDING_HELPER = [
   '}',
   '',
 ] as const;
-
-function bindingKey(id: BindingId): string {
-  return `${id.scope.path}#${id.name}#${id.declarationOrder}`;
-}
 
 export function recordFor(
   state: EmitState,
@@ -99,6 +96,7 @@ export function declareReads(
   localCaptures?: ReadonlySet<string>,
 ): boolean {
   for (const read of record.reads) {
+    if (state.guardLocals?.has(bindingKey(read.binding))) continue;
     if (localCaptures?.has(read.name) || localCaptures?.has(read.binding.name)) continue;
     // The enclosing list-entry mapper shadows every same-named outer binding,
     // including `props`. Check the entry binding before the component-props

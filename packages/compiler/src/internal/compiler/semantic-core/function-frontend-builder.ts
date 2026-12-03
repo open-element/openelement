@@ -32,6 +32,7 @@ import type { NodeMethods } from './function-frontend-nodes.ts';
 import type { ComponentCandidate } from './function-frontend-support.ts';
 import type {
   FunctionLifecycleAdmission,
+  FunctionModelBranchLocal,
   FunctionModelComponent,
   FunctionModelContextProvider,
   FunctionModelFragment,
@@ -211,6 +212,7 @@ export class FunctionFrontendBuilder {
         componentNode: node,
         setupStatement: (statement) =>
           this.buildSetupStatement(statement, candidate, resources, lifecycle, contextProviders),
+        branchLocals: (statement) => this.buildBranchLocals(statement),
         fail: (failing, code, message) => this.fail(failing, code, message),
         expression: (expression, mode) => this.expression(expression, mode),
         branch: (branch) => this.buildBranch(branch),
@@ -300,6 +302,32 @@ export class FunctionFrontendBuilder {
       return true;
     }
     return false;
+  }
+
+  buildBranchLocals(statement: ts.VariableStatement): readonly FunctionModelBranchLocal[] {
+    const locals: FunctionModelBranchLocal[] = [];
+    if (!(statement.declarationList.flags & ts.NodeFlags.Const)) {
+      this.fail(statement, CODES.statement, 'a guarded local must be a const declaration');
+      return locals;
+    }
+    for (const declaration of statement.declarationList.declarations) {
+      const resource = this.buildDeclaration(declaration);
+      if (resource === null) continue;
+      if (resource.kind !== 'local' || resource.recipeId !== null) {
+        this.fail(
+          declaration,
+          CODES.statement,
+          'a guarded local must be a plain value; component resources belong in setup before the first guard',
+        );
+        continue;
+      }
+      if (!ts.isIdentifier(declaration.name) || resource.expression === null) continue;
+      const binding = this.resolved.resolveIdentifier(declaration.name);
+      if (binding !== undefined) {
+        locals.push({ binding: binding.id, initializer: resource.expression, span: resource.span });
+      }
+    }
+    return locals;
   }
 
   build(candidates: readonly ComponentCandidate[]): FunctionModelModule | null {

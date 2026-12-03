@@ -17,6 +17,7 @@
  * shared primitives). See `server-walk-contract.ts` for the seam.
  */
 
+import { withGuardLocals } from './guard-local-emission.ts';
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
@@ -200,17 +201,19 @@ export function emitDynamicSsrNodes(
       const preparedThen = emissionNodes(state, node.consequent);
       state.textOrdinals = textSlotOrdinals(preparedThen);
       if (
-        !emitDynamicSsrNodes(
-          handlers,
-          state,
-          preparedThen,
-          outVar,
-          markers,
-          records,
-          slots,
-          slotCaptureVar,
-          formContext,
-          composition,
+        !withGuardLocals(state, node.consequentLocals, records, () =>
+          emitDynamicSsrNodes(
+            handlers,
+            state,
+            preparedThen,
+            outVar,
+            markers,
+            records,
+            slots,
+            slotCaptureVar,
+            formContext,
+            composition,
+          ),
         )
       ) {
         state.textOrdinals = thenOrdinals;
@@ -220,22 +223,27 @@ export function emitDynamicSsrNodes(
       state.indent -= 1;
       push(state, '} else {', node.span);
       state.indent += 1;
-      if (node.alternate !== null && node.alternate.length > 0) {
+      if (
+        node.alternate !== null &&
+        (node.alternate.length > 0 || node.alternateLocals !== undefined)
+      ) {
         const elseOrdinals = state.textOrdinals;
         const preparedElse = emissionNodes(state, node.alternate);
         state.textOrdinals = textSlotOrdinals(preparedElse);
         if (
-          !emitDynamicSsrNodes(
-            handlers,
-            state,
-            preparedElse,
-            outVar,
-            markers,
-            records,
-            slots,
-            slotCaptureVar,
-            formContext,
-            composition,
+          !withGuardLocals(state, node.alternateLocals, records, () =>
+            emitDynamicSsrNodes(
+              handlers,
+              state,
+              preparedElse,
+              outVar,
+              markers,
+              records,
+              slots,
+              slotCaptureVar,
+              formContext,
+              composition,
+            ),
           )
         ) {
           state.textOrdinals = elseOrdinals;

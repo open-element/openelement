@@ -4,6 +4,7 @@ import { appendSinkToArray, type SinkEntry } from './mount-sink.ts';
 
 import {
   type FunctionModelNode,
+  type FunctionModelBranchLocal,
   type FunctionModelCondition,
   type FunctionExpressionRef,
 } from '../../semantic-core/function-frontend.ts';
@@ -24,6 +25,7 @@ import {
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
+import { withGuardLocals } from './guard-local-emission.ts';
 import { textContextForChild } from './structure-text.ts';
 
 // Use the existing parser and generated-frame restrictions for native
@@ -90,6 +92,7 @@ export function emitNodesBuilder(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   anchor: SpanLike,
   retention?: { readonly refreshable: boolean },
+  locals?: readonly FunctionModelBranchLocal[],
 ): void {
   push(state, `function ${functionName}(${scopeParam}) {`, anchor);
   state.indent += 1;
@@ -107,11 +110,13 @@ export function emitNodesBuilder(
   const refreshes: string[] = [];
   state.refreshStack.push(refreshes);
   try {
-    for (const node of prepared) {
-      const sink: SinkEntry[] = [];
-      emitNode(state, node, sink, records);
-      appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
-    }
+    withGuardLocals(state, locals, records, () => {
+      for (const node of prepared) {
+        const sink: SinkEntry[] = [];
+        emitNode(state, node, sink, records);
+        appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
+      }
+    });
   } finally {
     state.refreshStack.pop();
   }
@@ -251,15 +256,26 @@ export function emitCondition(
   const activeVar = `${INTERNAL_PREFIX}whenActive${id}`;
   const ownerVar = `${INTERNAL_PREFIX}whenOwner${id}`;
   const refreshVar = `${INTERNAL_PREFIX}whenRefresh${id}`;
-  const consequentFn = node.consequent.length > 0 ? `${INTERNAL_PREFIX}whenThen${id}` : null;
+  const consequentFn =
+    node.consequent.length > 0 || node.consequentLocals !== undefined
+      ? `${INTERNAL_PREFIX}whenThen${id}`
+      : null;
   const alternateFn =
-    node.alternate !== null && node.alternate.length > 0 ? `${INTERNAL_PREFIX}whenElse${id}` : null;
+    (node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined
+      ? `${INTERNAL_PREFIX}whenElse${id}`
+      : null;
 
   const mayRetain = state.keyedEntry === true;
   const retainThen =
-    mayRetain && consequentFn !== null && canRefreshBranch(state, node.consequent, records);
+    mayRetain &&
+    node.consequentLocals === undefined &&
+    consequentFn !== null &&
+    canRefreshBranch(state, node.consequent, records);
   const retainElse =
-    mayRetain && alternateFn !== null && canRefreshBranch(state, node.alternate!, records);
+    mayRetain &&
+    node.alternateLocals === undefined &&
+    alternateFn !== null &&
+    canRefreshBranch(state, node.alternate!, records);
   const retainsArm = retainThen || retainElse;
   const branchVar = `${INTERNAL_PREFIX}whenBranch${id}`;
 
@@ -278,6 +294,7 @@ export function emitCondition(
       records,
       node.span,
       retainsArm ? { refreshable: retainThen } : undefined,
+      node.consequentLocals,
     );
   }
   if (alternateFn !== null) {
@@ -289,6 +306,7 @@ export function emitCondition(
       records,
       node.span,
       retainsArm ? { refreshable: retainElse } : undefined,
+      node.alternateLocals,
     );
   }
 

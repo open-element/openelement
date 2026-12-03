@@ -13,7 +13,12 @@
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import type { ExprId, ExpressionRegistry } from './expression-registry.ts';
-import type { EvaluationMode, ImportClassifier, SourceSpan } from './scope-resolution.ts';
+import type {
+  BindingId,
+  EvaluationMode,
+  ImportClassifier,
+  SourceSpan,
+} from './scope-resolution.ts';
 
 // ─── Component model (compiler-private; M05/M06 consumers) ─────────────────
 
@@ -90,11 +95,20 @@ export interface FunctionModelComponentRef {
   readonly span: SourceSpan;
 }
 
+/** An ordinary snapshot evaluated when its guarded branch is entered. */
+export interface FunctionModelBranchLocal {
+  readonly binding: BindingId;
+  readonly initializer: FunctionExpressionRef;
+  readonly span: SourceSpan;
+}
+
 export interface FunctionModelCondition {
   readonly kind: 'condition';
   readonly test: FunctionExpressionRef;
   readonly consequent: readonly FunctionModelNode[];
   readonly alternate: readonly FunctionModelNode[] | null;
+  readonly consequentLocals?: readonly FunctionModelBranchLocal[];
+  readonly alternateLocals?: readonly FunctionModelBranchLocal[];
   readonly span: SourceSpan;
 }
 

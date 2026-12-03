@@ -11,8 +11,10 @@
  * `claim-walk-contract.ts`), never through an import of the walk module.
  */
 
+import { withGuardLocals } from './guard-local-emission.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
+  type FunctionModelBranchLocal,
   type FunctionModelCondition,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
@@ -74,7 +76,10 @@ export function emitConditionClaim(
   // insert path. They are emitted once per condition into the same chunk the
   // claim lives in; their scope parameter is the branch owner, so subscriptions
   // and writes they create are owned by that branch.
-  const thenCreate = node.consequent.length > 0 ? nextName(state, 'whenThen') : null;
+  const hasThen = node.consequent.length > 0 || node.consequentLocals !== undefined;
+  const hasElse =
+    (node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined;
+  const thenCreate = hasThen ? nextName(state, 'whenThen') : null;
   if (thenCreate !== null) {
     emitNodesBuilder(
       state,
@@ -83,10 +88,11 @@ export function emitConditionClaim(
       node.consequent,
       records,
       node.span,
+      undefined,
+      node.consequentLocals,
     );
   }
-  const elseCreate =
-    node.alternate !== null && node.alternate.length > 0 ? nextName(state, 'whenElse') : null;
+  const elseCreate = hasElse ? nextName(state, 'whenElse') : null;
   if (elseCreate !== null) {
     emitNodesBuilder(
       state,
@@ -95,12 +101,14 @@ export function emitConditionClaim(
       node.alternate!,
       records,
       node.span,
+      undefined,
+      node.alternateLocals,
     );
   }
 
   // Read-only adoption chunks for the client branches. A branch with no nodes
   // has no builder: its whole verify is the end-marker check below.
-  const thenClaim = node.consequent.length > 0 ? nextName(state, 'whenThenClaim') : null;
+  const thenClaim = hasThen ? nextName(state, 'whenThenClaim') : null;
   if (thenClaim !== null) {
     emitClaimConditionBranchBuilder(
       state,
@@ -112,10 +120,10 @@ export function emitConditionClaim(
       `${here}/then`,
       node.span,
       walk,
+      node.consequentLocals,
     );
   }
-  const elseClaim =
-    node.alternate !== null && node.alternate.length > 0 ? nextName(state, 'whenElseClaim') : null;
+  const elseClaim = hasElse ? nextName(state, 'whenElseClaim') : null;
   if (elseClaim !== null) {
     emitClaimConditionBranchBuilder(
       state,
@@ -127,6 +135,7 @@ export function emitConditionClaim(
       `${here}/else`,
       node.span,
       walk,
+      node.alternateLocals,
     );
   }
 
@@ -307,6 +316,7 @@ function emitClaimConditionBranchBuilder(
   path: string,
   anchor: SpanLike,
   walk: ClaimNodeWalk,
+  locals?: readonly FunctionModelBranchLocal[],
 ): void {
   push(state, `function ${functionName}(${scopeParam}, ${cursorParam}) {`, anchor);
   state.indent += 1;
@@ -325,22 +335,24 @@ function emitClaimConditionBranchBuilder(
   const nodesVar = nextName(state, 'branchNodes');
   push(state, `const ${nodesVar} = [];`);
   const phase2: Array<() => void> = [];
-  walk(
-    state,
-    prepared,
-    cursorParam,
-    path,
-    records,
-    phase2,
-    (name) => {
-      push(state, `${nodesVar}.push(${name});`);
-    },
-    (name, condition) => {
-      push(state, `if (${condition}) ${nodesVar}.push(${name});`);
-    },
-    'null',
-    false,
-  );
+  withGuardLocals(state, locals, records, () => {
+    walk(
+      state,
+      prepared,
+      cursorParam,
+      path,
+      records,
+      phase2,
+      (name) => {
+        push(state, `${nodesVar}.push(${name});`);
+      },
+      (name, condition) => {
+        push(state, `if (${condition}) ${nodesVar}.push(${name});`);
+      },
+      'null',
+      false,
+    );
+  });
   push(state, 'function activate() {');
   state.indent += 1;
   emitPhase2Steps(state, phase2);
