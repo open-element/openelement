@@ -4,7 +4,7 @@ Two routes use the same server-owned price: `/` renders a read-only quote withou
 
 `app/quote.ts` contains the ordinary calculation and signal/computed factory. Its `initialTotal` is a snapshot; `total` follows the quantity. `Terms` is a default-imported server component receiving a props spread. Both route components use an early return and a local total.
 
-This is an acceptance input for the development candidate, not an Alpha18-compatible example. Candidate `d61419bd` refuses the default-imported server child and server-side props spread; the unmodified input is kept for regression verification. In a temporary named-import/explicit-props control, production works but dev currently fails to propagate the factory signal update.
+This is an acceptance input for the local development candidate, not an Alpha18-compatible example. The candidate supports the default-imported server child and its props spread. The unmodified sample has been exercised in production and development with Chromium, Firefox and WebKit; repeat those checks with your own candidate tarballs.
 
 From the checkout root, create the six candidate tarballs using the repository's release task:
 
@@ -29,10 +29,11 @@ OPEN_ELEMENT_PORT=4210 npm run start
 # another terminal; install Playwright browsers first
 npx playwright install chromium firefox webkit
 npm run test:browser
-npm run dev -- --port 4211
-npm run test:browser -- http://localhost:4211 --dev
+npm run dev -- --host 127.0.0.1 --port 4211
+# in another terminal
+npm run test:browser -- http://127.0.0.1:4211 --dev
 ```
 
-To run in the checkout itself, use `cd examples/quote` and set `QUOTE_REPO` to the checkout root before the same install command. The sample is expected to fail its build until the documented candidate defects are fixed; an ordinary registry install does not supply the necessary candidate.
+To run in the checkout itself, use `cd examples/quote` and set `QUOTE_REPO` to the checkout root before the same install command. An ordinary Alpha18 registry install does not supply the necessary candidate changes.
 
 The browser test checks the built client assets omit the terms, records the server nodes before the client entry loads, checks claim identity and signal updates, and submits with and without JavaScript. The dev flag permits Vite's development client on the otherwise static route; the zero-script assertion applies to production.
