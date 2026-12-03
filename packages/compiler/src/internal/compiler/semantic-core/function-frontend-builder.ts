@@ -334,7 +334,9 @@ export class FunctionFrontendBuilder {
   build(candidates: readonly ComponentCandidate[]): FunctionModelModule | null {
     const components: FunctionModelComponent[] = [];
     for (const candidate of candidates) {
-      this.componentBindings.set(candidate.name, candidate.bindingName.getStart(this.sourceFile));
+      if (candidate.bindingName !== undefined) {
+        this.componentBindings.set(candidate.name, candidate.bindingName.getStart(this.sourceFile));
+      }
     }
     for (const candidate of candidates) {
       this.currentPropsParam =

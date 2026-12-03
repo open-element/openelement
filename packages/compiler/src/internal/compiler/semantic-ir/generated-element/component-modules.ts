@@ -21,6 +21,10 @@ import {
   type FunctionModelModule,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
+import {
+  ANONYMOUS_RECIPE_DEFAULT,
+  anonymousDefaultFunction,
+} from '../../semantic-core/function-frontend-support.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
 import { typescriptParser } from '../../semantic-core/parse-module.ts';
 import type { IrDiagnostic } from '../types.ts';
@@ -96,6 +100,10 @@ export function exportedFunctionBindings(
 ): Map<string, string> {
   const bindings = new Map<string, string>();
   for (const statement of sourceFile.statements) {
+    if (includeLocalAliases && anonymousDefaultFunction(statement) !== undefined) {
+      bindings.set('default', ANONYMOUS_RECIPE_DEFAULT);
+      continue;
+    }
     if (
       includeLocalAliases &&
       ts.isExportDeclaration(statement) &&
@@ -218,10 +226,15 @@ function analyzeComponentExports(
   if (!isJsxModuleId(id)) return null;
   const parsed = typescriptParser.parseModule(code, id);
   if (parsed.syntaxDiagnostics.length > 0) return null;
-  const frontend = compileFunctionModule(code, id, {
-    importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-    lifecycleAdmission: { admission: 'module' },
-  });
+  const frontend = compileFunctionModule(
+    code,
+    id,
+    {
+      importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+      lifecycleAdmission: { admission: 'module' },
+    },
+    includeLocalAliases,
+  );
   if (frontend.module === null) return null;
   const module = frontend.module;
   const localComponents = new Set(module.components.map((component) => component.name));

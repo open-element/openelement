@@ -46,7 +46,11 @@
 import ts from 'typescript';
 import { CODES, isComponentShape } from './component-body-grammar.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
-import { fromRefusal } from './function-frontend-support.ts';
+import {
+  ANONYMOUS_RECIPE_DEFAULT,
+  anonymousDefaultFunction,
+  fromRefusal,
+} from './function-frontend-support.ts';
 import type { ComponentCandidate } from './function-frontend-support.ts';
 import { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 import { resolveModule } from './scope-resolution.ts';
@@ -59,9 +63,17 @@ import type { FunctionFrontendOptions, FunctionFrontendResult } from './function
 // specifier (`./function-frontend.ts`).
 export type * from './function-model.ts';
 
-function discoverComponents(sourceFile: ts.SourceFile): ComponentCandidate[] {
+function discoverComponents(
+  sourceFile: ts.SourceFile,
+  admitAnonymousDefault: boolean,
+): ComponentCandidate[] {
   const candidates: ComponentCandidate[] = [];
   for (const statement of sourceFile.statements) {
+    const anonymous = admitAnonymousDefault ? anonymousDefaultFunction(statement) : undefined;
+    if (anonymous !== undefined) {
+      candidates.push({ name: ANONYMOUS_RECIPE_DEFAULT, node: anonymous });
+      continue;
+    }
     if (ts.isFunctionDeclaration(statement) && statement.body !== undefined && statement.name) {
       candidates.push({ name: statement.name.text, bindingName: statement.name, node: statement });
       continue;
@@ -96,6 +108,7 @@ export function compileFunctionModule(
   source: string,
   fileName: string,
   options: FunctionFrontendOptions = {},
+  admitAnonymousDefault = false,
 ): FunctionFrontendResult {
   const parsed = typescriptParser.parseModule(source, fileName);
   const sourceFile = parsed.sourceFile;
@@ -119,7 +132,7 @@ export function compileFunctionModule(
     };
   }
 
-  const candidates = discoverComponents(sourceFile);
+  const candidates = discoverComponents(sourceFile, admitAnonymousDefault);
   const components = candidates.filter(isComponentShape);
   if (components.length === 0) {
     return {

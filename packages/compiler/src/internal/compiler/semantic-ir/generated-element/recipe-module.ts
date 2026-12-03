@@ -342,15 +342,20 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   if (cycle !== null) {
     throw new CompiledElementError([cycleAdmissionDiagnostic(id, parsed.sourceFile, cycle)]);
   }
-  const frontend = compileFunctionModule(code, id, {
-    importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-    // `16b-LC`: admit lifecycle intrinsics into the model so `recipeShapeRefusal`
-    // can refuse a lifecycle child with THIS lane's coded diagnostic. Without
-    // this option the frontend keeps the generic `OEC9041` statement refusal at
-    // the hook statement and the lifecycle branch is dead code (verifier F3):
-    // the placement verdict never runs because the statement is rejected first.
-    lifecycleAdmission: { admission: 'module' },
-  });
+  const frontend = compileFunctionModule(
+    code,
+    id,
+    {
+      importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+      // `16b-LC`: admit lifecycle intrinsics into the model so `recipeShapeRefusal`
+      // can refuse a lifecycle child with THIS lane's coded diagnostic. Without
+      // this option the frontend keeps the generic `OEC9041` statement refusal at
+      // the hook statement and the lifecycle branch is dead code (verifier F3):
+      // the placement verdict never runs because the statement is rejected first.
+      lifecycleAdmission: { admission: 'module' },
+    },
+    options.recipeModule.components?.includes('default') === true,
+  );
   if (frontend.module === null) {
     throw new CompiledElementError([...frontend.diagnostics]);
   }

@@ -7,7 +7,7 @@
  * than one pass, so they live below every pass module.
  */
 import ts from 'typescript';
-import { CODES } from './component-body-grammar.ts';
+import { CODES, unwrap } from './component-body-grammar.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import type { ComponentFunction, ScopeDiagnostic } from './scope-resolution.ts';
 
@@ -56,9 +56,31 @@ export function fromRefusal(
   };
 }
 
-/** A discovered component candidate: the function node plus its authored name. */
+/** The ESM slot also supplies a collision-free phase name for anonymous recipes. */
+export const ANONYMOUS_RECIPE_DEFAULT = 'default';
+
+export function anonymousDefaultFunction(statement: ts.Statement): ComponentFunction | undefined {
+  if (
+    ts.isFunctionDeclaration(statement) &&
+    statement.body !== undefined &&
+    statement.name === undefined &&
+    statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)
+  ) {
+    return statement;
+  }
+  if (!ts.isExportAssignment(statement) || statement.isExportEquals) return undefined;
+  const expression = unwrap(statement.expression);
+  if (
+    ts.isArrowFunction(expression) ||
+    (ts.isFunctionExpression(expression) && expression.name === undefined)
+  )
+    return expression;
+  return undefined;
+}
+
+/** An anonymous default recipe has an ESM identity without an authored binding. */
 export interface ComponentCandidate {
   readonly name: string;
-  readonly bindingName: ts.Identifier;
+  readonly bindingName?: ts.Identifier;
   readonly node: ComponentFunction;
 }

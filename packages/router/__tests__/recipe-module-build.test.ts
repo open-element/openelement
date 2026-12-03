@@ -287,13 +287,22 @@ const BINDING_FIXTURES = [
     ['Alias', 'Hybrid'],
   ],
   ['star re-export', "import { BarrelChild as Alias } from '../components/barrel.ts';", ['Alias']],
+  ['anonymous default function', "import Child from '../components/bound-child.jsx';", ['Child']],
+  [
+    'anonymous default arrow',
+    "import { default as Alias } from '../components/bound-child.tsx';",
+    ['Alias'],
+  ],
 ] as const;
 
 test.each(BINDING_FIXTURES)(
   'stock Router composes a %s JSX binding',
   async (_kind, importLine, tags) => {
     const project = await createFixture();
-    const component = join(project, 'app/components/bound-child.jsx');
+    const arrow = _kind === 'anonymous default arrow';
+    const anonymous = arrow || _kind === 'anonymous default function';
+    const childFile = arrow ? 'bound-child.tsx' : 'bound-child.jsx';
+    const component = join(project, 'app/components', childFile);
     const barrel = join(project, 'app/components/barrel.ts');
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
@@ -307,7 +316,15 @@ test.each(BINDING_FIXTURES)(
     const island = join(project, 'app/islands/proof-card.tsx');
     await write(
       component,
-      `/** @jsxImportSource @openelement/element */
+      anonymous
+        ? `/** @jsxImportSource @openelement/element */
+${
+  arrow
+    ? 'export default (props: { label: string }) => <p id="bound-value">{props.label}</p>;'
+    : '/** @param {{label: string}} props */\nexport default function (props) { return <p id="bound-value">{props.label}</p>; }'
+}
+`
+        : `/** @jsxImportSource @openelement/element */
 ${deep ? "import Deeper from './downstream.tsx';" : ''}
 /** @param {{label: string}} props */
 export default function OrdinaryChild(props) {
@@ -356,7 +373,7 @@ export function Hybrid(props: { label: string }) {
     await write(
       inner,
       `import { order } from './order.ts';
-export { default as ${star ? 'BarrelChild' : 'InnerChild'} } from './bound-child.jsx';
+export { default as ${star ? 'BarrelChild' : 'InnerChild'} } from './${childFile}';
 order.push('inner');
 export const labelForValueConsumer = 'after';
 `,
@@ -417,13 +434,15 @@ export default function ProofCard(props: { suffix: string }) {
     const client = await islandChunkBytes(project);
     expect(client).toContain('bound-value');
     for (const output of [server, client]) {
-      expect(occurrences(output, 'bound-child.jsx#OrdinaryChild')).toBe(1);
+      expect(occurrences(output, `${childFile}#${anonymous ? 'default' : 'OrdinaryChild'}`)).toBe(
+        1,
+      );
       if (tags.length > 1) expect(output).toContain('peer-value');
     }
-    if (barreled || deep || hybrid) {
+    if (barreled || deep || hybrid || anonymous) {
       await verifyBindingInBrowsers(
         project,
-        deep || hybrid ? 'before/after' : 'before/inner/barrel/after',
+        deep || hybrid || anonymous ? 'before/after' : 'before/inner/barrel/after',
         hybrid,
         deep,
       );
