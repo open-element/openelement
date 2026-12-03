@@ -448,3 +448,42 @@ test('a mixed recipe barrel forwards a default assignment in dev', async () => {
     await page.close();
   }
 }, 120_000);
+
+test('a distinct star arm becoming a competing export invalidates the dev recipe graph', async () => {
+  const other = join(FIXTURE_DIR, 'app/components/other.ts');
+  writeFileSync(other, 'export const unrelated = true;', 'utf8');
+  writeFileSync(
+    BARREL_PATH,
+    BARREL.replace(
+      'export { ImportedChild as PublicChild };',
+      "export * from './shared-child.tsx';\nexport * from './other.ts';",
+    ).replace('id="barrel-local"', 'id="barrel-stars"'),
+    'utf8',
+  );
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/islands/probe-card.tsx'),
+    ISLAND_TSX.replace('Local, PublicChild as Child', 'Local, Child'),
+    'utf8',
+  );
+  const rendered = await waitForPage(
+    handle,
+    (response) => response.status === 200 && response.body.includes('id="barrel-stars"'),
+    'the distinct stars to resolve to the shared child',
+  );
+  expect(rendered.body).toMatch(CHILD_SSR_TEXT);
+
+  writeFileSync(other, 'export const Child = 1;', 'utf8');
+  const rejected = await waitForPage(
+    handle,
+    (response) => response.status === 500 && response.body.includes('COMPONENT_EXPORT_REFUSED'),
+    'the new competing export to make the island import ambiguous',
+  );
+  expect(rejected.body).toMatch(/app\/islands\/probe-card\.tsx:14:38/);
+  writeFileSync(other, 'export const unrelated = true;', 'utf8');
+  const recovered = await waitForPage(
+    handle,
+    (response) => response.status === 200 && response.body.includes('id="barrel-stars"'),
+    'the graph to recover when the competing export is removed',
+  );
+  expect(recovered.body).toMatch(CHILD_SSR_TEXT);
+}, 120_000);

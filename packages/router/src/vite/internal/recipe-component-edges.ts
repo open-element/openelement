@@ -42,24 +42,41 @@ export async function collectRecipeComponentEdges(
   resolved: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): Promise<RecipeComponentEdge[]> {
   const sources = new Map<string, ts.SourceFile | null>();
-  const readSource = async (file: string): Promise<ts.SourceFile | null> => {
+  const readSource = async (
+    file: string,
+    includeTerminal = false,
+  ): Promise<ts.SourceFile | null> => {
+    const dependencies = resolved.get(file);
+    if (dependencies === undefined || (!includeTerminal && dependencies.size === 0)) return null;
     const known = sources.get(file);
     if (known !== undefined) return known;
     let source: ts.SourceFile | null = null;
-    if ((resolved.get(file)?.size ?? 0) > 0) {
-      try {
-        source = ts.createSourceFile(
-          file,
-          await readFile(file, 'utf8'),
-          ts.ScriptTarget.Latest,
-          true,
-        );
-      } catch {
-        // The graph walk has already reported unreadable source files.
-      }
+    try {
+      source = ts.createSourceFile(
+        file,
+        await readFile(file, 'utf8'),
+        ts.ScriptTarget.Latest,
+        true,
+      );
+    } catch {
+      // The graph walk has already reported unreadable source files.
     }
     sources.set(file, source);
     return source;
+  };
+
+  const uniqueStar = async (source: ts.SourceFile, name: string) => {
+    const stars = starReexports(source);
+    if (stars.length < 2) return stars[0];
+    let candidate: (typeof stars)[number] | undefined;
+    for (const star of stars) {
+      const file = resolved.get(source.fileName)?.get(star.specifier);
+      const arm = file === undefined ? null : await readSource(file, true);
+      if (arm !== null && hasNoTerminalValueExport(arm, name)) continue;
+      if (candidate !== undefined) return undefined;
+      candidate = star;
+    }
+    return candidate;
   };
 
   const originFor = async (file: string, name: string): Promise<RecipeOrigin | null> => {
@@ -92,12 +109,11 @@ export async function collectRecipeComponentEdges(
           ...(ts.isExportAssignment(node) ? { assignment: true } : {}),
         };
       } else {
-        // ESM never forwards default through a star. A local export takes
-        // precedence; multiple stars require an ambiguity-aware resolution.
+        // ESM never forwards default through a star. Local exports take precedence.
         if (name === 'default' || hasExplicitExport(source, name)) break;
-        const stars = starReexports(source);
-        if (stars.length !== 1) break;
-        step = { file, specifier: stars[0]!.specifier, imported: name, exported: name, star: true };
+        const star = await uniqueStar(source, name);
+        if (star === undefined) break;
+        step = { file, specifier: star.specifier, imported: name, exported: name, star: true };
       }
       const targetFile = resolved.get(file)?.get(step.specifier);
       if (targetFile === undefined) break;
@@ -355,11 +371,12 @@ function hasExplicitExport(source: ts.SourceFile, name: string): boolean {
       )
         return true;
     }
-    if (
-      !ts.canHaveModifiers(statement) ||
-      !ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
-    )
+    const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
+    if (!modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    if (modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
+      if (name === 'default') return true;
       continue;
+    }
     if (
       ts.isVariableStatement(statement) &&
       statement.declarationList.declarations.some((declaration) =>
@@ -370,12 +387,36 @@ function hasExplicitExport(source: ts.SourceFile, name: string): boolean {
     if (
       (ts.isFunctionDeclaration(statement) ||
         ts.isClassDeclaration(statement) ||
-        ts.isEnumDeclaration(statement)) &&
+        ts.isEnumDeclaration(statement) ||
+        ts.isModuleDeclaration(statement) ||
+        ts.isImportEqualsDeclaration(statement)) &&
       statement.name?.text === name
     )
       return true;
   }
   return false;
+}
+
+/** Only explicit, terminal ESM export syntax proves that a star arm cannot provide this name. */
+function hasNoTerminalValueExport(source: ts.SourceFile, name: string): boolean {
+  const { parseDiagnostics } = source as ts.SourceFile & {
+    readonly parseDiagnostics?: readonly ts.Diagnostic[];
+  };
+  if (
+    !/\.(?:[jt]sx?|m[jt]s)$/.test(source.fileName) ||
+    parseDiagnostics?.length !== 0 ||
+    !ts.isExternalModule(source) ||
+    starReexports(source).length > 0 ||
+    hasExplicitExport(source, name)
+  )
+    return false;
+
+  const mayUseCommonJs = (node: ts.Node): boolean =>
+    (ts.isExportAssignment(node) && node.isExportEquals === true) ||
+    ts.isExternalModuleReference(node) ||
+    (ts.isIdentifier(node) && /^(?:module|exports|require)$/.test(node.text)) ||
+    ts.forEachChild(node, mayUseCommonJs) === true;
+  return !mayUseCommonJs(source);
 }
 
 function forwardStatement(row: RecipeForwardedExport): string {

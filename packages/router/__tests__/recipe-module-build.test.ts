@@ -312,6 +312,11 @@ const BINDING_FIXTURES = [
     "import Alias from '../components/barrel.ts';",
     ['Alias'],
   ],
+  [
+    'distinct star re-exports',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
   ['star re-export', "import { BarrelChild as Alias } from '../components/barrel.ts';", ['Alias']],
   ['anonymous default function', "import Child from '../components/bound-child.jsx';", ['Child']],
   [
@@ -332,7 +337,8 @@ test.each(BINDING_FIXTURES)(
     const barrel = join(project, 'app/components/barrel.ts');
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
-    const star = _kind === 'star re-export';
+    const distinctStars = _kind === 'distinct star re-exports';
+    const star = _kind === 'star re-export' || distinctStars;
     const assignment = _kind.startsWith('default assignment re-export');
     const defaultImport = _kind.startsWith('default import then re-export') || assignment;
     const viaImport = _kind.includes('import then re-export') || assignment;
@@ -420,12 +426,21 @@ order.push('inner');
 export const labelForValueConsumer = 'after';
 `,
     );
+    if (distinctStars) {
+      await write(
+        join(project, 'app/components/unrelated.ts'),
+        `import { order } from './order.ts';
+order.push('unrelated');
+export const unrelated = true;
+export default function BarrelChild() { return false; }`,
+      );
+    }
     await write(
       barrel,
       `import { order } from './order.ts';
 ${
   star
-    ? "export * from './inner.ts';"
+    ? `export * from './inner.ts';${distinctStars ? "\nexport * from './unrelated.ts';" : ''}`
     : assignment
       ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport default LocalChild;\nexport { labelForValueConsumer };"
       : defaultImport
@@ -506,13 +521,45 @@ export default function ProofCard(props: { suffix: string }) {
       if (tags.length > 1) expect(output).toContain('peer-value');
     }
     if (barreled || deep || hybrid || anonymous) {
+      const barrelOrder = distinctStars
+        ? 'before/inner/unrelated/barrel/after'
+        : 'before/inner/barrel/after';
       await verifyBindingInBrowsers(
         project,
-        deep || hybrid || anonymous ? 'before/after' : 'before/inner/barrel/after',
+        deep || hybrid || anonymous ? 'before/after' : barrelOrder,
         hybrid,
         deep,
       );
     }
+  },
+  120_000,
+);
+
+test.each([
+  ['competing ordinary export', 'other.ts', 'export const Child = 1;'],
+  ['competing namespace export', 'other.ts', 'export namespace Child { export const value = 1; }'],
+  ['unresolved arm', 'missing.ts', ''],
+  ['CommonJS arm', 'other.cjs', 'module.exports = { Child: 1 };'],
+])(
+  'multiple star re-exports refuse a %s',
+  async (_kind, filename, source) => {
+    const project = await createFixture();
+    await write(join(project, 'app/components/child.tsx'), CHILD);
+    if (source) await write(join(project, 'app/components', filename), source);
+    await write(
+      join(project, 'app/components/barrel.ts'),
+      `export * from './child.tsx';
+export * from './${filename}';`,
+    );
+    await write(
+      join(project, 'app/islands/proof-card.tsx'),
+      islandSource('compose').replace('../components/child.tsx', '../components/barrel.ts'),
+    );
+    const result = await runBuild(project);
+    expect(result.code).not.toBe(0);
+    expect(result.output).toMatch(
+      /app\/islands\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
+    );
   },
   120_000,
 );
