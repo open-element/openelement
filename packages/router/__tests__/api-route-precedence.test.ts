@@ -38,6 +38,13 @@ beforeAll(async () => {
     'api/[id].ts': `const response = ${response}; export default ({ request, params }) =>
       response(params.id === 'new' ? 'dynamic' : request.method + ':' + params.id + ':' + new URL(request.url).searchParams.get('q'));`,
     'api/[...rest].ts': `const response = ${response}; export default { GET: (_req, { params }) => response(params.rest) };`,
+    'api/stream.ts': `let cancellations = 0;
+      export default ({ request }) => {
+        if (request.method === 'GET') return new Response(String(cancellations));
+        return new Response(new ReadableStream({
+          cancel() { cancellations++; }
+        }), { status: 202, headers: { 'X-Route': 'stream' } });
+      };`,
     'api/context.ts': `export default ({ env, platform }) =>
       Response.json([env.FIXTURE, typeof platform?.waitUntil]);`,
     'api/reverse/new.ts': `const response = ${response}; export default ({ request }) => response(request.method + ':static');`,
@@ -146,6 +153,8 @@ const cases = [
   ['GET', '/api/tie/fixed/fixed', 200, null, 'first', 'first'],
   ['POST', '/api/tie/fixed/fixed', 405, 'GET, HEAD', null, 'Method Not Allowed'],
   ['GET', '/missing', 404, null, null, '404 Not Found'],
+  ['HEAD', '/api/stream', 202, null, 'stream', ''],
+  ['GET', '/api/stream', 200, null, null, '1'],
 ] as const;
 
 // The host binary is opt-in so the Router suite needs no production tooling dependency.

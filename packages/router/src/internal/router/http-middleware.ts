@@ -79,14 +79,15 @@ export function createHttpRouteMiddleware(
       searchParams: match.searchParams,
       url,
     };
-    let response = await runHandlers(handlers, request, context, next);
-    if (request.method === 'HEAD') {
-      response = new Response(null, {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-      });
-    }
-    return response;
+    const response = await runHandlers(handlers, request, context, next);
+    if (request.method !== 'HEAD') return response;
+    // Start producer cleanup while the original body is still available.
+    // Cleanup may reject or remain pending, so it cannot gate the HEAD answer.
+    void response.body?.cancel().catch(() => {});
+    return new Response(null, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
   };
 }
