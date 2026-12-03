@@ -13,6 +13,7 @@
  * routes and tests consume.
  */
 
+import { HOME_COUNTER_FIGURE_PLACEHOLDERS } from '../app/data/home-measurements.ts';
 import matter from 'gray-matter';
 import { marked } from 'marked';
 import { createInstallCommand } from '@openelement/create/install-command';
@@ -222,6 +223,7 @@ function uiComponentCount(): number {
 }
 
 export const CONTENT_PLACEHOLDERS: Readonly<Record<string, string>> = {
+  ...HOME_COUNTER_FIGURE_PLACEHOLDERS,
   '{{INSTALL_COMMAND}}': createInstallCommand('my-app'),
   '{{PACKAGE_COUNT}}': String(releasePackageCount()),
   '{{UI_COMPONENT_COUNT}}': String(uiComponentCount()),

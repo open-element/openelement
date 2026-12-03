@@ -9,6 +9,12 @@ import { expect, test } from 'vitest';
 
 import { join } from 'node:path';
 import { installCommand } from '../app/data/_generated-install-command.ts';
+import {
+  DOC_FIGURE_GZIP_COMMAND,
+  HOME_COUNTER_FIGURE,
+  HOME_COUNTER_FIGURE_PLACEHOLDERS,
+  homeKilobytes,
+} from '../app/data/home-measurements.ts';
 import { SITE_BUDGET } from '../site-budget.ts';
 import { PAGEFIND_UI_SUITE_FILES } from '../build-pagefind.ts';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -38,6 +44,23 @@ test('build output: both homepages ship readable code and the canonical install 
     expect(html).toContain('class="shiki css-variables"');
     expect(html).toMatch(/class="shiki-token-/);
     expect(html).toMatch(/<open-counter [^>]*><template shadowrootmode="open"/);
+  }
+});
+
+test('build output: both locale pairs render the same measured home counter chunk', () => {
+  for (const locale of ['', 'zh']) {
+    const home = readFileSync(join(DIST, locale, 'index.html'), 'utf8');
+    const architecture = readFileSync(join(DIST, locale, 'architecture/index.html'), 'utf8');
+    expect(home).toContain(
+      `class="home-evidence-value">${homeKilobytes(HOME_COUNTER_FIGURE.rawBytes)}`,
+    );
+    expect(home).toContain(
+      `${homeKilobytes(HOME_COUNTER_FIGURE.gzipBytes)} (${DOC_FIGURE_GZIP_COMMAND})`,
+    );
+    const counterRow = architecture.match(/<code>island-open-counter<\/code>[\s\S]*?<\/tr>/)?.[0];
+    expect(counterRow).toContain(HOME_COUNTER_FIGURE_PLACEHOLDERS['{{HOME_COUNTER_RAW}}']);
+    expect(counterRow).toContain(HOME_COUNTER_FIGURE_PLACEHOLDERS['{{HOME_COUNTER_GZIP}}']);
+    expect(architecture).toContain(HOME_COUNTER_FIGURE.measuredOn);
   }
 });
 

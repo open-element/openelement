@@ -201,7 +201,7 @@ The docs site builds with openElement. The table shows the raw and gzip sizes of
 | `island-open-button` | 14,175 | 3,436 |
 | `island-open-code-block` | 7,761 | 2,509 |
 | `island-open-copy-button` | 11,839 | 2,969 |
-| `island-open-counter` | 8,516 | 2,372 |
+| `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
 | `island-open-layer-strip` | 3,857 | 1,651 |
 | `island-open-page-rail` | 36,373 | 7,392 |
 | `island-open-registry-lookup` | 28,014 | 7,479 |
@@ -211,6 +211,8 @@ The docs site builds with openElement. The table shows the raw and gzip sizes of
 | `island-open-theme-toggle` | 18,494 | 3,926 |
 | `open-search-combobox` | 108,610 | 35,527 |
 | `client.js` | 4,690 | 2,126 |
+
+The counter row and both homepages use the same measurement, taken on {{HOME_COUNTER_DATE}} with `gzip -9 -c "$file"`. Passing the filename includes it in the gzip header. Home displays the same byte counts rounded to one decimal kB.
 
 ```bash
 for file in www/dist/client/islands/*.js; do

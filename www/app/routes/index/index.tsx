@@ -13,8 +13,8 @@ import { releaseStatus } from '../../data/release-status.ts';
 import { installCommand } from '../../data/_generated-install-command.ts';
 import { homeHeroCodeHtml } from '../../data/_generated-page-code.ts';
 import {
-  HOME_DEMO_HYDRATION_BYTES,
-  HOME_DEMO_HYDRATION_GZIP_BYTES,
+  DOC_FIGURE_GZIP_COMMAND,
+  HOME_COUNTER_FIGURE,
   homeKilobytes,
 } from '../../data/home-measurements.ts';
 
@@ -88,7 +88,7 @@ const content = {
     evidenceJsLabel: 'framework JavaScript required for first paint',
     evidenceJsNote: 'The HTML renders completely with JavaScript disabled.',
     evidenceHydrationLabel: 'demo island hydration chunk',
-    evidenceHydrationNote: 'gzip · loaded on visibility, not for first paint',
+    evidenceHydrationNote: '· loads when visible',
     evidenceComparisonLabel: 'Architecture comparison',
     evidenceComparisonNote: 'Qualitative fit, no speed ranking.',
     featuresTitle: 'From source to browser',
@@ -194,7 +194,7 @@ const content = {
     evidenceJsLabel: '首屏绘制前所需的框架 JavaScript',
     evidenceJsNote: '禁用 JavaScript，页面依然完整呈现。',
     evidenceHydrationLabel: '演示交互岛的水合产物',
-    evidenceHydrationNote: 'gzip · 可见时加载，不参与首屏',
+    evidenceHydrationNote: '· 进入视口时加载',
     evidenceComparisonLabel: '架构对比',
     evidenceComparisonNote: '只看适配，不做速度排名。',
     featuresTitle: '从源码到浏览器',
@@ -724,7 +724,7 @@ export default definePage(PageHome, {
       steps,
       ...copy
     } = content[resolved];
-    const hydrationValue = homeKilobytes(HOME_DEMO_HYDRATION_BYTES);
+    const hydrationValue = homeKilobytes(HOME_COUNTER_FIGURE.rawBytes);
     const { observedLabel, observedSummary, historyDate } = releaseStatus(resolved);
     const sourceLineCount = (homeHeroCodeHtml.match(/class="line"/g) ?? []).length;
     return {
@@ -737,7 +737,7 @@ export default definePage(PageHome, {
       historyVersion: HISTORICAL_PRERELEASE_VERSION,
       command: installCommand,
       hydrationValue,
-      hydrationNote: `${homeKilobytes(HOME_DEMO_HYDRATION_GZIP_BYTES)} ${copy.evidenceHydrationNote}`,
+      hydrationNote: `${homeKilobytes(HOME_COUNTER_FIGURE.gzipBytes)} (${DOC_FIGURE_GZIP_COMMAND}) ${copy.evidenceHydrationNote}`,
       sourceCue: `${copy.sourceView} · ${sourceLineCount} ${resolved === 'zh' ? '行' : 'lines'}`,
       code: trustedHtml(homeHeroCodeHtml),
       // The glossary is the page's own mini-index; each term links to the docs

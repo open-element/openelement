@@ -200,7 +200,7 @@ find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $
 | `island-open-button` | 14,175 | 3,436 |
 | `island-open-code-block` | 7,761 | 2,509 |
 | `island-open-copy-button` | 11,839 | 2,969 |
-| `island-open-counter` | 8,516 | 2,372 |
+| `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
 | `island-open-layer-strip` | 3,857 | 1,651 |
 | `island-open-page-rail` | 36,373 | 7,392 |
 | `island-open-registry-lookup` | 28,014 | 7,479 |
@@ -210,6 +210,8 @@ find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $
 | `island-open-theme-toggle` | 18,494 | 3,926 |
 | `open-search-combobox` | 108,610 | 35,527 |
 | `client.js` | 4,690 | 2,126 |
+
+计数器行与中英文首页采用同一份测量数据，采于 {{HOME_COUNTER_DATE}}，使用 `gzip -9 -c "$file"`。传入文件名时，它会写入 gzip 文件头。首页将同一字节数换算成十进制 kB，保留一位小数。
 
 ```bash
 for file in www/dist/client/islands/*.js; do
