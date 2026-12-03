@@ -164,7 +164,7 @@ export interface GeneratedComponentImportRef {
  * D-1/D-2, PR2 B4), answered from the ONE function frontend the recipe lane
  * consumes — no second parser and no second component-shape authority:
  *
- * - `components` are the module's exported NAMED function components (shape
+ * - `components` are the module's statically named function exports (shape
  *   only; whether the recipe lane ADMITS one is the lane's decision);
  * - `imports` are the static import bindings the module uses as JSX component
  *   tags, in authored reference order, so the host can resolve each one through
@@ -184,8 +184,6 @@ export interface GeneratedComponentModuleAnalysis {
    */
   readonly children: readonly string[];
   readonly imports: readonly GeneratedComponentImportRef[];
-  /** Private in-build entry names for forwarding through authored re-exports. */
-  readonly entries?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -200,7 +198,22 @@ export interface GeneratedComponentModuleAnalysis {
 export function analyzeGeneratedComponentModule(
   code: string,
   id: string,
-  includeLocalAliases = false,
+): GeneratedComponentModuleAnalysis | null {
+  return analyzeComponentExports(code, id, true);
+}
+
+/** The package producer keeps the direct named function surface of ABI v1. */
+export function analyzePackagedComponentModule(
+  code: string,
+  id: string,
+): GeneratedComponentModuleAnalysis | null {
+  return analyzeComponentExports(code, id, false);
+}
+
+function analyzeComponentExports(
+  code: string,
+  id: string,
+  includeLocalAliases: boolean,
 ): GeneratedComponentModuleAnalysis | null {
   if (!isJsxModuleId(id)) return null;
   const parsed = typescriptParser.parseModule(code, id);
@@ -246,14 +259,7 @@ export function analyzeGeneratedComponentModule(
       form: binding.form,
     });
   }
-  return {
-    components,
-    children,
-    imports,
-    ...(includeLocalAliases
-      ? { entries: Object.fromEntries(components.map((name) => [name, recipeEntryName(name)])) }
-      : {}),
-  };
+  return { components, children, imports };
 }
 
 /**

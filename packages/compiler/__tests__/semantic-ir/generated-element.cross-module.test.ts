@@ -706,8 +706,8 @@ export default function Page() { return <div><Body /></div>; }
       'app/components/parent.tsx',
     );
     expect(analysis).not.toBeNull();
-    // Default export is the module's role slot, never a cross-module entry.
-    expect(analysis!.components).toEqual(['Arrow', 'Card']);
+    // The graph decides whether a default export is a host or a recipe.
+    expect(analysis!.components).toEqual(['Arrow', 'Card', 'default']);
     // One entry per binding, alias preserved, authored specifier verbatim; a
     // non-JSX import is not a component reference.
     expect(analysis!.imports).toEqual([
@@ -715,14 +715,14 @@ export default function Page() { return <div><Body /></div>; }
     ]);
   });
 
-  test('a default-exported island root contributes its refs but no component export', () => {
+  test('a default function contributes its binding and its JSX imports', () => {
     const analysis = analyzeGeneratedComponentModule(
       `import { Card } from '../components/card.tsx';
 export default function Root() { return <div><Card label="x" /></div>; }
 `,
       'app/islands/root.tsx',
     );
-    expect(analysis!.components).toEqual([]);
+    expect(analysis!.components).toEqual(['default']);
     expect(analysis!.imports).toEqual([
       { local: 'Card', imported: 'Card', specifier: '../components/card.tsx', form: 'named' },
     ]);

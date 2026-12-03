@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { GeneratedComponentModuleAnalysis } from '@openelement/compiler';
 import ts from 'typescript';
+import { COMPILED_ENTRY_MARKER } from './package-component-module.ts';
 
 /** A static named export through an ESM barrel, in the walk's real source graph. */
 interface Reexport {
@@ -69,9 +70,14 @@ export async function collectRecipeComponentEdges(
     while (!visited.has(JSON.stringify([file, name]))) {
       visited.add(JSON.stringify([file, name]));
       const analysis = analyses.get(file);
-      const entry = analysis?.entries?.[name];
-      if (analysis?.components.includes(name) && entry !== undefined) {
-        return { file, name, entry, reexports: path, children: analysis.children.includes(name) };
+      if (analysis?.components.includes(name)) {
+        return {
+          file,
+          name,
+          entry: COMPILED_ENTRY_MARKER + name,
+          reexports: path,
+          children: analysis.children.includes(name),
+        };
       }
       const step = (await reexports(file)).find((candidate) => candidate.exported === name);
       if (step === undefined) break;

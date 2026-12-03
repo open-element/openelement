@@ -281,7 +281,7 @@ export async function scanRecipeModuleGraph(
     } catch {
       continue; // The walk already reported the unreadable source.
     }
-    const analysis = analyzeGeneratedComponentModule(source, stableIdOf(file), true);
+    const analysis = analyzeGeneratedComponentModule(source, stableIdOf(file));
     if (analysis !== null) analyses.set(file, analysis);
   }
 

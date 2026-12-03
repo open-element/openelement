@@ -128,8 +128,6 @@ export interface CompileGeneratedRecipeModuleOptions {
    * scope (no SSR bytes, no second callback API).
    */
   readonly ownState?: boolean;
-  /** The host compiles each reachable local recipe body in the same build. */
-  readonly localComposition?: boolean;
 }
 
 /**
@@ -151,11 +149,10 @@ export interface CompileGeneratedRecipeModuleOptions {
  */
 export const IN_BUILD_RECIPE_MODULE_OPTIONS: Pick<
   CompileGeneratedRecipeModuleOptions,
-  'crossModuleChildren' | 'ownState' | 'localComposition'
+  'crossModuleChildren' | 'ownState'
 > = Object.freeze({
   crossModuleChildren: true,
   ownState: true,
-  localComposition: true,
 });
 
 /** The compiled recipe module (content-only leaf plus the frozen entries). */
@@ -389,6 +386,9 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   const records = new Map(
     module.expressions.expressions.map((record) => [record.id, record] as const),
   );
+  // The caller-owned children channel is only offered to recipes compiled
+  // in the same build. Those builds also own the reachable local bodies.
+  const inBuild = options.crossModuleChildren === true;
   const admitted = new Map<FunctionModelComponent, string[]>();
   const diagnostics: IrDiagnostic[] = [];
   for (const name of [...new Set(requested)].sort()) {
@@ -405,9 +405,9 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       continue;
     }
     const shapeRefusal = recipeShapeRefusal(component, externalTargets, componentByName, records, {
-      crossModuleChildren: options.crossModuleChildren === true,
+      crossModuleChildren: inBuild,
       ownState: options.ownState === true,
-      localComposition: options.localComposition === true,
+      localComposition: inBuild,
     });
     if (shapeRefusal !== null) {
       diagnostics.push(
@@ -421,7 +421,7 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       continue;
     }
     if (!componentClaimable(component, context)) {
-      const cycle = options.localComposition === true ? findMountCycle(module) : null;
+      const cycle = inBuild ? findMountCycle(module) : null;
       if (cycle !== null) throw new CompiledElementError([toCompilerDiagnostic(cycle)]);
       diagnostics.push(
         componentDiagnostic(

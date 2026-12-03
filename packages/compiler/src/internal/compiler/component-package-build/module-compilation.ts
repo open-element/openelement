@@ -4,7 +4,7 @@
  * Extracted verbatim from `build.ts` (Alpha18 wave 5, L2): validate one
  * authored module's runtime imports under the v1 self-contained-leaf rule,
  * then compile it through the SAME recipe lane the Vite plugin calls
- * (`analyzeGeneratedComponentModule` + `compileGeneratedRecipeModuleIfAdmitted`),
+ * (`analyzePackagedComponentModule` + `compileGeneratedRecipeModuleIfAdmitted`),
  * copying the emitted bytes verbatim and the manifest row's `entry`/
  * `classCandidates` from the lane's own return values. Any disagreement between
  * the two compiler projections fails the build closed.
@@ -16,7 +16,7 @@
 import type { ComponentManifestComponent } from '@openelement/protocol/manifest';
 import ts from 'typescript';
 import { CompiledElementError } from '../semantic-core/compiler-diagnostics.ts';
-import { analyzeGeneratedComponentModule } from '../semantic-ir/generated-element/component-modules.ts';
+import { analyzePackagedComponentModule } from '../semantic-ir/generated-element/component-modules.ts';
 import { compileGeneratedRecipeModuleIfAdmitted } from '../semantic-ir/generated-element/recipe-module.ts';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
 import { COMPONENT_PACKAGE_PHASES } from './publish-manifest.ts';
@@ -149,7 +149,7 @@ export function compileModule(input: {
     sourceFile: discovered.sourceFile,
     sourceText,
   });
-  const analysis = analyzeGeneratedComponentModule(sourceText, discovered.sourceFile);
+  const analysis = analyzePackagedComponentModule(sourceText, discovered.sourceFile);
   if (analysis === null || analysis.components.length === 0) {
     // The analysis projection is deliberately lossy for a module the frontend
     // refuses; ask the recipe lane itself (the same entry the plugin calls) so

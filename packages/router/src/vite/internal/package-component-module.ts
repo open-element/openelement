@@ -55,7 +55,7 @@ import { owningPackageName, owningPackageRoot } from './package-identity.ts';
 import { loadPackageManifest } from './ssg/island-scanner.ts';
 
 /** The compiler-private frozen entry prefix a compiled recipe module carries. */
-const COMPILED_ENTRY_MARKER = '__oe_component_';
+export const COMPILED_ENTRY_MARKER = '__oe_component_';
 
 /** One declared sheet, resolved inside the installed package (declared order). */
 export interface PackageComponentSheet {
