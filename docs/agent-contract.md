@@ -346,8 +346,8 @@ coded failure surface.
   (`compilerDiagnosticsToEnvelopes` in the compiler, the admission scan's
   coded warnings, `errorToEnvelope` for the `OpenElementError` dialect); the
   codes stay owned by their producers. The `/errors` page on the docs site
-  is generated from those same code registries — a code in the source cannot
-  be missing from the page.
+  derives compiler diagnostics and framework entries from source declarations.
+  The page links to troubleshooting for internal tokens and codes without an entry.
 
 Use a fresh file path per CLI invocation. Consume the report when the file
 exists and keep the CLI's exit status for the build result.

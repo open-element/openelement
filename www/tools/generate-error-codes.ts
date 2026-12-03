@@ -55,6 +55,13 @@ const RUNTIME_CODE_SOURCES: readonly string[] = [
   'packages/protocol/src/errors.ts',
   'packages/router/src/internal/error-codes.ts',
   'packages/router/src/internal/error-codes-build.ts',
+  'packages/router/src/vite/build-plan.ts',
+  'packages/router/src/vite/internal/module-graph-walk.ts',
+  'packages/router/src/vite/internal/recipe-module-graph.ts',
+  'packages/router/src/vite/internal/ssg/page-classification.ts',
+  'packages/router/src/vite/internal/ssg/route-style-links.ts',
+  'packages/router/src/vite/internal/ssg/static-component-scanner.ts',
+  'packages/compiler/src/internal/compiler/component-package-build/diagnostics.ts',
 ];
 
 export interface CodeOccurrence {
@@ -99,6 +106,9 @@ async function readReleasePackages(): Promise<PackageInfo[]> {
 }
 
 const OEC_CODE = /^OEC\d{4}$/;
+const RUNTIME_MAP =
+  /(?:ErrorCode|DiagnosticCode|ClassificationCode)$|^COMPONENT_PACKAGE_BUILD_DIAGNOSTIC$/u;
+const DIRECT_CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/u;
 
 /**
  * Normalize a message for display: collapse whitespace and replace template
@@ -186,8 +196,11 @@ function collectCodes(
   source: ts.SourceFile,
   path: string,
   out: Map<string, CodeOccurrence[]>,
+  direct: RuntimeCode[],
 ): void {
   const visit = (node: ts.Node): void => {
+    const declared = directErrorCode(node, source, path);
+    if (declared !== undefined) direct.push(declared);
     const isCodeLiteral =
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
       OEC_CODE.test(node.text);
@@ -205,6 +218,45 @@ function collectCodes(
 }
 
 /**
+ * A literal on a framework error constructor is a real producer declaration.
+ * Match the constructor and its options shape, leaving unrelated string
+ * constants and contextual OEIR diagnostics out of this inventory.
+ */
+function directErrorCode(
+  node: ts.Node,
+  source: ts.SourceFile,
+  path: string,
+): RuntimeCode | undefined {
+  if (
+    !ts.isNewExpression(node) ||
+    !ts.isIdentifier(node.expression) ||
+    node.expression.text !== 'OpenElementError'
+  )
+    return;
+  const options = node.arguments?.[1];
+  if (options === undefined || !ts.isObjectLiteralExpression(options)) return;
+  for (const property of options.properties) {
+    if (
+      !ts.isPropertyAssignment(property) ||
+      !ts.isIdentifier(property.name) ||
+      property.name.text !== 'code' ||
+      !ts.isStringLiteral(property.initializer)
+    )
+      continue;
+    const value = property.initializer.text;
+    if (!DIRECT_CODE.test(value)) return;
+    return {
+      family: 'DirectFrameworkError',
+      name: value,
+      value,
+      summary: normalizeMessage(renderStaticText(node.arguments?.[0])),
+      path,
+      line: source.getLineAndCharacterOfPosition(property.name.getStart(source)).line + 1,
+    };
+  }
+}
+
+/**
  * Collect every exported `*ErrorCode` map: name, value and its leading JSDoc.
  * Keeping discovery structural means a new Router family such as
  * `RouteScanErrorCode` cannot be omitted by forgetting to update a second
@@ -219,7 +271,7 @@ export function collectRuntimeCodes(text: string, path: string, failures: string
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
-      node.name.text.endsWith('ErrorCode') &&
+      RUNTIME_MAP.test(node.name.text) &&
       node.initializer
     ) {
       const statement = node.parent.parent;
@@ -283,6 +335,7 @@ export async function buildErrorCodes(): Promise<ErrorCodesBuild> {
   const failures: string[] = [];
   const packages = await readReleasePackages();
   const occurrences = new Map<string, CodeOccurrence[]>();
+  const direct: RuntimeCode[] = [];
 
   for (const info of packages) {
     for (const entry of await readdir(join(info.dir, 'src'), {
@@ -302,7 +355,7 @@ export async function buildErrorCodes(): Promise<ErrorCodesBuild> {
         true,
         ts.ScriptKind.TSX,
       );
-      collectCodes(source, path, occurrences);
+      collectCodes(source, path, occurrences, direct);
     }
   }
 
@@ -351,7 +404,7 @@ export async function buildErrorCodes(): Promise<ErrorCodesBuild> {
     }
     const collected = collectRuntimeCodes(text, path, failures);
     if (collected.length === 0) {
-      failures.push(`${path} declares none of its exported *ErrorCode maps`);
+      failures.push(`${path} declares none of its diagnostic code maps`);
     }
     for (const code of collected) {
       if (seenRuntimeValues.has(code.value)) {
@@ -364,6 +417,12 @@ export async function buildErrorCodes(): Promise<ErrorCodesBuild> {
   }
   if (runtime.length === 0) {
     failures.push('the runtime code sources declare no error-code constants');
+  }
+  direct.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+  for (const code of direct) {
+    if (seenRuntimeValues.has(code.value)) continue;
+    seenRuntimeValues.add(code.value);
+    runtime.push(code);
   }
 
   await checkPageIsProjection(diagnostics, failures);

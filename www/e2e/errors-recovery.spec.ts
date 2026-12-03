@@ -54,3 +54,34 @@ for (const { prefix, next, expected, evidence } of [
     ).toBeVisible();
   });
 }
+
+for (const { prefix, lookupName, check } of [
+  { prefix: '', lookupName: 'Find an error code', check: 'What to check' },
+  { prefix: '/zh', lookupName: '查找错误码', check: '检查步骤' },
+]) {
+  test(`build codes pasted from logs find their own anchors on ${prefix}/errors/`, async ({
+    page,
+  }) => {
+    await page.goto(`${prefix}/errors/`);
+    const lookup = page.getByRole('searchbox', { name: lookupName });
+    for (const code of [
+      'ROUTE_SCAN_ERROR',
+      'OE_ROUTE_STYLE_UNRESOLVED_IMPORT',
+      'OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID',
+    ]) {
+      await lookup.fill(`[${code}] build message`);
+      await lookup.press('Enter');
+      await expect(page).toHaveURL(new RegExp(`#${code}$`, 'u'));
+      const row = page.locator(`article[id="${code}"]`);
+      await expect(row).toBeFocused();
+      await expect(row.getByText(check, { exact: true })).toBeVisible();
+    }
+    await page.goto(`${prefix}/errors/#internal-diagnostics`);
+    const internal = page.locator('#internal-diagnostics');
+    await expect(internal).toContainText('OEIR_*');
+    await expect(internal.getByRole('link')).toHaveAttribute(
+      'href',
+      new RegExp(`^${prefix}/guide/error-handling/#`, 'u'),
+    );
+  });
+}

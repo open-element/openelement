@@ -38,6 +38,11 @@ const content = {
     nextStepLabel: 'What to check',
     declarationLabel: 'Source declaration on GitHub',
     lookupAgain: 'Back to error lookup',
+    internalTitle: 'Internal diagnostic tokens',
+    internalCompiler:
+      'OEIR_* identifies a compiler check on the program, generated element, or component-package boundary. Start with the file, line and original message. For an ABI or manifest refusal, compare the producing and consuming package versions and rebuild the component package before retrying.',
+    internalFollowup:
+      'For a code without an entry, keep the full message, command, versions, and diagnostic phase. Use the build diagnostics guide to retain the report and the failing source location.',
   },
   zh: {
     title: '错误码',
@@ -60,6 +65,11 @@ const content = {
     nextStepLabel: '检查步骤',
     declarationLabel: '在 GitHub 查看源码声明',
     lookupAgain: '返回错误码查找',
+    internalTitle: '内部诊断标识',
+    internalCompiler:
+      'OEIR_* 表示编译器在程序、生成元素或组件包边界进行检查时产生的诊断。先核对原始消息及其文件和行号。若消息涉及 ABI 或清单，比较生产方和消费方的软件包版本，重新构建组件包后再试。',
+    internalFollowup:
+      '若没有对应条目，请保留完整消息、命令、版本和诊断阶段。按构建诊断指南保存报告及出错的源码位置。',
   },
 } as const;
 
@@ -74,6 +84,9 @@ export function PageErrors(props: {
   compilerHelp: string;
   runtimeTitle: string;
   runtimeHelp: string;
+  internalTitle: string;
+  internalCompiler: string;
+  internalFollowup: string;
   handlingHref: string;
   handlingLink: string;
   diagnostics: Array<{
@@ -232,7 +245,7 @@ export function PageErrors(props: {
                   </a>
                 </dd>
               </dl>
-              <p class='mt-2 mb-0 font-mono text-xs text-muted-foreground wrap-anywhere'>
+              <p class='mt-2 mb-0 font-mono text-xs text-muted-foreground wrap-anywhere empty:hidden'>
                 {code.constant}
               </p>
               <p class='mt-2 mb-0 flex flex-wrap gap-x-4 gap-y-1 text-sm'>
@@ -245,6 +258,20 @@ export function PageErrors(props: {
               </p>
             </article>
           ))}
+        </section>
+        <section
+          id='internal-diagnostics'
+          class='pt-6 scroll-mt-[calc(var(--nav-height)+1rem)]'
+          aria-labelledby='internal-diagnostics-heading'
+        >
+          <h2 id='internal-diagnostics-heading' class='m-0 text-2xl font-bold'>
+            {props.internalTitle}
+          </h2>
+          <p class='mt-2 max-w-[68ch] text-sm text-muted-foreground'>{props.internalCompiler}</p>
+          <p class='max-w-[68ch] text-sm text-muted-foreground'>{props.internalFollowup}</p>
+          <a class='text-sm text-primary underline underline-offset-4' href={props.handlingHref}>
+            {props.handlingLink}
+          </a>
         </section>
       </open-reading-shell>
     </div>
@@ -276,6 +303,12 @@ export default definePage(PageErrors, {
       railItems: [
         { id: 'error-codes', href: '#error-codes', label: copy.compilerTitle, depth: '3' },
         { id: 'runtime-codes', href: '#runtime-codes', label: copy.runtimeTitle, depth: '3' },
+        {
+          id: 'internal-diagnostics',
+          href: '#internal-diagnostics',
+          label: copy.internalTitle,
+          depth: '3',
+        },
       ],
       diagnostics: errorCodes.diagnostics.map((record) => {
         // The parser passes through a TypeScript message specific to the input.
@@ -313,7 +346,8 @@ export default definePage(PageErrors, {
         return {
           code: record.value,
           anchor: `#${record.value}`,
-          constant: `${record.family}.${record.name}`,
+          constant:
+            record.family === 'DirectFrameworkError' ? '' : `${record.family}.${record.name}`,
           description,
           descriptionLang: help.meaning ? resolved : 'en',
           descriptionHidden: !description,

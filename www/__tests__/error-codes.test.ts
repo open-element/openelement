@@ -15,6 +15,10 @@ test('/errors discovers every exported runtime error-code family', async () => {
     'OE_CLIENT_ASSET_MANIFEST_READ',
     'OE_PACKAGE_ADMISSION_MODULE_UNREADABLE',
     'OE_PROGRAM_INVALID',
+    'ROUTE_SCAN_ERROR',
+    'OE_ROUTE_SCAN_AMBIGUOUS_PAGE_MODULE',
+    'OE_ROUTE_STYLE_UNRESOLVED_IMPORT',
+    'OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID',
     'SSR_RENDER_ERROR',
   ]) {
     expect(runtimeValues.has(code), `${code} must be projected onto /errors`).toBeTruthy();
