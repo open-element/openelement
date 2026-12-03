@@ -165,8 +165,8 @@ export class ConstructorEmitter {
     if (awaitedSlot !== undefined) return awaitedSlot;
     const componentCall = this.lowering.componentCalls.get(node.id);
     if (componentCall !== undefined) {
-      const entries = componentCall.propsEntries.map(
-        ([name, value]) => `${JSON.stringify(name)}: ${value}`,
+      const entries = componentCall.propsEntries.map(([name, value]) =>
+        name === null ? `...(${value})` : `${JSON.stringify(name)}: ${value}`,
       );
       if (componentCall.children.length > 0) {
         entries.push(
@@ -176,7 +176,14 @@ export class ConstructorEmitter {
         );
       }
       const component = this.identifier(componentCall.component, 'the nested component binding');
-      const call = `${component}({ ${entries.join(', ')} })`;
+      const snapshot = `{ ${entries.join(', ')} }`;
+      const checkChildren =
+        componentCall.children.length === 0 &&
+        componentCall.propsEntries.some(([name]) => name === null);
+      const props = checkChildren
+        ? `((values) => { if ("children" in values) throw new Error(${JSON.stringify(`OEIR_LEAF_UNSUPPORTED_CHILDREN: '<${component}>' requires authored JSX children`)}); return values; })(${snapshot})`
+        : snapshot;
+      const call = `${component}(${props})`;
       // A partial lowering (the identifier-boundary fixture) has no async table.
       const asyncChild = this.lowering.isServerAsyncComponent?.(component) === true;
       return asyncChild ? `await ${call}` : call;

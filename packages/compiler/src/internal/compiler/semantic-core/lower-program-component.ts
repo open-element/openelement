@@ -52,15 +52,22 @@ export const componentMethods = {
       );
     }
     const elementId = this.nextElementId();
-    const propsEntries: Array<[string, string]> = [];
+    const propsEntries: Array<[name: string | null, expression: string]> = [];
     for (const prop of attributes.properties) {
       if (ts.isJsxSpreadAttribute(prop)) {
-        this.fail(
-          prop,
-          'OEC9011',
-          'spread attributes are not supported by the compiler grammar — write each attribute ' +
-            'explicitly (a literal or a this.<property> sink)',
-        );
+        const operand = unwrapExpression(prop.expression);
+        if (
+          !ts.isIdentifier(operand) ||
+          (operand.text !== this.server.parameter && !this.server.localBindings?.has(operand.text))
+        ) {
+          this.fail(
+            prop,
+            'OEC9011',
+            'a server component spread needs the named props parameter or a scoped const record',
+          );
+        }
+        propsEntries.push([null, operand.getText(this.sf)]);
+        continue;
       }
       if (!ts.isIdentifier(prop.name)) {
         this.fail(prop, 'OEC9032', 'component prop names must be plain identifiers');

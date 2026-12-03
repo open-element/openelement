@@ -83,7 +83,11 @@ export class Lowering {
    */
   readonly componentCalls = new Map<
     string,
-    { component: string; propsEntries: Array<[string, string]>; children: ProgramTreeNode[] }
+    {
+      component: string;
+      propsEntries: Array<[name: string | null, expression: string]>;
+      children: ProgramTreeNode[];
+    }
   >();
   readonly ssrCalls = new Set<string>();
   /**
