@@ -99,19 +99,37 @@ export interface DiagnosticReport {
 }
 
 /**
+ * A validated diagnostic read from the wire. A future producer can send
+ * severity and phase values this version does not recognize.
+ */
+export interface ParsedDiagnosticEnvelope extends Omit<DiagnosticEnvelope, 'severity' | 'phase'> {
+  severity: string;
+  phase: string;
+}
+
+/** A validated report that retains the producer's verdict and raw diagnostics. */
+export interface ParsedDiagnosticReport extends Omit<DiagnosticReport, 'diagnostics'> {
+  diagnostics: ParsedDiagnosticEnvelope[];
+}
+
+function hasError(diagnostics: readonly ParsedDiagnosticEnvelope[]): boolean {
+  return diagnostics.some(({ severity }) => severity === 'error');
+}
+
+/**
  * Assemble the exit's report. `ok` derives from the diagnostics' severities,
  * never from a caller's optimism: one `error` severity is enough to fail it.
  */
 export function diagnosticReport(diagnostics: DiagnosticEnvelope[]): DiagnosticReport {
   return {
     format: DIAGNOSTIC_REPORT_FORMAT,
-    ok: !diagnostics.some((diagnostic) => diagnostic.severity === 'error'),
+    ok: !hasError(diagnostics),
     diagnostics,
   };
 }
 
-/** Serialize a report for the stream/file channel: one line, no trailing newline. */
-export function serializeDiagnosticReport(report: DiagnosticReport): string {
+/** Serialize a produced or parsed report as one line with no trailing newline. */
+export function serializeDiagnosticReport(report: ParsedDiagnosticReport): string {
   return JSON.stringify(report);
 }
 
@@ -147,7 +165,7 @@ function problem(at: string, expected: string): string {
  * Unknown fields pass through untouched, so a future producer's extra fields
  * survive the round trip.
  */
-function parseEnvelope(value: unknown, at: string): DiagnosticEnvelope {
+function parseEnvelope(value: unknown, at: string): ParsedDiagnosticEnvelope {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new DiagnosticReportParseError([problem(at, 'a diagnostic object')]);
   }
@@ -181,7 +199,7 @@ function parseEnvelope(value: unknown, at: string): DiagnosticEnvelope {
     }
   }
   if (problems.length > 0) throw new DiagnosticReportParseError(problems);
-  return record as unknown as DiagnosticEnvelope;
+  return record as unknown as ParsedDiagnosticEnvelope;
 }
 
 /**
@@ -190,7 +208,7 @@ function parseEnvelope(value: unknown, at: string): DiagnosticEnvelope {
  * {@linkcode DiagnosticReportParseError} instead of returning a partial
  * report a consumer might mistake for the truth.
  */
-export function parseDiagnosticReport(text: string): DiagnosticReport {
+export function parseDiagnosticReport(text: string): ParsedDiagnosticReport {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -223,7 +241,7 @@ export function parseDiagnosticReport(text: string): DiagnosticReport {
   const diagnostics = (record.diagnostics as unknown[]).map((entry, index) =>
     parseEnvelope(entry, `report.diagnostics[${index}]`),
   );
-  const expected = diagnosticReport(diagnostics).ok;
+  const expected = !hasError(diagnostics);
   // A future severity can explain a failing verdict this reader cannot
   // otherwise derive. A known error always contradicts a successful verdict.
   const hasUnknownSeverity = diagnostics.some(

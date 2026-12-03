@@ -337,15 +337,52 @@ coded failure surface.
 - Consumers parse with `parseDiagnosticReport` from
   `@openelement/protocol/diagnostics`. It fails closed: truncated JSON, a
   foreign format tag, or a structurally broken diagnostic raises
-  `DiagnosticReportParseError` — never a half-valid report. Unknown codes
-  and unknown fields round-trip untouched (forward compatibility). Read the
-  FILE (or the stderr JSON line); never grep human log output.
+  `DiagnosticReportParseError`. The result is a `ParsedDiagnosticReport`
+  containing `ParsedDiagnosticEnvelope` entries. Both `severity` and `phase`
+  are strings on read. Future strings, codes, and additional fields survive
+  a parse and serialize round trip. Use `report.ok` as the verdict because
+  a future severity can explain a failing report.
 - Producers map their already-structured records INTO the envelope
   (`compilerDiagnosticsToEnvelopes` in the compiler, the admission scan's
   coded warnings, `errorToEnvelope` for the `OpenElementError` dialect); the
   codes stay owned by their producers. The `/errors` page on the docs site
   is generated from those same code registries — a code in the source cannot
   be missing from the page.
+
+Use a fresh file path per CLI invocation. Consume the report when the file
+exists and keep the CLI's exit status for the build result.
+
+```sh
+diagnostics_dir=$(mktemp -d)
+openelement build --diagnostics-file="$diagnostics_dir/report.json"
+```
+
+Pass the file contents to the parser. In TypeScript, replace consumer-side
+`DiagnosticReport` annotations with `ParsedDiagnosticReport` or let the
+return type be inferred. Narrow the string before indexing a lookup keyed
+by the producer severity union.
+
+```ts
+import { parseDiagnosticReport, type DiagnosticSeverity } from '@openelement/protocol/diagnostics';
+
+const labels: Record<DiagnosticSeverity, string> = {
+  error: 'Error',
+  warning: 'Warning',
+  info: 'Info',
+};
+
+export function printDiagnostics(text: string): boolean {
+  const report = parseDiagnosticReport(text);
+  for (const { severity, phase, code, message } of report.diagnostics) {
+    const label =
+      severity === 'error' || severity === 'warning' || severity === 'info'
+        ? labels[severity]
+        : severity;
+    console.error(`[${label} / ${phase}] ${code} ${message}`);
+  }
+  return report.ok;
+}
+```
 
 ## Branch and PR conventions
 

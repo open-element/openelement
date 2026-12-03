@@ -31,7 +31,7 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "20cf9a9f02e7c426192adcc63bc463d63621526120d2bd11af0a372cf5ced28e",
+          "publicShapeSha256": "afe93c36f993a33708afe07b8a0c4551c0826046671517191d77b1bb4e70f0b8",
           "publicSymbols": [
             "ACTION_FETCH_HEADER=value:\"x-openelement-action\"",
             "Action=type:{call:(ctx:{env:Env;formData:FormData;params:Record<string, string>;platform:union(Platform|undefined);request:Request;responseHeaders:Headers;route:Route})=>union(Promise<T>|T)}",
@@ -139,6 +139,8 @@
             "OpenElementTailwindDeclaration=type:{dialect?:union(\"tailwind4\"|undefined);required?:union(false|true|undefined);sources?:union(array(string)|undefined)}",
             "PROBLEM_JSON_MEDIA_TYPE=value:\"application/problem+json\"",
             "PageRouteDecl=type:{defaultTagName:string;filePath:string;functionPage?:union(string|undefined);importPath:string;isDynamic?:union(false|true|undefined);kind:\"page\";paramNames?:union(array(string)|undefined);path:string;tagName:string;varName:string}",
+            "ParsedDiagnosticEnvelope=type:{code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:string;severity:string}",
+            "ParsedDiagnosticReport=type:{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:string;severity:string});format:\"openelement.diagnostics/1\";ok:union(false|true)}",
             "ProblemDetails=type:{detail?:union(string|undefined);status:number;title:string;type:string}",
             "ProgramAttrPart=type:{index:number;k:\"attr\";location:{id:string;kind:union(\"anchor\"|\"sink\");node?:union(string|undefined);path:array(number)};name:string;path:array(number);signal:string}",
             "ProgramBoolPart=type:{index:number;k:\"bool\";location:{id:string;kind:union(\"anchor\"|\"sink\");node?:union(string|undefined);path:array(number)};name:string;path:array(number);signal:string}",
@@ -223,10 +225,10 @@
             "forbiddenSinkReason=value:{call:(kind:union(\"attr\"|\"bool\"|\"prop\"|\"tag\"),name:string)=>union(null|string)}",
             "frameworkError=value:{call:(code:string,message:string,options:Omit<OpenElementErrorOptions, \"code\">)=>{readonly code:string;readonly phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");readonly recoverable:union(false|true);readonly severity:union(\"error\"|\"warning\");readonly statusCode?:union(number|undefined);toJSON:{call:()=>Record<string, unknown>}}}",
             "isSafeAttributeName=value:{call:(name:string)=>union(false|true)}",
-            "parseDiagnosticReport=value:{call:(text:string)=>{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")});format:\"openelement.diagnostics/1\";ok:union(false|true)}}",
+            "parseDiagnosticReport=value:{call:(text:string)=>{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:string;severity:string});format:\"openelement.diagnostics/1\";ok:union(false|true)}}",
             "raiseFrameworkError=value:{call:(phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\"),code:string,message:string)=>never}",
             "serializeClientAssetsModule=value:{call:(manifest:{entry:string;entryPreloads?:union(array(string)|undefined);islands:Record<string, ClientIslandAsset>;shared:array(string);styles:array(string)})=>string}",
-            "serializeDiagnosticReport=value:{call:(report:{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")});format:\"openelement.diagnostics/1\";ok:union(false|true)})=>string}",
+            "serializeDiagnosticReport=value:{call:(report:{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:string;severity:string});format:\"openelement.diagnostics/1\";ok:union(false|true)})=>string}",
             "unsafeStreamFrameAttribute=value:{call:(name:string,value:string)=>union(false|true)}"
           ]
         },
@@ -262,7 +264,7 @@
           ]
         },
         "./diagnostics": {
-          "publicShapeSha256": "2889ca100ed40eb74a17a354c3f4982340755db052d52e8b972f61e9389ede6d",
+          "publicShapeSha256": "e1ebcef86b6ddc0246ee2dfb912878de35c9e61c97e81dce3585e52c37530f9b",
           "publicSymbols": [
             "DIAGNOSTIC_REPORT_FORMAT=value:\"openelement.diagnostics/1\"",
             "DiagnosticEnvelope=type:{code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")}",
@@ -271,10 +273,12 @@
             "DiagnosticReportFormat=type:\"openelement.diagnostics/1\"",
             "DiagnosticReportParseError=type:{readonly problems:array(string)}|value:{construct:(problems:array(string))=>{readonly problems:array(string)}}",
             "DiagnosticSeverity=type:union(\"error\"|\"info\"|\"warning\")",
+            "ParsedDiagnosticEnvelope=type:{code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:string;severity:string}",
+            "ParsedDiagnosticReport=type:{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:string;severity:string});format:\"openelement.diagnostics/1\";ok:union(false|true)}",
             "diagnosticReport=value:{call:(diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")}))=>{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")});format:\"openelement.diagnostics/1\";ok:union(false|true)}}",
             "errorToEnvelope=value:{call:(error:{readonly code:string;readonly phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");readonly recoverable:union(false|true);readonly severity:union(\"error\"|\"warning\");readonly statusCode?:union(number|undefined);toJSON:{call:()=>Record<string, unknown>}},options:{hint?:union(string|undefined)})=>{code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")}}",
-            "parseDiagnosticReport=value:{call:(text:string)=>{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")});format:\"openelement.diagnostics/1\";ok:union(false|true)}}",
-            "serializeDiagnosticReport=value:{call:(report:{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")});format:\"openelement.diagnostics/1\";ok:union(false|true)})=>string}"
+            "parseDiagnosticReport=value:{call:(text:string)=>{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:string;severity:string});format:\"openelement.diagnostics/1\";ok:union(false|true)}}",
+            "serializeDiagnosticReport=value:{call:(report:{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:string;severity:string});format:\"openelement.diagnostics/1\";ok:union(false|true)})=>string}"
           ]
         },
         "./errors": {

@@ -202,13 +202,7 @@ test('the parser keeps unknown envelope fields (forward compat) but never trusts
     ],
   });
   const report = parseDiagnosticReport(wire);
-  expect(JSON.parse(serializeDiagnosticReport(report))).toMatchObject({
-    producerVersion: 'future',
-  });
-  expect(report.diagnostics[0]).toMatchObject({ code: ErrorCode.UNKNOWN, severity: 'info' });
-  expect((report.diagnostics[0] as Record<string, unknown>).suggestedAction).toEqual(
-    'a field this build does not know',
-  );
+  expect(serializeDiagnosticReport(report)).toBe(wire);
 });
 
 test.each([
@@ -223,13 +217,32 @@ test.each([
   expect(() => parseDiagnosticReport(wire)).toThrow(/report\.ok/);
 });
 
-test('a future severity can explain a failing verdict', () => {
+test.each([true, false])('future vocabulary round-trips a verdict of %s', (ok) => {
   const wire = JSON.stringify({
     format: DIAGNOSTIC_REPORT_FORMAT,
-    ok: false,
+    ok,
+    producerVersion: 'future',
     diagnostics: [
-      { code: 'OE_FUTURE', severity: 'fatal', phase: 'build', message: 'Build diagnostic' },
+      {
+        code: 'OE_FUTURE',
+        severity: 'fatal',
+        phase: 'bundle',
+        message: 'Build diagnostic',
+        suggestedAction: { retry: true },
+      },
     ],
   });
-  expect(parseDiagnosticReport(wire)).toEqual(JSON.parse(wire));
+  expect(serializeDiagnosticReport(parseDiagnosticReport(wire))).toBe(wire);
+});
+
+test('a known error invalidates a successful verdict even with future vocabulary', () => {
+  const wire = JSON.stringify({
+    format: DIAGNOSTIC_REPORT_FORMAT,
+    ok: true,
+    diagnostics: [
+      { code: 'OE_FUTURE', severity: 'fatal', phase: 'bundle', message: 'Build diagnostic' },
+      { code: 'OEC9029', severity: 'error', phase: 'build', message: 'Build diagnostic' },
+    ],
+  });
+  expect(() => parseDiagnosticReport(wire)).toThrow(/report\.ok/);
 });

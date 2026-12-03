@@ -9,10 +9,10 @@
  *
  *   - the build CLI answers exit 1 with the human output untouched;
  *   - `--diagnostics-file=` hands the harness ONE aggregate document, and the
- *     harness JSON.parses the file (never a substring match on prose);
+ *     harness validates the file with the public parser;
  *   - the aggregate contains EVERY code the failure produced: the family
  *     classification (OE_COMPILER_DIAGNOSTICS — why the build stopped) and
- *     the authored OEC9020 record (where, on the authored line);
+ *     the authored OEC9042 record (where, on the authored line);
  *   - `--diagnostics=json` rides the same run: exactly one parseable report
  *     line on stderr.
  *
@@ -29,7 +29,11 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { DIAGNOSTIC_REPORT_FORMAT, type DiagnosticReport } from '@openelement/protocol/diagnostics';
+import {
+  DIAGNOSTIC_REPORT_FORMAT,
+  type ParsedDiagnosticReport,
+  parseDiagnosticReport,
+} from '@openelement/protocol/diagnostics';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const ROUTER_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'cli.ts');
@@ -133,7 +137,7 @@ async function buildFixture(): Promise<Fixture> {
 let fixture: Fixture;
 let buildLogs = '';
 let exitCode = -1;
-let reportFromStream: DiagnosticReport | undefined;
+const reportsFromStream: ParsedDiagnosticReport[] = [];
 
 beforeAll(async () => {
   fixture = await buildFixture();
@@ -144,13 +148,17 @@ beforeAll(async () => {
     { cwd: fixture.appDir },
   );
   build.stdout.on('data', (chunk) => (buildLogs += chunk));
-  build.stderr.on('data', (chunk) => (buildLogs += chunk));
-  exitCode = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
+  let stderr = '';
+  build.stderr.on('data', (chunk) => {
+    buildLogs += chunk;
+    stderr += chunk;
+  });
+  exitCode = await new Promise<number>((resolve) => build.on('close', (c) => resolve(c ?? -1)));
 
   // The harness reads the STREAM as JSON (one report line), never by grep.
-  for (const line of buildLogs.split('\n')) {
+  for (const line of stderr.split('\n')) {
     if (!line.startsWith('{"format":')) continue;
-    reportFromStream = JSON.parse(line) as DiagnosticReport;
+    reportsFromStream.push(parseDiagnosticReport(line));
   }
 }, 300_000);
 
@@ -169,7 +177,7 @@ test('the consumer app’s failing build answers with the machine-readable envel
 
   // THE read: the harness consumes the FILE as one JSON document.
   const wire = await readFile(join(fixture.appDir, 'oe-diagnostics.json'), 'utf8');
-  const report = JSON.parse(wire) as DiagnosticReport;
+  const report = parseDiagnosticReport(wire);
   expect(report.format).toEqual(DIAGNOSTIC_REPORT_FORMAT);
   expect(report.ok).toEqual(false);
 
@@ -189,10 +197,7 @@ test('the consumer app’s failing build answers with the machine-readable envel
   expect((authored?.message ?? '').length).toBeGreaterThan(0);
 });
 
-test('the same run’s stderr carried one parseable report line', () => {
-  expect(exitCode).toEqual(1);
-  expect(reportFromStream, 'stderr carried a diagnostics report line').toBeTruthy();
-  expect(reportFromStream?.format).toEqual(DIAGNOSTIC_REPORT_FORMAT);
-  expect(reportFromStream?.ok).toEqual(false);
-  expect(reportFromStream?.diagnostics.map((diagnostic) => diagnostic.code)).toContain('OEC9042');
+test('the same run’s stderr carried one report matching the file', async () => {
+  const wire = await readFile(join(fixture.appDir, 'oe-diagnostics.json'), 'utf8');
+  expect(reportsFromStream).toEqual([parseDiagnosticReport(wire)]);
 });

@@ -60,7 +60,10 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { DiagnosticEnvelope, DiagnosticReport } from '@openelement/protocol/diagnostics';
+import type {
+  ParsedDiagnosticEnvelope,
+  ParsedDiagnosticReport,
+} from '@openelement/protocol/diagnostics';
 import type {
   AgentRoundOptions,
   AgentRoundTranscript,
@@ -90,7 +93,7 @@ import {
 
 /** The documented failure the round qualifies: one error envelope, with its fix. */
 export interface QualifiedFailure {
-  diagnostic: DiagnosticEnvelope;
+  diagnostic: ParsedDiagnosticEnvelope;
   fixHint: string;
 }
 
@@ -98,7 +101,7 @@ export interface QualifiedFailure {
  * Assert the broken build failed the documented way: a failing report carrying
  * the expected code at error severity, with the fix hint in the output.
  */
-export function qualifyBrokenBuildFailure(report: DiagnosticReport): QualifiedFailure {
+export function qualifyBrokenBuildFailure(report: ParsedDiagnosticReport): QualifiedFailure {
   if (report.ok) {
     throw new AgentRoundError(
       'the deliberately broken app built clean — the refused style source did not fail the build, ' +
@@ -121,7 +124,7 @@ export function qualifyBrokenBuildFailure(report: DiagnosticReport): QualifiedFa
  * Turn the diagnostic into the fix to apply. The paths are the probe's own —
  * the recipe is read out of the output, the file names are the harness's.
  */
-export function deriveStyleFixPlan(diagnostic: DiagnosticEnvelope): StyleFixPlan {
+export function deriveStyleFixPlan(diagnostic: ParsedDiagnosticEnvelope): StyleFixPlan {
   if (diagnostic.code !== AGENT_ROUND_CODE) {
     throw new AgentRoundError(
       `expected a ${AGENT_ROUND_CODE} refusal to repair, got ${diagnostic.code}`,

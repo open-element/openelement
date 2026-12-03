@@ -13,7 +13,7 @@
  *   does not deliver the rule fails, and a broken app that builds green fails.
  */
 
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, expectTypeOf, test } from 'vitest';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -37,7 +37,11 @@ import {
   breakAppWithRefusedStyleSource,
   readBuildDiagnosticsReport,
 } from './packed-agent-round-probe.ts';
-import { parseDiagnosticReport } from '@openelement/protocol/diagnostics';
+import {
+  DIAGNOSTIC_REPORT_FORMAT,
+  type DiagnosticSeverity,
+  parseDiagnosticReport,
+} from '@openelement/protocol/diagnostics';
 
 const MIGRATION_HINT =
   '[openElement] defineIslandConfig() styles must be an array of relative .css specifiers ' +
@@ -309,6 +313,40 @@ test('qualifyBrokenBuildFailure rejects a clean report and an unrelated code', (
   const qualified = qualifyBrokenBuildFailure(parseDiagnosticReport(reportText({ ok: false })));
   expect(qualified.diagnostic.code).toBe(AGENT_ROUND_CODE);
   expect(qualified.fixHint).toContain('style plan');
+});
+
+test('the file consumer handles future severities and phases as open strings', async () => {
+  const appDir = await tempApp();
+  await mkdir(join(appDir, '.openElement'));
+  await writeFile(
+    join(appDir, AGENT_DIAGNOSTICS_FILE),
+    JSON.stringify({
+      format: DIAGNOSTIC_REPORT_FORMAT,
+      ok: false,
+      diagnostics: [
+        { code: AGENT_ROUND_CODE, severity: 'fatal', phase: 'bundle', message: MIGRATION_HINT },
+      ],
+    }),
+  );
+
+  const names: Record<DiagnosticSeverity, string> = {
+    error: 'Error',
+    warning: 'Warning',
+    info: 'Info',
+  };
+  const report = await readBuildDiagnosticsReport(appDir, '');
+  const labels = report.diagnostics.map(({ severity, phase }) => {
+    expectTypeOf(severity).toEqualTypeOf<string>();
+    expectTypeOf(phase).toEqualTypeOf<string>();
+    const name =
+      severity === 'error' || severity === 'warning' || severity === 'info'
+        ? names[severity]
+        : severity;
+    return { label: name.toUpperCase(), phase };
+  });
+
+  expect(labels).toEqual([{ label: 'FATAL', phase: 'bundle' }]);
+  expect(() => qualifyBrokenBuildFailure(report)).toThrow(/reported no OE_ISLAND_DESCRIPTOR_SHAPE/);
 });
 
 test('the fix hint may ride the envelope hint field instead of the message', () => {

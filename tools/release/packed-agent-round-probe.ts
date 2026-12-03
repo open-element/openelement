@@ -5,8 +5,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
-  type DiagnosticEnvelope,
-  type DiagnosticReport,
+  type ParsedDiagnosticEnvelope,
+  type ParsedDiagnosticReport,
   parseDiagnosticReport,
 } from '@openelement/protocol/diagnostics';
 import type { StyleFixPlan } from './packed-agent-round-contract.ts';
@@ -123,7 +123,7 @@ export async function breakAppWithRefusedStyleSource(appDir: string): Promise<vo
 export async function readBuildDiagnosticsReport(
   appDir: string,
   buildOutput: string,
-): Promise<DiagnosticReport> {
+): Promise<ParsedDiagnosticReport> {
   const path = join(appDir, AGENT_DIAGNOSTICS_FILE);
   if (!existsSync(path)) {
     throw new AgentRoundError(
@@ -149,7 +149,7 @@ export async function readBuildDiagnosticsReport(
  * the sheet — are exactly what an agent needs to repair the app from the
  * diagnostic alone.
  */
-export function fixRecipeOf(diagnostic: DiagnosticEnvelope): string {
+export function fixRecipeOf(diagnostic: ParsedDiagnosticEnvelope): string {
   const text = `${diagnostic.message}\n${diagnostic.hint ?? ''}`;
   const missing = [
     [/\.css\b/i, 'the `.css` file target'],
