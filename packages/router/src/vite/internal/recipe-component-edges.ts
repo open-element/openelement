@@ -3,12 +3,13 @@ import type { GeneratedComponentModuleAnalysis } from '@openelement/compiler';
 import ts from 'typescript';
 import { COMPILED_ENTRY_MARKER } from './package-component-module.ts';
 
-/** A static named export through an ESM barrel, in the walk's real source graph. */
+/** A static export through an ESM barrel, in the walk's real source graph. */
 interface Reexport {
   readonly file: string;
   readonly specifier: string;
   readonly imported: string;
   readonly exported: string;
+  readonly star?: true;
 }
 
 interface RecipeOrigin {
@@ -37,31 +38,25 @@ export async function collectRecipeComponentEdges(
   analyses: ReadonlyMap<string, GeneratedComponentModuleAnalysis>,
   resolved: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): Promise<RecipeComponentEdge[]> {
-  const reexportsByFile = new Map<string, readonly Reexport[]>();
-  const reexports = async (file: string): Promise<readonly Reexport[]> => {
-    const known = reexportsByFile.get(file);
+  const sources = new Map<string, ts.SourceFile | null>();
+  const readSource = async (file: string): Promise<ts.SourceFile | null> => {
+    const known = sources.get(file);
     if (known !== undefined) return known;
-    let statements: Reexport[] = [];
+    let source: ts.SourceFile | null = null;
     if ((resolved.get(file)?.size ?? 0) > 0) {
       try {
-        const source = ts.createSourceFile(
+        source = ts.createSourceFile(
           file,
           await readFile(file, 'utf8'),
           ts.ScriptTarget.Latest,
           true,
         );
-        statements = namedReexports(source).map(({ specifier, imported, exported }) => ({
-          file,
-          specifier,
-          imported,
-          exported,
-        }));
       } catch {
         // The graph walk has already reported unreadable source files.
       }
     }
-    reexportsByFile.set(file, statements);
-    return statements;
+    sources.set(file, source);
+    return source;
   };
 
   const originFor = async (file: string, name: string): Promise<RecipeOrigin | null> => {
@@ -79,8 +74,20 @@ export async function collectRecipeComponentEdges(
           children: analysis.children.includes(name),
         };
       }
-      const step = (await reexports(file)).find((candidate) => candidate.exported === name);
-      if (step === undefined) break;
+      const source = await readSource(file);
+      if (source === null) break;
+      const explicit = namedReexports(source).find((candidate) => candidate.exported === name);
+      let step: Reexport;
+      if (explicit !== undefined) {
+        step = { file, specifier: explicit.specifier, imported: explicit.imported, exported: name };
+      } else {
+        // ESM never forwards default through a star. A local export takes
+        // precedence; multiple stars require an ambiguity-aware resolution.
+        if (name === 'default' || hasExplicitExport(source, name)) break;
+        const stars = starReexports(source);
+        if (stars.length !== 1) break;
+        step = { file, specifier: stars[0]!.specifier, imported: name, exported: name, star: true };
+      }
       const targetFile = resolved.get(file)?.get(step.specifier);
       if (targetFile === undefined) break;
       path.push(step);
@@ -167,7 +174,73 @@ function namedReexports(source: ts.SourceFile): Array<{
   return entries;
 }
 
-/** Replace only compiler-owned JSX bindings in situ; keep the normal ESM dependency order. */
+function starReexports(source: ts.SourceFile): Array<{ specifier: string; end: number }> {
+  const stars = [];
+  for (const statement of source.statements) {
+    if (
+      ts.isExportDeclaration(statement) &&
+      !statement.isTypeOnly &&
+      statement.exportClause === undefined &&
+      statement.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(statement.moduleSpecifier)
+    ) {
+      stars.push({ specifier: statement.moduleSpecifier.text, end: statement.end });
+    }
+  }
+  return stars;
+}
+
+function bindingIncludes(binding: ts.BindingName, name: string): boolean {
+  return ts.isIdentifier(binding)
+    ? binding.text === name
+    : binding.elements.some(
+        (element) => ts.isBindingElement(element) && bindingIncludes(element.name, name),
+      );
+}
+
+function hasExplicitExport(source: ts.SourceFile, name: string): boolean {
+  for (const statement of source.statements) {
+    if (
+      ts.isExportDeclaration(statement) &&
+      !statement.isTypeOnly &&
+      statement.exportClause !== undefined
+    ) {
+      const clause = statement.exportClause;
+      if (ts.isNamespaceExport(clause) && clause.name.text === name) return true;
+      if (
+        ts.isNamedExports(clause) &&
+        clause.elements.some((element) => !element.isTypeOnly && element.name.text === name)
+      )
+        return true;
+    }
+    if (
+      !ts.canHaveModifiers(statement) ||
+      !ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+    )
+      continue;
+    if (
+      ts.isVariableStatement(statement) &&
+      statement.declarationList.declarations.some((declaration) =>
+        bindingIncludes(declaration.name, name),
+      )
+    )
+      return true;
+    if (
+      (ts.isFunctionDeclaration(statement) ||
+        ts.isClassDeclaration(statement) ||
+        ts.isEnumDeclaration(statement)) &&
+      statement.name?.text === name
+    )
+      return true;
+  }
+  return false;
+}
+
+function forwardStatement(row: RecipeForwardedExport): string {
+  return `export { ${row.sourceEntry} as ${row.exportedEntry} } from ${JSON.stringify(row.specifier)};`;
+}
+
+/** Keep normal ESM dependency order and untouched exports around a compiled recipe. */
 export function rewriteRecipeReexports(
   code: string,
   id: string,
@@ -175,16 +248,31 @@ export function rewriteRecipeReexports(
 ): { code: string; map: null } | null {
   if (forwards === undefined) return null;
   const source = ts.createSourceFile(id, code, ts.ScriptTarget.Latest, true);
-  let emitted = code;
-  for (const { specifier, imported, exported, node } of namedReexports(source).reverse()) {
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  for (const { specifier, imported, exported, node } of namedReexports(source)) {
     const row = forwards.get(exported);
-    if (row === undefined || row.specifier !== specifier || row.imported !== imported) continue;
-    emitted =
-      emitted.slice(0, node.getStart(source)) +
-      `${row.sourceEntry} as ${row.exportedEntry}` +
-      emitted.slice(node.end);
+    if (row === undefined || row.star || row.specifier !== specifier || row.imported !== imported)
+      continue;
+    const start = node.getStart(source);
+    const originalLines = code.slice(start, node.end).match(/\r?\n/g) ?? [];
+    edits.push({
+      start,
+      end: node.end,
+      text: `${row.sourceEntry} as ${row.exportedEntry}${originalLines.join('')}`,
+    });
   }
-  return emitted === code ? null : { code: emitted, map: null };
+  for (const { specifier, end } of starReexports(source)) {
+    const statements = [...forwards.values()]
+      .filter((row) => row.star && row.specifier === specifier)
+      .map(forwardStatement);
+    if (statements.length > 0) edits.push({ start: end, end, text: `; ${statements.join(' ')}` });
+  }
+  if (edits.length === 0) return null;
+  let emitted = code;
+  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) {
+    emitted = emitted.slice(0, start) + text + emitted.slice(end);
+  }
+  return { code: emitted, map: null };
 }
 
 /** Append compiler-only exports without shifting the authored mappings of the compiled prefix. */
@@ -193,9 +281,5 @@ export function appendRecipeReexports(
   forwards: ReadonlyMap<string, RecipeForwardedExport> | undefined,
 ): string {
   if (forwards === undefined) return code;
-  const lines = [...forwards.values()].map(
-    (row) =>
-      `export { ${row.sourceEntry} as ${row.exportedEntry} } from ${JSON.stringify(row.specifier)};`,
-  );
-  return `${code}\n${lines.join('\n')}\n`;
+  return `${code}\n${[...forwards.values()].map(forwardStatement).join('\n')}\n`;
 }

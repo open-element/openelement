@@ -286,6 +286,7 @@ const BINDING_FIXTURES = [
     "import { Forward as Alias, Hybrid } from '../components/hybrid.tsx';",
     ['Alias', 'Hybrid'],
   ],
+  ['star re-export', "import { BarrelChild as Alias } from '../components/barrel.ts';", ['Alias']],
 ] as const;
 
 test.each(BINDING_FIXTURES)(
@@ -296,7 +297,8 @@ test.each(BINDING_FIXTURES)(
     const barrel = join(project, 'app/components/barrel.ts');
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
-    const barreled = _kind === 'barrel re-export';
+    const star = _kind === 'star re-export';
+    const barreled = _kind === 'barrel re-export' || star;
     const deep = _kind === 'deep mixed composition';
     const hybrid = _kind === 'local component and re-export';
     const hybridFile = join(project, 'app/components/hybrid.tsx');
@@ -354,16 +356,17 @@ export function Hybrid(props: { label: string }) {
     await write(
       inner,
       `import { order } from './order.ts';
-export { default as InnerChild } from './bound-child.jsx';
+export { default as ${star ? 'BarrelChild' : 'InnerChild'} } from './bound-child.jsx';
 order.push('inner');
+export const labelForValueConsumer = 'after';
 `,
     );
     await write(
       barrel,
       `import { order } from './order.ts';
-export { InnerChild as BarrelChild } from './inner.ts';
+${star ? "export * from './inner.ts';" : "export { InnerChild as BarrelChild } from './inner.ts';"}
 order.push('barrel');
-export const labelForValueConsumer = 'after';
+${star ? '' : "export const labelForValueConsumer = 'after';"}
 `,
     );
     await write(
@@ -417,7 +420,7 @@ export default function ProofCard(props: { suffix: string }) {
       expect(occurrences(output, 'bound-child.jsx#OrdinaryChild')).toBe(1);
       if (tags.length > 1) expect(output).toContain('peer-value');
     }
-    if (_kind === 'barrel re-export' || deep || hybrid) {
+    if (barreled || deep || hybrid) {
       await verifyBindingInBrowsers(
         project,
         deep || hybrid ? 'before/after' : 'before/inner/barrel/after',
