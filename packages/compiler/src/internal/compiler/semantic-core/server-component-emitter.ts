@@ -89,11 +89,17 @@ export class ConstructorEmitter {
     if (staticSlot !== undefined) return JSON.stringify(staticSlot);
     for (const sink of this.sinksOf(child.id)) {
       if (sink.k === 'attr' && (sink as { name?: string }).name === 'slot') {
-        const signal = (sink as { signal: string }).signal;
-        return `${this.parameter}.${this.identifier(signal, 'the slot sink')}`;
+        return this.attributeValue(sink, 'the slot sink');
       }
     }
     return "''";
+  }
+
+  private attributeValue(part: ProgramPart, what: string): string {
+    return (
+      this.lowering.serverAttributeReads?.get(part.index) ??
+      `${this.parameter}.${this.identifier(part.signal, what)}`
+    );
   }
 
   private conditionText(test: ProgramCondition): string {
@@ -210,7 +216,7 @@ export class ConstructorEmitter {
         const synthesized = this.lowering.synthesizedFields.find((field) => field.name === signal);
         const value = synthesized
           ? `(${synthesized.computed.body.getText(this.sf)})`
-          : `${this.parameter}.${signal}`;
+          : this.attributeValue(part, 'the class sink');
         attrEntries.push(`${JSON.stringify('class')}: ${value}`);
         continue;
       }
@@ -218,13 +224,13 @@ export class ConstructorEmitter {
       // for tags, props for __ssr hosts); __h escapes at the wire. class and
       // style Parts carry no attribute name of their own.
       if (part.k === 'style') {
-        const signal = this.identifier(part.signal, 'the style sink');
-        attrEntries.push(`${JSON.stringify('style')}: ${this.parameter}.${signal}`);
+        attrEntries.push(
+          `${JSON.stringify('style')}: ${this.attributeValue(part, 'the style sink')}`,
+        );
         continue;
       }
-      const signal = this.identifier(part.signal, 'the attribute sink');
       attrEntries.push(
-        `${JSON.stringify((part as { name: string }).name)}: ${this.parameter}.${signal}`,
+        `${JSON.stringify((part as { name: string }).name)}: ${this.attributeValue(part, 'the attribute sink')}`,
       );
     }
     // Per-item attribute slots ([name, itemField]) resolve from the enclosing

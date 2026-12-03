@@ -26,6 +26,7 @@ import {
   cleanJsxText,
   hasMeaningfulJsxChild,
   serverAwaitRefusal,
+  serverLocalRoot,
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
 
@@ -192,8 +193,11 @@ export const elementMethods = {
           continue;
         }
       }
-      const field = this.fieldAccess(expr);
-      if (field) {
+      const propsField = this.fieldAccess(expr);
+      const local = propsField === null ? serverLocalRoot(expr, this.server.localBindings) : null;
+      const field = propsField ?? local;
+      if (field !== null) {
+        if (local !== null) this.serverAttributeReads.set(this.parts.length, expr.getText(this.sf));
         this.refusePromiseField(expr, prop, 'attribute');
         // alpha15: a when-branch element admits `this.<property>` attribute
         // sinks — the sink Part's path is branch-relative (the branch tree has

@@ -91,6 +91,7 @@ export class Lowering {
    * emitter splices in place of a tag). Every emitted value is wrapped in `__t` and crosses the same text boundary.
    */
   readonly serverExpressionSlots = new Map<string, string>();
+  readonly serverAttributeReads = new Map<number, string>();
   readonly server: ServerComponentBindings;
   readonly plainFieldNames: Set<string>;
   readonly sf: ts.SourceFile;

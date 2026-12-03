@@ -21,6 +21,7 @@ import {
   BRANCH_BOUNDARY,
   CONDITION_TOKEN_OPS,
   serverAwaitRefusal,
+  serverLocalRoot,
   type ServerAwaitPosition,
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
@@ -83,7 +84,7 @@ export const expressionMethods = {
     if (this.expressionContainsAwait(expr)) {
       this.fail(child, 'OEC9032', serverAwaitRefusal(this.refusedAwaitChildPosition(expr)));
     }
-    if (ts.isIdentifier(expr) && this.server.localTextBindings?.has(expr.text)) {
+    if (serverLocalRoot(expr, this.server.localBindings) !== null) {
       const id = this.nextElementId();
       this.serverExpressionSlots.set(id, `__t(${expr.getText(this.sf)})`);
       return this.addElement(id, 'slot', [], []);

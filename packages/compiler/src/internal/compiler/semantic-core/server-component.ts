@@ -43,6 +43,7 @@ import {
   serverComponentName,
 } from './module-analysis.ts';
 import { Lowering } from './lower-program.ts';
+import { serverLocalRoot } from './lower-program-support.ts';
 import { type CompiledElementSourceMap, SourceMapSegmentBuilder } from './source-map.ts';
 import { typescriptParser } from './parse-module.ts';
 import { isJsxModuleId } from './jsx-module-id.ts';
@@ -276,11 +277,12 @@ export function compileServerComponentModule(
     );
     const emitOutput = (output: ts.Expression, locals?: ReadonlySet<string>): string => {
       if (ts.isStringLiteralLike(output)) return `__t(${JSON.stringify(output.text)})`;
+      if (serverLocalRoot(output, locals) !== null) return `__t(${output.getText(sf)})`;
       const lowering = new Lowering(sf, component.fields, {
         ...serverBinding,
         asyncFunction: component.isAsync,
         promiseFields: component.promiseFields,
-        localTextBindings: locals,
+        localBindings: locals,
       });
       const root = lowering.lowerRoot(output);
       if (root.k !== 'el') {
