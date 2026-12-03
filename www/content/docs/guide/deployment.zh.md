@@ -122,9 +122,9 @@ Nitro 将 Worker 模块写入 `.output/server/index.mjs`，将校验过的静态
 
 ### 启用或升级开发服务器依赖
 
-若已有项目是通过较早版本的脚手架生成的，或你手动启用 Router 的可选开发服务器，请将项目的开发依赖设为 `@hono/vite-dev-server@^0.25.3` 和 `hono@^4.13.16`。源码预览的脚手架已生成两种配置。按照项目使用的包管理器合并以下设置。
+若已有项目是通过较早版本的脚手架生成的，或你手动启用 Router 的可选开发服务器，请将项目的开发依赖设为 `@hono/vite-dev-server@^0.25.3` 和 `hono@^4.13.16`。源码预览的脚手架已生成下列配置。按照项目使用的包管理器合并以下设置。
 
-npm 读取根目录 `package.json` 中的 `overrides`。合并以下配置，再运行 `npm install`。
+npm 与 Bun 1.4+ 读取根目录 `package.json` 中的嵌套 `overrides`。合并以下配置，再运行 `npm install` 或 `bun install`。
 
 ```json
 {
@@ -145,7 +145,25 @@ overrides:
   '@hono/vite-dev-server>minimatch': 11.0.8
 ```
 
-安装后，使用对应包管理器运行 `npm ls @hono/node-server minimatch` 或 `pnpm list @hono/node-server minimatch --depth 3`，核对开发服务器实际解析到的版本。再运行 `npm run dev` 或 `pnpm run dev`。
+Yarn 4 读取根目录 `package.json` 中的 `resolutions`。合并以下配置，再运行 `yarn install`。
+
+```json
+{
+  "resolutions": {
+    "@hono/vite-dev-server/@hono/node-server": "2.1.6",
+    "@hono/vite-dev-server/minimatch": "11.0.8"
+  }
+}
+```
+
+安装后，按照所用的包管理器核对开发服务器实际解析到的依赖版本。
+
+- npm · `npm ls @hono/node-server minimatch`
+- Bun · `bun why @hono/node-server`, `bun why minimatch`
+- pnpm · `pnpm list @hono/node-server minimatch --depth 3`
+- Yarn · `yarn why @hono/node-server`, `yarn why minimatch`
+
+再运行项目的 `dev` 脚本。如果软件包因项目的最短发布时长策略暂不可安装，请在隔离期结束后重试。[Yarn 的发布时长设置](https://yarnpkg.com/configuration/yarnrc/#npmMinimalAgeGate)
 
 ## 验证
 

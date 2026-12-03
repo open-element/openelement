@@ -39,6 +39,7 @@ npm run dev
 - **端口被占用。** 5173 被占用时，Vite 会尝试下一个空闲端口。请打开输出中 `Local:` 后的 URL。若必须使用 5180，npm 可运行 `npm run dev -- --port 5180 --strictPort`，pnpm 可运行 `pnpm run dev --port 5180 --strictPort`（Yarn 用同样的参数）。换用包管理器可能会重新安装依赖。
 - **依赖安装失败。** 项目文件已生成。先检查网络和软件包注册表配置。若出现 `No package manager found`，确认包管理器在 `PATH` 中。然后运行 `cd my-app && npm install`，或使用当前包管理器对应的命令重试。
 - **需要先生成项目再安装依赖。** 运行 `npm create @openelement my-app -- --no-install`，再按 CLI 提示安装依赖。npm 仍需能够获取脚手架包。
+- **升级已有应用。** 如果项目由较早版本的脚手架生成，参阅[开发服务器依赖迁移](/zh/guide/deployment#启用或升级开发服务器依赖)，按所用包管理器更新配置。
 
 脚手架优先使用调用它的包管理器，否则按 pnpm/npm/yarn/bun 的顺序使用 `PATH` 中第一个可用的管理器。请继续使用原来的包管理器。`pnpm run dev`、`yarn dev` 和 `bun run dev` 都会启动同一个开发服务器。
 

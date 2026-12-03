@@ -122,9 +122,9 @@ The repository fixture verifies the generated Worker over HTTP with Wrangler's l
 
 ### Enable or upgrade the dev server dependencies
 
-If you scaffolded with an earlier release or add the optional Router dev server by hand, set the app’s dev dependencies to `@hono/vite-dev-server@^0.25.3` and `hono@^4.13.16`. The source-preview scaffold writes both override formats. In an existing project, merge the settings for your package manager.
+If you scaffolded with an earlier release or add the optional Router dev server by hand, set the app’s dev dependencies to `@hono/vite-dev-server@^0.25.3` and `hono@^4.13.16`. The source-preview scaffold writes the settings below. In an existing project, merge the settings for your package manager.
 
-npm reads `overrides` in the root `package.json`. Merge the following configuration, then run `npm install`.
+npm and Bun 1.4+ read nested `overrides` in the root `package.json`. Merge the following configuration, then run `npm install` or `bun install`.
 
 ```json
 {
@@ -145,7 +145,25 @@ overrides:
   '@hono/vite-dev-server>minimatch': 11.0.8
 ```
 
-After installing, use `npm ls @hono/node-server minimatch` or `pnpm list @hono/node-server minimatch --depth 3` to verify the versions resolved for the dev server. Then run `npm run dev` or `pnpm run dev`.
+Yarn 4 reads `resolutions` in the root `package.json`. Merge the following configuration, then run `yarn install`.
+
+```json
+{
+  "resolutions": {
+    "@hono/vite-dev-server/@hono/node-server": "2.1.6",
+    "@hono/vite-dev-server/minimatch": "11.0.8"
+  }
+}
+```
+
+After installing, use your package manager to verify the versions resolved under the dev server.
+
+- npm · `npm ls @hono/node-server minimatch`
+- Bun · `bun why @hono/node-server`, `bun why minimatch`
+- pnpm · `pnpm list @hono/node-server minimatch --depth 3`
+- Yarn · `yarn why @hono/node-server`, `yarn why minimatch`
+
+Then run the project’s `dev` script. If your package manager blocks a new release under the project’s minimum-age policy, retry after that waiting period. [Yarn’s minimum-age setting](https://yarnpkg.com/configuration/yarnrc/#npmMinimalAgeGate)
 
 ## Verification
 

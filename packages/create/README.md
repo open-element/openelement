@@ -10,9 +10,10 @@ Use `npm view @openelement/create dist-tags` to check the published versions.
 the showcase starter: a static-first landing page with two islands, a static
 About page, an `/api/ping` server route, and a Tailwind design-token sheet.
 Its lifecycle scripts are plain Node commands and the manifest has no
-`packageManager` pin. The starter carries matching npm and pnpm overrides
-for the optional dev server's transitive dependencies. See the
-[dev server setup](https://openelement.org/guide/deployment/#dev-server)
+`packageManager` pin. The starter pins the optional dev server’s transitive dependencies in root
+`package.json` overrides for npm and Bun 1.4+, Yarn 4 resolutions, and pnpm 12
+overrides in `pnpm-workspace.yaml`. See the
+[dev server setup](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies)
 for the configuration to add when upgrading an existing project.
 
 ## Usage
@@ -104,7 +105,8 @@ builds the starter against the checkout’s packages.
   install command instead of scaffolding a project it cannot run.
 - **Generated project:** Node.js 24.2+ (the floor the packed `@openelement/*`
   engines declare and CI exercises) and any one of npm, pnpm, yarn, or bun for
-  the lifecycle scripts. The generated dev server overrides support npm and pnpm.
+  the lifecycle scripts. The generated dev-server settings target npm, pnpm 12,
+  Yarn 4 and Bun 1.4+.
   The scaffold ships a `.node-version` pinning 24.18.0, the development line
   this repository pins at its root.
 - **git (optional):** `git init` runs by default and skips silently when git

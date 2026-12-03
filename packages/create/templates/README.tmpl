@@ -13,8 +13,10 @@ under `app/routes/`.
 Use Node.js 24.2 or newer. The scaffold pins the recommended development
 version in `.node-version`. If you skipped installation, run the install
 command printed by the CLI first. Use the same package manager for installs
-and scripts. npm uses the dev server overrides in `package.json`. pnpm uses
-the matching overrides in `pnpm-workspace.yaml`.
+and scripts. npm and Bun 1.4+ read the dev server overrides in `package.json`.
+Yarn 4 reads the resolutions in that file, and pnpm 12 reads the overrides
+in `pnpm-workspace.yaml`. When upgrading an older project, follow the
+[dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies).
 
 ## Find the examples
 

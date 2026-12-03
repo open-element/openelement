@@ -39,6 +39,7 @@ The examples use the source version shown above. If your installed version diffe
 - **Port in use.** Vite tries the next free port when 5173 is busy. Open the printed `Local:` URL. To require port 5180, use `npm run dev -- --port 5180 --strictPort` with npm or `pnpm run dev --port 5180 --strictPort` with pnpm. Yarn accepts the same port flags as pnpm. Switching package managers can reinstall dependencies.
 - **Dependency install failed.** The project files are already written. Check the network and registry settings. For `No package manager found`, check your package manager is on `PATH`. Retry with `cd my-app && npm install` or your manager's equivalent.
 - **Need to scaffold before installing dependencies.** Use `npm create @openelement my-app -- --no-install`, then follow the install command in the CLI output. npm still needs access to the create package.
+- **Upgrading an existing starter.** For a project scaffolded by an earlier release, follow the [dev server upgrade steps](/guide/deployment#enable-or-upgrade-the-dev-server-dependencies) for your package manager.
 
 The scaffold uses the invoking package manager, or the first of pnpm/npm/yarn/bun it finds on `PATH`. Keep using the same manager. `pnpm run dev`, `yarn dev` and `bun run dev` start the same server.
 

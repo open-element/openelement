@@ -108,7 +108,7 @@ removed; the only interface changes are additive and optional.
 
 - Router raises the minimum versions of PostCSS and the optional Hono peer.
   The starter generates overrides for the patched dependencies of
-  `@hono/vite-dev-server` in the format each of npm and pnpm reads.
+  `@hono/vite-dev-server` in the formats npm, Bun, pnpm and Yarn read.
   If you already have an app or install the optional dev server by hand, follow
   the [dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies).
 - The workspace updates its development tooling and transitive resolutions.

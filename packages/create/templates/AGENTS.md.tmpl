@@ -37,6 +37,10 @@ npm run fmt        # oxfmt
 ## Rules
 
 - Treat `dist/` and `dist-public/` as generated build output.
+- Keep the dev server pins in `package.json` (npm and Bun overrides, Yarn
+  resolutions) and `pnpm-workspace.yaml` (pnpm overrides). See the
+  [dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies)
+  when updating an older project.
 - Islands run in the browser. Importing `node:*` from an island fails the build
   by design — server-only code belongs in route loaders and actions.
 - A page that mounts no island ships no island JavaScript; keep static surfaces
