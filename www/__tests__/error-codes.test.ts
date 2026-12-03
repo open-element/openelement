@@ -47,7 +47,8 @@ test('runtime error-code collection follows map declarations and rejects dynamic
   TAG_SHADOW: 'OE_ROUTE_SCAN_TAG_SHADOW'
 } as const;
 const unrelated = { LABEL: 'not an error code' };
-export const BadErrorCode = { VALUE: makeCode() } as const;`,
+export const BadErrorCode = { VALUE: makeCode() } as const;
+export const MisclassifiedErrorCode = { VALUE: 'BAD_AUDIT_FAMILY' } as const;`,
     'fixture/error-codes.ts',
     failures,
   );
@@ -63,6 +64,9 @@ export const BadErrorCode = { VALUE: makeCode() } as const;`,
     },
   ]);
   expect(failures).toContain('fixture/error-codes.ts: BadErrorCode.VALUE has no static value');
+  expect(failures).toContain(
+    'fixture/error-codes.ts: MisclassifiedErrorCode.VALUE has an unclassified code BAD_AUDIT_FAMILY',
+  );
   expect(failures).toContain(
     'fixture/error-codes.ts: BadErrorCode declares no recognized error-code values',
   );

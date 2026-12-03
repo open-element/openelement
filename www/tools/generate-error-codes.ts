@@ -1,25 +1,9 @@
 /**
- * Error-code reference generator (#1414 item 3, co-built with the W3 error
- * experience).
- *
- * The code table is a derived artifact (P6): the OEC diagnostics ARE the data
- * source, so this tool renders www/app/data/_generated-error-codes.ts from the
- * call sites in packages/<name>/src instead of letting the site keep a
- * hand-written list. Two families are collected:
- *
- *   OEC diagnostics — every `OEC####` literal in the retained packages, with
- *     the static message argument at each call site. A code that exists in the
- *     source therefore cannot be missing from the /errors page: the page reads
- *     this module, so `www#check:error-codes` (gate:release, the release
- *     train) fails closed on any drift between the two.
- *   Runtime/build codes — every exported `*ErrorCode` const object declared
- *     in the protocol and Router error registries, with its own JSDoc. The
- *     name suffix is the registry contract: adding a new family cannot leave
- *     it out of this page because the collector discovers the maps from the
- *     source AST rather than maintaining a second family list.
- *
- * `--check` regenerates in memory and requires byte-identical output. The
- * module is generated (gitignored) and rebuilt before test/site:build.
+ * Single source projection for the bilingual error reference. The compiler
+ * literals, framework registries and direct errors supply identifiers,
+ * locations and source messages. The site's authored recovery taxonomy fills
+ * in guidance where needed. The release check regenerates in memory and
+ * rejects undocumented codes and drift in the module the route consumes.
  */
 import { formatJson } from '@openelement/element/build-utils';
 import { join } from 'node:path';
@@ -32,25 +16,12 @@ import {
 } from '../../tools/lib/package-graph.ts';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
+import { compilerRecovery, runtimeSpecific, runtimeStages } from '../app/site-ui/error-recovery.ts';
 
 export const ERROR_CODES_ARTIFACT = 'www/app/data/_generated-error-codes.ts';
-/**
- * The page whose table must project this artifact (never restate it). The
- * server function page form (alpha15) puts the page component function in the
- * route module itself, so the page and the route are one file — listed once.
- */
-const ERROR_CODES_PAGE = 'www/app/routes/errors.tsx';
-/** The route that projects the generated inventory onto the page. */
 const ERROR_CODES_ROUTE = 'www/app/routes/errors.tsx';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
-/**
- * The declaration sites of the runtime-coded error constants. Every exported
- * const object in these files whose values are `OE_*` string literals joins
- * the catalogue — the page's own promise is "every `OEC####` / `OE_*`
- * diagnostic code", so a family declared here cannot ship unlisted (the
- * packed agent round's docs lookup depends on exactly that: the router's
- * `IslandErrorCode.OE_ISLAND_DESCRIPTOR_SHAPE` must resolve on /errors).
- */
+/** Required source files whose producer-owned maps supply the framework catalogue. */
 const RUNTIME_CODE_SOURCES: readonly string[] = [
   'packages/protocol/src/errors.ts',
   'packages/router/src/internal/error-codes.ts',
@@ -73,7 +44,7 @@ export interface CodeOccurrence {
 
 export interface DiagnosticCode {
   code: string;
-  /** Shortest normalized message across call sites — the table's one-line gloss. */
+  /** Most frequent normalized message across call sites, with deterministic ties. */
   summary: string;
   /** Every distinct normalized message, sorted. */
   messages: string[];
@@ -108,6 +79,8 @@ async function readReleasePackages(): Promise<PackageInfo[]> {
 const OEC_CODE = /^OEC\d{4}$/;
 const RUNTIME_MAP =
   /(?:ErrorCode|DiagnosticCode|ClassificationCode)$|^COMPONENT_PACKAGE_BUILD_DIAGNOSTIC$/u;
+const REGISTRY_CODE =
+  /^(?:(?:OE|OPEN_ELEMENT)_[A-Z0-9_]+|BOUNDARY_CAUGHT|RENDER_ERROR|SSR_DOM_ACCESS_UNSUPPORTED|SSR_RENDER_ERROR|UNKNOWN)$/u;
 const DIRECT_CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/u;
 
 /**
@@ -154,6 +127,16 @@ function renderStaticText(node: ts.Node | undefined): string {
   return '…';
 }
 
+function jsDocSummary(node: ts.Node): string {
+  return normalizeMessage(
+    ts
+      .getJSDocCommentsAndTags(node)
+      .filter(ts.isJSDoc)
+      .map((doc) => ts.getTextOfJSDocComment(doc.comment) ?? '')
+      .join(' '),
+  );
+}
+
 /** The message following a code literal in the enclosing call, when static. */
 function messageAfter(node: ts.Node): string {
   const parent = node.parent;
@@ -167,6 +150,14 @@ function messageAfter(node: ts.Node): string {
       }
       return '';
     }
+  }
+  if (
+    ts.isPropertyAssignment(parent) &&
+    ts.isIdentifier(parent.name) &&
+    parent.name.text !== 'code'
+  ) {
+    // A vocabulary map can declare a diagnostic ahead of its first raising site.
+    return jsDocSummary(parent);
   }
   // Diagnostic-object shape: { code: 'OECXXXX', message: ... }
   if (
@@ -303,13 +294,13 @@ export function collectRuntimeCodes(text: string, path: string, failures: string
               failures.push(`${path}: ${mapName}.${property.name.text} has no static value`);
               continue;
             }
-            const summary = ts
-              .getJSDocCommentsAndTags(property)
-              .filter(ts.isJSDoc)
-              .map((doc) => ts.getTextOfJSDocComment(doc.comment) ?? '')
-              .join(' ')
-              .replace(/\s+/g, ' ')
-              .trim();
+            if (!REGISTRY_CODE.test(value)) {
+              failures.push(
+                `${path}: ${mapName}.${property.name.text} has an unclassified code ${value}`,
+              );
+              continue;
+            }
+            const summary = jsDocSummary(property);
             codes.push({
               family: mapName,
               name: property.name.text,
@@ -425,6 +416,23 @@ export async function buildErrorCodes(): Promise<ErrorCodesBuild> {
     runtime.push(code);
   }
 
+  for (const diagnostic of diagnostics) {
+    if (!diagnostic.summary) {
+      failures.push(`${diagnostic.code} has no representative message at its source declarations`);
+    }
+    if (!Object.hasOwn(compilerRecovery, diagnostic.code)) {
+      failures.push(`${diagnostic.code} has no bilingual compiler recovery entry`);
+    }
+  }
+  for (const code of runtime) {
+    if (!Object.hasOwn(runtimeStages, code.family)) {
+      failures.push(`${code.path}: ${code.family} has no runtime troubleshooting category`);
+    }
+    if ((!code.summary || code.summary === '…') && !Object.hasOwn(runtimeSpecific, code.value)) {
+      failures.push(`${code.value} has no representative message or authored meaning`);
+    }
+  }
+
   await checkPageIsProjection(diagnostics, failures);
 
   return { diagnostics, runtime, failures };
@@ -436,42 +444,20 @@ export async function buildErrorCodes(): Promise<ErrorCodesBuild> {
  * a convention: the route module must import the generated artifact (it is the
  * one that projects the inventory onto the presentation element's properties),
  * and neither the page element nor the route may contain an `OEC####` literal —
- * a hand-written code list would be exactly such a literal, and the generated
- * rows already carry every code.
+ * a hand-written code list would duplicate the generated rows.
  */
 async function checkPageIsProjection(
   diagnostics: readonly DiagnosticCode[],
   failures: string[],
 ): Promise<void> {
-  const pageFiles = [ERROR_CODES_PAGE, ERROR_CODES_ROUTE];
-  const texts = new Map<string, string>();
-  for (const relative of pageFiles) {
-    let text: string;
-    try {
-      text = await readFile(join(repoRoot, relative), 'utf8');
-    } catch (cause) {
-      throw new Error(`${relative} is missing`, { cause });
-    }
-    texts.set(relative, text);
-    const literal = text.match(/OEC\d{4}/);
-    if (literal) {
-      failures.push(
-        `${relative} contains the hard-coded code '${literal[0]}'; the /errors table must ` +
-          'project the generated inventory instead of restating codes',
-      );
-    }
-  }
-  if (!(texts.get(ERROR_CODES_ROUTE) ?? '').includes('_generated-error-codes.ts')) {
-    failures.push(
-      `${ERROR_CODES_ROUTE} must import ${ERROR_CODES_ARTIFACT}: the /errors table has one ` +
-        'generated source, never a hand-written list',
-    );
-  }
-  if (diagnostics.length === 0) return;
-  // The page's family lookup is authored copy keyed by code prefix; a new
-  // family whose prefix has no entry would silently fall back to a generic
-  // label, so every generated prefix must be covered by some entry.
   const routeText = await readFile(join(repoRoot, ERROR_CODES_ROUTE), 'utf8');
+  const literal = routeText.match(/OEC\d{4}/);
+  if (literal) {
+    failures.push(`${ERROR_CODES_ROUTE} contains the hard-coded diagnostic ${literal[0]}`);
+  }
+  if (!routeText.includes('_generated-error-codes.ts')) {
+    failures.push(`${ERROR_CODES_ROUTE} must import ${ERROR_CODES_ARTIFACT}`);
+  }
   const familyPrefixes = [...routeText.matchAll(/'(OEC\d{2,})'/g)].map((match) => match[1]);
   for (const prefix of new Set(diagnostics.map((record) => record.code.slice(0, 5)))) {
     if (!familyPrefixes.some((family) => prefix.startsWith(family))) {
@@ -490,9 +476,7 @@ export function renderErrorCodesModule(build: ErrorCodesBuild): string {
   };
   return (
     '// Auto-generated by www/tools/generate-error-codes.ts (#1414) — do not edit\n' +
-    '// Source of truth: the OEC code literals in packages/<name>/src and the\n' +
-    '// error-code const objects in packages/protocol/src/errors.ts and the\n' +
-    '// Router internal registries (error-codes.ts / error-codes-build.ts).\n' +
+    '// Source of truth: compiler literals, framework code maps, and direct errors in packages/*/src.\n' +
     '// Regenerate with `pnpm --filter @openelement/www run generate:error-codes`; the file is\n' +
     '// untracked and rebuilt before test/site:build.\n' +
     `export const errorCodes = ${formatJson(payload).trimEnd()} as const;\n`
