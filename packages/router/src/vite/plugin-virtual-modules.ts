@@ -34,6 +34,37 @@ export function createVirtualEntryPlugin(state: OpenPluginState): Plugin {
       if (id === VIRTUAL_POLYFILL_ID) return RESOLVED_POLYFILL_ID;
     },
 
+    generateBundle: {
+      // Remove the private scheduling entry before Vite writes its manifest
+      // or copies the bundle to disk. The Phase 3 SSR build has its own entry.
+      order: 'pre',
+      handler(_options, bundle) {
+        const chunks = Object.values(bundle).filter((output) => output.type === 'chunk');
+        for (const chunk of chunks) {
+          if (
+            !chunk.isEntry ||
+            chunk.facadeModuleId !== RESOLVED_BUILD_TRIGGER_ID ||
+            chunk.moduleIds.length !== 1 ||
+            chunk.moduleIds[0] !== RESOLVED_BUILD_TRIGGER_ID ||
+            chunk.code.trim() !== ''
+          )
+            continue;
+
+          const referenced = chunks.some(
+            (other) =>
+              other !== chunk &&
+              (other.imports.includes(chunk.fileName) ||
+                other.dynamicImports.includes(chunk.fileName)),
+          );
+          if (referenced) continue;
+
+          delete bundle[chunk.fileName];
+          const map = chunk.sourcemapFileName;
+          if (map && bundle[map]?.type === 'asset') delete bundle[map];
+        }
+      },
+    },
+
     load(id) {
       if (id === RESOLVED_POLYFILL_ID) {
         return generateCustomElementsPolyfill();

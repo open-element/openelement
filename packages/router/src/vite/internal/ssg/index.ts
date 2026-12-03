@@ -60,7 +60,6 @@ export {
 } from './postprocess.ts';
 
 export {
-  cleanSsrArtifacts,
   islandChunkMapFromAssetManifest,
   postProcessClientIslandBuild,
 } from './build-postprocess.ts';

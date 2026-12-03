@@ -91,7 +91,7 @@ export function buildPlugin(
       // The dev server uses the same plugin list, but it never finalizes build output.
       const [
         { collectBuildArtifacts, createProductionBuildPlan, writeBuildEvidence },
-        { cleanSsrArtifacts, postProcessClientIslandBuild },
+        { postProcessClientIslandBuild },
         { readSsgOutputManifest },
         { authoredPublicPaths, writePublishOutput },
       ] = await Promise.all([
@@ -123,7 +123,7 @@ export function buildPlugin(
       const totalIslands =
         (ctx.phase1.islandTagNames?.length || 0) + (ctx.phase1.packageIslandDecls?.length || 0);
 
-      log.info('Phase 1 complete - SSR bundle and metadata written to build context');
+      log.info('Phase 1 complete - build inputs collected');
 
       ctx.markComplete(1);
       ctx.buildPlan = createProductionBuildPlan(ctx);
@@ -248,13 +248,6 @@ export function buildPlugin(
         }
       } else {
         log.info('No Phase 2 - island manifests and client assets skipped');
-      }
-
-      // -- Clean Phase 1 SSR artifacts from public dist --
-      try {
-        await cleanSsrArtifacts(ctx);
-      } catch (error) {
-        log.warn(`Failed to clean SSR artifacts: ${error}`);
       }
 
       log.info('Build complete.');

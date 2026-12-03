@@ -8,8 +8,6 @@
 
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { vi } from 'vitest';
-import { cleanSsrArtifacts } from '../src/vite/internal/ssg/build-postprocess.ts';
 import { stableHash } from '../src/vite/internal/ssg/ssg-helpers.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { join } from 'node:path';
@@ -77,20 +75,3 @@ export const PROJECTION_MANIFEST: ClientAssetManifest = {
   shared: ['/client/islands/element-runtime-Bh4sh.js'],
   styles: [],
 };
-
-export async function captureWarn(run: () => Promise<void>): Promise<string[]> {
-  const lines: string[] = [];
-  const spy = vi.spyOn(console, 'warn').mockImplementation((message: unknown) => {
-    lines.push(String(message));
-  });
-  try {
-    await run();
-  } finally {
-    spy.mockRestore();
-  }
-  return lines;
-}
-
-export function postprocessCtx(root: string) {
-  return { phase3: { root, outDir: 'dist' } } as unknown as Parameters<typeof cleanSsrArtifacts>[0];
-}

@@ -41,7 +41,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 | 15 | `@openelement/url-pattern-list` 维护 fork | `packages/router/src/internal/router/route-table.ts` | 保留为平台边缘（附评估结论） |
 | 16 | CEM 兼容分类（第三方 WC 准入） | `packages/router/src/vite/internal/ssg/cem-compat.ts` | 保留为平台边缘（产品互操作面） |
 | 17 | 渲染器适配缝（native / lit；lit 分支已删） | ~~packages/router/src/lit.ts~~、~~packages/router/src/lit-ssr.ts~~（native 选择缝保留于 `packages/router/src/vite/internal/ssg/renderer-adapter.ts`） | **已删（ADR-0152 2026-11-08 零兼容退役；native 为唯一渲染器）** |
-| 18 | legacy 虚拟入口 id（`virtual:open-hono-entry`，ADR-0152） | `packages/router/src/vite/plugin-virtual-modules.ts`、`packages/router/src/vite/internal/ssg/build-postprocess.ts` | 条件到即删（随下一次产物命名不兼容变更一起改名） |
+| 18 | legacy 虚拟入口 id（`virtual:open-hono-entry`，ADR-0152） | `packages/router/src/vite/plugin-virtual-modules.ts` | 条件到即删（磁盘文件名前缀清理已移除。构建通过 Rolldown 入口及依赖元数据识别当前空触发器，验证见 `packages/router/__tests__/build-trigger-artifact.test.ts`。开发 SSR 仍通过原虚拟 ID 加载入口，待入口协议迁移后再移除） |
 | 19 | ~~Part Program 执行器（旧执行后端）~~ **已删除（Alpha16，2026-11-25）** | ~~packages/element/src/internal/compiled/facade-host.ts~~（原执行器入口；~~packages/element/src/internal/compiled/runtime/error-boundary.ts~~、~~packages/element/src/internal/compiled/stream-state.ts~~ 与 class lane 同一变更集删除） | **已删（Alpha16，2026-11-25，`8d5058891`）**（class lane 删除时执行器作为同一变更集移除。生成 lane 的 shell 通过 `generated-element/shell.ts` 自行 mount/claim，`leaf-runtime.ts` 是叶子端的闭合集合，从不导入这些端点——已实测 `element-runtime` chunk 不再包含执行器。孤儿模块由 `vp-pack` 的“has no packed .js”门禁抓出并一并删除，那正是该门禁存在的理由。） |
 | 20 | ~~Class authoring API（旧作者面）~~ | ~~packages/element/src/open-element-implementation.ts~~（`OpenElement` 基类及 class-lane 配置已删除；~~base.ts~~ entry 子路径后于 Alpha17 随 `./base` 退役，见 ADR-0184） | **已删（Alpha16，2026-11-25，`8d5058891`）**（ADR-0173 第四轮批准零兼容退役；class lane 随 Alpha16 删除，公开面只保留 Native Custom Element 边界，不留适配器。C-1/C-3 能力清单证据与 starter/文档迁移此前已落地。） |
 | 21 | 生成宿主注册对（M11 垂直切片，ADR-0181） | `packages/router/src/vite/internal/server-runtime/security.ts`（`registerIsland`）+ `packages/protocol/src/registry-markers.ts`（`SSR_REGISTRY_GENERATED_HOSTS`） | 条件到即删（P1 在 tracked 依赖图工件上对全部适用应用判 MET 后随 M11-3 入口切换删除） |
@@ -323,21 +323,19 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 - 处置：**已删**（lit 分叉）；native 选择缝为长期主产物，不再是登记簿意义上
   的垫片。
 
-### 18. legacy 虚拟入口 id（`virtual:open-hono-entry`，ADR-0152）——条件到即删
+### 18. legacy 虚拟入口 id（`virtual:open-hono-entry`，ADR-0152）——部分退役
 
-- 所有者：router OE Vite plugin（`packages/router/src/vite/plugin-virtual-modules.ts:15`
-  `VIRTUAL_ENTRY_ID` 是唯一声明点；`packages/router/src/vite/internal/ssg/build-postprocess.ts:250`
-  的 `_virtual_open-hono-entry` 前缀判定是唯一读者（当前行 224）。
-- 方向：虚拟模块 id → dev/SSR 入口代码 + 产物文件名的 `_virtual_` 前缀。
-- 存在原因：ADR-0152（2026-09-16 修正案）定性——该 id 与其
-  `_virtual_open-hono-entry` 资产前缀是**保留的 legacy 名称，不携带依赖
-  语义**；hono 已不是路由内部实现，改名只会搅动构建产物名称而没有可观察
-  的变化。
-- 退役条件：下一次产物命名 / 布局的不兼容变更（或该 id 不再出现在任何
-  产物名中，例如 SSG 产物命名重排）随那次变更一起改名为
-  `virtual:open-element-entry` 并删除旧前缀判定；单独为改名而改名已被
-  ADR-0152 否决。
-- 处置：条件到即删（随下一次产物命名不兼容变更一起改名）。
+- 所有者：`packages/router/src/vite/plugin-virtual-modules.ts`。原虚拟 ID 仍是开发
+  SSR 入口协议的一部分。生产构建的空触发器使用独立的虚拟 ID，第三阶段的
+  SSR 编译使用自己的入口和输出目录。
+- 已移除行为：构建不再扫描输出目录并按文件名前缀删除产物。生成 bundle 时，仅
+  对确知只含私有触发模块、无执行代码且没有其他 chunk 引用的入口停止发射。
+  若该入口声明了独立 source map，仅移除其对应的 bundle 资产。
+- 证据：`packages/router/__tests__/build-trigger-artifact.test.ts` 从 Router CLI
+  和 Vite CLI 实际构建，检查自定义文件名、两个输出目录、Vite manifest、业务
+  sourcemap、公开产物及 `emptyOutDir:false` 时的既有文件。无法确认所有权的
+  chunk 保留。
+- 退役条件：开发 SSR 入口协议迁移后，才可删除旧虚拟 ID。当前没有改名。
 
 ### 19. Part Program 执行器（旧执行后端）——**已退役**（2026-11-25，`8d5058891`）
 

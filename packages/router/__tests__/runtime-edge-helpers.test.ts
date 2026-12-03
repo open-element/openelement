@@ -1,11 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import { readdirSync } from 'node:fs';
-import {
-  cleanSsrArtifacts,
-  postProcessClientIslandBuild,
-} from '../src/vite/internal/ssg/build-postprocess.ts';
+import { postProcessClientIslandBuild } from '../src/vite/internal/ssg/build-postprocess.ts';
 import { createIslandLifecycle } from '../src/vite/internal/ssg/island-lifecycle.ts';
 import { createMorphFocusRestore } from '../src/vite/internal/ssg/morph-focus-restore.ts';
 import { createMorphWebkitFix } from '../src/vite/internal/ssg/morph-webkit-fix.ts';
@@ -257,40 +254,6 @@ test('WebKit repair reaches hosts whose definition landed after the morph (#604,
     'removed-light',
     [skippedInLightDom, null],
   ]);
-});
-
-test('SSR artifact cleanup removes server-only chunks and preserves client assets', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'oe-clean-ssr-'));
-  try {
-    const assets = join(root, 'dist', 'assets');
-    await mkdir(assets, { recursive: true });
-    const removed = [
-      '_virtual_open-hono-entry-abc.js',
-      '_virtual_open-hono-entry-abc.js.map',
-      'src-server-abc.js',
-    ];
-    const kept = ['src-client-abc.js', 'app.js'];
-    for (const file of [...removed, ...kept]) await writeFile(join(assets, file), file);
-    await cleanSsrArtifacts({
-      phase3: { root, outDir: 'dist', base: '/', upgradeStrategy: 'idle' },
-      phase1: { islandTagNames: [], packageIslandDecls: [], islandMeta: {} },
-    });
-    for (const file of removed) {
-      expect(
-        await stat(join(assets, file))
-          .then(() => true)
-          .catch(() => false),
-      ).toEqual(false);
-    }
-    for (const file of kept) expect((await stat(join(assets, file))).isFile()).toEqual(true);
-
-    await cleanSsrArtifacts({
-      phase3: { root, outDir: 'missing', base: '/', upgradeStrategy: 'idle' },
-      phase1: { islandTagNames: [], packageIslandDecls: [], islandMeta: {} },
-    });
-  } finally {
-    await rm(root, { recursive: true });
-  }
 });
 
 test('client-island postprocess handles a static page with no islands', async () => {

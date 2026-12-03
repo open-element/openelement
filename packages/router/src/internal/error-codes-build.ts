@@ -367,12 +367,7 @@ export const ScanSurfaceErrorCode = {
   ROUTE_TAG_NAME_MISSING: 'OE_SCAN_ROUTE_TAG_NAME_MISSING',
 } as const;
 
-/**
- * Stable codes for the SSG post-processor's hygiene channel
- * (`vite/internal/ssg/build-postprocess.ts` `cleanSsrArtifacts`). Phase
- * `build`: the cleanup never fails the build it cleans up after, but a
- * failure is reported with its code and the path instead of swallowed.
- */
+/** Historical codes retained for lookup in logs from builds with disk-based cleanup. */
 export const SsgHygieneErrorCode = {
   /** The dist/assets listing failed; stale artifacts, if any, stay. */
   ASSETS_LIST_FAILED: 'OE_SSG_HYGIENE_ASSETS_LIST_FAILED',

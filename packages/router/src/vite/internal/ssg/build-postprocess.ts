@@ -1,8 +1,8 @@
 /**
  * build-postprocess.ts - Adapter-agnostic SSG build post-processing.
  *
- * Orchestrates island chunk/strategy/layer map construction and SSR artifact
- * cleanup. This module has zero Vite dependency and only reads/writes files.
+ * Orchestrates island chunk/strategy/layer map construction. This module has
+ * zero Vite dependency and only reads/writes files.
  *
  * Client scripts are not post-processed here: the document renderer embeds
  * the final script tags at render time from the client asset manifest
@@ -14,18 +14,12 @@
  * written.
  */
 
-import { rm } from 'node:fs/promises';
 import process from 'node:process';
 import { join } from 'pathe';
 import type { ComponentLayer, HydrationStrategy } from '../../framework.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import type { IslandDecl } from '@openelement/protocol/ssg';
-import { createLogger, formatError } from '@openelement/element';
-import {
-  buildError,
-  ClientAssetErrorCode,
-  SsgHygieneErrorCode,
-} from '../../../internal/error-codes.ts';
+import { buildError, ClientAssetErrorCode } from '../../../internal/error-codes.ts';
 import { generateIslandManifests, writeIslandManifests } from './island-manifest.ts';
 import { expandIslandDeliveryDecl, resolveIslandHydrate } from './island-scanner.ts';
 import {
@@ -35,10 +29,6 @@ import {
 } from './delivery.ts';
 import { DEFAULT_OUT_DIR } from './../paths.ts';
 import { injectElementRuntimePreload } from './postprocess.ts';
-import { safeReadDir } from './route-scanner-fs.ts';
-
-const log = createLogger('build-postprocess');
-
 /** Narrow view of OpenElementBuildContext used by the SSG post-processor. */
 export interface BuildContextView {
   phase3: {
@@ -182,71 +172,4 @@ export async function postProcessClientIslandBuild(
     injectElementRuntimePreload(outputDir, pageManifests, runtimePreloads);
   }
   return files;
-}
-
-/**
- * Clean Phase 1 SSR artifacts from the public dist directory.
- * The SSR virtual entry bundle and its source map are build-time only
- * and must not be deployed to static hosting.
- *
- * The Rollup build trigger (`virtual:open-build-trigger`) is the outer
- * build's own entry: `plugin-config.ts` sets it as `rollupOptions.input` so
- * the outer bundle has something to build, and `plugin-virtual-modules.ts`
- * loads it as `export default null`. Rolldown therefore emits it as a real
- * (empty) chunk — nothing imports it, so it is dead weight in the deployed
- * tree, and its zero bytes make the file read as a packaging mistake to a
- * consumer inspecting dist/. Same treatment as the SSR entry: build-time
- * artifact, not payload.
- */
-export async function cleanSsrArtifacts(ctx: BuildContextView): Promise<void> {
-  const root = ctx.phase3.root || process.cwd();
-  const outDir = ctx.phase3.outDir || DEFAULT_OUT_DIR;
-
-  try {
-    const assetsDir = join(root, outDir, 'assets');
-    // ENOENT is the legal "no assets dir" shape (some configs emit none);
-    // a real I/O failure is a coded warn — the stale artifacts stay and the
-    // operator hears why, instead of an empty-list swallow.
-    let entries: string[];
-    try {
-      const listed = await safeReadDir(assetsDir);
-      if (listed === undefined) return;
-      entries = listed;
-    } catch (e) {
-      log.warn(
-        `[${SsgHygieneErrorCode.ASSETS_LIST_FAILED}] could not list ${assetsDir}, so stale ` +
-          `SSR artifacts, if any, stay in place: ${formatError(e)}`,
-      );
-      return;
-    }
-    const toDelete = entries.filter(
-      (f) =>
-        f.startsWith('_virtual_open-hono-entry') ||
-        f.startsWith('_virtual_open-build-trigger') ||
-        (f.startsWith('src-') && f.endsWith('.js') && !f.includes('client')),
-    );
-    for (const f of toDelete) {
-      const p = join(assetsDir, f);
-      try {
-        await rm(p);
-      } catch (e) {
-        // The hygiene pass stays non-fatal; the failure is not silent.
-        log.warn(
-          `[${SsgHygieneErrorCode.ARTIFACT_REMOVE_FAILED}] could not remove the stale ` +
-            `artifact ${p}: ${formatError(e)}`,
-        );
-        continue;
-      }
-      log.info(`Cleaned SSR artifact: ${f}`);
-    }
-    if (toDelete.length > 0) {
-      log.info(`Removed ${toDelete.length} unreferenced SSR artifact(s) from dist/assets/`);
-    }
-  } catch (e) {
-    // Defensive: the hygiene pass must never fail the build it cleans up
-    // after — but a failure here is reported, not swallowed.
-    log.warn(
-      `[${SsgHygieneErrorCode.PASS_FAILED}] the SSR artifact hygiene pass failed: ${formatError(e)}`,
-    );
-  }
 }
