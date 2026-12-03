@@ -280,6 +280,7 @@ const BINDING_FIXTURES = [
     "import { BarrelChild as Alias } from '../components/barrel.ts';",
     ['Alias'],
   ],
+  ['deep mixed composition', "import Child from '../components/bound-child.jsx';", ['Child']],
 ] as const;
 
 test.each(BINDING_FIXTURES)(
@@ -290,20 +291,46 @@ test.each(BINDING_FIXTURES)(
     const barrel = join(project, 'app/components/barrel.ts');
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
+    const deep = _kind === 'deep mixed composition';
+    const downstream = join(project, 'app/components/downstream.tsx');
     const sideEffects = join(project, 'app/components/order.ts');
     const island = join(project, 'app/islands/proof-card.tsx');
     await write(
       component,
       `/** @jsxImportSource @openelement/element */
+${deep ? "import Deeper from './downstream.tsx';" : ''}
 /** @param {{label: string}} props */
 export default function OrdinaryChild(props) {
-  return <p id="bound-value">{props.label}</p>;
+  return ${deep ? '<section id="depth-1"><Local label={props.label} /></section>' : '<p id="bound-value">{props.label}</p>'};
 }
 export { OrdinaryChild as PublicChild };
 /** @param {{label: string}} props */
 export function Other(props) { return <span id="peer-value">{props.label}</span>; }
+${
+  deep
+    ? `
+/** @param {{label: string}} props */
+function Local(props) { return <section id="depth-2"><Deeper label={props.label}/></section>; }
+`
+    : ''
+}
 `,
     );
+    if (deep)
+      await write(
+        downstream,
+        `/** @jsxImportSource @openelement/element */
+export default function Deeper(props: { label: string }) {
+  return <section id="depth-3"><Middle label={props.label} /></section>;
+}
+function Middle(props: { label: string }) {
+  return <section id="depth-4"><Leaf label={props.label} /></section>;
+}
+function Leaf(props: { label: string }) {
+  return <section id="depth-5"><p id="bound-value">{props.label}</p></section>;
+}
+`,
+      );
     await write(sideEffects, `export const order: string[] = ['before'];`);
     await write(
       inner,
@@ -369,20 +396,22 @@ export default function ProofCard(props: { suffix: string }) {
       expect(occurrences(output, 'bound-child.jsx#OrdinaryChild')).toBe(1);
       if (tags.length > 1) expect(output).toContain('peer-value');
     }
-    if (_kind === 'barrel re-export') await verifyBarrelInBrowsers(project);
+    if (_kind === 'barrel re-export' || deep) {
+      await verifyBindingInBrowsers(project, deep ? 'before/after' : 'before/inner/barrel/after');
+    }
   },
   120_000,
 );
 
-async function verifyBarrelInBrowsers(project: string): Promise<void> {
+async function verifyBindingInBrowsers(project: string, text: string): Promise<void> {
   const distDir = join(project, 'dist');
   const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
   const handler = createFetchHandler({ distDir, serverMod });
   const snapshot = await handler(new Request('http://localhost/'));
   expect(snapshot.status).toBe(200);
-  expect(await snapshot.text()).toMatch(
-    /id="bound-value">[^\n]*before\/inner\/barrel\/after[^\n]*<\/p>/,
-  );
+  const markup = await snapshot.text();
+  expect(markup).toContain('id="bound-value"');
+  expect(markup).toContain(text);
   const preview = serveFetch({ hostname: '127.0.0.1', port: 0, handler });
   try {
     await once(preview, 'listening');
@@ -407,7 +436,7 @@ async function verifyBarrelInBrowsers(project: string): Promise<void> {
           await page.goto(location, { waitUntil: 'commit' });
           const output = page.locator('#bound-value');
           const before = await output.elementHandle();
-          expect(await before!.textContent()).toBe('before/inner/barrel/after');
+          expect(await before!.textContent()).toBe(text);
           release.resolve();
           await page.waitForFunction(() => customElements.get('proof-card') !== undefined);
           expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
@@ -415,7 +444,7 @@ async function verifyBarrelInBrowsers(project: string): Promise<void> {
           await island.evaluate((host) => {
             (host as HTMLElement & { suffix: string }).suffix = '/updated';
           });
-          await page.getByText('before/inner/barrel/after/updated', { exact: true }).waitFor();
+          await page.getByText(`${text}/updated`, { exact: true }).waitFor();
           expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
           const fresh = await island.evaluate((host) => {
             const mounted = document.createElement('proof-card');
@@ -423,7 +452,10 @@ async function verifyBarrelInBrowsers(project: string): Promise<void> {
             host.replaceWith(mounted);
             return { originalDetached: !old?.isConnected, freshText: mounted.textContent };
           });
-          expect(fresh).toEqual({ originalDetached: true, freshText: 'before/inner/barrel/after' });
+          expect(fresh).toEqual({
+            originalDetached: true,
+            freshText: text,
+          });
           expect(errors).toEqual([]);
         } finally {
           release.resolve();

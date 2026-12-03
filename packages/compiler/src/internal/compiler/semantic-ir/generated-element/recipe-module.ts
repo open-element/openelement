@@ -49,6 +49,7 @@ import type { IrDiagnostic } from '../types.ts';
 import { generateLeafModule } from '../generated-leaf/generate.ts';
 import { CLAIM_ACTIVATION } from '../generated-leaf/claim-emission.ts';
 import { INTERNAL_PREFIX } from '../generated-leaf/emission.ts';
+import { findMountCycle } from '../generated-leaf/instance-mount-cycle.ts';
 import { componentClaimable, type ClaimContext } from '../generated-leaf/structure.ts';
 import { toCompilerDiagnostic } from './compile.ts';
 import { recipeShapeRefusal } from './recipe-shape.ts';
@@ -127,6 +128,8 @@ export interface CompileGeneratedRecipeModuleOptions {
    * scope (no SSR bytes, no second callback API).
    */
   readonly ownState?: boolean;
+  /** The host compiles each reachable local recipe body in the same build. */
+  readonly localComposition?: boolean;
 }
 
 /**
@@ -148,10 +151,11 @@ export interface CompileGeneratedRecipeModuleOptions {
  */
 export const IN_BUILD_RECIPE_MODULE_OPTIONS: Pick<
   CompileGeneratedRecipeModuleOptions,
-  'crossModuleChildren' | 'ownState'
+  'crossModuleChildren' | 'ownState' | 'localComposition'
 > = Object.freeze({
   crossModuleChildren: true,
   ownState: true,
+  localComposition: true,
 });
 
 /** The compiled recipe module (content-only leaf plus the frozen entries). */
@@ -377,7 +381,6 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   const componentByName = new Map(
     module.components.map((component) => [component.name, component]),
   );
-  const localComponents: ReadonlySet<string> = new Set(componentByName.keys());
   const context: ClaimContext = {
     componentByName,
     stack: new Set(),
@@ -401,19 +404,16 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       );
       continue;
     }
-    const shapeRefusal = recipeShapeRefusal(
-      component,
-      externalTargets,
-      localComponents,
-      options.crossModuleChildren === true,
-      options.ownState === true,
-      records,
-    );
+    const shapeRefusal = recipeShapeRefusal(component, externalTargets, componentByName, records, {
+      crossModuleChildren: options.crossModuleChildren === true,
+      ownState: options.ownState === true,
+      localComposition: options.localComposition === true,
+    });
     if (shapeRefusal !== null) {
       diagnostics.push(
         componentDiagnostic(
           id,
-          component,
+          shapeRefusal.component,
           shapeRefusal.code,
           `export '${name}' is outside the B2 cross-module component slice: ${shapeRefusal.message}`,
         ),
@@ -421,6 +421,8 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       continue;
     }
     if (!componentClaimable(component, context)) {
+      const cycle = options.localComposition === true ? findMountCycle(module) : null;
+      if (cycle !== null) throw new CompiledElementError([toCompilerDiagnostic(cycle)]);
       diagnostics.push(
         componentDiagnostic(
           id,

@@ -20,6 +20,7 @@ import {
   compileServerComponentIfAdmitted,
   diagnosticPluginError,
   isJsxModuleId,
+  IN_BUILD_RECIPE_MODULE_OPTIONS,
   prepareServerComponentImports,
   recordCompilerDiagnostics,
   stableModuleId,
@@ -81,10 +82,7 @@ export function createCompilerHooks(
       // the same scan facts the island transform uses, so dev and build compose
       // the same closure.
       componentModules: state.recipeModuleGraph?.resolve ?? null,
-      // A18-06: dev composes the same children channel the builds do.
-      crossModuleChildren: true,
-      // A18-06 increment B: and the same per-projection own state.
-      ownState: true,
+      ...IN_BUILD_RECIPE_MODULE_OPTIONS,
     };
   };
 

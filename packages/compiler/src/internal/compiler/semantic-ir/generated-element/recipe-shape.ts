@@ -71,27 +71,49 @@ const RECIPE_OWN_STATE_DOM_WRITE_CHANNELS: ReadonlySet<string> = new Set([
   'ref',
 ]);
 
-/**
- * The recipe-child grammar check: the shapes this lane can emit an entry for.
- * Returns the coded refusal, or null when the component is admitted.
- *
- * A18-06 widened the slice in three directions and left every other refusal in
- * place: the child may project `props.children` (the caller owns the recipe, so
- * the child only inserts/claims/renders it), it may reference a HOST-RESOLVED
- * cross-module recipe as JSX (depth-2, same frozen entry ABI), and — increment B
- * — it may own per-projection local resources. A same-module component reference
- * inside a recipe module stays refused: the child's composition identity in this
- * slice is always a resolved module edge, and the graph scan admits modules, not
- * intra-module helpers.
- */
+interface RecipeShapeOptions {
+  readonly crossModuleChildren: boolean;
+  readonly ownState: boolean;
+  readonly localComposition: boolean;
+}
+
 export function recipeShapeRefusal(
+  root: FunctionModelComponent,
+  externalTargets: ReadonlyMap<string, ExternalComponentTarget>,
+  localComponents: ReadonlyMap<string, FunctionModelComponent>,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  options: RecipeShapeOptions,
+): (RecipeShapeRefusal & { readonly component: FunctionModelComponent }) | null {
+  const pending = [root];
+  const checked = new Set<FunctionModelComponent>();
+  while (pending.length > 0) {
+    const component = pending.pop()!;
+    if (checked.has(component)) continue;
+    checked.add(component);
+    const refusal = recipeBodyRefusal(
+      component,
+      externalTargets,
+      localComponents,
+      records,
+      options,
+      pending,
+    );
+    if (refusal !== null) return { ...refusal, component };
+  }
+  // The shared leaf generation pass detects actual mount cycles at their
+  // reference spans, so this walk only has to visit each reachable body once.
+  return null;
+}
+
+function recipeBodyRefusal(
   component: FunctionModelComponent,
   externalTargets: ReadonlyMap<string, ExternalComponentTarget>,
-  localComponents: ReadonlySet<string>,
-  crossModuleChildren: boolean,
-  ownState: boolean,
+  localComponents: ReadonlyMap<string, FunctionModelComponent>,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
+  options: RecipeShapeOptions,
+  pending: FunctionModelComponent[],
 ): RecipeShapeRefusal | null {
+  const { crossModuleChildren, ownState, localComposition } = options;
   const unsupported = (message: string): RecipeShapeRefusal => ({
     code: GENERATED_ELEMENT_DIAGNOSTIC.RECIPE_COMPONENT_UNSUPPORTED,
     message,
@@ -171,14 +193,14 @@ export function recipeShapeRefusal(
           );
           return;
         }
-        // Depth-2: a reference the host resolved to another admitted recipe
-        // module is the SAME cross-module shape the island lane emits (one
-        // static import of the frozen entry, parent-owned phases). A reference
-        // that resolves to no host fact is refused by `resolveExternalComponents`
-        // before this walk, so this branch is the same-module case only.
+        const local = localComponents.get(node.name);
+        if (local !== undefined && localComposition) {
+          pending.push(local);
+          continue;
+        }
         if (!externalTargets.has(node.name)) {
           refusal = unsupported(
-            localComponents.has(node.name)
+            local !== undefined
               ? 'it composes a component declared in the same module; a recipe child composes only host-resolved cross-module recipes in this slice'
               : `it composes '<${node.name}>' from an imported module the host did not resolve to a cross-module recipe; only modules this build compiles as recipe modules are composable`,
           );

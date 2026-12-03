@@ -24,6 +24,7 @@ import {
 } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import {
   compileGeneratedRecipeModuleIfAdmitted,
+  IN_BUILD_RECIPE_MODULE_OPTIONS,
   type CompiledGeneratedRecipeModule,
 } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 import {
@@ -515,6 +516,29 @@ export default function Root() {
         }),
       );
     }
+  });
+
+  test('an in-build recipe reports a local mount cycle on the recursive JSX tag', () => {
+    expect(() =>
+      compileGeneratedRecipeModuleIfAdmitted(
+        `export function Child(props) { return <Local label={props.label} />; }
+function Local(props) {
+  return <Child label={props.label} />;
+}`,
+        CHILD_FILE,
+        { recipeModule: { components: ['Child'] }, ...IN_BUILD_RECIPE_MODULE_OPTIONS },
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        diagnostics: [
+          expect.objectContaining({
+            code: 'OEIR_LEAF_COMPONENT_CYCLE',
+            line: 3,
+            message: 'component reference cycle: Child -> Local -> Child',
+          }),
+        ],
+      }),
+    );
   });
 
   test('a lifecycle child is refused by the lane code, not the generic statement refusal (F3)', () => {
