@@ -27,6 +27,10 @@ for (const engine of [chromium, firefox, webkit]) {
     assert.equal(read.status(), 200);
     assert.match(await read.text(), /Notebook ships in five business days/);
     if (!dev) assert.equal(scripts.length, 0);
+    const invalid = await page.goto(`${base}/edit?quantity=0`);
+    assert.equal(invalid.status(), 200);
+    assert.match(await page.locator('main').textContent(), /Invalid quote/);
+    assert.equal(await page.locator('quote-editor').count(), 0);
     let release;
     const gate = new Promise((resolve) => {
       release = resolve;

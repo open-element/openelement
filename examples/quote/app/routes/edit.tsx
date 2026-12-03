@@ -2,8 +2,9 @@ import { definePage, redirect, type PagePropsContext } from '@openelement/router
 import Terms from '../components/terms.tsx';
 import { calculate, unitPrice } from '../quote.ts';
 import '../islands/quote-editor.tsx';
-export function loader() {
-  return { product: 'Notebook', price: unitPrice, quantity: 1 };
+export function loader(ctx: { request: Request }) {
+  const quantity = new URL(ctx.request.url).searchParams.get('quantity') === '0' ? 0 : 1;
+  return { product: 'Notebook', price: unitPrice, quantity };
 }
 export function action(ctx: { formData: FormData }): never {
   const quantity = Number(ctx.formData.get('quantity'));
