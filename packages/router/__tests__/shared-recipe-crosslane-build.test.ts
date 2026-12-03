@@ -372,8 +372,9 @@ test('server-function pages keep the server-lane diagnostics unchanged', () => {
   // recipe graph names. A server-function page with a spread attribute is not a
   // recipe module, so the server lane still refuses it with its own code.
   expect(serverDiagnosticBuild.code).not.toBe(0);
-  expect(serverDiagnosticBuild.output).toContain('OEC9032');
-  expect(serverDiagnosticBuild.output).toContain('not an admitted server function component');
+  expect(serverDiagnosticBuild.output).toContain('app/routes/index.tsx:5:15 - error OEC9011');
+  expect(serverDiagnosticBuild.output).toContain('spread attributes are not supported');
+  expect(serverDiagnosticBuild.output).not.toContain('OEC9032');
   expect(serverDiagnosticBuild.output).not.toContain('OEIR_GENERATED_ELEMENT_RECIPE');
 });
 
