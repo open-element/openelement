@@ -11,8 +11,6 @@ import type {
   FunctionModelNode,
 } from './function-frontend.ts';
 
-// ─── Diagnostics vocabulary (new codes, documented for review) ──────────────
-
 /**
  * Function-frontend diagnostics. Codes `OEC9010`/`OEC9011`/`OEC9017` are the
  * EXISTING Alpha15 admission/security codes, reused verbatim by the shared
@@ -32,8 +30,6 @@ export const CODES = {
   /** A security sink the function model refuses on its own. */
   security: 'OEC9044',
 } as const;
-
-// ─── Shared AST helpers ────────────────────────────────────────────────────
 
 export function spanOf(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
   const start = node.getStart(sourceFile);
@@ -76,8 +72,6 @@ export function isJsxLike(node: ts.Node): boolean {
       node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
   );
 }
-
-// ─── Component shape ───────────────────────────────────────────────────────
 
 /** The part of a discovered component candidate this module needs. */
 export interface ComponentBodyCandidate {
@@ -145,8 +139,6 @@ function collectComponentReturns(statements: readonly ts.Statement[]): ts.Return
   return found;
 }
 
-// ─── Body grammar port ─────────────────────────────────────────────────────
-
 /**
  * The frontend operations the body grammar drives. The frontend owns the model
  * and the expression lowering; this module owns the statement admission and the
@@ -182,11 +174,6 @@ export function buildComponentBody(
     : buildStraightLineBody(host, body);
 }
 
-/**
- * The pre-slice straight-line component body: setup statements followed by one
- * JSX return. Unchanged semantics (a non-admitted statement is reported and the
- * walk continues, exactly as before this slice).
- */
 function buildStraightLineBody(
   host: ComponentBodyHost,
   body: ts.Block,
@@ -303,8 +290,21 @@ function buildGuardSequence(
 
 function isTextRead(node: ts.Node): boolean {
   return (
-    (ts.isIdentifier(node) && node.text !== 'undefined') || ts.isPropertyAccessExpression(node)
+    (ts.isIdentifier(node) && node.text !== 'undefined') ||
+    ts.isPropertyAccessExpression(node) ||
+    isTextConcatenation(node)
   );
+}
+
+/** Admit addition of ordinary text operands without admitting JSX values or arbitrary calls. */
+export function isTextConcatenation(node: ts.Node): boolean {
+  if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.PlusToken)
+    return false;
+  const operand = (expression: ts.Expression): boolean => {
+    const value = unwrap(expression);
+    return ts.isStringLiteralLike(value) || ts.isNumericLiteral(value) || isTextRead(value);
+  };
+  return operand(node.left) && operand(node.right);
 }
 
 function containsTextValue(node: ts.Expression): boolean {
@@ -591,10 +591,6 @@ function buildGuardArm(
   return { nodes: guardOutput(host, statement.expression), locals: [] };
 }
 
-/**
- * `ts.SyntaxKind[...]` prints `FirstStatement` for a variable statement (the
- * enum aliases it); name the common case the way an author reads it.
- */
 function statementKindName(statement: ts.Statement): string {
   return ts.isVariableStatement(statement) ? 'VariableStatement' : ts.SyntaxKind[statement.kind];
 }

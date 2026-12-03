@@ -14,7 +14,7 @@ export function Page(props: {
   if (props.early) return <p>early</p>;
   const model = props.read();
   const title = model.title;
-  if (props.text) return title;
+  if (props.text) return 'prefix-' + title;
   return <a title={title} href={model.url}>{model.body.message}</a>;
 }
 `;
@@ -57,7 +57,7 @@ test('server returns scoped text and attributes after guards with ordinary escap
 
   expect(page({ early: true, text: false, read })).toBe('<p>early</p>');
   expect(reads.splice(0)).toEqual([]);
-  expect(page({ early: false, text: true, read })).toBe('&lt;title&gt;');
+  expect(page({ early: false, text: true, read })).toBe('prefix-&lt;title&gt;');
   expect(reads.splice(0)).toEqual(['read', 'title']);
   expect(page({ early: false, text: false, read })).toBe(
     '<a title="&lt;title&gt;" href="/safe?x=1&amp;y=2">&lt;message&gt;</a>',

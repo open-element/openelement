@@ -43,6 +43,7 @@ import {
   serverComponentName,
 } from './module-analysis.ts';
 import { Lowering } from './lower-program.ts';
+import { isTextConcatenation } from './component-body-grammar.ts';
 import { unwrapExpression } from './analyze-module.ts';
 import { serverLocalRoot } from './lower-program-support.ts';
 import { type CompiledElementSourceMap, SourceMapSegmentBuilder } from './source-map.ts';
@@ -284,7 +285,9 @@ export function compileServerComponentModule(
     const emitOutput = (output: ts.Expression, locals?: ReadonlySet<string>): string => {
       const value = unwrapExpression(output);
       if (ts.isStringLiteralLike(value)) return `__t(${JSON.stringify(value.text)})`;
-      if (serverLocalRoot(value, locals) !== null) return `__t(${value.getText(sf)})`;
+      if (serverLocalRoot(value, locals) !== null || isTextConcatenation(value)) {
+        return `__t(${value.getText(sf)})`;
+      }
       if (ts.isConditionalExpression(value)) {
         const test = serverSynchronousValue(sf, value.condition, fail);
         return `((${test}) ? ${emitOutput(value.whenTrue, locals)} : ${emitOutput(value.whenFalse, locals)})`;

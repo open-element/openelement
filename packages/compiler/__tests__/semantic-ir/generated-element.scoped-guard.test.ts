@@ -31,7 +31,7 @@ function Probe(props: {
     if (props.b && value.length > 0) {
       const value = props.trace.run?.('shadow', props.label) ?? props.label;
       return <p id="first">{value}</p>;
-    } else if (props.c) return value;
+    } else if (props.c) return 'prefix-' + value;
   }
   const value = props.trace.run?.('fallback', props.label) ?? props.label;
   return <p id="fallback">{value}</p>;
@@ -46,6 +46,25 @@ test('emits an SSR producer and claim for scoped nested guards and a text return
   expect(artifact?.lightSsr).toBe(true);
   expect(artifact?.code).toContain('export function Probe__ssr');
   expect(artifact?.code).toContain('Probe__claim');
+});
+
+test('a guard directly returns concatenated text', () => {
+  const mode = source.replace(
+    "else if (props.c) return 'prefix-' + value;",
+    "else if (props.c) return 'prefix-' + props.label;",
+  );
+  const artifact = compileGeneratedElementIfAdmitted(mode, 'app/islands/scoped-guard-probe.tsx', {
+    site: { tag: TAG },
+  });
+  expect(artifact?.lightSsr).toBe(true);
+  expect(artifact?.code).toMatch(/'prefix-'\s*\+\s*props\s*\.\s*label/);
+
+  const invalid = mode.replace("'prefix-' + props.label", "'prefix-' + <p/>");
+  expect(() =>
+    compileGeneratedElementIfAdmitted(invalid, 'app/islands/scoped-guard-probe.tsx', {
+      site: { tag: TAG },
+    }),
+  ).toThrow(/scoped-guard-probe\.tsx:\d+:\d+ - error OEC9042/);
 });
 
 test('admits JSX inside a guarded ternary with text returns on other paths', () => {
@@ -373,7 +392,7 @@ for (const [engine, browserType] of Object.entries({ chromium, firefox, webkit }
           firstText: 'shadow:fallback',
           firstOrder: ['local', 'shadow'],
           updatedLocalGuard: true,
-          text: 'FALLBACK',
+          text: 'prefix-FALLBACK',
           textOrder: ['local'],
           restoredText: 'fallback',
           unmounted: true,
