@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { gateStepLists } from './check-generator-gates.ts';
 import { expect, test } from 'vitest';
 import { parseGateStep } from './gate.ts';
 import {
@@ -18,11 +20,8 @@ import {
  * loudly and must re-pin after review — the diff itself shows the change.
  */
 const HISTORICAL_DIGESTS: Readonly<Record<string, string>> = {
-  // Re-pinned in Alpha18 A18-05 (#1837): the `retired-and-abi` phase gained
-  // `@openelement/tools-repo#component-abi:matrix:check`, the exact-version
-  // compatibility matrix (four real package×runtime cells). No step moved or
-  // was removed; 57 steps, up from 56.
-  release: '52aaed4474c876ea76efd2a189ba0a104d3630317012c6d7071f133c7270dcc7',
+  // The stock ABI proof moved to packed, after tarball staging.
+  release: 'e980dc7822b010002a463dfa0729ffd16c93781bc28df8418f4ca720bdb4d0d0',
   // Re-pinned in the Alpha18 fixtures-reducibility S3: the source
   // `fixtures-browser` phase lost `@openelement/fixture-router-base-path#gate`
   // when that package merged into `@openelement/fixture-router-static-only`.
@@ -31,7 +30,7 @@ const HISTORICAL_DIGESTS: Readonly<Record<string, string>> = {
   // release `fixtures` phase, so its coverage has one owner. Re-pinned at
   // 19 steps after retiring the dependency publish-date check.
   source: '784c6704deb9aa0e92e6abd0ac57a3cab58988a04ebf249ae9e46d480c55631c',
-  packed: '2e89afc470edcec9d94d9917b0a623a0ed7aadc1cb327e42e69b4bd07d362d58',
+  packed: 'dc6a7a3af4ee9012b0759f48e2f84fa3dd8f06b2958a63b569a145ed364d0e76',
 };
 
 function digest(steps: readonly string[]): string {
@@ -105,4 +104,31 @@ test('a gate argv resolves to the steps the coordinator executes, descriptor for
   expect(resolveGateArgv(['--descriptor', 'no-such-descriptor'])).toBeUndefined();
   expect(resolveGateArgv(['--descriptor', 'source', '--phase', 'no-such-phase'])).toBeUndefined();
   expect(resolveGateArgv(['--descriptor'])).toBeUndefined();
+});
+
+test('both root release gates pack before the stock ABI consumer', () => {
+  const scriptsAt = (path: string): Record<string, string> =>
+    JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')).scripts;
+  const release = gateStepLists(scriptsAt('./package.json'), ['gate:release']);
+  const packed = gateStepLists(scriptsAt('../release/package.json'), ['gate:packed']);
+  const nested = new Map([
+    ['@openelement/tools-repo#gate:release', release.get('gate:release')!],
+    ['@openelement/tools-release#gate:packed', packed.get('gate:packed')!],
+  ]);
+  const pack = '@openelement/tools-release#pack:dry-run';
+  const stock = '@openelement/tools-repo#component-abi:stock-consumer:check';
+  const root = gateStepLists(scriptsAt('../../package.json'), ['gate:release', 'release:check']);
+
+  for (const [name, rootSteps] of root) {
+    const steps = rootSteps.flatMap((step) => nested.get(step) ?? [step]);
+    expect(
+      steps.filter((step) => step === pack),
+      name,
+    ).toHaveLength(1);
+    expect(
+      steps.filter((step) => step === stock),
+      name,
+    ).toHaveLength(1);
+    expect(steps.indexOf(stock), name).toBeGreaterThan(steps.indexOf(pack));
+  }
 });

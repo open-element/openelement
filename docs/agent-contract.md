@@ -210,6 +210,12 @@ graph; it does not execute the gate.
 | `vp run verify:core` | `@openelement/tools-repo#gate:source` → `@openelement/tools-release#gate:packed` |
 <!-- derived:gates:end -->
 
+Both root release entries run the stock component ABI consumer in
+`@openelement/tools-release#gate:packed`. The packed gate builds the release
+tarballs in staging before that consumer installs them. The consumer still
+rejects missing or stale artifacts when run on its own. The private
+`@openelement/tools-repo#gate:release` task covers the preceding release checks.
+
 The Site workspace's `build` task owns generation, the Router build, Pagefind,
 redirects, and the sitemap that seals the public snapshot. The root
 `site:build` and `pages:build` tasks delegate to it. On Cloudflare Pages,
