@@ -72,6 +72,59 @@ declare global {
   }
 }
 
+async function buildFixture(dir: string, source: string): Promise<void> {
+  const island = join(dir, 'island.tsx');
+  const capture = join(dir, 'capture.ts');
+  writeFileSync(island, source);
+  writeFileSync(capture, CAPTURE);
+  expect(
+    typeCheckEmittedModule(source, island, {
+      paths: {
+        '@openelement/element/jsx-runtime': [
+          join(REPO_ROOT, 'packages/element/src/jsx-runtime.ts'),
+        ],
+      },
+      compilerOptions: {
+        jsx: ts.JsxEmit.ReactJSX,
+        jsxImportSource: '@openelement/element',
+        types: [],
+      },
+      extraFiles: { [capture]: CAPTURE },
+    }),
+  ).toEqual([]);
+  writeFileSync(
+    join(dir, 'entry.js'),
+    "export { default as Element, GuardLocals__ssr, GuardLocals__ssrHost } from './island.tsx';\n" +
+      "export { trace } from './capture.ts';\n",
+  );
+  const compiled = join(REPO_ROOT, 'packages/element/src/internal/compiled');
+  await build({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    plugins: [
+      element({
+        generatedElementSite: (file) =>
+          file === 'island.tsx' ? { tag: TAG, root: 'shadow' } : null,
+      }),
+    ],
+    resolve: {
+      alias: {
+        [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(compiled, 'leaf-runtime.ts'),
+        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(compiled, 'generated-element/shell.ts'),
+      },
+    },
+    build: {
+      lib: {
+        entry: 'entry.js',
+        name: 'guardLocals',
+        formats: ['es', 'iife'],
+        fileName: (format) => (format === 'es' ? 'ssr.mjs' : 'browser.js'),
+      },
+    },
+  });
+}
+
 const browsers = { chromium, firefox, webkit };
 const matrix = process.env.OE_BROWSER_MATRIX;
 const engines =
@@ -84,56 +137,7 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
   async (_name, engine) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oe-guard-locals-')));
     try {
-      const island = join(dir, 'island.tsx');
-      const capture = join(dir, 'capture.ts');
-      writeFileSync(island, AUTHORED);
-      writeFileSync(capture, CAPTURE);
-      expect(
-        typeCheckEmittedModule(AUTHORED, island, {
-          paths: {
-            '@openelement/element/jsx-runtime': [
-              join(REPO_ROOT, 'packages/element/src/jsx-runtime.ts'),
-            ],
-          },
-          compilerOptions: {
-            jsx: ts.JsxEmit.ReactJSX,
-            jsxImportSource: '@openelement/element',
-            types: [],
-          },
-          extraFiles: { [capture]: CAPTURE },
-        }),
-      ).toEqual([]);
-      writeFileSync(
-        join(dir, 'entry.js'),
-        "export { default as Element, GuardLocals__ssrHost } from './island.tsx';\n" +
-          "export { trace } from './capture.ts';\n",
-      );
-      const compiled = join(REPO_ROOT, 'packages/element/src/internal/compiled');
-      await build({
-        configFile: false,
-        root: dir,
-        logLevel: 'silent',
-        plugins: [
-          element({
-            generatedElementSite: (file) =>
-              file === 'island.tsx' ? { tag: TAG, root: 'shadow' } : null,
-          }),
-        ],
-        resolve: {
-          alias: {
-            [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(compiled, 'leaf-runtime.ts'),
-            [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(compiled, 'generated-element/shell.ts'),
-          },
-        },
-        build: {
-          lib: {
-            entry: 'entry.js',
-            name: 'guardLocals',
-            formats: ['es', 'iife'],
-            fileName: (format) => (format === 'es' ? 'ssr.mjs' : 'browser.js'),
-          },
-        },
-      });
+      await buildFixture(dir, AUTHORED);
       const server = (await import(pathToFileURL(join(dir, 'dist/ssr.mjs')).href)) as BuiltCounter;
       expect(
         server.GuardLocals__ssrHost({ mode: 'blocked', empty: false, label: 'SSR' }),
@@ -248,6 +252,122 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
           },
           recreated: true,
           claimedUpdate: { text: 'SSR/updated', trace: [] },
+        });
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  45_000,
+);
+
+const FALLTHROUGH = `
+function defineIslandConfig<T>(config: T): T { return config; }
+export const openElement = defineIslandConfig({
+  tag: 'oe-guard-locals',
+  hydrate: 'load',
+  root: 'shadow',
+  properties: {
+    a: { default: false },
+    flags: { attribute: false, default: { b: false } },
+  },
+});
+
+export default function GuardLocals(props: { a: boolean; flags: { b: boolean } }) {
+  if (props.a) {
+    if (props.flags.b) return <p id="early">both</p>;
+  }
+  return <span id="continuation">fallback</span>;
+}
+`;
+
+test.each(engines.map((engine) => [engine.name(), engine] as const))(
+  '%s nested fallthrough keeps its continuation and short-circuits the second guard',
+  async (_name, engine) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oe-guard-fallthrough-')));
+    try {
+      await buildFixture(dir, FALLTHROUGH);
+      const server = (await import(pathToFileURL(join(dir, 'dist/ssr.mjs')).href)) as {
+        GuardLocals__ssr: (props: { a: boolean; flags: { b: boolean } }) => string;
+        GuardLocals__ssrHost: (props: { a: boolean; flags: { b: boolean } }) => string;
+      };
+      const skipped = {
+        get b(): boolean {
+          throw new Error('right guard read despite false left guard');
+        },
+      };
+      expect(server.GuardLocals__ssr({ a: false, flags: skipped })).toContain('id="continuation"');
+      const markup = server.GuardLocals__ssrHost({ a: false, flags: { b: false } });
+      expect(markup).toContain('id="continuation"');
+      expect(server.GuardLocals__ssrHost({ a: true, flags: { b: true } })).toContain('id="early"');
+
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage();
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
+        const seen = await page.evaluate(
+          async ({ tag, markup }) => {
+            const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+            let reads = 0;
+            const flags = (b: boolean) => ({
+              get b() {
+                reads++;
+                return b;
+              },
+            });
+            const frame = document.createElement('div');
+            frame.setHTMLUnsafe(markup);
+            const claimed = frame.firstElementChild as HTMLElement & {
+              a: boolean;
+              flags: { b: boolean };
+            };
+            const adopted = claimed.shadowRoot!.querySelector('#continuation')!;
+            customElements.define(tag, window.guardLocals.Element);
+            claimed.flags = flags(false);
+            claimed.a = true;
+            document.body.append(frame);
+            await tick();
+            const sameOnClaim = claimed.shadowRoot!.querySelector('#continuation') === adopted;
+            const claimReads = reads;
+            claimed.a = false;
+            await tick();
+            const sameAfterShortCircuit =
+              claimed.shadowRoot!.querySelector('#continuation') === adopted;
+            const shortCircuitReads = reads;
+            claimed.a = true;
+            await tick();
+            const sameAfterInnerFalse =
+              claimed.shadowRoot!.querySelector('#continuation') === adopted;
+            const innerFalseReads = reads;
+            claimed.flags = flags(true);
+            await tick();
+            return {
+              sameOnClaim,
+              sameAfterShortCircuit,
+              sameAfterInnerFalse,
+              claimReads,
+              shortCircuitReads,
+              innerFalseReads,
+              finalReads: reads,
+              text: claimed.shadowRoot!.textContent,
+            };
+          },
+          { tag: TAG, markup },
+        );
+        expect(errors).toEqual([]);
+        expect(seen).toEqual({
+          sameOnClaim: true,
+          sameAfterShortCircuit: true,
+          sameAfterInnerFalse: true,
+          claimReads: 1,
+          shortCircuitReads: 1,
+          innerFalseReads: 2,
+          finalReads: 3,
+          text: 'both',
         });
       } finally {
         await browser.close();

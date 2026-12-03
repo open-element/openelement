@@ -105,6 +105,8 @@ export interface FunctionModelBranchLocal {
 export interface FunctionModelCondition {
   readonly kind: 'condition';
   readonly test: FunctionExpressionRef;
+  /** Ordered short-circuit tests with the same fallthrough arm. */
+  readonly andTests?: readonly FunctionExpressionRef[];
   readonly consequent: readonly FunctionModelNode[];
   readonly alternate: readonly FunctionModelNode[] | null;
   readonly consequentLocals?: readonly FunctionModelBranchLocal[];

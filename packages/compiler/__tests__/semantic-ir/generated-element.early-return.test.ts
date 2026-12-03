@@ -442,7 +442,7 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
     expectRefusal(source, 'OEC9042', 'props.b;', 'else-branch must be a single `return <JSX/>`');
   });
 
-  test('a nested guard block that falls through is refused at its final guard', () => {
+  test('simple nested guard fallthrough shares one continuation arm', () => {
     const source =
       guardPrefix +
       'function P(props: { a: boolean; b: boolean; label: string }) {\n' +
@@ -450,12 +450,12 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
       '  return <p>c</p>;\n' +
       '}\n' +
       'export default P;\n';
-    expectRefusal(
-      source,
-      'OEC9041',
-      'if (props.b) return <p>b</p>;',
-      'without an else must be followed by another guard or a final return',
-    );
+    const model = component(source);
+    const guard = model.roots[0];
+    expect(guard?.kind).toBe('condition');
+    if (guard?.kind !== 'condition') throw new Error('expected the nested guard');
+    expect(guard.andTests).toHaveLength(1);
+    expect(guard.alternate?.[0]?.kind).toBe('element');
   });
 
   test('an early return inside a list mapper stays refused at the mapper body', () => {

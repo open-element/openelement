@@ -219,6 +219,7 @@ function ssrReachableLocalResourceNames(
     }
     if (node.kind === 'condition') {
       collect(node.test);
+      for (const test of node.andTests ?? []) collect(test);
       for (const local of node.consequentLocals ?? []) collect(local.initializer);
       for (const local of node.alternateLocals ?? []) collect(local.initializer);
       walkNodes(node.consequent);

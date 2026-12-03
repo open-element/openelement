@@ -304,6 +304,14 @@ function guardOutput(host: ComponentBodyHost, node: ts.Expression): readonly Fun
   return host.branch(node);
 }
 
+/** A nested guard with no intervening statements can share the enclosing false arm. */
+function nestedFallthroughGuard(statement: ts.IfStatement): ts.IfStatement | undefined {
+  if (statement.elseStatement !== undefined) return undefined;
+  const then = statement.thenStatement;
+  const child = ts.isBlock(then) && then.statements.length === 1 ? then.statements[0]! : then;
+  return ts.isIfStatement(child) && child.elseStatement === undefined ? child : undefined;
+}
+
 function buildGuard(
   host: ComponentBodyHost,
   statement: ts.IfStatement,
@@ -311,12 +319,26 @@ function buildGuard(
 ): { readonly node: FunctionModelCondition; readonly terminal: boolean } | null {
   const test = host.expression(statement.expression, 'inline');
   if (test === null) return null;
-  const consequent = buildGuardArm(host, statement.thenStatement, 'then');
+  const andTests: FunctionExpressionRef[] = [];
+  let guard = statement;
+  if (continuation !== null) {
+    for (
+      let nested = nestedFallthroughGuard(guard);
+      nested !== undefined;
+      nested = nestedFallthroughGuard(guard)
+    ) {
+      const nestedTest = host.expression(nested.expression, 'inline');
+      if (nestedTest === null) return null;
+      andTests.push(nestedTest);
+      guard = nested;
+    }
+  }
+  const consequent = buildGuardArm(host, guard.thenStatement, 'then');
   if (consequent === null) return null;
 
   let alternate: GuardArm | null;
   let terminal = false;
-  const elseStatement = statement.elseStatement;
+  const elseStatement = guard.elseStatement;
   if (elseStatement === undefined) {
     if (continuation === null) {
       host.fail(
@@ -342,6 +364,7 @@ function buildGuard(
     node: {
       kind: 'condition',
       test,
+      ...(andTests.length > 0 ? { andTests } : {}),
       consequent: consequent.nodes,
       alternate: alternate.nodes,
       ...(consequent.locals.length > 0 ? { consequentLocals: consequent.locals } : {}),

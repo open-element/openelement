@@ -17,6 +17,7 @@
  * shared primitives). See `server-walk-contract.ts` for the seam.
  */
 
+import { prepareConditionTest } from './condition-test-emission.ts';
 import { withGuardLocals } from './guard-local-emission.ts';
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
@@ -181,12 +182,12 @@ export function emitDynamicSsrNodes(
       continue;
     }
     if (node.kind === 'condition') {
-      const record = recordFor(state, node.test, records);
-      if (record === null || !declareReads(state, record)) return false;
+      const test = prepareConditionTest(state, node, records, false);
+      if (test === null) return false;
       // Evaluate the test once per __ssr call. The branch selection is a
       // request-time fact, so a static branch body still needs this producer.
       const testVar = nextName(state, 'whenTest');
-      pushParts(state, [`const ${testVar} = (`, { record }, ');'], node.span);
+      pushParts(state, [`const ${testVar} = (`, ...test.parts, ');'], node.span);
       // Keep the control markers in `outVar`, the caller's raw fallback bytes.
       // A selected branch may project roots into different slot parents, so a
       // single when range cannot be copied into the expanded groups safely.

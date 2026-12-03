@@ -11,6 +11,7 @@
  * `claim-walk-contract.ts`), never through an import of the walk module.
  */
 
+import { prepareConditionTest } from './condition-test-emission.ts';
 import { withGuardLocals } from './guard-local-emission.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
@@ -34,7 +35,7 @@ import {
   emitBranchRelease,
   emitBranchRollback,
 } from './mount-emission.ts';
-import { emitPhase2Steps, prepareClaimSlot } from './claim-cursor.ts';
+import { emitPhase2Steps } from './claim-cursor.ts';
 import { type ClaimNodeWalk } from './claim-walk-contract.ts';
 
 /**
@@ -60,7 +61,7 @@ export function emitConditionClaim(
   adopt: (name: string) => void,
   walk: ClaimNodeWalk,
 ): void {
-  const slot = prepareClaimSlot(state, node.test, records);
+  const slot = prepareConditionTest(state, node, records, true);
   if (slot === null) return;
   const here = path;
   const anchorVar = nextName(state, 'whenAnchor');
@@ -140,7 +141,7 @@ export function emitConditionClaim(
   }
 
   const testVar = nextName(state, 'whenTest');
-  pushParts(state, [`const ${testVar} = (`, { record: slot.record }, ');'], node.span);
+  pushParts(state, [`const ${testVar} = (`, ...slot.parts, ');'], node.span);
   const activeVar = nextName(state, 'whenActive');
   const emptyActive = elseCreate === null ? 0 : 2;
   push(state, `let ${activeVar} = ${testVar} ? 1 : ${emptyActive};`);
@@ -211,11 +212,7 @@ export function emitConditionClaim(
   const refreshParentVar = nextName(state, 'whenParent');
   push(state, `function ${refreshVar}(force) {`, node.span);
   state.indent += 1;
-  pushParts(
-    state,
-    [`const ${nextVar} = (`, { record: slot.record }, `) ? 1 : ${emptyActive};`],
-    node.span,
-  );
+  pushParts(state, [`const ${nextVar} = (`, ...slot.parts, `) ? 1 : ${emptyActive};`], node.span);
   push(state, `if (!force && ${nextVar} === ${activeVar}) return;`);
   push(state, `${activeVar} = -1;`);
   if (emitsRetentionReleaseText(state)) {

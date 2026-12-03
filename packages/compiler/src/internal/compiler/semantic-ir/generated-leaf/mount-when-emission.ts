@@ -15,9 +15,6 @@ import {
   INTERNAL_PREFIX,
   type SpanLike,
   nextName,
-  recordFor,
-  declareReads,
-  dependencyNames,
   pushParts,
   emitDependencySubscriptions,
   registerRefresh,
@@ -25,6 +22,7 @@ import {
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
+import { prepareConditionTest } from './condition-test-emission.ts';
 import { withGuardLocals } from './guard-local-emission.ts';
 import { textContextForChild } from './structure-text.ts';
 
@@ -246,10 +244,8 @@ export function emitCondition(
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): void {
-  const record = recordFor(state, node.test, records);
-  if (record === null || !declareReads(state, record)) return;
-  const dependencies = dependencyNames(state, record);
-  if (dependencies === null) return;
+  const test = prepareConditionTest(state, node, records, true);
+  if (test === null) return;
   const id = state.counter.value++;
   const anchorVar = `${INTERNAL_PREFIX}whenAnchor${id}`;
   const endVar = `${INTERNAL_PREFIX}whenEnd${id}`;
@@ -316,7 +312,7 @@ export function emitCondition(
   push(state, `function ${refreshVar}(force) {`, node.span);
   state.indent += 1;
   const select = alternateFn === null ? `? 1 : 0` : `? 1 : 2`;
-  pushParts(state, [`const ${INTERNAL_PREFIX}next = (`, { record }, `) ${select};`]);
+  pushParts(state, [`const ${INTERNAL_PREFIX}next = (`, ...test.parts, `) ${select};`]);
   push(state, `if (!force && ${INTERNAL_PREFIX}next === ${activeVar}) return;`);
   if (retainsArm) {
     emitSameArmRefresh(state, anchorVar, endVar, activeVar, ownerVar, branchVar);
@@ -378,7 +374,7 @@ export function emitCondition(
   const initialNodesVar = `${INTERNAL_PREFIX}initialNodes${id}`;
   const initialBuiltVar = retainsArm ? `${INTERNAL_PREFIX}initialBranch${id}` : initialNodesVar;
   push(state, `const ${initialOwnerVar} = ${state.scopeVar}.child();`);
-  pushParts(state, [`const ${initialTestVar} = (`, { record }, ');']);
+  pushParts(state, [`const ${initialTestVar} = (`, ...test.parts, ');']);
   push(state, `let ${initialBuiltVar};`);
   push(state, `try {`);
   state.indent += 1;
@@ -403,7 +399,7 @@ export function emitCondition(
   );
   sink.push({ kind: 'spread', name: initialNodesVar });
   sink.push({ kind: 'node', name: endVar });
-  emitDependencySubscriptions(state, dependencies, refreshVar, node.span, {
+  emitDependencySubscriptions(state, test.dependencies, refreshVar, node.span, {
     ignoreSignalValue: true,
   });
   registerRefresh(state, refreshVar);
