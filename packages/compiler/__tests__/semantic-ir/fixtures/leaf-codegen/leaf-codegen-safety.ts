@@ -7,7 +7,7 @@
  */
 
 import ts from 'typescript';
-import type { IrSpan } from '../types.ts';
+import type { IrSpan } from '../../../../src/internal/compiler/semantic-ir/types.ts';
 import type { EmitState } from './leaf-codegen-contract.ts';
 import { error } from './leaf-codegen-state.ts';
 

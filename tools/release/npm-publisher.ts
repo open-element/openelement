@@ -5,12 +5,13 @@
  * workspace state beyond the package graph and the packed tarball path.
  */
 
-import { assertPublicReleaseVersion, prereleaseChannel } from '../lib/version.ts';
+import { assertPublicReleaseVersion, npmPublishTag } from '../lib/version.ts';
 import { formatError } from '@openelement/element';
 import { type PackageInfo } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { runCommand } from '../lib/process.ts';
 import { npmView } from './npm-release-verifier.ts';
+export { npmPublishTag } from '../lib/version.ts';
 
 function isPrerelease(version: string): boolean {
   return version.includes('-');
@@ -80,27 +81,4 @@ export async function publishPackage(
   }
   // See npmPublishTag: the 1.0 prerelease line publishes onto `latest`
   // (owner ruling 2026-10-07); earlier lines keep the #607 channel-only rule.
-}
-
-/**
- * Owner ruling 2026-10-07: from 1.0.0-alpha.11 the 1.0 prerelease line
- * rides the `latest` dist-tag — `npm install @openelement/*` should land on
- * the current 1.0 line (the pre-1.0 0.x registry history stays behind it).
- * This supersedes #607's never-move-latest-with-a-prerelease rule for this
- * line; the channel tag (alpha) stays as an alias, re-pointed post-publish
- * by the release workflow so `@alpha` consumers keep resolving.
- */
-export function npmPublishTag(version: string): string {
-  // Canonical prerelease/version truth: tools/lib/version.ts (#1231 M16).
-  const channel = prereleaseChannel(version);
-  if (!channel) {
-    // Only called for prereleases (see publishPackage); anything else is a
-    // tooling bug, not 'next'.
-    throw new Error(`No npm publish tag for version: ${version}`);
-  }
-  return isOneOhPrereleaseLine(version) ? 'latest' : channel;
-}
-
-function isOneOhPrereleaseLine(version: string): boolean {
-  return version.startsWith('1.0.0-');
 }

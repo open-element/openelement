@@ -4,7 +4,7 @@
  * Status: pre-M05 prototype. G1 is NOT claimed; M03 (expression erasure /
  * identity / source maps) and M04 (ownership / recipes / insertion sites) are
  * absent. Host-supplied `values` stand in for the missing expression frontend;
- * see `docs/architecture/m05-g1-leaf-prototype.md` for the full claim boundary.
+ * see `docs/architecture/compiler-ir-and-abi-boundary.md` for the full claim boundary.
  *
  * This module takes an M02 `IrComponent` and emits concrete DOM instructions —
  * not a serialized program for a generic interpreter: no `__partProgram`, no
@@ -42,7 +42,7 @@
  * build path consumes it.
  */
 
-import type { IrComponent } from '../types.ts';
+import type { IrComponent } from '../../../../src/internal/compiler/semantic-ir/types.ts';
 import type { EmitState, LeafCodegenResult } from './leaf-codegen-contract.ts';
 import { destructuring, error } from './leaf-codegen-state.ts';
 import { emitNode } from './leaf-codegen-nodes.ts';

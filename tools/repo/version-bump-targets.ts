@@ -6,7 +6,16 @@ import { join } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
 import fastGlob from 'fast-glob';
 import { readWorkspaceGlobs } from './workspace-tasks.ts';
-import { readConfigVersion } from './version-bump-rewrites.ts';
+
+/** The version a package.json declares, or null when absent/invalid. */
+export function readConfigVersion(text: string): string | null {
+  try {
+    const parsed = JSON.parse(text) as { version?: unknown };
+    return typeof parsed.version === 'string' ? parsed.version : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Packages whose package.json carries the release line version. */
 export const PACKAGE_CONFIGS: readonly string[] = [

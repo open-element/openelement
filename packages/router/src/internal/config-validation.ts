@@ -1,15 +1,16 @@
 /**
  * `openelement.config.ts` fail-closed schema validation (extracted from
- * config.ts).
+ * config-schema.ts).
  *
- * The accepted key sets and value shapes live on the host-neutral config
- * surface (config.ts); this module is the one validator that reads them. It
+ * The accepted key sets and value shapes live in `config-schema.ts`; this
+ * module is the one validator that reads them. It
  * throws {@linkcode OpenElementError} with `CONFIG_UNKNOWN_KEY` /
  * `CONFIG_INVALID`, so a malformed config never reaches the loader as a
  * silently-ignored key. It imports no host APIs.
  */
 
 import { OpenElementError } from '@openelement/element/authoring';
+import type { OpenElementUserConfig } from '../config.ts';
 import {
   OPEN_ELEMENT_BUILD_KEYS,
   OPEN_ELEMENT_CONFIG_FILE,
@@ -24,8 +25,7 @@ import {
   OPEN_ELEMENT_STYLES_KEYS,
   OPEN_ELEMENT_TAILWIND_KEYS,
   OPEN_ELEMENT_UNOCSS_KEYS,
-  type OpenElementUserConfig,
-} from '../config.ts';
+} from '../config-schema.ts';
 
 function configError(message: string, code: string): OpenElementError {
   return new OpenElementError(`[openElement] ${message}`, {

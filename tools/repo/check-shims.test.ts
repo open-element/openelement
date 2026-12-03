@@ -85,6 +85,33 @@ test('a location that does not exist is reported', () => {
   expect(kinds(report.violations)).toContain('location-missing');
 });
 
+test('every explicitly listed location is checked, not only the first one', () => {
+  const report = checkShimsMarkdown(
+    inventory(
+      [
+        `| 1 | live shim | \`${REAL_FILE}\` + \`packages/router/src/vite/internal/not-a-real-file.ts\` | 保留为平台边缘 |`,
+      ],
+      [section(1)],
+    ),
+    repoRoot,
+  );
+  expect(kinds(report.violations)).toContain('location-missing');
+});
+
+test('mixed historical and live locations preserve each path status', () => {
+  const report = checkShimsMarkdown(
+    inventory(
+      [
+        `| 1 | retired shim with surviving helper | ~~packages/router/src/vite/internal/old-shim.ts~~ + \`${REAL_FILE}\` + \`packages/router/src/vite/internal/not-a-real-file.ts\` | **已删（#1558）** |`,
+      ],
+      [section(1, undefined, '- 退役条件已满足：#1558 删除旧 shim，helper 保留。')],
+    ),
+    repoRoot,
+  );
+  expect(kinds(report.violations)).toContain('location-missing');
+  expect(kinds(report.violations)).not.toContain('deleted-location-present');
+});
+
 test('a location that exists but is not tracked is reported', () => {
   const report = checkShimsMarkdown(
     inventory([`| 1 | live shim | \`${REAL_FILE}\` | 保留为平台边缘 |`], [section(1)]),

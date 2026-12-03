@@ -8,7 +8,10 @@
 
 import { forbiddenSinkReason, isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
 import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';
-import type { IrAttribute, IrStaticAttribute } from '../types.ts';
+import type {
+  IrAttribute,
+  IrStaticAttribute,
+} from '../../../../src/internal/compiler/semantic-ir/types.ts';
 import type { EmitState } from './leaf-codegen-contract.ts';
 import { checkExpression } from './leaf-codegen-safety.ts';
 import { ATTRIBUTE_PATTERN, URL_ATTRIBUTES } from './leaf-codegen-contract.ts';

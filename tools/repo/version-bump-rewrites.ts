@@ -9,16 +9,7 @@ import {
   VERSION_SOURCE,
 } from './version-bump-targets.ts';
 import { escapeRegExp } from '../lib/text.ts';
-
-/** The version a package.json declares, or null when absent/invalid. */
-export function readConfigVersion(text: string): string | null {
-  try {
-    const parsed = JSON.parse(text) as { version?: unknown };
-    return typeof parsed.version === 'string' ? parsed.version : null;
-  } catch {
-    return null;
-  }
-}
+export { readConfigVersion } from './version-bump-targets.ts';
 
 /** The version a generated manifest declares, or null when absent/invalid. */
 export function readGeneratedManifestVersion(text: string): string | null {

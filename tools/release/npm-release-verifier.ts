@@ -8,9 +8,9 @@
  * orchestration and calls `verifyNpmRelease`.
  */
 
-import { npmPublishTag } from './npm-publisher.ts';
 import { spawnCommand } from '../repo/node-command.ts';
 import {
+  npmPublishTag,
   type PrereleaseChannel,
   prereleaseChannel,
   previousPrereleaseVersion,

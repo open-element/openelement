@@ -6,7 +6,12 @@
  * re-exports this module's surface unchanged.
  */
 
-import type { IrCondition, IrElement, IrNode, IrText } from '../types.ts';
+import type {
+  IrCondition,
+  IrElement,
+  IrNode,
+  IrText,
+} from '../../../../src/internal/compiler/semantic-ir/types.ts';
 import type { EmitState } from './leaf-codegen-contract.ts';
 import { appendStmt, destructuring, error, nextVar } from './leaf-codegen-state.ts';
 import { checkExpression } from './leaf-codegen-safety.ts';

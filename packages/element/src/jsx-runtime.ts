@@ -3,8 +3,7 @@
  *
  * This module exists only so TSX sources typecheck
  * (`jsxImportSource: @openelement/element`) while authoring components that
- * the OpenElement compiler (the @openelement/compiler
- * `open:compiled-element` transform) lowers to Part Programs. Compiled output
+ * the OpenElement Vite plugin lowers to generated element modules. Compiled output
  * never calls these factories, so `jsx`/`jsxs`/`Fragment` fail closed with a
  * diagnostic: JSX executing at runtime means the module never passed through
  * the compiler.
@@ -20,8 +19,7 @@ import { FacadeErrorCode, OpenElementError } from './internal/core/errors.ts';
 function jsxOutsideCompiler(): never {
   throw new OpenElementError(
     '[openElement] JSX executed outside the compiler pipeline. ' +
-      'The runtime JSX factory was removed; run the OpenElement Vite adapter ' +
-      'so the component is compiled to a Part Program.',
+      'Compile this module with the OpenElement Vite plugin.',
     { code: FacadeErrorCode.JSX_OUTSIDE_COMPILER, phase: 'build' },
   );
 }
@@ -45,7 +43,7 @@ export function Fragment(_props?: unknown): JSX.Element {
 export declare namespace JSX {
   /**
    * JSX expression result — a nominal opaque type. The compiler lowers JSX
-   * expressions into Part Program tree nodes at build time; at runtime no
+   * expressions into generated element code at build time; at runtime no
    * JSX value exists, so this type is intentionally uninhabited.
    */
   interface Element {

@@ -97,6 +97,8 @@ export interface ShimRow {
   name: string;
   /** The location path with the strike-through wrapper removed. */
   location: string;
+  /** All explicitly listed file or directory paths in the location cell. */
+  locations: Array<{ path: string; struckThrough: boolean }>;
   /** True when the location is written `~~…~~` (an executed retirement). */
   struckThrough: boolean;
   disposition: ShimDisposition;
@@ -281,9 +283,14 @@ export function parseShimInventory(markdown: string): {
       continue;
     }
     const struckThrough = /~~[^~]+~~/.test(rawLocation);
-    const location =
-      backtickedTokens(rawLocation.replace(/~~([^~]+)~~/g, '`$1`'))[0] ??
-      rawLocation.replace(/[~`]/g, '').trim();
+    const locationPaths: Array<{ path: string; struckThrough: boolean }> = [];
+    for (const match of rawLocation.matchAll(/~~`?([^`~]+)`?~~|`([^`]+)`/g)) {
+      const path = (match[1] ?? match[2] ?? '').trim();
+      if (PATH_SPELLING.test(path) || path.endsWith('/')) {
+        locationPaths.push({ path, struckThrough: match[1] !== undefined });
+      }
+    }
+    const location = locationPaths[0]?.path ?? rawLocation.replace(/[~`]/g, '').trim();
     if (location === '') {
       violations.push({
         kind: 'empty-cell',
@@ -297,6 +304,7 @@ export function parseShimInventory(markdown: string): {
       number,
       name,
       location,
+      locations: locationPaths,
       // Only the strike-through wrapper claims the path is gone; a row may
       // record an executed deletion of a SHAPE while its module stays as a
       // first-class helper (entry 12), which is why the marker is explicit.
@@ -372,33 +380,37 @@ export function checkShimsMarkdown(
   };
 
   for (const row of rows) {
-    if (row.struckThrough) {
-      if (exists(row.location)) {
+    for (const { path: location, struckThrough } of row.locations.length > 0
+      ? row.locations
+      : [{ path: row.location, struckThrough: row.struckThrough }]) {
+      if (struckThrough) {
+        if (exists(location)) {
+          violations.push({
+            kind: 'deleted-location-present',
+            line: row.line,
+            detail: `row ${row.number}: disposition records a deletion, but ${location} still exists`,
+          });
+        }
+        continue;
+      }
+      if (!exists(location)) {
         violations.push({
-          kind: 'deleted-location-present',
+          kind: 'location-missing',
           line: row.line,
-          detail: `row ${row.number}: disposition records a deletion, but ${row.location} still exists`,
+          detail: `row ${row.number}: location ${location} does not exist`,
+        });
+        continue;
+      }
+      if (
+        tracked !== undefined &&
+        !isTrackedPath(tracked, location, isFile(location) ? 'file' : 'dir')
+      ) {
+        violations.push({
+          kind: 'location-not-tracked',
+          line: row.line,
+          detail: `row ${row.number}: location ${location} exists but is not tracked by Git`,
         });
       }
-      continue;
-    }
-    if (!exists(row.location)) {
-      violations.push({
-        kind: 'location-missing',
-        line: row.line,
-        detail: `row ${row.number}: location ${row.location} does not exist`,
-      });
-      continue;
-    }
-    if (
-      tracked !== undefined &&
-      !isTrackedPath(tracked, row.location, isFile(row.location) ? 'file' : 'dir')
-    ) {
-      violations.push({
-        kind: 'location-not-tracked',
-        line: row.line,
-        detail: `row ${row.number}: location ${row.location} exists but is not tracked by Git`,
-      });
     }
   }
 

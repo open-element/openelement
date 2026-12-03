@@ -1,8 +1,8 @@
 /**
  * M03-I-2 — expression lowering + ExpressionRegistry tests.
  *
- * Authority: `docs/architecture/m03-expression-identity.md` (M03-B §4/§5/§6/§8/§9)
- * and `docs/architecture/m03-i0-sourcemap-prototype.md` (adopted M1 anchors).
+ * Authority: `docs/architecture/m03-expression-identity.md` (M03-B §4/§5/§6/§8/§9,
+ * including the adopted M1 anchor mechanism).
  *
  * The suite covers the A2 half of the M03-I matrix: JSX→recipe-reference
  * substitution and evaluation order, anchors-not-ranges, deepest-wins merge,

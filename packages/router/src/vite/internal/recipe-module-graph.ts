@@ -55,12 +55,6 @@ import type {
 } from './package-component-module.ts';
 import { ROOT_KIND_ORDER, scanPackageComponentBoundary } from './recipe-package-components.ts';
 
-export {
-  createRecipeModuleGraphHost,
-  recipeModuleGraphPlugin,
-  type RecipeModuleGraphHost,
-  type RecipeModuleGraphPluginOptions,
-} from './recipe-module-graph-plugin.ts';
 export { recipeModuleGraphFactsChanged } from './recipe-graph-facts.ts';
 
 /** The descriptor root kind of an importing root (ADR-0185 D-5). */

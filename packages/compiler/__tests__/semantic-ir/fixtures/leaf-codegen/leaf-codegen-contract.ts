@@ -9,7 +9,7 @@ import {
   STREAM_FRAME_FORBIDDEN_TAGS,
   STREAM_FRAME_URL_ATTRIBUTES,
 } from '@openelement/protocol/stream-frame-policy';
-import type { IrDiagnostic } from '../types.ts';
+import type { IrDiagnostic } from '../../../../src/internal/compiler/semantic-ir/types.ts';
 
 /**
  * The generated artifact. `body` is executable in a `new Function` scope.

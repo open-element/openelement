@@ -15,7 +15,8 @@ import {
   PackageIslandErrorCode,
 } from '../../../internal/error-codes.ts';
 import { reportScanFatal } from '../build-diagnostics.ts';
-import { type DeclaredStyleSource, STYLE_DIALECTS } from '../style-plan.ts';
+import type { DeclaredStyleSource } from '../style-plan.ts';
+import { STYLE_DIALECTS } from '../style-dialect.ts';
 import { type GeneratedElementHostIdentity } from './generated-element-host-metadata.ts';
 import { type OpenElementPackageManifest } from '../../framework.ts';
 import { type IslandDecl } from '@openelement/protocol/ssg';

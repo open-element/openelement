@@ -6,7 +6,7 @@
  * re-exports this module's surface unchanged.
  */
 
-import type { IrDiagnostic, IrSpan } from '../types.ts';
+import type { IrDiagnostic, IrSpan } from '../../../../src/internal/compiler/semantic-ir/types.ts';
 import {
   BINDING_PROBE_CACHE,
   IDENTIFIER_PATTERN,
