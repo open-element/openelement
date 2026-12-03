@@ -68,6 +68,11 @@ export async function collectRecipeComponentEdges(
       visited.add(JSON.stringify([file, name]));
       const analysis = analyses.get(file);
       if (analysis?.components.includes(name)) {
+        for (const hop of path) {
+          if (hop.local === undefined) continue;
+          const authored = await readSource(hop.file);
+          if (authored !== null) assertRecipeOnlyImport(authored, hop.local);
+        }
         return {
           file,
           name,
@@ -153,41 +158,83 @@ export function forwardedRecipeExports(
   return modules;
 }
 
-interface NamedValueImport {
+interface LocalValueImport {
   readonly specifier: string;
   readonly imported: string;
-  readonly node: ts.ImportSpecifier;
+  readonly node: ts.ImportSpecifier | ts.Identifier;
 }
 
-/** A local export can forward only a value binding from a named ESM import. */
-function namedValueImports(source: ts.SourceFile): Map<string, NamedValueImport | null> {
-  const imports = new Map<string, NamedValueImport | null>();
+/** A local export can forward a named or default ESM value import. */
+function localValueImports(source: ts.SourceFile): Map<string, LocalValueImport | null> {
+  const imports = new Map<string, LocalValueImport | null>();
+  const remember = (local: string, entry: LocalValueImport): void => {
+    imports.set(local, imports.has(local) ? null : entry);
+  };
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
       continue;
     const clause = statement.importClause;
-    if (
-      clause === undefined ||
-      clause.isTypeOnly ||
-      clause.namedBindings === undefined ||
-      !ts.isNamedImports(clause.namedBindings)
-    )
-      continue;
-    for (const node of clause.namedBindings.elements) {
+    if (clause === undefined || clause.isTypeOnly) continue;
+    const specifier = statement.moduleSpecifier.text;
+    const bindings = clause.namedBindings;
+    if (bindings !== undefined && !ts.isNamedImports(bindings)) continue;
+    if (clause.name !== undefined) {
+      remember(clause.name.text, { specifier, imported: 'default', node: clause.name });
+    }
+    for (const node of bindings?.elements ?? []) {
       if (node.isTypeOnly) continue;
-      imports.set(
-        node.name.text,
-        imports.has(node.name.text)
-          ? null
-          : {
-              specifier: statement.moduleSpecifier.text,
-              imported: (node.propertyName ?? node.name).text,
-              node,
-            },
-      );
+      remember(node.name.text, {
+        specifier,
+        imported: (node.propertyName ?? node.name).text,
+        node,
+      });
     }
   }
   return imports;
+}
+
+/** The forwarded private recipe entry cannot stand in for the author's function value. */
+function assertRecipeOnlyImport(source: ts.SourceFile, local: string): void {
+  const candidates: ts.Identifier[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
+    if (ts.isIdentifier(node) && node.text === local) {
+      const parent = node.parent;
+      const isTag =
+        (ts.isJsxOpeningElement(parent) ||
+          ts.isJsxSelfClosingElement(parent) ||
+          ts.isJsxClosingElement(parent)) &&
+        parent.tagName === node;
+      if (!isTag) candidates.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  if (candidates.length === 0) return;
+
+  // Bind only this already-read file. Other module bodies and declarations have
+  // no bearing on the lexical identity of an imported name in this module.
+  const options = { noLib: true, noResolve: true, allowJs: true };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = (file) => (file === source.fileName ? source : undefined);
+  const checker = ts.createProgram([source.fileName], options, host).getTypeChecker();
+  const imported = localValueImports(source).get(local)?.node;
+  if (imported === undefined) return;
+  const binding = checker.getSymbolAtLocation(
+    ts.isImportSpecifier(imported) ? imported.name : imported,
+  );
+  if (binding === undefined) return;
+  for (const use of candidates) {
+    const symbol = ts.isShorthandPropertyAssignment(use.parent)
+      ? checker.getShorthandAssignmentValueSymbol(use.parent)
+      : checker.getSymbolAtLocation(use);
+    if (symbol !== binding) continue;
+    const { line, character } = source.getLineAndCharacterOfPosition(use.getStart(source));
+    throw new Error(
+      `${source.fileName}:${line + 1}:${character + 1} - OEIR_LEAF_UNSUPPORTED_COMPONENT: ` +
+        `forwarded component '${local}' can be used in JSX or re-exported, but cannot be read as a JavaScript value`,
+    );
+  }
 }
 
 function namedReexports(source: ts.SourceFile): Array<{
@@ -198,7 +245,7 @@ function namedReexports(source: ts.SourceFile): Array<{
   node: ts.ExportSpecifier;
 }> {
   const entries = [];
-  const imports = namedValueImports(source);
+  const imports = localValueImports(source);
   for (const statement of source.statements) {
     if (
       !ts.isExportDeclaration(statement) ||
@@ -309,7 +356,7 @@ interface Edit {
 }
 
 function renameLocalImports(source: ts.SourceFile, rows: Iterable<RecipeForwardedExport>): Edit[] {
-  const imports = namedValueImports(source);
+  const imports = localValueImports(source);
   const edits: Edit[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
@@ -318,13 +365,30 @@ function renameLocalImports(source: ts.SourceFile, rows: Iterable<RecipeForwarde
     const found = imports.get(local);
     if (found?.specifier !== row.specifier || found.imported !== row.imported) continue;
     seen.add(local);
-    const start = found.node.getStart(source);
-    const originalLines = source.text.slice(start, found.node.end).match(/\r?\n/g) ?? [];
-    edits.push({
-      start,
-      end: found.node.end,
-      text: `${row.sourceEntry} as ${local}${originalLines.join('')}`,
-    });
+    const node = found.node;
+    const start = node.getStart(source);
+    const binding = `${row.sourceEntry} as ${local}`;
+    if (ts.isImportSpecifier(node)) {
+      const originalLines = source.text.slice(start, node.end).match(/\r?\n/g) ?? [];
+      edits.push({ start, end: node.end, text: `${binding}${originalLines.join('')}` });
+    } else if (ts.isImportClause(node.parent)) {
+      const clause = node.parent;
+      const named = clause.namedBindings;
+      if (named === undefined) {
+        edits.push({ start, end: node.end, text: `{ ${binding} }` });
+      } else if (ts.isNamedImports(named)) {
+        const comma = clause
+          .getChildren(source)
+          .find((child) => child.kind === ts.SyntaxKind.CommaToken);
+        if (comma === undefined) continue;
+        const afterBrace = named.getStart(source) + 1;
+        edits.push(
+          { start, end: node.end, text: '' },
+          { start: comma.getStart(source), end: comma.end, text: '' },
+          { start: afterBrace, end: afterBrace, text: ` ${binding},` },
+        );
+      }
+    }
   }
   return edits;
 }

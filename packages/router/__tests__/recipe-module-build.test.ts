@@ -291,6 +291,21 @@ const BINDING_FIXTURES = [
     "import { BarrelChild as Alias } from '../components/barrel.ts';",
     ['Alias'],
   ],
+  [
+    'default import then re-export',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
+  [
+    'named import then re-export with raw value use',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
+  [
+    'default import then re-export with raw value use',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
   ['star re-export', "import { BarrelChild as Alias } from '../components/barrel.ts';", ['Alias']],
   ['anonymous default function', "import Child from '../components/bound-child.jsx';", ['Child']],
   [
@@ -312,7 +327,9 @@ test.each(BINDING_FIXTURES)(
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
     const star = _kind === 'star re-export';
-    const viaImport = _kind === 'import then re-export';
+    const defaultImport = _kind.startsWith('default import then re-export');
+    const viaImport = _kind.includes('import then re-export');
+    const rawValueUse = _kind.endsWith('with raw value use');
     const barreled = _kind === 'barrel re-export' || star || viaImport;
     const deep = _kind === 'deep mixed composition';
     const hybrid = _kind === 'local component and re-export';
@@ -379,7 +396,7 @@ export function Hybrid(props: { label: string }) {
     await write(
       inner,
       `import { order } from './order.ts';
-export { default as ${star ? 'BarrelChild' : 'InnerChild'} } from './${childFile}';
+export { default${defaultImport ? '' : ` as ${star ? 'BarrelChild' : 'InnerChild'}`} } from './${childFile}';
 order.push('inner');
 export const labelForValueConsumer = 'after';
 `,
@@ -390,11 +407,14 @@ export const labelForValueConsumer = 'after';
 ${
   star
     ? "export * from './inner.ts';"
-    : viaImport
-      ? "import { InnerChild as LocalChild, labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
-      : "export { InnerChild as BarrelChild } from './inner.ts';"
+    : defaultImport
+      ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
+      : viaImport
+        ? "import { InnerChild as LocalChild, labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
+        : "export { InnerChild as BarrelChild } from './inner.ts';"
 }
-order.push('barrel');
+order.push(({ LocalChild: 'barrel' }).LocalChild);
+${rawValueUse ? 'export const kind = typeof LocalChild;' : ''}
 ${star || viaImport ? '' : "export const labelForValueConsumer = 'after';"}
 `,
     );
@@ -440,6 +460,14 @@ export default function ProofCard(props: { suffix: string }) {
         .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
     ).toEqual([]);
     const result = await runBuild(project);
+    if (rawValueUse) {
+      expect(result.code).not.toBe(0);
+      expect(result.output).toMatch(/barrel\.ts:5:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/);
+      expect(result.output).toContain(
+        "forwarded component 'LocalChild' can be used in JSX or re-exported",
+      );
+      return;
+    }
     expect(result.code, result.output).toBe(0);
     const server = await ssrBundleText(project);
     expect(server).toContain('bound-value');

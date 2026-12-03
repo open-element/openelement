@@ -98,7 +98,7 @@ const BARREL = `/** @jsxImportSource @openelement/element */
 import { Child as ImportedChild } from './shared-child.tsx';
 export { ImportedChild as PublicChild };
 export function Local(props: { label: string }) {
-  return <p id="barrel-local">{props.label}</p>;
+  return <div id="barrel-local">{props.label}<ImportedChild label="local" /></div>;
 }
 `;
 
@@ -246,6 +246,7 @@ test(
     expect(initial.body).toContain('class="probe-card"');
     expect(initial.body).toContain('v1');
     expect(initial.body).toMatch(/id="barrel-local">[^<]*<!--oe:t:[0-9]+-->from-child/);
+    expect(initial.body).toMatch(/id="barrel-local">.*?id="child-text">.*?-->local/s);
 
     // 2. A real Chromium client claims the SSR bytes; record page errors (a
     //    stale module graph shows up as an uncaught OEIR_LEAF_CLAIM_MISMATCH on
