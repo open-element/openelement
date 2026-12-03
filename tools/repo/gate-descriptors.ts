@@ -42,7 +42,7 @@ const RELEASE = {
   name: 'release',
   summary:
     'The release train: release-line manifests, generated surfaces, boundary/security checks, ' +
-    'the built site, retired/ABI gates, packed fixtures, browser suites and the payload budget.',
+    'the built site, retired/ABI checks, fixtures, browser suites and the payload budget.',
   phases: [
     {
       name: 'release-line',
@@ -108,12 +108,6 @@ const RELEASE = {
         '@openelement/www#check:retired-url',
         '@openelement/tools-repo#component-package:build:check',
         '@openelement/tools-repo#component-abi:check',
-        // A18-04 I3: the stock consumer harness is load-bearing evidence (the
-        // no-adapter stock path exercises precompiled component packages end to
-        // end); a regression there must turn the release gate red, not wait for
-        // a manual run. Its tarball freshness check is the same one the packed
-        // consumers use.
-        '@openelement/tools-repo#component-abi:stock-consumer:check',
         // A18-05 (#1837): the exact-version compatibility matrix. Four real cells
         // (two compiled-package generations × two element runtimes) built from the
         // pinned npm/Alpha17-tree artifacts in a git-ignored, hash-verified cache:
@@ -210,7 +204,7 @@ const SOURCE = {
 const PACKED = {
   name: 'packed',
   summary:
-    'The packed tarball proof set: staged release packages, every packed consumer leg, and the ' +
+    'The packed tarball proof set: staged release packages, the stock ABI and other packed consumers, and the ' +
     'third-party web-component fixture.',
   phases: [
     {
@@ -226,6 +220,9 @@ const PACKED = {
     {
       name: 'consumers',
       steps: [
+        // The stock ABI harness installs the candidate tarballs and rejects
+        // stale ones. Keep it downstream of the packed staging producer.
+        '@openelement/tools-repo#component-abi:stock-consumer:check',
         '@openelement/tools-release#consumer:packaged',
         '@openelement/tools-release#consumer:packaged-app',
         '@openelement/tools-release#consumer:packaged-router',
