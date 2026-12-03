@@ -60,7 +60,9 @@ function OpenCodeBlock(props: { copyLabel: string }) {
             : props.copyLabel,
   );
 
+  const connection = { signal: undefined as AbortSignal | undefined };
   onConnect((env) => {
+    connection.signal = env.signal;
     globalThis.queueMicrotask(() => {
       if (env.signal.aborted) return;
       const language =
@@ -78,19 +80,26 @@ function OpenCodeBlock(props: { copyLabel: string }) {
    */
   const copy = (host: HTMLElement): void => {
     const text = host.textContent || '';
+    const signal = connection.signal;
+    const report = (label: string) => {
+      if (!signal || signal.aborted) return;
+      const element = host as CopyHost;
+      if (element.copyLabel === label) scheduleCopyReset(host);
+      else element.copyLabel = label;
+    };
     try {
       globalThis.navigator.clipboard.writeText(text).then(
         () => {
-          (host as CopyHost).copyLabel = 'Copied!';
+          report('Copied!');
         },
         (error: unknown) => {
           log.warn('Clipboard write failed:', error);
-          (host as CopyHost).copyLabel = 'Failed';
+          report('Failed');
         },
       );
     } catch (error) {
       log.warn('Clipboard write failed:', error);
-      (host as CopyHost).copyLabel = 'Failed';
+      report('Failed');
     }
   };
 

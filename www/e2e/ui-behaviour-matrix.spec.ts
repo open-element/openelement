@@ -71,6 +71,53 @@ for (const [prefix, idle, success, failure] of [
   });
 }
 
+test('repeated copy keeps feedback for two seconds after the latest success', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.resolve() },
+    });
+  });
+  await page.goto('/guide/getting-started/');
+  const block = page.locator('.article-content open-code-block').first();
+  const button = block.locator('button');
+  await button.click();
+  await expect(block).toHaveJSProperty('copyLabel', 'Copied!');
+  await page.waitForTimeout(1400);
+  await button.click();
+  await page.waitForTimeout(850);
+  await expect(block).toHaveJSProperty('copyLabel', 'Copied!');
+  await expect(button).toHaveText('Copied!');
+  await expect.poll(() => block.evaluate((host) => host.matches(':state(copied)'))).toBe(true);
+  await expect(block).toHaveJSProperty('copyLabel', 'Copy', { timeout: 2500 });
+});
+
+test('late clipboard completion cannot revive feedback after disconnect and reconnect', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: () =>
+          new Promise<void>((resolve) => Reflect.set(window, 'resolveCopy', resolve)),
+      },
+    });
+  });
+  await page.goto('/zh/guide/getting-started/');
+  const block = page.locator('.article-content open-code-block').first();
+  await block.locator('button').click();
+  await block.evaluate((host) => {
+    const parent = host.parentNode!;
+    host.remove();
+    parent.appendChild(host);
+    (Reflect.get(window, 'resolveCopy') as () => void)();
+  });
+  await expect(block).toHaveJSProperty('copyLabel', 'Copy');
+  await expect(block.locator('button')).toHaveText('复制');
+  await expect.poll(() => block.evaluate((host) => host.matches(':state(copied)'))).toBe(false);
+});
+
 /**
  * The contributing page's content renders inside the page component's own
  * shadow tree, so plain `document.querySelector` cannot see its components.
