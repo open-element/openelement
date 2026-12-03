@@ -427,21 +427,12 @@ export default function Root() {
     );
   });
 
-  test('a default import is refused: the default slot is the module role slot', () => {
-    expect(() =>
-      compileParent('<div class="root"><Child label="x" /></div>', {
-        imports: "import Child from './child.tsx';",
-        resolver: (specifier) => childResolver(specifier),
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        diagnostics: expect.arrayContaining([
-          expect.objectContaining({
-            code: GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_IMPORT_FORM,
-          }),
-        ]),
-      }),
-    );
+  test('a default import uses the default recipe entry when the host admits it', () => {
+    const result = compileParent('<div class="root"><Child label="x" /></div>', {
+      imports: "import Child from './child.tsx';",
+      resolver: (specifier) => childResolver(specifier, ['default']),
+    });
+    expect(result).toContain('import { __oe_component_default as __oe_extComponent0 }');
   });
 
   test('a module admitted in two roles is refused', () => {

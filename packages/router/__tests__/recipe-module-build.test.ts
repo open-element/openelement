@@ -34,6 +34,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import ts from 'typescript';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
@@ -253,3 +254,82 @@ test('cycle: refused with the coded diagnostic at the authored import', async ()
   // bundle for the cyclic shape.
   expect(build.output).toContain('FAILED');
 });
+
+const BINDING_FIXTURES = [
+  ['default', "import Child from '../components/bound-child.jsx';", ['Child']],
+  [
+    'local export alias',
+    "import { PublicChild as Alias } from '../components/bound-child.jsx';",
+    ['Alias'],
+  ],
+  [
+    'multiple aliases and named components',
+    "import Child, { PublicChild as Alias, Other } from '../components/bound-child.jsx';",
+    ['Child', 'Alias', 'Other'],
+  ],
+] as const;
+
+test.each(BINDING_FIXTURES)(
+  'stock Router composes a %s JSX binding',
+  async (_kind, importLine, tags) => {
+    const project = await createFixture();
+    const component = join(project, 'app/components/bound-child.jsx');
+    const sideEffects = join(project, 'app/components/order.ts');
+    const island = join(project, 'app/islands/proof-card.tsx');
+    await write(
+      component,
+      `/** @jsxImportSource @openelement/element */
+/** @param {{label: string}} props */
+export default function OrdinaryChild(props) {
+  return <p id="bound-value">{props.label}</p>;
+}
+export { OrdinaryChild as PublicChild };
+/** @param {{label: string}} props */
+export function Other(props) { return <span id="peer-value">{props.label}</span>; }
+`,
+    );
+    await write(sideEffects, `export const order: string[] = ['before'];`);
+    await write(
+      island,
+      `/** @jsxImportSource @openelement/element */
+import { defineIslandConfig } from '@openelement/router';
+import { order } from '../components/order.ts';
+${importLine}
+export const openElement = defineIslandConfig({ hydrate: 'load', ssr: true, root: 'light' });
+export default function ProofCard() {
+  return <article>${tags.map((tag) => `<${tag} label={order.join('/')} />`).join('')}</article>;
+}
+`,
+    );
+    const program = ts.createProgram([component, island, sideEffects], {
+      allowJs: true,
+      checkJs: true,
+      strict: true,
+      noEmit: true,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      allowImportingTsExtensions: true,
+      jsx: ts.JsxEmit.ReactJSX,
+      jsxImportSource: '@openelement/element',
+      types: [],
+      skipLibCheck: true,
+    });
+    expect(
+      ts
+        .getPreEmitDiagnostics(program)
+        .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
+    ).toEqual([]);
+    const result = await runBuild(project);
+    expect(result.code, result.output).toBe(0);
+    const server = await ssrBundleText(project);
+    expect(server).toContain('bound-value');
+    const client = await islandChunkBytes(project);
+    expect(client).toContain('bound-value');
+    for (const output of [server, client]) {
+      expect(occurrences(output, 'bound-child.jsx#OrdinaryChild')).toBe(1);
+      if (tags.length > 1) expect(output).toContain('peer-value');
+    }
+  },
+  120_000,
+);

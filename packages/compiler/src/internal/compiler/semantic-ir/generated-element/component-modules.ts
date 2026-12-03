@@ -86,26 +86,50 @@ export function collectComponentRefs(
 }
 
 /**
- * The module's exported NAMED function declarations / function-valued consts.
- *
- * This is the export-shape question only (an `export function`/`export const`
- * with a function value, no default export): whether the function is a COMPONENT
- * is the function frontend's decision (`isComponentShape`), so the recipe lane
- * and the graph analysis never carry a second component-shape authority. The
- * server lane's `isExportedServerComponentDeclaration` is deliberately NOT
- * reused: it narrows the body to exactly one statement, which would hide a
- * component that declares a local from the recipe lane's own refusal (the wrong
- * diagnostic for the author).
+ * Map exported functions to their lexical declarations. Component shape is
+ * still decided by the frontend's component model. The precompiled producer
+ * requests the ABI v1 surface of directly exported named functions.
  */
-export function exportedFunctionNames(sourceFile: ts.SourceFile): Set<string> {
-  const names = new Set<string>();
+export function exportedFunctionBindings(
+  sourceFile: ts.SourceFile,
+  includeLocalAliases: boolean,
+): Map<string, string> {
+  const bindings = new Map<string, string>();
   for (const statement of sourceFile.statements) {
+    if (
+      includeLocalAliases &&
+      ts.isExportDeclaration(statement) &&
+      statement.moduleSpecifier === undefined &&
+      !statement.isTypeOnly &&
+      statement.exportClause !== undefined &&
+      ts.isNamedExports(statement.exportClause)
+    ) {
+      for (const element of statement.exportClause.elements) {
+        if (
+          !element.isTypeOnly &&
+          ts.isIdentifier(element.name) &&
+          ts.isIdentifier(element.propertyName ?? element.name)
+        ) {
+          bindings.set(element.name.text, (element.propertyName ?? element.name).text);
+        }
+      }
+      continue;
+    }
+    if (
+      includeLocalAliases &&
+      ts.isExportAssignment(statement) &&
+      !statement.isExportEquals &&
+      ts.isIdentifier(statement.expression)
+    ) {
+      bindings.set('default', statement.expression.text);
+      continue;
+    }
     const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []) : [];
-    const exported = modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
+    if (!modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
     const isDefault = modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword);
-    if (!exported || isDefault) continue;
+    if (isDefault && !includeLocalAliases) continue;
     if (ts.isFunctionDeclaration(statement) && statement.name !== undefined) {
-      names.add(statement.name.text);
+      bindings.set(isDefault ? 'default' : statement.name.text, statement.name.text);
       continue;
     }
     if (!ts.isVariableStatement(statement)) continue;
@@ -116,11 +140,11 @@ export function exportedFunctionNames(sourceFile: ts.SourceFile): Set<string> {
         initializer !== undefined &&
         (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
       ) {
-        names.add(declaration.name.text);
+        bindings.set(declaration.name.text, declaration.name.text);
       }
     }
   }
-  return names;
+  return bindings;
 }
 
 /** One imported JSX tag a module statically names through an import binding. */
@@ -174,6 +198,7 @@ export interface GeneratedComponentModuleAnalysis {
 export function analyzeGeneratedComponentModule(
   code: string,
   id: string,
+  includeLocalAliases = false,
 ): GeneratedComponentModuleAnalysis | null {
   if (!isJsxModuleId(id)) return null;
   const parsed = typescriptParser.parseModule(code, id);
@@ -185,13 +210,18 @@ export function analyzeGeneratedComponentModule(
   if (frontend.module === null) return null;
   const module = frontend.module;
   const localComponents = new Set(module.components.map((component) => component.name));
-  const exported = exportedFunctionNames(parsed.sourceFile);
-  const exportedComponents = module.components.filter((component) => exported.has(component.name));
-  const components = exportedComponents.map((component) => component.name).sort();
-  const children = exportedComponents
-    .filter((component) => componentProjectsChildren(component))
-    .map((component) => component.name)
-    .sort();
+  const byName = new Map(module.components.map((component) => [component.name, component]));
+  const exported = exportedFunctionBindings(parsed.sourceFile, includeLocalAliases);
+  const components: string[] = [];
+  const children: string[] = [];
+  for (const [exportedName, localName] of exported) {
+    const component = byName.get(localName);
+    if (component === undefined) continue;
+    components.push(exportedName);
+    if (componentProjectsChildren(component)) children.push(exportedName);
+  }
+  components.sort();
+  children.sort();
   const importsByLocal = new Map((module.imports ?? []).map((entry) => [entry.local, entry]));
   // Refs are collected in authored order; a binding used twice is ONE import
   // edge, so the analysis keeps one entry per local name.
@@ -299,12 +329,12 @@ export function resolveExternalComponents(
       );
       continue;
     }
-    if (binding.form !== 'named') {
+    if (binding.form === 'namespace') {
       diagnostics.push(
         refusal(
           module,
           GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_IMPORT_FORM,
-          `component '<${ref.name}>' is a ${binding.form} import; a cross-module component needs a static NAMED import so its identity is the exported name (default is the module's role slot, and namespace members are not statically bound in this slice)`,
+          `component '<${ref.name}>' is a namespace import; use a static import binding for the component's export`,
           ref.span,
         ),
       );
@@ -326,7 +356,7 @@ export function resolveExternalComponents(
         refusal(
           module,
           GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_EXPORT_REFUSED,
-          `component '<${ref.name}>' names export '${binding.imported}' of ${JSON.stringify(fact.moduleId)}, which the recipe module did not admit as a function component; a listed export must be a named function component`,
+          `component '<${ref.name}>' names export '${binding.imported}' of ${JSON.stringify(fact.moduleId)}, which the recipe module did not admit as a function component; a listed export must bind a function component`,
           ref.span,
         ),
       );

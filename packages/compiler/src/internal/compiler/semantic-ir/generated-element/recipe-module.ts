@@ -52,7 +52,7 @@ import { INTERNAL_PREFIX } from '../generated-leaf/emission.ts';
 import { componentClaimable, type ClaimContext } from '../generated-leaf/structure.ts';
 import { toCompilerDiagnostic } from './compile.ts';
 import { recipeShapeRefusal } from './recipe-shape.ts';
-import { exportedFunctionNames, resolveExternalComponents } from './component-modules.ts';
+import { exportedFunctionBindings, resolveExternalComponents } from './component-modules.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
   GENERATED_ELEMENT_IMPORT_CLASSIFIER,
@@ -371,11 +371,9 @@ export function compileGeneratedRecipeModuleIfAdmitted(
     resolvedComponents.targets.size === 0 ? undefined : resolvedComponents.targets;
   const externalTargets: ReadonlyMap<string, ExternalComponentTarget> =
     externalComponents ?? new Map();
-  const exportedNames = exportedFunctionNames(parsed.sourceFile);
-  const requested =
-    options.recipeModule.components === undefined || options.recipeModule.components === null
-      ? [...exportedNames].sort()
-      : options.recipeModule.components;
+  const explicit = options.recipeModule.components;
+  const exportedNames = exportedFunctionBindings(parsed.sourceFile, explicit != null);
+  const requested = explicit ?? [...exportedNames.keys()];
   const componentByName = new Map(
     module.components.map((component) => [component.name, component]),
   );
@@ -388,11 +386,12 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   const records = new Map(
     module.expressions.expressions.map((record) => [record.id, record] as const),
   );
-  const admitted: FunctionModelComponent[] = [];
+  const admitted = new Map<FunctionModelComponent, string[]>();
   const diagnostics: IrDiagnostic[] = [];
   for (const name of [...new Set(requested)].sort()) {
-    const component = componentByName.get(name);
-    if (component === undefined || !exportedNames.has(name)) {
+    const localName = exportedNames.get(name);
+    const component = localName === undefined ? undefined : componentByName.get(localName);
+    if (component === undefined) {
       diagnostics.push(
         moduleDiagnostic(
           id,
@@ -432,12 +431,14 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       );
       continue;
     }
-    admitted.push(component);
+    const aliases = admitted.get(component) ?? [];
+    aliases.push(name);
+    admitted.set(component, aliases);
   }
   if (diagnostics.length > 0) {
     throw new CompiledElementError(diagnostics.map(toCompilerDiagnostic));
   }
-  if (admitted.length === 0) {
+  if (admitted.size === 0) {
     throw new CompiledElementError([
       toCompilerDiagnostic(
         moduleDiagnostic(
@@ -468,7 +469,10 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   }
   const appended: string[] = [''];
   const components: CompiledRecipeComponent[] = [];
-  for (const component of admitted) {
+  for (const [component, aliases] of admitted) {
+    const entryName = recipeEntryName(
+      aliases.includes(component.name) ? component.name : aliases[0]!,
+    );
     const claimFunction = `${INTERNAL_PREFIX}recipeClaim_${component.name}`;
     // Fail closed on an artifact invariant: the entry names functions the leaf
     // must actually have emitted. A missing phase would otherwise surface as a
@@ -491,7 +495,7 @@ export function compileGeneratedRecipeModuleIfAdmitted(
     }
     appended.push(...emitClaimEntry(component.name, claimFunction), '');
     appended.push(
-      `export const ${recipeEntryName(component.name)} = Object.freeze({`,
+      `export const ${entryName} = Object.freeze({`,
       `  mount: ${component.name}__mount,`,
       `  claim: ${claimFunction},`,
       `  ssr: ${component.name}__ssr,`,
@@ -499,7 +503,11 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       '});',
       '',
     );
-    components.push({ name: component.name, entryName: recipeEntryName(component.name) });
+    for (const name of aliases) {
+      const entry = recipeEntryName(name);
+      if (entry !== entryName) appended.push(`export { ${entryName} as ${entry} };`);
+      components.push({ name, entryName: entry });
+    }
   }
   const text = `${leaf.module}${appended.join('\n')}`;
   if (!parsesAsModule(text)) {

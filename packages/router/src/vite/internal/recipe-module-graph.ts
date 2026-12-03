@@ -283,7 +283,7 @@ export async function scanRecipeModuleGraph(
     } catch {
       continue; // The walk already reported the unreadable source.
     }
-    const analysis = analyzeGeneratedComponentModule(source, stableIdOf(file));
+    const analysis = analyzeGeneratedComponentModule(source, stableIdOf(file), true);
     if (analysis !== null) analyses.set(file, analysis);
   }
 
@@ -296,7 +296,7 @@ export async function scanRecipeModuleGraph(
     const edges: CandidateEdge[] = [];
     const seen = new Set<string>();
     for (const ref of analysis.imports) {
-      if (ref.form !== 'named') continue;
+      if (ref.form === 'namespace') continue;
       const targetFile = resolved.get(file)?.get(ref.specifier);
       if (targetFile === undefined) continue;
       const target = analyses.get(targetFile);
