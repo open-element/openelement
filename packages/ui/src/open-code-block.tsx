@@ -63,6 +63,8 @@ function OpenCodeBlock(props: { copyLabel: string }) {
   const connection = { signal: undefined as AbortSignal | undefined };
   onConnect((env) => {
     connection.signal = env.signal;
+    const host = env.host as CopyHost;
+    if (host.copyLabel === 'Copied!' || host.copyLabel === 'Failed') scheduleCopyReset(host);
     globalThis.queueMicrotask(() => {
       if (env.signal.aborted) return;
       const language =
@@ -70,6 +72,7 @@ function OpenCodeBlock(props: { copyLabel: string }) {
         env.host.ownerDocument.documentElement.lang;
       chinese.value = /^zh(?:-|$)/i.test(language);
     });
+    return () => cancelCopyReset(host);
   });
 
   /**

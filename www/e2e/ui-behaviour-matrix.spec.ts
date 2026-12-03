@@ -118,6 +118,61 @@ test('late clipboard completion cannot revive feedback after disconnect and reco
   await expect.poll(() => block.evaluate((host) => host.matches(':state(copied)'))).toBe(false);
 });
 
+test('copy timers are replaced and cleared on teardown', async ({ page }) => {
+  await page.addInitScript(() => {
+    const active = new Set<number>();
+    const originalSet = window.setTimeout.bind(window);
+    const originalClear = window.clearTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout !== 2000 || typeof handler !== 'function')
+        return originalSet(handler, timeout, ...args);
+      const id = originalSet(() => {
+        active.delete(id);
+        handler(...args);
+      }, timeout);
+      active.add(id);
+      return id;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = (id?: number) => {
+      if (id !== undefined) active.delete(id);
+      originalClear(id);
+    };
+    Reflect.set(window, 'copyTimers', active);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.resolve() },
+    });
+  });
+  await page.goto('/guide/getting-started/');
+  const block = page.locator('.article-content open-code-block').first();
+  await block.locator('button').click();
+  await expect(block).toHaveJSProperty('copyLabel', 'Copied!');
+  await block.locator('button').click();
+  expect(await page.evaluate(() => (Reflect.get(window, 'copyTimers') as Set<number>).size)).toBe(
+    1,
+  );
+  await block.evaluate((host) => {
+    Reflect.set(window, 'removedCopyHost', host);
+    Reflect.set(window, 'copyParent', host.parentNode);
+    host.remove();
+  });
+  expect(await page.evaluate(() => (Reflect.get(window, 'copyTimers') as Set<number>).size)).toBe(
+    0,
+  );
+  await page.evaluate(() => {
+    (Reflect.get(window, 'copyParent') as Element).append(Reflect.get(window, 'removedCopyHost'));
+  });
+  await expect
+    .poll(() => page.evaluate(() => (Reflect.get(window, 'copyTimers') as Set<number>).size))
+    .toBe(1);
+  await page.evaluate(() =>
+    (Reflect.get(window, 'removedCopyHost') as HTMLElement & { dispose(): void }).dispose(),
+  );
+  expect(await page.evaluate(() => (Reflect.get(window, 'copyTimers') as Set<number>).size)).toBe(
+    0,
+  );
+});
+
 /**
  * The contributing page's content renders inside the page component's own
  * shadow tree, so plain `document.querySelector` cannot see its components.
