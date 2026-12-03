@@ -4,7 +4,7 @@
  * Two contracts are proven against the final tarballs, never workspace source:
  *
  *  1. Route Mode (`@openelement/router/router`, `/http`, `/router/client`)
- *     installs and typechecks with Element absent, `strict`, and
+ *     installs and typechecks with Element and Hono absent, `strict`, and
  *     `skipLibCheck: false` on the supported TypeScript floor (5.9.3).
  *  2. Framework Mode (the package root) installs Element alongside Router,
  *     typechecks the documented root with the same strict settings, and
@@ -17,11 +17,13 @@
 import { tmpdir } from 'node:os';
 import { assertPackedTarballsFresh, runProcess } from './consumer-packaged-shared.ts';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import ts from 'typescript';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { readPackages } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
+import { parseTypeScript } from '../lib/typescript-ast.ts';
 
 const repoRoot = resolve(import.meta.dirname!, '../..');
 const packages = await readPackages();
@@ -70,7 +72,6 @@ async function routeModeConsumer(tmp: string): Promise<void> {
         type: 'module',
         dependencies: {
           '@openelement/router': `file:${routerTarball}`,
-          hono: '4.13.7',
         },
         devDependencies: { typescript: '5.9.3' },
         // The packed router's REGULAR transitive workspace pins (#1557:
@@ -131,6 +132,8 @@ console.log('packed Router Route Mode PASS');
   await run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], tmp);
   for (const absent of [
     'node_modules/@openelement/element',
+    'node_modules/hono',
+    'node_modules/@hono/vite-dev-server',
     'node_modules/preact',
     'node_modules/lit',
     'node_modules/@lit-labs/ssr',
@@ -143,6 +146,36 @@ console.log('packed Router Route Mode PASS');
   const output = await run('node', ['route-mode.mjs'], tmp);
   if (!output.includes('packed Router Route Mode PASS')) {
     throw new Error('Router probe did not run');
+  }
+}
+
+async function assertDeliveryStrategyDeclaration(tmp: string): Promise<void> {
+  // The tuple is private to Router's build. Inspect its installed declaration
+  // without requiring the declaration bundler to expose it to package callers.
+  const path = join(tmp, 'node_modules/@openelement/router/src/vite/internal/ssg/delivery.d.ts');
+  const source = parseTypeScript(await readFile(path, 'utf8'), path);
+  const declaration = source.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => statement.declarationList.declarations)
+    .find(({ name }) => ts.isIdentifier(name) && name.text === 'ISLAND_DELIVERY_STRATEGIES');
+  const type = declaration?.type;
+  const expected = ['load', 'idle', 'visible', 'only', 'none', 'media'];
+  if (
+    !type ||
+    !ts.isTypeOperatorNode(type) ||
+    type.operator !== ts.SyntaxKind.ReadonlyKeyword ||
+    !ts.isTupleTypeNode(type.type) ||
+    type.type.elements.length !== expected.length ||
+    !type.type.elements.every(
+      (member, index) =>
+        ts.isLiteralTypeNode(member) &&
+        ts.isStringLiteral(member.literal) &&
+        member.literal.text === expected[index],
+    )
+  ) {
+    throw new Error(
+      `Packed delivery strategies must be the readonly tuple ${JSON.stringify(expected)}. Found ${type?.getText(source)}`,
+    );
   }
 }
 
@@ -189,14 +222,6 @@ import type {
   LoaderContext,
   OpenElementFunctionPageDescriptor,
 } from '@openelement/router';
-import type { ISLAND_DELIVERY_STRATEGIES } from './node_modules/@openelement/router/src/vite/internal/ssg/delivery.js';
-type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
-  (<T>() => T extends B ? 1 : 2) ? true : false;
-type Assert<T extends true> = T;
-type DeliveryStrategies = Assert<Equal<
-  typeof ISLAND_DELIVERY_STRATEGIES,
-  readonly ['load', 'idle', 'visible', 'only', 'none', 'media']
->>;
 const authoring: typeof definePage = definePage;
 const descriptor: OpenElementFunctionPageDescriptor | undefined = undefined;
 const pageComponent: FunctionPageComponent | undefined = undefined;
@@ -217,6 +242,7 @@ if (context.path !== '/items/42') throw new Error('request context failed');
     throw new Error('Framework Mode root did not install the declared Element peer');
   }
   await run('node', ['node_modules/typescript/bin/tsc'], tmp);
+  await assertDeliveryStrategyDeclaration(tmp);
   await writeFile(
     join(tmp, 'root.mjs'),
     `import { createRequestContext } from '@openelement/router';
