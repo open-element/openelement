@@ -173,6 +173,58 @@ test('copy timers are replaced and cleared on teardown', async ({ page }) => {
   );
 });
 
+test('older clipboard completion cannot overwrite the latest result', async ({ page }) => {
+  await page.addInitScript(() => {
+    const pending: Array<{ resolve: () => void; reject: () => void }> = [];
+    Reflect.set(window, 'pendingCopies', pending);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: () =>
+          new Promise<void>((resolve, reject) =>
+            pending.push({ resolve, reject: () => reject(new Error('Denied')) }),
+          ),
+      },
+    });
+  });
+  await page.goto('/zh/guide/getting-started/');
+  const block = page.locator('.article-content open-code-block').first();
+  const button = block.locator('button');
+  await button.click();
+  await button.click();
+  await page.evaluate(() => Reflect.get(window, 'pendingCopies')[1].resolve());
+  await expect(button).toHaveText('已复制');
+  await page.evaluate(() => Reflect.get(window, 'pendingCopies')[0].reject());
+  await expect(block).toHaveJSProperty('copyLabel', 'Copied!');
+  await expect(button).toHaveText('已复制');
+  await button.click();
+  await button.click();
+  await page.evaluate(() => Reflect.get(window, 'pendingCopies')[3].reject());
+  await expect(button).toHaveText('复制失败');
+  await page.evaluate(() => Reflect.get(window, 'pendingCopies')[2].resolve());
+  await expect(block).toHaveJSProperty('copyLabel', 'Failed');
+  await expect(button).toHaveText('复制失败');
+});
+
+test('repeated failed writes renew failure feedback', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error('Denied')) },
+    });
+  });
+  await page.goto('/guide/getting-started/');
+  const block = page.locator('.article-content open-code-block').first();
+  const button = block.locator('button');
+  await button.click();
+  await expect(button).toHaveText('Failed');
+  await page.waitForTimeout(1400);
+  await button.click();
+  await page.waitForTimeout(850);
+  await expect(block).toHaveJSProperty('copyLabel', 'Failed');
+  await expect.poll(() => block.evaluate((host) => host.matches(':state(failed)'))).toBe(true);
+});
+
 /**
  * The contributing page's content renders inside the page component's own
  * shadow tree, so plain `document.querySelector` cannot see its components.

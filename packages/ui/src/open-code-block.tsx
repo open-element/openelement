@@ -60,7 +60,7 @@ function OpenCodeBlock(props: { copyLabel: string }) {
             : props.copyLabel,
   );
 
-  const connection = { signal: undefined as AbortSignal | undefined };
+  const connection = { signal: undefined as AbortSignal | undefined, sequence: 0 };
   onConnect((env) => {
     connection.signal = env.signal;
     const host = env.host as CopyHost;
@@ -84,8 +84,9 @@ function OpenCodeBlock(props: { copyLabel: string }) {
   const copy = (host: HTMLElement): void => {
     const text = host.textContent || '';
     const signal = connection.signal;
+    const sequence = ++connection.sequence;
     const report = (label: string) => {
-      if (!signal || signal.aborted) return;
+      if (!signal || signal.aborted || sequence !== connection.sequence) return;
       const element = host as CopyHost;
       if (element.copyLabel === label) scheduleCopyReset(host);
       else element.copyLabel = label;
