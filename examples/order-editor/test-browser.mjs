@@ -18,14 +18,21 @@ for (const engine of [chromium, firefox, webkit]) {
     });
     await page.goto(url, { waitUntil: 'commit' });
     await page.waitForSelector('order-jsx');
-    const ssr = await page.locator('order-jsx').evaluate((host) => {
-      window.originalInput = host.shadowRoot.querySelector('input[name=quantity]');
-      window.originalCurrency = [...host.shadowRoot.querySelector('p').childNodes].find(
-        (node) => node.nodeValue === 'CNY',
-      );
-      return host.shadowRoot.textContent;
+    await page.waitForSelector('order-tsx');
+    const ssr = await page.evaluate(() => {
+      window.originals = {};
+      return ['order-jsx', 'order-tsx'].map((tag) => {
+        const root = document.querySelector(tag).shadowRoot;
+        window.originals[tag] = {
+          input: root.querySelector('input[name=quantity]'),
+          currency: [...root.querySelector('p').childNodes].find(
+            (node) => node.nodeValue === 'CNY',
+          ),
+        };
+        return root.textContent;
+      });
     });
-    assert.match(ssr, /Total \(CNY\)/);
+    for (const text of ssr) assert.match(text, /Total \(CNY\)/);
     release();
     await page.waitForFunction(
       () =>
@@ -57,14 +64,19 @@ for (const engine of [chromium, firefox, webkit]) {
       });
       assert.equal(await host.locator('output').textContent(), '50');
     }
-    assert.equal(
-      await page
-        .locator('order-jsx')
-        .evaluate(
-          (host) => host.shadowRoot.querySelector('input[name=quantity]') === window.originalInput,
-        ),
-      true,
-    );
+    for (const tag of ['order-jsx', 'order-tsx']) {
+      assert.equal(
+        await page
+          .locator(tag)
+          .evaluate(
+            (host, tagName) =>
+              host.shadowRoot.querySelector('input[name=quantity]') ===
+              window.originals[tagName].input,
+            tag,
+          ),
+        true,
+      );
+    }
     await page.locator('order-jsx').evaluate((host) => {
       window.detachedOrder = host;
       host.remove();
@@ -80,17 +92,20 @@ for (const engine of [chromium, firefox, webkit]) {
         (tagName) => document.querySelector(tagName).shadowRoot.textContent.includes('EUR'),
         tag,
       );
-    assert.equal(
-      await page
-        .locator('order-jsx')
-        .evaluate(
-          (host) =>
-            [...host.shadowRoot.querySelector('p').childNodes].find(
-              (node) => node.nodeValue === 'EUR',
-            ) === window.originalCurrency,
-        ),
-      true,
-    );
+    for (const tag of ['order-jsx', 'order-tsx']) {
+      assert.equal(
+        await page
+          .locator(tag)
+          .evaluate(
+            (host, tagName) =>
+              [...host.shadowRoot.querySelector('p').childNodes].find(
+                (node) => node.nodeValue === 'EUR',
+              ) === window.originals[tagName].currency,
+            tag,
+          ),
+        true,
+      );
+    }
     await Promise.all([
       page.waitForURL(/product=Notebook&quantity=2/),
       page.locator('order-jsx').getByRole('button', { name: 'Submit order' }).click(),
