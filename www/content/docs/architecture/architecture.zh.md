@@ -168,13 +168,13 @@ openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权
 
 ### 产物体积
 
-以下数字于 2026-12-02 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
+以下数字于 2026-12-04 量自文档站点自身的构建（`vp run site:build`）。静态产物总量是 `www/dist` 下所有常规文件的字节总和，含隐藏的构建元数据。本页及其搜索索引也在测量范围内，更新数字后重新构建可能相差几个字节。`check:doc-figures` 允许总量有 ±1% 的偏差，并精确验证页面、URL 和 manifest 的数量。
 
 | 指标                  | 数值                                     |
 | ------------------- | -------------------------------------- |
 | 预渲染文档               | 66 个 HTML 文件                           |
 | `sitemap.xml` URL 数 | 64                                     |
-| 静态产物总量              | 12.5 MiB（13,126,556 B）                 |
+| 静态产物总量              | 12.5 MiB（13,126,522 B）                 |
 | island manifest     | 66 份——每页一份                             |
 | 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.5 MiB |
 
@@ -183,32 +183,32 @@ openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 13,126,556 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 13,126,522 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # 每种语言 page_count 32
 find www/dist/pagefind/fragment -type f | wc -l  # 64
-find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,569,687 B
+find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 1,593,459 B
 ```
 
 ### Island bundle
 
-文档站点使用 openElement 构建。下表列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
+除下方单独注明日期的计数器行外，下表于 2026-12-04 从同一站点构建测量。下表列出 island chunk、搜索 combobox 运行时和共享入口的原始及 gzip 体积。「包含 Element 模块的 JavaScript」一行统计所有实际包含 `@openelement/element` 模块的产物文件的完整字节数，其中可能包含文档服务等其他代码。`check:doc-figures` 根据构建产物的浏览器图谱识别这些模块。
 
 | Chunk                         | 原始字节    | gzip -9 |
 | ----------------------------- | ------- | ------- |
-| 包含 Element 模块的 JavaScript（7 个文件） | 67,207 | 23,979 |
-| `island-open-button` | 14,175 | 3,436 |
+| 包含 Element 模块的 JavaScript（7 个文件） | 67,311 | 24,039 |
+| `island-open-button` | 14,175 | 3,437 |
 | `island-open-code-block` | 8,038 | 2,630 |
-| `island-open-copy-button` | 11,839 | 2,969 |
+| `island-open-copy-button` | 11,839 | 2,966 |
 | `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
-| `island-open-layer-strip` | 3,857 | 1,651 |
-| `island-open-page-rail` | 36,373 | 7,392 |
-| `island-open-registry-lookup` | 28,014 | 7,479 |
-| `island-open-search` | 84,670 | 17,175 |
-| `island-open-site-menu` | 6,127 | 2,299 |
-| `island-open-source-toggle` | 6,861 | 2,387 |
-| `island-open-theme-toggle` | 18,494 | 3,926 |
-| `open-search-combobox` | 108,610 | 35,527 |
+| `island-open-layer-strip` | 3,857 | 1,648 |
+| `island-open-page-rail` | 36,373 | 7,389 |
+| `island-open-registry-lookup` | 28,014 | 7,477 |
+| `island-open-search` | 84,670 | 17,172 |
+| `island-open-site-menu` | 6,127 | 2,296 |
+| `island-open-source-toggle` | 6,861 | 2,383 |
+| `island-open-theme-toggle` | 18,494 | 3,927 |
+| `open-search-combobox` | 108,744 | 35,598 |
 | `client.js` | 4,690 | 2,126 |
 
 计数器行与中英文首页采用同一份测量数据，采于 {{HOME_COUNTER_DATE}}，使用 `gzip -9 -c "$file"`。传入文件名时，它会写入 gzip 文件头。首页将同一字节数换算成十进制 kB，保留一位小数。
@@ -225,9 +225,9 @@ done
 
 | 路由                       | 客户端载荷（原始） | 不同 chunk 数 |
 | ------------------------ | --------- | ---------- |
-| `/guide/mdx` | 225,786 B | 16 |
-| `/guide/getting-started` | 225,786 B | 16 |
-| `/` | 212,725 B | 18 |
+| `/guide/mdx` | 226,251 B | 16 |
+| `/guide/getting-started` | 226,251 B | 16 |
+| `/` | 212,913 B | 18 |
 
 66 份页面 manifest 合计声明了 11 个 island 标签、318 条记录。`open-search`、`open-site-menu` 和 `open-theme-toggle` 出现在每一页，`open-page-rail` 出现在 52 页，`open-code-block` 出现在 46 页，`open-button` 出现在 8 页。`open-copy-button` 出现在两种语言的首页和贡献指南，`open-registry-lookup` 出现在两种语言的错误参考和 API 参考。`open-counter`、`open-layer-strip` 和 `open-source-toggle` 出现在两种语言的首页。
 
