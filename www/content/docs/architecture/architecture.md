@@ -175,7 +175,7 @@ Measured on 2026-12-02 from the docs site's own build (`vp run site:build`). Tot
 | ---------------------- | --------------------------------------------------- |
 | Pre-rendered documents | 66 HTML files                                       |
 | URLs in `sitemap.xml`  | 64                                                  |
-| Total static output    | 12.3 MiB (12,940,153 B)                              |
+| Total static output    | 12.5 MiB (13,126,556 B)                              |
 | Island manifests       | 66 — one per page                                   |
 | Search index           | 32 pages per locale (en, zh), 64 fragments, 1.5 MiB |
 
@@ -184,7 +184,7 @@ Measured on 2026-12-02 from the docs site's own build (`vp run site:build`). Tot
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 12,940,153 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 13,126,556 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # page_count 32 per locale
 find www/dist/pagefind/fragment -type f | wc -l  # 64
@@ -199,7 +199,7 @@ The docs site builds with openElement. The table shows the raw and gzip sizes of
 | ----------------------------- | --------- | ------- |
 | Element-bearing JavaScript (7 files) | 67,207 | 23,979 |
 | `island-open-button` | 14,175 | 3,436 |
-| `island-open-code-block` | 7,761 | 2,509 |
+| `island-open-code-block` | 8,038 | 2,630 |
 | `island-open-copy-button` | 11,839 | 2,969 |
 | `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
 | `island-open-layer-strip` | 3,857 | 1,651 |

@@ -174,7 +174,7 @@ openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权
 | ------------------- | -------------------------------------- |
 | 预渲染文档               | 66 个 HTML 文件                           |
 | `sitemap.xml` URL 数 | 64                                     |
-| 静态产物总量              | 12.3 MiB（12,940,153 B）                 |
+| 静态产物总量              | 12.5 MiB（13,126,556 B）                 |
 | island manifest     | 66 份——每页一份                             |
 | 搜索索引                | 每个语言 32 页（en、zh），64 个 fragment，1.5 MiB |
 
@@ -183,7 +183,7 @@ openElement × Supabase × Cloudflare 是第一方全栈交付路径，所有权
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 12,940,153 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 13,126,556 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # 每种语言 page_count 32
 find www/dist/pagefind/fragment -type f | wc -l  # 64
@@ -198,7 +198,7 @@ find www/dist/pagefind -type f -exec wc -c {} + | awk '$NF != "total" { sum += $
 | ----------------------------- | ------- | ------- |
 | 包含 Element 模块的 JavaScript（7 个文件） | 67,207 | 23,979 |
 | `island-open-button` | 14,175 | 3,436 |
-| `island-open-code-block` | 7,761 | 2,509 |
+| `island-open-code-block` | 8,038 | 2,630 |
 | `island-open-copy-button` | 11,839 | 2,969 |
 | `island-open-counter` | {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |
 | `island-open-layer-strip` | 3,857 | 1,651 |
