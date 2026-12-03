@@ -47,11 +47,10 @@ import '../islands/dev-signal.tsx';
 export function Page() { return <main><dev-signal></dev-signal></main>; }
 export default definePage(Page);
 `,
-  'app/model.ts': `import { computed, signal, type Signal } from '@openelement/element';
-export let quantity: Signal<number>;
+  'app/model.ts': `import { computed, signal } from '@openelement/element';
 export function createModel() {
   const amount = signal(1);
-  quantity = amount;
+  if (typeof window !== 'undefined') Reflect.set(window, 'packedProbeQuantity', amount);
   return { quantity: amount, total: computed(() => amount.value * 25) };
 }
 `,
@@ -116,6 +115,7 @@ async function verifyBrowser(
       readOnlyScripts.filter((url) => /\/client\/islands\/|\/deps\//.test(url)),
       [],
     );
+    await readOnlyPage.close();
 
     const page = await browser.newPage();
     const requests: string[] = [];
@@ -126,8 +126,9 @@ async function verifyBrowser(
       if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents++;
     });
     assert.equal((await page.goto(origin + '/probe'))?.status(), 200);
-    await page.waitForFunction(() => customElements.get('dev-signal') !== undefined);
-    await page.evaluate(() => customElements.whenDefined('dev-signal'));
+    // Test registration on the actual host without polling animation frames.
+    // The locator also follows the current document on a native Vite reload.
+    await page.locator('dev-signal:defined').waitFor({ state: 'attached', timeout: 30_000 });
     const host = page.locator('dev-signal');
     const output = host.locator('output');
     await expect(output).toHaveText('25');
@@ -136,18 +137,22 @@ async function verifyBrowser(
     const initialDocuments = documents;
     if (noDiscovery) assert.equal(initialDocuments, 1, 'explicit optimization restarted the page');
 
-    const modelUrl = requests.findLast((url) => new URL(url).pathname === '/app/model.ts');
-    assert.ok(modelUrl, 'the generated island did not load the public-entry model');
-    await host.evaluate(async (element, modelUrl) => {
+    assert.ok(requests.some((url) => new URL(url).pathname === '/app/model.ts'));
+    await host.evaluate((element) => {
       const output = element.shadowRoot!.querySelector('output')!;
       const parent = element.parentNode!;
-      const { quantity } = await import(modelUrl);
+      const quantity: { value: number } = Reflect.get(window, 'packedProbeQuantity');
       element.remove();
       quantity.value = 4;
       if (output.textContent !== '75') throw new Error('disconnected output still subscribed');
       parent.appendChild(element);
-    }, modelUrl);
+      if (element.shadowRoot!.querySelector('output') !== output) {
+        throw new Error('reconnection replaced the existing output node');
+      }
+    });
     await expect(output).toHaveText('100');
+    await page.close();
+
     const subsequentPage = await browser.newPage();
     const subsequentScripts = new Set<string>();
     observe(subsequentPage, 'repeat');
@@ -158,7 +163,10 @@ async function verifyBrowser(
     const subsequentIsland = subsequentPage.locator('dev-signal');
     const subsequentOutput = subsequentIsland.locator('output');
     await expect(subsequentOutput).toHaveText('25');
-    await subsequentPage.waitForFunction(() => customElements.get('dev-signal') !== undefined);
+    await subsequentPage.locator('dev-signal:defined').waitFor({
+      state: 'attached',
+      timeout: 30_000,
+    });
     await subsequentIsland.getByRole('button', { name: 'Triple' }).click();
     await expect(subsequentOutput).toHaveText('75');
 
@@ -169,13 +177,17 @@ async function verifyBrowser(
     const leaf = entry('/@openelement_element_internal_compiled_leaf-runtime.js');
     const shell = entry('/@openelement_element_internal_compiled_generated-element_shell.js');
     assert.ok(publicEntry && leaf && shell, optimized.join('\n'));
-    const sameSignal = await subsequentPage.evaluate(
-      async ([publicEntry, leaf]) => {
-        return (await import(publicEntry)).signal === (await import(leaf)).signal;
-      },
-      [publicEntry, leaf] as const,
+    await subsequentPage.addScriptTag({
+      type: 'module',
+      content: `import { signal as publicSignal } from ${JSON.stringify(publicEntry)};
+import { signal as leafSignal } from ${JSON.stringify(leaf)};
+document.documentElement.setAttribute('data-packed-probe-same-signal', String(publicSignal === leafSignal));`,
+    });
+    await expect(subsequentPage.locator('html')).toHaveAttribute(
+      'data-packed-probe-same-signal',
+      'true',
+      { timeout: 30_000 },
     );
-    assert.equal(sameSignal, true);
     assert.deepEqual(errors, []);
     console.log(
       `${browserType.name()} ${browser.version()}: 25→75, cleanup/reconnect, repeat visit, shared runtime; ${optimized.length} prebundled script URLs, ${initialDocuments} initial document request(s)`,
