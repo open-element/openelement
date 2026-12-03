@@ -170,7 +170,7 @@ function emitClaimExternalComponentRef(
   // claim body accepts THIS module's cursor object (see `emitClaimTimeRecipes`),
   // so the adopted children range continues exactly where the child's own walk
   // is standing and the node identity is the server bytes' (no re-creation).
-  if (node.childrenRecipeId === null && external.projectsChildren) {
+  if (node.childrenRecipeId === null && !node.forwardsChildren && external.projectsChildren) {
     diag(
       state,
       'OEIR_LEAF_MISSING_CHILDREN',
@@ -179,8 +179,11 @@ function emitClaimExternalComponentRef(
     );
     return;
   }
-  const childrenRecipeVar =
-    node.childrenRecipeId === null ? null : (state.recipeVars.get(node.childrenRecipeId) ?? null);
+  const childrenRecipeVar = node.forwardsChildren
+    ? state.childrenRecipeVar
+    : node.childrenRecipeId === null
+      ? null
+      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
     diag(
       state,
@@ -245,8 +248,11 @@ export function emitClaimComponentRef(
     emitClaimExternalComponentRef(state, node, records, parentExpr, collect, cursor, phase2);
     return;
   }
-  const childrenRecipeVar =
-    node.childrenRecipeId === null ? null : (state.recipeVars.get(node.childrenRecipeId) ?? null);
+  const childrenRecipeVar = node.forwardsChildren
+    ? state.childrenRecipeVar
+    : node.childrenRecipeId === null
+      ? null
+      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
     diag(
       state,
@@ -381,7 +387,7 @@ export function emitClaimTimeRecipes(
   const referenced = referencedRecipeIds(state.component);
   if (referenced.size === 0) return;
   const ctx: ClaimContext = claimContextFor(state.component, state.componentByName);
-  const crossModuleChildren = crossModuleChildrenRecipeIds(state.component);
+  const crossModuleChildren = crossModuleChildrenRecipeIds(state.component, state.componentByName);
   for (const recipe of state.component.recipes) {
     if (state.diagnostics.length > 0) return;
     if (!referenced.has(recipe.id)) continue;

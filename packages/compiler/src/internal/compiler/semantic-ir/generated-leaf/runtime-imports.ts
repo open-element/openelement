@@ -72,6 +72,7 @@ export class EmissionHelpers {
   private readonly optional = new Set<OptionalRuntimeImport>();
   needsListMatching = false;
   needsPropWriteBinding = false;
+  needsSpreadProps = false;
 
   use(name: OptionalRuntimeImport): string {
     this.optional.add(name);

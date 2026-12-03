@@ -165,6 +165,12 @@ export function recipeShapeRefusal(
         return;
       }
       if (node.kind === 'component-ref') {
+        if (node.forwardsChildren && !crossModuleChildren) {
+          refusal = unsupported(
+            'it forwards props.children, but the frozen package ABI v1 has no caller-owned children channel',
+          );
+          return;
+        }
         // Depth-2: a reference the host resolved to another admitted recipe
         // module is the SAME cross-module shape the island lane emits (one
         // static import of the frozen entry, parent-owned phases). A reference

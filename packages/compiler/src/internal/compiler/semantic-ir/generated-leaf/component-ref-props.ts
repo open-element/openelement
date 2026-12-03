@@ -21,6 +21,28 @@ import {
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type IrSpan } from '../types.ts';
 
+const CREATE_SPREAD_PROPS = `${INTERNAL_PREFIX}createSpreadProps`;
+
+/** One emitted factory per module for every live spread site. */
+export const CREATE_SPREAD_PROPS_HELPER = [
+  `function ${CREATE_SPREAD_PROPS}(initial) {`,
+  '  let current = initial;',
+  '  const revision = signal(0);',
+  // The extensible empty target permits live additions/deletions and key order
+  // changes. The ordinary assembled object supplies configurable descriptors.
+  '  const props = new Proxy({}, {',
+  '    get: (_, key) => current[key],',
+  '    has: (_, key) => Reflect.has(current, key),',
+  '    ownKeys: () => Reflect.ownKeys(current),',
+  '    getOwnPropertyDescriptor: (_, key) => Reflect.getOwnPropertyDescriptor(current, key),',
+  '    set: () => false, deleteProperty: () => false, defineProperty: () => false,',
+  '    setPrototypeOf: () => false, preventExtensions: () => false,',
+  '  });',
+  '  return { props, revision, replace(next) { current = next; runUntracked(() => { revision.value += 1; }); } };',
+  '}',
+  '',
+] as const;
+
 /** One emitted component-reference props record. */
 export interface EmittedComponentRefProps {
   /** The `__oe_childProps<n>` variable, or `{}` for a prop-less reference. */
@@ -182,8 +204,6 @@ function emitSpreadProps(
   const span = node.span;
   const props = `${INTERNAL_PREFIX}childProps${id}`;
   const assemble = `${INTERNAL_PREFIX}assembleProps${id}`;
-  const current = `${INTERNAL_PREFIX}currentProps${id}`;
-  const changed = `${INTERNAL_PREFIX}spreadChanged${id}`;
   const refresh = `${INTERNAL_PREFIX}refreshProps${id}`;
   const retained =
     !server &&
@@ -231,7 +251,14 @@ function emitSpreadProps(
   // Spread operands still evaluate all own getters. Identity, refs and JSX
   // children are framework-owned channels after normal object assembly.
   push(state, `delete ${assembledProps}.key; delete ${assembledProps}.ref;`);
-  if (childrenExpr === null) push(state, `delete ${assembledProps}.children;`);
+  if (childrenExpr === null) {
+    const diagnostic = `${span.file}:${span.line}:${span.column} - OEIR_LEAF_UNSUPPORTED_CHILDREN: '<${node.name}>' can only receive children from JSX children or the enclosing props recipe`;
+    push(
+      state,
+      `if (Object.hasOwn(${assembledProps}, "children")) throw new Error(${JSON.stringify(diagnostic)});`,
+      span,
+    );
+  }
   push(state, `return ${assembledProps};`);
   state.indent -= 1;
   push(state, '}');
@@ -246,34 +273,10 @@ function emitSpreadProps(
   const held = `${INTERNAL_PREFIX}heldProps${id}`;
   const get = `${INTERNAL_PREFIX}getSpreadProps${id}`;
   push(state, `const ${initial} = ${untracked}(${assemble});`, span);
+  state.helpers.needsSpreadProps = true;
+  state.helpers.use('signal');
   push(state, `let ${held};`, span);
-  push(state, `function ${get}() {`, span);
-  state.indent += 1;
-  push(state, `if (${held} !== undefined) return ${held};`);
-  push(state, `let ${current} = ${initial};`, span);
-  push(state, `const ${changed} = ${state.helpers.use('signal')}(0);`, span);
-  // The empty target remains extensible. All reported keys/descriptors come
-  // from the latest ordinary object, including additions, deletions and order.
-  push(state, `const ${props} = new Proxy({}, {`, span);
-  state.indent += 1;
-  push(state, `get: (_, key) => ${current}[key],`);
-  push(state, `has: (_, key) => Reflect.has(${current}, key),`);
-  push(state, `ownKeys: () => Reflect.ownKeys(${current}),`);
-  push(
-    state,
-    `getOwnPropertyDescriptor: (_, key) => Reflect.getOwnPropertyDescriptor(${current}, key),`,
-  );
-  push(state, 'set: () => false, deleteProperty: () => false, defineProperty: () => false,');
-  push(state, 'setPrototypeOf: () => false, preventExtensions: () => false,');
-  state.indent -= 1;
-  push(state, '});');
-  push(
-    state,
-    `return ${held} = { props: ${props}, revision: ${changed}, replace(next) { ${current} = next; ${untracked}(() => { ${changed}.value += 1; }); } };`,
-    span,
-  );
-  state.indent -= 1;
-  push(state, '}');
+  push(state, `const ${get} = () => (${held} ??= ${CREATE_SPREAD_PROPS}(${initial}));`, span);
   if (dependencies.length > 0) {
     push(state, `function ${refresh}() { ${get}().replace(${untracked}(${assemble})); }`, span);
   }

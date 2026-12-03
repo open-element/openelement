@@ -85,7 +85,7 @@ function emitSsrExternalComponentRef(
   // passed in the child's props record and the child's exported `ssr` wrapper
   // forwards it to every projection. The wrapper is content-only and stays
   // synchronous; no host byte or renderer handle escapes the parent's graph.
-  if (node.childrenRecipeId === null && external.projectsChildren) {
+  if (node.childrenRecipeId === null && !node.forwardsChildren && external.projectsChildren) {
     diag(
       state,
       'OEIR_LEAF_MISSING_CHILDREN',
@@ -94,8 +94,9 @@ function emitSsrExternalComponentRef(
     );
     return false;
   }
-  const childrenRenderVar =
-    node.childrenRecipeId === null
+  const childrenRenderVar = node.forwardsChildren
+    ? state.ssrChildrenRenderVar
+    : node.childrenRecipeId === null
       ? null
       : (state.ssrRecipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRenderVar === null) {
@@ -169,7 +170,11 @@ export function emitSsrComponentRef(
     );
     return false;
   }
-  if (node.childrenRecipeId === null && componentProjectsChildren(target)) {
+  if (
+    node.childrenRecipeId === null &&
+    !node.forwardsChildren &&
+    componentProjectsChildren(target)
+  ) {
     diag(
       state,
       'OEIR_LEAF_MISSING_CHILDREN',
@@ -178,8 +183,9 @@ export function emitSsrComponentRef(
     );
     return false;
   }
-  const childrenRenderVar =
-    node.childrenRecipeId === null
+  const childrenRenderVar = node.forwardsChildren
+    ? state.ssrChildrenRenderVar
+    : node.childrenRecipeId === null
       ? null
       : (state.ssrRecipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRenderVar === null) {

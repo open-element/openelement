@@ -182,7 +182,7 @@ export function nodeClaimable(
         if (recipe === undefined) return false;
         return nodeClaimable(recipe.target, component, ctx, 'none', context);
       }
-      if (componentProjectsChildren(target)) return false;
+      if (componentProjectsChildren(target) && !node.forwardsChildren) return false;
       return true;
     }
     default:

@@ -15,6 +15,7 @@ import ts from 'typescript';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { buildJsxAttributes } from './jsx-attributes.ts';
+import { propsParameterKeys } from './props-parameter.ts';
 import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
 import type {
   FunctionExpressionRef,
@@ -288,9 +289,16 @@ export const nodeMethods = {
     // owned by the component that authors the ref. A whitespace-only child list
     // builds no node and therefore passes no recipe (same as no children).
     let childrenRecipeId: string | null = null;
+    let forwardsChildren = false;
     if (ts.isJsxElement(node) && node.children.length > 0) {
       const children = this.buildChildren(node.children);
-      if (children.length > 0) {
+      if (
+        spreadProps !== undefined &&
+        children.length === 1 &&
+        children[0]?.kind === 'children-projection'
+      ) {
+        forwardsChildren = true;
+      } else if (children.length > 0) {
         const fragment: FunctionModelFragment = {
           kind: 'fragment',
           children,
@@ -299,11 +307,29 @@ export const nodeMethods = {
         childrenRecipeId = this.registerChildrenRecipe(fragment);
       }
     }
+    if (spreadProps !== undefined && childrenRecipeId === null && !forwardsChildren) {
+      const parameter = this.currentComponentNode?.parameters[0];
+      // Only the last spread can safely supply the incoming children recipe.
+      // A later object could have overwritten the owned channel at runtime.
+      const lastSpread = opening.attributes.properties.findLast(ts.isJsxSpreadAttribute);
+      const value = lastSpread === undefined ? undefined : unwrap(lastSpread.expression);
+      if (
+        parameter !== undefined &&
+        value !== undefined &&
+        ts.isIdentifier(value) &&
+        this.resolved.resolveIdentifier(value)?.origin.form === 'prop-param'
+      ) {
+        const keys = propsParameterKeys(parameter);
+        forwardsChildren =
+          'members' in keys && keys.members.some(({ name }) => name === 'children');
+      }
+    }
     return {
       kind: 'component-ref',
       name: tag,
       props,
       ...(spreadProps === undefined ? {} : { spreadProps }),
+      ...(forwardsChildren ? { forwardsChildren: true } : {}),
       childrenRecipeId,
       span: spanOf(this.sourceFile, node),
     };

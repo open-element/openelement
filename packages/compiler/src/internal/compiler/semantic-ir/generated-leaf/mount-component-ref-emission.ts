@@ -80,7 +80,7 @@ function emitExternalComponentRef(
   // A18-06 children channel across modules: the same `props.children` recipe
   // slot the module-local path passes. The recipe object (definition owner +
   // mount) is caller-owned data; the child's generated body only inserts it.
-  if (node.childrenRecipeId === null && external.projectsChildren) {
+  if (node.childrenRecipeId === null && !node.forwardsChildren && external.projectsChildren) {
     diag(
       state,
       'OEIR_LEAF_MISSING_CHILDREN',
@@ -89,8 +89,11 @@ function emitExternalComponentRef(
     );
     return;
   }
-  const childrenRecipeVar =
-    node.childrenRecipeId === null ? null : (state.recipeVars.get(node.childrenRecipeId) ?? null);
+  const childrenRecipeVar = node.forwardsChildren
+    ? state.childrenRecipeVar
+    : node.childrenRecipeId === null
+      ? null
+      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
     diag(
       state,
@@ -204,7 +207,11 @@ export function emitComponentRef(
   // reference without JSX children would mount with an absent recipe (the
   // runtime check below documents the host/root case). Fail closed at compile
   // time where the absence is known.
-  if (node.childrenRecipeId === null && componentProjectsChildren(target)) {
+  if (
+    node.childrenRecipeId === null &&
+    !node.forwardsChildren &&
+    componentProjectsChildren(target)
+  ) {
     diag(
       state,
       'OEIR_LEAF_MISSING_CHILDREN',
@@ -213,8 +220,11 @@ export function emitComponentRef(
     );
     return;
   }
-  const childrenRecipeVar =
-    node.childrenRecipeId === null ? null : (state.recipeVars.get(node.childrenRecipeId) ?? null);
+  const childrenRecipeVar = node.forwardsChildren
+    ? state.childrenRecipeVar
+    : node.childrenRecipeId === null
+      ? null
+      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
     diag(
       state,

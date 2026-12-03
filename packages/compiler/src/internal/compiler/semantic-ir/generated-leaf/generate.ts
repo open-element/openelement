@@ -1,5 +1,6 @@
 /** Coordinate code generation for a validated function-component module. */
 
+import { CREATE_SPREAD_PROPS_HELPER } from './component-ref-props.ts';
 import {
   type CompiledElementSourceMap,
   type EmissionSegment,
@@ -421,6 +422,7 @@ export function generateLeafModule(
   if (helpers.needsPropWriteBinding) {
     headerLines.push(...PROP_WRITE_BINDING_HELPER);
   }
+  if (helpers.needsSpreadProps) headerLines.push(...CREATE_SPREAD_PROPS_HELPER);
   if (sharedClaimCursor) {
     headerLines.push('let __oe_claimCursor = null;', `let ${CLAIM_ACTIVATION} = null;`, '');
   }
