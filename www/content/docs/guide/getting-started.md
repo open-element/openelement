@@ -226,15 +226,20 @@ The scaffold ships one form, Tailwind-ON: a preset-wired `vite.config.ts`, the `
 
 ## Using element as a library
 
-The scaffold is optional. A project that wants only the component runtime adds two packages — the runtime its compiled components load, and the compiler that turns TSX into a generated custom element at build time:
+The scaffold and Router are optional. Start with the complete [standalone Vite example](https://github.com/open-element/openelement/tree/main/examples/standalone-vite), which pins the published Alpha18 packages. With Node.js 24 and Git, copy it into a fresh project:
 
 ```bash
-npm install @openelement/element
-npm install -D @openelement/compiler
+git clone --depth 1 --filter=blob:none --sparse https://github.com/open-element/openelement.git oe-source
+git -C oe-source sparse-checkout set examples/standalone-vite
+cp -R oe-source/examples/standalone-vite my-counter
+cd my-counter
+npm install
+npm run build
+npx vite preview
 ```
 
-Both lines are required. `@openelement/element` depends on `@openelement/protocol` and the signals core, and on nothing else — it does **not** bring the compiler, so a project that stops after the first line has the runtime but cannot build a component. The compiler is the build-time half and belongs in `devDependencies`; it is what the Vite seam below is imported from.
+Open the printed URL and click **Count: 0**; it becomes **Count: 1**. This project has no Router dependency. Its `vite.config.js` passes `generatedElementSite` to `element`: the callback matches `counter.tsx` relative to the Vite root and returns `{ tag: 'proof-counter', root: 'shadow' }`. Those values match the `openElement` sidecar. If the mapping is missing or the path does not match, the build can fail to resolve `react/jsx-runtime`; check the callback and its root-relative path.
 
-- **Vite projects** mount the compiler through the package's Vite seam: `import { element } from '@openelement/compiler/vite'` and add `element()` to `plugins`. The plugin compiles each component module — the function component and its sidecar — into a Native Custom Element at build time. Any host that runs the plugin — the Router's Vite build, or a bare Vite project — is enough; the compiler is not part of the runtime.
-- **Other bundlers** drive the same compiler programmatically through `@openelement/compiler` — the TSX-to-element core the Vite plugin itself calls — and wire its output into their own pipeline.
-- **The output is standard Custom Elements.** A compiled component is a plain constructor the module registers as its default export, so the emitted bundle loads in any page or framework with no runtime to vendor and no compiler to run: consuming an already-compiled bundle is a `<script type="module">` in plain HTML and needs neither package. That consumer path is verified on every release: the packed-artifact qualification builds a component with the `@openelement/element` and `@openelement/compiler` tarballs in a project with no Router and no scaffold, then loads the resulting bundle from a separate plain-HTML page in three browsers (`tools/release/consumer-packaged-element.ts`).
+The compiler exports the generated constructor. `register.js` explicitly calls `customElements.define('proof-counter', Counter)` and `index.html` loads that entry. On connection the element mounts in its shadow root. Disconnecting releases connection resources; reconnecting the same element restores its projection and retained instance state. A new element starts at zero.
+
+The runtime package is `@openelement/element`; `@openelement/compiler` and Vite are build dependencies. Other bundlers can drive the compiler programmatically through `@openelement/compiler` and integrate the output into their own pipeline.

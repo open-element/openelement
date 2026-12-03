@@ -226,15 +226,20 @@ npm start      # 起真实构建产物，包含请求时路由
 
 ## 只把 element 当库用
 
-脚手架是可选的。只想要组件运行时的项目需要装两个包——编译后的组件所加载的运行时，以及构建期把 TSX 变成生成式自定义元素的编译器：
+脚手架和 Router 都是可选的。从完整的 [独立 Vite 示例](https://github.com/open-element/openelement/tree/main/examples/standalone-vite)开始；它固定使用已发布的 Alpha18 包。安装 Node.js 24 和 Git 后，将示例复制到新项目：
 
 ```bash
-npm install @openelement/element
-npm install -D @openelement/compiler
+git clone --depth 1 --filter=blob:none --sparse https://github.com/open-element/openelement.git oe-source
+git -C oe-source sparse-checkout set examples/standalone-vite
+cp -R oe-source/examples/standalone-vite my-counter
+cd my-counter
+npm install
+npm run build
+npx vite preview
 ```
 
-两行都需要。`@openelement/element` 只依赖 `@openelement/protocol` 与 signals 内核，别的都不依赖，所以它**不会**带上编译器：只执行第一行的话，拿到的是运行时，编译不出组件。编译器是构建期那一半，属于 `devDependencies`，下面那句 Vite 接缝就是从这里导入的。
+打开输出的 URL，点击 **Count: 0**，按钮应变为 **Count: 1**。项目没有 Router 依赖。`vite.config.js` 向 `element` 传入 `generatedElementSite`：回调匹配相对于 Vite 根目录的 `counter.tsx`，并返回 `{ tag: 'proof-counter', root: 'shadow' }`。这些值与 `openElement` sidecar 一致。如果缺少映射或路径不匹配，构建可能报无法解析 `react/jsx-runtime`；请检查回调和相对根目录的路径。
 
-- **Vite 项目**通过包的 Vite 接缝挂载编译器：`import { element } from '@openelement/compiler/vite'`，把 `element()` 加进 `plugins`。该插件在构建期把每个组件模块——函数组件与它的 sidecar——编译成一个 Native Custom Element。任何运行该插件的宿主都可以——Router 的 Vite 构建，或一个纯 Vite 项目；编译器不属于运行时。
-- **其他打包器**通过 `@openelement/compiler` 以编程方式驱动同一套编译器——即 Vite 插件自己调用的那个 TSX 到元素的编译内核——再把产物接进自己的流水线。
-- **产物是标准 Custom Elements。** 编译后的组件就是一个普通构造器，模块把它作为默认导出注册，所以产出的 bundle 可以直接进任何页面或框架，无需内嵌运行时，也不需要再跑编译器：消费已编译的 bundle 就是在纯 HTML 里写一个 `<script type="module">`，两个包都不需要。这条消费路径每轮发布都会验证：打包产物验收用 `@openelement/element` 与 `@openelement/compiler` 两个 tarball 在无 Router、无脚手架的项目里构建一个组件，再从独立的纯 HTML 页面在三个浏览器里加载该 bundle（`tools/release/consumer-packaged-element.ts`）。
+编译器导出生成的构造器。`register.js` 显式调用 `customElements.define('proof-counter', Counter)`，`index.html` 加载该入口。元素连接时挂载到 shadow root；断开时释放连接资源，同一个元素重新连接时恢复投影并保留实例状态。新元素从零开始。
+
+运行时包是 `@openelement/element`；`@openelement/compiler` 和 Vite 是构建依赖。其他打包器可以通过 `@openelement/compiler` 以编程方式驱动编译器，并将输出接入自己的流水线。
