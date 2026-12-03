@@ -10,6 +10,7 @@
     "test:browser": "node test-browser.mjs"
   },
   "devDependencies": {
+    "@types/node": "26.5.0",
     "@hono/vite-dev-server": "^0.25.3",
     "hono": "^4.13.16",
     "playwright": "1.59.1",
