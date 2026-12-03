@@ -133,10 +133,10 @@ test('copy timers are replaced and cleared on teardown', async ({ page }) => {
       active.add(id);
       return id;
     }) as typeof window.setTimeout;
-    window.clearTimeout = (id?: number) => {
+    window.clearTimeout = ((id?: number) => {
       if (id !== undefined) active.delete(id);
       originalClear(id);
-    };
+    }) as typeof window.clearTimeout;
     Reflect.set(window, 'copyTimers', active);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
