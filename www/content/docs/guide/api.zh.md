@@ -13,6 +13,8 @@ routes 目录下 `api/` 子目录中的文件是 API 路由；它们与页面由
 
 API 路由默认导出两种形态之一：一个接收 `{ request, params, env, platform }` 的函数 `(ctx) => Response`（以 `app.all()` 挂载——所有方法都进入该函数），或 method-keyed 的 WinterCG handlers `{ GET: (request, context) => Response, ... }`——即 `@openelement/router/http` 的 `HttpRouteRecord` 形态，以 405/`Allow` 语义派发，`context` 为 `{ params, searchParams, url }`。输入解析、校验与响应序列化在 route 中保持可见。
 
+**Alpha18 路由优先级提示。** 如果 `api/new.ts` 导出 `{ GET: ... }`，而 `api/[id].ts` 导出函数，`GET /api/new` 可能进入动态函数，`POST /api/new` 也可能返回 200 而不是 405。在修复版本发布之前，可将这两条重叠路由都改为方法对象，并列出各自接受的方法。两者都只声明 `GET` 时，Alpha18 的 `GET /api/new` 返回静态路由响应，`POST /api/new` 返回 405 和 `Allow: GET, HEAD`。这个规避方式会改变动态路由接受的方法，请显式列出它需要的每个方法。修复目前在本地 Alpha19 候选中，尚未发布。
+
 ### app/routes/api/hello.ts
 
 ```ts
