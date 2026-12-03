@@ -25,9 +25,8 @@
  *
  * Executing the awaited HTML is the router function-page chain, which calls
  * the published renderFunctionPageAwaited seam. Emission rows use the direct
- * compile entry. Refusals in statement bodies and for block-bodied async arrows go through
- * `compiledElementPlugin`, the production transform: the admission bridge must
- * report OEC9032 and must not return null.
+ * compile entry. A block-bodied async arrow and refusals in statement bodies
+ * also pass through `compiledElementPlugin`, the production transform.
  *
  * M14-1 pins the refusal MESSAGE contract: every refused position prints the
  * stable head sentence plus its own clause naming the position and the nearest
@@ -129,7 +128,9 @@ function expectLocatedAwaitRefusal(
  * (OEC9032 on `this.error`) and must not come back as null, which is how the
  * host would leave the authored module on another lane.
  */
-async function productionRefusal(source: string): Promise<{ returned: unknown; message: string }> {
+async function productionTransform(
+  source: string,
+): Promise<{ returned: unknown; message: string }> {
   const plugin = compiledElementPlugin();
   const transform = plugin.transform;
   if (typeof transform !== 'function') {
@@ -168,11 +169,8 @@ function admissionRefusal(source: string): { returned: unknown; codes: string[] 
   }
 }
 
-async function expectProductionOEC9032(
-  source: string,
-  message = 'not an admitted server function component',
-): Promise<void> {
-  const pluginResult = await productionRefusal(source);
+async function expectProductionOEC9032(source: string, message: string): Promise<void> {
+  const pluginResult = await productionTransform(source);
   expect(pluginResult.returned).not.toBeNull();
   expect(pluginResult.returned).toBeUndefined();
   expect(pluginResult.message).toContain('OEC9032');
@@ -212,6 +210,25 @@ describe('full-await emission stays inside the admitted grammar', () => {
     `);
     expect(result!.code).toContain('export const Page = async (props: { id: string }) =>');
     expect(result!.code).toContain('__t(await load(props.id))');
+  });
+
+  test('the production transform emits a block-bodied async arrow with a text-child await', async () => {
+    const source = `
+      async function pending() { return 'settled'; }
+      export const Page = async (props: { show: boolean }) => {
+        const show = props.show;
+        if (show) return <p>{await pending()}</p>;
+        return <p>fallback</p>;
+      };
+    `;
+    const transformed = await productionTransform(source);
+    expect(transformed.message).toBe('');
+    expect(transformed.returned).toMatchObject({
+      code: expect.stringContaining('__t(await pending())'),
+    });
+    expect(compileServerComponentIfAdmitted(source, FILE)?.code).toContain(
+      'export const Page = async',
+    );
   });
 
   test('an async parent awaits an imported async child, in source order', () => {
@@ -411,12 +428,11 @@ describe('full-await refusals stay located OEC9032', () => {
     ).toEqual(['OEC9032']);
   });
 
-  test('a block-bodied async arrow fails closed on the production transform', async () => {
-    await expectProductionOEC9032(`
-      export const Page = async () => {
-        return <p>{await pending()}</p>;
-      };
-    `);
+  test('an async arrow still refuses await in a host attribute on the production transform', async () => {
+    await expectProductionOEC9032(
+      `export const Page = async () => { return <p title={await pending()}>x</p>; };`,
+      'the refused position is an attribute value',
+    );
   });
 });
 

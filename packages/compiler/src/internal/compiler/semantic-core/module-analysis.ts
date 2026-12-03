@@ -194,7 +194,7 @@ function hasServerJsxReturn(statement: ts.Statement): boolean {
 /**
  * The structural server function component shapes the fact scan reports:
  * a named function exported directly or as default with a JSX return, or an
- * `export const` arrow that returns JSX from an expression or synchronous block. The compile entry
+ * `export const` arrow that returns JSX from an expression or block. The compile entry
  * (`compileServerComponentModule`) re-derives the same shapes with
  * fail-closed diagnostics; this scan only answers "is there something to
  * compile here" for the module graph walker.
@@ -223,9 +223,7 @@ export function isExportedServerComponentDeclaration(statement: ts.Statement): b
       initializer !== undefined &&
       ts.isArrowFunction(initializer) &&
       (ts.isBlock(initializer.body)
-        ? !(initializer.modifiers ?? []).some(
-            (modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword,
-          ) && hasServerJsxReturn(initializer.body)
+        ? hasServerJsxReturn(initializer.body)
         : returnsJsx(initializer.body))
     );
   }
