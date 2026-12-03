@@ -408,3 +408,43 @@ test('a rewritten barrel edit invalidates its consumers and preserves recovery',
   );
   expect(recovered.body).toMatch(CHILD_SSR_TEXT);
 }, 120_000);
+
+test('a mixed recipe barrel forwards a default assignment in dev', async () => {
+  writeFileSync(
+    BARREL_PATH,
+    BARREL.replace(
+      'export { ImportedChild as PublicChild };',
+      'export default ImportedChild;',
+    ).replace('id="barrel-local"', 'id="barrel-default"'),
+    'utf8',
+  );
+  const islandPath = join(FIXTURE_DIR, 'app/islands/probe-card.tsx');
+  writeFileSync(
+    islandPath,
+    ISLAND_TSX.replace('import { Local, PublicChild as Child }', 'import Child, { Local }'),
+    'utf8',
+  );
+  const document = await waitForPage(
+    handle,
+    (response) => response.status === 200 && response.body.includes('id="barrel-default"'),
+    'the default-assignment barrel to compose in dev',
+  );
+  expect(document.body).toMatch(CHILD_SSR_TEXT);
+  const page = await browser!.newPage();
+  try {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`${handle.base}/`);
+    const island = page.locator('home-page').locator('probe-card');
+    await page.waitForFunction(() => customElements.get('probe-card') !== undefined);
+    await island.evaluate((host) => {
+      (host as HTMLElement & { label: string }).label = 'default-claim';
+    });
+    await expect
+      .poll(() => island.locator('#child-text').first().textContent())
+      .toContain('default-claim:2:4');
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 120_000);

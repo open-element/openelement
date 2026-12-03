@@ -306,6 +306,12 @@ const BINDING_FIXTURES = [
     "import { BarrelChild as Alias } from '../components/barrel.ts';",
     ['Alias'],
   ],
+  ['default assignment re-export', "import Alias from '../components/barrel.ts';", ['Alias']],
+  [
+    'default assignment re-export with raw value use',
+    "import Alias from '../components/barrel.ts';",
+    ['Alias'],
+  ],
   ['star re-export', "import { BarrelChild as Alias } from '../components/barrel.ts';", ['Alias']],
   ['anonymous default function', "import Child from '../components/bound-child.jsx';", ['Child']],
   [
@@ -327,8 +333,9 @@ test.each(BINDING_FIXTURES)(
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
     const star = _kind === 'star re-export';
-    const defaultImport = _kind.startsWith('default import then re-export');
-    const viaImport = _kind.includes('import then re-export');
+    const assignment = _kind.startsWith('default assignment re-export');
+    const defaultImport = _kind.startsWith('default import then re-export') || assignment;
+    const viaImport = _kind.includes('import then re-export') || assignment;
     const rawValueUse = _kind.endsWith('with raw value use');
     const barreled = _kind === 'barrel re-export' || star || viaImport;
     const deep = _kind === 'deep mixed composition';
@@ -392,7 +399,19 @@ export function Hybrid(props: { label: string }) {
 }
 `,
       );
-    await write(sideEffects, `export const order: string[] = ['before'];`);
+    const ordinaryValue = join(project, 'app/components/ordinary-value.ts');
+    await write(
+      sideEffects,
+      `export const order: string[] = ['before'];
+export let revision = 'after';
+export function mutateRevision() { revision = 'late'; }`,
+    );
+    if (assignment) {
+      await write(
+        ordinaryValue,
+        `import { revision } from './order.ts';\nexport default revision;`,
+      );
+    }
     await write(
       inner,
       `import { order } from './order.ts';
@@ -407,11 +426,13 @@ export const labelForValueConsumer = 'after';
 ${
   star
     ? "export * from './inner.ts';"
-    : defaultImport
-      ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
-      : viaImport
-        ? "import { InnerChild as LocalChild, labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
-        : "export { InnerChild as BarrelChild } from './inner.ts';"
+    : assignment
+      ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport default LocalChild;\nexport { labelForValueConsumer };"
+      : defaultImport
+        ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
+        : viaImport
+          ? "import { InnerChild as LocalChild, labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
+          : "export { InnerChild as BarrelChild } from './inner.ts';"
 }
 order.push(({ LocalChild: 'barrel' }).LocalChild);
 ${rawValueUse ? 'export const kind = typeof LocalChild;' : ''}
@@ -422,6 +443,7 @@ ${star || viaImport ? '' : "export const labelForValueConsumer = 'after';"}
       after,
       `import { order } from './order.ts';
 ${barreled ? "import { labelForValueConsumer } from './barrel.ts';" : ''}
+${assignment ? "import snapshot from './ordinary-value.ts'; import { mutateRevision } from './order.ts'; mutateRevision(); if (snapshot !== labelForValueConsumer) throw new Error('ordinary default snapshot changed');" : ''}
 order.push(${barreled ? 'labelForValueConsumer' : "'after'"});
 export function readOrder() { return order.join('/'); }
 `,
@@ -462,7 +484,11 @@ export default function ProofCard(props: { suffix: string }) {
     const result = await runBuild(project);
     if (rawValueUse) {
       expect(result.code).not.toBe(0);
-      expect(result.output).toMatch(/barrel\.ts:5:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/);
+      expect(result.output).toMatch(
+        assignment
+          ? /barrel\.ts:6:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/
+          : /barrel\.ts:5:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/,
+      );
       expect(result.output).toContain(
         "forwarded component 'LocalChild' can be used in JSX or re-exported",
       );
