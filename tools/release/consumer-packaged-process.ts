@@ -10,12 +10,32 @@
 
 import { createServer } from 'node:net';
 import { readdirSync } from 'node:fs';
-import { realpath } from 'node:fs/promises';
+import { findPackageJSON } from 'node:module';
+import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
+import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { relativePathWithin } from '../lib/relative-path-within.ts';
 import { startConsumerProcess, waitForProcessClose } from './consumer-process-tree.ts';
 
 export const repoRoot = resolve(import.meta.dirname!, '../..');
+
+/** Verify the dependencies reached from the consumer's real dev-server install. */
+export async function assertInstalledDevServerOverrides(consumer: string): Promise<void> {
+  const appManifest = pathToFileURL(join(consumer, 'package.json'));
+  const devServer = findPackageJSON('@hono/vite-dev-server', appManifest);
+  if (devServer === undefined)
+    throw new Error(`Packed consumer dev server is missing: ${consumer}`);
+  const devServerUrl = pathToFileURL(await realpath(devServer));
+  for (const [name, pinned] of Object.entries(DEV_SERVER_DEPENDENCY_OVERRIDES)) {
+    const manifest = findPackageJSON(name, devServerUrl);
+    const version =
+      manifest === undefined ? undefined : JSON.parse(await readFile(manifest, 'utf8')).version;
+    if (version !== pinned) {
+      throw new Error(`Packed consumer dev server resolves ${name}@${version}; expected ${pinned}`);
+    }
+  }
+}
 // Generous ceilings for the real SSG build and cold-cache vite/dev server
 // boots; a hung packed router must fail the harness instead of stalling CI
 // forever (same contract as consumer-packaged-starter.ts).

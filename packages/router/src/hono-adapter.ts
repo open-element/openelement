@@ -45,7 +45,7 @@ function honoLoadError(cause: unknown): OpenElementError {
     return serveError(
       AdapterErrorCode.HONO_MISSING,
       'The @openelement/router Hono adapter requires hono (an optional peer of ' +
-        '@openelement/router). Install it into your app: add "hono": "^4.12" to the ' +
+        '@openelement/router). Install it into your app: add "hono": "^4.13.16" to the ' +
         'package.json dependencies.',
       { cause: errorCause(cause) },
     );

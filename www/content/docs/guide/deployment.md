@@ -14,7 +14,7 @@ npm start      # serve dist-public/; dynamic routes and mutations dispatch to di
 npm run dev    # Vite dev server
 ```
 
-`npm start` serves `dist-public/` statically and, when `dist/server/index.js` exists, dispatches dynamic routes and mutations to it. Port comes from `OPEN_ELEMENT_PORT` (falling back to `PORT`, default 4173) and host from `OPEN_ELEMENT_HOST`. The same command with `--mode=preview` (`openelement start --mode=preview`) is static-only and refuses to run when `dist/server` exists, pointing at start mode instead — use it only for projects without request-time routes.
+`npm start` serves `dist-public/` statically and, when `dist/server/index.js` exists, dispatches dynamic routes and mutations to it. Port comes from `OPEN_ELEMENT_PORT` (falling back to `PORT`, default 4173) and host from `OPEN_ELEMENT_HOST`. The same command with `--mode=preview` (`npm start -- --mode=preview`) is static-only and refuses to run when `dist/server` exists, pointing at start mode instead — use it only for projects without request-time routes.
 
 ### Behind a proxy
 
@@ -120,6 +120,51 @@ The repository fixture verifies the generated Worker over HTTP with Wrangler's l
 
 `npm run dev` runs the Vite dev server; the router dev pipeline serves the generated Hono entry through `@hono/vite-dev-server`, so routes, loaders and actions execute in dev against the same generated entry the build prerenders and serves.
 
+### Enable or upgrade the dev server dependencies
+
+If you scaffolded with an earlier release or add the optional Router dev server by hand, set the app’s dev dependencies to `@hono/vite-dev-server@^0.25.3` and `hono@^4.13.16`. The source-preview scaffold writes the settings below. In an existing project, merge the settings for your package manager.
+
+npm and Bun 1.4+ read nested `overrides` in the root `package.json`. Merge the following configuration, then run `npm install` or `bun install`.
+
+```json
+{
+  "overrides": {
+    "@hono/vite-dev-server": {
+      "@hono/node-server": "2.1.6",
+      "minimatch": "11.0.8"
+    }
+  }
+}
+```
+
+pnpm 12 reads `overrides` from the root `pnpm-workspace.yaml`. Merge the following configuration, then run `pnpm install`. If your app already belongs to a pnpm workspace, make the change at its root.
+
+```text
+overrides:
+  '@hono/vite-dev-server>@hono/node-server': 2.1.6
+  '@hono/vite-dev-server>minimatch': 11.0.8
+```
+
+Yarn 4 reads `resolutions` in the root `package.json`. Merge the following configuration, then run `yarn install`.
+
+```json
+{
+  "resolutions": {
+    "@hono/vite-dev-server/@hono/node-server": "2.1.6",
+    "@hono/vite-dev-server/minimatch": "11.0.8"
+  }
+}
+```
+
+After installing, use your package manager to verify the versions resolved under the dev server.
+
+- npm · `npm ls @hono/node-server minimatch`
+- Bun · `bun why @hono/node-server`, `bun why minimatch`
+- pnpm · `pnpm list @hono/node-server minimatch --depth 3`
+- Yarn · `yarn why @hono/node-server`, `yarn why minimatch`
+
+Then run the project’s `dev` script. If your package manager blocks a new release under the project’s minimum-age policy, retry after that waiting period. [Yarn’s minimum-age setting](https://yarnpkg.com/configuration/yarnrc/#npmMinimalAgeGate)
+
 ## Verification
 
 Check the HTTP responses after building and starting the application.
@@ -128,7 +173,7 @@ Check the HTTP responses after building and starting the application.
 2. `npm start` prints which mode it loaded — `request-time server entry loaded (dynamic routes enabled)`, or `no dist/server — static-only preview`. That line is the artifact's own answer; if it disagrees with your routes, the build is what to look at.
 3. `curl -i http://localhost:4173/` must answer 200 with the prerendered HTML for a static route.
 4. `curl -i http://localhost:4173/server/index.js` must answer `404` (not the generated entry): the private artifacts are not part of the public output.
-5. `curl -i -X POST -H 'x-openelement-action: true' --data 'message=' http://localhost:4173/your-form-route` must reach the action. The header selects the FETCH channel, whose answers are data rather than navigations — measured on this build:
+5. Use the smoke script below to submit an empty value to your form route and verify that the action returns `422`. The action header selects the fetch channel.
 
    | channel | invalid submission | valid submission |
    | --- | --- | --- |
@@ -140,16 +185,17 @@ Check the HTTP responses after building and starting the application.
 
 ### Smoke script
 
-Set `BASE` to the local or deployed origin and `FORM_PATH` to a route that rejects an empty message with 422. Each status check must pass before the script prints its result.
+The script targets `/notes` from the [tutorial](/guide/tutorial). Set `BASE` to your local or deployed origin. Adjust `FORM_PATH` and `FORM_FIELD` for your own form if it rejects an empty value with `422`.
 
 ```bash
 set -e
 BASE=http://localhost:4173
-FORM_PATH=/your-form-route
+FORM_PATH=/notes
+FORM_FIELD=note
 test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/")" = 200
 test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/server/index.js")" = 404
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST \
-  -H "Origin: $BASE" -H 'x-openelement-action: true' --data 'message=' \
+  -H "Origin: $BASE" -H 'x-openelement-action: true' --data "$FORM_FIELD=" \
   "$BASE$FORM_PATH")" = 422
 echo 'artifact answers: static 200, private 404, action 422'
 ```

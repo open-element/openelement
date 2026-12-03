@@ -317,7 +317,7 @@ test('prepareVpStagingFiles stages manifests and config without network', async 
         devDependencies: Record<string, string>;
       };
       expect(rootManifest.dependencies).toEqual({ typescript: '6.0.3' });
-      expect(rootManifest.devDependencies['vite-plus']).toEqual('1.0.0');
+      expect(rootManifest.devDependencies['vite-plus']).toEqual(VP_TOOLCHAIN.vitePlus);
       // Each member carries a staging manifest with its self-name.
       const memberManifest = JSON.parse(
         readFileSync(join(staged.stagingRoot, 'element', 'package.json'), 'utf8'),

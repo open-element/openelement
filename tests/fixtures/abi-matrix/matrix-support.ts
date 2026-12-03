@@ -20,6 +20,7 @@
  * runtime pin, which is precisely the axis the cross-version cells exercise.
  */
 
+import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../../packages/create/src/version.ts';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -235,7 +236,8 @@ export function writeMatrixApp(
           '@acme/leaf-kit': staged.packageTarball,
           vite: '8.1.6',
         },
-        devDependencies: { '@hono/vite-dev-server': '0.25.3', hono: '4.12.0' },
+        devDependencies: { '@hono/vite-dev-server': '0.25.3', hono: '4.13.16' },
+        overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },
       },
       null,
       2,

@@ -4,6 +4,10 @@ import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  readStarterPnpmOverrides,
+  STARTER_DEV_SERVER_PNPM_OVERRIDES,
+} from '../repo/starter-pnpm-config.ts';
+import {
   DECLARATION_LEAK_PATTERN,
   assertConsumerDoesNotResolveIntoRepository,
   assertPackedTarballsFresh,
@@ -64,30 +68,32 @@ test('declaration leak pattern ignores lookalike module names', () => {
   }
 });
 
-test('consumerPnpmOverridesYaml seals every packed package to its file: tarball', () => {
-  const yaml = consumerPnpmOverridesYaml([
-    { name: '@openelement/element', path: '/tmp/packs/element.tgz' },
-    { name: '@openelement/router', path: '/tmp/packs/router.tgz' },
-    { name: '@openelement/ui', path: '/tmp/packs/ui.tgz' },
-  ]);
-  // The document must be an overrides-only pnpm-workspace.yaml: pnpm >= 10
-  // reads pnpm settings from this file (never package.json's `pnpm` field),
-  // and the bare form makes the scratch consumer its own workspace root.
-  expect(yaml).toBe(
-    'overrides:\n' +
-      "  '@openelement/element': 'file:/tmp/packs/element.tgz'\n" +
-      "  '@openelement/router': 'file:/tmp/packs/router.tgz'\n" +
-      "  '@openelement/ui': 'file:/tmp/packs/ui.tgz'\n",
-  );
-  // Every packed package maps its exact name to a file: spec — an override
-  // keyed to a different name (or a registry spec) would leave the packed
-  // proof resolving published code.
-  for (const { name, path } of [
-    { name: '@openelement/element', path: '/tmp/packs/element.tgz' },
-    { name: '@openelement/router', path: '/tmp/packs/router.tgz' },
-    { name: '@openelement/ui', path: '/tmp/packs/ui.tgz' },
-  ]) {
-    expect(yaml).toContain(`'${name}': 'file:${path}'`);
+test('consumerPnpmOverridesYaml preserves dev-server pins and emits literal file specs', async () => {
+  const app = await mkdtemp(join(tmpdir(), 'packed-overrides-'));
+  const tarball = { name: '@openelement/router', path: "/tmp/owner's packs/router.tgz" };
+  try {
+    await expect(readStarterPnpmOverrides(app, 'Older starter')).resolves.toEqual({});
+    await expect(
+      readStarterPnpmOverrides(app, 'Packed starter', STARTER_DEV_SERVER_PNPM_OVERRIDES),
+    ).rejects.toThrow('requires pnpm override');
+    const yaml = consumerPnpmOverridesYaml([tarball], STARTER_DEV_SERVER_PNPM_OVERRIDES);
+    await writeFile(join(app, 'pnpm-workspace.yaml'), yaml);
+    await expect(
+      readStarterPnpmOverrides(app, 'Packed starter', STARTER_DEV_SERVER_PNPM_OVERRIDES),
+    ).resolves.toEqual({
+      ...STARTER_DEV_SERVER_PNPM_OVERRIDES,
+      '@openelement/router': `file:${tarball.path}`,
+    });
+    const inlineOverrides = { ...STARTER_DEV_SERVER_PNPM_OVERRIDES, a: 'alias:catalog:literal' };
+    await writeFile(
+      join(app, 'pnpm-workspace.yaml'),
+      `overrides: ${JSON.stringify(inlineOverrides)} # valid flow mapping\n`,
+    );
+    await expect(
+      readStarterPnpmOverrides(app, 'Packed starter', STARTER_DEV_SERVER_PNPM_OVERRIDES),
+    ).resolves.toEqual(inlineOverrides);
+  } finally {
+    await rm(app, { recursive: true, force: true });
   }
 });
 

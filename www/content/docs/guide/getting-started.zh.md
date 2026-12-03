@@ -17,13 +17,13 @@ npm run dev
 
 每一步在做什么：
 
-- `{{INSTALL_COMMAND}}`——拉取已发布的 create CLI（不带版本的安装解析到 `latest`，即当前 1.0 线），把 showcase starter 脚手架写进 `my-app/`，并安装依赖。
+- `{{INSTALL_COMMAND}}`——拉取已发布的 create CLI（未指定标签时，npm 使用 `latest`），把 showcase starter 脚手架写进 `my-app/`，并安装依赖。
 - `cd my-app`——进入生成的项目。
 - `npm run dev`——启动项目的 Vite 开发服务器。
 
 > {{SOURCE_LINE_NOTE}}
 
-要跟着后续步骤动手，请在临时工作区[预览当前源码](https://github.com/open-element/openelement/blob/main/README.zh.md#预览当前源码)。启动该项目后，回到[验证](#验证)，继续[写一个页面](#写一个页面)。两个版本均列在[发布状态](/zh/changelog)。
+下文示例使用上面标注的源码版本。若安装的版本不同，请先[预览当前源码](https://github.com/open-element/openelement/blob/main/README.zh.md#预览当前源码)，再用生成的项目继续。源码预览项目中的后续命令请用对应的 pnpm 写法。[发布状态](/zh/changelog)
 
 ## 验证
 
@@ -38,11 +38,10 @@ npm run dev
 - **Node 版本过低。** 若出现 `This CLI requires Node.js 24.2.0 or newer`，请用 `node --version` 检查，并在 Node 24.2+ 上重试。项目的 `.node-version` 固定使用 24.18 版本线。
 - **端口被占用。** 5173 被占用时，Vite 会尝试下一个空闲端口。请打开输出中 `Local:` 后的 URL。若必须使用 5180，npm 可运行 `npm run dev -- --port 5180 --strictPort`，pnpm 可运行 `pnpm run dev --port 5180 --strictPort`（Yarn 用同样的参数）。换用包管理器可能会重新安装依赖。
 - **依赖安装失败。** 项目文件已生成。先检查网络和软件包注册表配置。若出现 `No package manager found`，确认包管理器在 `PATH` 中。然后运行 `cd my-app && npm install`，或使用当前包管理器对应的命令重试。
-- **软件包注册表无法访问。** 先通过包管理器向 create CLI 传入 `--no-install`，只生成项目文件。待注册表恢复访问后再安装依赖。
+- **需要先生成项目再安装依赖。** 运行 `npm create @openelement my-app -- --no-install`，再按 CLI 提示安装依赖。npm 仍需能够获取脚手架包。
+- **升级已有应用。** 如果项目由较早版本的脚手架生成，参阅[开发服务器依赖迁移](/zh/guide/deployment#启用或升级开发服务器依赖)，按所用包管理器更新配置。
 
 脚手架优先使用调用它的包管理器，否则按 pnpm/npm/yarn/bun 的顺序使用 `PATH` 中第一个可用的管理器。请继续使用原来的包管理器。`pnpm run dev`、`yarn dev` 和 `bun run dev` 都会启动同一个开发服务器。
-
-后续示例使用源码预览项目。如果你试用的是 npm 发布版，请先完成[安装](#安装)中的源码预览步骤，再[写一个页面](#写一个页面)。
 
 [返回本页目录](#page-outline)
 
@@ -60,15 +59,15 @@ my-app/
     layout.tsx       自动注册、包在每个页面外的站点外框
     head.tsx         结构性 <head> 条目——这里是 color-scheme meta
     styles/theme.css 每个 utility 都会读取的 @theme token 表
-  public/            按原样复制进 dist/ 的静态资源
-  openelement.config.ts  框架选项：Tailwind 入口、head、文件约定
+  public/            构建时复制到公开目录的静态资源
+  openelement.config.ts  框架选项，包括 Tailwind 入口
   vite.config.ts     Vite 配置；插件调用保持裸调用
   tsconfig.json     应用的类型检查面
   package.json      依赖 + dev/build/start/test/fmt/lint/typecheck 脚本
   .node-version     项目钉住的 Node 线
 ```
 
-站点还会写出 `README.md`、一份 `AGENTS.md` 代理入口与 `.gitignore`，并在目标不在既有仓库内时初始化 git 仓库。
+脚手架还会写出 `README.md`、一份 `AGENTS.md` 代理入口与 `.gitignore`，并在目标不在既有仓库内时初始化 git 仓库。
 
 一个 URL 就是一个文件：`app/routes/hello.tsx` 回答 `/hello`。以静态文本为主的页面，由路由模块自己声明组件并包进 `definePage`；标记属于 `app/components/` 下自己那份组件模块的页面，则改为导入那个组件。共享外框只在 `app/layout.tsx` 里定义一次，只有 `app/islands/` 会把自己的代码选择进客户端投递。这些文件背后的模型见[核心概念](/zh/guide/core-concepts)；路由契约见[路由与数据](/zh/guide/routing-and-data)。
 
@@ -94,10 +93,10 @@ export const loader = async () => ({ title: 'Hello from a page' });
 
 export function HelloPage(props: { title: string }) {
   return (
-    <main>
+    <section>
       <h1>{props.title}</h1>
       <p>This markup is server-rendered HTML, with no client JavaScript.</p>
-    </main>
+    </section>
   );
 }
 
@@ -151,11 +150,11 @@ export const loader = async () => ({ title: 'Hello from a page' });
 
 export function HelloPage(props: { title: string }) {
   return (
-    <main>
+    <section>
       <h1>{props.title}</h1>
       <p>This markup is server-rendered HTML, with no client JavaScript.</p>
       <my-badge label='hello'></my-badge>
-    </main>
+    </section>
   );
 }
 
@@ -190,28 +189,22 @@ export default function HelloCounter(props) {
 }
 ```
 
-在 `/hello` 页面已有的 `<main>` 中添加 `<hello-counter label='Clicks'></hello-counter>`。标签名来自 island 文件名。先检查首次响应中的 Shadow DOM 标记，再点击已升级的按钮，确认计数递增。每个元素在挂载期间各自保留状态。同一套 JSX 文法也支持条件渲染、带键的列表以及通过同文件函数组件投影的子节点。动态选择组件和导入其他模块的无宿主组件配方超出当前文法范围。[编译模块文法](/zh/guide/compiled-grammar)
+在 `/hello` 页面已有的 `<section>` 中添加 `<hello-counter label='Clicks'></hello-counter>`。标签名来自 island 文件名。先检查首次响应中的 Shadow DOM 标记，再点击已升级的按钮，确认计数递增。每个元素在挂载期间各自保留状态。同一套 JSX 文法也支持条件渲染、带键的列表以及通过同文件函数组件投影的子节点。动态选择组件和导入其他模块的无宿主组件配方超出当前文法范围。[编译模块文法](/zh/guide/compiled-grammar)
 
 ## 构建与部署
 
 ```bash
-npm run build  # 预渲染到 dist/（需要时另有 dist/client、dist/server）
+npm run build  # 写入 dist-public/ 和服务端构建产物
 npm start      # 起真实构建产物，包含请求时路由
 ```
 
-`npm run build` 把可部署的站点产出到 `dist/`。对 starter 来说就是：
+`dist-public/` 包含预渲染 HTML、`public/` 中的文件、浏览器资源和 island 清单。`dist/` 保存构建中间产物和发布清单。起步项目还会为 `/api/ping` 和请求时渲染的 404 生成 `dist/server/`。
 
-- `dist/index.html` 与 `dist/about/index.html`——静态路由的预渲染 HTML；
-- `public/` 下的一切按原样复制（starter 的 `openelement-mark.svg`）；
-- `dist/client/`——共享客户端入口，以及每个可达 island 一个 chunk，因为 starter 带 islands；
-- `dist/island-manifests/`——每页一份 JSON，记录该页加载哪些 island、何时加载；
-- `dist/server/`——请求时入口，因为 starter 的样式化 404 路由声明了 `renderIntent: { mode: 'dynamic' }`。
-
-校验改动应该用 `npm start`：它起的是与生产一致的输出，并把动态路由与表单 POST 分派给生成的服务端入口。端口取自 `OPEN_ELEMENT_PORT`（回退到 `PORT`，默认 4173），host 取自 `OPEN_ELEMENT_HOST`。若构建产物没有请求时路由，router 命令还带一个纯静态模式——`openelement start --mode=preview`——它拒绝带服务端的构建，而不是悄悄把它藏起来。
+校验改动应该用 `npm start`：它起的是与生产一致的输出，并把动态路由与表单 POST 分派给生成的服务端入口。端口取自 `OPEN_ELEMENT_PORT`（回退到 `PORT`，默认 4173），host 取自 `OPEN_ELEMENT_HOST`。若构建产物没有请求时路由，router 命令还带一个纯静态模式——`npm start -- --mode=preview`——它拒绝带服务端的构建，而不是悄悄把它藏起来。
 
 在本地对 starter 做冒烟测试时，运行 `npm test` 检查 `/api/ping`。再通过 `npm start` 打开构建后的 `/hello`，点击计数器，一并检查预渲染和元素升级。这些测试覆盖本地 starter 及其构建产物。部署后，在所选宿主上重新检查请求时路由和静态资源。
 
-上传 `dist-public/` 前，先运行 `npx oe publish --check`。构建产出 `dist/server/` 时，还需为 `dist/server/index.js` 部署 Node 或 Workers 运行时。完整的输出契约——构建写了哪些文件、每个文件回答什么——见[部署](/zh/guide/deployment)。上线前，`npm run typecheck` 对应用做类型检查，`npm test` 运行 starter 的 `node --test` 测试——源码预览包含用于检查 `/api/ping` 响应的测试。可在 `tests/` 下添加更多 `*.test.ts` 文件。两条命令都已在 starter 的脚本中配置好。
+上传 `dist-public/` 前，先运行 `npx oe publish --check`。构建产出 `dist/server/` 时，还需为 `dist/server/index.js` 部署 Node 或 Workers 运行时。完整的输出契约——构建写了哪些文件、每个文件回答什么——见[部署](/zh/guide/deployment)。运行 `npm run typecheck` 检查应用类型。可以在 `tests/` 下添加新的 Node 测试，文件名使用 `*.test.ts`。
 
 ## 继续深入
 

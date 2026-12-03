@@ -9,6 +9,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import { CI_QUALIFICATION_JOBS } from '../../tools/repo/ci-qualification.ts';
 import { resolveGateArgv } from '../../tools/repo/gate-descriptors.ts';
 
@@ -333,6 +334,7 @@ export function readAuthorities(root: string = repoRoot): Authorities {
     }
     addVersion(String(json.packageManager ?? ''));
   }
+  for (const pin of Object.values(DEV_SERVER_DEPENDENCY_OVERRIDES)) addVersion(pin);
   const templateManifest = join(root, 'packages/create/templates/package.json.tmpl');
   if (existsSync(templateManifest)) {
     const json = readJson(templateManifest) as Record<string, unknown>;

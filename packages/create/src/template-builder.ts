@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { CREATE_VERSION } from './version.ts';
+import { CREATE_VERSION, DEV_SERVER_DEPENDENCY_OVERRIDES } from './version.ts';
 
 // npm package-name ceiling (validate-npm-package-name); a generated project
 // directory must stay a legal package name so `npm init`-style flows and
@@ -176,13 +176,11 @@ export const TEMPLATE_FILES: readonly (readonly [string, string])[] = [
   // package.json scripts, and tsconfig.json owns the `check` type-check
   // surface. Manager-neutral since alpha.15: the scripts are plain commands
   // (`oe dev` / `oe build` / `oe start` / `oxfmt` / `oxlint` / `tsc` /
-  // `node --test`), the manifest declares no `packageManager`, and the
-  // scaffold ships NO pnpm-workspace.yaml — the file existed only to host the
-  // Vite+ catalog and its `vite@*` override, and `catalog:` is a pnpm-only
-  // protocol that made npm/yarn/bun installs fail outright
-  // (EUNSUPPORTEDPROTOCOL). With explicit version pins in this manifest there
-  // is nothing left for a workspace file to declare.
+  // `node --test`) and the manifest declares no `packageManager`.
+  // npm, Bun and Yarn read the dev-server overrides from package.json.
+  // pnpm reads the same pins from its overrides-only configuration.
   ['package.json.tmpl', 'package.json'],
+  ['pnpm-workspace.yaml.tmpl', 'pnpm-workspace.yaml'],
   ['tsconfig.json.tmpl', 'tsconfig.json'],
   ['vite.config.ts.tmpl', 'vite.config.ts'],
   // #1411: framework options live in openelement.config.ts; the starter ships
@@ -217,6 +215,8 @@ function versionTokens(v: ProductVersions): Record<string, string> {
   return {
     ['$' + '{v.router}']: v.router,
     ['$' + '{v.element}']: v.element,
+    ['$' + '{v.honoNodeServer}']: DEV_SERVER_DEPENDENCY_OVERRIDES['@hono/node-server'],
+    ['$' + '{v.minimatch}']: DEV_SERVER_DEPENDENCY_OVERRIDES.minimatch,
   };
 }
 

@@ -9,16 +9,17 @@
  * initializer alias.
  */
 
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { runWithOutput } from '../lib/process.ts';
 import { normalizeVersion } from './published-consumer-gate.ts';
+import { releaseLineStarterContract } from './published-consumer-release-line.ts';
 import {
-  assertStarterIsPackageManagerNeutral,
-  releaseLineVitePin,
-} from './published-consumer-release-line.ts';
+  assertPublishedStarterInstall,
+  preparePublishedStarter,
+} from './published-consumer-install.ts';
 import { createBinName } from './published-consumer-options.ts';
 
 // ---------------------------------------------------------------------------
@@ -52,10 +53,6 @@ export function parseConsumerSmokeOptions(
     runJsDelivr: args.includes('--jsdelivr') || (versionProvided && !local),
     runNitro: args.includes('--nitro') || (versionProvided && !local),
   };
-}
-
-async function readJson<T = unknown>(path: string | URL): Promise<T> {
-  return JSON.parse(await readFile(path, 'utf8')) as T;
 }
 
 // Post-publish smoke surfaces use names that are stable across the published
@@ -141,7 +138,7 @@ export async function nodeEsmSmoke(
       }
     }
 
-    const dep = local ? 'file:./openelement-element.tgz' : `^${version}`;
+    const dep = local ? 'file:./openelement-element.tgz' : version;
     const localDeps = local
       ? {
           '@openelement/element': 'file:./openelement-element.tgz',
@@ -228,34 +225,20 @@ export async function exactVersionStarterSmoke(version: string): Promise<void> {
       tmpDir,
     );
     if (!install.success) throw new Error(`create install failed:\n${install.output}`);
-    const create = await run('npm', ['exec', createBinName(), '--', 'starter'], tmpDir);
-    if (!create.success) throw new Error(`starter generation failed:\n${create.output}`);
-    const manifest = (await readJson(`${tmpDir}/starter/package.json`)) as {
-      dependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    for (const pkg of ['router', 'element']) {
-      // Caret range over the published version (owner ruling 2026-10-09):
-      // the starter floats on the 1.0 line rather than pinning it exactly.
-      const expected = `^${version}`;
-      const actual = manifest.dependencies[`@openelement/${pkg}`];
-      if (actual !== expected) {
-        throw new Error(`starter dependency @openelement/${pkg}=${actual}, expected=${expected}`);
-      }
-    }
-    // The package-manager-neutral form (alpha15+): the manifest pins `vite`
-    // itself at its own release's version and carries no pnpm-only specifier,
-    // and the scaffold ships no workspace file — a scaffold that regressed to
-    // the retired Vite+ catalog form is named here, before the install. The
-    // expected pin is read from `version`'s release tag, never from this
-    // checkout (#1717).
-    await assertStarterIsPackageManagerNeutral(
-      `${tmpDir}/starter`,
-      'Exact-version starter',
-      await releaseLineVitePin(version),
+    const create = await run(
+      'npm',
+      ['exec', createBinName(), '--', 'starter', '--no-install'],
+      tmpDir,
     );
-    await run('pnpm', ['install'], `${tmpDir}/starter`);
-    const typecheck = await run('pnpm', ['run', 'typecheck'], `${tmpDir}/starter`);
+    if (!create.success) throw new Error(`starter generation failed:\n${create.output}`);
+    const release = await releaseLineStarterContract(version);
+    const starter = join(tmpDir, 'starter');
+    await preparePublishedStarter(starter, 'Exact-version starter', version, release);
+    const starterInstall = await run('pnpm', ['install'], starter);
+    if (!starterInstall.success)
+      throw new Error(`starter install failed:\n${starterInstall.output}`);
+    await assertPublishedStarterInstall(starter, version, release, 'development');
+    const typecheck = await run('pnpm', ['run', 'typecheck'], starter);
     if (!typecheck.success) throw new Error(`starter typecheck failed:\n${typecheck.output}`);
 
     // The documented bootstrap ITSELF: `npm create @openelement@<version>`
@@ -266,25 +249,23 @@ export async function exactVersionStarterSmoke(version: string): Promise<void> {
     const aliasApp = 'create-alias-starter';
     const alias = await run(
       'npm',
-      ['create', `@openelement@${version}`, aliasApp, '--yes'],
+      ['create', `@openelement@${version}`, aliasApp, '--yes', '--', '--no-install'],
       tmpDir,
     );
     if (!alias.success) {
       throw new Error(`npm create @openelement@${version} failed:\n${alias.output}`);
     }
-    const aliasManifest = (await readJson(`${tmpDir}/${aliasApp}/package.json`)) as {
-      dependencies: Record<string, string>;
-    };
-    for (const pkg of ['router', 'element']) {
-      const actual = aliasManifest.dependencies[`@openelement/${pkg}`];
-      const expected = `^${version}`;
-      if (actual !== expected) {
-        throw new Error(
-          `npm create @openelement@${version} generated starter dependency ` +
-            `@openelement/${pkg}=${actual ?? '<missing>'}, expected=${expected}`,
-        );
-      }
+    const production = join(tmpDir, aliasApp);
+    await preparePublishedStarter(production, 'npm create starter', version, release);
+    const productionInstall = await run(
+      'npm',
+      ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'],
+      production,
+    );
+    if (!productionInstall.success) {
+      throw new Error(`npm create production install failed:\n${productionInstall.output}`);
     }
+    await assertPublishedStarterInstall(production, version, release, 'production');
     console.log(`  ok: npm create @openelement@${version} generated the published starter`);
   } finally {
     await rm(tmpDir, { recursive: true }).catch(() => undefined);

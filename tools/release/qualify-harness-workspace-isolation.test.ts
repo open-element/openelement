@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertRejectsIncludes } from '../../tests/lib/vitest-asserts.ts';
@@ -8,30 +8,15 @@ import {
   ensureOwnWorkspaceRoot,
 } from '../../tests/lib/qualify-harness/workspace-isolation.ts';
 
-// The qualify-harness workspace-isolation contract. The scaffold is
-// package-manager neutral since alpha15 (no pnpm-workspace.yaml ships at all),
-// so `ensureOwnWorkspaceRoot` takes its ENOENT path and writes the minimal
-// `packages: []` marker; the catalog-bearing branch stays live because a
-// future scaffold could ship a workspace file again, and clobbering one
-// wholesale once destroyed a catalog and the published-consumers run died with
-// ERR_PNPM_CATALOG_ENTRY_NOT_FOUND_FOR_SPEC (run 38057211080). The unit
-// surface is ensureOwnWorkspaceRoot (workspace-isolation.ts, extracted with
-// zero harness imports precisely so it stays checkable here); the install half
-// of installAppDependencies just runs pnpm. This file rides the tools vitest
-// project — tests/lib has no project of its own, and the cross-tree import
-// follows published-consumer-qualification.test.ts importing tests/lib
-// helpers.
-
-const repoRoot = join(import.meta.dirname!, '..', '..');
-const templatesDir = join(repoRoot, 'packages', 'create', 'templates');
-
-test('the shipped scaffold carries no pnpm workspace file (package-manager neutral)', async () => {
-  // The retired Vite+ form shipped `pnpm-workspace.yaml.tmpl` with the catalog
-  // that resolved `vite-plus: "catalog:"`. The neutral scaffold ships none, so
-  // a create-side regression to the pnpm-only form fails here, on the repo
-  // surface, rather than inside a consumer's install.
-  const entries = await readdir(templatesDir);
-  expect(entries.filter((name) => name.startsWith('pnpm-workspace.yaml'))).toEqual([]);
+// Current scaffolds keep their override settings. Older scaffolds get the
+// minimal workspace marker, and existing files are kept byte-for-byte.
+test('the shipped scaffold has an overrides-only pnpm file', async () => {
+  const template = await readFile(
+    new URL('../../packages/create/templates/pnpm-workspace.yaml.tmpl', import.meta.url),
+    'utf8',
+  );
+  expect(declaresWorkspaceMembers(template)).toBe(false);
+  expect(template).toMatch(/^overrides:\n/);
 });
 
 test('declaresWorkspaceMembers: empty and member-less spellings declare none', () => {

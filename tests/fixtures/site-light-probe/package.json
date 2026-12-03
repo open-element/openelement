@@ -13,7 +13,7 @@
   "dependencies": {
     "@openelement/element": "workspace:*",
     "@openelement/router": "workspace:*",
-    "hono": "^4.12"
+    "hono": "^4.13.16"
   },
   "devDependencies": {
     "@playwright/test": "1.59.1",

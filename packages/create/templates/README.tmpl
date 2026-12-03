@@ -13,7 +13,10 @@ under `app/routes/`.
 Use Node.js 24.2 or newer. The scaffold pins the recommended development
 version in `.node-version`. If you skipped installation, run the install
 command printed by the CLI first. Use the same package manager for installs
-and scripts.
+and scripts. npm and Bun 1.4+ read the dev server overrides in `package.json`.
+Yarn 4 reads the resolutions in that file, and pnpm 12 reads the overrides
+in `pnpm-workspace.yaml`. When upgrading an older project, follow the
+[dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies).
 
 ## Find the examples
 
@@ -30,7 +33,8 @@ and scripts.
 | `app/head.tsx`               | Adds shared metadata and links to the document head.           |
 
 A page with no islands of its own can still load the app-wide claim bootstrap
-when other pages in the app use islands.
+when its shared layout mounts an island. Client navigation and enhanced forms
+can also load JavaScript.
 
 ## Scripts
 
@@ -45,4 +49,4 @@ Framework options live in `openelement.config.ts`. Vite configuration lives in
 recreates the directory as needed.
 
 To create another project, use `npm create @openelement <project-name>`.
-[Documentation](https://openelement.org)
+[Documentation](https://openelement.org/guide/getting-started/) · [Deployment](https://openelement.org/guide/deployment/)

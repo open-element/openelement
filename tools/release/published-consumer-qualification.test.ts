@@ -1,9 +1,14 @@
 import { expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
+import {
+  assertPublishedStarterInstall,
+  preparePublishedStarter,
+  runtimeOnlyStarterManifest,
+} from './published-consumer-install.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import {
   admitsRelease,
@@ -21,8 +26,8 @@ import {
   pass,
   type RegistryFetcher,
   releaseGateExitCode,
-  releaseLineVitePin,
-  type ReleaseLineVitePin,
+  releaseLineStarterContract,
+  type ReleaseLineStarterContract,
   skipAllowed,
   unknown,
   VITE_SMOKE_SOURCE,
@@ -60,14 +65,14 @@ test('published-consumer qualification rejects an unknown mode', () => {
 });
 
 test('runtime-mode node-consumer manifest pins vite explicitly (router/vite needs it; an optional peer is never auto-installed)', () => {
-  const manifest = nodeConsumerManifest('1.0.0-alpha.8');
+  const manifest = nodeConsumerManifest('1.0.0-alpha.8', '8.0.16');
   expect(manifest.dependencies).toEqual({
     '@openelement/element': '1.0.0-alpha.8',
     '@openelement/router': '1.0.0-alpha.8',
   });
   // The `./vite` subpath top-level-imports vite; the published router declares
   // it only as an optional peer, so the manifest must carry the canonical pin.
-  expect(manifest.devDependencies.vite).toEqual(VITE_DEV_PIN);
+  expect(manifest.devDependencies.vite).toEqual('8.0.16');
 });
 
 test('consumer-smoke options: --local smokes the workspace with no CDN or Nitro probes', () => {
@@ -384,7 +389,7 @@ test('published Node smoke sources use the cross-release public runtime surface'
 // shipped form before it runs anything. The Vite+ catalog form is retired —
 // the scaffold pins `vite` itself (at its own release's version), declares no
 // `packageManager`, carries no pnpm-only `catalog:`/`vite-plus` specifier, and
-// ships NO pnpm-workspace.yaml. A create-side regression to any of those makes
+// keeps workspace settings limited to overrides. A create-side regression makes
 // the generated project installable only under pnpm; the guard must name it
 // before the install runs.
 
@@ -392,8 +397,8 @@ const repoRoot = join(import.meta.dirname!, '..', '..');
 const scaffoldManifestTemplate = () =>
   readFile(join(repoRoot, 'packages', 'create', 'templates', 'package.json.tmpl'), 'utf8');
 
-/** A release-line record, as {@link releaseLineVitePin} returns one. */
-const releaseLine = (pin: string, source = 'test release line'): ReleaseLineVitePin => ({
+/** A release-line record, as {@link releaseLineStarterContract} returns one. */
+const releaseLine = (pin: string, source = 'test release line'): ReleaseLineStarterContract => ({
   pin,
   source,
 });
@@ -511,7 +516,7 @@ test('neutrality guard rejects a packageManager pin on the scaffold', () => {
   );
 });
 
-test('neutrality guard fails closed when the scaffold ships a pnpm-specific file', async () => {
+test('neutrality guard fails closed when the scaffold ships a pnpm catalog', async () => {
   const scaffold = await mkdtemp(join(tmpdir(), 'pcq-neutral-guard-file-'));
   await writeFile(
     join(scaffold, 'package.json'),
@@ -545,13 +550,13 @@ test('neutrality guard passes the neutral scaffold in place', async () => {
     'neutral starter',
     releaseLine(VITE_DEV_PIN),
   );
-  // The same directory with a workspace file added is exactly the regression.
+  // Workspace membership would introduce pnpm-specific installation behavior.
   await writeFile(join(scaffold, 'pnpm-workspace.yaml'), 'packages: []\n');
   await assertRejectsIncludes(
     () =>
       assertStarterIsPackageManagerNeutral(scaffold, 'neutral starter', releaseLine(VITE_DEV_PIN)),
     Error,
-    'must carry no pnpm-specific file',
+    'ships a pnpm-workspace.yaml absent from test release line',
   );
 });
 
@@ -595,11 +600,11 @@ test('release line is read from the release tag, not the working tree', async ()
   await repin('9.9.9');
 
   const template = 'packages/create/templates/package.json.tmpl';
-  expect(await releaseLineVitePin('0.0.1', repo)).toEqual({
+  expect(await releaseLineStarterContract('0.0.1', repo)).toEqual({
     pin: '8.0.16',
     source: `create-v0.0.1:${template}`,
   });
-  expect(await releaseLineVitePin('v0.0.1', repo)).toEqual({
+  expect(await releaseLineStarterContract('v0.0.1', repo)).toEqual({
     pin: '8.0.16',
     source: `create-v0.0.1:${template}`,
   });
@@ -608,7 +613,7 @@ test('release line is read from the release tag, not the working tree', async ()
   // be a compatibility path with no reachable use.
   git('tag', 'v0.0.2');
   const err = await assertRejectsIncludes(
-    () => releaseLineVitePin('0.0.2', repo),
+    () => releaseLineStarterContract('0.0.2', repo),
     Error,
     'no release-line record for 0.0.2',
   );
@@ -621,9 +626,106 @@ test('release line fails closed on a tag whose template pins no exact vite', asy
   git('commit', '-qam', 'a range is not a pin');
   git('tag', 'create-v0.0.4');
   const err = await assertRejectsIncludes(
-    () => releaseLineVitePin('0.0.4', repo),
+    () => releaseLineStarterContract('0.0.4', repo),
     Error,
     'does not pin an exact vite version (devDependencies.vite=^8.0.0)',
   );
   expect(err.message).toContain('0.0.4');
+});
+
+test('a tagged starter with overrides requires its own pins in the scaffold and install', async () => {
+  const version = '0.0.5';
+  const { repo, git } = await scratchReleaseRepo();
+  const create = join(repo, 'packages/create');
+  const workspaceFile = 'pnpm-workspace.yaml';
+  const versionSource = join(create, 'src/version.ts');
+  const taggedPin = '11.4.9';
+  const selector = '@hono/vite-dev-server>minimatch';
+  const workspaceText = `overrides:\n  "${selector}": ${taggedPin}\n`;
+  const scaffold = await mkdtemp(join(tmpdir(), 'pcq-release-starter-'));
+  const manifest = {
+    dependencies: { '@openelement/element': `^${version}`, '@openelement/router': `^${version}` },
+    devDependencies: { vite: '9.0.4', '@hono/vite-dev-server': '^0.26.0', hono: '^4.14.0' },
+    overrides: { '@hono/vite-dev-server': { minimatch: taggedPin } },
+    resolutions: { '@hono/vite-dev-server/minimatch': taggedPin },
+  };
+  try {
+    await mkdir(dirname(versionSource), { recursive: true });
+    await writeFile(
+      versionSource,
+      `export const DEV_SERVER_DEPENDENCY_OVERRIDES = { minimatch: '${taggedPin}' } as const;\n`,
+    );
+    await writeFile(join(create, 'templates/package.json.tmpl'), JSON.stringify(manifest));
+    await writeFile(join(create, 'templates', workspaceFile + '.tmpl'), workspaceText);
+    git('add', '.');
+    git('commit', '-qm', 'enable the override');
+    git('tag', `create-v${version}`);
+    await writeFile(versionSource, 'export const DEV_SERVER_DEPENDENCY_OVERRIDES = {} as const;');
+
+    const release = await releaseLineStarterContract(version, repo);
+    expect(release.devServer?.pins).toEqual({ minimatch: taggedPin });
+    const appManifest = join(scaffold, 'package.json');
+    await writeFile(appManifest, JSON.stringify(manifest));
+    await expect(
+      assertStarterIsPackageManagerNeutral(scaffold, 'Starter', release),
+    ).rejects.toThrow(`requires pnpm override ${selector}: ${taggedPin}`);
+    const workspace = join(scaffold, workspaceFile);
+    await writeFile(workspace, workspaceText.replace(taggedPin, '11.0.7'));
+    await expect(
+      assertStarterIsPackageManagerNeutral(scaffold, 'Starter', release),
+    ).rejects.toThrow(`requires pnpm override ${selector}: ${taggedPin}`);
+    await writeFile(workspace, workspaceText + 'catalog: {}\n');
+    await expect(
+      assertStarterIsPackageManagerNeutral(scaffold, 'Starter', release),
+    ).rejects.toThrow('settings beyond overrides');
+    await writeFile(workspace, workspaceText);
+    await writeFile(appManifest, JSON.stringify({ ...manifest, overrides: {} }));
+    await expect(
+      assertStarterIsPackageManagerNeutral(scaffold, 'Starter', release),
+    ).rejects.toThrow('npm dev-server overrides different');
+    await writeFile(appManifest, JSON.stringify(manifest));
+    const prepared = JSON.parse(
+      await preparePublishedStarter(scaffold, 'Starter', version, release),
+    );
+    expect(prepared.dependencies).toEqual({
+      '@openelement/element': version,
+      '@openelement/router': version,
+    });
+
+    const packages: Record<string, unknown> = {};
+    const install = async (path: string, name: string, installed: string) => {
+      const dir = join(scaffold, path);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ name, version: installed }));
+      packages[path] = { version: installed };
+    };
+    for (const name of ['@openelement/router', '@openelement/element']) {
+      await install(`node_modules/${name}`, name, version);
+    }
+    await install('node_modules/vite', 'vite', manifest.devDependencies.vite);
+    const devServer = 'node_modules/@hono/vite-dev-server';
+    await install(devServer, '@hono/vite-dev-server', '0.26.1');
+    const nested = `${devServer}/node_modules/minimatch`;
+    await install(nested, 'minimatch', '11.0.7');
+    await expect(
+      assertPublishedStarterInstall(scaffold, version, release, 'development'),
+    ).rejects.toThrow(`expected ${taggedPin}`);
+    await writeFile(join(scaffold, 'package-lock.json'), JSON.stringify({ packages }));
+    await expect(
+      assertPublishedStarterInstall(scaffold, version, release, 'production'),
+    ).rejects.toThrow(`expected ${taggedPin}`);
+    await install(nested, 'minimatch', taggedPin);
+    await assertPublishedStarterInstall(scaffold, version, release, 'development');
+    await assertPublishedStarterInstall(scaffold, version, release, 'production');
+    await expect(
+      assertPublishedStarterInstall(scaffold, version, release, 'runtime-only'),
+    ).rejects.toThrow('Runtime-only starter installed the dev-server dependency');
+    await rm(join(scaffold, devServer), { recursive: true });
+    await assertPublishedStarterInstall(scaffold, version, release, 'runtime-only');
+    expect(JSON.parse(runtimeOnlyStarterManifest(JSON.stringify(manifest)))).not.toHaveProperty(
+      'devDependencies',
+    );
+  } finally {
+    await Promise.all([repo, scaffold].map((dir) => rm(dir, { recursive: true, force: true })));
+  }
 });

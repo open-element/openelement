@@ -23,7 +23,10 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 
 import { join, resolve } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
-import { DEV_SERVER_STARTER_PIN } from '../../packages/create/src/version.ts';
+import {
+  DEV_SERVER_DEPENDENCY_OVERRIDES,
+  DEV_SERVER_STARTER_PIN,
+} from '../../packages/create/src/version.ts';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import { NITRO_VERSION } from './nitro-compatibility.ts';
@@ -33,6 +36,7 @@ import {
   reservePort,
   runProcess,
 } from './consumer-packaged-shared.ts';
+import { assertInstalledDevServerOverrides } from './consumer-packaged-process.ts';
 import { startConsumerProcess, waitForConsumerServer } from './consumer-process-tree.ts';
 import {
   checkPackagedPublicFiles,
@@ -116,7 +120,7 @@ try {
         '@openelement/protocol': `file:${protocolTarball}`,
         '@openelement/compiler': `file:${compilerTarball}`,
         vite: VITE_DEV_PIN,
-        hono: '4.12.0',
+        hono: '4.13.16',
         nitro: NITRO_VERSION,
       },
       devDependencies,
@@ -130,6 +134,7 @@ try {
         '@openelement/element': '$@openelement/element',
         '@openelement/protocol': '$@openelement/protocol',
         '@openelement/compiler': '$@openelement/compiler',
+        ...(runtime === 'node' && { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES }),
       },
     }),
   );
@@ -144,6 +149,7 @@ try {
     INSTALL_TIMEOUT_MS,
   );
   if (!install.success) throw new Error(`Packed serve installation failed:\n${install.output}`);
+  if (runtime === 'node') await assertInstalledDevServerOverrides(tmp);
   console.log(`PASS packed-serve-${runtime} install — tarballs installed under an empty npm cache`);
 
   await assertConsumerDoesNotResolveIntoRepository(

@@ -9,6 +9,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
 import { readPackages } from '../lib/package-graph.ts';
+import { formatPnpmOverrides } from '../repo/starter-pnpm-config.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { spawnCommand } from '../repo/node-command.ts';
 import { repoRoot } from './consumer-packaged-process.ts';
@@ -196,10 +197,12 @@ export function consumerTsConfig(spec: PackedAppLegSpec): Record<string, unknown
  * makes the scratch consumer its own workspace root, which is harmless — it
  * lists no packages, and nothing above the temp directory is a workspace.
  */
-export function consumerPnpmOverridesYaml(tarballs: readonly PackedAppTarball[]): string {
-  const lines = ['overrides:'];
-  for (const tarball of tarballs) {
-    lines.push(`  '${tarball.name}': 'file:${tarball.path}'`);
-  }
-  return `${lines.join('\n')}\n`;
+export function consumerPnpmOverridesYaml(
+  tarballs: readonly PackedAppTarball[],
+  overrides: Readonly<Record<string, string>> = {},
+): string {
+  return formatPnpmOverrides({
+    ...overrides,
+    ...Object.fromEntries(tarballs.map(({ name, path }) => [name, `file:${path}`])),
+  });
 }

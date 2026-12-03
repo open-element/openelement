@@ -7,6 +7,8 @@
  * throws when any cell failed.
  */
 
+import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../repo/starter-pnpm-config.ts';
+import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -66,12 +68,15 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
       // create starter template declares).
       const dependencies: Record<string, string> = {
         vite: VITE_DEV_PIN,
-        hono: '4.12.0',
+        hono: '4.13.16',
         '@hono/vite-dev-server': '^0.25.3',
         ...spec.externals,
       };
       for (const tarball of tarballs) dependencies[tarball.name] = `file:${tarball.path}`;
-      writeFileSync(join(tmp, 'pnpm-workspace.yaml'), consumerPnpmOverridesYaml(tarballs));
+      writeFileSync(
+        join(tmp, 'pnpm-workspace.yaml'),
+        consumerPnpmOverridesYaml(tarballs, STARTER_DEV_SERVER_PNPM_OVERRIDES),
+      );
       writeFileSync(
         join(tmp, 'package.json'),
         formatJson({
@@ -80,6 +85,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
           type: 'module',
           scripts: consumerScripts(),
           dependencies,
+          overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },
           // Exact template pins: the generated Playwright probes resolve
           // @playwright/test through this devDependency (node_modules
           // resolution walks up from the probe file inside tmp), and the

@@ -14,7 +14,7 @@ npm start      # 伺服 dist-public/；dynamic 路由与变更请求分派给 di
 npm run dev    # Vite 开发服务器
 ```
 
-`npm start` 静态伺服 `dist-public/`，并在 `dist/server/index.js` 存在时把 dynamic 路由与变更请求分派给它。端口取 `OPEN_ELEMENT_PORT`（其次 `PORT`，默认 4173），主机取 `OPEN_ELEMENT_HOST`。同一条命令加 `--mode=preview`（`openelement start --mode=preview`）即只伺服静态产物，发现 `dist/server` 时会拒绝运行并指向 start 模式——只对没有请求时路由的项目使用它。
+`npm start` 静态伺服 `dist-public/`，并在 `dist/server/index.js` 存在时把 dynamic 路由与变更请求分派给它。端口取 `OPEN_ELEMENT_PORT`（其次 `PORT`，默认 4173），主机取 `OPEN_ELEMENT_HOST`。同一条命令加 `--mode=preview`（`npm start -- --mode=preview`）即只伺服静态产物，发现 `dist/server` 时会拒绝运行并指向 start 模式——只对没有请求时路由的项目使用它。
 
 ### 部署在代理之后
 
@@ -120,6 +120,51 @@ Nitro 将 Worker 模块写入 `.output/server/index.mjs`，将校验过的静态
 
 `npm run dev` 启动 Vite dev server；router 的 dev 管线通过 `@hono/vite-dev-server` 伺服生成的 Hono 入口，因此 routes、loader 与 action 在 dev 下运行在与构建相同的生成入口上。
 
+### 启用或升级开发服务器依赖
+
+若已有项目是通过较早版本的脚手架生成的，或你手动启用 Router 的可选开发服务器，请将项目的开发依赖设为 `@hono/vite-dev-server@^0.25.3` 和 `hono@^4.13.16`。源码预览的脚手架已生成下列配置。按照项目使用的包管理器合并以下设置。
+
+npm 与 Bun 1.4+ 读取根目录 `package.json` 中的嵌套 `overrides`。合并以下配置，再运行 `npm install` 或 `bun install`。
+
+```json
+{
+  "overrides": {
+    "@hono/vite-dev-server": {
+      "@hono/node-server": "2.1.6",
+      "minimatch": "11.0.8"
+    }
+  }
+}
+```
+
+pnpm 12 读取根目录 `pnpm-workspace.yaml` 中的 `overrides`。合并以下配置，再运行 `pnpm install`。若应用已属于一个 pnpm 工作区，请在工作区根目录修改配置。
+
+```text
+overrides:
+  '@hono/vite-dev-server>@hono/node-server': 2.1.6
+  '@hono/vite-dev-server>minimatch': 11.0.8
+```
+
+Yarn 4 读取根目录 `package.json` 中的 `resolutions`。合并以下配置，再运行 `yarn install`。
+
+```json
+{
+  "resolutions": {
+    "@hono/vite-dev-server/@hono/node-server": "2.1.6",
+    "@hono/vite-dev-server/minimatch": "11.0.8"
+  }
+}
+```
+
+安装后，按照所用的包管理器核对开发服务器实际解析到的依赖版本。
+
+- npm · `npm ls @hono/node-server minimatch`
+- Bun · `bun why @hono/node-server`, `bun why minimatch`
+- pnpm · `pnpm list @hono/node-server minimatch --depth 3`
+- Yarn · `yarn why @hono/node-server`, `yarn why minimatch`
+
+再运行项目的 `dev` 脚本。如果软件包因项目的最短发布时长策略暂不可安装，请在隔离期结束后重试。[Yarn 的发布时长设置](https://yarnpkg.com/configuration/yarnrc/#npmMinimalAgeGate)
+
 ## 验证
 
 构建并启动应用后，检查 HTTP 响应。
@@ -128,7 +173,7 @@ Nitro 将 Worker 模块写入 `.output/server/index.mjs`，将校验过的静态
 2. `npm start` 会打印它加载了哪种模式——`request-time server entry loaded (dynamic routes enabled)`，或 `no dist/server — static-only preview`。这一行是产物自己的答案；若它与你的路由不符，要检查的是构建。
 3. `curl -i http://localhost:4173/` 对静态路由必须返回 200 与预渲染 HTML。
 4. `curl -i http://localhost:4173/server/index.js` 必须返回 `404`（而不是生成的入口）：私有产物不属于公开输出。
-5. `curl -i -X POST -H 'x-openelement-action: true' --data 'message=' http://localhost:4173/你的表单路由` 必须到达 action。该头选择的是 fetch 通道，它的应答是数据而不是导航——以下为本次构建的实测：
+5. 用下方的冒烟脚本向应用的表单路由提交空值，确认 action 返回 `422`。该头选择的是 fetch 通道，它的应答是数据而不是导航——两种通道的响应如下。
 
    | 通道 | 提交无效 | 提交有效 |
    | --- | --- | --- |
@@ -140,16 +185,17 @@ Nitro 将 Worker 模块写入 `.output/server/index.mjs`，将校验过的静态
 
 ### 冒烟脚本
 
-将 `BASE` 设为本地或部署后的来源，将 `FORM_PATH` 设为拒绝空消息并返回 422 的路由。所有状态检查通过后才会输出结果。
+脚本默认检查[教程](/zh/guide/tutorial)中的 `/notes`。将 `BASE` 设为本地或部署后的访问地址。检查自己的表单时，按需调整 `FORM_PATH` 和 `FORM_FIELD`，该表单应在收到空值时返回 `422`。
 
 ```bash
 set -e
 BASE=http://localhost:4173
-FORM_PATH=/your-form-route
+FORM_PATH=/notes
+FORM_FIELD=note
 test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/")" = 200
 test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/server/index.js")" = 404
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST \
-  -H "Origin: $BASE" -H 'x-openelement-action: true' --data 'message=' \
+  -H "Origin: $BASE" -H 'x-openelement-action: true' --data "$FORM_FIELD=" \
   "$BASE$FORM_PATH")" = 422
 echo 'artifact answers: static 200, private 404, action 422'
 ```

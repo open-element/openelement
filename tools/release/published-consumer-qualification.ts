@@ -77,10 +77,10 @@ export {
   probeCreateInitializerAlias,
 } from './published-consumer-create-alias.ts';
 export {
-  type ReleaseLineVitePin,
+  type ReleaseLineStarterContract,
   assertPackageManagerNeutralManifest,
   assertStarterIsPackageManagerNeutral,
-  releaseLineVitePin,
+  releaseLineStarterContract,
 } from './published-consumer-release-line.ts';
 export {
   type ConsumerSmokeOptions,

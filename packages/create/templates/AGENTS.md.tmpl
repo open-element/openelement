@@ -6,16 +6,16 @@ working in this project.
 ## Start here
 
 - Agent and consumer index: <https://openelement.org/llms.txt>
-- Getting started: <https://openelement.org/guide/getting-started>
-- API reference (packages, exports, custom elements, config): <https://openelement.org/reference>
-- Diagnostics (the `OEC` codes the compiler and runtime emit): <https://openelement.org/errors>
+- Getting started: <https://openelement.org/guide/getting-started/>
+- API reference (packages, exports, custom elements, config): <https://openelement.org/reference/>
+- Diagnostics (`OEC####` and `OE_*` codes): <https://openelement.org/errors/>
 
 ## Commands
 
 ```sh
 npm run dev        # dev server with HMR
 npm run build      # production build and dist-public/ upload directory
-npm run start      # serve the built output (and request-time routes)
+npm start          # serve the built output (and request-time routes)
 npm run typecheck  # tsc --noEmit
 npm run lint       # oxlint
 npm run test       # Node tests for the request-time API
@@ -37,10 +37,14 @@ npm run fmt        # oxfmt
 ## Rules
 
 - Treat `dist/` and `dist-public/` as generated build output.
+- Keep the dev server pins in `package.json` (npm and Bun overrides, Yarn
+  resolutions) and `pnpm-workspace.yaml` (pnpm overrides). See the
+  [dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies)
+  when updating an older project.
 - Islands run in the browser. Importing `node:*` from an island fails the build
   by design — server-only code belongs in route loaders and actions.
 - A page that mounts no island ships no island JavaScript; keep static surfaces
-  static instead of widening the island graph.
+  static. Enhanced forms can still load the form enhancement client.
 - Run `npx oe publish --check` before uploading `dist-public/`. Keep `dist/server/` and `dist/publish-manifest.json` in the application environment.
-- Keep `npm run typecheck`, `npm run lint`, `npm run test` and `npm run build`
-  green after a change; `npm run check` is not a script in this scaffold.
+- Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`
+  after changing the application. Use the package manager that installed the project.

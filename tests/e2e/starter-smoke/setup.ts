@@ -23,6 +23,11 @@
  *   pnpm --dir tests/e2e/starter-smoke run setup   (pack + scaffold + install + build)
  */
 
+import {
+  formatPnpmOverrides,
+  readStarterPnpmOverrides,
+  STARTER_DEV_SERVER_PNPM_OVERRIDES,
+} from '../../../tools/repo/starter-pnpm-config.ts';
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -154,7 +159,7 @@ const STARTER_FRAMEWORK_PACKAGES = ['protocol', 'element', 'compiler', 'router']
  * markup, plus the two showcase islands. The toolchain is the
  * package-manager-neutral form (alpha15): the manifest PINS `vite` directly at
  * the version the router itself resolves, carries no pnpm-only `catalog:` or
- * `vite-plus` entry, and the scaffold ships no workspace file. The Tailwind
+ * `vite-plus` entry. The Tailwind
  * pins are imported in-process from the create package's own source module
  * (the same pattern as the canonical-command check above).
  */
@@ -238,17 +243,7 @@ async function assertShowcaseStarter(manifestPath: string, starterDir: string): 
       );
     }
   }
-  // The neutral scaffold ships NO pnpm-specific file. The overrides carrier
-  // the install below needs is written by THIS harness into its own scratch
-  // tree (writeHarnessOverrides) — a file here means the template regressed to
-  // the retired Vite+ catalog form.
-  if (existsSync(join(starterDir, 'pnpm-workspace.yaml'))) {
-    throw new Error(
-      '[starter-smoke setup] the generated starter ships a pnpm-workspace.yaml; the ' +
-        'package-manager-neutral scaffold must carry no pnpm-specific file (the harness ' +
-        'writes its own overrides carrier into the scratch tree instead)',
-    );
-  }
+  await readStarterPnpmOverrides(starterDir, 'Starter smoke', STARTER_DEV_SERVER_PNPM_OVERRIDES);
   for (const sheet of ['theme.css']) {
     if (!existsSync(join(starterDir, 'app', 'styles', sheet))) {
       throw new Error(`[starter-smoke setup] the generated starter is missing app/styles/${sheet}`);
@@ -299,35 +294,20 @@ async function rewireToPackedTarballs(
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-/**
- * The packed pinning lives HERE, in the harness's own scratch tree (owner
- * decision, alpha15 option B): the shipped scaffold is package-manager
- * neutral and carries no pnpm-workspace.yaml, so this step WRITES the
- * overrides carrier it needs instead of folding pins into a shipped file.
- *
- * pnpm 12 reads overrides from the workspace file, not package.json, and the
- * packed element/router tarballs carry TRANSITIVE workspace pins (protocol,
- * compiler at the exact current version — #1557) that only this checkout's
- * tarballs satisfy before release day. The file written here is the
- * harness's own scratch state: it never ships, the scaffold's bytes stay
- * untouched, and the app directory becomes its own workspace root exactly as
- * the retired shipped file made it.
- */
+/** Add scratch tarball pins to the generated starter's dev-server overrides. */
 async function writeHarnessOverrides(
   appDir: string,
   tarballs: Record<(typeof PACKAGES)[number], string>,
 ): Promise<void> {
-  const pins = STARTER_FRAMEWORK_PACKAGES.map(
-    (pkg) => `  "@openelement/${pkg}": ${pathToFileURL(tarballs[pkg]).href}`,
+  const overrides = await readStarterPnpmOverrides(appDir, 'Starter smoke');
+  const pins = STARTER_FRAMEWORK_PACKAGES.map((pkg) => [
+    `@openelement/${pkg}`,
+    pathToFileURL(tarballs[pkg]).href,
+  ]);
+  await writeFile(
+    join(appDir, 'pnpm-workspace.yaml'),
+    formatPnpmOverrides({ ...overrides, ...Object.fromEntries(pins) }),
   );
-  const yaml = [
-    '# Written by tests/e2e/starter-smoke/setup.ts — harness-side pinning.',
-    '# NOT part of the scaffold: the generated starter ships no workspace file.',
-    'overrides:',
-    ...pins,
-    '',
-  ].join('\n');
-  await writeFile(join(appDir, 'pnpm-workspace.yaml'), yaml);
 }
 
 async function main(): Promise<void> {
@@ -368,7 +348,7 @@ async function main(): Promise<void> {
   // THIS checkout, not a consumer project that merely sits inside it. Its
   // overrides pin every framework package — transitive workspace deps of the
   // packed tarballs included — to this checkout's tarballs. The carrier is
-  // the harness's own file: the scaffold ships none (asserted above).
+  // the starter's existing dev-server overrides.
   await writeHarnessOverrides(appDir, tarballs);
 
   // --no-frozen-lockfile: CI runners imply frozen installs; the smoke's

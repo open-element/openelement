@@ -25,10 +25,10 @@ check.
 The tree's current release version is the one
 [`docs/release/release-state.json`](release/release-state.json) records — its
 `sourceVersion` / `activeTarget` pair is the single source of truth, written
-by the version-bump stamp surface. This document deliberately asserts no
-version literal, so a bump cannot turn it false. The alpha.15 verification
-pass (#1613, registry read-back `verifiedAt` 2026-10-19 recorded in that
-file) stands as history; the published consumer index is
+by the version-bump task. Read the source version from that ledger. The alpha.15 verification
+pass (#1613, registry read-back `verifiedAt` 2026-10-19 recorded in the release ledger at the time) stands as history. The ledger
+records the latest verified registry snapshot separately from the source
+version. The published consumer index is
 [llms.txt](https://openelement.org/llms.txt).
 
 ## Repository entry points
@@ -36,8 +36,8 @@ file) stands as history; the published consumer index is
 There are three committed, public entry points for an agent:
 
 - this contract (the maintainer/agent surface of the repository),
-- the published consumer index [llms.txt](https://openelement.org/llms.txt),
-- the `AGENTS.md` a generated application ships (the starter template), which
+- the published consumer index [llms.txt](https://openelement.org/llms.txt), which links to the consumer guides, deployment and API reference,
+- the `AGENTS.md` a generated application ships ([starter template](../packages/create/templates/AGENTS.md.tmpl)), which
   points a user's agents at the index, the lifecycle commands, the layout and
   the server/client boundary rules.
 
@@ -191,8 +191,7 @@ debugger — reconcile locally before pushing.
 The step column in the table below uses `gate.ts`'s internal `pkg#task`
 notation. That notation is legal only inside a gate step list: `gate.ts`
 validates each step (exact package NAME, no path selector) and dispatches it as
-`vp run --no-cache --fail-if-no-match --filter <pkg> <task>`. It is not a
-`vp run` invocation and must not be copied into one. This contract's check
+`vp run --no-cache --fail-if-no-match --filter <pkg> <task>`. Use the filter form for an executable `vp run` command. This contract's check
 validates every root and workspace gate step against the real package/task
 graph; it does not execute the gate.
 

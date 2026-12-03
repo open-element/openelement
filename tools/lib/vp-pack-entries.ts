@@ -14,8 +14,8 @@ export const ROUTER_BIN_ENTRY = 'src/cli/cli.ts' as const;
 
 /** Pinned vp toolchain. Bump the core alias together with the CLI. */
 export const VP_TOOLCHAIN = {
-  vitePlus: '1.0.0',
-  vitePlusCore: '1.0.0',
+  vitePlus: '1.5.1',
+  vitePlusCore: '1.5.1',
 } as const;
 
 /** The `vite` dev-dependency alias vp pack requires (hard check inside vp). */
@@ -25,7 +25,7 @@ export const VITE_ALIAS_SPEC = `npm:@voidzero-dev/vite-plus-core@${VP_TOOLCHAIN.
  * Names the staging manifests deliberately alias to the vp toolchain instead of
  * the registry: every staging manifest declares `vite` as
  * `npm:@voidzero-dev/vite-plus-core@...` in its devDependencies, so the
- * installed `node_modules/vite` is the toolchain core (version 1.0.0), not the
+ * installed `node_modules/vite` is the pinned toolchain core, not the
  * lockfile's registry `vite`. #1715's direct pinning and installed-version
  * assertion therefore skip these names by construction; every other external
  * name is still pinned and verified.
@@ -70,7 +70,7 @@ export function stripPackAnsi(text: string): string {
 }
 
 /** Package exports as a subpath -> source-target record, or null when absent. */
-function exportsMap(pkg: PackageInfo): Record<string, string> | null {
+export function exportsMap(pkg: PackageInfo): Record<string, string> | null {
   const exports = pkg.exports;
   if (!exports || typeof exports !== 'object') return null;
   const map: Record<string, string> = {};

@@ -14,7 +14,7 @@ import { z } from 'zod';
 import RegisterPage from '../components/page-register.tsx';
 
 const registerSchema = z.object({
-  email: z.string().email('a valid email is required'),
+  email: z.email({ error: 'a valid email is required' }),
 });
 
 interface RegisterActionData {

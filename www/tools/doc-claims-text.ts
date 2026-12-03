@@ -372,8 +372,7 @@ export function checkCommands(files: Map<string, string>, corpus: Corpus): Findi
 
       if (head === 'pnpm') {
         const rest = words.slice(1);
-        if (rest[0] === 'dlx' || rest[0] === 'install' || rest[0] === 'view' || rest[0] === 'exec')
-          continue;
+        if (['dlx', 'install', 'view', 'exec', 'list'].includes(rest[0] ?? '')) continue;
         let directory: string | null = null;
         let packageName: string | null = null;
         let cursor = 0;

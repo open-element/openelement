@@ -8,7 +8,6 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
-import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import { CREATE_BIN } from './npm-manifest.ts';
 import { normalizeVersion } from './published-consumer-gate.ts';
 
@@ -82,11 +81,14 @@ export function tail(output: string): string {
  * top-level-imports vite (packages/router/src/vite/plugin-config.ts), and the
  * published router declares vite only as an OPTIONAL peer — npm never
  * auto-installs optional peers, so the verifier's dependency set must carry
- * the canonical dev pin itself (same pin the packaged-element author proof
+ * the tagged release's dev pin (same pin the packaged-element author proof
  * installs through consumer-packaged-element.ts). This is a harness gap, not
  * a product defect: the `./vite` subpath requires vite by definition.
  */
-export function nodeConsumerManifest(version: string): {
+export function nodeConsumerManifest(
+  version: string,
+  vitePin: string,
+): {
   dependencies: Record<string, string>;
   devDependencies: Record<string, string>;
   private: boolean;
@@ -96,7 +98,7 @@ export function nodeConsumerManifest(version: string): {
     dependencies: Object.fromEntries(
       ['element', 'router'].map((pkg) => [`@openelement/${pkg}`, version]),
     ),
-    devDependencies: { vite: VITE_DEV_PIN },
+    devDependencies: { vite: vitePin },
     private: true,
     type: 'module',
   };

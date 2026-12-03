@@ -56,6 +56,7 @@
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../repo/starter-pnpm-config.ts';
 import { join } from 'node:path';
 import {
   assertConsumerDoesNotResolveIntoRepository,
@@ -154,7 +155,7 @@ async function main(): Promise<void> {
             // explicitly — the same contract the app harnesses and the create
             // starter declare.
             '@hono/vite-dev-server': '^0.25.3',
-            hono: '4.12.0',
+            hono: '4.13.16',
           },
           engines: { node: '>=24.2' },
           packageManager: 'pnpm@12.8.1',
@@ -169,6 +170,7 @@ async function main(): Promise<void> {
       join(app, 'pnpm-workspace.yaml'),
       consumerPnpmOverridesYaml(
         RETAINED_PACKAGE_NAMES.map((name) => ({ name, path: tarballOf.get(name)! })),
+        STARTER_DEV_SERVER_PNPM_OVERRIDES,
       ),
       'utf8',
     );

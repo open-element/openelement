@@ -35,3 +35,14 @@ minimumReleaseAge: 0
 # downloads the search binary.
 allowBuilds:
   pagefind: true
+
+overrides:
+  # Upstream vite-dev-server still declares the affected node-server and
+  # minimatch majors. Its Node adapter and matching tests cover these pins.
+  '@hono/vite-dev-server>@hono/node-server': 2.1.6
+  '@hono/vite-dev-server>minimatch': 11.0.8
+  # micromark-extension-math still caps KaTeX below the patched line.
+  'micromark-extension-math>katex': 0.18.2
+  'source-map-js@<1.2.2': 1.2.2
+  "@vitest/browser>ws": 8.23.0
+  'zod@>=4 <4.6.6': 4.6.6

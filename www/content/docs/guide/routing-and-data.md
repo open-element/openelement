@@ -194,7 +194,7 @@ Request-time (`'dynamic'`) loaders/actions run on the server with the Web-standa
 
 ### Integration recipes
 
-[Validation (zod / valibot)](https://github.com/open-element/openelement/blob/main/docs/integrations/validation.md) — schema parse inside the action, `fail(422)` with the echo on failure; verified by the request-time fixture e2e gate.
+[Validation (Zod 4 / Valibot)](https://github.com/open-element/openelement/blob/main/docs/integrations/validation.md) — schema parse inside the action, `fail(422)` with the echo on failure; verified by the request-time fixture e2e gate.
 
 [Rate limit (fetch middleware)](https://github.com/open-element/openelement/tree/main/apps/saas#status-working-product) — fixed-window per-IP limiting (`apps/saas/lib/rate-limit.ts`), scoped to action POSTs, 429 `problem+json` over the limit; covered by the SaaS test suite.
 

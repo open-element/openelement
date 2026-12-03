@@ -5,7 +5,7 @@ lede: '从空目录开始做一个完整的小应用：创建项目、加一个�
 order: 2
 ---
 
-> {{SOURCE_LINE_NOTE}} 下文讲的是基线创作面，也就是本指南通篇记录的那一套。
+> {{SOURCE_LINE_NOTE}}
 
 ## 开始之前
 
@@ -17,11 +17,11 @@ order: 2
 2. **加一个页面**——一个新 URL，返回 HTML。
 3. **加一个 island**——一个会在浏览器里「醒来」的组件。
 4. **加一个表单 action**——一个 POST：要么校验失败，要么保存并重定向。
-5. **构建并起服务**——产出可以部署的 `dist/`。
-
-本页的 TypeScript 与 TSX 代码块不是示意片段：`www#check:content` 会用真实编译器、对着框架源码把它们编译一遍——本地 `vp run site:verify` 与发布门禁（`release:check` 的 `gate:release`）各跑一次；PR CI 不跑这一步，因此过期代码块由发布列车发现，而不是每次提交。
+5. **构建并起服务**——生成可部署的公开文件和请求时服务端。
 
 ## 第 1 步：创建项目
+
+若 npm 发布版与上面标注的源码版本不同，请先[预览当前源码](https://github.com/open-element/openelement/blob/main/README.zh.md#预览当前源码)，启动生成的项目后直接进入第 2 步。源码预览项目中的后续命令请用对应的 pnpm 写法。
 
 ```bash
 {{INSTALL_COMMAND}}
@@ -29,7 +29,7 @@ cd my-app
 npm run dev
 ```
 
-这条命令跑在普通 Node 工具链上：从 npm 拉取已发布的 `@openelement/create` 包——无 tag 的安装解析 `latest`，即当前 1.0 线——并以该版本为下限，把 `@openelement/*` 的 caret 范围写进项目；依赖也由它自己安装，所以没有单独的 install 命令。
+脚手架命令使用 npm 的 `latest` 标签，并安装起步项目的依赖。
 
 create CLI 每个文件打印一行 `created <path>`，随后是交接框：写明生成器版本与下一步（框里两条命令都按它检测到的包管理器拼写；加 `--no-install` 时先打印安装命令——同样按检测到的包管理器，PATH 上一个都没有时退回 `npm install`——再打印 dev）：
 
@@ -49,12 +49,10 @@ Docs: https://openelement.org
 `npm run dev` 启动 Vite dev server，并打印要打开的地址：
 
 ```text
-  VITE v8.1.6  ready in 412 ms
-
   ➜  Local:   http://localhost:5173/
 ```
 
-这个页面就是 starter 的首页路由。它的目录结构就是整个架构：
+这个页面是起步项目的首页路由。文件结构如下。
 
 ```text
 my-app/
@@ -64,7 +62,7 @@ my-app/
   app/routes/       one file per URL
   app/components/   page-scope components and their style sheets
   app/islands/      modules that opt into client delivery
-  public/           static assets, copied into dist/ as-is
+  public/           authored assets copied to the public output
 ```
 
 `npm run typecheck` 会类型检查 starter 的 `app/` 目录以及 `vite.config.ts` 与 `openelement.config.ts`；新增的路由会被自动纳入。
@@ -79,10 +77,10 @@ import { definePage } from '@openelement/router';
 
 export function HelloPage() {
   return (
-    <main>
+    <section>
       <h1>Hello from a page</h1>
       <p>This markup is server-rendered HTML, with no client JavaScript.</p>
-    </main>
+    </section>
   );
 }
 
@@ -99,17 +97,18 @@ export default definePage(HelloPage, {
 - 它是一个**服务端函数页**：编译器把导出的函数降级成一个生成式 HTML 构造器，所以这个页面在构造上就在服务端渲染，页面函数本身不进入客户端模块。
 - `definePage` 只接受 `route`、`head`、`renderIntent`、`props` 和 `error`。没有 `render()` 字段，也没有 `route.path`——URL 由文件名决定。
 
-预期结果：dev server 不需要重启就会接管新文件。打开 http://localhost:5173/hello，或者直接看响应：
+预期结果：dev server 不需要重启就会接管新文件。在开发服务器地址打开 `/hello`，或检查响应：
 
 ```bash
-curl -s http://localhost:5173/hello | grep -o 'Hello from a page'
+BASE=http://localhost:5173  # 替换为开发服务器输出的 Local URL
+curl -s "$BASE/hello" | grep -o 'Hello from a page'
 ```
 
 ```text
 Hello from a page
 ```
 
-标题本来就在服务端发出的 HTML 里，不是脚本注入的。这个页面加载的客户端模块只有 starter 自带的 `app-layout`；这条路由本身没有引入任何 island。
+服务端返回的 HTML 已包含标题。这条路由没有添加 island。
 
 ## 第 3 步：加第一个 island
 
@@ -150,26 +149,24 @@ export default function HelloCounter() {
 
 ```tsx
 import { definePage } from '@openelement/router';
-// 副作用导入正是构建得知这个页面能到达该 island 的方式。
-import '../islands/hello-counter.tsx';
 
 export function HelloPage() {
   return (
-    <main>
+    <section>
       <h1>Hello from a page</h1>
       <p>This markup is server-rendered HTML, with no client JavaScript.</p>
       <section class='demo'>
         <p>The server sent this counter's markup; the browser upgrades it on idle.</p>
         <hello-counter></hello-counter>
       </section>
-    </main>
+    </section>
   );
 }
 
 export default definePage(HelloPage, { head: { title: 'Hello — my-app' } });
 ```
 
-预期结果——刷新 http://localhost:5173/hello：
+预期结果——重新打开 `/hello`：
 
 - 在任何 JavaScript 执行之前，响应里就已经有计数器标记，里面的数字是 `0`：island 通过同一个编译组件在服务端完成了渲染。
 - 点 `+` 和 `-`，数字会变。`hydrate: 'idle'` 让浏览器在页面稳定后去取该 island 的 chunk、upgrade 元素，并绑定编译组件声明过的那些事件处理。
@@ -198,15 +195,16 @@ export function action(ctx: { formData: FormData }): OpenElementActionFailure<No
 
 export function NotesPage(props: { note: string; error: string; saved: string }) {
   return (
-    <main>
+    <section>
       <h1>Notes</h1>
-      <form method='post' data-open-enhance>
-        <input name='note' type='text' value={props.note} placeholder='Write a note' />
+      <form action='/notes' method='post' data-open-enhance>
+        <label for='note'>Write a note</label>
+        <input id='note' name='note' type='text' value={props.note} aria-describedby='error' />
         <button type='submit'>Save</button>
       </form>
-      <p id='error'>{props.error}</p>
-      <p id='saved'>{props.saved}</p>
-    </main>
+      <p id='error' role='alert'>{props.error}</p>
+      <p id='saved' role='status'>{props.saved}</p>
+    </section>
   );
 }
 
@@ -228,68 +226,56 @@ export default definePage(NotesPage, {
 各部分的作用：
 
 - 表单是纯 HTML，没有 JavaScript 也能用。那种提交会在服务端执行 `action`；`fail(422, …)` 用报错文案和用户刚输入的值重新渲染同一个页面。
-- `redirect()` 用一个 `303` 指向一个 GET 地址——即 post/redirect/get，因此刷新结果页不会重复提交。
+- 原生表单提交时，`redirect()` 返回 `303` 并指向一个 GET 地址。刷新结果页不会重复提交。
 - 这里的 `renderIntent: { mode: 'dynamic' }` 是有意的：GET 要从请求里读 `?saved=`，必须按请求渲染。GET 不需要请求的页面可以保持 `'static'` 并同样导出 action，此时只有 POST 走请求时路径。
 - `props` 是请求作用域与编译标记之间**唯一**的接缝。它返回一个对象，每个键设置页面组件上同名的声明属性。
 
-预期结果：`data-open-enhance` 用 `fetch` 提交表单，并把返回的文档 morph 到位，页面不整页刷新。想看协议本身，可以直接向 action 发请求：
+`data-open-enhance` 通过 `fetch` 提交表单，跟随重定向，再用返回的 HTML 就地更新页面。若要直接请求 JSON action 协议，请使用下面的请求头。
 
 ```bash
-curl -i -X POST -H 'x-openelement-action: true' --data 'note=' http://localhost:5173/notes
+BASE=http://localhost:5173  # 替换为开发服务器输出的 Local URL
+curl -i -H "Origin: $BASE" -H 'x-openelement-action: true' --data 'note=' "$BASE/notes"
 ```
 
 ```text
 HTTP/1.1 422 Unprocessable Entity
-content-type: application/problem+json; charset=utf-8
+content-type: application/json
+
+{"type":"failure","status":422,"data":{"error":"a note is required","note":""}}
 ```
 
 ```bash
-curl -i -X POST -H 'x-openelement-action: true' --data 'note=hello' http://localhost:5173/notes
+curl -i -H "Origin: $BASE" -H 'x-openelement-action: true' --data 'note=hello' "$BASE/notes"
 ```
 
 ```text
-HTTP/1.1 303 See Other
-location: /notes?saved=hello
+HTTP/1.1 200 OK
+content-type: application/json
+
+{"type":"redirect","status":303,"location":"/notes?saved=hello"}
 ```
 
-不带 `x-openelement-action` 头时，同一个 POST 就是普通的浏览器表单提交，返回 HTML 而不是 JSON。当一个表单需要多个提交按钮时，路由还可以导出 `actions`，用 `formaction='?/name'` 分发。
+不带 `x-openelement-action` 头的原生表单提交在校验失败时返回重新渲染的 HTML 页面，成功时返回 HTTP `303`。当一个表单需要多个提交按钮时，路由还可以导出 `actions`，用 `formaction='?/name'` 分发。
 
 ## 第 5 步：构建并起服务
 
+停止开发服务器，再构建并校验上传目录。
+
 ```bash
 npm run build
+npx oe publish --check
 ```
 
-构建会预渲染所有静态路由、为每个可达 island 打一个 chunk，并且——因为 `/notes` 是请求时的——同时写出服务端入口。预期输出（已截取：starter 自带的 island 也在同一张表里，逐页清单省略）：
-
-```text
-== openElement Build Manifest - Phase 3 @ 12:04:31 ==
-
-  Client Islands:
-  File                         Size
-  --------------------------   --------
-  ...
-  hello-counter.js             …
-  --------------------------   --------
-  TOTAL JS                     …
-
-  ...
-  All artifacts within budget limits
-```
-
-```bash
-ls dist
-```
+构建会预渲染静态路由、打包可达 island，并为 `/notes` 等请求时路由生成服务端入口。
 
 本教程的作品对应的产物：
 
 ```text
-index.html          预渲染的 /
-hello/index.html    预渲染的 /hello
-client/islands/     每个可达 island 一个 chunk
-island-manifests/   page-<hash>.json——记录每个页面加载哪些 island
-server/index.js     请求时处理器：回答 POST /notes，并为未匹配路径
-                    渲染带样式的 404
+dist-public/index.html        预渲染的 /
+dist-public/hello/index.html  预渲染的 /hello
+dist-public/client/islands/   浏览器模块
+dist-public/island-manifests/  记录每个页面加载哪些 island
+dist/server/index.js          /notes 和带样式 404 的请求时处理器
 ```
 
 起服务：
@@ -313,7 +299,7 @@ curl -i http://localhost:4173/hello | head -1
 HTTP/1.1 200 OK
 ```
 
-`/hello` 是磁盘上的文件；`/notes` 走到了服务端入口——未匹配路径的带样式 404 也一样。构建产物没有请求时路由的项目可以用 `openelement start --mode=preview` 只起静态产物，而这个项目有请求时路由，所以要用 `npm start` 起。
+`/hello` 是磁盘上的文件；`/notes` 走到了服务端入口——未匹配路径的带样式 404 也一样。构建产物没有请求时路由的项目可以用 `npm start -- --mode=preview` 只起静态产物，而这个项目有请求时路由，所以要用 `npm start` 起。
 
 到这里你有了一个项目、一个页面、一个 island、一个表单 action，以及一份可以部署的构建产物。
 

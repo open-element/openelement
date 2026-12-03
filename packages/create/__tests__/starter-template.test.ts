@@ -36,9 +36,7 @@ test('starter exposes only product dependencies and the standard lifecycle', () 
   // B5 (ADR-0161): the import map collapsed into plain npm dependencies.
   // Subpaths (jsx-runtime, /vite, /nitro-mount, ...) resolve through the
   // published packages' own exports maps — they are never separate pins.
-  // Owner ruling 2026-10-09: only the two RUNTIME packages stay here, so
-  // `npm install --omit=dev` in a production image installs exactly the
-  // surface the built app imports.
+  // The app declares only the two framework packages as direct runtime dependencies.
   expect(Object.keys(manifest.dependencies).sort()).toEqual([
     '@openelement/element',
     '@openelement/router',
@@ -295,6 +293,7 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
     'app/styles/theme.css',
     'openelement.config.ts',
     'package.json',
+    'pnpm-workspace.yaml',
     'public/openelement-mark.svg',
     'tests/ping.test.ts',
     'tsconfig.json',
@@ -312,10 +311,18 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
   expect(templates['app/styles/theme.css']).toContain('@theme');
   expect(templates['vite.config.ts']).toContain('plugins: [...openElement()]');
   expect(templates['openelement.config.ts']).toContain('tailwind: { theme: [');
-  // No workspace file ships: it existed only to host the Vite+ catalog and its
-  // `vite@*` override (both gone with the direct `vite` pin), and a
-  // pnpm-workspace.yaml is a pnpm-only signal in a manager-neutral scaffold.
-  expect('pnpm-workspace.yaml' in templates).toBeFalsy();
+  expect(templates['pnpm-workspace.yaml']).toEqual(
+    'overrides:\n  "@hono/vite-dev-server>@hono/node-server": 2.1.6\n' +
+      '  "@hono/vite-dev-server>minimatch": 11.0.8\n',
+  );
+  const generatedManifest = JSON.parse(templates['package.json']!);
+  expect(generatedManifest.overrides).toEqual({
+    '@hono/vite-dev-server': { '@hono/node-server': '2.1.6', minimatch: '11.0.8' },
+  });
+  expect(generatedManifest.resolutions).toEqual({
+    '@hono/vite-dev-server/@hono/node-server': '2.1.6',
+    '@hono/vite-dev-server/minimatch': '11.0.8',
+  });
   const home = templates['app/routes/index.tsx'];
   expect(home).toContain('Edit <code class="font-mono text-brand">app/routes/index.tsx</code>');
   expect(home).toContain('<my-counter></my-counter>');

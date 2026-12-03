@@ -30,7 +30,7 @@ test('a missing hono peer fails closed with its code, install hint and cause', a
   expect(error.code).toEqual(AdapterErrorCode.HONO_MISSING);
   expect(error.phase).toEqual('ssr');
   expect(error.message).toContain('hono');
-  expect(error.message).toContain('"hono": "^4.12"');
+  expect(error.message).toContain('"hono": "^4.13.16"');
   expect(error.cause, 'the resolution failure is preserved').toBeInstanceOf(Error);
   // Vitest wraps a throwing mock factory once; the original failure remains
   // reachable at the end of the cause chain. The classifier walked that chain
