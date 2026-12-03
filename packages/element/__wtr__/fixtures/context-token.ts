@@ -2,6 +2,7 @@ import { createContext } from '../../src/internal/core/signal-context.ts';
 import type { WritableSignal } from '../../src/internal/signal/index.ts';
 
 export const themeContext = createContext(Symbol('theme'), 'theme-default');
+export const secondaryContext = createContext(Symbol('secondary'), 'secondary-default');
 export const themeWrites: string[] = [];
 let failNextSetup = false;
 

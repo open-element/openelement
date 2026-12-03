@@ -59,6 +59,7 @@ import {
   releaseConsumedContext,
 } from '../../core/signal-context.ts';
 import { signal } from '../../signal/framework.ts';
+import { captureCleanupFailures } from '../cleanup.ts';
 import type { Unsubscribe, WritableSignal } from '@openelement/protocol/signal';
 // Single error dialect (#1386 item 3): context lifecycle failures carry codes.
 import { ContextErrorCode, raiseFrameworkError } from '@openelement/protocol/errors';
@@ -421,37 +422,47 @@ export class CompiledContextService {
     for (const child of [...this.#children]) child.connect();
   }
 
-  /** Unsubscribe every consumer exactly once; safe to call repeatedly. */
+  /** Disconnect every bridge, then attempt each external release once. */
   disconnect(): void {
     if (!this.#connected) return;
+    const cleanups: Unsubscribe[] = [];
+    this.#collectDisconnect(cleanups);
+    captureCleanupFailures(cleanups);
+  }
+
+  #collectDisconnect(cleanups: Unsubscribe[]): void {
+    if (!this.#connected) return;
     this.#connected = false;
-    // A DOM-derived link lasts only for this connection. Drop it before any
-    // cleanup so the old parent cannot reconnect or dispose this anchor.
-    // Hostless owners keep their creating parent across disconnects.
+    // DOM-derived links last only for this connection. Hostless owners keep
+    // their creating parent across disconnects.
     if (this.#findParent !== null) this.#setParent(null);
-    this.#onConnection?.(false);
-    for (const child of [...this.#children]) child.disconnect();
-    const subscriptions = [...this.#subscriptions.values()];
+    const onConnection = this.#onConnection;
+    if (onConnection !== null) cleanups.push(() => onConnection(false));
+    for (const child of [...this.#children]) child.#collectDisconnect(cleanups);
+    // Close every bridge in the tree before any provider callback can publish
+    // synchronously during teardown.
+    for (const unsubscribe of this.#subscriptions.values()) cleanups.push(unsubscribe);
     this.#subscriptions.clear();
-    for (const unsubscribe of subscriptions) unsubscribe();
-    // `16b-CTX`: a disconnected provider publishes nothing, so a stale value
-    // cannot answer a consumer of a scope that is off the tree. The intent and
-    // its signal survive (a reconnect republishes), and this flag is what tells
-    // the two states apart.
     for (const provider of this.#ownedProviders.values()) provider.published = false;
   }
 
   dispose(): void {
     if (this.#disposed) return;
-    this.disconnect();
-    for (const child of [...this.#children]) child.dispose();
-    this.#children.clear();
-    for (const cleanup of this.#providerCleanups.values()) cleanup();
-    this.#providerCleanups.clear();
-    this.#consumers.clear();
-    this.#ownedProviders.clear();
-    this.#setParent(null);
     this.#disposed = true;
+    try {
+      captureCleanupFailures([
+        () => this.disconnect(),
+        // Disconnect has already released the DOM-derived child links.
+        () => captureCleanupFailures([...this.#children].map((child) => () => child.dispose())),
+        ...this.#providerCleanups.values(),
+      ]);
+    } finally {
+      this.#children.clear();
+      this.#providerCleanups.clear();
+      this.#consumers.clear();
+      this.#ownedProviders.clear();
+      this.#setParent(null);
+    }
   }
 
   /** A connected generated ancestor became available after this scope mounted. */
@@ -552,7 +563,7 @@ export class CompiledContextService {
   ): void {
     let subscribing = true;
     const unsubscribe = source.subscribe((value) => {
-      if (!subscribing) consumer.notify(value);
+      if (!subscribing && this.#subscriptions.get(consumer) === release) consumer.notify(value);
     });
     subscribing = false;
     const release = releaseSource
