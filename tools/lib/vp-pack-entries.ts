@@ -70,7 +70,7 @@ export function stripPackAnsi(text: string): string {
 }
 
 /** Package exports as a subpath -> source-target record, or null when absent. */
-function exportsMap(pkg: PackageInfo): Record<string, string> | null {
+export function exportsMap(pkg: PackageInfo): Record<string, string> | null {
   const exports = pkg.exports;
   if (!exports || typeof exports !== 'object') return null;
   const map: Record<string, string> = {};

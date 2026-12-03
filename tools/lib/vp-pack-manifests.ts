@@ -2,11 +2,13 @@
  * Staging manifests, log classification and glob mapping: the lockfile exact-version staging specs, the staging package.json builders, the vp pack log summary/allowed-unresolved classifiers and the publish-glob dialect.
  */
 import { runWithOutput } from './process.ts';
+import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
 import type { PackageInfo } from './package-graph.ts';
 import {
   STAGING_TOOLCHAIN_ALIAS_NAMES,
   VITE_ALIAS_SPEC,
   VP_TOOLCHAIN,
+  exportsMap,
   stripPackAnsi,
 } from './vp-pack-entries.ts';
 
@@ -70,6 +72,8 @@ export function expectedStagingVersion(key: string, spec: string, lock: StagingL
  * which is what keeps bare specifiers (self-imports included) in the emitted
  * modules. Peers are not staged: they never resolve in the shared install, and
  * the published manifest applies them in the coordinator's post-processing.
+ * The types-only exports let declaration emission follow those bare specifiers
+ * into the copied workspace sources while the JavaScript build keeps them external.
  *
  * With a `lock`, every external entry is written at the lockfile's exact
  * version; the published range derivation is untouched. The coordinator always
@@ -86,10 +90,16 @@ export function stagingPackageJsonFor(
     stagedDependencies[key] =
       lock === undefined ? spec : lockedStagingSpec(key, spec, lock, `staging ${pkg.name}`);
   }
+  const exports = Object.fromEntries(
+    Object.entries(exportsMap(pkg) ?? {})
+      .filter(([, target]) => /\.(?:ts|tsx)$/.test(target))
+      .map(([subpath, target]) => [subpath, { types: target }]),
+  );
   return {
     name: pkg.name,
     version: pkg.version,
     type: 'module',
+    exports,
     dependencies: { ...stagedDependencies, [pkg.name]: pkg.version },
     devDependencies: {
       vite: VITE_ALIAS_SPEC,
@@ -127,6 +137,9 @@ export function rootStagingPackageJsonFor(
     private: true,
     type: 'module',
     dependencies,
+    ...(dependencies['@hono/vite-dev-server'] && {
+      overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },
+    }),
     devDependencies: {
       vite: VITE_ALIAS_SPEC,
       'vite-plus': VP_TOOLCHAIN.vitePlus,

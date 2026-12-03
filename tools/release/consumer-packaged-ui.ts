@@ -78,10 +78,13 @@ try {
 
   writeFileSync(
     join(tmp, 'main.ts'),
-    `import { OpenButton, OpenInput, manifest } from '@openelement/ui';
+    `import {
+  OpenButton, OpenCodeBlock, OpenInput, OpenThemeToggle, manifest,
+} from '@openelement/ui';
 import OpenDialog from '@openelement/ui/open-dialog';
 import OpenDropdown from '@openelement/ui/open-dropdown';
 import { createLogger, type Logger, type ReadonlySignal } from '@openelement/element';
+import type { JSX } from '@openelement/element/jsx-runtime';
 
 const log: Logger = createLogger('consumer');
 log.info('ui consumer booted');
@@ -89,9 +92,15 @@ log.info('ui consumer booted');
 const label: ReadonlySignal<string> = null as unknown as ReadonlySignal<string>;
 void label;
 
-const authoredComponents: readonly ((props: never) => unknown)[] = [
-  OpenButton, OpenInput, OpenDialog, OpenDropdown,
-];
+const authoredComponents = [
+  OpenButton, OpenCodeBlock, OpenInput, OpenThemeToggle, OpenDialog, OpenDropdown,
+] as const;
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
+  (<T>() => T extends B ? 1 : 2) ? true : false;
+type Assert<T extends true> = T;
+type ReturnsJsx<Component extends (props: never) => unknown> =
+  Component extends unknown ? Equal<ReturnType<Component>, JSX.Element> : never;
+type ComponentReturns = Assert<ReturnsJsx<(typeof authoredComponents)[number]>>;
 const buttonVariant: Parameters<typeof OpenButton>[0]['variant'] = 'primary';
 void [authoredComponents, buttonVariant];
 if (manifest.packageName !== '@openelement/ui') throw new Error('unexpected UI manifest');

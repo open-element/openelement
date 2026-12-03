@@ -189,6 +189,14 @@ import type {
   LoaderContext,
   OpenElementFunctionPageDescriptor,
 } from '@openelement/router';
+import type { ISLAND_DELIVERY_STRATEGIES } from './node_modules/@openelement/router/src/vite/internal/ssg/delivery.js';
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
+  (<T>() => T extends B ? 1 : 2) ? true : false;
+type Assert<T extends true> = T;
+type DeliveryStrategies = Assert<Equal<
+  typeof ISLAND_DELIVERY_STRATEGIES,
+  readonly ['load', 'idle', 'visible', 'only', 'none', 'media']
+>>;
 const authoring: typeof definePage = definePage;
 const descriptor: OpenElementFunctionPageDescriptor | undefined = undefined;
 const pageComponent: FunctionPageComponent | undefined = undefined;

@@ -1,9 +1,10 @@
 /**
  * Staging install and pack run: dev-dependency install contract, toolchain-CLI assertion, the lockfile exact-version pins, and the runVpPack stdin/budget/run behaviour.
  */
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import ts from 'typescript';
 import { expect, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ import {
   rootStagingPackageJsonFor,
   stagingPackageJsonFor,
 } from './vp-pack-manifests.ts';
+import { VP_TOOLCHAIN } from './vp-pack-entries.ts';
 import { prepareVpStagingFiles, VpStagedWorkspace } from './vp-pack-tree.ts';
 import {
   assertStagedDependencyVersions,
@@ -127,6 +129,42 @@ test('runVpPack has a finite default budget', () => {
 test('stagedDependencyName resolves alias specs to the registry package name', () => {
   expect(stagedDependencyName('marked', '^15.0.0')).toBe('marked');
   expect(stagedDependencyName('alias', 'npm:@scope/real@^1.2.3')).toBe('@scope/real');
+});
+
+test('staged workspace exports resolve source types without adding runtime conditions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vp-pack-types-'));
+  try {
+    const elementDir = join(root, 'element');
+    const scopeDir = join(root, 'node_modules', '@openelement');
+    mkdirSync(join(elementDir, 'src'), { recursive: true });
+    mkdirSync(scopeDir, { recursive: true });
+    const jsxRuntime = join(elementDir, 'src', 'jsx-runtime.ts');
+    writeFileSync(jsxRuntime, 'export declare namespace JSX {}');
+    const manifest = stagingPackageJsonFor(
+      pkg('@openelement/element', {
+        '.': './src/index.ts',
+        './jsx-runtime': './src/jsx-runtime.ts',
+        './theme.css': './src/theme.css',
+      }),
+      {},
+    );
+    writeFileSync(join(elementDir, 'package.json'), JSON.stringify(manifest));
+    symlinkSync(elementDir, join(scopeDir, 'element'), 'junction');
+
+    const resolution = ts.resolveModuleName(
+      '@openelement/element/jsx-runtime',
+      join(root, 'ui', 'src', 'open-button.tsx'),
+      { moduleResolution: ts.ModuleResolutionKind.Bundler },
+      ts.sys,
+    );
+    expect(resolution.resolvedModule?.resolvedFileName).toBe(ts.sys.realpath?.(jsxRuntime));
+    expect(manifest.exports).toEqual({
+      '.': { types: './src/index.ts' },
+      './jsx-runtime': { types: './src/jsx-runtime.ts' },
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('staging manifests are written with the lockfile exact versions only', async () => {
@@ -327,11 +365,15 @@ posixOnly(
         '4.3.5',
       ),
       '@tailwindcss/oxide': packument('@tailwindcss/oxide', [{ version: '4.3.3' }], '4.3.3'),
-      'vite-plus': packument('vite-plus', [{ version: '1.0.0' }], '1.0.0'),
+      'vite-plus': packument(
+        'vite-plus',
+        [{ version: VP_TOOLCHAIN.vitePlus }],
+        VP_TOOLCHAIN.vitePlus,
+      ),
       '@voidzero-dev/vite-plus-core': packument(
         '@voidzero-dev/vite-plus-core',
-        [{ version: '1.0.0' }],
-        '1.0.0',
+        [{ version: VP_TOOLCHAIN.vitePlusCore }],
+        VP_TOOLCHAIN.vitePlusCore,
       ),
     };
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
