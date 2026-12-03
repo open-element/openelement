@@ -95,7 +95,8 @@ export function Child(props: { label: string }) {
 const CHILD_PATH = join(FIXTURE_DIR, 'app/components/shared-child.tsx');
 const BARREL_PATH = join(FIXTURE_DIR, 'app/components/barrel.tsx');
 const BARREL = `/** @jsxImportSource @openelement/element */
-export { Child as PublicChild } from './shared-child.tsx';
+import { Child as ImportedChild } from './shared-child.tsx';
+export { ImportedChild as PublicChild };
 export function Local(props: { label: string }) {
   return <p id="barrel-local">{props.label}</p>;
 }

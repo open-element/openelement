@@ -10,6 +10,8 @@ interface Reexport {
   readonly imported: string;
   readonly exported: string;
   readonly star?: true;
+  /** Local name of a value import used by a separate export declaration. */
+  readonly local?: string;
 }
 
 interface RecipeOrigin {
@@ -79,7 +81,14 @@ export async function collectRecipeComponentEdges(
       const explicit = namedReexports(source).find((candidate) => candidate.exported === name);
       let step: Reexport;
       if (explicit !== undefined) {
-        step = { file, specifier: explicit.specifier, imported: explicit.imported, exported: name };
+        const { specifier, imported, local } = explicit;
+        step = {
+          file,
+          specifier,
+          imported,
+          exported: name,
+          ...(local === undefined ? {} : { local }),
+        };
       } else {
         // ESM never forwards default through a star. A local export takes
         // precedence; multiple stars require an ambiguity-aware resolution.
@@ -144,31 +153,84 @@ export function forwardedRecipeExports(
   return modules;
 }
 
+interface NamedValueImport {
+  readonly specifier: string;
+  readonly imported: string;
+  readonly node: ts.ImportSpecifier;
+}
+
+/** A local export can forward only a value binding from a named ESM import. */
+function namedValueImports(source: ts.SourceFile): Map<string, NamedValueImport | null> {
+  const imports = new Map<string, NamedValueImport | null>();
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+      continue;
+    const clause = statement.importClause;
+    if (
+      clause === undefined ||
+      clause.isTypeOnly ||
+      clause.namedBindings === undefined ||
+      !ts.isNamedImports(clause.namedBindings)
+    )
+      continue;
+    for (const node of clause.namedBindings.elements) {
+      if (node.isTypeOnly) continue;
+      imports.set(
+        node.name.text,
+        imports.has(node.name.text)
+          ? null
+          : {
+              specifier: statement.moduleSpecifier.text,
+              imported: (node.propertyName ?? node.name).text,
+              node,
+            },
+      );
+    }
+  }
+  return imports;
+}
+
 function namedReexports(source: ts.SourceFile): Array<{
   specifier: string;
   imported: string;
   exported: string;
+  local?: string;
   node: ts.ExportSpecifier;
 }> {
   const entries = [];
+  const imports = namedValueImports(source);
   for (const statement of source.statements) {
     if (
       !ts.isExportDeclaration(statement) ||
       statement.isTypeOnly ||
-      statement.moduleSpecifier === undefined ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
       statement.exportClause === undefined ||
       !ts.isNamedExports(statement.exportClause)
     )
       continue;
     for (const node of statement.exportClause.elements) {
       if (node.isTypeOnly || !ts.isIdentifier(node.name)) continue;
-      entries.push({
-        specifier: statement.moduleSpecifier.text,
-        imported: (node.propertyName ?? node.name).text,
-        exported: node.name.text,
-        node,
-      });
+      const name = node.propertyName ?? node.name;
+      if (
+        statement.moduleSpecifier !== undefined &&
+        ts.isStringLiteral(statement.moduleSpecifier)
+      ) {
+        entries.push({
+          specifier: statement.moduleSpecifier.text,
+          imported: name.text,
+          exported: node.name.text,
+          node,
+        });
+      } else if (statement.moduleSpecifier === undefined && ts.isIdentifier(name)) {
+        const imported = imports.get(name.text);
+        if (imported === null || imported === undefined) continue;
+        entries.push({
+          specifier: imported.specifier,
+          imported: imported.imported,
+          exported: node.name.text,
+          local: name.text,
+          node,
+        });
+      }
     }
   }
   return entries;
@@ -240,6 +302,40 @@ function forwardStatement(row: RecipeForwardedExport): string {
   return `export { ${row.sourceEntry} as ${row.exportedEntry} } from ${JSON.stringify(row.specifier)};`;
 }
 
+interface Edit {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+function renameLocalImports(source: ts.SourceFile, rows: Iterable<RecipeForwardedExport>): Edit[] {
+  const imports = namedValueImports(source);
+  const edits: Edit[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const local = row.local;
+    if (local === undefined || seen.has(local)) continue;
+    const found = imports.get(local);
+    if (found?.specifier !== row.specifier || found.imported !== row.imported) continue;
+    seen.add(local);
+    const start = found.node.getStart(source);
+    const originalLines = source.text.slice(start, found.node.end).match(/\r?\n/g) ?? [];
+    edits.push({
+      start,
+      end: found.node.end,
+      text: `${row.sourceEntry} as ${local}${originalLines.join('')}`,
+    });
+  }
+  return edits;
+}
+
+function applyForwardEdits(code: string, edits: Edit[]): string {
+  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) {
+    code = code.slice(0, start) + text + code.slice(end);
+  }
+  return code;
+}
+
 /** Keep normal ESM dependency order and untouched exports around a compiled recipe. */
 export function rewriteRecipeReexports(
   code: string,
@@ -248,17 +344,25 @@ export function rewriteRecipeReexports(
 ): { code: string; map: null } | null {
   if (forwards === undefined) return null;
   const source = ts.createSourceFile(id, code, ts.ScriptTarget.Latest, true);
-  const edits: Array<{ start: number; end: number; text: string }> = [];
-  for (const { specifier, imported, exported, node } of namedReexports(source)) {
+  const edits: Edit[] = [];
+  const localRows: RecipeForwardedExport[] = [];
+  for (const { specifier, imported, exported, local, node } of namedReexports(source)) {
     const row = forwards.get(exported);
-    if (row === undefined || row.star || row.specifier !== specifier || row.imported !== imported)
+    if (
+      row === undefined ||
+      row.star ||
+      row.specifier !== specifier ||
+      row.imported !== imported ||
+      row.local !== local
+    )
       continue;
+    if (local !== undefined) localRows.push(row);
     const start = node.getStart(source);
     const originalLines = code.slice(start, node.end).match(/\r?\n/g) ?? [];
     edits.push({
       start,
       end: node.end,
-      text: `${row.sourceEntry} as ${row.exportedEntry}${originalLines.join('')}`,
+      text: `${local ?? row.sourceEntry} as ${row.exportedEntry}${originalLines.join('')}`,
     });
   }
   for (const { specifier, end } of starReexports(source)) {
@@ -268,11 +372,8 @@ export function rewriteRecipeReexports(
     if (statements.length > 0) edits.push({ start: end, end, text: `; ${statements.join(' ')}` });
   }
   if (edits.length === 0) return null;
-  let emitted = code;
-  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start)) {
-    emitted = emitted.slice(0, start) + text + emitted.slice(end);
-  }
-  return { code: emitted, map: null };
+  if (localRows.length > 0) edits.push(...renameLocalImports(source, localRows));
+  return { code: applyForwardEdits(code, edits), map: null };
 }
 
 /** Append compiler-only exports without shifting the authored mappings of the compiled prefix. */
@@ -281,5 +382,10 @@ export function appendRecipeReexports(
   forwards: ReadonlyMap<string, RecipeForwardedExport> | undefined,
 ): string {
   if (forwards === undefined) return code;
-  return `${code}\n${[...forwards.values()].map(forwardStatement).join('\n')}\n`;
+  const rows = [...forwards.values()];
+  if (rows.some((row) => row.local !== undefined)) {
+    const source = ts.createSourceFile('compiled-recipe.ts', code, ts.ScriptTarget.Latest, true);
+    code = applyForwardEdits(code, renameLocalImports(source, rows));
+  }
+  return `${code}\n${rows.map(forwardStatement).join('\n')}\n`;
 }

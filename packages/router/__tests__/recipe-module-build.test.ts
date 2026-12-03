@@ -286,6 +286,11 @@ const BINDING_FIXTURES = [
     "import { Forward as Alias, Hybrid } from '../components/hybrid.tsx';",
     ['Alias', 'Hybrid'],
   ],
+  [
+    'import then re-export',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
   ['star re-export', "import { BarrelChild as Alias } from '../components/barrel.ts';", ['Alias']],
   ['anonymous default function', "import Child from '../components/bound-child.jsx';", ['Child']],
   [
@@ -307,7 +312,8 @@ test.each(BINDING_FIXTURES)(
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
     const star = _kind === 'star re-export';
-    const barreled = _kind === 'barrel re-export' || star;
+    const viaImport = _kind === 'import then re-export';
+    const barreled = _kind === 'barrel re-export' || star || viaImport;
     const deep = _kind === 'deep mixed composition';
     const hybrid = _kind === 'local component and re-export';
     const hybridFile = join(project, 'app/components/hybrid.tsx');
@@ -381,9 +387,15 @@ export const labelForValueConsumer = 'after';
     await write(
       barrel,
       `import { order } from './order.ts';
-${star ? "export * from './inner.ts';" : "export { InnerChild as BarrelChild } from './inner.ts';"}
+${
+  star
+    ? "export * from './inner.ts';"
+    : viaImport
+      ? "import { InnerChild as LocalChild, labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
+      : "export { InnerChild as BarrelChild } from './inner.ts';"
+}
 order.push('barrel');
-${star ? '' : "export const labelForValueConsumer = 'after';"}
+${star || viaImport ? '' : "export const labelForValueConsumer = 'after';"}
 `,
     );
     await write(
