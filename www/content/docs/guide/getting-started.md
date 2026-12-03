@@ -235,7 +235,7 @@ cp -R oe-source/examples/standalone-vite my-counter
 cd my-counter
 npm install
 npm run build
-npx vite preview
+npm run preview
 ```
 
 Open the printed URL and click **Count: 0**; it becomes **Count: 1**. This project has no Router dependency. Its `vite.config.js` passes `generatedElementSite` to `element`: the callback matches `counter.tsx` relative to the Vite root and returns `{ tag: 'proof-counter', root: 'shadow' }`. Those values match the `openElement` sidecar. If the mapping is missing or the path does not match, the build can fail to resolve `react/jsx-runtime`; check the callback and its root-relative path.

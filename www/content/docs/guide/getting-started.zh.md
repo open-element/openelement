@@ -235,7 +235,7 @@ cp -R oe-source/examples/standalone-vite my-counter
 cd my-counter
 npm install
 npm run build
-npx vite preview
+npm run preview
 ```
 
 打开输出的 URL，点击 **Count: 0**，按钮应变为 **Count: 1**。项目没有 Router 依赖。`vite.config.js` 向 `element` 传入 `generatedElementSite`：回调匹配相对于 Vite 根目录的 `counter.tsx`，并返回 `{ tag: 'proof-counter', root: 'shadow' }`。这些值与 `openElement` sidecar 一致。如果缺少映射或路径不匹配，构建可能报无法解析 `react/jsx-runtime`；请检查回调和相对根目录的路径。
