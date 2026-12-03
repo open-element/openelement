@@ -25,13 +25,13 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 
 | # | 垫片 / 适配层 | 位置 | 处置 |
 | --- | --- | --- | --- |
-| 1 | 岛 CSS 压缩变换（#1543） | ~~`packages/router/src/vite/internal/island-css.ts`~~ | **已删（#1558）** |
+| 1 | 岛 CSS 压缩变换（#1543） | ~~packages/router/src/vite/internal/island-css.ts~~ | **已删（#1558）** |
 | 2 | `styleAssetProtocol` 激活开关（#1553） | ~~element 编译器选项~~ | **已删（#1558）** |
 | 4 | dev/SSR 内联 sheet 适配器（#1553） | `packages/router/src/vite/internal/style-assets.ts` | 保留为平台边缘（dev 半边已移除；SSR 文本待 server-only CSS 资产发现） |
 | 5 | `ShimStyleSheet`（SSR 侧 CSSStyleSheet） | `packages/element/src/internal/core/style-sheet.ts` | 保留为平台边缘 |
 | 6 | SSR 全局垫片（CSSStyleSheet banner + customElements stub） | `packages/router/src/vite/internal/ssg/ssr-polyfills.ts` | 保留为平台边缘 |
 | 7 | 浏览器怪癖台账（#579/#604/#610） | `packages/router/src/vite/internal/ssg/morph-webkit-fix.ts`、`packages/router/src/vite/internal/ssg/form-enhance.ts` | 保留为平台边缘（各条目自带删除条件；#604 于 2026-12-01 复测仍未满足，见 §7） |
-| 8 | `@lit-labs/ssr` 全局 DOM shim | ~~`packages/router/src/lit-ssr.ts`~~ | **已删（ADR-0152 2026-11-08 零兼容退役）** |
+| 8 | `@lit-labs/ssr` 全局 DOM shim | ~~packages/router/src/lit-ssr.ts~~ | **已删（ADR-0152 2026-11-08 零兼容退役）** |
 | 9 | Nitro mount 适配 | `packages/router/src/nitro-mount.ts` | 保留为平台边缘（P5 明示的部署边界） |
 | 10 | node:http `serveFetch` 适配 | `packages/router/src/internal/node-http.ts` | 保留为平台边缘 |
 | 11 | Workers `nodeCompat`（unenv） | `apps/saas/nitro.config.ts`、fixture 同形 | 保留为平台边缘 |
@@ -40,18 +40,18 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 | 14 | signal 引擎 Preact 适配 | `packages/element/src/internal/signal/` | 保留为平台边缘 |
 | 15 | `@openelement/url-pattern-list` 维护 fork | `packages/router/src/internal/router/route-table.ts` | 保留为平台边缘（附评估结论） |
 | 16 | CEM 兼容分类（第三方 WC 准入） | `packages/router/src/vite/internal/ssg/cem-compat.ts` | 保留为平台边缘（产品互操作面） |
-| 17 | 渲染器适配缝（native / lit；lit 分支已删） | ~~`packages/router/src/lit.ts`~~、~~`packages/router/src/lit-ssr.ts`~~（native 选择缝保留于 `packages/router/src/vite/internal/ssg/renderer-adapter.ts`） | **已删（ADR-0152 2026-11-08 零兼容退役；native 为唯一渲染器）** |
+| 17 | 渲染器适配缝（native / lit；lit 分支已删） | ~~packages/router/src/lit.ts~~、~~packages/router/src/lit-ssr.ts~~（native 选择缝保留于 `packages/router/src/vite/internal/ssg/renderer-adapter.ts`） | **已删（ADR-0152 2026-11-08 零兼容退役；native 为唯一渲染器）** |
 | 18 | legacy 虚拟入口 id（`virtual:open-hono-entry`，ADR-0152） | `packages/router/src/vite/plugin-virtual-modules.ts`、`packages/router/src/vite/internal/ssg/build-postprocess.ts` | 条件到即删（随下一次产物命名不兼容变更一起改名） |
-| 19 | ~~Part Program 执行器（旧执行后端）~~ **已删除（Alpha16，2026-11-25）** | ~~`packages/element/src/internal/compiled/facade-host.ts`~~（原执行器入口；~~`packages/element/src/internal/compiled/runtime/error-boundary.ts`~~、~~`packages/element/src/internal/compiled/stream-state.ts`~~ 与 class lane 同一变更集删除） | **已删（Alpha16，2026-11-25，`8d5058891`）**（class lane 删除时执行器作为同一变更集移除。生成 lane 的 shell 通过 `generated-element/shell.ts` 自行 mount/claim，`leaf-runtime.ts` 是叶子端的闭合集合，从不导入这些端点——已实测 `element-runtime` chunk 不再包含执行器。孤儿模块由 `vp-pack` 的“has no packed .js”门禁抓出并一并删除，那正是该门禁存在的理由。） |
-| 20 | ~~Class authoring API（旧作者面）~~ | ~~`packages/element/src/open-element-implementation.ts`~~（`OpenElement` 基类及 class-lane 配置已删除；~~`base.ts`~~ entry 子路径后于 Alpha17 随 `./base` 退役，见 ADR-0184） | **已删（Alpha16，2026-11-25，`8d5058891`）**（ADR-0173 第四轮批准零兼容退役；class lane 随 Alpha16 删除，公开面只保留 Native Custom Element 边界，不留适配器。C-1/C-3 能力清单证据与 starter/文档迁移此前已落地。） |
+| 19 | ~~Part Program 执行器（旧执行后端）~~ **已删除（Alpha16，2026-11-25）** | ~~packages/element/src/internal/compiled/facade-host.ts~~（原执行器入口；~~packages/element/src/internal/compiled/runtime/error-boundary.ts~~、~~packages/element/src/internal/compiled/stream-state.ts~~ 与 class lane 同一变更集删除） | **已删（Alpha16，2026-11-25，`8d5058891`）**（class lane 删除时执行器作为同一变更集移除。生成 lane 的 shell 通过 `generated-element/shell.ts` 自行 mount/claim，`leaf-runtime.ts` 是叶子端的闭合集合，从不导入这些端点——已实测 `element-runtime` chunk 不再包含执行器。孤儿模块由 `vp-pack` 的“has no packed .js”门禁抓出并一并删除，那正是该门禁存在的理由。） |
+| 20 | ~~Class authoring API（旧作者面）~~ | ~~packages/element/src/open-element-implementation.ts~~（`OpenElement` 基类及 class-lane 配置已删除；~~base.ts~~ entry 子路径后于 Alpha17 随 `./base` 退役，见 ADR-0184） | **已删（Alpha16，2026-11-25，`8d5058891`）**（ADR-0173 第四轮批准零兼容退役；class lane 随 Alpha16 删除，公开面只保留 Native Custom Element 边界，不留适配器。C-1/C-3 能力清单证据与 starter/文档迁移此前已落地。） |
 | 21 | 生成宿主注册对（M11 垂直切片，ADR-0181） | `packages/router/src/vite/internal/server-runtime/security.ts`（`registerIsland`）+ `packages/protocol/src/registry-markers.ts`（`SSR_REGISTRY_GENERATED_HOSTS`） | 条件到即删（P1 在 tracked 依赖图工件上对全部适用应用判 MET 后随 M11-3 入口切换删除） |
 | 22 | 私有实例保留账本（ADR-0181） | `packages/element/src/internal/compiled/runtime/instance-ledger.ts`（模块门面）；`packages/element/src/internal/compiled/runtime/instance-ledger-core.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-retention.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-passes.ts`（拆分实现）；`packages/element/src/internal/compiled/generated-element/shell-state.ts`（直接运行时消费者） | 条件到即删（预编译分发取代发射式保留计划、且无编译器发射模块再 import 该账本） |
 | 23 | browser-entry-graph 观测工件与检查器（temporary-by-intent） | `packages/router/src/vite/internal/browser-entry-graph.ts`、`packages/router/src/vite/internal/browser-entry-graph-artifact.ts`、`tools/repo/check-browser-entry-graph.ts` | 条件到即删（P1 判 MET 且该证据并入 release 门禁后移除一次性检查器；工件本身不进入发布面） |
 | 24 | server-rendered shadow island 缺少 producer 时的 `OE_ISLAND_STYLE_SHADOW_UNWIRED` 拒绝（ADR-0181） | `packages/router/src/vite/internal/ssg/island-scanner.ts`、`packages/router/src/vite/internal/ssg/island-style-admission.ts`、`packages/router/src/vite/internal/ssg/package-component-styles.ts` | 条件到即删（server-rendered 生成岛全部获得 producer） |
 | 26 | rolldown-vite `buildStart` 诊断面 workaround（#1616 报告先行契约） | `packages/router/src/vite/internal/build-diagnostics.ts`（"The interim contract, until the bundler is fixed"，条目引用 `:91`） | 条件到即删（rolldown-vite 修复对应缺陷后删除） |
-| 27 | #1558 前已发布产物的样式边兼容读 | ~~`packages/router/src/vite/internal/compiled-artifact-style-requests.ts`~~ | **已删（Alpha17）** |
-| 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~`packages/ui/src/register.ts`~~ | **已删（Alpha16 线；该 shim 写的 breaking-alpha 条件已满足）** |
-| 29 | 客户端路由导航驱动回退（History API → Navigation API，A18-03 P1） | ~~`packages/router/src/navigation/pushstate-fallback.ts`~~（回退 driver；seam 现由 `packages/router/src/navigation/navigation-api.ts` 单一 driver 拥有） | **已删（A18-03 P1，2026-11-30，ADR-0188）** |
+| 27 | #1558 前已发布产物的样式边兼容读 | ~~packages/router/src/vite/internal/compiled-artifact-style-requests.ts~~ | **已删（Alpha17）** |
+| 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~packages/ui/src/register.ts~~ | **已删（Alpha16 线；该 shim 写的 breaking-alpha 条件已满足）** |
+| 29 | 客户端路由导航驱动回退（History API → Navigation API，A18-03 P1） | ~~packages/router/src/navigation/pushstate-fallback.ts~~（回退 driver；seam 现由 `packages/router/src/navigation/navigation-api.ts` 单一 driver 拥有） | **已删（A18-03 P1，2026-11-30，ADR-0188）** |
 
 没有"现在删"项：扫描发现的文本级残余（脚本头部陈旧的 `deno run` 用法
 散文）已在 alpha8/alpha10 清理；其余命中要么已含书面退役条件，要么是
@@ -358,7 +358,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 
 ### 20. Class authoring API（旧作者面）——**已退役**（2026-11-25，`8d5058891`）
 
-- 所有者（历史）：element 作者面（~~`packages/element/src/open-element-implementation.ts`~~
+- 所有者（历史）：element 作者面（~~packages/element/src/open-element-implementation.ts~~
   的 `OpenElement` 基类是唯一根；`open-element-configuration.ts` /
   `error-boundary.ts` 继承它，随 class lane 删除；`base.ts` 当时保留为 entry
   子路径，Alpha17 已随 `./base` 退役，见 ADR-0184）。
