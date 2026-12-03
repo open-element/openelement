@@ -13,7 +13,8 @@
 import ts from 'typescript';
 import { conditionalClassReadsProp, literalValue, unwrapExpression } from './analyze-module.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
-import { serverAwaitRefusal } from './lower-program-support.ts';
+import { diagnosticAt } from './diagnostics/index.ts';
+import { serverAwaitRefusal, serverLocalRoot } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
 
 export const componentMethods = {
@@ -56,14 +57,14 @@ export const componentMethods = {
     for (const prop of attributes.properties) {
       if (ts.isJsxSpreadAttribute(prop)) {
         const operand = unwrapExpression(prop.expression);
-        if (
-          !ts.isIdentifier(operand) ||
-          (operand.text !== this.server.parameter && !this.server.localBindings?.has(operand.text))
-        ) {
+        const fromProps =
+          (ts.isIdentifier(operand) && operand.text === this.server.parameter) ||
+          this.fieldAccess(operand) !== null;
+        if (!fromProps && serverLocalRoot(operand, this.server.localBindings) === null) {
           this.fail(
             prop,
             'OEC9011',
-            'a server component spread needs the named props parameter or a scoped const record',
+            'a server component spread needs a scoped props or const record read',
           );
         }
         propsEntries.push([null, operand.getText(this.sf)]);
@@ -123,7 +124,22 @@ export const componentMethods = {
       propsEntries.push([propName, JSON.stringify(literal)]);
     }
     const childNodes = this.lowerChildren(children, false, path);
-    this.componentCalls.set(elementId, { component: local!, propsEntries, children: childNodes });
+    const call = { component: local!, propsEntries, children: childNodes };
+    if (childNodes.length === 0 && propsEntries.some(([propName]) => propName === null)) {
+      const rawChildren = diagnosticAt(
+        this.sf,
+        tagNameNode,
+        'OEIR_LEAF_UNSUPPORTED_CHILDREN',
+        `'<${name}>' requires authored JSX children`,
+      );
+      const { file, line, character, code, message } = rawChildren;
+      this.componentCalls.set(elementId, {
+        ...call,
+        rawChildrenError: `${file}:${line}:${character} - ${code}: ${message}`,
+      });
+    } else {
+      this.componentCalls.set(elementId, call);
+    }
     // The tree node is a placeholder: the code generator emits the recorded
     // call, never a tag.
     return this.addElement(elementId, local!, [], []);

@@ -86,6 +86,7 @@ export class Lowering {
     {
       component: string;
       propsEntries: Array<[name: string | null, expression: string]>;
+      rawChildrenError?: string;
       children: ProgramTreeNode[];
     }
   >();

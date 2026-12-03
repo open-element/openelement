@@ -55,9 +55,37 @@ test('spreads ordinary server child props in authored order and escapes their va
   expect(reads).toEqual(['product', 'product', 'finish']);
 });
 
+test('spreads one scoped member read and copies only its own enumerable props', () => {
+  const member = `import { Terms } from './terms.tsx';
+export function Page(props: { child: { product: string; finish: string } }) {
+  return <Terms {...props.child} />;
+}`;
+  const child = Object.create({ children: '<b>inherited</b>' });
+  Object.assign(child, { product: 'order', finish: 'mesh' });
+  let reads = 0;
+  expect(
+    render(member)({
+      get child() {
+        reads++;
+        return child;
+      },
+    }),
+  ).toBe('<p>order / mesh</p>');
+  expect(reads).toBe(1);
+  const local = member.replace(
+    'return <Terms {...props.child}',
+    'const scoped = props; return <Terms {...scoped.child}',
+  );
+  expect(render(local)({ child })).toBe('<p>order / mesh</p>');
+  const opaque = member.replace('props.child}', 'readChild()}');
+  expect(() => render(opaque)).toThrow(/app\/routes\/index\.tsx:3:17 - error OEC9011/);
+});
+
 test('a spread cannot supply raw SSR children, but authored children still override it', () => {
   const input = { product: 'order', finish: 'mesh', children: '<b>unowned</b>' };
-  expect(() => render(PAGE)(input)).toThrow(/OEIR_LEAF_UNSUPPORTED_CHILDREN/);
+  expect(() => render(PAGE)(input)).toThrow(
+    /app\/routes\/index\.tsx:3:17 - OEIR_LEAF_UNSUPPORTED_CHILDREN/,
+  );
   const withChildren = PAGE.replace(
     'finish="override" />',
     'finish="override"><i>owned</i></Terms>',
