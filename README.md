@@ -26,7 +26,7 @@ cd my-app
 npm run dev
 ```
 
-Open the URL printed by the dev server. Edit `app/routes/index.tsx` to change the home page. Stop the server before running `npm run build`.
+Open the URL printed by the dev server. Edit `app/routes/index.tsx` to change the home page. Stop the dev server, then run `npm run build` and `npm start`. Open the URL printed by the production server.
 
 To follow the alpha channel, use `npm create @openelement@alpha my-app`. Check both tags with `npm view @openelement/create dist-tags`. [Changelog](./CHANGELOG.md)
 
@@ -44,7 +44,7 @@ cd "$STARTER_SMOKE_WORK_DIR/my-blog"
 pnpm run dev
 ```
 
-Edit `app/routes/index.tsx` to try the starter's file routing. Run `pnpm test` and `pnpm run build` after stopping the dev server. [Starter package](./packages/create/README.md)
+Edit `app/routes/index.tsx` to try the starter's file routing. Stop the dev server, then run `pnpm test`, `pnpm run build`, and `pnpm start` in the generated app. [Starter package](./packages/create/README.md)
 
 ## Repository
 

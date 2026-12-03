@@ -4,7 +4,7 @@
 > components with JSX-like element syntax, compile them into custom elements
 > with server-side rendering and islands hydration, and ship them through the
 > framework's own router and docs site engine. The workspace ships the
-> `@openelement/*` packages, the `openelement` CLI, and this site.
+> `@openelement/*` packages, the `oe` / `openelement` CLI, and this site.
 
 ## Start here
 
@@ -12,7 +12,9 @@
 - [Release status](https://openelement.org/changelog/): published npm packages and the current source preview.
 - [Getting started](https://openelement.org/guide/getting-started/): install and scaffold a first project.
 - [Core concepts](https://openelement.org/guide/core-concepts/): elements, blocks, islands, and the compiled-element model.
-- [Tutorial](https://openelement.org/guide/tutorial/): a full walk through authoring, routing, and deployment.
+- [Tutorial](https://openelement.org/guide/tutorial/): create a page, an island and a form action, then build and serve the app.
+- [Deployment](https://openelement.org/guide/deployment/): verify the public output and deploy static or request-time routes.
+- [简体中文快速开始](https://openelement.org/zh/guide/getting-started/): 中文入门指南。
 - [Blog](https://openelement.org/blog/): dated updates about the website and documentation.
 
 ## Reference
@@ -21,7 +23,7 @@
 - [Error codes](https://openelement.org/errors/): every `OEC####` / `OE_*` diagnostic code with its message, generated from the code registries.
 - [Error handling](https://openelement.org/guide/error-handling/): the machine-readable diagnostics envelope (`openelement.diagnostics/1`).
 
-## For coding agents
+## For openElement repository contributors
 
 - [Agent development contract](https://github.com/open-element/openelement/blob/main/docs/agent-contract.md): the standard contract — canonical commands (derived from package.json), the generated-file map (never hand-edit), gate semantics, diagnostics consumption, and the ritual checklist. Its mechanically checkable facts (commands, gate steps, workspace inventory) are enforced by a static conformance check; prose about side effects and file trackedness is not.
 - [Contributing](https://github.com/open-element/openelement/blob/main/CONTRIBUTING.md): the repository's contribution doctrine — the vp task entry, the gate architecture, and the release path.

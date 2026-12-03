@@ -17,13 +17,13 @@ npm run dev
 
 What each step does:
 
-- `{{INSTALL_COMMAND}}` — fetch the published create CLI (a versionless install resolves `latest`, the current 1.0 line), scaffold the showcase starter into `my-app/`, and install its dependencies.
+- `{{INSTALL_COMMAND}}` — fetch the published create CLI (without a tag, npm uses `latest`), scaffold the showcase starter into `my-app/`, and install its dependencies.
 - `cd my-app` — enter the generated project.
 - `npm run dev` — start the project's Vite dev server.
 
 > {{SOURCE_LINE_NOTE}}
 
-To build along with the rest of this guide, [preview the source checkout](https://github.com/open-element/openelement/blob/main/README.md#preview-the-source-checkout) in a temporary workspace. Start that app, return to [Verify](#verify), then continue to [Build a page](#build-a-page). [Release status](/changelog) lists both versions.
+The examples use the source version shown above. If your installed version differs, [preview the source checkout](https://github.com/open-element/openelement/blob/main/README.md#preview-the-source-checkout), then continue below with that starter. Run the equivalent pnpm commands in the source-preview project. [Release status](/changelog)
 
 ## Verify
 
@@ -38,11 +38,9 @@ To build along with the rest of this guide, [preview the source checkout](https:
 - **Older Node version.** If you see `This CLI requires Node.js 24.2.0 or newer`, check `node --version` and retry on Node 24.2+. The project's `.node-version` pins the 24.18 line.
 - **Port in use.** Vite tries the next free port when 5173 is busy. Open the printed `Local:` URL. To require port 5180, use `npm run dev -- --port 5180 --strictPort` with npm or `pnpm run dev --port 5180 --strictPort` with pnpm. Yarn accepts the same port flags as pnpm. Switching package managers can reinstall dependencies.
 - **Dependency install failed.** The project files are already written. Check the network and registry settings. For `No package manager found`, check your package manager is on `PATH`. Retry with `cd my-app && npm install` or your manager's equivalent.
-- **Registry unreachable.** Pass the create CLI's `--no-install` flag through your package manager to scaffold first. Install the dependencies once the registry is reachable.
+- **Need to scaffold before installing dependencies.** Use `npm create @openelement my-app -- --no-install`, then follow the install command in the CLI output. npm still needs access to the create package.
 
 The scaffold uses the invoking package manager, or the first of pnpm/npm/yarn/bun it finds on `PATH`. Keep using the same manager. `pnpm run dev`, `yarn dev` and `bun run dev` start the same server.
-
-The remaining examples use the source-preview project. If you tried the npm release, follow the source-preview steps under [Install](#install) before you [build a page](#build-a-page).
 
 [Back to contents](#page-outline)
 
@@ -60,15 +58,15 @@ my-app/
     layout.tsx       the auto-registered site chrome wrapped around every page
     head.tsx         structural <head> entries — here the color-scheme meta
     styles/theme.css the @theme token sheet every utility reads
-  public/            static assets copied into dist/ as-is
-  openelement.config.ts  framework options: the Tailwind entry, head, conventions
+  public/            authored assets copied to the public output
+  openelement.config.ts  framework options, including the Tailwind entry
   vite.config.ts     Vite configuration; the plugin call stays bare
   tsconfig.json      the app's type-check surface
   package.json       dependencies + the dev/build/start/test/fmt/lint/typecheck scripts
   .node-version      the Node line the project pins
 ```
 
-The site also writes `README.md`, an `AGENTS.md` agent pointer and `.gitignore`, and initializes a git repository unless the target already lives inside one.
+The scaffold also writes `README.md`, an `AGENTS.md` agent pointer and `.gitignore`, and initializes a git repository unless the target already lives inside one.
 
 One URL is one file: `app/routes/hello.tsx` answers `/hello`. For a page that is mostly static text, the route module declares the component itself and wraps it in `definePage`; a page whose markup belongs in its own component module under `app/components/` imports that component instead. The shared chrome lives once in `app/layout.tsx`, and only `app/islands/` opts code into client delivery. [Core Concepts](/guide/core-concepts) explains the model behind those files; [Routing and Data](/guide/routing-and-data) covers the route contract.
 
@@ -94,10 +92,10 @@ export const loader = async () => ({ title: 'Hello from a page' });
 
 export function HelloPage(props: { title: string }) {
   return (
-    <main>
+    <section>
       <h1>{props.title}</h1>
       <p>This markup is server-rendered HTML, with no client JavaScript.</p>
-    </main>
+    </section>
   );
 }
 
@@ -151,11 +149,11 @@ export const loader = async () => ({ title: 'Hello from a page' });
 
 export function HelloPage(props: { title: string }) {
   return (
-    <main>
+    <section>
       <h1>{props.title}</h1>
       <p>This markup is server-rendered HTML, with no client JavaScript.</p>
       <my-badge label='hello'></my-badge>
-    </main>
+    </section>
   );
 }
 
@@ -190,28 +188,22 @@ export default function HelloCounter(props) {
 }
 ```
 
-Add `<hello-counter label='Clicks'></hello-counter>` inside the `/hello` page's `<main>`. The island filename supplies the tag. Verify that the first response contains the shadow markup and that clicking the upgraded button increments the count. Each element keeps its own state while it is mounted. The same JSX grammar supports conditional markup, keyed lists and children projected through a same-file function component. Dynamic component selection and imported hostless component recipes are outside this grammar. [Compiled Module Grammar](/guide/compiled-grammar)
+Add `<hello-counter label='Clicks'></hello-counter>` inside the `/hello` page's `<section>`. The island filename supplies the tag. Verify that the first response contains the shadow markup and that clicking the upgraded button increments the count. Each element keeps its own state while it is mounted. The same JSX grammar supports conditional markup, keyed lists and children projected through a same-file function component. Dynamic component selection and imported hostless component recipes are outside this grammar. [Compiled Module Grammar](/guide/compiled-grammar)
 
 ## Build and deploy
 
 ```bash
-npm run build  # prerender into dist/ (+ dist/client, dist/server when needed)
+npm run build  # write dist-public/ and the server build
 npm start      # serve the real build, including request-time routes
 ```
 
-`npm run build` produces the deployable site in `dist/`. For the starter that is:
+`dist-public/` contains the prerendered HTML, files from `public/`, browser assets and island manifests. `dist/` holds the build workspace and the publish manifest. The starter also emits `dist/server/` for `/api/ping` and the request-time 404.
 
-- `dist/index.html` and `dist/about/index.html` — prerendered HTML for the static routes;
-- everything under `public/` copied as-is (the starter's `openelement-mark.svg`);
-- `dist/client/` — the shared client entry and one chunk per reachable island, because the starter has islands;
-- `dist/island-manifests/` — one JSON per page recording which island it loads and when;
-- `dist/server/` — the request-time entry, emitted because the starter's styled 404 route declares `renderIntent: { mode: 'dynamic' }`.
-
-`npm start` is the one to check a change against, because it serves the same output production does and dispatches dynamic routes and form posts to the generated server entry. Port comes from `OPEN_ELEMENT_PORT` (falling back to `PORT`, default 4173) and host from `OPEN_ELEMENT_HOST`. For a project whose build has no request-time route, the router command also carries a static-only mode — `openelement start --mode=preview` — which refuses a build that has a server side rather than silently hiding it.
+`npm start` is the one to check a change against, because it serves the same output production does and dispatches dynamic routes and form posts to the generated server entry. Port comes from `OPEN_ELEMENT_PORT` (falling back to `PORT`, default 4173) and host from `OPEN_ELEMENT_HOST`. For a project whose build has no request-time route, the router command also carries a static-only mode — `npm start -- --mode=preview` — which refuses a build that has a server side rather than silently hiding it.
 
 For a local starter smoke test, run `npm test` to exercise `/api/ping`. Open `/hello` in the build served by `npm start` and click the counter to check the prerender and upgrade together. These checks cover the local starter and its build output. Verify request-time routes and assets again on your chosen host after deploying.
 
-Run `npx oe publish --check` before uploading `dist-public/`. If the build emitted `dist/server/`, also deploy a Node or Workers runtime for `dist/server/index.js`. The full output contract — which files the build writes and what each one answers — is documented under [Deployment](/guide/deployment). Before shipping, `npm run typecheck` type-checks the app and `npm test` runs the starter's `node --test` suite — the source preview includes a test for the `/api/ping` response. Add more `*.test.ts` files under `tests/`. Both scripts need no extra setup.
+Run `npx oe publish --check` before uploading `dist-public/`. If the build emitted `dist/server/`, also deploy a Node or Workers runtime for `dist/server/index.js`. The full output contract — which files the build writes and what each one answers — is documented under [Deployment](/guide/deployment). Run `npm run typecheck` to check application types. Add new Node tests under `tests/` as `*.test.ts` files.
 
 ## Go deeper
 

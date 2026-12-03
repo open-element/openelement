@@ -26,7 +26,7 @@ cd my-app
 npm run dev
 ```
 
-打开开发服务器输出的地址。编辑 `app/routes/index.tsx` 即可修改首页。停止服务器后可运行 `npm run build`。
+打开开发服务器输出的地址。编辑 `app/routes/index.tsx` 即可修改首页。停止开发服务器后，运行 `npm run build` 和 `npm start`，再打开生产服务器输出的地址。
 
 如需跟随 alpha 渠道，将第一条命令替换为 `npm create @openelement@alpha my-app`。可用 `npm view @openelement/create dist-tags` 查看两个标签指向的版本。[更新日志](./CHANGELOG.md)
 
@@ -44,7 +44,7 @@ cd "$STARTER_SMOKE_WORK_DIR/my-blog"
 pnpm run dev
 ```
 
-编辑 `app/routes/index.tsx` 即可体验文件路由。停止开发服务器后运行 `pnpm test` 和 `pnpm run build`。[脚手架包](./packages/create/README.md)
+编辑 `app/routes/index.tsx` 即可体验文件路由。停止开发服务器后，在生成的应用目录运行 `pnpm test`、`pnpm run build` 和 `pnpm start`。[脚手架包](./packages/create/README.md)
 
 ## 仓库结构
 

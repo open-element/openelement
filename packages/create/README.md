@@ -7,17 +7,13 @@ Docs and guides: <https://openelement.org>.
 Use `npm view @openelement/create dist-tags` to check the published versions.
 
 `@openelement/create` generates a new openElement project from ONE template —
-the showcase starter: a static-first landing page with two islands, a fully
-static About page, an `/api/ping` server route, and a Tailwind-ON design-token
-sheet (the `@theme` role table; one template, no variants). The generated
-project is a plain Node project with no package-manager pin: every script is a
-plain command, the manifest declares no `packageManager` field, and the
-scaffold ships no `pnpm-workspace.yaml`, so the generated project installs and
-runs its lifecycle scripts under npm, pnpm, yarn, or bun. (The bootstrap itself
-is documented as `npm create` / `npx`; the `pnpm dlx` form names the two-bin
-package explicitly.) The repository's own
-development flow (Vite+ / `vp`) stays in this repository and appears nowhere in
-the generated manifest or scripts.
+the showcase starter: a static-first landing page with two islands, a static
+About page, an `/api/ping` server route, and a Tailwind design-token sheet.
+Its lifecycle scripts are plain Node commands and the manifest has no
+`packageManager` pin. The starter carries matching npm and pnpm overrides
+for the optional dev server's transitive dependencies. See the
+[dev server setup](https://openelement.org/guide/deployment/#dev-server)
+for the configuration to add when upgrading an existing project.
 
 ## Usage
 
@@ -33,7 +29,10 @@ commands for the selected manager. The CLI also initializes git when available
 and the target is outside an existing repository.
 
 Start the dev server from the generated project. Edit the heading in
-`app/routes/index.tsx` and save to see the home page update.
+`app/routes/index.tsx` and save to see the home page update. Stop the dev
+server, run `npm run build` and `npm start`, then open the production URL.
+The build writes an uploadable public directory at `dist-public/` and a
+request-time server at `dist/server/`. [Deployment](https://openelement.org/guide/deployment/)
 
 Optional flags
 
@@ -105,7 +104,7 @@ builds the starter against the checkout’s packages.
   install command instead of scaffolding a project it cannot run.
 - **Generated project:** Node.js 24.2+ (the floor the packed `@openelement/*`
   engines declare and CI exercises) and any one of npm, pnpm, yarn, or bun for
-  the lifecycle scripts — nothing in the scaffold requires a specific manager.
+  the lifecycle scripts. The generated dev server overrides support npm and pnpm.
   The scaffold ships a `.node-version` pinning 24.18.0, the development line
   this repository pins at its root.
 - **git (optional):** `git init` runs by default and skips silently when git
@@ -134,15 +133,16 @@ builds the starter against the checkout’s packages.
     The styled 404 renders at request time.
   - `app/routes/api/ping.ts` — a request-time server route returning
     `Response.json`
-  - `app/islands/` — the two islands (`my-counter` hydrating on idle,
-    `live-timer` client-only), the only code that ships JavaScript
+  - `app/islands/` — the two authored client components (`my-counter` hydrating
+    on idle, `live-timer` client-only)
   - `app/layout.tsx` — the shared layout used to render the starter's pages
   - `app/styles/theme.css` — the @theme role sheet, Tailwind-ON single-default
     scaffold form (dark values ride
     `prefers-color-scheme`)
 - `tests/` - Node tests, including one for the `/api/ping` response
 - `public/` - static assets
-- `README.md` and `.gitignore` - starter docs and ignore rules
+- `README.md`, `AGENTS.md` and `.gitignore` - starter docs, agent entry point and ignore rules
+- `pnpm-workspace.yaml` - pnpm-only overrides for the standalone starter
 - `.node-version` - the Node development pin (`24.18.0`; the supported floor
   stays `24.2`)
 

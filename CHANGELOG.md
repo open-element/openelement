@@ -104,6 +104,16 @@ removed; the only interface changes are additive and optional.
   island's declared stylesheet is no longer dropped (#1847); an unrepresentable
   authored value fails closed instead of rendering the default.
 
+### Dependency security
+
+- Router raises the minimum versions of PostCSS and the optional Hono peer.
+  The starter generates overrides for the patched dependencies of
+  `@hono/vite-dev-server` in the format each of npm and pnpm reads.
+  If you already have an app or install the optional dev server by hand, follow
+  the [dev server upgrade guide](https://openelement.org/guide/deployment/#enable-or-upgrade-the-dev-server-dependencies).
+- The workspace updates its development tooling and transitive resolutions.
+  The request-time validation fixture and its recipe use Zod 4.
+
 ### Fixes and cleanup
 
 - Gate definitions are **phased descriptors** with an equivalence-pinned digest;
