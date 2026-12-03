@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { chromium, expect, firefox, webkit } from '@playwright/test';
+import { chromium, expect, firefox, webkit, type Page } from '@playwright/test';
 import {
   DEV_SERVER_DEPENDENCY_OVERRIDES,
   DEV_SERVER_STARTER_PIN,
@@ -21,6 +21,7 @@ import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import {
   assertConsumerDoesNotResolveIntoRepository,
   assertInstalledDevServerOverrides,
+  reservePort,
   runProcess,
 } from './consumer-packaged-process.ts';
 import { resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
@@ -70,11 +71,43 @@ async function verifyBrowser(
   noDiscovery: boolean,
 ): Promise<void> {
   const browser = await browserType.launch();
+  const errors: string[] = [];
+  const events: object[] = [];
+  function observe(page: Page, visit: string): void {
+    page.on('pageerror', (error) => {
+      errors.push(error.message);
+      events.push({ visit, event: 'pageerror', message: error.message, stack: error.stack });
+    });
+    page.on('requestfailed', (request) => {
+      events.push({
+        visit,
+        event: 'requestfailed',
+        url: request.url(),
+        reason: request.failure()?.errorText,
+      });
+    });
+    page.on('response', (response) => {
+      if (response.request().resourceType() === 'script' || response.status() >= 400) {
+        events.push({ visit, event: 'response', url: response.url(), status: response.status() });
+      }
+    });
+    page.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') {
+        events.push({
+          visit,
+          event: 'console',
+          severity: message.type(),
+          message: message.text(),
+          location: message.location(),
+        });
+      }
+    });
+  }
+
   try {
-    const errors: string[] = [];
     const readOnlyPage = await browser.newPage();
     const readOnlyScripts: string[] = [];
-    readOnlyPage.on('pageerror', (error) => errors.push(error.message));
+    observe(readOnlyPage, 'read-only');
     readOnlyPage.on('request', (request) => {
       if (request.resourceType() === 'script') readOnlyScripts.push(request.url());
     });
@@ -87,7 +120,7 @@ async function verifyBrowser(
     const page = await browser.newPage();
     const requests: string[] = [];
     let documents = 0;
-    page.on('pageerror', (error) => errors.push(error.message));
+    observe(page, 'first');
     page.on('request', (request) => {
       if (request.resourceType() === 'script') requests.push(request.url());
       if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents++;
@@ -117,7 +150,7 @@ async function verifyBrowser(
     await expect(output).toHaveText('100');
     const subsequentPage = await browser.newPage();
     const subsequentScripts = new Set<string>();
-    subsequentPage.on('pageerror', (error) => errors.push(error.message));
+    observe(subsequentPage, 'repeat');
     subsequentPage.on('request', (request) => {
       if (request.resourceType() === 'script') subsequentScripts.add(request.url());
     });
@@ -147,6 +180,9 @@ async function verifyBrowser(
     console.log(
       `${browserType.name()} ${browser.version()}: 25→75, cleanup/reconnect, repeat visit, shared runtime; ${optimized.length} prebundled script URLs, ${initialDocuments} initial document request(s)`,
     );
+  } catch (cause) {
+    console.error(JSON.stringify({ browser: browserType.name(), noDiscovery, events }, null, 2));
+    throw cause;
   } finally {
     await browser.close();
   }
@@ -195,16 +231,18 @@ for (const vite of [VITE_DEV_PIN, '8.0.0']) {
     const { createServer }: typeof import('vite') = await import(viteModule);
     process.chdir(root);
     for (const noDiscovery of [true, false]) {
+      const port = await reservePort();
       const server = await createServer({
         configLoader: 'native',
         cacheDir: join(root, 'node_modules', noDiscovery ? '.vite-explicit' : '.vite'),
         optimizeDeps: { noDiscovery },
-        server: { host: '127.0.0.1', port: 0 },
+        server: { host: '127.0.0.1', port, strictPort: true },
       });
       try {
         await server.listen();
         const address = server.httpServer?.address();
         assert.ok(address && typeof address === 'object');
+        assert.equal(address.port, port);
         console.log(`Vite ${vite}, discovery ${noDiscovery ? 'disabled' : 'enabled'}`);
         for (const engine of [chromium, firefox, webkit]) {
           await verifyBrowser(`http://127.0.0.1:${address.port}`, engine, noDiscovery);
