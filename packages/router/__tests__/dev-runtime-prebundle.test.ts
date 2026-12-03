@@ -52,10 +52,15 @@ afterEach(() => {
 test('installed copies of both packages are declared for pre-bundling', () => {
   const root = scratchRoot();
   for (const name of DEV_RUNTIME_PREBUNDLE_PACKAGES) installCopy(root, name);
-  expect(devRuntimePrebundleInclude(root)).toEqual([...DEV_RUNTIME_PREBUNDLE_PACKAGES]);
+  const includes = [
+    ...DEV_RUNTIME_PREBUNDLE_PACKAGES,
+    '@openelement/element/internal/compiled/leaf-runtime',
+    '@openelement/element/internal/compiled/generated-element/shell',
+  ];
+  expect(devRuntimePrebundleInclude(root)).toEqual(includes);
   const plugin = openElement().find((candidate) => candidate.name === 'open:dev-island-client');
   expect(plugin?.config?.({ root }, { command: 'serve', mode: 'development' })).toEqual({
-    optimizeDeps: { include: [...DEV_RUNTIME_PREBUNDLE_PACKAGES] },
+    optimizeDeps: { include: includes },
   });
 });
 
