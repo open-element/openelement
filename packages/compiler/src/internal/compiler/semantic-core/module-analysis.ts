@@ -1,7 +1,7 @@
 /** Bundler-neutral module semantics consumed by compiler and Vite graph adapters. */
 
 import ts from 'typescript';
-import { hasIslandPolicyStatement } from './island-policy-statement.ts';
+import { hasIslandPolicyStatement, islandPolicyObjectLiteral } from './island-policy-statement.ts';
 import { isJsxModuleId } from './jsx-module-id.ts';
 import {
   createModuleIntrinsicBindings,
@@ -76,7 +76,7 @@ export interface ModuleSemanticFacts {
    * The exported functions whose body returns JSX — the
    * server-only TSX function components this module declares (alpha15 server
    * lane). Discovery is structural and deterministic: `export function`
-   * declarations (named, not default) with a JSX return reached through blocks
+   * declarations with a JSX return reached through blocks
    * and guards, or `export const` arrows with a JSX expression body. The
    * fact is the cheap graph-walker face; admission and lowering stay the
    * compile entry's job (`compileServerComponentModule`), which fails closed
@@ -152,13 +152,22 @@ export function isCustomElementTag(value: string): boolean {
 }
 
 /**
- * The exported name of a function declaration / single-declarator variable
+ * The local name of a function declaration / single-declarator variable
  * statement that {@link isExportedServerComponentDeclaration} admitted.
  */
 export function serverComponentName(statement: ts.Statement): string {
   if (ts.isFunctionDeclaration(statement)) return statement.name?.text ?? '';
   const declaration = (statement as ts.VariableStatement).declarationList.declarations[0];
   return ts.isIdentifier(declaration.name) ? declaration.name.text : '';
+}
+
+export function isDefaultServerFunction(statement: ts.Statement): boolean {
+  return (
+    ts.isFunctionDeclaration(statement) &&
+    (ts.getModifiers(statement) ?? []).some(
+      (modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword,
+    )
+  );
 }
 
 function returnsJsx(expression: ts.Expression | undefined): boolean {
@@ -184,7 +193,7 @@ function hasServerJsxReturn(statement: ts.Statement): boolean {
 
 /**
  * The structural server function component shapes the fact scan reports:
- * a named `export function` with a JSX return or an
+ * a named function exported directly or as default with a JSX return, or an
  * `export const` arrow that returns JSX from an expression or synchronous block. The compile entry
  * (`compileServerComponentModule`) re-derives the same shapes with
  * fail-closed diagnostics; this scan only answers "is there something to
@@ -197,7 +206,8 @@ export function isExportedServerComponentDeclaration(statement: ts.Statement): b
   if (ts.isFunctionDeclaration(statement)) {
     if (
       statement.name === undefined ||
-      modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword) ||
+      (isDefaultServerFunction(statement) &&
+        islandPolicyObjectLiteral(statement.getSourceFile(), true) !== null) ||
       statement.body === undefined ||
       !ts.isBlock(statement.body)
     ) {

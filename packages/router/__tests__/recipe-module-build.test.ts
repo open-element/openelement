@@ -527,3 +527,68 @@ async function verifyBindingInBrowsers(
     await new Promise<void>((resolve) => preview.close(() => resolve()));
   }
 }
+
+test('stock Router prerenders a server-only quote with an ordinary default component import', async () => {
+  const project = await createFixture();
+  await rm(join(project, 'app/islands'), { recursive: true });
+  await rm(join(project, 'app/components/proof-page.tsx'));
+  const terms = join(project, 'app/components/terms.tsx');
+  const quote = join(project, 'app/quote.ts');
+  const route = join(project, 'app/routes/index.tsx');
+  await write(
+    terms,
+    `
+export default function Terms(props: { product: string }) {
+  return <section><h2>Terms</h2><p>{props.product} ships in five business days.</p></section>;
+}
+`,
+  );
+  await write(
+    quote,
+    `
+export const unitPrice = 25;
+export function calculate(price: number, quantity: number): number {
+  return price * quantity;
+}
+`,
+  );
+  await write(
+    route,
+    `
+import { definePage } from '@openelement/router';
+import Terms from '../components/terms.tsx';
+import { calculate, unitPrice } from '../quote.ts';
+
+export function loader() { return { product: 'Notebook', price: unitPrice, quantity: 1 }; }
+export function Page(props: { product: string; price: number; quantity: number }) {
+  if (props.quantity < 1) return <main><h1>Invalid quote</h1></main>;
+  const total = calculate(props.price, props.quantity);
+  return <main><h1>Read-only quote</h1><p>{props.product}</p><p>Total: {total}</p><Terms product={props.product} /></main>;
+}
+export default definePage(Page);
+`,
+  );
+  const program = ts.createProgram([terms, quote, route], {
+    strict: true,
+    noEmit: true,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    allowImportingTsExtensions: true,
+    jsx: ts.JsxEmit.ReactJSX,
+    jsxImportSource: '@openelement/element',
+    types: [],
+    skipLibCheck: true,
+  });
+  expect(
+    ts
+      .getPreEmitDiagnostics(program)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
+  ).toEqual([]);
+  const result = await runBuild(project);
+  expect(result.code, result.output).toBe(0);
+  const html = await readFile(join(project, 'dist/index.html'), 'utf8');
+  expect(html).toContain('<p>Total: 25</p>');
+  expect(html).toContain('<h2>Terms</h2><p>Notebook ships in five business days.</p>');
+  expect(html).not.toMatch(/<script\b|modulepreload|data-open-island-prefetch/);
+}, 120_000);

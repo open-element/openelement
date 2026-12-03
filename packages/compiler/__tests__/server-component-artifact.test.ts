@@ -27,6 +27,7 @@ import { describe, expect, test } from 'vitest';
 import {
   ConstructorEmitter,
   compileServerComponentModule,
+  compileServerComponentIfAdmitted,
 } from '../src/internal/compiler/semantic-core/server-component.ts';
 import {
   CompiledElementError,
@@ -288,7 +289,7 @@ describe('discovery: analyzeModuleSemantics recognizes server function component
     expect(facts.serverFunctionComponents).toEqual(['Card']);
   });
 
-  test('an exported const arrow returning JSX counts; classes and helpers do not', () => {
+  test('exported arrows and default JSX functions contribute their declaration names', () => {
     const facts = analyzeModuleSemantics(
       `
       export const Icon = (props: { name: string }) => <i>{props.name}</i>;
@@ -300,7 +301,33 @@ describe('discovery: analyzeModuleSemantics recognizes server function component
     `,
       FILE,
     );
-    expect(facts.serverFunctionComponents).toEqual(['Icon']);
+    expect(facts.serverFunctionComponents).toEqual(['Icon', 'Page']);
+  });
+
+  test('the default constructor preserves its ESM name and composes through an import alias', () => {
+    const terms = `export default function Terms(props: { product: string }) {
+      return <p>{props.product}</p>;
+    }`;
+    const producer = compile(terms);
+    expect(producer?.code).toContain('export default function Terms(');
+    const consumer = compile(
+      `
+      import { default as Policy } from './terms.tsx';
+      export function Card() { return <main><Policy product="sample" /></main>; }
+    `,
+      { resolveModule: (specifier: string) => (specifier === './terms.tsx' ? terms : undefined) },
+    );
+    expect(consumer?.code).toContain("import { default as Policy } from './terms.tsx'");
+    expect(consumer?.code).toContain('Policy({');
+  });
+
+  test.each([
+    "export const openElement = defineIslandConfig({ root: 'shadow' });",
+    "export const openElement = { root: 'shadow' };",
+  ])('keeps generated element defaults in their site lane (%s)', (policy) => {
+    const source = `${policy}\nexport default function Native() { return <aside/>; }`;
+    expect(analyzeModuleSemantics(source, FILE).serverFunctionComponents).toEqual([]);
+    expect(compileServerComponentIfAdmitted(source, FILE)).toBeNull();
   });
 
   test('a module without JSX-returning exports carries no component facts', () => {

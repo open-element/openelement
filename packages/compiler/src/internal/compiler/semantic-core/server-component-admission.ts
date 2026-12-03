@@ -17,7 +17,11 @@ import ts from 'typescript';
 import { type CompilerFail } from './compiler-diagnostics.ts';
 import { type CompiledField } from './analyze-module.ts';
 import { authoredPropsType, typescriptParser } from './parse-module.ts';
-import { isExportedServerComponentDeclaration, serverComponentName } from './module-analysis.ts';
+import {
+  isDefaultServerFunction,
+  isExportedServerComponentDeclaration,
+  serverComponentName,
+} from './module-analysis.ts';
 import type { PropertyValueType } from '@openelement/protocol/part-program';
 
 /** The helper module the generated constructor module imports from. */
@@ -220,26 +224,38 @@ export function exportedServerComponents(source: string, fileName: string): Map<
   if (parsed.syntaxDiagnostics.length === 0) {
     for (const statement of parsed.sourceFile.statements) {
       if (!isExportedServerComponentDeclaration(statement)) continue;
-      components.set(serverComponentName(statement), statementIsAsync(statement));
+      components.set(
+        isDefaultServerFunction(statement) ? 'default' : serverComponentName(statement),
+        statementIsAsync(statement),
+      );
     }
   }
   return components;
 }
 
-/** Static named value imports are the only candidates for direct server JSX calls. */
+/** Static value import bindings eligible for direct server JSX calls. */
 export function* serverComponentValueImports(sourceFile: ts.SourceFile) {
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
       continue;
     }
     const clause = statement.importClause;
-    const bindings = clause?.namedBindings;
-    if (clause?.isTypeOnly || bindings === undefined || !ts.isNamedImports(bindings)) continue;
     const specifier = statement.moduleSpecifier.text;
-    const elements = bindings.elements.filter((element) => !element.isTypeOnly);
-    if (specifier !== SERVER_HELPER_SPECIFIER && elements.length > 0) {
-      yield { specifier, elements };
+    if (clause === undefined || clause.isTypeOnly || specifier === SERVER_HELPER_SPECIFIER)
+      continue;
+    const bindings: Array<{ imported: string; local: string }> = [];
+    if (clause.name !== undefined) bindings.push({ imported: 'default', local: clause.name.text });
+    const named = clause.namedBindings;
+    if (named !== undefined && ts.isNamedImports(named)) {
+      for (const element of named.elements) {
+        if (element.isTypeOnly) continue;
+        bindings.push({
+          imported: (element.propertyName ?? element.name).text,
+          local: element.name.text,
+        });
+      }
     }
+    if (bindings.length > 0) yield { specifier, bindings };
   }
 }
 

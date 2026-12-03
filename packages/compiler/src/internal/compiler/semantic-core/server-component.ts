@@ -39,6 +39,7 @@ import {
 import {
   analyzeModuleSemantics,
   createModuleIntrinsicBindings,
+  isDefaultServerFunction,
   isExportedServerComponentDeclaration,
   serverComponentName,
 } from './module-analysis.ts';
@@ -150,8 +151,8 @@ export async function prepareServerComponentImports(
     if (isExportedServerComponentDeclaration(statement)) visit(statement);
   }
   const specifiers = new Set<string>();
-  for (const { specifier, elements } of serverComponentValueImports(sourceFile)) {
-    if (elements.some((element) => tags.has(element.name.text))) specifiers.add(specifier);
+  for (const { specifier, bindings } of serverComponentValueImports(sourceFile)) {
+    if (bindings.some(({ local }) => tags.has(local))) specifiers.add(specifier);
   }
   if (specifiers.size === 0) return undefined;
   const modules = new Map(
@@ -235,7 +236,7 @@ export function compileServerComponentModule(
   const componentBindings = new Map<string, string>();
   const asyncComponents = new Set<string>();
   if (options.resolveModule !== undefined) {
-    for (const { specifier, elements } of serverComponentValueImports(sf)) {
+    for (const { specifier, bindings } of serverComponentValueImports(sf)) {
       const importedModule = options.resolveModule(specifier);
       if (importedModule === undefined) continue;
       if (typeof importedModule !== 'string' && !isJsxModuleId(importedModule.fileName)) continue;
@@ -243,11 +244,10 @@ export function compileServerComponentModule(
         typeof importedModule === 'string' ? importedModule : importedModule.source,
         typeof importedModule === 'string' ? `${fileName}→${specifier}` : importedModule.fileName,
       );
-      for (const element of elements) {
-        const imported = element.propertyName?.text ?? element.name.text;
+      for (const { imported, local } of bindings) {
         if (!importedComponents.has(imported)) continue;
-        componentBindings.set(element.name.text, element.name.text);
-        if (importedComponents.get(imported) === true) asyncComponents.add(element.name.text);
+        componentBindings.set(local, local);
+        if (importedComponents.get(imported) === true) asyncComponents.add(local);
       }
     }
   }
@@ -312,10 +312,11 @@ export function compileServerComponentModule(
       signatureNode: statement,
     };
     const asyncKeyword = component.isAsync ? 'async ' : '';
+    const exportDefault = isDefaultServerFunction(statement) ? 'default ' : '';
     if (ts.isBlock(component.body)) {
       piece.signature = component.isArrow
         ? `export const ${component.name} = ${asyncKeyword}(${parameterText}) => {`
-        : `export ${asyncKeyword}function ${component.name}(${parameterText}) {`;
+        : `export ${exportDefault}${asyncKeyword}function ${component.name}(${parameterText}) {`;
       if (component.isArrow) piece.closing = '};';
       piece.body = emitServerBody(sf, component.body, fail, emitOutput);
     } else {
