@@ -56,7 +56,7 @@ Steps 1–4 reuse what the server produced: no client work, and the HTML is alre
 
 Pages that use only static islands and native browser features can ship without framework JavaScript. When an interactive island upgrades, it reuses the server-rendered DOM. Subsequent signal changes update only the compiled Parts that read the value.
 
-**Alpha18 context advisory.** If a context-consuming element is detached from provider A, A reconnects or is destroyed, and the same element is then attached under provider B, it can read the default instead of B's value. Until a fixed release is available, attach the detached element under B before reconnecting or destroying A. In the Alpha18 control, the consumer reads B's `v2` and then its update `v3`. This sequencing applies when the application controls both operations. The correction is in the local Alpha19 candidate; it is not yet a published fix.
+**Alpha18 context advisory.** If a context-consuming element is detached from provider A, A reconnects before the same element attaches under provider B, it can read the default instead of B's value. If A is disposed first, the attachment can raise `OE_CONTEXT_SERVICE_DISPOSED` and leave the previous `v1` visible. Until a fixed release is available, attach the detached element under B before reconnecting or destroying A. In the Alpha18 control, the consumer reads B's `v2` and then its update `v3`. This sequencing applies when the application controls both operations. The correction is in the local Alpha19 candidate; it is not yet a published fix.
 
 ## Server first
 

@@ -20,10 +20,9 @@
  * re-exports the factory results under the consumer contract names.
  *
  * Architecture notes:
- * - API routes mount either as (ctx) => Response functions (app.all on the
- *   WinterCG app) or as method-keyed WinterCG handler records joined into
- *   the shared route middleware below (405/Allow semantics from
- *   @openelement/router/http).
+ * - API routes join the shared route middleware as functions or method-keyed
+ *   records. After path selection, a function receives every method; records
+ *   use 405/Allow semantics from @openelement/router/http.
  * - Island upgrade is handled by the client entry (built by Vite in Phase 2).
  *   No inline script in SSG HTML; the client entry is a Vite-built module
  *   referenced via <script type="module" src="..."> and imports island modules

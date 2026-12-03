@@ -11,7 +11,7 @@ Files under an `api/` directory of the routes dir are API routes; they are serve
 
 ## Handler shape
 
-An API route default-exports either a function `(ctx) => Response` receiving `{ request, params, env, platform }` (mounted with `app.all()` — every method reaches the function), or method-keyed WinterCG handlers `{ GET: (request, context) => Response, ... }` — the `HttpRouteRecord` shape from `@openelement/router/http`, dispatched with 405/`Allow` semantics and a `context` of `{ params, searchParams, url }`. Keep input parsing, validation, and response serialization visible in the route.
+An API route default-exports either a function `(ctx) => Response` receiving `{ request, params, env, platform }` (once its path is selected, every method reaches the function), or method-keyed WinterCG handlers `{ GET: (request, context) => Response, ... }` — the `HttpRouteRecord` shape from `@openelement/router/http`, dispatched with 405/`Allow` semantics and a `context` of `{ params, searchParams, url }`. Keep input parsing, validation, and response serialization visible in the route.
 
 **Alpha18 route precedence advisory.** When `api/new.ts` exports `{ GET: ... }` and `api/[id].ts` exports a function, `GET /api/new` can reach the dynamic function, and `POST /api/new` can return 200 instead of 405. Until a fixed release is available, use method objects for both overlapping routes and list the methods each route accepts. With both objects exposing only `GET`, Alpha18 returns the static response for `GET /api/new` and 405 with `Allow: GET, HEAD` for `POST /api/new`. This workaround changes the dynamic route's accepted methods, so explicitly include every method it needs. The correction is in the local Alpha19 candidate; it is not yet a published fix.
 
@@ -19,7 +19,7 @@ An API route default-exports either a function `(ctx) => Response` receiving `{ 
 
 ```ts
 // Files under an api/ directory are API routes. Default-export a
-// function (ctx) => Response (mounted with app.all()) or method-keyed
+// function (ctx) => Response (handles every method after path selection) or method-keyed
 // WinterCG handlers (dispatched with 405/Allow semantics).
 export default function hello(ctx: {
   request: Request;
