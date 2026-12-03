@@ -268,22 +268,38 @@ test(
           | null;
         return host?.shadowRoot?.querySelector('#child-text')?.textContent ?? null;
       });
+    const waitForClaim = (revision: string) =>
+      page.waitForFunction(
+        (expected) => {
+          const host = document.querySelector('home-page');
+          const island = host?.shadowRoot?.querySelector('probe-card');
+          const defined = customElements.get('probe-card');
+          return (
+            customElements.get('home-page') !== undefined &&
+            defined !== undefined &&
+            island instanceof defined &&
+            (island.querySelector('#child-text')?.textContent?.includes(expected) ?? false)
+          );
+        },
+        revision,
+        { timeout: 20_000 },
+      );
     await page.goto(`${handle.base}/`);
-    await page.waitForFunction(
-      () => {
-        const host = document.querySelector('home-page') as
-          | (HTMLElement & { shadowRoot: ShadowRoot })
-          | null;
-        return (
-          host?.shadowRoot?.querySelector('#child-text')?.textContent?.includes('from-child:2:4') ??
-          false
-        );
-      },
-      undefined,
-      { timeout: 20_000 },
-    );
-    const claimedText = await shadowText();
-    expect(claimedText).toContain('v1');
+    // Declarative shadow DOM has v1 text before either client element upgrades.
+    await waitForClaim('v1');
+    const island = page.locator('home-page').locator('probe-card');
+    const child = island.locator('#child-text').first();
+    const claimedChild = await child.elementHandle();
+    const writeLabel = (label: string) =>
+      island.evaluate((host, value) => {
+        (host as HTMLElement & { label: string }).label = value;
+      }, label);
+    await writeLabel('claim-check');
+    await expect.poll(shadowText).toContain('claim-check:2:4');
+    expect(await child.evaluate((node, original) => node === original, claimedChild)).toBe(true);
+    await writeLabel('from-child');
+    await expect.poll(shadowText).toContain('from-child:2:4');
+    expect(await shadowText()).toContain('v1');
     const navigationsBefore = navigations;
     const payloadsBefore = handle.hotPayloads.length;
 
@@ -309,16 +325,7 @@ test(
 
     // 5. The client must reload ONCE and show the new child text with no claim
     //    mismatch (the server and client module graphs agree).
-    await page.waitForFunction(
-      () => {
-        const host = document.querySelector('home-page') as
-          | (HTMLElement & { shadowRoot: ShadowRoot })
-          | null;
-        return host?.shadowRoot?.querySelector('#child-text')?.textContent?.includes('v2') ?? false;
-      },
-      undefined,
-      { timeout: 20_000 },
-    );
+    await waitForClaim('v2');
     const updatedText = await shadowText();
     expect(updatedText).toContain('from-child:2:4');
     expect(pageErrors).toEqual([]);
