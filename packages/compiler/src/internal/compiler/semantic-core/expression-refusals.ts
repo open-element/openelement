@@ -9,25 +9,15 @@
  */
 
 import ts from 'typescript';
-import type { ScopeDiagnostic, SourceSpan } from './scope-resolution.ts';
+import type { ScopeDiagnostic } from './scope-resolution.ts';
+import { sourceSpan } from './scope-resolution-contract.ts';
 
 /** `true` for the JSX nodes M03 replaces with recipe references. */
 export function isJsxNode(node: ts.Node): boolean {
   return ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node);
 }
 
-export function sourceSpan(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
-}
+export { sourceSpan };
 
 export function refusal(
   sourceFile: ts.SourceFile,

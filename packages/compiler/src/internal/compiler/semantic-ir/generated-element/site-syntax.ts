@@ -11,22 +11,11 @@
 
 import ts from 'typescript';
 import { islandPolicyObjectLiteral as locateIslandPolicyObjectLiteral } from '../../semantic-core/island-policy-statement.ts';
-import { type SourceSpan } from '../../semantic-core/scope-resolution.ts';
+import { emptySpan, sourceSpan as spanOf } from '../../semantic-core/scope-resolution-contract.ts';
 import type { IrDiagnostic } from '../types.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
 
-export function spanOf(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
-}
+export { spanOf };
 
 export function diagnosticAt(
   sourceFile: ts.SourceFile,
@@ -34,16 +23,7 @@ export function diagnosticAt(
   code: string,
   message: string,
 ): IrDiagnostic {
-  const span =
-    node === null
-      ? {
-          file: sourceFile.fileName,
-          start: 0,
-          end: 0,
-          line: 1,
-          column: 1,
-        }
-      : spanOf(sourceFile, node);
+  const span = node === null ? emptySpan(sourceFile.fileName) : spanOf(sourceFile, node);
   return { severity: 'error', code, message, span, origin: 'module' };
 }
 

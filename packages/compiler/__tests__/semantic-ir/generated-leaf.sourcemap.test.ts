@@ -138,6 +138,33 @@ describe('M05b — end-to-end generated-module source map', () => {
     }
   });
 
+  test('authored expression spans retain UTF-16 offsets with a BOM, CRLF and trivia', () => {
+    const source =
+      '\uFEFFfunction Card(props) {\r\n' +
+      '  return <div>🟢 {/* leading trivia */ props.label}</div>;\r\n' +
+      '}\r\n';
+    const compiled = compile(source);
+    const offset = source.indexOf('props.label');
+    const expected = positionAt(source, offset);
+    const record = [...compiled.records.values()].find(
+      ({ authoredSpan }) => authoredSpan.start === offset,
+    );
+    expect(record?.authoredSpan).toEqual({
+      file: FILE,
+      start: offset,
+      end: offset + 'props.label'.length,
+      line: expected.line,
+      column: expected.column + 1,
+    });
+    const placement = compiled.placements.find(({ exprId }) => exprId === record?.id)!;
+    const original = originalPositionFor(consumer(compiled.map), {
+      line: placement.generatedLine,
+      column: placement.generatedColumn,
+    });
+    expect(original).toMatchObject({ source: FILE, ...expected });
+    expect(compiled.map.sourcesContent).toEqual([source]);
+  });
+
   test('A2 expression segments are composed into the module map at their exact positions', () => {
     const compiled = compile(COUNTER);
     const map = consumer(compiled.map);

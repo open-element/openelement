@@ -370,6 +370,20 @@ export const TRACKED_MODES: ReadonlySet<EvaluationMode> = new Set<EvaluationMode
   'per-entry',
 ]);
 
+/** Half-open authored node range in UTF-16 code units, excluding leading trivia. */
+export function sourceSpan(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
+  const start = node.getStart(sourceFile);
+  const end = node.getEnd();
+  const position = sourceFile.getLineAndCharacterOfPosition(start);
+  return {
+    file: sourceFile.fileName,
+    start,
+    end,
+    line: position.line + 1,
+    column: position.character + 1,
+  };
+}
+
 export function emptySpan(file: string): SourceSpan {
   return { file, start: 0, end: 0, line: 1, column: 1 };
 }

@@ -44,6 +44,7 @@ import {
 import type { EmissionSegment } from './source-map.ts';
 import { collectRuntimeSignalReads, type RuntimeSignalReads } from './runtime-signal-reads.ts';
 import { bindingKey } from './scope-resolution.ts';
+import { sourceSpan } from './scope-resolution-contract.ts';
 import type {
   BindingId,
   EvaluationMode,
@@ -140,19 +141,6 @@ export interface ExpressionRegistry {
     mode: EvaluationMode,
     options?: LowerExpressionOptions,
   ): ExpressionLoweringResult;
-}
-
-function sourceSpan(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
 }
 
 function isInsideRange(

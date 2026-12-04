@@ -2,8 +2,8 @@
 
 import ts from 'typescript';
 import { GUARD_FALLTHROUGH } from './function-model.ts';
-import type { EvaluationMode, SourceSpan } from './scope-resolution.ts';
-import { unwrapExpression as unwrap } from './scope-resolution-contract.ts';
+import type { EvaluationMode } from './scope-resolution.ts';
+import { sourceSpan as spanOf, unwrapExpression as unwrap } from './scope-resolution-contract.ts';
 import { isTextRead } from './component-text-grammar.ts';
 import type {
   FunctionExpressionRef,
@@ -27,20 +27,7 @@ export const CODES = {
   security: 'OEC9044',
 } as const;
 
-export function spanOf(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
-}
-
-export { unwrap };
+export { spanOf, unwrap };
 
 export function isJsxLike(node: ts.Node): boolean {
   return (
