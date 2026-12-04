@@ -326,7 +326,7 @@ export const nodeMethods = {
     const target = this.componentBindings.get(tag);
     if (verifyBinding && target !== undefined && ts.isIdentifier(opening.tagName)) {
       const binding = this.resolved.resolveIdentifier(opening.tagName);
-      if (binding?.declarationSpan.start !== target) {
+      if (binding?.declarationSpan.start !== target.getStart(this.sourceFile)) {
         this.fail(
           opening.tagName,
           CODES.form,

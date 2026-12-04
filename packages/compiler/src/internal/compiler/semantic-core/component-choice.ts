@@ -24,15 +24,17 @@ export function localComponentChoice(
   const component = (expression: ts.Expression): string | undefined => {
     const value = unwrap(expression);
     if (!ts.isIdentifier(value)) return undefined;
-    const start = host.componentBindings.get(value.text);
+    const declared = host.componentBindings.get(value.text);
+    if (
+      declared === undefined ||
+      !ts.isFunctionDeclaration(declared.parent) ||
+      declared.parent.parameters.length > 0
+    )
+      return undefined;
     const binding = host.resolved.resolveIdentifier(value);
     // A local function declaration is hoisted; selecting it has no observable
     // read or initialization beyond the selection condition itself.
-    if (
-      start !== undefined &&
-      binding?.declarationSpan.start === start &&
-      binding.declarations[0]?.kind === 'function'
-    ) {
+    if (binding?.declarationSpan.start === declared.getStart(host.sourceFile)) {
       return value.text;
     }
     return undefined;

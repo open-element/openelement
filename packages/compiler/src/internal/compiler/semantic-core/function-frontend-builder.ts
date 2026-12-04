@@ -100,7 +100,7 @@ export class FunctionFrontendBuilder {
   readonly lifecycleAdmission: FunctionLifecycleAdmission | undefined;
   readonly diagnostics: CompilerDiagnostic[] = [];
   readonly recipeIds = new Map<ts.Node, string>();
-  readonly componentBindings = new Map<string, number>();
+  readonly componentBindings = new Map<string, ts.Identifier>();
   readonly componentChoices = new Map<number, ComponentChoice>();
   /**
    * Component-scope identifier → recipe id for a direct JSX initializer
@@ -377,7 +377,7 @@ export class FunctionFrontendBuilder {
     const components: FunctionModelComponent[] = [];
     for (const candidate of candidates) {
       if (candidate.bindingName !== undefined) {
-        this.componentBindings.set(candidate.name, candidate.bindingName.getStart(this.sourceFile));
+        this.componentBindings.set(candidate.name, candidate.bindingName);
       }
     }
     for (const candidate of candidates) {
