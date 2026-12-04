@@ -15,7 +15,10 @@ import {
   resolvePropsTypeMembers,
   type PropsTypeModuleResolver,
 } from '../../semantic-core/props-type.ts';
-import { classifyPropsParameter } from '../../semantic-core/props-parameter.ts';
+import {
+  classifyPropsParameter,
+  propsBindingPropertyName,
+} from '../../semantic-core/props-parameter.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import type { IrDiagnostic } from '../types.ts';
 import {
@@ -81,6 +84,7 @@ interface TypedPropsMember {
   readonly kind: 'primitive' | 'array' | 'object' | 'trustedHtml';
   readonly type: GeneratedElementPlatformPropertyType;
   readonly node: ts.Node;
+  readonly parameterDefault?: true;
 }
 
 type TypedPropsRead =
@@ -380,18 +384,7 @@ function primitiveType(node: ts.TypeNode): GeneratedElementPrimitiveType | undef
   return undefined;
 }
 
-/**
- * Read the root component's typed props parameter as an admitted member list.
- *
- * The parameter must be a named identifier (the generated props record is
- * exposed as `props.<member>`; a destructured parameter has no name to read)
- * and its annotation must resolve to local object type members. Only
- * `string`/`number`/`boolean` members are admitted. An optional member is
- * refused because the generated record always supplies a declared value, so
- * the annotation would understate the runtime surface; that is this lane's
- * fail-closed admission choice, not a platform constraint (a future decision
- * could admit optional members by mapping absence to the declared default).
- */
+/** Cross-check typed props against the component's admitted parameter bindings. */
 export function readTypedProps(
   sourceFile: ts.SourceFile,
   node: ts.FunctionLikeDeclaration,
@@ -442,6 +435,15 @@ export function readTypedProps(
       ),
     };
   }
+  const destructuredPattern = ts.isObjectBindingPattern(parameter.name) ? parameter.name : null;
+  const defaults = new Map(
+    (destructuredPattern?.elements ?? []).flatMap((binding) => {
+      const name = propsBindingPropertyName(binding);
+      return binding.initializer !== undefined && name !== null
+        ? [[name, binding.initializer] as const]
+        : [];
+    }),
+  );
   const members: TypedPropsMember[] = [];
   const seen = new Set<string>();
   for (const member of resolved.members) {
@@ -499,7 +501,8 @@ export function readTypedProps(
       };
     }
     seen.add(name);
-    if (member.questionToken !== undefined) {
+    const parameterDefault = defaults.get(name);
+    if (member.questionToken !== undefined && parameterDefault === undefined) {
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
@@ -538,29 +541,32 @@ export function readTypedProps(
         ),
       };
     }
-    members.push({ name, kind: resolvedType.kind, type: resolvedType.type, node: member });
+    if (parameterDefault !== undefined && resolvedType.type !== 'string') {
+      return {
+        kind: 'refused',
+        diagnostic: propertyDiagnostic(
+          sourceFile,
+          parameterDefault,
+          'a string parameter default requires a string prop',
+          GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
+        ),
+      };
+    }
+    members.push({
+      name,
+      kind: resolvedType.kind,
+      type: resolvedType.type,
+      node: member,
+      ...(parameterDefault !== undefined && { parameterDefault: true }),
+    });
   }
-  const destructuredPattern =
-    (parameterShape.kind === 'destructured' || parameterShape.kind === 'snapshot') &&
-    ts.isObjectBindingPattern(parameter.name)
-      ? parameter.name
-      : null;
   if (destructuredPattern !== null) {
     // Every destructured member must name a typed member: a typo would lower to
     // `props.<unknown>` and silently read `undefined`.
     const memberNames = new Set(members.map((member) => member.name));
     for (const element of destructuredPattern.elements) {
       if (element.dotDotDotToken !== undefined) continue;
-      const propertyName = element.propertyName;
-      const propName =
-        propertyName !== undefined && ts.isIdentifier(propertyName)
-          ? propertyName.text
-          : propertyName !== undefined &&
-              (ts.isStringLiteral(propertyName) || ts.isNumericLiteral(propertyName))
-            ? propertyName.text
-            : ts.isIdentifier(element.name)
-              ? element.name.text
-              : null;
+      const propName = propsBindingPropertyName(element);
       if (propName !== null && memberNames.has(propName)) continue;
       return {
         kind: 'refused',

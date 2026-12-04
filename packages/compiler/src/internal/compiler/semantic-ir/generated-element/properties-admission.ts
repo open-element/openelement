@@ -197,7 +197,9 @@ export function admitGeneratedElementProperties(
         attribute: declaration.attribute,
         type: member.type,
         reflect: declaration.reflect,
-        default: defaultValue,
+        ...(member.parameterDefault === true && declaredDefault === undefined
+          ? { parameterDefault: true }
+          : { default: defaultValue }),
       });
       continue;
     }

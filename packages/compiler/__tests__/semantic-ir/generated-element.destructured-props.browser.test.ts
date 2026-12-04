@@ -407,3 +407,83 @@ test('a rest parameter observes native reads and stays a snapshot after mount an
     await page.close();
   }
 });
+
+test.each([
+  ['required', 'label: string', '{}', 'ready'],
+  ['optional', 'label?: string', '{}', 'ready'],
+  ['explicit host', 'label?: string', "{ default: 'host' }", 'host'],
+])(
+  '%s string default agrees across native setup, SSR, mount and claim',
+  async (name, annotation, row, expected) => {
+    const key = name.replace(' ', '-');
+    const tag = 'oe-default-' + key;
+    const source = `
+    export const openElement = {
+      tag: '${tag}', root: 'shadow', hydrate: 'load', properties: { label: ${row} }
+    };
+    export default function Defaulted({ label = 'ready' }: { ${annotation} }) {
+      return <button>{label}</button>;
+    }
+  `;
+    const compiled = compileGeneratedElementIfAdmitted(source, 'defaulted.tsx', {
+      site: { tag, root: 'shadow' },
+    });
+    expect(compiled?.ssrHostExport).toBe('Defaulted__ssrHost');
+    const bundle = await buildBundle({
+      name: key,
+      globalName: '__oeDefault',
+      code: compiled!.code,
+      extraEntry: [`export { default as Element, Defaulted__ssrHost } from './${key}-island.js';`],
+    });
+    const page = await openPage(bundle);
+    try {
+      const result = await page.evaluate(
+        async ({ tagName, hostDefault }) => {
+          const { __oeDefault: api } = window as unknown as {
+            __oeDefault: {
+              Element: CustomElementConstructor;
+              Defaulted__ssrHost: (input: { label?: string | undefined }) => string;
+            };
+          };
+          const plain = ({ label = 'ready' }: { label?: string | undefined }) => label;
+          const control = [undefined, '', 'given'].map((label) =>
+            plain({ label: label ?? hostDefault }),
+          );
+          const inputs = [{}, { label: undefined }, { label: '' }, { label: 'given' }];
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(inputs.map((input) => api.Defaulted__ssrHost(input)).join(''));
+          const hosts = [...frame.children] as HTMLElement[];
+          const original = hosts.map((host) => host.shadowRoot!.querySelector('button')!);
+          const serverValues = original.map((node) => node.textContent);
+          customElements.define(tagName, api.Element);
+          document.body.append(frame);
+          const mounted = inputs.map((input) => {
+            const host = Object.assign(document.createElement(tagName), input);
+            document.body.append(host);
+            return host;
+          });
+          await window.__oeTick();
+          return {
+            control,
+            serverValues,
+            claimed: hosts.map(
+              (host, index) => host.shadowRoot!.querySelector('button') === original[index],
+            ),
+            claimValues: hosts.map((host) => host.shadowRoot!.querySelector('button')!.textContent),
+            mountValues: mounted.map(
+              (host) => host.shadowRoot!.querySelector('button')!.textContent,
+            ),
+          };
+        },
+        { tagName: tag, hostDefault: name === 'explicit host' ? 'host' : undefined },
+      );
+      expect(result.control).toEqual([expected, '', 'given']);
+      expect(result.serverValues).toEqual([expected, expected, '', 'given']);
+      expect(result.claimed).toEqual([true, true, true, true]);
+      expect(result.claimValues).toEqual(result.serverValues);
+      expect(result.mountValues).toEqual(result.serverValues);
+    } finally {
+      await page.close();
+    }
+  },
+);

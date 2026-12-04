@@ -96,6 +96,8 @@ export function buildPropertyEmission(
       );
       defaultValue = factoryName;
       usesPropsResolver = true;
+    } else if (property.parameterDefault === true) {
+      defaultValue = '() => undefined';
     } else if (property.type === 'trustedHtml') {
       defaultValue = quoteGeneratedJavaScriptValue(property.default);
       usesPropsResolver = true;

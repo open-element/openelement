@@ -16,9 +16,8 @@
  * spelling) and, later, the JSX-spread key extraction (a `{...props}` spread
  * reads its key set from the same typed member list).
  *
- * A pattern containing rest instead makes one ordinary setup snapshot of the
- * record. Computed names, defaults and nested patterns remain source-located
- * refusals.
+ * A rest element or literal string initializer makes an ordinary setup
+ * snapshot of the record. The emitter preserves the native binding pattern.
  */
 
 import ts from 'typescript';
@@ -71,14 +70,13 @@ export function classifyPropsParameter(
   const pattern = parameter.name;
   const names: string[] = [];
   for (const element of pattern.elements) {
-    if (element.initializer !== undefined) {
+    if (element.initializer !== undefined && !ts.isStringLiteralLike(element.initializer)) {
       return {
         kind: 'refused',
         node: element,
         message:
-          'a default value in the props parameter is outside the admitted grammar: the ' +
-          'generated props record always supplies a declared value, so a default would ' +
-          'never be observable — declare the default on the sidecar property instead',
+          'a default value in the props parameter must be a string literal; other default values ' +
+          'are not carried by the generated props contract',
         refusal: 'pattern-variant',
       };
     }
@@ -105,7 +103,11 @@ export function classifyPropsParameter(
       };
     }
   }
-  if (pattern.elements.some((element) => element.dotDotDotToken !== undefined)) {
+  if (
+    pattern.elements.some(
+      (element) => element.dotDotDotToken !== undefined || element.initializer !== undefined,
+    )
+  ) {
     const reserved = pattern.elements.find(
       (element) => ts.isIdentifier(element.name) && element.name.text.startsWith('__oe_'),
     );
@@ -120,6 +122,15 @@ export function classifyPropsParameter(
     return { kind: 'snapshot', pattern, names };
   }
   return { kind: 'destructured', record: PROPS_RECORD_NAME };
+}
+
+/** Authored property selected by an object binding, excluding the rest element. */
+export function propsBindingPropertyName(element: ts.BindingElement): string | null {
+  if (element.dotDotDotToken !== undefined) return null;
+  const name = element.propertyName ?? element.name;
+  return ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)
+    ? name.text
+    : null;
 }
 
 /** A binding-element property name that is statically readable. */

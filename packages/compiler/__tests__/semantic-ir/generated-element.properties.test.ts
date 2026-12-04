@@ -625,3 +625,21 @@ test.each(['document', 'Object', 'displayValue'])(
     ).toThrow(new RegExp(`counter\\.tsx:3:42 - error OEIR_LEAF_INVALID_BINDING: .*"${name}"`));
   },
 );
+
+test.each(['label: string', 'label?: string'])(
+  'preserves absence for a native string parameter default (%s)',
+  (annotation) => {
+    const compiled = compileGeneratedElementIfAdmitted(
+      island(
+        "root: 'shadow', properties: { label: {} }",
+        `export default function Counter({ label = 'ready' }: { ${annotation} }) {
+          return <button>{label}</button>;
+        }`,
+      ),
+      FILE,
+      { site: { tag: SITE.tag, root: 'shadow' } },
+    );
+    expect(compiled?.code).toContain("const { label = 'ready' } = __oe_props;");
+    expect(compiled?.code).toContain('default: () => undefined');
+  },
+);

@@ -15,6 +15,7 @@ import { CompiledProgramValidationError } from '../runtime/values.ts';
 import { GENERATED_PROP_SEED } from './runtime-only-host-attributes.ts';
 import { isPrimitivePropertyType } from './descriptor.ts';
 import type { GeneratedElementProperty } from './descriptor.ts';
+import { hasParameterDefault } from './descriptor-properties.ts';
 
 /** The attribute name a declared row observes (the compiler's one derivation). */
 export function hostPropertyAttribute(property: GeneratedElementProperty): string | null {
@@ -70,6 +71,7 @@ export const UNSEEDABLE_PROPERTY = 'OEIR_LEAF_UNSEEDABLE_PROPERTY';
 
 /** The canonical primitive fallback for a declared row (same rule as the client). */
 function primitiveRowFallback(property: GeneratedElementProperty): unknown {
+  if (hasParameterDefault(property)) return undefined;
   return (
     property.default ?? (property.type === 'boolean' ? false : property.type === 'number' ? 0 : '')
   );
@@ -150,8 +152,7 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
       // property conversion apply; non-primitive rows keep the resolver/factory
       // boundary (no fabricated seed here).
       const primitiveFallback = isPrimitivePropertyType(property.type)
-        ? (property.default ??
-          (property.type === 'boolean' ? false : property.type === 'number' ? 0 : ''))
+        ? primitiveRowFallback(property)
         : undefined;
       Object.defineProperty(seeded, property.name, {
         enumerable: true,
@@ -225,7 +226,9 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
     // Neither the dynamic channel nor the attribute wire supplied the row: the
     // declared primitive default is the client's initial state, so the server
     // content must start from the same value.
-    if (property.default !== undefined) seeded[property.name] = property.default;
+    if (property.default !== undefined) {
+      seeded[property.name] = hasParameterDefault(property) ? undefined : property.default;
+    }
   }
   copySuppliedProperties(supplied, seeded);
 
@@ -256,6 +259,12 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
     const serialized = convertToAttribute(record as never, seededValue);
     const serializedFallback = convertToAttribute(record as never, fallback);
     if (serialized === null) {
+      if (hasParameterDefault(property) && seededValue === null) {
+        throw new CompiledProgramValidationError(
+          'hostAttributes',
+          `${UNSEEDABLE_PROPERTY}: ${property.name} cannot carry null distinctly from an omitted string attribute.`,
+        );
+      }
       // `boolean false` has no presence form. If the declared default is the
       // presence-true boolean, the claim would restore `true`: fail closed.
       if (!Object.is(seededValue, fallback)) {

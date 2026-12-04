@@ -87,7 +87,11 @@ export function lightSsrProducer(
       attribute: property.attribute,
       type: property.type,
       reflect: property.reflect,
-      ...(property.defaultValue === undefined ? {} : { default: property.defaultValue }),
+      ...(property.defaultValue !== undefined
+        ? { default: property.defaultValue }
+        : property.type === 'string' && property.defaultFactory !== undefined
+          ? { default: property.defaultFactory }
+          : {}),
     }));
     const seeded = seedGeneratedElementHostProperties(rows, supplied, attributes);
     // Resolve to the complete server props record from the ALREADY-NORMALIZED

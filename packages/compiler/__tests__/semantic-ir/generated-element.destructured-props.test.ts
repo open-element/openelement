@@ -215,7 +215,7 @@ describe('destructured props parameter — shared B2 recipe child', () => {
   });
 
   test('the child lane keeps refusing unsupported pattern variants at the frontend', () => {
-    for (const pattern of ['{ name = "x" }']) {
+    for (const pattern of ['{ name = String(1) }']) {
       const source =
         `export function Child(${pattern}: { name: string }) {\n` +
         '  return <input name={name} />;\n' +
@@ -244,7 +244,7 @@ describe('destructured props parameter — source-located refusals', () => {
     },
     {
       label: 'default value',
-      body: 'function C({ label = "x" }: { label: string }) { return <p>{label}</p>; }',
+      body: 'function C({ label = String(1) }: { label: string }) { return <p>{label}</p>; }',
       code: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
       message: 'default value',
     },

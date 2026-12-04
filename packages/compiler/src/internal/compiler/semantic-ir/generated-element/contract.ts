@@ -174,6 +174,8 @@ export interface GeneratedElementPlatformProperty {
   readonly type: GeneratedElementPlatformPropertyType;
   /** Reflect property writes back to the attribute. */
   readonly reflect: boolean;
+  /** Omit the implicit host zero so a native parameter initializer can run. */
+  readonly parameterDefault?: true;
   /**
    * Declared initial value. Primitive rows carry the value; a `trustedHtml`
    * row carries the literal HTML string the shell brands per materialisation;
