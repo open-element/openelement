@@ -23,7 +23,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'nod
 import { createServer as createHttpServer } from 'node:http';
 import { join } from 'node:path';
 import process from 'node:process';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 import {
   chromium,
   firefox,
@@ -361,8 +361,11 @@ beforeAll(() => {
   process.chdir(FIXTURE_DIR);
 });
 
-afterAll(async () => {
-  for (const handle of handles) await handle.close();
+afterEach(async () => {
+  for (const handle of handles.splice(0)) await handle.close();
+});
+
+afterAll(() => {
   process.chdir(previousCwd);
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
 });

@@ -34,7 +34,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import process from 'node:process';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import type { Plugin, ViteDevServer } from 'vite';
 import { openElement } from '../src/vite/app-vite.ts';
 import {
@@ -247,7 +247,7 @@ async function bootDev(plugins: Plugin[], root = FIXTURE_DIR): Promise<DevHandle
     server,
     hotPayloads,
     // Idempotent: a test may close its own handle (a sequential two-server
-    // proof) and the shared afterAll closes every handle again.
+    // proof) and the per-test cleanup can close it again.
     close: async () => {
       if (closed) return;
       closed = true;
@@ -309,8 +309,13 @@ beforeAll(() => {
   writeFixture();
 });
 
-afterAll(async () => {
-  for (const handle of handles) await handle.close();
+afterEach(async () => {
+  // Each case owns its servers. Leaving them alive makes later edits to the
+  // shared fixture run through every earlier watcher's recipe and type graph.
+  for (const handle of handles.splice(0)) await handle.close();
+});
+
+afterAll(() => {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
 });
 
