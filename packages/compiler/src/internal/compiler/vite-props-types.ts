@@ -55,6 +55,9 @@ export function createVitePropsTypeWatch(invalidate: (file: string) => void) {
 
   return {
     hooks,
+    clear(environment: Environment | undefined, id: string) {
+      if (environment?.mode === 'dev') states.get(environment)?.owners.delete(id);
+    },
     begin(environment: Environment | undefined, id: string) {
       if (environment?.mode !== 'dev') return undefined;
       const state = states.get(environment);

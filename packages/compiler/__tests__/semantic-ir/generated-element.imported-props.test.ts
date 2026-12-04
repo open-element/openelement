@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { build, createServer, type DevEnvironment } from 'vite';
+import { build, createServer, type DevEnvironment, type Plugin } from 'vite';
 import ts from 'typescript';
 import { compiledElementPlugin } from '../../src/compiler.ts';
 import { element } from '../../src/vite.ts';
@@ -346,12 +346,13 @@ test('editing a declaration-only props dependency invalidates the cached Vite tr
 });
 
 test.each([
-  [true, 'module suffix'],
-  [false, 'module suffix'],
-  [false, 'paths alias'],
+  [true, 'module suffix', false],
+  [false, 'module suffix', false],
+  [false, 'paths alias', false],
+  [false, 'hosted observation', true],
 ])(
   'adding and removing a preferred props declaration invalidates Vite (HMR %s, %s)',
-  async (hmr, resolution) => {
+  async (hmr, resolution, hosted) => {
     const { root, entry, config } = writeFixture();
     const typeModule = join(root, 'input.ts');
     const pathsAlias = resolution === 'paths alias';
@@ -371,8 +372,37 @@ test.each([
       JSON.stringify({ compilerOptions, files: ['counter.tsx'] }),
     );
     writeFileSync(typeModule, 'export type Input = { label: string };');
+    const compiler = compiledElementPlugin();
+    const observer = { ...compiler, transform: undefined };
+    const hostTransform: Plugin = {
+      name: 'test:compiler-project-host',
+      enforce: 'pre',
+      transform(code, file) {
+        const project = compiler.api.openElementProject;
+        if (file !== entry) {
+          project.clearWatch(this.environment, file);
+          return null;
+        }
+        const result = project.compileGeneratedElement(
+          code,
+          'counter.tsx',
+          file,
+          {
+            site: { tag: 'proof-counter', root: 'shadow' },
+            componentModules: null,
+          },
+          {
+            root,
+            environment: this.environment,
+            addWatchFile: (path: string) => this.addWatchFile(path),
+          },
+        );
+        return { code: result.code, map: result.map };
+      },
+    };
     const server = await createServer({
       ...config,
+      ...(hosted ? { plugins: [observer, hostTransform] } : {}),
       server: {
         hmr,
         ws: false,

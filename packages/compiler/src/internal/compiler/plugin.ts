@@ -16,7 +16,7 @@
  * Internal generated-lane pipeline: not part of the public adapter API.
  */
 
-import type { Plugin } from 'vite';
+import type { Environment, Plugin } from 'vite';
 import { isAbsoluteModulePath, toPosixModulePath } from './vite-module-path.ts';
 import { createVitePropsTypeWatch } from './vite-props-types.ts';
 import { createCompilerProjectHandle } from './project-props-types.ts';
@@ -256,6 +256,13 @@ export function compiledElementPlugin(options: CompiledElementPluginOptions = {}
   return createCompiledElementPlugin(options);
 }
 
+interface CompilerProjectScope {
+  readonly root: string;
+  readonly workspaceRoot?: string;
+  readonly environment?: Environment;
+  readonly addWatchFile?: (file: string) => void;
+}
+
 function createCompiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {
   let viteRoot: string | undefined;
   const workspaceRoot = options.workspaceRoot;
@@ -318,6 +325,18 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
     };
   }
 
+  function hostedModule(source: string, id: string, file: string, scope?: CompilerProjectScope) {
+    return moduleTypes(
+      source,
+      id,
+      file,
+      scope?.root ?? viteRoot,
+      scope?.workspaceRoot ?? workspaceRoot,
+      scope?.addWatchFile,
+      propsTypeWatch.begin(scope?.environment, file),
+    );
+  }
+
   return {
     name: 'open:compiled-element',
     api: {
@@ -328,32 +347,21 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           id: string,
           file: string,
           compileOptions: CompileGeneratedElementCrossModuleOptions,
-          scope?: { readonly root: string; readonly workspaceRoot?: string },
+          scope?: CompilerProjectScope,
         ) {
-          return moduleTypes(
-            source,
-            id,
-            file,
-            scope?.root ?? viteRoot,
-            scope?.workspaceRoot ?? workspaceRoot,
-          ).compile(compileOptions, false);
+          return hostedModule(source, id, file, scope).compile(compileOptions, false);
         },
         compileServerComponent(
           source: string,
           id: string,
           file: string,
           compileOptions: ServerComponentCompileOptions = {},
-          scope?: { readonly root: string; readonly workspaceRoot?: string },
+          scope?: CompilerProjectScope,
         ) {
-          return moduleTypes(
-            source,
-            id,
-            file,
-            scope?.root ?? viteRoot,
-            scope?.workspaceRoot ?? workspaceRoot,
-          ).compileServer(compileOptions);
+          return hostedModule(source, id, file, scope).compileServer(compileOptions);
         },
         invalidate: projectTypes.invalidate,
+        clearWatch: propsTypeWatch.clear,
       },
     },
     ...propsTypeWatch.hooks,
