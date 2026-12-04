@@ -57,14 +57,11 @@ function callLoad(plugin: unknown, id: string): unknown {
 
 // ─── Plugin Order & Structure ─────────────────────────────────
 
-test('openPlugin: returns retained plugins in correct order', () => {
-  const plugins = createOpenPlugin();
-  expect(plugins.length).toEqual(12);
-
-  const names = plugins.map((p) => p.name);
-  expect(names).toEqual([
+function expectPluginOrder(plugins: ReturnType<typeof createOpenPlugin>): void {
+  expect(plugins.map((plugin) => plugin.name)).toEqual([
     'open:browser-entry-boundary',
     'open:mdx',
+    'open:compiled-element',
     'open:core',
     // ADR-0164: the dev half of the island style asset protocol — serves the
     // sheet adapters for the requests the open:core compiled-element
@@ -87,6 +84,43 @@ test('openPlugin: returns retained plugins in correct order', () => {
     // #951: dev-only (apply: 'serve') island client entry serving.
     'open:dev-island-client',
   ]);
+}
+
+test('openPlugin: returns retained plugins in correct order', () => {
+  const plugins = createOpenPlugin();
+  expectPluginOrder(plugins);
+
+  const observer = plugins.find((plugin) => plugin.name === 'open:compiled-element');
+  expect(observer).toMatchObject({
+    enforce: 'pre',
+    configResolved: expect.any(Function),
+    configureServer: expect.any(Function),
+    perEnvironmentWatchChangeDuringDev: true,
+    watchChange: expect.any(Function),
+    hotUpdate: expect.any(Function),
+    api: {
+      openElementProject: {
+        compileGeneratedElement: expect.any(Function),
+        invalidate: expect.any(Function),
+        clearWatch: expect.any(Function),
+      },
+    },
+  });
+  expect(observer?.apply).toBeUndefined();
+  expect(observer?.transform).toBeUndefined();
+  expect(observer?.handleHotUpdate).toBeUndefined();
+
+  const core = plugins.find((plugin) => plugin.name === 'open:core');
+  expect(core).toMatchObject({
+    enforce: 'pre',
+    configResolved: expect.any(Function),
+    configureServer: expect.any(Function),
+    buildStart: expect.any(Function),
+    transform: expect.any(Function),
+    handleHotUpdate: expect.any(Function),
+  });
+  // Within a plugin, Vite selects hotUpdate ahead of handleHotUpdate.
+  expect(core?.hotUpdate).toBeUndefined();
 });
 
 // ─── Option Defaults ──────────────────────────────────────────
@@ -178,8 +212,8 @@ test('openPlugin: island.upgradeStrategy flows into the SSR admission plan', asy
   expect(onlyCode).toContain('client-only');
 
   // 'load' / 'visible' remain valid construction options.
-  expect(createOpenPlugin({ island: { upgradeStrategy: 'load' } }).length).toEqual(12);
-  expect(createOpenPlugin({ island: { upgradeStrategy: 'visible' } }).length).toEqual(12);
+  expectPluginOrder(createOpenPlugin({ island: { upgradeStrategy: 'load' } }));
+  expectPluginOrder(createOpenPlugin({ island: { upgradeStrategy: 'visible' } }));
 });
 
 // ─── Invalid Options ──────────────────────────────────────────
@@ -202,12 +236,12 @@ test('openPlugin: rejects script tags in inject.headFragments', () => {
 
 test('openPlugin: handles empty options object', () => {
   const plugins = createOpenPlugin({});
-  expect(plugins.length).toEqual(12);
+  expectPluginOrder(plugins);
 });
 
 test('openPlugin: handles undefined options', () => {
   const plugins = createOpenPlugin();
-  expect(plugins.length).toEqual(12);
+  expectPluginOrder(plugins);
 });
 
 // ─── Virtual Entry Plugin Behaviors ───────────────────────────
@@ -373,9 +407,9 @@ test('openPlugin: dev server plugin is @hono/vite-dev-server', () => {
   expect(devServerPlugin).toEqual(expect.anything());
 });
 
-test('openPlugin: SSG mode (default) includes @hono/vite-dev-server (12 plugins)', () => {
+test('openPlugin: SSG mode (default) includes @hono/vite-dev-server', () => {
   const plugins = createOpenPlugin({});
-  expect(plugins.length).toEqual(12);
+  expectPluginOrder(plugins);
   expect(plugins.find((p) => p.name === '@hono/vite-dev-server')).toEqual(expect.anything());
 });
 
@@ -384,13 +418,13 @@ test('openPlugin: SSG mode (default) includes @hono/vite-dev-server (12 plugins)
 test('openPlugin: accepts packageIslands option', () => {
   const plugins = createOpenPlugin({ packageIslands: ['@acme/components'] });
   expect(plugins).toEqual(expect.anything());
-  expect(plugins.length).toEqual(12);
+  expectPluginOrder(plugins);
 });
 
 test('openPlugin: accepts empty packageIslands', () => {
   const plugins = createOpenPlugin({ packageIslands: [] });
   expect(plugins).toEqual(expect.anything());
-  expect(plugins.length).toEqual(12);
+  expectPluginOrder(plugins);
 });
 
 test('openPlugin: accepts multiple packageIslands', () => {
