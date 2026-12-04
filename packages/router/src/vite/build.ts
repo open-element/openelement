@@ -16,6 +16,7 @@ import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { serializeClientAssetsModule } from '@openelement/protocol/client-assets';
 import type { OpenElementBuildContext } from './build-context.ts';
+import type { CompilerProject } from './internal/compiler-project.ts';
 import { join } from 'pathe';
 import { createLogger } from '@openelement/element';
 import { stylePlanForApp } from './internal/style-plan.ts';
@@ -25,11 +26,11 @@ import { DEFAULT_OUT_DIR } from './internal/paths.ts';
 const log = createLogger('build');
 
 /** Phase 2: client island bundle. Shared by the SPA and SSG closeBundle paths. */
-async function runClientIslandBuild(ctx: OpenElementBuildContext) {
+async function runClientIslandBuild(ctx: OpenElementBuildContext, project?: CompilerProject) {
   log.info('[2/3] Client island build...');
   try {
     const { buildClient } = await import('../cli/build-client.ts');
-    const result = await buildClient(ctx);
+    const result = await buildClient(ctx, project);
     ctx.clientAssetManifest = result.manifest;
     ctx.markComplete(2);
     log.info('[2/3] Client island build - complete');
@@ -69,6 +70,7 @@ export function writeRequestTimeClientAssets(
 export function buildPlugin(
   options: FrameworkOptions & { allowHeadExtrasScripts?: boolean; ssg?: SsgBehaviorOptions } = {},
   ctx?: OpenElementBuildContext,
+  getCompilerProject?: () => CompilerProject | undefined,
 ): Plugin {
   let config: ResolvedConfig;
   let failed = false;
@@ -174,9 +176,10 @@ export function buildPlugin(
       const hasServerRenderedPages = (ctx.phase1.cachedRoutes ?? []).some(
         (route) => route.type === 'page',
       );
+      const compilerProject = getCompilerProject?.();
       const clientOutput =
         totalIslands > 0 || hasEnhancedForms || stylePlan || hasServerRenderedPages
-          ? await runClientIslandBuild(ctx)
+          ? await runClientIslandBuild(ctx, compilerProject)
           : undefined;
 
       // The document stylesheet: Phase 2 emitted it (content-hashed, in
@@ -224,6 +227,7 @@ export function buildPlugin(
             dynamicRouteFailure: options.ssg?.dynamicRouteFailure,
           },
           ctx,
+          compilerProject,
         );
         ctx.markComplete(3);
         log.info('[3/3] Static site generation - complete');

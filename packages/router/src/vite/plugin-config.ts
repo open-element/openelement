@@ -25,7 +25,7 @@ import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
 import { type ClassCandidateRegistry, createClassCandidateRegistry } from '@openelement/compiler';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';
-import type { CompileGeneratedInProject } from './internal/compiler-project.ts';
+import type { CompilerProject } from './internal/compiler-project.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
 import type { RecipeIslandPlan } from './internal/recipe-island-plan.ts';
@@ -186,7 +186,7 @@ export interface OpenPluginState {
    */
   resolveModule?: ModuleWalkResolver;
   /** Compiler-owned project facts for the production preflight. */
-  generatedProjectCompiler?: CompileGeneratedInProject | undefined;
+  compilerProject?: CompilerProject | undefined;
   /** Dev client resolver with optimized IDs mapped to the source IDs Vite selected. */
   devScanResolver?: ModuleWalkResolver;
   /** Present only while configureServer is running its initial package scan. */

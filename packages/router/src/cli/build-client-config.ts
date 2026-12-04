@@ -16,7 +16,11 @@ import {
 import { VITE_HELPER_CHUNK_NAME, viteHelperChunkName } from '../vite/internal/vite-helper-chunk.ts';
 import { packageIslandChunkName } from '../vite/client-asset-manifest.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
-import { readGeneratedProjectCompiler } from '../vite/internal/compiler-project.ts';
+import {
+  type CompilerProject,
+  readCompilerProject,
+  shareCompilerProject,
+} from '../vite/internal/compiler-project.ts';
 import { browserEntryBoundaryPlugin } from '../vite/internal/browser-entry-boundary.ts';
 import { recipeModuleGraphPlugin } from '../vite/internal/recipe-module-graph-plugin.ts';
 import {
@@ -41,6 +45,7 @@ export function createClientBuildConfig(
   state: ClientBuildState,
   clientPlugins: readonly PluginOption[],
   runtimeDefines: Record<string, string>,
+  project?: CompilerProject,
 ): ViteInlineConfigWithManifest {
   const {
     ctx,
@@ -108,6 +113,8 @@ export function createClientBuildConfig(
     generatedComponentModule: (specifier, importer) =>
       recipeModuleGraph.current?.resolve(specifier, importer) ?? null,
   });
+
+  shareCompilerProject(compiler, project);
 
   const clientConfig: ViteInlineConfigWithManifest = {
     configFile: false,
@@ -331,7 +338,7 @@ export function createClientBuildConfig(
         // authoritative resolver AND recipe role set (its `buildStart` ran first).
         () => recipeModuleGraph.current?.resolve ?? null,
         () => recipeModuleGraph.current?.modules ?? null,
-        readGeneratedProjectCompiler(compiler),
+        readCompilerProject(compiler)?.compile,
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never

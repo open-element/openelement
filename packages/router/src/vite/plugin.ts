@@ -141,7 +141,7 @@ export function createOpenPlugin(
       state.resolvedOptions.islandsDir!,
       layoutAdmissionFromOptions(state.resolvedOptions.layout),
     ),
-    buildPlugin(state.resolvedOptions, state.ctx),
+    buildPlugin(state.resolvedOptions, state.ctx, () => state.compilerProject),
     // #951: dev-only serving of the island client entry at the same public
     // URL the production build emits (<base>client/islands/client.js).
     devIslandClientPlugin(state.resolvedOptions, state.ctx),

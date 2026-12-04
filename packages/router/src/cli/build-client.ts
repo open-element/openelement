@@ -20,13 +20,17 @@ import { createLogger } from '@openelement/element';
 import { ELEMENT_RUNTIME_MESSAGES_DEFINE } from '../vite/internal/element-error-messages.ts';
 import { ELEMENT_RUNTIME_PROBE_DEFINE } from '../vite/internal/element-runtime-probe.ts';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
+import type { CompilerProject } from '../vite/internal/compiler-project.ts';
 import { type ClientBuildResult, prepareClientBuild } from './build-client-setup.ts';
 import { createClientBuildConfig } from './build-client-config.ts';
 import { createClientBuildPlugins } from './build-client-plugins.ts';
 import { finalizeClientBuild } from './build-client-manifests.ts';
 const log = createLogger('build-client');
 
-async function buildClient(ctx: OpenElementBuildContext): Promise<ClientBuildResult> {
+async function buildClient(
+  ctx: OpenElementBuildContext,
+  project?: CompilerProject,
+): Promise<ClientBuildResult> {
   const prepared = await prepareClientBuild(ctx);
   if (prepared.kind === 'skip') return prepared.result;
   const state = prepared.state;
@@ -51,7 +55,7 @@ async function buildClient(ctx: OpenElementBuildContext): Promise<ClientBuildRes
     enhance: runtimeModulePath('./ssg/form-enhancement-loader.ts'),
   };
   const clientPlugins = createClientBuildPlugins(state, clientRuntimeModules);
-  const clientConfig = createClientBuildConfig(state, clientPlugins, clientRuntimeDefines);
+  const clientConfig = createClientBuildConfig(state, clientPlugins, clientRuntimeDefines, project);
 
   try {
     const outputs = await viteBuild(clientConfig);
