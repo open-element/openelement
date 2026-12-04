@@ -261,7 +261,10 @@ export class FunctionFrontendBuilder {
       ...(propsParameter.kind === 'snapshot' && {
         propsPattern: {
           source: propsParameter.pattern.getText(this.sourceFile),
-          names: propsParameter.names,
+          bindings: propsParameter.names.map((name, index) => ({
+            name,
+            span: spanOf(this.sourceFile, propsParameter.pattern.elements[index]!.name),
+          })),
           span: spanOf(this.sourceFile, propsParameter.pattern),
         },
       }),

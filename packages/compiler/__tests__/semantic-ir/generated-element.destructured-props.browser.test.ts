@@ -42,13 +42,14 @@ function sidecar(tag: string): string {
   );
 }
 
-function body(componentName: string): string {
+function body(componentName: string, labelBinding = 'label'): string {
+  const pattern = labelBinding === 'label' ? 'label' : `label: ${labelBinding}`;
   return (
-    `function ${componentName}({ label, count }: { label: string; count: number }) {\n` +
+    `function ${componentName}({ ${pattern}, count }: { label: string; count: number }) {\n` +
     '  const initial = count;\n' +
     '  return (\n' +
     '    <p id="probe">\n' +
-    '      {label}:{count}:{initial}\n' +
+    `      {${labelBinding}}:{count}:{initial}\n` +
     '    </p>\n' +
     '  );\n' +
     '}\n' +
@@ -56,7 +57,7 @@ function body(componentName: string): string {
   );
 }
 
-const MOUNT_SOURCE = sidecar(MOUNT_TAG) + body('DestructuredMount');
+const MOUNT_SOURCE = sidecar(MOUNT_TAG) + body('DestructuredMount', 'document');
 const CLAIM_SOURCE = sidecar(CLAIM_TAG) + body('DestructuredClaim');
 
 interface DestructuredHost extends HTMLElement {
@@ -216,7 +217,7 @@ afterAll(async () => {
 });
 
 describe('destructured props parameter (Chromium)', () => {
-  test('MOUNT: destructured reads are live; a derived local stays a snapshot', async () => {
+  test('MOUNT: an aliased destructured read is live, and a derived local stays a snapshot', async () => {
     const page = await openPage(mountBundle);
     try {
       const result = (await page.evaluate(async (tagName) => {

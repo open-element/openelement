@@ -42,9 +42,9 @@ export function collectPropsPatternLocals(
 ): SetupLocal[] {
   const pattern = component.propsPattern;
   if (pattern === undefined) return [];
-  return pattern.names.map((name) => {
+  return pattern.bindings.map(({ name, span }) => {
     state.localResources.add(name);
-    return { name, kind: 'local', record: null, span: pattern.span };
+    return { name, kind: 'local', record: null, span };
   });
 }
 

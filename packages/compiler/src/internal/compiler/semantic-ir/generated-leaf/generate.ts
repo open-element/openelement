@@ -127,6 +127,18 @@ export interface LeafModulePreamble {
   readonly retainedFunctions: ReadonlySet<string>;
 }
 
+// Browser and language globals read inside the emitted phase bodies. The
+// runtime helpers are checked separately using the actual generated imports.
+const GENERATED_BODY_GLOBALS: ReadonlySet<string> = new Set([
+  'Boolean',
+  'document',
+  'Error',
+  'Object',
+  'Set',
+  'String',
+  'undefined',
+]);
+
 export function generateLeafModule(
   module: FunctionModelModule,
   options: {
@@ -341,6 +353,20 @@ export function generateLeafModule(
     );
     chunks.push(...emitted.lines);
   }
+  const runtimeImports = helpers.runtimeImports();
+  for (const component of module.components) {
+    for (const { name, span } of component.propsPattern?.bindings ?? []) {
+      if (GENERATED_BODY_GLOBALS.has(name) || runtimeImports.includes(name)) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'OEIR_LEAF_INVALID_BINDING',
+          message: `the props binding "${name}" collides with a generated name; use a different binding name`,
+          span,
+          origin: 'source',
+        });
+      }
+    }
+  }
   if (diagnostics.length > 0) {
     return {
       module: null,
@@ -358,7 +384,6 @@ export function generateLeafModule(
       diagnostics,
     };
   }
-  const runtimeImports = helpers.runtimeImports();
   const authoredImports = [...importContext.used.values()].sort((left, right) =>
     left.specifier === right.specifier
       ? left.imported < right.imported

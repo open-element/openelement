@@ -282,7 +282,7 @@ export interface FunctionModelComponent {
   /** An ordinary parameter snapshot, evaluated once before the component body. */
   readonly propsPattern?: {
     readonly source: string;
-    readonly names: readonly string[];
+    readonly bindings: readonly { readonly name: string; readonly span: SourceSpan }[];
     readonly span: SourceSpan;
   };
   readonly resources: readonly FunctionModelResource[];

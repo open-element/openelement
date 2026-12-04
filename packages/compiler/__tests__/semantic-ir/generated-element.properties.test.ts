@@ -601,3 +601,27 @@ test('a props rest pattern evaluates one ordered snapshot before component setup
   expect(compiled?.code).toContain('const { label: name, ...rest } = __oe_props;');
   expect(compiled?.ssrHostExport).toBe('Counter__ssrHost');
 });
+
+test.each(['document', 'Object', 'displayValue'])(
+  'a rest binding cannot capture the generated %s reference',
+  (name) => {
+    const contents = (pattern: string): string =>
+      island(
+        "root: 'shadow', properties: { label: {}, count: {} }",
+        `export default function Counter(${pattern}: { label: string; count: number }) {
+  return <button>{${name}}</button>;
+}
+`,
+      );
+    expect(
+      compileGeneratedElementIfAdmitted(contents(`{ label: ${name} }`), FILE, {
+        site: { tag: SITE.tag, root: 'shadow' },
+      }),
+    ).not.toBeNull();
+    expect(() =>
+      compileGeneratedElementIfAdmitted(contents(`{ label: ${name}, ...rest }`), FILE, {
+        site: { tag: SITE.tag, root: 'shadow' },
+      }),
+    ).toThrow(new RegExp(`counter\\.tsx:3:42 - error OEIR_LEAF_INVALID_BINDING: .*"${name}"`));
+  },
+);
