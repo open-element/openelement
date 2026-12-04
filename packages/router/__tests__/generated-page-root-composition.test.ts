@@ -378,6 +378,50 @@ test('a conditional page-root composition fails closed with the coded no-produce
   expect(output).not.toContain('PROGRAM_MISSING');
 });
 
+const IMPORTED_PAGE_PROPS = {
+  firstLine: "import type { Input } from './input';\n",
+  properties: ', properties: { label: {} }',
+  component:
+    'export default function Page(props: Input) { return <button>{props.label}</button>; }',
+};
+
+async function writeDeclaredPage(
+  app: string,
+  source: { firstLine: string; properties?: string; component: string },
+): Promise<void> {
+  await write(
+    join(app, 'app/components/page.tsx'),
+    "import { defineIslandConfig } from '@openelement/router';\n" +
+      source.firstLine +
+      `export const openElement = defineIslandConfig({ tag: 'diagnostic-page', root: 'shadow', hydrate: 'load'${source.properties ?? ''} });\n` +
+      source.component,
+  );
+  await write(
+    join(app, 'app/routes/index.tsx'),
+    "import { definePage } from '@openelement/router';\n" +
+      "import Page from '../components/page.tsx';\n" +
+      "export default definePage(Page, { renderIntent: { mode: 'dynamic' }, props() { return { label: 'ready' }; } });",
+  );
+}
+
+test('a declared shadow page uses imported props through production and request-time rendering', async () => {
+  const app = await createApp('oe-page-root-imported-props-');
+  await write(join(app, 'app/components/input.ts'), 'export interface Input { label: string }');
+  await writeDeclaredPage(app, IMPORTED_PAGE_PROPS);
+
+  const result = await runBuild(app);
+  expect(result.code, result.output).toBe(0);
+  const distDir = join(app, 'dist');
+  const serverMod = await importRequestTimeServer(join(distDir, 'server/index.js'));
+  const handler = createFetchHandler({ distDir, serverMod } as never);
+  const response = await handler(new Request('http://localhost/'));
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toMatch(/<diagnostic-page\b[^>]*\bdata-oe-page-root=""/);
+  const shadow = /<template shadowrootmode="open">([\s\S]*?)<\/template>/.exec(html)?.[1];
+  expect(shadow).toMatch(/<button\b[^>]*>[\s\S]*?ready[\s\S]*?<\/button>/);
+});
+
 test.each([
   {
     label: 'bare CustomEvent',
@@ -394,11 +438,8 @@ test.each([
     diagnostic: { code: 'OEC9043', line: 3, column: 72, message: 'await' },
   },
   {
-    label: 'props imported by a declared page component',
-    firstLine: "import type { Input } from './input';\n",
-    properties: ', properties: { label: {} }',
-    component:
-      'export default function Page(props: Input) { return <button>{props.label}</button>; }',
+    label: 'a missing imported props declaration',
+    ...IMPORTED_PAGE_PROPS,
     diagnostic: {
       code: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
       line: 4,
@@ -410,20 +451,7 @@ test.each([
   'a declared shadow page reports the first compiler refusal for $label',
   async ({ firstLine, properties = '', component, diagnostic: { message, ...diagnostic } }) => {
     const app = await createApp('oe-page-root-diagnostic-');
-    await write(join(app, 'app/components/input.ts'), 'export interface Input { label: string }');
-    await write(
-      join(app, 'app/components/page.tsx'),
-      "import { defineIslandConfig } from '@openelement/router';\n" +
-        firstLine +
-        `export const openElement = defineIslandConfig({ tag: 'diagnostic-page', root: 'shadow', hydrate: 'load'${properties} });\n` +
-        component,
-    );
-    await write(
-      join(app, 'app/routes/index.tsx'),
-      "import { definePage } from '@openelement/router';\n" +
-        "import Page from '../components/page.tsx';\n" +
-        "export default definePage(Page, { renderIntent: { mode: 'dynamic' }, props() { return { label: 'ready' }; } });",
-    );
+    await writeDeclaredPage(app, { firstLine, properties, component });
     const result = await runBuild(app, '--diagnostics=json');
     const reportLine = result.output.split('\n').find((line) => line.startsWith('{"format":'));
     expect(result.code, result.output).toBe(1);

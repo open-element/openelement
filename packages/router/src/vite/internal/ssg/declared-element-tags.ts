@@ -33,6 +33,7 @@
  *   authoritative reporter for a malformed sidecar it actually compiles.
  */
 
+import type { CompileGeneratedInProject } from '../compiler-project.ts';
 import { readFile } from 'node:fs/promises';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
 import { existsSync } from 'node:fs';
@@ -65,6 +66,7 @@ export const DeclaredElementTagScanCode = {
 } as const;
 
 export interface ScanDeclaredElementTagsInput {
+  readonly projectCompiler?: CompileGeneratedInProject | undefined;
   /**
    * The application root (absolute) — the stable-module-id anchor AND the
    * containment bound: only modules under it are candidates.
@@ -273,6 +275,8 @@ export async function scanDeclaredElementTags(
       source,
       moduleId,
       filePath: file,
+      project:
+        input.projectCompiler === undefined ? undefined : { file, compile: input.projectCompiler },
       root: declaration.root,
       site: { tag: declaration.tag },
     });

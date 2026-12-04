@@ -151,6 +151,7 @@ export async function scanDeclaredTagsInto(
   }
   const scanned = await scanDeclaredElementTags({
     root,
+    projectCompiler: state.generatedProjectCompiler,
     workspaceRoot: state.workspaceRoot,
     resolve,
     seeds,
@@ -207,6 +208,7 @@ export async function scanIslandsIntoCtx(state: OpenPluginState): Promise<string
     islandsRoot,
     islandFiles,
     state.viteRoot ?? process.cwd(),
+    state.generatedProjectCompiler,
   );
   // The island scan reset the style declaration carrier; re-register the
   // PAGE-LOCAL generated components' declared sheets (P-2) here: they have no

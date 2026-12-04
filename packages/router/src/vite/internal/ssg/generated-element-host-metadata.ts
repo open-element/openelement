@@ -50,6 +50,7 @@ import {
   type GeneratedElementSite,
 } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
+import type { CompileGeneratedInProject } from '../compiler-project.ts';
 
 /**
  * What the generated-element compiler lane reported for one island module.
@@ -218,6 +219,10 @@ export interface ResolveGeneratedElementHostInput {
    * identity instead of the conservative refusal.
    */
   readonly componentModules?: GeneratedComponentModuleResolver | null;
+  /** Physical path and Compiler host for Vite-backed project resolution. */
+  readonly project?:
+    | { readonly file: string; readonly compile: CompileGeneratedInProject }
+    | undefined;
 }
 
 /**
@@ -268,15 +273,21 @@ export function resolveGeneratedElementHost(
     // class lane keeps the delivery (the pre-slice behavior), and a host that
     // has the facts compiles the module through the cross-module entry instead
     // (`dev-style-components.ts`, `style-assets.ts`).
-    compiled =
-      input.componentModules === undefined || input.componentModules === null
-        ? compileGeneratedElementIfAdmitted(input.source, input.moduleId, {
-            site: input.site,
-          })
-        : compileGeneratedElementCrossModuleIfAdmitted(input.source, input.moduleId, {
-            site: input.site,
-            componentModules: input.componentModules,
-          });
+    const componentModules = input.componentModules ?? null;
+    if (input.project !== undefined) {
+      compiled = input.project.compile(input.source, input.moduleId, input.project.file, {
+        site: input.site,
+        componentModules,
+      });
+    } else {
+      compiled =
+        componentModules === null
+          ? compileGeneratedElementIfAdmitted(input.source, input.moduleId, { site: input.site })
+          : compileGeneratedElementCrossModuleIfAdmitted(input.source, input.moduleId, {
+              site: input.site,
+              componentModules,
+            });
+    }
   } catch (error) {
     if (error instanceof CompiledElementError) {
       // The compiler's own refusal is metadata here: the scan does not throw

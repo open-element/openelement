@@ -13,6 +13,8 @@
  */
 
 import process from 'node:process';
+import { compiledElementPlugin } from '@openelement/compiler';
+import { readGeneratedProjectCompiler } from './internal/compiler-project.ts';
 import type { Plugin } from 'vite';
 import type { OpenPluginState } from './plugin-config.ts';
 import { createModuleScanSources } from './internal/scan-module-sources.ts';
@@ -47,6 +49,16 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
   return {
     async buildStart() {
       state.ctx.reset();
+      const projectRoot = state.viteRoot;
+      // Phase 1 needs the project's compiler facts before the client and SSR
+      // Vite transforms run. Use the capability without installing a transform.
+      state.generatedProjectCompiler =
+        state.produceMode === 'build' && projectRoot !== undefined
+          ? readGeneratedProjectCompiler(compiledElementPlugin(), {
+              root: projectRoot,
+              ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
+            })
+          : undefined;
       // Dev reuses the resolver captured by configureServer, including on
       // rescans. Builds use their own plugin context so both paths follow the
       // bundler's relative paths, package imports, and aliases.

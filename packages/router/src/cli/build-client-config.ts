@@ -16,6 +16,7 @@ import {
 import { VITE_HELPER_CHUNK_NAME, viteHelperChunkName } from '../vite/internal/vite-helper-chunk.ts';
 import { packageIslandChunkName } from '../vite/client-asset-manifest.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
+import { readGeneratedProjectCompiler } from '../vite/internal/compiler-project.ts';
 import { browserEntryBoundaryPlugin } from '../vite/internal/browser-entry-boundary.ts';
 import { recipeModuleGraphPlugin } from '../vite/internal/recipe-module-graph-plugin.ts';
 import {
@@ -65,6 +66,48 @@ export function createClientBuildConfig(
     styleGraphPlugins,
     styleSheetPlugins,
   } = state;
+
+  const compiler = compiledElementPlugin({
+    // Linked workspace packages sit outside the project root; without the
+    // workspace anchor their absolute ids would land in the source maps.
+    workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
+    // This build's own class-candidate registry (defect C): the transform's
+    // write path and the discovery pass share exactly this instance, and no
+    // other build's facts can reach it. The view guards the package-
+    // component facts (A18-04 I2).
+    candidates: candidateRegistry,
+    // The server function component lane (alpha15): route modules whose
+    // class-lane compile declines compile into `__h`/`__t`/`__ssr`
+    // constructors through the same transform — the client build must
+    // lower them exactly as the dev and SSG hosts do, or the route
+    // module would ship authored JSX.
+    resolveServerComponentModule: (specifier, _importer, resolve) =>
+      resolveViteServerComponentSource(specifier, resolve),
+    // The union the entry's SSR registry carries (renderable islands plus
+    // static compiled components): a function page's nested host rides
+    // `__ssr` under exactly the tags the render can expand.
+    compiledTags: serverComponentAdmissionTags(
+      ctx.phase1.staticComponents,
+      ctx.phase1.ssrAdmissionPlan?.renderableTags,
+    ),
+    // The generated Native Custom Element site (M09-1b): an island file
+    // whose tag the island pipeline already decided admits the lane, so a
+    // local default-exported function component ships as a real
+    // constructor for the existing entry-driven registration. The same
+    // resolver is the dev host's and the SSG host's (one tag source), and
+    // the recipe scan's root-kind fact reads the SAME closure.
+    // A18-04 I3: the site fact plus a client-only shadow island's composed
+    // package sheets (its only delivery is the emitted import + adoption).
+    generatedElementSite: recipePlan.siteWithPackageStyles(generatedElementSite),
+    // ADR-0185 D-1/D-2 (PR2 B4): the recipe module set + the parent-side
+    // resolver derived from the `buildStart` import-graph scan. Both read the
+    // holder the scan plugin above fills before any module is transformed;
+    // with no facts (a build with no islands) the lanes keep their pre-slice
+    // bytes and refusals.
+    generatedRecipeModule: (moduleId) => recipeModuleGraph.current?.modules.get(moduleId) ?? null,
+    generatedComponentModule: (specifier, importer) =>
+      recipeModuleGraph.current?.resolve(specifier, importer) ?? null,
+  });
 
   const clientConfig: ViteInlineConfigWithManifest = {
     configFile: false,
@@ -288,6 +331,7 @@ export function createClientBuildConfig(
         // authoritative resolver AND recipe role set (its `buildStart` ran first).
         () => recipeModuleGraph.current?.resolve ?? null,
         () => recipeModuleGraph.current?.modules ?? null,
+        readGeneratedProjectCompiler(compiler),
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never
@@ -303,48 +347,7 @@ export function createClientBuildConfig(
       // Island modules carry the island delivery policy statement; the
       // compiler admits it only through the injected descriptor (the router
       // build is the only host that can produce island modules).
-      compiledElementPlugin({
-        // Linked workspace packages sit outside the project root; without the
-        // workspace anchor their absolute ids would land in the source maps.
-        workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
-        // This build's own class-candidate registry (defect C): the transform's
-        // write path and the discovery pass share exactly this instance, and no
-        // other build's facts can reach it. The view guards the package-
-        // component facts (A18-04 I2).
-        candidates: candidateRegistry,
-        // The server function component lane (alpha15): route modules whose
-        // class-lane compile declines compile into `__h`/`__t`/`__ssr`
-        // constructors through the same transform — the client build must
-        // lower them exactly as the dev and SSG hosts do, or the route
-        // module would ship authored JSX.
-        resolveServerComponentModule: (specifier, _importer, resolve) =>
-          resolveViteServerComponentSource(specifier, resolve),
-        // The union the entry's SSR registry carries (renderable islands plus
-        // static compiled components): a function page's nested host rides
-        // `__ssr` under exactly the tags the render can expand.
-        compiledTags: serverComponentAdmissionTags(
-          ctx.phase1.staticComponents,
-          ctx.phase1.ssrAdmissionPlan?.renderableTags,
-        ),
-        // The generated Native Custom Element site (M09-1b): an island file
-        // whose tag the island pipeline already decided admits the lane, so a
-        // local default-exported function component ships as a real
-        // constructor for the existing entry-driven registration. The same
-        // resolver is the dev host's and the SSG host's (one tag source), and
-        // the recipe scan's root-kind fact reads the SAME closure.
-        // A18-04 I3: the site fact plus a client-only shadow island's composed
-        // package sheets (its only delivery is the emitted import + adoption).
-        generatedElementSite: recipePlan.siteWithPackageStyles(generatedElementSite),
-        // ADR-0185 D-1/D-2 (PR2 B4): the recipe module set + the parent-side
-        // resolver derived from the `buildStart` import-graph scan. Both read the
-        // holder the scan plugin above fills before any module is transformed;
-        // with no facts (a build with no islands) the lanes keep their pre-slice
-        // bytes and refusals.
-        generatedRecipeModule: (moduleId) =>
-          recipeModuleGraph.current?.modules.get(moduleId) ?? null,
-        generatedComponentModule: (specifier, importer) =>
-          recipeModuleGraph.current?.resolve(specifier, importer) ?? null,
-      }),
+      compiler,
       // intercepts the compiled modules' authored `.css` imports before
       // vite's CSS plugin, emits the real `.css` assets, and hands the sheet
       // adapters back to the module graph.

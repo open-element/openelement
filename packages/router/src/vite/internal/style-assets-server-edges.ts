@@ -32,6 +32,7 @@ import { registerDeclaredIslandStyleEdges } from './style-declared-edges.ts';
 import { readComponentDeclaration } from './component-declaration.ts';
 import { owningPackageName, packageNameAt } from './package-identity.ts';
 import type { StyleAssetEmission, StyleAssetEmitContext } from './style-assets-edge.ts';
+import type { CompileGeneratedInProject } from './compiler-project.ts';
 
 /**
  * The server-rendered graph's roots (S-C1.4): the module FILES the discovery
@@ -121,6 +122,7 @@ export function serverRenderedStyleEdgesPlugin(
    * `componentModules`; `null`/absent keeps the pre-slice behavior.
    */
   recipeModules: () => ReadonlyMap<string, GeneratedRecipeModuleAdmission> | null = () => null,
+  projectCompiler?: CompileGeneratedInProject,
 ): Plugin {
   let admitted = false;
   let edges: Map<string, RegisteredStyleRequest> | undefined;
@@ -180,6 +182,7 @@ export function serverRenderedStyleEdgesPlugin(
         serverResolver ?? this,
         componentModules,
         recipeModules,
+        projectCompiler,
       );
     },
     // The module-LOADING phase: reaching a sheet's text through Vite's `?inline`
@@ -239,6 +242,7 @@ async function discoverServerRenderedModules(
    * module they name is classified by the RECIPE lane, never the server grammar.
    */
   recipeModules: () => ReadonlyMap<string, GeneratedRecipeModuleAdmission> | null = () => null,
+  projectCompiler?: CompileGeneratedInProject,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
   // is their ONE producer, and this pass is the ONE consumer that turns a
@@ -340,16 +344,21 @@ async function discoverServerRenderedModules(
         // entry the transform will compile it through and its class tokens reach
         // the component sheet; without facts the single-module compile keeps the
         // pre-slice behavior and its refusal is the transform's to report.
+        const site = { tag: generatedSite.tagName };
         const recipeFacts = componentModules();
-        generated =
-          recipeFacts === null
-            ? compileGeneratedElementIfAdmitted(source, file, {
-                site: { tag: generatedSite.tagName },
-              })
-            : compileGeneratedElementCrossModuleIfAdmitted(source, compilerModuleId, {
-                site: { tag: generatedSite.tagName },
-                componentModules: recipeFacts,
-              });
+        if (projectCompiler !== undefined) {
+          generated = projectCompiler(source, compilerModuleId, file, {
+            site,
+            componentModules: recipeFacts,
+          });
+        } else if (recipeFacts === null) {
+          generated = compileGeneratedElementIfAdmitted(source, file, { site });
+        } else {
+          generated = compileGeneratedElementCrossModuleIfAdmitted(source, compilerModuleId, {
+            site,
+            componentModules: recipeFacts,
+          });
+        }
       } catch {
         // The authoritative transform reports the authored diagnostic.
         continue;
