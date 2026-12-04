@@ -19,6 +19,7 @@
  * either reader runs. This is the statement SHAPE only.
  */
 import ts from 'typescript';
+import { unwrapExpression } from './scope-resolution-contract.ts';
 
 /** The exported name the sidecar statement must bind. */
 const SIDECAR_NAME = 'openElement';
@@ -28,7 +29,8 @@ const SIDECAR_NAME = 'openElement';
  * none. Exactly one `export const openElement = <call>({...})` statement is
  * recognized: extra modifiers, a multi-declaration list, a non-identifier name,
  * a non-call initializer or a non-object argument all mean "not the sidecar"
- * unless the caller already has an explicit compiler site and permits a const object.
+ * unless the caller permits a direct const object with optional parentheses or
+ * erased TypeScript wrappers. The policy helper call shape is unchanged.
  */
 export function islandPolicyObjectLiteral(
   sourceFile: ts.SourceFile,
@@ -44,12 +46,10 @@ export function islandPolicyObjectLiteral(
     if (!ts.isIdentifier(declaration.name) || declaration.name.text !== SIDECAR_NAME) continue;
     const initializer = declaration.initializer;
     if (initializer === undefined) continue;
-    if (
-      allowDirectObject &&
-      ts.isObjectLiteralExpression(initializer) &&
-      (statement.declarationList.flags & ts.NodeFlags.Const) !== 0
-    )
-      return initializer;
+    if (allowDirectObject && (statement.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+      const object = unwrapExpression(initializer);
+      if (ts.isObjectLiteralExpression(object)) return object;
+    }
     if (!ts.isCallExpression(initializer)) continue;
     if (initializer.arguments.length !== 1) continue;
     const descriptor = initializer.arguments[0]!;

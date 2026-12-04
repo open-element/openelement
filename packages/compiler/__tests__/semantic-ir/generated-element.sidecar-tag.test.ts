@@ -31,6 +31,7 @@
 import { describe, expect, test } from 'vitest';
 import type ts from 'typescript';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
+import { analyzeModuleSemantics } from '../../src/internal/compiler/semantic-core/module-analysis.ts';
 import { typescriptParser } from '../../src/internal/compiler/semantic-core/parse-module.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
@@ -198,5 +199,49 @@ describe('sidecar declared tag', () => {
     const fromDescriptor = (code: string): string =>
       code.slice(code.indexOf('tag: "open-artifact-panel"'));
     expect(fromDescriptor(withTag!.code)).toEqual(fromDescriptor(withoutTag!.code));
+  });
+});
+
+describe('explicit standalone sidecar', () => {
+  const policy = "{ tag: 'open-artifact-panel', hydrate: 'only', root: 'shadow' }";
+  const sourceWith = (initializer: string, declaration = 'const'): string => `
+    export ${declaration} openElement = ${initializer};
+    export default function ArtifactPanel() { return <section>ready</section>; }
+  `;
+
+  test.each([
+    `(${policy})`,
+    `${policy} as const`,
+    `((${policy} as const) satisfies { tag: string; hydrate: 'only'; root: 'shadow' })`,
+  ])('reads a wrapped object only for an explicit compiler site: %s', (initializer) => {
+    const source = sourceWith(initializer);
+    expect(analyzeModuleSemantics(source, FILE).hasGeneratedElementSidecar).toBe(false);
+    const compiled = compileGeneratedElementIfAdmitted(source, FILE, { site: SITE });
+    expect(compiled?.code).toContain('createDirectShadowElementClass');
+    expect(admitGeneratedElementSite(parse(source), SITE)).toMatchObject({
+      kind: 'admitted',
+      admission: { root: 'shadow-open', clientOnly: true },
+    });
+  });
+
+  test.each([
+    ['(dynamicPolicy satisfies object)', 'const'],
+    [`(${policy} as const)`, 'let'],
+    [`defineIslandConfig((${policy}))`, 'const'],
+    [`(defineIslandConfig(${policy}))`, 'const'],
+    [`defineIslandConfig(${policy}, dynamicPolicy)`, 'const'],
+  ])('keeps rejecting unsupported sidecar shapes: %s (%s)', (initializer, declaration) => {
+    const source = sourceWith(initializer, declaration);
+    expect(analyzeModuleSemantics(source, FILE).hasGeneratedElementSidecar).toBe(false);
+    expect(laneError(source).diagnostics.map(({ code }) => code)).toEqual([
+      GENERATED_ELEMENT_DIAGNOSTIC.MISSING_SITE_MARKER,
+    ]);
+  });
+
+  test('keeps recognizing the existing policy helper for automatic discovery', () => {
+    expect(
+      analyzeModuleSemantics(sourceWith(`defineIslandConfig(${policy})`), FILE)
+        .hasGeneratedElementSidecar,
+    ).toBe(true);
   });
 });
