@@ -50,7 +50,7 @@ export class SetupConditionBindings {
       if (!isAssignment(value) || !ts.isIdentifier(value.left)) {
         this.#host.fail(
           node,
-          CODES.statement,
+          CODES.form,
           'a non-returning setup condition accepts only assignments to initialized setup locals',
         );
         return false;
@@ -88,7 +88,17 @@ export class SetupConditionBindings {
       this.#mutableStarts.add(start);
       return true;
     };
-    return visit(statement);
+    const previousAssignments = this.#setupAssignments.size;
+    if (!visit(statement)) return false;
+    if (this.#setupAssignments.size === previousAssignments) {
+      this.#host.fail(
+        statement,
+        CODES.form,
+        'a non-returning setup condition needs an assignment to a setup local',
+      );
+      return false;
+    }
+    return true;
   }
 
   isMutable(resource: FunctionModelResource): boolean {
