@@ -33,7 +33,7 @@ interface Dependency {
 
 interface ProjectInput {
   readonly root: string;
-  readonly config: string | undefined;
+  configuration: ProjectConfiguration | undefined;
   readonly entries: Map<string, string>;
   readonly overlays: Map<string, string>;
   current?: ProjectRevision;
@@ -41,7 +41,6 @@ interface ProjectInput {
 
 interface ProjectRevision {
   readonly program: ts.Program;
-  readonly configurations: ReadonlySet<string>;
   readonly edges: ReadonlyMap<string, ReadonlyMap<string, Dependency>>;
   readonly resolved: ReadonlyMap<string, ReadonlyMap<string, string>>;
   readonly dependencies: ReadonlySet<string>;
@@ -73,39 +72,62 @@ function linkedWorkspacePath(path: string): string | undefined {
   return physical.endsWith('/') ? physical + name : physical + '/' + name;
 }
 
-function configuredProject(input: ProjectInput, configurations: Set<string>) {
-  if (input.config === undefined) {
-    return ts.parseJsonConfigFileContent({}, ts.sys, input.root, INFERRED_OPTIONS);
+interface ProjectConfiguration {
+  readonly file: string;
+  readonly parsed: ts.ParsedCommandLine | undefined;
+  readonly files: ReadonlySet<string>;
+  readonly dependencies: ReadonlyMap<string, Dependency>;
+}
+
+function readProjectConfiguration(file: string): ProjectConfiguration {
+  const dependencies = new Map<string, Dependency>();
+  function readFile(path: string): string | undefined {
+    const source = ts.sys.readFile(path);
+    dependencies.set(canonicalPath(path), { file: path, missing: source === undefined });
+    return source;
   }
-  const parsed = ts.getParsedCommandLineOfConfigFile(
-    input.config,
+  const candidate = ts.getParsedCommandLineOfConfigFile(
+    file,
     {},
     {
       ...ts.sys,
-      readFile(file) {
-        const source = ts.sys.readFile(file);
-        if (source !== undefined) configurations.add(file);
-        return source;
+      readFile,
+      fileExists(path) {
+        const exists = ts.sys.fileExists(path);
+        const normalized = toPosixModulePath(path);
+        if (normalized.endsWith('.json') && !normalized.includes(NODE_MODULES)) {
+          dependencies.set(canonicalPath(path), { file: path, missing: !exists });
+        }
+        return exists;
       },
       onUnRecoverableConfigFileDiagnostic() {},
     },
   );
-  return parsed?.errors.some((error) => error.code !== 18003) === true ? undefined : parsed;
+  const parsed =
+    candidate?.errors.some((error) => error.code !== 18003) === true ? undefined : candidate;
+  return { file, parsed, files: new Set(parsed?.fileNames.map(canonicalPath)), dependencies };
 }
 
-function buildRevision(input: ProjectInput): ProjectRevision | undefined {
-  const configurations = new Set<string>();
-  const parsed = configuredProject(input, configurations);
-  if (parsed === undefined) return undefined;
+function mayChangeConfigMembership(configuration: ProjectConfiguration, file: string): boolean {
+  if (!/\.(?:[cm]?ts|tsx|jsx?)$/u.test(file)) return false;
+  return Object.entries(configuration.parsed?.wildcardDirectories ?? {}).some(([path, flags]) => {
+    const directory = canonicalPath(path);
+    return flags === ts.WatchDirectoryFlags.Recursive
+      ? file.startsWith(directory.endsWith('/') ? directory : directory + '/')
+      : moduleFileDirectory(file) === directory;
+  });
+}
+
+function watchDependency(input: ModuleInput, dependency: Dependency): void {
+  input.watchProbe?.(dependency.file, dependency.missing);
+  if (!dependency.missing) input.watch?.(dependency.file);
+}
+
+function buildRevision(input: ProjectInput): ProjectRevision {
+  const parsed =
+    input.configuration?.parsed ??
+    ts.parseJsonConfigFileContent({}, ts.sys, input.root, INFERRED_OPTIONS);
   const rootNames = new Map(parsed.fileNames.map((name) => [canonicalPath(name), name]));
-  // A solution config does not establish which referenced options own an
-  // arbitrary generated file. Its own explicitly included files still belong to it.
-  if (
-    parsed.projectReferences?.length &&
-    [...input.entries.keys()].some((key) => !rootNames.has(key))
-  ) {
-    return undefined;
-  }
   for (const [key, file] of input.entries) rootNames.set(key, file);
   const host = ts.createCompilerHost(parsed.options, true);
   const readFile = host.readFile.bind(host);
@@ -123,7 +145,7 @@ function buildRevision(input: ProjectInput): ProjectRevision | undefined {
   };
   const edges = new Map<string, Map<string, Dependency>>();
   const resolvedModules = new Map<string, Map<string, string>>();
-  const dependencies = new Set([...configurations].map(canonicalPath));
+  const dependencies = new Set(input.configuration?.dependencies.keys());
   host.resolveModuleNameLiterals = (literals, from, redirected, options, sourceFile) => {
     const owner = canonicalPath(from);
     const imports = edges.get(owner) ?? new Map<string, Dependency>();
@@ -205,7 +227,7 @@ function buildRevision(input: ProjectInput): ProjectRevision | undefined {
     projectReferences: parsed.projectReferences,
   });
   for (const source of program.getSourceFiles()) dependencies.add(canonicalPath(source.fileName));
-  return { program, configurations, edges, resolved: resolvedModules, dependencies };
+  return { program, edges, resolved: resolvedModules, dependencies };
 }
 
 /** Match a compiler node to the exact original node in the Program's source. */
@@ -275,18 +297,66 @@ function checkerMembers(checker: ts.TypeChecker, annotation: ts.TypeNode): Props
 /** A single owner retains immutable TypeScript revisions for its configured projects. */
 export function createCompilerTypeProjects() {
   const projects = new Map<string, ProjectInput>();
+  const configurations = new Map<string, ProjectConfiguration>();
+
+  function configurationFor(
+    path: string,
+    module: ModuleInput,
+    file: string,
+  ): ProjectConfiguration | undefined {
+    const entry = canonicalPath(file);
+    const seen = new Set<string>();
+    const candidates: ProjectConfiguration[] = [];
+    let incomplete = false;
+    function read(config: string): ProjectConfiguration {
+      const key = canonicalPath(config);
+      let data = configurations.get(key);
+      if (data === undefined) {
+        data = readProjectConfiguration(config);
+        configurations.set(key, data);
+      }
+      for (const dependency of data.dependencies.values()) watchDependency(module, dependency);
+      return data;
+    }
+    const nearest = read(path);
+    if (nearest.parsed === undefined) return undefined;
+    if (nearest.files.has(entry) || !nearest.parsed.projectReferences?.length) return nearest;
+    function visit(config: string): void {
+      const key = canonicalPath(config);
+      if (seen.has(key)) return;
+      seen.add(key);
+      const data = read(config);
+      if (data.parsed === undefined) incomplete = true;
+      else if (data.files.has(entry)) candidates.push(data);
+      else
+        for (const reference of data.parsed.projectReferences ?? []) {
+          visit(ts.resolveProjectReferencePath(reference));
+        }
+    }
+    seen.add(canonicalPath(path));
+    for (const reference of nearest.parsed.projectReferences)
+      visit(ts.resolveProjectReferencePath(reference));
+    // A solution describes a graph, not another set of options for its files.
+    // Only a unique owning project proves which configuration applies.
+    return !incomplete && candidates.length === 1 ? candidates[0] : undefined;
+  }
 
   function revision(input: ModuleInput, file: string): ProjectRevision | undefined {
-    const config = ts.findConfigFile(moduleFileDirectory(file), ts.sys.fileExists);
+    const path = ts.findConfigFile(moduleFileDirectory(file), ts.sys.fileExists);
+    const configuration = path === undefined ? undefined : configurationFor(path, input, file);
+    if (path !== undefined && configuration === undefined) return undefined;
     const root =
-      config === undefined
+      configuration === undefined
         ? (input.root ?? moduleFileDirectory(file))
-        : moduleFileDirectory(config);
-    const key = canonicalPath(config ?? root);
+        : moduleFileDirectory(configuration.file);
+    const key = canonicalPath(configuration?.file ?? root);
     let project = projects.get(key);
     if (project === undefined) {
-      project = { config, root, entries: new Map(), overlays: new Map() };
+      project = { configuration, root, entries: new Map(), overlays: new Map() };
       projects.set(key, project);
+    } else if (project.configuration !== configuration) {
+      project.configuration = configuration;
+      project.current = undefined;
     }
     const fileKey = canonicalPath(file);
     project.entries.set(fileKey, file);
@@ -305,23 +375,24 @@ export function createCompilerTypeProjects() {
   function observe(input: ModuleInput, current: ProjectRevision, file: string): void {
     const seen = new Set([canonicalPath(file)]);
     const pending = [file];
-    for (const configuration of current.configurations) input.watch?.(configuration);
     for (const owner of pending) {
       for (const [key, dependency] of current.edges.get(canonicalPath(owner)) ?? []) {
         if (seen.has(key)) continue;
         seen.add(key);
-        input.watchProbe?.(dependency.file, dependency.missing);
-        if (!dependency.missing) {
-          input.watch?.(dependency.file);
-          pending.push(dependency.module ?? dependency.file);
-        }
+        watchDependency(input, dependency);
+        if (!dependency.missing) pending.push(dependency.module ?? dependency.file);
       }
     }
   }
 
   return {
-    invalidate(file: string) {
+    invalidate(file: string, event: 'create' | 'delete' | 'update' = 'update') {
       const key = canonicalPath(file);
+      for (const [id, configuration] of configurations) {
+        const membershipChanged =
+          event !== 'update' && mayChangeConfigMembership(configuration, key);
+        if (membershipChanged || configuration.dependencies.has(key)) configurations.delete(id);
+      }
       for (const project of projects.values()) {
         project.overlays.delete(key);
         if (project.current?.dependencies.has(key)) project.current = undefined;
@@ -400,8 +471,8 @@ export function createCompilerProjectHandle() {
     reset() {
       owner = undefined;
     },
-    invalidate(file: string) {
-      owner?.invalidate(file);
+    invalidate(file: string, event?: 'create' | 'delete' | 'update') {
+      owner?.invalidate(file, event);
     },
     capability: {
       [projectOwner]: get,

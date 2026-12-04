@@ -652,29 +652,53 @@ test('a default interface needs a separate named export to satisfy a named type 
   }
 });
 
-test('a solution-style project cannot silently use its fallback declaration', async () => {
-  const { root, config, entry } = writeFixture();
+test('a solution project uses a uniquely owning configuration and reloads its options', async () => {
+  const { root, config } = writeFixture();
+  const child = join(root, 'tsconfig.app.json');
   writeFileSync(
     join(root, 'tsconfig.json'),
     JSON.stringify({ files: [], references: [{ path: './tsconfig.app.json' }] }),
   );
-  writeFileSync(
-    join(root, 'tsconfig.app.json'),
-    JSON.stringify({
-      compilerOptions: { moduleSuffixes: ['.app', ''], jsx: 'preserve' },
-      files: ['counter.tsx'],
-    }),
-  );
+  const writeChild = (suffixes: string[]) =>
+    writeFileSync(
+      child,
+      JSON.stringify({
+        compilerOptions: { moduleSuffixes: suffixes, jsx: 'preserve' },
+        files: ['counter.tsx'],
+      }),
+    );
+  writeChild(['.app', '']);
   writeFileSync(join(root, 'input.ts'), 'export type Input = { label: string };');
   writeFileSync(join(root, 'input.app.ts'), 'export type Input = { label: number };');
+  const server = await createServer({
+    ...config,
+    server: { ws: false, preTransformRequests: false, watch: { usePolling: true, interval: 25 } },
+  });
   try {
-    await expect(
-      build({
-        ...config,
-        build: { write: false, rolldownOptions: { input: entry } },
+    expect(await transformedPropertyType(server.environments.client)).toBe('number');
+    writeChild(['']);
+    await vi.waitFor(async () => {
+      expect(await transformedPropertyType(server.environments.client)).toBe('string');
+    });
+    writeChild(['.app', '']);
+    await vi.waitFor(async () => {
+      expect(await transformedPropertyType(server.environments.client)).toBe('number');
+    });
+    writeFileSync(join(root, 'tsconfig.duplicate.json'), readFileSync(child, 'utf8'));
+    writeFileSync(
+      join(root, 'tsconfig.json'),
+      JSON.stringify({
+        files: [],
+        references: [{ path: './tsconfig.app.json' }, { path: './tsconfig.duplicate.json' }],
       }),
-    ).rejects.toThrow('cannot resolve the props type "CounterProps" from "./input"');
+    );
+    await vi.waitFor(async () => {
+      await expect(server.transformRequest('/counter.tsx')).rejects.toThrow(
+        'cannot resolve the props type "CounterProps" from "./input"',
+      );
+    });
   } finally {
+    await server.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

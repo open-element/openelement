@@ -2,7 +2,9 @@ import type { DevEnvironment, Environment, Plugin, ViteDevServer } from 'vite';
 import { toPosixModulePath } from './vite-module-path.ts';
 
 /** Connect file creation/removal to the existing Vite transform cache and HMR graph. */
-export function createVitePropsTypeWatch(invalidate: (file: string) => void) {
+export function createVitePropsTypeWatch(
+  invalidate: (file: string, event: 'create' | 'delete' | 'update') => void,
+) {
   const states = new WeakMap<
     DevEnvironment,
     { server: ViteDevServer; owners: Map<string, Set<string>>; addedWatches: Set<string> }
@@ -32,7 +34,7 @@ export function createVitePropsTypeWatch(invalidate: (file: string) => void) {
     watchChange(file, { event }) {
       const { environment } = this;
       if (environment.mode !== 'dev') return;
-      invalidate(file);
+      invalidate(file, event);
       if (event === 'update') return;
       if (event === 'delete') {
         for (const module of environment.moduleGraph.getModulesByFile(file) ?? []) {
