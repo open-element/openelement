@@ -177,27 +177,17 @@ export function propsParameterKeys(
   );
   if ('reason' in resolved) return { reason: resolved.reason, node: resolved.node ?? annotation };
   const members: PropsParameterMember[] = [];
-  for (const member of resolved.members) {
-    const name = staticMemberName(member);
+  for (const field of resolved.fields) {
+    const { name } = field;
     if (name === null) {
       return {
         reason:
           'the props type contains a member whose name is not statically readable ' +
           '(a computed or index signature member); a spread needs named members',
-        node: member,
+        node: field.node,
       };
     }
-    members.push({ name, node: member.name ?? member });
+    members.push({ name, node: field.nameNode });
   }
   return { members };
-}
-
-/** The statically readable name of one type element, or null. */
-function staticMemberName(member: ts.TypeElement): string | null {
-  if (!ts.isPropertySignature(member) && !ts.isMethodSignature(member)) return null;
-  const name = member.name;
-  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
-    return name.text;
-  }
-  return null;
 }

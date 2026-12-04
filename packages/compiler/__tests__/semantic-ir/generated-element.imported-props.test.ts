@@ -144,8 +144,8 @@ test('two component files share the project checker until the project changes', 
       .forModule({ source: text, id, file, root, toModuleId: (file) => file })
       .resolve.projectMembers(authored, component.parameters[0]!.type!);
     if ('reason' in resolution) throw new Error(resolution.reason);
-    const member = resolution.members[0]!;
-    return { declaration: member, type: resolution.effectiveTypes?.get(member) };
+    const field = resolution.fields[0]!;
+    return { declaration: field.node, type: field.effectiveType };
   };
   try {
     const first = read('counter.tsx', entry);
@@ -161,6 +161,110 @@ test('two component files share the project checker until the project changes', 
     const overlay = source.replace('props: CounterProps', 'props: { label: string }');
     expect(read('counter.tsx', entry, overlay).type?.flags).toBe(ts.TypeFlags.String);
     expect(read('counter.tsx', entry).type?.flags).toBe(ts.TypeFlags.Number);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('concrete TypeScript field proofs drive the same generated descriptors and JSX spread', async () => {
+  const { root, config } = writeFixture();
+  const forms = [
+    ['inline', '', '{ label: string }'],
+    ['local-alias', 'type Props = { label: string };', 'Props'],
+    [
+      'generic',
+      "type User = { label: string }; type Props<T extends User> = { label: T['label'] };",
+      'Props<User>',
+    ],
+    ['pick', 'type Base = { label: string; extra: number };', "Pick<Base, 'label'>"],
+    ['omit', 'type Base = { label: string; extra: number };', "Omit<Base, 'extra'>"],
+    ['extends', 'interface Base { label: string } interface Props extends Base {}', 'Props'],
+    ['intersection', 'type Base = { label: string };', 'Base & {}'],
+    ['mapped', '', "Record<'label', string>"],
+    ['remapped', 'type Base = { old: string };', "{ [K in keyof Base as 'label']: Base[K] }"],
+    ['required', 'type Base = { label?: string };', 'Required<Base>'],
+  ];
+  const entries = forms.map(([name, declaration, annotation]) => {
+    const path = join(root, name + '.tsx');
+    writeFileSync(
+      path,
+      declaration +
+        '\n' +
+        [
+          'function Child(props: { label: string }) { return <span>{props.label}</span>; }',
+          "export const openElement = { tag: 'proof-counter', hydrate: 'load', root: 'shadow', properties: { label: {} } };",
+          'export default function Counter(props: ' +
+            annotation +
+            ') { return <Child {...props} />; }',
+        ].join('\n'),
+    );
+    return path;
+  });
+  const jsx = join(root, 'jsx.d.ts');
+  writeFileSync(
+    jsx,
+    'declare namespace JSX { interface IntrinsicElements { span: { children?: string } } }',
+  );
+  const plugin = compiledElementPlugin({
+    generatedElementSite: () => ({ tag: 'proof-counter', root: 'shadow' }),
+  });
+  try {
+    expect(
+      ts.getPreEmitDiagnostics(
+        ts.createProgram([...entries, jsx], {
+          strict: true,
+          noEmit: true,
+          types: [],
+          jsx: ts.JsxEmit.Preserve,
+        }),
+      ),
+    ).toEqual([]);
+    const bundled = await build({
+      ...config,
+      plugins: [plugin],
+      build: { write: false, minify: false, rolldownOptions: { input: entries } },
+    });
+    const generated = (Array.isArray(bundled) ? bundled : [bundled])
+      .flatMap((item) => ('output' in item ? item.output : []))
+      .filter((chunk) => chunk.type === 'chunk' && chunk.isEntry);
+    expect(generated).toHaveLength(forms.length);
+    for (const chunk of generated) {
+      expect(chunk.code).toMatch(/name: "label",\s*attribute: "label",\s*type: "string"/u);
+      expect(chunk.code).toMatch(/\{\s*\.\.\.props\s*\}/u);
+      expect(chunk.code).toContain('Child__claim');
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  ['Partial<{ label: string }>', 'the props member "label" is optional'],
+  ['{ [key: string]: string }', 'the project could not prove a finite object props shape'],
+  [
+    'Record<"label", string | number>',
+    'the project could not prove a primitive or supported property-only carrier',
+  ],
+])('project shape %s preserves runtime carrier refusals', (annotation, message) => {
+  const { root, entry } = writeFixture();
+  const source = readFileSync(entry, 'utf8')
+    .replace(/import type[^\n]+\n/u, '')
+    .replace('props: CounterProps', 'props: ' + annotation);
+  writeFileSync(entry, source);
+  const project = compiledElementPlugin().api.openElementProject;
+  try {
+    expect(() =>
+      project.compileGeneratedElement(
+        source,
+        'counter.tsx',
+        entry,
+        {
+          site: { tag: 'proof-counter', root: 'shadow' },
+          componentModules: null,
+        },
+        { root },
+      ),
+    ).toThrow(message);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

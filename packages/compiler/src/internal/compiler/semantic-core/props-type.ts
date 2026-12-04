@@ -4,9 +4,9 @@
  * Split from `generated-element/site.ts` (served size) and shared with the
  * function frontend: the generated-element props gate cross-checks the sidecar
  * table against these members, and the JSX-spread expansion (A18-06 / #1820)
- * reads its statically determinable key set from the same proof. The host may
- * supply TypeScript modules for explicit type-only imports. No Program or
- * type checker is needed.
+ * reads its statically determinable key set from the same proof. Project
+ * callers supply checker-owned fields. Source-only callers use the authored
+ * declarations available in their snippet.
  */
 
 import ts from 'typescript';
@@ -23,13 +23,40 @@ export interface PropsTypeModuleResolver {
   readonly toModuleId?: (file: string) => string;
 }
 
-/** Why a props annotation could not be resolved, with the offending node. */
-export type PropsTypeResolution =
-  | {
-      readonly members: readonly ts.TypeElement[];
-      readonly effectiveTypes?: ReadonlyMap<ts.TypeElement, ts.Type>;
-    }
-  | { readonly reason: string; readonly node?: ts.Node };
+/** The finite authoring surface shared by property admission and JSX spread. */
+export interface PropsTypeField {
+  readonly name: string | null;
+  readonly node: ts.Node;
+  readonly nameNode: ts.Node;
+  readonly kind: 'property' | 'method' | 'unsupported';
+  readonly optional: boolean;
+  readonly typeNode?: ts.TypeNode;
+  readonly effectiveType?: ts.Type;
+}
+
+type PropsTypeRefusal = { readonly reason: string; readonly node?: ts.Node };
+export type PropsTypeResolution = { readonly fields: readonly PropsTypeField[] } | PropsTypeRefusal;
+type SyntaxPropsResolution = { readonly members: readonly ts.TypeElement[] } | PropsTypeRefusal;
+
+/** Preserve authored positions for the syntax-only callers and project declarations. */
+export function authoredPropsField(member: ts.TypeElement): PropsTypeField {
+  const name = member.name;
+  const property = ts.isPropertySignature(member);
+  const method = ts.isMethodSignature(member);
+  return {
+    name:
+      (property || method) &&
+      name !== undefined &&
+      (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name))
+        ? name.text
+        : null,
+    node: member,
+    nameNode: name ?? member,
+    kind: property ? 'property' : method ? 'method' : 'unsupported',
+    optional: (property || method) && member.questionToken !== undefined,
+    ...(property && member.type !== undefined ? { typeNode: member.type } : {}),
+  };
+}
 
 /** Same-module `interface`/`type` declarations with the given name. */
 export function propsTypeDeclarations(
@@ -55,11 +82,12 @@ export function resolvePropsTypeMembers(
   resolveModule?: PropsTypeModuleResolver,
 ): PropsTypeResolution {
   const project = resolveModule?.projectMembers?.(sourceFile, typeNode);
-  if (project !== undefined && 'members' in project) return project;
+  if (project !== undefined && 'fields' in project) return project;
   const syntax = resolveAnnotation(sourceFile, typeNode, resolveModule, new Set());
   // Keep existing useful authored refusals when the project cannot prove the
   // type. A syntax proof cannot override a failed project proof.
-  return project === undefined || 'reason' in syntax ? syntax : project;
+  if ('reason' in syntax) return syntax;
+  return project ?? { fields: syntax.members.map(authoredPropsField) };
 }
 
 function resolveAnnotation(
@@ -67,7 +95,7 @@ function resolveAnnotation(
   typeNode: ts.TypeNode,
   resolveModule: PropsTypeModuleResolver | undefined,
   visited: Set<string>,
-): PropsTypeResolution {
+): SyntaxPropsResolution {
   if (ts.isParenthesizedTypeNode(typeNode)) {
     return resolveAnnotation(sourceFile, typeNode.type, resolveModule, visited);
   }
@@ -94,7 +122,7 @@ function resolveNamedType(
   resolveModule: PropsTypeModuleResolver | undefined,
   visited: Set<string>,
   exportedOnly = false,
-): PropsTypeResolution {
+): SyntaxPropsResolution {
   const localExport = exportedOnly ? localTypeExport(sourceFile, name) : undefined;
   const declarationName = localExport ?? name;
   const key = JSON.stringify([sourceFile.fileName, declarationName]);

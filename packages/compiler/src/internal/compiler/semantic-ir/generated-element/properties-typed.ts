@@ -384,6 +384,35 @@ function primitiveType(node: ts.TypeNode): GeneratedElementPrimitiveType | undef
   return undefined;
 }
 
+/** The checker may prove a primitive through an instantiated type or a mapped property. */
+function effectivePrimitiveType(
+  type: ts.Type | undefined,
+  allowMissing: boolean,
+): GeneratedElementPrimitiveType | undefined {
+  if (type === undefined) return undefined;
+  if (type.isUnion()) {
+    const variants = allowMissing
+      ? type.types.filter(({ flags }) => (flags & ts.TypeFlags.Undefined) === 0)
+      : type.types;
+    if (variants.length === 1) return effectivePrimitiveType(variants[0], false);
+    if (
+      variants.length === 2 &&
+      variants.every(({ flags }) => (flags & ts.TypeFlags.BooleanLiteral) !== 0)
+    ) {
+      return 'boolean';
+    }
+  }
+  switch (type.flags) {
+    case ts.TypeFlags.String:
+      return 'string';
+    case ts.TypeFlags.Number:
+      return 'number';
+    case ts.TypeFlags.Boolean:
+      return 'boolean';
+  }
+  return undefined;
+}
+
 /** Cross-check typed props against the component's admitted parameter bindings. */
 export function readTypedProps(
   sourceFile: ts.SourceFile,
@@ -446,9 +475,10 @@ export function readTypedProps(
   );
   const members: TypedPropsMember[] = [];
   const seen = new Set<string>();
-  for (const member of resolved.members) {
+  for (const field of resolved.fields) {
+    const member = field.node;
     const declarationFile = member.getSourceFile();
-    if (!ts.isPropertySignature(member)) {
+    if (field.kind !== 'property') {
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
@@ -460,18 +490,14 @@ export function readTypedProps(
         ),
       };
     }
-    const name = ts.isIdentifier(member.name)
-      ? member.name.text
-      : ts.isStringLiteral(member.name)
-        ? member.name.text
-        : null;
+    const name = field.name;
     if (name === null || !IDENTIFIER_NAME.test(name)) {
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
           declarationFile,
-          member.name,
-          `the props member "${member.name.getText(declarationFile)}" is not an identifier the ` +
+          field.nameNode,
+          `the props member "${field.nameNode.getText(declarationFile)}" is not an identifier the ` +
             'generated props record can expose',
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
         ),
@@ -483,7 +509,7 @@ export function readTypedProps(
         kind: 'refused',
         diagnostic: propertyDiagnostic(
           declarationFile,
-          member.name,
+          field.nameNode,
           `the props member "${name}" is not an admissible property name: ${sinkReason}`,
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
         ),
@@ -494,7 +520,7 @@ export function readTypedProps(
         kind: 'refused',
         diagnostic: propertyDiagnostic(
           declarationFile,
-          member.name,
+          field.nameNode,
           `the props type declares "${name}" more than once`,
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
         ),
@@ -502,12 +528,12 @@ export function readTypedProps(
     }
     seen.add(name);
     const parameterDefault = defaults.get(name);
-    if (member.questionToken !== undefined && parameterDefault === undefined) {
+    if (field.optional && parameterDefault === undefined) {
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
           declarationFile,
-          member.name,
+          field.nameNode,
           `the props member "${name}" is optional; this lane requires the declared type to ` +
             'match the runtime surface (the generated element always supplies a value), so ' +
             'declare the member required and put the initial value in the sidecar default. ' +
@@ -516,25 +542,25 @@ export function readTypedProps(
         ),
       };
     }
-    const typeNode = member.type;
-    if (typeNode === undefined) {
-      return {
-        kind: 'refused',
-        diagnostic: propertyDiagnostic(
-          declarationFile,
-          member,
-          `the props member "${name}" has no type annotation; declare one so the sidecar ` +
-            'property table can be cross-checked',
-          GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
-        ),
-      };
-    }
-    const resolvedType = resolveValueMemberType(declarationFile, typeNode);
+    const primitive = effectivePrimitiveType(
+      field.effectiveType,
+      field.optional && parameterDefault !== undefined,
+    );
+    const typeNode = field.typeNode;
+    const resolvedType =
+      primitive !== undefined
+        ? { kind: 'primitive' as const, type: primitive }
+        : typeNode !== undefined
+          ? resolveValueMemberType(typeNode.getSourceFile(), typeNode)
+          : {
+              reason: 'the project could not prove a primitive or supported property-only carrier',
+              node: field.nameNode,
+            };
     if ('reason' in resolvedType) {
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
-          declarationFile,
+          resolvedType.node.getSourceFile(),
           resolvedType.node,
           `the props member "${name}" is not admitted: ${resolvedType.reason}`,
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,

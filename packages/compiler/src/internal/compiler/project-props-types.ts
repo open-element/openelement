@@ -1,9 +1,11 @@
 import ts from 'typescript';
 import { authoredPropsType } from './semantic-core/parse-module.ts';
-import type {
-  ProjectPropsMemberReader,
-  PropsTypeModuleResolver,
-  PropsTypeResolution,
+import {
+  authoredPropsField,
+  type ProjectPropsMemberReader,
+  type PropsTypeField,
+  type PropsTypeModuleResolver,
+  type PropsTypeResolution,
 } from './semantic-core/props-type.ts';
 import {
   isAbsoluteModulePath,
@@ -184,28 +186,48 @@ function parameterAnnotation(
 
 function checkerMembers(checker: ts.TypeChecker, annotation: ts.TypeNode): PropsTypeResolution {
   const type = checker.getTypeFromTypeNode(annotation);
+  const parts = type.isIntersection() ? type.types : [type];
   if (
-    (type.flags & ts.TypeFlags.Object) === 0 ||
+    parts.some((part) => (part.flags & ts.TypeFlags.Object) === 0) ||
     checker.getIndexInfosOfType(type).length > 0 ||
     type.getCallSignatures().length > 0 ||
     type.getConstructSignatures().length > 0
   ) {
     return { reason: 'the project could not prove a finite object props shape', node: annotation };
   }
-  const members: ts.TypeElement[] = [];
-  const effectiveTypes = new Map<ts.TypeElement, ts.Type>();
+  const fields: PropsTypeField[] = [];
   for (const symbol of checker.getPropertiesOfType(type)) {
-    const member = symbol.valueDeclaration ?? symbol.declarations?.[0];
-    if (symbol.declarations?.length !== 1 || member === undefined || !ts.isTypeElement(member)) {
+    const declarations = symbol.declarations ?? [];
+    const member = symbol.valueDeclaration ?? declarations[0];
+    if (new Set(declarations.map((node) => node.parent)).size !== declarations.length) {
       return {
-        reason: `the project could not prove one authored props member for "${symbol.getName()}"`,
-        node: annotation,
+        reason: 'the project found duplicate props entries for "' + symbol.getName() + '"',
+        node: member ?? annotation,
       };
     }
-    members.push(member);
-    effectiveTypes.set(member, checker.getTypeOfSymbolAtLocation(symbol, annotation));
+    const anchor = member ?? annotation;
+    const authored =
+      member !== undefined && ts.isTypeElement(member)
+        ? authoredPropsField(member)
+        : {
+            node: anchor,
+            nameNode: anchor,
+            kind:
+              member === undefined && (symbol.flags & ts.SymbolFlags.Property) !== 0
+                ? ('property' as const)
+                : ('unsupported' as const),
+          };
+    fields.push({
+      ...authored,
+      name:
+        String(symbol.getEscapedName()).startsWith('__@') || authored.kind === 'unsupported'
+          ? null
+          : symbol.getName(),
+      optional: (symbol.flags & ts.SymbolFlags.Optional) !== 0,
+      effectiveType: checker.getTypeOfSymbolAtLocation(symbol, annotation),
+    });
   }
-  return { members, effectiveTypes };
+  return { fields };
 }
 
 /** A single owner retains immutable TypeScript revisions for its configured projects. */
@@ -292,7 +314,9 @@ export function createCompilerTypeProjects() {
           };
         }
         const result = checkerMembers(current!.program.getTypeChecker(), type);
-        for (const node of 'members' in result ? result.members : [result.node]) {
+        for (const node of 'fields' in result
+          ? result.fields.map((field) => field.node)
+          : [result.node]) {
           if (node === undefined) continue;
           const declaration = node.getSourceFile();
           sources.set(input.toModuleId(declaration.fileName), declaration.text);
