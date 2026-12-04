@@ -306,15 +306,30 @@ test('editing a declaration-only props dependency invalidates the cached Vite tr
   }
 });
 
-test.each([true, false])(
-  'adding and removing a preferred props declaration invalidates the Vite cache (HMR %s)',
-  async (hmr) => {
-    const { root, config } = writeFixture();
+test.each([
+  [true, 'module suffix'],
+  [false, 'module suffix'],
+  [false, 'paths alias'],
+])(
+  'adding and removing a preferred props declaration invalidates Vite (HMR %s, %s)',
+  async (hmr, resolution) => {
+    const { root, entry, config } = writeFixture();
     const typeModule = join(root, 'input.ts');
-    const preferred = join(root, 'input.alt.ts');
+    const pathsAlias = resolution === 'paths alias';
+    const preferred = join(root, pathsAlias ? 'preferred.ts' : 'input.alt.ts');
+    const compilerOptions = pathsAlias
+      ? {
+          moduleResolution: 'Bundler',
+          module: 'ESNext',
+          paths: { '@choice': ['./preferred', './input'] },
+        }
+      : { moduleSuffixes: ['.alt', ''] };
+    if (pathsAlias) {
+      writeFileSync(entry, readFileSync(entry, 'utf8').replace("'./input'", "'@choice'"));
+    }
     writeFileSync(
       join(root, 'tsconfig.json'),
-      JSON.stringify({ compilerOptions: { moduleSuffixes: ['.alt', ''] }, files: ['counter.tsx'] }),
+      JSON.stringify({ compilerOptions, files: ['counter.tsx'] }),
     );
     writeFileSync(typeModule, 'export type Input = { label: string };');
     const server = await createServer({

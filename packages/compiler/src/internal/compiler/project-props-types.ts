@@ -124,16 +124,22 @@ function buildRevision(input: ProjectInput): ProjectRevision | undefined {
     }
     return literals.map((literal) => {
       const relative = /^\.\.?\//u.test(literal.text);
-      const resolutionHost: ts.ModuleResolutionHost = relative
+      // TypeScript also tries local files for configured paths/baseUrl imports.
+      // Preserve those candidate probes without watching its npm search path.
+      const projectLookup =
+        relative || options.paths !== undefined || options.baseUrl !== undefined;
+      const resolutionHost: ts.ModuleResolutionHost = projectLookup
         ? {
             ...host,
             // Let TypeScript report file probes beneath directories that do not exist yet.
             directoryExists: undefined,
             fileExists(file) {
               const exists = host.fileExists(file);
+              const normalized = toPosixModulePath(file);
               if (
-                toPosixModulePath(file).endsWith('/package.json') ||
-                (!exists && /\.(?:[cm]?ts|tsx)$/u.test(file))
+                (relative || !normalized.includes('/node_modules/')) &&
+                (normalized.endsWith('/package.json') ||
+                  (!exists && /\.(?:[cm]?ts|tsx)$/u.test(file)))
               ) {
                 record(file, !exists);
               }
