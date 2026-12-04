@@ -245,7 +245,7 @@ if (props.active) {
 return <p>waiting</p>;
 ```
 
-These operations run in authored order when the path is entered, including normal short-circuit assignment behavior. They are not reactive derivations. Writes to outer locals, nonadjacent writes, reactive inputs, nested writes, and later writes or captures in a handler or render remain unsupported.
+These operations run in authored order when the path is entered, including normal short-circuit assignment behavior. They produce setup snapshots. Writes to outer locals, nonadjacent writes, reactive inputs, nested writes, and later writes or captures in a handler or render remain unsupported.
 
 The boundaries: a derived local stays a SNAPSHOT (a `const` read of props is evaluated once per setup, not re-run on update — use `computed` for a reactive derivation); ordinary local declarations after a guard run only on its continuation; resource declarations after a guard and standalone side effects are refused; guard returns may also produce supported text expressions; and a `return` after a total chain is refused as unreachable. A nested `function` declaration is outside the admitted statement grammar, and a component-guard `if` cannot appear inside JSX (only expressions can).
 
