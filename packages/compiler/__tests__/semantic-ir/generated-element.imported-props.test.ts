@@ -1,10 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { build, createServer, type DevEnvironment } from 'vite';
 import ts from 'typescript';
+import { compiledElementPlugin } from '../../src/compiler.ts';
 import { element } from '../../src/vite.ts';
+import { createCompilerTypeProjects } from '../../src/internal/compiler/project-props-types.ts';
 import {
   isAbsoluteModulePath,
   moduleFileDirectory,
@@ -100,6 +102,65 @@ test('standalone Vite resolves an imported props alias without loading its runti
           .flatMap((item) => (item.type === 'chunk' ? item.moduleIds : [])),
       ).not.toContain(typeModule);
     }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the compiler project capability supplies imported props before a Vite transform', () => {
+  const { root, entry } = writeFixture();
+  const imported = join(root, 'input.ts');
+  writeFileSync(imported, 'export type Input = { label: string };');
+  const source = readFileSync(entry, 'utf8');
+  const project = compiledElementPlugin().api.openElementProject;
+  const options = {
+    site: { tag: 'proof-counter', root: 'shadow' },
+    componentModules: null,
+  } as const;
+  try {
+    const compile = () =>
+      project.compileGeneratedElement(source, 'counter.tsx', entry, options, { root });
+    expect(compile()?.code).toMatch(/name: "label", attribute: "label", type: "string"/u);
+    writeFileSync(imported, 'export type Input = { label: number };');
+    project.invalidate(imported);
+    expect(compile()?.code).toMatch(/name: "label", attribute: "label", type: "number"/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('two component files share the project checker until the project changes', () => {
+  const { root, entry } = writeFixture();
+  const imported = join(root, 'input.ts');
+  const other = join(root, 'other.tsx');
+  const source = readFileSync(entry, 'utf8');
+  writeFileSync(other, source);
+  writeFileSync(imported, 'export type Input = { label: string };');
+  const project = createCompilerTypeProjects();
+  const read = (id: string, file: string, text = source) => {
+    const authored = ts.createSourceFile(id, text, ts.ScriptTarget.ES2022, true);
+    const component = authored.statements.find(ts.isFunctionDeclaration)!;
+    const resolution = project
+      .forModule({ source: text, id, file, root, toModuleId: (file) => file })
+      .resolve.projectMembers(authored, component.parameters[0]!.type!);
+    if ('reason' in resolution) throw new Error(resolution.reason);
+    const member = resolution.members[0]!;
+    return { declaration: member, type: resolution.effectiveTypes?.get(member) };
+  };
+  try {
+    const first = read('counter.tsx', entry);
+    const second = read('other.tsx', other);
+    expect(second.declaration).toBe(first.declaration);
+    expect(second.type).toBe(first.type);
+    expect(first.type?.flags).toBe(ts.TypeFlags.String);
+
+    writeFileSync(imported, 'export type Input = { label: number };');
+    project.invalidate(imported);
+    expect(read('counter.tsx', entry).type?.flags).toBe(ts.TypeFlags.Number);
+
+    const overlay = source.replace('props: CounterProps', 'props: { label: string }');
+    expect(read('counter.tsx', entry, overlay).type?.flags).toBe(ts.TypeFlags.String);
+    expect(read('counter.tsx', entry).type?.flags).toBe(ts.TypeFlags.Number);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

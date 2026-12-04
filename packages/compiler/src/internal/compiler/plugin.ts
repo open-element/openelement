@@ -18,14 +18,18 @@
 
 import type { Plugin } from 'vite';
 import { isAbsoluteModulePath, toPosixModulePath } from './vite-module-path.ts';
-import { createVitePropsTypeWatch, vitePropsTypeModules } from './vite-props-types.ts';
+import { createVitePropsTypeWatch } from './vite-props-types.ts';
+import { createCompilerTypeProjects } from './project-props-types.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import {
   compileServerComponentIfAdmitted,
   prepareServerComponentImports,
   type ResolvedServerComponentSource,
 } from './semantic-core/server-component.ts';
-import { compileGeneratedElementForVite } from './semantic-ir/generated-element/compile.ts';
+import {
+  compileGeneratedElementForVite,
+  type CompileGeneratedElementCrossModuleOptions,
+} from './semantic-ir/generated-element/compile.ts';
 import {
   compileGeneratedRecipeModuleIfAdmitted,
   IN_BUILD_RECIPE_MODULE_OPTIONS,
@@ -254,11 +258,80 @@ export function compiledElementPlugin(options: CompiledElementPluginOptions = {}
 function createCompiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {
   let viteRoot: string | undefined;
   const workspaceRoot = options.workspaceRoot;
-  const propsTypeWatch = createVitePropsTypeWatch();
+  const projectTypes = createCompilerTypeProjects();
+  const propsTypeWatch = createVitePropsTypeWatch(projectTypes.invalidate);
+
+  function moduleTypes(
+    source: string,
+    id: string,
+    file: string,
+    root: string | undefined,
+    workspace: string | undefined,
+    watch?: (file: string) => void,
+    watchProbe?: (file: string, missing: boolean) => void,
+  ) {
+    const toModuleId = (path: string) => stableModuleId(path, root, workspace);
+    const project = projectTypes.forModule({
+      source,
+      id,
+      file,
+      root,
+      toModuleId,
+      watch,
+      watchProbe,
+    });
+    return {
+      source: project.source,
+      compile(
+        compileOptions: CompileGeneratedElementCrossModuleOptions,
+        retainModulePreamble: boolean,
+      ) {
+        try {
+          return compileGeneratedElementForVite(
+            source,
+            id,
+            compileOptions,
+            project.resolve,
+            retainModulePreamble,
+          );
+        } catch (error) {
+          if (!(error instanceof CompiledElementError)) throw error;
+          throw new CompiledElementError(
+            error.diagnostics.map((diagnostic) => ({
+              ...diagnostic,
+              file: toModuleId(diagnostic.file),
+            })),
+          );
+        }
+      },
+    };
+  }
+
   return {
     name: 'open:compiled-element',
+    api: {
+      openElementProject: {
+        compileGeneratedElement(
+          source: string,
+          id: string,
+          file: string,
+          compileOptions: CompileGeneratedElementCrossModuleOptions,
+          scope?: { readonly root: string; readonly workspaceRoot?: string },
+        ) {
+          return moduleTypes(
+            source,
+            id,
+            file,
+            scope?.root ?? viteRoot,
+            scope?.workspaceRoot ?? workspaceRoot,
+          ).compile(compileOptions, false);
+        },
+        invalidate: projectTypes.invalidate,
+      },
+    },
     ...propsTypeWatch.hooks,
     configResolved(config) {
+      if (viteRoot !== undefined) projectTypes.reset();
       viteRoot = config.root;
     },
     // The compiler owns the whole TSX module and must see the authored source:
@@ -269,7 +342,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
     async transform(code, id) {
       const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
       const watchTypeFile = propsTypeWatch.begin(this.environment, id);
-      let typeModules: ReturnType<typeof vitePropsTypeModules> | undefined;
+      let typeModules: ReturnType<typeof moduleTypes> | undefined;
       try {
         // The generated Native Custom Element site fact (M09-1b): a module the
         // host resolved as an island is a generated component, never a recipe
@@ -316,18 +389,18 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // pre-cross-module bytes exactly.
         let generated: ReturnType<typeof compileGeneratedElementForVite> = null;
         if (recipe === null && site !== null) {
-          typeModules = vitePropsTypeModules(
+          typeModules = moduleTypes(
+            code,
             moduleId,
             id,
-            (file) => stableModuleId(file, viteRoot, workspaceRoot),
+            viteRoot,
+            workspaceRoot,
             (file) => this.addWatchFile(file),
             watchTypeFile,
           );
-          generated = compileGeneratedElementForVite(
-            code,
-            moduleId,
+          generated = typeModules.compile(
             { site, componentModules: options.generatedComponentModule ?? null },
-            typeModules.resolve,
+            true,
           );
         }
         const resolveServerModule = options.resolveServerComponentModule;

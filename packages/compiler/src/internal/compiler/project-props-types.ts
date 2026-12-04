@@ -1,0 +1,317 @@
+import ts from 'typescript';
+import { authoredPropsType } from './semantic-core/parse-module.ts';
+import type {
+  ProjectPropsMemberReader,
+  PropsTypeModuleResolver,
+  PropsTypeResolution,
+} from './semantic-core/props-type.ts';
+import {
+  isAbsoluteModulePath,
+  moduleFileDirectory,
+  toPosixModulePath,
+} from './vite-module-path.ts';
+
+const INFERRED_OPTIONS: ts.CompilerOptions = {
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  target: ts.ScriptTarget.ES2022,
+  jsx: ts.JsxEmit.Preserve,
+  allowJs: true,
+  noEmit: true,
+  strict: true,
+  types: [],
+};
+
+interface Dependency {
+  readonly file: string;
+  readonly missing: boolean;
+}
+
+interface ProjectInput {
+  readonly root: string;
+  readonly config: string | undefined;
+  readonly entries: Map<string, string>;
+  readonly overlays: Map<string, string>;
+  current?: ProjectRevision;
+}
+
+interface ProjectRevision {
+  readonly program: ts.Program;
+  readonly configurations: ReadonlySet<string>;
+  readonly edges: ReadonlyMap<string, ReadonlyMap<string, Dependency>>;
+  readonly resolved: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  readonly dependencies: ReadonlySet<string>;
+}
+
+interface ModuleInput {
+  readonly source: string;
+  readonly id: string;
+  readonly file: string;
+  readonly root?: string;
+  readonly toModuleId: (file: string) => string;
+  readonly watch?: (file: string) => void;
+  readonly watchProbe?: (file: string, missing: boolean) => void;
+}
+
+function canonicalPath(file: string): string {
+  const path = toPosixModulePath(file);
+  return ts.sys.useCaseSensitiveFileNames ? path : path.toLowerCase();
+}
+
+function configuredProject(input: ProjectInput, configurations: Set<string>) {
+  if (input.config === undefined) {
+    return ts.parseJsonConfigFileContent({}, ts.sys, input.root, INFERRED_OPTIONS);
+  }
+  const parsed = ts.getParsedCommandLineOfConfigFile(
+    input.config,
+    {},
+    {
+      ...ts.sys,
+      readFile(file) {
+        const source = ts.sys.readFile(file);
+        if (source !== undefined) configurations.add(file);
+        return source;
+      },
+      onUnRecoverableConfigFileDiagnostic() {},
+    },
+  );
+  return parsed?.errors.some((error) => error.code !== 18003) === true ? undefined : parsed;
+}
+
+function buildRevision(input: ProjectInput): ProjectRevision | undefined {
+  const configurations = new Set<string>();
+  const parsed = configuredProject(input, configurations);
+  if (parsed === undefined) return undefined;
+  const rootNames = new Map(parsed.fileNames.map((name) => [canonicalPath(name), name]));
+  // A solution config does not establish which referenced options own an
+  // arbitrary generated file. Its own explicitly included files still belong to it.
+  if (
+    parsed.projectReferences?.length &&
+    [...input.entries.keys()].some((key) => !rootNames.has(key))
+  ) {
+    return undefined;
+  }
+  for (const [key, file] of input.entries) rootNames.set(key, file);
+  const host = ts.createCompilerHost(parsed.options, true);
+  const readFile = host.readFile.bind(host);
+  const fileExists = host.fileExists.bind(host);
+  host.readFile = (file) => input.overlays.get(canonicalPath(file)) ?? readFile(file);
+  host.fileExists = (file) => input.overlays.has(canonicalPath(file)) || fileExists(file);
+  host.getSourceFile = (file, options, onError) => {
+    try {
+      const text = host.readFile(file);
+      return text === undefined ? undefined : ts.createSourceFile(file, text, options, true);
+    } catch (error) {
+      onError?.(String(error));
+      return undefined;
+    }
+  };
+  const edges = new Map<string, Map<string, Dependency>>();
+  const resolvedModules = new Map<string, Map<string, string>>();
+  const dependencies = new Set([...configurations].map(canonicalPath));
+  host.resolveModuleNameLiterals = (literals, from, redirected, options, sourceFile) => {
+    const owner = canonicalPath(from);
+    const imports = edges.get(owner) ?? new Map<string, Dependency>();
+    edges.set(owner, imports);
+    const resolvedImports = resolvedModules.get(owner) ?? new Map<string, string>();
+    resolvedModules.set(owner, resolvedImports);
+    function record(file: string, missing: boolean): void {
+      const key = canonicalPath(file);
+      imports.set(key, { file, missing });
+      dependencies.add(key);
+    }
+    return literals.map((literal) => {
+      const relative = /^\.\.?\//u.test(literal.text);
+      const resolutionHost: ts.ModuleResolutionHost = relative
+        ? {
+            ...host,
+            // Let TypeScript report file probes beneath directories that do not exist yet.
+            directoryExists: undefined,
+            fileExists(file) {
+              const exists = host.fileExists(file);
+              if (
+                toPosixModulePath(file).endsWith('/package.json') ||
+                (!exists && /\.(?:[cm]?ts|tsx)$/u.test(file))
+              ) {
+                record(file, !exists);
+              }
+              return exists;
+            },
+          }
+        : host;
+      const result = ts.resolveModuleName(
+        literal.text,
+        from,
+        options,
+        resolutionHost,
+        undefined,
+        redirected,
+        ts.getModeForUsageLocation(sourceFile, literal, options),
+      );
+      const resolved = result.resolvedModule;
+      if (resolved !== undefined) {
+        resolvedImports.set(literal.text, resolved.resolvedFileName);
+        if (!resolved.isExternalLibraryImport) record(resolved.resolvedFileName, false);
+      }
+      return result;
+    });
+  };
+  const program = ts.createProgram({
+    rootNames: [...rootNames.values()],
+    options: parsed.options,
+    host,
+    projectReferences: parsed.projectReferences,
+  });
+  for (const source of program.getSourceFiles()) dependencies.add(canonicalPath(source.fileName));
+  return { program, configurations, edges, resolved: resolvedModules, dependencies };
+}
+
+function parameterAnnotation(
+  source: ts.SourceFile,
+  start: number,
+  end: number,
+): ts.TypeNode | undefined {
+  function find(node: ts.Node): ts.TypeNode | undefined {
+    if (node.pos > start || node.end < end) return undefined;
+    if (ts.isParameter(node)) {
+      const type = authoredPropsType(node);
+      if (type?.getStart(source) === start && type.end === end) return type;
+    }
+    return ts.forEachChild(node, find);
+  }
+  return find(source);
+}
+
+function checkerMembers(checker: ts.TypeChecker, annotation: ts.TypeNode): PropsTypeResolution {
+  const type = checker.getTypeFromTypeNode(annotation);
+  if (
+    (type.flags & ts.TypeFlags.Object) === 0 ||
+    checker.getIndexInfosOfType(type).length > 0 ||
+    type.getCallSignatures().length > 0 ||
+    type.getConstructSignatures().length > 0
+  ) {
+    return { reason: 'the project could not prove a finite object props shape', node: annotation };
+  }
+  const members: ts.TypeElement[] = [];
+  const effectiveTypes = new Map<ts.TypeElement, ts.Type>();
+  for (const symbol of checker.getPropertiesOfType(type)) {
+    const member = symbol.valueDeclaration ?? symbol.declarations?.[0];
+    if (symbol.declarations?.length !== 1 || member === undefined || !ts.isTypeElement(member)) {
+      return {
+        reason: `the project could not prove one authored props member for "${symbol.getName()}"`,
+        node: annotation,
+      };
+    }
+    members.push(member);
+    effectiveTypes.set(member, checker.getTypeOfSymbolAtLocation(symbol, annotation));
+  }
+  return { members, effectiveTypes };
+}
+
+/** A single owner retains immutable TypeScript revisions for its configured projects. */
+export function createCompilerTypeProjects() {
+  const projects = new Map<string, ProjectInput>();
+
+  function revision(input: ModuleInput, file: string): ProjectRevision | undefined {
+    const config = ts.findConfigFile(moduleFileDirectory(file), ts.sys.fileExists);
+    const root =
+      config === undefined
+        ? (input.root ?? moduleFileDirectory(file))
+        : moduleFileDirectory(config);
+    const key = canonicalPath(config ?? root);
+    let project = projects.get(key);
+    if (project === undefined) {
+      project = { config, root, entries: new Map(), overlays: new Map() };
+      projects.set(key, project);
+    }
+    const fileKey = canonicalPath(file);
+    project.entries.set(fileKey, file);
+    const overlay = ts.sys.readFile(file) === input.source ? undefined : input.source;
+    if (project.overlays.get(fileKey) !== overlay) {
+      if (overlay === undefined) project.overlays.delete(fileKey);
+      else project.overlays.set(fileKey, overlay);
+      project.current = undefined;
+    }
+    if (project.current?.program.getSourceFile(file)?.text !== input.source) {
+      project.current = buildRevision(project);
+    }
+    return project.current;
+  }
+
+  function observe(input: ModuleInput, current: ProjectRevision, file: string): void {
+    const seen = new Set([canonicalPath(file)]);
+    const pending = [file];
+    for (const configuration of current.configurations) input.watch?.(configuration);
+    for (const owner of pending) {
+      for (const [key, dependency] of current.edges.get(canonicalPath(owner)) ?? []) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+        input.watchProbe?.(dependency.file, dependency.missing);
+        if (!dependency.missing) {
+          input.watch?.(dependency.file);
+          pending.push(dependency.file);
+        }
+      }
+    }
+  }
+
+  return {
+    reset() {
+      projects.clear();
+    },
+    invalidate(file: string) {
+      const key = canonicalPath(file);
+      for (const project of projects.values()) {
+        project.overlays.delete(key);
+        if (project.current?.dependencies.has(key)) project.current = undefined;
+      }
+    },
+    forModule(input: ModuleInput) {
+      const file = toPosixModulePath(input.file.split('?', 1)[0]!);
+      const sources = new Map<string, string>();
+      let current: ProjectRevision | undefined;
+      let prepared = false;
+      const projectMembers: ProjectPropsMemberReader = (source, annotation) => {
+        if (!prepared) {
+          prepared = true;
+          current = isAbsoluteModulePath(file) ? revision(input, file) : undefined;
+          if (current !== undefined) observe(input, current, file);
+        }
+        const actual = current?.program.getSourceFile(file);
+        if (actual === undefined || actual.text !== source.text) {
+          return {
+            reason: 'the component source is unavailable in its TypeScript project',
+            node: annotation,
+          };
+        }
+        const type = parameterAnnotation(actual, annotation.getStart(source), annotation.end);
+        if (type === undefined) {
+          return {
+            reason: 'the props annotation could not be matched to the TypeScript project source',
+            node: annotation,
+          };
+        }
+        const result = checkerMembers(current!.program.getTypeChecker(), type);
+        for (const node of 'members' in result ? result.members : [result.node]) {
+          if (node === undefined) continue;
+          const declaration = node.getSourceFile();
+          sources.set(input.toModuleId(declaration.fileName), declaration.text);
+        }
+        return result;
+      };
+      // Precise legacy refusals may inspect the declaration that this same
+      // Program resolved. The syntax diagnostic never performs resolution.
+      const resolveTypeModule: PropsTypeModuleResolver = (source, specifier) => {
+        const from = source.fileName === input.id ? file : source.fileName;
+        const target = current?.resolved.get(canonicalPath(from))?.get(specifier.text);
+        const result = target === undefined ? undefined : current?.program.getSourceFile(target);
+        if (result !== undefined) sources.set(input.toModuleId(result.fileName), result.text);
+        return result;
+      };
+      return {
+        resolve: Object.assign(resolveTypeModule, { projectMembers, toModuleId: input.toModuleId }),
+        source: (id: string) => sources.get(id),
+      };
+    },
+  };
+}

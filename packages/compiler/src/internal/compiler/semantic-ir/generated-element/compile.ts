@@ -204,13 +204,14 @@ export function compileGeneratedElementForVite(
   id: string,
   options: CompileGeneratedElementCrossModuleOptions,
   resolveTypeModule: PropsTypeModuleResolver,
+  retainModulePreamble = true,
 ): CompiledGeneratedElement | null {
   return compileGeneratedElement(
     code,
     id,
     options,
     options.componentModules,
-    true,
+    retainModulePreamble,
     resolveTypeModule,
   );
 }

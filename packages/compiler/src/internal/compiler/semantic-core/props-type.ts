@@ -11,15 +11,24 @@
 
 import ts from 'typescript';
 
-/** The host supplies authored type modules; the semantic pass performs no I/O. */
-export type PropsTypeModuleResolver = (
-  importer: ts.SourceFile,
-  specifier: ts.StringLiteral,
-) => ts.SourceFile | undefined;
+export type ProjectPropsMemberReader = (
+  source: ts.SourceFile,
+  annotation: ts.TypeNode,
+) => PropsTypeResolution;
+
+/** The host supplies its project facts and authored diagnostic source. */
+export interface PropsTypeModuleResolver {
+  (importer: ts.SourceFile, specifier: ts.StringLiteral): ts.SourceFile | undefined;
+  readonly projectMembers?: ProjectPropsMemberReader;
+  readonly toModuleId?: (file: string) => string;
+}
 
 /** Why a props annotation could not be resolved, with the offending node. */
 export type PropsTypeResolution =
-  | { readonly members: readonly ts.TypeElement[] }
+  | {
+      readonly members: readonly ts.TypeElement[];
+      readonly effectiveTypes?: ReadonlyMap<ts.TypeElement, ts.Type>;
+    }
   | { readonly reason: string; readonly node?: ts.Node };
 
 /** Same-module `interface`/`type` declarations with the given name. */
@@ -45,7 +54,12 @@ export function resolvePropsTypeMembers(
   typeNode: ts.TypeNode,
   resolveModule?: PropsTypeModuleResolver,
 ): PropsTypeResolution {
-  return resolveAnnotation(sourceFile, typeNode, resolveModule, new Set());
+  const project = resolveModule?.projectMembers?.(sourceFile, typeNode);
+  if (project !== undefined && 'members' in project) return project;
+  const syntax = resolveAnnotation(sourceFile, typeNode, resolveModule, new Set());
+  // Keep existing useful authored refusals when the project cannot prove the
+  // type. A syntax proof cannot override a failed project proof.
+  return project === undefined || 'reason' in syntax ? syntax : project;
 }
 
 function resolveAnnotation(
@@ -130,7 +144,7 @@ function resolveNamedType(
     !modifiers.some((item) => item.kind === ts.SyntaxKind.DefaultKeyword);
   if (exportedOnly && localExport === undefined && !directNamedExport) {
     return {
-      reason: `the imported props type "${name}" is not exported by "${sourceFile.fileName}"`,
+      reason: `the imported props type "${name}" is not exported by "${resolveModule?.toModuleId?.(sourceFile.fileName) ?? sourceFile.fileName}"`,
       node: reference,
     };
   }
