@@ -249,8 +249,10 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
   `packages/compiler/src/internal/compiler/semantic-core/parse-module.ts`
   `typescriptParser`，语义核唯一解析缝，#1473）。
 - 方向：TS JS 解析 API → 语义核 AST。
-- 存在原因：oxc 尚未稳定支持标准装饰器；tsgo 原生 API 尚未成为受支持
-  解析入口。
+- 存在原因：语义核依赖 TypeScript 的节点、父节点关系、位置与诊断契约。
+  锁定的 Oxc 0.131.0 已通过标准 accessor 装饰器和 TSX 的语法对照。
+  其 ESTree 节点仍无法直接交给当前 TypeScript 节点判断和绑定分析。
+  替代实现需证明同一语义与诊断契约，tsgo 原生 API 的替代路径仍待实测。
 - 退役条件（双触发器取先到；已写在
   `packages/compiler/src/internal/compiler/semantic-core/parse-module.ts:11-19`）：TS 6 线
   JS-API 维护终止，或 oxc 标准装饰器宣告稳定——届时 `typescriptParser`
