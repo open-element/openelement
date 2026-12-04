@@ -702,3 +702,78 @@ test('a solution project uses a uniquely owning configuration and reloads its op
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test.each([false, true])(
+  'ambient project declarations invalidate both Vite owners (HMR %s)',
+  async (hmr) => {
+    const { root, entry, config } = writeFixture();
+    const global = join(root, 'global.d.ts');
+    const added = join(root, 'added.d.ts');
+    const unrelated = join(root, 'unrelated.ts');
+    writeFileSync(entry, readFileSync(entry, 'utf8').split('\n').slice(1).join('\n'));
+    writeFileSync(global, 'interface CounterProps { label: string }');
+    writeFileSync(unrelated, 'export const unrelated = 0;');
+    writeFileSync(
+      join(root, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', jsx: 'preserve' },
+        include: ['*.ts', '*.tsx'],
+      }),
+    );
+    let transforms = 0;
+    const counter: Plugin = {
+      name: 'test:count-ambient-dependent-transforms',
+      enforce: 'post',
+      transform(_code, file) {
+        if (file === entry) transforms += 1;
+        return null;
+      },
+    };
+    const server = await createServer({
+      ...config,
+      plugins: [...config.plugins, counter],
+      server: {
+        hmr,
+        ws: false,
+        preTransformRequests: false,
+        watch: { usePolling: true, interval: 25 },
+      },
+    });
+    const environments = [server.environments.client, server.environments.ssr];
+    const types = () => Promise.all(environments.map(transformedPropertyType));
+    const refuse = (message: string) =>
+      Promise.all(
+        environments.map((environment) =>
+          expect(environment.transformRequest('/counter.tsx')).rejects.toThrow(message),
+        ),
+      );
+    try {
+      expect(await types()).toEqual(['string', 'string']);
+      await vi.waitFor(() => expect(server.watcher.getWatched()[root]).toContain('unrelated.ts'));
+      let sawUnrelated = false;
+      server.watcher.on('change', (file) => {
+        if (file === unrelated) sawUnrelated = true;
+      });
+      writeFileSync(unrelated, 'export const unrelated = 1;');
+      await vi.waitFor(() => expect(sawUnrelated).toBe(true));
+      expect(await types()).toEqual(['string', 'string']);
+      expect(transforms).toBe(2);
+
+      writeFileSync(global, 'interface CounterProps { label: number }');
+      await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
+
+      writeFileSync(added, 'interface CounterProps { added: string }');
+      await vi.waitFor(() => refuse('typed member(s) without a sidecar entry: "added"'));
+      rmSync(added);
+      await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
+
+      rmSync(global);
+      await vi.waitFor(() => refuse('the props type "CounterProps" is not declared'));
+      writeFileSync(global, 'interface CounterProps { label: string }');
+      await vi.waitFor(async () => expect(await types()).toEqual(['string', 'string']));
+    } finally {
+      await server.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

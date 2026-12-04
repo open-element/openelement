@@ -1,5 +1,11 @@
 import type { DevEnvironment, Environment, Plugin, ViteDevServer } from 'vite';
-import { toPosixModulePath } from './vite-module-path.ts';
+import { isTypeDeclarationPath, toPosixModulePath } from './vite-module-path.ts';
+import type { ProjectTypeObservation } from './project-props-types.ts';
+
+interface OwnerWatches {
+  readonly files: Set<string>;
+  declarationScope?: (file: string) => boolean;
+}
 
 /** Connect file creation/removal to the existing Vite transform cache and HMR graph. */
 export function createVitePropsTypeWatch(
@@ -7,13 +13,14 @@ export function createVitePropsTypeWatch(
 ) {
   const states = new WeakMap<
     DevEnvironment,
-    { server: ViteDevServer; owners: Map<string, Set<string>>; addedWatches: Set<string> }
+    { server: ViteDevServer; owners: Map<string, OwnerWatches>; addedWatches: Set<string> }
   >();
 
-  function affectedOwners(environment: DevEnvironment, file: string) {
+  function affectedOwners(environment: DevEnvironment, file: string, checkFiles: boolean) {
+    if (!checkFiles && !isTypeDeclarationPath(file)) return [];
     const affected = [];
-    for (const [id, files] of states.get(environment)?.owners ?? []) {
-      if (!files.has(file)) continue;
+    for (const [id, watch] of states.get(environment)?.owners ?? []) {
+      if (!(checkFiles && watch.files.has(file)) && !watch.declarationScope?.(file)) continue;
       const owner = environment.moduleGraph.getModuleById(id);
       if (owner !== undefined) affected.push(owner);
     }
@@ -35,7 +42,6 @@ export function createVitePropsTypeWatch(
       const { environment } = this;
       if (environment.mode !== 'dev') return;
       invalidate(file, event);
-      if (event === 'update') return;
       if (event === 'delete') {
         for (const module of environment.moduleGraph.getModulesByFile(file) ?? []) {
           if (module.id !== null) states.get(environment)?.owners.delete(module.id);
@@ -43,14 +49,13 @@ export function createVitePropsTypeWatch(
       }
       // With HMR disabled Vite still serves cached transforms, but skips hotUpdate.
       if (environment.config.server.hmr === false) {
-        for (const owner of affectedOwners(environment, file)) {
+        for (const owner of affectedOwners(environment, file, event !== 'update')) {
           environment.moduleGraph.invalidateModule(owner);
         }
       }
     },
     hotUpdate({ type, file, modules }) {
-      if (type === 'update') return;
-      const affected = affectedOwners(this.environment, file);
+      const affected = affectedOwners(this.environment, file, type !== 'update');
       if (affected.length > 0) return [...new Set([...modules, ...affected])];
     },
   };
@@ -60,30 +65,33 @@ export function createVitePropsTypeWatch(
     clear(environment: Environment | undefined, id: string) {
       if (environment?.mode === 'dev') states.get(environment)?.owners.delete(id);
     },
-    begin(environment: Environment | undefined, id: string) {
+    begin(environment: Environment | undefined, id: string): ProjectTypeObservation | undefined {
       if (environment?.mode !== 'dev') return undefined;
       const state = states.get(environment);
       if (state === undefined) return undefined;
       const { server, owners, addedWatches } = state;
       owners.delete(id);
-      let files: Set<string> | undefined;
-      return (file: string, missing: boolean) => {
-        const filename = toPosixModulePath(file);
-        if (files === undefined) {
-          files = new Set();
-          owners.set(id, files);
-        }
-        files.add(filename);
-        const root = server.config.root;
-        if (
-          missing &&
-          !addedWatches.has(filename) &&
-          !filename.startsWith(root.endsWith('/') ? root : `${root}/`)
-        ) {
-          // Vite already watches its root. For an external candidate watch only that path.
-          addedWatches.add(filename);
-          server.watcher.add(filename);
-        }
+      const watch: OwnerWatches = { files: new Set() };
+      return {
+        file(file, missing) {
+          const filename = toPosixModulePath(file);
+          owners.set(id, watch);
+          watch.files.add(filename);
+          const root = server.config.root;
+          if (
+            missing &&
+            !addedWatches.has(filename) &&
+            !filename.startsWith(root.endsWith('/') ? root : `${root}/`)
+          ) {
+            // Vite already watches its root. For an external candidate watch only that path.
+            addedWatches.add(filename);
+            server.watcher.add(filename);
+          }
+        },
+        declarationScope(includes) {
+          owners.set(id, watch);
+          watch.declarationScope = includes;
+        },
       };
     },
   };

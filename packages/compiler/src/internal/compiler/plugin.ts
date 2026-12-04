@@ -19,7 +19,7 @@
 import type { Environment, Plugin } from 'vite';
 import { stableModuleId } from './vite-module-path.ts';
 import { createVitePropsTypeWatch } from './vite-props-types.ts';
-import { createCompilerProjectHandle } from './project-props-types.ts';
+import { createCompilerProjectHandle, type ProjectTypeObservation } from './project-props-types.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import {
   compileServerComponentInProject,
@@ -234,7 +234,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
     root: string | undefined,
     workspace: string | undefined,
     watch?: (file: string) => void,
-    watchProbe?: (file: string, missing: boolean) => void,
+    observe?: ProjectTypeObservation,
   ) {
     const toModuleId = (path: string) => stableModuleId(path, root, workspace);
     const project = projectTypes.get().forModule({
@@ -244,7 +244,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
       root,
       toModuleId,
       watch,
-      watchProbe,
+      observe,
     });
     function withDiagnostics<T>(compile: () => T): T {
       try {
@@ -359,7 +359,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
 
     async transform(code, id) {
       const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
-      const watchTypeFile = propsTypeWatch.begin(this.environment, id);
+      const observeTypes = propsTypeWatch.begin(this.environment, id);
       let typeModules: ReturnType<typeof moduleTypes> | undefined;
       const projectModule = () =>
         (typeModules ??= moduleTypes(
@@ -369,7 +369,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           viteRoot,
           workspaceRoot,
           (file) => this.addWatchFile(file),
-          watchTypeFile,
+          observeTypes,
         ));
       try {
         // The generated Native Custom Element site fact (M09-1b): a module the

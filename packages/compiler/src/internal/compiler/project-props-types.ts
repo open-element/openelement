@@ -9,6 +9,7 @@ import {
 } from './semantic-core/props-type.ts';
 import {
   isAbsoluteModulePath,
+  isTypeDeclarationPath,
   moduleFileDirectory,
   toPosixModulePath,
 } from './vite-module-path.ts';
@@ -44,6 +45,13 @@ interface ProjectRevision {
   readonly edges: ReadonlyMap<string, ReadonlyMap<string, Dependency>>;
   readonly resolved: ReadonlyMap<string, ReadonlyMap<string, string>>;
   readonly dependencies: ReadonlySet<string>;
+  readonly ambient: readonly Dependency[];
+  readonly declarationCandidate: (file: string) => boolean;
+}
+
+export interface ProjectTypeObservation {
+  file(filename: string, missing: boolean): void;
+  declarationScope(includes: (filename: string) => boolean): void;
 }
 
 interface ModuleInput {
@@ -53,7 +61,7 @@ interface ModuleInput {
   readonly root?: string;
   readonly toModuleId: (file: string) => string;
   readonly watch?: (file: string) => void;
-  readonly watchProbe?: (file: string, missing: boolean) => void;
+  readonly observe?: ProjectTypeObservation;
 }
 
 function canonicalPath(file: string): string {
@@ -108,9 +116,8 @@ function readProjectConfiguration(file: string): ProjectConfiguration {
   return { file, parsed, files: new Set(parsed?.fileNames.map(canonicalPath)), dependencies };
 }
 
-function mayChangeConfigMembership(configuration: ProjectConfiguration, file: string): boolean {
-  if (!/\.(?:[cm]?ts|tsx|jsx?)$/u.test(file)) return false;
-  return Object.entries(configuration.parsed?.wildcardDirectories ?? {}).some(([path, flags]) => {
+function inWildcardDirectories(parsed: ts.ParsedCommandLine | undefined, file: string): boolean {
+  return Object.entries(parsed?.wildcardDirectories ?? {}).some(([path, flags]) => {
     const directory = canonicalPath(path);
     return flags === ts.WatchDirectoryFlags.Recursive
       ? file.startsWith(directory.endsWith('/') ? directory : directory + '/')
@@ -118,8 +125,24 @@ function mayChangeConfigMembership(configuration: ProjectConfiguration, file: st
   });
 }
 
+function isLocalDeclaration(file: string): boolean {
+  return !file.includes(NODE_MODULES) && isTypeDeclarationPath(file);
+}
+
+function contributesAmbientTypes(source: ts.SourceFile): boolean {
+  return (
+    !ts.isExternalModule(source) ||
+    source.statements.some(
+      (statement) =>
+        ts.isModuleDeclaration(statement) &&
+        ((statement.flags & ts.NodeFlags.GlobalAugmentation) !== 0 ||
+          ts.isStringLiteral(statement.name)),
+    )
+  );
+}
+
 function watchDependency(input: ModuleInput, dependency: Dependency): void {
-  input.watchProbe?.(dependency.file, dependency.missing);
+  input.observe?.file(dependency.file, dependency.missing);
   if (!dependency.missing) input.watch?.(dependency.file);
 }
 
@@ -226,8 +249,27 @@ function buildRevision(input: ProjectInput): ProjectRevision {
     host,
     projectReferences: parsed.projectReferences,
   });
-  for (const source of program.getSourceFiles()) dependencies.add(canonicalPath(source.fileName));
-  return { program, edges, resolved: resolvedModules, dependencies };
+  const ambient: Dependency[] = [];
+  for (const source of program.getSourceFiles()) {
+    const path = canonicalPath(source.fileName);
+    dependencies.add(path);
+    if (
+      !path.includes(NODE_MODULES) &&
+      !program.isSourceFileDefaultLibrary(source) &&
+      contributesAmbientTypes(source)
+    ) {
+      ambient.push({ file: source.fileName, missing: false });
+    }
+  }
+  const declarationRoots = new Set([...rootNames.keys()].filter(isLocalDeclaration));
+  const declarationCandidate = (file: string) => {
+    const path = canonicalPath(file);
+    return (
+      isLocalDeclaration(path) &&
+      (declarationRoots.has(path) || inWildcardDirectories(parsed, path))
+    );
+  };
+  return { program, edges, resolved: resolvedModules, dependencies, ambient, declarationCandidate };
 }
 
 /** Match a compiler node to the exact original node in the Program's source. */
@@ -375,6 +417,16 @@ export function createCompilerTypeProjects() {
   function observe(input: ModuleInput, current: ProjectRevision, file: string): void {
     const seen = new Set([canonicalPath(file)]);
     const pending = [file];
+    // Global declarations can contribute through project membership without an
+    // import edge from the component. Follow their real module edges as well.
+    input.observe?.declarationScope(current.declarationCandidate);
+    for (const dependency of current.ambient) {
+      const key = canonicalPath(dependency.file);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      watchDependency(input, dependency);
+      pending.push(dependency.file);
+    }
     for (const owner of pending) {
       for (const [key, dependency] of current.edges.get(canonicalPath(owner)) ?? []) {
         if (seen.has(key)) continue;
@@ -390,12 +442,16 @@ export function createCompilerTypeProjects() {
       const key = canonicalPath(file);
       for (const [id, configuration] of configurations) {
         const membershipChanged =
-          event !== 'update' && mayChangeConfigMembership(configuration, key);
+          event !== 'update' &&
+          /\.(?:[cm]?ts|tsx|jsx?)$/u.test(key) &&
+          inWildcardDirectories(configuration.parsed, key);
         if (membershipChanged || configuration.dependencies.has(key)) configurations.delete(id);
       }
       for (const project of projects.values()) {
         project.overlays.delete(key);
-        if (project.current?.dependencies.has(key)) project.current = undefined;
+        if (project.current?.dependencies.has(key) || project.current?.declarationCandidate(key)) {
+          project.current = undefined;
+        }
       }
     },
     forModule(input: ModuleInput) {
