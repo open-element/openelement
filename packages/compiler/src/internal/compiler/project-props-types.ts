@@ -1,5 +1,4 @@
 import ts from 'typescript';
-import { authoredPropsType } from './semantic-core/parse-module.ts';
 import {
   authoredPropsField,
   type ProjectPropsMemberReader,
@@ -288,14 +287,20 @@ function buildRevision(input: ProjectInput): ProjectRevision {
 function matchingProjectNode(source: ts.SourceFile, authored: ts.Node): ts.Node | undefined {
   const start = authored.getStart();
   const end = authored.end;
+  const docOwner = ts.findAncestor(authored, ts.isJSDoc)?.parent;
   const matches = (node: ts.Node) =>
     node.kind === authored.kind && node.end === end && node.getStart(source) === start;
   function find(node: ts.Node): ts.Node | undefined {
     if (node.pos > start || node.end < end) return undefined;
     if (matches(node)) return node;
-    if (ts.isParameter(node) && node.type === undefined) {
-      const jsdocType = authoredPropsType(node);
-      if (jsdocType !== undefined && matches(jsdocType)) return jsdocType;
+    // JSDoc sits on the enclosing declaration, outside the parameter's span.
+    // Walk only the original attachment on the matching declaration.
+    if (docOwner?.kind === node.kind && docOwner.pos === node.pos && docOwner.end === node.end) {
+      for (const doc of ts.getJSDocCommentsAndTags(node)) {
+        if (!ts.isJSDoc(doc) || doc.parent !== node) continue;
+        const match = find(doc);
+        if (match !== undefined) return match;
+      }
     }
     return ts.forEachChild(node, find);
   }

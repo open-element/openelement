@@ -22,9 +22,9 @@ import {
 } from '../../src/internal/compiler/vite-module-path.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
-function writeFixture() {
+function writeFixture(filename = 'counter.tsx') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-imported-props-')));
-  const entry = join(root, 'counter.tsx');
+  const entry = join(root, filename);
   writeFileSync(
     entry,
     `import type { Input as CounterProps } from './input';
@@ -53,7 +53,7 @@ export default function Counter(props: CounterProps) {
     plugins: [
       element({
         generatedElementSite: (id) =>
-          id === 'counter.tsx' ? { tag: 'proof-counter', root: 'shadow' } : null,
+          id === filename ? { tag: 'proof-counter', root: 'shadow' } : null,
       }),
     ],
   };
@@ -109,6 +109,70 @@ test('standalone Vite resolves an imported props alias without loading its runti
           .flatMap((output) => ('output' in output ? output.output : []))
           .flatMap((item) => (item.type === 'chunk' ? item.moduleIds : [])),
       ).not.toContain(typeModule);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  [
+    'inline JSDoc',
+    '{ label: string }',
+    'export default function Counter(props) { return <button>{props.label}</button>; }',
+  ],
+  [
+    'a JavaScript typedef',
+    "import('./input.js').Input",
+    'const Counter = (props) => <button>{props.label}</button>; export default Counter;',
+  ],
+])('Vite uses project types for JSX props from %s', async (mode, type, component) => {
+  const { root, entry, config } = writeFixture('counter.jsx');
+  const declaration = join(root, 'input.js');
+  writeFileSync(
+    declaration,
+    '/** @typedef {{ label: string }} Input */\nexport {};\nthrow new Error("type import executed");',
+  );
+  writeFileSync(
+    join(root, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: {
+        allowJs: true,
+        checkJs: true,
+        strict: true,
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        jsx: 'preserve',
+      },
+      files: ['counter.jsx', 'input.js'],
+    }),
+  );
+  writeFileSync(
+    entry,
+    `
+export const openElement = { tag: 'proof-counter', root: 'shadow', properties: { label: {} } };
+/** @param {${type}} props */
+${component}
+`,
+  );
+  try {
+    const buildOptions = { write: false, minify: false, rolldownOptions: { input: entry } };
+    for (const ssr of [false, entry]) {
+      const result = await build({ ...config, build: { ...buildOptions, ssr } });
+      const outputs = Array.isArray(result) ? result : [result];
+      const chunks = outputs
+        .flatMap((output) => ('output' in output ? output.output : []))
+        .filter((item) => item.type === 'chunk');
+      expect(chunks.map((chunk) => chunk.code).join('\n')).toMatch(
+        /name: "label",[\s\S]*?type: "string"/u,
+      );
+      expect(chunks.flatMap((chunk) => chunk.moduleIds)).not.toContain(declaration);
+    }
+    if (mode === 'a JavaScript typedef') {
+      writeFileSync(declaration, '/** @typedef {{ label?: string }} Input */\nexport {};');
+      await expect(build({ ...config, build: buildOptions })).rejects.toThrow(
+        /input\.js:1:17 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u,
+      );
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
