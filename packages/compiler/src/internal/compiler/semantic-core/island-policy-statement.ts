@@ -50,9 +50,10 @@ export function islandPolicyObjectLiteral(
       const object = unwrapExpression(initializer);
       if (ts.isObjectLiteralExpression(object)) return object;
     }
-    if (!ts.isCallExpression(initializer)) continue;
-    if (initializer.arguments.length !== 1) continue;
-    const descriptor = initializer.arguments[0]!;
+    const call = unwrapExpression(initializer);
+    if (!ts.isCallExpression(call)) continue;
+    if (call.arguments.length !== 1) continue;
+    const descriptor = unwrapExpression(call.arguments[0]!);
     if (ts.isObjectLiteralExpression(descriptor)) return descriptor;
   }
   return null;
