@@ -96,7 +96,10 @@ function emitClaimListSync(
   state.indent -= 1;
   push(state, '}');
   push(state, 'const used = matchEntry.used;');
-  push(state, 'const count = used?.size ?? next.length;');
+  push(
+    state,
+    'const count = used?.size ?? (next.length < previous.length ? next.length : previous.length);',
+  );
   push(state, 'if (count < previous.length) {');
   state.indent += 1;
   push(

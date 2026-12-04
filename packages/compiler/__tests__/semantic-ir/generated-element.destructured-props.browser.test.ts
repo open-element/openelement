@@ -419,12 +419,16 @@ test.each([
     const key = name.replace(' ', '-');
     const tag = 'oe-default-' + key;
     const source = `
+    import { signal } from '@openelement/element';
     export const openElement = {
-      tag: '${tag}', root: 'shadow', hydrate: 'load',
-      properties: { label: ${row}, items: { attribute: false, default: ['A'] } }
+      tag: '${tag}', root: 'shadow', hydrate: 'load', properties: { label: ${row} }
     };
-    export default function Defaulted({ label: ${binding} = 'ready', items }: { ${annotation}; items: string[] }) {
-      return <section><button>{${binding}}</button><ul>{items.map(item => <li key={item}>{item}</li>)}</ul></section>;
+    export default function Defaulted({ label: ${binding} = 'ready' }: { ${annotation} }) {
+      const items = signal(['A']);
+      return <section>
+        <button onClick={() => { items.value = ['A', 'B']; }}>{${binding}}</button>
+        <ul>{items.value.map(item => <li key={item}>{item}</li>)}</ul>
+      </section>;
     }
   `;
     const compiled = compileGeneratedElementIfAdmitted(source, 'defaulted.tsx', {
@@ -468,6 +472,9 @@ test.each([
             return host;
           });
           await window.__oeTick();
+          const claimedRoot = hosts[0]!.shadowRoot!;
+          claimedRoot.querySelector('button')!.click();
+          await window.__oeTick();
           return {
             control,
             serverValues,
@@ -482,6 +489,7 @@ test.each([
               (host, index) => host.shadowRoot!.querySelector('li') === originalItems[index],
             ),
             mountedItems: mounted.map((host) => host.shadowRoot!.querySelector('li')?.textContent),
+            updatedItems: [...claimedRoot.querySelectorAll('li')].map((node) => node.textContent),
           };
         },
         { tagName: tag, hostDefault: name === 'explicit host' ? 'host' : undefined },
@@ -493,6 +501,7 @@ test.each([
       expect(result.mountValues).toEqual(result.serverValues);
       expect(result.claimedItems).toEqual([true, true, true, true]);
       expect(result.mountedItems).toEqual(['A', 'A', 'A', 'A']);
+      expect(result.updatedItems).toEqual(['A', 'B']);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
