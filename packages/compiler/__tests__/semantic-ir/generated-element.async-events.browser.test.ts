@@ -20,12 +20,15 @@ const HANDLER = `async (event: MouseEvent) => {
   globalThis.__asyncEvents.push(['done', id, event.currentTarget === null]);
 }`;
 
-function component(withBoundary: boolean): string {
+function component(withBoundary: boolean, declaration: boolean): string {
+  const named = declaration
+    ? HANDLER.replace('async (event: MouseEvent) =>', 'async function named(event: MouseEvent)')
+    : `const named = ${HANDLER};`;
   return `${SIDECAR}
 export default function AsyncCard() {
   const total = signal(0);
   ${withBoundary ? 'onError(({ error }) => globalThis.__asyncReports.push(String(error)));' : ''}
-  const named = ${HANDLER};
+  ${named}
   return <section>
     <button type="button" id="inline" onClick={${HANDLER}}>inline</button>
     <button type="button" id="named" onClick={named}>named</button>
@@ -38,15 +41,16 @@ export default function AsyncCard() {
 let browser: Browser;
 let dir: string;
 let bundle: string;
-let html: string;
+const html = new Map<string, string>();
 
 beforeAll(async () => {
   dir = mkdtempSync(join(REPO_ROOT, 'node_modules/.oe-async-event-'));
-  for (const [filename, boundary] of [
-    ['bounded', true],
-    ['unbounded', false],
+  for (const [filename, boundary, declaration] of [
+    ['bounded', true, false],
+    ['unbounded', false, false],
+    ['declared', true, true],
   ] as const) {
-    const compiled = compileGeneratedElementIfAdmitted(component(boundary), FILE, {
+    const compiled = compileGeneratedElementIfAdmitted(component(boundary, declaration), FILE, {
       site: { tag: TAG },
     });
     expect(compiled?.ssrHostExport).toBe('AsyncCard__ssrHost');
@@ -54,16 +58,17 @@ beforeAll(async () => {
     writeFileSync(source, compiled!.code);
     if (boundary) {
       const { AsyncCard__ssrHost } = await import(pathToFileURL(source).href);
-      html = AsyncCard__ssrHost();
-      expect(html).toContain('<template shadowrootmode="open">');
-      expect(html).not.toMatch(/onClick|asyncWait/);
+      const output = AsyncCard__ssrHost();
+      expect(output).toContain('<template shadowrootmode="open">');
+      expect(output).not.toMatch(/onClick|asyncWait/);
+      html.set(filename, output);
     }
   }
 
   const input = join(dir, 'entry.js');
   writeFileSync(
     input,
-    "export { default as Bounded } from './bounded.mjs';\nexport { default as Unbounded } from './unbounded.mjs';",
+    "export { default as Bounded } from './bounded.mjs';\nexport { default as Unbounded } from './unbounded.mjs';\nexport { default as Declared } from './declared.mjs';",
   );
   const built = await build({
     root: dir,
@@ -84,20 +89,31 @@ afterAll(async () => {
 });
 
 interface ProbeWindow extends Window {
-  readonly asyncCard: { Bounded: CustomElementConstructor; Unbounded: CustomElementConstructor };
+  readonly asyncCard: {
+    Bounded: CustomElementConstructor;
+    Unbounded: CustomElementConstructor;
+    Declared: CustomElementConstructor;
+  };
   __asyncEvents: unknown[][];
   __asyncReports: string[];
   __asyncWait: (id: number) => Promise<number>;
 }
 
-test.each(['SSR claim', 'client mount'])(
-  '%s preserves async event timing, ownership and rejection',
-  async (mode) => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(mode === 'SSR claim' ? html : `<${TAG}></${TAG}>`);
-      await page.addScriptTag({ path: bundle });
-      const result = await page.evaluate(async (tag) => {
+test.each([
+  ['SSR claim', 'const callback'],
+  ['client mount', 'const callback'],
+  ['SSR claim', 'function declaration'],
+  ['client mount', 'function declaration'],
+])('%s preserves async event timing, ownership and rejection for a %s', async (mode, form) => {
+  const page = await browser.newPage();
+  try {
+    const isDeclared = form === 'function declaration';
+    await page.setContent(
+      mode === 'SSR claim' ? html.get(isDeclared ? 'declared' : 'bounded')! : `<${TAG}></${TAG}>`,
+    );
+    await page.addScriptTag({ path: bundle });
+    const result = await page.evaluate(
+      async ({ tag, isDeclared }) => {
         const win = window as unknown as ProbeWindow;
         const pending = new Map<
           number,
@@ -118,7 +134,7 @@ test.each(['SSR claim', 'client mount'])(
 
         const host = document.querySelector(tag)!;
         const claimed = host.shadowRoot?.querySelector('#inline');
-        customElements.define(tag, win.asyncCard.Bounded);
+        customElements.define(tag, isDeclared ? win.asyncCard.Declared : win.asyncCard.Bounded);
         const shadow = host.shadowRoot!;
         const inline = shadow.querySelector('#inline')!;
         const named = shadow.querySelector('#named')!;
@@ -160,34 +176,35 @@ test.each(['SSR claim', 'client mount'])(
           platformErrors,
           reports: win.__asyncReports,
         };
-      }, TAG);
-      expect(result.initial).toEqual({ events: [], reused: mode === 'SSR claim' });
-      expect(result.firstFrame).toEqual([
-        ['start', 1, 'inline'],
-        ['bubble', 1],
-        ['start', 2, 'named'],
-        ['bubble', 2],
-      ]);
-      expect(result.events).toEqual([
-        ['start', 1, 'inline'],
-        ['start', 2, 'named'],
-        ['done', 2, true],
-        ['start', 4, 'named'],
-        ['done', 1, true],
-        ['start', 5, 'inline'],
-        ['start', 6, 'named'],
-        ['done', 6, true],
-      ]);
-      expect(result.nodeAfterReconnect).toBe(true);
-      expect(result.total).toBe('9');
-      expect(result.unhandled).toEqual([]);
-      expect(result.platformErrors).toEqual([]);
-      expect(result.reports).toEqual(['Error: reject named click', 'Error: reject detached click']);
-    } finally {
-      await page.close();
-    }
-  },
-);
+      },
+      { tag: TAG, isDeclared },
+    );
+    expect(result.initial).toEqual({ events: [], reused: mode === 'SSR claim' });
+    expect(result.firstFrame).toEqual([
+      ['start', 1, 'inline'],
+      ['bubble', 1],
+      ['start', 2, 'named'],
+      ['bubble', 2],
+    ]);
+    expect(result.events).toEqual([
+      ['start', 1, 'inline'],
+      ['start', 2, 'named'],
+      ['done', 2, true],
+      ['start', 4, 'named'],
+      ['done', 1, true],
+      ['start', 5, 'inline'],
+      ['start', 6, 'named'],
+      ['done', 6, true],
+    ]);
+    expect(result.nodeAfterReconnect).toBe(true);
+    expect(result.total).toBe('9');
+    expect(result.unhandled).toEqual([]);
+    expect(result.platformErrors).toEqual([]);
+    expect(result.reports).toEqual(['Error: reject named click', 'Error: reject detached click']);
+  } finally {
+    await page.close();
+  }
+});
 
 test('without an authored boundary the browser reports one native rejection', async () => {
   const page = await browser.newPage();

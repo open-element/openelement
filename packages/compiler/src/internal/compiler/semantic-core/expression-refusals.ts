@@ -83,7 +83,7 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
 /** An await is deferred only inside the proven listener's async body. */
 function inAsyncEventBody(
   node: ts.AwaitExpression,
-  eventRoot: ts.ArrowFunction | ts.FunctionExpression | undefined,
+  eventRoot: ts.FunctionLikeDeclaration | undefined,
 ): boolean {
   if (eventRoot === undefined) return false;
   for (let parent: ts.Node | undefined = node; parent !== undefined; parent = parent.parent) {
@@ -98,7 +98,7 @@ export function collectContextRefusals(
   sourceFile: ts.SourceFile,
   root: ts.Node,
   diagnostics: ScopeDiagnostic[],
-  asyncEventRoot?: ts.ArrowFunction | ts.FunctionExpression,
+  asyncEventRoot?: ts.FunctionLikeDeclaration,
 ): void {
   const visit = (node: ts.Node): void => {
     // JSX subtrees are recipe interiors (separate expressions owned by the

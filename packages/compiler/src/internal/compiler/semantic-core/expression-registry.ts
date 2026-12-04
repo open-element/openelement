@@ -256,7 +256,8 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     if (
       !ts.isExpression(node) &&
       !isJsxNode(node) &&
-      !(lowerOptions.setupCondition === true && mode === 'setup' && ts.isIfStatement(node))
+      !(lowerOptions.setupCondition === true && mode === 'setup' && ts.isIfStatement(node)) &&
+      !(lowerOptions.asyncEvent === true && mode === 'setup' && ts.isFunctionDeclaration(node))
     ) {
       return {
         record: null,

@@ -347,6 +347,21 @@ export class FunctionFrontendBuilder {
       }
       return true;
     }
+    if (
+      ts.isFunctionDeclaration(statement) &&
+      statement.name !== undefined &&
+      this.asyncEventBindings.has(statement.name.getStart(this.sourceFile))
+    ) {
+      const expression = this.expression(statement, 'setup', { asyncEvent: true });
+      resources.push({
+        name: statement.name.text,
+        kind: 'local',
+        expression,
+        recipeId: null,
+        span: spanOf(this.sourceFile, statement),
+      });
+      return true;
+    }
     return false;
   }
 

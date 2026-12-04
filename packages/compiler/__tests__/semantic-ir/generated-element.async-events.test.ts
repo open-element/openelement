@@ -60,3 +60,31 @@ test('existing synchronous native listener bytes are stable with and without a b
     '725d58faf910aebce84a88509c67056d3bf48445533d63fc46cee1dbc36433ea',
   );
 });
+
+test('an async function declaration can be hoisted into a listener, including after a straight-line return', () => {
+  expect(
+    compile(`
+return <button onClick={named}>hold</button>;
+async function named() { await Promise.resolve(); }
+`)?.ssrHostExport,
+  ).toBe('Listener__ssrHost');
+});
+
+test('a function declaration used in setup keeps the ordinary statement refusal', () => {
+  expect(() =>
+    compile(`
+async function named() { await Promise.resolve(); }
+const entered = named();
+return <button onClick={named}>{String(entered)}</button>;
+`),
+  ).toThrow(
+    expect.objectContaining({
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'OEC9041',
+          message: expect.stringContaining('FunctionDeclaration'),
+        }),
+      ]),
+    }),
+  );
+});

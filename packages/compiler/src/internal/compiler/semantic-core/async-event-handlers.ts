@@ -6,11 +6,13 @@ import { unwrapExpression, type ResolvedModule } from './scope-resolution-contra
 
 export function asyncEventFunction(
   node: ts.Node,
-): ts.ArrowFunction | ts.FunctionExpression | undefined {
+): ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | undefined {
   const value = unwrapExpression(node);
   if (
     (ts.isArrowFunction(value) ||
-      (ts.isFunctionExpression(value) && value.asteriskToken === undefined)) &&
+      ((ts.isFunctionExpression(value) || ts.isFunctionDeclaration(value)) &&
+        value.asteriskToken === undefined &&
+        value.body !== undefined)) &&
     ts.getModifiers(value)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)
   ) {
     return value;
@@ -43,6 +45,14 @@ export function localAsyncEventBindings(
   if (body === undefined || !ts.isBlock(body)) return eventBindings;
   for (const statement of body.statements) {
     if (
+      ts.isFunctionDeclaration(statement) &&
+      statement.name !== undefined &&
+      asyncEventFunction(statement) !== undefined
+    ) {
+      candidates.set(statement.name.getStart(), statement.name.text);
+      continue;
+    }
+    if (
       !ts.isVariableStatement(statement) ||
       !(statement.declarationList.flags & ts.NodeFlags.Const)
     )
@@ -61,6 +71,7 @@ export function localAsyncEventBindings(
 
   const names = new Set(candidates.values());
   const visit = (node: ts.Node): void => {
+    if (ts.isPartOfTypeNode(node)) return;
     if (ts.isIdentifier(node) && names.has(node.text) && isValueIdentifier(node)) {
       const start = resolved.resolveIdentifier(node)?.declarationSpan.start;
       if (start !== undefined && candidates.has(start) && node.getStart() !== start) {
