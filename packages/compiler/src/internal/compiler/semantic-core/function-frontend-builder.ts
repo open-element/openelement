@@ -256,6 +256,13 @@ export class FunctionFrontendBuilder {
     return {
       name: candidate.name,
       propsParam,
+      ...(propsParameter.kind === 'snapshot' && {
+        propsPattern: {
+          source: propsParameter.pattern.getText(this.sourceFile),
+          names: propsParameter.names,
+          span: spanOf(this.sourceFile, propsParameter.pattern),
+        },
+      }),
       resources,
       recipes,
       roots,

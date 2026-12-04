@@ -32,7 +32,7 @@ import {
   emitContextProviders,
   emitContextScopeDeclaration,
 } from './instance-emission.ts';
-import { emitSetupBinding } from './setup-emission.ts';
+import { emitPropsPattern, emitSetupBinding } from './setup-emission.ts';
 import {
   type ComponentSetupInputs,
   type ComponentSetupOutput,
@@ -134,6 +134,7 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   // providers are invisible to its siblings and visible to its subtree. Same
   // ordering as the root factory: the provider publishes before a consumer of
   // the SAME component resolves.
+  emitPropsPattern(setupState);
   emitContextScopeDeclaration(setupState, component, true);
   emitContextProviders(setupState, component.contextProviders, records);
   const lateDisposeHooks = emitSetupSteps(

@@ -18,7 +18,7 @@
  *   children keep their recipe admission, and the emitted phases are the same
  *   mount/claim/SSR surface as the named spelling (the two compile identically);
  * - unsupported pattern variants stay SOURCE-LOCATED refusals with codes: a
- *   rest element, a default value, a nested pattern and a computed name; a
+ *   a default value, a nested pattern and a computed name; a
  *   destructured member that is not a typed/declared props member refuses at the
  *   props gate.
  *
@@ -205,8 +205,17 @@ describe('destructured props parameter — shared B2 recipe child', () => {
     expect(readsPropsMember(compiled!.code, 'required')).toBe(true);
   });
 
+  test('the recipe child preserves an ordinary rest snapshot', () => {
+    const compiled = compileGeneratedRecipeModuleIfAdmitted(
+      'export function Child({ ...rest }: { name: string }) { return <input name={rest.name} />; }',
+      RECIPE_FILE,
+      { recipeModule: { components: ['Child'] } },
+    );
+    expect(compiled?.code).toContain('const { ...rest } = __oe_props;');
+  });
+
   test('the child lane keeps refusing unsupported pattern variants at the frontend', () => {
-    for (const pattern of ['{ ...rest }', '{ name = "x" }']) {
+    for (const pattern of ['{ name = "x" }']) {
       const source =
         `export function Child(${pattern}: { name: string }) {\n` +
         '  return <input name={name} />;\n' +
@@ -228,10 +237,10 @@ describe('destructured props parameter — shared B2 recipe child', () => {
 describe('destructured props parameter — source-located refusals', () => {
   const cases: ReadonlyArray<{ label: string; body: string; code: string; message: string }> = [
     {
-      label: 'rest element',
-      body: 'function C({ label, ...rest }: { label: string; rest: string[] }) { return <p>{label}</p>; }',
+      label: 'reserved rest binding',
+      body: 'function C({ label, ...__oe_props }: { label: string; count: number }) { return <p>{label}</p>; }',
       code: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
-      message: 'rest element',
+      message: 'reserved for generated code',
     },
     {
       label: 'default value',

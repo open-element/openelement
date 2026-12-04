@@ -16,10 +16,9 @@
  * spelling) and, later, the JSX-spread key extraction (a `{...props}` spread
  * reads its key set from the same typed member list).
  *
- * Unsupported pattern variants stay source-located refusals: a rest element, a
- * default value, a computed property name and a nested destructuring pattern all
- * need value-shape machinery the props record does not carry, so they fail
- * closed instead of silently reading `undefined`.
+ * A pattern containing rest instead makes one ordinary setup snapshot of the
+ * record. Computed names, defaults and nested patterns remain source-located
+ * refusals.
  */
 
 import ts from 'typescript';
@@ -38,6 +37,11 @@ export type PropsParameterShape =
   | { readonly kind: 'none' }
   | { readonly kind: 'named'; readonly name: string }
   | { readonly kind: 'destructured'; readonly record: string }
+  | {
+      readonly kind: 'snapshot';
+      readonly pattern: ts.ObjectBindingPattern;
+      readonly names: readonly string[];
+    }
   | {
       readonly kind: 'refused';
       readonly node: ts.Node;
@@ -65,18 +69,8 @@ export function classifyPropsParameter(
     };
   }
   const pattern = parameter.name;
+  const names: string[] = [];
   for (const element of pattern.elements) {
-    if (element.dotDotDotToken !== undefined) {
-      return {
-        kind: 'refused',
-        node: element,
-        message:
-          'a rest element in the props parameter is outside the admitted grammar: the ' +
-          'component reads a fixed typed props record, so name the forwarded members ' +
-          'explicitly',
-        refusal: 'pattern-variant',
-      };
-    }
     if (element.initializer !== undefined) {
       return {
         kind: 'refused',
@@ -99,6 +93,7 @@ export function classifyPropsParameter(
         refusal: 'pattern-variant',
       };
     }
+    names.push(element.name.text);
     if (element.propertyName !== undefined && !isStaticPropertyName(element.propertyName)) {
       return {
         kind: 'refused',
@@ -109,6 +104,20 @@ export function classifyPropsParameter(
         refusal: 'pattern-variant',
       };
     }
+  }
+  if (pattern.elements.some((element) => element.dotDotDotToken !== undefined)) {
+    const reserved = pattern.elements.find(
+      (element) => ts.isIdentifier(element.name) && element.name.text.startsWith('__oe_'),
+    );
+    if (reserved !== undefined) {
+      return {
+        kind: 'refused',
+        node: reserved.name,
+        message: 'props bindings beginning with "__oe_" are reserved for generated code',
+        refusal: 'pattern-variant',
+      };
+    }
+    return { kind: 'snapshot', pattern, names };
   }
   return { kind: 'destructured', record: PROPS_RECORD_NAME };
 }

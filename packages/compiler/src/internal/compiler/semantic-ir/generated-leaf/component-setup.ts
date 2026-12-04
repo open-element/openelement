@@ -18,6 +18,7 @@ import type { LoweredExpressionRecord } from '../../semantic-core/expression-reg
 import {
   INTERNAL_PREFIX,
   MOUNT_HOST,
+  MOUNT_PROPS,
   diag,
   type EmitState,
   type ExpressionPlacement,
@@ -46,7 +47,7 @@ import {
   emitContextProviders,
   emitContextScopeDeclaration,
 } from './instance-emission.ts';
-import { emitSetupBinding } from './setup-emission.ts';
+import { emitPropsPattern, emitSetupBinding } from './setup-emission.ts';
 
 /** One retained-setup declaration in authored order (a local or a binding resource). */
 interface SetupFactoryStep {
@@ -267,6 +268,9 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     // reading the same live record for non-setup reads).
     setupPrologue.push(`  const ${propsName} = ${MOUNT_HOST}.props;`);
   }
+  if (component.propsPattern !== undefined) {
+    setupPrologue.push(`  const ${MOUNT_PROPS} = ${MOUNT_HOST}.props;`);
+  }
   const setupState: EmitState = {
     ...state,
     lines: [],
@@ -279,6 +283,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   // both provides and consumes must read its OWN value, so the provider has to
   // be published before the consumer declaration resolves. A root provides on
   // the element anchor itself, so its provider also covers every depth-1 child.
+  emitPropsPattern(setupState);
   emitContextScopeDeclaration(setupState, component, false);
   emitContextProviders(setupState, component.contextProviders, records);
   // ADR-0183 D-4: the binding resources are created ONCE per element (this

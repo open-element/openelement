@@ -118,7 +118,7 @@ function recipeBodyRefusal(
     code: GENERATED_ELEMENT_DIAGNOSTIC.RECIPE_COMPONENT_UNSUPPORTED,
     message,
   });
-  if (component.propsParam === null && !localComposition) {
+  if (component.propsParam === null && component.propsPattern === undefined && !localComposition) {
     return unsupported(
       'it has no named props parameter (the destructured/rest props shape needs the props-type gate the island lane owns)',
     );

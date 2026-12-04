@@ -313,3 +313,96 @@ describe('destructured props parameter (Chromium)', () => {
     }
   });
 });
+
+test('a rest parameter observes native reads and stays a snapshot after mount and claim', async () => {
+  const tag = 'oe-rest-snapshot';
+  const source =
+    sidecar(tag) +
+    `export default function Rest({ label: name, ...rest }: { label: string; count: number }) {
+      const text = name + ':' + rest.count + ':' + Object.hasOwn(rest, 'label');
+      return <p id="probe">{text}</p>;
+    }`;
+  const compiled = compileGeneratedElementIfAdmitted(source, '/proj/app/islands/rest.tsx', {
+    site: { tag, root: 'shadow' },
+  });
+  expect(compiled).not.toBeNull();
+  const bundle = await buildBundle({
+    name: 'rest',
+    globalName: '__oeRest',
+    code: compiled!.code,
+    extraEntry: [
+      "export { default as Element, Rest__ssr, Rest__ssrHost } from './rest-island.js';",
+    ],
+  });
+  const page = await openPage(bundle);
+  try {
+    const result = await page.evaluate(async (tagName) => {
+      const { __oeRest: api } = window as unknown as {
+        __oeRest: {
+          Element: CustomElementConstructor;
+          Rest__ssr: (input: DestructuredHost) => string;
+          Rest__ssrHost: (input: { label: string; count: number }) => string;
+        };
+      };
+      const reads: string[] = [];
+      const input = {
+        get count() {
+          reads.push('count');
+          return 1;
+        },
+        get label() {
+          reads.push('label');
+          return 'a';
+        },
+      };
+      const native = ({ label: name, ...rest }: { label: string; count: number }): string =>
+        name + ':' + rest.count + ':' + Object.hasOwn(rest, 'label');
+      const plain = native(input);
+      const nativeReads = reads.splice(0);
+      const rendered = api.Rest__ssr(input as DestructuredHost);
+      const producerReads = reads.splice(0);
+
+      const frame = document.createElement('div');
+      frame.setHTMLUnsafe(api.Rest__ssrHost({ label: 'a', count: 1 }));
+      const claimed = frame.firstElementChild as DestructuredHost;
+      const serverNode = claimed.shadowRoot!.querySelector('#probe');
+      customElements.define(tagName, api.Element);
+      document.body.append(frame);
+
+      const mounted = document.createElement(tagName) as DestructuredHost;
+      mounted.label = 'a';
+      mounted.count = 1;
+      document.body.append(mounted);
+      await window.__oeTick();
+      const claimedNode = claimed.shadowRoot!.querySelector('#probe');
+      const mountedNode = mounted.shadowRoot!.querySelector('#probe');
+      const initial = [claimedNode?.textContent, mountedNode?.textContent];
+
+      claimed.count = 4;
+      mounted.label = 'b';
+      await window.__oeTick();
+      return {
+        plain,
+        nativeReads,
+        producerReads,
+        renderedMatches: rendered.includes(plain),
+        initial,
+        after: [claimedNode?.textContent, mountedNode?.textContent],
+        adopted: claimedNode === serverNode,
+        errors: (window as unknown as { __oeErrors: string[] }).__oeErrors,
+      };
+    }, tag);
+    expect(result).toEqual({
+      plain: 'a:1:false',
+      nativeReads: ['label', 'count'],
+      producerReads: ['label', 'count'],
+      renderedMatches: true,
+      initial: ['a:1:false', 'a:1:false'],
+      after: ['a:1:false', 'a:1:false'],
+      adopted: true,
+      errors: [],
+    });
+  } finally {
+    await page.close();
+  }
+});

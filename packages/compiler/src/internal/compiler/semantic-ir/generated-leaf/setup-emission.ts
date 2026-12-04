@@ -10,12 +10,24 @@
  */
 
 import type { EmitState } from './emission.ts';
-import { push, pushParts } from './emission.ts';
+import { MOUNT_PROPS, push, pushParts } from './emission.ts';
 import {
   GENERATED_CONTEXT_SCOPE_RECORD,
   HOST_ELEMENT_PROPERTY,
   type SetupLocal,
 } from './instance-emission.ts';
+
+export function emitPropsPattern(state: EmitState): void {
+  const pattern = state.component.propsPattern;
+  if (pattern !== undefined) {
+    push(state, `const ${pattern.source} = ${MOUNT_PROPS};`, pattern.span);
+  }
+}
+
+export function emitUnretainedSetup(state: EmitState, locals: readonly SetupLocal[]): void {
+  emitPropsPattern(state);
+  for (const local of locals) emitSetupBinding(state, local);
+}
 
 export function emitSetupBinding(state: EmitState, local: SetupLocal): void {
   if (local.kind === 'local') {

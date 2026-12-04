@@ -46,6 +46,7 @@ export function localComponentAcceptsReference(
 ): boolean {
   return (
     component.propsParam !== null ||
+    component.propsPattern !== undefined ||
     (ref.childrenRecipeId === null &&
       !ref.forwardsChildren &&
       ref.spreadProps === undefined &&

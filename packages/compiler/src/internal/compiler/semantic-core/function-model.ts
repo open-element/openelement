@@ -279,6 +279,12 @@ export interface FunctionModelComponent {
   readonly name: string;
   /** Authored props parameter name; `null` for a destructured props parameter. */
   readonly propsParam: string | null;
+  /** An ordinary parameter snapshot, evaluated once before the component body. */
+  readonly propsPattern?: {
+    readonly source: string;
+    readonly names: readonly string[];
+    readonly span: SourceSpan;
+  };
   readonly resources: readonly FunctionModelResource[];
   readonly recipes: readonly FunctionModelRecipe[];
   readonly roots: readonly FunctionModelNode[];

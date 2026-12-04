@@ -541,7 +541,8 @@ export function readTypedProps(
     members.push({ name, kind: resolvedType.kind, type: resolvedType.type, node: member });
   }
   const destructuredPattern =
-    parameterShape.kind === 'destructured' && ts.isObjectBindingPattern(parameter.name)
+    (parameterShape.kind === 'destructured' || parameterShape.kind === 'snapshot') &&
+    ts.isObjectBindingPattern(parameter.name)
       ? parameter.name
       : null;
   if (destructuredPattern !== null) {
@@ -549,6 +550,7 @@ export function readTypedProps(
     // `props.<unknown>` and silently read `undefined`.
     const memberNames = new Set(members.map((member) => member.name));
     for (const element of destructuredPattern.elements) {
+      if (element.dotDotDotToken !== undefined) continue;
       const propertyName = element.propertyName;
       const propName =
         propertyName !== undefined && ts.isIdentifier(propertyName)

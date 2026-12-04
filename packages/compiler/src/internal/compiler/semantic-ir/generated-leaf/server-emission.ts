@@ -96,7 +96,7 @@ export function emitSsrFunction(
   } else {
     expression = staticSsrExpression(staticHelpers, component.roots, true, slots);
   }
-  if (expression !== null) {
+  if (expression !== null && component.propsPattern === undefined) {
     helpers.mergeRuntime(staticHelpers);
     return {
       lines: [

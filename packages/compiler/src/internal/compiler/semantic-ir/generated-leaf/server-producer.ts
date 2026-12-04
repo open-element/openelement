@@ -51,7 +51,8 @@ import {
   MOUNT_PROPS,
   fragmentLineCount,
 } from './emission.ts';
-import { emitSetupBinding } from './setup-emission.ts';
+import { emitPropsPattern, emitSetupBinding } from './setup-emission.ts';
+import { collectPropsPatternLocals } from './resource-locals.ts';
 import {
   componentNeedsSsrContextScope,
   componentUsesContextIntrinsic,
@@ -311,6 +312,8 @@ export function emitDynamicSsrFunction(
   state.crossModuleChildren = crossModuleChildren;
   if (elementRootBinding) state.elementRootBinding = true;
   if (!assertTextBoundaryContext(state, component.roots)) return failedSsr(state);
+  collectPropsPatternLocals(state, component);
+  emitPropsPattern(state);
   const usesContext = componentUsesContextIntrinsic(component);
   // `16b-CTX` SERVER side: the render's owner scope is a PARAMETER of this
   // producer call (or a fresh scope created here for the module root). It is

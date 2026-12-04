@@ -40,7 +40,7 @@ import {
   fragmentLineCount,
 } from './emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
-import { emitSetupBinding } from './setup-emission.ts';
+import { emitUnretainedSetup } from './setup-emission.ts';
 import {
   textSlotOrdinals,
   staticElementDirectory,
@@ -245,7 +245,7 @@ export function emitClaimFunction(
     } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
       emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
     } else {
-      for (const line of localLines) emitSetupBinding(state, line);
+      emitUnretainedSetup(state, localLines);
     }
     emitJoinTransaction(state);
     push(state, `const ${rootAdoptedVar} = [];`);
@@ -311,7 +311,7 @@ export function emitClaimFunction(
     } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
       emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
     } else {
-      for (const line of localLines) emitSetupBinding(state, line);
+      emitUnretainedSetup(state, localLines);
     }
     emitJoinTransaction(state);
     if (state.childrenRecipeVar !== null) {

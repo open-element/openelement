@@ -141,6 +141,7 @@ function setupGatewayPasses(
       )
       .map((resource) => resource.name),
   );
+  for (const name of component.propsPattern?.names ?? []) setupLocals.add(name);
   // `16b-LC` nested/hostless depth-1: a lifecycle callback is placement work,
   // not a resource, but it reads the SAME retained setup scope. Any read the
   // setup gateway cannot evaluate (host binding, recipe reference) keeps the

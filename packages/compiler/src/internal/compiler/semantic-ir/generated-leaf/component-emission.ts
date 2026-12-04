@@ -63,7 +63,7 @@ import {
   appendSinkToArray,
 } from './mount-emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
-import { emitSetupBinding } from './setup-emission.ts';
+import { emitUnretainedSetup } from './setup-emission.ts';
 import { type EmittedComponent, assembleComponent } from './component-assembly.ts';
 import {
   type ComponentSetupInputs,
@@ -466,7 +466,7 @@ export function emitComponent(
   } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
     emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
   } else {
-    for (const line of localLines) emitSetupBinding(state, line);
+    emitUnretainedSetup(state, localLines);
   }
   emitJoinTransaction(state);
   // One read of the children recipe per mount (M06b2a): every projection site
