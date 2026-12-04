@@ -491,7 +491,7 @@ test.each(['<User>', ''])(
   },
 );
 
-test('a generic type parameter unused by the server props needs no runtime carrier', () => {
+test('a generic type parameter unused by the server props needs no runtime carrier', async () => {
   const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
   try {
     const result = projectServerFixture(
@@ -500,6 +500,12 @@ test('a generic type parameter unused by the server props needs no runtime carri
     );
     expect(result.code).toContain('function Card<T>(props: { label: string })');
     expect(result.code).toContain('__t(props.label)');
+    const file = join(dir, 'render.ts');
+    writeFileSync(file, result.code);
+    const { Card } = (await import(pathToFileURL(file).href)) as {
+      Card: <_T>(props: { label: string }) => string;
+    };
+    expect(Card<number>({ label: '<Ada>' })).toBe('<p>&lt;Ada&gt;</p>');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

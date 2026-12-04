@@ -183,7 +183,7 @@ ${component}
 test('self-contained primitive props do not require a project revision', () => {
   const projectMembers = vi.fn(() => ({ fields: [] }));
   const resolver = Object.assign(() => undefined, { projectMembers });
-  const read = (type: string) => {
+  const read = (type: string, facts: 'effective-types' | 'field-shape' = 'field-shape') => {
     const source = ts.createSourceFile(
       'counter.tsx',
       `function Counter(props: ${type}) {}`,
@@ -191,7 +191,7 @@ test('self-contained primitive props do not require a project revision', () => {
       true,
     );
     const component = source.statements.find(ts.isFunctionDeclaration)!;
-    return resolvePropsTypeMembers(source, component.parameters[0]!.type!, resolver);
+    return resolvePropsTypeMembers(source, component.parameters[0]!.type!, resolver, facts);
   };
   const result = read('{ label: string; count: number; active: boolean }');
   expect('fields' in result && result.fields.map(({ name }) => name)).toEqual([
@@ -210,6 +210,8 @@ test('self-contained primitive props do not require a project revision', () => {
     read(type);
   }
   expect(projectMembers).toHaveBeenCalledTimes(4);
+  read('{ label: string }', 'effective-types');
+  expect(projectMembers).toHaveBeenCalledTimes(5);
 });
 
 test('the compiler project capability supplies imported props before a Vite transform', () => {

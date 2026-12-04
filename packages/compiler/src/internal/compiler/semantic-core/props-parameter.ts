@@ -174,6 +174,7 @@ export function propsParameterKeys(
     parameter.getSourceFile(),
     annotation,
     resolveTypeModule,
+    'field-shape',
   );
   if ('reason' in resolved) return { reason: resolved.reason, node: resolved.node ?? annotation };
   const members: PropsParameterMember[] = [];

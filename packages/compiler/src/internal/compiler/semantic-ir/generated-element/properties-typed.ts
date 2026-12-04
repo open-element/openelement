@@ -424,7 +424,12 @@ export function readTypedProps(
       ),
     };
   }
-  const resolved = resolvePropsTypeMembers(sourceFile, annotation, resolveTypeModule);
+  const resolved = resolvePropsTypeMembers(
+    sourceFile,
+    annotation,
+    resolveTypeModule,
+    'field-shape',
+  );
   if ('reason' in resolved) {
     return {
       kind: 'refused',

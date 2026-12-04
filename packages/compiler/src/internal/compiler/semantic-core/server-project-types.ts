@@ -41,7 +41,12 @@ export function projectServerProps(
   fail: CompilerFail,
 ): ServerPropsTypeFacts {
   const facts = project.withProjectNode?.(annotation, (_node, checker) => {
-    const resolved = resolvePropsTypeMembers(annotation.getSourceFile(), annotation, project);
+    const resolved = resolvePropsTypeMembers(
+      annotation.getSourceFile(),
+      annotation,
+      project,
+      'effective-types',
+    );
     if ('reason' in resolved) fail(annotation, 'OEC9032', resolved.reason);
     const fields: CompiledField[] = [];
     const promiseFields = new Set<string>();

@@ -138,9 +138,12 @@ export function resolvePropsTypeMembers(
   sourceFile: ts.SourceFile,
   typeNode: ts.TypeNode,
   resolveModule?: PropsTypeModuleResolver,
+  facts: 'effective-types' | 'field-shape' = 'effective-types',
 ): PropsTypeResolution {
-  const inline = selfContainedPrimitiveFields(typeNode);
-  if (inline !== undefined) return { fields: inline };
+  if (facts === 'field-shape') {
+    const inline = selfContainedPrimitiveFields(typeNode);
+    if (inline !== undefined) return { fields: inline };
+  }
   const project = resolveModule?.projectMembers?.(sourceFile, typeNode);
   if (project !== undefined && 'fields' in project) return project;
   const syntax = resolveAnnotation(sourceFile, typeNode, resolveModule, new Set());
