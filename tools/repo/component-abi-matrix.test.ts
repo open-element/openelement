@@ -21,11 +21,11 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { createScratchFixture } from './component-abi-matrix-test-helpers.ts';
 import { COMPONENT_ABI_DIAGNOSTIC } from '../../packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts';
 import {
   ArtifactHashMismatchError,
@@ -64,17 +64,7 @@ import {
 import { classifyMatrixFailure } from '../../tests/fixtures/abi-matrix/run-matrix.ts';
 
 const MATRIX_DIR = join(import.meta.dirname!, '..', '..', 'tests/fixtures/abi-matrix');
-const scratchDirs: string[] = [];
-
-function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'oe-abi-matrix-test-'));
-  scratchDirs.push(dir);
-  return dir;
-}
-
-afterEach(() => {
-  for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const scratch = createScratchFixture();
 
 /** A mutable view of the lock for the failure-injection tests (the validated document is readonly). */
 interface MutableLock {

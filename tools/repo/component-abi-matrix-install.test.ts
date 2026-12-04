@@ -5,11 +5,11 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { createScratchFixture } from './component-abi-matrix-test-helpers.ts';
 import {
   OfflineInstallIncompleteError,
   installMatrixApp,
@@ -23,17 +23,7 @@ import {
 } from '../../tests/fixtures/abi-matrix/matrix-support.ts';
 import { classifyMatrixFailure } from '../../tests/fixtures/abi-matrix/run-matrix.ts';
 
-const scratchDirs: string[] = [];
-
-function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'oe-abi-matrix-test-'));
-  scratchDirs.push(dir);
-  return dir;
-}
-
-afterEach(() => {
-  for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const scratch = createScratchFixture();
 
 // ─── installed compiler/protocol, npm closure and process state ───────────
 
