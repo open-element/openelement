@@ -9,7 +9,7 @@ import {
 } from './semantic-core/props-type.ts';
 import {
   isAbsoluteModulePath,
-  isTypeDeclarationPath,
+  isTypeScriptSourcePath,
   moduleFileDirectory,
   toPosixModulePath,
 } from './vite-module-path.ts';
@@ -125,10 +125,6 @@ function inWildcardDirectories(parsed: ts.ParsedCommandLine | undefined, file: s
   });
 }
 
-function isLocalDeclaration(file: string): boolean {
-  return !file.includes(NODE_MODULES) && isTypeDeclarationPath(file);
-}
-
 function contributesAmbientTypes(source: ts.SourceFile): boolean {
   return (
     !ts.isExternalModule(source) ||
@@ -157,7 +153,11 @@ function buildRevision(input: ProjectInput): ProjectRevision {
   const fileExists = host.fileExists.bind(host);
   host.readFile = (file) => input.overlays.get(canonicalPath(file)) ?? readFile(file);
   host.fileExists = (file) => input.overlays.has(canonicalPath(file)) || fileExists(file);
+  let setExternalModuleIndicator: ts.CreateSourceFileOptions['setExternalModuleIndicator'];
   host.getSourceFile = (file, options, onError) => {
+    if (typeof options !== 'number' && rootNames.has(canonicalPath(file))) {
+      setExternalModuleIndicator ??= options.setExternalModuleIndicator;
+    }
     try {
       const text = host.readFile(file);
       return text === undefined ? undefined : ts.createSourceFile(file, text, options, true);
@@ -261,13 +261,25 @@ function buildRevision(input: ProjectInput): ProjectRevision {
       ambient.push({ file: source.fileName, missing: false });
     }
   }
-  const declarationRoots = new Set([...rootNames.keys()].filter(isLocalDeclaration));
   const declarationCandidate = (file: string) => {
     const path = canonicalPath(file);
-    return (
-      isLocalDeclaration(path) &&
-      (declarationRoots.has(path) || inWildcardDirectories(parsed, path))
-    );
+    if (
+      path.includes(NODE_MODULES) ||
+      !isTypeScriptSourcePath(path) ||
+      (!rootNames.has(path) && !inWildcardDirectories(parsed, path))
+    ) {
+      return false;
+    }
+    const text = ts.sys.readFile(file);
+    if (text === undefined) return false;
+    // Reuse TypeScript's configured module detection for a candidate the
+    // previous Program could not see, without creating another Program.
+    const source = ts.createSourceFile(file, text, {
+      languageVersion: parsed.options.target ?? ts.ScriptTarget.Latest,
+      impliedNodeFormat: ts.getImpliedNodeFormatForFile(file, undefined, ts.sys, parsed.options),
+      setExternalModuleIndicator,
+    });
+    return contributesAmbientTypes(source);
   };
   return { program, edges, resolved: resolvedModules, dependencies, ambient, declarationCandidate };
 }

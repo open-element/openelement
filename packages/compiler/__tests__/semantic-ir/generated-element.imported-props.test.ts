@@ -703,20 +703,34 @@ test('a solution project uses a uniquely owning configuration and reloads its op
   }
 });
 
-test.each([false, true])(
-  'ambient project declarations invalidate both Vite owners (HMR %s)',
-  async (hmr) => {
+test.each([
+  [false, 'd.ts', false],
+  [true, 'd.ts', false],
+  [false, 'ts', false],
+  [true, 'ts', true],
+] as const)(
+  'ambient project declarations invalidate both Vite owners (HMR %s, %s, augmentation %s)',
+  async (hmr, extension, augmentation) => {
     const { root, entry, config } = writeFixture();
-    const global = join(root, 'global.d.ts');
-    const added = join(root, 'added.d.ts');
+    const global = join(root, `global.${extension}`);
+    const added = join(root, `added.${extension}`);
     const unrelated = join(root, 'unrelated.ts');
+    const declare = (members: string) => {
+      const declaration = `interface CounterProps { ${members} }`;
+      return augmentation ? `export {}; declare global { ${declaration} }` : declaration;
+    };
     writeFileSync(entry, readFileSync(entry, 'utf8').split('\n').slice(1).join('\n'));
-    writeFileSync(global, 'interface CounterProps { label: string }');
-    writeFileSync(unrelated, 'export const unrelated = 0;');
+    writeFileSync(global, declare('label: string'));
+    writeFileSync(unrelated, augmentation ? 'const unrelated = 0;' : 'export const unrelated = 0;');
     writeFileSync(
       join(root, 'tsconfig.json'),
       JSON.stringify({
-        compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', jsx: 'preserve' },
+        compilerOptions: {
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          jsx: 'preserve',
+          ...(augmentation ? { moduleDetection: 'force' } : {}),
+        },
         include: ['*.ts', '*.tsx'],
       }),
     );
@@ -754,23 +768,33 @@ test.each([false, true])(
       server.watcher.on('change', (file) => {
         if (file === unrelated) sawUnrelated = true;
       });
-      writeFileSync(unrelated, 'export const unrelated = 1;');
+      writeFileSync(
+        unrelated,
+        augmentation ? 'const unrelated = 1;' : 'export const unrelated = 1;',
+      );
       await vi.waitFor(() => expect(sawUnrelated).toBe(true));
       expect(await types()).toEqual(['string', 'string']);
       expect(transforms).toBe(2);
 
-      writeFileSync(global, 'interface CounterProps { label: number }');
+      writeFileSync(global, declare('label: number'));
       await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
 
-      writeFileSync(added, 'interface CounterProps { added: string }');
+      writeFileSync(added, declare('added: string'));
       await vi.waitFor(() => refuse('typed member(s) without a sidecar entry: "added"'));
       rmSync(added);
       await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
 
       rmSync(global);
       await vi.waitFor(() => refuse('the props type "CounterProps" is not declared'));
-      writeFileSync(global, 'interface CounterProps { label: string }');
+      writeFileSync(global, declare('label: string'));
       await vi.waitFor(async () => expect(await types()).toEqual(['string', 'string']));
+
+      if (augmentation) {
+        writeFileSync(unrelated, declare('added: string'));
+        await vi.waitFor(() => refuse('typed member(s) without a sidecar entry: "added"'));
+        writeFileSync(unrelated, 'const unrelated = 2;');
+        await vi.waitFor(async () => expect(await types()).toEqual(['string', 'string']));
+      }
     } finally {
       await server.close();
       rmSync(root, { recursive: true, force: true });

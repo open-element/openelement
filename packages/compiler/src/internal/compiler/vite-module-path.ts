@@ -63,7 +63,7 @@ export function stableModuleId(
   return clean;
 }
 
-/** TypeScript declaration roots may have JS, ESM or CommonJS source spelling. */
-export function isTypeDeclarationPath(file: string): boolean {
-  return /\.d\.[cm]?ts$/iu.test(file);
+/** TypeScript source roots include declarations and both module formats. */
+export function isTypeScriptSourcePath(file: string): boolean {
+  return /\.(?:[cm]?ts|tsx)$/iu.test(file);
 }

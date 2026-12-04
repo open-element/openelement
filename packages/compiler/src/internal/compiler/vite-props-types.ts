@@ -1,5 +1,5 @@
 import type { DevEnvironment, Environment, Plugin, ViteDevServer } from 'vite';
-import { isTypeDeclarationPath, toPosixModulePath } from './vite-module-path.ts';
+import { isTypeScriptSourcePath, toPosixModulePath } from './vite-module-path.ts';
 import type { ProjectTypeObservation } from './project-props-types.ts';
 
 interface OwnerWatches {
@@ -17,12 +17,24 @@ export function createVitePropsTypeWatch(
   >();
 
   function affectedOwners(environment: DevEnvironment, file: string, checkFiles: boolean) {
-    if (!checkFiles && !isTypeDeclarationPath(file)) return [];
+    const canContributeTypes = isTypeScriptSourcePath(file);
+    if (!checkFiles && !canContributeTypes) return [];
     const affected = [];
+    const scopes = new Map<NonNullable<OwnerWatches['declarationScope']>, boolean>();
+    function matches(watch: OwnerWatches) {
+      // An observed contributor can stop being ambient or disappear.
+      if (watch.files.has(file)) return true;
+      const scope = watch.declarationScope;
+      if (!canContributeTypes || scope === undefined) return false;
+      const known = scopes.get(scope);
+      if (known !== undefined) return known;
+      const matches = scope(file);
+      scopes.set(scope, matches);
+      return matches;
+    }
     for (const [id, watch] of states.get(environment)?.owners ?? []) {
-      if (!(checkFiles && watch.files.has(file)) && !watch.declarationScope?.(file)) continue;
       const owner = environment.moduleGraph.getModuleById(id);
-      if (owner !== undefined) affected.push(owner);
+      if (owner !== undefined && matches(watch)) affected.push(owner);
     }
     return affected;
   }
