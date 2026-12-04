@@ -15,7 +15,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { expect, test, vi } from 'vitest';
 import { join } from 'node:path';
-import { TestFileWatcher } from './test-watcher.ts';
+import { TestFileWatcher, testDevModuleGraphs } from './test-watcher.ts';
 
 const rescanMocks = vi.hoisted(() => ({
   rescanRoutes: vi.fn<(state: unknown) => Promise<void>>(async () => {}),
@@ -86,11 +86,7 @@ function createFakeServer<W extends TestFileWatcher>(
       config: { root: dir },
       watcher,
       hot: { send: (payload: unknown) => sent.push(payload) },
-      moduleGraph: {
-        getModuleById: (id: string) => ({ id }),
-        getModulesByFile: () => new Set(),
-        invalidateModule: (mod: { id: string }) => invalidated.push(mod.id),
-      },
+      ...testDevModuleGraphs((id) => invalidated.push(id)),
       httpServer: normal ? { on: () => {}, off: () => {} } : null,
       pluginContainer: { resolveId: () => Promise.resolve(null) },
     },
@@ -153,17 +149,19 @@ test('dev startup scans walk the optimized dependency’s client source from a c
   });
   const ssrResolveId = vi.fn(() => Promise.resolve({ id: join(dir, 'node.js') }));
   const isOptimizedDepFile = vi.fn((id: string) => id.startsWith(optimized) || id === externalFile);
+  const { environments } = testDevModuleGraphs();
   const server = Object.assign(fake.server as object, {
     pluginContainer: { resolveId },
     environments: {
       client: {
+        ...environments.client,
         depsOptimizer: {
           isOptimizedDepFile,
           metadata: { depInfoList: [{ file: optimized, src: browserEntry }] },
         },
         pluginContainer: { resolveId },
       },
-      ssr: { pluginContainer: { resolveId: ssrResolveId } },
+      ssr: { ...environments.ssr, pluginContainer: { resolveId: ssrResolveId } },
     },
   });
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

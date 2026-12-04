@@ -31,6 +31,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { testDevModuleGraphs } from './test-watcher.ts';
 import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -616,11 +617,7 @@ test('matrix · recovery: a failed dev rescan keeps the last good entry and neve
     config: { root: dir },
     watcher,
     hot: { send: (payload: unknown) => sent.push(payload) },
-    moduleGraph: {
-      getModuleById: (id: string) => ({ id }),
-      invalidateModule: () => {},
-      idToModuleMap: new Map(),
-    },
+    ...testDevModuleGraphs(),
     httpServer: null,
   });
 

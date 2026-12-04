@@ -11,7 +11,7 @@
  */
 
 import process from 'node:process';
-import type { Plugin, ViteDevServer } from 'vite';
+import type { EnvironmentModuleGraph, Plugin, ViteDevServer } from 'vite';
 import { createLogger } from '@openelement/element';
 import { isAbsolute, relative, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
@@ -57,38 +57,9 @@ function localSourceKeys(files: () => readonly string[] | undefined): () => Read
   };
 }
 
-/** The module-graph surface the recipe invalidation needs (per Vite environment). */
-interface DevEnvironmentModuleGraph {
-  getModuleById?: (id: string) => { id?: string } | null | undefined;
-  getModulesByFile?: (file: string) => Set<{ id?: string }> | null | undefined;
-  invalidateModule?: (mod: { id?: string }) => void;
-  idToModuleMap?: Map<string, { id?: string }>;
-}
-
-/**
- * Every environment's module graph (client and SSR) a fact change must
- * invalidate. The client browser graph alone is not the dev document pipeline:
- * the SSR runner keeps its own transform/module cache, so a recipe-fact change
- * that only invalidates `server.moduleGraph` leaves the stale parent transform
- * in the SSR graph. Hosts without per-environment graphs fall back to the
- * legacy single `server.moduleGraph` (the same shape the older tests model).
- */
-function environmentModuleGraphs(server: ViteDevServer): DevEnvironmentModuleGraph[] {
-  const environments = (
-    server as unknown as {
-      environments?: Record<string, { moduleGraph?: DevEnvironmentModuleGraph }>;
-    }
-  ).environments;
-  const graphs: DevEnvironmentModuleGraph[] = [];
-  if (environments !== undefined && environments !== null) {
-    for (const environment of Object.values(environments)) {
-      if (environment?.moduleGraph !== undefined) graphs.push(environment.moduleGraph);
-    }
-  }
-  if (graphs.length === 0) {
-    graphs.push(server.moduleGraph as unknown as DevEnvironmentModuleGraph);
-  }
-  return graphs;
+/** Use every Vite environment graph, including the SSR runner's separate cache. */
+function environmentModuleGraphs(server: ViteDevServer): EnvironmentModuleGraph[] {
+  return Object.values(server.environments).map(({ moduleGraph }) => moduleGraph);
 }
 
 /**
@@ -101,26 +72,24 @@ function environmentModuleGraphs(server: ViteDevServer): DevEnvironmentModuleGra
  * path-suffix guess.
  */
 function invalidateModuleFile(
-  graph: DevEnvironmentModuleGraph,
+  graph: EnvironmentModuleGraph,
   file: string,
   invalidated: string[],
 ): void {
-  const direct = graph.getModulesByFile?.(file);
-  if (direct !== undefined && direct !== null && direct.size > 0) {
+  const direct = graph.getModulesByFile(file);
+  if (direct !== undefined && direct.size > 0) {
     for (const mod of direct) {
-      graph.invalidateModule?.(mod);
+      graph.invalidateModule(mod);
       invalidated.push(mod.id ?? file);
     }
     return;
   }
   const wanted = realPathKey(file);
-  const byId = graph.idToModuleMap;
-  if (byId === undefined) return;
-  for (const [id, mod] of byId) {
+  for (const [id, mod] of graph.idToModuleMap) {
     const cleanId = id.split('?', 1)[0]!;
     if (cleanId.startsWith('\0')) continue;
     if (realPathKey(cleanId) === wanted) {
-      graph.invalidateModule?.(mod ?? { id });
+      graph.invalidateModule(mod);
       invalidated.push(id);
     }
   }
@@ -271,8 +240,8 @@ export function createConfigureServerHook(
         // an SSR entry transformed against the previous facts.
         for (const graph of environmentModuleGraphs(server)) {
           for (const id of ids) {
-            const mod = graph.getModuleById?.(id);
-            if (mod) graph.invalidateModule?.(mod);
+            const mod = graph.getModuleById(id);
+            if (mod) graph.invalidateModule(mod);
           }
         }
         // .mdx route modules resolve to '\0open-mdx:*.tsx' virtual modules
@@ -280,14 +249,12 @@ export function createConfigureServerHook(
         // route-dir .mdx edit must drop them by prefix or the SSR runner would
         // keep serving the stale compiled page.
         for (const graph of environmentModuleGraphs(server)) {
-          const idMap = graph.idToModuleMap;
-          if (!idMap) continue;
-          for (const mod of idMap.keys()) {
+          for (const mod of graph.idToModuleMap.keys()) {
             if (!mod.startsWith('\0open-mdx:')) continue;
             const moduleFile = mod.slice('\0open-mdx:'.length, -'.tsx'.length);
             if (moduleFile !== latestChangedFile) continue;
-            const found = graph.getModuleById?.(mod);
-            if (found) graph.invalidateModule?.(found);
+            const found = graph.getModuleById(mod);
+            if (found) graph.invalidateModule(found);
           }
         }
       };
