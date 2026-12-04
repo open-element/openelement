@@ -11,6 +11,7 @@ import ts from 'typescript';
 import { camelToKebab, isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
 import { literalValue } from '../../semantic-core/analyze-module.ts';
 import { createModuleIntrinsicBindings } from '../../semantic-core/module-analysis.ts';
+import { unwrapExpression } from '../../semantic-core/scope-resolution-contract.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import type { IrDiagnostic } from '../types.ts';
 import { type GeneratedElementDefaultGraph } from './contract.ts';
@@ -64,7 +65,8 @@ const ISLAND_PROPERTY_FIELDS: ReadonlySet<string> = new Set(['reflect', 'attribu
  * `attribute` key derives `camelToKebab(name)`, `false` means no attribute
  * channel, and a string is lowercased and screened by the canonical safe
  * attribute predicate. The scanner applies the identical rule; the drift
- * guard compares the resolved forms.
+ * guard compares the resolved forms. It reports no node of its own, so it takes
+ * the value the caller already read through the runtime-identity wrappers.
  */
 function resolveDeclaredAttribute(name: string, raw: ts.Expression): string | null {
   if (raw.kind === ts.SyntaxKind.FalseKeyword) return null;
@@ -124,6 +126,12 @@ function defaultGraphKeysAdmissible(value: unknown): boolean {
  * scanner and the runtime authoring face apply — so `__proto__`,
  * `constructor` and `prototype` are refused at any depth. Anything else
  * refuses with a source-located message.
+ *
+ * The shape tests read THROUGH the runtime-identity TypeScript wrappers the
+ * canonical `unwrapExpression` strips (`(...)`, `as T`, `satisfies T`, `!`,
+ * `<T>`); this function reports no node of its own — the CALLER positions the
+ * refusal at the authored initializer — so unwrapping here cannot move a
+ * diagnostic.
  */
 function readPropertyDefault(
   sourceFile: ts.SourceFile,
@@ -135,7 +143,14 @@ function readPropertyDefault(
       readonly kind: 'refused';
       readonly message: string;
     } {
-  const literal = literalValue(initializer, sourceFile);
+  // ONE unwrap serves both halves, so the shape inspection reads through every
+  // runtime-identity wrapper the router's static scanner admits. `literalValue`
+  // carries its OWN narrower unwrap (parentheses, `as` and `<T>` only — no
+  // `satisfies`, no `!`), so the canonical one has to be applied here first.
+  // This function reports no node of its own — the CALLER positions the refusal
+  // at the authored initializer — so unwrapping here cannot move a diagnostic.
+  const value = unwrapExpression(initializer) as ts.Expression;
+  const literal = literalValue(value, sourceFile);
   if (literal !== undefined && defaultGraphDepthOk(literal, 0)) {
     if (literal === null) {
       return {
@@ -153,9 +168,9 @@ function readPropertyDefault(
     }
     return { kind: 'read', value: { kind: 'literal', value: literal } };
   }
-  if (ts.isCallExpression(initializer)) {
+  if (ts.isCallExpression(value)) {
     const intrinsics = createModuleIntrinsicBindings(sourceFile);
-    const resolution = intrinsics.resolveIntrinsic(initializer.expression, 'trustedHtml');
+    const resolution = intrinsics.resolveIntrinsic(value.expression, 'trustedHtml');
     if (!resolution.canonical) {
       return {
         kind: 'refused',
@@ -165,13 +180,15 @@ function readPropertyDefault(
           'is not admitted',
       };
     }
-    if (initializer.arguments.length !== 1) {
+    if (value.arguments.length !== 1) {
       return {
         kind: 'refused',
         message: `openElement.properties.${context} trustedHtml(...) takes exactly one literal string`,
       };
     }
-    const html = initializer.arguments[0]!;
+    // The scanner unwraps the argument too, so a wrapped literal string is the
+    // same admitted value on both sides.
+    const html = unwrapExpression(value.arguments[0]!);
     if (!ts.isStringLiteral(html) && !ts.isNoSubstitutionTemplateLiteral(html)) {
       return {
         kind: 'refused',
@@ -198,6 +215,10 @@ function readPropertyDefault(
  * in the other (fail closed on anything not provable from literal text). The
  * type/name cross-check is the admission's job because only it sees the root
  * component's parameter.
+ *
+ * The shape tests read through the runtime-identity TypeScript wrappers the
+ * canonical `unwrapExpression` strips (`(...)`, `as T`, `satisfies T`, `!`,
+ * `<T>`); a refusal still reports the AUTHORED node and its authored text.
  */
 export function readIslandPropertyTable(
   sourceFile: ts.SourceFile,
@@ -212,13 +233,17 @@ export function readIslandPropertyTable(
     kind: 'refused' as const,
     diagnostic: propertyDiagnostic(sourceFile, at, message),
   });
-  if (!ts.isObjectLiteralExpression(node)) {
+  // Shape tests read THROUGH the runtime-identity TypeScript wrappers; every
+  // `refuse(...)` below keeps the AUTHORED node, so a wrapped literal is
+  // admitted and a genuinely dynamic value still reports what the author wrote.
+  const object = unwrapExpression(node);
+  if (!ts.isObjectLiteralExpression(object)) {
     return refuse(node, 'openElement.properties must be an object of static property entries');
   }
   const declarations: IslandPropertyDeclaration[] = [];
   const names = new Set<string>();
   const attributes = new Set<string>();
-  for (const entry of node.properties) {
+  for (const entry of object.properties) {
     if (!ts.isPropertyAssignment(entry)) {
       return refuse(
         entry,
@@ -258,9 +283,9 @@ export function readIslandPropertyTable(
       );
     }
     names.add(name);
-    const table = entry.initializer;
+    const table = unwrapExpression(entry.initializer);
     if (!ts.isObjectLiteralExpression(table)) {
-      return refuse(table, `openElement.properties.${name} must be an object`);
+      return refuse(entry.initializer, `openElement.properties.${name} must be an object`);
     }
     const seenFields = new Set<string>();
     let reflect = false;
@@ -289,27 +314,25 @@ export function readIslandPropertyTable(
       }
       seenFields.add(fieldName);
       if (fieldName === 'reflect') {
-        if (
-          field.initializer.kind !== ts.SyntaxKind.TrueKeyword &&
-          field.initializer.kind !== ts.SyntaxKind.FalseKeyword
-        ) {
+        const value = unwrapExpression(field.initializer);
+        if (value.kind !== ts.SyntaxKind.TrueKeyword && value.kind !== ts.SyntaxKind.FalseKeyword) {
           return refuse(
             field.initializer,
             `openElement.properties.${name}.reflect must be a static boolean literal`,
           );
         }
-        reflect = field.initializer.kind === ts.SyntaxKind.TrueKeyword;
+        reflect = value.kind === ts.SyntaxKind.TrueKeyword;
       } else if (fieldName === 'attribute') {
-        if (
-          field.initializer.kind !== ts.SyntaxKind.FalseKeyword &&
-          !ts.isStringLiteral(field.initializer)
-        ) {
+        const value = unwrapExpression(field.initializer);
+        if (value.kind !== ts.SyntaxKind.FalseKeyword && !ts.isStringLiteral(value)) {
           return refuse(
             field.initializer,
             `openElement.properties.${name}.attribute must be a static string literal or false`,
           );
         }
-        attribute = resolveDeclaredAttribute(name, field.initializer);
+        // `resolveDeclaredAttribute` reports no node of its own, so it takes the
+        // unwrapped value the shape test above already proved.
+        attribute = resolveDeclaredAttribute(name, value as ts.Expression);
         attributeExplicit = true;
         if (attribute !== null) {
           if (attribute.length === 0 || !isSafeAttributeName(attribute)) {
