@@ -18,7 +18,7 @@ The static composition examples below describe the local Alpha19 candidate; publ
 | The sidecar is identity | `tag`, `root: 'light' \| 'shadow' \| 'closed'` | invalid root values (`OEIR_GENERATED_ELEMENT_ROOT_INVALID`) |
 | Props are a declared table | a typed props parameter (named record or a one-level destructured pattern) whose members match `properties` one-for-one | a typed member with no sidecar row, a sidecar row with no typed member (`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`), or a rest/default/nested props pattern (`OEC9042` / `OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED`) |
 | Only primitives take the attribute channel | `string`, `number` and `boolean` rows | an array, object or `trustedHtml` row without `attribute: false` (`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`) |
-| Module scope is imports, the sidecar and the component | imports, `export const openElement`, the default export | a module-local `const` or `function` the component body reads (`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`) |
+| Module scope and bindings | imports, the sidecar, the component, and hoisted local function helpers in the explicit standalone Vite site described below | an unresolved or unsupported module binding (`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`) |
 | Setup and guards | setup resources, ordinary locals and conditional early returns | unsupported side effects or resource declarations after a guard (`OEC9041`) |
 | The body has a structural root | JSX roots and admitted guard returns, including text on a branch | a text-only root with no JSX structure (`OEC9040`) |
 | JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module, and a statically bound default or named function-component import, including aliases and barrel re-exports, from an admitted recipe module (ADR-0185) | a dynamic or unresolved component value, an uncompiled module, or an export the child module did not admit (`OEIR_LEAF_UNKNOWN_COMPONENT`, `OEIR_GENERATED_ELEMENT_COMPONENT_*`) |
@@ -30,7 +30,7 @@ The static composition examples below describe the local Alpha19 candidate; publ
 
 ## One component per module
 
-A module is one component. The component is the default export; the sidecar is named `openElement`. Shared helpers, tables and constants live in plain modules and are imported — a compiled module's body may read imports but not its own module-local declarations, so a local `const` is not a private helper.
+A module is one component. The component is the default export; the sidecar is named `openElement`. Shared helpers, tables and constants can live in plain modules and be imported. An explicit standalone Vite site also admits the hoisted local function form described below.
 
 ```tsx
 // app/islands/my-card.tsx
@@ -82,7 +82,7 @@ export default function MyBadge(props: { tone: string }) {
 }
 ```
 
-When the compiler is given an explicit generated-element site, `export const openElement` may also be a direct object literal wrapped in parentheses, `as const`, or `satisfies`. The underlying value must still be a static object literal; this does not extend Router's automatic discovery or admit a dynamic policy value.
+When the compiler is given an explicit generated-element site, `export const openElement` may also be a direct object literal wrapped in parentheses, `as const`, or `satisfies`. The underlying value must still be a static object literal. Router automatic discovery continues to use its existing policy helper. Dynamic policy values remain unsupported.
 
 `root` also decides what the build can emit for the module. A shadow root gets a compiler-owned host producer (`<Name>__ssrHost`) that the server renders into a `<template shadowrootmode>`; a light root gets none, because there is no template to produce. That asymmetry is why a light-root component can be nested in a page but cannot itself be a generated page root — a light *page* uses the server-function form below.
 
@@ -181,7 +181,7 @@ export const openElement = defineIslandConfig({
 
 ## Module scope is imports, the sidecar and the component
 
-A compiled module declares three things: its imports, the `openElement` sidecar, and the default-exported component. State, contexts and shared tables belong in plain `.ts` modules — and they must be *imported*, because an identifier a module declares for itself is treated as an unbound host binding rather than a captured local.
+State, contexts and shared tables can live in plain `.ts` modules and be imported. A component-body read of an unsupported module-local value is refused as an unbound binding.
 
 ```ts
 // app/lib/lab-context.ts — a plain module owns module-level state, the token,
@@ -215,11 +215,9 @@ export default function ElementLab(props: { summary: string }) {
 // `count` becomes an unbound host binding, OEIR_GENERATED_ELEMENT_UNBOUND_BINDING
 const count = signal(0);
 
-// rejected the same way: a module-local helper the body calls
-function helper(): string { return 'a'; }
 ```
 
-The second half of that rule is about *reads*. A module-local declaration the component body never touches is inert and harmless; the build only refuses an identifier the body actually reaches.
+For the standalone Vite plugin with an explicit generated-element site, a direct object policy and one directly default-exported function root, an otherwise-unbound reference can resolve to a same-module hoisted function declaration. The plugin retains the original TypeScript preamble, preserving relative import order, side effects and module evaluation order. Vite processes the retained TypeScript. This admission requires a safe preamble and collision-free generated names. Dynamic function values, unsafe references to the consumed root or policy, runtime JSX and `eval` remain outside this form. Raw compiler calls and cross-module roles do not acquire this standalone site behavior.
 
 ## Setup declares state, early-return guards, one final output
 
@@ -236,7 +234,7 @@ export default function CustomerList(props: { denied: boolean; empty: boolean; l
 
 Each `if (<condition>) return <JSX/>;` is a guard: the condition is evaluated in authored order, the first true one renders its branch, and the final `return` is the fall-through branch. An `else if` / `else return <JSX/>` chain is admitted too, and the chain may be total (no final `return`) when every path returns; a one-return block (`if (x) { return <jsx/>; }`) is the same shape with braces. Guards are lowered to the same conditional block an inline `{cond ? <A/> : <B/>}` already produces, so SSR renders the authored branch, the claim adopts it in place, and a later condition change replaces the branch and releases the previous branch's DOM and subscriptions.
 
-A returning guard block, or the terminal continuation after an early return, can declare a plain `let` followed immediately by direct assignments to that same local before returning. Its initializer and assignment inputs must be snapshots; for example:
+A returning guard block, or the terminal continuation after an early return, can declare a plain `let` followed immediately by direct assignments to that same local before returning. Its initializer and assignment inputs must be snapshots. For example:
 
 ```tsx
 if (props.active) {

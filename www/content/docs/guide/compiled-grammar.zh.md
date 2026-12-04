@@ -18,7 +18,7 @@ section: 'Core'
 | sidecar 就是身份 | `tag`、`root: 'light' \| 'shadow' \| 'closed'` | 无效的 root 取值（`OEIR_GENERATED_ELEMENT_ROOT_INVALID`） |
 | props 是一张声明的表 | 带类型的 props 形参，其成员与 `properties` 一一对应 | 没有 sidecar 行的类型成员，或没有类型成员的 sidecar 行（`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`） |
 | 只有原语走 attribute 通道 | `string`、`number` 与 `boolean` 行 | 未声明 `attribute: false` 的数组、对象或 `trustedHtml` 行（`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`） |
-| 模块作用域只有 import、sidecar 和组件 | import、`export const openElement`、默认导出 | 组件正文会读取的模块局部 `const` 或 `function`（`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`） |
+| 模块作用域与绑定 | import、sidecar、组件，以及下文显式 standalone Vite site 中提升的局部函数辅助声明 | 未解析或不受支持的模块绑定（`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`） |
 | setup 与守卫 | setup 资源、普通局部值与条件提前 return | 不受支持的副作用或守卫后的资源声明（`OEC9041`） |
 | 正文具有结构化根 | JSX 根及已准入的守卫返回值，包括分支中的文本 | 没有 JSX 结构的纯文本根（`OEC9040`） |
 | JSX 按标签组合 | 内置标签、自定义元素宿主、同一模块内声明的组件，以及从已承认配方模块静态绑定的默认或具名函数组件（支持别名与 barrel 重导出，ADR-0185） | 动态组件值、来自本次构建未编译模块的组件，或子模块未承认的导出（`OEIR_LEAF_UNKNOWN_COMPONENT`、`OEIR_GENERATED_ELEMENT_COMPONENT_*`） |
@@ -30,7 +30,7 @@ section: 'Core'
 
 ## 一模块一组件
 
-一个模块就是一个组件。组件是默认导出，sidecar 名为 `openElement`。共享的辅助函数、表与常量住在普通模块里并被导入——编译模块的正文可以读取 import，但不能读取本模块自己声明的标识符，所以局部 `const` 不是私有辅助函数。
+一个模块就是一个组件。组件是默认导出，sidecar 名为 `openElement`。共享的辅助函数、表与常量可以放在普通模块里并导入。显式 standalone Vite site 还接纳下文所述的提升局部函数形式。
 
 ```tsx
 // app/islands/my-card.tsx
@@ -82,7 +82,7 @@ export default function MyBadge(props: { tone: string }) {
 }
 ```
 
-当编译器获得显式的 generated-element site 时，`export const openElement` 也可以是用括号、`as const` 或 `satisfies` 包裹的直接对象字面量。底层值仍必须是静态对象字面量；这不扩展 Router 的自动发现，也不接纳动态配置值。
+当编译器获得显式的 generated-element site 时，`export const openElement` 也可以是用括号、`as const` 或 `satisfies` 包裹的直接对象字面量。底层值仍必须是静态对象字面量。Router 自动发现继续使用现有的策略辅助函数。动态配置值仍不受支持。
 
 `root` 还决定构建能为这个模块产出什么。shadow root 会得到一份编译器自有的宿主生成器（`<Name>__ssrHost`），服务端把它渲染进 `<template shadowrootmode>`；light root 则什么都没有，因为没有模板可产出。正是这种不对称，使得 light root 组件可以被嵌套进页面、却不能自己充当生成的页面根——light 的*页面*要使用下文的服务端函数形态。
 
@@ -180,7 +180,7 @@ export const openElement = defineIslandConfig({
 
 ## 模块作用域只有 import、sidecar 和组件
 
-一个编译模块只声明三样东西：它的 import、`openElement` sidecar，以及默认导出的组件。状态、context 与共享表都属于普通 `.ts` 模块——而且它们必须被*导入*，因为一个模块为自己声明的标识符会被当作未绑定的宿主绑定，而不是被捕获的局部变量。
+状态、context 与共享表可以放在普通 `.ts` 模块中并导入。组件正文读取不受支持的模块局部值时，会以未绑定绑定诊断拒绝。
 
 ```ts
 // app/lib/lab-context.ts —— 普通模块持有模块级状态、令牌，
@@ -214,11 +214,9 @@ export default function ElementLab(props: { summary: string }) {
 // 会变成未绑定的宿主绑定，OEIR_GENERATED_ELEMENT_UNBOUND_BINDING
 const count = signal(0);
 
-// 同种方式拒绝：正文调用的模块局部辅助函数
-function helper(): string { return 'a'; }
 ```
 
-这条法则的后半段讲的是*读取*。组件正文从不触碰的模块局部声明是惰性的、无害的；构建只拒绝正文真正读到的标识符。
+对提供显式 generated-element site 的 standalone Vite 插件，若使用直接对象策略和一个直接默认导出的函数根组件，原本未绑定的引用可以解析到同模块中提升的函数声明。插件保留原始 TypeScript 前置代码，以及相对 import 顺序、副作用和模块求值顺序。Vite 处理保留的 TypeScript。此准入要求前置代码安全，且不与生成名称冲突。动态函数值、对已消费的根组件或策略的不安全引用、运行时 JSX 和 `eval` 仍不属于此形式。原始编译器调用及跨模块角色不会因此获得这项 standalone site 行为。
 
 ## setup 声明状态、提前 return 守卫，最后只有一个输出
 
@@ -235,7 +233,7 @@ export default function CustomerList(props: { denied: boolean; empty: boolean; l
 
 每个 `if (<条件>) return <JSX/>;` 都是一个守卫：条件按书写顺序求值，第一个为真的守卫渲染自己的分支，最后的 `return` 是兜底分支。`else if` / `else return <JSX/>` 链同样被承认；当所有路径都 return 时，链可以是完备的（不再需要最后的 `return`）；只含一个 return 的块（`if (x) { return <jsx/>; }`）是同一种形态加了花括号。守卫会被降级为内联 `{cond ? <A/> : <B/>}` 已经在用的同一个条件块，因此 SSR 渲染出所书写的分支，claim 原地接管它，之后条件变化会替换分支并释放前一个分支的 DOM 与订阅。
 
-返回的守卫块，或提前 return 后以 return 结束的后续路径，可以声明普通 `let`，紧接着对同一个局部变量直接赋值，然后返回。初始化与赋值的输入必须是快照，例如：
+返回的守卫块，或提前 return 后以 return 结束的后续路径，可以声明普通 `let`，紧接着对同一个局部变量直接赋值，然后返回。初始化与赋值的输入必须是快照。例如：
 
 ```tsx
 if (props.active) {
