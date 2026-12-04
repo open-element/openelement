@@ -14,7 +14,7 @@ import ts from 'typescript';
 /** The host supplies authored type modules; the semantic pass performs no I/O. */
 export type PropsTypeModuleResolver = (
   importer: ts.SourceFile,
-  specifier: string,
+  specifier: ts.StringLiteral,
 ) => ts.SourceFile | undefined;
 
 /** Why a props annotation could not be resolved, with the offending node. */
@@ -112,7 +112,7 @@ function resolveNamedType(
           return resolveNamedType(target, imported.name, reference, resolveModule, visited, true);
         }
         return {
-          reason: `cannot resolve the props type "${name}" from "${imported.specifier}"`,
+          reason: `cannot resolve the props type "${name}" from "${imported.specifier.text}"`,
           node: reference,
         };
       }
@@ -152,7 +152,7 @@ function resolveNamedType(
 function namedTypeImport(
   sourceFile: ts.SourceFile,
   name: string,
-): { readonly specifier: string; readonly name: string } | undefined {
+): { readonly specifier: ts.StringLiteral; readonly name: string } | undefined {
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
       continue;
@@ -162,7 +162,7 @@ function namedTypeImport(
     for (const item of bindings.elements) {
       if (item.name.text === name && (clause?.isTypeOnly === true || item.isTypeOnly)) {
         return {
-          specifier: statement.moduleSpecifier.text,
+          specifier: statement.moduleSpecifier,
           name: (item.propertyName ?? item.name).text,
         };
       }

@@ -1,11 +1,38 @@
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
 import ts from 'typescript';
 import type { PropsTypeModuleResolver } from './semantic-core/props-type.ts';
 
-const RESOLUTION: ts.CompilerOptions = {
+const DEFAULT_RESOLUTION: ts.CompilerOptions = {
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler,
 };
+
+/** Load only the options the authored project uses to resolve its imports. */
+function readResolutionOptions(
+  entry: string,
+  watch: (filename: string) => void,
+): ts.CompilerOptions | null {
+  const config = ts.findConfigFile(dirname(entry), ts.sys.fileExists);
+  if (config === undefined) return DEFAULT_RESOLUTION;
+  const parsed = ts.getParsedCommandLineOfConfigFile(
+    config,
+    {},
+    {
+      ...ts.sys,
+      readDirectory: () => [],
+      readFile(filename) {
+        const source = ts.sys.readFile(filename);
+        if (source !== undefined) watch(filename);
+        return source;
+      },
+      onUnRecoverableConfigFileDiagnostic() {},
+    },
+  );
+  // No-inputs is expected because we deliberately skip enumerating the project.
+  // All other config failures leave the import unproved.
+  if (parsed === undefined || parsed.errors.some((error) => error.code !== 18003)) return null;
+  return parsed.options;
+}
 
 /** Resolve only file-backed relative type imports. Cache ASTs for this transform. */
 export function vitePropsTypeModules(
@@ -17,14 +44,33 @@ export function vitePropsTypeModules(
   readonly resolve: PropsTypeModuleResolver;
   readonly source: (moduleId: string) => string | undefined;
 } {
-  const paths = new Map([[moduleId, importerId.split('?', 1)[0]!]]);
+  const entry = importerId.split('?', 1)[0]!;
+  const paths = new Map([[moduleId, entry]]);
+  let options: ts.CompilerOptions | null | undefined;
   const files = new Map<string, ts.SourceFile>();
   return {
     resolve(importer, specifier) {
       const path = paths.get(importer.fileName);
-      if (!path || !isAbsolute(path) || !/^\.\.?\//u.test(specifier)) return undefined;
+      if (!path || !isAbsolute(path) || !/^\.\.?\//u.test(specifier.text)) return undefined;
 
-      const result = ts.resolveModuleName(specifier, path, RESOLUTION, ts.sys).resolvedModule;
+      if (options === undefined) options = readResolutionOptions(entry, watch);
+      if (options === null) return undefined;
+      importer.impliedNodeFormat ??= ts.getImpliedNodeFormatForFile(
+        path,
+        undefined,
+        ts.sys,
+        options,
+      );
+      const mode = ts.getModeForUsageLocation(importer, specifier, options);
+      const result = ts.resolveModuleName(
+        specifier.text,
+        path,
+        options,
+        ts.sys,
+        undefined,
+        undefined,
+        mode,
+      ).resolvedModule;
       const filename = result?.resolvedFileName;
       if (filename === undefined || !/\.(?:[cm]?ts|tsx)$/u.test(filename)) return undefined;
       const id = toModuleId(filename);
