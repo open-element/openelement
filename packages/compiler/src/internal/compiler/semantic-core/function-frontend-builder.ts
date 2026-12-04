@@ -103,6 +103,7 @@ export class FunctionFrontendBuilder {
   readonly registry: ExpressionRegistry;
   readonly resolveTypeModule: PropsTypeModuleResolver | undefined;
   readonly moduleAsyncEvents: readonly ModuleAsyncEvent[];
+  readonly erasedRegistryDeclarations = new Set<number>();
   /** `16b-LC`: the compiler-private lifecycle admission mode for this module. */
   readonly lifecycleAdmission: FunctionLifecycleAdmission | undefined;
   readonly diagnostics: CompilerDiagnostic[] = [];
@@ -197,6 +198,8 @@ export class FunctionFrontendBuilder {
     this.refHandleNames = new Set();
     const node = candidate.node;
     this.registries = componentRegistries(this, node.body);
+    for (const start of this.registries.erasedDeclarations)
+      this.erasedRegistryDeclarations.add(start);
     this.currentComponentNode = node;
     const localEvents = localAsyncEventBindings(node.body, this.resolved);
     this.asyncEventBindings =
@@ -435,6 +438,9 @@ export class FunctionFrontendBuilder {
       components,
       expressions: this.registry,
       imports: this.collectModuleImports(),
+      ...(this.erasedRegistryDeclarations.size === 0
+        ? {}
+        : { erasedRegistryDeclarations: this.erasedRegistryDeclarations }),
       ...(this.moduleAsyncEvents.length === 0 ? {} : { moduleAsyncEvents: this.moduleAsyncEvents }),
     };
   }

@@ -32,6 +32,7 @@ interface CanonicalPreamble {
   readonly asyncEvents: ReadonlySet<number>;
   readonly components: readonly FunctionModelComponent[];
   readonly expressions: ExpressionRegistry;
+  readonly erasedRegistryDeclarations: ReadonlySet<number> | undefined;
   readonly externalComponents: ReadonlyMap<string, ExternalComponentTarget> | undefined;
 }
 
@@ -131,12 +132,35 @@ export function modulePreamble(
       ),
     };
   }
+  const registryStatements: ts.VariableStatement[] = [];
+  const erasedRegistryDeclarations = canonical?.erasedRegistryDeclarations;
+  if (erasedRegistryDeclarations !== undefined) {
+    for (const statement of sourceFile.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      const declarations = statement.declarationList.declarations;
+      const registry = declarations.find(({ name }) =>
+        erasedRegistryDeclarations.has(name.getStart(sourceFile)),
+      );
+      if (registry === undefined) continue;
+      if (declarations.length !== 1) {
+        return {
+          diagnostic: diagnosticAt(
+            sourceFile,
+            registry.name,
+            GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_IMPORT_FORM,
+            'a retained event module needs a standalone const statement for its erased component registry',
+          ),
+        };
+      }
+      registryStatements.push(statement);
+    }
+  }
   const imported = importReplacements(sourceFile, canonical?.externalComponents);
   if ('diagnostic' in imported) return imported;
   const consumed = new Map<ts.Statement, string>([
     [root, ';'],
     [policyStatement, ';'],
-    ...children.map((child) => [child, ';'] as const),
+    ...[...children, ...registryStatements].map((statement) => [statement, ';'] as const),
     ...imported.statements,
   ]);
 

@@ -403,6 +403,7 @@ function compileGeneratedElement(
                   ),
                   components: frontend.module.components,
                   expressions: frontend.module.expressions,
+                  erasedRegistryDeclarations: frontend.module.erasedRegistryDeclarations,
                   externalComponents,
                 }
               : undefined,

@@ -331,6 +331,8 @@ export interface FunctionModelImport {
 export interface FunctionModelModule {
   /** Native module declarations considered by the Vite event preamble. */
   readonly moduleAsyncEvents?: readonly ModuleAsyncEvent[];
+  /** Authored binding-name offsets proven erasable by registry selection. */
+  readonly erasedRegistryDeclarations?: ReadonlySet<number>;
   readonly file: string;
   readonly components: readonly FunctionModelComponent[];
   /** A2 sidecar: lowered text, captures/dependencies, anchors, segments. */

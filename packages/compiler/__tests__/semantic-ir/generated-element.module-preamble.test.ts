@@ -198,12 +198,12 @@ const compositionMarker = `import { defineIslandConfig } from '@openelement/rout
 export const openElement = defineIslandConfig({root: 'shadow', ssr: true});`;
 const composedListener = 'async function handle() { await globalThis.Promise.resolve(); }';
 
-function compileComposition(afterMarker: string, content: string) {
+function compileComposition(afterMarker: string, content: string, setup = '') {
   return compileGeneratedElementForVite(
     `${compositionMarker}
 ${afterMarker}
 ${composedListener}
-export default function Root() { return <main><button onClick={handle}>ok</button>${content}</main>; }`,
+export default function Root() { ${setup} return <main><button onClick={handle}>ok</button>${content}</main>; }`,
     file,
     { site, componentModules: () => ({ moduleId: 'child.tsx', components: ['Child'] }) },
     () => undefined,
@@ -252,4 +252,39 @@ test.each([
   ["import { Child, clock } from './child.tsx';", /must preserve its native import edge/],
 ])('refuses an unproved native composition: %s', (declarations, diagnostic) => {
   expect(() => compileComposition(declarations, '<Child />')).toThrow(diagnostic);
+});
+
+const registryImport = "import { Child } from './child.tsx';";
+const registryTable = 'const registry = { child: Child };';
+const registrySelection = "const View = registry['child'];";
+
+test.each(['root', 'module'])(
+  'retains an async module function with a %s-scope registry',
+  (scope) => {
+    const artifact = compileComposition(
+      scope === 'root' ? registryImport : `${registryImport} ${registryTable}`,
+      '<View />',
+      scope === 'root' ? `${registryTable} ${registrySelection}` : registrySelection,
+    )!;
+    expect(artifact.ssrHostExport).toBe('Root__ssrHost');
+    expect(artifact.code.match(/async function handle/g)).toHaveLength(1);
+    expect(artifact.code.match(/from '\.\/child\.tsx'/g)).toHaveLength(1);
+    expect(artifact.code).not.toContain(registryTable);
+  },
+);
+
+test('still locates an escaped registry at its authored use', () => {
+  const declarations = `${registryImport} ${registryTable}
+const escaped = registry;`;
+  expect(() => compileComposition(declarations, '<View />', registrySelection)).toThrow(
+    /counter\.tsx:4:17 .*a component registry may only be read by its JSX selection/,
+  );
+});
+
+test('locates a registry that shares its declaration with another module initializer', () => {
+  const declarations = `${registryImport}
+const registry = { child: Child }, native = globalThis.String('keep');`;
+  expect(() => compileComposition(declarations, '<View />', registrySelection)).toThrow(
+    /counter\.tsx:4:7 .*needs a standalone const statement for its erased component registry/,
+  );
 });

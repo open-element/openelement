@@ -80,7 +80,7 @@ export function componentRegistries(
     const choice = { key: access.argumentExpression, ...fact };
     choices.set(selected, choice);
     if (tracked !== null) trackedChoices.set(tracked.call, { ...choice, jsx: tracked.jsx });
-    if (local.includes(table)) erasedDeclarations.add(tableStart);
+    erasedDeclarations.add(tableStart);
   }
   return result;
 }
