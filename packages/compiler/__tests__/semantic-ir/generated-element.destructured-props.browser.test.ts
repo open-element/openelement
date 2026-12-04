@@ -409,20 +409,22 @@ test('a rest parameter observes native reads and stays a snapshot after mount an
 });
 
 test.each([
-  ['required', 'label: string', '{}', 'ready'],
-  ['optional', 'label?: string', '{}', 'ready'],
-  ['explicit host', 'label?: string', "{ default: 'host' }", 'host'],
+  ['required', 'label: string', '{}', 'ready', 'label'],
+  ['optional', 'label?: string', '{}', 'ready', 'label'],
+  ['explicit host', 'label?: string', "{ default: 'host' }", 'host', 'label'],
+  ['keyed list', 'label?: string', '{}', 'ready', 'Math'],
 ])(
   '%s string default agrees across native setup, SSR, mount and claim',
-  async (name, annotation, row, expected) => {
+  async (name, annotation, row, expected, binding) => {
     const key = name.replace(' ', '-');
     const tag = 'oe-default-' + key;
     const source = `
     export const openElement = {
-      tag: '${tag}', root: 'shadow', hydrate: 'load', properties: { label: ${row} }
+      tag: '${tag}', root: 'shadow', hydrate: 'load',
+      properties: { label: ${row}, items: { attribute: false, default: ['A'] } }
     };
-    export default function Defaulted({ label = 'ready' }: { ${annotation} }) {
-      return <button>{label}</button>;
+    export default function Defaulted({ label: ${binding} = 'ready', items }: { ${annotation}; items: string[] }) {
+      return <section><button>{${binding}}</button><ul>{items.map(item => <li key={item}>{item}</li>)}</ul></section>;
     }
   `;
     const compiled = compileGeneratedElementIfAdmitted(source, 'defaulted.tsx', {
@@ -436,6 +438,8 @@ test.each([
       extraEntry: [`export { default as Element, Defaulted__ssrHost } from './${key}-island.js';`],
     });
     const page = await openPage(bundle);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
     try {
       const result = await page.evaluate(
         async ({ tagName, hostDefault }) => {
@@ -454,6 +458,7 @@ test.each([
           frame.setHTMLUnsafe(inputs.map((input) => api.Defaulted__ssrHost(input)).join(''));
           const hosts = [...frame.children] as HTMLElement[];
           const original = hosts.map((host) => host.shadowRoot!.querySelector('button')!);
+          const originalItems = hosts.map((host) => host.shadowRoot!.querySelector('li')!);
           const serverValues = original.map((node) => node.textContent);
           customElements.define(tagName, api.Element);
           document.body.append(frame);
@@ -473,6 +478,10 @@ test.each([
             mountValues: mounted.map(
               (host) => host.shadowRoot!.querySelector('button')!.textContent,
             ),
+            claimedItems: hosts.map(
+              (host, index) => host.shadowRoot!.querySelector('li') === originalItems[index],
+            ),
+            mountedItems: mounted.map((host) => host.shadowRoot!.querySelector('li')?.textContent),
           };
         },
         { tagName: tag, hostDefault: name === 'explicit host' ? 'host' : undefined },
@@ -482,6 +491,9 @@ test.each([
       expect(result.claimed).toEqual([true, true, true, true]);
       expect(result.claimValues).toEqual(result.serverValues);
       expect(result.mountValues).toEqual(result.serverValues);
+      expect(result.claimedItems).toEqual([true, true, true, true]);
+      expect(result.mountedItems).toEqual(['A', 'A', 'A', 'A']);
+      expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
