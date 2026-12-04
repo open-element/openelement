@@ -22,6 +22,7 @@ import { join } from 'pathe';
 import { stableModuleId, type GeneratedElementSite } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import type { RecipeModuleGraphScan, RecipeModuleIslandSeed } from './recipe-module-graph.ts';
+import { readGeneratedElementHost } from './ssg/generated-element-host-metadata.ts';
 import {
   applyPackageComponentStyleDeclarations,
   packageSheetSpecifiers,
@@ -115,44 +116,46 @@ export function recipeIslandPlan(input: RecipeIslandPlanInput): RecipeIslandPlan
   const islands = input.islands.map((island) => {
     const moduleId = join(input.root, input.islandsDir, island.filePath);
     const stableId = stableModuleId(moduleId, input.root, input.workspaceRoot);
-    // The seed's root kind is the generated-element site fact (the same rule the
-    // class-candidate registration uses); the delivery join uses the AUTHORED
-    // root, because a sidecar `root: 'shadow'` is the delivery carrier fact even
-    // when the site resolver has no declaration to read it from.
-    const rootKind = input.site(stableId)?.root === 'shadow' ? 'shadow' : 'light';
-    const meta =
-      island.tagName === undefined
+    const root =
+      (island.tagName === undefined
         ? undefined
-        : (input.meta[island.tagName] as IslandSidecarFacts | undefined);
-    return {
-      seed: { file: moduleId, rootKind } as RecipeModuleIslandSeed,
-      target:
-        island.tagName === undefined
-          ? undefined
-          : ({
-              tagName: island.tagName,
-              moduleId,
-              stableModuleId: stableId,
-              filePath: island.filePath,
-              root: meta?.root ?? 'light',
-              clientOnly: meta?.ssr === false,
-            } satisfies PackageComponentStyleTarget),
+        : (input.meta[island.tagName] as IslandSidecarFacts)?.root) ??
+      input.site(stableId)?.root ??
+      'light';
+    const seed: RecipeModuleIslandSeed = {
+      file: moduleId,
+      rootKind: root === 'light' ? 'light' : 'shadow',
     };
+    return { island, seed, stableId };
   });
   const targets = (): PackageComponentStyleTarget[] =>
-    islands
-      .map((entry) => entry.target)
-      .filter((target): target is PackageComponentStyleTarget => target !== undefined);
+    islands.flatMap(({ island, seed, stableId }) => {
+      if (island.tagName === undefined) return [];
+      // The host refreshes these rows from the recipe scan before joining.
+      const meta = input.meta[island.tagName] as IslandSidecarFacts | undefined;
+      return [
+        {
+          tagName: island.tagName,
+          moduleId: seed.file,
+          stableModuleId: stableId,
+          filePath: island.filePath,
+          root: meta?.root ?? 'light',
+          clientOnly: meta?.ssr === false,
+          dsdProducer: meta?.dsd !== false && readGeneratedElementHost(meta)?.kind === 'producer',
+        },
+      ];
+    });
   return {
     seeds: () => islands.map((entry) => entry.seed),
     join: (scan) => {
+      const deliveryTargets = targets();
       applyPackageComponentStyleDeclarations({
         scan,
-        islands: targets(),
+        islands: deliveryTargets,
         islandsDir: input.islandsDir,
       });
       clientOnlySheetSpecifiers.clear();
-      for (const target of targets()) {
+      for (const target of deliveryTargets) {
         if (!target.clientOnly || target.root === 'light') continue;
         const specifiers = packageSheetSpecifiersForIsland(scan, target);
         if (specifiers.length > 0) {

@@ -71,7 +71,6 @@ export async function rescanIslands(state: OpenPluginState): Promise<void> {
   // The island ENTRY set changed, so the cross-module recipe graph rooted at
   // those entries is re-derived in the same pass (ADR-0185 D-1; B4).
   await scanRecipeModuleGraphInto(state);
-  await refreshGeneratedElementHostIdentities(state);
   await deriveDevRouteDocumentStyleLinks(state);
   syncEntryDescriptor(state, state.ctx.phase1.cachedRoutes || []);
 }

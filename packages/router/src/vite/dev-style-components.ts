@@ -406,7 +406,7 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
         const documentSheetUrls: string[] = [
           ...(session.current() === undefined ? [] : [devComponentSheetUrl(base, engine())]),
           ...islandStyleDeclarations()
-            .filter((declaration) => declaration.root !== 'shadow')
+            .filter((declaration) => declaration.root === 'light')
             .flatMap((declaration) => devAuthoredIslandStyleUrls(base, declaration)),
         ];
         // The generated entry's own pageRuntime carries this same server tag

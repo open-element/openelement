@@ -19,6 +19,7 @@ import { createStateGeneratedElementSiteResolver } from './internal/generated-el
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
+import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 
 /**
  * Dev scan-refresh manifest cache token (A18-04 I2). A re-scan MUST observe an
@@ -76,6 +77,7 @@ export async function deriveRecipeModuleGraphScan(
   // The declared package sheets join the style carrier BEFORE any consumer of
   // the dev style channel reads it (the island rescan path orders this scan
   // before the route-style derivation; the channels read lazily).
+  await refreshGeneratedElementHostIdentities(state, scan.resolve);
   recipePlan.join(scan);
   state.recipeIslandPlan = recipePlan;
   return scan;

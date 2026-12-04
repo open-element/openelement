@@ -15,8 +15,9 @@
  *    untouched (no second emitter, no overwrite);
  *  - a declared sheet that escapes the installed package (or disappears) fails
  *    closed with a coded diagnostic and nothing emitted; an unhonourable root
- *    (server-rendered shadow composition) is a coded refusal; an installed
+ *    (server-rendered shadow host with no producer) is a coded refusal; an installed
  *    package nothing composes with a broken sheet is never read;
+ *  - SERVER-RENDERED open and closed SHADOW hosts keep their two ordered DSD links through claim;
  *  - Chromium: the later package sheet wins before and after light-root claim
  *    and after client-only shadow activation.
  *
@@ -50,6 +51,7 @@ import {
   type StaticServer,
   type StockApp,
 } from './stock-consumer-support.ts';
+import { runStockShadowSsrRows } from './stock-shadow-ssr.ts';
 
 /** The fixture app's page routes the style rows assert on. */
 const LIGHT_ROUTE = 'index.html';
@@ -404,57 +406,6 @@ function runStyleNegativeRows(app: StockApp, backup: string, fixtureRoot: string
   restoreInstalledPackage(app, backup);
 }
 
-/** A SERVER-RENDERED shadow composite's sheet is a coded refusal. */
-function assertUnhonourableRootRefusal(app: StockApp): void {
-  const island = join(app.root, 'islands/stock-shadow-ssr.tsx');
-  const route = join(app.root, 'routes/shadow-ssr.tsx');
-  writeFile(
-    island,
-    `import { Badge } from '@acme/leaf-kit/badge';
-import { defineIslandConfig } from '@openelement/router';
-export const openElement = defineIslandConfig({ root: 'shadow', ssr: true });
-export default function StockShadowSsr() {
-  return <div class="shadow-card"><Badge text="shadow" /></div>;
-}
-`,
-  );
-  writeFile(
-    route,
-    `import { definePage } from '@openelement/router';
-export function Ssr() { return <main class="shadow-home"><stock-shadow-ssr></stock-shadow-ssr></main>; }
-export default definePage(Ssr, { head: { title: 'ssr shadow' } });
-`,
-  );
-  try {
-    rmSync(join(app.root, 'dist'), { recursive: true, force: true });
-    rmSync(join(app.root, 'dist-public'), { recursive: true, force: true });
-    const outcome = runStockBuild(app.root);
-    const emitted =
-      existsSync(join(app.root, 'dist/client')) || existsSync(join(app.root, 'dist-public'));
-    if (!outcome.ok && outcome.output.includes('OE_ISLAND_STYLE_SHADOW_UNWIRED') && !emitted) {
-      recordRow(
-        'I3-negative-client-only-shadow',
-        'OE_ISLAND_STYLE_SHADOW_UNWIRED',
-        'OE_ISLAND_STYLE_SHADOW_UNWIRED',
-        'PASS',
-        'the unhonourable root is a coded refusal, nothing emitted',
-      );
-    } else {
-      recordRow(
-        'I3-negative-client-only-shadow',
-        'OE_ISLAND_STYLE_SHADOW_UNWIRED',
-        outcome.ok ? 'build passed (sheet silently dropped?)' : 'wrong/no code',
-        'FAIL',
-        outcome.output.replace(/\s+/g, ' ').slice(0, 800),
-      );
-      fail('I3-negative-client-only-shadow', outcome.output.slice(0, 1500));
-    }
-  } finally {
-    rmSync(island, { force: true });
-    rmSync(route, { force: true });
-  }
-}
-
 // ─── browser: styles applied before and after claim ────────────────────────
 
 async function runBrowserRows(app: StockApp): Promise<void> {
@@ -643,6 +594,6 @@ export async function runStockStyleDeliveryRows(
   buildClosedShadow(app);
 
   runStyleNegativeRows(app, backup, fixtureRoot);
-  assertUnhonourableRootRefusal(app);
+  await runStockShadowSsrRows(app);
   await runDevStyleRows(app);
 }

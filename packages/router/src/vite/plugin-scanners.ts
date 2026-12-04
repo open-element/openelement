@@ -21,7 +21,6 @@ import { createLogger, formatError, OpenElementError } from '@openelement/elemen
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { collectShadowClassCandidates } from './internal/collect-shadow-candidates.ts';
 import { serverComponentAdmissionTags } from './internal/server-component-host.ts';
-import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 import { pageUrlCount } from './internal/ssg/page-url-forms.ts';
 import {
   scanDeclaredTagsInto,
@@ -74,13 +73,6 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // the same declarations) and before the first transform can ask the
         // compiler for an imported component module.
         await scanRecipeModuleGraphInto(state, sources);
-
-        // BL-7 / #1818: the scans above run before the recipe facts exist, so a
-        // module that composes an imported component carries the conservative
-        // single-module refusal. Re-resolve those rows through the cross-module
-        // entry the transform uses; only then does a composing PAGE ROOT have
-        // the producer identity page classification needs.
-        await refreshGeneratedElementHostIdentities(state);
 
         // Auto admission derives the package set from the scanned graph, so
         // the admission scan runs on EVERY build now — the value may be an

@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { join } from 'pathe';
 import { stableModuleId } from '@openelement/compiler';
+import type { GeneratedComponentModuleResolver } from '@openelement/compiler';
 import type { OpenPluginState } from '../../plugin-config.ts';
 import { DEFAULT_ISLANDS_DIR } from '../paths.ts';
 import {
@@ -46,8 +47,10 @@ import type { StoredIslandMeta } from './island-scanner.ts';
  * also makes stays exactly as the scan recorded it (the transform remains the
  * authoritative reporter).
  */
-export async function refreshGeneratedElementHostIdentities(state: OpenPluginState): Promise<void> {
-  const facts = state.recipeModuleGraph?.resolve ?? null;
+export async function refreshGeneratedElementHostIdentities(
+  state: OpenPluginState,
+  facts: GeneratedComponentModuleResolver | null = state.recipeModuleGraph?.resolve ?? null,
+): Promise<void> {
   if (facts === null) return;
   const root = state.viteRoot ?? process.cwd();
   const workspaceRoot = state.workspaceRoot;
