@@ -232,8 +232,10 @@ function ssrReachableLocalResourceNames(
       };
       if (node.guardSelection !== undefined) walkSelection(node.guardSelection.steps);
       for (const test of node.andTests ?? []) collect(test);
-      for (const local of node.consequentLocals ?? []) collect(local.initializer);
-      for (const local of node.alternateLocals ?? []) collect(local.initializer);
+      for (const local of [...(node.consequentLocals ?? []), ...(node.alternateLocals ?? [])]) {
+        collect(local.initializer);
+        for (const assignment of local.assignments ?? []) collect(assignment);
+      }
       walkNodes(node.consequent);
       if (node.alternate !== null) walkNodes(node.alternate);
       return;

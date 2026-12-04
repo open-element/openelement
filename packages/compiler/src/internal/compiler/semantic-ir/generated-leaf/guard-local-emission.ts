@@ -52,7 +52,14 @@ export function withGuardLocals<T>(
       }
       const record = recordFor(state, local.initializer, records);
       if (record !== null && declareReads(state, record)) {
-        pushParts(state, [`const ${name} = (`, { record }, ');'], local.span);
+        const keyword = local.assignments === undefined ? 'const' : 'let';
+        pushParts(state, [`${keyword} ${name} = (`, { record }, ');'], local.span);
+        for (const assignment of local.assignments ?? []) {
+          const write = recordFor(state, assignment, records);
+          if (write !== null && declareReads(state, write)) {
+            pushParts(state, [{ record: write }, ';'], assignment.span);
+          }
+        }
       }
     }
     return emit();

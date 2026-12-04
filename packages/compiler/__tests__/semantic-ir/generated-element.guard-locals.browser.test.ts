@@ -461,3 +461,137 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
   },
   45_000,
 );
+
+const assignmentSource = (body: string) => `
+import { capture } from './capture.ts';
+export const openElement = {
+  tag: 'oe-guard-locals', hydrate: 'load', root: 'shadow',
+  properties: { active: { default: '' }, fallback: { default: 'waiting' } },
+};
+
+export default function GuardLocals(props: { active: string; fallback: string }) {
+  ${body}
+}
+`;
+
+const assignments = `let label = capture('initialize', String('re')).value;
+    label += capture('assign', 'ady').value;
+    label ||= capture('skip', 'skipped').value;
+    return <button>{capture('return', label).value}:{props.fallback}</button>;`;
+const assignmentBodies = [
+  {
+    location: 'returning block',
+    body: `const label = 'outer';
+  if (props.active) {
+    ${assignments}
+  }
+  return <p>{label}:{props.fallback}</p>;`,
+  },
+  {
+    location: 'top-level continuation',
+    body: `if (!props.active) return <p>outer:{props.fallback}</p>;
+  ${assignments}`,
+  },
+];
+
+test.each(
+  engines.flatMap((engine) =>
+    assignmentBodies.map(({ body, location }) => [engine.name(), location, engine, body] as const),
+  ),
+)(
+  '%s runs assignments in a %s during SSR, mount, claim and branch changes',
+  async (_name, _location, engine, body) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oe-guard-assignment-')));
+    const sequence = [
+      'initialize:call',
+      'initialize:get:re',
+      'assign:call',
+      'assign:get:ady',
+      'return:call',
+      'return:get:ready',
+    ];
+    try {
+      await buildFixture(dir, assignmentSource(body));
+      const server = (await import(pathToFileURL(join(dir, 'dist/ssr.mjs')).href)) as {
+        GuardLocals__ssrHost: (props: { active: string; fallback: string }) => string;
+        trace: string[];
+      };
+      const markup = server.GuardLocals__ssrHost({ active: 'initial', fallback: 'waiting' });
+      expect(markup).toContain('ready');
+      expect(server.trace.splice(0)).toEqual(sequence);
+      expect(server.GuardLocals__ssrHost({ active: '', fallback: 'waiting' })).toContain('outer');
+      expect(server.trace.splice(0)).toEqual([]);
+
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage();
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
+        const result = await page.evaluate(
+          ({ tag, markup }) => {
+            type Host = HTMLElement & { active: string; fallback: string };
+            const { Element, trace } = window.guardLocals;
+            const wrapper = document.createElement('div');
+            wrapper.setHTMLUnsafe(markup);
+            document.body.append(wrapper);
+            const claimed = wrapper.firstElementChild as Host;
+            const existing = claimed.shadowRoot!.querySelector('button');
+            customElements.define(tag, Element);
+            const claim = trace.splice(0);
+            const adopted =
+              existing !== null && existing === claimed.shadowRoot!.querySelector('button');
+
+            const mounted = document.createElement(tag) as Host;
+            mounted.active = 'initial';
+            wrapper.append(mounted);
+            const mount = trace.splice(0);
+
+            function exercise(host: Host) {
+              const root = host.shadowRoot!;
+              const first = root.querySelector('button');
+              host.active = 'still-active';
+              host.fallback = 'changed';
+              const updated = root.textContent;
+              const retained = first !== null && root.querySelector('button') === first;
+              host.active = '';
+              const fallback = root.textContent;
+              const inactive = trace.splice(0);
+              host.active = 'reentered';
+              return {
+                retained,
+                updated,
+                fallback,
+                inactive,
+                text: root.textContent,
+                reentry: trace.splice(0),
+              };
+            }
+
+            return { adopted, claim, mount, updates: [exercise(claimed), exercise(mounted)] };
+          },
+          { tag: TAG, markup },
+        );
+        expect(errors).toEqual([]);
+        expect(result.adopted).toBe(true);
+        expect(result.claim).toEqual(sequence);
+        expect(result.mount).toEqual(sequence);
+        for (const update of result.updates) {
+          expect(update).toEqual({
+            retained: true,
+            updated: 'ready:changed',
+            fallback: 'outer:changed',
+            inactive: [],
+            text: 'ready:changed',
+            reentry: sequence,
+          });
+        }
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  45_000,
+);

@@ -23,6 +23,7 @@ import {
 } from './component-body-grammar.ts';
 import type { ComponentBodyHost } from './component-body-grammar.ts';
 import { classifyPropsParameter } from './props-parameter.ts';
+import { buildMutableGuardLocal } from './mutable-guard-local.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
 import { createExpressionRegistry } from './expression-registry.ts';
 import type { ExpressionRegistry } from './expression-registry.ts';
@@ -215,6 +216,8 @@ export class FunctionFrontendBuilder {
       setupStatement: (statement) =>
         this.buildSetupStatement(statement, candidate, resources, lifecycle, contextProviders),
       branchLocals: (statement) => this.buildBranchLocals(statement),
+      mutableBranchLocal: (statement, assignments, block) =>
+        buildMutableGuardLocal(this, statement, assignments, block),
       fail: (failing, code, message) => this.fail(failing, code, message),
       expression: (expression, mode) => this.expression(expression, mode),
       branch: (branch) => this.buildBranch(branch),

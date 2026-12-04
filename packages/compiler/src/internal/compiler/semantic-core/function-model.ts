@@ -111,6 +111,8 @@ export interface FunctionModelComponentRef {
 export interface FunctionModelBranchLocal {
   readonly binding: BindingId;
   readonly initializer: FunctionExpressionRef;
+  /** Consecutive lexical assignments run once before this arm renders. */
+  readonly assignments?: readonly FunctionExpressionRef[];
   readonly span: SourceSpan;
   /** A local evaluated by the enclosing guard selector and captured on return. */
   readonly guardCapture?: { readonly selector: number; readonly index: number };

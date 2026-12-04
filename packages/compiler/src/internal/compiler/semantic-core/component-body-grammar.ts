@@ -143,6 +143,11 @@ export interface ComponentBodyHost {
   /** Lower a JSX branch value (`JSX` or nullish) onto model nodes. */
   branch(node: ts.Node): readonly FunctionModelNode[];
   branchLocals(statement: ts.VariableStatement): readonly FunctionModelBranchLocal[];
+  mutableBranchLocal(
+    statement: ts.VariableStatement,
+    assignments: readonly ts.ExpressionStatement[],
+    block: ts.Block,
+  ): FunctionModelBranchLocal | null;
 }
 
 /**
@@ -214,7 +219,8 @@ function buildGuardSequence(
   }> = [];
   let locals: FunctionModelBranchLocal[] = [];
   let finalReturn: ts.ReturnStatement | null = null;
-  for (const [index, statement] of statements.entries()) {
+  for (let index = 0; index < statements.length; index += 1) {
+    const statement = statements[index]!;
     if (finalReturn !== null) {
       host.fail(
         statement,
@@ -225,6 +231,27 @@ function buildGuardSequence(
     }
     if (block === undefined && guards.length === 0 && host.setupStatement(statement)) continue;
     if (ts.isVariableStatement(statement)) {
+      // A returning block or the component's post-guard continuation can
+      // publish its resulting snapshot through the selected arm.
+      const scope = statement.parent;
+      if (
+        ts.isBlock(scope) &&
+        (statement.declarationList.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Let &&
+        ts.isReturnStatement(statements.at(-1)!)
+      ) {
+        const assignments: ts.ExpressionStatement[] = [];
+        for (let next = statements[index + 1]; next && ts.isExpressionStatement(next);) {
+          assignments.push(next);
+          index += 1;
+          next = statements[index + 1];
+        }
+        if (assignments.length > 0) {
+          const local = host.mutableBranchLocal(statement, assignments, scope);
+          if (local === null) return null;
+          locals.push(local);
+          continue;
+        }
+      }
       locals.push(...host.branchLocals(statement));
       continue;
     }
