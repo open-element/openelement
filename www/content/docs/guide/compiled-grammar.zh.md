@@ -16,12 +16,12 @@ section: 'Core'
 | --- | --- | --- |
 | 一模块一组件 | 一个默认导出的函数组件加上它的 `defineIslandConfig` sidecar | 类的默认导出，或没有默认导出函数的模块（本范式不接纳它）；默认导出的函数不是组件（`OEC9040`） |
 | sidecar 就是身份 | `tag`、`root: 'light' \| 'shadow' \| 'closed'` | 无效的 root 取值（`OEIR_GENERATED_ELEMENT_ROOT_INVALID`） |
-| props 是一张声明的表 | 带类型的 props 形参，其成员与 `properties` 一一对应 | 没有 sidecar 行的类型成员，或没有类型成员的 sidecar 行（`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`） |
+| props 是一张声明的表 | 带类型的 props 形参（命名记录或一层解构，含 rest 绑定或受支持的字符串默认值），其成员与 `properties` 一一对应 | 没有 sidecar 行的类型成员，或没有类型成员的 sidecar 行（`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`） |
 | 只有原语走 attribute 通道 | `string`、`number` 与 `boolean` 行 | 未声明 `attribute: false` 的数组、对象或 `trustedHtml` 行（`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`） |
 | 模块作用域与绑定 | import、sidecar、组件，以及下文显式 standalone Vite site 中提升的局部函数辅助声明 | 未解析或不受支持的模块绑定（`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`） |
-| setup 与守卫 | setup 资源、普通局部值与条件提前 return | 不受支持的副作用或守卫后的资源声明（`OEC9041`） |
+| setup 与守卫 | setup 资源、普通局部值、有限的 setup 赋值与条件提前 return | 不受支持的副作用或守卫后的资源声明（`OEC9041`） |
 | 正文具有结构化根 | JSX 根及已准入的守卫返回值，包括分支中的文本 | 没有 JSX 结构的纯文本根（`OEC9040`） |
-| JSX 按标签组合 | 内置标签、自定义元素宿主、同一模块内声明的组件，以及从已承认配方模块静态绑定的默认或具名函数组件（支持别名与 barrel 重导出，ADR-0185） | 动态组件值、来自本次构建未编译模块的组件，或子模块未承认的导出（`OEIR_LEAF_UNKNOWN_COMPONENT`、`OEIR_GENERATED_ELEMENT_COMPONENT_*`） |
+| JSX 按标签组合 | 内置标签、自定义元素宿主、同一模块内声明的组件，以及从已承认配方模块静态绑定的默认或具名函数组件（支持别名与 barrel 重导出，ADR-0185） | 不支持的动态组件值、来自本次构建未编译模块的组件，或子模块未承认的导出（`OEIR_LEAF_UNKNOWN_COMPONENT`、`OEIR_GENERATED_ELEMENT_COMPONENT_*`） |
 | 属性是 JSX 表达式 | 字面量值、动态的 `attribute` / `boolean` / `property` / `class` / `event` / `ref` 通道，以及键集静态可确定的展开（类型化 props 记录或 setup 对象字面量） | 内置元素上键集不可证明的展开（`OEC9042`）；动态的 `style` 通道，或字面量 class 与动态 class 并存（`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`、`OEC9042`） |
 | 分支可包含 JSX、文本或 null | 受支持的条件 JSX 与文本分支 | 不支持的动态形态会给出源码位置诊断 |
 | `innerHTML` 不在本范式内 | 什么都不承认——见下文 | 任何 `innerHTML` sink（`OEC9044`） |
@@ -96,7 +96,13 @@ export function MyCard__ssrHost(props, lightChildren) { … }
 
 ## props 是一张声明的表
 
-组件的输入只经过一条通道：带类型的 `props` 形参。它的每个成员都必须在 sidecar 里有对应的 `properties` 行，而每一行也必须点名一个类型成员。这个形参是就地书写的、非泛型的对象类型，可以写成命名记录（`props: { start: number }`，按 `props.start` 读取），也可以写成一层的解构模式（`{ start }: { start: number }`，直接读取 `start`）。解构写法会被降到同一个命名记录上：每个成员读都是实时的 props 读（逐次求值的 getter 语义），因此由它初始化的派生局部仍是 setup 快照，而读本身会更新。rest 元素、默认值、嵌套模式、可选成员，以及导入的或泛型的类型都在文法之外：编译器读不懂的形状会悄悄从属性通道里掉出去。
+组件的输入经过带类型的 `props` 通道：每个类型成员都必须在 sidecar 中有对应的 `properties` 行，每行也必须点名一个类型成员。就地书写的非泛型对象类型可以用命名记录（`props: { start: number }`）或一层解构。简单解构（`{ start }: { start: number }`）保留既有的实时 props 读取语义；用它初始化的局部值仍是 setup 快照。
+
+带 rest 的模式，例如 `{ label, ...rest }: { label: string; count: number }`，则在 setup 时执行一次原生解构。具名绑定与 `rest` 都是快照，`rest` 排除 `label`；之后属性更新不会刷新它们。
+
+一层解构成员还支持字面量字符串默认值，适用于必填或普通可选的字符串 prop。整个解构形参是 setup 快照；值被省略或为 `undefined` 时使用默认值，显式空字符串会保留。sidecar 显式默认值优先生效；如果宿主需要声明默认值，优先在 sidecar 中配置。数字、布尔、`null` 及嵌套默认值形式仍有限制，不应假定都能编译。
+
+在显式 standalone Vite generated-element site 中，相对路径的 `import type` 可以提供能够解析的 props 类型别名，而不会产生运行时导入。解析遵循适用的 TypeScript 项目选项；无法安全确定所属项目时（包括无法解析的项目引用），构建会拒绝该类型，不会悄悄选择后备声明。这并不承诺原始编译器调用、任意导入类型或泛型类型也能这样解析。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -246,6 +252,8 @@ return <p>waiting</p>;
 
 这些操作在进入路径时按书写顺序执行，并保留赋值运算符的短路语义。它们产生 setup 快照。对外层局部变量赋值、不相邻的赋值、响应式输入、嵌套赋值，以及之后在处理器或渲染中捕获或写入该变量，仍不支持。
 
+不返回的 `if` 也可以在最终 JSX return 前更新 setup 局部快照，例如 `let label = props.label; if (label === 'x') label = 'y';`。条件和赋值在 setup 中按源码顺序运行，不会让局部值变成响应式。逃逸出 setup 的写入（包括事件回调内的写入）仍会被拒绝。
+
 边界：派生的局部值仍然是**快照**（对 props 的 `const` 读取在每次 setup 中只求值一次，更新时不会重跑——需要响应式派生请用 `computed`）；守卫之后的普通局部声明仅在后续路径求值；守卫之后的资源声明和独立副作用仍会被拒绝；守卫返回值也可以是受支持的文本表达式；完备链之后的 `return` 会被当作不可达而拒绝。嵌套的 `function` 声明仍在被承认的语句文法之外，组件守卫式的 `if` 不能写进 JSX 内部（JSX 里只承认表达式）。
 
 ```tsx
@@ -286,6 +294,8 @@ export default function MyProfile() { return 'hello'; }
 注意这里*没有*被限制的东西：守卫之前由 props 算出的 `const` 是被承认的（`const text = props.label + '!'`），箭头辅助函数也被承认，而 `function` 声明不被承认。两条前端在这里是有意不同的——函数前端承认表达式形态的 setup，而不是语句形态的 setup。
 
 ## JSX 按标签组合
+
+有限的 setup 选择可以在两个同模块、无参数的被动函数组件之间取一个：`const View = condition ? A : B;`，之后写 `<View />`。选择在 setup 时求值一次，该绑定只能作为 JSX 标签使用。它不会让任意组件值、导入组件选择或之后的响应式重新选择自动受支持；分支需要更新时，请使用已准入的 JSX 条件表达式。
 
 标记里写的是 HTML 标签、自定义元素宿主和同模块组件。自定义元素宿主按它注册的标签查找，所以宿主模块要导入子组件的模块来完成注册；同一文件里声明的兄弟组件按标识符被承认。
 

@@ -16,12 +16,12 @@ The static composition examples below describe the local Alpha19 candidate; publ
 | --- | --- | --- |
 | One component per module | one default-exported function component plus its `defineIslandConfig` sidecar | a class default export or a module with no default-exported function (the lane declines it); a default-exported function that is not a component (`OEC9040`) |
 | The sidecar is identity | `tag`, `root: 'light' \| 'shadow' \| 'closed'` | invalid root values (`OEIR_GENERATED_ELEMENT_ROOT_INVALID`) |
-| Props are a declared table | a typed props parameter (named record or a one-level destructured pattern) whose members match `properties` one-for-one | a typed member with no sidecar row, a sidecar row with no typed member (`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`), or a rest/default/nested props pattern (`OEC9042` / `OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED`) |
+| Props are a declared table | a typed props parameter (named record or one-level destructuring, including a rest binding or a supported string default) whose members match `properties` one-for-one | a typed member with no sidecar row, a sidecar row with no typed member (`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`), or unsupported default or nested props patterns (`OEC9042` / `OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED`) |
 | Only primitives take the attribute channel | `string`, `number` and `boolean` rows | an array, object or `trustedHtml` row without `attribute: false` (`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`) |
 | Module scope and bindings | imports, the sidecar, the component, and hoisted local function helpers in the explicit standalone Vite site described below | an unresolved or unsupported module binding (`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`) |
-| Setup and guards | setup resources, ordinary locals and conditional early returns | unsupported side effects or resource declarations after a guard (`OEC9041`) |
+| Setup and guards | setup resources, ordinary locals, bounded setup-time assignments and conditional early returns | unsupported side effects or resource declarations after a guard (`OEC9041`) |
 | The body has a structural root | JSX roots and admitted guard returns, including text on a branch | a text-only root with no JSX structure (`OEC9040`) |
-| JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module, and a statically bound default or named function-component import, including aliases and barrel re-exports, from an admitted recipe module (ADR-0185) | a dynamic or unresolved component value, an uncompiled module, or an export the child module did not admit (`OEIR_LEAF_UNKNOWN_COMPONENT`, `OEIR_GENERATED_ELEMENT_COMPONENT_*`) |
+| JSX composes by tag | intrinsic tags, custom-element hosts, a component declared in this same module, and a statically bound default or named function-component import, including aliases and barrel re-exports, from an admitted recipe module (ADR-0185) | an unsupported dynamic or unresolved component value, an uncompiled module, or an export the child module did not admit (`OEIR_LEAF_UNKNOWN_COMPONENT`, `OEIR_GENERATED_ELEMENT_COMPONENT_*`) |
 | Attributes are JSX expressions | literal values, dynamic `attribute` / `boolean` / `property` / `class` / `event` / `ref` channels, and spreads whose key set is statically determinable (the typed props record or a setup object literal) | an intrinsic-element spread with an unprovable key set (`OEC9042`); a dynamic `style` channel, or a literal class next to a dynamic class (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`, `OEC9042`) |
 | Branches include JSX, text or null | supported conditional JSX and text branches | unsupported dynamic shapes receive a source-located diagnostic |
 | `innerHTML` is out of this lane | nothing — see below | any `innerHTML` sink (`OEC9044`) |
@@ -96,7 +96,13 @@ export function MyCard__ssrHost(props, lightChildren) { … }
 
 ## Props are a declared table
 
-A component's inputs cross exactly one channel: the typed `props` parameter, whose every member must have a `properties` row in the sidecar, and whose every row must name a typed member. The parameter is a non-generic, locally written object type and may be spelled as a named record (`props: { start: number }`, read as `props.start`) or as a one-level destructuring pattern (`{ start }: { start: number }`, read directly as `start`). The destructured spelling is lowered onto the same named record: each member read is a LIVE props read (per-read getter semantics), so a derived local initialised from it is still a setup snapshot while the read itself updates. Rest elements, default values, nested patterns, optional members and imported/generic types are outside the grammar, because a shape the compiler cannot read would silently drop out of the property channel.
+A component's inputs cross the typed `props` channel: every typed member must have a `properties` row in the sidecar, and every row must name a typed member. A locally written, non-generic object type can use a named record (`props: { start: number }`) or one-level destructuring. With simple destructuring (`{ start }: { start: number }`), member reads retain the existing live props semantics; a local initialized from one remains a setup snapshot.
+
+A pattern with rest, such as `{ label, ...rest }: { label: string; count: number }`, instead runs native destructuring once during setup. Both the named binding and `rest` are snapshots, and `rest` excludes `label`; subsequent property updates do not refresh either binding.
+
+A literal string default in a one-level destructured member is also admitted for a required or plain optional string prop. The entire destructured parameter is a setup snapshot. The default applies when the value is omitted or `undefined`; an explicit empty string is preserved. An explicit sidecar default takes precedence; prefer it when the host should have a declared default. Number, boolean, `null` and nested default forms remain limited and should not be assumed to compile.
+
+In the explicit standalone Vite generated-element site, a relative `import type` can supply a resolvable props alias without adding a runtime import. Resolution follows the applicable TypeScript project options; if the owning project cannot be determined safely, including an unresolved project reference, the build rejects the type instead of silently choosing a fallback declaration. This does not promise the same resolution for raw compiler calls, arbitrary imported types, or generic types.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -247,6 +253,8 @@ return <p>waiting</p>;
 
 These operations run in authored order when the path is entered, including normal short-circuit assignment behavior. They produce setup snapshots. Writes to outer locals, nonadjacent writes, reactive inputs, nested writes, and later writes or captures in a handler or render remain unsupported.
 
+A non-returning `if` may also update a setup-local snapshot before the final JSX return, for example `let label = props.label; if (label === 'x') label = 'y';`. The condition and assignments run in source order during setup; they do not make the local reactive. Writes that escape setup, including writes from an event callback, remain rejected.
+
 The boundaries: a derived local stays a SNAPSHOT (a `const` read of props is evaluated once per setup, not re-run on update — use `computed` for a reactive derivation); ordinary local declarations after a guard run only on its continuation; resource declarations after a guard and standalone side effects are refused; guard returns may also produce supported text expressions; and a `return` after a total chain is refused as unreachable. A nested `function` declaration is outside the admitted statement grammar, and a component-guard `if` cannot appear inside JSX (only expressions can).
 
 ```tsx
@@ -287,6 +295,8 @@ export default function MyProfile() { return 'hello'; }
 Note what is *not* restricted here: a `const` computed from props before the guards is admitted (`const text = props.label + '!'`), and an arrow helper is admitted where a `function` declaration is not. The two lanes differ on purpose — the function frontend admits expression-shaped setup, not statement-shaped setup.
 
 ## JSX composes by tag
+
+A bounded setup-time choice can select between two same-module, parameterless passive function components: `const View = condition ? A : B;` followed by `<View />`. The choice is evaluated once during setup and the binding may only be used as a JSX tag. It does not turn arbitrary component values, imported choices, or later reactive reselection into supported composition; write an admitted JSX conditional when the branch needs to update.
 
 Markup names HTML tags, custom-element hosts and same-module components. A custom-element host is looked up by its registered tag, so the host module imports the child's module to register it; a sibling component declared in the same file is admitted by identifier.
 
