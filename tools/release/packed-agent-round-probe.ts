@@ -133,7 +133,7 @@ export async function readBuildDiagnosticsReport(
   }
   const text = await readFile(path, 'utf8');
   try {
-    return parseDiagnosticReport(text);
+    return parseDiagnosticReport(text, { openVocabulary: true });
   } catch (cause) {
     throw new AgentRoundError(
       `the diagnostics document at ${AGENT_DIAGNOSTICS_FILE} did not parse as an ` +

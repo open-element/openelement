@@ -232,7 +232,9 @@ test.each([true, false])('future vocabulary round-trips a verdict of %s', (ok) =
       },
     ],
   });
-  expect(serializeDiagnosticReport(parseDiagnosticReport(wire))).toBe(wire);
+  const open = parseDiagnosticReport(wire, { openVocabulary: true });
+  expect(open).toEqual(parseDiagnosticReport(wire));
+  expect(serializeDiagnosticReport(open)).toBe(wire);
 });
 
 test('a known error invalidates a successful verdict even with future vocabulary', () => {

@@ -206,8 +206,18 @@ function parseEnvelope(value: unknown, at: string): ParsedDiagnosticEnvelope {
  * Parse one report off the wire. Fails closed: truncated JSON, a foreign
  * format tag, or any structurally broken diagnostic raises
  * {@linkcode DiagnosticReportParseError} instead of returning a partial
- * report a consumer might mistake for the truth.
+ * report a consumer might mistake for the truth. Use the open vocabulary
+ * when a report may come from a newer producer.
  */
+export function parseDiagnosticReport(
+  text: string,
+  options: { openVocabulary: true },
+): ParsedDiagnosticReport;
+/**
+ * Historical typing for existing consumers. Runtime parsing still preserves
+ * future severity and phase strings, so exhaustive lookups can fail.
+ */
+export function parseDiagnosticReport(text: string): DiagnosticReport;
 export function parseDiagnosticReport(text: string): ParsedDiagnosticReport {
   let parsed: unknown;
   try {

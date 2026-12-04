@@ -337,10 +337,10 @@ coded failure surface.
 - Consumers parse with `parseDiagnosticReport` from
   `@openelement/protocol/diagnostics`. It fails closed: truncated JSON, a
   foreign format tag, or a structurally broken diagnostic raises
-  `DiagnosticReportParseError`. The result is a `ParsedDiagnosticReport`
-  containing `ParsedDiagnosticEnvelope` entries. Both `severity` and `phase`
-  are strings on read. Future strings, codes, and additional fields survive
-  a parse and serialize round trip. Use `report.ok` as the verdict because
+  `DiagnosticReportParseError`. Pass `{ openVocabulary: true }` to read a
+  `ParsedDiagnosticReport` with string-valued severity and phase. Either
+  call preserves future strings, codes, and additional fields through a
+  parse and serialize round trip. Use `report.ok` as the verdict because
   a future severity can explain a failing report.
 - Producers map their already-structured records INTO the envelope
   (`compilerDiagnosticsToEnvelopes` in the compiler, the admission scan's
@@ -357,10 +357,12 @@ diagnostics_dir=$(mktemp -d)
 openelement build --diagnostics-file="$diagnostics_dir/report.json"
 ```
 
-Pass the file contents to the parser. In TypeScript, replace consumer-side
-`DiagnosticReport` annotations with `ParsedDiagnosticReport` or let the
-return type be inferred. Narrow the string before indexing a lookup keyed
-by the producer severity union.
+The one-argument TypeScript signature still returns `DiagnosticReport` for
+existing source. It types severity and phase as the producer's closed unions
+even though parsing preserves future values. An exhaustive lookup can fail
+at runtime on such a value. When consuming CLI reports, pass
+`{ openVocabulary: true }` and narrow the returned string before indexing a
+lookup keyed by the producer severity union.
 
 ```ts
 import { parseDiagnosticReport, type DiagnosticSeverity } from '@openelement/protocol/diagnostics';
@@ -372,7 +374,7 @@ const labels: Record<DiagnosticSeverity, string> = {
 };
 
 export function printDiagnostics(text: string): boolean {
-  const report = parseDiagnosticReport(text);
+  const report = parseDiagnosticReport(text, { openVocabulary: true });
   for (const { severity, phase, code, message } of report.diagnostics) {
     const label =
       severity === 'error' || severity === 'warning' || severity === 'info'

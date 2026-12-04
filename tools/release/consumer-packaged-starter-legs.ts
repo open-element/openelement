@@ -18,6 +18,7 @@ import {
   runConsumer,
 } from './consumer-packaged-shared.ts';
 import { runAgentWorkflowRound } from './packed-agent-round.ts';
+import { qualifyPackedDiagnosticsCompatibility } from './packed-diagnostics-compat.ts';
 import { NPM_INSTALL_TIMEOUT_MS, BUILD_TIMEOUT_MS } from './consumer-packaged-starter-constants.ts';
 import {
   buildCandidateDocsSite,
@@ -28,12 +29,13 @@ import {
 /** Inputs the legs need from the earlier phases. */
 export interface PackedStarterLegsInput {
   starter: string;
+  consumerRoot: string;
   npmEnv: Record<string, string>;
 }
 
 /** See the file header; runs the remaining starter lifecycle legs. */
 export async function runPackedStarterServerLegs(input: PackedStarterLegsInput): Promise<void> {
-  const { starter, npmEnv } = input;
+  const { starter, consumerRoot, npmEnv } = input;
   const serveProbes = [
     ['/', 'Rendered before JavaScript arrives'],
     ['/about', 'Static first, interactive where it counts'],
@@ -96,6 +98,7 @@ export async function runPackedStarterServerLegs(input: PackedStarterLegsInput):
     join(starter, 'node_modules'),
     'Packed consumer',
   );
+  await qualifyPackedDiagnosticsCompatibility(starter, consumerRoot);
   // The docs origin: the candidate's own docs build by default (served on
   // loopback), or the explicit env override for a staged/mirrored origin.
   const docsEnv = process.env.OPENELEMENT_AGENT_DOCS_ORIGIN;
