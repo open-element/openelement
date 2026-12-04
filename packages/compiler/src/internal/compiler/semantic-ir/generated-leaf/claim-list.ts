@@ -32,6 +32,16 @@ import { emitEntryBuilder, emitListKeyFunction } from './mount-emission.ts';
 import { claimError, claimErrorFrom, emitPhase2Steps, prepareClaimSlot } from './claim-cursor.ts';
 import { type ClaimNodeWalk } from './claim-walk-contract.ts';
 
+const GLOBAL_LIST_MIN = 'Math.min(next.length, previous.length)';
+const LOCAL_LIST_MIN = '(next.length < previous.length ? next.length : previous.length)';
+
+/** A host binding discovered during the walk is hoisted over every claimed list. */
+export function avoidShadowedListMinimum(state: EmitState): void {
+  for (const index of state.claimListMinLines ?? []) {
+    state.lines[index] = state.lines[index]!.replace(GLOBAL_LIST_MIN, LOCAL_LIST_MIN);
+  }
+}
+
 /**
  * One claim-time keyed sync. `previous` is the seeded list on the strict first
  * call and the live entry list afterwards. Matching keeps mount's
@@ -96,10 +106,9 @@ function emitClaimListSync(
   state.indent -= 1;
   push(state, '}');
   push(state, 'const used = matchEntry.used;');
-  push(
-    state,
-    'const count = used?.size ?? (next.length < previous.length ? next.length : previous.length);',
-  );
+  const shadowed = state.claimShadowsMath === true || state.entryNames.has('Math');
+  if (!shadowed) (state.claimListMinLines ??= []).push(state.lines.length);
+  push(state, `const count = used?.size ?? ${shadowed ? LOCAL_LIST_MIN : GLOBAL_LIST_MIN};`);
   push(state, 'if (count < previous.length) {');
   state.indent += 1;
   push(

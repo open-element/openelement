@@ -413,17 +413,23 @@ test.each([
   ['optional', 'label?: string', '{}', 'ready', 'label'],
   ['explicit host', 'label?: string', "{ default: 'host' }", 'host', 'label'],
   ['keyed list', 'label?: string', '{}', 'ready', 'Math'],
+  ['setup local', 'label: string', "{ default: 'ready' }", 'ready', 'Math'],
 ])(
   '%s string default agrees across native setup, SSR, mount and claim',
   async (name, annotation, row, expected, binding) => {
     const key = name.replace(' ', '-');
     const tag = 'oe-default-' + key;
+    const setupLocal = name === 'setup local';
+    const parameter = setupLocal
+      ? `props: { ${annotation} }`
+      : `{ label: ${binding} = 'ready' }: { ${annotation} }`;
     const source = `
     import { signal } from '@openelement/element';
     export const openElement = {
       tag: '${tag}', root: 'shadow', hydrate: 'load', properties: { label: ${row} }
     };
-    export default function Defaulted({ label: ${binding} = 'ready' }: { ${annotation} }) {
+    export default function Defaulted(${parameter}) {
+      ${setupLocal ? 'const Math = props.label;' : ''}
       const items = signal(['A']);
       return <section>
         <button onClick={() => { items.value = ['A', 'B']; }}>{${binding}}</button>

@@ -147,7 +147,9 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
   const rawDefault = property.default;
   const parameterDefault = hasParameterDefault(property);
   if (parameterDefault && typeof rawDefault === 'function' && rawDefault() !== undefined) {
-    descriptorError(`property "${name}" parameter default carrier must return undefined`);
+    descriptorError(
+      `property "${name}" default must be a string primitive value; the parameter default carrier must return undefined`,
+    );
   }
   if (
     !parameterDefault &&

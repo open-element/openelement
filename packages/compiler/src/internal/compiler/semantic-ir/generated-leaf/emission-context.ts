@@ -24,6 +24,7 @@ export interface ModuleImportContext {
   readonly used: Map<string, FunctionModelImport>;
   /** Exact lexical identities with a native retained module declaration. */
   readonly retainedFunctions?: ReadonlySet<string>;
+  readonly preambleShadowsMath?: boolean;
 }
 
 export const importContexts = new WeakMap<FunctionModelComponent, ModuleImportContext>();

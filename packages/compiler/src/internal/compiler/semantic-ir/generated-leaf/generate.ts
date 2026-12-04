@@ -125,6 +125,7 @@ export interface LeafModulePreamble {
   readonly lineCount: number;
   readonly segments: readonly EmissionSegment[];
   readonly retainedFunctions: ReadonlySet<string>;
+  readonly runtimeBindings: ReadonlyMap<string, unknown>;
 }
 
 // Browser and language globals read inside the emitted phase bodies. The
@@ -252,6 +253,7 @@ export function generateLeafModule(
   const importContext: ModuleImportContext = {
     ...createImportContext(module),
     retainedFunctions: options.modulePreamble?.retainedFunctions,
+    preambleShadowsMath: options.modulePreamble?.runtimeBindings.has('Math'),
   };
   for (const component of module.components) importContexts.set(component, importContext);
   // B2 cross-module targets: one module-wide table. Its `used` set is filled by

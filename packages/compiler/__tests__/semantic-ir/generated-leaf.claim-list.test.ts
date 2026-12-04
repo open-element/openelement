@@ -56,6 +56,37 @@ function compile(authoredSource: string) {
   return generated;
 }
 
+test('a host binding discovered after a keyed list cannot capture its minimum', () => {
+  const generated = compile(`
+    const Math = 'host value';
+    function Counter(props: { items: string[] }) {
+      return <section><ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul><p>{Math}</p></section>;
+    }
+  `);
+  expect(generated.requiredBindings).toEqual(['Math']);
+  expect(generated.module).toContain('const Math = __oe_requireBinding("Math");');
+  expect(generated.module).toContain(
+    'next.length < previous.length ? next.length : previous.length',
+  );
+  expect(generated.module).not.toContain('Math.min(next.length, previous.length)');
+});
+
+test('a guard-local shadow changes only the keyed claim inside its arm', () => {
+  const generated = compile(`
+    function Counter(props: { label: string; items: string[] }) {
+      if (props.label) {
+        const Math = props.label;
+        return <section><p>{Math}</p><ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul></section>;
+      }
+      return <ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul>;
+    }
+  `);
+  expect(generated.module?.match(/Math\.min\(next\.length, previous\.length\)/gu)).toHaveLength(1);
+  expect(
+    generated.module?.match(/next\.length < previous\.length \? next\.length : previous\.length/gu),
+  ).toHaveLength(1);
+});
+
 interface Host {
   readonly bindings: Record<string, unknown>;
 }
