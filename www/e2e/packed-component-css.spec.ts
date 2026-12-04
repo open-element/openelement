@@ -83,7 +83,39 @@ test("the installed package component's authored sheet is an external emitted as
 test.describe('with JavaScript disabled', () => {
   test.use({ javaScriptEnabled: false });
 
+  test('home does not preload reading-page fonts', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('head link[rel="preload"][as="font"]')).toHaveCount(0);
+  });
+
   for (const route of ['/guide/core-concepts/', '/zh/guide/core-concepts/']) {
+    test(`reading fonts preload their emitted assets once on ${route}`, async ({ page }) => {
+      const fontRequests: string[] = [];
+      page.on('request', (request) => {
+        if (request.resourceType() === 'font') fontRequests.push(new URL(request.url()).pathname);
+      });
+      await page.goto(route);
+      const preloads = await page
+        .locator('head link[rel="preload"][as="font"]')
+        .evaluateAll((links) =>
+          links.map((link) => ({
+            href: link.getAttribute('href'),
+            type: link.getAttribute('type'),
+            crossorigin: link.getAttribute('crossorigin'),
+          })),
+        );
+      expect(preloads).toHaveLength(2);
+      for (const [index, family] of ['inter', 'jetbrains-mono'].entries()) {
+        const preload = preloads[index]!;
+        expect(preload.href).toMatch(
+          new RegExp(`^/client/assets/${family}-latin-wght-normal-[\\w-]+\\.woff2$`),
+        );
+        expect(preload.type).toBe('font/woff2');
+        expect(preload.crossorigin).toBe('anonymous');
+        expect(fontRequests.filter((href) => href === preload.href)).toHaveLength(1);
+      }
+    });
+
     test(`document and shadow stylesheet links resolve on ${route}`, async ({ page }) => {
       const failed: string[] = [];
       page.on('response', (response) => {

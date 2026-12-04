@@ -22,8 +22,10 @@
  * linked Tailwind style bundle through the Tailwind
  * preset's declared sources (www/openelement.config.ts `tailwind.theme`), and
  * Vite emits each woff2 as a content-hashed same-origin asset beside it. This
- * head therefore carries no font links: no jsDelivr stylesheet, no SRI, no
- * crossorigin preload. The #1554 CDN links were render-blocking requests to a
+ * head therefore carries no jsDelivr stylesheet or SRI. After the build,
+ * www/tools/emit-reading-font-preloads.ts adds same-origin font preloads to
+ * reading pages using the emitted Vite manifest. The #1554 CDN links were
+ * render-blocking requests to a
  * third-party origin — on networks where that origin is unreachable (the
  * site's Chinese audience) they stalled first paint until the browser timed
  * out. The families below must match fontsource's ('Inter Variable',

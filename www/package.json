@@ -8,7 +8,9 @@
   },
   "scripts": {
     "build": "node ../tools/repo/gate.ts @openelement/tools-repo#generate:all @openelement/www#build:router @openelement/www#pagefind @openelement/www#emit:redirects @openelement/www#emit:sitemap",
-    "build:router": "node ../packages/router/src/cli/build.ts",
+    "build:router": "node ../tools/repo/gate.ts @openelement/www#build:router:framework @openelement/www#emit:reading-font-preloads",
+    "build:router:framework": "node ../packages/router/src/cli/build.ts",
+    "emit:reading-font-preloads": "node tools/emit-reading-font-preloads.ts",
     "test": "vitest run --root .. --project www",
     "pagefind": "node build-pagefind.ts",
     "e2e:browsers": "node ../tools/repo/site-e2e-run.ts --retries 1",
