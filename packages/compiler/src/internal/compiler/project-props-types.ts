@@ -286,9 +286,6 @@ export function createCompilerTypeProjects() {
   }
 
   return {
-    reset() {
-      projects.clear();
-    },
     invalidate(file: string) {
       const key = canonicalPath(file);
       for (const project of projects.values()) {
@@ -354,6 +351,35 @@ export function createCompilerTypeProjects() {
         }),
         source: (id: string) => sources.get(id),
       };
+    },
+  };
+}
+
+const projectOwner = Symbol('openElement compiler project owner');
+
+/** Compiler plugin instances in the same host build can share a project owner. */
+export function createCompilerProjectHandle() {
+  let owner: ReturnType<typeof createCompilerTypeProjects> | undefined;
+  const get = () => (owner ??= createCompilerTypeProjects());
+  return {
+    get,
+    reset() {
+      owner = undefined;
+    },
+    invalidate(file: string) {
+      owner?.invalidate(file);
+    },
+    capability: {
+      [projectOwner]: get,
+      adoptProjectFrom(other: unknown): boolean {
+        if (typeof other !== 'object' || other === null || !(projectOwner in other)) return false;
+        const getOther = other[projectOwner];
+        if (typeof getOther !== 'function') return false;
+        const source = getOther();
+        if (owner !== undefined && owner !== source) return false;
+        owner = source;
+        return true;
+      },
     },
   };
 }

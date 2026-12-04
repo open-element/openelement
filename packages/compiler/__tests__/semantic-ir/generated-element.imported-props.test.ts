@@ -129,6 +129,32 @@ test('the compiler project capability supplies imported props before a Vite tran
   }
 });
 
+test('compiler phases can adopt the project owner and invalidate its same revision', () => {
+  const { root, entry } = writeFixture();
+  const imported = join(root, 'input.ts');
+  const source = readFileSync(entry, 'utf8');
+  const discovery = compiledElementPlugin().api.openElementProject;
+  const emission = compiledElementPlugin().api.openElementProject;
+  const options = {
+    site: { tag: 'proof-counter', root: 'shadow' },
+    componentModules: null,
+  } as const;
+  const args = [source, 'counter.tsx', entry, options, { root }] as const;
+  try {
+    writeFileSync(imported, 'export type Input = { label: string };');
+    expect(discovery.compileGeneratedElement(...args).code).toContain('type: "string"');
+    expect(emission.adoptProjectFrom({})).toBe(false);
+    expect(emission.adoptProjectFrom(discovery)).toBe(true);
+
+    writeFileSync(imported, 'export type Input = { label: number };');
+    expect(emission.compileGeneratedElement(...args).code).toContain('type: "string"');
+    emission.invalidate(imported);
+    expect(discovery.compileGeneratedElement(...args).code).toContain('type: "number"');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('two component files share the project checker until the project changes', () => {
   const { root, entry } = writeFixture();
   const imported = join(root, 'input.ts');

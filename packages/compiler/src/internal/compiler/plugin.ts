@@ -19,7 +19,7 @@
 import type { Plugin } from 'vite';
 import { isAbsoluteModulePath, toPosixModulePath } from './vite-module-path.ts';
 import { createVitePropsTypeWatch } from './vite-props-types.ts';
-import { createCompilerTypeProjects } from './project-props-types.ts';
+import { createCompilerProjectHandle } from './project-props-types.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import {
   compileServerComponentInProject,
@@ -259,7 +259,7 @@ export function compiledElementPlugin(options: CompiledElementPluginOptions = {}
 function createCompiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {
   let viteRoot: string | undefined;
   const workspaceRoot = options.workspaceRoot;
-  const projectTypes = createCompilerTypeProjects();
+  const projectTypes = createCompilerProjectHandle();
   const propsTypeWatch = createVitePropsTypeWatch(projectTypes.invalidate);
 
   function moduleTypes(
@@ -272,7 +272,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
     watchProbe?: (file: string, missing: boolean) => void,
   ) {
     const toModuleId = (path: string) => stableModuleId(path, root, workspace);
-    const project = projectTypes.forModule({
+    const project = projectTypes.get().forModule({
       source,
       id,
       file,
@@ -322,6 +322,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
     name: 'open:compiled-element',
     api: {
       openElementProject: {
+        ...projectTypes.capability,
         compileGeneratedElement(
           source: string,
           id: string,
