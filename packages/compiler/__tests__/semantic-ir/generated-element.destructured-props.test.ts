@@ -309,3 +309,22 @@ describe('destructured props parameter — source-located refusals', () => {
     expect(error.diagnostics[0]!.message).toContain('identifier or an object pattern');
   });
 });
+
+test('a retained child initializes its formal rest snapshot in the instance factory', () => {
+  const tag = 'page-rest-retained-child';
+  const source =
+    sidecar(tag, PROPERTIES) +
+    `
+function Child({ label: name, ...rest }: { label: string; count: number }) {
+  return <span>{name}:{rest.count}</span>;
+}
+export default function C(props: { label: string; count: number }) {
+  return <div><Child label={props.label} count={props.count}/></div>;
+}
+`;
+  const artifact = compileGeneratedElementIfAdmitted(source, 'page-rest-retained-child.tsx', {
+    site: { tag, root: 'shadow' },
+  });
+  expect(artifact?.code).toMatch(/retainChildInstance[^\n]+=> Child__setup/);
+  expect(artifact?.code).not.toMatch(/retainChildInstance[^\n]+=> \(\{\}\)/);
+});

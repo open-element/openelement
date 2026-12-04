@@ -312,6 +312,7 @@ export function planRetention(
     if (
       component.lifecycle.length > 0 ||
       component.contextProviders.length > 0 ||
+      component.propsPattern !== undefined ||
       component.resources.some(
         (resource) =>
           (resource.kind === 'local' || resource.kind === 'ref' || resource.kind === 'context') &&
