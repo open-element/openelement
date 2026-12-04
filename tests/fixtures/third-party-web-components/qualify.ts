@@ -203,10 +203,25 @@ async function main(): Promise<void> {
               entry.library,
             highestPassedTier: t0Failures.length === 0 ? 'T0' : null,
             t0Failures,
+            t0Stimulus:
+              entry.tag === 'wc-lit-host'
+                ? 'unavailable: this host has no slot for an authored child'
+                : entry.tag === 'md-outlined-text-field' || entry.tag === 'md-switch'
+                  ? 'named icon slot (not a default text-label slot)'
+                  : 'authored label or content slot',
             observations: {
               ssrForm: entry.ssrForm,
               browser: entry.browserCapabilities,
               slotFirst: slot ?? null,
+              perEngine: Object.fromEntries(
+                engines.map((engine) => [
+                  engine,
+                  {
+                    browser: perEngine[engine]!.capabilities[entry.tag],
+                    slotFirst: perEngine[engine]!.slotFirst[entry.tag] ?? null,
+                  },
+                ]),
+              ),
             },
             higherTiers: { T1: 'not run', T2: 'not run', T3: 'not applicable to foreign tag' },
           };

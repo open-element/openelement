@@ -158,50 +158,52 @@ export async function verifyBrowser(
     // keeps the naming-based assertion honest.
     const requestedUrls: string[] = [];
     page.on('request', (request) => requestedUrls.push(request.url()));
-    await page.addInitScript(() => {
-      const captured = new Map<string, { host: Element; child: Node }>();
-      const tags = ['wc-lit-counter', 'sl-button', 'md-filled-button'];
-      const observed = new Set<Node>();
-      const watch = new MutationObserver(() => {
-        // The route element is body-level (no layout island, #1530): body is
-        // the outermost node the pre-upgrade capture watches.
-        const appRoot = document.body;
-        const pierce = (sel: string): Element | null => {
-          const flat = document.querySelector(sel);
-          if (flat) return flat;
-          for (const shell of document.querySelectorAll('app-layout')) {
-            const hit = (shell.shadowRoot ?? shell).querySelector(sel);
-            if (hit) return hit;
+    await page.addInitScript(
+      (tags: string[]) => {
+        const captured = new Map<string, { host: Element; child: Node }>();
+        const observed = new Set<Node>();
+        const watch = new MutationObserver(() => {
+          // The route element is body-level (no layout island, #1530): body is
+          // the outermost node the pre-upgrade capture watches.
+          const appRoot = document.body;
+          const pierce = (sel: string): Element | null => {
+            const flat = document.querySelector(sel);
+            if (flat) return flat;
+            for (const shell of document.querySelectorAll('app-layout')) {
+              const hit = (shell.shadowRoot ?? shell).querySelector(sel);
+              if (hit) return hit;
+            }
+            return null;
+          };
+          const routeRoot = pierce('third-party-wc')?.shadowRoot;
+          const root = routeRoot?.querySelector('wc-fixture')?.shadowRoot;
+          for (const candidate of [appRoot, routeRoot, root]) {
+            if (candidate && !observed.has(candidate)) {
+              watch.observe(candidate, { childList: true, subtree: true });
+              observed.add(candidate);
+            }
           }
-          return null;
-        };
-        const routeRoot = pierce('third-party-wc')?.shadowRoot;
-        const root = routeRoot?.querySelector('wc-fixture')?.shadowRoot;
-        for (const candidate of [appRoot, routeRoot, root]) {
-          if (candidate && !observed.has(candidate)) {
-            watch.observe(candidate, { childList: true, subtree: true });
-            observed.add(candidate);
+          if (!root) return;
+          for (const tag of tags) {
+            if (captured.has(tag) || customElements.get(tag)) continue;
+            const host = root.querySelector(tag);
+            // Pure-text light children (sl-button, md-filled-button) have no
+            // firstElementChild, so the identity snapshot pins the first child
+            // NODE — a text node carries the same host/child identity evidence
+            // an element child does.
+            if (host && host.firstChild) captured.set(tag, { host, child: host.firstChild });
           }
-        }
-        if (!root) return;
-        for (const tag of tags) {
-          if (captured.has(tag) || customElements.get(tag)) continue;
-          const host = root.querySelector(tag);
-          // Pure-text light children (sl-button, md-filled-button) have no
-          // firstElementChild, so the identity snapshot pins the first child
-          // NODE — a text node carries the same host/child identity evidence
-          // an element child does.
-          if (host && host.firstChild) captured.set(tag, { host, child: host.firstChild });
-        }
-        if (captured.size === tags.length) watch.disconnect();
-      });
-      watch.observe(document, { childList: true, subtree: true });
-      (
-        globalThis as typeof globalThis & {
-          __wcBeforeUpgrade?: Map<string, { host: Element; child: Node }>;
-        }
-      ).__wcBeforeUpgrade = captured;
-    });
+          if (captured.size === tags.length) watch.disconnect();
+        });
+        watch.observe(document, { childList: true, subtree: true });
+        (
+          globalThis as typeof globalThis & {
+            __wcBeforeUpgrade?: Map<string, { host: Element; child: Node }>;
+          }
+        ).__wcBeforeUpgrade = captured;
+      },
+      [...slotText.keys()],
+    );
     await page.goto(`${session.origin}/third-party-wc/`);
 
     const expectedTags = [
@@ -531,7 +533,13 @@ export async function verifyBrowser(
           registered: !!customElements.get(tag.split(/[.#]/)[0]),
           upgraded: !!element && element.constructor !== HTMLElement,
           shadowRoot: !!element?.shadowRoot,
-          slotContent: options.slot ? element?.textContent?.includes(options.slot) === true : null,
+          slotContent: options.slot
+            ? [...(element?.shadowRoot?.querySelectorAll('slot') ?? [])].some((slot) =>
+                slot
+                  .assignedNodes({ flatten: true })
+                  .some((node) => node.textContent?.includes(options.slot!) === true),
+              )
+            : null,
           attributeProperty: options.attributeProperty ?? null,
           eventObserved: options.event ? eventLog.includes(options.event) : null,
           hydrationSafe: null,
@@ -589,9 +597,11 @@ export async function verifyBrowser(
           event: 'md-button',
         }),
         'md-outlined-text-field': probe('md-outlined-text-field', {
+          slot: 'Search',
           attributeProperty: mdField.value === 'interop',
         }),
         'md-switch': probe('md-switch', {
+          slot: 'On',
           attributeProperty: typeof mdSwitch.selected === 'boolean',
           event: 'md-switch',
         }),
