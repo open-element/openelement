@@ -11,6 +11,7 @@
 import ts from 'typescript';
 import { authoredPropsType } from '../../semantic-core/parse-module.ts';
 import {
+  effectivePrimitiveType,
   propsTypeDeclarations,
   resolvePropsTypeMembers,
   type PropsTypeModuleResolver,
@@ -379,35 +380,6 @@ function primitiveType(node: ts.TypeNode): GeneratedElementPrimitiveType | undef
     case ts.SyntaxKind.NumberKeyword:
       return 'number';
     case ts.SyntaxKind.BooleanKeyword:
-      return 'boolean';
-  }
-  return undefined;
-}
-
-/** The checker may prove a primitive through an instantiated type or a mapped property. */
-function effectivePrimitiveType(
-  type: ts.Type | undefined,
-  allowMissing: boolean,
-): GeneratedElementPrimitiveType | undefined {
-  if (type === undefined) return undefined;
-  if (type.isUnion()) {
-    const variants = allowMissing
-      ? type.types.filter(({ flags }) => (flags & ts.TypeFlags.Undefined) === 0)
-      : type.types;
-    if (variants.length === 1) return effectivePrimitiveType(variants[0], false);
-    if (
-      variants.length === 2 &&
-      variants.every(({ flags }) => (flags & ts.TypeFlags.BooleanLiteral) !== 0)
-    ) {
-      return 'boolean';
-    }
-  }
-  switch (type.flags) {
-    case ts.TypeFlags.String:
-      return 'string';
-    case ts.TypeFlags.Number:
-      return 'number';
-    case ts.TypeFlags.Boolean:
       return 'boolean';
   }
   return undefined;

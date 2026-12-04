@@ -62,6 +62,35 @@ export function authoredPropsField(member: ts.TypeElement): PropsTypeField {
   };
 }
 
+/** The checker may prove a primitive through an instantiated type or a mapped property. */
+export function effectivePrimitiveType(
+  type: ts.Type | undefined,
+  allowMissing: boolean,
+): 'string' | 'number' | 'boolean' | undefined {
+  if (type === undefined) return undefined;
+  if (type.isUnion()) {
+    const variants = allowMissing
+      ? type.types.filter(({ flags }) => (flags & ts.TypeFlags.Undefined) === 0)
+      : type.types;
+    if (variants.length === 1) return effectivePrimitiveType(variants[0], false);
+    if (
+      variants.length === 2 &&
+      variants.every(({ flags }) => (flags & ts.TypeFlags.BooleanLiteral) !== 0)
+    ) {
+      return 'boolean';
+    }
+  }
+  switch (type.flags) {
+    case ts.TypeFlags.String:
+      return 'string';
+    case ts.TypeFlags.Number:
+      return 'number';
+    case ts.TypeFlags.Boolean:
+      return 'boolean';
+  }
+  return undefined;
+}
+
 /** Same-module `interface`/`type` declarations with the given name. */
 export function propsTypeDeclarations(
   sourceFile: ts.SourceFile,
