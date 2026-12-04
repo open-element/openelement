@@ -28,6 +28,10 @@ async function fixture() {
     join(dist, 'index.html'),
     '<head><link rel="stylesheet" href="/client/assets/site.css"></head><open-reading-shell></open-reading-shell>',
   );
+  await writeFile(
+    join(dist, 'unrelated.html'),
+    '<head></head><open-reading-shell-extra></open-reading-shell-extra>',
+  );
   return { dist, manifest };
 }
 function run(dist: string) {
@@ -40,6 +44,7 @@ test('preload emission is repeatable and fails closed on missing or stale assets
     expect(run(dist).status).toBe(0);
     const html = await readFile(join(dist, 'index.html'), 'utf8');
     expect(html.match(/rel="preload"/g)).toHaveLength(2);
+    expect(await readFile(join(dist, 'unrelated.html'), 'utf8')).not.toContain('rel="preload"');
     expect(run(dist).status).toBe(0);
     expect(await readFile(join(dist, 'index.html'), 'utf8')).toBe(html);
     await rm(join(dist, 'client/assets/inter-latin-wght-normal-abc.woff2'));

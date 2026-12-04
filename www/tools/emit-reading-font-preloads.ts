@@ -40,7 +40,7 @@ for (const entry of await readdir(dist, { recursive: true, withFileTypes: true }
   if (!entry.isFile() || !entry.name.endsWith('.html')) continue;
   const path = join(entry.parentPath, entry.name);
   const html = await readFile(path, 'utf8');
-  if (!html.includes('<open-reading-shell')) continue;
+  if (!/<open-reading-shell(?=[\s/>])/i.test(html)) continue;
   const existing = [...html.matchAll(/<link\b[^>]*>/gi)].filter(
     ([tag]) => /\brel="preload"/i.test(tag) && /\bas="font"/i.test(tag),
   );
