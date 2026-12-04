@@ -155,67 +155,74 @@ test.each([true, false])(
   },
 );
 
-test('Vite follows the configured TypeScript source, and reports its authored location', async () => {
-  const { root, entry, config } = writeFixture();
-  const configPath = join(root, 'tsconfig.json');
-  writeFileSync(
-    configPath,
-    JSON.stringify({
-      extends: './tsconfig.base.json',
-      compilerOptions: {
-        strict: true,
-        noEmit: true,
-        types: [],
-        target: 'ES2022',
-        module: 'ESNext',
-        moduleResolution: 'Bundler',
-        jsx: 'preserve',
-      },
-      files: ['counter.tsx', 'jsx.d.ts'],
-    }),
-  );
-  writeFileSync(
-    join(root, 'tsconfig.base.json'),
-    JSON.stringify({ compilerOptions: { moduleSuffixes: ['.custom', ''] } }),
-  );
-  writeFileSync(
-    join(root, 'jsx.d.ts'),
-    'declare namespace JSX { interface IntrinsicElements { button: { children?: string } } }',
-  );
-  writeFileSync(
-    join(root, 'input.ts'),
-    'export type Input = { label: string; irrelevant: number };',
-  );
-  const chosen = join(root, 'input.custom.ts');
-  writeFileSync(chosen, 'export type Input = { label: string };');
-  const buildConfig = {
-    ...config,
-    build: { write: false, rolldownOptions: { input: entry } },
-  };
-  try {
-    const parsed = ts.getParsedCommandLineOfConfigFile(
+test.each([
+  ['direct export', 'export type Input', ''],
+  ['type export list', 'type Local', 'export type { Local as Input };'],
+  ['type export specifier', 'type Input', 'export { type Input };'],
+])(
+  'Vite follows the configured TypeScript source and location with a %s',
+  async (_, declaration, namedExport) => {
+    const { root, entry, config } = writeFixture();
+    const configPath = join(root, 'tsconfig.json');
+    writeFileSync(
       configPath,
-      {},
-      {
-        ...ts.sys,
-        onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
-          throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+      JSON.stringify({
+        extends: './tsconfig.base.json',
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          types: [],
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          jsx: 'preserve',
         },
-      },
-    )!;
-    expect(ts.getPreEmitDiagnostics(ts.createProgram(parsed.fileNames, parsed.options))).toEqual(
-      [],
+        files: ['counter.tsx', 'jsx.d.ts'],
+      }),
     );
-    await expect(build(buildConfig)).resolves.toBeDefined();
+    writeFileSync(
+      join(root, 'tsconfig.base.json'),
+      JSON.stringify({ compilerOptions: { moduleSuffixes: ['.custom', ''] } }),
+    );
+    writeFileSync(
+      join(root, 'jsx.d.ts'),
+      'declare namespace JSX { interface IntrinsicElements { button: { children?: string } } }',
+    );
+    writeFileSync(
+      join(root, 'input.ts'),
+      'export type Input = { label: string; irrelevant: number };',
+    );
+    const chosen = join(root, 'input.custom.ts');
+    writeFileSync(chosen, `${declaration} = { label: string };\n${namedExport}`);
+    const buildConfig = {
+      ...config,
+      build: { write: false, rolldownOptions: { input: entry } },
+    };
+    try {
+      const parsed = ts.getParsedCommandLineOfConfigFile(
+        configPath,
+        {},
+        {
+          ...ts.sys,
+          onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+            throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+          },
+        },
+      )!;
+      expect(ts.getPreEmitDiagnostics(ts.createProgram(parsed.fileNames, parsed.options))).toEqual(
+        [],
+      );
+      await expect(build(buildConfig)).resolves.toBeDefined();
 
-    writeFileSync(chosen, '\nexport type Input = {\n  label?: string;\n};\n');
-    await expect(build(buildConfig)).rejects.toThrow(
-      /input\.custom\.ts:3:3 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED[\s\S]*> 3 \| {3}label\?: string;/,
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+      writeFileSync(chosen, `\n${declaration} = {\n  label?: string;\n};\n${namedExport}`);
+      await expect(build(buildConfig)).rejects.toThrow(
+        /input\.custom\.ts:3:3 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED[\s\S]*> 3 \| {3}label\?: string;/,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test('creating a missing declaration recovers a refused transform without editing the owner', async () => {
   const { root, config } = writeFixture();

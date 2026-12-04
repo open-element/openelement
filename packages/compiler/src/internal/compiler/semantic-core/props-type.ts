@@ -81,7 +81,9 @@ function resolveNamedType(
   visited: Set<string>,
   exportedOnly = false,
 ): PropsTypeResolution {
-  const key = JSON.stringify([sourceFile.fileName, name]);
+  const localExport = exportedOnly ? localTypeExport(sourceFile, name) : undefined;
+  const declarationName = localExport ?? name;
+  const key = JSON.stringify([sourceFile.fileName, declarationName]);
   if (visited.has(key)) {
     return {
       reason:
@@ -91,7 +93,7 @@ function resolveNamedType(
     };
   }
   visited.add(key);
-  const declarations = propsTypeDeclarations(sourceFile, name);
+  const declarations = propsTypeDeclarations(sourceFile, declarationName);
   if (declarations.length > 1) {
     return {
       reason:
@@ -124,6 +126,7 @@ function resolveNamedType(
   }
   if (
     exportedOnly &&
+    localExport === undefined &&
     !declaration.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)
   ) {
     return {
@@ -147,6 +150,24 @@ function resolveNamedType(
     return { reason: `the props type alias "${name}" is generic`, node: declaration.name };
   }
   return resolveAnnotation(sourceFile, declaration.type, resolveModule, visited);
+}
+
+/** Explicit type export lists can name an existing local declaration under an alias. */
+function localTypeExport(sourceFile: ts.SourceFile, name: string): string | undefined {
+  let localName: string | undefined;
+  for (const statement of sourceFile.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier !== undefined) continue;
+    const clause = statement.exportClause;
+    if (clause === undefined || !ts.isNamedExports(clause)) continue;
+    for (const item of clause.elements) {
+      if (item.name.text !== name || !(statement.isTypeOnly || item.isTypeOnly)) continue;
+      if (localName !== undefined) return undefined;
+      localName = (item.propertyName ?? item.name).text;
+    }
+  }
+  return localName !== undefined && propsTypeDeclarations(sourceFile, localName).length > 0
+    ? localName
+    : undefined;
 }
 
 function namedTypeImport(
