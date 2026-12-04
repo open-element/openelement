@@ -20,6 +20,10 @@ export type ProjectPropsMemberReader = (
 export interface PropsTypeModuleResolver {
   (importer: ts.SourceFile, specifier: ts.StringLiteral): ts.SourceFile | undefined;
   readonly projectMembers?: ProjectPropsMemberReader;
+  readonly withProjectNode?: <T>(
+    node: ts.Node,
+    read: (node: ts.Node, checker: ts.TypeChecker) => T,
+  ) => T | undefined;
   readonly toModuleId?: (file: string) => string;
 }
 

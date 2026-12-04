@@ -140,18 +140,31 @@ test('two component files share the project checker until the project changes', 
   const read = (id: string, file: string, text = source) => {
     const authored = ts.createSourceFile(id, text, ts.ScriptTarget.ES2022, true);
     const component = authored.statements.find(ts.isFunctionDeclaration)!;
-    const resolution = project
-      .forModule({ source: text, id, file, root, toModuleId: (file) => file })
-      .resolve.projectMembers(authored, component.parameters[0]!.type!);
+    const resolver = project.forModule({
+      source: text,
+      id,
+      file,
+      root,
+      toModuleId: (file) => file,
+    }).resolve;
+    const annotation = component.parameters[0]!.type!;
+    const projection = resolver.withProjectNode(annotation, (node, checker) => ({
+      node,
+      checker,
+    }))!;
+    expect(projection.node).not.toBe(annotation);
+    expect(projection.node.getSourceFile().fileName).toBe(file);
+    const resolution = resolver.projectMembers(authored, annotation);
     if ('reason' in resolution) throw new Error(resolution.reason);
     const field = resolution.fields[0]!;
-    return { declaration: field.node, type: field.effectiveType };
+    return { declaration: field.node, type: field.effectiveType, checker: projection.checker };
   };
   try {
     const first = read('counter.tsx', entry);
     const second = read('other.tsx', other);
     expect(second.declaration).toBe(first.declaration);
     expect(second.type).toBe(first.type);
+    expect(second.checker).toBe(first.checker);
     expect(first.type?.flags).toBe(ts.TypeFlags.String);
 
     writeFileSync(imported, 'export type Input = { label: number };');

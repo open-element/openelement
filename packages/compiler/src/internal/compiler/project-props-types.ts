@@ -174,16 +174,18 @@ function buildRevision(input: ProjectInput): ProjectRevision | undefined {
   return { program, configurations, edges, resolved: resolvedModules, dependencies };
 }
 
-function parameterAnnotation(
-  source: ts.SourceFile,
-  start: number,
-  end: number,
-): ts.TypeNode | undefined {
-  function find(node: ts.Node): ts.TypeNode | undefined {
+/** Match a compiler node to the exact original node in the Program's source. */
+function matchingProjectNode(source: ts.SourceFile, authored: ts.Node): ts.Node | undefined {
+  const start = authored.getStart();
+  const end = authored.end;
+  const matches = (node: ts.Node) =>
+    node.kind === authored.kind && node.end === end && node.getStart(source) === start;
+  function find(node: ts.Node): ts.Node | undefined {
     if (node.pos > start || node.end < end) return undefined;
-    if (ts.isParameter(node)) {
-      const type = authoredPropsType(node);
-      if (type?.getStart(source) === start && type.end === end) return type;
+    if (matches(node)) return node;
+    if (ts.isParameter(node) && node.type === undefined) {
+      const jsdocType = authoredPropsType(node);
+      if (jsdocType !== undefined && matches(jsdocType)) return jsdocType;
     }
     return ts.forEachChild(node, find);
   }
@@ -299,27 +301,33 @@ export function createCompilerTypeProjects() {
       const sources = new Map<string, string>();
       let current: ProjectRevision | undefined;
       let prepared = false;
-      const projectMembers: ProjectPropsMemberReader = (source, annotation) => {
+      function withProjectNode<T>(
+        authored: ts.Node,
+        read: (node: ts.Node, checker: ts.TypeChecker) => T,
+      ): T | undefined {
+        const source = authored.getSourceFile();
+        if (source.fileName !== input.id || source.text !== input.source) return undefined;
         if (!prepared) {
           prepared = true;
           current = isAbsoluteModulePath(file) ? revision(input, file) : undefined;
           if (current !== undefined) observe(input, current, file);
         }
-        const actual = current?.program.getSourceFile(file);
-        if (actual === undefined || actual.text !== source.text) {
-          return {
-            reason: 'the component source is unavailable in its TypeScript project',
-            node: annotation,
-          };
-        }
-        const type = parameterAnnotation(actual, annotation.getStart(source), annotation.end);
-        if (type === undefined) {
+        const program = current?.program;
+        const actual = program?.getSourceFile(file);
+        if (actual === undefined || actual.text !== source.text) return undefined;
+        const node = matchingProjectNode(actual, authored);
+        return node === undefined ? undefined : read(node, program!.getTypeChecker());
+      }
+      const projectMembers: ProjectPropsMemberReader = (_source, annotation) => {
+        const result = withProjectNode(annotation, (node, checker) =>
+          ts.isTypeNode(node) ? checkerMembers(checker, node) : undefined,
+        );
+        if (result === undefined) {
           return {
             reason: 'the props annotation could not be matched to the TypeScript project source',
             node: annotation,
           };
         }
-        const result = checkerMembers(current!.program.getTypeChecker(), type);
         for (const node of 'fields' in result
           ? result.fields.map((field) => field.node)
           : [result.node]) {
@@ -339,7 +347,11 @@ export function createCompilerTypeProjects() {
         return result;
       };
       return {
-        resolve: Object.assign(resolveTypeModule, { projectMembers, toModuleId: input.toModuleId }),
+        resolve: Object.assign(resolveTypeModule, {
+          projectMembers,
+          withProjectNode,
+          toModuleId: input.toModuleId,
+        }),
         source: (id: string) => sources.get(id),
       };
     },
