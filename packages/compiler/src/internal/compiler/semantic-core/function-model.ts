@@ -137,6 +137,8 @@ export type FunctionModelGuardStep =
 export interface FunctionModelCondition {
   readonly kind: 'condition';
   readonly test: FunctionExpressionRef;
+  /** A finite registry case compares the captured lookup result to this arm. */
+  readonly componentCase?: number;
   /** Ordered short-circuit tests with the same fallthrough arm. */
   readonly andTests?: readonly FunctionExpressionRef[];
   /** Shared fallback selection for a statement with returning and falling-through paths. */

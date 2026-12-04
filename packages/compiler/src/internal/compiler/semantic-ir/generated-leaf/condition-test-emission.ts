@@ -44,6 +44,7 @@ export function prepareConditionTest(
     if (parts.length > 0) parts.push(') && (');
     parts.push({ record });
   }
+  if (condition.componentCase !== undefined) parts.push(` === ${condition.componentCase}`);
   return { parts, dependencies };
 }
 

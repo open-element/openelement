@@ -12,6 +12,7 @@
  */
 
 import ts from 'typescript';
+import type { LowerExpressionOptions } from './expression-registry.ts';
 import { isAsyncEventValue } from './async-event-handlers.ts';
 import { CODES, unwrap } from './component-body-grammar.ts';
 import { fromRefusal, isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
@@ -69,6 +70,7 @@ export const expressionMethods = {
       readonly setupCondition?: true;
       readonly event?: true | undefined;
       readonly asyncEvent?: true;
+      readonly componentRegistry?: LowerExpressionOptions['componentRegistry'];
     } = {},
   ): FunctionExpressionRef | null {
     // `props.children` is a recipe projection channel (JSX value model §4.4), not
@@ -131,6 +133,9 @@ export const expressionMethods = {
       ...(this.currentPropsRecord === null ? {} : { propsRecord: this.currentPropsRecord }),
       ...(options.setupCondition === undefined ? {} : { setupCondition: options.setupCondition }),
       ...(asyncEvent ? { asyncEvent: true } : {}),
+      ...(options.componentRegistry === undefined
+        ? {}
+        : { componentRegistry: options.componentRegistry }),
     });
     if (record === null) {
       for (const diagnostic of diagnostics) {

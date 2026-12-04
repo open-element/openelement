@@ -128,6 +128,27 @@ export const nodeMethods = {
       if (!isComponentTag(tag)) return this.buildElement(value, opening, tag);
       if (ts.isIdentifier(opening.tagName)) {
         const binding = this.resolved.resolveIdentifier(opening.tagName);
+        const registry =
+          binding === undefined
+            ? undefined
+            : this.registries.choices.get(binding.declarationSpan.start);
+        if (registry !== undefined) {
+          const test = this.expression(opening.tagName, this.currentEntryMode());
+          const ref = this.buildComponentRef(value, opening, registry.targets[0]!, false);
+          if (test === null || ref === null) return null;
+          let branch: FunctionModelNode | null = null;
+          for (let arm = registry.targets.length - 1; arm >= 0; arm -= 1) {
+            branch = {
+              kind: 'condition',
+              test,
+              componentCase: arm,
+              consequent: [{ ...ref, name: registry.targets[arm]! }],
+              alternate: branch === null ? null : [branch],
+              span: ref.span,
+            };
+          }
+          return branch;
+        }
         const choice =
           binding === undefined
             ? undefined

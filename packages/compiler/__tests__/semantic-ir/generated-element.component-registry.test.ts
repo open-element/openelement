@@ -1,0 +1,95 @@
+import { expect, test } from 'vitest';
+import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
+import { analyzeGeneratedComponentModule } from '../../src/internal/compiler/semantic-ir/generated-element/component-modules.ts';
+
+const file = 'registry.tsx';
+const tag = 'oe-registry';
+const moduleStart = `
+import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({root: 'shadow', ssr: true, properties: {kind: {}, label: {}}});
+`;
+const localComponents = `
+function Basic(props: {label: string}) { return <p>{props.label}</p>; }
+function Pro(props: {label: string}) { return <b>{props.label}</b>; }
+function Enterprise(props: {label: string}) { return <em>{props.label}</em>; }
+`;
+const table = 'const registry = {basic: Basic, pro: Pro, enterprise: Enterprise, alias: Pro};';
+
+function source(atModule: string, atSetup = '', beforeReturn = ''): string {
+  return `${moduleStart}${atModule}
+    export default function Root(props: {kind: string; label: string}) {
+      ${atSetup}
+      const kind = props.kind as keyof typeof registry;
+      const View = registry[kind];
+      ${beforeReturn}
+      return <View {...props} />;
+    }
+  `;
+}
+
+test('the same finite case facts discover three imported recipes and coalesce a repeated target', () => {
+  const imports = ['Basic', 'Pro', 'Enterprise'].map(
+    (name) => `import {${name}} from './${name}.tsx';`,
+  );
+  const result = analyzeGeneratedComponentModule(source(imports.join('\n') + table), file);
+  expect(result?.imports.map(({ specifier }) => specifier)).toEqual([
+    './Basic.tsx',
+    './Pro.tsx',
+    './Enterprise.tsx',
+  ]);
+});
+
+test('two aliases of one imported export share one registry arm', () => {
+  const result = analyzeGeneratedComponentModule(
+    source(`
+    import { Child as Basic, Child as Pro } from './same.tsx';
+    import { Enterprise } from './Enterprise.tsx';
+    ${table}
+  `),
+    file,
+  );
+  expect(result?.imports.map(({ local, specifier }) => [local, specifier])).toEqual([
+    ['Basic', './same.tsx'],
+    ['Enterprise', './Enterprise.tsx'],
+  ]);
+});
+
+test('a non-hoisted target cannot lose its authored initialization boundary', () => {
+  const input = source(`
+    const registry = {basic: Basic};
+    const Basic = () => <p>deferred</p>;
+  `);
+  expect(() =>
+    compileGeneratedElementIfAdmitted(input, file, { site: { tag, root: 'shadow' } }),
+  ).toThrow(/OEIR_LEAF_UNKNOWN_COMPONENT/);
+});
+
+test.each([false, true])('one captured setup lookup at module=%s', (atModule) => {
+  const input = atModule ? source(localComponents + table) : source(localComponents, table);
+  const artifact = compileGeneratedElementIfAdmitted(input, file, {
+    site: { tag, root: 'shadow' },
+  });
+  expect(artifact?.ssrHostExport).toBe('Root__ssrHost');
+  expect(artifact?.code.match(/\["alias"\]: 1/g)?.length).toBe(2);
+  expect(artifact?.code).toContain('View === 2');
+});
+
+test.each([
+  ['getter', 'const registry = {basic: Basic, get pro() { return Pro; }};', ''],
+  ['computed', "const registry = {basic: Basic, ['pro']: Pro};", ''],
+  ['spread', 'const registry = {basic: Basic, ...{pro: Pro}};', ''],
+  ['write', table, 'registry.pro = Basic;'],
+  ['escape', table, 'String(registry);'],
+])('a registry with %s stays outside the finite recipe path', (_, declaration, escape) => {
+  const input = source(localComponents + declaration + escape);
+  expect(() =>
+    compileGeneratedElementIfAdmitted(input, file, { site: { tag, root: 'shadow' } }),
+  ).toThrow(/OEIR_LEAF_UNKNOWN_COMPONENT/);
+});
+
+test('the captured selector cannot be read as a JavaScript component value', () => {
+  const input = source(localComponents + table, '', 'String(View);');
+  expect(() =>
+    compileGeneratedElementIfAdmitted(input, file, { site: { tag, root: 'shadow' } }),
+  ).toThrow(/a component choice may only be used as a JSX tag/);
+});

@@ -120,6 +120,7 @@ export interface LowerExpressionOptions {
   /** The component's named props record, when its parameter is destructured. */
   readonly propsRecord?: string;
   readonly setupCondition?: true;
+  readonly componentRegistry?: readonly (readonly [key: string, arm: number])[];
   readonly asyncEvent?: true;
 }
 
@@ -293,7 +294,20 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     if (resolved.diagnostics.length > 0) {
       return { record: null, diagnostics: resolved.diagnostics };
     }
-    const segments = anchorsToSegments(lowered.anchors, lowered.text, sourceFile);
+    const table = lowerOptions.componentRegistry;
+    const prefix =
+      table === undefined
+        ? ''
+        : `({__proto__: null, ${table.map(([key, arm]) => `[${JSON.stringify(key)}]: ${arm}`).join(', ')}})[(`;
+    const text = table === undefined ? lowered.text : `${prefix}${lowered.text})]`;
+    const anchors =
+      table === undefined
+        ? lowered.anchors
+        : lowered.anchors.map((anchor) => ({
+            ...anchor,
+            generatedStart: anchor.generatedStart + prefix.length,
+          }));
+    const segments = anchorsToSegments(anchors, text, sourceFile);
     const id: ExprId = `${module.moduleId}#expr${ordinal}`;
     ordinal += 1;
     const runtimeSignalReads =
@@ -302,7 +316,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
         : undefined;
     const record: LoweredExpressionRecord = {
       id,
-      lowered: lowered.text,
+      lowered: text,
       authoredSpan: sourceSpan(sourceFile, node),
       mode,
       reads: resolved.reads,
@@ -311,7 +325,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
       ...(runtimeSignalReads === undefined ? {} : { runtimeSignalReads }),
       ...(lowerOptions.asyncEvent === true ? { asyncEvent: true } : {}),
       unresolvedReads: resolved.unresolvedReads,
-      anchors: lowered.anchors,
+      anchors,
       segments,
       provenance: {
         typescriptVersion: ts.version,

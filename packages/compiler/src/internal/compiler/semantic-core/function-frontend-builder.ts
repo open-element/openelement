@@ -26,6 +26,7 @@ import type { PropsTypeModuleResolver } from './props-type.ts';
 import { classifyPropsParameter } from './props-parameter.ts';
 import { buildMutableGuardLocal } from './mutable-guard-local.ts';
 import { checkComponentChoiceUses, type ComponentChoice } from './component-choice.ts';
+import { componentRegistries, type ComponentRegistries } from './component-registry.ts';
 import { localAsyncEventBindings } from './async-event-handlers.ts';
 import { SetupConditionBindings } from './setup-condition-bindings.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
@@ -103,6 +104,7 @@ export class FunctionFrontendBuilder {
   readonly recipeIds = new Map<ts.Node, string>();
   readonly componentBindings = new Map<string, ts.Identifier>();
   readonly componentChoices = new Map<number, ComponentChoice>();
+  registries: ComponentRegistries = { choices: new Map(), erasedDeclarations: new Set() };
   /**
    * Component-scope identifier → recipe id for a direct JSX initializer
    * (M06b1a-2): the one place a `{name}` slot is known to be an insertion site
@@ -184,6 +186,7 @@ export class FunctionFrontendBuilder {
     this.localRecipeNames = new Map();
     this.refHandleNames = new Set();
     const node = candidate.node;
+    this.registries = componentRegistries(this, node.body);
     this.currentComponentNode = node;
     this.asyncEventBindings = localAsyncEventBindings(node.body, this.resolved);
     const parameters = node.parameters;

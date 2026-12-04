@@ -90,7 +90,7 @@ function componentMapSelection(
 }
 
 export function checkComponentChoiceUses(host: FunctionFrontendBuilder, body: ts.Node): void {
-  if (host.componentChoices.size === 0) return;
+  if (host.componentChoices.size === 0 && host.registries.choices.size === 0) return;
   const visit = (node: ts.Node): void => {
     if (ts.isPartOfTypeNode(node)) return;
     if (ts.isIdentifier(node)) {
@@ -104,7 +104,11 @@ export function checkComponentChoiceUses(host: FunctionFrontendBuilder, body: ts
         isValueIdentifier(node) || (ts.isBindingElement(parent) && parent.initializer === node);
       if (!isTag && isValue) {
         const binding = host.resolved.resolveIdentifier(node);
-        if (binding !== undefined && host.componentChoices.has(binding.declarationSpan.start)) {
+        if (
+          binding !== undefined &&
+          (host.componentChoices.has(binding.declarationSpan.start) ||
+            host.registries.choices.has(binding.declarationSpan.start))
+        ) {
           host.fail(node, CODES.form, 'a component choice may only be used as a JSX tag');
         }
       }

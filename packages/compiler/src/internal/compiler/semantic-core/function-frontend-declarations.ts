@@ -27,7 +27,20 @@ export const declarationMethods = {
       this.fail(declaration, CODES.form, 'only plain identifier declarations are admitted');
       return null;
     }
+    const start = declaration.name.getStart(this.sourceFile);
+    if (this.registries.erasedDeclarations.has(start)) return null;
     const name = declaration.name.text;
+    const registry = this.registries.choices.get(start);
+    if (registry !== undefined) {
+      return {
+        name,
+        kind: 'local',
+        componentChoice: true,
+        expression: this.expression(registry.key, 'setup', { componentRegistry: registry.entries }),
+        recipeId: null,
+        span: spanOf(this.sourceFile, declaration),
+      };
+    }
     const initializer = declaration.initializer;
     if (initializer === undefined) {
       this.fail(declaration, CODES.form, 'a declaration needs an initializer');

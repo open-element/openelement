@@ -148,7 +148,11 @@ export function nodeClaimable(
             child,
             component,
             ctx,
-            child.kind === 'component-ref' ? 'condition-leaf' : 'condition',
+            node.componentCase !== undefined && child.kind === 'component-ref'
+              ? 'none'
+              : child.kind === 'component-ref'
+                ? 'condition-leaf'
+                : 'condition',
             context,
           ),
         ),
