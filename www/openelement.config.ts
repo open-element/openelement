@@ -74,10 +74,9 @@ export default defineConfig({
   // same-origin stylesheet carries theme + fonts, so no font request can leave
   // the origin and no CDN outage can stall first paint.
   tailwind: {
-    // site-chrome.css is the shell's linked authored-CSS layer: the host
-    // boxes, pseudo-elements and keyframes the retired component sheets
-    // owned, compiled into the same linked document stylesheet as the fonts.
-    theme: [...SITE_FONT_SOURCES, './site-css.css', './site-chrome.css'],
+    // The shell's document-only chrome sheet is a separate Vite entry; it
+    // must not be duplicated inside every shadow-root Tailwind sheet.
+    theme: [...SITE_FONT_SOURCES, './site-css.css'],
   },
   speculation: true,
   // One shared official-Site SLO (www/site-budget.ts): the build manifest

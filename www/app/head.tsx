@@ -19,7 +19,7 @@
  * Font delivery (H lane, superseding #1554): the faces are self-hosted. The
  * fontsource packages are www dependencies (www/site-fonts.ts pins the
  * versions and declares the stylesheets), their CSS compiles into the site's
- * one linked style bundle (/assets/open-tailwind.css) through the Tailwind
+ * linked Tailwind style bundle through the Tailwind
  * preset's declared sources (www/openelement.config.ts `tailwind.theme`), and
  * Vite emits each woff2 as a content-hashed same-origin asset beside it. This
  * head therefore carries no font links: no jsDelivr stylesheet, no SRI, no
@@ -48,6 +48,7 @@ import { SITE_ORIGIN } from './site-ui/site-url.ts';
 const socialImage = `${SITE_ORIGIN}/brand/og-default.png`;
 
 export default [
+  { link: { rel: 'stylesheet', href: '/assets/site-chrome.css' } },
   { meta: { property: 'og:site_name', content: 'openElement' } },
   { meta: { property: 'og:type', content: 'website' } },
   { meta: { property: 'og:image', content: socialImage } },

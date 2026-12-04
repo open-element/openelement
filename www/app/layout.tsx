@@ -11,8 +11,8 @@
  * client JS.
  *
  * The default (light) root is load-bearing: the shell's styling channel is
- * the linked document stylesheet — Tailwind utilities plus the authored rules
- * in www/site-chrome.css — which matches only in light DOM. The former
+ * the linked document stylesheets — Tailwind utilities and the authored rules
+ * in www/assets/site-chrome.css — which match only in light DOM. The former
  * shadow-root sheet channel has no successor here: its rules moved into
  * site-chrome.css with the template-shell migration.
  *

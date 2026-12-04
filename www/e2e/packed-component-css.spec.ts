@@ -83,6 +83,40 @@ test("the installed package component's authored sheet is an external emitted as
 test.describe('with JavaScript disabled', () => {
   test.use({ javaScriptEnabled: false });
 
+  for (const route of ['/guide/core-concepts/', '/zh/guide/core-concepts/']) {
+    test(`document and shadow stylesheet links resolve on ${route}`, async ({ page }) => {
+      const failed: string[] = [];
+      page.on('response', (response) => {
+        if (response.request().resourceType() === 'stylesheet' && !response.ok()) {
+          failed.push(`${response.status()} ${response.url()}`);
+        }
+      });
+      await page.goto(route);
+      const links = await page
+        .locator('head link[rel="stylesheet"]')
+        .evaluateAll((elements) => elements.map((element) => element.getAttribute('href')));
+      expect(links).toContain('/assets/site-chrome.css');
+      expect(links.indexOf('/assets/site-chrome.css')).toBeLessThan(
+        links.findIndex((href) => href?.startsWith('/client/assets/client-') ?? false),
+      );
+      const toggle = page.locator('open-theme-toggle');
+      await expect(toggle.locator('button')).toHaveCount(1);
+      const shadowLinks = await toggle.evaluate((element) =>
+        Array.from(element.shadowRoot?.querySelectorAll('link[rel="stylesheet"]') ?? [], (link) =>
+          link.getAttribute('href'),
+        ),
+      );
+      expect(shadowLinks.length).toBeGreaterThan(0);
+      for (const href of [...links, ...shadowLinks]) {
+        if (!href?.startsWith('/')) continue;
+        const response = await page.request.get(href);
+        expect(response.ok(), `${href} is a real stylesheet asset`).toBe(true);
+        expect(response.headers()['content-type']).toContain('text/css');
+      }
+      expect(failed).toEqual([]);
+    });
+  }
+
   test('the external package sheet styles the server-rendered shadow tree', async ({ page }) => {
     // Only the stylesheet contract is asserted here: unrelated site requests
     // (analytics stubs, favicons) are outside this spec's claim.

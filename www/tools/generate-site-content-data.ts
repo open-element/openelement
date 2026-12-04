@@ -37,7 +37,7 @@ const homeCounterSource = await readFile(join(siteRoot, 'app/islands/open-counte
  * excerpt carries the component body (signal, increment, reset at zero with
  * its focus handoff, aria-live) and is capped at 26 lines so the excerpt
  * stays a readable sample. The hero panel itself shows 12 lines on desktop
- * (www/site-chrome.css) and the "View source" disclosure lifts the cap, so
+ * (www/assets/site-chrome.css) and the "View source" disclosure lifts the cap, so
  * the cap is a source-hygiene bound, not the panel height.
  */
 function homeCounterSample(): string[] {

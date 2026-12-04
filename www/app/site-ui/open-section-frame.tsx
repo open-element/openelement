@@ -14,7 +14,7 @@ import { defineIslandConfig } from '@openelement/router';
  * element and its registration cannot disagree.
  *
  * `root: 'light'` is the ROOT this component already had. The class lane
- * rendered it in the document tree, `www/site-chrome.css` selects
+ * rendered it in the document tree, `www/assets/site-chrome.css` selects
  * `open-section-frame > section` there (and the roadmap page's scoped rhythm
  * rules), and the built page carries `data-oe-light`. Declaring `shadow` would
  * be a behaviour change dressed as a migration.
@@ -25,7 +25,7 @@ export const openElement = defineIslandConfig({
 });
 
 /**
- * Rules moved to the linked document stylesheet (www/site-chrome.css): a
+ * Rules moved to the linked document stylesheet (www/assets/site-chrome.css): a
  * function page's render owns no document-style sink, so the linked sheet
  * is the one delivery. See the site-chrome.css header.
  *

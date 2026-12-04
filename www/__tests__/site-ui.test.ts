@@ -86,7 +86,7 @@ test('open-section-frame is a page-local generated component with its slots pres
   // convention) nor a package (whose tag is its manifest declaration), so the
   // sidecar's authored `tag` is this module's ONLY tag source
   // (declared-element-tags.ts). The root stays LIGHT: the class lane rendered it
-  // in the document tree and www/site-chrome.css selects
+  // in the document tree and www/assets/site-chrome.css selects
   // `open-section-frame > section` there.
   expect(source).toContain("root: 'light'");
   expect(source).toContain("tag: 'open-section-frame'");

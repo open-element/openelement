@@ -22,7 +22,7 @@
  *
  * Scope (alpha15 A5): the scan covers every CSS-in-TS sheet under www/app
  * (all rules) AND every authored `.css` sheet — the ones under www/app (the
- * page-owned component sheets) and the linked www/site-chrome.css layer, with
+ * page-owned component sheets) and the linked www/assets/site-chrome.css layer, with
  * the bare-palette rule included. A plain `.css` file is not CSS-in-TS, so the
  * source filter alone left them unscanned: the #1569 migration moved the
  * shell/pseudo-element rules out of the scanned CSS-in-TS set into
@@ -59,7 +59,9 @@ export const DOCUMENT_STYLE_SHEET = join(repoRoot, 'www/site-css.css');
  * CSS consumer belongs here. The document's token-definition sheet only
  * consumes the shared breakpoint scale and is checked for those values.
  */
-export const LINKED_STYLE_SHEETS: readonly string[] = [join(repoRoot, 'www/site-chrome.css')];
+export const LINKED_STYLE_SHEETS: readonly string[] = [
+  join(repoRoot, 'www/assets/site-chrome.css'),
+];
 export const SOURCE = /\.(ts|tsx)$/;
 const HEX_LONG = /#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/;
 const HEX_SHORT = /#(?:[0-9a-fA-F]{3,4})\b/;
@@ -127,7 +129,7 @@ export const BARE_PALETTE_ALLOWLIST: Readonly<Record<string, string>> = {
   // Empty by design. The retired `open-search.css:--color-zinc-950` entry
   // (theme-invariant dark dialog scrim, then the retired open-search page
   // sheet) never came back: the scrim rule now lives in the linked
-  // www/site-chrome.css layer, which IS scanned (LINKED_STYLE_SHEETS), and it
+  // www/assets/site-chrome.css layer, which IS scanned (LINKED_STYLE_SHEETS), and it
   // consumes the site alias --scrim-ink (www/site-css.css) — the alias layer is
   // where a theme-invariant palette citation lives, so the allowlist stays
   // empty rather than carrying a permanent exception.
@@ -246,7 +248,7 @@ export interface AppScanTarget {
 /**
  * The CSS-in-TS sources AND the authored `.css` sheets under one www/app root.
  * A plain `.css` file is not CSS-in-TS, so the SOURCE filter alone left it
- * unscanned — that was the A5 gap (www/site-chrome.css, and the page-owned
+ * unscanned — that was the A5 gap (www/assets/site-chrome.css, and the page-owned
  * sheet www/app/site-ui/open-article-view.css under this root). Sheets get
  * every rule, bare palette included.
  */

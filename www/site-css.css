@@ -1,7 +1,7 @@
 /*
- * Document-level site styles. The Tailwind entry links this stylesheet before
- * the chrome rules, where their selectors can retain their cascade. The same
- * Tailwind sources also feed shadow sheets, so anchor these rules to the
+ * Document-level site styles. The document-only chrome sheet is linked before
+ * the Tailwind entry; the role remaps below remain last in the entry so they
+ * retain their cascade. The same Tailwind sources feed shadow sheets, so anchor rules to the
  * document without increasing specificity.
  *
  * Keep the root aliases and rules for slotted code blocks here. WebKit does
@@ -67,7 +67,7 @@ html[data-theme="light"],
   --site-container: 70rem; /* 1120px */
   --site-container-wide: 77.5rem; /* 1240px */
   --site-container-reading: 47.5rem; /* 760px */
-  /* Theme-invariant inks the linked authored layer (www/site-chrome.css)
+  /* Theme-invariant inks the linked authored layer (www/assets/site-chrome.css)
      consumes by name. That sheet is scanned by the site theme-token gate, so
      its bare palette citations live HERE, in the site alias layer, never at
      the call site: --scrim-ink is the open-search dialog scrim's ink (no role
@@ -124,7 +124,7 @@ body {
   /* One flat ground for the whole site. The old violet radial + grid wash was
      the pre-unification brand; the design system's canvas is a single colour
      that flips with data-theme (and prints white, see the print block in
-     www/site-chrome.css). */
+     www/assets/site-chrome.css). */
   background: var(--site-ground);
   color: var(--site-ink);
   font-family: var(--font-sans);
@@ -293,5 +293,163 @@ html {
     content: " (" attr(href) ")";
     font-size: 0.85em;
     word-break: break-all;
+  }
+}
+
+/* ─── Site-wide role layer: the one palette every page inherits ────────────
+ *
+ * The semantic roles the chrome, the page families and packages/ui consume
+ * point at the --site-* palette in www/site-css.css. The selector pairs a bare
+ * `:root` (so a no-JS / pre-init document still gets the light defaults) with
+ * `:root[data-theme]`, whose specificity beats the shipped @theme dark block
+ * (`:root[data-theme=dark]`) regardless of whether data-theme is "light" or
+ * "dark". This is the successor to the retired app-layout[home] remap: same
+ * role names, site-wide reach.
+ *
+ * The mint accent remains a STATE role only: it maps to --color-success (a
+ * positive state inside a component) but never to primary/ring/link roles —
+ * those are ink, so links and focus rings stay neutral and legible.
+ */
+/* The three packages/ui shadow hosts also get the remap ON THE HOST. Their
+ * compiled component sheet carries the @theme role table at `:host`, which
+ * otherwise shadows (literally) the document-level remap inside each shadow
+ * root: the 404's primary button and the code block's copy chip stayed violet
+ * with the site remapped. Custom properties declared on the host from the
+ * outer tree win this cascade (measured), and inheritance carries them into
+ * the shadow tree. */
+:root,
+:root[data-theme],
+open-button,
+open-code-block,
+open-theme-toggle {
+  --color-background: var(--site-ground);
+  --color-foreground: var(--site-ink);
+  --color-card: var(--site-panel);
+  --color-card-foreground: var(--site-ink);
+  --color-popover: var(--site-panel);
+  --color-popover-foreground: var(--site-ink);
+  --color-primary: var(--site-ink);
+  --color-primary-foreground: var(--site-ground);
+  --color-secondary: var(--site-panel-raised);
+  --color-secondary-foreground: var(--site-ink);
+  --color-muted: var(--site-code);
+  --color-muted-foreground: var(--site-muted);
+  --color-accent: var(--site-panel-raised);
+  --color-accent-foreground: var(--site-ink);
+  --color-border: var(--site-hairline);
+  --color-input: var(--site-hairline);
+  --color-ring: var(--site-ink);
+  --color-success: var(--site-accent);
+  --surface-1: var(--site-panel);
+  --surface-code: var(--site-code);
+  --surface-code-foreground: var(--site-code-foreground);
+  --edge-highlight: var(--site-hairline);
+  --border-strong: var(--site-hairline-strong);
+  --nav-bg: var(--site-ground);
+  --nav-link-color: var(--site-ink);
+  --nav-link-hover: var(--site-ink);
+  --shiki-background: var(--site-code);
+  --shiki-foreground: var(--site-code-foreground);
+}
+
+/* Forced-colors: the OS owns the palette, so every site role and every
+ * palette value re-seats on a system colour. This block sits after the
+ * shipped @theme forced-colors layer and wins at equal-or-higher specificity;
+ * hue is discarded on purpose — state is then carried by labels and borders,
+ * exactly as the component layer's own mapping does. */
+@media (forced-colors: active) {
+  :root,
+  :root[data-theme] {
+    --site-ground: Canvas;
+    --site-ink: CanvasText;
+    --site-ink-soft: CanvasText;
+    --site-muted: CanvasText;
+    --site-hairline: CanvasText;
+    --site-hairline-strong: CanvasText;
+    --site-panel: Canvas;
+    --site-panel-raised: Canvas;
+    --site-code: Canvas;
+    --site-code-foreground: CanvasText;
+    --site-accent: CanvasText;
+    --color-background: Canvas;
+    --color-foreground: CanvasText;
+    --color-card: Canvas;
+    --color-card-foreground: CanvasText;
+    --color-popover: Canvas;
+    --color-popover-foreground: CanvasText;
+    --color-primary: CanvasText;
+    --color-primary-foreground: Canvas;
+    --color-secondary: Canvas;
+    --color-secondary-foreground: CanvasText;
+    --color-muted: Canvas;
+    --color-muted-foreground: CanvasText;
+    --color-accent: Canvas;
+    --color-accent-foreground: CanvasText;
+    --color-border: CanvasText;
+    --color-input: CanvasText;
+    --color-ring: Highlight;
+    --surface-1: Canvas;
+    --surface-code: Canvas;
+    --surface-code-foreground: CanvasText;
+  }
+}
+
+/* Print: paper is a third theme with one ink. Token remapping (rather than
+ * selector enumeration) carries the whole surface — prose, tables, the home
+ * canvas, code blocks — including a dark-theme print, where near-white ink
+ * would otherwise vanish. Shiki's token colours resolve to black too, so a
+ * fence stays a legible black-on-white block. */
+@media print {
+  open-code-block::part(copy) {
+    display: none !important;
+  }
+
+  :root,
+  :root[data-theme] {
+    --site-ground: white;
+    --site-ink: black;
+    --site-ink-soft: black;
+    --site-muted: black;
+    --site-hairline: rgb(0 0 0 / 0.45);
+    --site-hairline-strong: black;
+    --site-panel: white;
+    --site-panel-raised: white;
+    --site-code: white;
+    --site-code-foreground: black;
+    --site-accent: black;
+    --color-background: white;
+    --color-foreground: black;
+    --color-card: white;
+    --color-card-foreground: black;
+    --color-popover: white;
+    --color-popover-foreground: black;
+    --color-primary: black;
+    --color-primary-foreground: white;
+    --color-secondary: white;
+    --color-secondary-foreground: black;
+    --color-muted: white;
+    --color-muted-foreground: black;
+    --color-accent: white;
+    --color-accent-foreground: black;
+    --color-border: black;
+    --color-input: black;
+    --color-ring: black;
+    --surface-1: white;
+    --surface-code: white;
+    --surface-code-foreground: black;
+    --shiki-background: white;
+    --shiki-foreground: black;
+    --shiki-token-comment: black;
+    --shiki-token-punctuation: black;
+    --shiki-token-constant: black;
+    --shiki-token-string: black;
+    --shiki-token-string-expression: black;
+    --shiki-token-keyword: black;
+    --shiki-token-function: black;
+    --shiki-token-parameter: black;
+    --shiki-token-link: black;
+    --shiki-token-inserted: black;
+    --shiki-token-deleted: black;
+    --shiki-token-changed: black;
   }
 }
