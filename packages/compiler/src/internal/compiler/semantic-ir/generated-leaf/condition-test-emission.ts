@@ -1,6 +1,7 @@
 import { REACTIVE_KINDS } from '../../semantic-core/scope-resolution-contract.ts';
 import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { externalComponentOf } from './emission-context.ts';
 import { guardResultName, withGuardLocals } from './guard-local-emission.ts';
 import type {
   FunctionModelCondition,
@@ -17,6 +18,29 @@ import {
 } from './emission.ts';
 
 type TestPart = string | { readonly record: LoweredExpressionRecord };
+
+function registryAliases(state: EmitState, condition: FunctionModelCondition): string[] {
+  const firstArmByTarget = new Map<string, number>();
+  const aliases: string[] = [];
+  let arm = GUARD_FALLTHROUGH + 1;
+  for (
+    let branch = condition.consequent[0];
+    branch !== undefined;
+    branch = branch.kind === 'condition' ? branch.alternate?.[0] : undefined
+  ) {
+    const ref = branch.kind === 'condition' ? branch.consequent[0] : branch;
+    if (ref?.kind === 'component-ref') {
+      const target = externalComponentOf(state.component, ref.name);
+      if (target !== undefined) {
+        const firstArm = firstArmByTarget.get(target.identity);
+        if (firstArm === undefined) firstArmByTarget.set(target.identity, arm);
+        else aliases.push(`${arm}: ${firstArm}`);
+      }
+    }
+    arm += 1;
+  }
+  return aliases;
+}
 
 export function prepareConditionTest(
   state: EmitState,
@@ -35,8 +59,17 @@ export function prepareConditionTest(
     if (dependencies === null) return null;
     const result = guardResultName(condition.guardSelection.selector);
     push(state, `let ${result};`);
+    const aliases = registryAliases(state, condition);
+    const aliasTable = `${result}Aliases`;
+    if (aliases.length > 0) {
+      push(state, `const ${aliasTable} = { __proto__: null, ${aliases.join(', ')} };`);
+    }
+    const select =
+      aliases.length === 0
+        ? ')[0]'
+        : `, ${result}[0] = ${aliasTable}[${result}[0]] ?? ${result}[0])`;
     return {
-      parts: [`(${result} = [(`, { record }, `) ?? ${GUARD_FALLTHROUGH}])[0]`],
+      parts: [`(${result} = [(`, { record }, `) ?? ${GUARD_FALLTHROUGH}]${select}`],
       dependencies,
     };
   }

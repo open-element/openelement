@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
-import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
+import {
+  compileGeneratedElementCrossModuleIfAdmitted,
+  compileGeneratedElementIfAdmitted,
+} from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { analyzeGeneratedComponentModule } from '../../src/internal/compiler/semantic-ir/generated-element/component-modules.ts';
 
 const file = 'registry.tsx';
@@ -118,6 +121,28 @@ test('a direct JSX-slot IIFE uses the existing tracked branch owner', () => {
   expect(artifact?.code).toContain('registryResult');
   expect(artifact?.code).toContain('bindSignalWrites');
   expect(artifact?.code).toContain('["alias"]: 4');
+});
+
+test('alternate specifiers of one resolved recipe share the tracked owner', () => {
+  const input = `${moduleStart}
+    import { signal } from '@openelement/element';
+    import { Child } from './child.tsx';
+    import { Child as Alias } from './child';
+    const registry = {child: Child, alias: Alias};
+    export default function Root(props: {kind: string; label: string}) {
+      const kind = signal(props.kind);
+      return <main>{(() => {
+        const View = registry[kind.value as keyof typeof registry];
+        return <View {...props} />;
+      })()}</main>;
+    }
+  `;
+  const artifact = compileGeneratedElementCrossModuleIfAdmitted(input, file, {
+    site: { tag, root: 'shadow' },
+    componentModules: () => ({ moduleId: 'child.tsx', components: ['Child'] }),
+  });
+  expect(artifact?.code.match(/import \{ __oe_component_Child as /gu)).toHaveLength(1);
+  expect(artifact?.code).toMatch(/registryResult\d+Aliases = \{ __proto__: null, 4: 3 \}/u);
 });
 
 test('a tracked IIFE that observes the selected value cannot erase its lexical binding', () => {
