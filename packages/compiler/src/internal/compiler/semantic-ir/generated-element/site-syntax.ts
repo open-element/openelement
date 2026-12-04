@@ -11,7 +11,11 @@
 
 import ts from 'typescript';
 import { islandPolicyObjectLiteral as locateIslandPolicyObjectLiteral } from '../../semantic-core/island-policy-statement.ts';
-import { emptySpan, sourceSpan as spanOf } from '../../semantic-core/scope-resolution-contract.ts';
+import {
+  emptySpan,
+  sourceSpan as spanOf,
+  unwrapExpression,
+} from '../../semantic-core/scope-resolution-contract.ts';
 import type { IrDiagnostic } from '../types.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
 
@@ -52,12 +56,19 @@ export const hasIslandPolicyStatement = (sourceFile: ts.SourceFile): boolean =>
  * or a non-literal element contributes nothing here: the router scan refuses
  * that shape with its own coded diagnostic, so this reader never becomes a
  * second validator and never invents a specifier.
+ *
+ * Every element is read through the canonical `unwrapExpression`, because the
+ * router's `parseStaticStyleList` unwraps each element through
+ * `unwrapStaticExpression` (`island-sidecar-literal.ts`). Reading the raw
+ * element made `styles: ['./a.css' as const]` admitted by the scan and EMPTY
+ * here — the island shipped unstyled, with no diagnostic.
  */
 export function staticStyleSpecifiers(initializer: ts.Expression): readonly string[] {
   if (!ts.isArrayLiteralExpression(initializer)) return [];
   const specifiers: string[] = [];
   for (const element of initializer.elements) {
-    if (ts.isStringLiteralLike(element)) specifiers.push(element.text);
+    const value = unwrapExpression(element);
+    if (ts.isStringLiteralLike(value)) specifiers.push(value.text);
   }
   return specifiers;
 }
