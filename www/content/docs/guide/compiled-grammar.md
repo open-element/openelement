@@ -179,7 +179,7 @@ export const openElement = defineIslandConfig({
 });
 ```
 
-## Module scope is imports, the sidecar and the component
+## Module scope and bindings
 
 State, contexts and shared tables can live in plain `.ts` modules and be imported. A component-body read of an unsupported module-local value is refused as an unbound binding.
 

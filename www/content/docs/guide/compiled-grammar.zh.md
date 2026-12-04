@@ -178,7 +178,7 @@ export const openElement = defineIslandConfig({
 });
 ```
 
-## 模块作用域只有 import、sidecar 和组件
+## 模块作用域与绑定
 
 状态、context 与共享表可以放在普通 `.ts` 模块中并导入。组件正文读取不受支持的模块局部值时，会以未绑定绑定诊断拒绝。
 
