@@ -1,8 +1,8 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { build, createServer } from 'vite';
+import { build, createServer, type DevEnvironment } from 'vite';
 import ts from 'typescript';
 import { element } from '../../src/vite.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
@@ -43,6 +43,12 @@ export default function Counter(props: CounterProps) {
     ],
   };
   return { root, entry, config };
+}
+
+async function transformedPropertyType(environment: DevEnvironment) {
+  return (await environment.transformRequest('/counter.tsx'))?.code.match(
+    /name: "label",\s*attribute: "label",\s*type: "(\w+)"/u,
+  )?.[1];
 }
 
 test('standalone Vite resolves an imported props alias without loading its runtime module', async () => {
@@ -128,15 +134,7 @@ test.each([true, false])(
     });
     try {
       const environments = [server.environments.client, server.environments.ssr];
-      const propertyType = () =>
-        Promise.all(
-          environments.map(
-            async (environment) =>
-              (await environment.transformRequest('/counter.tsx'))?.code.match(
-                /name: "label",\s*attribute: "label",\s*type: "(\w+)"/u,
-              )?.[1],
-          ),
-        );
+      const propertyType = () => Promise.all(environments.map(transformedPropertyType));
       expect(await propertyType()).toEqual(['string', 'string']);
       await vi.waitFor(() => expect(server.watcher.getWatched()[root]).toContain('input.ts'));
       writeFileSync(preferred, 'export type Input = { label: number };');
@@ -154,6 +152,47 @@ test.each([true, false])(
     }
   },
 );
+
+test('relative type-package metadata can add, reselect, and restore an entry in dev', async () => {
+  const { root, config } = writeFixture();
+  const directory = join(root, 'input');
+  const manifest = join(directory, 'package.json');
+  mkdirSync(directory);
+  writeFileSync(join(directory, 'index.ts'), 'export type Input = { label: string };');
+  writeFileSync(join(directory, 'selected.ts'), 'export type Input = { label: number };');
+  writeFileSync(join(directory, 'alternative.ts'), 'export type Input = { label: boolean };');
+  const server = await createServer({
+    ...config,
+    server: {
+      hmr: false,
+      ws: false,
+      preTransformRequests: false,
+      watch: { usePolling: true, interval: 25 },
+    },
+  });
+  try {
+    const environment = server.environments.client;
+    expect(await transformedPropertyType(environment)).toBe('string');
+    await vi.waitFor(() => expect(server.watcher.getWatched()[directory]).toContain('index.ts'));
+    const expectType = (type: string) =>
+      vi.waitFor(
+        async () => {
+          expect(await transformedPropertyType(environment)).toBe(type);
+        },
+        { timeout: 2_000 },
+      );
+
+    writeFileSync(manifest, JSON.stringify({ types: './selected.ts' }));
+    await expectType('number');
+    writeFileSync(manifest, JSON.stringify({ types: './alternative.ts' }));
+    await expectType('boolean');
+    rmSync(manifest);
+    await expectType('string');
+  } finally {
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test.each([
   ['direct export', 'export type Input', ''],

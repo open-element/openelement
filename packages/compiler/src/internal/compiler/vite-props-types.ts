@@ -1,4 +1,4 @@
-import { dirname, isAbsolute } from 'node:path';
+import { basename, dirname, isAbsolute } from 'node:path';
 import ts from 'typescript';
 import type { DevEnvironment, Environment, Plugin, ViteDevServer } from 'vite';
 import type { PropsTypeModuleResolver } from './semantic-core/props-type.ts';
@@ -147,7 +147,15 @@ export function vitePropsTypeModules(
           directoryExists: undefined,
           fileExists(filename) {
             const exists = ts.sys.fileExists(filename);
-            if (!exists && TYPE_SOURCE.test(filename)) watchTypeFile(filename, true);
+            // This host handles only relative import resolution. A directory's
+            // manifest can redirect the entry while all source files stay put.
+            // Package-format checks for the importer still use ts.sys.
+            if (basename(filename) === 'package.json') {
+              watchTypeFile(filename, !exists);
+              if (exists) watch(filename);
+            } else if (!exists && TYPE_SOURCE.test(filename)) {
+              watchTypeFile(filename, true);
+            }
             return exists;
           },
         };
