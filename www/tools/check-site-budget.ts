@@ -171,7 +171,7 @@ if (import.meta.main) {
   const strict = args.includes('--strict');
   const metrics = await collectSiteBudget(dist);
   const rows = evaluateSiteBudget(metrics);
-  console.log(`site budget (report-only) — dist: ${dist}`);
+  console.log(`site budget (${strict ? 'strict' : 'report-only'}) — dist: ${dist}`);
   console.log(`  largest page: ${metrics.htmlMaxRoute} (${metrics.htmlMaxBytes} B gzip)`);
   let over = 0;
   for (const row of rows) {
@@ -186,8 +186,10 @@ if (import.meta.main) {
   }
   if (over > 0) {
     console.log(
-      `  ${over} dimension(s) above baseline +5%. Report-only: this is a signal to ` +
-        're-baseline or investigate, not a failure.',
+      strict
+        ? `  ${over} dimension(s) above baseline +5%. Strict mode: failing comparison.`
+        : `  ${over} dimension(s) above baseline +5%. Report-only: this is a signal to ` +
+            're-baseline or investigate, not a failure.',
     );
   }
   if (args.includes('--json')) {

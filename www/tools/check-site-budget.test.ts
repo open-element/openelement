@@ -67,3 +67,32 @@ test('site budget: every report-only dimension has a row', () => {
     'page media (raw)',
   ]);
 });
+
+test('site budget CLI reports its actual mode and strict exit status', async () => {
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  const { createHash } = await import('node:crypto');
+  const dist = await mkdtemp(join(tmpdir(), 'oe-site-budget-'));
+  try {
+    const css = Array.from({ length: 2500 }, (_, n) =>
+      createHash('sha256').update(String(n)).digest('hex'),
+    ).join('');
+    await writeFile(join(dist, 'index.html'), '<link rel="stylesheet" href="/large.css">');
+    await writeFile(join(dist, 'large.css'), css);
+    const script = new URL('./check-site-budget.ts', import.meta.url).pathname;
+    const report = spawnSync(process.execPath, [script, '--dist', dist], { encoding: 'utf8' });
+    const strict = spawnSync(process.execPath, [script, '--dist', dist, '--strict'], {
+      encoding: 'utf8',
+    });
+    expect(report.status).toBe(0);
+    expect(report.stdout).toContain('site budget (report-only)');
+    expect(report.stdout).toContain('not a failure');
+    expect(strict.status).toBe(1);
+    expect(strict.stdout).toContain('site budget (strict)');
+    expect(strict.stdout).not.toContain('not a failure');
+  } finally {
+    await rm(dist, { recursive: true, force: true });
+  }
+});
