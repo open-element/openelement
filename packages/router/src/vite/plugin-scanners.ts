@@ -13,7 +13,6 @@
  */
 
 import process from 'node:process';
-import { compiledElementPlugin } from '@openelement/compiler';
 import { readCompilerProject } from './internal/compiler-project.ts';
 import type { Plugin } from 'vite';
 import type { OpenPluginState } from './plugin-config.ts';
@@ -45,16 +44,19 @@ export { registerPageLocalStyleDeclarations } from './plugin-scan-phase1.ts';
 const log = createLogger('router-vite');
 
 /** Create the `buildStart` hook of `open:core` over the shared plugin state. */
-export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buildStart'> {
+export function createBuildStartHook(
+  state: OpenPluginState,
+  compiler: Plugin,
+): Pick<Plugin, 'buildStart'> {
   return {
     async buildStart() {
       state.ctx.reset();
       const projectRoot = state.viteRoot;
-      // Phase 1 needs the project's compiler facts before the client and SSR
-      // Vite transforms run. Use the capability without installing a transform.
+      // The same project supplies preflight facts before the dev and build
+      // transforms run and is retained for dev rescans.
       state.compilerProject =
-        state.produceMode === 'build' && projectRoot !== undefined
-          ? readCompilerProject(compiledElementPlugin(), {
+        projectRoot !== undefined
+          ? readCompilerProject(compiler, {
               root: projectRoot,
               ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
             })
@@ -110,7 +112,10 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // discovers its own graph and owns its own registry.
         if (state.produceMode === 'serve') {
           await collectShadowClassCandidates({
-            root: process.cwd(),
+            root: state.viteRoot ?? process.cwd(),
+            project: state.compilerProject,
+            workspaceRoot: state.workspaceRoot,
+            componentModules: state.recipeModuleGraph?.resolve,
             viteResolver: state.resolveModule,
             candidates: state.classCandidates,
             modules: [

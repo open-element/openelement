@@ -87,6 +87,17 @@ export default definePage(ExtraPage, {
 const COMPONENT_PATH = join(FIXTURE_DIR, 'app/components/page-notes-index.tsx');
 const ROUTE_PATH = join(FIXTURE_DIR, 'app/routes/notes/index.tsx');
 const EXTRA_ROUTE_PATH = join(FIXTURE_DIR, 'app/routes/extra.tsx');
+const IMPORTED_TYPE_PATH = join(FIXTURE_DIR, 'app/types/typed-note.ts');
+const IMPORTED_TYPE = 'export interface NoteProps { label: string }';
+const TYPED_NOTE = `import { defineIslandConfig } from '@openelement/router';
+import type { NoteProps } from '../types/typed-note';
+export const openElement = defineIslandConfig({ tag: 'typed-note', root: 'shadow', properties: { label: {} } });
+export default function TypedNote(props: NoteProps) { return <p>{props.label}</p>; }
+`;
+const TYPED_ROUTE = `import { definePage } from '@openelement/router';
+import TypedNote from '../components/typed-note.tsx';
+export default definePage(TypedNote, { renderIntent: { mode: 'dynamic' }, props() { return { label: 'type ready' }; } });
+`;
 
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
@@ -94,15 +105,27 @@ function writeFixture(): void {
     'app/routes/notes',
     'app/components',
     'app/islands',
+    'app/types',
     'node_modules/@openelement',
   ]) {
     mkdirSync(join(FIXTURE_DIR, dir), { recursive: true });
   }
   writeFileSync(join(FIXTURE_DIR, 'index.html'), '<html><body></body></html>', 'utf8');
+  writeFileSync(
+    join(FIXTURE_DIR, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: { module: 'ESNext', moduleResolution: 'bundler' },
+      include: ['app'],
+    }),
+    'utf8',
+  );
   writeFileSync(COMPONENT_PATH, NOTES_PAGE_TSX, 'utf8');
   writeFileSync(ROUTE_PATH, NOTES_ROUTE_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/components/page-extra-index.tsx'), EXTRA_PAGE_TSX, 'utf8');
   writeFileSync(EXTRA_ROUTE_PATH, EXTRA_ROUTE_TSX, 'utf8');
+  writeFileSync(IMPORTED_TYPE_PATH, IMPORTED_TYPE, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/components/typed-note.tsx'), TYPED_NOTE, 'utf8');
+  writeFileSync(join(FIXTURE_DIR, 'app/routes/typed.tsx'), TYPED_ROUTE, 'utf8');
   writeFileSync(
     join(FIXTURE_DIR, 'package.json'),
     JSON.stringify({
@@ -352,3 +375,58 @@ test(
     ).toBe(reloadsBeforeComponentEdit + 1);
   },
 );
+
+test('a type-only dependency updates both dev environments and recovers after removal', async () => {
+  async function readModule() {
+    const response = await fetch(`${handle.base}/app/components/typed-note.tsx`);
+    return { status: response.status, body: await response.text() };
+  }
+  async function readPage() {
+    const response = await fetch(`${handle.base}/typed`);
+    return { status: response.status, body: await response.text() };
+  }
+  const type = (name: string) => new RegExp(`name: "label",[^{}]+type: "${name}"`, 'u');
+  const initial = await readModule();
+  expect(initial.status).toBe(200);
+  expect(initial.body).toMatch(type('string'));
+  expect(initial.body).not.toMatch(/from\s+["'][^"']*\/types\/typed-note/u);
+  const html = await readPage();
+  expect(html.status).toBe(200);
+  expect(html.body).toMatch(/<template shadowrootmode="open">[\s\S]*?type ready/u);
+
+  writeFileSync(IMPORTED_TYPE_PATH, IMPORTED_TYPE.replace('string', 'number'), 'utf8');
+  await vi.waitFor(
+    async () => {
+      const module = await readModule();
+      expect(module.status).toBe(200);
+      expect(module.body).toMatch(type('number'));
+      expect((await readPage()).status).toBe(200);
+    },
+    { timeout: 10_000, interval: 100 },
+  );
+
+  rmSync(IMPORTED_TYPE_PATH);
+  await vi.waitFor(
+    async () => {
+      const module = await readModule();
+      const page = await readPage();
+      expect(module.status).toBe(500);
+      expect(module.body).toContain('OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED');
+      expect(page.status).toBe(500);
+    },
+    { timeout: 10_000, interval: 100 },
+  );
+
+  writeFileSync(IMPORTED_TYPE_PATH, IMPORTED_TYPE, 'utf8');
+  await vi.waitFor(
+    async () => {
+      const module = await readModule();
+      const page = await readPage();
+      expect(module.status).toBe(200);
+      expect(module.body).toMatch(type('string'));
+      expect(page.status).toBe(200);
+      expect(page.body).toContain('type ready');
+    },
+    { timeout: 10_000, interval: 100 },
+  );
+});

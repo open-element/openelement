@@ -12,6 +12,7 @@
  */
 
 import type { Plugin } from 'vite';
+import { compiledElementPlugin } from '@openelement/compiler';
 import type { FrameworkOptions } from './framework.ts';
 import { browserEntryBoundaryPlugin } from './internal/browser-entry-boundary.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
@@ -60,6 +61,9 @@ export function createOpenPlugin(
   internal: CreateOpenPluginInternalOptions = {},
 ): Plugin[] {
   const state = createOpenPluginState(options, externalCtx, internal);
+  // Keep the Compiler's project and dependency watcher. open:core still owns
+  // the role ordering, re-exports, style registration and emitted shape in dev.
+  const { transform: _transform, ...compilerProjectPlugin } = compiledElementPlugin();
 
   const corePlugin: Plugin = {
     name: 'open:core',
@@ -69,7 +73,7 @@ export function createOpenPlugin(
     enforce: 'pre',
     ...createConfigHooks(state, options),
     ...createCompilerHooks(state),
-    ...createBuildStartHook(state),
+    ...createBuildStartHook(state, compilerProjectPlugin),
     ...createConfigureServerHook(state),
   };
 
@@ -87,6 +91,7 @@ export function createOpenPlugin(
   const plugins: Plugin[] = [
     { ...browserEntryBoundaryPlugin(), apply: 'serve' },
     mdxPlugin({ routesDir: state.resolvedOptions.routesDir }),
+    compilerProjectPlugin,
     corePlugin,
     // the dev half of the island style asset protocol — the
     // compiled-element transform above activates the protocol, and this plugin

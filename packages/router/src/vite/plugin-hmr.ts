@@ -37,6 +37,7 @@ import {
   serverComponentAdmissionTags,
 } from './internal/server-component-host.ts';
 import type { OpenPluginState } from './plugin-config.ts';
+import type { CompilerModuleObservation } from './internal/compiler-project.ts';
 import {
   packageFactForModuleId,
   registerPackageComponentCandidates,
@@ -89,6 +90,19 @@ export function createCompilerHooks(
     };
   };
 
+  const compileGeneratedInDev = (
+    source: string,
+    moduleId: string,
+    file: string,
+    site: NonNullable<ReturnType<typeof generatedElementSite>>,
+    observation?: CompilerModuleObservation,
+  ) => {
+    const options = { site, componentModules: state.recipeModuleGraph?.resolve ?? null };
+    return state.compilerProject === undefined
+      ? compileGeneratedElementCrossModuleIfAdmitted(source, moduleId, options)
+      : state.compilerProject.compile(source, moduleId, file, options, observation);
+  };
+
   // A generated module's emitted text IS the shape: any edit re-evaluates the
   // class construction and the appended tail, and an already-upgraded element
   // keeps the constructor it was defined with, so a changed generated module
@@ -101,6 +115,11 @@ export function createCompilerHooks(
 
   return {
     async transform(code, id) {
+      const observation = {
+        environment: this.environment,
+        addWatchFile: (file: string) => this.addWatchFile(file),
+      };
+      state.compilerProject?.clearWatch?.(this.environment, id);
       try {
         const moduleId = stableModuleId(id, state.viteRoot, state.workspaceRoot);
         // The generated Native Custom Element lane (M09-1b): when the host
@@ -124,10 +143,7 @@ export function createCompilerHooks(
             : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, recipeOptions);
         const generatedResult =
           recipeResult === null && site !== null
-            ? compileGeneratedElementCrossModuleIfAdmitted(code, moduleId, {
-                site,
-                componentModules: state.recipeModuleGraph?.resolve ?? null,
-              })
+            ? compileGeneratedInDev(code, moduleId, id, site, observation)
             : null;
         // The server function component lane (alpha15): when the generated lane
         // declined, a route module carrying an exported JSX-returning function
@@ -141,16 +157,20 @@ export function createCompilerHooks(
                 resolveViteServerComponentSource(specifier, (target) => this.resolve(target, id)),
               )
             : undefined;
-        const serverResult =
-          generatedResult === null && recipeResult === null
-            ? compileServerComponentIfAdmitted(code, moduleId, {
-                ...(resolveModule === undefined ? {} : { resolveModule }),
-                compiledTags: serverComponentAdmissionTags(
-                  state.ctx.phase1.staticComponents,
-                  state.ctx.phase1.ssrAdmissionPlan?.renderableTags,
-                ),
-              })
-            : null;
+        let serverResult: ReturnType<typeof compileServerComponentIfAdmitted> = null;
+        if (generatedResult === null && recipeResult === null) {
+          const options = {
+            ...(resolveModule === undefined ? {} : { resolveModule }),
+            compiledTags: serverComponentAdmissionTags(
+              state.ctx.phase1.staticComponents,
+              state.ctx.phase1.ssrAdmissionPlan?.renderableTags,
+            ),
+          };
+          serverResult =
+            state.compilerProject?.compileServer === undefined
+              ? compileServerComponentIfAdmitted(code, moduleId, options)
+              : state.compilerProject.compileServer(code, moduleId, id, options, observation);
+        }
         // The class-candidate channel (alpha15 S lane) travels with the same
         // host binding: the compile's statically admitted class tokens are
         // registered exactly as the style edges are, so the build layer can
@@ -317,10 +337,7 @@ export function createCompilerHooks(
             : compileGeneratedRecipeModuleIfAdmitted(source, moduleId, recipeOptions);
         const generatedResult =
           recipeResult === null && site !== null
-            ? compileGeneratedElementCrossModuleIfAdmitted(source, moduleId, {
-                site,
-                componentModules: state.recipeModuleGraph?.resolve ?? null,
-              })
+            ? compileGeneratedInDev(source, moduleId, hmr.file, site)
             : null;
         if (recipeResult === null && generatedResult === null) {
           generatedModuleShapes.delete(hmr.file);

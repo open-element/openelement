@@ -2,7 +2,7 @@ import type {
   compileGeneratedElementCrossModuleIfAdmitted,
   compileServerComponentIfAdmitted,
 } from '@openelement/compiler';
-import type { Plugin } from 'vite';
+import type { Environment, Plugin } from 'vite';
 
 export type CompileGeneratedInProject = (
   source: string,
@@ -18,10 +18,20 @@ type CompileServerInProject = (
   options: Parameters<typeof compileServerComponentIfAdmitted>[2],
 ) => ReturnType<typeof compileServerComponentIfAdmitted>;
 
+export interface CompilerModuleObservation {
+  readonly environment: Environment;
+  readonly addWatchFile: (file: string) => void;
+}
+
+type ObservedCompile<Compile extends (...args: never[]) => unknown> = (
+  ...args: [...Parameters<Compile>, observation?: CompilerModuleObservation]
+) => ReturnType<Compile>;
+
 export interface CompilerProject {
   readonly handle: object;
-  readonly compile: CompileGeneratedInProject;
-  readonly compileServer?: CompileServerInProject;
+  readonly compile: ObservedCompile<CompileGeneratedInProject>;
+  readonly compileServer?: ObservedCompile<CompileServerInProject>;
+  readonly clearWatch?: (environment: Environment, file: string) => void;
 }
 
 interface ProjectScope {
@@ -57,12 +67,25 @@ export function readCompilerProject(
           ...args: [...Parameters<CompileServerInProject>, scope?: ProjectScope]
         ) => ReturnType<CompileServerInProject>)
       : undefined;
+  const clearWatch =
+    'clearWatch' in project && typeof project.clearWatch === 'function'
+      ? project.clearWatch
+      : undefined;
+  const scopeFor = (observation: CompilerModuleObservation | undefined) =>
+    scope === undefined || observation === undefined ? scope : { ...scope, ...observation };
   return {
     handle: project,
-    compile: (...args) => compile.call(project, ...args, scope),
+    compile: (source, id, file, options, observation) =>
+      compile.call(project, source, id, file, options, scopeFor(observation)),
     ...(compileServer === undefined
       ? {}
-      : { compileServer: (...args) => compileServer.call(project, ...args, scope) }),
+      : {
+          compileServer: (source, id, file, options, observation) =>
+            compileServer.call(project, source, id, file, options, scopeFor(observation)),
+        }),
+    ...(clearWatch === undefined
+      ? {}
+      : { clearWatch: (environment, file) => clearWatch.call(project, environment, file) }),
   };
 }
 

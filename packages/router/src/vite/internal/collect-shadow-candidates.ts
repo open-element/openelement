@@ -34,7 +34,9 @@ import {
   compileGeneratedElementIfAdmitted,
   compileServerComponentIfAdmitted,
   compiledArtifactClassCandidates,
+  type GeneratedComponentModuleResolver,
   prepareServerComponentImports,
+  stableModuleId,
 } from '@openelement/compiler';
 import { join, resolve } from 'pathe';
 import { readComponentDeclaration, type ComponentDeclaration } from './component-declaration.ts';
@@ -44,6 +46,7 @@ import {
   resolveViteServerComponentSource,
 } from './server-component-host.ts';
 import type { ModuleWalkResolver } from './module-graph-walk.ts';
+import type { CompilerProject } from './compiler-project.ts';
 
 /** One module the collection pass should compile. */
 export interface CandidateModule {
@@ -85,6 +88,9 @@ export interface CollectShadowCandidatesOptions {
    */
   readonly serverComponentTags?: readonly string[];
   readonly viteResolver?: ModuleWalkResolver | undefined;
+  readonly project?: CompilerProject | undefined;
+  readonly workspaceRoot?: string | undefined;
+  readonly componentModules?: GeneratedComponentModuleResolver | undefined;
 }
 
 /**
@@ -152,13 +158,21 @@ export async function collectShadowClassCandidates(
     //
     // Try generated islands first so the server component lane does not
     // register a shadow island's tokens in the light sheet (P-1, F16).
+    const project = options.project;
+    const moduleId =
+      project === undefined ? file : stableModuleId(file, options.root, options.workspaceRoot);
     const site = generatedCandidateSite(file, source, entry.tag);
     if (site?.tag !== undefined) {
       let generated: ReturnType<typeof compileGeneratedElementIfAdmitted>;
       try {
-        generated = compileGeneratedElementIfAdmitted(source, file, {
-          site: { tag: site.tag },
-        });
+        const generatedSite = { tag: site.tag };
+        generated =
+          project === undefined
+            ? compileGeneratedElementIfAdmitted(source, file, { site: generatedSite })
+            : project.compile(source, moduleId, file, {
+                site: generatedSite,
+                componentModules: options.componentModules ?? null,
+              });
       } catch {
         // The authoritative compile reports diagnostics; see the module header.
         continue;
@@ -188,12 +202,16 @@ export async function collectShadowClassCandidates(
                 resolver.resolve(target, file),
               ),
             );
-      serverCompiled = compileServerComponentIfAdmitted(source, file, {
+      const serverOptions = {
         ...(resolveModule === undefined ? {} : { resolveModule }),
         ...(options.serverComponentTags === undefined
           ? {}
           : { compiledTags: options.serverComponentTags }),
-      });
+      };
+      serverCompiled =
+        project?.compileServer === undefined
+          ? compileServerComponentIfAdmitted(source, file, serverOptions)
+          : project.compileServer(source, moduleId, file, serverOptions);
     } catch {
       // The authoritative compile reports diagnostics; see the module header.
       continue;
