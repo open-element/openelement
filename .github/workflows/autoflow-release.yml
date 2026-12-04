@@ -369,7 +369,7 @@ jobs:
       # cell runs, so a stale restored cache can only cause a rebuild, never a
       # false pass; a registry outage reports UNRUN (never PASS).
       - name: ABI matrix artifact cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: tests/fixtures/abi-matrix/.cache
           key: abi-matrix-${{ runner.os }}-${{ hashFiles('tests/fixtures/abi-matrix/abi-matrix.lock.json', 'tests/fixtures/abi-package/leaf-kit/**', 'packages/*/package.json', 'packages/*/src/**', 'tools/lib/**/*.ts', 'tools/release/**/*.ts', 'tools/repo/version-bump.ts', 'tools/repo/project-constants.ts', 'docs/release/release-state.json', 'pnpm-lock.yaml') }}
