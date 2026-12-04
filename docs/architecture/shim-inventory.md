@@ -44,14 +44,16 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 | 18 | legacy 虚拟入口 id（`virtual:open-hono-entry`，ADR-0152） | `packages/router/src/vite/plugin-virtual-modules.ts` | 条件到即删（磁盘文件名前缀清理已移除。构建通过 Rolldown 入口及依赖元数据识别当前空触发器，验证见 `packages/router/__tests__/build-trigger-artifact.test.ts`。开发 SSR 仍通过原虚拟 ID 加载入口，待入口协议迁移后再移除） |
 | 19 | ~~Part Program 执行器（旧执行后端）~~ **已删除（Alpha16，2026-11-25）** | ~~packages/element/src/internal/compiled/facade-host.ts~~（原执行器入口；~~packages/element/src/internal/compiled/runtime/error-boundary.ts~~、~~packages/element/src/internal/compiled/stream-state.ts~~ 与 class lane 同一变更集删除） | **已删（Alpha16，2026-11-25，`8d5058891`）**（class lane 删除时执行器作为同一变更集移除。生成 lane 的 shell 通过 `generated-element/shell.ts` 自行 mount/claim，`leaf-runtime.ts` 是叶子端的闭合集合，从不导入这些端点——已实测 `element-runtime` chunk 不再包含执行器。孤儿模块由 `vp-pack` 的“has no packed .js”门禁抓出并一并删除，那正是该门禁存在的理由。） |
 | 20 | ~~Class authoring API（旧作者面）~~ | ~~packages/element/src/open-element-implementation.ts~~（`OpenElement` 基类及 class-lane 配置已删除；~~base.ts~~ entry 子路径后于 Alpha17 随 `./base` 退役，见 ADR-0184） | **已删（Alpha16，2026-11-25，`8d5058891`）**（ADR-0173 第四轮批准零兼容退役；class lane 随 Alpha16 删除，公开面只保留 Native Custom Element 边界，不留适配器。C-1/C-3 能力清单证据与 starter/文档迁移此前已落地。） |
-| 21 | 生成宿主注册对（M11 垂直切片，ADR-0181） | `packages/router/src/vite/internal/server-runtime/security.ts`（`registerIsland`）+ `packages/protocol/src/registry-markers.ts`（`SSR_REGISTRY_GENERATED_HOSTS`） | 条件到即删（P1 在 tracked 依赖图工件上对全部适用应用判 MET 后随 M11-3 入口切换删除） |
-| 22 | 私有实例保留账本（ADR-0181） | `packages/element/src/internal/compiled/runtime/instance-ledger.ts`（模块门面）；`packages/element/src/internal/compiled/runtime/instance-ledger-core.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-retention.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-passes.ts`（拆分实现）；`packages/element/src/internal/compiled/generated-element/shell-state.ts`（直接运行时消费者） | 条件到即删（预编译分发取代发射式保留计划、且无编译器发射模块再 import 该账本） |
+| 21 | 生成宿主注册对（M11 垂直切片，ADR-0181） | `packages/router/src/vite/internal/server-runtime/security.ts`（`registerIsland`）+ `packages/protocol/src/registry-markers.ts`（`SSR_REGISTRY_GENERATED_HOSTS`） | 条件到即删（出现一条不读 `SSR_REGISTRY_GENERATED_HOSTS` 的请求期 renderer 路径后，在同一变更集删除配对表与标记） |
+| 22 | 私有实例保留账本（ADR-0181） | `packages/element/src/internal/compiled/runtime/instance-ledger.ts`（模块门面）；`packages/element/src/internal/compiled/runtime/instance-ledger-core.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-retention.ts`、`packages/element/src/internal/compiled/runtime/instance-ledger-passes.ts`（拆分实现）；`packages/element/src/internal/compiled/generated-element/shell-state.ts`（直接运行时消费者）；`packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/instance-retention.ts`（保留计划所有者，legacy 降级在此判定）；`packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/runtime-imports.ts`（账本 import 的发射者） | 条件到即删（预编译分发取代发射式保留计划、且无编译器发射模块再 import 该账本） |
 | 23 | browser-entry-graph 观测工件与检查器（temporary-by-intent） | `packages/router/src/vite/internal/browser-entry-graph.ts`、`packages/router/src/vite/internal/browser-entry-graph-artifact.ts`、`tools/repo/check-browser-entry-graph.ts` | 条件到即删（P1 判 MET 且该证据并入 release 门禁后移除一次性检查器；工件本身不进入发布面） |
 | 24 | server-rendered shadow island 缺少 producer 时的 `OE_ISLAND_STYLE_SHADOW_UNWIRED` 拒绝（ADR-0181） | `packages/router/src/vite/internal/ssg/island-scanner.ts`、`packages/router/src/vite/internal/ssg/island-style-admission.ts`、`packages/router/src/vite/internal/ssg/package-component-styles.ts` | 条件到即删（server-rendered 生成岛全部获得 producer） |
 | 26  | rolldown-vite `buildStart` 诊断先行垫片（#1616）                                                   | `packages/router/src/vite/internal/build-diagnostics.ts`（`reportScanFatal` 已删除）                                                                                                                                                                                                                                                                                                                                            | **已删（Alpha19）**                                                                                                                                                                                                                                                                                                                                             |
 | 27 | #1558 前已发布产物的样式边兼容读 | ~~packages/router/src/vite/internal/compiled-artifact-style-requests.ts~~ | **已删（Alpha17）** |
 | 28 | `registerOpenUi` published-API 空操作垫片（`@openelement/ui`） | ~~packages/ui/src/register.ts~~ | **已删（Alpha16 线；该 shim 写的 breaking-alpha 条件已满足）** |
 | 29 | 客户端路由导航驱动回退（History API → Navigation API，A18-03 P1） | ~~packages/router/src/navigation/pushstate-fallback.ts~~（回退 driver；seam 现由 `packages/router/src/navigation/navigation-api.ts` 单一 driver 拥有） | **已删（A18-03 P1，2026-11-30，ADR-0188）** |
+| 30 | `acceptPendingIslandEvent` 的 legacy 无声明标签分支（升级前交互捕获） | `packages/element/src/internal/compiled/runtime/pre-upgrade-event-path.ts` | 条件到即删（`startDocumentIslands` 总是传入非空声明集、或在零 island 页面不再安装捕获后，删除 dash 启发式回退与 legacy `catch`） |
+| 31 | legacy head 通道与 opt-in `criticalAssets` 通道并存 | `packages/router/src/vite/plugin-config.ts`（`computeHeadExtras` 汇合点）；`packages/router/src/vite/head-injection.ts`（`buildHeadExtras`）；`packages/router/src/vite/internal/ssg/critical-assets.ts`（`buildCriticalHeadExtras`）；`packages/router/src/internal/head-safety.ts`（同源的两层扫描器） | 条件到即删（`criticalAssets` 成为唯一 head 通道或 `buildHeadExtras` 改写为其预设，且 `apps/` 与 `examples/` 全部迁离 `headExtras`/`inject`） |
 
 没有"现在删"项：扫描发现的文本级残余（脚本头部陈旧的 `deno run` 用法
 散文）已在 alpha8/alpha10 清理；其余命中要么已含书面退役条件，要么是
@@ -375,8 +377,9 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 
 - 所有者：router server-runtime 注册守卫（`installSsrRegistryGuard` 是唯一写者）。
 - 方向：编译器 `ssrHostExport` → 生成入口静态命名导入 → `registerSsrIsland(tag, ctor, host)` 原子配对 → 元素序列化器在嵌套回调里按 tag 取回 renderer。
-- 存在原因：生成元素没有 `__partProgram`，旧执行器路径无法为其提供 SSR；这层配对是让请求期渲染不必读模块形状（C07 禁止的模式）的最小载体。
-- 退役条件：P1 在 tracked 依赖图工件上对全部适用生产应用判 MET（`tools/repo/check-browser-entry-graph.ts` 全 MET 于一个 clean SHA），且 M11-3 客户端入口切换落地后，配对表随旧执行器一起删除；核验用 `gate:source` + `gate:packed` 在同一 SHA 绿。
+- 存在原因（历史）：Alpha16 之前生成元素没有 `__partProgram`，旧执行器路径无法为其提供 SSR，配对表因此成为最小载体。`__partProgram` 与旧执行器已在 Alpha16（`8d5058891`，见 §19）同一变更集删除，今天生产源码里已不存在该符号——它只留在测试的否定断言与散文中。配对表留存至今的理由只剩后半句：它是让请求期渲染不必读模块形状（C07 禁止的模式）的最小载体。
+- 退役条件（2026-12-05 重写；原条件已过期）：原文写的是"配对表随旧执行器一起删除"，但旧执行器已在 Alpha16（`8d5058891`，见 §19）删除而配对表留存，那条共删事件**已经发生且未带走配对表**，条件无法再触发。现条件为一条可独立执行的消费者对比：
+  1. 触发器：**出现一条不读 `SSR_REGISTRY_GENERATED_HOSTS` 的请求期 renderer 路径**——即 `packages/element/src/internal/compiled/server/generated-host-renderer.ts:81` 改为从编译产物 / 静态 import 取得 host renderer，而不再做注册表查找；当前候选上不存在该路径。其前置条件（P1 检查器在全部适用生产工件上于同一 clean SHA 判 MET，`tools/repo/check-browser-entry-graph.ts`）持续成立而非触发器。触发后在同一变更集删除：`packages/router/src/vite/internal/server-runtime/security.ts:160-197`（`clearPair` + `registerIsland`）、`packages/router/src/vite/internal/server-runtime/app.ts:328`（`installSsrRegistryGuard` 装配）、`__registerSsrIsland` 的发射点 `packages/router/src/vite/internal/ssg/entry-ssr-registration.ts:79`、`packages/router/src/vite/internal/ssg/entry-ssr-registration.ts:94`、`packages/router/src/vite/internal/ssg/entry-ssr-registration.ts:136` 与 `packages/router/src/vite/internal/ssg/entry-orchestrator.ts:365`、标记 `packages/protocol/src/registry-markers.ts:54`，以及读者 `packages/element/src/internal/compiled/server/generated-host-renderer.ts:11` 与 `packages/element/src/internal/compiled/server/generated-host-renderer.ts:81`（该标记属 `@openelement/protocol` 公开面，删除需 `interface:snapshot:write`）；核验为 `gate:source` + `gate:packed` 在同一 SHA 绿。
 - 处置：条件到即删。
 
 ### 22. 私有实例保留账本——条件到即删
@@ -393,7 +396,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 - 方向：客户端构建 → `<clientOutDir>/.vite/oe-browser-entry-graph.json` → `test:p1` 检查 Site 和 SaaS 的 MET/VIOLATED/UNPROVEN。参考 starter 的发布检查测量实际交付字节，打包 UI 检查保留其构造器归属断言。
 - 存在原因：P1 要求从实际 chunk 图重算旧执行器可达性。图缺失或损坏时为 UNPROVEN，执行器实际进入图时为 VIOLATED。字节预算和构造器归属各有独立的失败信号。
 - 退役条件：如由其他正式检查接替 `test:p1` 的图验证，先对实际 Site 和 SaaS 构建重放三种判定，再删多余的 CLI。工件为 Git-ignored 构建输出，不进入发布面。
-- 处置：读取与判定已统一。保留目前仍执行 Site/SaaS 图验证的 CLI。
+- 处置：**条件到即删**（与汇总表第 23 行一致；2026-12-05 更正——此前正文末尾写的是裸"保留"，与表行的 `条件到即删` 不一致）。读取与判定已统一；条件尚未到，因此目前仍执行 Site/SaaS 图验证的 CLI 继续保留，条件到时即删。
 
 ### 24. server-rendered shadow island 缺少 producer 的拒绝——条件到即删
 
@@ -481,3 +484,17 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
   无 payload 增量、无新增 runtime；下限语句记录在
   [router-and-server-runtime.md](./router-and-server-runtime.md)。
 - 处置：**已删**（A18-03 P1；[ADR-0188](../adr/ADR-0188-navigation-api-browser-floor.md)）。
+
+### 30. `acceptPendingIslandEvent` 的 legacy 无声明标签分支——条件到即删
+
+- 所有者：element 编译运行时（`packages/element/src/internal/compiled/runtime/pre-upgrade-event-path.ts:174` 的 `acceptPendingIslandEvent`）。唯一调用点是 `packages/element/src/internal/compiled/runtime/pre-upgrade-capture.ts:230`，即 `ensurePreHydrationClickCapture` 安装的 accept 闭包。
+- 方向与存在原因：升级前交互捕获的准入过滤 → 有界待定池（`preUpgradePendingRecords`）。`declaredTags` 为空时函数回落到 dash 启发式（对 composed path 上每个节点跑 `isIslandHostTag`），让内核级调用方与旧的、不传 tags 的 `ensure()` 调用继续工作。这不是死代码：`packages/router/src/vite/internal/ssg/document-islands.ts:65` 以 `document-islands.ts:35` 建的 `tags` 调用 `ensurePreHydrationClickCapture`，而**任何零 island 页面上该数组为空**，于是 `hasDeclared === false`，legacy 分支就是那条页面上的生产路径。`catch` 分支同理——严格模式 fail closed（不让无法解码的事件占用有界队列），legacy 模式保留"不确定即捕获"的旧规则。
+- 退役条件：`startDocumentIslands` 要么总是传入非空声明集，要么在零 island 页面上不再安装捕获。两者之一成立时，删除 `packages/element/src/internal/compiled/runtime/pre-upgrade-event-path.ts:192-199` 的 dash 启发式回退与 `packages/element/src/internal/compiled/runtime/pre-upgrade-event-path.ts:200-204` 的 legacy `catch`（严格模式 fail-closed 分支保留）。删除时须同时复核 `packages/element/src/internal/compiled/runtime/pre-upgrade-capture.ts:136-139` 与 `pre-upgrade-capture.ts:206-207` 两处描述该行为的文档注释。
+- 处置：条件到即删。
+
+### 31. legacy head 通道与 opt-in `criticalAssets` 通道并存——条件到即删
+
+- 所有者：router Vite 插件配置期（`packages/router/src/vite/plugin-config.ts:87` 的 `computeHeadExtras` 是唯一汇合点）。
+- 方向与存在原因：构建配置 → 文档 `<head>` 字节；`computeHeadExtras` 把 legacy 通道 `buildHeadExtras`（`packages/router/src/vite/head-injection.ts:151`）与 opt-in 通道 `buildCriticalHeadExtras`（`packages/router/src/vite/internal/ssg/critical-assets.ts:394`）拼成同一份不可变文档工件，不引入任何运行期 renderer 或客户端回退。alpha.4 引入 opt-in `criticalAssets` 时为不破坏既有应用而保留 legacy 通道；`critical-assets.ts:392` 与 `critical-assets.ts:407-409` 记录同一两层状态。同源但**有意**的两层扫描器不是本条的删除对象：`packages/router/src/internal/head-safety.ts:374` 的 `assertAllowlistedHeadFragment` 对**路由期**通道（loader data / params / query 可达的 `head.dangerouslyHeadFragments`）做整片 meta/link/style allowlist 扫描并拒绝，而配置期通道（`headExtras`、`inject.headFragments`）保留较窄的 script/style 谓词——因为配置期输入是构建配置而非请求数据（`head-safety.ts:359-372`）；这两层是刻意的威胁模型分层，随本条一起迁移，不是同一个 shim。
+- 退役条件：`criticalAssets` 成为唯一 head 通道（或 `buildHeadExtras` 改写为 `criticalAssets` 的一个预设），且 `apps/` 与 `examples/` 下全部应用迁离 `headExtras` / `inject`。
+- 处置：条件到即删。

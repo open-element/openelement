@@ -262,16 +262,22 @@ export function resolveGeneratedElementHost(
     // `componentModules`; a composing module then records its real identity.
     //
     // The consequence is a LANE-FACT DISAGREEMENT, not a refusal: `lane-refused`
-    // is not an owned kind, so `client-island-entries.ts:65` omits
-    // `generatedLane` and `entry-client-codegen.ts:67-84` emits the legacy
-    // class-lane factory for the island (it loads `__loadElementRuntime()` and
-    // counts the island as runtime-needing at `:493-499`) while the transform
-    // emits the generated lane — an extra runtime load, never a dropped island.
+    // is not an owned kind, so `ownsGeneratedLaneKind` is false and
+    // `client-island-entries.ts:65,78` omits `generatedLane`. Downstream that
+    // only changes HOW the island is activated, never whether it ships:
+    // `createIslandActivationModules` (`entry-client-codegen.ts:171-176`) does
+    // not put the module in the generated-lane set, so `direct`
+    // (`entry-client-codegen.ts:201-204`) is false and the activation module is
+    // emitted as a dynamic `import()` facade instead of a static
+    // `import * as mod` (`entry-client-codegen.ts:217-223`); and
+    // `build-client-manifests.ts:77-79,116-118` does not count the island as a
+    // generated-lane one. No class-lane runtime factory is involved — the
+    // `__loadElementRuntime()` this comment used to name exists in no source
+    // file since M11-3 landed.
     // It stays conservative because it records the REAL single-module answer as
-    // data: no generated-lane claim is manufactured from missing facts, the
-    // class lane keeps the delivery (the pre-slice behavior), and a host that
-    // has the facts compiles the module through the cross-module entry instead
-    // (`dev-style-components.ts`, `style-assets.ts`).
+    // data: no generated-lane claim is manufactured from missing facts, and a
+    // host that has the facts compiles the module through the cross-module entry
+    // instead (`dev-style-components.ts`, `style-assets.ts`).
     compiled = compile(input.source, input.moduleId, input.project?.file ?? input.filePath, {
       site: input.site,
       componentModules: input.componentModules ?? null,

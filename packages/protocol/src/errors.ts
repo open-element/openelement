@@ -3,10 +3,11 @@
  * (#1386 item 3).
  *
  * Every failure raised by this package is an {@linkcode OpenElementError}
- * carrying `code`, `severity`, `phase` and `recoverable`; the dedicated
- * exception classes below (`PartProgramHydrationError`,
- * `CompiledProgramValidationError`, `EachKeyError`) only ADD their own
- * provenance fields on top of that contract, so a consumer catches by code
+ * carrying `code`, `severity`, `phase` and `recoverable`. `OpenElementError` is
+ * the module's ONLY exported class: the three per-surface exception classes
+ * this comment used to name (`PartProgramHydrationError`,
+ * `CompiledProgramValidationError`, `EachKeyError`) were retired with the old
+ * executor in Alpha16 and no longer exist, so a consumer catches by code
  * through the one class.
  *
  * The class lives here, not in `../core/errors.ts`, because this module is
@@ -259,8 +260,11 @@ export const StyleErrorCode = {
 
 /**
  * Claim failures: the existing DOM does not match the program that would own
- * it. The value shipped in 1.0.0-alpha.3 and is kept verbatim; consumers match
- * on it, and `PartProgramHydrationError` is its only raiser.
+ * it. `STRUCTURE_MISMATCH` shipped in 1.0.0-alpha.3 and is kept verbatim;
+ * consumers match on it. Its historical raiser (`PartProgramHydrationError`)
+ * was retired with the old executor in Alpha16 and no longer exists, so no
+ * source file in this repository raises the code today; it is retained only as
+ * published wire surface.
  */
 export const ClaimErrorCode = {
   /** Claimed DOM structure or node identity drifted from the compiled program. */
@@ -274,9 +278,10 @@ export const ClaimErrorCode = {
 } as const;
 
 /**
- * Compiled server/claim validation failures. The value shipped in
- * 1.0.0-alpha.3 and is kept verbatim; `CompiledProgramValidationError` is its
- * only raiser.
+ * Compiled server/claim validation failures. `PROGRAM_INVALID` shipped in
+ * 1.0.0-alpha.3 and is kept verbatim. Its historical raiser
+ * (`CompiledProgramValidationError`) was retired with the old executor in
+ * Alpha16 and no longer exists.
  */
 export const ServerErrorCode = {
   /** A Part Program failed the compiled server/claim grammar. */
