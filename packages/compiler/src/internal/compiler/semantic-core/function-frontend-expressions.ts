@@ -131,6 +131,9 @@ export const expressionMethods = {
       (options.event === true && isAsyncEventValue(node, this.resolved, this.asyncEventBindings));
     const { record, diagnostics } = this.registry.lower(node, mode, {
       ...(this.currentPropsRecord === null ? {} : { propsRecord: this.currentPropsRecord }),
+      ...(this.currentPropsMemberPaths === null
+        ? {}
+        : { propsMemberPaths: this.currentPropsMemberPaths }),
       ...(options.setupCondition === undefined ? {} : { setupCondition: options.setupCondition }),
       ...(asyncEvent ? { asyncEvent: true } : {}),
       ...(options.componentRegistry === undefined

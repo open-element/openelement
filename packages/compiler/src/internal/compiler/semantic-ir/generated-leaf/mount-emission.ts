@@ -387,6 +387,12 @@ export {
   emitBranchRollback,
   emitsRetentionReleaseText,
 } from './mount-when-emission.ts';
-export { emitEntryBuilder, emitListKeyFunction } from './mount-list-emission.ts';
+export {
+  emitEntryBuilder,
+  emitEntryLocals,
+  emitListKeyFunction,
+  listEntryFacts,
+  type ListEntryFacts,
+} from './mount-list-emission.ts';
 export { clientOnlyAttributeAdmitted, emitClientOnlyInstall } from './mount-dom-emission.ts';
 export { emitRecipes, emitMountedDirectory } from './mount-recipe-emission.ts';

@@ -67,7 +67,10 @@ export function isComponentShape(candidate: ComponentBodyCandidate): boolean {
 }
 
 function isReturningGuard(node: ts.Statement): boolean {
-  return ts.isIfStatement(node) && collectComponentReturns([node]).length > 0;
+  return (
+    (ts.isIfStatement(node) || ts.isSwitchStatement(node)) &&
+    collectComponentReturns([node]).length > 0
+  );
 }
 
 function containsJsxValue(node: ts.Node): boolean {
@@ -312,30 +315,50 @@ export function buildComponentReturn(
 }
 
 function guardOutput(host: ComponentBodyHost, node: ts.Expression): readonly FunctionModelNode[] {
+  return buildOutputNodes(host.sourceFile, node, 'inline', host.expression, host.branch);
+}
+
+/**
+ * The ONE mixed JSX/text output grammar, shared by the component return, every
+ * guard arm and (A19-01) a JSX `{…}` slot's conditional arms.
+ *
+ * A string literal is static text, a text read is a dynamic text slot, a
+ * conditional recurses, and anything else is a JSX/null branch — which the
+ * caller's `branch` port fails closed on. Keeping ONE implementation is what
+ * stops a slot arm and a return arm from disagreeing about the same authored
+ * expression.
+ */
+export function buildOutputNodes(
+  sourceFile: ts.SourceFile,
+  node: ts.Node,
+  mode: EvaluationMode,
+  expression: (node: ts.Node, mode: EvaluationMode) => FunctionExpressionRef | null,
+  branch: (node: ts.Node) => readonly FunctionModelNode[],
+): readonly FunctionModelNode[] {
   const value = unwrap(node);
   if (ts.isStringLiteralLike(value)) {
-    return [{ kind: 'text', value: value.text, span: spanOf(host.sourceFile, value) }];
+    return [{ kind: 'text', value: value.text, span: spanOf(sourceFile, value) }];
   }
   if (ts.isConditionalExpression(value)) {
-    const test = host.expression(value.condition, 'inline');
+    const test = expression(value.condition, mode);
     if (test === null) return [];
     return [
       {
         kind: 'condition',
         test,
-        consequent: guardOutput(host, value.whenTrue),
-        alternate: guardOutput(host, value.whenFalse),
-        span: spanOf(host.sourceFile, value),
+        consequent: buildOutputNodes(sourceFile, value.whenTrue, mode, expression, branch),
+        alternate: buildOutputNodes(sourceFile, value.whenFalse, mode, expression, branch),
+        span: spanOf(sourceFile, value),
       },
     ];
   }
   if (isTextRead(value)) {
-    const expression = host.expression(value, 'inline');
-    return expression === null
+    const reference = expression(value, mode);
+    return reference === null
       ? []
-      : [{ kind: 'dynamic-text', expression, span: spanOf(host.sourceFile, value) }];
+      : [{ kind: 'dynamic-text', expression: reference, span: spanOf(sourceFile, value) }];
   }
-  return host.branch(node);
+  return branch(node);
 }
 
 /** A nested guard with no intervening statements can share the enclosing false arm. */

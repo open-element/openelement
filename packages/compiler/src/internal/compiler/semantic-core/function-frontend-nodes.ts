@@ -17,12 +17,13 @@ import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { buildJsxAttributes } from './jsx-attributes.ts';
 import { isComponentTag } from './attribute-classification.ts';
 import { propsParameterKeys } from './props-parameter.ts';
-import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
+import { CODES, buildOutputNodes, spanOf, unwrap } from './component-body-grammar.ts';
 import { GUARD_FALLTHROUGH } from './function-model.ts';
 import type { TrackedRegistryChoice } from './component-registry.ts';
 import type {
   FunctionExpressionRef,
   FunctionModelAttribute,
+  FunctionModelBranchLocal,
   FunctionModelComponentRef,
   FunctionModelComponentSpread,
   FunctionModelDynamicAttribute,
@@ -283,11 +284,22 @@ export const nodeMethods = {
       const alternate = ts.isConditionalExpression(conditional) ? conditional.whenFalse : undefined;
       const testRef = this.expression(test, 'inline');
       if (testRef === null) return null;
+      // A19-01: a slot arm uses the SAME mixed JSX/text output grammar a return
+      // arm uses (`{flag ? "yes" : "no"}`), so an ordinary ternary renders
+      // instead of being refused as "not JSX".
+      const output = (node: ts.Expression): readonly FunctionModelNode[] =>
+        buildOutputNodes(
+          this.sourceFile,
+          node,
+          this.currentEntryMode(),
+          (target, mode) => this.expression(target, mode),
+          (target) => this.buildBranch(target),
+        );
       return {
         kind: 'condition',
         test: testRef,
-        consequent: this.buildBranch(consequent),
-        alternate: alternate === undefined ? null : this.buildBranch(alternate),
+        consequent: output(consequent),
+        alternate: alternate === undefined ? null : output(alternate),
         span: spanOf(this.sourceFile, conditional),
       };
     }
@@ -313,6 +325,29 @@ export const nodeMethods = {
       this.fail(value, CODES.form, 'a list mapper must take one plain identifier parameter');
       return null;
     }
+    // A19-01: `map((item, index) => …)` — the second parameter is the entry's
+    // positional index. It is entry-local exactly like the item, so the emitter
+    // binds it in every phase and the reads-gate stops demanding a host binding
+    // for it.
+    const indexParameter = callback.parameters[1];
+    if (indexParameter !== undefined && !ts.isIdentifier(indexParameter.name)) {
+      this.fail(
+        indexParameter,
+        CODES.form,
+        'a list mapper index parameter must be a plain identifier',
+      );
+      return null;
+    }
+    const indexName =
+      indexParameter === undefined ? null : (indexParameter.name as ts.Identifier).text;
+    if (indexName === parameter.name.text) {
+      this.fail(
+        indexParameter!,
+        CODES.form,
+        'a list mapper index parameter must differ from the item parameter',
+      );
+      return null;
+    }
     const items = this.expression(value.expression.expression, 'inline');
     if (items === null) return null;
     const previousMode = this.entryMode;
@@ -321,9 +356,16 @@ export const nodeMethods = {
     // template is built (M06b1a-2): `items.map((x) => <p>{x}</p>)` reads the
     // entry, never the reusable JSX value `x` from the component scope.
     this.entryParameters.push(parameter.name.text);
-    const template = this.buildBranch(callback.body);
+    if (indexName !== null) this.entryParameters.push(indexName);
+    // A19-01: an ordinary block-bodied mapper — `v => { const text = …; return <li/> }`.
+    // Its const declarations are entry locals emitted once per entry, and its
+    // single `return` is the entry template.
+    const built = this.buildEntryTemplate(callback.body);
     this.entryParameters.pop();
+    if (indexName !== null) this.entryParameters.pop();
     this.entryMode = previousMode;
+    if (built === null) return null;
+    const { template, locals } = built;
     const first = template[0];
     let key: FunctionExpressionRef | null = null;
     if (first !== undefined && (first.kind === 'element' || first.kind === 'component-ref')) {
@@ -342,11 +384,60 @@ export const nodeMethods = {
     return {
       kind: 'list',
       parameter: parameter.name.text,
+      ...(indexName === null ? {} : { indexParameter: indexName }),
       items,
       key,
+      ...(locals.length === 0 ? {} : { locals }),
       template,
       span: spanOf(this.sourceFile, value),
     };
+  },
+
+  /**
+   * A19-01 — one list entry's template: an expression body, or a block of const
+   * declarations followed by exactly one `return`. The block's declarations
+   * become entry locals; a statement outside that shape fails closed at its
+   * authored span.
+   */
+  buildEntryTemplate(
+    this: FunctionFrontendBuilder,
+    body: ts.ConciseBody,
+  ): {
+    readonly template: readonly FunctionModelNode[];
+    readonly locals: readonly FunctionModelBranchLocal[];
+  } | null {
+    if (!ts.isBlock(body)) return { template: this.buildBranch(body), locals: [] };
+    const locals: FunctionModelBranchLocal[] = [];
+    let returnExpression: ts.Expression | null = null;
+    for (const statement of body.statements) {
+      if (ts.isVariableStatement(statement)) {
+        locals.push(...this.buildBranchLocals(statement));
+        continue;
+      }
+      if (ts.isReturnStatement(statement)) {
+        if (returnExpression !== null) {
+          this.fail(statement, CODES.statement, 'a list entry has exactly one return');
+          return null;
+        }
+        if (statement.expression === undefined) {
+          this.fail(statement, CODES.statement, 'the return must produce JSX');
+          return null;
+        }
+        returnExpression = statement.expression;
+        continue;
+      }
+      this.fail(
+        statement,
+        CODES.statement,
+        `statement '${ts.SyntaxKind[statement.kind]}' is outside the admitted list-entry grammar`,
+      );
+      return null;
+    }
+    if (returnExpression === null) {
+      this.fail(body, CODES.shape, 'a list entry needs one JSX return');
+      return null;
+    }
+    return { template: this.buildBranch(returnExpression), locals };
   },
 
   buildElement(

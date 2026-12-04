@@ -85,7 +85,29 @@ interface TypedPropsMember {
   readonly kind: 'primitive' | 'array' | 'object' | 'trustedHtml';
   readonly type: GeneratedElementPlatformPropertyType;
   readonly node: ts.Node;
+  /** A19-01: the member is declared optional (`label?: string`). */
+  readonly optional?: true;
+  /** The runtime's missing-preserving string carrier applies to this member. */
   readonly parameterDefault?: true;
+  /**
+   * A19-01: the authored STATIC parameter default (`{ label = 0 }`). It is the
+   * descriptor row's declared default when the sidecar declares none, so an
+   * authored default is never lost to the shell's implicit type zero.
+   */
+  readonly parameterDefaultValue?: string | number | boolean;
+}
+
+/**
+ * The STATIC value of an authored parameter default. `classifyPropsParameter`
+ * has already refused every non-static initializer, so a `undefined` answer here
+ * is a defensive fail-closed rather than a reachable case.
+ */
+function staticDefaultValue(node: ts.Expression): string | number | boolean | undefined {
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isNumericLiteral(node)) return Number(node.text);
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
+  return undefined;
 }
 
 type TypedPropsRead =
@@ -505,24 +527,7 @@ export function readTypedProps(
     }
     seen.add(name);
     const parameterDefault = defaults.get(name);
-    if (field.optional && parameterDefault === undefined) {
-      return {
-        kind: 'refused',
-        diagnostic: propertyDiagnostic(
-          declarationFile,
-          field.nameNode,
-          `the props member "${name}" is optional; this lane requires the declared type to ` +
-            'match the runtime surface (the generated element always supplies a value), so ' +
-            'declare the member required and put the initial value in the sidecar default. ' +
-            'This is a lane admission rule, not a platform requirement.',
-          GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
-        ),
-      };
-    }
-    const primitive = effectivePrimitiveType(
-      field.effectiveType,
-      field.optional && parameterDefault !== undefined,
-    );
+    const primitive = effectivePrimitiveType(field.effectiveType, field.optional);
     const typeNode = field.typeNode;
     const resolvedType =
       primitive !== undefined
@@ -544,13 +549,43 @@ export function readTypedProps(
         ),
       };
     }
-    if (parameterDefault !== undefined && resolvedType.type !== 'string') {
+    // A19-01: an authored parameter default must agree with the member type. The
+    // value travels to the descriptor row when the sidecar declares no default,
+    // so a mismatched literal would be refused by the shell at class creation.
+    const parameterDefaultValue =
+      parameterDefault === undefined ? undefined : staticDefaultValue(parameterDefault);
+    if (parameterDefault !== undefined && parameterDefaultValue === undefined) {
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
           sourceFile,
           parameterDefault,
-          'a string parameter default requires a string prop',
+          'a default value in the props parameter must be a static string, number or boolean ' +
+            'literal; a computed default value is not carried by the generated props contract',
+          GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
+        ),
+      };
+    }
+    if (parameterDefaultValue !== undefined && typeof parameterDefaultValue !== resolvedType.type) {
+      return {
+        kind: 'refused',
+        diagnostic: propertyDiagnostic(
+          sourceFile,
+          parameterDefault!,
+          `the parameter default for "${name}" must be a ${resolvedType.type} literal to match ` +
+            `the typed member, got ${typeof parameterDefaultValue}`,
+          GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
+        ),
+      };
+    }
+    if (parameterDefault !== undefined && resolvedType.kind !== 'primitive') {
+      return {
+        kind: 'refused',
+        diagnostic: propertyDiagnostic(
+          sourceFile,
+          parameterDefault,
+          `the parameter default for "${name}" is only carried by a primitive props member; ` +
+            'a property-only non-primitive member takes its default from the sidecar table',
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
         ),
       };
@@ -560,7 +595,14 @@ export function readTypedProps(
       kind: resolvedType.kind,
       type: resolvedType.type,
       node: member,
-      ...(parameterDefault !== undefined && { parameterDefault: true }),
+      ...(field.optional ? { optional: true as const } : {}),
+      // Only the STRING carrier preserves a missing value at runtime
+      // (`hasParameterDefault`); a number/boolean parameter default travels as
+      // the row's declared value instead.
+      ...(parameterDefault !== undefined && resolvedType.type === 'string'
+        ? { parameterDefault: true as const }
+        : {}),
+      ...(parameterDefaultValue === undefined ? {} : { parameterDefaultValue }),
     });
   }
   if (destructuredPattern !== null) {

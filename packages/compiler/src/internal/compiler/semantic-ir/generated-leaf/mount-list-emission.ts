@@ -2,10 +2,12 @@
 import { appendSinkToArray, type SinkEntry } from './mount-sink.ts';
 
 import {
+  type FunctionModelBranchLocal,
   type FunctionModelNode,
   type FunctionModelList,
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import {
   type EmitState,
   push,
@@ -27,6 +29,67 @@ import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
 
 /**
+ * A19-01 — the extra facts one list entry builder needs beyond its item: the
+ * authored INDEX parameter (`map((item, index) => …)`) and the entry-local const
+ * declarations of a block-bodied mapper.
+ */
+export interface ListEntryFacts {
+  readonly indexParam?: string;
+  readonly indexName?: string;
+  readonly locals?: readonly FunctionModelBranchLocal[];
+}
+
+/** The entry facts a list node asks for. */
+export function listEntryFacts(node: FunctionModelList): ListEntryFacts {
+  return {
+    ...(node.indexParameter === undefined
+      ? {}
+      : { indexParam: `${INTERNAL_PREFIX}eachIndexParam`, indexName: node.indexParameter }),
+    ...(node.locals === undefined || node.locals.length === 0 ? {} : { locals: node.locals }),
+  };
+}
+
+/**
+ * Emit one list entry's entry-local declarations as a re-runnable closure: the
+ * declarations depend on the entry item, so a keyed reuse must re-evaluate them
+ * before the entry's refresh closures run.
+ */
+export function emitEntryLocals(
+  state: EmitState,
+  locals: readonly FunctionModelBranchLocal[],
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+): string | null {
+  const emitted: Array<{ readonly name: string; readonly record: LoweredExpressionRecord }> = [];
+  for (const local of locals) {
+    const name = local.binding.name;
+    if (!IDENTIFIER_PATTERN.test(name) || name.startsWith(INTERNAL_PREFIX)) {
+      diag(
+        state,
+        'OEIR_LEAF_INVALID_BINDING',
+        `binding '${name}' is not a usable identifier`,
+        local.span,
+      );
+      continue;
+    }
+    const record = recordFor(state, local.initializer, records);
+    if (record === null || !declareReads(state, record)) continue;
+    push(state, `let ${name};`, local.span);
+    emitted.push({ name, record });
+  }
+  if (emitted.length === 0) return null;
+  const refresh = nextName(state, 'entryLocals');
+  push(state, `function ${refresh}() {`);
+  state.indent += 1;
+  for (const { name, record } of emitted) {
+    pushParts(state, [`${name} = (`, { record }, ');'], record.authoredSpan);
+  }
+  state.indent -= 1;
+  push(state, '}');
+  push(state, `${refresh}();`);
+  return refresh;
+}
+
+/**
  * Emit the per-entry list builder: binds the authored mapper parameter, builds
  * the entry's detached nodes on the entry owner scope and returns an `update`
  * hook so a keyed reuse re-evaluates the entry's refresh closures in place
@@ -42,12 +105,21 @@ export function emitEntryBuilder(
   nodes: readonly FunctionModelNode[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   anchor: SpanLike,
+  entry: ListEntryFacts = {},
 ): void {
-  push(state, `function ${functionName}(${scopeParam}, ${itemParam}) {`, anchor);
+  const { indexName, indexParam, locals } = entry;
+  const hasIndex = indexName !== undefined && indexParam !== undefined;
+  push(
+    state,
+    `function ${functionName}(${scopeParam}, ${itemParam}${hasIndex ? `, ${indexParam}` : ''}) {`,
+    anchor,
+  );
   state.indent += 1;
   const outerScope = state.scopeVar;
   const outerOrdinals = state.textOrdinals;
   const outerKeyedEntry = state.keyedEntry;
+  const outerGuardLocals = state.guardLocals;
+  const outerShadowsMath = state.claimShadowsMath;
   state.scopeVar = scopeParam;
   state.keyedEntry = hasKey;
   // Save/restore rather than add/delete: a nested list entry may shadow the same
@@ -55,6 +127,16 @@ export function emitEntryBuilder(
   // reads (refresh registration and `declareReads` both consult this set).
   const outerEntryNames = state.entryNames.has(itemName);
   state.entryNames.add(itemName);
+  const outerIndexName = hasIndex && state.entryNames.has(indexName);
+  if (hasIndex) state.entryNames.add(indexName);
+  if (locals !== undefined && locals.length > 0) {
+    state.guardLocals = new Set([
+      ...(outerGuardLocals ?? []),
+      ...locals.map((local) => bindingKey(local.binding)),
+    ]);
+    state.claimShadowsMath =
+      outerShadowsMath === true || locals.some(({ binding }) => binding.name === 'Math');
+  }
   // Every generated builder is its own text chunk: entry-local ordinals restart
   // at 0 and top-level static runs use the normalized view the claim/SSR walk
   // consumes. Mount, claim-create and SSR all go through this same chunk view.
@@ -62,8 +144,10 @@ export function emitEntryBuilder(
   state.textOrdinals = textSlotOrdinals(prepared);
   push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
   push(state, `let ${itemName} = ${itemParam};`);
+  if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
   const collector: string[] = [];
   state.refreshStack.push(collector);
+  const localsRefresh = emitEntryLocals(state, locals ?? [], records);
   for (const node of prepared) {
     const sink: SinkEntry[] = [];
     emitNode(state, node, sink, records);
@@ -71,10 +155,19 @@ export function emitEntryBuilder(
   }
   state.refreshStack.pop();
   if (!outerEntryNames) state.entryNames.delete(itemName);
-  const updateBody = [`${itemName} = next;`, ...collector.map((name) => `${name}(true);`)].join(
-    ' ',
+  if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
+  state.guardLocals = outerGuardLocals;
+  state.claimShadowsMath = outerShadowsMath;
+  const updateBody = [
+    `${itemName} = next;`,
+    ...(hasIndex ? [`${indexName} = nextIndex;`] : []),
+    ...(localsRefresh === null ? [] : [`${localsRefresh}();`]),
+    ...collector.map((name) => `${name}(true);`),
+  ].join(' ');
+  push(
+    state,
+    `return { nodes: ${INTERNAL_PREFIX}nodes, update(next${hasIndex ? ', nextIndex' : ''}) { ${updateBody} } };`,
   );
-  push(state, `return { nodes: ${INTERNAL_PREFIX}nodes, update(next) { ${updateBody} } };`);
   state.textOrdinals = outerOrdinals;
   state.scopeVar = outerScope;
   state.keyedEntry = outerKeyedEntry;
@@ -100,14 +193,24 @@ export function emitListKeyFunction(
     if (keyRecord === null) return null;
     const outerKeyEntryName = state.entryNames.has(node.parameter);
     state.entryNames.add(node.parameter);
+    const outerKeyIndexName =
+      node.indexParameter !== undefined && state.entryNames.has(node.indexParameter);
+    if (node.indexParameter !== undefined) state.entryNames.add(node.indexParameter);
     const declared = declareReads(state, keyRecord);
     const keyDeps = declared ? dependencyNames(state, keyRecord, propDriven) : null;
     if (!outerKeyEntryName) state.entryNames.delete(node.parameter);
+    if (node.indexParameter !== undefined && !outerKeyIndexName) {
+      state.entryNames.delete(node.indexParameter);
+    }
     if (keyDeps === null) return null;
     pushParts(
       state,
       [
-        `function ${keyFn}(${INTERNAL_PREFIX}eachItem, ${INTERNAL_PREFIX}eachIndex) { const ${node.parameter} = ${INTERNAL_PREFIX}eachItem; return (`,
+        `function ${keyFn}(${INTERNAL_PREFIX}eachItem, ${INTERNAL_PREFIX}eachIndex) { const ${node.parameter} = ${INTERNAL_PREFIX}eachItem;` +
+          (node.indexParameter === undefined
+            ? ''
+            : ` const ${node.indexParameter} = ${INTERNAL_PREFIX}eachIndex;`) +
+          ' return (',
         { record: keyRecord },
         '); }',
       ],
@@ -180,6 +283,7 @@ export function emitList(
       node.template,
       records,
       node.span,
+      listEntryFacts(node),
     );
   } finally {
     state.listDepth -= 1;
@@ -223,7 +327,7 @@ export function emitList(
   state.indent += 1;
   push(
     state,
-    `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
+    `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item${node.indexParameter === undefined ? '' : `, ${INTERNAL_PREFIX}index`}); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
   );
   state.indent -= 1;
   push(state, `} else {`);
@@ -234,7 +338,7 @@ export function emitList(
   state.indent += 1;
   push(
     state,
-    `${INTERNAL_PREFIX}built = ${entryFn}(${INTERNAL_PREFIX}owner, ${INTERNAL_PREFIX}item);`,
+    `${INTERNAL_PREFIX}built = ${entryFn}(${INTERNAL_PREFIX}owner, ${INTERNAL_PREFIX}item${node.indexParameter === undefined ? '' : `, ${INTERNAL_PREFIX}index`});`,
   );
   state.indent -= 1;
   push(state, `} catch (error) { ${INTERNAL_PREFIX}owner.dispose(true); throw error; }`);

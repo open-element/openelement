@@ -20,6 +20,7 @@ import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 
 import { prepareConditionTest } from './condition-test-emission.ts';
 import { withGuardLocals } from './guard-local-emission.ts';
+import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import {
   type FunctionModelBranchLocal,
   type FunctionModelNode,
@@ -289,11 +290,30 @@ export function emitDynamicSsrNodes(
       push(state, `const ${itemVar} = ${itemsVar}[${indexVar}];`);
       const outerEntryName = state.entryNames.has(node.parameter);
       state.entryNames.add(node.parameter);
+      // A19-01: the authored index parameter is entry-local in SSR too.
+      const outerIndexName =
+        node.indexParameter !== undefined && state.entryNames.has(node.indexParameter);
+      if (node.indexParameter !== undefined) {
+        state.entryNames.add(node.indexParameter);
+        push(state, `const ${node.indexParameter} = ${indexVar};`);
+      }
+      const outerGuardLocals = state.guardLocals;
+      const entryLocals = node.locals ?? [];
+      if (entryLocals.length > 0) {
+        state.guardLocals = new Set([
+          ...(outerGuardLocals ?? []),
+          ...entryLocals.map((local) => bindingKey(local.binding)),
+        ]);
+      }
       const tokenVar = nextName(state, 'eachToken');
       if (node.key !== null) {
         const keyRecord = recordFor(state, node.key, records);
         if (keyRecord === null || !declareReads(state, keyRecord)) {
           if (!outerEntryName) state.entryNames.delete(node.parameter);
+          if (node.indexParameter !== undefined && !outerIndexName) {
+            state.entryNames.delete(node.indexParameter);
+          }
+          state.guardLocals = outerGuardLocals;
           return false;
         }
         pushParts(
@@ -321,6 +341,14 @@ export function emitDynamicSsrNodes(
       const outerOrdinals = state.textOrdinals;
       const prepared = emissionNodes(state, node.template);
       state.textOrdinals = textSlotOrdinals(prepared);
+      // A19-01: the block-bodied mapper's entry-local declarations. SSR renders
+      // each entry once, so a plain `const` per entry is the whole contract.
+      for (const local of entryLocals) {
+        const record = recordFor(state, local.initializer, records);
+        if (record !== null && declareReads(state, record)) {
+          pushParts(state, [`const ${local.binding.name} = (`, { record }, ');'], local.span);
+        }
+      }
       // A component reference inside an entry cannot re-read props on a keyed
       // reuse (M06b1b), so the SSR walk keeps mount's refusal.
       state.listDepth += 1;
@@ -339,6 +367,10 @@ export function emitDynamicSsrNodes(
       state.listDepth -= 1;
       state.textOrdinals = outerOrdinals;
       if (!outerEntryName) state.entryNames.delete(node.parameter);
+      if (node.indexParameter !== undefined && !outerIndexName) {
+        state.entryNames.delete(node.indexParameter);
+      }
+      state.guardLocals = outerGuardLocals;
       if (!entriesEmitted) return false;
       state.indent -= 1;
       push(state, '}');

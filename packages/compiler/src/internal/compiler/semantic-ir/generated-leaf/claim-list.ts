@@ -28,7 +28,14 @@ import {
   registerRefresh,
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
-import { emitEntryBuilder, emitListKeyFunction } from './mount-emission.ts';
+import {
+  emitEntryBuilder,
+  emitEntryLocals,
+  emitListKeyFunction,
+  listEntryFacts,
+  type ListEntryFacts,
+} from './mount-emission.ts';
+import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import { claimError, claimErrorFrom, emitPhase2Steps, prepareClaimSlot } from './claim-cursor.ts';
 import { type ClaimNodeWalk } from './claim-walk-contract.ts';
 
@@ -64,6 +71,7 @@ function emitClaimListSync(
   endVar: string,
   path: string,
   anchor: SpanLike,
+  hasIndex = false,
 ): void {
   push(state, `function ${functionName}(items, keys, previous, strict) {`, anchor);
   state.indent += 1;
@@ -83,7 +91,10 @@ function emitClaimListSync(
   push(state, 'const found = matchEntry(key);');
   push(state, 'if (found !== undefined) {');
   state.indent += 1;
-  push(state, 'found.item = item; found.update(item); next.push(found);');
+  push(
+    state,
+    `found.item = item; found.update(item${hasIndex ? ', index' : ''}); next.push(found);`,
+  );
   state.indent -= 1;
   push(state, '} else {');
   state.indent += 1;
@@ -91,7 +102,7 @@ function emitClaimListSync(
   push(state, 'let built;');
   push(state, 'try {');
   state.indent += 1;
-  push(state, `built = ${entryCreateFn}(owner, item);`);
+  push(state, `built = ${entryCreateFn}(owner, item${hasIndex ? ', index' : ''});`);
   state.indent -= 1;
   push(state, '} catch (error) { owner.dispose(true); throw error; }');
   push(state, `const token = ${state.helpers.use('encodeListKey')}(key);`);
@@ -224,6 +235,7 @@ export function emitClaimList(
   adopt(anchorVar);
 
   const entryClaimFn = nextName(state, 'eachEntryClaim');
+  const entryFacts = listEntryFacts(node);
   emitClaimEntryBuilder(
     state,
     entryClaimFn,
@@ -236,6 +248,7 @@ export function emitClaimList(
     `${here}/each/entry`,
     node.span,
     walk,
+    entryFacts,
   );
   const entryCreateFn = nextName(state, 'eachEntryCreate');
   state.listDepth += 1;
@@ -250,6 +263,7 @@ export function emitClaimList(
       node.template,
       records,
       node.span,
+      entryFacts,
     );
   } finally {
     state.listDepth -= 1;
@@ -301,7 +315,7 @@ export function emitClaimList(
   const seededEntryVar = nextName(state, 'entry');
   push(
     state,
-    `const ${seededEntryVar} = { token: ${tokenVar}, key: null, item: null, assigned: false, owner: ${ownerVar}, nodes: [${markerVar}, ...${builtVar}.nodes], activate: ${builtVar}.activate, update: ${builtVar}.update };`,
+    `const ${seededEntryVar} = { token: ${tokenVar}, key: null, item: null, index: null, assigned: false, owner: ${ownerVar}, nodes: [${markerVar}, ...${builtVar}.nodes], activate: ${builtVar}.activate, update: ${builtVar}.update };`,
   );
   push(state, `${seededVar}.push(${seededEntryVar}); ${wireTokensVar}.push(${tokenVar});`);
   adopt(markerVar);
@@ -357,7 +371,7 @@ export function emitClaimList(
   push(state, `const entry = ${seedByToken}.get(token)?.pop();`);
   push(
     state,
-    `if (entry !== undefined) { entry.assigned = true; entry.key = ${keysVar}[index]; entry.item = ${itemsVar}[index]; }`,
+    `if (entry !== undefined) { entry.assigned = true; entry.key = ${keysVar}[index]; entry.item = ${itemsVar}[index]; entry.index = index; }`,
   );
   state.indent -= 1;
   push(state, '}');
@@ -369,7 +383,15 @@ export function emitClaimList(
   const entriesVar = nextName(state, 'eachEntries');
   push(state, `let ${entriesVar} = [];`);
   const syncFn = nextName(state, 'eachSync');
-  emitClaimListSync(state, syncFn, entryCreateFn, endVar, here, node.span);
+  emitClaimListSync(
+    state,
+    syncFn,
+    entryCreateFn,
+    endVar,
+    here,
+    node.span,
+    node.indexParameter !== undefined,
+  );
   const refreshVar = nextName(state, 'eachRefresh');
   push(state, `function ${refreshVar}() {`, node.span);
   state.indent += 1;
@@ -390,7 +412,10 @@ export function emitClaimList(
   push(state, '}');
 
   phase2.push(() => {
-    push(state, `for (const entry of ${seededVar}) entry.activate(entry.item);`);
+    push(
+      state,
+      `for (const entry of ${seededVar}) entry.activate(entry.item${node.indexParameter === undefined ? '' : ', entry.index'});`,
+    );
   });
   const combinedDependencies = [...slot.dependencies, ...keyDependencies];
   if (combinedDependencies.length > 0) {
@@ -426,26 +451,47 @@ function emitClaimEntryBuilder(
   path: string,
   anchor: SpanLike,
   walk: ClaimNodeWalk,
+  entry: ListEntryFacts = {},
 ): void {
-  push(state, `function ${functionName}(${scopeParam}, ${cursorParam}, ${itemParam}) {`, anchor);
+  const { indexName, indexParam, locals } = entry;
+  const hasIndex = indexName !== undefined && indexParam !== undefined;
+  push(
+    state,
+    `function ${functionName}(${scopeParam}, ${cursorParam}, ${itemParam}${hasIndex ? `, ${indexParam}` : ''}) {`,
+    anchor,
+  );
   state.indent += 1;
   const outerScope = state.scopeVar;
   const outerOrdinals = state.textOrdinals;
   const outerShared = state.claimCursorShared;
   const outerActivation = state.claimActivationVar;
   const outerEntry = state.claimEntry;
+  const outerGuardLocals = state.guardLocals;
+  const outerShadowsMath = state.claimShadowsMath;
   state.scopeVar = scopeParam;
   state.claimCursorShared = false;
   state.claimActivationVar = null;
-  const entry = { refreshes: [] as string[], activate: [] as Array<() => void> };
-  state.claimEntry = entry;
+  const entryState = { refreshes: [] as string[], activate: [] as Array<() => void> };
+  state.claimEntry = entryState;
   const outerEntryName = state.entryNames.has(itemName);
   state.entryNames.add(itemName);
+  const outerIndexName = hasIndex && state.entryNames.has(indexName);
+  if (hasIndex) state.entryNames.add(indexName);
+  if (locals !== undefined && locals.length > 0) {
+    state.guardLocals = new Set([
+      ...(outerGuardLocals ?? []),
+      ...locals.map((local) => bindingKey(local.binding)),
+    ]);
+    state.claimShadowsMath =
+      outerShadowsMath === true || locals.some(({ binding }) => binding.name === 'Math');
+  }
   const prepared = emissionNodes(state, nodes);
   state.textOrdinals = textSlotOrdinals(prepared);
   const nodesVar = nextName(state, 'entryNodes');
   push(state, `const ${nodesVar} = [];`);
   push(state, `let ${itemName} = ${itemParam};`);
+  if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
+  const localsRefresh = emitEntryLocals(state, locals ?? [], records);
   const phase2: Array<() => void> = [];
   walk(
     state,
@@ -462,17 +508,26 @@ function emitClaimEntryBuilder(
   // The slot refreshes are emitted at the builder scope, not inside `activate`;
   // `update(next)` must be able to call the same closures after rebinding item.
   emitPhase2Steps(state, phase2);
-  push(state, 'function activate(next) {');
+  const rebind = [
+    `${itemName} = next;`,
+    ...(hasIndex ? [`${indexName} = nextIndex;`] : []),
+    ...(localsRefresh === null ? [] : [`${localsRefresh}();`]),
+  ].join(' ');
+  push(state, `function activate(next${hasIndex ? ', nextIndex' : ''}) {`);
   state.indent += 1;
-  push(state, `${itemName} = next;`);
-  for (const step of entry.activate) step();
+  push(state, rebind);
+  for (const step of entryState.activate) step();
   state.indent -= 1;
   push(state, '}');
-  const update = [`${itemName} = next;`, ...entry.refreshes.map((name) => `${name}(true);`)].join(
-    ' ',
+  const update = [rebind, ...entryState.refreshes.map((name) => `${name}(true);`)].join(' ');
+  push(
+    state,
+    `return { nodes: ${nodesVar}, activate, update(next${hasIndex ? ', nextIndex' : ''}) { ${update} } };`,
   );
-  push(state, `return { nodes: ${nodesVar}, activate, update(next) { ${update} } };`);
   if (!outerEntryName) state.entryNames.delete(itemName);
+  if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
+  state.guardLocals = outerGuardLocals;
+  state.claimShadowsMath = outerShadowsMath;
   state.textOrdinals = outerOrdinals;
   state.claimCursorShared = outerShared;
   state.claimActivationVar = outerActivation;

@@ -119,6 +119,14 @@ export interface ExpressionRegistryOptions {
 export interface LowerExpressionOptions {
   /** The component's named props record, when its parameter is destructured. */
   readonly propsRecord?: string;
+  /**
+   * A19-01: the props-record access path each destructured binding lowers to,
+   * keyed by `bindingKey`. A one-level member needs no entry (the resolver's
+   * `propName` IS the path); a NESTED pattern element supplies its full path
+   * here (`name` → `['label', 'name']`) so the read stays one live props read
+   * of the outermost member.
+   */
+  readonly propsMemberPaths?: ReadonlyMap<string, readonly string[]>;
   readonly setupCondition?: true;
   readonly componentRegistry?: readonly (readonly [key: string, arm: number])[];
   readonly asyncEvent?: true;
@@ -201,22 +209,33 @@ const PROPS_MEMBER_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * A18-06 / #1820: lower one DESTRUCTURED props member read to the named props
  * record. Binding identity (A1) decides — a shadowing local in a nested scope
  * resolves to a different binding and is never rewritten.
+ *
+ * A19-01: a NESTED pattern element lowers to its FULL access path
+ * (`props.label.name`), which the frontend supplies keyed by binding identity.
+ * The read is still ONE live props read of the outermost member, so the
+ * dependency and subscription stay a single props member.
  */
 function rewritePropsMemberRead(
   module: ResolvedModule,
   propsRecord: string,
   identifier: ts.Identifier,
+  paths: ReadonlyMap<string, readonly string[]> | undefined,
 ): ts.Expression | undefined {
   const binding = module.resolveIdentifier(identifier);
   const origin = binding?.origin;
   if (origin === undefined || origin.form !== 'prop-param-member') return undefined;
-  const record = ts.factory.createIdentifier(propsRecord);
-  return PROPS_MEMBER_IDENTIFIER.test(origin.propName)
-    ? ts.factory.createPropertyAccessExpression(record, origin.propName)
-    : ts.factory.createElementAccessExpression(
-        record,
-        ts.factory.createStringLiteral(origin.propName),
-      );
+  const path = binding === undefined ? undefined : paths?.get(bindingKey(binding.id));
+  const segments = path === undefined || path.length === 0 ? [origin.propName] : path;
+  let expression: ts.Expression = ts.factory.createIdentifier(propsRecord);
+  for (const segment of segments) {
+    expression = PROPS_MEMBER_IDENTIFIER.test(segment)
+      ? ts.factory.createPropertyAccessExpression(expression, segment)
+      : ts.factory.createElementAccessExpression(
+          expression,
+          ts.factory.createStringLiteral(segment),
+        );
+  }
+  return expression;
 }
 
 /**
@@ -280,7 +299,12 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
         ? {}
         : {
             rewriteIdentifier: (identifier: ts.Identifier) =>
-              rewritePropsMemberRead(module, lowerOptions.propsRecord!, identifier),
+              rewritePropsMemberRead(
+                module,
+                lowerOptions.propsRecord!,
+                identifier,
+                lowerOptions.propsMemberPaths,
+              ),
           }),
     });
     if (lowered.diagnostics.length > 0) {
