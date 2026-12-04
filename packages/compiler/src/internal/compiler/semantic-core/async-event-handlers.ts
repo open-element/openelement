@@ -1,0 +1,91 @@
+/** Binding proof for deferred native event callbacks that contain await. */
+import ts from 'typescript';
+import { classifyIntrinsicAttribute, isComponentTag } from './attribute-classification.ts';
+import { isValueIdentifier } from './expression-refusals.ts';
+import { unwrapExpression, type ResolvedModule } from './scope-resolution-contract.ts';
+
+export function asyncEventFunction(
+  node: ts.Node,
+): ts.ArrowFunction | ts.FunctionExpression | undefined {
+  const value = unwrapExpression(node);
+  if (
+    (ts.isArrowFunction(value) ||
+      (ts.isFunctionExpression(value) && value.asteriskToken === undefined)) &&
+    ts.getModifiers(value)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)
+  ) {
+    return value;
+  }
+}
+
+function isNativeEventReference(node: ts.Identifier): boolean {
+  let value: ts.Node = node;
+  while (ts.isExpression(value.parent) && unwrapExpression(value.parent) === node) {
+    value = value.parent;
+  }
+  const expression = value.parent;
+  if (!ts.isJsxExpression(expression) || !ts.isJsxAttribute(expression.parent)) return false;
+  const attribute = expression.parent;
+  const element = attribute.parent.parent;
+  if (!ts.isIdentifier(element.tagName) || isComponentTag(element.tagName.text)) return false;
+  return classifyIntrinsicAttribute(attribute.name.getText(), element.tagName.text) === 'event';
+}
+
+/**
+ * Setup runs before JSX attributes are lowered. Prove a local const callback
+ * is used only as a native event listener before admitting its deferred body.
+ */
+export function localAsyncEventBindings(
+  body: ts.ConciseBody | undefined,
+  resolved: ResolvedModule,
+): ReadonlySet<number> {
+  const candidates = new Map<number, string>();
+  const eventBindings = new Set<number>();
+  if (body === undefined || !ts.isBlock(body)) return eventBindings;
+  for (const statement of body.statements) {
+    if (
+      !ts.isVariableStatement(statement) ||
+      !(statement.declarationList.flags & ts.NodeFlags.Const)
+    )
+      continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (
+        ts.isIdentifier(declaration.name) &&
+        declaration.initializer !== undefined &&
+        asyncEventFunction(declaration.initializer) !== undefined
+      ) {
+        candidates.set(declaration.name.getStart(), declaration.name.text);
+      }
+    }
+  }
+  if (candidates.size === 0) return eventBindings;
+
+  const names = new Set(candidates.values());
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && names.has(node.text) && isValueIdentifier(node)) {
+      const start = resolved.resolveIdentifier(node)?.declarationSpan.start;
+      if (start !== undefined && candidates.has(start) && node.getStart() !== start) {
+        if (isNativeEventReference(node)) eventBindings.add(start);
+        else {
+          candidates.delete(start);
+          eventBindings.delete(start);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return eventBindings;
+}
+
+export function isAsyncEventValue(
+  node: ts.Node,
+  resolved: ResolvedModule,
+  bindings: ReadonlySet<number>,
+): boolean {
+  const value = unwrapExpression(node);
+  if (ts.isIdentifier(value)) {
+    const start = resolved.resolveIdentifier(value)?.declarationSpan.start;
+    return start !== undefined && bindings.has(start);
+  }
+  return asyncEventFunction(value) !== undefined;
+}

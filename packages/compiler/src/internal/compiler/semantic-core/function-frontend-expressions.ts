@@ -12,6 +12,7 @@
  */
 
 import ts from 'typescript';
+import { isAsyncEventValue } from './async-event-handlers.ts';
 import { CODES, unwrap } from './component-body-grammar.ts';
 import { fromRefusal, isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
 import type { FunctionExpressionRef, FunctionModelFragment } from './function-model.ts';
@@ -64,7 +65,11 @@ export const expressionMethods = {
     this: FunctionFrontendBuilder,
     node: ts.Node,
     mode: EvaluationMode,
-    setupCondition?: true,
+    options: {
+      readonly setupCondition?: true;
+      readonly event?: true | undefined;
+      readonly asyncEvent?: true;
+    } = {},
   ): FunctionExpressionRef | null {
     // `props.children` is a recipe projection channel (JSX value model §4.4), not
     // a readable value: only the direct child slot `{props.children}` is
@@ -105,7 +110,7 @@ export const expressionMethods = {
     // would emit a snapshot that never refreshes — the silently-stale surface
     // class this lane exists to remove. Fail closed at the read, with the
     // authored span, instead of compiling a one-shot write.
-    if (mode !== 'handler') {
+    if (mode !== 'handler' && options.asyncEvent !== true) {
       const handle = this.refHandleReadIn(node);
       if (handle !== null) {
         this.fail(
@@ -119,9 +124,13 @@ export const expressionMethods = {
         return null;
       }
     }
+    const asyncEvent =
+      options.asyncEvent === true ||
+      (options.event === true && isAsyncEventValue(node, this.resolved, this.asyncEventBindings));
     const { record, diagnostics } = this.registry.lower(node, mode, {
       ...(this.currentPropsRecord === null ? {} : { propsRecord: this.currentPropsRecord }),
-      ...(setupCondition === undefined ? {} : { setupCondition }),
+      ...(options.setupCondition === undefined ? {} : { setupCondition: options.setupCondition }),
+      ...(asyncEvent ? { asyncEvent: true } : {}),
     });
     if (record === null) {
       for (const diagnostic of diagnostics) {

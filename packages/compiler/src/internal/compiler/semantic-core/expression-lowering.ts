@@ -103,6 +103,7 @@ export interface LowerExpressionTextOptions {
    * lowered text whose JSX has no recipe identity.
    */
   readonly recipeReference: (jsx: ts.Node) => RecipeReference | undefined;
+  readonly asyncEventRoot?: ts.ArrowFunction | ts.FunctionExpression | undefined;
   /**
    * A18-06 / #1820: rewrites one VALUE-position identifier into another
    * expression while keeping the authored range. The expression registry uses
@@ -501,7 +502,7 @@ export function lowerExpressionText(
 ): LoweredExpressionText {
   const diagnostics: ScopeDiagnostic[] = [];
   const expressionSpan = sourceSpan(sourceFile, expression);
-  collectContextRefusals(sourceFile, expression, diagnostics);
+  collectContextRefusals(sourceFile, expression, diagnostics, options.asyncEventRoot);
   collectErasureBoundaryRefusals(sourceFile, expression, diagnostics);
   if (diagnostics.length > 0) {
     return { text: '', anchors: [], replacedJsxSpans: [], diagnostics };

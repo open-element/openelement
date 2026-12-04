@@ -114,3 +114,8 @@ export function classifyIntrinsicAttribute(name: string, tag: string): Intrinsic
   }
   return 'attribute';
 }
+
+/** Whether the function lane treats this JSX tag as a component reference. */
+export function isComponentTag(tag: string): boolean {
+  return /^[A-Z]/.test(tag);
+}

@@ -80,11 +80,25 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
   return true;
 }
 
+/** An await is deferred only inside the proven listener's async body. */
+function inAsyncEventBody(
+  node: ts.AwaitExpression,
+  eventRoot: ts.ArrowFunction | ts.FunctionExpression | undefined,
+): boolean {
+  if (eventRoot === undefined) return false;
+  for (let parent: ts.Node | undefined = node; parent !== undefined; parent = parent.parent) {
+    if (parent === eventRoot.body) return true;
+    if (ts.isFunctionLike(parent)) return false;
+  }
+  return false;
+}
+
 /** Collect the M03-B §6 context-sensitive constructs (JSX interiors excluded). */
 export function collectContextRefusals(
   sourceFile: ts.SourceFile,
   root: ts.Node,
   diagnostics: ScopeDiagnostic[],
+  asyncEventRoot?: ts.ArrowFunction | ts.FunctionExpression,
 ): void {
   const visit = (node: ts.Node): void => {
     // JSX subtrees are recipe interiors (separate expressions owned by the
@@ -122,13 +136,13 @@ export function collectContextRefusals(
       );
       return;
     }
-    if (ts.isAwaitExpression(node)) {
+    if (ts.isAwaitExpression(node) && !inAsyncEventBody(node, asyncEventRoot)) {
       diagnostics.push(
         refusal(
           sourceFile,
           node,
           'OEIR_AWAIT_OUTSIDE_ASYNC',
-          '`await` is only admitted inside an async server component (M14); not in M03',
+          '`await` requires an async server component or a statically bound async event handler',
         ),
       );
       return;

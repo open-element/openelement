@@ -26,6 +26,7 @@ import type { PropsTypeModuleResolver } from './props-type.ts';
 import { classifyPropsParameter } from './props-parameter.ts';
 import { buildMutableGuardLocal } from './mutable-guard-local.ts';
 import { checkComponentChoiceUses, type ComponentChoice } from './component-choice.ts';
+import { localAsyncEventBindings } from './async-event-handlers.ts';
 import { SetupConditionBindings } from './setup-condition-bindings.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
 import { createExpressionRegistry } from './expression-registry.ts';
@@ -170,6 +171,7 @@ export class FunctionFrontendBuilder {
   currentPropsRecord: string | null = null;
   /** The component whose subtree is being built (spread key facts come from it). */
   currentComponentNode: ts.FunctionLikeDeclaration | null = null;
+  asyncEventBindings: ReadonlySet<number> = new Set();
 
   diagnosticsView(): readonly CompilerDiagnostic[] {
     return this.diagnostics;
@@ -183,6 +185,7 @@ export class FunctionFrontendBuilder {
     this.refHandleNames = new Set();
     const node = candidate.node;
     this.currentComponentNode = node;
+    this.asyncEventBindings = localAsyncEventBindings(node.body, this.resolved);
     const parameters = node.parameters;
     if (parameters.length > 1) {
       this.fail(node, CODES.shape, 'a function component takes at most one props parameter');
@@ -231,7 +234,7 @@ export class FunctionFrontendBuilder {
       setupCondition: (statement) => {
         conditionBindings ??= new SetupConditionBindings(this);
         if (!conditionBindings.admit(statement, resources)) return;
-        const lowered = this.expression(statement, 'setup', true);
+        const lowered = this.expression(statement, 'setup', { setupCondition: true });
         if (lowered !== null) conditions.push(lowered);
       },
       branchLocals: (statement) => this.buildBranchLocals(statement),

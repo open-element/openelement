@@ -134,13 +134,15 @@ export function emitClientOnlyInstall(
     // platform dispatch. A module WITHOUT the intrinsic keeps the unwrapped
     // listener (the pre-existing contract: platform dispatch is not a
     // suppression point).
-    push(
-      state,
-      moduleUsesErrorBoundary(state)
-        ? `const ${listenerVar} = ${state.helpers.use('guardUpdate')}((event) => ${handlerVar}(event), ${state.hostVar}.${ERROR_REPORT_PROPERTY});`
-        : `const ${listenerVar} = (event) => ${handlerVar}(event);`,
-      span,
-    );
+    let listener = `(event) => ${handlerVar}(event)`;
+    if (moduleUsesErrorBoundary(state)) {
+      const report = `${state.hostVar}.${ERROR_REPORT_PROPERTY}`;
+      listener =
+        record.asyncEvent === true
+          ? `(event) => { void ${handlerVar}(event).catch(${report}); }`
+          : `${state.helpers.use('guardUpdate')}(${listener}, ${report})`;
+    }
+    push(state, `const ${listenerVar} = ${listener};`, span);
     push(
       state,
       `${elementVar}.addEventListener(${quoteGeneratedJavaScriptValue(eventName)}, ${listenerVar});`,

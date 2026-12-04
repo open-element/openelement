@@ -32,6 +32,7 @@
  */
 
 import ts from 'typescript';
+import { asyncEventFunction } from './async-event-handlers.ts';
 import {
   EXPRESSION_LOWERING_TRANSFORM_VERSION,
   anchorsToSegments,
@@ -82,6 +83,7 @@ export interface LoweredExpressionRecord {
   /** Subset of `reads`; the reactive reads a tracked slot subscribes to. */
   readonly dependencies: readonly BindingId[];
   readonly runtimeSignalReads?: RuntimeSignalReads;
+  readonly asyncEvent?: true;
   /** A1 unresolved reads outside replaced JSX (always empty when a record exists). */
   readonly unresolvedReads: readonly UnresolvedRead[];
   /** Node-start anchors used to build the source-map segments. */
@@ -118,6 +120,7 @@ export interface LowerExpressionOptions {
   /** The component's named props record, when its parameter is destructured. */
   readonly propsRecord?: string;
   readonly setupCondition?: true;
+  readonly asyncEvent?: true;
 }
 
 /** One per compilation; compiler-private and not serializable. */
@@ -270,6 +273,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     }
     const lowered = lowerExpressionText(sourceFile, node, {
       recipeReference: options.recipeReference,
+      ...(lowerOptions.asyncEvent === true ? { asyncEventRoot: asyncEventFunction(node) } : {}),
       ...(lowerOptions.propsRecord === undefined
         ? {}
         : {
@@ -304,6 +308,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
       captures: resolved.captures,
       dependencies: resolved.dependencies,
       ...(runtimeSignalReads === undefined ? {} : { runtimeSignalReads }),
+      ...(lowerOptions.asyncEvent === true ? { asyncEvent: true } : {}),
       unresolvedReads: resolved.unresolvedReads,
       anchors: lowered.anchors,
       segments,

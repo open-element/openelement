@@ -50,7 +50,11 @@ export interface JsxAttributeHost {
   /** The enclosing statement entry mode (setup/inline/derived/...). */
   readonly entryMode: EvaluationMode;
   /** Lower one authored expression (the frontend's registry port). */
-  readonly expression: (node: ts.Expression, mode: EvaluationMode) => FunctionExpressionRef | null;
+  readonly expression: (
+    node: ts.Expression,
+    mode: EvaluationMode,
+    event?: true,
+  ) => FunctionExpressionRef | null;
   /** Source-located refusal port. */
   readonly fail: (node: ts.Node, code: string, message: string) => void;
 }
@@ -401,7 +405,11 @@ function buildExplicitAttribute(
       : channel === 'key'
         ? 'key'
         : host.entryMode;
-  const expression = host.expression(expressionNode, mode);
+  const expression = host.expression(
+    expressionNode,
+    mode,
+    intrinsic && channel === 'event' ? true : undefined,
+  );
   if (expression === null) return null;
   return {
     kind: 'dynamic',

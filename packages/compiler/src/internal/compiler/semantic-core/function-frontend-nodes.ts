@@ -15,6 +15,7 @@ import ts from 'typescript';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { buildJsxAttributes } from './jsx-attributes.ts';
+import { isComponentTag } from './attribute-classification.ts';
 import { propsParameterKeys } from './props-parameter.ts';
 import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
 import type {
@@ -73,10 +74,6 @@ function copiedPropsOperand(
     }
   }
   return null;
-}
-
-function isComponentTag(tag: string): boolean {
-  return /^[A-Z]/.test(tag);
 }
 
 /**
@@ -422,7 +419,7 @@ export const nodeMethods = {
         componentNode: this.currentComponentNode,
         resolveTypeModule: this.resolveTypeModule,
         entryMode: this.currentEntryMode(),
-        expression: (node, mode) => this.expression(node, mode),
+        expression: (node, mode, event) => this.expression(node, mode, { event }),
         fail: (node, code, message) => this.fail(node, code, message),
       },
       attributes,
