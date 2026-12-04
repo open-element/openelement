@@ -123,11 +123,26 @@ test('a direct JSX-slot IIFE uses the existing tracked branch owner', () => {
   expect(artifact?.code).toContain('["alias"]: 4');
 });
 
-test('alternate specifiers of one resolved recipe share the tracked owner', () => {
-  const input = `${moduleStart}
+test.each([
+  {
+    name: 'alternate specifiers',
+    imports: "import { Child } from './child.tsx'; import { Child as Alias } from './child';",
+    importCount: 1,
+    canonicalization: /registryResult\d+Aliases = \{ __proto__: null, 4: 3 \}/u,
+  },
+  {
+    name: 'distinct export names',
+    imports: "import { Child, ChildAlias as Alias } from './child.tsx';",
+    importCount: 2,
+    canonicalization:
+      /registryEntries\d+ = \{ __proto__: null, 3: __oe_extComponent0, 4: __oe_extComponent1 \}/u,
+  },
+])(
+  'a tracked owner uses canonical entry identity for $name',
+  ({ imports, importCount, canonicalization }) => {
+    const input = `${moduleStart}
     import { signal } from '@openelement/element';
-    import { Child } from './child.tsx';
-    import { Child as Alias } from './child';
+    ${imports}
     const registry = {child: Child, alias: Alias};
     export default function Root(props: {kind: string; label: string}) {
       const kind = signal(props.kind);
@@ -137,13 +152,16 @@ test('alternate specifiers of one resolved recipe share the tracked owner', () =
       })()}</main>;
     }
   `;
-  const artifact = compileGeneratedElementCrossModuleIfAdmitted(input, file, {
-    site: { tag, root: 'shadow' },
-    componentModules: () => ({ moduleId: 'child.tsx', components: ['Child'] }),
-  });
-  expect(artifact?.code.match(/import \{ __oe_component_Child as /gu)).toHaveLength(1);
-  expect(artifact?.code).toMatch(/registryResult\d+Aliases = \{ __proto__: null, 4: 3 \}/u);
-});
+    const artifact = compileGeneratedElementCrossModuleIfAdmitted(input, file, {
+      site: { tag, root: 'shadow' },
+      componentModules: () => ({ moduleId: 'child.tsx', components: ['Child', 'ChildAlias'] }),
+    });
+    expect(
+      artifact?.code.match(/import \{ __oe_component_(?:Child|ChildAlias) as /gu),
+    ).toHaveLength(importCount);
+    expect(artifact?.code).toMatch(canonicalization);
+  },
+);
 
 test('a tracked IIFE that observes the selected value cannot erase its lexical binding', () => {
   const input = `${moduleStart}

@@ -37,6 +37,7 @@ function registryArms(state: EmitState, condition: FunctionModelCondition, track
   const firstArmByTarget = new Map<string, number>();
   const arms: RegistryArm[] = [];
   const aliases: string[] = [];
+  const externalEntries: string[] = [];
   let ordinal = FIRST_REGISTRY_ARM;
   for (
     let branch: FunctionModelNode | undefined = tracked ? condition.consequent[0] : condition;
@@ -45,17 +46,40 @@ function registryArms(state: EmitState, condition: FunctionModelCondition, track
   ) {
     const ref = branch.kind === 'condition' ? branch.consequent[0] : branch;
     if (ref?.kind !== 'component-ref') return null;
-    const identity = externalComponentOf(state.component, ref.name)?.identity;
-    const firstArm = identity === undefined ? undefined : firstArmByTarget.get(identity);
+    const external = externalComponentOf(state.component, ref.name);
+    const firstArm = external === undefined ? undefined : firstArmByTarget.get(external.identity);
     if (firstArm === undefined) {
-      if (identity !== undefined) firstArmByTarget.set(identity, ordinal);
+      if (external !== undefined) {
+        firstArmByTarget.set(external.identity, ordinal);
+        externalEntries.push(`${ordinal}: ${external.alias}`);
+      }
       arms.push([ordinal, ref]);
     } else {
       aliases.push(`${ordinal}: ${firstArm}`);
     }
     ordinal += 1;
   }
-  return { arms, aliases };
+  return { arms, aliases, externalEntries };
+}
+
+/** Distinct names can export the same frozen recipe entry from a module. */
+function emitEntryIdentitySelector(state: EmitState, entries: readonly string[]): string {
+  const targets = nextName(state, 'registryEntries');
+  const select = nextName(state, 'canonicalRegistryArm');
+  push(state, `const ${targets} = { __proto__: null, ${entries.join(', ')} };`);
+  push(state, `function ${select}(arm) {`);
+  state.indent += 1;
+  push(state, `const entry = ${targets}[arm];`);
+  push(state, 'if (entry === undefined) return arm;');
+  push(state, `for (let candidate = ${FIRST_REGISTRY_ARM}; candidate < arm; candidate += 1) {`);
+  state.indent += 1;
+  push(state, `if (${targets}[candidate] === entry) return candidate;`);
+  state.indent -= 1;
+  push(state, '}');
+  push(state, 'return arm;');
+  state.indent -= 1;
+  push(state, '}');
+  return select;
 }
 
 /** Emit each candidate builder once in the owning chunk. */
@@ -100,6 +124,11 @@ export function prepareConditionTest(
       const aliasTable = `${nextName(state, 'registryResult')}Aliases`;
       push(state, `const ${aliasTable} = { __proto__: null, ${registry.aliases.join(', ')} };`);
       parts.unshift(`(arm => ${aliasTable}[arm] ?? arm)(`);
+      parts.push(')');
+    }
+    if (registry.externalEntries.length > 1) {
+      const select = emitEntryIdentitySelector(state, registry.externalEntries);
+      parts.unshift(`${select}(`);
       parts.push(')');
     }
     return { parts, dependencies, registryArms: registry.arms };
