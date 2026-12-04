@@ -220,6 +220,56 @@ test('cycle: each module on the cycle carries its authored import and the chain'
   }
 });
 
+test('forwarded locals keep lexical identity and diagnostic precedence within one barrel', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'oe-recipe-forwarded-')));
+  try {
+    const island = await write(
+      root,
+      'island.tsx',
+      `import { First, Second } from './barrel.ts';
+export default function Root() { return <section><First /><Second /></section>; }
+`,
+    );
+    await write(
+      root,
+      'child.tsx',
+      `export function Left() { return <b>left</b>; }
+export function Right() { return <i>right</i>; }
+`,
+    );
+    const forwarded = `import { Left as LeftLocal, Right as RightLocal } from './child.tsx';
+export { LeftLocal as First, RightLocal as Second };
+`;
+    const scanBarrel = async (body: string) => {
+      await write(root, 'barrel.ts', forwarded + body);
+      return scanRecipeModuleGraph({
+        root,
+        resolve: fixtureResolver(root),
+        islandSeeds: [{ file: island, rootKind: 'shadow' }],
+      });
+    };
+
+    const shadowed = await scanBarrel(
+      'export const ordinary = (LeftLocal: string, RightLocal: string) => ({ LeftLocal, RightLocal });',
+    );
+    expect(shadowed.edges.map(({ imported }) => imported)).toEqual(['First', 'Second']);
+    expect([...shadowed.reexports.get('barrel.ts')!.keys()]).toEqual(['First', 'Second']);
+
+    await expect(
+      scanBarrel(
+        'export const shadow = (LeftLocal: string) => LeftLocal;\nexport const ordinary = { RightLocal };',
+      ),
+    ).rejects.toThrow(
+      /barrel\.ts:4:27 - OEIR_LEAF_UNSUPPORTED_COMPONENT: forwarded component 'RightLocal'/,
+    );
+    await expect(scanBarrel('export const ordinary = [RightLocal, LeftLocal];')).rejects.toThrow(
+      /barrel\.ts:3:38 - OEIR_LEAF_UNSUPPORTED_COMPONENT: forwarded component 'LeftLocal'/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('truncated walk is reported on the result', async () => {
   const truncated = await scanRecipeModuleGraph({
     root: fixtureRoot,

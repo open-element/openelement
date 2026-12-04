@@ -208,9 +208,7 @@ export async function collectRecipeComponentEdges(
   }
   for (const [file, locals] of localExports) {
     const source = await readSource(file);
-    if (source === null) continue;
-    for (const [local, hasAssignment] of locals)
-      assertRecipeOnlyImport(source, local, hasAssignment);
+    if (source !== null) assertRecipeOnlyUses(source, locals);
   }
   return edges;
 }
@@ -273,53 +271,53 @@ function localValueImports(source: ts.SourceFile): Map<string, LocalValueImport 
   return imports;
 }
 
-/** The forwarded private recipe entry cannot stand in for the author's function value. */
-function assertRecipeOnlyImport(
-  source: ts.SourceFile,
-  local: string,
-  hasAssignment: boolean,
-): void {
-  const candidates: ts.Identifier[] = [];
+/** A private recipe entry cannot stand in for the author's function value. */
+function assertRecipeOnlyUses(source: ts.SourceFile, locals: ReadonlyMap<string, boolean>): void {
+  const candidates = new Map<string, ts.Identifier[]>();
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
-    if (ts.isIdentifier(node) && node.text === local) {
+    if (ts.isIdentifier(node) && locals.has(node.text)) {
       const parent = node.parent;
       const isTag =
-        (ts.isJsxOpeningElement(parent) ||
-          ts.isJsxSelfClosingElement(parent) ||
-          ts.isJsxClosingElement(parent)) &&
+        (ts.isJsxOpeningLikeElement(parent) || ts.isJsxClosingElement(parent)) &&
         parent.tagName === node;
       const isForwardedAssignment =
-        hasAssignment && ts.isExportAssignment(parent) && !parent.isExportEquals;
-      if (!isTag && !isForwardedAssignment) candidates.push(node);
+        locals.get(node.text) && ts.isExportAssignment(parent) && !parent.isExportEquals;
+      if (!isTag && !isForwardedAssignment) {
+        const uses = candidates.get(node.text) ?? [];
+        uses.push(node);
+        candidates.set(node.text, uses);
+      }
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
-  if (candidates.length === 0) return;
-
-  // Bind only this already-read file. Other module bodies and declarations have
-  // no bearing on the lexical identity of an imported name in this module.
+  if (candidates.size === 0) return;
   const options = { noLib: true, noResolve: true, allowJs: true };
   const host = ts.createCompilerHost(options);
   host.getSourceFile = (file) => (file === source.fileName ? source : undefined);
   const checker = ts.createProgram([source.fileName], options, host).getTypeChecker();
-  const imported = localValueImports(source).get(local)?.node;
-  if (imported === undefined) return;
-  const binding = checker.getSymbolAtLocation(
-    ts.isImportSpecifier(imported) ? imported.name : imported,
-  );
-  if (binding === undefined) return;
-  for (const use of candidates) {
-    const symbol = ts.isShorthandPropertyAssignment(use.parent)
-      ? checker.getShorthandAssignmentValueSymbol(use.parent)
-      : checker.getSymbolAtLocation(use);
-    if (symbol !== binding) continue;
-    const { line, character } = source.getLineAndCharacterOfPosition(use.getStart(source));
-    throw new Error(
-      `${source.fileName}:${line + 1}:${character + 1} - OEIR_LEAF_UNSUPPORTED_COMPONENT: ` +
-        `forwarded component '${local}' can be used in JSX or re-exported, but cannot be read as a JavaScript value`,
+  const imports = localValueImports(source);
+  // Keep the first diagnostic in forwarded binding order, then source order.
+  for (const local of locals.keys()) {
+    const uses = candidates.get(local);
+    const imported = imports.get(local)?.node;
+    if (uses === undefined || imported === undefined) continue;
+    const binding = checker.getSymbolAtLocation(
+      ts.isImportSpecifier(imported) ? imported.name : imported,
     );
+    if (binding === undefined) continue;
+    for (const use of uses) {
+      const symbol = ts.isShorthandPropertyAssignment(use.parent)
+        ? checker.getShorthandAssignmentValueSymbol(use.parent)
+        : checker.getSymbolAtLocation(use);
+      if (symbol !== binding) continue;
+      const { line, character } = source.getLineAndCharacterOfPosition(use.getStart(source));
+      throw new Error(
+        `${source.fileName}:${line + 1}:${character + 1} - OEIR_LEAF_UNSUPPORTED_COMPONENT: ` +
+          `forwarded component '${local}' can be used in JSX or re-exported, but cannot be read as a JavaScript value`,
+      );
+    }
   }
 }
 
