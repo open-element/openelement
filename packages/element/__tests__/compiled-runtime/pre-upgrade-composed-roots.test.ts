@@ -27,16 +27,28 @@ import { cleanup, click } from './pre-upgrade-helpers.ts';
 
 // The facade captures its HTMLElement base at module evaluation time.
 const dom: FacadeDom = installFacadeDom();
+// The kernel-level entry points this suite drives are NOT on the
+// `pre-upgrade-events.ts` barrel: no production path reaches them, so the
+// barrel no longer re-exports them. They stay exported from their owning
+// modules, which is where the suite takes them from. The casts keep the
+// hand-built facade records (`readonly unknown[]`) assignable to the kernel's
+// `readonly PreUpgradeEvent[]` parameter.
 const { MAX_PRE_UPGRADE_CAPTURED_EVENTS } =
-  await import('../../src/internal/compiled/runtime/pre-upgrade-events.ts');
+  (await import('../../src/internal/compiled/runtime/pre-upgrade-event-path.ts')) as unknown as {
+    MAX_PRE_UPGRADE_CAPTURED_EVENTS: number;
+  };
 
-const { capturePreUpgradeEvents, releasePreUpgradeEvents, replayPreUpgradeEvents } =
-  (await import('../../src/internal/compiled/runtime/pre-upgrade-events.ts')) as unknown as {
+const { capturePreUpgradeEvents } =
+  (await import('../../src/internal/compiled/runtime/pre-upgrade-capture.ts')) as unknown as {
     capturePreUpgradeEvents: (
       root: EventTarget,
       types?: readonly string[],
       options?: { accept?: (event: Event, target: EventTarget) => boolean },
     ) => { events: Array<{ target: unknown }>; stop(): void };
+  };
+
+const { releasePreUpgradeEvents, replayPreUpgradeEvents } =
+  (await import('../../src/internal/compiled/runtime/pre-upgrade-event-path.ts')) as unknown as {
     releasePreUpgradeEvents: (root: Node, captured: readonly unknown[]) => void;
     replayPreUpgradeEvents: (root: Node, captured: readonly unknown[]) => number;
   };
