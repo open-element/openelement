@@ -13,6 +13,22 @@ if (!dev) {
     assert.doesNotMatch(source, /ships in five business days/);
   }
 }
+async function navigateReadOnlyQuote(page, url) {
+  if (!dev) return page.goto(url);
+  // WebKit can report load before Vite finishes starting the dev client.
+  const [, response] = await Promise.all([
+    page.waitForEvent(
+      'console',
+      (message) =>
+        page.url() === url &&
+        message.location().url.endsWith('/@vite/client') &&
+        message.text() === '[vite] connected.',
+    ),
+    page.goto(url),
+  ]);
+  return response;
+}
+
 for (const engine of [chromium, firefox, webkit]) {
   const browser = await engine.launch();
   try {
@@ -23,11 +39,11 @@ for (const engine of [chromium, firefox, webkit]) {
     page.on('request', (request) => {
       if (request.resourceType() === 'script') scripts.push(request.url());
     });
-    const read = await page.goto(`${base}/`);
+    const read = await navigateReadOnlyQuote(page, `${base}/`);
     assert.equal(read.status(), 200);
     assert.match(await read.text(), /Notebook ships in five business days/);
     if (!dev) assert.equal(scripts.length, 0);
-    const invalid = await page.goto(`${base}/edit?quantity=0`);
+    const invalid = await navigateReadOnlyQuote(page, `${base}/edit?quantity=0`);
     assert.equal(invalid.status(), 200);
     assert.match(await page.locator('main').textContent(), /Invalid quote/);
     assert.equal(await page.locator('quote-editor').count(), 0);
