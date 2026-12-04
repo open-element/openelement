@@ -35,7 +35,7 @@ import {
 import { resolveExternalComponents } from './component-modules.ts';
 import { generateElementModule } from './emit.ts';
 import type { GenerateElementModuleOptions } from './emit-contract.ts';
-import { conflictsWithPreamble, modulePreamble } from './module-preamble.ts';
+import { modulePreamble, preambleConflict } from './module-preamble.ts';
 import {
   admitGeneratedElementSite,
   gateGeneratedElementBindings,
@@ -370,12 +370,28 @@ function compileGeneratedElement(
       authoredSource: code,
       modulePreamble: preamble,
     });
-    if (
-      retained.module === null ||
-      retained.requiredBindings.length > 0 ||
-      conflictsWithPreamble(retained.module, preamble)
-    ) {
+    if (retained.module === null || retained.requiredBindings.length > 0) {
       throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    }
+    const conflict = preambleConflict(
+      retained.module,
+      preamble,
+      frontend.module.expressions,
+      retained.placements,
+    );
+    if (conflict === 'generated-binding') {
+      throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    }
+    if (conflict !== undefined) {
+      throw new CompiledElementError([
+        toCompilerDiagnostic({
+          severity: 'error',
+          code: GENERATED_ELEMENT_DIAGNOSTIC.UNBOUND_BINDING,
+          message: `module binding '${conflict.name}' would shadow a global used by the generated element`,
+          span: conflict.span,
+          origin: 'source',
+        }),
+      ]);
     }
     emitted = retained;
   }

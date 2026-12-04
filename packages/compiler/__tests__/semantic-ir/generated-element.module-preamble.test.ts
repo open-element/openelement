@@ -105,3 +105,37 @@ test('keeps native literal text and maps the generated call after raw line separ
     }),
   ).toMatchObject({ source: file, line: 4, column: root.indexOf('label') });
 });
+
+test.each([
+  [`const document = undefined; function label() { return 'ready'; }`, 'label()', 'document', 7],
+  [`const String = undefined; function label() { return 'ready'; }`, 'label()', 'String', 7],
+  [`function String() { return 'ready'; }`, 'String()', 'String', 10],
+])(
+  'refuses a module binding that captures a generated runtime read: %s',
+  async (preamble, call, name, column) => {
+    const source = `${marker}\n${preamble}\nexport default function Counter() { return <button>{${call}}</button>; }`;
+    await expect(transform(source)).rejects.toThrow(
+      `counter.tsx:2:${column} - error OEIR_GENERATED_ELEMENT_UNBOUND_BINDING: module binding '${name}'`,
+    );
+  },
+);
+
+test('allows an authored helper to shadow an unreferenced global', async () => {
+  const source = `${marker}\nfunction Object() { return 'ready'; }\nexport default function Counter() { return <button>{Object()}</button>; }`;
+  expect((await transform(source)).code).toMatch(/Object\s*\(\s*\)/);
+});
+
+test('allows a helper-local binding with the spelling of a generated global', async () => {
+  const source = `${marker}\nfunction label() { const document = 'ready'; return document; }\nexport default function Counter() { return <button>{label()}</button>; }`;
+  expect((await transform(source)).code).toContain("const document = 'ready'");
+});
+
+test('checks globals in the server producer as well as mount and claim', async () => {
+  const source = `${marker}\nfunction label() { return true; }\nexport default function Counter() { return <select value="a" multiple={label()}><option value="a">A</option></select>; }`;
+  expect((await transform(source)).code).toMatch(/Boolean\(\(/);
+  await expect(
+    transform(source.replace('function label', 'const Boolean = undefined; function label')),
+  ).rejects.toThrow(
+    "counter.tsx:2:7 - error OEIR_GENERATED_ELEMENT_UNBOUND_BINDING: module binding 'Boolean'",
+  );
+});

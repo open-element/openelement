@@ -88,14 +88,20 @@ export function push(state: EmitState, text: string, anchor?: SpanLike): void {
  * coordinates (multi-line lowering keeps later lines at their own columns).
  */
 export function pushParts(state: EmitState, parts: readonly LinePart[], anchor?: SpanLike): void {
-  const lineNumber = state.physicalLine + 1;
+  let lineNumber = state.physicalLine + 1;
   let column = currentColumn(state);
   let text = '  '.repeat(state.indent);
   if (anchor !== undefined) addSegment(state, lineNumber, column, anchor.line, anchor.column - 1);
   for (const part of parts) {
     if (typeof part === 'string') {
       text += part;
-      column += part.length;
+      const lastBreak = part.lastIndexOf('\n');
+      if (lastBreak === -1) {
+        column += part.length;
+      } else {
+        lineNumber += countLineBreaks(part);
+        column = part.length - lastBreak - 1;
+      }
       continue;
     }
     const record = part.record;
@@ -132,6 +138,7 @@ export function pushParts(state: EmitState, parts: readonly LinePart[], anchor?:
     }
     text += lowered;
     const lines = lowered.split('\n');
+    lineNumber += lines.length - 1;
     column = lines.length === 1 ? startColumn + lowered.length : lines[lines.length - 1]!.length;
   }
   state.lines.push(text);

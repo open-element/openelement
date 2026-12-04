@@ -5,13 +5,22 @@ import {
   islandPolicyObjectLiteral,
 } from '../../semantic-core/island-policy-statement.ts';
 import { createModuleIntrinsicBindings } from '../../semantic-core/module-intrinsic-bindings.ts';
-import { bindingKey, type ResolvedModule } from '../../semantic-core/scope-resolution-contract.ts';
+import type { ExpressionRegistry } from '../../semantic-core/expression-registry.ts';
+import {
+  bindingKey,
+  resolveModule,
+  type ResolvedBinding,
+  type ResolvedModule,
+  type SourceSpan,
+} from '../../semantic-core/scope-resolution.ts';
+import type { ExpressionPlacement } from '../generated-leaf/emission.ts';
 import type { LeafModulePreamble } from '../generated-leaf/generate.ts';
 import { findDefaultExport } from './site.ts';
 import { hasModifier } from './site-syntax.ts';
 
 interface AuthoredPreamble extends LeafModulePreamble {
   readonly occupiedNames: ReadonlySet<string>;
+  readonly runtimeBindings: ReadonlyMap<string, ResolvedBinding>;
 }
 
 /** This initial preservation path consumes just the direct policy and one hoisted root. */
@@ -60,10 +69,12 @@ export function modulePreamble(
   // the existing refusal for module values and other slots with no producer.
   if (helpers.length !== requiredBindings.length) return null;
 
-  const occupiedNames = new Set(
-    moduleBindings
-      .filter(({ id }) => !consumedBindings.has(bindingKey(id)))
-      .map(({ id }) => id.name),
+  const retainedBindings = moduleBindings.filter(({ id }) => !consumedBindings.has(bindingKey(id)));
+  const occupiedNames = new Set(retainedBindings.map(({ id }) => id.name));
+  const runtimeBindings = new Map(
+    retainedBindings
+      .filter(({ role }) => role !== 'type')
+      .map((binding) => [binding.id.name, binding]),
   );
   const sourcePositions = new Set<number>();
   for (const statement of sourceFile.statements) {
@@ -101,6 +112,7 @@ export function modulePreamble(
     }),
     retainedFunctions: new Set(helpers.map(({ id }) => bindingKey(id))),
     occupiedNames,
+    runtimeBindings,
   };
 }
 
@@ -145,8 +157,13 @@ function containsRuntimeJsxOrEval(node: ts.Node): boolean {
   );
 }
 
-/** Check the actual generated names, including its imports and constructor tail. */
-export function conflictsWithPreamble(code: string, preamble: AuthoredPreamble): boolean {
+/** Check both directions of binding capture against the generated module itself. */
+export function preambleConflict(
+  code: string,
+  preamble: AuthoredPreamble,
+  expressions: ExpressionRegistry,
+  placements: readonly ExpressionPlacement[],
+): 'generated-binding' | { readonly name: string; readonly span: SourceSpan } | undefined {
   const generated = ts.createSourceFile(
     'generated.js',
     code.slice(preamble.text.length),
@@ -155,5 +172,48 @@ export function conflictsWithPreamble(code: string, preamble: AuthoredPreamble):
     ts.ScriptKind.JS,
   );
   const generatedBindings = createModuleIntrinsicBindings(generated);
-  return [...preamble.occupiedNames].some((name) => generatedBindings.hasModuleScopeBinding(name));
+  if ([...preamble.occupiedNames].some((name) => generatedBindings.hasModuleScopeBinding(name))) {
+    return 'generated-binding';
+  }
+
+  // The writer counts physical LF lines. Verify each placed expression against
+  // the emitted bytes before it can exempt any authored reference.
+  const lineStarts = [0, ...Array.from(generated.text.matchAll(/\n/g), ({ index }) => index + 1)];
+  const authoredRanges = placements.flatMap((placement) => {
+    const startOfLine = lineStarts[placement.generatedLine - preamble.lineCount - 1];
+    const expression = expressions.get(placement.exprId);
+    if (startOfLine === undefined || expression === undefined) return [];
+    const text = expression.lowered.trim();
+    const start = startOfLine + placement.generatedColumn;
+    if (!generated.text.startsWith(text, start)) return [];
+    return [{ start, end: start + text.length, reads: expression.reads }];
+  });
+  const resolved = resolveModule(generated);
+  const globalScope = resolved.scopes.find(({ kind }) => kind === 'global')!.id;
+  const visit = (node: ts.Node): { name: string; span: SourceSpan } | undefined => {
+    if (ts.isIdentifier(node)) {
+      const retained = preamble.runtimeBindings.get(node.text);
+      if (retained === undefined) return undefined;
+      const start = node.getStart(generated);
+      const retainedKey = bindingKey(retained.id);
+      if (
+        authoredRanges.some(
+          (range) =>
+            start >= range.start &&
+            start < range.end &&
+            range.reads.some(({ binding }) => bindingKey(binding) === retainedKey),
+        )
+      )
+        return undefined;
+      const { reads, unresolvedReads } = resolved.resolveExpression(node, 'handler');
+      if (
+        unresolvedReads.length > 0 ||
+        reads.some(({ binding }) => binding.scope === globalScope)
+      ) {
+        return { name: node.text, span: retained.declarationSpan };
+      }
+    }
+    return ts.forEachChild(node, visit);
+  };
+  return visit(generated);
 }
