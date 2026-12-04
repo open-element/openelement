@@ -54,7 +54,7 @@ import {
 import type { ComponentCandidate } from './function-frontend-support.ts';
 import { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 import { resolveModule } from './scope-resolution.ts';
-import { typescriptParser } from './parse-module.ts';
+import { type ParsedModule, typescriptParser } from './parse-module.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import type { FunctionFrontendOptions, FunctionFrontendResult } from './function-model.ts';
 
@@ -110,19 +110,30 @@ export function compileFunctionModule(
   options: FunctionFrontendOptions = {},
   admitAnonymousDefault = false,
 ): FunctionFrontendResult {
-  const parsed = typescriptParser.parseModule(source, fileName);
-  const sourceFile = parsed.sourceFile;
-  if (parsed.syntaxDiagnostics.length > 0) {
+  return compileParsedFunctionModule(
+    typescriptParser.parseModule(source, fileName),
+    options,
+    admitAnonymousDefault,
+  );
+}
+
+/** Compile the same parsed module that the host used for lane admission. */
+export function compileParsedFunctionModule(
+  { sourceFile, syntaxDiagnostics }: ParsedModule,
+  options: FunctionFrontendOptions = {},
+  admitAnonymousDefault = false,
+): FunctionFrontendResult {
+  if (syntaxDiagnostics.length > 0) {
     return {
       module: null,
-      diagnostics: parsed.syntaxDiagnostics.map((diagnostic) => {
+      diagnostics: syntaxDiagnostics.map((diagnostic) => {
         const start = diagnostic.start ?? 0;
         const end = start + (diagnostic.length ?? 0);
         const position = sourceFile.getLineAndCharacterOfPosition(start);
         return {
           code: 'OEC9000',
           message: ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '),
-          file: fileName,
+          file: sourceFile.fileName,
           line: position.line + 1,
           character: position.character + 1,
           start,

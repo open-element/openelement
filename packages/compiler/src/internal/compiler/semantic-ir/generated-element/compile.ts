@@ -17,7 +17,7 @@ import {
   type ElementCompilerDiagnostic,
 } from '../../semantic-core/compiler-diagnostics.ts';
 import {
-  compileFunctionModule,
+  compileParsedFunctionModule,
   type FunctionModelComponent,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
@@ -263,7 +263,7 @@ function compileGeneratedElement(
   }
   const admission = siteAdmission.admission;
 
-  const frontend = compileFunctionModule(code, id, {
+  const frontend = compileParsedFunctionModule(parsed, {
     importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
     resolveTypeModule,
     // `16b-LC`: the generated-element lane is the ONLY host that admits the

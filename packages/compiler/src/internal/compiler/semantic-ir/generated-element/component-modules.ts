@@ -16,7 +16,7 @@
 
 import ts from 'typescript';
 import {
-  compileFunctionModule,
+  compileParsedFunctionModule,
   type FunctionModelComponentRef,
   type FunctionModelModule,
   type FunctionModelNode,
@@ -226,9 +226,8 @@ function analyzeComponentExports(
   if (!isJsxModuleId(id)) return null;
   const parsed = typescriptParser.parseModule(code, id);
   if (parsed.syntaxDiagnostics.length > 0) return null;
-  const frontend = compileFunctionModule(
-    code,
-    id,
+  const frontend = compileParsedFunctionModule(
+    parsed,
     {
       importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
       lifecycleAdmission: { admission: 'module' },

@@ -38,7 +38,7 @@ import {
   type ElementCompilerDiagnostic,
 } from '../../semantic-core/compiler-diagnostics.ts';
 import {
-  compileFunctionModule,
+  compileParsedFunctionModule,
   type FunctionModelComponent,
 } from '../../semantic-core/function-frontend.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
@@ -342,9 +342,8 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   if (cycle !== null) {
     throw new CompiledElementError([cycleAdmissionDiagnostic(id, parsed.sourceFile, cycle)]);
   }
-  const frontend = compileFunctionModule(
-    code,
-    id,
+  const frontend = compileParsedFunctionModule(
+    parsed,
     {
       importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
       // `16b-LC`: admit lifecycle intrinsics into the model so `recipeShapeRefusal`
