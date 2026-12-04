@@ -384,25 +384,35 @@ function compileGeneratedElement(
   if (bindingDiagnostics.length > 0) {
     const canonicalAsync = asyncRequired.length > 0;
     const canRetain = canonicalAsync
-      ? preambleMode !== 'none' && externalComponents === undefined
+      ? preambleMode !== 'none'
       : preambleMode === 'vite-transform' && componentModules === null;
     const preamble =
-      canRetain && frontend.resolved !== undefined && frontend.module.components.length === 1
+      canRetain &&
+      frontend.resolved !== undefined &&
+      (canonicalAsync || frontend.module.components.length === 1)
         ? modulePreamble(
             frontend.resolved,
             root.name,
             canonicalAsync ? asyncRequired : emitted.requiredBindings,
             canonicalAsync
-              ? new Set(
-                  asyncDeclarations
-                    .filter(({ eventOwned }) => eventOwned)
-                    .map(({ start }) => start),
-                )
+              ? {
+                  asyncEvents: new Set(
+                    asyncDeclarations
+                      .filter(({ eventOwned }) => eventOwned)
+                      .map(({ start }) => start),
+                  ),
+                  components: frontend.module.components,
+                  expressions: frontend.module.expressions,
+                  externalComponents,
+                }
               : undefined,
           )
         : null;
     if (preamble === null) {
       throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    }
+    if ('diagnostic' in preamble) {
+      throw new CompiledElementError([toCompilerDiagnostic(preamble.diagnostic)]);
     }
     const retained = generateElementModule(frontend.module, options.site, {
       ...emissionOptions,

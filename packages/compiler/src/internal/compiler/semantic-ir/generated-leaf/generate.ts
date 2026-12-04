@@ -126,6 +126,8 @@ export interface LeafModulePreamble {
   readonly segments: readonly EmissionSegment[];
   readonly retainedFunctions: ReadonlySet<string>;
   readonly runtimeBindings: ReadonlyMap<string, unknown>;
+  /** Aliases already bound at their authored ESM positions. */
+  readonly recipeImports?: ReadonlySet<string>;
 }
 
 // Browser and language globals read inside the emitted phase bodies. The
@@ -411,10 +413,12 @@ export function generateLeafModule(
           code: emitAuthoredImport(entry),
         }))
       : []),
-    ...externalImports.map((entry) => ({
-      specifier: entry.specifier,
-      code: `import { ${entry.entryName} as ${entry.alias} } from ${JSON.stringify(entry.specifier)};`,
-    })),
+    ...externalImports
+      .filter(({ alias }) => !options.modulePreamble?.recipeImports?.has(alias))
+      .map((entry) => ({
+        specifier: entry.specifier,
+        code: `import { ${entry.entryName} as ${entry.alias} } from ${JSON.stringify(entry.specifier)};`,
+      })),
   ];
   if (externalImports.length > 0) {
     // Keep the relative evaluation order of the authored ESM dependencies.

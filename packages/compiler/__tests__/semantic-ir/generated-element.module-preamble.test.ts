@@ -193,3 +193,63 @@ test('a canonical event keeps the existing generated binding collision refusal',
     .replace('makeSignal(1)', 'signal(1)');
   await expect(transform(source)).rejects.toThrow(/OEIR_GENERATED_ELEMENT_UNBOUND_BINDING/);
 });
+
+const compositionMarker = `import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({root: 'shadow', ssr: true});`;
+const composedListener = 'async function handle() { await globalThis.Promise.resolve(); }';
+
+function compileComposition(afterMarker: string, content: string) {
+  return compileGeneratedElementForVite(
+    `${compositionMarker}
+${afterMarker}
+${composedListener}
+export default function Root() { return <main><button onClick={handle}>ok</button>${content}</main>; }`,
+    file,
+    { site, componentModules: () => ({ moduleId: 'child.tsx', components: ['Child'] }) },
+    () => undefined,
+    false,
+  );
+}
+
+test.each([
+  ['direct', '', ''],
+  ['same module', 'function Child() { return <b>local</b>; }', '<Child />'],
+  ['recipe module', "import { Child } from './child.tsx';", '<Child />'],
+])('retains the same native event for a %s generated leaf', (_, declarations, content) => {
+  const artifact = compileComposition(declarations, content);
+  expect(artifact?.ssrHostExport).toBe('Root__ssrHost');
+  expect(artifact?.code.match(/async function handle/g)).toHaveLength(1);
+  expect(artifact?.code).not.toContain('function Child()');
+  expect(artifact?.code).not.toContain('requireBinding("handle")');
+});
+
+test('rewrites a recipe import once at its native position and rebases later same-line tokens', () => {
+  const source = [
+    "import './before.ts';",
+    "import { Child } from './child.tsx'; const counted = 0;",
+    "import './after.ts';",
+  ].join('\n');
+  const artifact = compileComposition(source, '<Child />')!;
+  expect(artifact.code.match(/from '\.\/child\.tsx'/g)).toHaveLength(1);
+  const lines = artifact.code.split('\n');
+  expect(lines[2]).toBe("import './before.ts';");
+  expect(lines[3]).toContain(
+    "import { __oe_component_Child as __oe_extComponent0 } from './child.tsx';",
+  );
+  expect(lines[4]).toBe("import './after.ts';");
+  expect(
+    originalPositionFor(new TraceMap(artifact.map!), {
+      line: 4,
+      column: lines[3]!.indexOf('const counted'),
+    }),
+  ).toMatchObject({ source: file, line: 4, column: 37 });
+});
+
+test.each([
+  ['function Child() { return <b/>; } const escape = Child;', /removed binding 'Child'/],
+  ['export function Child() { return <b/>; }', /also exported as a JavaScript value/],
+  ['function Child() { return <b/>; } export { Child };', /cannot export a component/],
+  ["import { Child, clock } from './child.tsx';", /must preserve its native import edge/],
+])('refuses an unproved native composition: %s', (declarations, diagnostic) => {
+  expect(() => compileComposition(declarations, '<Child />')).toThrow(diagnostic);
+});

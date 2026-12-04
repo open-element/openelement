@@ -5,22 +5,87 @@ import {
   islandPolicyObjectLiteral,
 } from '../../semantic-core/island-policy-statement.ts';
 import { createModuleIntrinsicBindings } from '../../semantic-core/module-intrinsic-bindings.ts';
+import type { FunctionModelComponent } from '../../semantic-core/function-model.ts';
 import type { ExpressionRegistry } from '../../semantic-core/expression-registry.ts';
 import {
   bindingKey,
   resolveModule,
   type ResolvedBinding,
   type ResolvedModule,
+  type ResolvedRead,
   type SourceSpan,
 } from '../../semantic-core/scope-resolution.ts';
+import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
+import type { IrDiagnostic } from '../types.ts';
+import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
 import type { ExpressionPlacement } from '../generated-leaf/emission.ts';
 import type { LeafModulePreamble } from '../generated-leaf/generate.ts';
 import { findDefaultExport } from './site.ts';
-import { hasModifier } from './site-syntax.ts';
+import { diagnosticAt, hasModifier } from './site-syntax.ts';
 
 interface AuthoredPreamble extends LeafModulePreamble {
   readonly occupiedNames: ReadonlySet<string>;
   readonly runtimeBindings: ReadonlyMap<string, ResolvedBinding>;
+}
+
+interface CanonicalPreamble {
+  readonly asyncEvents: ReadonlySet<number>;
+  readonly components: readonly FunctionModelComponent[];
+  readonly expressions: ExpressionRegistry;
+  readonly externalComponents: ReadonlyMap<string, ExternalComponentTarget> | undefined;
+}
+
+type PreambleRefusal = { readonly diagnostic: IrDiagnostic };
+
+function importReplacements(
+  source: ts.SourceFile,
+  targets: ReadonlyMap<string, ExternalComponentTarget> | undefined,
+): { statements: Map<ts.Statement, string>; aliases: Set<string> } | PreambleRefusal {
+  const replacements = new Map<ts.Statement, string>();
+  const aliases = new Set<string>();
+  if (targets === undefined) return { statements: replacements, aliases };
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+      continue;
+    const specifier = statement.moduleSpecifier;
+    const declaration = statement.importClause;
+    if (declaration === undefined || declaration.isTypeOnly) continue;
+    const names = declaration.namedBindings;
+    const locals = [
+      ...(declaration.name === undefined ? [] : [declaration.name]),
+      ...(names === undefined
+        ? []
+        : ts.isNamespaceImport(names)
+          ? [names.name]
+          : names.elements.filter(({ isTypeOnly }) => !isTypeOnly).map(({ name }) => name)),
+    ];
+    const matched = locals.flatMap((local) => {
+      const target = targets.get(local.text);
+      return target === undefined ? [] : [target];
+    });
+    if (matched.length === 0) continue;
+    const imports = [...new Map(matched.map((target) => [target.alias, target])).values()];
+    if (
+      statement.attributes !== undefined ||
+      matched.length !== locals.length ||
+      imports.some((target) => aliases.has(target.alias) || target.specifier !== specifier.text)
+    ) {
+      return {
+        diagnostic: diagnosticAt(
+          source,
+          statement,
+          GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_IMPORT_FORM,
+          'a recipe import in a retained event module must preserve its native import edge. Put the JSX-only recipe bindings in one import from their resolved source',
+        ),
+      };
+    }
+    for (const { alias } of imports) aliases.add(alias);
+    replacements.set(
+      statement,
+      `import { ${imports.map(({ entryName, alias }) => `${entryName} as ${alias}`).join(', ')} } from ${specifier.getText(source)};`,
+    );
+  }
+  return { statements: replacements, aliases };
 }
 
 /** Preserve one hoisted root’s authored module and its proven helper declarations. */
@@ -28,10 +93,10 @@ export function modulePreamble(
   resolved: ResolvedModule,
   rootName: string,
   requiredBindings: readonly string[],
-  canonicalAsyncEvents?: ReadonlySet<number>,
-): AuthoredPreamble | null {
+  canonical?: CanonicalPreamble,
+): AuthoredPreamble | PreambleRefusal | null {
   const { sourceFile, bindings, scopes } = resolved;
-  if (hasIslandPolicyStatement(sourceFile) !== (canonicalAsyncEvents !== undefined)) return null;
+  if (hasIslandPolicyStatement(sourceFile) !== (canonical !== undefined)) return null;
   const policy = islandPolicyObjectLiteral(sourceFile, true);
   if (policy === null) return null;
   const policyStatement = ts.findAncestor(policy, ts.isVariableStatement);
@@ -45,14 +110,44 @@ export function modulePreamble(
   )
     return null;
   const root = rootExport.node;
+  const children =
+    canonical === undefined
+      ? []
+      : sourceFile.statements.filter(
+          (statement) =>
+            ts.isFunctionDeclaration(statement) &&
+            statement.body !== undefined &&
+            statement !== root &&
+            canonical.components.some(({ span }) => span.start === statement.getStart(sourceFile)),
+        );
+  const exportedChild = children.find((child) => hasModifier(child, ts.SyntaxKind.ExportKeyword));
+  if (exportedChild !== undefined) {
+    return {
+      diagnostic: diagnosticAt(
+        sourceFile,
+        exportedChild,
+        GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_IMPORT_FORM,
+        'a retained event module cannot replace a composed component that is also exported as a JavaScript value',
+      ),
+    };
+  }
+  const imported = importReplacements(sourceFile, canonical?.externalComponents);
+  if ('diagnostic' in imported) return imported;
+  const consumed = new Map<ts.Statement, string>([
+    [root, ';'],
+    [policyStatement, ';'],
+    ...children.map((child) => [child, ';'] as const),
+    ...imported.statements,
+  ]);
 
   const moduleScope = scopes.find((scope) => scope.kind === 'module')!.id;
   const globalScope = scopes.find((scope) => scope.kind === 'global')!.id;
   const moduleBindings = bindings.filter((binding) => binding.id.scope === moduleScope);
+  const consumedStatements = [...consumed.keys()];
   const consumedBindings = new Set(
     moduleBindings
       .filter(({ declarationSpan }) =>
-        [root, policyStatement].some(
+        consumedStatements.some(
           (statement) =>
             declarationSpan.start >= statement.getStart(sourceFile) &&
             declarationSpan.end <= statement.end,
@@ -64,7 +159,7 @@ export function modulePreamble(
     ({ id, declarations, declarationSpan }) =>
       requiredBindings.includes(id.name) &&
       declarations.some(({ kind, initializing }) => kind === 'function' && initializing) &&
-      (canonicalAsyncEvents === undefined || canonicalAsyncEvents.has(declarationSpan.start)) &&
+      (canonical === undefined || canonical.asyncEvents.has(declarationSpan.start)) &&
       !consumedBindings.has(bindingKey(id)),
   );
   // Every unsupplied name must have an ordinary hoisted implementation. This keeps
@@ -79,11 +174,62 @@ export function modulePreamble(
       .map((binding) => [binding.id.name, binding]),
   );
   const sourcePositions = new Set<number>();
+  function escapedComponent(reads: readonly ResolvedRead[]): PreambleRefusal | undefined {
+    const escaped = reads.find(({ binding }) => consumedBindings.has(bindingKey(binding)));
+    if (escaped === undefined) return undefined;
+    return {
+      diagnostic: {
+        code: GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_IMPORT_FORM,
+        severity: 'error',
+        message: `the retained event module cannot read removed binding '${escaped.name}' as a JavaScript value`,
+        span: escaped.span,
+        origin: 'source',
+      },
+    };
+  }
+  if (canonical !== undefined) {
+    for (const record of canonical.expressions.expressions) {
+      const escaped = escapedComponent(record.reads);
+      if (escaped !== undefined) return escaped;
+    }
+  }
   for (const statement of sourceFile.statements) {
-    if (statement === root || statement === policyStatement) continue;
+    if (consumed.has(statement)) {
+      if (imported.statements.has(statement)) sourcePositions.add(statement.getStart(sourceFile));
+      continue;
+    }
+    if (
+      canonical !== undefined &&
+      ts.isExportDeclaration(statement) &&
+      statement.moduleSpecifier === undefined &&
+      !statement.isTypeOnly &&
+      statement.exportClause !== undefined &&
+      ts.isNamedExports(statement.exportClause)
+    ) {
+      const exported = statement.exportClause.elements.find(
+        (element) =>
+          !element.isTypeOnly &&
+          moduleBindings.some(
+            ({ id }) =>
+              id.name === (element.propertyName ?? element.name).text &&
+              consumedBindings.has(bindingKey(id)),
+          ),
+      );
+      if (exported !== undefined) {
+        return {
+          diagnostic: diagnosticAt(
+            sourceFile,
+            exported,
+            GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_IMPORT_FORM,
+            'a retained event module cannot export a component that was replaced by the generated leaf',
+          ),
+        };
+      }
+    }
     if (!ordinaryStatement(statement) || containsRuntimeJsxOrEval(statement)) return null;
     const { reads, unresolvedReads } = resolved.resolveExpression(statement, 'handler');
-    if (reads.some(({ binding }) => consumedBindings.has(bindingKey(binding)))) return null;
+    const escaped = escapedComponent(reads);
+    if (escaped !== undefined) return canonical === undefined ? null : escaped;
     for (const { name } of unresolvedReads) occupiedNames.add(name);
     for (const { name, binding } of reads) {
       if (binding.scope === globalScope) occupiedNames.add(name);
@@ -91,13 +237,28 @@ export function modulePreamble(
     collectTokenPositions(sourceFile, statement, sourcePositions);
   }
 
+  const recipeImports = imported.aliases;
+  if ([...recipeImports].some((alias) => occupiedNames.has(alias))) return null;
+
+  const expansionByLine = new Map<number, Array<{ start: number; width: number }>>();
   let text = sourceFile.text;
-  for (const statement of [root, policyStatement].sort((left, right) => right.pos - left.pos)) {
+  for (const [statement, replacement] of [...consumed].sort(
+    ([left], [right]) => right.pos - left.pos,
+  )) {
     const start = statement.getStart(sourceFile);
-    // Leave an empty statement as the ASI boundary, and keep all other authored
-    // columns and lines intact for the downstream TypeScript source map.
-    const rest = text.slice(start + 1, statement.end).replace(/[^\r\n\u2028\u2029]/g, ' ');
-    text = `${text.slice(0, start)};${rest}${text.slice(statement.end)}`;
+    const blank = sourceFile.text.slice(start, statement.end).replace(/[^\r\n\u2028\u2029]/g, ' ');
+    const firstBreak = blank.search(/[\r\n\u2028\u2029]/);
+    const firstLineWidth = firstBreak === -1 ? blank.length : firstBreak;
+    const width = replacement.length - firstLineWidth;
+    if (width > 0) {
+      const { line } = sourceFile.getLineAndCharacterOfPosition(start);
+      const expansions = expansionByLine.get(line) ?? [];
+      expansions.push({ start, width });
+      expansionByLine.set(line, expansions);
+    }
+    // Keep authored line breaks and preserve the ASI boundary of each removed declaration.
+    const rest = blank.slice(Math.min(replacement.length, firstLineWidth));
+    text = `${text.slice(0, start)}${replacement}${rest}${text.slice(statement.end)}`;
   }
   return {
     // Keep the separator distinct from a trailing CR in authored source.
@@ -107,7 +268,11 @@ export function modulePreamble(
       const { line, character } = sourceFile.getLineAndCharacterOfPosition(position);
       return {
         generatedLine: line + 1,
-        generatedColumn: character,
+        generatedColumn:
+          character +
+          (expansionByLine.get(line) ?? [])
+            .filter(({ start }) => start < position)
+            .reduce((total, { width }) => total + width, 0),
         sourceLine: line + 1,
         sourceColumn: character,
       };
@@ -115,6 +280,7 @@ export function modulePreamble(
     retainedFunctions: new Set(helpers.map(({ id }) => bindingKey(id))),
     occupiedNames,
     runtimeBindings,
+    ...(recipeImports.size === 0 ? {} : { recipeImports }),
   };
 }
 
