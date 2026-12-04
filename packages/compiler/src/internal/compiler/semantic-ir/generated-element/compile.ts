@@ -176,10 +176,8 @@ export function compileGeneratedElementIfAdmitted(
  * lane: the public compile plus the host resolver that turns an imported JSX tag
  * into a static import of a child recipe module's frozen entry.
  *
- * It is a separate internal entry (never re-exported from `compiler.ts`) because
- * the public `CompileGeneratedElementOptions` type is pinned by the released
- * interface snapshot; the facade delta is the ABI-freeze PR's decision
- * (ADR-0185 D-7).
+ * This entry keeps its own published option shape alongside
+ * `CompileGeneratedElementOptions` (ADR-0185 D-7).
  */
 export interface CompileGeneratedElementCrossModuleOptions {
   /** The host's site fact; null keeps the lane inert. */
@@ -188,23 +186,24 @@ export interface CompileGeneratedElementCrossModuleOptions {
   readonly authoredSource?: string;
   /** The host's cross-module component module resolver (ADR-0185 D-1). */
   readonly componentModules: GeneratedComponentModuleResolver | null;
-  /** Vite will finish lowering an ordinary authored TypeScript preamble. */
-  readonly retainModulePreamble?: boolean;
 }
 
-/** Internal cross-module entry; see {@link CompileGeneratedElementCrossModuleOptions}. */
+/** Cross-module entry; see {@link CompileGeneratedElementCrossModuleOptions}. */
 export function compileGeneratedElementCrossModuleIfAdmitted(
   code: string,
   id: string,
   options: CompileGeneratedElementCrossModuleOptions,
 ): CompiledGeneratedElement | null {
-  return compileGeneratedElement(
-    code,
-    id,
-    options,
-    options.componentModules,
-    options.retainModulePreamble,
-  );
+  return compileGeneratedElement(code, id, options, options.componentModules);
+}
+
+/** The Vite transform can leave ordinary authored TypeScript for Vite to lower. */
+export function compileGeneratedElementForVite(
+  code: string,
+  id: string,
+  options: CompileGeneratedElementCrossModuleOptions,
+): CompiledGeneratedElement | null {
+  return compileGeneratedElement(code, id, options, options.componentModules, true);
 }
 
 function compileGeneratedElement(

@@ -23,7 +23,7 @@ import {
   prepareServerComponentImports,
   type ResolvedServerComponentSource,
 } from './semantic-core/server-component.ts';
-import { compileGeneratedElementCrossModuleIfAdmitted } from './semantic-ir/generated-element/compile.ts';
+import { compileGeneratedElementForVite } from './semantic-ir/generated-element/compile.ts';
 import {
   compileGeneratedRecipeModuleIfAdmitted,
   IN_BUILD_RECIPE_MODULE_OPTIONS,
@@ -325,10 +325,9 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // pre-cross-module bytes exactly.
         const generated =
           recipe === null && site !== null
-            ? compileGeneratedElementCrossModuleIfAdmitted(code, moduleId, {
+            ? compileGeneratedElementForVite(code, moduleId, {
                 site,
                 componentModules: options.generatedComponentModule ?? null,
-                retainModulePreamble: true,
               })
             : null;
         const resolveServerModule = options.resolveServerComponentModule;
