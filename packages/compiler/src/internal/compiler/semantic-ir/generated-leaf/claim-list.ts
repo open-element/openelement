@@ -315,7 +315,7 @@ export function emitClaimList(
   const seededEntryVar = nextName(state, 'entry');
   push(
     state,
-    `const ${seededEntryVar} = { token: ${tokenVar}, key: null, item: null, index: null, assigned: false, owner: ${ownerVar}, nodes: [${markerVar}, ...${builtVar}.nodes], activate: ${builtVar}.activate, update: ${builtVar}.update };`,
+    `const ${seededEntryVar} = { token: ${tokenVar}, key: null, item: null${node.indexParameter === undefined ? '' : ', index: null'}, assigned: false, owner: ${ownerVar}, nodes: [${markerVar}, ...${builtVar}.nodes], activate: ${builtVar}.activate, update: ${builtVar}.update };`,
   );
   push(state, `${seededVar}.push(${seededEntryVar}); ${wireTokensVar}.push(${tokenVar});`);
   adopt(markerVar);
@@ -371,7 +371,7 @@ export function emitClaimList(
   push(state, `const entry = ${seedByToken}.get(token)?.pop();`);
   push(
     state,
-    `if (entry !== undefined) { entry.assigned = true; entry.key = ${keysVar}[index]; entry.item = ${itemsVar}[index]; entry.index = index; }`,
+    `if (entry !== undefined) { entry.assigned = true; entry.key = ${keysVar}[index]; entry.item = ${itemsVar}[index];${node.indexParameter === undefined ? '' : ' entry.index = index;'} }`,
   );
   state.indent -= 1;
   push(state, '}');

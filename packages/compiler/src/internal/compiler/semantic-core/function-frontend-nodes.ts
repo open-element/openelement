@@ -17,7 +17,9 @@ import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { buildJsxAttributes } from './jsx-attributes.ts';
 import { isComponentTag } from './attribute-classification.ts';
 import { propsParameterKeys } from './props-parameter.ts';
-import { CODES, buildOutputNodes, spanOf, unwrap } from './component-body-grammar.ts';
+import { localComponentChoice } from './component-choice.ts';
+import { isTextRead } from './component-text-grammar.ts';
+import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
 import { GUARD_FALLTHROUGH } from './function-model.ts';
 import type { TrackedRegistryChoice } from './component-registry.ts';
 import type {
@@ -132,6 +134,76 @@ function isAndExpression(node: ts.Node): boolean {
   return (
     ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
   );
+}
+
+/**
+ * A19-01 — the PURE shape gate for a block-bodied list mapper.
+ *
+ * `const … ;* return <expr>` with plain-value declarations only. Everything
+ * else (an early return, a statement of another kind, a `signal(...)`/`ref(...)`
+ * resource, a JSX recipe initializer, a component choice) is NOT admitted here,
+ * so the caller keeps the pre-existing mapper-body refusal instead of turning a
+ * documented gap into a differently-labelled diagnostic.
+ *
+ * The predicate is deliberately a strict SUBSET of what `buildBranchLocals`
+ * accepts: over-refusing only falls back to the old refusal, never to a lie.
+ */
+function isAdmittedEntryBlock(builder: FunctionFrontendBuilder, body: ts.Block): boolean {
+  const statements = body.statements;
+  if (statements.length === 0) return false;
+  for (const statement of statements) {
+    if (ts.isVariableStatement(statement)) {
+      if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) return false;
+      for (const declaration of statement.declarationList.declarations) {
+        if (!isPlainEntryLocalDeclaration(builder, declaration)) return false;
+      }
+      continue;
+    }
+    if (!ts.isReturnStatement(statement) || statement.expression === undefined) return false;
+    if (statement !== statements[statements.length - 1]) return false;
+  }
+  return true;
+}
+
+/**
+ * A19-01 — a conditional whose every arm produces TEXT, so the whole ternary is
+ * one ordinary expression in the escaped text channel. `null`, `undefined` and
+ * every JSX arm keep the branch grammar (and its fail-closed refusal).
+ */
+function isTextValuedConditional(node: ts.ConditionalExpression): boolean {
+  const arm = (expression: ts.Expression): boolean => {
+    const value = unwrap(expression);
+    if (ts.isConditionalExpression(value)) return isTextValuedConditional(value);
+    return ts.isStringLiteralLike(value) || ts.isNumericLiteral(value) || isTextRead(value);
+  };
+  return arm(node.whenTrue) && arm(node.whenFalse);
+}
+
+/** One declaration `buildBranchLocals` would accept as a plain entry value. */
+function isPlainEntryLocalDeclaration(
+  builder: FunctionFrontendBuilder,
+  declaration: ts.VariableDeclaration,
+): boolean {
+  if (!ts.isIdentifier(declaration.name)) return false;
+  const start = declaration.name.getStart(builder.sourceFile);
+  if (builder.registries.erasedDeclarations.has(start)) return false;
+  if (builder.registries.choices.has(start)) return false;
+  const initializer = declaration.initializer;
+  if (initializer === undefined) return false;
+  const value = unwrap(initializer);
+  if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value)) {
+    return false;
+  }
+  if (localComponentChoice(builder, declaration, value) !== null) return false;
+  if (!ts.isCallExpression(value)) return true;
+  // A call initializer is plain only when `buildDeclaration` would classify it
+  // as an ordinary lowered snapshot. Every compiler-owned resource factory
+  // (signal/computed/ref/useHost/useContext) stays outside this lane.
+  if (builder.useContextIntrinsicImport(value) !== null) return false;
+  if (builder.refIntrinsicImport(value) !== null) return false;
+  if (builder.useHostIntrinsicImport(value) !== null) return false;
+  const kind = builder.resolved.resolveIdentifier(declaration.name)?.value;
+  return kind !== 'signal' && kind !== 'computed';
 }
 
 export const nodeMethods = {
@@ -273,6 +345,16 @@ export const nodeMethods = {
     if (registry !== undefined) return buildTrackedRegistry(this, registry);
     const list = this.tryBuildList(value);
     if (list !== null) return list;
+    // A19-01: a conditional whose EVERY arm is a text value (`{ok ? "yes" : "no"}`)
+    // is one ordinary expression in the escaped text channel, exactly like the
+    // `{props.label ?? "x"}` and `{format(props.label)}` spellings. It is lowered
+    // as ONE dynamic-text slot instead of a branch pair, so the branch grammar
+    // keeps refusing an arm that is neither JSX nor nullish.
+    if (ts.isConditionalExpression(value) && isTextValuedConditional(value)) {
+      const text = this.expression(value, this.currentEntryMode());
+      if (text === null) return null;
+      return { kind: 'dynamic-text', expression: text, span: spanOf(this.sourceFile, value) };
+    }
     if (ts.isConditionalExpression(value) || isAndExpression(value)) {
       const conditional = value as ts.ConditionalExpression | ts.BinaryExpression;
       const test = ts.isConditionalExpression(conditional)
@@ -284,22 +366,11 @@ export const nodeMethods = {
       const alternate = ts.isConditionalExpression(conditional) ? conditional.whenFalse : undefined;
       const testRef = this.expression(test, 'inline');
       if (testRef === null) return null;
-      // A19-01: a slot arm uses the SAME mixed JSX/text output grammar a return
-      // arm uses (`{flag ? "yes" : "no"}`), so an ordinary ternary renders
-      // instead of being refused as "not JSX".
-      const output = (node: ts.Expression): readonly FunctionModelNode[] =>
-        buildOutputNodes(
-          this.sourceFile,
-          node,
-          this.currentEntryMode(),
-          (target, mode) => this.expression(target, mode),
-          (target) => this.buildBranch(target),
-        );
       return {
         kind: 'condition',
         test: testRef,
-        consequent: output(consequent),
-        alternate: alternate === undefined ? null : output(alternate),
+        consequent: this.buildBranch(consequent),
+        alternate: alternate === undefined ? null : this.buildBranch(alternate),
         span: spanOf(this.sourceFile, conditional),
       };
     }
@@ -394,10 +465,15 @@ export const nodeMethods = {
   },
 
   /**
-   * A19-01 — one list entry's template: an expression body, or a block of const
-   * declarations followed by exactly one `return`. The block's declarations
-   * become entry locals; a statement outside that shape fails closed at its
-   * authored span.
+   * A19-01 — one list entry's template: an expression body, or a block of plain
+   * const declarations followed by exactly one `return`.
+   *
+   * The admission test is a PURE shape gate evaluated before anything is
+   * lowered: a block that is not exactly `const … ;* return <expr>` — or whose
+   * declarations are not plain values (a `signal(...)`, a `ref(...)`, a JSX
+   * recipe, a component choice) — is handed back to `buildBranch`, which keeps
+   * the pre-existing mapper-body refusal (`OEC9042`) byte-for-byte instead of
+   * re-labelling it. Only the newly admitted shape produces entry locals.
    */
   buildEntryTemplate(
     this: FunctionFrontendBuilder,
@@ -407,6 +483,9 @@ export const nodeMethods = {
     readonly locals: readonly FunctionModelBranchLocal[];
   } | null {
     if (!ts.isBlock(body)) return { template: this.buildBranch(body), locals: [] };
+    if (!isAdmittedEntryBlock(this, body)) {
+      return { template: this.buildBranch(body), locals: [] };
+    }
     const locals: FunctionModelBranchLocal[] = [];
     let returnExpression: ts.Expression | null = null;
     for (const statement of body.statements) {
