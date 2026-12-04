@@ -27,6 +27,26 @@ test.each(['<View/>', '<button><View/></button>'])(
   },
 );
 
+test('an exhaustive lookup into an inline finite component map uses the same selection', () => {
+  const artifact = compile(
+    '<View/>',
+    "const View = ({ 'b': B, a: A } as const)[props.label === 'a' ? 'a' : 'b'];",
+  );
+  expect(artifact?.code).toContain('const View =');
+  expect(artifact?.code).toContain('A__mount');
+  expect(artifact?.code).toContain('B__mount');
+});
+
+test.each([
+  '({ a: A, b: B })[props.label]',
+  "({ a: A, b: B })[props.label === 'a' ? 'a' : 'missing']",
+  "({ a: A, get b() { return B; } })[props.label === 'a' ? 'a' : 'b']",
+])('a component map with an unproved key or entry remains refused (%s)', (initializer) => {
+  expect(() => compile('<View/>', `const View = ${initializer};`)).toThrow(
+    /OEIR_LEAF_UNKNOWN_COMPONENT/,
+  );
+});
+
 test('an opaque value read cannot observe the internal choice representation', () => {
   expect(() => compile('<button>{String(View)}<View/></button>')).toThrow(
     /OEC9042: a component choice may only be used as a JSX tag/,

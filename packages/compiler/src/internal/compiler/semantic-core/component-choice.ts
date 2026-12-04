@@ -4,6 +4,7 @@ import { isValueIdentifier } from './expression-refusals.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
 export interface ComponentChoice {
+  readonly condition: ts.Expression;
   readonly whenTrue: string;
   readonly whenFalse: string;
 }
@@ -12,7 +13,7 @@ export interface ComponentChoice {
 export function localComponentChoice(
   host: FunctionFrontendBuilder,
   declaration: ts.VariableDeclaration,
-  initializer: ts.ConditionalExpression,
+  initializer: ts.Node,
 ): ComponentChoice | null {
   if (
     !ts.isIdentifier(declaration.name) ||
@@ -21,6 +22,10 @@ export function localComponentChoice(
   ) {
     return null;
   }
+  const selection = ts.isConditionalExpression(initializer)
+    ? initializer
+    : componentMapSelection(initializer);
+  if (selection === null) return null;
   const component = (expression: ts.Expression): string | undefined => {
     const value = unwrap(expression);
     if (!ts.isIdentifier(value)) return undefined;
@@ -39,9 +44,49 @@ export function localComponentChoice(
     }
     return undefined;
   };
-  const whenTrue = component(initializer.whenTrue);
-  const whenFalse = component(initializer.whenFalse);
-  return whenTrue === undefined || whenFalse === undefined ? null : { whenTrue, whenFalse };
+  const whenTrue = component(selection.whenTrue);
+  const whenFalse = component(selection.whenFalse);
+  return whenTrue === undefined || whenFalse === undefined
+    ? null
+    : { condition: selection.condition, whenTrue, whenFalse };
+}
+
+/** An inline table with two own entries covers an exhaustive conditional key. */
+function componentMapSelection(
+  initializer: ts.Node,
+): { condition: ts.Expression; whenTrue: ts.Expression; whenFalse: ts.Expression } | null {
+  if (!ts.isElementAccessExpression(initializer)) return null;
+  const table = unwrap(initializer.expression);
+  const key = unwrap(initializer.argumentExpression);
+  if (
+    !ts.isObjectLiteralExpression(table) ||
+    table.properties.length !== 2 ||
+    !ts.isConditionalExpression(key)
+  ) {
+    return null;
+  }
+  const trueKey = unwrap(key.whenTrue);
+  const falseKey = unwrap(key.whenFalse);
+  if (
+    !ts.isStringLiteral(trueKey) ||
+    !ts.isStringLiteral(falseKey) ||
+    trueKey.text === falseKey.text
+  ) {
+    return null;
+  }
+  const entries = new Map<string, ts.Expression>();
+  for (const property of table.properties) {
+    if (!ts.isPropertyAssignment(property)) return null;
+    const { name } = property;
+    if ((!ts.isIdentifier(name) && !ts.isStringLiteral(name)) || name.text === '__proto__')
+      return null;
+    entries.set(name.text, property.initializer);
+  }
+  const whenTrue = entries.get(trueKey.text);
+  const whenFalse = entries.get(falseKey.text);
+  return whenTrue === undefined || whenFalse === undefined
+    ? null
+    : { condition: key.condition, whenTrue, whenFalse };
 }
 
 export function checkComponentChoiceUses(host: FunctionFrontendBuilder, body: ts.Node): void {

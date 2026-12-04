@@ -9,14 +9,14 @@ import { element } from '../../src/vite.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 const TAG = 'oe-component-choice';
-const SOURCE = `
+const source = (selection: string) => `
 import { select } from './selection.js';
 function A() { return <span id="a" tabindex={0}>A</span>; }
 function B() { return <span id="b" tabindex={0}>B</span>; }
 export const openElement = { tag: '${TAG}', hydrate: 'load', root: 'shadow', properties: { label: {} } };
 
 export default function Counter(props: { label: string }) {
-  const View = select(props.label) ? A : B;
+  const View = ${selection};
   return <section>
     <div id="snapshot">{props.label.length > 0
       ? <div>{props.label.length > 0 ? <View/> : null}</div>
@@ -29,6 +29,7 @@ interface FixtureApi {
   Element: CustomElementConstructor;
   Counter__ssrHost: (props: { label: string }) => string;
   calls: string[];
+  plain: (props: { label: string }) => string;
 }
 declare global {
   interface Window {
@@ -37,19 +38,35 @@ declare global {
 }
 
 const engines = process.env.OE_BROWSER_MATRIX === 'full' ? [chromium, firefox, webkit] : [chromium];
-test.each(engines.map((engine) => [engine.name(), engine] as const))(
-  '%s chooses the component once while direct JSX conditions can switch',
-  async (_name, engine) => {
+const forms = [
+  ['a conditional', 'select(props.label) ? A : B'],
+  ['a finite map', "({ a: A, 'b': B } as const)[select(props.label) ? 'a' : 'b']"],
+] as const;
+test.each(
+  engines.flatMap((engine) =>
+    forms.map(([form, selection]) => [engine.name(), form, engine, selection] as const),
+  ),
+)(
+  '%s chooses via %s once while direct JSX conditions can switch',
+  async (_name, _form, engine, selection) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-component-choice-')));
     try {
-      writeFileSync(join(root, 'counter.tsx'), SOURCE);
+      writeFileSync(join(root, 'counter.tsx'), source(selection));
       writeFileSync(
         join(root, 'selection.js'),
-        "export const calls = []; export function select(label) { calls.push(label); return label === 'a'; }",
+        `export const calls = [];
+        export function select(label) { calls.push(label); return label === 'a'; }
+        export function plain(props) {
+          const A = () => 'A';
+          const B = () => 'B';
+          const select = label => label === 'a';
+          const View = ${selection.replace(' as const', '')};
+          return View();
+        }`,
       );
       writeFileSync(
         join(root, 'entry.js'),
-        "export { default as Element, Counter__ssrHost } from './counter.tsx'; export { calls } from './selection.js';",
+        "export { default as Element, Counter__ssrHost } from './counter.tsx'; export { calls, plain } from './selection.js';",
       );
       const compiled = join(REPO_ROOT, 'packages/element/src/internal/compiled');
       await build({
@@ -84,6 +101,8 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
         },
       });
       const server = (await import(pathToFileURL(join(root, 'dist/ssr.mjs')).href)) as FixtureApi;
+      const plainA = server.plain({ label: 'a' });
+      const plainB = server.plain({ label: 'b' });
       const markup = server.Counter__ssrHost({ label: 'a' });
       expect(server.calls).toEqual(['a']);
 
@@ -94,7 +113,7 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
         page.on('pageerror', (error) => errors.push(error.message));
         await page.addScriptTag({ path: join(root, 'dist/browser.js') });
         const state = await page.evaluate(
-          async ({ markup, tag }) => {
+          async ({ markup, tag, plainA, plainB }) => {
             const frame = document.createElement('div');
             frame.setHTMLUnsafe(markup);
             const claim = frame.firstElementChild as HTMLElement & { label: string };
@@ -110,15 +129,15 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
             const sameArm = live() === initialLive;
             claim.label = 'b';
             await new Promise((resolve) => setTimeout(resolve, 0));
-            const switched = live()?.textContent === 'B' && live() !== initialLive;
-            const stable = snapshot()?.textContent === 'A' && snapshot() === before;
+            const switched = live()?.textContent === plainB && live() !== initialLive;
+            const stable = snapshot()?.textContent === plainA && snapshot() === before;
             const focused = claim.shadowRoot!.activeElement === before;
             claim.label = '';
             await new Promise((resolve) => setTimeout(resolve, 0));
             const released = !before.isConnected && snapshot() === null;
             claim.label = 'b';
             await new Promise((resolve) => setTimeout(resolve, 0));
-            const reentered = snapshot()?.textContent === 'A' && snapshot() !== before;
+            const reentered = snapshot()?.textContent === plainA && snapshot() !== before;
             const mount = Object.assign(document.createElement(tag), { label: 'b' });
             document.body.append(mount);
             return {
@@ -133,7 +152,7 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
               calls: window.componentChoice.calls,
             };
           },
-          { markup, tag: TAG },
+          { markup, tag: TAG, plainA, plainB },
         );
         expect(errors).toEqual([]);
         expect(state).toEqual({
@@ -144,7 +163,7 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
           focused: true,
           released: true,
           reentered: true,
-          freshText: 'B',
+          freshText: plainB,
           calls: ['a', 'b'],
         });
       } finally {
