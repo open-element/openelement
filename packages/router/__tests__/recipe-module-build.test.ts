@@ -604,16 +604,7 @@ test.each([
     await write(join(project, 'app/components/child.tsx'), CHILD);
     if (source) await write(join(project, 'app/components', filename), source);
     if (_kind === 'nested resolver-supplied query arm') {
-      const config = join(project, 'vite.config.ts');
-      const vite = await readFile(config, 'utf8');
-      const target = join(project, 'app/components/child.tsx') + '?raw';
-      await write(
-        config,
-        vite.replace(
-          'plugins: [openElement()]',
-          `plugins: [openElement()], resolve: { alias: { 'raw-child': ${JSON.stringify(target)} } }`,
-        ),
-      );
+      await configureRawAlias(project, 'raw-child', 'child.tsx');
     }
     const besideAbsent = _kind === 'sole opaque arm' || _kind === 'query behind a named re-export';
     if (besideAbsent) {
@@ -632,6 +623,58 @@ export * from './${filename}';`,
     expect(result.code).not.toBe(0);
     expect(result.output).toMatch(
       /app\/islands\/proof-card\.tsx:8:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
+    );
+  },
+  120_000,
+);
+
+async function configureRawAlias(project: string, alias: string, filename: string): Promise<void> {
+  const config = join(project, 'vite.config.ts');
+  const vite = await readFile(config, 'utf8');
+  const aliases = { [alias]: join(project, 'app/components', filename) + '?raw' };
+  await write(
+    config,
+    vite.replace(
+      'plugins: [openElement()]',
+      `plugins: [openElement()], resolve: { alias: ${JSON.stringify(aliases)} }`,
+    ),
+  );
+}
+
+test.each([
+  ['the island import', '../components/barrel.ts?raw', false],
+  ['a resolver-supplied island import', 'raw-barrel', false],
+  ['an upstream named re-export', '../components/entry.ts', false],
+  ['the island import alongside a normal import', '../components/barrel.ts?raw', true],
+])(
+  'multiple star re-exports refuse a query on %s',
+  async (_kind, importPath, otherConsumer) => {
+    const project = await createFixture();
+    await write(join(project, 'app/components/unrelated.ts'), 'export const unrelated = true;');
+    await write(join(project, 'app/components/nested.ts'), "export * from './unrelated.ts';");
+    await write(
+      join(project, 'app/components/barrel.ts'),
+      "export * from './child.tsx';\nexport * from './nested.ts';",
+    );
+    await write(
+      join(project, 'app/components/entry.ts'),
+      "export { Child } from './barrel.ts?raw';",
+    );
+    if (importPath === 'raw-barrel') await configureRawAlias(project, importPath, 'barrel.ts');
+    let island = islandSource('compose').replace('../components/child.tsx', importPath);
+    if (otherConsumer) {
+      island = island
+        .replace(
+          'export const openElement',
+          "import { Child as UsualChild } from '../components/barrel.ts';\nexport const openElement",
+        )
+        .replace('</article>', '<UsualChild label="ordinary" /></article>');
+    }
+    await write(join(project, 'app/islands/proof-card.tsx'), island);
+    const result = await runBuild(project);
+    expect(result.code).not.toBe(0);
+    expect(result.output).toMatch(
+      /app\/islands\/proof-card\.tsx:[89]:38 - error OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED/,
     );
   },
   120_000,

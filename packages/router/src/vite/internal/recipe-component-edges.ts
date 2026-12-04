@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { GeneratedComponentModuleAnalysis } from '@openelement/compiler';
 import ts from 'typescript';
-import type { ModuleGraphFacts } from './module-graph-walk.ts';
 import { COMPILED_ENTRY_MARKER } from './package-component-module.ts';
 
 /** A static export through an ESM barrel, in the walk's real source graph. */
@@ -41,7 +40,8 @@ export interface RecipeForwardedExport extends Omit<Reexport, 'file'> {
 export async function collectRecipeComponentEdges(
   analyses: ReadonlyMap<string, GeneratedComponentModuleAnalysis>,
   resolved: ReadonlyMap<string, ReadonlyMap<string, string>>,
-  resolvedEdges: ModuleGraphFacts['resolvedEdges'],
+  staticSourceTarget: (file: string, specifier: string) => string | undefined,
+  refuseQueriedPath: (file: string, specifier: string) => void,
 ): Promise<RecipeComponentEdge[]> {
   const sources = new Map<string, ts.SourceFile | null>();
   const readSource = async (
@@ -65,12 +65,6 @@ export async function collectRecipeComponentEdges(
     }
     sources.set(file, source);
     return source;
-  };
-
-  const staticSourceTarget = (file: string, specifier: string): string | undefined => {
-    const edge = resolvedEdges.get(file)?.find((row) => row.specifier === specifier);
-    // A query-qualified module may have different exports from the disk source.
-    return edge?.hasQuery || specifier.includes('?') ? undefined : edge?.id;
   };
 
   // Find the first explicit declaration that can supply this name through star
@@ -125,7 +119,7 @@ export async function collectRecipeComponentEdges(
     return candidate;
   };
 
-  const originFor = async (file: string, name: string): Promise<RecipeOrigin | null> => {
+  const originFor = async (file: string, name: string, queried: boolean) => {
     const path: Reexport[] = [];
     const visited = new Set<string>();
     let requireStaticTargets = false;
@@ -159,15 +153,17 @@ export async function collectRecipeComponentEdges(
         // ESM never forwards default through a star. Local exports take precedence.
         if (name === 'default' || hasExplicitExport(source, name)) break;
         const stars = starReexports(source);
+        if (queried && stars.length > 1) return 'queried' as const;
         requireStaticTargets ||= stars.length > 1;
         const star = stars.length > 1 ? await uniqueStar(file, stars, name, visited) : stars[0];
         if (star === undefined) break;
         step = { file, specifier: star.specifier, imported: name, exported: name, star: true };
       }
-      const targetFile = requireStaticTargets
-        ? staticSourceTarget(file, step.specifier)
-        : resolved.get(file)?.get(step.specifier);
+      const staticTarget = staticSourceTarget(file, step.specifier);
+      const targetFile = staticTarget ?? resolved.get(file)?.get(step.specifier);
       if (targetFile === undefined) break;
+      if (requireStaticTargets && staticTarget === undefined) return 'queried' as const;
+      queried ||= staticTarget === undefined;
       path.push(step);
       file = targetFile;
       name = step.imported;
@@ -185,7 +181,12 @@ export async function collectRecipeComponentEdges(
       const key = JSON.stringify([ref.specifier, ref.imported]);
       if (seen.has(key)) continue;
       seen.add(key);
-      const target = await originFor(importedFile, ref.imported);
+      const queried = staticSourceTarget(file, ref.specifier) === undefined;
+      const target = await originFor(importedFile, ref.imported, queried);
+      if (target === 'queried') {
+        refuseQueriedPath(file, ref.specifier);
+        continue;
+      }
       if (target === null || target.file === file) continue;
       edges.push({
         importerFile: file,

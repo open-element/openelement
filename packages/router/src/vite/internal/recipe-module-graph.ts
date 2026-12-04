@@ -286,7 +286,17 @@ export async function scanRecipeModuleGraph(
   }
 
   // 2) Candidate edges follow Vite's resolved static bindings, including re-exports.
-  const allEdges = await collectRecipeComponentEdges(analyses, resolved, graph.resolvedEdges);
+  const queriedPaths = new Set<string>();
+  const allEdges = await collectRecipeComponentEdges(
+    analyses,
+    resolved,
+    (file, specifier) => {
+      const edge = graph.resolvedEdges.get(file)?.find((row) => row.specifier === specifier);
+      // A query-qualified module may have different exports from the disk source.
+      return edge?.hasQuery || specifier.includes('?') ? undefined : edge?.id;
+    },
+    (file, specifier) => queriedPaths.add(`${stableIdOf(file)}\u0000${specifier}`),
+  );
   const edgesByImporter = new Map<string, RecipeComponentEdge[]>();
   for (const edge of allEdges) {
     const rows = edgesByImporter.get(edge.importerFile) ?? [];
@@ -459,10 +469,15 @@ export async function scanRecipeModuleGraph(
     });
   }
   const resolutionByStable = new Map<string, string>();
+  const resolutionFacts: Array<readonly [string, string, string]> = [];
   for (const [importer, bySpecifier] of resolved) {
     const importerStable = stableIdOf(importer);
     for (const [specifier, target] of bySpecifier) {
-      resolutionByStable.set(`${importerStable}\u0000${specifier}`, stableIdOf(target));
+      const key = `${importerStable}\u0000${specifier}`;
+      if (queriedPaths.has(key)) continue;
+      const targetStable = stableIdOf(target);
+      resolutionByStable.set(key, targetStable);
+      resolutionFacts.push([importerStable, specifier, targetStable]);
     }
   }
   const islandStableIds = new Set([...islandKindsByFile.keys()].map(stableIdOf));
@@ -539,13 +554,6 @@ export async function scanRecipeModuleGraph(
       kinds: ROOT_KIND_ORDER.filter((kind) => kinds.has(kind)),
     }))
     .sort((left, right) => left.moduleId.localeCompare(right.moduleId));
-  const resolutionFacts: Array<readonly [string, string, string]> = [];
-  for (const [importer, bySpecifier] of resolved) {
-    const importerStable = stableIdOf(importer);
-    for (const [specifier, target] of bySpecifier) {
-      resolutionFacts.push([importerStable, specifier, stableIdOf(target)]);
-    }
-  }
   resolutionFacts.sort(
     (left, right) =>
       left[0].localeCompare(right[0]) ||
