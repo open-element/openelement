@@ -34,7 +34,7 @@ export const componentMethods = {
     path: number[],
   ): ProgramTreeNode {
     const name = tagNameNode.getText(this.sf);
-    const local = this.server.components.get(name);
+    const local = this.server.projectComponent?.(tagNameNode) ?? this.server.components.get(name);
     if (local === undefined) {
       this.fail(
         tagNameNode,

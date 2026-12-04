@@ -21,6 +21,10 @@ export interface ServerComponentBindings {
   readonly parameter: string;
   /** Ordinary const bindings visible at this server return site. */
   readonly localBindings?: ReadonlySet<string>;
+  /** Project proof for ordinary nested props reads at an escaped text sink. */
+  readonly projectText?: (expression: ts.Expression) => boolean;
+  /** The exact same-file declaration of an admitted server component. */
+  readonly projectComponent?: (tag: ts.JsxTagNameExpression) => string | undefined;
   /** JSX identifier tag → the local binding the generated call targets. */
   readonly components: ReadonlyMap<string, string>;
   /** Custom-element host tags the build admitted as compiled components (`__ssr`). */

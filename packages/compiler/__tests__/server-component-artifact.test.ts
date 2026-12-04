@@ -24,6 +24,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { compiledElementPlugin } from '../src/compiler.ts';
 import {
   ConstructorEmitter,
   compileServerComponentModule,
@@ -437,6 +438,99 @@ describe('admission: the shared walk is the one semantic authority', () => {
     }
     expect(thrown).toBeDefined();
   });
+});
+
+function projectServerFixture(dir: string, source: string) {
+  const file = join(dir, 'page.tsx');
+  writeFileSync(file, source);
+  writeFileSync(
+    join(dir, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: { strict: true, noEmit: true, jsx: 'preserve' },
+      files: ['page.tsx'],
+    }),
+  );
+  return compiledElementPlugin().api.openElementProject.compileServerComponent(
+    source,
+    'page.tsx',
+    file,
+    {},
+    { root: dir },
+  );
+}
+
+test.each(['<User>', ''])(
+  'a static generic call preserves its server constructor and props %s',
+  async (typeArguments) => {
+    const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
+    try {
+      const source = [
+        'type User = { name: string };',
+        'export const calls: string[] = [];',
+        "function select() { calls.push('select'); return { get row() { calls.push('row'); return { name: '<Ada>' }; } }; }",
+        'export function Page() { const selected = select(); return <Table' +
+          typeArguments +
+          ' {...selected} />; }',
+        'export function Table<T extends User>(props: { row?: T }) { return <p>{props.row?.name}</p>; }',
+      ].join('\n');
+      const result = projectServerFixture(dir, source);
+      expect(result.code).toContain('function Table<T extends User>(props: { row?: T })');
+      const file = join(dir, 'render.ts');
+      writeFileSync(file, result.code);
+      const { Page, Table, calls } = (await import(pathToFileURL(file).href)) as {
+        Page: () => string;
+        Table: (props: { row?: { name: string } }) => string;
+        calls: string[];
+      };
+      expect(Page()).toBe('<p>&lt;Ada&gt;</p>');
+      expect(Table({})).toBe('<p></p>');
+      expect(calls).toEqual(['select', 'row']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test('a generic type parameter unused by the server props needs no runtime carrier', () => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
+  try {
+    const result = projectServerFixture(
+      dir,
+      'export function Card<T>(props: { label: string }) { return <p>{props.label}</p>; }',
+    );
+    expect(result.code).toContain('function Card<T>(props: { label: string })');
+    expect(result.code).toContain('__t(props.label)');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  [
+    'export function Page<T>(props: { label: T }) { return <p>{props.label}</p>; }',
+    /OEC9032: the TypeScript project cannot determine a server runtime type for props member "label"/u,
+  ],
+  [
+    'export function Table<T extends string>(props: { label: T }) { return <p>{props.label}</p>; }\n' +
+      "export function Page() { const Table = () => 'local'; return <Table />; }",
+    /OEC9032: <Table> is not a server function component/u,
+  ],
+  [
+    'export function Table<T extends string>(props: { label: T }) { return <p>{props.label}</p>; }\n' +
+      'export function Page() { return <Table<number> label={1} />; }',
+    /OEC9032: the TypeScript project rejected this component signature: Type 'number' does not satisfy the constraint 'string'/u,
+  ],
+  [
+    'export function Page(props: { item: { value: string | object } }) { return <p>{props.item.value}</p>; }',
+    /OEC9013: unsupported dynamic expression/u,
+  ],
+])('a project server component preserves unsupported runtime facts', (source, expected) => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
+  try {
+    expect(() => projectServerFixture(dir, source)).toThrow(expected);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** One emitter over a lowering-shaped source tree, with a real fail closure. */

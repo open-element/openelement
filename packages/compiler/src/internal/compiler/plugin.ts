@@ -22,7 +22,8 @@ import { createVitePropsTypeWatch } from './vite-props-types.ts';
 import { createCompilerTypeProjects } from './project-props-types.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import {
-  compileServerComponentIfAdmitted,
+  compileServerComponentInProject,
+  type ServerComponentCompileOptions,
   prepareServerComponentImports,
   type ResolvedServerComponentSource,
 } from './semantic-core/server-component.ts';
@@ -280,29 +281,39 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
       watch,
       watchProbe,
     });
+    function withDiagnostics<T>(compile: () => T): T {
+      try {
+        return compile();
+      } catch (error) {
+        if (!(error instanceof CompiledElementError)) throw error;
+        throw new CompiledElementError(
+          error.diagnostics.map((diagnostic) => ({
+            ...diagnostic,
+            file: toModuleId(diagnostic.file),
+          })),
+        );
+      }
+    }
     return {
       source: project.source,
       compile(
         compileOptions: CompileGeneratedElementCrossModuleOptions,
         retainModulePreamble: boolean,
       ) {
-        try {
-          return compileGeneratedElementForVite(
+        return withDiagnostics(() =>
+          compileGeneratedElementForVite(
             source,
             id,
             compileOptions,
             project.resolve,
             retainModulePreamble,
-          );
-        } catch (error) {
-          if (!(error instanceof CompiledElementError)) throw error;
-          throw new CompiledElementError(
-            error.diagnostics.map((diagnostic) => ({
-              ...diagnostic,
-              file: toModuleId(diagnostic.file),
-            })),
-          );
-        }
+          ),
+        );
+      },
+      compileServer(compileOptions: ServerComponentCompileOptions) {
+        return withDiagnostics(() =>
+          compileServerComponentInProject(source, id, compileOptions, project.resolve),
+        );
       },
     };
   }
@@ -326,6 +337,21 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
             scope?.workspaceRoot ?? workspaceRoot,
           ).compile(compileOptions, false);
         },
+        compileServerComponent(
+          source: string,
+          id: string,
+          file: string,
+          compileOptions: ServerComponentCompileOptions = {},
+          scope?: { readonly root: string; readonly workspaceRoot?: string },
+        ) {
+          return moduleTypes(
+            source,
+            id,
+            file,
+            scope?.root ?? viteRoot,
+            scope?.workspaceRoot ?? workspaceRoot,
+          ).compileServer(compileOptions);
+        },
         invalidate: projectTypes.invalidate,
       },
     },
@@ -343,6 +369,16 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
       const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
       const watchTypeFile = propsTypeWatch.begin(this.environment, id);
       let typeModules: ReturnType<typeof moduleTypes> | undefined;
+      const projectModule = () =>
+        (typeModules ??= moduleTypes(
+          code,
+          moduleId,
+          id,
+          viteRoot,
+          workspaceRoot,
+          (file) => this.addWatchFile(file),
+          watchTypeFile,
+        ));
       try {
         // The generated Native Custom Element site fact (M09-1b): a module the
         // host resolved as an island is a generated component, never a recipe
@@ -389,16 +425,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // pre-cross-module bytes exactly.
         let generated: ReturnType<typeof compileGeneratedElementForVite> = null;
         if (recipe === null && site !== null) {
-          typeModules = moduleTypes(
-            code,
-            moduleId,
-            id,
-            viteRoot,
-            workspaceRoot,
-            (file) => this.addWatchFile(file),
-            watchTypeFile,
-          );
-          generated = typeModules.compile(
+          generated = projectModule().compile(
             { site, componentModules: options.generatedComponentModule ?? null },
             true,
           );
@@ -426,7 +453,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // documents).
         const serverCompiled =
           generated === null && recipe === null
-            ? compileServerComponentIfAdmitted(code, moduleId, {
+            ? projectModule().compileServer({
                 ...(resolveModule === undefined ? {} : { resolveModule }),
                 ...(options.compiledTags === undefined
                   ? {}

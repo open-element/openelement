@@ -17,6 +17,8 @@ import ts from 'typescript';
 import { type CompilerFail } from './compiler-diagnostics.ts';
 import { type CompiledField } from './analyze-module.ts';
 import { authoredPropsType, typescriptParser } from './parse-module.ts';
+import type { PropsTypeModuleResolver } from './props-type.ts';
+import { projectServerProps } from './server-project-types.ts';
 import {
   isDefaultServerFunction,
   isExportedServerComponentDeclaration,
@@ -29,6 +31,7 @@ export const SERVER_HELPER_SPECIFIER = '@openelement/element/server';
 
 interface AdmittedComponent {
   readonly statement: ts.Statement;
+  readonly declaration: ts.FunctionDeclaration | ts.ArrowFunction;
   readonly name: string;
   /** The declared props parameter name, when the component takes one. */
   readonly parameter: string | null;
@@ -85,10 +88,18 @@ interface PropsTypeFacts {
 }
 
 /** Build the synthetic field table one props type literal admits. */
-function fieldsOfPropsType(typeNode: ts.TypeNode | undefined, fail: CompilerFail): PropsTypeFacts {
+function fieldsOfPropsType(
+  typeNode: ts.TypeNode | undefined,
+  fail: CompilerFail,
+  project: PropsTypeModuleResolver | undefined,
+  generic: boolean,
+): PropsTypeFacts {
   if (typeNode === undefined) return { fields: [], promiseFields: new Set() };
   let literal: ts.TypeNode = typeNode;
   while (ts.isParenthesizedTypeNode(literal)) literal = literal.type;
+  if (project?.withProjectNode !== undefined && (generic || !ts.isTypeLiteralNode(literal))) {
+    return projectServerProps(typeNode, project, fail);
+  }
   if (!ts.isTypeLiteralNode(literal)) {
     fail(
       typeNode,
@@ -111,12 +122,17 @@ function fieldsOfPropsType(typeNode: ts.TypeNode | undefined, fail: CompilerFail
 }
 
 /** One component's admitted shape, with the diagnostics every other shape rejects. */
-export function admitComponent(statement: ts.Statement, fail: CompilerFail): AdmittedComponent {
+export function admitComponent(
+  statement: ts.Statement,
+  fail: CompilerFail,
+  project?: PropsTypeModuleResolver,
+): AdmittedComponent {
   const name = serverComponentName(statement);
   if (ts.isFunctionDeclaration(statement)) {
     const modifiers = ts.getModifiers(statement) ?? [];
     const isAsync = modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword);
-    if (statement.typeParameters?.length) {
+    const generic = (statement.typeParameters?.length ?? 0) > 0;
+    if (generic && project?.withProjectNode === undefined) {
       fail(
         statement,
         'OEC9032',
@@ -142,12 +158,13 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
         fail(parameters[0], 'OEC9032', 'the props parameter must be a plain identifier');
       }
       parameter = parameters[0].name.text;
-      const facts = fieldsOfPropsType(authoredPropsType(parameters[0]), fail);
+      const facts = fieldsOfPropsType(authoredPropsType(parameters[0]), fail, project, generic);
       fields = facts.fields;
       promiseFields = facts.promiseFields;
     }
     return {
       statement,
+      declaration: statement,
       name,
       parameter,
       fields,
@@ -160,6 +177,10 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
   // Keep the authored arrow export in both body forms.
   const declaration = (statement as ts.VariableStatement).declarationList.declarations[0];
   const arrow = declaration.initializer as ts.ArrowFunction;
+  const generic = (arrow.typeParameters?.length ?? 0) > 0;
+  if (generic && project?.withProjectNode === undefined) {
+    fail(arrow, 'OEC9032', 'a generic server component needs a TypeScript project');
+  }
   if (arrow.parameters.length > 1) {
     fail(arrow.parameters[1], 'OEC9032', `${name} takes at most one props parameter`);
   }
@@ -171,13 +192,14 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
       fail(arrow.parameters[0], 'OEC9032', 'the props parameter must be a plain identifier');
     }
     parameter = arrow.parameters[0].name.text;
-    const facts = fieldsOfPropsType(authoredPropsType(arrow.parameters[0]), fail);
+    const facts = fieldsOfPropsType(authoredPropsType(arrow.parameters[0]), fail, project, generic);
     fields = facts.fields;
     promiseFields = facts.promiseFields;
   }
   const arrowModifiers = ts.canHaveModifiers(arrow) ? (ts.getModifiers(arrow) ?? []) : [];
   return {
     statement,
+    declaration: arrow,
     name,
     parameter,
     fields,
@@ -207,14 +229,18 @@ export function assertNoThisReads(fn: ts.FunctionLikeDeclaration, fail: Compiler
 /** The authored props parameter text, verbatim (annotation included). */
 export function parameterTextOf(component: AdmittedComponent): string {
   if (component.parameter === null) return '';
-  const fn = component.isArrow
-    ? ((component.statement as ts.VariableStatement).declarationList.declarations[0]
-        .initializer as ts.ArrowFunction)
-    : (component.statement as ts.FunctionDeclaration);
-  const found = fn.parameters.find(
+  const found = component.declaration.parameters.find(
     (candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === component.parameter,
   );
   return found ? found.getText() : (component.parameter ?? '');
+}
+
+/** Keep the compiler-erased signature that TypeScript callers authored. */
+export function typeParametersTextOf(component: AdmittedComponent): string {
+  const parameters = component.declaration.typeParameters;
+  if (parameters === undefined || parameters.length === 0) return '';
+  const trailingComma = component.isArrow && parameters.length === 1 ? ',' : '';
+  return '<' + parameters.map((parameter) => parameter.getText()).join(', ') + trailingComma + '>';
 }
 
 /** Exported server function components of one module: name → whether it is async. */
@@ -259,7 +285,7 @@ export function* serverComponentValueImports(sourceFile: ts.SourceFile) {
   }
 }
 
-function statementIsAsync(statement: ts.Statement): boolean {
+export function statementIsAsync(statement: ts.Statement): boolean {
   if (ts.isFunctionDeclaration(statement)) {
     return (ts.getModifiers(statement) ?? []).some(
       (modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword,

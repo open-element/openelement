@@ -303,7 +303,7 @@ export function createCompilerTypeProjects() {
       let prepared = false;
       function withProjectNode<T>(
         authored: ts.Node,
-        read: (node: ts.Node, checker: ts.TypeChecker) => T,
+        read: (node: ts.Node, checker: ts.TypeChecker, program: ts.Program) => T,
       ): T | undefined {
         const source = authored.getSourceFile();
         if (source.fileName !== input.id || source.text !== input.source) return undefined;
@@ -316,7 +316,7 @@ export function createCompilerTypeProjects() {
         const actual = program?.getSourceFile(file);
         if (actual === undefined || actual.text !== source.text) return undefined;
         const node = matchingProjectNode(actual, authored);
-        return node === undefined ? undefined : read(node, program!.getTypeChecker());
+        return node === undefined ? undefined : read(node, program!.getTypeChecker(), program!);
       }
       const projectMembers: ProjectPropsMemberReader = (_source, annotation) => {
         const result = withProjectNode(annotation, (node, checker) =>

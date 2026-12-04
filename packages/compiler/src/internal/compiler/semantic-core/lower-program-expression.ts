@@ -90,6 +90,11 @@ export const expressionMethods = {
       return this.addElement(id, 'slot', [], []);
     }
     this.refusePromiseField(expr, child, 'child');
+    if (!staticOnly && this.server.projectText?.(expr) === true) {
+      const id = this.nextElementId();
+      this.serverExpressionSlots.set(id, '__t(' + expr.getText(this.sf) + ')');
+      return this.addElement(id, 'slot', [], []);
+    }
     const field = this.fieldAccess(expr);
     if (field) {
       // alpha15 widened branches to admit this.<property> attribute sinks; text

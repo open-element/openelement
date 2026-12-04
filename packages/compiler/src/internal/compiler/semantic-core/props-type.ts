@@ -22,7 +22,7 @@ export interface PropsTypeModuleResolver {
   readonly projectMembers?: ProjectPropsMemberReader;
   readonly withProjectNode?: <T>(
     node: ts.Node,
-    read: (node: ts.Node, checker: ts.TypeChecker) => T,
+    read: (node: ts.Node, checker: ts.TypeChecker, program: ts.Program) => T,
   ) => T | undefined;
   readonly toModuleId?: (file: string) => string;
 }
