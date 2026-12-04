@@ -211,7 +211,7 @@ export function compileGeneratedElementForVite(
     id,
     options,
     options.componentModules,
-    retainModulePreamble,
+    retainModulePreamble ? 'vite-transform' : 'vite-analysis',
     resolveTypeModule,
   );
 }
@@ -232,7 +232,7 @@ function compileGeneratedElement(
    * pass null.
    */
   componentModules: GeneratedComponentModuleResolver | null,
-  retainModulePreamble = false,
+  preambleMode: 'none' | 'vite-analysis' | 'vite-transform' = 'none',
   resolveTypeModule?: PropsTypeModuleResolver,
 ): CompiledGeneratedElement | null {
   if (options.site === null) return null;
@@ -369,14 +369,37 @@ function compileGeneratedElement(
   if (emitted.diagnostics.length > 0) {
     throw new CompiledElementError(emitted.diagnostics.map(toCompilerDiagnostic));
   }
-  const bindingDiagnostics = gateGeneratedElementBindings(id, emitted);
+  const asyncDeclarations = frontend.module.moduleAsyncEvents ?? [];
+  const asyncRequired = emitted.requiredBindings.filter((name) =>
+    asyncDeclarations.some((event) => event.name === name),
+  );
+  // The retained root factory owns component resources, never module functions.
+  // Require these specific names to have a real producer before publishing the host.
+  const bindingDiagnostics = gateGeneratedElementBindings(
+    id,
+    asyncRequired.length === 0
+      ? emitted
+      : { ...emitted, rootInstanceFactory: null, requiredBindings: asyncRequired },
+  );
   if (bindingDiagnostics.length > 0) {
+    const canonicalAsync = asyncRequired.length > 0;
+    const canRetain = canonicalAsync
+      ? preambleMode !== 'none' && externalComponents === undefined
+      : preambleMode === 'vite-transform' && componentModules === null;
     const preamble =
-      retainModulePreamble &&
-      componentModules === null &&
-      frontend.resolved !== undefined &&
-      frontend.module.components.length === 1
-        ? modulePreamble(frontend.resolved, root.name, emitted.requiredBindings)
+      canRetain && frontend.resolved !== undefined && frontend.module.components.length === 1
+        ? modulePreamble(
+            frontend.resolved,
+            root.name,
+            canonicalAsync ? asyncRequired : emitted.requiredBindings,
+            canonicalAsync
+              ? new Set(
+                  asyncDeclarations
+                    .filter(({ eventOwned }) => eventOwned)
+                    .map(({ start }) => start),
+                )
+              : undefined,
+          )
         : null;
     if (preamble === null) {
       throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
@@ -386,7 +409,15 @@ function compileGeneratedElement(
       authoredSource: code,
       modulePreamble: preamble,
     });
-    if (retained.module === null || retained.requiredBindings.length > 0) {
+    const unproduced = retained.requiredBindings.filter(
+      (name) =>
+        !canonicalAsync ||
+        !root.resources.some(
+          (resource) =>
+            resource.name === name && (resource.kind === 'signal' || resource.kind === 'computed'),
+        ),
+    );
+    if (retained.module === null || unproduced.length > 0) {
       throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
     }
     const conflict = preambleConflict(

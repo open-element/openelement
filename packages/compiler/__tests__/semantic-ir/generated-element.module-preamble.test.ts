@@ -1,7 +1,10 @@
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { expect, test } from 'vitest';
 import { element } from '../../src/vite.ts';
-import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
+import {
+  compileGeneratedElementForVite,
+  compileGeneratedElementIfAdmitted,
+} from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import type { CompiledElementSourceMap } from '../../src/internal/compiler/semantic-core/source-map.ts';
 
 const site = { tag: 'proof-counter' };
@@ -138,4 +141,55 @@ test('checks globals in the server producer as well as mount and claim', async (
   ).rejects.toThrow(
     "counter.tsx:2:7 - error OEIR_GENERATED_ELEMENT_UNBOUND_BINDING: module binding 'Boolean'",
   );
+});
+
+const canonicalEventSource = `import { defineIslandConfig } from '@openelement/router';
+import { onError, signal as makeSignal } from '@openelement/element';
+export const openElement = defineIslandConfig({root: 'shadow', ssr: true});
+let clicks = 0;
+export default function Counter() {
+  const count = makeSignal(1);
+  onError(() => {});
+  return <button onClick={clicked}>{count.value}</button>;
+}
+async function clicked() {
+  await Promise.resolve();
+  clicks += 1;
+  return clicked;
+}`;
+
+test('canonical project analysis and native Vite transform share one module event proof', async () => {
+  const analysis = compileGeneratedElementForVite(
+    canonicalEventSource,
+    file,
+    { site, componentModules: () => null },
+    () => undefined,
+    false,
+  );
+  const emitted = await transform(canonicalEventSource);
+  expect(analysis?.code).toBe(emitted.code);
+  expect(analysis?.ssrHostExport).toBe('Counter__ssrHost');
+  expect(emitted.code.match(/async function clicked/g)).toHaveLength(1);
+  expect(emitted.code).toContain('let clicks = 0;');
+  expect(emitted.code).not.toMatch(/requireBinding\("clicked"\)/);
+  expect(emitted.code).toMatch(/\.catch\(/);
+  expect(() => compileGeneratedElementIfAdmitted(canonicalEventSource, file, { site })).toThrow(
+    /OEIR_GENERATED_ELEMENT_UNBOUND_BINDING/,
+  );
+});
+
+test.each([
+  ['const escape = clicked;', /OEIR_GENERATED_ELEMENT_UNBOUND_BINDING/],
+  ['let document = 0;', /module binding 'document' would shadow a global/],
+])('keeps a canonical module event with %s refused', async (preamble, diagnostic) => {
+  await expect(
+    transform(canonicalEventSource.replace('let clicks = 0;', `let clicks = 0; ${preamble}`)),
+  ).rejects.toThrow(diagnostic);
+});
+
+test('a canonical event keeps the existing generated binding collision refusal', async () => {
+  const source = canonicalEventSource
+    .replace('signal as makeSignal', 'signal')
+    .replace('makeSignal(1)', 'signal(1)');
+  await expect(transform(source)).rejects.toThrow(/OEIR_GENERATED_ELEMENT_UNBOUND_BINDING/);
 });

@@ -23,14 +23,15 @@ interface AuthoredPreamble extends LeafModulePreamble {
   readonly runtimeBindings: ReadonlyMap<string, ResolvedBinding>;
 }
 
-/** This initial preservation path consumes just the direct policy and one hoisted root. */
+/** Preserve one hoisted root’s authored module and its proven helper declarations. */
 export function modulePreamble(
   resolved: ResolvedModule,
   rootName: string,
   requiredBindings: readonly string[],
+  canonicalAsyncEvents?: ReadonlySet<number>,
 ): AuthoredPreamble | null {
   const { sourceFile, bindings, scopes } = resolved;
-  if (hasIslandPolicyStatement(sourceFile)) return null;
+  if (hasIslandPolicyStatement(sourceFile) !== (canonicalAsyncEvents !== undefined)) return null;
   const policy = islandPolicyObjectLiteral(sourceFile, true);
   if (policy === null) return null;
   const policyStatement = ts.findAncestor(policy, ts.isVariableStatement);
@@ -60,9 +61,10 @@ export function modulePreamble(
       .map(({ id }) => bindingKey(id)),
   );
   const helpers = moduleBindings.filter(
-    ({ id, declarations }) =>
+    ({ id, declarations, declarationSpan }) =>
       requiredBindings.includes(id.name) &&
       declarations.some(({ kind, initializing }) => kind === 'function' && initializing) &&
+      (canonicalAsyncEvents === undefined || canonicalAsyncEvents.has(declarationSpan.start)) &&
       !consumedBindings.has(bindingKey(id)),
   );
   // Every unsupplied name must have an ordinary hoisted implementation. This keeps

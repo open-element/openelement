@@ -27,7 +27,11 @@ import { classifyPropsParameter } from './props-parameter.ts';
 import { buildMutableGuardLocal } from './mutable-guard-local.ts';
 import { checkComponentChoiceUses, type ComponentChoice } from './component-choice.ts';
 import { componentRegistries, type ComponentRegistries } from './component-registry.ts';
-import { localAsyncEventBindings } from './async-event-handlers.ts';
+import {
+  localAsyncEventBindings,
+  moduleAsyncEvents,
+  type ModuleAsyncEvent,
+} from './async-event-handlers.ts';
 import { SetupConditionBindings } from './setup-condition-bindings.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
 import { createExpressionRegistry } from './expression-registry.ts';
@@ -98,6 +102,7 @@ export class FunctionFrontendBuilder {
   readonly resolved: ResolvedModule;
   readonly registry: ExpressionRegistry;
   readonly resolveTypeModule: PropsTypeModuleResolver | undefined;
+  readonly moduleAsyncEvents: readonly ModuleAsyncEvent[];
   /** `16b-LC`: the compiler-private lifecycle admission mode for this module. */
   readonly lifecycleAdmission: FunctionLifecycleAdmission | undefined;
   readonly diagnostics: CompilerDiagnostic[] = [];
@@ -131,6 +136,7 @@ export class FunctionFrontendBuilder {
     this.resolved = resolved;
     this.lifecycleAdmission = lifecycleAdmission;
     this.resolveTypeModule = resolveTypeModule;
+    this.moduleAsyncEvents = moduleAsyncEvents(resolved);
     this.registry = createExpressionRegistry({
       module: resolved,
       recipeReference: (jsx) => this.recipeReference(jsx),
@@ -192,7 +198,16 @@ export class FunctionFrontendBuilder {
     const node = candidate.node;
     this.registries = componentRegistries(this, node.body);
     this.currentComponentNode = node;
-    this.asyncEventBindings = localAsyncEventBindings(node.body, this.resolved);
+    const localEvents = localAsyncEventBindings(node.body, this.resolved);
+    this.asyncEventBindings =
+      this.moduleAsyncEvents.length === 0
+        ? localEvents
+        : new Set([
+            ...localEvents,
+            ...this.moduleAsyncEvents
+              .filter(({ eventOwned }) => eventOwned)
+              .map(({ start }) => start),
+          ]);
     const parameters = node.parameters;
     if (parameters.length > 1) {
       this.fail(node, CODES.shape, 'a function component takes at most one props parameter');
@@ -420,6 +435,7 @@ export class FunctionFrontendBuilder {
       components,
       expressions: this.registry,
       imports: this.collectModuleImports(),
+      ...(this.moduleAsyncEvents.length === 0 ? {} : { moduleAsyncEvents: this.moduleAsyncEvents }),
     };
   }
 

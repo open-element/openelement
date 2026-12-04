@@ -2,6 +2,7 @@
 import ts from 'typescript';
 import { classifyIntrinsicAttribute, isComponentTag } from './attribute-classification.ts';
 import { isValueIdentifier } from './expression-refusals.ts';
+import { hasIslandPolicyStatement } from './island-policy-statement.ts';
 import { unwrapExpression, type ResolvedModule } from './scope-resolution-contract.ts';
 
 export function asyncEventFunction(
@@ -113,4 +114,57 @@ export function isAsyncEventValue(
     return start !== undefined && bindings.has(start);
   }
   return asyncEventFunction(value) !== undefined;
+}
+
+export interface ModuleAsyncEvent {
+  readonly name: string;
+  readonly start: number;
+  readonly eventOwned: boolean;
+}
+
+/** The retained module function may name itself but may only escape as an event listener. */
+export function moduleAsyncEvents(resolved: ResolvedModule): readonly ModuleAsyncEvent[] {
+  const { sourceFile } = resolved;
+  if (!hasIslandPolicyStatement(sourceFile)) return [];
+  const declarations = new Map<number, { name: string; pos: number; end: number }>();
+  for (const statement of sourceFile.statements) {
+    if (
+      ts.isFunctionDeclaration(statement) &&
+      statement.name !== undefined &&
+      asyncEventFunction(statement) !== undefined
+    ) {
+      declarations.set(statement.name.getStart(sourceFile), {
+        name: statement.name.text,
+        pos: statement.pos,
+        end: statement.end,
+      });
+    }
+  }
+  if (declarations.size === 0) return [];
+  const names = new Set([...declarations.values()].map(({ name }) => name));
+  const events = new Set<number>();
+  const escapes = new Set<number>();
+  function visit(node: ts.Node): void {
+    if (ts.isPartOfTypeNode(node)) return;
+    if (ts.isIdentifier(node) && names.has(node.text) && isValueIdentifier(node)) {
+      const start = resolved.resolveIdentifier(node)?.declarationSpan.start;
+      if (start !== undefined) {
+        const declaration = declarations.get(start);
+        if (
+          declaration !== undefined &&
+          (node.pos < declaration.pos || node.end > declaration.end)
+        ) {
+          if (isNativeEventReference(node)) events.add(start);
+          else escapes.add(start);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return [...declarations].map(([start, { name }]) => ({
+    name,
+    start,
+    eventOwned: events.has(start) && !escapes.has(start),
+  }));
 }

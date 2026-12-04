@@ -11,6 +11,7 @@
  * the M05/M06 generators through the frontend entry.
  */
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
+import type { ModuleAsyncEvent } from './async-event-handlers.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import type { ExprId, ExpressionRegistry } from './expression-registry.ts';
@@ -328,6 +329,8 @@ export interface FunctionModelImport {
 }
 
 export interface FunctionModelModule {
+  /** Native module declarations considered by the Vite event preamble. */
+  readonly moduleAsyncEvents?: readonly ModuleAsyncEvent[];
   readonly file: string;
   readonly components: readonly FunctionModelComponent[];
   /** A2 sidecar: lowered text, captures/dependencies, anchors, segments. */
