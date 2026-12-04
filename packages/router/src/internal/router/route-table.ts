@@ -113,6 +113,29 @@ function staticPathKey(pathname: string): string {
   return url.pathname;
 }
 
+/**
+ * The URL a string input denotes.
+ *
+ * A string that begins with `/` is a PATHNAME: `path` is the table's only
+ * pathname truth, and the pathname of `https://shop.example//a` really is
+ * `//a` — a route registered for exactly that path owns the URL. Resolving
+ * such a string as a URL *reference* instead hands its first segment to the
+ * authority (`new URL('//a', base)` is `https://a/`) and collapses the path to
+ * `/`, so the `//a` route silently answers as the root route and an unrelated
+ * host is conjured out of a path segment.
+ *
+ * The pathname form is therefore parsed as an absolute URL with the synthetic
+ * origin already in place — the same WHATWG parser, entered in the state that
+ * keeps `//a` a path. Every other input (an absolute URL, a relative
+ * reference) resolves against the synthetic base exactly as before, and a
+ * pathname's own `?query`/`#fragment` still parses as such.
+ */
+function parseInputUrl(input: string): URL {
+  return input.startsWith('/')
+    ? new URL('https://localhost' + input)
+    : new URL(input, 'https://localhost');
+}
+
 function normalizeBasePath(basePath: string | undefined): string {
   if (!basePath || basePath === '/') return '';
   const normalized = staticPathKey(basePath);
@@ -230,7 +253,7 @@ export class RouteTable<T extends RouteRecord> {
   }
 
   #url(input: string | URL, search: string): URL | undefined {
-    const url = input instanceof URL ? new URL(input.href) : new URL(input, 'https://localhost');
+    const url = input instanceof URL ? new URL(input.href) : parseInputUrl(input);
     if (search) url.search = search;
     const pathname = routePathname(url.pathname, this.options);
     if (pathname === undefined) return undefined;
