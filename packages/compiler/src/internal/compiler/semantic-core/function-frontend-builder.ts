@@ -92,6 +92,7 @@ export class FunctionFrontendBuilder {
   readonly sourceFile: ts.SourceFile;
   readonly resolved: ResolvedModule;
   readonly registry: ExpressionRegistry;
+  readonly resolveTypeModule: PropsTypeModuleResolver | undefined;
   /** `16b-LC`: the compiler-private lifecycle admission mode for this module. */
   readonly lifecycleAdmission: FunctionLifecycleAdmission | undefined;
   readonly diagnostics: CompilerDiagnostic[] = [];
@@ -113,11 +114,12 @@ export class FunctionFrontendBuilder {
     sourceFile: ts.SourceFile,
     resolved: ResolvedModule,
     lifecycleAdmission: FunctionLifecycleAdmission | undefined,
-    readonly resolveTypeModule?: PropsTypeModuleResolver,
+    resolveTypeModule?: PropsTypeModuleResolver,
   ) {
     this.sourceFile = sourceFile;
     this.resolved = resolved;
     this.lifecycleAdmission = lifecycleAdmission;
+    this.resolveTypeModule = resolveTypeModule;
     this.registry = createExpressionRegistry({
       module: resolved,
       recipeReference: (jsx) => this.recipeReference(jsx),
