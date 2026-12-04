@@ -102,7 +102,7 @@ A pattern with rest, such as `{ label, ...rest }: { label: string; count: number
 
 A literal string default in a one-level destructured member is also admitted for a required or plain optional string prop. The entire destructured parameter is a setup snapshot. The default applies when the value is omitted or `undefined`; an explicit empty string is preserved. An explicit sidecar default takes precedence; prefer it when the host should have a declared default. Number, boolean, `null` and nested default forms remain limited and should not be assumed to compile.
 
-In the explicit standalone Vite generated-element site, a relative `import type` can supply a resolvable props alias without adding a runtime import. Resolution follows the applicable TypeScript project options; if the owning project cannot be determined safely, including an unresolved project reference, the build rejects the type instead of silently choosing a fallback declaration. This does not promise the same resolution for raw compiler calls, arbitrary imported types, or generic types.
+In the explicit standalone Vite generated-element site, a relative `import type` can supply a resolvable props alias without adding a runtime import. A local type explicitly exported through a named export list may be imported under its exported name, including an alias; a named import of a type exported only as default is refused. Resolution follows the applicable TypeScript project options; if the owning project cannot be determined safely, including an unresolved project reference, the build rejects the type instead of silently choosing a fallback declaration. This does not promise the same resolution for raw compiler calls, arbitrary imported types, or generic types.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -296,7 +296,7 @@ Note what is *not* restricted here: a `const` computed from props before the gua
 
 ## JSX composes by tag
 
-A bounded setup-time choice can select between two same-module, parameterless passive function components: `const View = condition ? A : B;` followed by `<View />`. The choice is evaluated once during setup and the binding may only be used as a JSX tag. It does not turn arbitrary component values, imported choices, or later reactive reselection into supported composition; write an admitted JSX conditional when the branch needs to update.
+A bounded setup-time choice can select between two same-module, parameterless passive function components: `const View = condition ? A : B;` followed by `<View />`. An inline plain object with exactly those two components is also admitted when indexed by a conditional choosing two distinct literal keys, for example `({ a: A, b: B })[condition ? 'a' : 'b']`. The key must be one of the two own entries; arbitrary dynamic lookup and special prototype names such as `__proto__` are not admitted. Either choice is evaluated once during setup and the binding may only be used as a JSX tag. It does not turn arbitrary component values, imported choices, or later reactive reselection into supported composition; write an admitted JSX conditional when the branch needs to update.
 
 Markup names HTML tags, custom-element hosts and same-module components. A custom-element host is looked up by its registered tag, so the host module imports the child's module to register it; a sibling component declared in the same file is admitted by identifier.
 
