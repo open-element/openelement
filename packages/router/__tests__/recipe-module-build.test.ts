@@ -323,6 +323,11 @@ const BINDING_FIXTURES = [
     ['Alias'],
   ],
   [
+    'repeated identical star re-exports',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
+  [
     'star re-exports meeting at one binding',
     "import { BarrelChild as Alias } from '../components/barrel.ts';",
     ['Alias'],
@@ -358,7 +363,8 @@ test.each(BINDING_FIXTURES)(
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
     const nestedStars = _kind === 'nested distinct star re-exports';
-    const distinctStars = _kind === 'distinct star re-exports' || nestedStars;
+    const repeatedStar = _kind === 'repeated identical star re-exports';
+    const distinctStars = _kind === 'distinct star re-exports' || nestedStars || repeatedStar;
     const sharedStar = _kind === 'star re-exports meeting at one binding';
     const starCycle = _kind === 'star re-exports with a back edge';
     const starOverride = _kind === 'named export overriding competing star re-exports';
@@ -484,6 +490,7 @@ ${
         ...(starCycle || sharedStar ? ["export * from './shared.ts';"] : []),
         "export * from './inner.ts';",
         ...(distinctStars || starOverride ? [`export * from './${extraStar}.ts';`] : []),
+        ...(repeatedStar ? ["export * from './inner.ts';"] : []),
         ...(starOverride ? ["export { BarrelChild } from './inner.ts';"] : []),
       ].join('\n')
     : assignment

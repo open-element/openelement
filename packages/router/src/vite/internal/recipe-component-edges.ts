@@ -570,7 +570,10 @@ export function rewriteRecipeReexports(
       text: `${local ?? row.sourceEntry} as ${row.exportedEntry}${originalLines.join('')}`,
     });
   }
+  const forwardedStarSpecifiers = new Set<string>();
   for (const { specifier, end } of starReexports(source)) {
+    if (forwardedStarSpecifiers.has(specifier)) continue;
+    forwardedStarSpecifiers.add(specifier);
     const statements = [...forwards.values()]
       .filter((row) => row.star && row.specifier === specifier)
       .map(forwardStatement);
