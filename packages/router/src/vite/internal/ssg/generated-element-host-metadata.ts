@@ -42,15 +42,13 @@
 
 import {
   CompiledElementError,
-  compileGeneratedElementCrossModuleIfAdmitted,
-  compileGeneratedElementIfAdmitted,
   isJsxModuleId,
   type ElementCompilerDiagnostic,
   type GeneratedComponentModuleResolver,
   type GeneratedElementSite,
 } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
-import type { CompileGeneratedInProject } from '../compiler-project.ts';
+import { sourceCompiler, type CompileGeneratedInProject } from '../compiler-project.ts';
 
 /**
  * What the generated-element compiler lane reported for one island module.
@@ -244,7 +242,8 @@ export function resolveGeneratedElementHost(
   if (input.site === null) {
     return { kind: 'lane-declined', reason: 'site-not-admitted' };
   }
-  let compiled: ReturnType<typeof compileGeneratedElementIfAdmitted>;
+  const compile = input.project?.compile ?? sourceCompiler.compileGeneratedElement;
+  let compiled: ReturnType<typeof compile>;
   try {
     // B5/F5 — RECORDED CONSERVATIVE FALLBACK, not a silent skip. This scan
     // cannot supply the cross-module recipe facts: they are produced by a Vite
@@ -273,21 +272,10 @@ export function resolveGeneratedElementHost(
     // class lane keeps the delivery (the pre-slice behavior), and a host that
     // has the facts compiles the module through the cross-module entry instead
     // (`dev-style-components.ts`, `style-assets.ts`).
-    const componentModules = input.componentModules ?? null;
-    if (input.project !== undefined) {
-      compiled = input.project.compile(input.source, input.moduleId, input.project.file, {
-        site: input.site,
-        componentModules,
-      });
-    } else {
-      compiled =
-        componentModules === null
-          ? compileGeneratedElementIfAdmitted(input.source, input.moduleId, { site: input.site })
-          : compileGeneratedElementCrossModuleIfAdmitted(input.source, input.moduleId, {
-              site: input.site,
-              componentModules,
-            });
-    }
+    compiled = compile(input.source, input.moduleId, input.project?.file ?? input.filePath, {
+      site: input.site,
+      componentModules: input.componentModules ?? null,
+    });
   } catch (error) {
     if (error instanceof CompiledElementError) {
       // The compiler's own refusal is metadata here: the scan does not throw

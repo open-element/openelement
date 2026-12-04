@@ -12,9 +12,6 @@ import {
   analyzeModuleSemantics,
   type ClassCandidateRegistry,
   CompiledElementError,
-  compileGeneratedElementCrossModuleIfAdmitted,
-  compileGeneratedElementIfAdmitted,
-  compileServerComponentIfAdmitted,
   prepareServerComponentImports,
   recordCompilerDiagnostics,
   type GeneratedComponentModuleResolver,
@@ -34,7 +31,7 @@ import { registerDeclaredIslandStyleEdges } from './style-declared-edges.ts';
 import { readComponentDeclaration } from './component-declaration.ts';
 import { owningPackageName, packageNameAt } from './package-identity.ts';
 import type { StyleAssetEmission, StyleAssetEmitContext } from './style-assets-edge.ts';
-import type { CompilerProject } from './compiler-project.ts';
+import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 
 /**
  * The server-rendered graph's roots (S-C1.4): the module FILES the discovery
@@ -310,6 +307,7 @@ async function discoverServerRenderedModules(
     );
   }
   /** The compiled ELEMENT modules the walk reached, package ones included. */
+  const compiler = project ?? sourceCompiler;
   const elementFiles: string[] = [];
   for (const file of walk.files) {
     let source: string;
@@ -342,9 +340,8 @@ async function discoverServerRenderedModules(
     // sheet).
     const compilerModuleId = stableModuleId(file, effectiveRoot, workspaceRoot);
     const declared = generatedSites.get(file) ?? pageLocalGeneratedSite(source);
-    const generatedSite = declared;
-    if (generatedSite !== undefined) {
-      let generated: ReturnType<typeof compileGeneratedElementIfAdmitted> = null;
+    if (declared !== undefined) {
+      let generated: ReturnType<typeof compiler.compileGeneratedElement>;
       try {
         // B5/F5: a generated island that composes an IMPORTED component is
         // refused by the single-module entry (no host fact). The SSR build has
@@ -353,21 +350,12 @@ async function discoverServerRenderedModules(
         // entry the transform will compile it through and its class tokens reach
         // the component sheet; without facts the single-module compile keeps the
         // pre-slice behavior and its refusal is the transform's to report.
-        const site = { tag: generatedSite.tagName };
         const recipeFacts = componentModules();
-        if (project !== undefined) {
-          generated = project.compile(source, compilerModuleId, file, {
-            site,
-            componentModules: recipeFacts,
-          });
-        } else if (recipeFacts === null) {
-          generated = compileGeneratedElementIfAdmitted(source, file, { site });
-        } else {
-          generated = compileGeneratedElementCrossModuleIfAdmitted(source, compilerModuleId, {
-            site,
-            componentModules: recipeFacts,
-          });
-        }
+        const id = project === undefined && recipeFacts === null ? file : compilerModuleId;
+        generated = compiler.compileGeneratedElement(source, id, file, {
+          site: { tag: declared.tagName },
+          componentModules: recipeFacts,
+        });
       } catch {
         // The authoritative transform reports the authored diagnostic.
         continue;
@@ -379,7 +367,7 @@ async function discoverServerRenderedModules(
         // registered a fact no lookup could find (measured: 15 tokens in the
         // registry, 0 for the declaration's module).
         candidates.register(compilerModuleId, generated.classCandidates, {
-          shadow: generatedSite.root === 'shadow',
+          shadow: declared.root === 'shadow',
         });
         elementFiles.push(file);
         continue;
@@ -422,10 +410,12 @@ async function discoverServerRenderedModules(
       ...(resolveModule === undefined ? {} : { resolveModule }),
       compiledTags: serverComponentTags,
     };
-    const serverCompiled =
-      project?.compileServer === undefined
-        ? compileServerComponentIfAdmitted(source, compilerModuleId, serverOptions)
-        : project.compileServer(source, compilerModuleId, file, serverOptions);
+    const serverCompiled = compiler.compileServerComponent(
+      source,
+      compilerModuleId,
+      file,
+      serverOptions,
+    );
     if (serverCompiled !== null) {
       candidates.register(file, serverCompiled.classCandidates ?? [], { shadow: false });
       continue;

@@ -14,9 +14,6 @@ import type { Plugin } from 'vite';
 import {
   CompiledElementError,
   compiledArtifactClassCandidates,
-  compileGeneratedElementCrossModuleIfAdmitted,
-  compileGeneratedRecipeModuleIfAdmitted,
-  compileServerComponentIfAdmitted,
   diagnosticPluginError,
   isJsxModuleId,
   IN_BUILD_RECIPE_MODULE_OPTIONS,
@@ -37,7 +34,7 @@ import {
   serverComponentAdmissionTags,
 } from './internal/server-component-host.ts';
 import type { OpenPluginState } from './plugin-config.ts';
-import type { CompilerModuleObservation } from './internal/compiler-project.ts';
+import { sourceCompiler } from './internal/compiler-project.ts';
 import {
   packageFactForModuleId,
   registerPackageComponentCandidates,
@@ -56,6 +53,7 @@ export function createCompilerHooks(
   // The emitted text is the shape: source maps and authored offsets shift on
   // ANY edit, so the map holds the module's generated text only.
   const generatedModuleShapes = new Map<string, string>();
+  const compiler = state.compilerProject ?? sourceCompiler;
   // One site closure per plugin instance (one dev server), built from the
   // resolved islands dir — the same invariant the island transform plugin
   // captures. The generated lane needs the tag the island pipeline will
@@ -76,7 +74,7 @@ export function createCompilerHooks(
   const recipeCompileOptions = (
     moduleId: string,
     site: ReturnType<typeof generatedElementSite>,
-  ): Parameters<typeof compileGeneratedRecipeModuleIfAdmitted>[2] | null => {
+  ): Parameters<typeof compiler.compileGeneratedRecipeModule>[3] | null => {
     const recipeModule = state.recipeModuleGraph?.modules.get(moduleId) ?? null;
     if (recipeModule === null) return null;
     return {
@@ -90,30 +88,20 @@ export function createCompilerHooks(
     };
   };
 
-  const compileRecipeInDev = (
-    source: string,
-    moduleId: string,
-    file: string,
-    options: NonNullable<ReturnType<typeof recipeCompileOptions>>,
-    observation?: CompilerModuleObservation,
-  ) => {
-    const compile = state.compilerProject?.compileRecipe;
-    return compile === undefined
-      ? compileGeneratedRecipeModuleIfAdmitted(source, moduleId, options)
-      : compile(source, moduleId, file, options, observation);
-  };
-
   const compileGeneratedInDev = (
     source: string,
     moduleId: string,
     file: string,
     site: NonNullable<ReturnType<typeof generatedElementSite>>,
-    observation?: CompilerModuleObservation,
+    observation?: Parameters<typeof compiler.compileGeneratedElement>[4],
   ) => {
-    const options = { site, componentModules: state.recipeModuleGraph?.resolve ?? null };
-    return state.compilerProject === undefined
-      ? compileGeneratedElementCrossModuleIfAdmitted(source, moduleId, options)
-      : state.compilerProject.compile(source, moduleId, file, options, observation);
+    return compiler.compileGeneratedElement(
+      source,
+      moduleId,
+      file,
+      { site, componentModules: state.recipeModuleGraph?.resolve ?? null },
+      observation,
+    );
   };
 
   // A generated module's emitted text IS the shape: any edit re-evaluates the
@@ -128,11 +116,16 @@ export function createCompilerHooks(
 
   return {
     async transform(code, id) {
-      const observation = {
-        environment: this.environment,
-        addWatchFile: (file: string) => this.addWatchFile(file),
-      };
-      state.compilerProject?.clearWatch?.(this.environment, id);
+      const root = state.viteRoot;
+      const observation =
+        root === undefined
+          ? undefined
+          : {
+              root,
+              environment: this.environment,
+              addWatchFile: (file: string) => this.addWatchFile(file),
+            };
+      state.compilerProject?.clearWatch(this.environment, id);
       try {
         const moduleId = stableModuleId(id, state.viteRoot, state.workspaceRoot);
         // The generated Native Custom Element lane (M09-1b): when the host
@@ -153,7 +146,7 @@ export function createCompilerHooks(
         const recipeResult =
           recipeOptions === null
             ? null
-            : compileRecipeInDev(code, moduleId, id, recipeOptions, observation);
+            : compiler.compileGeneratedRecipeModule(code, moduleId, id, recipeOptions, observation);
         const generatedResult =
           recipeResult === null && site !== null
             ? compileGeneratedInDev(code, moduleId, id, site, observation)
@@ -170,7 +163,7 @@ export function createCompilerHooks(
                 resolveViteServerComponentSource(specifier, (target) => this.resolve(target, id)),
               )
             : undefined;
-        let serverResult: ReturnType<typeof compileServerComponentIfAdmitted> = null;
+        let serverResult: ReturnType<typeof compiler.compileServerComponent> = null;
         if (generatedResult === null && recipeResult === null) {
           const options = {
             ...(resolveModule === undefined ? {} : { resolveModule }),
@@ -179,10 +172,7 @@ export function createCompilerHooks(
               state.ctx.phase1.ssrAdmissionPlan?.renderableTags,
             ),
           };
-          serverResult =
-            state.compilerProject?.compileServer === undefined
-              ? compileServerComponentIfAdmitted(code, moduleId, options)
-              : state.compilerProject.compileServer(code, moduleId, id, options, observation);
+          serverResult = compiler.compileServerComponent(code, moduleId, id, options, observation);
         }
         // The class-candidate channel (alpha15 S lane) travels with the same
         // host binding: the compile's statically admitted class tokens are
@@ -347,7 +337,7 @@ export function createCompilerHooks(
         const recipeResult =
           recipeOptions === null
             ? null
-            : compileRecipeInDev(source, moduleId, hmr.file, recipeOptions);
+            : compiler.compileGeneratedRecipeModule(source, moduleId, hmr.file, recipeOptions);
         const generatedResult =
           recipeResult === null && site !== null
             ? compileGeneratedInDev(source, moduleId, hmr.file, site)

@@ -16,11 +16,7 @@ import { normalizePath } from 'vite';
 import { join, resolve } from 'pathe';
 import { ISLAND_ADMISSION } from '@openelement/protocol/island-admission';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
-import {
-  type CompilerProject,
-  readCompilerProject,
-  shareCompilerProject,
-} from '../vite/internal/compiler-project.ts';
+import { type CompilerProject, compilerProjectOf } from '../vite/internal/compiler-project.ts';
 import { elementStyleLinksPlugin } from '../vite/internal/element-style-links.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import { clientIslandStyleAssets } from '../vite/internal/island-style-build-assets.ts';
@@ -193,7 +189,8 @@ async function buildSSG(
       generatedComponentModule: (specifier, importer) =>
         recipeModuleGraph.current?.resolve(specifier, importer) ?? null,
     });
-    shareCompilerProject(compiler, project);
+    const mountedProject = compilerProjectOf(compiler);
+    if (project !== undefined) mountedProject.adoptProjectFrom(project);
 
     await viteBuild({
       configFile: false,
@@ -283,7 +280,7 @@ async function buildSSG(
             ? {}
             : { workspaceRoot: recipeModuleWorkspaceRoot }),
           host: recipeModuleGraph,
-          project: readCompilerProject(compiler),
+          project: mountedProject,
           islandSeeds: recipeIslandSeeds,
         }),
         compiler,

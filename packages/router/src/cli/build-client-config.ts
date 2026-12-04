@@ -16,11 +16,7 @@ import {
 import { VITE_HELPER_CHUNK_NAME, viteHelperChunkName } from '../vite/internal/vite-helper-chunk.ts';
 import { packageIslandChunkName } from '../vite/client-asset-manifest.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
-import {
-  type CompilerProject,
-  readCompilerProject,
-  shareCompilerProject,
-} from '../vite/internal/compiler-project.ts';
+import { type CompilerProject, compilerProjectOf } from '../vite/internal/compiler-project.ts';
 import { browserEntryBoundaryPlugin } from '../vite/internal/browser-entry-boundary.ts';
 import { recipeModuleGraphPlugin } from '../vite/internal/recipe-module-graph-plugin.ts';
 import {
@@ -114,8 +110,8 @@ export function createClientBuildConfig(
       recipeModuleGraph.current?.resolve(specifier, importer) ?? null,
   });
 
-  shareCompilerProject(compiler, project);
-  const mountedProject = readCompilerProject(compiler);
+  const mountedProject = compilerProjectOf(compiler);
+  if (project !== undefined) mountedProject.adoptProjectFrom(project);
 
   const clientConfig: ViteInlineConfigWithManifest = {
     configFile: false,

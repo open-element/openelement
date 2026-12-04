@@ -67,7 +67,7 @@ export async function refreshGeneratedElementHostIdentities(
       // The transform owns the unreadable/deleted module's own diagnostic.
       return undefined;
     }
-    const projectCompiler = state.compilerProject?.compile;
+    const projectCompiler = state.compilerProject?.compileGeneratedElement;
     return resolveGeneratedElementHost({
       source,
       project:

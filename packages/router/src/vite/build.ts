@@ -70,7 +70,7 @@ export function writeRequestTimeClientAssets(
 export function buildPlugin(
   options: FrameworkOptions & { allowHeadExtrasScripts?: boolean; ssg?: SsgBehaviorOptions } = {},
   ctx?: OpenElementBuildContext,
-  getCompilerProject?: () => CompilerProject | undefined,
+  compilerProject?: CompilerProject,
 ): Plugin {
   let config: ResolvedConfig;
   let failed = false;
@@ -176,7 +176,6 @@ export function buildPlugin(
       const hasServerRenderedPages = (ctx.phase1.cachedRoutes ?? []).some(
         (route) => route.type === 'page',
       );
-      const compilerProject = getCompilerProject?.();
       const clientOutput =
         totalIslands > 0 || hasEnhancedForms || stylePlan || hasServerRenderedPages
           ? await runClientIslandBuild(ctx, compilerProject)

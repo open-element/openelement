@@ -33,10 +33,9 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import type { CompilerProject } from './compiler-project.ts';
+import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 import type { ModuleScanSources } from './scan-module-sources.ts';
 import {
-  analyzeGeneratedComponentModule,
   isJsxModuleId,
   stableModuleId,
   type GeneratedComponentModuleResolver,
@@ -270,9 +269,17 @@ export async function scanRecipeModuleGraph(
   // non-JSX module cannot export a function component, and an unanalyzable one
   // contributes no edge (its transform owns the authored diagnostic).
   const resolved = resolutionByImporter(graph.resolvedEdges);
+  const compiler = input.project ?? sourceCompiler;
+  const observation =
+    input.addWatchFile === undefined
+      ? undefined
+      : {
+          root: input.root,
+          addWatchFile: input.addWatchFile,
+        };
   const analyses = new Map<
     string,
-    NonNullable<ReturnType<typeof analyzeGeneratedComponentModule>>
+    NonNullable<ReturnType<typeof compiler.analyzeGeneratedComponentModule>>
   >();
   for (const file of walk.files) {
     if (!isJsxModuleId(file)) continue;
@@ -283,11 +290,7 @@ export async function scanRecipeModuleGraph(
       continue; // The walk already reported the unreadable source.
     }
     const moduleId = stableIdOf(file);
-    const analyze = input.project?.analyzeRecipe;
-    const analysis =
-      analyze === undefined
-        ? analyzeGeneratedComponentModule(source, moduleId)
-        : analyze(source, moduleId, file, input.addWatchFile);
+    const analysis = compiler.analyzeGeneratedComponentModule(source, moduleId, file, observation);
     if (analysis !== null) analyses.set(file, analysis);
   }
 

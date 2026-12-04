@@ -13,7 +13,6 @@
  */
 
 import process from 'node:process';
-import { readCompilerProject } from './internal/compiler-project.ts';
 import type { Plugin } from 'vite';
 import type { OpenPluginState } from './plugin-config.ts';
 import { createModuleScanSources } from './internal/scan-module-sources.ts';
@@ -44,23 +43,10 @@ export { registerPageLocalStyleDeclarations } from './plugin-scan-phase1.ts';
 const log = createLogger('router-vite');
 
 /** Create the `buildStart` hook of `open:core` over the shared plugin state. */
-export function createBuildStartHook(
-  state: OpenPluginState,
-  compiler: Plugin,
-): Pick<Plugin, 'buildStart'> {
+export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buildStart'> {
   return {
     async buildStart() {
       state.ctx.reset();
-      const projectRoot = state.viteRoot;
-      // The same project supplies preflight facts before the dev and build
-      // transforms run and is retained for dev rescans.
-      state.compilerProject =
-        projectRoot !== undefined
-          ? readCompilerProject(compiler, {
-              root: projectRoot,
-              ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
-            })
-          : undefined;
       // Dev reuses the resolver captured by configureServer, including on
       // rescans. Builds use their own plugin context so both paths follow the
       // bundler's relative paths, package imports, and aliases.

@@ -25,7 +25,6 @@
  */
 
 import {
-  compileGeneratedRecipeModuleIfAdmitted,
   IN_BUILD_RECIPE_MODULE_OPTIONS,
   type ClassCandidateRegistry,
   type GeneratedComponentModuleResolver,
@@ -33,7 +32,7 @@ import {
 } from '@openelement/compiler';
 
 /** Inputs for {@linkcode registerDiscoveredRecipeModuleCandidates}. */
-import type { CompilerProject } from './compiler-project.ts';
+import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 
 export interface DiscoveredRecipeModuleInput {
   readonly file: string;
@@ -70,11 +69,13 @@ export function registerDiscoveredRecipeModuleCandidates(
       ...IN_BUILD_RECIPE_MODULE_OPTIONS,
       componentModules: input.componentModules,
     };
-    const compile = input.project?.compileRecipe;
-    const compiled =
-      compile === undefined
-        ? compileGeneratedRecipeModuleIfAdmitted(input.source, input.compilerModuleId, options)
-        : compile(input.source, input.compilerModuleId, input.file, options);
+    const compiler = input.project ?? sourceCompiler;
+    const compiled = compiler.compileGeneratedRecipeModule(
+      input.source,
+      input.compilerModuleId,
+      input.file,
+      options,
+    );
     if (compiled === null) return false;
     input.candidates.registerRootKinds(
       input.compilerModuleId,

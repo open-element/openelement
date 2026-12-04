@@ -16,6 +16,7 @@ import { compiledElementPlugin } from '@openelement/compiler';
 import type { FrameworkOptions } from './framework.ts';
 import { browserEntryBoundaryPlugin } from './internal/browser-entry-boundary.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
+import { compilerProjectOf } from './internal/compiler-project.ts';
 import { OpenElementBuildContext } from './build-context.ts';
 import { buildPlugin } from './build.ts';
 import { islandTransformPlugin, layoutAdmissionFromOptions } from './island-transform.ts';
@@ -63,7 +64,11 @@ export function createOpenPlugin(
   const state = createOpenPluginState(options, externalCtx, internal);
   // Keep the Compiler's project and dependency watcher. open:core still owns
   // the role ordering, re-exports, style registration and emitted shape in dev.
-  const { transform: _transform, ...compilerProjectPlugin } = compiledElementPlugin();
+  const { transform: _transform, ...compilerProjectPlugin } = compiledElementPlugin({
+    workspaceRoot: state.workspaceRoot,
+  });
+  const compilerProject = compilerProjectOf(compilerProjectPlugin);
+  state.compilerProject = compilerProject;
 
   const corePlugin: Plugin = {
     name: 'open:core',
@@ -73,7 +78,7 @@ export function createOpenPlugin(
     enforce: 'pre',
     ...createConfigHooks(state, options),
     ...createCompilerHooks(state),
-    ...createBuildStartHook(state, compilerProjectPlugin),
+    ...createBuildStartHook(state),
     ...createConfigureServerHook(state),
   };
 
@@ -146,7 +151,7 @@ export function createOpenPlugin(
       state.resolvedOptions.islandsDir!,
       layoutAdmissionFromOptions(state.resolvedOptions.layout),
     ),
-    buildPlugin(state.resolvedOptions, state.ctx, () => state.compilerProject),
+    buildPlugin(state.resolvedOptions, state.ctx, compilerProject),
     // #951: dev-only serving of the island client entry at the same public
     // URL the production build emits (<base>client/islands/client.js).
     devIslandClientPlugin(state.resolvedOptions, state.ctx),

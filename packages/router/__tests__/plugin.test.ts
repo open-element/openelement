@@ -101,6 +101,10 @@ test('openPlugin: returns retained plugins in correct order', () => {
     api: {
       openElementProject: {
         compileGeneratedElement: expect.any(Function),
+        compileGeneratedRecipeModule: expect.any(Function),
+        compileServerComponent: expect.any(Function),
+        analyzeGeneratedComponentModule: expect.any(Function),
+        adoptProjectFrom: expect.any(Function),
         invalidate: expect.any(Function),
         clearWatch: expect.any(Function),
       },
