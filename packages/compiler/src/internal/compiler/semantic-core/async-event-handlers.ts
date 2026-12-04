@@ -32,6 +32,20 @@ function isNativeEventReference(node: ts.Identifier): boolean {
   return classifyIntrinsicAttribute(attribute.name.getText(), element.tagName.text) === 'event';
 }
 
+/** Intrinsic JSX tag names are literals. A JSX component tag is a lexical read. */
+function isRuntimeBindingRead(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (
+    (ts.isJsxOpeningElement(parent) ||
+      ts.isJsxSelfClosingElement(parent) ||
+      ts.isJsxClosingElement(parent)) &&
+    parent.tagName === node
+  ) {
+    return isComponentTag(node.text);
+  }
+  return isValueIdentifier(node) || (ts.isBindingElement(parent) && parent.initializer === node);
+}
+
 /**
  * Setup runs before JSX attributes are lowered. Prove a local const callback
  * is used only as a native event listener before admitting its deferred body.
@@ -72,7 +86,7 @@ export function localAsyncEventBindings(
   const names = new Set(candidates.values());
   const visit = (node: ts.Node): void => {
     if (ts.isPartOfTypeNode(node)) return;
-    if (ts.isIdentifier(node) && names.has(node.text) && isValueIdentifier(node)) {
+    if (ts.isIdentifier(node) && names.has(node.text) && isRuntimeBindingRead(node)) {
       const start = resolved.resolveIdentifier(node)?.declarationSpan.start;
       if (start !== undefined && candidates.has(start) && node.getStart() !== start) {
         if (isNativeEventReference(node)) eventBindings.add(start);

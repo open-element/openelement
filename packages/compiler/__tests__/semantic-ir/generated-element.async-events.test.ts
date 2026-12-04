@@ -88,3 +88,12 @@ return <button onClick={named}>{String(entered)}</button>;
     }),
   );
 });
+
+test('an intrinsic tag matching the listener binding name is not a read of the function', () => {
+  expect(
+    compile(`
+const button = async () => { await Promise.resolve(); };
+return <button onClick={button}>hold</button>;
+`)?.ssrHostExport,
+  ).toBe('Listener__ssrHost');
+});
