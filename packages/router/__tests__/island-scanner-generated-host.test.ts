@@ -304,31 +304,22 @@ test('a compiler refusal is recorded with diagnostics, never thrown nor treated 
     process.cwd(),
   );
   expect(moduleId).toBe('app/islands/refused-card.tsx');
-  let authoritative: Array<{
-    code: string;
-    message: string;
-    file: string;
-    line: number;
-    character: number;
-  }>;
+  let authoritative: CompiledElementError['diagnostics'];
   try {
     compileGeneratedElementIfAdmitted(SHADOW_REFUSED, moduleId, { site: site! });
     throw new Error('expected the generated lane to refuse the fixture');
   } catch (error) {
     if (!(error instanceof CompiledElementError)) throw error;
-    authoritative = error.diagnostics.map((diagnostic) => ({
-      code: diagnostic.code,
-      message: diagnostic.message,
-      file: diagnostic.file,
-      line: diagnostic.line,
-      character: diagnostic.character,
-    }));
+    authoritative = error.diagnostics;
   }
-  expect(identity!.diagnostics).toEqual(authoritative!);
+  expect(identity!.diagnostics).toEqual(authoritative);
   expect(identity!.diagnostics.length).toBeGreaterThan(0);
   // No machine path enters the carrier: the compiler id is anchored on the
   // project root (the temp fixture root), so the file stays project-relative.
   for (const diagnostic of identity!.diagnostics) {
+    expect(SHADOW_REFUSED.slice(diagnostic.start, diagnostic.end)).toMatch(
+      /^function Refused\(props:[\s\S]*\n\}$/,
+    );
     expect(diagnostic.file.startsWith(root)).toBe(false);
     expect(diagnostic.file.startsWith('/')).toBe(false);
   }
@@ -357,28 +348,19 @@ test('an explicit project root anchors refusal diagnostics when cwd is not the p
   const moduleId = stableModuleId(normalizeSeparators(join(islandsRoot, 'refused-card.tsx')), root);
   expect(moduleId).toBe('app/islands/refused-card.tsx');
   const site = createGeneratedElementSiteResolver('app/islands')('app/islands/refused-card.tsx');
-  let authoritative: Array<{
-    code: string;
-    message: string;
-    file: string;
-    line: number;
-    character: number;
-  }>;
+  let authoritative: CompiledElementError['diagnostics'];
   try {
     compileGeneratedElementIfAdmitted(SHADOW_REFUSED, moduleId, { site: site! });
     throw new Error('expected the generated lane to refuse the fixture');
   } catch (error) {
     if (!(error instanceof CompiledElementError)) throw error;
-    authoritative = error.diagnostics.map((diagnostic) => ({
-      code: diagnostic.code,
-      message: diagnostic.message,
-      file: diagnostic.file,
-      line: diagnostic.line,
-      character: diagnostic.character,
-    }));
+    authoritative = error.diagnostics;
   }
-  expect(identity.diagnostics).toEqual(authoritative!);
+  expect(identity.diagnostics).toEqual(authoritative);
   for (const diagnostic of identity.diagnostics) {
+    expect(SHADOW_REFUSED.slice(diagnostic.start, diagnostic.end)).toMatch(
+      /^function Refused\(props:[\s\S]*\n\}$/,
+    );
     expect(diagnostic.file.startsWith('/')).toBe(false);
     expect(diagnostic.file.startsWith(root)).toBe(false);
   }
