@@ -154,11 +154,18 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
       const primitiveFallback = isPrimitivePropertyType(property.type)
         ? primitiveRowFallback(property)
         : undefined;
+      const parameterDefault = hasParameterDefault(property);
       Object.defineProperty(seeded, property.name, {
         enumerable: true,
         configurable: false,
         get: () => {
           const value = supplied[property.name];
+          if (parameterDefault && value === null) {
+            throw new CompiledProgramValidationError(
+              'props',
+              `${UNSEEDABLE_PROPERTY}: ${property.name} cannot carry null as an authored string parameter input.`,
+            );
+          }
           if (value === undefined && primitiveFallback !== undefined) return primitiveFallback;
           // The canonical BARE-ATTRIBUTE encoding: a JSX `<host rail>` lowers to
           // `"rail": ""`, and on the wire attribute presence means true. The
@@ -259,12 +266,6 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
     const serialized = convertToAttribute(record as never, seededValue);
     const serializedFallback = convertToAttribute(record as never, fallback);
     if (serialized === null) {
-      if (hasParameterDefault(property) && seededValue === null) {
-        throw new CompiledProgramValidationError(
-          'hostAttributes',
-          `${UNSEEDABLE_PROPERTY}: ${property.name} cannot carry null distinctly from an omitted string attribute.`,
-        );
-      }
       // `boolean false` has no presence form. If the declared default is the
       // presence-true boolean, the claim would restore `true`: fail closed.
       if (!Object.is(seededValue, fallback)) {

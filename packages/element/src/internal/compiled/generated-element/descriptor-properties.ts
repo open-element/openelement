@@ -189,7 +189,7 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
     type: property.type,
     reflect: property.reflect === true,
     ...(defaultValue === undefined ? {} : { defaultValue }),
-    ...(parameterDefault && typeof rawDefault === 'function' ? { defaultFactory: rawDefault } : {}),
+    ...(parameterDefault ? { defaultFactory: () => undefined } : {}),
     conversion,
   };
 }
