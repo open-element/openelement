@@ -108,12 +108,39 @@ export function propsTypeDeclarations(
   return declarations;
 }
 
+/** These authored fields cannot acquire additional facts from project scope. */
+function selfContainedPrimitiveFields(type: ts.TypeNode): readonly PropsTypeField[] | undefined {
+  if (!ts.isTypeLiteralNode(type) || ts.findAncestor(type, ts.isJSDoc) !== undefined) {
+    return undefined;
+  }
+  const names = new Set<string>();
+  const fields: PropsTypeField[] = [];
+  for (const member of type.members) {
+    if (
+      !ts.isPropertySignature(member) ||
+      !ts.isIdentifier(member.name) ||
+      member.questionToken !== undefined ||
+      (member.type?.kind !== ts.SyntaxKind.StringKeyword &&
+        member.type?.kind !== ts.SyntaxKind.NumberKeyword &&
+        member.type?.kind !== ts.SyntaxKind.BooleanKeyword) ||
+      names.has(member.name.text)
+    ) {
+      return undefined;
+    }
+    names.add(member.name.text);
+    fields.push(authoredPropsField(member));
+  }
+  return fields;
+}
+
 /** Resolve the finite member list of an inline or statically named object type. */
 export function resolvePropsTypeMembers(
   sourceFile: ts.SourceFile,
   typeNode: ts.TypeNode,
   resolveModule?: PropsTypeModuleResolver,
 ): PropsTypeResolution {
+  const inline = selfContainedPrimitiveFields(typeNode);
+  if (inline !== undefined) return { fields: inline };
   const project = resolveModule?.projectMembers?.(sourceFile, typeNode);
   if (project !== undefined && 'fields' in project) return project;
   const syntax = resolveAnnotation(sourceFile, typeNode, resolveModule, new Set());

@@ -15,6 +15,7 @@ import ts from 'typescript';
 import { compiledElementPlugin } from '../../src/compiler.ts';
 import { element } from '../../src/vite.ts';
 import { createCompilerTypeProjects } from '../../src/internal/compiler/project-props-types.ts';
+import { resolvePropsTypeMembers } from '../../src/internal/compiler/semantic-core/props-type.ts';
 import {
   isAbsoluteModulePath,
   moduleFileDirectory,
@@ -177,6 +178,38 @@ ${component}
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('self-contained primitive props do not require a project revision', () => {
+  const projectMembers = vi.fn(() => ({ fields: [] }));
+  const resolver = Object.assign(() => undefined, { projectMembers });
+  const read = (type: string) => {
+    const source = ts.createSourceFile(
+      'counter.tsx',
+      `function Counter(props: ${type}) {}`,
+      ts.ScriptTarget.ES2022,
+      true,
+    );
+    const component = source.statements.find(ts.isFunctionDeclaration)!;
+    return resolvePropsTypeMembers(source, component.parameters[0]!.type!, resolver);
+  };
+  const result = read('{ label: string; count: number; active: boolean }');
+  expect('fields' in result && result.fields.map(({ name }) => name)).toEqual([
+    'label',
+    'count',
+    'active',
+  ]);
+  expect(projectMembers).not.toHaveBeenCalled();
+
+  for (const type of [
+    'Input',
+    '{ label: Label }',
+    '{ label?: string }',
+    '{ label: string; label: string }',
+  ]) {
+    read(type);
+  }
+  expect(projectMembers).toHaveBeenCalledTimes(4);
 });
 
 test('the compiler project capability supplies imported props before a Vite transform', () => {
