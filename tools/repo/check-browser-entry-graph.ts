@@ -62,32 +62,17 @@
  *   node tools/repo/check-browser-entry-graph.ts <artifact.json...> [--json] [--report <path>]
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { emitMachinePayload, emitSummary, reportPathArg } from './checker-io.ts';
-import {
-  type BrowserEntryGraphEvaluation,
-  type BrowserEntryGraphVerdict,
-  evaluateBrowserEntryGraphArtifact,
-} from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
+import type { BrowserEntryGraphEvaluation } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
+import { readBrowserEntryGraph } from './browser-entry-graph-reader.ts';
 
 /** One artifact's checker result, as printed and as serialized by `--json`. */
-export interface BrowserEntryGraphCheckResult {
+export interface BrowserEntryGraphCheckResult extends BrowserEntryGraphEvaluation {
   /** The artifact path exactly as the caller supplied it. */
   path: string;
-  verdict: BrowserEntryGraphVerdict;
-  /** Stable UNPROVEN cause (null for MET/VIOLATED). */
-  reason: string | null;
-  /** Human sentence naming normalized ids only (null when not applicable). */
-  detail: string | null;
-  violations: BrowserEntryGraphEvaluation['violations'];
-  diagnostics: BrowserEntryGraphEvaluation['diagnostics'];
-  parsedOnlyExecutorResidues: string[];
-  loadedModuleCount: number;
-  chunkCount: number;
-  islandCount: number;
-  gateListDigest: string | null;
 }
 
 /** The deterministic `--json` document (no timestamps, no absolute paths of its own). */
@@ -125,64 +110,6 @@ function summarizeExitCode(results: readonly BrowserEntryGraphCheckResult[]): 0 
   if (results.some((result) => result.verdict === 'VIOLATED')) return 1;
   if (results.some((result) => result.verdict === 'UNPROVEN')) return 2;
   return 0;
-}
-
-/** Read + evaluate one artifact file. Missing/unreadable/malformed all stay UNPROVEN. */
-async function checkArtifact(
-  artifactPath: string,
-  cwd: string,
-): Promise<BrowserEntryGraphCheckResult> {
-  const absolutePath = resolve(cwd, artifactPath);
-  let text: string;
-  try {
-    text = await readFile(absolutePath, 'utf8');
-  } catch {
-    return {
-      path: artifactPath,
-      verdict: 'UNPROVEN',
-      reason: 'artifact-missing',
-      detail: 'the artifact file cannot be read',
-      violations: [],
-      diagnostics: { executorSupport: [], serverPrivate: [], authoring: [], leafSurface: [] },
-      parsedOnlyExecutorResidues: [],
-      loadedModuleCount: 0,
-      chunkCount: 0,
-      islandCount: 0,
-      gateListDigest: null,
-    };
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(text) as unknown;
-  } catch {
-    return {
-      path: artifactPath,
-      verdict: 'UNPROVEN',
-      reason: 'artifact-not-json',
-      detail: 'the artifact file is not valid JSON',
-      violations: [],
-      diagnostics: { executorSupport: [], serverPrivate: [], authoring: [], leafSurface: [] },
-      parsedOnlyExecutorResidues: [],
-      loadedModuleCount: 0,
-      chunkCount: 0,
-      islandCount: 0,
-      gateListDigest: null,
-    };
-  }
-  const evaluation = evaluateBrowserEntryGraphArtifact(value);
-  return {
-    path: artifactPath,
-    verdict: evaluation.verdict,
-    reason: evaluation.reason,
-    detail: evaluation.detail,
-    violations: evaluation.violations,
-    diagnostics: evaluation.diagnostics,
-    parsedOnlyExecutorResidues: evaluation.parsedOnlyExecutorResidues,
-    loadedModuleCount: evaluation.loadedModuleCount,
-    chunkCount: evaluation.chunkCount,
-    islandCount: evaluation.islandCount,
-    gateListDigest: evaluation.gateListDigest,
-  };
 }
 
 /** Human-readable verdict block for one artifact. */
@@ -295,7 +222,8 @@ export async function runBrowserEntryGraphCheck(
 
   const results: BrowserEntryGraphCheckResult[] = [];
   for (const artifactPath of artifactPaths) {
-    results.push(await checkArtifact(artifactPath, io.cwd));
+    const { evaluation } = await readBrowserEntryGraph(resolve(io.cwd, artifactPath));
+    results.push({ path: artifactPath, ...evaluation });
   }
   const exitCode = summarizeExitCode(results);
 

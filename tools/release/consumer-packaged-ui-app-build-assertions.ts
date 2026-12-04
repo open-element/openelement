@@ -14,11 +14,8 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readJson } from './consumer-packaged-ui-app-appliance.ts';
-import {
-  BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
-  type BrowserEntryGraphArtifact,
-} from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
+import { BROWSER_ENTRY_GRAPH_ARTIFACT_FILE } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
+import { readBrowserEntryGraph } from '../repo/browser-entry-graph-reader.ts';
 import {
   ABSENT_UTILITY_PROBES,
   LIGHT_ROOT_UTILITY,
@@ -58,15 +55,19 @@ export async function assertUiLabBuildArtifacts(
   uiSheet: string,
   uiSheetPath: string,
 ): Promise<void> {
-  const graph = await readJson<BrowserEntryGraphArtifact>(
+  const { artifact: graph, evaluation } = await readBrowserEntryGraph(
     join(starter, 'dist', 'client', BROWSER_ENTRY_GRAPH_ARTIFACT_FILE),
   );
+  if (graph === null) {
+    throw new Error(
+      `Packed UI appliance browser graph is UNPROVEN (${evaluation.reason}): ${evaluation.detail}`,
+    );
+  }
   // The packed entry retains its public authoring exports, but direct
   // activation uses the constructor in its compiled provider. A bundler
   // may retain or remove the intermediate re-exporting façade.
   for (const tag of ['open-button', 'open-code-block']) {
-    const island =
-      graph.status === 'complete' ? graph.islands.find((row) => row.tag === tag) : undefined;
+    const island = graph.islands.find((row) => row.tag === tag);
     if (
       island?.moduleId !== `node_modules/@openelement/ui/src/${tag}.generated.js` ||
       island.chunkFile !== island.activationChunkFile

@@ -387,11 +387,11 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 
 ### 23. browser-entry-graph 观测工件与检查器——temporary by intent
 
-- 所有者：router 客户端构建（观察者插件是唯一写者）+ `tools/repo` 只读检查器（唯一读者）。
-- 方向：客户端构建 → `<clientOutDir>/.vite/oe-browser-entry-graph.json` → 检查器判定 MET/VIOLATED/UNPROVEN。
-- 存在原因：P1 要求"生产浏览器入口图上旧执行器不可达"的可重算证据，源码 grep 与包依赖图都不能替代真实 chunk 图。工具刻意不接入任何 gate（gate 顺序属 release lane 决定）。
-- 退役条件：P1 判 MET 且该证据并入 release 门禁之后，一次性检查器删除；工件始终是 Git-ignored 构建输出，不进入发布面。
-- 处置：条件到即删（工具本身不是产品面）。
+- 所有者：Router 客户端构建的观察者是唯一写者。工具使用同一个工件读取器和 Router 的图判定。
+- 方向：客户端构建 → `<clientOutDir>/.vite/oe-browser-entry-graph.json` → `test:p1` 检查 Site 和 SaaS 的 MET/VIOLATED/UNPROVEN。参考 starter 的发布检查测量实际交付字节，打包 UI 检查保留其构造器归属断言。
+- 存在原因：P1 要求从实际 chunk 图重算旧执行器可达性。图缺失或损坏时为 UNPROVEN，执行器实际进入图时为 VIOLATED。字节预算和构造器归属各有独立的失败信号。
+- 退役条件：如由其他正式检查接替 `test:p1` 的图验证，先对实际 Site 和 SaaS 构建重放三种判定，再删多余的 CLI。工件为 Git-ignored 构建输出，不进入发布面。
+- 处置：读取与判定已统一。保留目前仍执行 Site/SaaS 图验证的 CLI。
 
 ### 24. server-rendered shadow island 缺少 producer 的拒绝——条件到即删
 

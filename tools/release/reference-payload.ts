@@ -7,10 +7,10 @@ import type { Manifest } from 'vite';
 import {
   BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
   type BrowserEntryGraphArtifact,
-  evaluateBrowserEntryGraphArtifact,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import { ISLAND_CATALOGUE_SCRIPT_TYPE } from '../../packages/router/src/vite/internal/ssg/document-island-catalogue.ts';
 import type { PageIslandManifest } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
+import { readBrowserEntryGraph } from '../repo/browser-entry-graph-reader.ts';
 import { clientChunkUrl, clientImportGraph, payloadClosure } from './payload-closure.ts';
 
 export const REFERENCE_GZIP_LIMITS = {
@@ -161,14 +161,14 @@ export function referencePayloadUrls(
 
 export async function measureReferencePayload(dist: string) {
   const manifestDir = join(dist, 'island-manifests');
-  const [viteManifest, browserArtifact, html, manifestFiles] = await Promise.all([
+  const [viteManifest, browserGraph, html, manifestFiles] = await Promise.all([
     readJson<Manifest>(join(dist, 'client/.vite/manifest.json')),
-    readJson<BrowserEntryGraphArtifact>(join(dist, 'client', BROWSER_ENTRY_GRAPH_ARTIFACT_FILE)),
+    readBrowserEntryGraph(join(dist, 'client', BROWSER_ENTRY_GRAPH_ARTIFACT_FILE)),
     readFile(join(dist, 'index.html'), 'utf8'),
     readdir(manifestDir),
   ]);
-  const browser = evaluateBrowserEntryGraphArtifact(browserArtifact);
-  if (browser.verdict === 'UNPROVEN') {
+  const { artifact: browserArtifact, evaluation: browser } = browserGraph;
+  if (browserArtifact === null) {
     throw new Error(`Cannot validate reference browser graph: ${browser.detail ?? browser.reason}`);
   }
   const manifests = await Promise.all(
