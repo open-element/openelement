@@ -27,6 +27,7 @@ import {
 } from '../../semantic-core/function-frontend-support.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
 import { typescriptParser } from '../../semantic-core/parse-module.ts';
+import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import type { IrDiagnostic } from '../types.ts';
 import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
 import { componentProjectsChildren } from '../generated-leaf/structure.ts';
@@ -210,6 +211,14 @@ export function analyzeGeneratedComponentModule(
   return analyzeComponentExports(code, id, true);
 }
 
+export function analyzeGeneratedComponentModuleInProject(
+  code: string,
+  id: string,
+  resolveTypeModule: PropsTypeModuleResolver,
+): GeneratedComponentModuleAnalysis | null {
+  return analyzeComponentExports(code, id, true, resolveTypeModule);
+}
+
 /** The package producer keeps the direct named function surface of ABI v1. */
 export function analyzePackagedComponentModule(
   code: string,
@@ -222,6 +231,7 @@ function analyzeComponentExports(
   code: string,
   id: string,
   includeLocalAliases: boolean,
+  resolveTypeModule?: PropsTypeModuleResolver,
 ): GeneratedComponentModuleAnalysis | null {
   if (!isJsxModuleId(id)) return null;
   const parsed = typescriptParser.parseModule(code, id);
@@ -231,6 +241,7 @@ function analyzeComponentExports(
     {
       importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
       lifecycleAdmission: { admission: 'module' },
+      resolveTypeModule,
     },
     includeLocalAliases,
   );

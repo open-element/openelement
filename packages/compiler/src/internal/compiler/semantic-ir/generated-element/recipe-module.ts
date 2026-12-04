@@ -44,6 +44,7 @@ import {
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
 import { analyzeModuleSemantics } from '../../semantic-core/module-analysis.ts';
 import { typescriptParser } from '../../semantic-core/parse-module.ts';
+import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import type { CompiledElementSourceMap } from '../../semantic-core/source-map.ts';
 import type { IrDiagnostic } from '../types.ts';
 import { generateLeafModule } from '../generated-leaf/generate.ts';
@@ -307,6 +308,15 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   id: string,
   options: CompileGeneratedRecipeModuleOptions,
 ): CompiledGeneratedRecipeModule | null {
+  return compileGeneratedRecipeModuleInProject(code, id, options);
+}
+
+export function compileGeneratedRecipeModuleInProject(
+  code: string,
+  id: string,
+  options: CompileGeneratedRecipeModuleOptions,
+  resolveTypeModule?: PropsTypeModuleResolver,
+): CompiledGeneratedRecipeModule | null {
   if (options.recipeModule === null) return null;
   if (options.site !== null && options.site !== undefined) {
     throw new CompiledElementError([
@@ -352,6 +362,7 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       // the hook statement and the lifecycle branch is dead code (verifier F3):
       // the placement verdict never runs because the statement is rejected first.
       lifecycleAdmission: { admission: 'module' },
+      resolveTypeModule,
     },
     options.recipeModule.components?.includes('default') === true,
   );

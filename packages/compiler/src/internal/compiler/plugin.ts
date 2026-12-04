@@ -17,7 +17,7 @@
  */
 
 import type { Environment, Plugin } from 'vite';
-import { isAbsoluteModulePath, toPosixModulePath } from './vite-module-path.ts';
+import { stableModuleId } from './vite-module-path.ts';
 import { createVitePropsTypeWatch } from './vite-props-types.ts';
 import { createCompilerProjectHandle } from './project-props-types.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
@@ -32,9 +32,11 @@ import {
   type CompileGeneratedElementCrossModuleOptions,
 } from './semantic-ir/generated-element/compile.ts';
 import {
-  compileGeneratedRecipeModuleIfAdmitted,
+  compileGeneratedRecipeModuleInProject,
+  type CompileGeneratedRecipeModuleOptions,
   IN_BUILD_RECIPE_MODULE_OPTIONS,
 } from './semantic-ir/generated-element/recipe-module.ts';
+import { analyzeGeneratedComponentModuleInProject } from './semantic-ir/generated-element/component-modules.ts';
 import type {
   GeneratedComponentModuleResolver,
   GeneratedElementSite,
@@ -49,51 +51,7 @@ import { compiledArtifactClassCandidates } from './compiled-artifact-class-candi
 import { registerStyleRequest, styleRequestFile, styleRequestModuleId } from './style-requests.ts';
 import { type ClassCandidateRegistry } from './tailwind-candidates.ts';
 
-/**
- * Compile-time source identity for a module: absolute Vite ids are converted
- * to project-relative POSIX paths so Part Program `metadata.sourceFile` and
- * `sourceMap.file` never embed the build machine's path. Module resolution,
- * diagnostics, and HMR keys keep using the caller's own id.
- *
- * Anchors are explicit, never guessed from path substrings (a checkout living
- * under e.g. `/srv/www/` must not fool the cut): the Vite project root first,
- * then the workspace root when the caller knows it (a module outside the
- * project root is typically a linked workspace package). Callers that hand
- * the compiler a path outside every known root (synthetic ids, projects
- * without a Vite root) get the id back unchanged — there is no
- * correct relative form to invent, and the library boundary must not reject
- * paths it cannot anchor. This module stays runtime-neutral: resolving a
- * workspace root from disk is the caller's job.
- *
- * Windows is the reason the anchor comparison is not string equality: Vite
- * normalizes ids to `C:/...` while a caller-supplied root may still be the
- * native `C:\...`, and drive-letter casing is not significant on win32.
- * Comparing the POSIX, case-folded forms (win32 only; POSIX stays exact) is
- * what makes a Windows id anchor at all — without it every win32 id is
- * returned absolute, so hosts keyed by the documented project-relative
- * identity never admit the module (the Windows ABI gate's island never
- * reached the generated lane and the authored component import survived to
- * the bundler).
- */
-export function stableModuleId(
-  file: string,
-  root: string | undefined,
-  workspaceRoot?: string,
-): string {
-  const clean = file.split('?', 1)[0];
-  const posix = toPosixModulePath(clean);
-  if (!isAbsoluteModulePath(posix)) return clean;
-  const win32 = /^[A-Za-z]:\//u.test(posix);
-  const fold = win32 ? (value: string): string => value.toLowerCase() : (value: string) => value;
-  const id = fold(posix);
-  for (const base of [root, workspaceRoot]) {
-    if (!base) continue;
-    const anchor = fold(toPosixModulePath(base));
-    const prefix = anchor.endsWith('/') ? anchor : `${anchor}/`;
-    if (id.startsWith(prefix)) return posix.slice(prefix.length);
-  }
-  return clean;
-}
+export { stableModuleId } from './vite-module-path.ts';
 
 /**
  * The SCOPE of a generated element's class candidates: a shadow descriptor root
@@ -317,6 +275,14 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           ),
         );
       },
+      analyzeComponentModule() {
+        return analyzeGeneratedComponentModuleInProject(source, id, project.resolve);
+      },
+      compileRecipe(compileOptions: CompileGeneratedRecipeModuleOptions) {
+        return withDiagnostics(() =>
+          compileGeneratedRecipeModuleInProject(source, id, compileOptions, project.resolve),
+        );
+      },
       compileServer(compileOptions: ServerComponentCompileOptions) {
         return withDiagnostics(() =>
           compileServerComponentInProject(source, id, compileOptions, project.resolve),
@@ -350,6 +316,23 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           scope?: CompilerProjectScope,
         ) {
           return hostedModule(source, id, file, scope).compile(compileOptions, false);
+        },
+        analyzeGeneratedComponentModule(
+          source: string,
+          id: string,
+          file: string,
+          scope?: CompilerProjectScope,
+        ) {
+          return hostedModule(source, id, file, scope).analyzeComponentModule();
+        },
+        compileGeneratedRecipeModule(
+          source: string,
+          id: string,
+          file: string,
+          compileOptions: CompileGeneratedRecipeModuleOptions,
+          scope?: CompilerProjectScope,
+        ) {
+          return hostedModule(source, id, file, scope).compileRecipe(compileOptions);
         },
         compileServerComponent(
           source: string,
@@ -409,7 +392,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         const recipe =
           recipeModule === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, {
+            : projectModule().compileRecipe({
                 recipeModule,
                 site,
                 // Depth-2 (A18-06): a recipe child resolves ITS imported JSX
