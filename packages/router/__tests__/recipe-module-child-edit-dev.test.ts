@@ -102,11 +102,51 @@ export function Local(props: { label: string }) {
 }
 `;
 
+const AMBIENT_PATH = join(FIXTURE_DIR, 'types/recipe-props.d.ts');
+const AMBIENT_PROPS = 'type AmbientRecipeProps = { title: string };';
+
+function writeAmbientRecipe(): void {
+  writeFileSync(
+    join(FIXTURE_DIR, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', strict: true },
+      include: ['app', 'types'],
+    }),
+  );
+  writeFileSync(AMBIENT_PATH, AMBIENT_PROPS);
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/components/ambient-child.tsx'),
+    'export function Child(props: AmbientRecipeProps) { return <span {...props}>ambient</span>; }',
+  );
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/islands/ambient-panel.tsx'),
+    `import { defineIslandConfig } from '@openelement/router';
+import { Child } from '../components/ambient-child.tsx';
+export const openElement = defineIslandConfig({ tag: 'ambient-panel', root: 'shadow', hydrate: 'load' });
+export default function Panel() { return <section><Child title="recipe-title" /></section>; }
+`,
+  );
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/routes/ambient.tsx'),
+    `import { definePage } from '@openelement/router';
+import Panel from '../islands/ambient-panel.tsx';
+export default definePage(Panel, { renderIntent: { mode: 'dynamic' } });
+`,
+  );
+}
+
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
-  for (const dir of ['app/routes', 'app/components', 'app/islands', 'node_modules/@openelement']) {
+  for (const dir of [
+    'app/routes',
+    'app/components',
+    'app/islands',
+    'types',
+    'node_modules/@openelement',
+  ]) {
     mkdirSync(join(FIXTURE_DIR, dir), { recursive: true });
   }
+  writeAmbientRecipe();
   writeFileSync(join(FIXTURE_DIR, 'index.html'), '<html><body></body></html>', 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/components/page-home.tsx'), PAGE_TSX, 'utf8');
   writeFileSync(CHILD_PATH, CHILD_TSX, 'utf8');
@@ -492,3 +532,35 @@ test('a nested star arm becoming a competing export invalidates the dev recipe g
   );
   expect(recovered.body).toMatch(CHILD_SSR_TEXT);
 }, 120_000);
+
+test('an ambient declaration edit refreshes the recipe graph and parent diagnostic', async () => {
+  const authoredCode = 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED';
+  async function servingRecipe() {
+    const response = await getPage(handle, '/ambient');
+    expect(response.status).toBe(200);
+    expect(response.body).toContain('<span title="recipe-title">ambient</span>');
+  }
+  await servingRecipe();
+
+  try {
+    writeFileSync(AMBIENT_PATH, 'type AmbientRecipeProps = { title: string } | undefined;');
+    await expect
+      .poll(
+        async () => {
+          const response = await getPage(handle, '/ambient');
+          return [response.status, response.body.includes(authoredCode)];
+        },
+        { timeout: 10_000, interval: 100 },
+      )
+      .toEqual([500, true]);
+  } finally {
+    writeFileSync(AMBIENT_PATH, AMBIENT_PROPS);
+  }
+  await expect
+    .poll(async () => (await getPage(handle, '/ambient')).status, {
+      timeout: 10_000,
+      interval: 100,
+    })
+    .toBe(200);
+  await servingRecipe();
+});

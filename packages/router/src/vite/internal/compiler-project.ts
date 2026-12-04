@@ -37,6 +37,7 @@ export interface CompilerProject {
     source: string,
     moduleId: string,
     file: string,
+    addWatchFile?: CompilerModuleObservation['addWatchFile'],
   ) => ReturnType<typeof analyzeGeneratedComponentModule>;
   readonly clearWatch?: (environment: Environment, file: string) => void;
 }
@@ -114,7 +115,7 @@ export function readCompilerProject(
       source: string,
       id: string,
       file: string,
-      scope?: ProjectScope,
+      scope?: ProjectScope & Partial<Pick<CompilerModuleObservation, 'addWatchFile'>>,
     ) => ReturnType<typeof analyzeGeneratedComponentModule>
   >(project, 'analyzeGeneratedComponentModule');
   const clearWatch = projectMethod<NonNullable<CompilerProject['clearWatch']>>(
@@ -128,7 +129,17 @@ export function readCompilerProject(
     ...(compileRecipe === undefined ? {} : { compileRecipe }),
     ...(analyzeRecipe === undefined
       ? {}
-      : { analyzeRecipe: (source, id, file) => analyzeRecipe(source, id, file, scope) }),
+      : {
+          analyzeRecipe: (source, id, file, addWatchFile) =>
+            analyzeRecipe(
+              source,
+              id,
+              file,
+              scope === undefined || addWatchFile === undefined
+                ? scope
+                : { ...scope, addWatchFile },
+            ),
+        }),
     ...(clearWatch === undefined ? {} : { clearWatch }),
   };
 }

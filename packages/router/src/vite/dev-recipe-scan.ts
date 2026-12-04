@@ -61,6 +61,7 @@ export async function deriveRecipeModuleGraphScan(
     meta: state.ctx.phase1.islandMeta,
     site: createStateGeneratedElementSiteResolver(state),
   });
+  const typeDependencies = new Set<string>();
   const scan = await scanRecipeModuleGraph({
     root,
     ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
@@ -73,7 +74,14 @@ export async function deriveRecipeModuleGraphScan(
     // instead of being masked by the ESM module cache. A production build runs
     // its scans in one pass over one tree, so it keeps the ESM cache and pays
     // one import (its manifest edits are a rebuild, not an invalidate).
-    ...(state.produceMode === 'serve' ? { cacheBusting: recipeScanCacheBusting() } : {}),
+    ...(state.produceMode === 'serve'
+      ? {
+          cacheBusting: recipeScanCacheBusting(),
+          addWatchFile: (file: string) => {
+            typeDependencies.add(file);
+          },
+        }
+      : {}),
   });
   // The declared package sheets join the style carrier BEFORE any consumer of
   // the dev style channel reads it (the island rescan path orders this scan
@@ -81,5 +89,9 @@ export async function deriveRecipeModuleGraphScan(
   await refreshGeneratedElementHostIdentities(state, scan.resolve);
   recipePlan.join(scan);
   state.recipeIslandPlan = recipePlan;
-  return scan;
+  // Vite's runtime walk omits type-only imports and program declarations.
+  // Reuse the dependencies the Compiler actually consulted for recipe admission.
+  return typeDependencies.size === 0
+    ? scan
+    : { ...scan, files: [...new Set([...scan.files, ...typeDependencies])] };
 }

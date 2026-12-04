@@ -83,6 +83,7 @@ export interface ScanRecipeModuleGraphInput {
   readonly resolve: ModuleWalkResolver;
   readonly sources?: ModuleScanSources;
   readonly project?: CompilerProject | undefined;
+  readonly addWatchFile?: (file: string) => void;
   /** The local island entries whose import closures define the recipe set. */
   readonly islandSeeds: readonly RecipeModuleIslandSeed[];
   /** The walk's module bound, forwarded to `walkModuleGraph` (tests only). */
@@ -121,10 +122,8 @@ export interface RecipeModuleGraphScan {
   readonly islandSeedCount: number;
   readonly recipeModuleCount: number;
   /**
-   * The ABSOLUTE resolved module files the walk reached, in deterministic walk
-   * order (island seeds first). This is the dev watcher's change/unlink trigger
-   * set: a `change`/`unlink` of any file outside it cannot change these facts
-   * (the scan reads no other module), so the watcher must not re-derive then.
+   * The resolved files reached by the walk in deterministic order; the dev
+   * host also includes Compiler-observed type dependencies in its trigger set.
    *
    * It can legitimately contain `node_modules` sources (a bundled dependency
    * that is part of the island closure); the watcher filters those out before
@@ -288,7 +287,7 @@ export async function scanRecipeModuleGraph(
     const analysis =
       analyze === undefined
         ? analyzeGeneratedComponentModule(source, moduleId)
-        : analyze(source, moduleId, file);
+        : analyze(source, moduleId, file, input.addWatchFile);
     if (analysis !== null) analyses.set(file, analysis);
   }
 
