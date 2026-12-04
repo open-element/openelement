@@ -328,6 +328,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
             ? compileGeneratedElementCrossModuleIfAdmitted(code, moduleId, {
                 site,
                 componentModules: options.generatedComponentModule ?? null,
+                retainModulePreamble: true,
               })
             : null;
         const resolveServerModule = options.resolveServerComponentModule;

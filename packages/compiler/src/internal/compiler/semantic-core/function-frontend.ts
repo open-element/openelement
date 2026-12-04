@@ -163,5 +163,5 @@ export function compileFunctionModule(
   const module = builder.build(components);
   return module === null
     ? { module: null, diagnostics: builder.diagnosticsView() }
-    : { module, diagnostics: [] };
+    : { module, resolved, diagnostics: [] };
 }

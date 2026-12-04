@@ -97,6 +97,8 @@ export function declareReads(
 ): boolean {
   for (const read of record.reads) {
     if (state.guardLocals?.has(bindingKey(read.binding))) continue;
+    if (importContextOf(state.component)?.retainedFunctions?.has(bindingKey(read.binding)))
+      continue;
     if (localCaptures?.has(read.name) || localCaptures?.has(read.binding.name)) continue;
     // The enclosing list-entry mapper shadows every same-named outer binding,
     // including `props`. Check the entry binding before the component-props

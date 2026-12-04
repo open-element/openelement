@@ -1,0 +1,107 @@
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
+import { expect, test } from 'vitest';
+import { element } from '../../src/vite.ts';
+import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
+import type { CompiledElementSourceMap } from '../../src/internal/compiler/semantic-core/source-map.ts';
+
+const site = { tag: 'proof-counter' };
+const file = 'counter.tsx';
+const marker =
+  "export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };";
+
+function transform(code: string): Promise<{ code: string; map: CompiledElementSourceMap }> {
+  const plugin = element({ workspaceRoot: '/app', generatedElementSite: () => site });
+  const hook = plugin.transform as unknown as (
+    this: { error(error: unknown): never },
+    code: string,
+    id: string,
+  ) => Promise<{ code: string; map: CompiledElementSourceMap }>;
+  return hook.call(
+    {
+      error(error) {
+        throw error;
+      },
+    },
+    code,
+    `/app/${file}`,
+  );
+}
+
+test('preserves a native module preamble around a retained function binding', async () => {
+  const before = `import './before.ts';
+import { order } from './state.ts';
+import './after.ts';
+const prefix: string = 'ready';
+order.push(label('module'));`;
+  const root =
+    'export default function Counter() { return <button>{label("component")}</button>; }';
+  const helper = `function label(value: string) {
+  return prefix + value + order.join(',');
+}
+order.push('end');`;
+  const source = [marker, before, root, helper].join('\n');
+  const result = await transform(source);
+  const lines = result.code.split('\n');
+  expect(lines.slice(1, 6).join('\n')).toBe(before);
+  expect(lines.slice(7, 11).join('\n')).toBe(helper);
+  expect(lines[0]?.trim()).toBe(';');
+  expect(lines[6]?.trim()).toBe(';');
+  const generatedCall = /label\s*\(\s*"component"\s*\)/;
+  expect(result.code).toMatch(generatedCall);
+  expect(result.code).not.toContain('__oe_requireBinding("label")');
+  expect(result.code.match(/from '.\/state.ts'/g)).toHaveLength(1);
+  const helperLine =
+    result.code.split('\n').findIndex((line) => line.includes('return prefix')) + 1;
+  const useLine = result.code.split('\n').findIndex((line) => generatedCall.test(line)) + 1;
+  const map = new TraceMap(result.map);
+  expect(originalPositionFor(map, { line: helperLine, column: 2 })).toMatchObject({
+    source: file,
+    line: 9,
+    column: 2,
+  });
+  expect(
+    originalPositionFor(map, {
+      line: useLine,
+      column: result.code.split('\n')[useLine - 1]!.indexOf('label'),
+    }),
+  ).toMatchObject({
+    source: file,
+    line: 7,
+    column: root.indexOf('label'),
+  });
+});
+
+test('keeps admitted sites byte-identical when no module helper is needed', async () => {
+  const source = `${marker}\nfunction label() { return 'module'; }\nexport default function Counter() { const label = 'local'; return <button>{label}</button>; }`;
+  const direct = compileGeneratedElementIfAdmitted(source, file, { site });
+  expect((await transform(source)).code).toBe(direct!.code);
+});
+
+test.each([
+  `const label = () => 'dynamic';`,
+  `function label() { return Counter.name; }`,
+  `function label() { return String(openElement.root); }`,
+  `function label() { return 'ready'; }\nconst runtimeJsx = <span />;`,
+  `function label() { return 'ready'; }\nconst displayValue = 'collision';`,
+])('leaves unsupported preambles refused: %s', async (helper) => {
+  const source = `${marker}\n${helper}\nexport default function Counter() { return <button>{label()}</button>; }`;
+  await expect(transform(source)).rejects.toThrow('OEIR_GENERATED_ELEMENT_UNBOUND_BINDING');
+});
+
+test('keeps native literal text and maps the generated call after raw line separators', async () => {
+  const helper = 'function label() { return `a\u2028b`; }';
+  const root = 'export default function Counter() { return <button>{label()}</button>; }';
+  const source = [marker, helper, root, ''].join('\r');
+  const result = await transform(source);
+  expect(result.code).toContain(helper);
+  const lines = result.code.split(/\r\n|[\r\n\u2028\u2029]/);
+  const callIndex = lines.findIndex(
+    (line) => /label\s*\(\s*\)/.test(line) && line.includes('displayValue'),
+  );
+  expect(
+    originalPositionFor(new TraceMap(result.map), {
+      line: callIndex + 1,
+      column: lines[callIndex]!.indexOf('label'),
+    }),
+  ).toMatchObject({ source: file, line: 4, column: root.indexOf('label') });
+});

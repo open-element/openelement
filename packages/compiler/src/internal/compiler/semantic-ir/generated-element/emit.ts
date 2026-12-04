@@ -135,6 +135,7 @@ export function generateElementModule(
   const clientStyles = clientOnly ? (options.styles ?? []) : [];
   const leaf = generateLeafModule(module, {
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
+    ...(options.modulePreamble === undefined ? {} : { modulePreamble: options.modulePreamble }),
     ...(rootInstanceName === undefined ? {} : { rootInstance: rootInstanceName }),
     // F16: the DSD template claim skips a LEADING marked stylesheet-link run —
     // delivery markup, not claimed content. The template may carry this

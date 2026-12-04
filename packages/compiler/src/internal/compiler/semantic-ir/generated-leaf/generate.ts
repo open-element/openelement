@@ -119,10 +119,19 @@ function emitAuthoredImport(entry: FunctionModelImport): string {
   }
 }
 
+/** Source Vite will finish lowering as ordinary TypeScript in the same ESM. */
+export interface LeafModulePreamble {
+  readonly text: string;
+  readonly lineCount: number;
+  readonly segments: readonly EmissionSegment[];
+  readonly retainedFunctions: ReadonlySet<string>;
+}
+
 export function generateLeafModule(
   module: FunctionModelModule,
   options: {
     readonly authoredSource?: string;
+    readonly modulePreamble?: LeafModulePreamble;
     /**
      * T3 / 16b-LC-1 compiler-private root marker: the name of the component
      * whose local setup snapshots become a retained `__oe_rootInstance(owner,
@@ -228,7 +237,10 @@ export function generateLeafModule(
   // The module's static imports are admitted as DIRECT references: every
   // component shares one context, and the used entries are re-emitted in the
   // module header. A model without an import table keeps today's bytes.
-  const importContext = createImportContext(module);
+  const importContext: ModuleImportContext = {
+    ...createImportContext(module),
+    retainedFunctions: options.modulePreamble?.retainedFunctions,
+  };
   for (const component of module.components) importContexts.set(component, importContext);
   // B2 cross-module targets: one module-wide table. Its `used` set is filled by
   // the mount/claim/SSR call sites and read back for the module header below, so
@@ -362,10 +374,12 @@ export function generateLeafModule(
     left.identity < right.identity ? -1 : left.identity > right.identity ? 1 : 0,
   );
   const imports = [
-    ...authoredImports.map((entry) => ({
-      specifier: entry.specifier,
-      code: emitAuthoredImport(entry),
-    })),
+    ...(options.modulePreamble === undefined
+      ? authoredImports.map((entry) => ({
+          specifier: entry.specifier,
+          code: emitAuthoredImport(entry),
+        }))
+      : []),
     ...externalImports.map((entry) => ({
       specifier: entry.specifier,
       code: `import { ${entry.entryName} as ${entry.alias} } from ${JSON.stringify(entry.specifier)};`,
@@ -433,7 +447,8 @@ export function generateLeafModule(
   if (sharedClaimCursor) {
     headerLines.push('let __oe_claimCursor = null;', `let ${CLAIM_ACTIVATION} = null;`, '');
   }
-  const text = [...headerLines, ...chunks].join('\n');
+  const preamble = options.modulePreamble;
+  const text = (preamble?.text ?? '') + [...headerLines, ...chunks].join('\n');
   if (!parsesAsModule(text)) {
     return {
       module: null,
@@ -456,7 +471,7 @@ export function generateLeafModule(
       ],
     };
   }
-  const headerShift = headerLines.length;
+  const headerShift = headerLines.length + (preamble?.lineCount ?? 0);
   const moduleSegments = segments.map((segment) => ({
     ...segment,
     generatedLine: segment.generatedLine + headerShift,
@@ -468,6 +483,7 @@ export function generateLeafModule(
   let sourceMap: CompiledElementSourceMap | null = null;
   if (options.authoredSource !== undefined) {
     const builder = new SourceMapSegmentBuilder();
+    for (const segment of preamble?.segments ?? []) builder.add(segment);
     for (const segment of moduleSegments) builder.add(segment);
     sourceMap = builder.build(module.file, options.authoredSource);
   }

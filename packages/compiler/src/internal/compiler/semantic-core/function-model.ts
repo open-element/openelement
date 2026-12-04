@@ -17,6 +17,7 @@ import type {
   BindingId,
   EvaluationMode,
   ImportClassifier,
+  ResolvedModule,
   SourceSpan,
 } from './scope-resolution.ts';
 
@@ -354,5 +355,7 @@ export interface FunctionFrontendOptions {
 export interface FunctionFrontendResult {
   /** Non-null only when `diagnostics` is empty (fail closed). */
   readonly module: FunctionModelModule | null;
+  /** Existing lexical resolution for compiler-private consumers of a successful model. */
+  readonly resolved?: ResolvedModule;
   readonly diagnostics: readonly CompilerDiagnostic[];
 }

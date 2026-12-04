@@ -34,6 +34,8 @@ import {
 } from './contract.ts';
 import { resolveExternalComponents } from './component-modules.ts';
 import { generateElementModule } from './emit.ts';
+import type { GenerateElementModuleOptions } from './emit-contract.ts';
+import { conflictsWithPreamble, modulePreamble } from './module-preamble.ts';
 import {
   admitGeneratedElementSite,
   gateGeneratedElementBindings,
@@ -186,6 +188,8 @@ export interface CompileGeneratedElementCrossModuleOptions {
   readonly authoredSource?: string;
   /** The host's cross-module component module resolver (ADR-0185 D-1). */
   readonly componentModules: GeneratedComponentModuleResolver | null;
+  /** Vite will finish lowering an ordinary authored TypeScript preamble. */
+  readonly retainModulePreamble?: boolean;
 }
 
 /** Internal cross-module entry; see {@link CompileGeneratedElementCrossModuleOptions}. */
@@ -194,7 +198,13 @@ export function compileGeneratedElementCrossModuleIfAdmitted(
   id: string,
   options: CompileGeneratedElementCrossModuleOptions,
 ): CompiledGeneratedElement | null {
-  return compileGeneratedElement(code, id, options, options.componentModules);
+  return compileGeneratedElement(
+    code,
+    id,
+    options,
+    options.componentModules,
+    options.retainModulePreamble,
+  );
 }
 
 function compileGeneratedElement(
@@ -213,6 +223,7 @@ function compileGeneratedElement(
    * pass null.
    */
   componentModules: GeneratedComponentModuleResolver | null,
+  retainModulePreamble = false,
 ): CompiledGeneratedElement | null {
   if (options.site === null) return null;
   // The site predicate is a host decision, but the lane never parses a
@@ -278,7 +289,7 @@ function compileGeneratedElement(
   const externalComponents =
     resolvedComponents.targets.size === 0 ? undefined : resolvedComponents.targets;
 
-  const emitted = generateElementModule(frontend.module, options.site, {
+  const emissionOptions: GenerateElementModuleOptions = {
     rootComponent: root.name,
     // Unlike the lowered props name, this AST fact also detects destructuring.
     allowDirectShadowDriver: admission.propsParameter === null,
@@ -338,13 +349,36 @@ function compileGeneratedElement(
       : {}),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
     ...(externalComponents === undefined ? {} : { externalComponents }),
-  });
+  };
+  let emitted = generateElementModule(frontend.module, options.site, emissionOptions);
   if (emitted.diagnostics.length > 0) {
     throw new CompiledElementError(emitted.diagnostics.map(toCompilerDiagnostic));
   }
   const bindingDiagnostics = gateGeneratedElementBindings(id, emitted);
   if (bindingDiagnostics.length > 0) {
-    throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    const preamble =
+      retainModulePreamble &&
+      componentModules === null &&
+      frontend.resolved !== undefined &&
+      frontend.module.components.length === 1
+        ? modulePreamble(frontend.resolved, root.name, emitted.requiredBindings)
+        : null;
+    if (preamble === null) {
+      throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    }
+    const retained = generateElementModule(frontend.module, options.site, {
+      ...emissionOptions,
+      authoredSource: code,
+      modulePreamble: preamble,
+    });
+    if (
+      retained.module === null ||
+      retained.requiredBindings.length > 0 ||
+      conflictsWithPreamble(retained.module, preamble)
+    ) {
+      throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    }
+    emitted = retained;
   }
   if (emitted.module === null) {
     // Defensive: the emitter returns a module whenever its diagnostics are

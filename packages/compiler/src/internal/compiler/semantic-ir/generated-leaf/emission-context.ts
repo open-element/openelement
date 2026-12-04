@@ -22,6 +22,8 @@ import type {
 export interface ModuleImportContext {
   readonly byLocal: ReadonlyMap<string, FunctionModelImport>;
   readonly used: Map<string, FunctionModelImport>;
+  /** Exact lexical identities with a native retained module declaration. */
+  readonly retainedFunctions?: ReadonlySet<string>;
 }
 
 export const importContexts = new WeakMap<FunctionModelComponent, ModuleImportContext>();
