@@ -64,6 +64,7 @@ export const expressionMethods = {
     this: FunctionFrontendBuilder,
     node: ts.Node,
     mode: EvaluationMode,
+    setupCondition?: true,
   ): FunctionExpressionRef | null {
     // `props.children` is a recipe projection channel (JSX value model §4.4), not
     // a readable value: only the direct child slot `{props.children}` is
@@ -118,11 +119,10 @@ export const expressionMethods = {
         return null;
       }
     }
-    const { record, diagnostics } = this.registry.lower(
-      node,
-      mode,
-      this.currentPropsRecord === null ? undefined : { propsRecord: this.currentPropsRecord },
-    );
+    const { record, diagnostics } = this.registry.lower(node, mode, {
+      ...(this.currentPropsRecord === null ? {} : { propsRecord: this.currentPropsRecord }),
+      ...(setupCondition === undefined ? {} : { setupCondition }),
+    });
     if (record === null) {
       for (const diagnostic of diagnostics) {
         this.diagnostics.push(fromRefusal(this.sourceFile, diagnostic));

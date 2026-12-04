@@ -63,7 +63,7 @@ import {
   appendSinkToArray,
 } from './mount-emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
-import { emitUnretainedSetup } from './setup-emission.ts';
+import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
 import { type EmittedComponent, assembleComponent } from './component-assembly.ts';
 import {
   type ComponentSetupInputs,
@@ -189,6 +189,7 @@ export function emitComponent(
   // mount and claim bodies can never disagree about which resource is a local
   // capture and which is a host-binding demand.
   const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
+  const conditions = setupConditions(state, records);
   if (state.diagnostics.length > 0) {
     return {
       lines: [],
@@ -358,6 +359,7 @@ export function emitComponent(
     records,
     propsName,
     localLines,
+    conditions,
     admittedHooks,
     connectHooks,
     disposeHooks,
@@ -466,7 +468,7 @@ export function emitComponent(
   } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
     emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
   } else {
-    emitUnretainedSetup(state, localLines);
+    emitUnretainedSetup(state, localLines, conditions);
   }
   emitJoinTransaction(state);
   // One read of the children recipe per mount (M06b2a): every projection site

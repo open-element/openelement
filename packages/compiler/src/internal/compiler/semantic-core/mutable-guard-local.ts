@@ -6,7 +6,7 @@ import { isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
 import type { FunctionExpressionRef, FunctionModelBranchLocal } from './function-model.ts';
 import { REACTIVE_KINDS } from './scope-resolution-contract.ts';
 
-function isAssignment(node: ts.Node): node is ts.BinaryExpression {
+export function isAssignment(node: ts.Node): node is ts.BinaryExpression {
   return (
     ts.isBinaryExpression(node) &&
     node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
@@ -14,7 +14,9 @@ function isAssignment(node: ts.Node): node is ts.BinaryExpression {
   );
 }
 
-function isUpdate(node: ts.Node): boolean {
+export function isUpdate(
+  node: ts.Node,
+): node is ts.PrefixUnaryExpression | ts.PostfixUnaryExpression {
   return (
     (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
     (node.operator === ts.SyntaxKind.PlusPlusToken ||

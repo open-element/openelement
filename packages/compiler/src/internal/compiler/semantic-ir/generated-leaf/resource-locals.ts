@@ -107,7 +107,13 @@ export function collectComponentLocals(
       const record = recordFor(state, resource.expression, records);
       if (record === null || !declareReads(state, record)) continue;
       state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'local', record, span: resource.span });
+      localLines.push({
+        name: resource.name,
+        kind: 'local',
+        ...(resource.mutable === true ? { mutable: true } : {}),
+        record,
+        span: resource.span,
+      });
       continue;
     }
     if (

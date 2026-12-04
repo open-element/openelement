@@ -32,7 +32,12 @@ import {
   emitContextProviders,
   emitContextScopeDeclaration,
 } from './instance-emission.ts';
-import { emitPropsPattern, emitSetupBinding } from './setup-emission.ts';
+import {
+  emitPropsPattern,
+  emitSetupBinding,
+  emitSetupCondition,
+  withSetupConditions,
+} from './setup-emission.ts';
 import {
   type ComponentSetupInputs,
   type ComponentSetupOutput,
@@ -59,6 +64,7 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     records,
     propsName,
     localLines,
+    conditions,
     admittedHooks,
     connectHooks,
     disposeHooks,
@@ -96,7 +102,9 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   if (state.diagnostics.length > 0)
     return { diagnostics: state.diagnostics, lines: [], segments: [], placements: [] };
   const setupReadsProps =
-    localLines.some((line) => (line.record?.reads ?? []).some((read) => isPropsRead(read))) ||
+    [...localLines, ...conditions].some((line) =>
+      (line.record?.reads ?? []).some((read) => isPropsRead(read)),
+    ) ||
     admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read))) ||
     // `16b-CTX`: the provider THUNKS and the consumer TOKENS also live in the
     // retained factory, so either reading props needs the same alias. Without
@@ -139,9 +147,12 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   emitContextProviders(setupState, component.contextProviders, records);
   const lateDisposeHooks = emitSetupSteps(
     setupState,
-    localLines.map((line) => ({
+    withSetupConditions(localLines, conditions).map((line) => ({
       order: setupOrder(line.span),
-      emit: () => emitSetupBinding(setupState, line),
+      emit: () =>
+        line.kind === 'setup-condition'
+          ? emitSetupCondition(setupState, line)
+          : emitSetupBinding(setupState, line),
     })),
     disposeHooks,
   );

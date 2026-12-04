@@ -47,7 +47,13 @@ import {
   emitContextProviders,
   emitContextScopeDeclaration,
 } from './instance-emission.ts';
-import { emitPropsPattern, emitSetupBinding } from './setup-emission.ts';
+import {
+  emitPropsPattern,
+  emitSetupBinding,
+  emitSetupCondition,
+  withSetupConditions,
+  type SetupCondition,
+} from './setup-emission.ts';
 
 /** One retained-setup declaration in authored order (a local or a binding resource). */
 interface SetupFactoryStep {
@@ -62,6 +68,7 @@ export interface ComponentSetupInputs {
   readonly records: ReadonlyMap<string, LoweredExpressionRecord>;
   readonly propsName: string | null;
   readonly localLines: readonly SetupLocal[];
+  readonly conditions: readonly SetupCondition[];
   readonly admittedHooks: readonly AdmittedLifecycleHook[];
   readonly connectHooks: readonly AdmittedLifecycleHook[];
   readonly disposeHooks: readonly AdmittedLifecycleHook[];
@@ -154,7 +161,7 @@ export function planRootSetup(inputs: ComponentSetupInputs): RootSetupPlan {
   // that references a name it never declares.
   // ADR-0183 D-4: `rootBindingResources`/`rootBindingNames` were computed above
   // (the hook gate consumes them too); the setup-local check below reuses them.
-  const setupReadsHostBinding = localLines.some((line) =>
+  const setupReadsHostBinding = [...localLines, ...inputs.conditions].some((line) =>
     (line.record?.reads ?? []).some(
       (read) =>
         !rootBindingNames.has(read.name) &&
@@ -190,6 +197,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     records,
     propsName,
     localLines,
+    conditions,
     admittedHooks,
     connectHooks,
     disposeHooks,
@@ -239,7 +247,9 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     rootBindingResources.some((resource) =>
       (records.get(resource.expression?.id ?? '')?.reads ?? []).some((read) => isPropsRead(read)),
     ) ||
-    localLines.some((line) => (line.record?.reads ?? []).some((read) => isPropsRead(read))) ||
+    [...localLines, ...conditions].some((line) =>
+      (line.record?.reads ?? []).some((read) => isPropsRead(read)),
+    ) ||
     admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read))) ||
     // `16b-CTX`: the PROVIDER thunks also live in the retained factory, so a
     // thunk reading props needs the same alias. Without this the emitted
@@ -300,7 +310,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   // would catch. The merge is by authored `span.start`, which is the same
   // order the frontend lowered them in.
   type FactoryDecl = {
-    readonly name: string;
+    readonly name?: string;
     /** Authored position key: the lane's spans are 1-based line + column. */
     readonly order: number;
     readonly emit: () => void;
@@ -329,11 +339,14 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
       },
     });
   }
-  for (const line of localLines) {
+  for (const line of withSetupConditions(localLines, conditions)) {
     factoryDecls.push({
-      name: line.name,
+      ...(line.kind === 'setup-condition' ? {} : { name: line.name }),
       order: setupOrder(line.span),
-      emit: () => emitSetupBinding(setupState, line),
+      emit: () =>
+        line.kind === 'setup-condition'
+          ? emitSetupCondition(setupState, line)
+          : emitSetupBinding(setupState, line),
     });
   }
   factoryDecls.sort((left, right) => left.order - right.order);
@@ -411,7 +424,7 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
       hook.span,
     );
   }
-  const recordFields = factoryDecls.map((declaration) => declaration.name);
+  const recordFields = factoryDecls.flatMap(({ name }) => (name === undefined ? [] : [name]));
   if (componentUsesContextIntrinsic(component)) {
     recordFields.push(GENERATED_CONTEXT_SCOPE_RECORD);
   }

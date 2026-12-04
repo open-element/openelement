@@ -595,3 +595,99 @@ test.each(
   },
   45_000,
 );
+
+test.each(engines.map((engine) => [engine.name(), engine] as const))(
+  '%s mutable setup preserves ordered reads, short-circuiting, and claim identity',
+  async (_name, engine) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'oe-setup-condition-')));
+    const authored =
+      AUTHORED.slice(0, AUTHORED.indexOf('export default function')) +
+      `
+export default function GuardLocals(props: { mode: string; label: string; empty: boolean }) {
+  let label = capture('start', props.label).value;
+  const before = capture('before', label).value;
+  if (props.mode === 'discount' && capture('gate', label).value === 'x') {
+    if (props.empty) label = capture('adjust', 'y').value;
+  } else {
+    label = capture('full', before).value;
+  }
+  const read = () => label;
+  return <button id="result">{before}:{read()}</button>;
+}`;
+    const traceFor = (...pairs: [string, string][]) =>
+      pairs.flatMap(([name, value]) => [name + ':call', name + ':get:' + value]);
+    const adjusted = traceFor(['start', 'x'], ['before', 'x'], ['gate', 'x'], ['adjust', 'y']);
+    const full = traceFor(['start', 'x'], ['before', 'x'], ['full', 'x']);
+    try {
+      await buildFixture(dir, authored);
+      const server = (await import(pathToFileURL(join(dir, 'dist/ssr.mjs')).href)) as BuiltCounter;
+      const props = { mode: 'discount', label: 'x', empty: true };
+      const markup = server.GuardLocals__ssrHost(props);
+      expect(server.trace.splice(0)).toEqual(adjusted);
+      server.GuardLocals__ssr({ ...props, mode: 'normal' });
+      expect(server.trace.splice(0)).toEqual(full);
+
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage();
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.addScriptTag({ path: join(dir, 'dist/browser.js') });
+        const result = await page.evaluate(
+          async ({ tag, markup, props }) => {
+            const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+            const api = window.guardLocals;
+            const frame = document.createElement('div');
+            frame.setHTMLUnsafe(markup);
+            const claim = frame.firstElementChild as HTMLElement & Props;
+            const adopted = claim.shadowRoot!.querySelector('#result')!;
+            const serverText = adopted.textContent;
+            customElements.define(tag, api.Element);
+            document.body.append(frame);
+            await tick();
+            const claimTrace = api.trace.splice(0);
+            const claimedText = adopted.textContent;
+            const sameNode = claim.shadowRoot!.querySelector('#result') === adopted;
+
+            const mount = Object.assign(document.createElement(tag), { ...props, mode: 'normal' });
+            document.body.append(mount);
+            await tick();
+            const mountTrace = api.trace.splice(0);
+            const node = mount.shadowRoot!.querySelector('#result')!;
+            const mountedText = node.textContent;
+            claim.label = 'new';
+            mount.mode = 'discount';
+            await tick();
+            return {
+              serverText,
+              claimedText,
+              sameNode,
+              claimTrace,
+              mountedText,
+              mountTrace,
+              afterText: [adopted.textContent, node.textContent],
+              afterTrace: api.trace,
+            };
+          },
+          { tag: TAG, markup, props },
+        );
+        expect(errors).toEqual([]);
+        expect(result).toEqual({
+          serverText: 'x:y',
+          claimedText: 'x:y',
+          sameNode: true,
+          claimTrace: adjusted,
+          mountedText: 'x:x',
+          mountTrace: full,
+          afterText: ['x:y', 'x:x'],
+          afterTrace: [],
+        });
+      } finally {
+        await browser.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);

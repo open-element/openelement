@@ -13,13 +13,7 @@ import type {
   FunctionModelNode,
 } from './function-frontend.ts';
 
-/**
- * Function-frontend diagnostics. Codes `OEC9010`/`OEC9011`/`OEC9017` are the
- * EXISTING Alpha15 admission/security codes, reused verbatim by the shared
- * predicates so parity holds for equivalent authored constructs. The `OEC9040`
- * band is new to this slice and documented here; `OEC9043` carries a private
- * `OEIR_*` refusal in its message until A4 promotes the vocabulary.
- */
+/** Reuse the class frontend's admission codes for equivalent authored constructs. */
 export const CODES = {
   /** No component found / component shape outside the admitted model. */
   shape: 'OEC9040',
@@ -85,6 +79,10 @@ export function isComponentShape(candidate: ComponentBodyCandidate): boolean {
   );
 }
 
+function isReturningGuard(node: ts.Statement): boolean {
+  return ts.isIfStatement(node) && collectComponentReturns([node]).length > 0;
+}
+
 function containsJsxValue(node: ts.Node): boolean {
   const value = unwrap(node);
   if (ts.isConditionalExpression(value)) {
@@ -136,6 +134,7 @@ export interface ComponentBodyHost {
   readonly componentNode: ts.Node;
   /** Lower one setup statement; `false` when the statement is not a setup statement. */
   setupStatement(statement: ts.Statement): boolean;
+  setupCondition(statement: ts.IfStatement): void;
   /** Report one source-located `OEC90xx` diagnostic. */
   fail(node: ts.Node, code: string, message: string): void;
   /** Lower an expression in the given mode (registry-backed). */
@@ -150,17 +149,12 @@ export interface ComponentBodyHost {
   ): FunctionModelBranchLocal | null;
 }
 
-/**
- * Lower a block component body. A body with a top-level `if` enters the
- * early-return guard grammar; every other body keeps the pre-slice straight-line
- * grammar byte-for-byte. The guard grammar is a superset of the same setup
- * statements, so no previously admitted body changes meaning.
- */
+/** Only an if containing a component return starts the early-return grammar. */
 export function buildComponentBody(
   host: ComponentBodyHost,
   body: ts.Block,
 ): readonly FunctionModelNode[] | null {
-  return body.statements.some((statement) => ts.isIfStatement(statement))
+  return body.statements.some(isReturningGuard)
     ? (buildGuardSequence(host, body.statements)?.nodes ?? null)
     : buildStraightLineBody(host, body);
 }
@@ -172,6 +166,10 @@ function buildStraightLineBody(
   let returnExpression: ts.Expression | null = null;
   for (const statement of body.statements) {
     if (host.setupStatement(statement)) continue;
+    if (ts.isIfStatement(statement) && returnExpression === null) {
+      host.setupCondition(statement);
+      continue;
+    }
     if (ts.isReturnStatement(statement)) {
       if (returnExpression !== null) {
         host.fail(statement, CODES.statement, 'a component has exactly one return');
@@ -229,7 +227,13 @@ function buildGuardSequence(
       );
       return null;
     }
-    if (block === undefined && guards.length === 0 && host.setupStatement(statement)) continue;
+    if (block === undefined && guards.length === 0) {
+      if (host.setupStatement(statement)) continue;
+      if (ts.isIfStatement(statement) && !isReturningGuard(statement)) {
+        host.setupCondition(statement);
+        continue;
+      }
+    }
     if (ts.isVariableStatement(statement)) {
       // A returning block or the component's post-guard continuation can
       // publish its resulting snapshot through the selected arm.

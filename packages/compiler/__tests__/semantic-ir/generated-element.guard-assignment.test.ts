@@ -84,3 +84,31 @@ test('emits a mutable continuation after a top-level early return', () => {
   );
   expect(compile(authored)?.lightSsr).toBe(true);
 });
+
+test('a non-returning conditional assignment is ordered setup before the JSX return', () => {
+  const authored = `
+export const openElement = { tag: '${tag}', hydrate: 'only', root: 'shadow', properties: { label: {} } };
+export default function Probe(props: { label: string }) {
+  let s = props.label;
+  if (s === 'x') s = 'y';
+  return <button>{s}</button>;
+}`;
+  const compiled = compile(authored);
+  expect(compiled?.code).toMatch(
+    /let s = [^;]+;[\s\S]*if \(\s*s\s+===\s+'x'\s*\)\s+s\s+=\s+'y'\s*;/,
+  );
+  expect(compiled?.code).toContain('createInstance: __oe_rootInstance');
+});
+
+test('a setup assignment cannot escape into an event callback', () => {
+  const authored = `
+export const openElement = { tag: '${tag}', root: 'shadow', properties: { label: {} } };
+export default function Probe(props: { label: string }) {
+  let s = props.label;
+  if (s === 'x') s = 'y';
+  return <button onClick={() => { s = 'later'; }}>{s}</button>;
+}`;
+  expect(() => compile(authored)).toThrow(
+    'guard-assignment.tsx:6:35 - error OEC9041: a mutable setup snapshot cannot be written outside setup',
+  );
+});

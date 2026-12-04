@@ -25,6 +25,7 @@ import type { ComponentBodyHost } from './component-body-grammar.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
 import { classifyPropsParameter } from './props-parameter.ts';
 import { buildMutableGuardLocal } from './mutable-guard-local.ts';
+import { SetupConditionBindings } from './setup-condition-bindings.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
 import { createExpressionRegistry } from './expression-registry.ts';
 import type { ExpressionRegistry } from './expression-registry.ts';
@@ -38,6 +39,7 @@ import { nodeMethods } from './function-frontend-nodes.ts';
 import type { NodeMethods } from './function-frontend-nodes.ts';
 import type { ComponentCandidate } from './function-frontend-support.ts';
 import type {
+  FunctionExpressionRef,
   FunctionLifecycleAdmission,
   FunctionModelBranchLocal,
   FunctionModelComponent,
@@ -207,6 +209,8 @@ export class FunctionFrontendBuilder {
     }
 
     const resources: FunctionModelResource[] = [];
+    const conditions: FunctionExpressionRef[] = [];
+    let conditionBindings: SetupConditionBindings | undefined;
     const lifecycle: FunctionModelLifecycleHook[] = [];
     const contextProviders: FunctionModelContextProvider[] = [];
     const body = node.body;
@@ -221,6 +225,12 @@ export class FunctionFrontendBuilder {
       componentNode: node,
       setupStatement: (statement) =>
         this.buildSetupStatement(statement, candidate, resources, lifecycle, contextProviders),
+      setupCondition: (statement) => {
+        conditionBindings ??= new SetupConditionBindings(this);
+        if (!conditionBindings.admit(statement, resources)) return;
+        const lowered = this.expression(statement, 'setup', true);
+        if (lowered !== null) conditions.push(lowered);
+      },
       branchLocals: (statement) => this.buildBranchLocals(statement),
       mutableBranchLocal: (statement, assignments, block) =>
         buildMutableGuardLocal(this, statement, assignments, block),
@@ -232,6 +242,7 @@ export class FunctionFrontendBuilder {
       ? buildComponentBody(host, body)
       : buildComponentReturn(host, body);
     if (roots === null) return null;
+    conditionBindings?.checkEscapingWrites(body);
 
     const recipes: FunctionModelRecipe[] = [];
     while (this.pendingRecipes.length > 0) {
@@ -268,7 +279,15 @@ export class FunctionFrontendBuilder {
           span: spanOf(this.sourceFile, propsParameter.pattern),
         },
       }),
-      resources,
+      resources:
+        conditionBindings === undefined
+          ? resources
+          : resources.map((resource) =>
+              conditionBindings?.isMutable(resource) === true
+                ? { ...resource, mutable: true }
+                : resource,
+            ),
+      ...(conditions.length === 0 ? {} : { setupConditions: conditions }),
       recipes,
       roots,
       lifecycle,

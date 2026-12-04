@@ -40,7 +40,7 @@ import {
   fragmentLineCount,
 } from './emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
-import { emitUnretainedSetup } from './setup-emission.ts';
+import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
 import {
   textSlotOrdinals,
   staticElementDirectory,
@@ -209,6 +209,7 @@ export function emitClaimFunction(
   }
   // A18-06 increment B: the SAME shared classification pass the mount body uses.
   const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
+  const conditions = setupConditions(state, records);
   const leafSetup = state.leafBody && localLines.length > 0;
   // 16b-LC retained-child: the ROOT retaining body opens exactly one instance pass before
   // any claim work, so a failed claim is evicted by the shell's abort. Only the
@@ -245,7 +246,7 @@ export function emitClaimFunction(
     } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
       emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
     } else {
-      emitUnretainedSetup(state, localLines);
+      emitUnretainedSetup(state, localLines, conditions);
     }
     emitJoinTransaction(state);
     push(state, `const ${rootAdoptedVar} = [];`);
@@ -311,7 +312,7 @@ export function emitClaimFunction(
     } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
       emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
     } else {
-      emitUnretainedSetup(state, localLines);
+      emitUnretainedSetup(state, localLines, conditions);
     }
     emitJoinTransaction(state);
     if (state.childrenRecipeVar !== null) {

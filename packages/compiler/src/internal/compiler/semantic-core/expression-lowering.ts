@@ -334,7 +334,8 @@ function printWithAnchors(
   const namespace = markerNamespaceFor(sourceFile);
   {
     const printer = ts.createPrinter();
-    const markedText = printer.printNode(ts.EmitHint.Expression, markedTree.root, sourceFile);
+    const hint = ts.isStatement(markedTree.root) ? ts.EmitHint.Unspecified : ts.EmitHint.Expression;
+    const markedText = printer.printNode(hint, markedTree.root, sourceFile);
     const expected = new Set(markedTree.marked.map((entry) => entry.id));
     const scan = scanLoweringMarkers(markedText, namespace, expected);
     if (scan.diagnostics.length > 0) {

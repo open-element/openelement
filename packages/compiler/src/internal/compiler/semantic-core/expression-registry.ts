@@ -116,6 +116,7 @@ export interface ExpressionRegistryOptions {
 export interface LowerExpressionOptions {
   /** The component's named props record, when its parameter is destructured. */
   readonly propsRecord?: string;
+  readonly setupCondition?: true;
 }
 
 /** One per compilation; compiler-private and not serializable. */
@@ -261,7 +262,11 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     if (node.getSourceFile() !== sourceFile) {
       return { record: null, diagnostics: [foreign()] };
     }
-    if (!ts.isExpression(node) && !isJsxNode(node)) {
+    if (
+      !ts.isExpression(node) &&
+      !isJsxNode(node) &&
+      !(lowerOptions.setupCondition === true && mode === 'setup' && ts.isIfStatement(node))
+    ) {
       return {
         record: null,
         diagnostics: [

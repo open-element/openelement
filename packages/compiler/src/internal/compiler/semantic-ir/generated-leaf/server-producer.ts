@@ -51,7 +51,13 @@ import {
   MOUNT_PROPS,
   fragmentLineCount,
 } from './emission.ts';
-import { emitPropsPattern, emitSetupBinding } from './setup-emission.ts';
+import {
+  emitPropsPattern,
+  emitSetupBinding,
+  emitSetupCondition,
+  setupConditions,
+  withSetupConditions,
+} from './setup-emission.ts';
 import { collectPropsPatternLocals } from './resource-locals.ts';
 import {
   componentNeedsSsrContextScope,
@@ -332,10 +338,10 @@ export function emitDynamicSsrFunction(
   // callable it never reads; surviving locals keep their authored order.
   // ADR-0183 D-4: the derived nodes' own bodies are evaluated here too, so the
   // reachability closure is seeded with them.
-  const reachableLocalResources = ssrReachableLocalResourceNames(
-    component,
-    records,
-    (elementRootBinding ? component.resources : [])
+  const conditions = setupConditions(state, records);
+  const reachableLocalResources = ssrReachableLocalResourceNames(component, records, [
+    ...conditions.map(({ record }) => record),
+    ...(elementRootBinding ? component.resources : [])
       .filter(
         (resource) =>
           (resource.kind === 'signal' || resource.kind === 'computed') &&
@@ -343,8 +349,12 @@ export function emitDynamicSsrFunction(
       )
       .map((resource) => records.get(resource.expression!.id))
       .filter((record): record is LoweredExpressionRecord => record !== undefined),
-  );
-  for (const resource of component.resources) {
+  ]);
+  for (const resource of withSetupConditions(component.resources, conditions)) {
+    if (resource.kind === 'setup-condition') {
+      emitSetupCondition(state, resource);
+      continue;
+    }
     if (!IDENTIFIER_PATTERN.test(resource.name) || resource.name.startsWith(INTERNAL_PREFIX)) {
       continue;
     }
@@ -381,10 +391,16 @@ export function emitDynamicSsrFunction(
       // Recognized as a local for read classification even when pruned, so a
       // miss would fail as a missing declaration instead of a fake binding.
       state.localResources.add(resource.name);
-      if (!reachableLocalResources.has(resource.name)) continue;
+      if (resource.mutable !== true && !reachableLocalResources.has(resource.name)) continue;
       const record = recordFor(state, resource.expression, records);
       if (record === null || !declareReads(state, record)) return failedSsr(state);
-      pushParts(state, [`const ${resource.name} = (`, { record }, ');'], resource.span);
+      emitSetupBinding(state, {
+        name: resource.name,
+        kind: 'local',
+        ...(resource.mutable === true ? { mutable: true } : {}),
+        record,
+        span: resource.span,
+      });
       continue;
     }
     // ADR-0183 D-4: the server has no bindings channel and must not acquire one

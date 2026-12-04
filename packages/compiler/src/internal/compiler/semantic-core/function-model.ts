@@ -201,6 +201,7 @@ export interface FunctionModelRecipe {
 /** One component-scope value declaration. */
 export interface FunctionModelResource {
   readonly name: string;
+  readonly mutable?: true;
   /**
    * `ref` is a `16b-REF` NODE HANDLE, not a readable value: it is a
    * compiler-owned object whose `current` field the emitted `ref` channel
@@ -286,6 +287,8 @@ export interface FunctionModelComponent {
     readonly span: SourceSpan;
   };
   readonly resources: readonly FunctionModelResource[];
+  /** Non-returning setup conditions in their authored positions. */
+  readonly setupConditions?: readonly FunctionExpressionRef[];
   readonly recipes: readonly FunctionModelRecipe[];
   readonly roots: readonly FunctionModelNode[];
   /**

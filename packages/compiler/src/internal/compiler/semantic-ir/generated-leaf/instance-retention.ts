@@ -388,6 +388,7 @@ export function collectChildrenProjectionEdges(
 /** One component-local setup snapshot (M03 "evaluate once" resource). */
 export interface SetupLocal {
   readonly name: string;
+  readonly mutable?: true;
   /**
    * `local` is a snapshot evaluated once in the retained setup factory; `ref`
    * is a `16b-REF` NODE HANDLE the factory builds (one object for the whole
