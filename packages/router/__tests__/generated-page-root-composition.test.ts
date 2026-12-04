@@ -422,34 +422,60 @@ test('a declared shadow page uses imported props through production and request-
   expect(shadow).toMatch(/<button\b[^>]*>[\s\S]*?ready[\s\S]*?<\/button>/);
 });
 
+test('a declared shadow page builds with await in an async event handler', async () => {
+  const app = await createApp('oe-page-root-async-event-');
+  await writeDeclaredPage(app, {
+    firstLine: '',
+    component:
+      'export default function Page() { return <button onClick={async () => { await Promise.resolve(); }}>ready</button>; }',
+  });
+  const result = await runBuild(app);
+  expect(result.code, result.output).toBe(0);
+});
+
 test.each([
   {
     label: 'bare CustomEvent',
     firstLine: '',
     component:
       'export default function Page() { return <button onClick={() => { globalThis.dispatchEvent(new CustomEvent("ready")); }}>ready</button>; }',
-    diagnostic: { code: 'OEC9043', line: 3, column: 95, message: 'unresolved identifier' },
+    diagnostics: [{ code: 'OEC9043', line: 3, column: 95, message: 'unresolved identifier' }],
   },
   {
-    label: 'await in an async event handler',
+    label: 'await in an async function also called during setup',
     firstLine: '',
     component:
-      'export default function Page() { return <button onClick={async () => { await Promise.resolve(); }}>ready</button>; }',
-    diagnostic: { code: 'OEC9043', line: 3, column: 72, message: 'await' },
+      'export default function Page() { const handle = async () => { await Promise.resolve(); }; handle(); return <button onClick={handle}>ready</button>; }',
+    diagnostics: [
+      {
+        code: 'OEC9043',
+        line: 3,
+        column: 63,
+        message: 'OEIR_AWAIT_OUTSIDE_ASYNC',
+      },
+      {
+        code: 'OEC9041',
+        line: 3,
+        column: 91,
+        message: 'ExpressionStatement',
+      },
+    ],
   },
   {
     label: 'a missing imported props declaration',
     ...IMPORTED_PAGE_PROPS,
-    diagnostic: {
-      code: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
-      line: 4,
-      column: 37,
-      message: 'Input',
-    },
+    diagnostics: [
+      {
+        code: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
+        line: 4,
+        column: 37,
+        message: 'Input',
+      },
+    ],
   },
 ])(
   'a declared shadow page reports the first compiler refusal for $label',
-  async ({ firstLine, properties = '', component, diagnostic: { message, ...diagnostic } }) => {
+  async ({ firstLine, properties = '', component, diagnostics }) => {
     const app = await createApp('oe-page-root-diagnostic-');
     await writeDeclaredPage(app, { firstLine, properties, component });
     const result = await runBuild(app, '--diagnostics=json');
@@ -459,15 +485,17 @@ test.each([
     expect(JSON.parse(reportLine!).diagnostics).toEqual([
       expect.objectContaining({ code: 'ROUTE_SCAN_ERROR' }),
       expect.objectContaining({ code: 'OE_COMPILER_DIAGNOSTICS' }),
-      expect.objectContaining({
-        file: 'app/components/page.tsx',
-        ...diagnostic,
-        message: expect.stringContaining(message),
-      }),
+      ...diagnostics.map(({ message, ...location }) =>
+        expect.objectContaining({
+          file: 'app/components/page.tsx',
+          ...location,
+          message: expect.stringContaining(message),
+        }),
+      ),
     ]);
-    expect(result.output).toContain(
-      `app/components/page.tsx:${diagnostic.line}:${diagnostic.column}`,
-    );
+    for (const { line, column } of diagnostics) {
+      expect(result.output).toContain(`app/components/page.tsx:${line}:${column}`);
+    }
     expect(result.output).not.toMatch(
       /light-no-producer|OE_ROUTE_SCAN_GENERATED_ELEMENT_PAGE_UNSUPPORTED/,
     );
