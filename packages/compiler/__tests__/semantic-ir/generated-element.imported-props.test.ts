@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -469,6 +477,55 @@ test('relative type-package metadata can add, reselect, and restore an entry in 
   } finally {
     await server.close();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Vite follows declaration and manifest changes for a bare linked workspace package', async () => {
+  const { root, entry, config } = writeFixture();
+  const packageRoot = realpathSync(mkdtempSync(join(tmpdir(), 'oe-linked-props-package-')));
+  const scope = join(root, 'node_modules', '@proof');
+  const manifest = join(packageRoot, 'package.json');
+  const fallback = join(packageRoot, 'index.ts');
+  mkdirSync(scope, { recursive: true });
+  symlinkSync(packageRoot, join(scope, 'types'), 'junction');
+  writeFileSync(entry, readFileSync(entry, 'utf8').replace("'./input'", "'@proof/types'"));
+  writeFileSync(fallback, 'export type Input = { label: string };');
+  writeFileSync(join(packageRoot, 'number.ts'), 'export type Input = { label: number };');
+  writeFileSync(join(packageRoot, 'string.ts'), 'export type Input = { label: string };');
+  const server = await createServer({
+    ...config,
+    server: {
+      hmr: false,
+      ws: false,
+      preTransformRequests: false,
+      watch: { usePolling: true, interval: 25 },
+    },
+  });
+  try {
+    const environment = server.environments.client;
+    const expectType = (type: string) =>
+      vi.waitFor(
+        async () => {
+          expect(await transformedPropertyType(environment)).toBe(type);
+        },
+        { timeout: 2_000 },
+      );
+    expect(await transformedPropertyType(environment)).toBe('string');
+    await vi.waitFor(() => expect(server.watcher.getWatched()[packageRoot]).toContain('index.ts'));
+    writeFileSync(fallback, 'export type Input = { label: boolean };');
+    await expectType('boolean');
+    writeFileSync(manifest, JSON.stringify({ types: './number.ts' }));
+    await expectType('number');
+    writeFileSync(manifest, JSON.stringify({ types: './string.ts' }));
+    await expectType('string');
+    rmSync(manifest);
+    await expectType('boolean');
+    writeFileSync(fallback, 'export type Input = { label: string };');
+    await expectType('string');
+  } finally {
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(packageRoot, { recursive: true, force: true });
   }
 });
 

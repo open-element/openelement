@@ -23,10 +23,12 @@ const INFERRED_OPTIONS: ts.CompilerOptions = {
   strict: true,
   types: [],
 };
+const NODE_MODULES = '/node_modules/';
 
 interface Dependency {
   readonly file: string;
   readonly missing: boolean;
+  readonly module?: string;
 }
 
 interface ProjectInput {
@@ -58,6 +60,17 @@ interface ModuleInput {
 function canonicalPath(file: string): string {
   const path = toPosixModulePath(file);
   return ts.sys.useCaseSensitiveFileNames ? path : path.toLowerCase();
+}
+
+/** Vite observes mutable workspace links at their physical target, outside node_modules. */
+function linkedWorkspacePath(path: string): string | undefined {
+  const parent = moduleFileDirectory(path);
+  const real = ts.sys.realpath?.(parent);
+  if (real === undefined) return undefined;
+  const physical = toPosixModulePath(real);
+  if (physical === parent || physical.includes(NODE_MODULES)) return undefined;
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  return physical.endsWith('/') ? physical + name : physical + '/' + name;
 }
 
 function configuredProject(input: ProjectInput, configurations: Set<string>) {
@@ -117,9 +130,9 @@ function buildRevision(input: ProjectInput): ProjectRevision | undefined {
     edges.set(owner, imports);
     const resolvedImports = resolvedModules.get(owner) ?? new Map<string, string>();
     resolvedModules.set(owner, resolvedImports);
-    function record(file: string, missing: boolean): void {
+    function record(file: string, missing: boolean, module?: string): void {
       const key = canonicalPath(file);
-      imports.set(key, { file, missing });
+      imports.set(key, { file, missing, module });
       dependencies.add(key);
     }
     return literals.map((literal) => {
@@ -128,25 +141,25 @@ function buildRevision(input: ProjectInput): ProjectRevision | undefined {
       // Preserve those candidate probes without watching its npm search path.
       const projectLookup =
         relative || options.paths !== undefined || options.baseUrl !== undefined;
-      const resolutionHost: ts.ModuleResolutionHost = projectLookup
-        ? {
-            ...host,
-            // Let TypeScript report file probes beneath directories that do not exist yet.
-            directoryExists: undefined,
-            fileExists(file) {
-              const exists = host.fileExists(file);
-              const normalized = toPosixModulePath(file);
-              if (
-                (relative || !normalized.includes('/node_modules/')) &&
-                (normalized.endsWith('/package.json') ||
-                  (!exists && /\.(?:[cm]?ts|tsx)$/u.test(file)))
-              ) {
-                record(file, !exists);
-              }
-              return exists;
-            },
+      const packageProbes = new Map<string, boolean>();
+      const resolutionHost: ts.ModuleResolutionHost = {
+        ...host,
+        // Let TypeScript report local probes beneath directories not created yet.
+        ...(projectLookup ? { directoryExists: undefined } : {}),
+        fileExists(file) {
+          const exists = host.fileExists(file);
+          const normalized = toPosixModulePath(file);
+          if (
+            normalized.endsWith('/package.json') ||
+            (!exists && /\.(?:[cm]?ts|tsx)$/u.test(file))
+          ) {
+            if (!relative && normalized.includes(NODE_MODULES))
+              packageProbes.set(normalized, !exists);
+            else if (projectLookup) record(file, !exists);
           }
-        : host;
+          return exists;
+        },
+      };
       const result = ts.resolveModuleName(
         literal.text,
         from,
@@ -159,7 +172,28 @@ function buildRevision(input: ProjectInput): ProjectRevision | undefined {
       const resolved = result.resolvedModule;
       if (resolved !== undefined) {
         resolvedImports.set(literal.text, resolved.resolvedFileName);
+        const original = toPosixModulePath(resolved.resolvedFileName);
         if (!resolved.isExternalLibraryImport) record(resolved.resolvedFileName, false);
+        else {
+          const physical = original.includes(NODE_MODULES)
+            ? linkedWorkspacePath(original)
+            : original;
+          if (physical !== undefined) {
+            record(physical, false, resolved.resolvedFileName);
+            for (const [probe, missing] of packageProbes) {
+              const candidate = linkedWorkspacePath(probe);
+              if (candidate === undefined) continue;
+              const directory = canonicalPath(moduleFileDirectory(candidate));
+              if (
+                canonicalPath(physical).startsWith(
+                  directory.endsWith('/') ? directory : directory + '/',
+                )
+              ) {
+                record(candidate, missing);
+              }
+            }
+          }
+        }
       }
       return result;
     });
@@ -279,7 +313,7 @@ export function createCompilerTypeProjects() {
         input.watchProbe?.(dependency.file, dependency.missing);
         if (!dependency.missing) {
           input.watch?.(dependency.file);
-          pending.push(dependency.file);
+          pending.push(dependency.module ?? dependency.file);
         }
       }
     }
