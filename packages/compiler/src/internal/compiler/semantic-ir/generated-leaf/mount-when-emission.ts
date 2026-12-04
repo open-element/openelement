@@ -23,7 +23,7 @@ import {
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
-import { prepareConditionTest } from './condition-test-emission.ts';
+import { emitRegistryDispatch, prepareConditionTest } from './condition-test-emission.ts';
 import { withGuardLocals } from './guard-local-emission.ts';
 import { textContextForChild } from './structure-text.ts';
 
@@ -247,6 +247,7 @@ export function emitCondition(
 ): void {
   const test = prepareConditionTest(state, node, records, true);
   if (test === null) return;
+  const registry = test.registryArms;
   const id = state.counter.value++;
   const anchorVar = `${INTERNAL_PREFIX}whenAnchor${id}`;
   const endVar = `${INTERNAL_PREFIX}whenEnd${id}`;
@@ -258,11 +259,12 @@ export function emitCondition(
       ? `${INTERNAL_PREFIX}whenThen${id}`
       : null;
   const alternateFn =
-    (node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined
+    registry === undefined &&
+    ((node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined)
       ? `${INTERNAL_PREFIX}whenElse${id}`
       : null;
 
-  const mayRetain = state.keyedEntry === true;
+  const mayRetain = registry === undefined && state.keyedEntry === true;
   const retainThen =
     mayRetain &&
     node.consequentLocals === undefined &&
@@ -282,7 +284,11 @@ export function emitCondition(
     node.span,
   );
   sink.push({ kind: 'node', name: anchorVar });
-  if (consequentFn !== null) {
+  if (registry !== undefined && consequentFn !== null) {
+    emitRegistryDispatch(state, consequentFn, registry, 'whenThen', (builder, ref) => {
+      emitNodesBuilder(state, builder, nextName(state, 'whenThenScope'), [ref], records, node.span);
+    });
+  } else if (consequentFn !== null) {
     emitNodesBuilder(
       state,
       consequentFn,
@@ -312,7 +318,7 @@ export function emitCondition(
   if (retainsArm) push(state, `let ${branchVar} = null;`);
   push(state, `function ${refreshVar}(force) {`, node.span);
   state.indent += 1;
-  const selectsReturn = node.guardSelection !== undefined;
+  const selectsReturn = registry !== undefined || node.guardSelection !== undefined;
   const returnsIn = (value: string): string =>
     selectsReturn ? `${value} > ${GUARD_FALLTHROUGH}` : `${value} === 1`;
   const select = selectsReturn ? '' : alternateFn === null ? ' ? 1 : 0' : ' ? 1 : 2';
@@ -338,7 +344,12 @@ export function emitCondition(
   push(state, `let ${builtVar};`);
   push(state, `try {`);
   state.indent += 1;
-  const thenCall = consequentFn === null ? empty : `${consequentFn}(${INTERNAL_PREFIX}branchOwner)`;
+  const mountThen = (arm: string, owner: string): string => {
+    if (consequentFn === null) return empty;
+    const mount = registry === undefined ? consequentFn : `${consequentFn}[${arm}]`;
+    return `${mount}(${owner})`;
+  };
+  const thenCall = mountThen(`${INTERNAL_PREFIX}next`, `${INTERNAL_PREFIX}branchOwner`);
   const elseCall = alternateFn === null ? empty : `${alternateFn}(${INTERNAL_PREFIX}branchOwner)`;
   push(
     state,
@@ -382,7 +393,7 @@ export function emitCondition(
   push(state, `let ${initialBuiltVar};`);
   push(state, `try {`);
   state.indent += 1;
-  const initialThen = consequentFn === null ? empty : `${consequentFn}(${initialOwnerVar})`;
+  const initialThen = mountThen(initialTestVar, initialOwnerVar);
   const initialElse = alternateFn === null ? empty : `${alternateFn}(${initialOwnerVar})`;
   push(
     state,

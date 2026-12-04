@@ -12,7 +12,7 @@ import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
  * `claim-walk-contract.ts`), never through an import of the walk module.
  */
 
-import { prepareConditionTest } from './condition-test-emission.ts';
+import { emitRegistryDispatch, prepareConditionTest } from './condition-test-emission.ts';
 import { withGuardLocals } from './guard-local-emission.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
@@ -64,6 +64,7 @@ export function emitConditionClaim(
 ): void {
   const slot = prepareConditionTest(state, node, records, true);
   if (slot === null) return;
+  const registry = slot.registryArms;
   const here = path;
   const anchorVar = nextName(state, 'whenAnchor');
   push(state, `const ${anchorVar} = ${cursor}.node;`, node.span);
@@ -80,9 +81,14 @@ export function emitConditionClaim(
   // and writes they create are owned by that branch.
   const hasThen = node.consequent.length > 0 || node.consequentLocals !== undefined;
   const hasElse =
-    (node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined;
+    registry === undefined &&
+    ((node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined);
   const thenCreate = hasThen ? nextName(state, 'whenThen') : null;
-  if (thenCreate !== null) {
+  if (registry !== undefined && thenCreate !== null) {
+    emitRegistryDispatch(state, thenCreate, registry, 'whenThen', (builder, ref) => {
+      emitNodesBuilder(state, builder, nextName(state, 'whenThenScope'), [ref], records, node.span);
+    });
+  } else if (thenCreate !== null) {
     emitNodesBuilder(
       state,
       thenCreate,
@@ -111,7 +117,21 @@ export function emitConditionClaim(
   // Read-only adoption chunks for the client branches. A branch with no nodes
   // has no builder: its whole verify is the end-marker check below.
   const thenClaim = hasThen ? nextName(state, 'whenThenClaim') : null;
-  if (thenClaim !== null) {
+  if (registry !== undefined && thenClaim !== null) {
+    emitRegistryDispatch(state, thenClaim, registry, 'whenThenClaim', (builder, ref) => {
+      emitClaimConditionBranchBuilder(
+        state,
+        builder,
+        nextName(state, 'whenThenClaimScope'),
+        cursor,
+        [ref],
+        records,
+        `${here}/then`,
+        node.span,
+        walk,
+      );
+    });
+  } else if (thenClaim !== null) {
     emitClaimConditionBranchBuilder(
       state,
       thenClaim,
@@ -144,7 +164,7 @@ export function emitConditionClaim(
   const testVar = nextName(state, 'whenTest');
   pushParts(state, [`const ${testVar} = (`, ...slot.parts, ');'], node.span);
   const activeVar = nextName(state, 'whenActive');
-  const selectsReturn = node.guardSelection !== undefined;
+  const selectsReturn = registry !== undefined || node.guardSelection !== undefined;
   const returnsIn = (value: string): string =>
     selectsReturn ? `${value} > ${GUARD_FALLTHROUGH}` : `${value} === 1`;
   const emptyActive = elseCreate === null ? 0 : 2;
@@ -174,7 +194,8 @@ export function emitConditionClaim(
       push(state, `${ownerVar} = ${state.scopeVar}.child();`);
       push(state, 'try {');
       state.indent += 1;
-      push(state, `${adoptedVar} = ${claimFn}(${ownerVar}, ${cursor});`, node.span);
+      const claim = registry === undefined ? claimFn : `${claimFn}[${activeVar}]`;
+      push(state, `${adoptedVar} = ${claim}(${ownerVar}, ${cursor});`, node.span);
       state.indent -= 1;
       push(state, `} catch (error) { ${ownerVar}.dispose(false); throw error; }`);
       push(state, `${nodesVar} = ${adoptedVar}.nodes;`);
@@ -236,7 +257,9 @@ export function emitConditionClaim(
   push(state, `let ${branchNodesVar};`);
   push(state, 'try {');
   state.indent += 1;
-  const thenCall = thenCreate === null ? '[]' : `${thenCreate}(${branchOwnerVar})`;
+  const create = (arm: string) => (registry === undefined ? thenCreate : `${thenCreate}[${arm}]`);
+  const mount = create(nextVar);
+  const thenCall = mount === null ? '[]' : `${mount}(${branchOwnerVar})`;
   const elseCall = elseCreate === null ? '[]' : `${elseCreate}(${branchOwnerVar})`;
   push(
     state,
@@ -283,7 +306,8 @@ export function emitConditionClaim(
       push(state, `let ${insertNodesVar};`);
       push(state, 'try {');
       state.indent += 1;
-      const insertThen = thenCreate === null ? '[]' : `${thenCreate}(${ownerVar})`;
+      const insert = create(activeVar);
+      const insertThen = insert === null ? '[]' : `${insert}(${ownerVar})`;
       const insertElse = elseCreate === null ? '[]' : `${elseCreate}(${ownerVar})`;
       push(state, `${insertNodesVar} = ${returnsIn(activeVar)} ? ${insertThen} : ${insertElse};`);
       state.indent -= 1;

@@ -20,7 +20,10 @@ import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 
 import { prepareConditionTest } from './condition-test-emission.ts';
 import { withGuardLocals } from './guard-local-emission.ts';
-import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
+import {
+  type FunctionModelBranchLocal,
+  type FunctionModelNode,
+} from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
   type SlotAnchors,
@@ -197,21 +200,18 @@ export function emitDynamicSsrNodes(
         `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.when), "-->");`,
         node.span,
       );
-      push(
-        state,
-        `if (${testVar}${node.guardSelection === undefined ? '' : ` > ${GUARD_FALLTHROUGH}`}) {`,
-        node.span,
-      );
-      state.indent += 1;
-      const thenOrdinals = state.textOrdinals;
-      const preparedThen = emissionNodes(state, node.consequent);
-      state.textOrdinals = textSlotOrdinals(preparedThen);
-      if (
-        !withGuardLocals(state, node.consequentLocals, records, () =>
+      const renderBranch = (
+        nodes: readonly FunctionModelNode[],
+        locals?: readonly FunctionModelBranchLocal[],
+      ) => {
+        const ordinals = state.textOrdinals;
+        const prepared = emissionNodes(state, nodes);
+        state.textOrdinals = textSlotOrdinals(prepared);
+        const emitted = withGuardLocals(state, locals, records, () =>
           emitDynamicSsrNodes(
             handlers,
             state,
-            preparedThen,
+            prepared,
             outVar,
             markers,
             records,
@@ -220,45 +220,44 @@ export function emitDynamicSsrNodes(
             formContext,
             composition,
           ),
-        )
-      ) {
-        state.textOrdinals = thenOrdinals;
-        return false;
-      }
-      state.textOrdinals = thenOrdinals;
-      state.indent -= 1;
-      push(state, '} else {', node.span);
-      state.indent += 1;
-      if (
-        node.alternate !== null &&
-        (node.alternate.length > 0 || node.alternateLocals !== undefined)
-      ) {
-        const elseOrdinals = state.textOrdinals;
-        const preparedElse = emissionNodes(state, node.alternate);
-        state.textOrdinals = textSlotOrdinals(preparedElse);
+        );
+        state.textOrdinals = ordinals;
+        return emitted;
+      };
+      if (test.registryArms !== undefined) {
+        push(state, `switch (${testVar}) {`, node.span);
+        state.indent += 1;
+        for (const [arm, ref] of test.registryArms) {
+          push(state, `case ${arm}: {`, ref.span);
+          state.indent += 1;
+          if (!renderBranch([ref])) return false;
+          push(state, 'break;');
+          state.indent -= 1;
+          push(state, '}');
+        }
+        state.indent -= 1;
+        push(state, '}', node.span);
+      } else {
+        push(
+          state,
+          `if (${testVar}${node.guardSelection === undefined ? '' : ` > ${GUARD_FALLTHROUGH}`}) {`,
+          node.span,
+        );
+        state.indent += 1;
+        if (!renderBranch(node.consequent, node.consequentLocals)) return false;
+        state.indent -= 1;
+        push(state, '} else {', node.span);
+        state.indent += 1;
         if (
-          !withGuardLocals(state, node.alternateLocals, records, () =>
-            emitDynamicSsrNodes(
-              handlers,
-              state,
-              preparedElse,
-              outVar,
-              markers,
-              records,
-              slots,
-              slotCaptureVar,
-              formContext,
-              composition,
-            ),
-          )
+          node.alternate !== null &&
+          (node.alternate.length > 0 || node.alternateLocals !== undefined) &&
+          !renderBranch(node.alternate, node.alternateLocals)
         ) {
-          state.textOrdinals = elseOrdinals;
           return false;
         }
-        state.textOrdinals = elseOrdinals;
+        state.indent -= 1;
+        push(state, '}', node.span);
       }
-      state.indent -= 1;
-      push(state, '}', node.span);
       push(
         state,
         `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.whenEnd), "-->");`,

@@ -5,11 +5,14 @@ import { externalComponentOf } from './emission-context.ts';
 import { guardResultName, withGuardLocals } from './guard-local-emission.ts';
 import type {
   FunctionModelCondition,
+  FunctionModelComponentRef,
   FunctionModelGuardStep,
+  FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
 import {
   declareReads,
   dependencyNames,
+  nextName,
   recordFor,
   push,
   pushParts,
@@ -19,27 +22,56 @@ import {
 
 type TestPart = string | { readonly record: LoweredExpressionRecord };
 
-function registryAliases(state: EmitState, condition: FunctionModelCondition): string[] {
+type RegistryArm = readonly [ordinal: number, ref: FunctionModelComponentRef];
+
+interface ConditionTest {
+  readonly parts: readonly TestPart[];
+  readonly dependencies: readonly Dependency[];
+  readonly registryArms?: readonly RegistryArm[];
+}
+
+const FIRST_REGISTRY_ARM = GUARD_FALLTHROUGH + 1;
+
+/** The component model also exposes these candidates to all existing graph walks. */
+function registryArms(state: EmitState, condition: FunctionModelCondition, tracked: boolean) {
   const firstArmByTarget = new Map<string, number>();
+  const arms: RegistryArm[] = [];
   const aliases: string[] = [];
-  let arm = GUARD_FALLTHROUGH + 1;
+  let ordinal = FIRST_REGISTRY_ARM;
   for (
-    let branch = condition.consequent[0];
+    let branch: FunctionModelNode | undefined = tracked ? condition.consequent[0] : condition;
     branch !== undefined;
     branch = branch.kind === 'condition' ? branch.alternate?.[0] : undefined
   ) {
     const ref = branch.kind === 'condition' ? branch.consequent[0] : branch;
-    if (ref?.kind === 'component-ref') {
-      const target = externalComponentOf(state.component, ref.name);
-      if (target !== undefined) {
-        const firstArm = firstArmByTarget.get(target.identity);
-        if (firstArm === undefined) firstArmByTarget.set(target.identity, arm);
-        else aliases.push(`${arm}: ${firstArm}`);
-      }
+    if (ref?.kind !== 'component-ref') return null;
+    const identity = externalComponentOf(state.component, ref.name)?.identity;
+    const firstArm = identity === undefined ? undefined : firstArmByTarget.get(identity);
+    if (firstArm === undefined) {
+      if (identity !== undefined) firstArmByTarget.set(identity, ordinal);
+      arms.push([ordinal, ref]);
+    } else {
+      aliases.push(`${ordinal}: ${firstArm}`);
     }
-    arm += 1;
+    ordinal += 1;
   }
-  return aliases;
+  return { arms, aliases };
+}
+
+/** Emit each candidate builder once in the owning chunk. */
+export function emitRegistryDispatch(
+  state: EmitState,
+  name: string,
+  arms: readonly RegistryArm[],
+  builderRole: string,
+  emit: (builder: string, ref: FunctionModelComponentRef) => void,
+): void {
+  const entries = arms.map(([ordinal, ref]) => {
+    const builder = nextName(state, builderRole);
+    emit(builder, ref);
+    return `${ordinal}: ${builder}`;
+  });
+  push(state, `const ${name} = { __proto__: null, ${entries.join(', ')} };`);
 }
 
 export function prepareConditionTest(
@@ -47,31 +79,30 @@ export function prepareConditionTest(
   condition: FunctionModelCondition,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   track: boolean,
-): { parts: readonly TestPart[]; dependencies: readonly Dependency[] } | null {
+): ConditionTest | null {
   if (condition.guardMatch !== undefined) {
     const { selector, arm } = condition.guardMatch;
     return { parts: [`${guardResultName(selector)}[0] === ${arm}`], dependencies: [] };
   }
-  if (condition.guardSelection?.registryLookup === true) {
+  const trackedRegistry = condition.guardSelection?.registryLookup === true;
+  if (trackedRegistry || condition.componentCase === 0) {
+    const registry = registryArms(state, condition, trackedRegistry);
     const record = recordFor(state, condition.test, records);
-    if (record === null || !declareReads(state, record)) return null;
+    if (registry === null || record === null || !declareReads(state, record)) return null;
     const dependencies = track ? dependencyNames(state, record) : [];
     if (dependencies === null) return null;
-    const result = guardResultName(condition.guardSelection.selector);
-    push(state, `let ${result};`);
-    const aliases = registryAliases(state, condition);
-    const aliasTable = `${result}Aliases`;
-    if (aliases.length > 0) {
-      push(state, `const ${aliasTable} = { __proto__: null, ${aliases.join(', ')} };`);
+    // Both forms use the guard's numbered active arm. The captured form
+    // reads the setup local; the tracked form evaluates the authored key.
+    const parts: TestPart[] = trackedRegistry
+      ? ['((', { record }, `) ?? ${GUARD_FALLTHROUGH})`]
+      : ['(((', { record }, `) ?? -1) + ${FIRST_REGISTRY_ARM})`];
+    if (registry.aliases.length > 0) {
+      const aliasTable = `${nextName(state, 'registryResult')}Aliases`;
+      push(state, `const ${aliasTable} = { __proto__: null, ${registry.aliases.join(', ')} };`);
+      parts.unshift(`(arm => ${aliasTable}[arm] ?? arm)(`);
+      parts.push(')');
     }
-    const select =
-      aliases.length === 0
-        ? ')[0]'
-        : `, ${result}[0] = ${aliasTable}[${result}[0]] ?? ${result}[0])`;
-    return {
-      parts: [`(${result} = [(`, { record }, `) ?? ${GUARD_FALLTHROUGH}]${select}`],
-      dependencies,
-    };
+    return { parts, dependencies, registryArms: registry.arms };
   }
   if (condition.guardSelection !== undefined) {
     return prepareGuardSelection(state, condition.guardSelection, records, track);

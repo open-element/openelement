@@ -74,7 +74,7 @@ test.each([false, true])('one captured setup lookup at module=%s', (atModule) =>
   });
   expect(artifact?.ssrHostExport).toBe('Root__ssrHost');
   expect(artifact?.code.match(/\["alias"\]: 1/g)?.length).toBe(2);
-  expect(artifact?.code).toContain('View === 2');
+  expect(artifact?.code).toContain('((View) ?? -1) + 3');
 });
 
 test.each([
@@ -118,7 +118,7 @@ test('a direct JSX-slot IIFE uses the existing tracked branch owner', () => {
     site: { tag, root: 'shadow' },
   });
   expect(artifact?.ssrHostExport).toBe('Root__ssrHost');
-  expect(artifact?.code).toContain('registryResult');
+  expect(artifact?.code).toMatch(/const __oe_whenThen\d+ = \{ __proto__: null, 3: /u);
   expect(artifact?.code).toContain('bindSignalWrites');
   expect(artifact?.code).toContain('["alias"]: 4');
 });
@@ -160,3 +160,36 @@ test('a tracked IIFE that observes the selected value cannot erase its lexical b
     compileGeneratedElementIfAdmitted(input, file, { site: { tag, root: 'shadow' } }),
   ).toThrow(/a component choice may only be used as a JSX tag/);
 });
+
+test.each(['snapshot', 'tracked'])(
+  'a %s registry emits at most one builder per arm and phase',
+  (mode) => {
+    const count = 6;
+    const functions = Array.from(
+      { length: count },
+      (_, index) =>
+        `function Child${index}(props: {label: string}) { return <p>{props.label}</p>; }`,
+    ).join('\n');
+    const entries = Array.from({ length: count }, (_, index) => `key${index}: Child${index}`);
+    const declarations = `${functions}\nconst registry = {${entries.join(', ')}};`;
+    const input =
+      mode === 'snapshot'
+        ? source(declarations)
+        : `${moduleStart}
+       import { signal } from '@openelement/element';
+       ${declarations}
+       export default function Root(props: {kind: string; label: string}) {
+         const kind = signal(props.kind);
+         return <main>{(() => {
+           const View = registry[kind.value as keyof typeof registry];
+           return <View {...props} />;
+         })()}</main>;
+       }`;
+    const artifact = compileGeneratedElementIfAdmitted(input, file, {
+      site: { tag, root: 'shadow' },
+    });
+    expect(artifact?.ssrHostExport).toBe('Root__ssrHost');
+    expect(artifact?.code.match(/function __oe_when(?:Then|Else)\d+\(/gu)).toHaveLength(count * 2);
+    expect(artifact?.code.match(/function __oe_when(?:Then|Else)Claim\d+\(/gu)).toHaveLength(count);
+  },
+);
