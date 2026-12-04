@@ -286,7 +286,7 @@ export async function scanRecipeModuleGraph(
   }
 
   // 2) Candidate edges follow Vite's resolved static bindings, including re-exports.
-  const allEdges = await collectRecipeComponentEdges(analyses, resolved);
+  const allEdges = await collectRecipeComponentEdges(analyses, resolved, graph.resolvedEdges);
   const edgesByImporter = new Map<string, RecipeComponentEdge[]>();
   for (const edge of allEdges) {
     const rows = edgesByImporter.get(edge.importerFile) ?? [];

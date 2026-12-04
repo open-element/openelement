@@ -142,6 +142,13 @@ export interface ModuleWalkResult {
   readonly truncated: boolean;
 }
 
+interface ResolvedModuleEdge {
+  readonly specifier: string;
+  readonly id: string;
+  /** The resolver selected a query-qualified module. */
+  readonly hasQuery?: true;
+}
+
 /** The opt-in per-module graph facts {@link ModuleWalkResult.graph} carries. */
 export interface ModuleGraphFacts {
   readonly edges: ReadonlyMap<string, readonly string[]>;
@@ -165,10 +172,7 @@ export interface ModuleGraphFacts {
    * specifier binding, and re-resolving outside the walk would be a second
    * resolution source. Empty when the walk recorded no graph facts.
    */
-  readonly resolvedEdges: ReadonlyMap<
-    string,
-    ReadonlyArray<{ readonly specifier: string; readonly id: string }>
-  >;
+  readonly resolvedEdges: ReadonlyMap<string, readonly ResolvedModuleEdge[]>;
 }
 
 const SOURCE_FILE_RE = /\.(ts|tsx|js|jsx|mts|mjs|cts|cjs)$/;
@@ -203,9 +207,7 @@ export async function walkModuleGraph(
   const edges = options.recordGraph === true ? new Map<string, string[]>() : undefined;
   const referencedTags = options.recordGraph === true ? new Map<string, string[]>() : undefined;
   const resolvedEdges =
-    options.recordGraph === true
-      ? new Map<string, Array<{ specifier: string; id: string }>>()
-      : undefined;
+    options.recordGraph === true ? new Map<string, ResolvedModuleEdge[]>() : undefined;
   const unresolvedEdges =
     options.recordGraph === true
       ? ([] as Array<{ importer: string; specifier: string }>)
@@ -274,7 +276,7 @@ export async function walkModuleGraph(
       referencedTags.set(file, [...analysis.referencedTags]);
     }
     const edgeTargets: string[] | undefined = edges === undefined ? undefined : [];
-    const specifierTargets: Array<{ specifier: string; id: string }> | undefined =
+    const specifierTargets: ResolvedModuleEdge[] | undefined =
       resolvedEdges === undefined ? undefined : [];
     for (const specifier of analysis.specifiers) {
       let resolved: { id: string; external?: boolean | 'absolute' | 'relative' } | null;
@@ -306,7 +308,11 @@ export async function walkModuleGraph(
         continue;
       }
       edgeTargets?.push(id);
-      specifierTargets?.push({ specifier, id });
+      specifierTargets?.push({
+        specifier,
+        id,
+        ...(resolved.id === id ? {} : { hasQuery: true }),
+      });
       enqueue(id);
     }
     if (edges !== undefined && edgeTargets !== undefined) {

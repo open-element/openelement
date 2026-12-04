@@ -449,14 +449,19 @@ test('a mixed recipe barrel forwards a default assignment in dev', async () => {
   }
 }, 120_000);
 
-test('a distinct star arm becoming a competing export invalidates the dev recipe graph', async () => {
+test('a nested star arm becoming a competing export invalidates the dev recipe graph', async () => {
   const other = join(FIXTURE_DIR, 'app/components/other.ts');
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/components/other-barrel.ts'),
+    "export * from './other.ts';",
+    'utf8',
+  );
   writeFileSync(other, 'export const unrelated = true;', 'utf8');
   writeFileSync(
     BARREL_PATH,
     BARREL.replace(
       'export { ImportedChild as PublicChild };',
-      "export * from './shared-child.tsx';\nexport * from './other.ts';",
+      "export * from './shared-child.tsx';\nexport * from './other-barrel.ts';",
     ).replace('id="barrel-local"', 'id="barrel-stars"'),
     'utf8',
   );

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { GeneratedComponentModuleAnalysis } from '@openelement/compiler';
 import ts from 'typescript';
+import type { ModuleGraphFacts } from './module-graph-walk.ts';
 import { COMPILED_ENTRY_MARKER } from './package-component-module.ts';
 
 /** A static export through an ESM barrel, in the walk's real source graph. */
@@ -40,6 +41,7 @@ export interface RecipeForwardedExport extends Omit<Reexport, 'file'> {
 export async function collectRecipeComponentEdges(
   analyses: ReadonlyMap<string, GeneratedComponentModuleAnalysis>,
   resolved: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  resolvedEdges: ModuleGraphFacts['resolvedEdges'],
 ): Promise<RecipeComponentEdge[]> {
   const sources = new Map<string, ts.SourceFile | null>();
   const readSource = async (
@@ -65,16 +67,60 @@ export async function collectRecipeComponentEdges(
     return source;
   };
 
-  const uniqueStar = async (source: ts.SourceFile, name: string) => {
-    const stars = starReexports(source);
-    if (stars.length < 2) return stars[0];
+  const staticSourceTarget = (file: string, specifier: string): string | undefined => {
+    const edge = resolvedEdges.get(file)?.find((row) => row.specifier === specifier);
+    // A query-qualified module may have different exports from the disk source.
+    return edge?.hasQuery || specifier.includes('?') ? undefined : edge?.id;
+  };
+
+  // Find the first explicit declaration that can supply this name through star
+  // exports. A common declaration is a witness even when two arms reach it.
+  // Undefined proves absence. Null means a competing or unobserved declaration
+  // might supply the name, so another arm cannot be chosen over this one.
+  const starDeclaration = async (
+    target: string | undefined,
+    name: string,
+    ancestors: ReadonlySet<string>,
+  ): Promise<string | null | undefined> => {
+    const pending = [target];
+    const visited = new Set<string>();
+    let declaration: string | undefined;
+    for (const file of pending) {
+      if (file === undefined) return null;
+      if (visited.has(file) || ancestors.has(JSON.stringify([file, name]))) continue;
+      visited.add(file);
+      const source = await readSource(file, true);
+      if (source === null || !isStaticEsm(source)) return null;
+      if (hasExplicitExport(source, name)) {
+        if (declaration !== undefined && declaration !== file) return null;
+        declaration = file;
+        continue;
+      }
+      for (const { specifier } of starReexports(source)) {
+        pending.push(staticSourceTarget(file, specifier));
+      }
+    }
+    return declaration;
+  };
+
+  const uniqueStar = async (
+    importer: string,
+    stars: ReturnType<typeof starReexports>,
+    name: string,
+    ancestors: ReadonlySet<string>,
+  ) => {
     let candidate: (typeof stars)[number] | undefined;
+    let declaration: string | null | undefined;
     for (const star of stars) {
-      const file = resolved.get(source.fileName)?.get(star.specifier);
-      const arm = file === undefined ? null : await readSource(file, true);
-      if (arm !== null && hasNoTerminalValueExport(arm, name)) continue;
-      if (candidate !== undefined) return undefined;
+      const file = staticSourceTarget(importer, star.specifier);
+      const witness = await starDeclaration(file, name, ancestors);
+      if (witness === undefined) continue;
+      if (candidate !== undefined) {
+        if (witness === null || witness !== declaration) return undefined;
+        continue;
+      }
       candidate = star;
+      declaration = witness;
     }
     return candidate;
   };
@@ -82,6 +128,7 @@ export async function collectRecipeComponentEdges(
   const originFor = async (file: string, name: string): Promise<RecipeOrigin | null> => {
     const path: Reexport[] = [];
     const visited = new Set<string>();
+    let requireStaticTargets = false;
     while (!visited.has(JSON.stringify([file, name]))) {
       visited.add(JSON.stringify([file, name]));
       const analysis = analyses.get(file);
@@ -111,11 +158,15 @@ export async function collectRecipeComponentEdges(
       } else {
         // ESM never forwards default through a star. Local exports take precedence.
         if (name === 'default' || hasExplicitExport(source, name)) break;
-        const star = await uniqueStar(source, name);
+        const stars = starReexports(source);
+        requireStaticTargets ||= stars.length > 1;
+        const star = stars.length > 1 ? await uniqueStar(file, stars, name, visited) : stars[0];
         if (star === undefined) break;
         step = { file, specifier: star.specifier, imported: name, exported: name, star: true };
       }
-      const targetFile = resolved.get(file)?.get(step.specifier);
+      const targetFile = requireStaticTargets
+        ? staticSourceTarget(file, step.specifier)
+        : resolved.get(file)?.get(step.specifier);
       if (targetFile === undefined) break;
       path.push(step);
       file = targetFile;
@@ -397,17 +448,15 @@ function hasExplicitExport(source: ts.SourceFile, name: string): boolean {
   return false;
 }
 
-/** Only explicit, terminal ESM export syntax proves that a star arm cannot provide this name. */
-function hasNoTerminalValueExport(source: ts.SourceFile, name: string): boolean {
+/** Only statically read ESM can prove the absence of a value export. */
+function isStaticEsm(source: ts.SourceFile): boolean {
   const { parseDiagnostics } = source as ts.SourceFile & {
     readonly parseDiagnostics?: readonly ts.Diagnostic[];
   };
   if (
     !/\.(?:[jt]sx?|m[jt]s)$/.test(source.fileName) ||
     parseDiagnostics?.length !== 0 ||
-    !ts.isExternalModule(source) ||
-    starReexports(source).length > 0 ||
-    hasExplicitExport(source, name)
+    !ts.isExternalModule(source)
   )
     return false;
 

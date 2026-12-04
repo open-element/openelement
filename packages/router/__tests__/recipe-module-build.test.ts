@@ -317,6 +317,26 @@ const BINDING_FIXTURES = [
     "import { BarrelChild as Alias } from '../components/barrel.ts';",
     ['Alias'],
   ],
+  [
+    'nested distinct star re-exports',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
+  [
+    'star re-exports meeting at one binding',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
+  [
+    'star re-exports with a back edge',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
+  [
+    'named export overriding competing star re-exports',
+    "import { BarrelChild as Alias } from '../components/barrel.ts';",
+    ['Alias'],
+  ],
   ['star re-export', "import { BarrelChild as Alias } from '../components/barrel.ts';", ['Alias']],
   ['anonymous default function', "import Child from '../components/bound-child.jsx';", ['Child']],
   [
@@ -337,8 +357,14 @@ test.each(BINDING_FIXTURES)(
     const barrel = join(project, 'app/components/barrel.ts');
     const inner = join(project, 'app/components/inner.ts');
     const after = join(project, 'app/components/after.ts');
-    const distinctStars = _kind === 'distinct star re-exports';
-    const star = _kind === 'star re-export' || distinctStars;
+    const nestedStars = _kind === 'nested distinct star re-exports';
+    const distinctStars = _kind === 'distinct star re-exports' || nestedStars;
+    const sharedStar = _kind === 'star re-exports meeting at one binding';
+    const starCycle = _kind === 'star re-exports with a back edge';
+    const starOverride = _kind === 'named export overriding competing star re-exports';
+    const star =
+      _kind === 'star re-export' || distinctStars || sharedStar || starCycle || starOverride;
+    const extraStar = nestedStars ? 'unrelated-barrel' : distinctStars ? 'unrelated' : 'shared';
     const assignment = _kind.startsWith('default assignment re-export');
     const defaultImport = _kind.startsWith('default import then re-export') || assignment;
     const viaImport = _kind.includes('import then re-export') || assignment;
@@ -426,6 +452,20 @@ order.push('inner');
 export const labelForValueConsumer = 'after';
 `,
     );
+    if (sharedStar || starCycle || starOverride) {
+      const extra = starCycle
+        ? "export * from './barrel.ts';"
+        : starOverride
+          ? 'export const BarrelChild = false;'
+          : "export * from './inner.ts';";
+      await write(join(project, 'app/components/shared.ts'), extra);
+    }
+    if (nestedStars) {
+      await write(
+        join(project, 'app/components/unrelated-barrel.ts'),
+        "export * from './unrelated.ts';",
+      );
+    }
     if (distinctStars) {
       await write(
         join(project, 'app/components/unrelated.ts'),
@@ -440,7 +480,12 @@ export default function BarrelChild() { return false; }`,
       `import { order } from './order.ts';
 ${
   star
-    ? `export * from './inner.ts';${distinctStars ? "\nexport * from './unrelated.ts';" : ''}`
+    ? [
+        ...(starCycle || sharedStar ? ["export * from './shared.ts';"] : []),
+        "export * from './inner.ts';",
+        ...(distinctStars || starOverride ? [`export * from './${extraStar}.ts';`] : []),
+        ...(starOverride ? ["export { BarrelChild } from './inner.ts';"] : []),
+      ].join('\n')
     : assignment
       ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport default LocalChild;\nexport { labelForValueConsumer };"
       : defaultImport
@@ -540,15 +585,36 @@ test.each([
   ['competing namespace export', 'other.ts', 'export namespace Child { export const value = 1; }'],
   ['unresolved arm', 'missing.ts', ''],
   ['CommonJS arm', 'other.cjs', 'module.exports = { Child: 1 };'],
+  ['nested unresolved arm', 'incomplete.ts', "export * from './missing.ts';"],
+  ['nested query arm', 'raw.ts', "export * from './child.tsx?raw';"],
+  ['nested resolver-supplied query arm', 'raw.ts', "export * from 'raw-child';"],
+  ['sole opaque arm', 'raw.ts', "export * from './child.tsx?raw';"],
+  ['query behind a named re-export', 'raw.ts', "export { Child } from './child.tsx?raw';"],
 ])(
   'multiple star re-exports refuse a %s',
   async (_kind, filename, source) => {
     const project = await createFixture();
     await write(join(project, 'app/components/child.tsx'), CHILD);
     if (source) await write(join(project, 'app/components', filename), source);
+    if (_kind === 'nested resolver-supplied query arm') {
+      const config = join(project, 'vite.config.ts');
+      const vite = await readFile(config, 'utf8');
+      const target = join(project, 'app/components/child.tsx') + '?raw';
+      await write(
+        config,
+        vite.replace(
+          'plugins: [openElement()]',
+          `plugins: [openElement()], resolve: { alias: { 'raw-child': ${JSON.stringify(target)} } }`,
+        ),
+      );
+    }
+    const besideAbsent = _kind === 'sole opaque arm' || _kind === 'query behind a named re-export';
+    if (besideAbsent) {
+      await write(join(project, 'app/components/unrelated.ts'), 'export const unrelated = true;');
+    }
     await write(
       join(project, 'app/components/barrel.ts'),
-      `export * from './child.tsx';
+      `export * from './${besideAbsent ? 'unrelated.ts' : 'child.tsx'}';
 export * from './${filename}';`,
     );
     await write(
