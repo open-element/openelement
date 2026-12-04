@@ -1,4 +1,7 @@
-import type { compileGeneratedElementCrossModuleIfAdmitted } from '@openelement/compiler';
+import type {
+  compileGeneratedElementCrossModuleIfAdmitted,
+  compileServerComponentIfAdmitted,
+} from '@openelement/compiler';
 import type { Plugin } from 'vite';
 
 export type CompileGeneratedInProject = (
@@ -8,9 +11,17 @@ export type CompileGeneratedInProject = (
   options: Parameters<typeof compileGeneratedElementCrossModuleIfAdmitted>[2],
 ) => ReturnType<typeof compileGeneratedElementCrossModuleIfAdmitted>;
 
+type CompileServerInProject = (
+  source: string,
+  moduleId: string,
+  file: string,
+  options: Parameters<typeof compileServerComponentIfAdmitted>[2],
+) => ReturnType<typeof compileServerComponentIfAdmitted>;
+
 export interface CompilerProject {
   readonly handle: object;
   readonly compile: CompileGeneratedInProject;
+  readonly compileServer?: CompileServerInProject;
 }
 
 interface ProjectScope {
@@ -40,7 +51,19 @@ export function readCompilerProject(
   const compile = project.compileGeneratedElement as (
     ...args: [...Parameters<CompileGeneratedInProject>, scope?: ProjectScope]
   ) => ReturnType<CompileGeneratedInProject>;
-  return { handle: project, compile: (...args) => compile.call(project, ...args, scope) };
+  const compileServer =
+    'compileServerComponent' in project && typeof project.compileServerComponent === 'function'
+      ? (project.compileServerComponent as (
+          ...args: [...Parameters<CompileServerInProject>, scope?: ProjectScope]
+        ) => ReturnType<CompileServerInProject>)
+      : undefined;
+  return {
+    handle: project,
+    compile: (...args) => compile.call(project, ...args, scope),
+    ...(compileServer === undefined
+      ? {}
+      : { compileServer: (...args) => compileServer.call(project, ...args, scope) }),
+  };
 }
 
 /** Use the preflight's project facts while keeping each Vite transform's own role. */

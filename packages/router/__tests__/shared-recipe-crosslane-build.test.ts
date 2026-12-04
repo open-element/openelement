@@ -187,8 +187,11 @@ async function createApp(prefix: string): Promise<string> {
   return appDir;
 }
 
-async function runBuild(appDir: string): Promise<{ code: number; output: string }> {
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
+async function runBuild(
+  appDir: string,
+  ...args: string[]
+): Promise<{ code: number; output: string }> {
+  const build = spawn(process.execPath, [ROUTER_BUILD_CLI, ...args], { cwd: appDir });
   let output = '';
   build.stdout.on('data', (chunk) => (output += chunk));
   build.stderr.on('data', (chunk) => (output += chunk));
@@ -233,6 +236,48 @@ test('the shared recipe child builds through the recipe lane, not the server lan
   expect(build.output).not.toContain('OEC9011');
   expect(build.output).not.toContain('the props parameter must be a plain identifier');
   expect(build.output).not.toContain('spread attributes are not supported');
+});
+
+test('a bounded generic server route builds through style discovery and renders its row', async () => {
+  const genericApp = await createApp('oe-crosslane-generic-');
+  await write(
+    join(genericApp, 'app/routes/index.tsx'),
+    `import { definePage } from '@openelement/router';
+type User = { name: string };
+export function Table<T extends { name: string }>(props: { row: T }) {
+  return <p>{props.row.name}</p>;
+}
+export function Page() { return <Table<User> row={{ name: 'Ada' }} />; }
+export default definePage(Page, { renderIntent: { mode: 'static' } });
+`,
+  );
+  const result = await runBuild(genericApp);
+  expect(result.code, result.output).toBe(0);
+  const html = await readFile(join(genericApp, 'dist/index.html'), 'utf8');
+  expect(html).toContain('<p>Ada</p>');
+});
+
+test('an unbounded generic server route reports its authored Phase 2 diagnostic once', async () => {
+  const genericApp = await createApp('oe-crosslane-unbounded-generic-');
+  await write(
+    join(genericApp, 'app/routes/index.tsx'),
+    `export function Unknown<T>(props: { label: T }) { return <p>{String(props.label)}</p>; }
+`,
+  );
+  const result = await runBuild(genericApp, '--diagnostics=json');
+  const report = result.output.split('\n').find((line) => line.startsWith('{"format":'));
+  expect(result.code, result.output).toBe(1);
+  expect(report, result.output).toBeDefined();
+  const diagnostics = JSON.parse(report!).diagnostics as Array<{ code: string }>;
+  expect(diagnostics.filter(({ code }) => code === 'OEC9032')).toEqual([
+    expect.objectContaining({
+      file: 'app/routes/index.tsx',
+      line: 1,
+      column: 35,
+      message: expect.stringContaining('cannot determine a server runtime type'),
+    }),
+  ]);
+  expect(result.output).not.toContain('[3/3]');
 });
 
 test('SSR renders the server-function page and the composed recipe child', async () => {

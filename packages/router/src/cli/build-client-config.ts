@@ -338,7 +338,7 @@ export function createClientBuildConfig(
         // authoritative resolver AND recipe role set (its `buildStart` ran first).
         () => recipeModuleGraph.current?.resolve ?? null,
         () => recipeModuleGraph.current?.modules ?? null,
-        readCompilerProject(compiler)?.compile,
+        readCompilerProject(compiler),
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never
