@@ -14,6 +14,10 @@ import {
   registerExternalComponentUse,
   MOUNT_SUFFIX,
 } from './emission.ts';
+import {
+  releaseChildInstanceStatement,
+  retainChildInstanceStatement,
+} from './child-instance-lifecycle.ts';
 import { emitComponentRefProps } from './component-ref-props.ts';
 import { componentProjectsChildren } from './structure.ts';
 import { localComponentAcceptsReference } from './structure-claimability.ts';
@@ -298,11 +302,7 @@ export function emitComponentRef(
     `const ${setupHostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${childHostElementField(state, node)}${childPropertyChangeField(state, node)}${childErrorBoundaryField(state, node)}${childContextField(state, node)} };`,
     span,
   );
-  push(
-    state,
-    `const ${instanceVar} = ${state.helpers.use('retainChildInstance')}(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
-    span,
-  );
+  retainChildInstanceStatement(state, instanceVar, siteKey, setupCall, span);
   props.retainedSpread?.adopt(`${instanceVar}.record`);
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
   push(
@@ -328,10 +328,7 @@ export function emitComponentRef(
   state.indent += 1;
   push(state, `let ${failureVar} = null;`);
   push(state, `try { ${scopeVar}.dispose(true); } catch (failure) { ${failureVar} = failure; }`);
-  push(
-    state,
-    `try { ${state.helpers.use('releaseChildInstance')}(${state.hostVar}.instance, ${siteKey}); } catch (failure) { ${failureVar} ??= failure; }`,
-  );
+  releaseChildInstanceStatement(state, siteKey, failureVar);
   push(state, `throw ${failureVar} ?? error;`);
   state.indent -= 1;
   push(state, `}`);
