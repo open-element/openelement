@@ -31,6 +31,11 @@ function readResolutionOptions(
   // No-inputs is expected because we deliberately skip enumerating the project.
   // All other config failures leave the import unproved.
   if (parsed === undefined || parsed.errors.some((error) => error.code !== 18003)) return null;
+  // A solution config can delegate this file to another project's options.
+  // Without a direct file entry, it does not prove which resolution applies.
+  if ((parsed.projectReferences?.length ?? 0) > 0 && !parsed.fileNames.includes(entry)) {
+    return null;
+  }
   return parsed.options;
 }
 

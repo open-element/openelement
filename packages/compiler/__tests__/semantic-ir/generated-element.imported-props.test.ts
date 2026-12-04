@@ -185,3 +185,30 @@ test('creating a missing declaration recovers a refused transform without editin
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a solution-style project cannot silently use its fallback declaration', async () => {
+  const { root, config, entry } = writeFixture();
+  writeFileSync(
+    join(root, 'tsconfig.json'),
+    JSON.stringify({ files: [], references: [{ path: './tsconfig.app.json' }] }),
+  );
+  writeFileSync(
+    join(root, 'tsconfig.app.json'),
+    JSON.stringify({
+      compilerOptions: { moduleSuffixes: ['.app', ''], jsx: 'preserve' },
+      files: ['counter.tsx'],
+    }),
+  );
+  writeFileSync(join(root, 'input.ts'), 'export type Input = { label: string };');
+  writeFileSync(join(root, 'input.app.ts'), 'export type Input = { label: number };');
+  try {
+    await expect(
+      build({
+        ...config,
+        build: { write: false, rolldownOptions: { input: entry } },
+      }),
+    ).rejects.toThrow('cannot resolve the props type "CounterProps" from "./input"');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
