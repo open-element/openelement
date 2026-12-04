@@ -124,11 +124,11 @@ function resolveNamedType(
       node: reference,
     };
   }
-  if (
-    exportedOnly &&
-    localExport === undefined &&
-    !declaration.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)
-  ) {
+  const modifiers = declaration.modifiers ?? [];
+  const directNamedExport =
+    modifiers.some((item) => item.kind === ts.SyntaxKind.ExportKeyword) &&
+    !modifiers.some((item) => item.kind === ts.SyntaxKind.DefaultKeyword);
+  if (exportedOnly && localExport === undefined && !directNamedExport) {
     return {
       reason: `the imported props type "${name}" is not exported by "${sourceFile.fileName}"`,
       node: reference,

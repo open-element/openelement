@@ -281,6 +281,42 @@ test('creating a missing declaration recovers a refused transform without editin
   }
 });
 
+test('a default interface needs a separate named export to satisfy a named type import', async () => {
+  const { root, entry, config } = writeFixture();
+  const typeModule = join(root, 'input.ts');
+  const jsx = join(root, 'jsx.d.ts');
+  const defaultInterface = 'export default interface Input { label: string }';
+  writeFileSync(
+    jsx,
+    'declare namespace JSX { interface IntrinsicElements { button: { children?: string } } }',
+  );
+  writeFileSync(typeModule, defaultInterface);
+  const checkTypeScript = () =>
+    ts.getPreEmitDiagnostics(
+      ts.createProgram([entry, jsx], {
+        strict: true,
+        noEmit: true,
+        types: [],
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.ESNext,
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        jsx: ts.JsxEmit.Preserve,
+      }),
+    );
+  const buildConfig = { ...config, build: { write: false, rolldownOptions: { input: entry } } };
+  try {
+    expect(checkTypeScript().map((diagnostic) => diagnostic.code)).toContain(2614);
+    await expect(build(buildConfig).then(() => 'built')).rejects.toThrow(
+      'the imported props type "Input" is not exported',
+    );
+    writeFileSync(typeModule, `${defaultInterface}\nexport type { Input };`);
+    expect(checkTypeScript()).toEqual([]);
+    await expect(build(buildConfig)).resolves.toBeDefined();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a solution-style project cannot silently use its fallback declaration', async () => {
   const { root, config, entry } = writeFixture();
   writeFileSync(
