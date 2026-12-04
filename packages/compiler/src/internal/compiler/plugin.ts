@@ -17,6 +17,7 @@
  */
 
 import type { Plugin } from 'vite';
+import { isAbsoluteModulePath, toPosixModulePath } from './vite-module-path.ts';
 import { createVitePropsTypeWatch, vitePropsTypeModules } from './vite-props-types.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import {
@@ -42,21 +43,6 @@ import { typeCheckEmittedModule } from './semantic-core/type-check.ts';
 import { compiledArtifactClassCandidates } from './compiled-artifact-class-candidates.ts';
 import { registerStyleRequest, styleRequestFile, styleRequestModuleId } from './style-requests.ts';
 import { type ClassCandidateRegistry } from './tailwind-candidates.ts';
-
-/** The POSIX spelling of a module path (`\` is a separator on win32 only). */
-function toPosixModulePath(value: string): string {
-  return value.replaceAll('\\', '/');
-}
-
-/**
- * True for the absolute spellings a bundler module id can carry: POSIX
- * (`/x`), win32 drive (`C:/x`), and UNC (`//server/share`, already
- * POSIX-leading). Vite normalizes ids to forward slashes but keeps the drive
- * letter, so `startsWith('/')` alone misses every Windows id.
- */
-function isAbsoluteModulePath(path: string): boolean {
-  return path.startsWith('/') || /^[A-Za-z]:\//u.test(path);
-}
 
 /**
  * Compile-time source identity for a module: absolute Vite ids are converted

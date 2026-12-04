@@ -1,7 +1,11 @@
-import { basename, dirname, isAbsolute } from 'node:path';
 import ts from 'typescript';
 import type { DevEnvironment, Environment, Plugin, ViteDevServer } from 'vite';
 import type { PropsTypeModuleResolver } from './semantic-core/props-type.ts';
+import {
+  isAbsoluteModulePath,
+  moduleFileDirectory,
+  toPosixModulePath,
+} from './vite-module-path.ts';
 
 const TYPE_SOURCE = /\.(?:[cm]?ts|tsx)$/u;
 const DEFAULT_RESOLUTION: ts.CompilerOptions = {
@@ -69,7 +73,7 @@ export function createVitePropsTypeWatch() {
       owners.delete(id);
       let files: Set<string> | undefined;
       return (file: string, missing: boolean) => {
-        const filename = file.replaceAll('\\', '/');
+        const filename = toPosixModulePath(file);
         if (files === undefined) {
           files = new Set();
           owners.set(id, files);
@@ -95,7 +99,7 @@ function readResolutionOptions(
   entry: string,
   watch: (filename: string) => void,
 ): ts.CompilerOptions | null {
-  const config = ts.findConfigFile(dirname(entry), ts.sys.fileExists);
+  const config = ts.findConfigFile(moduleFileDirectory(entry), ts.sys.fileExists);
   if (config === undefined) return DEFAULT_RESOLUTION;
   const parsed = ts.getParsedCommandLineOfConfigFile(
     config,
@@ -133,7 +137,7 @@ export function vitePropsTypeModules(
   readonly resolve: PropsTypeModuleResolver;
   readonly source: (moduleId: string) => string | undefined;
 } {
-  const entry = importerId.split('?', 1)[0]!;
+  const entry = toPosixModulePath(importerId.split('?', 1)[0]!);
   const paths = new Map([[moduleId, entry]]);
   let options: ts.CompilerOptions | null | undefined;
   const files = new Map<string, ts.SourceFile>();
@@ -150,7 +154,10 @@ export function vitePropsTypeModules(
             // This host handles only relative import resolution. A directory's
             // manifest can redirect the entry while all source files stay put.
             // Package-format checks for the importer still use ts.sys.
-            if (basename(filename) === 'package.json') {
+            if (
+              filename === 'package.json' ||
+              toPosixModulePath(filename).endsWith('/package.json')
+            ) {
               watchTypeFile(filename, !exists);
               if (exists) watch(filename);
             } else if (!exists && TYPE_SOURCE.test(filename)) {
@@ -162,7 +169,8 @@ export function vitePropsTypeModules(
   return {
     resolve(importer, specifier) {
       const path = paths.get(importer.fileName);
-      if (!path || !isAbsolute(path) || !/^\.\.?\//u.test(specifier.text)) return undefined;
+      if (!path || !isAbsoluteModulePath(path) || !/^\.\.?\//u.test(specifier.text))
+        return undefined;
 
       if (options === undefined) options = readResolutionOptions(entry, watch);
       if (options === null) return undefined;

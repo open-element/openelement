@@ -5,6 +5,11 @@ import { expect, test, vi } from 'vitest';
 import { build, createServer, type DevEnvironment } from 'vite';
 import ts from 'typescript';
 import { element } from '../../src/vite.ts';
+import {
+  isAbsoluteModulePath,
+  moduleFileDirectory,
+  toPosixModulePath,
+} from '../../src/internal/compiler/vite-module-path.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 function writeFixture() {
@@ -50,6 +55,30 @@ async function transformedPropertyType(environment: DevEnvironment) {
     /name: "label",\s*attribute: "label",\s*type: "(\w+)"/u,
   )?.[1];
 }
+
+test.each([
+  ['/counter.tsx', '/tsconfig.json'],
+  ['C:\\counter.tsx', 'C:/tsconfig.json'],
+  ['D:/app/counter.tsx', 'D:/app/tsconfig.json'],
+  ['\\\\server\\share\\counter.tsx', '//server/share/tsconfig.json'],
+])('TypeScript config lookup starts at the Vite file directory for %s', (id, expected) => {
+  const path = toPosixModulePath(id);
+  expect(isAbsoluteModulePath(path)).toBe(true);
+  const probes: string[] = [];
+  const selected = ts.findConfigFile(moduleFileDirectory(path), (filename) => {
+    probes.push(filename);
+    return filename === expected;
+  });
+  expect(selected).toBe(expected);
+  expect(probes).toEqual([expected]);
+});
+
+test.each(['C:counter.tsx', 'counter.tsx', '\0virtual:counter', 'virtual:counter'])(
+  'a Vite ID without a disk root stays outside props type resolution (%s)',
+  (id) => {
+    expect(isAbsoluteModulePath(toPosixModulePath(id))).toBe(false);
+  },
+);
 
 test('standalone Vite resolves an imported props alias without loading its runtime module', async () => {
   const { root, entry, config } = writeFixture();
