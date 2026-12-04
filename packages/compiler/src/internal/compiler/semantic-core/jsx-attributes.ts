@@ -36,6 +36,7 @@ import {
 } from './attribute-screening.ts';
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
 import { CODES, spanOf } from './component-body-grammar.ts';
+import type { PropsTypeModuleResolver } from './props-type.ts';
 import { propsParameterKeys } from './props-parameter.ts';
 
 /** The frontend services one attribute build needs. */
@@ -45,6 +46,7 @@ export interface JsxAttributeHost {
   readonly resolved: ResolvedModule;
   /** The component whose subtree is being built (spread key facts come from it). */
   readonly componentNode: ts.FunctionLikeDeclaration | null;
+  readonly resolveTypeModule?: PropsTypeModuleResolver | undefined;
   /** The enclosing statement entry mode (setup/inline/derived/...). */
   readonly entryMode: EvaluationMode;
   /** Lower one authored expression (the frontend's registry port). */
@@ -230,7 +232,7 @@ function expandSpread(
   if (binding.origin.form === 'prop-param') {
     const parameter = host.componentNode?.parameters[0];
     if (parameter === undefined) return refuse(argument, 'the props parameter was not found');
-    const resolved = propsParameterKeys(parameter);
+    const resolved = propsParameterKeys(parameter, host.resolveTypeModule);
     if ('reason' in resolved) return refuse(resolved.node, resolved.reason);
     return {
       expression: argument,

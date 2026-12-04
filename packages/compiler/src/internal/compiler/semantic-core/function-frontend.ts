@@ -159,7 +159,12 @@ export function compileFunctionModule(
   );
   if (diagnostics.length > 0) return { module: null, diagnostics };
 
-  const builder = new FunctionFrontendBuilder(sourceFile, resolved, options.lifecycleAdmission);
+  const builder = new FunctionFrontendBuilder(
+    sourceFile,
+    resolved,
+    options.lifecycleAdmission,
+    options.resolveTypeModule,
+  );
   const module = builder.build(components);
   return module === null
     ? { module: null, diagnostics: builder.diagnosticsView() }

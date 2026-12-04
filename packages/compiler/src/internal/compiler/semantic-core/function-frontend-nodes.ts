@@ -359,7 +359,7 @@ export const nodeMethods = {
       const lastSpread = opening.attributes.properties.findLast(ts.isJsxSpreadAttribute);
       const value = lastSpread === undefined ? undefined : unwrap(lastSpread.expression);
       if (parameter !== undefined && value !== undefined && ts.isIdentifier(value)) {
-        const keys = propsParameterKeys(parameter);
+        const keys = propsParameterKeys(parameter, this.resolveTypeModule);
         if ('members' in keys && keys.members.some(({ name }) => name === 'children')) {
           if (this.resolved.resolveIdentifier(value)?.origin.form === 'prop-param') {
             forwardsChildren = true;
@@ -401,6 +401,7 @@ export const nodeMethods = {
         sourceFile: this.sourceFile,
         resolved: this.resolved,
         componentNode: this.currentComponentNode,
+        resolveTypeModule: this.resolveTypeModule,
         entryMode: this.currentEntryMode(),
         expression: (node, mode) => this.expression(node, mode),
         fail: (node, code, message) => this.fail(node, code, message),

@@ -17,6 +17,7 @@
  */
 
 import type { Plugin } from 'vite';
+import { vitePropsTypeModules } from './vite-props-types.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import {
   compileServerComponentIfAdmitted,
@@ -278,8 +279,9 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
     enforce: 'pre',
 
     async transform(code, id) {
+      const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
+      let typeModules: ReturnType<typeof vitePropsTypeModules> | undefined;
       try {
-        const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
         // The generated Native Custom Element site fact (M09-1b): a module the
         // host resolved as an island is a generated component, never a recipe
         // module (roles are exclusive) and never a server component. A host
@@ -323,13 +325,21 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // turns an imported JSX tag into a static import of the child entry; a
         // host that supplies no resolver passes null and the lane keeps the
         // pre-cross-module bytes exactly.
-        const generated =
-          recipe === null && site !== null
-            ? compileGeneratedElementForVite(code, moduleId, {
-                site,
-                componentModules: options.generatedComponentModule ?? null,
-              })
-            : null;
+        let generated: ReturnType<typeof compileGeneratedElementForVite> = null;
+        if (recipe === null && site !== null) {
+          typeModules = vitePropsTypeModules(
+            moduleId,
+            id,
+            (file) => stableModuleId(file, viteRoot, workspaceRoot),
+            (file) => this.addWatchFile(file),
+          );
+          generated = compileGeneratedElementForVite(
+            code,
+            moduleId,
+            { site, componentModules: options.generatedComponentModule ?? null },
+            typeModules.resolve,
+          );
+        }
         const resolveServerModule = options.resolveServerComponentModule;
         const resolveModule =
           generated === null && recipe === null && resolveServerModule !== undefined
@@ -464,7 +474,10 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           // envelopes are recorded at this boundary and the build exit drains
           // them — the machine-readable aggregate keeps every OEC code.
           recordCompilerDiagnostics(error.diagnostics);
-          this.error(diagnosticPluginError(error.diagnostics, code, id) ?? error.message);
+          const diagnostic = error.diagnostics[0];
+          const source =
+            diagnostic === undefined ? code : (typeModules?.source(diagnostic.file) ?? code);
+          this.error(diagnosticPluginError(error.diagnostics, source, id) ?? error.message);
         }
         throw error;
       }

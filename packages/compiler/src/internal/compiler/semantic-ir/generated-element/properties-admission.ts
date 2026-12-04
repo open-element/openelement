@@ -7,6 +7,7 @@
  * refusals for a declaration the props type does not prove.
  */
 
+import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import ts from 'typescript';
 import type { IrDiagnostic } from '../types.ts';
 import {
@@ -74,9 +75,10 @@ export function admitGeneratedElementProperties(
   sourceFile: ts.SourceFile,
   node: ts.FunctionLikeDeclaration,
   declared: readonly IslandPropertyDeclaration[] | undefined,
+  resolveTypeModule?: PropsTypeModuleResolver,
 ): GeneratedElementPropertiesAdmission {
   if (declared === undefined) return { kind: 'none' };
-  const typed = readTypedProps(sourceFile, node);
+  const typed = readTypedProps(sourceFile, node, resolveTypeModule);
   if (typed.kind === 'refused') return { kind: 'refused', diagnostics: [typed.diagnostic] };
   if (typed.kind === 'none') {
     if (declared.length === 0) return { kind: 'admitted', properties: [] };

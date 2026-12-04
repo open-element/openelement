@@ -24,7 +24,7 @@
 
 import ts from 'typescript';
 import { authoredPropsType } from './parse-module.ts';
-import { resolvePropsTypeMembers } from './props-type.ts';
+import { resolvePropsTypeMembers, type PropsTypeModuleResolver } from './props-type.ts';
 
 /**
  * The compiler-owned record name a destructured parameter lowers to. It is the
@@ -137,6 +137,7 @@ export interface PropsParameterMember {
  */
 export function propsParameterKeys(
   parameter: ts.ParameterDeclaration,
+  resolveTypeModule?: PropsTypeModuleResolver,
 ):
   | { readonly members: readonly PropsParameterMember[] }
   | { readonly reason: string; readonly node: ts.Node } {
@@ -149,7 +150,11 @@ export function propsParameterKeys(
       node: parameter,
     };
   }
-  const resolved = resolvePropsTypeMembers(parameter.getSourceFile(), annotation);
+  const resolved = resolvePropsTypeMembers(
+    parameter.getSourceFile(),
+    annotation,
+    resolveTypeModule,
+  );
   if ('reason' in resolved) return { reason: resolved.reason, node: resolved.node ?? annotation };
   const members: PropsParameterMember[] = [];
   for (const member of resolved.members) {

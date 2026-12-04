@@ -11,6 +11,7 @@
  * the M05/M06 generators through the frontend entry.
  */
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
+import type { PropsTypeModuleResolver } from './props-type.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import type { ExprId, ExpressionRegistry } from './expression-registry.ts';
 import type {
@@ -346,6 +347,7 @@ export type FunctionLifecycleAdmission =
   | { readonly admission: 'module' };
 
 export interface FunctionFrontendOptions {
+  readonly resolveTypeModule?: PropsTypeModuleResolver | undefined;
   /** Host classifier for imported symbols (A1 §6); omitted = nothing known. */
   readonly importClassifier?: ImportClassifier;
   /** Compiler-private lifecycle admission; see {@linkcode FunctionLifecycleAdmission}. */

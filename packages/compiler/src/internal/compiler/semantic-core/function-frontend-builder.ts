@@ -22,6 +22,7 @@ import {
   spanOf,
 } from './component-body-grammar.ts';
 import type { ComponentBodyHost } from './component-body-grammar.ts';
+import type { PropsTypeModuleResolver } from './props-type.ts';
 import { classifyPropsParameter } from './props-parameter.ts';
 import { buildMutableGuardLocal } from './mutable-guard-local.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
@@ -112,6 +113,7 @@ export class FunctionFrontendBuilder {
     sourceFile: ts.SourceFile,
     resolved: ResolvedModule,
     lifecycleAdmission: FunctionLifecycleAdmission | undefined,
+    readonly resolveTypeModule?: PropsTypeModuleResolver,
   ) {
     this.sourceFile = sourceFile;
     this.resolved = resolved;
@@ -144,7 +146,9 @@ export class FunctionFrontendBuilder {
   // ── diagnostics ────────────────────────────────────────────────────────
 
   fail(node: ts.Node, code: string, message: string): void {
-    this.diagnostics.push(diagnosticAt(this.sourceFile, node, code, message));
+    this.diagnostics.push(
+      diagnosticAt(node.getSourceFile() ?? this.sourceFile, node, code, message),
+    );
   }
 
   hasErrors(): boolean {

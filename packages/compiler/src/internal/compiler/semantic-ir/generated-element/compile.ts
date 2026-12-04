@@ -36,6 +36,7 @@ import { resolveExternalComponents } from './component-modules.ts';
 import { generateElementModule } from './emit.ts';
 import type { GenerateElementModuleOptions } from './emit-contract.ts';
 import { modulePreamble, preambleConflict } from './module-preamble.ts';
+import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import {
   admitGeneratedElementSite,
   gateGeneratedElementBindings,
@@ -202,8 +203,16 @@ export function compileGeneratedElementForVite(
   code: string,
   id: string,
   options: CompileGeneratedElementCrossModuleOptions,
+  resolveTypeModule: PropsTypeModuleResolver,
 ): CompiledGeneratedElement | null {
-  return compileGeneratedElement(code, id, options, options.componentModules, true);
+  return compileGeneratedElement(
+    code,
+    id,
+    options,
+    options.componentModules,
+    true,
+    resolveTypeModule,
+  );
 }
 
 function compileGeneratedElement(
@@ -223,6 +232,7 @@ function compileGeneratedElement(
    */
   componentModules: GeneratedComponentModuleResolver | null,
   retainModulePreamble = false,
+  resolveTypeModule?: PropsTypeModuleResolver,
 ): CompiledGeneratedElement | null {
   if (options.site === null) return null;
   // The site predicate is a host decision, but the lane never parses a
@@ -241,7 +251,11 @@ function compileGeneratedElement(
     // dialect here would hide the authored location.
     return null;
   }
-  const siteAdmission = admitGeneratedElementSite(parsed.sourceFile, options.site);
+  const siteAdmission = admitGeneratedElementSite(
+    parsed.sourceFile,
+    options.site,
+    resolveTypeModule,
+  );
   if (siteAdmission.kind === 'declined') return null;
   if (siteAdmission.kind === 'refused') {
     throw new CompiledElementError(siteAdmission.diagnostics.map(toCompilerDiagnostic));
@@ -250,6 +264,7 @@ function compileGeneratedElement(
 
   const frontend = compileFunctionModule(code, id, {
     importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+    resolveTypeModule,
     // `16b-LC`: the generated-element lane is the ONLY host that admits the
     // author lifecycle intrinsics, and it admits them module-wide here. The
     // generator owns the placement verdict: a hook is carried only by the root

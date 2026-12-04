@@ -1,14 +1,21 @@
 /**
- * Prove a props annotation's member list from the module's own syntax.
+ * Prove a props annotation's member list from the authored type declarations.
  *
  * Split from `generated-element/site.ts` (served size) and shared with the
  * function frontend: the generated-element props gate cross-checks the sidecar
  * table against these members, and the JSX-spread expansion (A18-06 / #1820)
- * reads its statically determinable key set from the same proof. No ts.Program,
- * no type checker — the proof is local and fail-closed.
+ * reads its statically determinable key set from the same proof. The host may
+ * supply TypeScript modules for explicit type-only imports. No Program or
+ * type checker is needed.
  */
 
 import ts from 'typescript';
+
+/** The host supplies authored type modules; the semantic pass performs no I/O. */
+export type PropsTypeModuleResolver = (
+  importer: ts.SourceFile,
+  specifier: string,
+) => ts.SourceFile | undefined;
 
 /** Why a props annotation could not be resolved, with the offending node. */
 export type PropsTypeResolution =
@@ -32,35 +39,23 @@ export function propsTypeDeclarations(
   return declarations;
 }
 
-/**
- * Resolve a props annotation to its member list without a type checker.
- *
- * Two local, statically provable shapes are admitted: an inline object type
- * literal, and a same-module non-generic `type`/`interface` alias of one
- * (an interface with heritage clauses is refused because its member list is
- * not provable from this file). An imported, generic, union or otherwise
- * computed type refuses: the generated props record cannot be cross-checked
- * against a declaration this module does not own.
- *
- * Two author-reachable shapes that a naive first-match walk gets wrong are
- * refused here, not guessed:
- *
- * - a cyclic alias chain (`type A = A`, `type A = B; type B = A`, longer
- *   cycles). The visited-name set turns the walk into a finite proof and the
- *   cycle refuses with `PROPS_TYPE_UNSUPPORTED` instead of overflowing the
- *   compiler stack (B1);
- * - a props name with more than one same-module declaration (TypeScript
- *   declaration merging). Reading only the first declaration would either
- *   refuse a legal merged interface or silently emit rows for half of it, so
- *   the merged shape is refused as unprovable (D1).
- */
+/** Resolve the finite member list of an inline or statically named object type. */
 export function resolvePropsTypeMembers(
   sourceFile: ts.SourceFile,
   typeNode: ts.TypeNode,
-  visited: ReadonlySet<string> = new Set(),
+  resolveModule?: PropsTypeModuleResolver,
+): PropsTypeResolution {
+  return resolveAnnotation(sourceFile, typeNode, resolveModule, new Set());
+}
+
+function resolveAnnotation(
+  sourceFile: ts.SourceFile,
+  typeNode: ts.TypeNode,
+  resolveModule: PropsTypeModuleResolver | undefined,
+  visited: Set<string>,
 ): PropsTypeResolution {
   if (ts.isParenthesizedTypeNode(typeNode)) {
-    return resolvePropsTypeMembers(sourceFile, typeNode.type, visited);
+    return resolveAnnotation(sourceFile, typeNode.type, resolveModule, visited);
   }
   if (ts.isTypeLiteralNode(typeNode)) return { members: typeNode.members };
   if (!ts.isTypeReferenceNode(typeNode) || !ts.isIdentifier(typeNode.typeName)) {
@@ -75,24 +70,28 @@ export function resolvePropsTypeMembers(
       node: typeNode,
     };
   }
-  const name = typeNode.typeName.text;
-  if (visited.has(name)) {
+  return resolveNamedType(sourceFile, typeNode.typeName.text, typeNode, resolveModule, visited);
+}
+
+function resolveNamedType(
+  sourceFile: ts.SourceFile,
+  name: string,
+  reference: ts.Node,
+  resolveModule: PropsTypeModuleResolver | undefined,
+  visited: Set<string>,
+  exportedOnly = false,
+): PropsTypeResolution {
+  const key = JSON.stringify([sourceFile.fileName, name]);
+  if (visited.has(key)) {
     return {
       reason:
         `the props type "${name}" is cyclic/self-referential; the lane cannot prove a ` +
-        'member list from it — declare the members inline or in an acyclic local alias',
-      node: typeNode,
+        'member list from it — declare the members inline or in an acyclic type alias',
+      node: reference,
     };
   }
+  visited.add(key);
   const declarations = propsTypeDeclarations(sourceFile, name);
-  if (declarations.length === 0) {
-    return {
-      reason:
-        `the props type "${name}" is not declared in this module; the generated element lane ` +
-        'admits an inline object type literal or a local type/interface alias',
-      node: typeNode,
-    };
-  }
   if (declarations.length > 1) {
     return {
       reason:
@@ -102,9 +101,36 @@ export function resolvePropsTypeMembers(
       node: declarations[1]!.name,
     };
   }
-  const nextVisited = new Set(visited);
-  nextVisited.add(name);
-  const declaration = declarations[0]!;
+
+  const declaration = declarations[0];
+  if (declaration === undefined) {
+    if (resolveModule !== undefined && !exportedOnly) {
+      const imported = namedTypeImport(sourceFile, name);
+      if (imported !== undefined) {
+        const target = resolveModule(sourceFile, imported.specifier);
+        if (target !== undefined) {
+          return resolveNamedType(target, imported.name, reference, resolveModule, visited, true);
+        }
+        return {
+          reason: `cannot resolve the props type "${name}" from "${imported.specifier}"`,
+          node: reference,
+        };
+      }
+    }
+    return {
+      reason: `the props type "${name}" is not declared in this module; declare it inline or in an object type alias or interface`,
+      node: reference,
+    };
+  }
+  if (
+    exportedOnly &&
+    !declaration.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)
+  ) {
+    return {
+      reason: `the imported props type "${name}" is not exported by "${sourceFile.fileName}"`,
+      node: reference,
+    };
+  }
   if (ts.isInterfaceDeclaration(declaration)) {
     if (declaration.typeParameters !== undefined) {
       return { reason: `the props interface "${name}" is generic`, node: declaration.name };
@@ -120,5 +146,27 @@ export function resolvePropsTypeMembers(
   if (declaration.typeParameters !== undefined) {
     return { reason: `the props type alias "${name}" is generic`, node: declaration.name };
   }
-  return resolvePropsTypeMembers(sourceFile, declaration.type, nextVisited);
+  return resolveAnnotation(sourceFile, declaration.type, resolveModule, visited);
+}
+
+function namedTypeImport(
+  sourceFile: ts.SourceFile,
+  name: string,
+): { readonly specifier: string; readonly name: string } | undefined {
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+      continue;
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    if (bindings === undefined || !ts.isNamedImports(bindings)) continue;
+    for (const item of bindings.elements) {
+      if (item.name.text === name && (clause?.isTypeOnly === true || item.isTypeOnly)) {
+        return {
+          specifier: statement.moduleSpecifier.text,
+          name: (item.propertyName ?? item.name).text,
+        };
+      }
+    }
+  }
+  return undefined;
 }

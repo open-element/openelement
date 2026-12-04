@@ -10,7 +10,11 @@
 
 import ts from 'typescript';
 import { authoredPropsType } from '../../semantic-core/parse-module.ts';
-import { propsTypeDeclarations, resolvePropsTypeMembers } from '../../semantic-core/props-type.ts';
+import {
+  propsTypeDeclarations,
+  resolvePropsTypeMembers,
+  type PropsTypeModuleResolver,
+} from '../../semantic-core/props-type.ts';
 import { classifyPropsParameter } from '../../semantic-core/props-parameter.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import type { IrDiagnostic } from '../types.ts';
@@ -391,6 +395,7 @@ function primitiveType(node: ts.TypeNode): GeneratedElementPrimitiveType | undef
 export function readTypedProps(
   sourceFile: ts.SourceFile,
   node: ts.FunctionLikeDeclaration,
+  resolveTypeModule?: PropsTypeModuleResolver,
 ): TypedPropsRead {
   const parameter = node.parameters[0];
   if (parameter === undefined) return { kind: 'none' };
@@ -425,12 +430,12 @@ export function readTypedProps(
       ),
     };
   }
-  const resolved = resolvePropsTypeMembers(sourceFile, annotation);
+  const resolved = resolvePropsTypeMembers(sourceFile, annotation, resolveTypeModule);
   if ('reason' in resolved) {
     return {
       kind: 'refused',
       diagnostic: propertyDiagnostic(
-        sourceFile,
+        (resolved.node ?? annotation).getSourceFile(),
         resolved.node ?? annotation,
         resolved.reason,
         GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
@@ -440,14 +445,15 @@ export function readTypedProps(
   const members: TypedPropsMember[] = [];
   const seen = new Set<string>();
   for (const member of resolved.members) {
+    const declarationFile = member.getSourceFile();
     if (!ts.isPropertySignature(member)) {
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
-          sourceFile,
+          declarationFile,
           member,
           'the props type must contain only primitive property signatures; ' +
-            `"${member.getText(sourceFile)}" is not one`,
+            `"${member.getText(declarationFile)}" is not one`,
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
         ),
       };
@@ -461,9 +467,9 @@ export function readTypedProps(
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
-          sourceFile,
+          declarationFile,
           member.name,
-          `the props member "${member.name.getText(sourceFile)}" is not an identifier the ` +
+          `the props member "${member.name.getText(declarationFile)}" is not an identifier the ` +
             'generated props record can expose',
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
         ),
@@ -474,7 +480,7 @@ export function readTypedProps(
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
-          sourceFile,
+          declarationFile,
           member.name,
           `the props member "${name}" is not an admissible property name: ${sinkReason}`,
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
@@ -485,7 +491,7 @@ export function readTypedProps(
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
-          sourceFile,
+          declarationFile,
           member.name,
           `the props type declares "${name}" more than once`,
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
@@ -497,7 +503,7 @@ export function readTypedProps(
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
-          sourceFile,
+          declarationFile,
           member.name,
           `the props member "${name}" is optional; this lane requires the declared type to ` +
             'match the runtime surface (the generated element always supplies a value), so ' +
@@ -512,7 +518,7 @@ export function readTypedProps(
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
-          sourceFile,
+          declarationFile,
           member,
           `the props member "${name}" has no type annotation; declare one so the sidecar ` +
             'property table can be cross-checked',
@@ -520,12 +526,12 @@ export function readTypedProps(
         ),
       };
     }
-    const resolvedType = resolveValueMemberType(sourceFile, typeNode);
+    const resolvedType = resolveValueMemberType(declarationFile, typeNode);
     if ('reason' in resolvedType) {
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(
-          sourceFile,
+          declarationFile,
           resolvedType.node,
           `the props member "${name}" is not admitted: ${resolvedType.reason}`,
           GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
