@@ -1,36 +1,43 @@
 import type {
+  analyzeGeneratedComponentModule,
   compileGeneratedElementCrossModuleIfAdmitted,
+  compileGeneratedRecipeModuleIfAdmitted,
   compileServerComponentIfAdmitted,
 } from '@openelement/compiler';
 import type { Environment, Plugin } from 'vite';
-
-export type CompileGeneratedInProject = (
-  source: string,
-  moduleId: string,
-  file: string,
-  options: Parameters<typeof compileGeneratedElementCrossModuleIfAdmitted>[2],
-) => ReturnType<typeof compileGeneratedElementCrossModuleIfAdmitted>;
-
-type CompileServerInProject = (
-  source: string,
-  moduleId: string,
-  file: string,
-  options: Parameters<typeof compileServerComponentIfAdmitted>[2],
-) => ReturnType<typeof compileServerComponentIfAdmitted>;
 
 export interface CompilerModuleObservation {
   readonly environment: Environment;
   readonly addWatchFile: (file: string) => void;
 }
 
-type ObservedCompile<Compile extends (...args: never[]) => unknown> = (
-  ...args: [...Parameters<Compile>, observation?: CompilerModuleObservation]
-) => ReturnType<Compile>;
+type ProjectCompile<Options, Result> = (
+  source: string,
+  moduleId: string,
+  file: string,
+  options: Options,
+  observation?: CompilerModuleObservation,
+) => Result;
+
+type GeneratedOptions = Parameters<typeof compileGeneratedElementCrossModuleIfAdmitted>[2];
+type GeneratedResult = ReturnType<typeof compileGeneratedElementCrossModuleIfAdmitted>;
+type ServerOptions = Parameters<typeof compileServerComponentIfAdmitted>[2];
+type ServerResult = ReturnType<typeof compileServerComponentIfAdmitted>;
+type RecipeOptions = Parameters<typeof compileGeneratedRecipeModuleIfAdmitted>[2];
+type RecipeResult = ReturnType<typeof compileGeneratedRecipeModuleIfAdmitted>;
+
+export type CompileGeneratedInProject = ProjectCompile<GeneratedOptions, GeneratedResult>;
 
 export interface CompilerProject {
   readonly handle: object;
-  readonly compile: ObservedCompile<CompileGeneratedInProject>;
-  readonly compileServer?: ObservedCompile<CompileServerInProject>;
+  readonly compile: CompileGeneratedInProject;
+  readonly compileServer?: ProjectCompile<ServerOptions, ServerResult>;
+  readonly compileRecipe?: ProjectCompile<RecipeOptions, RecipeResult>;
+  readonly analyzeRecipe?: (
+    source: string,
+    moduleId: string,
+    file: string,
+  ) => ReturnType<typeof analyzeGeneratedComponentModule>;
   readonly clearWatch?: (environment: Environment, file: string) => void;
 }
 
@@ -46,46 +53,83 @@ function compilerProjectHandle(plugin: Plugin): object | undefined {
   return typeof project === 'object' && project !== null ? project : undefined;
 }
 
+function projectMethod<Method extends (...args: never[]) => unknown>(
+  project: object,
+  name: string,
+): Method | undefined {
+  const method = (project as Record<string, unknown>)[name];
+  return typeof method === 'function' ? (method.bind(project) as Method) : undefined;
+}
+
+function scopedCompile<Options, Result>(
+  project: object,
+  name: string,
+  scope?: ProjectScope,
+): ProjectCompile<Options, Result> | undefined {
+  const compile = projectMethod<
+    (
+      source: string,
+      id: string,
+      file: string,
+      options: Options,
+      scope?: ProjectScope & Partial<CompilerModuleObservation>,
+    ) => Result
+  >(project, name);
+  if (compile === undefined) return undefined;
+  return (source, id, file, options, observation) =>
+    compile(
+      source,
+      id,
+      file,
+      options,
+      scope === undefined || observation === undefined ? scope : { ...scope, ...observation },
+    );
+}
+
 /** Bind the Compiler plugin's private fact source to this build's path scope. */
 export function readCompilerProject(
   plugin: Plugin,
   scope?: ProjectScope,
 ): CompilerProject | undefined {
   const project = compilerProjectHandle(plugin);
-  if (
-    project === undefined ||
-    !('compileGeneratedElement' in project) ||
-    typeof project.compileGeneratedElement !== 'function'
-  )
-    return undefined;
-  const compile = project.compileGeneratedElement as (
-    ...args: [...Parameters<CompileGeneratedInProject>, scope?: ProjectScope]
-  ) => ReturnType<CompileGeneratedInProject>;
-  const compileServer =
-    'compileServerComponent' in project && typeof project.compileServerComponent === 'function'
-      ? (project.compileServerComponent as (
-          ...args: [...Parameters<CompileServerInProject>, scope?: ProjectScope]
-        ) => ReturnType<CompileServerInProject>)
-      : undefined;
-  const clearWatch =
-    'clearWatch' in project && typeof project.clearWatch === 'function'
-      ? project.clearWatch
-      : undefined;
-  const scopeFor = (observation: CompilerModuleObservation | undefined) =>
-    scope === undefined || observation === undefined ? scope : { ...scope, ...observation };
+  if (project === undefined) return undefined;
+  const compile = scopedCompile<GeneratedOptions, GeneratedResult>(
+    project,
+    'compileGeneratedElement',
+    scope,
+  );
+  if (compile === undefined) return undefined;
+  const compileServer = scopedCompile<ServerOptions, ServerResult>(
+    project,
+    'compileServerComponent',
+    scope,
+  );
+  const compileRecipe = scopedCompile<RecipeOptions, RecipeResult>(
+    project,
+    'compileGeneratedRecipeModule',
+    scope,
+  );
+  const analyzeRecipe = projectMethod<
+    (
+      source: string,
+      id: string,
+      file: string,
+      scope?: ProjectScope,
+    ) => ReturnType<typeof analyzeGeneratedComponentModule>
+  >(project, 'analyzeGeneratedComponentModule');
+  const clearWatch = projectMethod<NonNullable<CompilerProject['clearWatch']>>(
+    project,
+    'clearWatch',
+  );
   return {
     handle: project,
-    compile: (source, id, file, options, observation) =>
-      compile.call(project, source, id, file, options, scopeFor(observation)),
-    ...(compileServer === undefined
+    compile,
+    ...(compileServer === undefined ? {} : { compileServer }),
+    ...(compileRecipe === undefined ? {} : { compileRecipe }),
+    ...(analyzeRecipe === undefined
       ? {}
-      : {
-          compileServer: (source, id, file, options, observation) =>
-            compileServer.call(project, source, id, file, options, scopeFor(observation)),
-        }),
-    ...(clearWatch === undefined
-      ? {}
-      : { clearWatch: (environment, file) => clearWatch.call(project, environment, file) }),
+      : { analyzeRecipe: (source, id, file) => analyzeRecipe(source, id, file, scope) }),
+    ...(clearWatch === undefined ? {} : { clearWatch }),
   };
 }
 

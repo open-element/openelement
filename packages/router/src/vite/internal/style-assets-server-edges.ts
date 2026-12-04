@@ -396,6 +396,8 @@ async function discoverServerRenderedModules(
       recipeAdmission !== undefined &&
       registerDiscoveredRecipeModuleCandidates({
         source,
+        file,
+        project,
         compilerModuleId,
         admission: recipeAdmission,
         componentModules: componentModules(),

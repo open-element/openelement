@@ -11,6 +11,7 @@
  */
 
 import type { Plugin } from 'vite';
+import type { CompilerProject } from './compiler-project.ts';
 import { stableModuleId } from '@openelement/compiler';
 import { appendRecipeReexports, rewriteRecipeReexports } from './recipe-component-edges.ts';
 import { scanRecipeModuleGraph } from './recipe-module-graph.ts';
@@ -36,6 +37,7 @@ export function createRecipeModuleGraphHost(): RecipeModuleGraphHost {
 export interface RecipeModuleGraphPluginOptions {
   readonly root: string;
   readonly workspaceRoot?: string;
+  readonly project?: CompilerProject | undefined;
   /** The host's holder; its `current` is replaced by the finished scan. */
   readonly host: RecipeModuleGraphHost;
   /** The island entries as the same host admits them (files + root kinds). */
@@ -86,6 +88,7 @@ export function recipeModuleGraphPlugin(options: RecipeModuleGraphPluginOptions)
       const scan = await scanRecipeModuleGraph({
         root: options.root,
         workspaceRoot: options.workspaceRoot,
+        project: options.project,
         resolve: {
           resolve: (specifier, importer) => this.resolve(specifier, importer),
         },

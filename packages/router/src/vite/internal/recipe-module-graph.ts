@@ -33,6 +33,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import type { CompilerProject } from './compiler-project.ts';
 import type { ModuleScanSources } from './scan-module-sources.ts';
 import {
   analyzeGeneratedComponentModule,
@@ -81,6 +82,7 @@ export interface ScanRecipeModuleGraphInput {
   /** The BUILD's resolver (`this.resolve`), never a path convention. */
   readonly resolve: ModuleWalkResolver;
   readonly sources?: ModuleScanSources;
+  readonly project?: CompilerProject | undefined;
   /** The local island entries whose import closures define the recipe set. */
   readonly islandSeeds: readonly RecipeModuleIslandSeed[];
   /** The walk's module bound, forwarded to `walkModuleGraph` (tests only). */
@@ -281,7 +283,12 @@ export async function scanRecipeModuleGraph(
     } catch {
       continue; // The walk already reported the unreadable source.
     }
-    const analysis = analyzeGeneratedComponentModule(source, stableIdOf(file));
+    const moduleId = stableIdOf(file);
+    const analyze = input.project?.analyzeRecipe;
+    const analysis =
+      analyze === undefined
+        ? analyzeGeneratedComponentModule(source, moduleId)
+        : analyze(source, moduleId, file);
     if (analysis !== null) analyses.set(file, analysis);
   }
 

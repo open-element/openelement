@@ -33,7 +33,11 @@ import {
 } from '@openelement/compiler';
 
 /** Inputs for {@linkcode registerDiscoveredRecipeModuleCandidates}. */
+import type { CompilerProject } from './compiler-project.ts';
+
 export interface DiscoveredRecipeModuleInput {
+  readonly file: string;
+  readonly project?: CompilerProject | undefined;
   /** The module source the discovery walk already read. */
   readonly source: string;
   /** The module's STABLE compiler id (registration key + resolver importer key). */
@@ -61,11 +65,16 @@ export function registerDiscoveredRecipeModuleCandidates(
   input: DiscoveredRecipeModuleInput,
 ): boolean {
   try {
-    const compiled = compileGeneratedRecipeModuleIfAdmitted(input.source, input.compilerModuleId, {
+    const options = {
       recipeModule: input.admission,
       ...IN_BUILD_RECIPE_MODULE_OPTIONS,
       componentModules: input.componentModules,
-    });
+    };
+    const compile = input.project?.compileRecipe;
+    const compiled =
+      compile === undefined
+        ? compileGeneratedRecipeModuleIfAdmitted(input.source, input.compilerModuleId, options)
+        : compile(input.source, input.compilerModuleId, input.file, options);
     if (compiled === null) return false;
     input.candidates.registerRootKinds(
       input.compilerModuleId,

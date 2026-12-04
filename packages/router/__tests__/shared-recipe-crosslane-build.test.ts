@@ -280,6 +280,69 @@ test('an unbounded generic server route reports its authored Phase 2 diagnostic 
   expect(result.output).not.toContain('[3/3]');
 });
 
+test.each(['resolved', 'missing'] as const)(
+  'a cross-file typed recipe spread uses the project declaration (%s)',
+  async (declaration) => {
+    const recipeApp = await createApp('oe-crosslane-typed-recipe-');
+    await write(
+      join(recipeApp, 'app/components/child.tsx'),
+      `import type { ChildProps } from './input';
+export function Child(props: ChildProps) { return <span {...props}>child</span>; }
+`,
+    );
+    if (declaration === 'resolved') {
+      await write(
+        join(recipeApp, 'app/components/input.ts'),
+        'export interface ChildProps { title: string }',
+      );
+    }
+    await write(
+      join(recipeApp, 'app/islands/probe-recipe.tsx'),
+      `import { defineIslandConfig } from '@openelement/router';
+import { Child } from '../components/child.tsx';
+export const openElement = defineIslandConfig({tag: 'probe-recipe', root: 'shadow', hydrate: 'load'});
+export default function Panel() {
+  return <section><Child title="recipe-title" /></section>;
+}
+`,
+    );
+    await write(
+      join(recipeApp, 'app/routes/index.tsx'),
+      `import { definePage } from '@openelement/router';
+import Panel from '../islands/probe-recipe.tsx';
+export default definePage(Panel, { renderIntent: { mode: 'dynamic' }});
+`,
+    );
+    const result = await runBuild(recipeApp, '--diagnostics=json');
+    if (declaration === 'missing') {
+      expect(result.code, result.output).toBe(1);
+      const report = result.output.split('\n').find((line) => line.startsWith('{"format":'));
+      expect(report, result.output).toBeDefined();
+      const diagnostics = JSON.parse(report!).diagnostics as Array<{ code: string }>;
+      expect(
+        diagnostics.filter(
+          ({ code }) => code === 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED',
+        ),
+      ).toEqual([
+        expect.objectContaining({ file: 'app/islands/probe-recipe.tsx', line: 5, column: 19 }),
+      ]);
+      expect(result.output).not.toContain('[3/3]');
+      return;
+    }
+    expect(result.code, result.output).toBe(0);
+    const distDir = join(recipeApp, 'dist');
+    const serverMod = await importRequestTimeServer(join(distDir, 'server/index.js'));
+    const response = await createFetchHandler({ distDir, serverMod } as never)(
+      new Request('http://localhost/'),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('<span title="recipe-title">child</span>');
+    const graph = await readFile(join(distDir, 'client/.vite/oe-browser-entry-graph.json'), 'utf8');
+    expect(graph).toContain('app/components/child.tsx');
+    expect(graph).not.toContain('app/components/input.ts');
+  },
+);
+
 test('SSR renders the server-function page and the composed recipe child', async () => {
   expect(build.code, build.output).toBe(0);
   const distDir = join(app, 'dist');

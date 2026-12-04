@@ -65,6 +65,7 @@ export async function deriveRecipeModuleGraphScan(
     root,
     ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
     resolve,
+    project: state.compilerProject,
     islandSeeds: recipePlan.seeds(),
     sources,
     // DEV ONLY: every re-derivation re-reads installed package manifests, so an

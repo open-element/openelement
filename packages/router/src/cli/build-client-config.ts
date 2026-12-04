@@ -115,6 +115,7 @@ export function createClientBuildConfig(
   });
 
   shareCompilerProject(compiler, project);
+  const mountedProject = readCompilerProject(compiler);
 
   const clientConfig: ViteInlineConfigWithManifest = {
     configFile: false,
@@ -294,6 +295,7 @@ export function createClientBuildConfig(
           ? {}
           : { workspaceRoot: recipeModuleWorkspaceRoot }),
         host: recipeModuleGraph,
+        project: mountedProject,
         islandSeeds: recipePlan.seeds,
         onScan: recipePlan.join,
       }),
@@ -338,7 +340,7 @@ export function createClientBuildConfig(
         // authoritative resolver AND recipe role set (its `buildStart` ran first).
         () => recipeModuleGraph.current?.resolve ?? null,
         () => recipeModuleGraph.current?.modules ?? null,
-        readCompilerProject(compiler),
+        mountedProject,
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never

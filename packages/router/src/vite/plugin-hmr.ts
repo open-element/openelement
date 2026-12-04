@@ -90,6 +90,19 @@ export function createCompilerHooks(
     };
   };
 
+  const compileRecipeInDev = (
+    source: string,
+    moduleId: string,
+    file: string,
+    options: NonNullable<ReturnType<typeof recipeCompileOptions>>,
+    observation?: CompilerModuleObservation,
+  ) => {
+    const compile = state.compilerProject?.compileRecipe;
+    return compile === undefined
+      ? compileGeneratedRecipeModuleIfAdmitted(source, moduleId, options)
+      : compile(source, moduleId, file, options, observation);
+  };
+
   const compileGeneratedInDev = (
     source: string,
     moduleId: string,
@@ -140,7 +153,7 @@ export function createCompilerHooks(
         const recipeResult =
           recipeOptions === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, recipeOptions);
+            : compileRecipeInDev(code, moduleId, id, recipeOptions, observation);
         const generatedResult =
           recipeResult === null && site !== null
             ? compileGeneratedInDev(code, moduleId, id, site, observation)
@@ -334,7 +347,7 @@ export function createCompilerHooks(
         const recipeResult =
           recipeOptions === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(source, moduleId, recipeOptions);
+            : compileRecipeInDev(source, moduleId, hmr.file, recipeOptions);
         const generatedResult =
           recipeResult === null && site !== null
             ? compileGeneratedInDev(source, moduleId, hmr.file, site)
