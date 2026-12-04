@@ -98,10 +98,10 @@ function attributesClaimable(attributes: readonly FunctionModelAttribute[]): boo
  * claimable before the condition itself (text, dynamic-text pairs, attributes),
  * plus `16b-ER` nested conditions inside a condition branch.
  *
- * The `chunk` flag is the composition boundary: a component reference, insertion
- * site or children projection inside a condition/list chunk is refused
- * (mount-only) because the chunk would have to align three ownership layers at
- * once. `16b-ER` (early-return guards) lets a CONDITION and a LIST live in a
+ * The `chunk` flag is the composition boundary. A direct condition arm may
+ * adopt a passive local leaf using its existing parent cursor. List entries
+ * and nested projections have their own ownership and keep the mount-only
+ * boundary. `16b-ER` (early-return guards) lets a CONDITION and a LIST live in a
  * condition branch: a guard chain lowers to nested conditions and a populated
  * guard branch renders its own rows, so refusing them would drop the whole
  * component to mount-only (no SSR producer, no claim parity).
@@ -112,7 +112,7 @@ function attributesClaimable(attributes: readonly FunctionModelAttribute[]): boo
  * crosses a component reference. This is a claimability decision, never a
  * silent marker emitted inside a context that would not parse it.
  */
-export type ClaimChunk = 'none' | 'condition' | 'list';
+export type ClaimChunk = 'none' | 'condition' | 'condition-leaf' | 'list';
 export function nodeClaimable(
   node: FunctionModelNode,
   component: FunctionModelComponent,
@@ -143,7 +143,15 @@ export function nodeClaimable(
       if (context.kind !== 'flow') return false;
       const branches = [node.consequent, ...(node.alternate === null ? [] : [node.alternate])];
       return branches.every((branch) =>
-        branch.every((child) => nodeClaimable(child, component, ctx, 'condition', context)),
+        branch.every((child) =>
+          nodeClaimable(
+            child,
+            component,
+            ctx,
+            child.kind === 'component-ref' ? 'condition-leaf' : 'condition',
+            context,
+          ),
+        ),
       );
     }
     case 'list': {
@@ -172,11 +180,26 @@ export function nodeClaimable(
     case 'children-projection':
       return chunk === 'none';
     case 'component-ref': {
-      if (chunk !== 'none') return false;
+      const target = ctx.componentByName.get(node.name);
+      if (chunk === 'condition-leaf') {
+        if (
+          target === undefined ||
+          target.propsParam !== null ||
+          target.propsPattern !== undefined ||
+          target.resources.length > 0 ||
+          target.lifecycle.length > 0 ||
+          target.contextProviders.length > 0 ||
+          treeHasComposition(target.roots) ||
+          node.props.length > 0 ||
+          node.childrenRecipeId !== null ||
+          node.spreadProps !== undefined ||
+          node.forwardsChildren !== undefined
+        )
+          return false;
+      } else if (chunk !== 'none') return false;
       if (node.props.some((prop) => prop.name === 'children')) return false;
       const props = node.props.filter((prop) => prop.name !== 'key');
       if (!attributesClaimable(props)) return false;
-      const target = ctx.componentByName.get(node.name);
       if (target === undefined) {
         // B2/A18-06: claimable on the module-local reference's terms; JSX
         // children are the caller-owned recipe, so they must be claimable too.

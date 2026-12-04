@@ -160,7 +160,7 @@ function emitClaimExternalComponentRef(
     diag(
       state,
       UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
-      `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
+      `cannot resolve component '<${node.name}>': declare a function component in this module or import one admitted by the build`,
       span,
     );
     return;
@@ -224,6 +224,22 @@ function emitClaimExternalComponentRef(
   emitClaimCollectedList(state, nodesVar, collect);
 }
 
+/** A conditional branch owns an explicit cursor; nested local claims share it. */
+function emitLocalClaimCall(state: EmitState, cursor: string, call: string, span: IrSpan): void {
+  if (state.claimCursorShared) {
+    push(state, call, span);
+    return;
+  }
+  const saved = nextName(state, 'componentCursor');
+  push(state, `const ${saved} = __oe_claimCursor;`);
+  push(state, `__oe_claimCursor = ${cursor};`);
+  push(state, 'try {');
+  state.indent += 1;
+  push(state, call, span);
+  state.indent -= 1;
+  push(state, `} finally { __oe_claimCursor = ${saved}; }`);
+}
+
 /**
  * Claim one component reference in authored position. Mirrors the mount's
  * child scope and per-read props, but adopts existing nodes and rolls a
@@ -285,8 +301,9 @@ export function emitClaimComponentRef(
     push(state, `let ${nodesVar};`);
     push(state, 'try {');
     state.indent += 1;
-    push(
+    emitLocalClaimCall(
       state,
+      cursor,
       `${nodesVar} = ${node.name}${CLAIM_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar}, ${parentExpr});`,
       span,
     );
@@ -329,8 +346,9 @@ export function emitClaimComponentRef(
   push(state, `let ${nodesVar};`);
   push(state, 'try {');
   state.indent += 1;
-  push(
+  emitLocalClaimCall(
     state,
+    cursor,
     `${nodesVar} = ${node.name}${CLAIM_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar}, ${parentExpr});`,
     span,
   );

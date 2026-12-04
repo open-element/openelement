@@ -202,6 +202,7 @@ export interface FunctionModelRecipe {
 export interface FunctionModelResource {
   readonly name: string;
   readonly mutable?: true;
+  readonly componentChoice?: true;
   /**
    * `ref` is a `16b-REF` NODE HANDLE, not a readable value: it is a
    * compiler-owned object whose `current` field the emitted `ref` channel

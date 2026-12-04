@@ -76,7 +76,7 @@ function emitSsrExternalComponentRef(
     diag(
       state,
       UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
-      `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
+      `cannot resolve component '<${node.name}>': declare a function component in this module or import one admitted by the build`,
       span,
     );
     return false;

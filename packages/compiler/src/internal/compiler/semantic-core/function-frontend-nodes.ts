@@ -128,9 +128,27 @@ export const nodeMethods = {
         return null;
       }
       const tag = opening.tagName.getText(this.sourceFile);
-      return isComponentTag(tag)
-        ? this.buildComponentRef(value, opening, tag)
-        : this.buildElement(value, opening, tag);
+      if (!isComponentTag(tag)) return this.buildElement(value, opening, tag);
+      if (ts.isIdentifier(opening.tagName)) {
+        const binding = this.resolved.resolveIdentifier(opening.tagName);
+        const choice =
+          binding === undefined
+            ? undefined
+            : this.componentChoices.get(binding.declarationSpan.start);
+        if (choice !== undefined) {
+          const test = this.expression(opening.tagName, this.currentEntryMode());
+          const ref = this.buildComponentRef(value, opening, choice.whenTrue, false);
+          if (test === null || ref === null) return null;
+          return {
+            kind: 'condition',
+            test,
+            consequent: [ref],
+            alternate: [{ ...ref, name: choice.whenFalse }],
+            span: ref.span,
+          };
+        }
+      }
+      return this.buildComponentRef(value, opening, tag);
     }
     if (ts.isJsxFragment(value)) {
       return {
@@ -303,9 +321,10 @@ export const nodeMethods = {
     node: ts.JsxElement | ts.JsxSelfClosingElement,
     opening: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
     tag: string,
+    verifyBinding = true,
   ): FunctionModelComponentRef | null {
     const target = this.componentBindings.get(tag);
-    if (target !== undefined && ts.isIdentifier(opening.tagName)) {
+    if (verifyBinding && target !== undefined && ts.isIdentifier(opening.tagName)) {
       const binding = this.resolved.resolveIdentifier(opening.tagName);
       if (binding?.declarationSpan.start !== target) {
         this.fail(

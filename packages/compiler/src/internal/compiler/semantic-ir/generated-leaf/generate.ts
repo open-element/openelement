@@ -355,12 +355,16 @@ export function generateLeafModule(
   }
   const runtimeImports = helpers.runtimeImports();
   for (const component of module.components) {
-    for (const { name, span } of component.propsPattern?.bindings ?? []) {
+    const snapshotBindings = [
+      ...(component.propsPattern?.bindings ?? []),
+      ...component.resources.filter(({ componentChoice }) => componentChoice === true),
+    ];
+    for (const { name, span } of snapshotBindings) {
       if (GENERATED_BODY_GLOBALS.has(name) || runtimeImports.includes(name)) {
         diagnostics.push({
           severity: 'error',
           code: 'OEIR_LEAF_INVALID_BINDING',
-          message: `the props binding "${name}" collides with a generated name; use a different binding name`,
+          message: `the setup binding "${name}" collides with a generated name; use a different binding name`,
           span,
           origin: 'source',
         });

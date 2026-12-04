@@ -25,6 +25,7 @@ import type { ComponentBodyHost } from './component-body-grammar.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
 import { classifyPropsParameter } from './props-parameter.ts';
 import { buildMutableGuardLocal } from './mutable-guard-local.ts';
+import { checkComponentChoiceUses, type ComponentChoice } from './component-choice.ts';
 import { SetupConditionBindings } from './setup-condition-bindings.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
 import { createExpressionRegistry } from './expression-registry.ts';
@@ -100,6 +101,7 @@ export class FunctionFrontendBuilder {
   readonly diagnostics: CompilerDiagnostic[] = [];
   readonly recipeIds = new Map<ts.Node, string>();
   readonly componentBindings = new Map<string, number>();
+  readonly componentChoices = new Map<number, ComponentChoice>();
   /**
    * Component-scope identifier → recipe id for a direct JSX initializer
    * (M06b1a-2): the one place a `{name}` slot is known to be an insertion site
@@ -176,6 +178,7 @@ export class FunctionFrontendBuilder {
   // ── component / body ───────────────────────────────────────────────────
 
   buildComponent(candidate: ComponentCandidate): FunctionModelComponent | null {
+    this.componentChoices.clear();
     this.localRecipeNames = new Map();
     this.refHandleNames = new Set();
     const node = candidate.node;
@@ -243,6 +246,7 @@ export class FunctionFrontendBuilder {
       : buildComponentReturn(host, body);
     if (roots === null) return null;
     conditionBindings?.checkEscapingWrites(body);
+    checkComponentChoiceUses(this, body);
 
     const recipes: FunctionModelRecipe[] = [];
     while (this.pendingRecipes.length > 0) {

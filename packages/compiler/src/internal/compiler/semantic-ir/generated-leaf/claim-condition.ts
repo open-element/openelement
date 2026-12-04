@@ -310,9 +310,9 @@ export function emitConditionClaim(
  *
  * The function is a chunk: its text-slot ordinals restart at 0 and its static
  * top-level runs use the same normalized view as mount/SSR. Its internal cursor
- * is the explicit parameter, so the shared-cursor mode is disabled while its
- * body is emitted; the caller passes either a local cursor object or the
- * module-level shared cursor object.
+ * is the explicit parameter. A direct local component call temporarily gives
+ * that cursor to the shared claim function; deferred writes and subscriptions
+ * stay with the appropriate activation queue.
  */
 function emitClaimConditionBranchBuilder(
   state: EmitState,
@@ -332,6 +332,7 @@ function emitClaimConditionBranchBuilder(
   const outerOrdinals = state.textOrdinals;
   const outerShared = state.claimCursorShared;
   const outerActivation = state.claimActivationVar;
+  const outerAdopted = state.claimAdoptedVar;
   state.scopeVar = scopeParam;
   state.claimCursorShared = false;
   // This chunk's own phase 2 belongs to the returned `activate` closure: it is
@@ -341,6 +342,8 @@ function emitClaimConditionBranchBuilder(
   const prepared = emissionNodes(state, nodes);
   state.textOrdinals = textSlotOrdinals(prepared);
   const nodesVar = nextName(state, 'branchNodes');
+  const hasDirectComponent = prepared.some(({ kind }) => kind === 'component-ref');
+  if (hasDirectComponent) state.claimAdoptedVar = nodesVar;
   push(state, `const ${nodesVar} = [];`);
   const phase2: Array<() => void> = [];
   withGuardLocals(state, locals, records, () => {
@@ -357,8 +360,8 @@ function emitClaimConditionBranchBuilder(
       (name, condition) => {
         push(state, `if (${condition}) ${nodesVar}.push(${name});`);
       },
-      'null',
-      false,
+      hasDirectComponent ? `(${cursorParam}.node?.parentNode ?? null)` : 'null',
+      hasDirectComponent,
     );
   });
   push(state, 'function activate() {');
@@ -370,6 +373,7 @@ function emitClaimConditionBranchBuilder(
   state.textOrdinals = outerOrdinals;
   state.claimCursorShared = outerShared;
   state.claimActivationVar = outerActivation;
+  state.claimAdoptedVar = outerAdopted;
   state.scopeVar = outerScope;
   state.indent -= 1;
   push(state, '}');

@@ -12,6 +12,7 @@
  */
 
 import ts from 'typescript';
+import { localComponentChoice } from './component-choice.ts';
 import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
 import { isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
 import type { FunctionModelResource } from './function-model.ts';
@@ -33,6 +34,20 @@ export const declarationMethods = {
       return null;
     }
     const value = unwrap(initializer);
+    if (ts.isConditionalExpression(value)) {
+      const choice = localComponentChoice(this, declaration, value);
+      if (choice !== null) {
+        this.componentChoices.set(declaration.name.getStart(this.sourceFile), choice);
+        return {
+          name,
+          kind: 'local',
+          componentChoice: true,
+          expression: this.expression(value.condition, 'setup'),
+          recipeId: null,
+          span: spanOf(this.sourceFile, declaration),
+        };
+      }
+    }
     if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value)) {
       // A direct JSX initializer is a reusable JSX value (M06b1a-2): one recipe
       // is created here and every `{name}` slot becomes its insertion site. The
