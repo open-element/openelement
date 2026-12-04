@@ -192,11 +192,64 @@ test.describe('Search', () => {
   });
 
   test('search positioner anchors below the input at matching width', async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = CSSStyleDeclaration.prototype.setProperty;
+      const pending: Array<[CSSStyleDeclaration, string, string | null, string | undefined]> = [];
+      const state = window as unknown as {
+        pendingSearchCoordinates: string[];
+        releaseSearchCoordinates: () => void;
+      };
+      state.pendingSearchCoordinates = [];
+      CSSStyleDeclaration.prototype.setProperty = function (name, value, priority) {
+        if (
+          (name === '--x' || name === '--y') &&
+          this === document.getElementById('open-search-positioner')?.style
+        ) {
+          pending.push([this, name, value, priority]);
+          state.pendingSearchCoordinates.push(name);
+          return;
+        }
+        return original.call(this, name, value, priority);
+      };
+      state.releaseSearchCoordinates = () => {
+        CSSStyleDeclaration.prototype.setProperty = original;
+        for (const [style, name, value, priority] of pending) {
+          original.call(style, name, value, priority);
+        }
+      };
+    });
+    const chunk = deferred();
+    let requested = false;
+    await page.route(COMBOBOX_CHUNK, async (route) => {
+      requested = true;
+      await chunk.promise;
+      await route.continue();
+    });
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     await page.waitForFunction(() => customElements.get('open-search'));
 
     await page.getByRole('button', { name: 'Search' }).click();
+    await expect.poll(() => requested).toBe(true);
+    const initial = await page.locator('#open-search-positioner').boundingBox();
+    expect(initial).not.toBeNull();
+    chunk.release();
+    await page.waitForFunction(() => {
+      const coordinates = (window as unknown as { pendingSearchCoordinates: string[] })
+        .pendingSearchCoordinates;
+      return coordinates.includes('--x') && coordinates.includes('--y');
+    });
+    const pending = await page.locator('#open-search-positioner').boundingBox();
+    expect(pending).not.toBeNull();
+    await expect(page.locator('#open-search-positioner')).toHaveCSS('position', 'static');
+    expect(Math.abs(pending!.x - initial!.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(pending!.y - initial!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(pending!.width - initial!.width)).toBeLessThanOrEqual(2);
+    await page.evaluate(() => {
+      (window as unknown as { releaseSearchCoordinates: () => void }).releaseSearchCoordinates();
+      window.dispatchEvent(new Event('resize'));
+    });
+    await expect(page.locator('#open-search-positioner')).toHaveCSS('position', 'fixed');
 
     const dialog = page.getByRole('dialog', { name: 'Search' });
     const input = page.getByRole('combobox', { name: 'Search documentation' });
@@ -243,6 +296,11 @@ test.describe('Search', () => {
       // sameWidth: the popover spans the whole control row (input + close).
       expect(geometry!.widthDelta).toBeLessThanOrEqual(2);
     }).toPass({ timeout: 10_000 });
+    const connected = await page.locator('#open-search-positioner').boundingBox();
+    expect(connected).not.toBeNull();
+    expect(Math.abs(connected!.x - initial!.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(connected!.y - initial!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(connected!.width - initial!.width)).toBeLessThanOrEqual(2);
   });
 
   test('search initial HTML does not stringify computed signals', async ({ page }) => {

@@ -169,6 +169,8 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
    * scheduled by a removed runtime can never act on a reconnected host.
    */
   let disposed = false;
+  let positioningEpoch = 0;
+  let readyPositioner: HTMLElement | null = null;
 
   const machine = new VanillaMachine(combobox.machine, () => ({
     id: MACHINE_SCOPE,
@@ -187,6 +189,34 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       strategy: 'fixed' as const,
       // Place the popover flush with the panel so the surface is continuous.
       offset: { mainAxis: 0 },
+      // Keep the visible SSR flow until popper has written this node's actual
+      // coordinates. A close invalidates any pending placement completion.
+      async updatePosition({ updatePosition, floatingElement }) {
+        const epoch = positioningEpoch;
+        await updatePosition();
+        if (
+          disposed ||
+          epoch !== positioningEpoch ||
+          !floatingElement ||
+          floatingElement !== host.querySelector(`#${IDS.positioner}`) ||
+          readyPositioner === floatingElement
+        )
+          return;
+        if (
+          !['--x', '--y', '--reference-width'].every((key) =>
+            floatingElement.style.getPropertyValue(key),
+          )
+        )
+          return;
+        readyPositioner = floatingElement;
+        scheduleSync();
+      },
+      onPositioned({ placed }) {
+        if (placed) return;
+        positioningEpoch++;
+        readyPositioner = null;
+        scheduleSync();
+      },
     },
     onInputValueChange(details) {
       // Only real typing drives Pagefind; machine-driven value writes
@@ -350,12 +380,14 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       }
       const shellKeys = positionerShell.keys;
       const written = new Set<string>();
-      for (const declaration of positionerStyle.split(';')) {
+      for (const declaration of (readyPositioner === positioner ? positionerStyle : '').split(
+        ';',
+      )) {
         const separator = declaration.indexOf(':');
         if (separator === -1) continue;
         const property = declaration.slice(0, separator).trim();
         positioner.style.setProperty(property, declaration.slice(separator + 1).trim());
-        written.add(property);
+        if (!property.startsWith('--')) written.add(property);
       }
       // The shell's ownership covers keys it stopped emitting: a standard
       // property absent from the current shell string was written by an
