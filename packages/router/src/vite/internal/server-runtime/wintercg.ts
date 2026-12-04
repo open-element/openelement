@@ -292,11 +292,14 @@ export function createWinterCgApp(): WinterCgApp {
     if (mounts.length === 0) return next();
     const scope = boundScopes.get(request);
     if (!scope) return next();
-    const pathname = new URL(request.url).pathname;
+    // The request URL is matched as the URL it is: a pathname handed back to
+    // the matcher as a bare string would be re-parsed as a URL reference,
+    // where a leading `//` is an authority rather than a path.
+    const url = new URL(request.url);
     apiTable ??= new RouteTable(
       mounts.map((mount, index) => ({ id: String(index), path: mount.path })),
     );
-    const match = apiTable.match(pathname);
+    const match = apiTable.match(url);
     if (!match) return next();
     const mount = mounts[Number(match.id)];
     scopeParams.set(scope, match.params);

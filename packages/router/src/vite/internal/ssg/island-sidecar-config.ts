@@ -18,6 +18,7 @@ import {
   parseStaticStringRecord,
   parseStaticPropertyTable,
   locateDefineIslandConfigCall,
+  unwrapStaticExpression,
 } from './island-sidecar-literal.ts';
 
 /** Static island metadata literal read from defineIslandConfig(). */
@@ -240,11 +241,13 @@ export function readIslandConfig(source: string): StaticIslandConfig | null {
   if (initializer === undefined) return null;
 
   const call = locateDefineIslandConfigCall(initializer);
-  if (call.arguments.length === 0 || !ts.isObjectLiteralExpression(call.arguments[0])) {
+  const argument =
+    call.arguments.length > 0 ? unwrapStaticExpression(call.arguments[0]!) : undefined;
+  if (argument === undefined || !ts.isObjectLiteralExpression(argument)) {
     throw staticOpenElementError('defineIslandConfig() argument must be a static object literal');
   }
   if (call.arguments.length > 1) {
     throw staticOpenElementError('defineIslandConfig() argument must be one static object literal');
   }
-  return parseStaticIslandConfig(call.arguments[0], sourceFile);
+  return parseStaticIslandConfig(argument, sourceFile);
 }

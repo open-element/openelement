@@ -24,8 +24,10 @@
  * for the projection — those nodes are copied as authored. The selector text
  * itself is then walked by an escape-aware tokenizer (see
  * {@linkcode projectSelector}): a CSS escape consumes the code point after
- * it, so `.icon\:host` is an identifier, not a `:host` token, and `[...]`
- * attribute-selector contents are never treated as selector grammar.
+ * it, so `.icon\:host` is an identifier, not a `:host` token, and the
+ * pseudo-class NAME is matched on its DECODED text, so `:\68 ost` is the
+ * `:host` token it spells. `[...]` attribute-selector contents are never
+ * treated as selector grammar.
  *
  * Matching is ASCII case-insensitive (N1): `:HOST`, `:Host(…)` and
  * `::SLOTTED(…)` are the same pseudo-elements/pseudo-classes as their
@@ -50,7 +52,9 @@
  *     leaving them inside `@scope` would drop them. They stay unscoped, and
  *     that is the honest boundary — the protocol scopes the sheet it owns,
  *     and an imported sheet resolves against the emitted asset's URL like any
- *     other URL in that file.
+ *     other URL in that file. An `@layer` statement in the leading run is
+ *     walked over rather than ending it, because CSS Cascade ignores it when
+ *     checking that an `@import` precedes every other rule.
  *
  * Every other at-rule (`@media`, `@supports`, `@layer`, `@container`,
  * `@keyframes`, `@font-face`, `@property`, …) is a valid member of `@scope`'s
@@ -199,14 +203,22 @@ function readAtRule(css: string, index: number): AtRuleHead | undefined {
  * byte offset into the original text: a sheet with no prologue at-rule is
  * handed back verbatim, so the emitted asset of an ordinary component sheet
  * is `@scope (<tag>) {…}` around the authored bytes and nothing else changes.
+ *
+ * An `@layer` STATEMENT (no block) is walked over without becoming prologue:
+ * CSS Cascade ignores it when it checks that an `@import` precedes every other
+ * rule, so `@layer reset; @import "x.css";` is a legal sheet whose import must
+ * still be hoisted — inside `@scope` the parser drops it, exactly like the
+ * leading case this split exists for. A `@layer { … }` BLOCK ends the run
+ * like any other rule.
  */
 function splitPrologue(css: string): { prologue: string; body: string } {
   let cursor = skipTrivia(css, 0);
   let prologueEnd = -1;
   for (;;) {
     const head = readAtRule(css, cursor);
-    if (!head || !PROLOGUE_AT_RULES.has(head.name)) break;
-    prologueEnd = head.end;
+    if (!head) break;
+    if (PROLOGUE_AT_RULES.has(head.name)) prologueEnd = head.end;
+    else if (head.name !== 'layer' || head.block) break;
     cursor = skipTrivia(css, head.end);
   }
   if (prologueEnd < 0) return { prologue: '', body: css };
@@ -225,9 +237,9 @@ function isHexDigit(char: string | undefined): boolean {
 }
 
 /**
- * True for a character that continues a CSS identifier after `:host` — the
- * boundary test that keeps `:hosting`, `:host-2`, `:host_2` and
- * `:host-context(…)` from being read as the `:host` token.
+ * True for a character that continues a CSS identifier — the boundary test
+ * that keeps `:hosting`, `:host-2`, `:host_2` and `:host-context(…)` from
+ * being read as the `:host` token.
  */
 function isIdentifierContinuation(char: string | undefined): boolean {
   if (char === undefined) return false;
@@ -271,11 +283,50 @@ function skipEscape(css: string, index: number): number {
   return cursor;
 }
 
-/** Case-insensitive (ASCII) prefix test at `index`; returns the slice end or -1. */
-function asciiPrefixAt(css: string, index: number, token: string): number {
-  const end = index + token.length;
-  if (end > css.length) return -1;
-  return css.slice(index, end).toLowerCase() === token ? end : -1;
+/**
+ * The code point one CSS escape denotes. `skipEscape` has already delimited
+ * the escape, so the body is either a single code point or one-to-six hex
+ * digits with an optional whitespace terminator.
+ *
+ * A token is matched by what it MEANS, not by how it is spelled: `\68 ` is
+ * `h`, so `:\68 ost` is the `:host` pseudo-class and must project exactly like
+ * the plain spelling. NUL, out-of-range and surrogate code points decode to
+ * the replacement character, which can never spell a token name.
+ */
+function decodeEscape(escape: string): string {
+  const body = escape.slice(1);
+  const hex = /[ \t\n\r\f]$/.test(body) ? body.slice(0, -1) : body;
+  if (hex.length > 0 && hex.length <= 6 && /^[0-9a-fA-F]+$/.test(hex)) {
+    const code = Number.parseInt(hex, 16);
+    if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return '\uFFFD';
+    return String.fromCodePoint(code);
+  }
+  return body;
+}
+
+/**
+ * Read the CSS identifier starting at `index`, escapes decoded, and the index
+ * of the first byte after it. An escaped code point belongs to the identifier
+ * whatever it decodes to (CSS Syntax: consume an escaped code point and
+ * append it), so the decoded text is the identifier's real name — the
+ * boundary a token match needs.
+ */
+function readIdentAt(css: string, index: number): { value: string; end: number } {
+  let value = '';
+  let cursor = index;
+  while (cursor < css.length) {
+    const char = css[cursor]!;
+    if (char === '\\') {
+      const end = skipEscape(css, cursor);
+      value += decodeEscape(css.slice(cursor, end));
+      cursor = end;
+      continue;
+    }
+    if (!isIdentifierContinuation(char)) break;
+    value += char;
+    cursor++;
+  }
+  return { value, end: cursor };
 }
 
 /**
@@ -325,24 +376,28 @@ function projectSelector(selector: string): string {
     // `[data-x=:host]` stays authored), so projection is selector-position
     // only.
     if (bracketDepth === 0 && char === ':') {
-      const slotted = asciiPrefixAt(selector, index, '::slotted');
-      if (slotted !== -1 && selector[slotted] === '(') {
-        output += 'slot > :is(';
-        index = slotted + 1;
-        continue;
-      }
-      const hostCall = asciiPrefixAt(selector, index, ':host');
-      if (hostCall !== -1) {
-        if (selector[hostCall] === '(') {
+      // The pseudo-class/element NAME is read as an identifier with its
+      // escapes decoded, so `:\68 ost` and `::\73 lotted(p)` are recognized as
+      // the tokens they spell. A name that merely starts with `host` is a
+      // different token (`:host-context(…)`, `:hosting`) and stays authored.
+      const doubleColon = selector[index + 1] === ':';
+      const ident = readIdentAt(selector, index + (doubleColon ? 2 : 1));
+      const name = ident.value.toLowerCase();
+      if (doubleColon) {
+        if (name === 'slotted' && selector[ident.end] === '(') {
+          output += 'slot > :is(';
+          index = ident.end + 1;
+          continue;
+        }
+      } else if (name === 'host') {
+        if (selector[ident.end] === '(') {
           output += ':scope:is(';
-          index = hostCall + 1;
+          index = ident.end + 1;
           continue;
         }
-        if (!isIdentifierContinuation(selector[hostCall])) {
-          output += ':scope';
-          index = hostCall;
-          continue;
-        }
+        output += ':scope';
+        index = ident.end;
+        continue;
       }
     }
 
