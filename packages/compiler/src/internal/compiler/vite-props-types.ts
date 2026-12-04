@@ -1,11 +1,94 @@
 import { dirname, isAbsolute } from 'node:path';
 import ts from 'typescript';
+import type { DevEnvironment, Environment, Plugin, ViteDevServer } from 'vite';
 import type { PropsTypeModuleResolver } from './semantic-core/props-type.ts';
 
+const TYPE_SOURCE = /\.(?:[cm]?ts|tsx)$/u;
 const DEFAULT_RESOLUTION: ts.CompilerOptions = {
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler,
 };
+
+/** Connect file creation/removal to the existing Vite transform cache and HMR graph. */
+export function createVitePropsTypeWatch() {
+  const states = new WeakMap<
+    DevEnvironment,
+    { server: ViteDevServer; owners: Map<string, Set<string>>; addedWatches: Set<string> }
+  >();
+
+  function affectedOwners(environment: DevEnvironment, file: string) {
+    const affected = [];
+    for (const [id, files] of states.get(environment)?.owners ?? []) {
+      if (!files.has(file)) continue;
+      const owner = environment.moduleGraph.getModuleById(id);
+      if (owner !== undefined) affected.push(owner);
+    }
+    return affected;
+  }
+
+  const hooks: Pick<
+    Plugin,
+    'configureServer' | 'perEnvironmentWatchChangeDuringDev' | 'watchChange' | 'hotUpdate'
+  > = {
+    configureServer(server) {
+      const addedWatches = new Set<string>();
+      for (const environment of Object.values(server.environments)) {
+        states.set(environment, { server, owners: new Map(), addedWatches });
+      }
+    },
+    perEnvironmentWatchChangeDuringDev: true,
+    watchChange(file, { event }) {
+      const { environment } = this;
+      if (environment.mode !== 'dev' || event === 'update') return;
+      if (event === 'delete') {
+        for (const module of environment.moduleGraph.getModulesByFile(file) ?? []) {
+          if (module.id !== null) states.get(environment)?.owners.delete(module.id);
+        }
+      }
+      // With HMR disabled Vite still serves cached transforms, but skips hotUpdate.
+      if (environment.config.server.hmr === false) {
+        for (const owner of affectedOwners(environment, file)) {
+          environment.moduleGraph.invalidateModule(owner);
+        }
+      }
+    },
+    hotUpdate({ type, file, modules }) {
+      if (type === 'update') return;
+      const affected = affectedOwners(this.environment, file);
+      if (affected.length > 0) return [...new Set([...modules, ...affected])];
+    },
+  };
+
+  return {
+    hooks,
+    begin(environment: Environment | undefined, id: string) {
+      if (environment?.mode !== 'dev') return undefined;
+      const state = states.get(environment);
+      if (state === undefined) return undefined;
+      const { server, owners, addedWatches } = state;
+      owners.delete(id);
+      let files: Set<string> | undefined;
+      return (file: string, missing: boolean) => {
+        const filename = file.replaceAll('\\', '/');
+        if (files === undefined) {
+          files = new Set();
+          owners.set(id, files);
+        }
+        files.add(filename);
+        const root = server.config.root;
+        if (
+          missing &&
+          !addedWatches.has(filename) &&
+          !filename.startsWith(root.endsWith('/') ? root : `${root}/`)
+        ) {
+          // Vite already watches its root. For an external candidate watch only that path.
+          addedWatches.add(filename);
+          server.watcher.add(filename);
+        }
+      };
+    },
+  };
+}
 
 /** Load only the options the authored project uses to resolve its imports. */
 function readResolutionOptions(
@@ -45,6 +128,7 @@ export function vitePropsTypeModules(
   importerId: string,
   toModuleId: (filename: string) => string,
   watch: (filename: string) => void,
+  watchTypeFile?: (filename: string, missing: boolean) => void,
 ): {
   readonly resolve: PropsTypeModuleResolver;
   readonly source: (moduleId: string) => string | undefined;
@@ -53,6 +137,20 @@ export function vitePropsTypeModules(
   const paths = new Map([[moduleId, entry]]);
   let options: ts.CompilerOptions | null | undefined;
   const files = new Map<string, ts.SourceFile>();
+  const resolutionHost: ts.ModuleResolutionHost =
+    watchTypeFile === undefined
+      ? ts.sys
+      : {
+          ...ts.sys,
+          // directoryExists is optional. Let TypeScript also probe files in directories
+          // that can be created later, up to the first successful resolution.
+          directoryExists: undefined,
+          fileExists(filename) {
+            const exists = ts.sys.fileExists(filename);
+            if (!exists && TYPE_SOURCE.test(filename)) watchTypeFile(filename, true);
+            return exists;
+          },
+        };
   return {
     resolve(importer, specifier) {
       const path = paths.get(importer.fileName);
@@ -71,13 +169,14 @@ export function vitePropsTypeModules(
         specifier.text,
         path,
         options,
-        ts.sys,
+        resolutionHost,
         undefined,
         undefined,
         mode,
       ).resolvedModule;
       const filename = result?.resolvedFileName;
-      if (filename === undefined || !/\.(?:[cm]?ts|tsx)$/u.test(filename)) return undefined;
+      if (filename === undefined || !TYPE_SOURCE.test(filename)) return undefined;
+      watchTypeFile?.(filename, false);
       const id = toModuleId(filename);
       const old = files.get(id);
       if (old !== undefined) return old;

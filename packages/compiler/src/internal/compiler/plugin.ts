@@ -17,7 +17,7 @@
  */
 
 import type { Plugin } from 'vite';
-import { vitePropsTypeModules } from './vite-props-types.ts';
+import { createVitePropsTypeWatch, vitePropsTypeModules } from './vite-props-types.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
 import {
   compileServerComponentIfAdmitted,
@@ -268,8 +268,10 @@ export function compiledElementPlugin(options: CompiledElementPluginOptions = {}
 function createCompiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {
   let viteRoot: string | undefined;
   const workspaceRoot = options.workspaceRoot;
+  const propsTypeWatch = createVitePropsTypeWatch();
   return {
     name: 'open:compiled-element',
+    ...propsTypeWatch.hooks,
     configResolved(config) {
       viteRoot = config.root;
     },
@@ -280,6 +282,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
 
     async transform(code, id) {
       const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
+      const watchTypeFile = propsTypeWatch.begin(this.environment, id);
       let typeModules: ReturnType<typeof vitePropsTypeModules> | undefined;
       try {
         // The generated Native Custom Element site fact (M09-1b): a module the
@@ -332,6 +335,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
             id,
             (file) => stableModuleId(file, viteRoot, workspaceRoot),
             (file) => this.addWatchFile(file),
+            watchTypeFile,
           );
           generated = compileGeneratedElementForVite(
             code,

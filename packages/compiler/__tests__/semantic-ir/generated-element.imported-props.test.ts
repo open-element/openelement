@@ -106,6 +106,55 @@ test('editing a declaration-only props dependency invalidates the cached Vite tr
   }
 });
 
+test.each([true, false])(
+  'adding and removing a preferred props declaration invalidates the Vite cache (HMR %s)',
+  async (hmr) => {
+    const { root, config } = writeFixture();
+    const typeModule = join(root, 'input.ts');
+    const preferred = join(root, 'input.alt.ts');
+    writeFileSync(
+      join(root, 'tsconfig.json'),
+      JSON.stringify({ compilerOptions: { moduleSuffixes: ['.alt', ''] }, files: ['counter.tsx'] }),
+    );
+    writeFileSync(typeModule, 'export type Input = { label: string };');
+    const server = await createServer({
+      ...config,
+      server: {
+        hmr,
+        ws: false,
+        preTransformRequests: false,
+        watch: { usePolling: true, interval: 25 },
+      },
+    });
+    try {
+      const environments = [server.environments.client, server.environments.ssr];
+      const propertyType = () =>
+        Promise.all(
+          environments.map(
+            async (environment) =>
+              (await environment.transformRequest('/counter.tsx'))?.code.match(
+                /name: "label",\s*attribute: "label",\s*type: "(\w+)"/u,
+              )?.[1],
+          ),
+        );
+      expect(await propertyType()).toEqual(['string', 'string']);
+      await vi.waitFor(() => expect(server.watcher.getWatched()[root]).toContain('input.ts'));
+      writeFileSync(preferred, 'export type Input = { label: number };');
+      await vi.waitFor(async () => expect(await propertyType()).toEqual(['number', 'number']), {
+        timeout: 2_000,
+      });
+
+      rmSync(preferred);
+      await vi.waitFor(async () => expect(await propertyType()).toEqual(['string', 'string']), {
+        timeout: 2_000,
+      });
+    } finally {
+      await server.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
 test('Vite follows the configured TypeScript source, and reports its authored location', async () => {
   const { root, entry, config } = writeFixture();
   const configPath = join(root, 'tsconfig.json');
