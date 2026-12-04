@@ -85,7 +85,6 @@ export function emitEntryLocals(
   }
   state.indent -= 1;
   push(state, '}');
-  push(state, `${refresh}();`);
   return refresh;
 }
 
@@ -148,6 +147,7 @@ export function emitEntryBuilder(
   const collector: string[] = [];
   state.refreshStack.push(collector);
   const localsRefresh = emitEntryLocals(state, locals ?? [], records);
+  if (localsRefresh !== null) push(state, `${localsRefresh}();`);
   for (const node of prepared) {
     const sink: SinkEntry[] = [];
     emitNode(state, node, sink, records);

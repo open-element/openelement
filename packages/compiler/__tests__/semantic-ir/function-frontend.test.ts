@@ -155,6 +155,28 @@ function Host(props) {
     expect(first.kind === 'element' && first.children[0]?.kind).toBe('element');
   });
 
+  test('a snapshot binding after a nested props pattern keeps its own identifier span', () => {
+    const source = `type T = { a: { b: number }; c?: number };
+function C({ a: { b }, c = 1 }: T) { return <p>{c}</p>; }
+`;
+    // Do not read b: this isolates span attribution from nested-prop classification.
+    const result = compile(source);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.module!.components).toHaveLength(1);
+    const pattern = result.module!.components[0]!.propsPattern!;
+    expect(pattern.bindings.map(({ name }) => name)).toEqual(['c']);
+    const { span } = pattern.bindings[0]!;
+    expect(source.slice(span.start, span.end)).toBe('c');
+    const start = source.indexOf('c = 1');
+    expect(span).toEqual({
+      file: FILE,
+      start,
+      end: start + 1,
+      line: 2,
+      column: start - source.lastIndexOf('\n', start),
+    });
+  });
+
   test('compilation is deterministic', () => {
     const first = compile(ADMITTED);
     const second = compile(ADMITTED);

@@ -20,6 +20,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
+import ts from 'typescript';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
@@ -208,6 +209,39 @@ function Booleans(props) {
     // Kind separation: "1" / 1 / true never share a token.
     expect(compiledRuntime.encodeListKey('1')).not.toBe(compiledRuntime.encodeListKey(1));
     expect(compiledRuntime.encodeListKey(1)).not.toBe(compiledRuntime.encodeListKey(true));
+  });
+
+  test('an indexed entry claim call explicitly supplies both unassigned item and index slots', () => {
+    const tree = compile(`import { signal } from '@openelement/element';
+function Indexed(props) {
+  const items = signal([]);
+  return <ul>{items.value.map((item, index) => <li key={item.id}>{item.label}: {index}</li>)}</ul>;
+}
+`);
+    // This is an emitted-call contract, not evidence of visible DOM damage.
+    // The Chromium suite separately exercises the unmodified generated module.
+    const emitted = ts.createSourceFile('indexed.js', tree.module!, ts.ScriptTarget.Latest, true);
+    const builders: ts.FunctionDeclaration[] = [];
+    const calls: ts.CallExpression[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isFunctionDeclaration(node) && node.name?.text.startsWith('__oe_eachEntryClaim')) {
+        builders.push(node);
+      }
+      if (ts.isCallExpression(node)) calls.push(node);
+      ts.forEachChild(node, visit);
+    };
+    visit(emitted);
+    expect(builders).toHaveLength(1);
+    const builder = builders[0]!;
+    expect(builder.parameters).toHaveLength(4);
+    const invocations = calls.filter(
+      (call) => ts.isIdentifier(call.expression) && call.expression.text === builder.name!.text,
+    );
+    expect(invocations).toHaveLength(1);
+    expect(invocations[0]!.arguments).toHaveLength(builder.parameters.length);
+    expect(invocations[0]!.arguments.slice(2).map((argument) => argument.getText(emitted))).toEqual(
+      ['null', 'null'],
+    );
   });
 
   test('a mapper parameter named `index` cannot collide with generated state', () => {

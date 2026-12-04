@@ -33,6 +33,7 @@
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
 import {
   SETUPSUITE_TIMEOUT,
+  fixture,
   page,
   prepare,
   setupSuite,
@@ -45,6 +46,181 @@ beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
 afterAll(teardownSuite);
 
 describe('M08 list — Chromium claim, update and dispose', () => {
+  test.each([
+    {
+      name: 'direct index expressions',
+      mapper: `<li key={item.id}><b>{item.label}</b><i>{index + 1}</i><span>{item.label + ':' + (index + 1)}</span></li>`,
+    },
+    {
+      name: 'index-only block locals',
+      mapper: `{
+        const position = index + 1;
+        return <li key={item.id}><b>{item.label}</b><i>{position}</i><span>{item.label + ':' + position}</span></li>;
+      }`,
+    },
+    {
+      name: 'item and index block locals',
+      mapper: `{
+        const label = item.label;
+        const position = index + 1;
+        const summary = label + ':' + position;
+        return <li key={item.id}><b>{label}</b><i>{position}</i><span>{summary}</span></li>;
+      }`,
+    },
+  ])(
+    '$name claim without writes and refresh item/index independently on retained nodes',
+    async ({ mapper }) => {
+      const generated = await prepare(
+        fixture(`import { signal } from '@openelement/element';
+function Indexed(props) {
+  const items = signal([]);
+  return <ul>{items.value.map((item, index) => ${mapper})}</ul>;
+}
+`),
+      );
+      const original = [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+        { id: 'c', label: 'C' },
+      ];
+      const html = ssr(generated.loaded, 'Indexed')(
+        {},
+        { bindings: { items: { value: original } } },
+      );
+      try {
+        const result = await page.evaluate(
+          ({ html, original }) => {
+            const runtime = (window as unknown as { __oeRuntime: RuntimePage }).__oeRuntime;
+            const factories = (window as unknown as { __oeModule: PageModule }).__oeModule;
+            const host = document.createElement('main');
+            host.innerHTML = html;
+            document.body.append(host);
+            const borrowed = [...host.querySelectorAll('li')];
+            const markers = borrowed.map((row) => row.previousSibling);
+            const slots = borrowed.map((row) =>
+              [...row.querySelectorAll('b, i, span')].map((slot) => slot.childNodes[1]),
+            );
+            const read = () => {
+              const rows = [...host.querySelectorAll('li')];
+              const identity = rows.map((row) => borrowed.indexOf(row));
+              return {
+                identity,
+                values: rows.map((row) =>
+                  [...row.querySelectorAll('b, i, span')].map((slot) => slot.textContent),
+                ),
+                slotsSame: rows.every((row, index) =>
+                  [...row.querySelectorAll('b, i, span')].every(
+                    (slot, slotIndex) => slot.childNodes[1] === slots[identity[index]!]![slotIndex],
+                  ),
+                ),
+                markersSame: rows.every(
+                  (row, index) => row.previousSibling === markers[identity[index]!],
+                ),
+              };
+            };
+            const server = read();
+            const items = runtime.signal(original);
+            const scope = new runtime.LifetimeScope();
+            const recipe = factories.createIndexedRecipe!(scope, {
+              props: {},
+              bindings: { items },
+            });
+            const observer = new MutationObserver(() => {});
+            observer.observe(host, {
+              subtree: true,
+              childList: true,
+              characterData: true,
+              attributes: true,
+            });
+            runtime.runtimeProbe.reset();
+            try {
+              const projection = runtime.claimRecipe(scope, recipe, host);
+              const claimMutations = observer.takeRecords().map(({ type }) => type);
+              const claimed = read();
+              // Same item objects, new positions: only index-dependent values change.
+              items.value = [original[2]!, original[0]!, original[1]!];
+              const reordered = read();
+              // Same keys and positions, a new item: index values must stay unchanged.
+              const replacement = [original[2]!, { id: 'a', label: 'A2' }, original[1]!];
+              items.value = replacement;
+              const replaced = read();
+              observer.takeRecords();
+              projection.dispose(false);
+              items.value = [];
+              const disposed = read();
+              const disposeMutations = observer.takeRecords().map(({ type }) => type);
+              const afterDispose = runtime.runtimeProbe.snapshot();
+              items.value = replacement;
+              const secondScope = new runtime.LifetimeScope();
+              try {
+                const second = runtime.claimRecipe(
+                  secondScope,
+                  factories.createIndexedRecipe!(secondScope, { props: {}, bindings: { items } }),
+                  host,
+                );
+                const reclaimed = read();
+                const reclaimMutations = observer.takeRecords().map(({ type }) => type);
+                second.dispose(true);
+                return {
+                  server,
+                  claimed,
+                  reordered,
+                  replaced,
+                  disposed,
+                  reclaimed,
+                  claimMutations,
+                  disposeMutations,
+                  reclaimMutations,
+                  afterDispose,
+                  afterDetach: runtime.runtimeProbe.snapshot(),
+                  empty: host.childNodes.length === 0,
+                };
+              } finally {
+                secondScope.dispose();
+              }
+            } finally {
+              observer.disconnect();
+              scope.dispose();
+              host.remove();
+            }
+          },
+          { html, original },
+        );
+        expect(result.server.values).toEqual([
+          ['A', '1', 'A:1'],
+          ['B', '2', 'B:2'],
+          ['C', '3', 'C:3'],
+        ]);
+        expect(result.claimMutations).toEqual([]);
+        expect(result.claimed).toEqual(result.server);
+        expect(result.reordered.values).toEqual([
+          ['C', '1', 'C:1'],
+          ['A', '2', 'A:2'],
+          ['B', '3', 'B:3'],
+        ]);
+        expect(result.replaced.values).toEqual([
+          ['C', '1', 'C:1'],
+          ['A2', '2', 'A2:2'],
+          ['B', '3', 'B:3'],
+        ]);
+        for (const state of [result.reordered, result.replaced]) {
+          expect(state.identity).toEqual([2, 0, 1]);
+          expect(state.slotsSame).toBe(true);
+          expect(state.markersSame).toBe(true);
+        }
+        expect(result.disposed).toEqual(result.replaced);
+        expect(result.disposeMutations).toEqual([]);
+        expect(result.afterDispose).toMatchObject({ subscriptions: 1, unsubscribed: 1 });
+        expect(result.reclaimed).toEqual(result.replaced);
+        expect(result.reclaimMutations).toEqual([]);
+        expect(result.afterDetach).toMatchObject({ subscriptions: 2, unsubscribed: 2 });
+        expect(result.empty).toBe(true);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
   test('claimed distant swap moves two entries and later repairs outside row movement', async () => {
     const generated = await prepare();
     const original = Array.from({ length: 1000 }, (_, id) => ({ id, label: `Row ${id}` }));

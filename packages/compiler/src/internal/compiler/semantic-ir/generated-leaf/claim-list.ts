@@ -305,7 +305,10 @@ export function emitClaimList(
   push(state, `let ${builtVar};`);
   push(state, 'try {');
   state.indent += 1;
-  push(state, `${builtVar} = ${entryClaimFn}(${ownerVar}, ${cursor}, null);`);
+  push(
+    state,
+    `${builtVar} = ${entryClaimFn}(${ownerVar}, ${cursor}, null${node.indexParameter === undefined ? '' : ', null'});`,
+  );
   state.indent -= 1;
   push(state, `} catch (error) { ${ownerVar}.dispose(false); throw error; }`);
   push(
