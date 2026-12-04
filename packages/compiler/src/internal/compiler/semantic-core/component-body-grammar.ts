@@ -67,7 +67,10 @@ export function isComponentShape(candidate: ComponentBodyCandidate): boolean {
 }
 
 function isReturningGuard(node: ts.Statement): boolean {
-  return ts.isIfStatement(node) && collectComponentReturns([node]).length > 0;
+  return (
+    (ts.isIfStatement(node) || ts.isSwitchStatement(node)) &&
+    collectComponentReturns([node]).length > 0
+  );
 }
 
 function containsJsxValue(node: ts.Node): boolean {

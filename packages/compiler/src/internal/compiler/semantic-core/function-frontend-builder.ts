@@ -24,6 +24,7 @@ import {
 import type { ComponentBodyHost } from './component-body-grammar.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
 import { classifyPropsParameter } from './props-parameter.ts';
+import type { PropsParameterBinding } from './props-parameter.ts';
 import { buildMutableGuardLocal } from './mutable-guard-local.ts';
 import { checkComponentChoiceUses, type ComponentChoice } from './component-choice.ts';
 import { componentRegistries, type ComponentRegistries } from './component-registry.ts';
@@ -61,7 +62,7 @@ import type {
   FunctionModelResource,
 } from './function-model.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
-import type { EvaluationMode, ResolvedModule } from './scope-resolution.ts';
+import { bindingKey, type EvaluationMode, type ResolvedModule } from './scope-resolution.ts';
 
 export class FunctionFrontendBuilder {
   // ── pass method tables (implementations installed on the prototype below) ──
@@ -94,6 +95,7 @@ export class FunctionFrontendBuilder {
   declare buildChildren: NodeMethods['buildChildren'];
   declare buildSlot: NodeMethods['buildSlot'];
   declare tryBuildList: NodeMethods['tryBuildList'];
+  declare buildEntryTemplate: NodeMethods['buildEntryTemplate'];
   declare buildElement: NodeMethods['buildElement'];
   declare buildComponentRef: NodeMethods['buildComponentRef'];
   declare buildAttributes: NodeMethods['buildAttributes'];
@@ -182,6 +184,12 @@ export class FunctionFrontendBuilder {
   currentPropsParam: string | null = null;
   /** Named props record of the CURRENT component, set only for a destructured parameter. */
   currentPropsRecord: string | null = null;
+  /**
+   * A19-01: the props-record access path each destructured binding lowers to,
+   * keyed by `bindingKey`. Only a NESTED pattern element needs an entry; a
+   * one-level member's path IS the resolver's `propName`.
+   */
+  currentPropsMemberPaths: ReadonlyMap<string, readonly string[]> | null = null;
   /** The component whose subtree is being built (spread key facts come from it). */
   currentComponentNode: ts.FunctionLikeDeclaration | null = null;
   asyncEventBindings: ReadonlySet<number> = new Set();
@@ -224,6 +232,7 @@ export class FunctionFrontendBuilder {
     // their authored span; the model's props name becomes the compiler-owned
     // record alias, and the expression lowering rewrites each member read.
     this.currentPropsRecord = null;
+    this.currentPropsMemberPaths = null;
     const propsParameter = classifyPropsParameter(parameter);
     if (propsParameter.kind === 'refused') {
       this.fail(
@@ -237,6 +246,7 @@ export class FunctionFrontendBuilder {
     else if (propsParameter.kind === 'destructured') {
       propsParam = propsParameter.record;
       this.currentPropsRecord = propsParameter.record;
+      this.currentPropsMemberPaths = this.resolvePropsMemberPaths(propsParameter.bindings);
     }
 
     const resources: FunctionModelResource[] = [];
@@ -388,6 +398,24 @@ export class FunctionFrontendBuilder {
       return true;
     }
     return false;
+  }
+
+  /**
+   * A19-01 — the props-record access path of every NESTED destructured props
+   * binding, keyed by binding identity. A one-level member needs no entry: its
+   * path IS the resolver's `propName`.
+   */
+  resolvePropsMemberPaths(
+    bindings: readonly PropsParameterBinding[],
+  ): ReadonlyMap<string, readonly string[]> | null {
+    const paths = new Map<string, readonly string[]>();
+    for (const binding of bindings) {
+      if (binding.path.length <= 1) continue;
+      const resolved = this.resolved.resolveIdentifier(binding.node);
+      if (resolved === undefined) continue;
+      paths.set(bindingKey(resolved.id), binding.path);
+    }
+    return paths.size === 0 ? null : paths;
   }
 
   buildBranchLocals(statement: ts.VariableStatement): readonly FunctionModelBranchLocal[] {

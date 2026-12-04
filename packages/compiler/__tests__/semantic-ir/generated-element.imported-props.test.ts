@@ -170,9 +170,12 @@ ${component}
       expect(chunks.flatMap((chunk) => chunk.moduleIds)).not.toContain(declaration);
     }
     if (mode === 'a JavaScript typedef') {
-      writeFileSync(declaration, '/** @typedef {{ label?: string }} Input */\nexport {};');
+      // A19-01: `label?: string` is now ADMITTED (the string parameter-default row
+      // is the runtime's missing-preserving carrier), so the source/location proof
+      // uses a member shape this lane still refuses.
+      writeFileSync(declaration, '/** @typedef {{ label: string | number }} Input */\nexport {};');
       await expect(build({ ...config, build: buildOptions })).rejects.toThrow(
-        /input\.js:1:17 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u,
+        /input\.js:1:24 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u,
       );
     }
   } finally {
@@ -385,7 +388,6 @@ test('concrete TypeScript field proofs drive the same generated descriptors and 
 });
 
 test.each([
-  ['Partial<{ label: string }>', 'the props member "label" is optional'],
   ['{ [key: string]: string }', 'the project could not prove a finite object props shape'],
   [
     'Record<"label", string | number>',
@@ -411,6 +413,47 @@ test.each([
         { root },
       ),
     ).toThrow(message);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  ['Partial<{ label: string }>', true],
+  ['{ label?: string }', true],
+  ['Partial<{ label: number }>', false],
+  ['Partial<{ label: boolean }>', false],
+])('project shape %s preserves a missing optional member (%s)', (annotation, admitted) => {
+  const { root, entry } = writeFixture();
+  const source = readFileSync(entry, 'utf8')
+    .replace(/import type[^\n]+\n/u, '')
+    .replace('props: CounterProps', 'props: ' + annotation);
+  writeFileSync(entry, source);
+  const project = compiledElementPlugin().api.openElementProject;
+  try {
+    const compile = () =>
+      project.compileGeneratedElement(
+        source,
+        'counter.tsx',
+        entry,
+        {
+          site: { tag: 'proof-counter', root: 'shadow' },
+          componentModules: null,
+        },
+        { root },
+      );
+    if (!admitted) {
+      // The runtime's missing-value carrier (`hasParameterDefault`) is string
+      // only, so an optional number/boolean member with no default anywhere
+      // would compile a lie: the author reads `undefined`, the shell supplies
+      // the type zero.
+      expect(compile).toThrow('is optional and has no default');
+      return;
+    }
+    // A19-01: an optional STRING member is admitted through the parameter-default
+    // row, which keeps the property `undefined` until a consumer supplies it.
+    expect(compile().code).toMatch(/name: "label",[\s\S]*?type: "string"/u);
+    expect(compile().code).toMatch(/type: "string",[\s\S]*?default: \(\) => (?:undefined|void 0)/u);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -687,9 +730,9 @@ test.each([
       );
       await expect(build(buildConfig)).resolves.toBeDefined();
 
-      writeFileSync(chosen, `\n${declaration} = {\n  label?: string;\n};\n${namedExport}`);
+      writeFileSync(chosen, `\n${declaration} = {\n  label: string | number;\n};\n${namedExport}`);
       await expect(build(buildConfig)).rejects.toThrow(
-        /input\.custom\.ts:3:3 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED[\s\S]*> 3 \| {3}label\?: string;/,
+        /input\.custom\.ts:3:10 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED[\s\S]*> 3 \| {3}label: string \| number;/,
       );
     } finally {
       rmSync(root, { recursive: true, force: true });

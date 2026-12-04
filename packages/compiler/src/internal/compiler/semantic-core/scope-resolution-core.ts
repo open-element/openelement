@@ -369,27 +369,13 @@ export class ScopeResolver {
         // props parameter is a live props member (the frontend lowers the whole
         // parameter to the named record; unsupported element shapes are refused
         // there, so this resolver marking stays a plain JS binding).
-        const shorthand =
-          propsParameter &&
-          ts.isIdentifier(element.name) &&
-          element.dotDotDotToken === undefined &&
-          element.initializer === undefined;
-        if (shorthand && ts.isIdentifier(element.name)) {
-          const binding = this.declareBinding(
-            scope,
-            element.name.text,
-            kind,
-            element.name,
-            true,
-            slot,
-            null,
-          );
-          const propName = bindingPropertyName(element) ?? element.name.text;
-          binding.origin = { form: 'prop-param-member', propName };
-          binding.value = 'prop';
-          binding.classifiedBy = 'syntax';
-          continue;
-        }
+        //
+        // A19-01: a NESTED object pattern element is the same statement one level
+        // deeper — every identifier it binds is still a live props read whose
+        // dependency is the OUTERMOST member (`{ label: { name } }` reads
+        // `props.label.name`). The frontend supplies the full access path; the
+        // resolver only needs the dependency member.
+        if (propsParameter && this.declarePropsMember(scope, element, kind, slot)) continue;
         this.declarePattern(scope, element.name, kind, true, slot);
       }
       return;
@@ -400,6 +386,52 @@ export class ScopeResolver {
         this.declarePattern(scope, element.name, kind, true, slot);
       }
     }
+  }
+
+  /**
+   * A19-01 — declare one DESTRUCTURED props-parameter element's bindings as live
+   * props members. Returns false when the element shape is not a live member
+   * (a rest element, a parameter default, or a computed property name), so the
+   * caller keeps its plain JS declaration path.
+   */
+  declarePropsMember(
+    scope: ScopeNode,
+    element: ts.BindingElement,
+    kind: DeclarationKind,
+    slot: DeclarationSlot | null,
+  ): boolean {
+    if (element.dotDotDotToken !== undefined || element.initializer !== undefined) return false;
+    // A computed property name has no static props member to depend on.
+    if (element.propertyName !== undefined && bindingPropertyName(element) === null) return false;
+    const outer =
+      bindingPropertyName(element) ?? (ts.isIdentifier(element.name) ? element.name.text : null);
+    if (outer === null) return false;
+    const declare = (node: ts.BindingName): void => {
+      if (ts.isIdentifier(node)) {
+        const binding = this.declareBinding(scope, node.text, kind, node, true, slot, null);
+        binding.origin = { form: 'prop-param-member', propName: outer };
+        binding.value = 'prop';
+        binding.classifiedBy = 'syntax';
+        return;
+      }
+      if (!ts.isObjectBindingPattern(node)) {
+        this.declarePattern(scope, node, kind, true, slot);
+        return;
+      }
+      for (const child of node.elements) {
+        if (
+          child.dotDotDotToken !== undefined ||
+          child.initializer !== undefined ||
+          (child.propertyName !== undefined && bindingPropertyName(child) === null)
+        ) {
+          this.declarePattern(scope, child.name, kind, true, slot);
+          continue;
+        }
+        declare(child.name);
+      }
+    };
+    declare(element.name);
+    return true;
   }
 
   lookupAuthored(scope: ScopeNode, name: string): MutableBinding | undefined {

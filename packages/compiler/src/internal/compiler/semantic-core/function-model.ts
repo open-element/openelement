@@ -162,8 +162,15 @@ export interface FunctionModelList {
   readonly kind: 'list';
   /** Authored mapper parameter name (`items.map((item) => …)`). */
   readonly parameter: string;
+  /**
+   * A19-01: authored mapper INDEX parameter name (`items.map((item, i) => …)`).
+   * Entry-local exactly like the item; absent for the one-parameter spelling.
+   */
+  readonly indexParameter?: string;
   readonly items: FunctionExpressionRef;
   readonly key: FunctionExpressionRef | null;
+  /** A19-01: entry-local const declarations of a block-bodied mapper. */
+  readonly locals?: readonly FunctionModelBranchLocal[];
   readonly template: readonly FunctionModelNode[];
   readonly span: SourceSpan;
 }
