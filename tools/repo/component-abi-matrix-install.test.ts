@@ -62,6 +62,23 @@ function writeInstallApp(root: string, dependencies: Record<string, string> = {}
   );
 }
 
+function fakeNpmInstall(stderr: string, legacySucceeds: boolean) {
+  const root = scratch();
+  const cacheDir = scratch();
+  writeInstallApp(root);
+  const calls: string[][] = [];
+  const runner: SpawnRunner = (_command, args, options) => {
+    calls.push([...args]);
+    if (args[0] === 'install') {
+      writeFakeNpmLock(String(options.cwd));
+      return processResult(0);
+    }
+    if (legacySucceeds && args.includes('--legacy-peer-deps')) return processResult(0);
+    return processResult(1, { stderr });
+  };
+  return { root, cacheDir, calls, runner };
+}
+
 function registryHitCount(worker: Worker): Promise<number> {
   return new Promise((resolve) => {
     const onMessage = (message: { type?: string; hits?: number }): void => {
@@ -150,18 +167,10 @@ describe('npm install and process completion', () => {
   test.each(['ERESOLVE', 'ETARGET'] as const)(
     'a matching cell with %s fails instead of taking the legacy fallback',
     (plainCode) => {
-      const root = scratch();
-      const cacheDir = scratch();
-      writeInstallApp(root);
-      const calls: string[][] = [];
-      const runner: SpawnRunner = (_command, args, options) => {
-        calls.push([...args]);
-        if (args[0] === 'install') {
-          writeFakeNpmLock(String(options.cwd));
-          return processResult(0);
-        }
-        return processResult(1, { stderr: `npm error code ${plainCode}\nnpm error refusal\n` });
-      };
+      const { root, cacheDir, calls, runner } = fakeNpmInstall(
+        `npm error code ${plainCode}\nnpm error refusal\n`,
+        false,
+      );
       expect(() =>
         installMatrixApp(root, {
           cellId: 'a18-package__a18-element',
@@ -179,19 +188,10 @@ describe('npm install and process completion', () => {
   test.each(['ERESOLVE', 'ETARGET'] as const)(
     'a cross cell may reach the product validator only after a real %s',
     (plainCode) => {
-      const root = scratch();
-      const cacheDir = scratch();
-      writeInstallApp(root);
-      const calls: string[][] = [];
-      const runner: SpawnRunner = (_command, args, options) => {
-        calls.push([...args]);
-        if (args[0] === 'install') {
-          writeFakeNpmLock(String(options.cwd));
-          return processResult(0);
-        }
-        if (args.includes('--legacy-peer-deps')) return processResult(0);
-        return processResult(1, { stderr: `npm error code ${plainCode}\n` });
-      };
+      const { root, cacheDir, calls, runner } = fakeNpmInstall(
+        `npm error code ${plainCode}\n`,
+        true,
+      );
       const report = installMatrixApp(root, {
         cellId: 'a17-package__a18-element',
         cacheDir,
@@ -210,19 +210,7 @@ describe('npm install and process completion', () => {
   );
 
   test('a cross cell with a non-peer npm error fails without the legacy fallback', () => {
-    const root = scratch();
-    const cacheDir = scratch();
-    writeInstallApp(root);
-    const calls: string[][] = [];
-    const runner: SpawnRunner = (_command, args, options) => {
-      calls.push([...args]);
-      if (args[0] === 'install') {
-        writeFakeNpmLock(String(options.cwd));
-        return processResult(0);
-      }
-      if (args.includes('--legacy-peer-deps')) return processResult(0);
-      return processResult(1, { stderr: 'npm error code EACCES\n' });
-    };
+    const { root, cacheDir, calls, runner } = fakeNpmInstall('npm error code EACCES\n', true);
     expect(() =>
       installMatrixApp(root, {
         cellId: 'a17-package__a18-element',
