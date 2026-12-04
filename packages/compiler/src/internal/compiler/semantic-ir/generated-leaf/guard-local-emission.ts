@@ -13,7 +13,9 @@ import {
 } from './emission.ts';
 
 export function guardResultName(selector: number): string {
-  return `${INTERNAL_PREFIX}guardResult${selector}`;
+  return selector < 0
+    ? `${INTERNAL_PREFIX}registryResult${-selector}`
+    : `${INTERNAL_PREFIX}guardResult${selector}`;
 }
 
 /** Emit lexical declarations only in the selected arm's generated body. */

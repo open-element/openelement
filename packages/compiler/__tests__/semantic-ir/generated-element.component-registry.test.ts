@@ -84,11 +84,53 @@ test.each([
   const input = source(localComponents + declaration + escape);
   expect(() =>
     compileGeneratedElementIfAdmitted(input, file, { site: { tag, root: 'shadow' } }),
-  ).toThrow(/OEIR_LEAF_UNKNOWN_COMPONENT/);
+  ).toThrow(
+    escape === ''
+      ? /OEIR_LEAF_UNKNOWN_COMPONENT/
+      : /registry.tsx:\d+:\d+ - error OEC9042: a component registry may only be read by its JSX selection/,
+  );
 });
 
 test('the captured selector cannot be read as a JavaScript component value', () => {
   const input = source(localComponents + table, '', 'String(View);');
+  expect(() =>
+    compileGeneratedElementIfAdmitted(input, file, { site: { tag, root: 'shadow' } }),
+  ).toThrow(/a component choice may only be used as a JSX tag/);
+});
+
+test('a direct JSX-slot IIFE uses the existing tracked branch owner', () => {
+  const input = `${moduleStart}
+    import { signal } from '@openelement/element';
+    ${localComponents}
+    ${table}
+    export default function Root(props: {kind: string; label: string}) {
+      const kind = signal(props.kind);
+      return <main>{(() => {
+        const View = registry[kind.value as keyof typeof registry];
+        return <View {...props} />;
+      })()}</main>;
+    }
+  `;
+  const artifact = compileGeneratedElementIfAdmitted(input, file, {
+    site: { tag, root: 'shadow' },
+  });
+  expect(artifact?.ssrHostExport).toBe('Root__ssrHost');
+  expect(artifact?.code).toContain('registryResult');
+  expect(artifact?.code).toContain('bindSignalWrites');
+  expect(artifact?.code).toContain('["alias"]: 4');
+});
+
+test('a tracked IIFE that observes the selected value cannot erase its lexical binding', () => {
+  const input = `${moduleStart}
+    ${localComponents}
+    ${table}
+    export default function Root(props: {kind: string; label: string}) {
+      return <main>{(() => {
+        const View = registry[props.kind as keyof typeof registry];
+        return <View {...props} label={String(View)} />;
+      })()}</main>;
+    }
+  `;
   expect(() =>
     compileGeneratedElementIfAdmitted(input, file, { site: { tag, root: 'shadow' } }),
   ).toThrow(/a component choice may only be used as a JSX tag/);

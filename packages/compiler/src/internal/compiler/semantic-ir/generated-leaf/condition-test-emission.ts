@@ -28,6 +28,18 @@ export function prepareConditionTest(
     const { selector, arm } = condition.guardMatch;
     return { parts: [`${guardResultName(selector)}[0] === ${arm}`], dependencies: [] };
   }
+  if (condition.guardSelection?.registryLookup === true) {
+    const record = recordFor(state, condition.test, records);
+    if (record === null || !declareReads(state, record)) return null;
+    const dependencies = track ? dependencyNames(state, record) : [];
+    if (dependencies === null) return null;
+    const result = guardResultName(condition.guardSelection.selector);
+    push(state, `let ${result};`);
+    return {
+      parts: [`(${result} = [(`, { record }, `) ?? ${GUARD_FALLTHROUGH}])[0]`],
+      dependencies,
+    };
+  }
   if (condition.guardSelection !== undefined) {
     return prepareGuardSelection(state, condition.guardSelection, records, track);
   }

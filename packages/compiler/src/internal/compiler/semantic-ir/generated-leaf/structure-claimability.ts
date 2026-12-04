@@ -148,7 +148,8 @@ export function nodeClaimable(
             child,
             component,
             ctx,
-            node.componentCase !== undefined && child.kind === 'component-ref'
+            (node.componentCase !== undefined || node.guardSelection?.registryLookup === true) &&
+              child.kind === 'component-ref'
               ? 'none'
               : child.kind === 'component-ref'
                 ? 'condition-leaf'

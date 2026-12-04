@@ -145,6 +145,8 @@ export interface FunctionModelCondition {
   readonly guardSelection?: {
     readonly selector: number;
     readonly steps: readonly FunctionModelGuardStep[];
+    /** The guard reads its arm directly from one tracked registry lookup. */
+    readonly registryLookup?: true;
   };
   /** A nested choice among actual returns selected by the enclosing guard. */
   readonly guardMatch?: { readonly selector: number; readonly arm: number };

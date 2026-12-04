@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import { unwrap } from './component-body-grammar.ts';
+import { CODES, unwrap } from './component-body-grammar.ts';
 import { isValueIdentifier } from './expression-refusals.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
@@ -9,8 +9,13 @@ export interface ComponentRegistryChoice {
   readonly targets: readonly string[];
 }
 
+export interface TrackedRegistryChoice extends ComponentRegistryChoice {
+  readonly jsx: ts.JsxElement | ts.JsxSelfClosingElement;
+}
+
 export interface ComponentRegistries {
   readonly choices: ReadonlyMap<number, ComponentRegistryChoice>;
+  readonly trackedChoices: ReadonlyMap<ts.Expression, TrackedRegistryChoice>;
   readonly erasedDeclarations: ReadonlySet<number>;
 }
 
@@ -30,29 +35,29 @@ export function componentRegistries(
   body: ts.ConciseBody | undefined,
 ): ComponentRegistries {
   const choices = new Map<number, ComponentRegistryChoice>();
+  const trackedChoices = new Map<ts.Expression, TrackedRegistryChoice>();
   const erasedDeclarations = new Set<number>();
-  if (body === undefined || !ts.isBlock(body)) return { choices, erasedDeclarations };
+  const result = { choices, trackedChoices, erasedDeclarations };
+  if (body === undefined) return result;
 
   const source = host.sourceFile;
-  const local = privateConstDeclarations(body.statements);
+  const local = ts.isBlock(body) ? privateConstDeclarations(body.statements) : [];
   const lookups = local.flatMap((selection) => {
-    const { initializer, name } = selection;
-    if (!ts.isIdentifier(name) || !/^[A-Z]/u.test(name.text) || initializer === undefined)
-      return [];
-    const access = unwrap(initializer);
-    return ts.isElementAccessExpression(access) && access.questionDotToken === undefined
-      ? [{ selection, access }]
-      : [];
+    const access = registryLookup(selection);
+    return access === null ? [] : [{ selection, access, tracked: null }];
   });
-  if (lookups.length === 0) return { choices, erasedDeclarations };
-  const tables = [...privateConstDeclarations(source.statements), ...local];
+  const trackedLookups = trackedRegistryLookups(body);
+  if (lookups.length === 0 && trackedLookups.length === 0) return result;
   const declarationStart = (declaration: ts.VariableDeclaration): number =>
     declaration.name.getStart(source);
   const byStart = new Map(
-    tables.map((declaration) => [declarationStart(declaration), declaration]),
+    [...privateConstDeclarations(source.statements), ...local].map((declaration) => [
+      declarationStart(declaration),
+      declaration,
+    ]),
   );
 
-  for (const { selection, access } of lookups) {
+  for (const { selection, access, tracked } of [...lookups, ...trackedLookups]) {
     const selected = declarationStart(selection);
     if (!hasJsxUse(host, body, selected)) continue;
     const tableName = unwrap(access.expression);
@@ -64,14 +69,91 @@ export function componentRegistries(
     if (table?.initializer === undefined || (local.includes(table) && tableStart >= selected))
       continue;
     const literal = unwrap(table.initializer);
-    if (!ts.isObjectLiteralExpression(literal) || !isPrivateTable(host, tableName, tableStart))
+    if (!ts.isObjectLiteralExpression(literal)) continue;
+    const escape = tableEscape(host, tableName, tableStart);
+    if (escape !== undefined) {
+      host.fail(escape, CODES.form, 'a component registry may only be read by its JSX selection');
       continue;
+    }
     const fact = registryEntries(host, literal);
     if (fact === null) continue;
-    choices.set(selected, { key: access.argumentExpression, ...fact });
+    const choice = { key: access.argumentExpression, ...fact };
+    choices.set(selected, choice);
+    if (tracked !== null) trackedChoices.set(tracked.call, { ...choice, jsx: tracked.jsx });
     if (local.includes(table)) erasedDeclarations.add(tableStart);
   }
-  return { choices, erasedDeclarations };
+  return result;
+}
+
+function registryLookup(selection: ts.VariableDeclaration): ts.ElementAccessExpression | null {
+  const { initializer, name } = selection;
+  if (!ts.isIdentifier(name) || !/^[A-Z]/u.test(name.text) || initializer === undefined)
+    return null;
+  const access = unwrap(initializer);
+  return ts.isElementAccessExpression(access) && access.questionDotToken === undefined
+    ? access
+    : null;
+}
+
+interface TrackedRegistryLookup {
+  readonly selection: ts.VariableDeclaration;
+  readonly access: ts.ElementAccessExpression;
+  readonly tracked: {
+    readonly call: ts.CallExpression;
+    readonly jsx: ts.JsxElement | ts.JsxSelfClosingElement;
+  };
+}
+
+function trackedRegistryLookups(body: ts.ConciseBody): readonly TrackedRegistryLookup[] {
+  const lookups: TrackedRegistryLookup[] = [];
+  function visit(node: ts.Node): void {
+    if (
+      ts.isJsxExpression(node) &&
+      node.expression !== undefined &&
+      (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))
+    ) {
+      const found = trackedRegistryLookup(unwrap(node.expression));
+      if (found !== null) lookups.push(found);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(body);
+  return lookups;
+}
+
+/** A direct reactive JSX slot can own the callback's setup and returned tag. */
+function trackedRegistryLookup(call: ts.Node): TrackedRegistryLookup | null {
+  if (
+    !ts.isCallExpression(call) ||
+    call.arguments.length > 0 ||
+    call.questionDotToken !== undefined
+  )
+    return null;
+  const callback = unwrap(call.expression);
+  if (
+    !ts.isArrowFunction(callback) ||
+    !ts.isBlock(callback.body) ||
+    callback.parameters.length > 0 ||
+    callback.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.AsyncKeyword) ||
+    callback.body.statements.length !== 2
+  )
+    return null;
+  const [declaration, returned] = callback.body.statements;
+  if (
+    declaration === undefined ||
+    returned === undefined ||
+    !ts.isReturnStatement(returned) ||
+    returned.expression === undefined
+  )
+    return null;
+  const [selection, ...other] = privateConstDeclarations([declaration]);
+  if (selection === undefined || other.length > 0 || !ts.isIdentifier(selection.name)) return null;
+  const access = registryLookup(selection);
+  const jsx = unwrap(returned.expression);
+  if (access === null || (!ts.isJsxElement(jsx) && !ts.isJsxSelfClosingElement(jsx))) return null;
+  const tag = ts.isJsxElement(jsx) ? jsx.openingElement.tagName : jsx.tagName;
+  if (!ts.isIdentifier(tag) || tag.text !== selection.name.text) return null;
+  return { selection, access, tracked: { call, jsx } };
 }
 
 function hasJsxUse(host: FunctionFrontendBuilder, body: ts.Node, selected: number): boolean {
@@ -87,29 +169,26 @@ function hasJsxUse(host: FunctionFrontendBuilder, body: ts.Node, selected: numbe
   return visit(body) === true;
 }
 
-function isPrivateTable(
+function tableEscape(
   host: FunctionFrontendBuilder,
   lookup: ts.Identifier,
   tableStart: number,
-): boolean {
-  let privateTable = true;
-  function visit(node: ts.Node): void {
-    if (!privateTable || ts.isPartOfTypeNode(node)) return;
+): ts.Identifier | undefined {
+  function visit(node: ts.Node): ts.Identifier | undefined {
+    if (ts.isPartOfTypeNode(node)) return undefined;
     if (ts.isIdentifier(node) && node !== lookup && node.text === lookup.text) {
       const parent = node.parent;
-      if (ts.isExportSpecifier(parent) && (parent.propertyName ?? parent.name) === node) {
-        privateTable = false;
-      }
+      if (ts.isExportSpecifier(parent) && (parent.propertyName ?? parent.name) === node)
+        return node;
       if (
         (isValueIdentifier(node) || (ts.isBindingElement(parent) && parent.initializer === node)) &&
         host.resolved.resolveIdentifier(node)?.declarationSpan.start === tableStart
       )
-        privateTable = false;
+        return node;
     }
-    ts.forEachChild(node, visit);
+    return ts.forEachChild(node, visit);
   }
-  visit(host.sourceFile);
-  return privateTable;
+  return visit(host.sourceFile);
 }
 
 function registryEntries(

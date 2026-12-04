@@ -18,6 +18,8 @@ import { buildJsxAttributes } from './jsx-attributes.ts';
 import { isComponentTag } from './attribute-classification.ts';
 import { propsParameterKeys } from './props-parameter.ts';
 import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
+import { GUARD_FALLTHROUGH } from './function-model.ts';
+import type { TrackedRegistryChoice } from './component-registry.ts';
 import type {
   FunctionExpressionRef,
   FunctionModelAttribute,
@@ -30,6 +32,43 @@ import type {
   FunctionModelNode,
 } from './function-model.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
+
+function buildTrackedRegistry(
+  builder: FunctionFrontendBuilder,
+  choice: TrackedRegistryChoice,
+): FunctionModelNode | null {
+  const { jsx, targets } = choice;
+  const opening = ts.isJsxElement(jsx) ? jsx.openingElement : jsx;
+  const firstArm = GUARD_FALLTHROUGH + 1;
+  const test = builder.expression(choice.key, builder.currentEntryMode(), {
+    componentRegistry: choice.entries.map(([key, arm]) => [key, arm + firstArm]),
+  });
+  const ref = builder.buildComponentRef(jsx, opening, targets[0]!, false);
+  if (test === null || ref === null) return null;
+  // Statement guards use positive selectors. This registry's authored site
+  // uniquely identifies its separate cached selection within the same body.
+  const selector = -1 - ref.span.start;
+  let branch: FunctionModelNode = { ...ref, name: targets.at(-1)! };
+  for (let arm = targets.length - 2; arm >= 0; arm -= 1) {
+    branch = {
+      kind: 'condition',
+      test,
+      componentCase: arm,
+      guardMatch: { selector, arm: arm + firstArm },
+      consequent: [{ ...ref, name: targets[arm]! }],
+      alternate: [branch],
+      span: ref.span,
+    };
+  }
+  return {
+    kind: 'condition',
+    test,
+    guardSelection: { selector, steps: [], registryLookup: true },
+    consequent: [branch],
+    alternate: null,
+    span: ref.span,
+  };
+}
 
 /** Find the initializer of this lexical binding, never a similarly named object. */
 function copiedPropsOperand(
@@ -229,6 +268,8 @@ export const nodeMethods = {
         return { kind: 'insertion-site', recipeId, span: spanOf(this.sourceFile, value) };
       }
     }
+    const registry = ts.isExpression(value) ? this.registries.trackedChoices.get(value) : undefined;
+    if (registry !== undefined) return buildTrackedRegistry(this, registry);
     const list = this.tryBuildList(value);
     if (list !== null) return list;
     if (ts.isConditionalExpression(value) || isAndExpression(value)) {

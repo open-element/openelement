@@ -104,7 +104,11 @@ export class FunctionFrontendBuilder {
   readonly recipeIds = new Map<ts.Node, string>();
   readonly componentBindings = new Map<string, ts.Identifier>();
   readonly componentChoices = new Map<number, ComponentChoice>();
-  registries: ComponentRegistries = { choices: new Map(), erasedDeclarations: new Set() };
+  registries: ComponentRegistries = {
+    choices: new Map(),
+    trackedChoices: new Map(),
+    erasedDeclarations: new Set(),
+  };
   /**
    * Component-scope identifier → recipe id for a direct JSX initializer
    * (M06b1a-2): the one place a `{name}` slot is known to be an insertion site
