@@ -82,6 +82,8 @@ export default function MyBadge(props: { tone: string }) {
 }
 ```
 
+当编译器获得显式的 generated-element site 时，`export const openElement` 也可以是用括号、`as const` 或 `satisfies` 包裹的直接对象字面量。底层值仍必须是静态对象字面量；这不扩展 Router 的自动发现，也不接纳动态配置值。
+
 `root` 还决定构建能为这个模块产出什么。shadow root 会得到一份编译器自有的宿主生成器（`<Name>__ssrHost`），服务端把它渲染进 `<template shadowrootmode>`；light root 则什么都没有，因为没有模板可产出。正是这种不对称，使得 light root 组件可以被嵌套进页面、却不能自己充当生成的页面根——light 的*页面*要使用下文的服务端函数形态。
 
 ```text
@@ -232,6 +234,19 @@ export default function CustomerList(props: { denied: boolean; empty: boolean; l
 ```
 
 每个 `if (<条件>) return <JSX/>;` 都是一个守卫：条件按书写顺序求值，第一个为真的守卫渲染自己的分支，最后的 `return` 是兜底分支。`else if` / `else return <JSX/>` 链同样被承认；当所有路径都 return 时，链可以是完备的（不再需要最后的 `return`）；只含一个 return 的块（`if (x) { return <jsx/>; }`）是同一种形态加了花括号。守卫会被降级为内联 `{cond ? <A/> : <B/>}` 已经在用的同一个条件块，因此 SSR 渲染出所书写的分支，claim 原地接管它，之后条件变化会替换分支并释放前一个分支的 DOM 与订阅。
+
+返回的守卫块，或提前 return 后以 return 结束的后续路径，可以声明普通 `let`，紧接着对同一个局部变量直接赋值，然后返回。初始化与赋值的输入必须是快照，例如：
+
+```tsx
+if (props.active) {
+  let label = String('re');
+  label += 'ady';
+  return <span>{label}</span>;
+}
+return <p>waiting</p>;
+```
+
+这些操作在进入路径时按书写顺序执行，并保留赋值运算符的短路语义；它们不是响应式派生。对外层局部变量赋值、不相邻的赋值、响应式输入、嵌套赋值，以及之后在处理器或渲染中捕获或写入该变量，仍不支持。
 
 边界：派生的局部值仍然是**快照**（对 props 的 `const` 读取在每次 setup 中只求值一次，更新时不会重跑——需要响应式派生请用 `computed`）；守卫之后的普通局部声明仅在后续路径求值；守卫之后的资源声明和独立副作用仍会被拒绝；守卫返回值也可以是受支持的文本表达式；完备链之后的 `return` 会被当作不可达而拒绝。嵌套的 `function` 声明仍在被承认的语句文法之外，组件守卫式的 `if` 不能写进 JSX 内部（JSX 里只承认表达式）。
 

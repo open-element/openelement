@@ -82,6 +82,8 @@ export default function MyBadge(props: { tone: string }) {
 }
 ```
 
+When the compiler is given an explicit generated-element site, `export const openElement` may also be a direct object literal wrapped in parentheses, `as const`, or `satisfies`. The underlying value must still be a static object literal; this does not extend Router's automatic discovery or admit a dynamic policy value.
+
 `root` also decides what the build can emit for the module. A shadow root gets a compiler-owned host producer (`<Name>__ssrHost`) that the server renders into a `<template shadowrootmode>`; a light root gets none, because there is no template to produce. That asymmetry is why a light-root component can be nested in a page but cannot itself be a generated page root — a light *page* uses the server-function form below.
 
 ```text
@@ -233,6 +235,19 @@ export default function CustomerList(props: { denied: boolean; empty: boolean; l
 ```
 
 Each `if (<condition>) return <JSX/>;` is a guard: the condition is evaluated in authored order, the first true one renders its branch, and the final `return` is the fall-through branch. An `else if` / `else return <JSX/>` chain is admitted too, and the chain may be total (no final `return`) when every path returns; a one-return block (`if (x) { return <jsx/>; }`) is the same shape with braces. Guards are lowered to the same conditional block an inline `{cond ? <A/> : <B/>}` already produces, so SSR renders the authored branch, the claim adopts it in place, and a later condition change replaces the branch and releases the previous branch's DOM and subscriptions.
+
+A returning guard block, or the terminal continuation after an early return, can declare a plain `let` followed immediately by direct assignments to that same local before returning. Its initializer and assignment inputs must be snapshots; for example:
+
+```tsx
+if (props.active) {
+  let label = String('re');
+  label += 'ady';
+  return <span>{label}</span>;
+}
+return <p>waiting</p>;
+```
+
+These operations run in authored order when the path is entered, including normal short-circuit assignment behavior. They are not reactive derivations. Writes to outer locals, nonadjacent writes, reactive inputs, nested writes, and later writes or captures in a handler or render remain unsupported.
 
 The boundaries: a derived local stays a SNAPSHOT (a `const` read of props is evaluated once per setup, not re-run on update — use `computed` for a reactive derivation); ordinary local declarations after a guard run only on its continuation; resource declarations after a guard and standalone side effects are refused; guard returns may also produce supported text expressions; and a `return` after a total chain is refused as unreachable. A nested `function` declaration is outside the admitted statement grammar, and a component-guard `if` cannot appear inside JSX (only expressions can).
 
