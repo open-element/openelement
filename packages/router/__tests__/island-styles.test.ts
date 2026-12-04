@@ -406,10 +406,12 @@ test('scan: a shadow-root generated island without a host producer still fails c
   // (`generated-leaf/structure.ts` `nodeClaimable`, the condition case's
   // `chunk === 'list'` / composition rows). The compiler admits the module, but
   // the leaf emits no `<Name>__ssr`, so the emitter's `hostWrapper` decision
-  // appends no `<Name>__ssrHost` (`generated-element/emit.ts:208`
-  // `exportsSsrFunction` → `:586`), and the scan's identity is
-  // `missing-producer` (`generated-element-host-metadata.ts:263`), refused at
-  // `island-scanner.ts:1347`.
+  // appends no `<Name>__ssrHost` (`generated-element/emit.ts:309-315`, reading
+  // `exportsSsrFunction` at `generated-element/emit-support.ts:51` and
+  // publishing `ssrHostExport` at `generated-element/emit.ts:534`), and the
+  // scan's identity is `missing-producer`
+  // (`generated-element-host-metadata.ts:309-312`), refused by the
+  // `admitIslandStyles` call at `island-scanner.ts:357`.
   //
   // REPLACED FIXTURE (2026-11-23): this row used to use a `value={props.value}`
   // property channel, which was `missing-producer` only while that channel
