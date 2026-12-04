@@ -14,7 +14,6 @@ import type { GeneratedComponentModuleResolver } from '@openelement/compiler';
 import type { OpenPluginState } from '../../plugin-config.ts';
 import { DEFAULT_ISLANDS_DIR } from '../paths.ts';
 import {
-  ownsGeneratedLaneKind,
   readGeneratedElementHost,
   resolveGeneratedElementHost,
   type GeneratedElementHostIdentity,
@@ -41,11 +40,9 @@ import type { StoredIslandMeta } from './island-scanner.ts';
  * `declaredElementHostExports`), so the classifier now sees the producer the
  * compiler really emits instead of `light-no-producer`.
  *
- * Byte-identical for the pre-existing shapes: only `lane-refused` rows are
- * recompiled, only a non-refusal answer is recorded, and a host with no recipe
- * facts (no resolver) returns immediately. A refusal the cross-module entry
- * also makes stays exactly as the scan recorded it (the transform remains the
- * authoritative reporter).
+ * Only the original refusal rows are recompiled. Record the compiler's new
+ * answer, including a refusal with a more specific diagnostic after resolving
+ * component imports. A host without recipe facts returns immediately.
  */
 export async function refreshGeneratedElementHostIdentities(
   state: OpenPluginState,
@@ -70,7 +67,7 @@ export async function refreshGeneratedElementHostIdentities(
       // The transform owns the unreadable/deleted module's own diagnostic.
       return undefined;
     }
-    const next = resolveGeneratedElementHost({
+    return resolveGeneratedElementHost({
       source,
       moduleId: input.moduleId,
       filePath: input.filePath,
@@ -78,7 +75,6 @@ export async function refreshGeneratedElementHostIdentities(
       site: { tag: input.tag },
       componentModules: facts,
     });
-    return next.kind === 'lane-refused' ? undefined : next;
   };
 
   // 1) Local islands: the island scan's carrier (page classification's islands
@@ -122,14 +118,16 @@ export async function refreshGeneratedElementHostIdentities(
       root: refusal.root,
       tag: refusal.tagName,
     });
-    if (next === undefined || !ownsGeneratedLaneKind(next.kind)) continue;
-    // The page-classification read: the honest kind (`producer` for a composing
-    // shadow page root, `light-producer`/`missing-producer` for the shapes the
-    // compiler lane cannot render as a page root).
+    if (next === undefined) continue;
     identities.set(refusal.moduleId, next);
-    if (next.kind !== 'producer') continue;
-    hostExports ??= new Map(state.ctx.phase1.declaredElementHostExports);
-    hostExports.set(refusal.moduleId, next.ssrHostExport);
+    const existing = state.ctx.phase1.declaredElementHostExports?.get(refusal.moduleId);
+    if (next.kind === 'producer') {
+      hostExports ??= new Map(state.ctx.phase1.declaredElementHostExports);
+      hostExports.set(refusal.moduleId, next.ssrHostExport);
+    } else if (existing !== undefined) {
+      hostExports ??= new Map(state.ctx.phase1.declaredElementHostExports);
+      hostExports.delete(refusal.moduleId);
+    }
   }
   setPhase1GeneratedHostFacts(state.ctx.phase1, {
     ...previous,

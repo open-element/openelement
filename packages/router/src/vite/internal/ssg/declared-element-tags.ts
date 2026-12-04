@@ -46,7 +46,6 @@ import {
 import { readComponentDeclaration } from '../component-declaration.ts';
 import { mdxScanLowering } from '../../plugin-mdx-scan-hook.ts';
 import {
-  ownsGeneratedLaneKind,
   resolveGeneratedElementHost,
   type DeclaredElementHostRefusal,
   type GeneratedElementHostIdentity,
@@ -105,18 +104,7 @@ export interface ScanDeclaredElementTagsResult {
    * convention: re-deriving it is the drift ADR-0182 forbids.
    */
   readonly hostExports: ReadonlyMap<string, string>;
-  /**
-   * The full generated-host identity for every declared component the lane
-   * OWNS (`producer`, `missing-producer`, `light-producer`, `light-no-producer`),
-   * keyed by the same stable module id.
-   *
-   * The producer map above cannot express the two no-producer kinds, so a page
-   * classification that needs the honest reason (a light root vs a shadow root
-   * whose leaf emitted no `<Name>__ssr`) reads the identity here. A
-   * `lane-declined`/`lane-refused` module stays OUT of the map: its pre-existing
-   * classification fallback is preserved, and the post-recipe-scan refresh
-   * re-resolves a conservative refusal before classification runs.
-   */
+  /** The compiler verdict and authored refusal, keyed by stable module id. */
   readonly hostIdentities: ReadonlyMap<string, GeneratedElementHostIdentity>;
   /**
    * Declared components the scan-side resolution CONSERVATIVELY refused: the
@@ -237,7 +225,8 @@ export async function scanDeclaredElementTags(
         root: 'shadow',
         site: { tag: loweredTag },
       });
-      hostExports.set(moduleId, identity.kind === 'producer' ? identity.ssrHostExport : '');
+      hostIdentities.set(moduleId, identity);
+      if (identity.kind === 'producer') hostExports.set(moduleId, identity.ssrHostExport);
       continue;
     }
     // Match the generated lane's extension gate. A package module's identity
@@ -278,8 +267,8 @@ export async function scanDeclaredElementTags(
     tags.set(moduleId, declaration.tag);
     // The generated-host identity is resolved from the SAME source this loop
     // already read, through the SAME compiler entry the island scan uses. A
-    // refusal or a lane decline is not this pass's diagnostic to report (the
-    // transform owns the authored refusal); it simply contributes no host.
+    // refusal belongs to the reached consumer. The page classifier reads it
+    // only when the route selects this module as its page component.
     const identity = resolveGeneratedElementHost({
       source,
       moduleId,
@@ -287,11 +276,11 @@ export async function scanDeclaredElementTags(
       root: declaration.root,
       site: { tag: declaration.tag },
     });
-    if (ownsGeneratedLaneKind(identity.kind)) hostIdentities.set(moduleId, identity);
+    hostIdentities.set(moduleId, identity);
     if (identity.kind === 'producer') hostExports.set(moduleId, identity.ssrHostExport);
     else if (identity.kind === 'lane-refused') {
-      // Carried for the post-recipe-scan re-resolution only: the transform
-      // remains the authoritative reporter of a refusal it also makes.
+      // Re-resolve after the graph can distinguish missing recipe facts from
+      // a refusal that persists with the complete module graph.
       refusedHosts.push({
         moduleId,
         file,

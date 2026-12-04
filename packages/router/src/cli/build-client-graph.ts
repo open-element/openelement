@@ -24,6 +24,7 @@ import {
   buildPageClassificationContext,
   resolvePageComponentIsland,
 } from '../vite/internal/ssg/page-classification.ts';
+import { phase1GeneratedHostFacts } from '../vite/internal/ssg/generated-host-facts.ts';
 import { realPathKey } from '../vite/internal/real-path-key.ts';
 import { DEFAULT_ISLANDS_DIR } from '../vite/internal/paths.ts';
 import type { ServerRenderedSeeds } from '../vite/internal/style-assets.ts';
@@ -303,12 +304,7 @@ export function findReachableIslandTags(
     ...(ctx.phase1.declaredElementHostExports === undefined
       ? {}
       : { declaredHostExports: ctx.phase1.declaredElementHostExports }),
-    resolveHostIdentity: (moduleId, tagName) => {
-      const producer = ctx.phase1.declaredElementHostExports?.get(moduleId);
-      return producer === undefined
-        ? { kind: 'light-no-producer', component: tagName }
-        : { kind: 'producer', component: tagName, ssrHostExport: producer };
-    },
+    declaredHostIdentities: phase1GeneratedHostFacts(ctx.phase1).declaredHostIdentities,
   });
   for (const route of ctx.phase1.cachedRoutes ?? []) {
     if (route.type !== 'page' || route.special) continue;

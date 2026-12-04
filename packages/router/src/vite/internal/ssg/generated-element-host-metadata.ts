@@ -45,22 +45,11 @@ import {
   compileGeneratedElementCrossModuleIfAdmitted,
   compileGeneratedElementIfAdmitted,
   isJsxModuleId,
+  type ElementCompilerDiagnostic,
   type GeneratedComponentModuleResolver,
   type GeneratedElementSite,
 } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
-
-/** One source-located compiler diagnostic a refused generated-element compile carries. */
-export interface GeneratedElementHostRefusalDiagnostic {
-  /** Stable compiler diagnostic code (`OEIR_GENERATED_ELEMENT_*`, `OEC…`). */
-  readonly code: string;
-  readonly message: string;
-  readonly file: string;
-  /** 1-based line of the authored span. */
-  readonly line: number;
-  /** 1-based column of the authored span. */
-  readonly character: number;
-}
 
 /**
  * What the generated-element compiler lane reported for one island module.
@@ -121,7 +110,7 @@ export type GeneratedElementHostIdentity =
    */
   | {
       readonly kind: 'lane-refused';
-      readonly diagnostics: readonly GeneratedElementHostRefusalDiagnostic[];
+      readonly diagnostics: readonly ElementCompilerDiagnostic[];
     };
 
 /**
@@ -293,16 +282,7 @@ export function resolveGeneratedElementHost(
       // The compiler's own refusal is metadata here: the scan does not throw
       // (that would report a second, source-less copy) and the transform stays
       // the authoritative reporter of the authored diagnostic.
-      return {
-        kind: 'lane-refused',
-        diagnostics: error.diagnostics.map((diagnostic) => ({
-          code: diagnostic.code,
-          message: diagnostic.message,
-          file: diagnostic.file,
-          line: diagnostic.line,
-          character: diagnostic.character,
-        })),
-      };
+      return { kind: 'lane-refused', diagnostics: error.diagnostics };
     }
     throw error;
   }
