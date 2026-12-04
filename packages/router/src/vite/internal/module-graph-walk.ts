@@ -38,11 +38,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import {
-  analyzeStaticImports,
-  dynamicImportSpecifiersOf,
-  type ModuleScanSources,
-} from './scan-module-sources.ts';
+import { analyzeRouterModule, type ModuleScanSources } from './scan-module-sources.ts';
 import { createLogger } from '@openelement/element';
 
 const log = createLogger('module-graph-walk');
@@ -198,8 +194,7 @@ export async function walkModuleGraph(
     recordGraph?: boolean;
   } = {},
 ): Promise<ModuleWalkResult> {
-  const analyze = options.sources?.analyzeStaticImports ?? analyzeStaticImports;
-  const dynamicImportsOf = options.sources?.dynamicImportSpecifiersOf ?? dynamicImportSpecifiersOf;
+  const analyze = options.sources?.analyzeRouterModule ?? analyzeRouterModule;
   const maxModules = options.maxModules ?? DEFAULT_MAX_MODULES;
   const files: string[] = [];
   const visited = new Set<string>();
@@ -254,16 +249,12 @@ export async function walkModuleGraph(
       );
       continue;
     }
-    if (options.collectDynamicImports === true) {
-      for (const specifier of dynamicImportsOf(source, file)) {
-        dynamicImports.push({ specifier, importer: file });
-      }
-    }
-    const analysis = staticSpecifiersOf(source, file, analyze);
-    if (analysis.failure !== undefined) {
+    let facts: ReturnType<typeof analyzeRouterModule> | undefined;
+    try {
+      facts = analyze(source, file);
+    } catch (failure) {
       skipped.analysisFailed += 1;
-      const message =
-        analysis.failure instanceof Error ? analysis.failure.message : String(analysis.failure);
+      const message = failure instanceof Error ? failure.message : String(failure);
       diagnostics.push({ code: ModuleWalkDiagnosticCode.ANALYSIS_FAILED, file, message });
       log.warn(
         `[${ModuleWalkDiagnosticCode.ANALYSIS_FAILED}] ${file}: the module analysis failed ` +
@@ -272,13 +263,16 @@ export async function walkModuleGraph(
           'passes must not read as "no edges".',
       );
     }
-    if (referencedTags !== undefined) {
-      referencedTags.set(file, [...analysis.referencedTags]);
+    if (options.collectDynamicImports === true) {
+      for (const specifier of facts?.dynamicImportSpecifiers ?? []) {
+        dynamicImports.push({ specifier, importer: file });
+      }
     }
+    referencedTags?.set(file, [...(facts?.referencedCustomElementTags ?? [])]);
     const edgeTargets: string[] | undefined = edges === undefined ? undefined : [];
     const specifierTargets: ResolvedModuleEdge[] | undefined =
       resolvedEdges === undefined ? undefined : [];
-    for (const specifier of analysis.specifiers) {
+    for (const specifier of facts?.moduleSpecifiers ?? []) {
       let resolved: { id: string; external?: boolean | 'absolute' | 'relative' } | null;
       try {
         resolved = await resolver.resolve(specifier, file);
@@ -353,33 +347,4 @@ export async function walkModuleGraph(
     truncated,
     diagnostics,
   };
-}
-
-/**
- * The static specifiers one source spells. `moduleSpecifiers` covers static
- * import/export declarations only; a dynamic `import()` is deliberately not
- * part of the static reachability contract (`skipped.dynamic` is reserved for
- * callers that scan for them explicitly).
- *
- * A throwing analysis is returned as `failure`, never as an empty specifier
- * list: the caller reports it (`OE_MODULE_WALK_ANALYSIS_FAILED`) instead of
- * mistaking "analysis blew up" for "this module imports nothing".
- */
-function staticSpecifiersOf(
-  source: string,
-  file: string,
-  analyze: typeof analyzeStaticImports,
-): { specifiers: readonly string[]; referencedTags: readonly string[]; failure?: unknown } {
-  try {
-    const facts = analyze(source, file);
-    return {
-      specifiers: facts.moduleSpecifiers ?? [],
-      // The SAME analysis call supplies both facts (no second parse): the tags
-      // a module's JSX consumes, which a route-closure consumer intersects
-      // with its own island tag set.
-      referencedTags: facts.referencedCustomElementTags,
-    };
-  } catch (failure) {
-    return { specifiers: [], referencedTags: [], failure };
-  }
 }

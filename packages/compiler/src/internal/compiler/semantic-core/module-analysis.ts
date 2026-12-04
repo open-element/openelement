@@ -282,6 +282,33 @@ export function analyzeModuleSemantics(
   fileName: string,
   options: ModuleSemanticsOptions = {},
 ): ModuleSemanticFacts {
+  return analyzeSourceModule(source, fileName, options);
+}
+
+/** Vite's graph consumes all its source facts together. */
+export function analyzeModuleForGraph(
+  source: string,
+  fileName: string,
+  vocabulary: readonly ModuleVocabularyDescriptor[],
+) {
+  const dynamicImportSpecifiers: string[] = [];
+  return {
+    ...analyzeSourceModule(
+      source,
+      fileName,
+      { vocabulary, collectSpecifiers: true },
+      dynamicImportSpecifiers,
+    ),
+    dynamicImportSpecifiers,
+  };
+}
+
+function analyzeSourceModule(
+  source: string,
+  fileName: string,
+  options: ModuleSemanticsOptions,
+  dynamicImportSpecifiers?: string[],
+): ModuleSemanticFacts {
   const sourceFile = ts.createSourceFile(
     fileName,
     source,
@@ -438,10 +465,13 @@ export function analyzeModuleSemantics(
       if (
         expression.kind === ts.SyntaxKind.ImportKeyword &&
         node.arguments.length === 1 &&
-        ts.isStringLiteral(node.arguments[0]) &&
-        node.arguments[0].text.startsWith('.')
+        ts.isStringLiteralLike(node.arguments[0]!)
       ) {
-        relativeImports.add(node.arguments[0].text);
+        const specifier = node.arguments[0]!;
+        dynamicImportSpecifiers?.push(specifier.text);
+        if (ts.isStringLiteral(specifier) && specifier.text.startsWith('.')) {
+          relativeImports.add(specifier.text);
+        }
       }
       if (ts.isIdentifier(expression)) {
         // Provenance-only (#1209): a registration factory counts only when the

@@ -21,6 +21,7 @@ import { stableModuleId } from './vite-module-path.ts';
 import { createVitePropsTypeWatch } from './vite-props-types.ts';
 import { createCompilerProjectHandle, type ProjectTypeObservation } from './project-props-types.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
+import { analyzeModuleForGraph } from './semantic-core/module-analysis.ts';
 import {
   compileServerComponentInProject,
   type ServerComponentCompileOptions,
@@ -306,6 +307,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
   return {
     name: 'open:compiled-element',
     api: {
+      analyzeModuleForGraph,
       openElementProject: {
         ...projectTypes.capability,
         compileGeneratedElement(

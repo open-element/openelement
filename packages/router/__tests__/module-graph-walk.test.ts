@@ -389,3 +389,44 @@ test('shared scan facts follow fresh source and resolver answers', async () => {
   expect(edit.files).toEqual([source, targetB]);
   expect(edit.dynamicImports).toEqual([{ specifier: 'lazy-b', importer: source }]);
 });
+
+test.each(['ts', 'tsx', 'js', 'jsx', 'mts'])(
+  'one scan supplies ordered imports and Router vocabulary for .%s',
+  (extension) => {
+    const hasJsx = extension.endsWith('x');
+    const source = [
+      "import { definePage } from '@openelement/router';",
+      "import './runtime';",
+      "import './runtime';",
+      "export { value } from './other';",
+      ...(extension.endsWith('ts') || extension === 'tsx'
+        ? ["import type { Input } from './types';", 'export type { Input };']
+        : []),
+      "void import('./lazy');",
+      'void import(`@probe/runtime`);',
+      "void import('./lazy');",
+      'void import(computed);',
+      'void import(`./${computed}`);',
+      "void import('./attributes', { with: { type: 'json' } });",
+      ...(hasJsx
+        ? ['export function Page() { return <probe-card />; }']
+        : ['export function Page() {}']),
+      'export default definePage(Page);',
+    ].join('\n');
+    const file = `app/probe.${extension}`;
+    const scans = createModuleScanSources();
+    const facts = scans.analyzeRouterModule(source, file);
+    expect(scans.analyzeRouterModule(source, file)).toBe(facts);
+    expect(facts.moduleSpecifiers).toEqual(['@openelement/router', './runtime', './other']);
+    expect(facts.dynamicImportSpecifiers).toEqual(['./lazy', '@probe/runtime', './lazy']);
+    expect(facts.referencedCustomElementTags).toEqual(hasJsx ? ['probe-card'] : []);
+    expect(facts.definePage).toBe(true);
+    expect(facts.pageComponentName).toBe(hasJsx ? 'Page' : undefined);
+
+    const ordinary = analyzeModuleSemantics(source, file);
+    expect(ordinary.relativeImports).toEqual(['./runtime', './other', './lazy']);
+    expect(ordinary).not.toHaveProperty('dynamicImportSpecifiers');
+    expect(ordinary).not.toHaveProperty('moduleSpecifiers');
+    expect(ordinary.definePage).toBe(false);
+  },
+);
