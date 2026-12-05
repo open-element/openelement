@@ -7,15 +7,17 @@
  * must NOT own a second winner: it exports a DERIVED admission predicate
  * (`isRequestTimePath(pathname): boolean`) that is a conservative superset of
  * request-time paths. Winner selection at request time stays with the
- * canonical path (the entry's Hono app, registered in declaration order).
+ * canonical path (the entry's app, registered in declaration order).
  *
  * This suite runs one adversarial corpus across all three surfaces and proves:
  *   1. Exactly one observable winner: URLPatternRouter (client) and the Hono
  *      entry semantics (server) agree on the winner for every probe.
  *   2. Admission never false-negatives: whenever the canonical winner is a
  *      request-time route, isRequestTimePath(pathname) is true.
- *   3. Admission is exactly the derived OR over request-time URLPatterns —
- *      no precedence, no params, no decoding, no method/query/slash logic.
+ *   3. Admission is exactly the derived OR over request-time URLPatterns and
+ *      their trailing-slash twins — both spellings of every request-time route
+ *      are admitted; no precedence, no params, no decoding, no method/query
+ *      logic, and no slash logic inside the predicate loop.
  */
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -129,6 +131,21 @@ const CORPUS: CorpusCase[] = [
     ],
   },
   {
+    // Trailing-slash tolerance (owner ruling, R2-b): the other spelling of a
+    // request-time route is admitted too. The canonical table stays strict
+    // here, so '/live/' has no winner — but admission must still be true, or
+    // a stale static artifact 'live/index.html' would answer before the
+    // server entry could.
+    name: 'trailing-slash spelling of a request-time route is admitted',
+    routes: [{ path: '/live', requestTime: true }],
+    probes: [
+      { pathname: '/live/', winner: null },
+      // Not the other spelling: tolerance never becomes prefix matching.
+      { pathname: '/live/x', winner: null },
+      { pathname: '/liv', winner: null },
+    ],
+  },
+  {
     name: 'method-specific routes, GET/HEAD and defined 405',
     routes: [
       { path: '/form', requestTime: true, methods: ['GET', 'POST'] },
@@ -237,18 +254,26 @@ async function loadAdmissionPredicate(
   }
 }
 
-/** The derived contract: OR over the request-time URLPatterns, nothing else. */
+/**
+ * The derived contract: OR over the request-time URLPatterns, each together
+ * with its trailing-slash twin, nothing else. The root has no other spelling.
+ */
 function derivedAdmission(routes: CorpusRoute[], pathname: string): boolean {
-  return routes
+  const patterns = routes
     .filter((route) => route.requestTime)
-    .some(
-      (route) =>
-        new URLPattern({ pathname: normalizeRoutePatternForURLPattern(route.path) }).exec({
-          protocol: 'https',
-          hostname: 'localhost',
-          pathname,
-        }) !== null,
-    );
+    .flatMap((route) => {
+      const declared = normalizeRoutePatternForURLPattern(route.path);
+      if (declared.length <= 1) return [declared];
+      return [declared, declared.endsWith('/') ? declared.slice(0, -1) : `${declared}/`];
+    });
+  return patterns.some(
+    (pattern) =>
+      new URLPattern({ pathname: pattern }).exec({
+        protocol: 'https',
+        hostname: 'localhost',
+        pathname,
+      }) !== null,
+  );
 }
 
 /**
@@ -364,8 +389,13 @@ test('generated request-time module owns admission only — no winner semantics 
   expect(code.includes('.sort(')).toEqual(false);
   expect(code.includes('paramNames')).toEqual(false);
   expect(code.includes('decodeURIComponent')).toEqual(false);
+  // Slash tolerance is data, not logic: every non-root route contributes its
+  // declared pattern and its trailing-slash twin to the list the loop reads.
+  const listStart = code.indexOf('const requestTimePatterns = [');
+  const list = code.slice(listStart, code.indexOf('];', listStart));
+  expect(list.match(/pathname:/g)).toHaveLength(6);
   // The predicate body itself carries no method/basePath/trailing-slash
-  // logic — those stay with the canonical path (Hono entry / URLPatternRouter).
+  // logic — those stay with the canonical path (the entry's URLPatternRouter).
   const fnStart = code.indexOf('export function isRequestTimePath');
   const predicateBody = code.slice(fnStart, code.indexOf('\n}', fnStart));
   expect(predicateBody.includes('method')).toEqual(false);
