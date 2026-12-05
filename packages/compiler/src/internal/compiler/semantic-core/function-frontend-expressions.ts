@@ -134,6 +134,9 @@ export const expressionMethods = {
       ...(this.currentPropsMemberPaths === null
         ? {}
         : { propsMemberPaths: this.currentPropsMemberPaths }),
+      ...(this.currentPropsMemberDefaults === null
+        ? {}
+        : { propsMemberDefaults: this.currentPropsMemberDefaults }),
       ...(options.setupCondition === undefined ? {} : { setupCondition: options.setupCondition }),
       ...(asyncEvent ? { asyncEvent: true } : {}),
       ...(options.componentRegistry === undefined

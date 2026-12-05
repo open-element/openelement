@@ -42,6 +42,7 @@ import {
   type RecipeReference,
   type ReplacedJsxSpan,
 } from './expression-lowering.ts';
+import type { PropsMemberDefault } from './props-parameter.ts';
 import type { EmissionSegment } from './source-map.ts';
 import { collectRuntimeSignalReads, type RuntimeSignalReads } from './runtime-signal-reads.ts';
 import { bindingKey } from './scope-resolution.ts';
@@ -128,6 +129,15 @@ export interface LowerExpressionOptions {
    * of the outermost member.
    */
   readonly propsMemberPaths?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * A19-01: the authored STATIC parameter default each DEFAULTED destructured
+   * binding carries, keyed by `bindingKey`. Unlike `propsMemberPaths` this map
+   * holds EVERY defaulted binding — a renamed one-level member included —
+   * because a path that keeps caller-resolved props applies the authored
+   * default nowhere else, so the read site is the only place the fallback can
+   * live.
+   */
+  readonly propsMemberDefaults?: ReadonlyMap<string, PropsMemberDefault>;
   readonly setupCondition?: true;
   readonly componentRegistry?: readonly (readonly [key: string, arm: number])[];
   readonly asyncEvent?: true;
@@ -215,28 +225,67 @@ const PROPS_MEMBER_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * (`props.label.name`), which the frontend supplies keyed by binding identity.
  * The read is still ONE live props read of the outermost member, so the
  * dependency and subscription stay a single props member.
+ *
+ * A19-01 close-out: a DEFAULTED binding lowers to a parenthesized conditional
+ * `(props.<path> === undefined ? <literal> : props.<path>)`. The predicate is
+ * EXACTLY `=== undefined` — never `??`, never a falsy test — so a supplied
+ * `false`, `0` or `""` survives. The literal is rebuilt synthetically (never
+ * the authored node) so the anchor walk cannot leave a marker comment on a node
+ * of the authored tree.
  */
 function rewritePropsMemberRead(
   module: ResolvedModule,
   propsRecord: string,
   identifier: ts.Identifier,
   paths: ReadonlyMap<string, readonly string[]> | undefined,
+  defaults: ReadonlyMap<string, PropsMemberDefault> | undefined,
 ): ts.Expression | undefined {
   const binding = module.resolveIdentifier(identifier);
   const origin = binding?.origin;
   if (origin === undefined || origin.form !== 'prop-param-member') return undefined;
-  const path = binding === undefined ? undefined : paths?.get(bindingKey(binding.id));
-  const segments = path === undefined || path.length === 0 ? [origin.propName] : path;
-  let expression: ts.Expression = ts.factory.createIdentifier(propsRecord);
-  for (const segment of segments) {
-    expression = PROPS_MEMBER_IDENTIFIER.test(segment)
-      ? ts.factory.createPropertyAccessExpression(expression, segment)
-      : ts.factory.createElementAccessExpression(
-          expression,
-          ts.factory.createStringLiteral(segment),
-        );
-  }
-  return expression;
+  const key = binding === undefined ? undefined : bindingKey(binding.id);
+  const fallback = key === undefined ? undefined : defaults?.get(key);
+  const path = key === undefined ? undefined : paths?.get(key);
+  const segments =
+    path !== undefined && path.length > 0
+      ? path
+      : fallback !== undefined && fallback.path.length > 0
+        ? fallback.path
+        : [origin.propName];
+  const access = (): ts.Expression => {
+    let expression: ts.Expression = ts.factory.createIdentifier(propsRecord);
+    for (const segment of segments) {
+      expression = PROPS_MEMBER_IDENTIFIER.test(segment)
+        ? ts.factory.createPropertyAccessExpression(expression, segment)
+        : ts.factory.createElementAccessExpression(
+            expression,
+            ts.factory.createStringLiteral(segment),
+          );
+    }
+    return expression;
+  };
+  if (fallback === undefined) return access();
+  const literal =
+    fallback.kind === 'string'
+      ? ts.factory.createStringLiteral(fallback.text)
+      : fallback.kind === 'number'
+        ? ts.factory.createNumericLiteral(fallback.text)
+        : fallback.text === 'true'
+          ? ts.factory.createTrue()
+          : ts.factory.createFalse();
+  return ts.factory.createParenthesizedExpression(
+    ts.factory.createConditionalExpression(
+      ts.factory.createBinaryExpression(
+        access(),
+        ts.SyntaxKind.EqualsEqualsEqualsToken,
+        ts.factory.createIdentifier('undefined'),
+      ),
+      ts.factory.createToken(ts.SyntaxKind.QuestionToken),
+      literal,
+      ts.factory.createToken(ts.SyntaxKind.ColonToken),
+      access(),
+    ),
+  );
 }
 
 /**
@@ -313,6 +362,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
                 lowerOptions.propsRecord!,
                 identifier,
                 lowerOptions.propsMemberPaths,
+                lowerOptions.propsMemberDefaults,
               ),
           }),
     });

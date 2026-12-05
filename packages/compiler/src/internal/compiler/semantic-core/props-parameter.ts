@@ -16,14 +16,21 @@
  * spelling) and, later, the JSX-spread key extraction (a `{...props}` spread
  * reads its key set from the same typed member list).
  *
- * A rest element or a literal initializer makes an ordinary setup snapshot of
- * the record. The emitter preserves the native binding pattern.
+ * A rest element makes an ordinary setup snapshot of the record; the emitter
+ * preserves the native binding pattern. A STATIC literal default on a plain
+ * identifier binding does NOT (A19-01, below).
  *
  * A19-01 widens both admitted spellings to ordinary TypeScript:
  *
  * - a parameter DEFAULT may be any STATIC primitive literal (string, number or
  *   boolean) — a computed default is still refused, because the props contract
- *   cannot freeze an expression into a descriptor row;
+ *   cannot freeze an expression into a descriptor row. A static default on a
+ *   PLAIN IDENTIFIER binding keeps that binding a LIVE props member: the
+ *   parameter stays `destructured`, and the read site emits the fallback
+ *   `(props.<path> === undefined ? <literal> : props.<path>)`. A default on an
+ *   element whose NAME is not a plain identifier (a nested pattern) still
+ *   forces the whole parameter to `snapshot`, because no props-record access
+ *   path can reproduce a default that belongs to the nested pattern itself;
  * - a NESTED object pattern (`{ label: { name } }`) is admitted. Each bound
  *   identifier keeps live per-read getter semantics: a read lowers to the full
  *   props-record access path (`props.label.name`), so the reactive dependency
@@ -52,6 +59,42 @@ export interface PropsParameterBinding {
   readonly node: ts.Identifier;
   /** The props-record access path, outermost member first. */
   readonly path: readonly string[];
+  /**
+   * A19-01: the authored STATIC literal default this element carries, when it
+   * has one. It is carried on the binding (not on the parameter) so a
+   * DEFAULTED element stays a LIVE props member and its read site emits the
+   * fallback — a path that keeps caller-resolved props applies the authored
+   * default nowhere else, so the read itself is the one place it can live.
+   */
+  readonly defaultLiteral?: ts.Expression;
+}
+
+/**
+ * The node-free facts of one authored static default literal, carried to the
+ * read site so the lowering can REBUILD the literal instead of reusing an
+ * authored node (a reused authored node would be re-marked by the anchor walk
+ * and keep the marker comment after the transform is disposed).
+ */
+export interface StaticDefaultLiteral {
+  /** Which static literal the authored initializer is. */
+  readonly kind: 'string' | 'number' | 'boolean';
+  /** The literal's authored text (a numeric literal keeps its own spelling). */
+  readonly text: string;
+}
+
+/** One defaulted binding's fallback: its literal plus the path its reads use. */
+export interface PropsMemberDefault extends StaticDefaultLiteral {
+  /** The props-record access path this binding's reads lower to. */
+  readonly path: readonly string[];
+}
+
+/** The static-literal facts of an initializer, or `null` when it is not one. */
+export function staticDefaultLiteral(node: ts.Expression): StaticDefaultLiteral | null {
+  if (ts.isStringLiteralLike(node)) return { kind: 'string', text: node.text };
+  if (ts.isNumericLiteral(node)) return { kind: 'number', text: node.text };
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return { kind: 'boolean', text: 'true' };
+  if (node.kind === ts.SyntaxKind.FalseKeyword) return { kind: 'boolean', text: 'false' };
+  return null;
 }
 
 /** The admitted spelling of one component's props parameter. */
@@ -93,20 +136,20 @@ export type PropsParameterShape =
  * A default value the generated props contract can carry: a static string,
  * number or boolean literal. Anything else (a call, an identifier, a template
  * literal, a unary minus) is an expression the lane cannot freeze into a
- * descriptor row.
+ * descriptor row. The ONE predicate both this classifier and the scope
+ * resolver use, so a live-member admission can never disagree with the shape.
  */
-function isStaticDefaultValue(node: ts.Expression): boolean {
-  return (
-    ts.isStringLiteralLike(node) ||
-    ts.isNumericLiteral(node) ||
-    node.kind === ts.SyntaxKind.TrueKeyword ||
-    node.kind === ts.SyntaxKind.FalseKeyword
-  );
+export function isStaticDefaultValue(node: ts.Expression): boolean {
+  return staticDefaultLiteral(node) !== null;
 }
 
 interface PatternWalk {
   readonly bindings: PropsParameterBinding[];
-  /** True when any element (at any depth) is a rest element or has a default. */
+  /**
+   * True when any element (at any depth) forces the whole parameter to be an
+   * ordinary setup snapshot: a rest element, or a default on an element whose
+   * NAME is not a plain identifier.
+   */
   snapshot: boolean;
 }
 
@@ -158,7 +201,6 @@ function walkPattern(
       };
     }
     if (element.initializer !== undefined) {
-      walk.snapshot = true;
       if (!isStaticDefaultValue(element.initializer)) {
         return {
           node: element.initializer,
@@ -167,8 +209,16 @@ function walkPattern(
             'literal; a computed default value is not carried by the generated props contract',
         };
       }
+      // A19-01: a STATIC literal default on a PLAIN IDENTIFIER binding no longer
+      // demotes the whole parameter. The binding stays a LIVE props member and
+      // the read site carries the `=== undefined` fallback (see
+      // `staticDefaultLiteral`), so a post-mount property write still
+      // re-renders. An element whose NAME is not a plain identifier keeps the
+      // snapshot behaviour: its default belongs to the nested pattern itself,
+      // which no props-record access path can reproduce.
+      if (!ts.isIdentifier(element.name)) walk.snapshot = true;
     }
-    const failure = walkBindingName(element.name, walk, [...path, member]);
+    const failure = walkBindingName(element.name, walk, [...path, member], element.initializer);
     if (failure !== null) return failure;
   }
   return null;
@@ -178,6 +228,7 @@ function walkBindingName(
   name: ts.BindingName,
   walk: PatternWalk,
   path: readonly string[],
+  defaultLiteral?: ts.Expression,
 ): PatternRefusal | null {
   if (ts.isIdentifier(name)) {
     if (name.text.startsWith('__oe_')) {
@@ -186,7 +237,12 @@ function walkBindingName(
         message: 'props bindings beginning with "__oe_" are reserved for generated code',
       };
     }
-    walk.bindings.push({ name: name.text, node: name, path });
+    walk.bindings.push({
+      name: name.text,
+      node: name,
+      path,
+      ...(defaultLiteral === undefined ? {} : { defaultLiteral }),
+    });
     return null;
   }
   if (!ts.isObjectBindingPattern(name)) {
@@ -246,6 +302,30 @@ export function propsBindingPropertyName(element: ts.BindingElement): string | n
 /** A binding-element property name that is statically readable. */
 function isStaticPropertyName(node: ts.PropertyName): boolean {
   return ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNumericLiteral(node);
+}
+
+/**
+ * A19-01 — whether one binding element lowers to LIVE props-member reads.
+ *
+ * The classifier (`classifyPropsParameter`) and the scope resolver
+ * (`declarePropsMember`) MUST agree on this answer: a parameter classified
+ * `destructured` whose element the resolver still declared as a plain local
+ * would emit a host binding nothing provides. So the predicate is owned here,
+ * once.
+ *
+ * A rest element and a computed property name are never live. A default keeps
+ * the element live only when it is a STATIC literal on a PLAIN IDENTIFIER name
+ * — the read site then carries the `=== undefined` fallback. A default on a
+ * nested pattern keeps the current snapshot behaviour.
+ */
+export function isLivePropsMemberElement(element: ts.BindingElement): boolean {
+  if (element.dotDotDotToken !== undefined) return false;
+  if (element.propertyName !== undefined && !isStaticPropertyName(element.propertyName)) {
+    return false;
+  }
+  if (propsBindingPropertyName(element) === null) return false;
+  if (element.initializer === undefined) return true;
+  return ts.isIdentifier(element.name) && isStaticDefaultValue(element.initializer);
 }
 
 /** One statically known member of the props parameter's annotation. */

@@ -23,8 +23,8 @@ import {
 } from './component-body-grammar.ts';
 import type { ComponentBodyHost } from './component-body-grammar.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
-import { classifyPropsParameter } from './props-parameter.ts';
-import type { PropsParameterBinding } from './props-parameter.ts';
+import { classifyPropsParameter, staticDefaultLiteral } from './props-parameter.ts';
+import type { PropsMemberDefault, PropsParameterBinding } from './props-parameter.ts';
 import { buildMutableGuardLocal } from './mutable-guard-local.ts';
 import { checkComponentChoiceUses, type ComponentChoice } from './component-choice.ts';
 import { componentRegistries, type ComponentRegistries } from './component-registry.ts';
@@ -190,6 +190,13 @@ export class FunctionFrontendBuilder {
    * one-level member's path IS the resolver's `propName`.
    */
   currentPropsMemberPaths: ReadonlyMap<string, readonly string[]> | null = null;
+  /**
+   * A19-01: the authored STATIC default each DEFAULTED destructured binding
+   * carries, keyed by `bindingKey`. Unlike `currentPropsMemberPaths` this map
+   * carries EVERY defaulted binding (a one-level renamed member included), so
+   * the read site can emit the `=== undefined` fallback without a resolver.
+   */
+  currentPropsMemberDefaults: ReadonlyMap<string, PropsMemberDefault> | null = null;
   /** The component whose subtree is being built (spread key facts come from it). */
   currentComponentNode: ts.FunctionLikeDeclaration | null = null;
   asyncEventBindings: ReadonlySet<number> = new Set();
@@ -233,6 +240,7 @@ export class FunctionFrontendBuilder {
     // record alias, and the expression lowering rewrites each member read.
     this.currentPropsRecord = null;
     this.currentPropsMemberPaths = null;
+    this.currentPropsMemberDefaults = null;
     const propsParameter = classifyPropsParameter(parameter);
     if (propsParameter.kind === 'refused') {
       this.fail(
@@ -247,6 +255,7 @@ export class FunctionFrontendBuilder {
       propsParam = propsParameter.record;
       this.currentPropsRecord = propsParameter.record;
       this.currentPropsMemberPaths = this.resolvePropsMemberPaths(propsParameter.bindings);
+      this.currentPropsMemberDefaults = this.resolvePropsMemberDefaults(propsParameter.bindings);
     }
 
     const resources: FunctionModelResource[] = [];
@@ -426,6 +435,31 @@ export class FunctionFrontendBuilder {
       paths.set(bindingKey(resolved.id), binding.path);
     }
     return paths.size === 0 ? null : paths;
+  }
+
+  /**
+   * A19-01 — the authored STATIC default of every DEFAULTED destructured props
+   * binding, keyed by binding identity.
+   *
+   * Deliberately NOT filtered by `path.length <= 1`: a path that keeps
+   * caller-resolved props applies the authored default nowhere else, so the
+   * read site is the only place the `=== undefined` fallback can live, and a
+   * renamed one-level member (`{ label: alias = "ready" }`) needs it exactly as
+   * much as a nested one.
+   */
+  resolvePropsMemberDefaults(
+    bindings: readonly PropsParameterBinding[],
+  ): ReadonlyMap<string, PropsMemberDefault> | null {
+    const defaults = new Map<string, PropsMemberDefault>();
+    for (const binding of bindings) {
+      if (binding.defaultLiteral === undefined) continue;
+      const literal = staticDefaultLiteral(binding.defaultLiteral);
+      if (literal === null) continue;
+      const resolved = this.resolved.resolveIdentifier(binding.node);
+      if (resolved === undefined) continue;
+      defaults.set(bindingKey(resolved.id), { ...literal, path: binding.path });
+    }
+    return defaults.size === 0 ? null : defaults;
   }
 
   buildBranchLocals(statement: ts.VariableStatement): readonly FunctionModelBranchLocal[] {

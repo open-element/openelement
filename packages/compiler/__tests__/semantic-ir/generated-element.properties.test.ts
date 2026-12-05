@@ -639,7 +639,11 @@ test.each(['label: string', 'label?: string'])(
       FILE,
       { site: { tag: SITE.tag, root: 'shadow' } },
     );
-    expect(compiled?.code).toContain("const { label = 'ready' } = __oe_props;");
+    // A parameter default no longer demotes the whole parameter to a setup
+    // snapshot: the member stays live and the read site carries the authored
+    // default, so absence is still preserved by the descriptor carrier alone.
+    expect(compiled?.code).not.toContain("const { label = 'ready' } = __oe_props;");
+    expect(compiled?.code).toMatch(/props\.label === undefined \? ["']ready["'] : props\.label/);
     expect(compiled?.code).toContain('default: () => undefined');
   },
 );

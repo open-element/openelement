@@ -13,6 +13,7 @@
  */
 import ts from 'typescript';
 import { BUILTIN_GLOBALS } from './builtin-globals.ts';
+import { isLivePropsMemberElement } from './props-parameter.ts';
 import { bindingKey } from './scope-resolution-contract.ts';
 import {
   emptySpan,
@@ -391,8 +392,9 @@ export class ScopeResolver {
   /**
    * A19-01 — declare one DESTRUCTURED props-parameter element's bindings as live
    * props members. Returns false when the element shape is not a live member
-   * (a rest element, a parameter default, or a computed property name), so the
-   * caller keeps its plain JS declaration path.
+   * (a rest element, a computed property name, a default that is not a static
+   * literal, or a default whose NAME is not a plain identifier), so the caller
+   * keeps its plain JS declaration path.
    */
   declarePropsMember(
     scope: ScopeNode,
@@ -400,9 +402,7 @@ export class ScopeResolver {
     kind: DeclarationKind,
     slot: DeclarationSlot | null,
   ): boolean {
-    if (element.dotDotDotToken !== undefined || element.initializer !== undefined) return false;
-    // A computed property name has no static props member to depend on.
-    if (element.propertyName !== undefined && bindingPropertyName(element) === null) return false;
+    if (!isLivePropsMemberElement(element)) return false;
     const outer =
       bindingPropertyName(element) ?? (ts.isIdentifier(element.name) ? element.name.text : null);
     if (outer === null) return false;
@@ -419,11 +419,7 @@ export class ScopeResolver {
         return;
       }
       for (const child of node.elements) {
-        if (
-          child.dotDotDotToken !== undefined ||
-          child.initializer !== undefined ||
-          (child.propertyName !== undefined && bindingPropertyName(child) === null)
-        ) {
+        if (!isLivePropsMemberElement(child)) {
           this.declarePattern(scope, child.name, kind, true, slot);
           continue;
         }
