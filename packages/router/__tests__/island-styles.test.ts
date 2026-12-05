@@ -400,17 +400,17 @@ test('scan: a shadow-root generated island without a host producer still fails c
   // into a claimable host producer: the identity is `missing-producer`, so no
   // template exists to declare the sheet in and the build must refuse.
   //
-  // The shape is the generator's own branch-template rule: a condition branch
-  // may only carry shapes that were already claimable, so a COMPOSITION inside a
-  // branch keeps the whole component mount-only
-  // (`generated-leaf/structure.ts` `nodeClaimable`, the condition case's
-  // `chunk === 'list'` / composition rows). The compiler admits the module, but
-  // the leaf emits no `<Name>__ssr`, so the emitter's `hostWrapper` decision
-  // appends no `<Name>__ssrHost` (`generated-element/emit.ts:309-315`, reading
+  // The shape is the generator's own condition-arm rule: a `component-ref` in a
+  // `condition-leaf` chunk is refused when the referenced TARGET's OWN roots
+  // contain composition (`treeHasComposition(target.roots)` in
+  // `generated-leaf/structure-claimability.ts` `nodeClaimable`, `case
+  // 'component-ref'`). The compiler admits the module, but the leaf emits no
+  // `<Name>__ssr`, so the emitter's `hostWrapper` decision appends no
+  // `<Name>__ssrHost` (`generated-element/emit.ts:330`, reading
   // `exportsSsrFunction` at `generated-element/emit-support.ts:51` and
-  // publishing `ssrHostExport` at `generated-element/emit.ts:534`), and the
+  // publishing `ssrHostExport` at `generated-element/emit.ts:559`), and the
   // scan's identity is `missing-producer`
-  // (`generated-element-host-metadata.ts:309-312`), refused by the
+  // (`generated-element-host-metadata.ts:316-317`), refused by the
   // `admitIslandStyles` call at `island-scanner.ts:357`.
   //
   // REPLACED FIXTURE (2026-11-23): this row used to use a `value={props.value}`
@@ -423,9 +423,23 @@ test('scan: a shadow-root generated island without a host producer still fails c
   //
   // REPLACED AGAIN (Alpha18 A18-06 #1819): the previous fixture used a nested
   // condition inside a condition branch. `16b-ER` (early-return guards) admits
-  // exactly that shape so a multi-guard island keeps SSR/claim parity, so the
-  // fixture is now a same-module component reference inside a branch — still
-  // outside the claim slice, still a real `missing-producer` identity.
+  // exactly that shape so a multi-guard island keeps SSR/claim parity.
+  //
+  // REPLACED AGAIN (Alpha19 A2): the fixture was a same-module component
+  // reference inside a branch whose target declares a named props parameter and
+  // whose call site passes props. `structure-claimability.ts` `nodeClaimable`
+  // (`case 'component-ref'`, `chunk === 'condition-leaf'`) no longer refuses
+  // `target.propsParam !== null` nor `node.props.length > 0`, so that island now
+  // resolves to `producer` and the scan admits it.
+  //
+  // The fixture is therefore a reference whose TARGET's OWN roots contain
+  // composition (`treeHasComposition(target.roots)`), which the same block still
+  // refuses and which this slice did not relax: `Badge` wraps a module-local
+  // `Inner` reference. `Badge` itself still claims and produces — a component's
+  // own roots are judged with chunk `'none'`, which admits composition — but the
+  // CONDITION ARM that owns the reference refuses it, so `Field` emits no
+  // `<Name>__ssr`, the emitter appends no `<Name>__ssrHost`, and the scan's
+  // identity stays `missing-producer`.
   const missingProducer = `import { defineIslandConfig } from '@openelement/router';
 import { signal } from '@openelement/element';
 export const openElement = defineIslandConfig({
@@ -433,8 +447,11 @@ export const openElement = defineIslandConfig({
   hydrate: 'idle',
   styles: ['./profile-card.css'],
 });
+function Inner() {
+  return <i>inner</i>;
+}
 function Badge(props) {
-  return <b>{props.label}</b>;
+  return <b><Inner /></b>;
 }
 function Field() {
   const outer = signal(true);

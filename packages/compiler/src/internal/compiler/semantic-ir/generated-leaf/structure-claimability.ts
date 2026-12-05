@@ -189,13 +189,11 @@ export function nodeClaimable(
       if (chunk === 'condition-leaf') {
         if (
           target === undefined ||
-          target.propsParam !== null ||
           target.propsPattern !== undefined ||
           target.resources.length > 0 ||
           target.lifecycle.length > 0 ||
           target.contextProviders.length > 0 ||
           treeHasComposition(target.roots) ||
-          node.props.length > 0 ||
           node.childrenRecipeId !== null ||
           node.spreadProps !== undefined ||
           node.forwardsChildren !== undefined

@@ -1,9 +1,13 @@
 /**
  * RED-3 — nested props-snapshot leaf reads (integration ledger §27.14).
  *
- * RED phase only. Nothing here is implemented: every assertion below states the
- * CONTRACT the fix must satisfy, and each one is expected to fail against the
- * current tree for the mechanism the ledger names.
+ * GREEN. These five items were written as the RED-3 contract and all five now
+ * pass against the accepted `props-parameter.ts` change (the flat-parameter
+ * rule: a parameter that binds at least one nested pattern element demotes to
+ * the setup snapshot as soon as ANY element at any depth carries a default or
+ * is a rest element). The mechanism paragraph below is kept as the record of
+ * the defect chain the assertions were written against, not as a description
+ * of the current tree.
  *
  * The mechanism under test (ledger §27.14, "模型侧事实" / "消费侧链路"):
  *

@@ -350,7 +350,18 @@ function List(props) {
       'function Item(props) { return <li>{props.text}</li>; }\nfunction C(props) { return <ul>{props.ok ? <Item text="a" /> : <Item text="b" />}</ul>; }\n',
     );
     expect(result.module).not.toBeNull();
-    expect(result.module!.match(/Item__mount\(__oe_childScope/g)?.length).toBe(2);
+    const module = result.module!;
+    // Alpha19 A2 re-baseline (was a single module-wide count of 2). The condition
+    // arm no longer refuses a reference whose target declares a named props
+    // parameter, nor one whose call site passes props, so `C` now emits a
+    // `C__claim` entry next to `C__mount`, and the claim body's branch-rebuild
+    // path mounts the SAME two arms through the same call. Counting per body
+    // keeps the pin meaningful: a regression that dropped the claim entry, or
+    // that lost either arm, would move one of the two numbers.
+    const claimStart = module.indexOf('function C__claim(');
+    expect(claimStart, 'the relaxed condition arm must give C a claim entry').toBeGreaterThan(-1);
+    expect(module.slice(0, claimStart).match(/Item__mount\(__oe_childScope/g)?.length).toBe(2);
+    expect(module.slice(claimStart).match(/Item__mount\(__oe_childScope/g)?.length).toBe(2);
   });
 
   test('module host contract unions the child props channel', () => {

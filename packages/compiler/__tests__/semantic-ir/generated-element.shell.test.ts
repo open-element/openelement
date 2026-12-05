@@ -71,12 +71,21 @@ const OLD_BACKEND_MODULE_SUFFIXES = [
  * it can no longer stand for "a generated module without a claim".
  *
  * `NoClaim` is that boundary today, and it is a REAL generated artifact, not a
- * hand-written fake recipe: a COMPONENT REFERENCE inside a condition branch stays
- * mount-only by the leaf's own claimability rule (the condition arm refuses a
- * composition chunk child, generated-leaf/structure.ts `nodeClaimable`), so the
- * generated module carries no `__claim`, no `__ssr`, and a
- * `createNoClaimRecipe` whose recipe has only `mount`. The shell's fail-closed
- * row uses exactly that boundary.
+ * hand-written fake recipe. A component reference inside a condition branch is
+ * refused by the CONDITION ARM whenever the referenced TARGET's OWN roots contain
+ * composition — `treeHasComposition(target.roots)` in
+ * `generated-leaf/structure-claimability.ts` (`nodeClaimable`, `case
+ * 'component-ref'`, `chunk === 'condition-leaf'`). `NoClaimBadge` therefore
+ * wraps a module-local reference (`NoClaimInner`) so the arm refuses it, and the
+ * generated module carries no `__claim`, no `__ssr`, and a `createNoClaimRecipe`
+ * whose recipe has only `mount`. The shell's fail-closed row uses exactly that
+ * boundary.
+ *
+ * The arm's OTHER refusals were relaxed in Alpha19 (a NAMED props parameter on
+ * the target and props at the call site no longer force mount-only), so
+ * `NoClaimBadge` deliberately still declares `props` and is called with no
+ * props: composition inside the TARGET's own roots is then the ONLY remaining
+ * blocker, which is what keeps this row meaningful.
  *
  * 16b-ER (early-return guards) admits a CONDITION and a LIST nested inside a
  * condition branch (the multi-guard and populated-branch claim shapes);
@@ -93,8 +102,11 @@ function Conditional(props) {
 function Toggle(props) {
   return <div><input value={props.ok} />on</div>;
 }
+function NoClaimInner() {
+  return <i>x</i>;
+}
 function NoClaimBadge(props) {
-  return <b>x</b>;
+  return <b><NoClaimInner /></b>;
 }
 function NoClaim(props) {
   return <div>{props.ok ? <NoClaimBadge /> : null}</div>;
@@ -133,13 +145,19 @@ function generatedModule(): string {
   // and the boundary that used to separate it from `Profile` is gone.
   expect(module).toContain('function Toggle__claim');
   expect(module).toContain('function Toggle__ssr');
-  // The fail-closed row needs a real module with NO claim; composition inside a
-  // condition branch is not claimable, so the leaf emits only mount. Pinned here
-  // so the row can never silently become vacuous again if the compiler later
-  // admits that shape.
+  // The fail-closed row needs a real module with NO claim. The condition arm
+  // refuses a reference whose TARGET's own roots contain composition
+  // (`treeHasComposition(target.roots)` in generated-leaf/structure-claimability.ts
+  // `nodeClaimable`), so the leaf emits only mount. Pinned here so the row can
+  // never silently become vacuous again if the compiler later admits that shape.
   expect(module).toContain('function NoClaim__mount');
   expect(module).not.toContain('function NoClaim__claim');
   expect(module).not.toContain('function NoClaim__ssr');
+  // The target itself is unaffected — its own roots are judged with chunk
+  // `'none'`, which admits composition — so its claim/SSR entries must stay
+  // present and must not be read as the boundary failing.
+  expect(module).toContain('function NoClaimBadge__claim');
+  expect(module).toContain('function NoClaimBadge__ssr');
   return module;
 }
 

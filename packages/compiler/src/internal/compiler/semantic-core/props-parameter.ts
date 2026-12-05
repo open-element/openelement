@@ -35,6 +35,15 @@
  *   identifier keeps live per-read getter semantics: a read lowers to the full
  *   props-record access path (`props.label.name`), so the reactive dependency
  *   stays the OUTERMOST member — one props member, one subscription.
+ *
+ * A19-01's live-default widening is a FLAT-parameter rule. Once the parameter
+ * binds at least one NESTED pattern element, any element that carries a default
+ * value or is a rest element demotes the WHOLE parameter to `snapshot` again:
+ * a parameter that mixes a nested pattern with a default can no longer be
+ * reproduced by per-read props-record fallbacks, so the emitter keeps
+ * the native destructure and every leaf — nested ones included — becomes a
+ * retained setup capture. A parameter with NO default and NO rest element is
+ * unaffected and keeps the live nested lowering above.
  */
 
 import ts from 'typescript';
@@ -147,10 +156,22 @@ interface PatternWalk {
   readonly bindings: PropsParameterBinding[];
   /**
    * True when any element (at any depth) forces the whole parameter to be an
-   * ordinary setup snapshot: a rest element, or a default on an element whose
-   * NAME is not a plain identifier.
+   * ordinary setup snapshot on its own: a rest element, or a default on an
+   * element whose NAME is not a plain identifier.
    */
   snapshot: boolean;
+  /**
+   * True when any element (at any depth) carries a default value or is a rest
+   * element. A FLAT parameter with this flag still lowers live (A19-01); it
+   * only demotes the parameter when `nested` is set too.
+   */
+  defaulted: boolean;
+  /**
+   * True when any element (at any depth) binds a NESTED object pattern. The
+   * live per-read lowering is sound for a nested pattern on its own; combined
+   * with `defaulted` the whole parameter becomes a setup snapshot.
+   */
+  nested: boolean;
 }
 
 interface PatternRefusal {
@@ -167,6 +188,7 @@ function walkPattern(
   for (const element of pattern.elements) {
     if (element.dotDotDotToken !== undefined) {
       walk.snapshot = true;
+      walk.defaulted = true;
       if (ts.isIdentifier(element.name) && element.name.text.startsWith('__oe_')) {
         return {
           node: element.name,
@@ -216,6 +238,12 @@ function walkPattern(
       // re-renders. An element whose NAME is not a plain identifier keeps the
       // snapshot behaviour: its default belongs to the nested pattern itself,
       // which no props-record access path can reproduce.
+      //
+      // The flag pair below widens that: a default anywhere in a parameter that
+      // ALSO binds a nested pattern demotes the whole parameter (`defaulted` +
+      // `nested` in `classifyPropsParameter`), so `{ a: { b }, c = 1 }` keeps
+      // its native destructure and every leaf is a retained setup capture.
+      walk.defaulted = true;
       if (!ts.isIdentifier(element.name)) walk.snapshot = true;
     }
     const failure = walkBindingName(element.name, walk, [...path, member], element.initializer);
@@ -253,6 +281,7 @@ function walkBindingName(
         'grammar: destructure named props members with an object pattern',
     };
   }
+  walk.nested = true;
   return walkPattern(name, walk, path);
 }
 
@@ -287,7 +316,7 @@ export function classifyPropsParameter(
     };
   }
   const pattern = parameter.name;
-  const walk: PatternWalk = { bindings: [], snapshot: false };
+  const walk: PatternWalk = { bindings: [], snapshot: false, defaulted: false, nested: false };
   const failure = walkPattern(pattern, walk, []);
   if (failure !== null) {
     return {
@@ -297,7 +326,7 @@ export function classifyPropsParameter(
       refusal: 'pattern-variant',
     };
   }
-  if (walk.snapshot) {
+  if (walk.snapshot || (walk.defaulted && walk.nested)) {
     // The emitter preserves the native pattern verbatim, so the model carries
     // EVERY leaf the walk recorded — nested identifiers and rest names included,
     // each with its own node — never only the top-level element names.
@@ -333,6 +362,12 @@ function isStaticPropertyName(node: ts.PropertyName): boolean {
  * the element live only when it is a STATIC literal on a PLAIN IDENTIFIER name
  * — the read site then carries the `=== undefined` fallback. A default on a
  * nested pattern keeps the current snapshot behaviour.
+ *
+ * This is the ELEMENT-level predicate. The PARAMETER-level decision belongs to
+ * `classifyPropsParameter`, which returns `snapshot` for a parameter that mixes
+ * a nested pattern with any default or rest element; the scope resolver only
+ * consults this predicate when the classifier returned a live shape, so the two
+ * can never disagree.
  */
 export function isLivePropsMemberElement(element: ts.BindingElement): boolean {
   if (element.dotDotDotToken !== undefined) return false;
