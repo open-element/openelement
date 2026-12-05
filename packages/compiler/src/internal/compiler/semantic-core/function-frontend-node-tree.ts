@@ -129,7 +129,10 @@ export const nodeTreeMethods = {
     for (const child of children) {
       if (ts.isJsxText(child)) {
         const text = child.text.replace(/\s+/g, ' ');
-        if (text.trim() === '') continue;
+        // The JSX text rule: a whitespace-only run that CONTAINS a newline is
+        // formatting and collapses away; a newline-free one (`{i} {v}` on one
+        // line) is authored content and keeps its own text node.
+        if (text.trim() === '' && /[\r\n]/.test(child.text)) continue;
         nodes.push({ kind: 'text', value: text, span: spanOf(this.sourceFile, child) });
         continue;
       }
@@ -169,7 +172,13 @@ export const nodeTreeMethods = {
       return null;
     }
     const attributes = this.buildAttributes(opening.attributes, tag, true);
-    const children = ts.isJsxElement(node) ? this.buildChildren(node.children) : [];
+    // A void element reaches here only with formatting children — the guard
+    // above refused every real one — and `buildChildren` now materialises a
+    // newline-free whitespace run as a text node. Build no children at all so a
+    // void element stays childless instead of growing a node mount appends and
+    // the SSR producer drops.
+    const children =
+      ts.isJsxElement(node) && !VOID_TAGS.has(tag) ? this.buildChildren(node.children) : [];
     return { kind: 'element', tag, attributes, children, span: spanOf(this.sourceFile, node) };
   },
 
