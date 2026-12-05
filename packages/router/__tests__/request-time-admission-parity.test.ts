@@ -1,7 +1,7 @@
 /**
  * @openelement/router — request-time admission parity (#1215, A10.7).
  *
- * Canonical application routing semantics live in the app RouteTable
+ * Canonical application routing semantics live in the app URLPatternRouter
  * (declaration-index priority, method semantics, query merging, safe params)
  * with URLPattern as the path grammar. The generated dist/server/index.js
  * must NOT own a second winner: it exports a DERIVED admission predicate
@@ -10,8 +10,8 @@
  * canonical path (the entry's Hono app, registered in declaration order).
  *
  * This suite runs one adversarial corpus across all three surfaces and proves:
- *   1. Exactly one observable winner: RouteTable (client) and the Hono entry
- *      semantics (server) agree on the winner for every probe.
+ *   1. Exactly one observable winner: URLPatternRouter (client) and the Hono
+ *      entry semantics (server) agree on the winner for every probe.
  *   2. Admission never false-negatives: whenever the canonical winner is a
  *      request-time route, isRequestTimePath(pathname) is true.
  *   3. Admission is exactly the derived OR over request-time URLPatterns —
@@ -294,16 +294,16 @@ describe('request-time admission parity: one observable winner across the corpus
         const method = probe.method ?? 'GET';
         const label = `${method} ${probe.pathname}${probe.search ?? ''}`;
 
-        // 1. Canonical client semantics: RouteTable owns the winner.
+        // 1. Canonical client semantics: URLPatternRouter owns the winner.
         const resolution = table.resolve(probe.pathname, probe.search ?? '', method);
         const canonicalWinner = resolution.kind === 'match' ? resolution.route.path : null;
-        expect(canonicalWinner, `RouteTable winner for ${label}`).toEqual(probe.winner);
+        expect(canonicalWinner, `URLPatternRouter winner for ${label}`).toEqual(probe.winner);
         if (resolution.kind === 'match' && probe.params) {
           const params: Record<string, string> = {};
           for (const key of Object.keys(resolution.params)) {
             params[key] = resolution.params[key];
           }
-          expect(params, `RouteTable params for ${label}`).toEqual(probe.params);
+          expect(params, `URLPatternRouter params for ${label}`).toEqual(probe.params);
         }
 
         // 2. Server semantics: the entry's Hono app picks the SAME winner.
@@ -365,7 +365,7 @@ test('generated request-time module owns admission only — no winner semantics 
   expect(code.includes('paramNames')).toEqual(false);
   expect(code.includes('decodeURIComponent')).toEqual(false);
   // The predicate body itself carries no method/basePath/trailing-slash
-  // logic — those stay with the canonical path (Hono entry / RouteTable).
+  // logic — those stay with the canonical path (Hono entry / URLPatternRouter).
   const fnStart = code.indexOf('export function isRequestTimePath');
   const predicateBody = code.slice(fnStart, code.indexOf('\n}', fnStart));
   expect(predicateBody.includes('method')).toEqual(false);
@@ -375,7 +375,7 @@ test('generated request-time module owns admission only — no winner semantics 
 
 test('canonical-only semantics stay canonical: basePath and trailingSlash (#1215)', () => {
   // The generated predicate never re-implements these; pin them on the
-  // canonical RouteTable so any drift is caught where the semantics live.
+  // canonical URLPatternRouter so any drift is caught where the semantics live.
   const table = new URLPatternRouter([{ path: '/live' }], undefined, {
     basePath: '/app',
     trailingSlash: 'ignore',

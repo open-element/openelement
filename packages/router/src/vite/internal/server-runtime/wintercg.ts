@@ -256,7 +256,7 @@ export function boundRequestScope(request: Request): OpenElementRequestScope | u
 
 /**
  * Route-match path params, bound per scope: the fn-form mount layer sets
- * them from its RouteTable match right before the handler runs; every
+ * them from its URLPatternRouter match right before the handler runs; every
  * other request reads the empty record.
  */
 const scopeParams = new WeakMap<object, Record<string, string>>();

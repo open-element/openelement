@@ -5,7 +5,7 @@
  * registered for exactly that path, so the URL must name the SAME route no
  * matter which entry point reads it:
  *
- *   1. `RouteTable.match(URL)`              — the canonical matcher
+ *   1. `URLPatternRouter.match(URL)`        — the canonical matcher
  *   2. `createRouteMiddleware`              — the HTTP middleware entry
  *   3. `createWinterCgApp().all()`          — the WinterCG mount layer
  *   4. `matchRoute(pathname, search, …)`    — the public client door
@@ -181,7 +181,7 @@ function responseVerdict(response: Response): Verdict {
 /** Every door's verdict for one href, in a stable, named order. */
 async function everyDoor(routes: RouteConfig[], href: string): Promise<Array<[string, Verdict]>> {
   return [
-    ['RouteTable.match(URL)', tableEntry(routes, href)],
+    ['URLPatternRouter.match(URL)', tableEntry(routes, href)],
     ['HTTP middleware', responseVerdict(await middlewareRequest(routes, href))],
     ['WinterCG app.all', responseVerdict(await wintercgRequest(routes, href))],
     ['matchRoute(pathname, search, routes)', clientEntry(routes, href)],
@@ -194,7 +194,7 @@ const SPEC_HREF = ORIGIN + '//a?q=1';
 
 // ─── The spec's disagreement, one failing assertion per entry point ───────
 
-test('RouteTable.match(URL) names the //a route for https://shop.example//a?q=1', () => {
+test('URLPatternRouter.match(URL) names the //a route for https://shop.example//a?q=1', () => {
   const verdict = tableEntry(ROWS, SPEC_HREF);
   expect(verdict.id).toEqual('double');
   expect(verdict.q).toEqual('1');

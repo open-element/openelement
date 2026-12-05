@@ -13,7 +13,8 @@
  *   1. Existence + shape — `URLPatternRouter` is exported from the public
  *      entry and answers the same three operations the current core answers:
  *      `match(input, search?)`, `resolve(input, search?, method?)` and
- *      `candidateCount(input)`.
+ *      `candidateCount(input)`; and an injected `Pattern` is the one that
+ *      constructs every route (already normalized) and the one that answers.
  *   2. Purity — the public entry and every module it reaches by relative
  *      import must not pull in `node:*`, `hono`, `@hono/*` or any other
  *      Node-only builtin. This is a structural guard over module SOURCE; the
@@ -300,6 +301,109 @@ test('URLPatternRouter is constructible from a route list and answers the three 
   expect(typeof core.candidateCount('/about')).toEqual('number');
   expect(core.match('/nope')).toEqual(null);
   expect(core.resolve('/nope', '', 'GET').kind).toEqual('not-found');
+});
+
+// ─── 1b. The injectable Pattern — it constructs every route, and it answers ─
+//
+// `Pattern` is the one seam through which a caller pins the URLPattern
+// implementation. Both halves of that seam are pinned here: the core must
+// construct EVERY route through the injected Pattern (never the runtime
+// native one), once, in declaration order and with the already-normalized
+// pathname; and the list must store and `exec` that same injected pattern.
+
+/**
+ * An injectable Pattern that records every `init.pathname` it is constructed
+ * with, in call order, into `log`; `exec` delegates to the native pattern.
+ */
+function countingPattern(log: string[]): PatternCtor {
+  return class CountingPattern implements PatternLike {
+    readonly pathname: string;
+    readonly #inner: PatternLike;
+
+    constructor(init: PatternInit) {
+      this.pathname = init.pathname;
+      this.#inner = new NativePattern(init);
+      log.push(init.pathname);
+    }
+
+    exec(input: string, baseURL?: string): PatternResultLike | null {
+      return this.#inner.exec(input, baseURL);
+    }
+  };
+}
+
+test('the injected Pattern constructs every route once, in declaration order, with the core-built pathname', () => {
+  const routes: RouteRec[] = [
+    { path: '/a', id: 'a' },
+    { path: '/b/:x', id: 'b' },
+    { path: '/trailing/', id: 't' },
+  ];
+
+  const constructed: string[] = [];
+  new Router(routes, countingPattern(constructed), undefined);
+  expect(
+    constructed,
+    `the injected Pattern must construct every route once in declaration order; got ${JSON.stringify(constructed)}`,
+  ).toEqual(['/a', '/b/:x', '/trailing/']);
+
+  const constructedIgnoring: string[] = [];
+  new Router(routes, countingPattern(constructedIgnoring), { trailingSlash: 'ignore' });
+  expect(
+    constructedIgnoring,
+    `with trailingSlash: 'ignore' the injected Pattern must be constructed with the core-stripped pathname ('/trailing', not the raw '/trailing/'), once and in declaration order; got ${JSON.stringify(constructedIgnoring)}`,
+  ).toEqual(['/a', '/b/:x', '/trailing']);
+});
+
+test('the core normalizes the Hono dialect BEFORE constructing the injected Pattern', () => {
+  const rawPath = '/n/:num{\\d+}'; // the Hono `:name{regex}` dialect as a route declares it
+  const normalized = publicRouterEntry.normalizeRoutePatternForURLPattern(rawPath);
+  // The pin is only meaningful while the two spellings differ: an identical
+  // spelling could not tell normalize-then-construct from construct-then-normalize.
+  expect(
+    normalized,
+    `the public normalizer must turn the Hono dialect ${rawPath} into a different URLPattern spelling; got ${normalized}`,
+  ).not.toBe(rawPath);
+  expect(
+    normalized,
+    'the public normalizer must still turn :name{regex} into a URLPattern group',
+  ).toBe('/n/:num(\\d+)');
+
+  const constructed: string[] = [];
+  new Router([{ path: rawPath, id: 'num' }], countingPattern(constructed));
+  expect(
+    constructed,
+    `the injected Pattern must be constructed with the normalized pathname ${normalized}, not the raw Hono dialect ${rawPath}; got ${JSON.stringify(constructed)}`,
+  ).toEqual([normalized]);
+});
+
+/**
+ * An injectable Pattern whose `exec()` always answers one unique frozen
+ * result, so a match that flowed through it is recognisable by identity alone.
+ */
+class SentinelPattern implements PatternLike {
+  static readonly result: PatternResultLike = Object.freeze({
+    inputs: Object.freeze(['https://localhost/a']),
+    pathname: Object.freeze({ input: '/a', groups: Object.freeze({}) }),
+  });
+  readonly pathname: string;
+
+  constructor(init: PatternInit) {
+    this.pathname = init.pathname;
+  }
+
+  exec(): PatternResultLike {
+    return SentinelPattern.result;
+  }
+}
+
+test('the injected Pattern is the one that answers: match().patternResult is its own exec() result', () => {
+  const router = new Router([{ path: '/a', id: 'a' }], SentinelPattern);
+  const match = router.match('/a');
+  expect(match, 'the route must still match through the injected Pattern').not.toBeNull();
+  expect(
+    match?.patternResult,
+    "match().patternResult must be the very object the injected Pattern's exec() returned; the list stored or exec'd another (runtime native) pattern",
+  ).toBe(SentinelPattern.result);
 });
 
 // ═══ 2. Purity — browser-shareable module source ══════════════════════════

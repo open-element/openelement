@@ -101,7 +101,7 @@ export type RouteResolution<T extends RouteRecord> =
   | { kind: 'not-found' };
 
 /** Construction options: a URL prefix every route is mounted under, and whether a trailing slash is significant. */
-export interface RouteTableOptions {
+export interface RouteOptions {
   basePath?: string;
   trailingSlash?: 'strict' | 'ignore';
 }
@@ -174,7 +174,7 @@ function normalizeBasePath(basePath: string | undefined): string {
   return normalized.endsWith('/') ? normalized.slice(0, -1) : normalized;
 }
 
-function routePathname(pathname: string, options: RouteTableOptions): string | undefined {
+function routePathname(pathname: string, options: RouteOptions): string | undefined {
   let normalized = staticPathKey(pathname);
   const base = normalizeBasePath(options.basePath);
   if (base) {
@@ -243,9 +243,9 @@ function isSafeParamName(name: string): boolean {
 export class URLPatternRouter<T extends RouteRecord> {
   readonly #list: URLPatternList<{ route: T; id: string }>;
   readonly routes: readonly T[];
-  readonly options: RouteTableOptions;
+  readonly options: RouteOptions;
 
-  constructor(routes: readonly T[], Pattern?: URLPatternConstructor, options?: RouteTableOptions) {
+  constructor(routes: readonly T[], Pattern?: URLPatternConstructor, options?: RouteOptions) {
     // Declared optional (not defaulted) so the published signature reports the
     // shape callers actually have; the defaults are applied here with an
     // explicit `undefined` test rather than `??`, because a default parameter

@@ -358,7 +358,7 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/router/src/internal/router/client-router.ts#matchRoute', '通过统一的 `URLPatternRouter` 匹配路由。'],
   ['packages/router/src/internal/router/client-router.ts#RouterMode', '导航策略，可使用 `history`、`hash`，或由 `auto` 检测文件协议。'],
   ['packages/router/src/internal/router/route-pattern.ts#normalizeRoutePatternForURLPattern', '将框架采用的 Hono 风格路由模式转换为 WHATWG `URLPattern` 语法。'],
-  ['packages/router/src/internal/router/url-pattern-router.ts#RouteTableOptions', '配置所有路由的 URL 前缀，以及匹配时是否区分末尾斜杠。'],
+  ['packages/router/src/internal/router/url-pattern-router.ts#RouteOptions', '配置所有路由的 URL 前缀，以及匹配时是否区分末尾斜杠。'],
   ['packages/router/src/loading/module/nonce.ts#ClientScriptDescriptor', '描述解析后的文档需要在 `</body>` 前嵌入的一条框架客户端脚本。`src` 和 `code` 至少须提供一项。'],
   ['packages/router/src/model.ts#createRequestContext', '从平台请求事件构建统一的 OpenElement 请求上下文。'],
   ['packages/router/src/model.ts#CreateRequestContextOptions', '从平台请求事件构建 `OpenElementRequestContext` 所需的输入。'],

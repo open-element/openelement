@@ -1,6 +1,6 @@
 /** WinterCG fetch middleware for Route Mode; the pure matching entry is ./router. */
 import { createHttpRouteMiddleware } from './internal/router/http-middleware.ts';
-import type { RouteRecord, RouteTableOptions } from './router.ts';
+import type { RouteOptions, RouteRecord } from './router.ts';
 
 /** Route-scoped request context handed to every {@link HttpHandler}. */
 export interface HttpRouteContext {
@@ -32,7 +32,7 @@ export interface HttpRouteRecord extends Omit<RouteRecord, 'methods'> {
 /** Mount after host middleware/routes; unmatched URLs continue to the host. */
 export function createRouteMiddleware(
   records: readonly HttpRouteRecord[],
-  options: RouteTableOptions & {
+  options: RouteOptions & {
     methodNotAllowed?: (request: Request, allow: readonly string[]) => Response | Promise<Response>;
   } = {},
 ): (request: Request, next: () => Promise<Response>) => Promise<Response> {

@@ -1,9 +1,5 @@
 import type { HttpHandler, HttpRouteContext, HttpRouteRecord } from '../../http.ts';
-import {
-  resolveRouteMethod,
-  URLPatternRouter,
-  type RouteTableOptions,
-} from './url-pattern-router.ts';
+import { resolveRouteMethod, URLPatternRouter, type RouteOptions } from './url-pattern-router.ts';
 
 function runHandlers(
   handlers: readonly HttpHandler[],
@@ -26,7 +22,7 @@ export type ServerRouteRecord =
   | HttpRouteRecord
   | (Omit<HttpRouteRecord, 'handlers'> & { handlers: HttpHandler });
 
-export type HttpRouteMiddlewareOptions = RouteTableOptions & {
+export type HttpRouteMiddlewareOptions = RouteOptions & {
   methodNotAllowed?: (request: Request, allow: readonly string[]) => Response | Promise<Response>;
 };
 

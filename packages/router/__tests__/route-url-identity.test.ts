@@ -4,7 +4,8 @@
  *
  * One URL reaches the router through three doors:
  *
- *   1. `RouteTable.match` — the canonical matcher, called with the request URL;
+ *   1. `URLPatternRouter.match` — the canonical matcher, called with the
+ *      request URL;
  *   2. `matchRoute` — the client router's `(pathname, search)` door;
  *   3. the WinterCG app's `all()` mount layer, dispatched from a `Request`.
  *

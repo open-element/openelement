@@ -1,10 +1,10 @@
 /**
- * @openelement/router/internal/router/client-router - URLPattern/RouteTable client router.
+ * @openelement/router/internal/router/client-router - URLPattern/URLPatternRouter client router.
  *
  * Supports history (pathname+search addressing), hash (fragment addressing),
- * and auto-detection modes. URLPattern owns pathname grammar; RouteTable owns
- * declaration order, separate query/captures, and HTTP policy. There are no
- * client-local route grammars or compatibility matchers: browser navigation
+ * and auto-detection modes. URLPattern owns pathname grammar; URLPatternRouter
+ * owns declaration order, separate query/captures, and HTTP policy. There are
+ * no client-local route grammars or compatibility matchers: browser navigation
  * and the other route consumers share one semantic owner. The address-bar
  * transport is the Navigation-API driver (navigation/adapter.ts): this file
  * never calls history.pushState/popstate plumbing directly, and the browser
@@ -100,7 +100,7 @@ function resolveMode(mode: RouterMode): 'history' | 'hash' {
   return mode;
 }
 
-/** Match a route through the canonical RouteTable. */
+/** Match a route through the canonical URLPatternRouter. */
 export function matchRoute(
   pathname: string,
   search: string,
@@ -110,8 +110,8 @@ export function matchRoute(
 }
 
 /**
- * Compile a client route list into the canonical {@link RouteTable} matcher,
- * with no router instance attached.
+ * Compile a client route list into the canonical {@link URLPatternRouter}
+ * matcher, with no router instance attached.
  */
 export function compileRouteMatcher(routes: RouteConfig[]): CompiledRouteMatcher {
   return new URLPatternRouter(routes);
@@ -132,8 +132,8 @@ function matcherFor(routes: RouteConfig[]): CompiledRouteMatcher {
 
 /**
  * Create the client-side SPA router for `options.mode` over `options.routes`:
- * it matches through the shared RouteTable, owns its navigation listeners and
- * history/hash state, and reports every committed navigation through
+ * it matches through the shared URLPatternRouter, owns its navigation listeners
+ * and history/hash state, and reports every committed navigation through
  * `onChange`.
  */
 export function createRouter(options: RouterOptions): RouterInstance {

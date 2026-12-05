@@ -2,8 +2,8 @@
 export { URLPatternRouter } from './internal/router/url-pattern-router.ts';
 export type {
   RouteMatch,
+  RouteOptions,
   RouteRecord,
   RouteResolution,
-  RouteTableOptions,
 } from './internal/router/url-pattern-router.ts';
 export { normalizeRoutePatternForURLPattern } from './internal/router/route-pattern.ts';
