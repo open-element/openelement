@@ -226,8 +226,8 @@ describe('Alpha19 switch clause block step and guard captures', () => {
   test('a braced clause body is a real block step, so two clauses may declare one name', async () => {
     const source = authored(
       `  switch (props.label) {
-    case "a": { const t = props.label + "-A"; return <span>{t}</span>; }
-    case "b": { const t = props.label + "-B"; return <span>{t}</span>; }
+    case "a": { const t = props.label + "_A"; return <span>{t}</span>; }
+    case "b": { const t = props.label + "_B"; return <span>{t}</span>; }
     default: return <button>{props.label}</button>;
   }`,
       LABEL_PROPS,
@@ -254,9 +254,9 @@ describe('Alpha19 switch clause block step and guard captures', () => {
     // Two same-named clause locals must not collide in one generated scope.
     const [a, b, z] = await ssrOutputs(source, [{ label: 'a' }, { label: 'b' }, { label: 'z' }]);
     expect(a).toContain('<span');
-    expect(visibleText(a)).toBe('a-A');
+    expect(visibleText(a)).toBe('a_A');
     expect(b).toContain('<span');
-    expect(visibleText(b)).toBe('b-B');
+    expect(visibleText(b)).toBe('b_B');
     expect(z).toContain('<button');
     expect(visibleText(z)).toBe('z');
   });
