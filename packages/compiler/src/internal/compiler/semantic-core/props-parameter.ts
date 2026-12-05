@@ -67,7 +67,15 @@ export type PropsParameterShape =
   | {
       readonly kind: 'snapshot';
       readonly pattern: ts.ObjectBindingPattern;
-      readonly names: readonly string[];
+      /**
+       * EVERY identifier the pattern binds, in authored (written) order: the
+       * nested leaves and the rest names too, each with its own identifier node.
+       * The emitter preserves the native pattern verbatim, so every one of them
+       * exists at runtime and must be declared as a setup capture — a model that
+       * carried only the top-level element names would let a nested leaf fall
+       * through to the host-binding record and emit a redeclaration.
+       */
+      readonly bindings: readonly PropsParameterBinding[];
     }
   | {
       readonly kind: 'refused';
@@ -121,6 +129,14 @@ function walkPattern(
           node: element.name,
           message: 'props bindings beginning with "__oe_" are reserved for generated code',
         };
+      }
+      // A rest element binds a REAL identifier the native destructure creates, so
+      // it is a pattern leaf like any other and the model must carry it. Its
+      // props-record path is the enclosing one (the remaining members of that
+      // object); a snapshot parameter never lowers onto the props record, so the
+      // path is inert here.
+      if (ts.isIdentifier(element.name)) {
+        walk.bindings.push({ name: element.name.text, node: element.name, path });
       }
       continue;
     }
@@ -210,13 +226,10 @@ export function classifyPropsParameter(
     };
   }
   if (walk.snapshot) {
-    // The emitter preserves the native pattern verbatim, so the model only needs
-    // the TOP-LEVEL identifier names (a rest element or a nested pattern has no
-    // single name of its own).
-    const names = pattern.elements.flatMap((element) =>
-      ts.isIdentifier(element.name) ? [element.name.text] : [],
-    );
-    return { kind: 'snapshot', pattern, names };
+    // The emitter preserves the native pattern verbatim, so the model carries
+    // EVERY leaf the walk recorded — nested identifiers and rest names included,
+    // each with its own node — never only the top-level element names.
+    return { kind: 'snapshot', pattern, bindings: walk.bindings };
   }
   return { kind: 'destructured', record: PROPS_RECORD_NAME, pattern, bindings: walk.bindings };
 }

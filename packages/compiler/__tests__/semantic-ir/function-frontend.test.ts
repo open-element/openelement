@@ -159,13 +159,14 @@ function Host(props) {
     const source = `type T = { a: { b: number }; c?: number };
 function C({ a: { b }, c = 1 }: T) { return <p>{c}</p>; }
 `;
-    // Do not read b: this isolates span attribution from nested-prop classification.
+    // The model carries EVERY leaf the pattern binds, nested ones included; the
+    // span assertion below still isolates the top-level binding's attribution.
     const result = compile(source);
     expect(result.diagnostics).toEqual([]);
     expect(result.module!.components).toHaveLength(1);
     const pattern = result.module!.components[0]!.propsPattern!;
-    expect(pattern.bindings.map(({ name }) => name)).toEqual(['c']);
-    const { span } = pattern.bindings[0]!;
+    expect(pattern.bindings.map(({ name }) => name)).toEqual(['b', 'c']);
+    const { span } = pattern.bindings.find(({ name }) => name === 'c')!;
     expect(source.slice(span.start, span.end)).toBe('c');
     const start = source.indexOf('c = 1');
     expect(span).toEqual({

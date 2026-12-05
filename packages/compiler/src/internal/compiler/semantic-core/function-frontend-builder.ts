@@ -314,9 +314,14 @@ export class FunctionFrontendBuilder {
       ...(propsParameter.kind === 'snapshot' && {
         propsPattern: {
           source: propsParameter.pattern.getText(this.sourceFile),
-          bindings: propsParameter.pattern.elements.flatMap(({ name }) =>
-            ts.isIdentifier(name) ? [{ name: name.text, span: spanOf(this.sourceFile, name) }] : [],
-          ),
+          // EVERY leaf the admitted pattern binds, in written order, each with
+          // its OWN identifier span — the classifier's walk already recorded the
+          // nested leaves and rest names, so the model never re-derives the
+          // pattern shape from the top-level element names alone.
+          bindings: propsParameter.bindings.map(({ name, node }) => ({
+            name,
+            span: spanOf(this.sourceFile, node),
+          })),
           span: spanOf(this.sourceFile, propsParameter.pattern),
         },
       }),
