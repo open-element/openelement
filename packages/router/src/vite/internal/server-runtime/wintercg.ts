@@ -36,6 +36,7 @@
 import { composeFetchMiddleware } from '@openelement/element/build-utils';
 import {
   createHttpRouteMiddleware,
+  disposeHeadResponse,
   type HttpRouteMiddlewareOptions,
   type ServerRouteRecord,
 } from '../../../internal/router/http-middleware.ts';
@@ -303,7 +304,9 @@ export function createWinterCgApp(): WinterCgApp {
     if (!match) return next();
     const mount = mounts[Number(match.id)];
     scopeParams.set(scope, match.params);
-    return Promise.resolve(mount.handler(request, scope));
+    return Promise.resolve(mount.handler(request, scope)).then((response) =>
+      request.method === 'HEAD' ? disposeHeadResponse(response) : response,
+    );
   };
 
   return {

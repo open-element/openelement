@@ -26,6 +26,23 @@ export type HttpRouteMiddlewareOptions = RouteOptions & {
   methodNotAllowed?: (request: Request, allow: readonly string[]) => Response | Promise<Response>;
 };
 
+/**
+ * The one HEAD disposal (RFC 9110 §9.3.2): a HEAD answer keeps the status,
+ * statusText and headers and carries no body. Both dispatch paths of the
+ * server runtime (the `route()` record layer and the fn-form `all()` mount)
+ * delegate here — there is no second owner.
+ */
+export function disposeHeadResponse(response: Response): Response {
+  // Start producer cleanup while the original body is still available.
+  // Cleanup may reject or remain pending, so it cannot gate the HEAD answer.
+  void response.body?.cancel().catch(() => {});
+  return new Response(null, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
 export function createHttpRouteMiddleware(
   records: readonly ServerRouteRecord[],
   options: HttpRouteMiddlewareOptions = {},
@@ -80,14 +97,6 @@ export function createHttpRouteMiddleware(
       url,
     };
     const response = await runHandlers(handlers, request, context, next);
-    if (request.method !== 'HEAD') return response;
-    // Start producer cleanup while the original body is still available.
-    // Cleanup may reject or remain pending, so it cannot gate the HEAD answer.
-    void response.body?.cancel().catch(() => {});
-    return new Response(null, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers,
-    });
+    return request.method === 'HEAD' ? disposeHeadResponse(response) : response;
   };
 }
