@@ -10,6 +10,7 @@ import type { IrSpan } from '../types.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import type { FunctionExpressionRef } from '../../semantic-core/function-frontend.ts';
 import type { EmitState } from './emission-state.ts';
+import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import { INTERNAL_PREFIX } from './emission-names.ts';
 
 export function diag(state: EmitState, code: string, message: string, span: IrSpan): void {
@@ -153,18 +154,24 @@ export function registerRefresh(state: EmitState, name: string): void {
 
 /**
  * True when the record reads a name bound by an enclosing list-entry builder
- * (the mapper parameter). Such a read has no reactive dependency: a keyed reuse
- * or an unkeyed positional reuse re-binds the parameter through
- * `update(next)`. A zero-dependency slot that reads an entry-local name must
- * therefore still register a refresh closure, otherwise it keeps the first
- * snapshot (the M06b2c defect).
+ * (the mapper parameter) or by an enclosing entry-local scope. Such a read has
+ * no reactive dependency: a keyed reuse or an unkeyed positional reuse re-binds
+ * the parameter through `update(next)`. A zero-dependency slot that reads an
+ * entry-local name must therefore still register a refresh closure, otherwise it
+ * keeps the first snapshot (the M06b2c defect). A block-bodied mapper's entry
+ * locals (`const text = item.label;`) are recorded in `state.guardLocals`, not in
+ * `state.entryNames`, and `update(next)` re-evaluates them before the collected
+ * refresh closures run.
  */
 export function readsEntryLocal(state: EmitState, record: LoweredExpressionRecord): boolean {
   // Outside an entry builder there is nothing to re-run against (a component
   // mount has no `update` hook); keep today's static write byte-identical.
   if (state.refreshStack.length === 0) return false;
   return record.reads.some(
-    (read) => state.entryNames.has(read.name) || state.entryNames.has(read.binding.name),
+    (read) =>
+      state.entryNames.has(read.name) ||
+      state.entryNames.has(read.binding.name) ||
+      state.guardLocals?.has(bindingKey(read.binding)) === true,
   );
 }
 
