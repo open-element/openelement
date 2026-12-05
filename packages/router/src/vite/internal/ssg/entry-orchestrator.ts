@@ -54,7 +54,7 @@ import {
 } from './entry-route-helpers.ts';
 import { renderApiRoute, renderMiddleware } from './entry-server-codegen.ts';
 import { renderSsgSection } from './entry-render-ssg.ts';
-import { localeRouteAliases, NOT_FOUND_ROUTE_PATH } from './page-url-forms.ts';
+import { NOT_FOUND_ROUTE_PATH, pageUrlVariants } from './page-url-forms.ts';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import { buildError, DescriptorErrorCode } from '../../../internal/error-codes.ts';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
@@ -104,9 +104,6 @@ export function renderEntry(desc: EntryDescriptor): string {
 
   const { ssrIslands, generatedHostExports } = resolveGeneratedHostProducers(desc);
 
-  lines.push(
-    "import { createRouteMiddleware as __createRouteMiddleware } from '@openelement/router/http';",
-  );
   // The lifecycle guards stay the authoring imports; the emitted catch blocks
   // call them directly (the redirect/not-found channels).
   lines.push(
@@ -448,35 +445,26 @@ export function renderEntry(desc: EntryDescriptor): string {
       )}, handlers: __pageHandlers[${quoteGeneratedJavaScriptValue(route.path)}] },`,
     );
   }
+  // Every page URL variant the static build emits (the other slash spelling,
+  // the locale-prefixed copy and its twin) is one GET-only record of this same
+  // strict table, appended after every canonical record: the matching core
+  // takes the first full match in registration order, so a declared route
+  // keeps its own URL. One literal line per record.
+  for (const variant of pageUrlVariants(desc)) {
+    lines.push(
+      `  { id: ${quoteGeneratedJavaScriptValue(variant.id)}, path: ${quoteGeneratedJavaScriptValue(
+        variant.path,
+      )}, handlers: { GET: __pageHandlers[${quoteGeneratedJavaScriptValue(
+        variant.canonicalPath,
+      )}].GET } },`,
+    );
+  }
   lines.push(`];`);
 
-  // The page aliases read the same documents the static build emits. The
-  // strict table keeps exact API and page matches, including method checks.
-  // The app owns one strict route layer, with aliases as a GET/HEAD fallback.
-  const pageAliases = desc.pageRoutes
-    .filter((route) => route.path !== '/' && route.path !== NOT_FOUND_ROUTE_PATH)
-    .map((route) => ({ id: route.filePath, path: route.path, canonicalPath: route.path }));
-  pageAliases.push(...localeRouteAliases(desc));
-  if (pageAliases.length) {
-    lines.push(`const __pageUrlMiddleware = __createRouteMiddleware([`);
-    for (const alias of pageAliases) {
-      lines.push(
-        `  { id: ${quoteGeneratedJavaScriptValue(alias.id)}, path: ${quoteGeneratedJavaScriptValue(
-          alias.path,
-        )}, handlers: { GET: __pageHandlers[${quoteGeneratedJavaScriptValue(alias.canonicalPath)}].GET } },`,
-      );
-    }
-    lines.push(`], { trailingSlash: "ignore" });`);
-    lines.push(
-      `app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed }, (request, next) =>`,
-    );
-    lines.push(
-      `  request.method === "GET" || request.method === "HEAD" ? __pageUrlMiddleware(request, next) : next(),`,
-    );
-    lines.push(`);`);
-  } else {
-    lines.push(`app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });`);
-  }
+  // The app owns exactly one strict route layer, with no fallback: a variant
+  // record is an ordinary GET-only record, so a method it does not serve is
+  // answered 405 by the route layer.
+  lines.push(`app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });`);
   lines.push('');
 
   // --- Styled 404 (#923): unmatched paths render the /404 page ---

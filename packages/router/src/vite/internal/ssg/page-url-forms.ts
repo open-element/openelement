@@ -8,13 +8,15 @@
  * document from both its clean-URL spelling and its trailing-slash spelling.
  *
  * The generated request-time route layer (the dev server and the
- * `dist/server` entry) is the other half of that contract. It used to
- * register only the canonical, exactly-spelled page paths, so dev answered
- * 404 for URLs the built site serves — `/docs/` (the slash spelling) and
- * `/zh/docs` (the locale-prefixed spelling). This module derives the missing
- * URL forms from the same descriptor the build's i18n expansion reads, so the
- * route layer answers what the build emits instead of a second, narrower URL
- * set.
+ * `dist/server` entry) is the other half of that contract. It registers ONE
+ * strict routing table, `__routeRecords`: every declared route at its own
+ * exact path, then the page URL variants `pageUrlVariants` derives from the
+ * same descriptor the build's i18n expansion reads, each as an ordinary
+ * GET-only record of that same table. The variants are appended after every
+ * canonical record because the matching core takes the first full match in
+ * registration order, so a declared route stays the owner of its URL; the
+ * drop rule inside `pageUrlVariants` keeps the table free of records no
+ * request can reach.
  *
  * @module ./page-url-forms.ts
  */
@@ -29,61 +31,98 @@ function firstSegment(path: string): string {
   return path.split('/')[1] ?? '';
 }
 
-/** One locale-prefixed form of a canonical page route. */
-export interface LocaleRouteAlias {
+/**
+ * One page URL beside the page's own route record: the other slash spelling
+ * of a page, or a locale-prefixed copy of it (or that copy's other spelling).
+ */
+export interface PageUrlVariant {
   /**
-   * Stable route identity. The canonical route's file path plus the locale:
-   * both are unique per alias, and neither can collide with the canonical
-   * record's own identity (the file path alone).
+   * Stable route identity: the canonical route's file path plus the variant
+   * kind (`::slash`, `::locale:<locale>`, or both). The matching core refuses
+   * a duplicate identity, so each is unique per variant, and none can collide
+   * with a canonical record's own identity (the file path alone).
    */
   readonly id: string;
-  /** The prefixed URLPattern path, e.g. `/zh/docs` (or `/zh` for `/`). */
+  /** The variant's URLPattern path, e.g. `/docs/`, `/zh` or `/zh/docs`. */
   readonly path: string;
-  /** The canonical route path whose handler table answers the alias. */
+  /** The canonical route path whose GET handler answers the variant. */
   readonly canonicalPath: string;
-  readonly locale: string;
+}
+
+/** The other slash spelling of a page URL (never called on the root `/`). */
+function otherSpelling(path: string): string {
+  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
 }
 
 /**
- * The locale-prefixed page URLs the build emits, as route records.
+ * Every page URL variant the build emits, in emission order, as records of the
+ * one strict table.
  *
- * Each alias points at the canonical route's handler table: the handler
- * derives the locale from the REQUEST path (`localeFromPath`), so the alias
+ * The slash twins come first, in page order; then — only for a project with
+ * more than one locale — each non-default locale in declared order, and for
+ * each page its locale alias immediately followed by that alias's own twin.
+ *
+ * Each variant points at the canonical route's GET handler: the handler
+ * derives the locale from the REQUEST path (`localeFromPath`), so the variant
  * needs no handler body of its own — the same `/docs` render answers
  * `/zh/docs` with locale `zh`, exactly as the prerendered copy does.
  *
- * No alias is emitted for:
- * - the default locale: the build serves it unprefixed only (a `/en/...` URL
- *   is a 404 in the built output);
+ * The drop rule: a candidate whose path is a declared route path (an API
+ * route's or a page's) or an earlier variant's path is not emitted. One URL
+ * has one owner — a page the author declared under a non-default locale
+ * prefix keeps its URL and its twin, and the locale alias another page would
+ * place there is dropped — so the table carries no record no request can
+ * reach (the matching core answers the first full match in registration
+ * order).
+ *
+ * No variant is emitted for:
+ * - the root page's own spelling: `/` has no other slash spelling (its locale
+ *   alias `/<locale>` and that alias's twin are emitted);
  * - the not-found page: `/<locale>/404` is the error document, served with a
  *   404 status. The route layer's notFound terminal already answers it with
  *   that status and the requested locale;
+ * - the default locale: the build serves it unprefixed only (a `/en/...` URL
+ *   is a 404 in the built output);
  * - a route the author already declared under a declared locale prefix: the
  *   build's expansion skips those paths (`locales.includes(pathSegment)`), so
  *   prefixing them again would invent URLs the built site does not serve.
- *
- * Empty for a single-locale project, keeping its route layer unchanged.
  */
-export function localeRouteAliases(desc: EntryDescriptor): LocaleRouteAlias[] {
+export function pageUrlVariants(desc: EntryDescriptor): PageUrlVariant[] {
+  // The drop rule: a declared route (an API route or a page) owns its URL, and
+  // so does the first variant that claimed a path.
+  const declared = new Set<string>();
+  for (const route of desc.apiRoutes) declared.add(route.path);
+  for (const route of desc.pageRoutes) declared.add(route.path);
+  const seen = new Set<string>();
+  const variants: PageUrlVariant[] = [];
+  const add = (id: string, path: string, canonicalPath: string): void => {
+    if (declared.has(path) || seen.has(path)) return;
+    seen.add(path);
+    variants.push({ id, path, canonicalPath });
+  };
+  // 1. Slash twins, in page order: the other spelling of every page URL.
+  for (const route of desc.pageRoutes) {
+    if (route.path === '/' || route.path === NOT_FOUND_ROUTE_PATH) continue;
+    add(`${route.filePath}::slash`, otherSpelling(route.path), route.path);
+  }
+  // 2. Locale aliases: only a project with more than one locale has them. Each
+  //    alias is immediately followed by its own twin.
   const i18n = desc.i18n;
-  if (!i18n) return [];
+  if (!i18n) return variants;
   const locales = [...new Set(i18n.locales)];
-  if (locales.length <= 1) return [];
-  const aliases: LocaleRouteAlias[] = [];
+  if (locales.length <= 1) return variants;
   for (const locale of locales) {
     if (locale === i18n.defaultLocale) continue;
     for (const route of desc.pageRoutes) {
       if (route.path === NOT_FOUND_ROUTE_PATH) continue;
       if (locales.includes(firstSegment(route.path))) continue;
-      aliases.push({
-        id: `${route.filePath}::locale:${locale}`,
-        path: route.path === '/' ? `/${locale}` : `/${locale}${route.path}`,
-        canonicalPath: route.path,
-        locale,
-      });
+      const aliasPath = route.path === '/' ? `/${locale}` : `/${locale}${route.path}`;
+      const id = `${route.filePath}::locale:${locale}`;
+      add(id, aliasPath, route.path);
+      add(`${id}::slash`, otherSpelling(aliasPath), route.path);
     }
   }
-  return aliases;
+  return variants;
 }
 
 /**
