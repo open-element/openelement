@@ -81,7 +81,11 @@ export function buildSharedFallbackGuard(
   ): void {
     if (ts.isBlock(node)) {
       const scoped = [...visible];
-      const body: FunctionModelGuardStep[] = inSwitch ? [] : steps;
+      // Every authored block is its own lexical scope, so each one owns a fresh
+      // step list wrapped in a `block` step: two sibling blocks that declare the
+      // same name emit two `const` declarations in two different generated
+      // scopes instead of one redeclaration in the enclosing arm.
+      const body: FunctionModelGuardStep[] = [];
       let returned = false;
       for (const child of node.statements) {
         if (inSwitch && ts.isEmptyStatement(child)) continue;
@@ -103,7 +107,7 @@ export function buildSharedFallbackGuard(
         }
         returned = inSwitch ? !statementCompletion(child).has('normal') : alwaysReturns(child);
       }
-      if (inSwitch) steps.push({ kind: 'block', steps: body });
+      steps.push({ kind: 'block', steps: body });
       return;
     }
     if (ts.isIfStatement(node)) {
