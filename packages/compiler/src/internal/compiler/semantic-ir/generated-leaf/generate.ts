@@ -221,6 +221,14 @@ export function generateLeafModule(
      * hands the phase calls owns the subscriptions.
      */
     readonly projectionOwnState?: boolean;
+    /**
+     * Compiler-private element marker: the expression the ELEMENT ROOT
+     * component's `<Name>__ssr` producer binds its props parameter to instead
+     * of the raw caller record. The generated-element lane supplies it when no
+     * other carrier resolves the declared rows before that producer is called.
+     * Omitted (every other caller) keeps today's bytes exactly.
+     */
+    readonly ssrPropsSource?: string;
   } = {},
 ): GeneratedLeafModule {
   const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
@@ -332,6 +340,7 @@ export function generateLeafModule(
       options.crossModuleChildren === true,
       helpers,
       options.projectionOwnState === true,
+      options.ssrPropsSource ?? null,
     );
     diagnostics.push(...emitted.diagnostics);
     if (emitted.diagnostics.length > 0) continue;

@@ -56,7 +56,7 @@
  */
 
 import { generateLeafModule } from '../generated-leaf/generate.ts';
-import { CLAIM_SUFFIX, MOUNT_SUFFIX } from '../generated-leaf/emission.ts';
+import { CLAIM_SUFFIX, MOUNT_PROPS, MOUNT_SUFFIX } from '../generated-leaf/emission.ts';
 import type { FunctionModelModule } from '../../semantic-core/function-frontend.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
@@ -133,6 +133,50 @@ export function generateElementModule(
   // second delivery that the link-delivery guard then has to undo.
   const clientOnly = options.clientOnly === true;
   const clientStyles = clientOnly ? (options.styles ?? []) : [];
+  const names = {
+    descriptor: '__oeElementDescriptor',
+    element: `__oe${rootCandidate}Element`,
+    alias: `${rootCandidate}Element`,
+    tag: '__oeElementTag',
+    shellImport: '__oe_createElementClass',
+    ssrHostImport: 'serializeGeneratedElementHtml',
+    // M11 complete vertical: the emitted host producer seeds its content props
+    // from the host's canonical attribute pairs through the shell's ONE
+    // attribute-conversion surface (the same leaf the client shell's
+    // `attributeChangedCallback` path uses) plus the declared primitive
+    // defaults. The descriptor rows emitted above ARE the input; nothing is
+    // re-derived and no second conversion table exists.
+    hostPropsSeed: 'seedGeneratedElementHostProperties',
+    hostPropsVar: '__oeHostProps',
+    propsResolver: 'resolveGeneratedElementProps',
+    ssrHost: `${rootCandidate}__ssrHost`,
+    // The light-root SSR producer name (the leaf's parameterless `<Name>__ssr`).
+    ssrProducer: `${rootCandidate}__ssr`,
+    // 2026-11-20 client style adoption: one module-scope import binding per
+    // declared sheet. The name is compiler-owned and collision-checked against
+    // the leaf text like every other tail identifier.
+    styleImport: (index: number): string => `__oeStyle${index}`,
+  };
+  const propertyEmission = buildPropertyEmission(options.properties ?? []);
+  // A CLIENT-ONLY island with NO declared sheet has no server render, so it must
+  // have no host producer — stated here rather than inferred from the leaf's
+  // silence. Inference is how it worked until F16: the leaf declined `__ssr` for a
+  // property channel, which incidentally kept such islands producerless, and
+  // admitting that channel exposed how fragile the dependency was.
+  //
+  // A client-only island that DOES declare sheets keeps the wrapper: its
+  // `styleLinks` channel is the SSR/DSD half of "one asset, one delivery", and the
+  // client row is additive on top of it.
+  const producerlessClientOnly = options.clientOnly === true && clientStyles.length === 0;
+  // No host wrapper exists for this module (client-only with no declared sheet),
+  // and a LIGHT root's `ssrProducer` is resolved by the shell's own light
+  // producer — so this producer is the ONLY place left that can apply the
+  // element-declared defaults. Every other module keeps its caller-resolved
+  // props, and therefore its exact bytes.
+  const directPropsSource =
+    propertyEmission.usesPropsResolver && producerlessClientOnly && templateRoot !== null
+      ? `${names.propsResolver}(${names.descriptor}, ${MOUNT_PROPS})`
+      : null;
   const leaf = generateLeafModule(module, {
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
     ...(options.modulePreamble === undefined ? {} : { modulePreamble: options.modulePreamble }),
@@ -154,6 +198,7 @@ export function generateElementModule(
     ...(options.externalComponents === undefined
       ? {}
       : { externalComponents: options.externalComponents }),
+    ...(directPropsSource === null ? {} : { ssrPropsSource: directPropsSource }),
   });
   const leafText = leaf.module;
   if (leafText === null) {
@@ -221,30 +266,6 @@ export function generateElementModule(
     ]);
   }
 
-  const names = {
-    descriptor: '__oeElementDescriptor',
-    element: `__oe${rootName}Element`,
-    alias: `${rootName}Element`,
-    tag: '__oeElementTag',
-    shellImport: '__oe_createElementClass',
-    ssrHostImport: 'serializeGeneratedElementHtml',
-    // M11 complete vertical: the emitted host producer seeds its content props
-    // from the host's canonical attribute pairs through the shell's ONE
-    // attribute-conversion surface (the same leaf the client shell's
-    // `attributeChangedCallback` path uses) plus the declared primitive
-    // defaults. The descriptor rows emitted above ARE the input; nothing is
-    // re-derived and no second conversion table exists.
-    hostPropsSeed: 'seedGeneratedElementHostProperties',
-    hostPropsVar: '__oeHostProps',
-    propsResolver: 'resolveGeneratedElementProps',
-    ssrHost: `${rootName}__ssrHost`,
-    // The light-root SSR producer name (the leaf's parameterless `<Name>__ssr`).
-    ssrProducer: `${rootName}__ssr`,
-    // 2026-11-20 client style adoption: one module-scope import binding per
-    // declared sheet. The name is compiler-owned and collision-checked against
-    // the leaf text like every other tail identifier.
-    styleImport: (index: number): string => `__oeStyle${index}`,
-  };
   const root = options.root;
   // The M09-2a host wrapper is appended only for a shadow descriptor whose leaf
   // actually emitted the content-only `<Name>__ssr`. A light root (or an absent
@@ -306,14 +327,12 @@ export function generateElementModule(
   // A client-only island that DOES declare sheets keeps the wrapper: its
   // `styleLinks` channel is the SSR/DSD half of "one asset, one delivery", and the
   // client row is additive on top of it.
-  const producerlessClientOnly = options.clientOnly === true && clientStyles.length === 0;
   const hasSsrContent = exportsSsrFunction(leafText, rootName);
   const lightSsr = templateRoot === null && hasSsrContent;
   const hostWrapper =
     !producerlessClientOnly && templateRoot !== null && hasSsrContent
       ? { root: templateRoot, name: names.ssrHost }
       : null;
-  const propertyEmission = buildPropertyEmission(options.properties ?? []);
   const collisionNames = [
     names.descriptor,
     names.element,
@@ -334,7 +353,11 @@ export function generateElementModule(
           ...(styleLinkPrefix ? ['styleLinks'] : []),
         ]),
   ];
-  const collisions = collisionNames.filter((name) => identifierOccurs(leafText, name));
+  // The direct-resolve producer binds its props through the tail's own resolver
+  // identifier, so that compiler-owned occurrence is not an author collision.
+  const collisionText =
+    directPropsSource === null ? leafText : leafText.replaceAll(directPropsSource, '');
+  const collisions = collisionNames.filter((name) => identifierOccurs(collisionText, name));
   if (collisions.length > 0) {
     return emptyResult(leaf, [
       moduleDiagnostic(
@@ -359,7 +382,9 @@ export function generateElementModule(
     `import { ${[
       `${shellFactory} as ${names.shellImport}`,
       ...hostFeatures.map(([, exported, local]) => `${exported} as ${local}`),
-      ...(propertyEmission.usesPropsResolver && hostWrapper !== null ? [names.propsResolver] : []),
+      ...(propertyEmission.usesPropsResolver && (hostWrapper !== null || directPropsSource !== null)
+        ? [names.propsResolver]
+        : []),
       ...(hostWrapper === null ? [] : [names.ssrHostImport, hostPropsSeedImport]),
     ].join(', ')} } from ${JSON.stringify(GENERATED_ELEMENT_SHELL_SPECIFIER)};`,
     // 2026-11-20 client style adoption: a client-only island's declared sheets

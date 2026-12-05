@@ -68,6 +68,11 @@ export function emitSsrFunction(
    * for island/leaf modules and keeps their pre-existing bytes.
    */
   ownStateProducer = false,
+  /**
+   * The expression the emitted producer binds its props parameter to, or null
+   * for the raw caller record. Only the ELEMENT ROOT producer receives one.
+   */
+  ssrPropsSource: string | null = null,
 ): SsrEmission | null {
   // The gate runs FIRST, on its own emit state: a dynamic slot name must be
   // refused before any byte is emitted, and both producer shapes below share the
@@ -124,6 +129,7 @@ export function emitSsrFunction(
     (rootComponent !== null && component.name === rootComponent) || ownStateProducer,
     crossModuleChildren,
     dynamicHelpers,
+    rootComponent !== null && component.name === rootComponent ? ssrPropsSource : null,
   );
   if (emitted !== null && emitted.diagnostics.length === 0) helpers.mergeRuntime(dynamicHelpers);
   return emitted;

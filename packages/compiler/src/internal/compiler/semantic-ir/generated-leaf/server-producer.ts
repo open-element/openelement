@@ -311,6 +311,12 @@ export function emitDynamicSsrFunction(
   elementRootBinding: boolean,
   crossModuleChildren: boolean,
   helpers: EmissionHelpers,
+  /**
+   * The expression this producer's props parameter is bound to, or null for the
+   * raw caller record. The generated-element lane supplies it when NO other
+   * carrier resolves the declared rows before the producer is called.
+   */
+  ssrPropsSource: string | null = null,
 ): SsrEmission | null {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
@@ -489,7 +495,7 @@ export function emitDynamicSsrFunction(
         `export function ${component.name}${SSR_SUFFIX}(${MOUNT_PROPS}, ${MOUNT_HOST}${scopeParam}) {`,
       ];
   if (propsName !== null) {
-    prologue.push(`  const ${propsName} = ${MOUNT_PROPS};`);
+    prologue.push(`  const ${propsName} = ${ssrPropsSource ?? MOUNT_PROPS};`);
     state.requiredProps.add(propsName);
   }
   if (state.requiredBindings.size > 0) {

@@ -77,6 +77,7 @@ export interface ComponentAssemblyInputs {
   readonly crossModuleChildren: boolean;
   readonly projectionOwnState: boolean;
   readonly propsName: string | null;
+  readonly ssrPropsSource: string | null;
   readonly rootSetup: boolean;
   readonly aliasesSetupRecord: boolean;
   readonly connectHooks: readonly AdmittedLifecycleHook[];
@@ -102,6 +103,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
     crossModuleChildren,
     projectionOwnState,
     propsName,
+    ssrPropsSource,
     rootSetup,
     aliasesSetupRecord,
     connectHooks,
@@ -268,6 +270,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
           crossModuleChildren,
           state.helpers,
           projectionOwnState,
+          ssrPropsSource,
         );
   if (ssr !== null && ssr.diagnostics.length > 0) {
     return {

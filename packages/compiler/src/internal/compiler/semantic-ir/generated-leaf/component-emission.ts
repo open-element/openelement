@@ -93,6 +93,12 @@ export function emitComponent(
    * before.
    */
   projectionOwnState = false,
+  /**
+   * The expression the ELEMENT ROOT component's SSR producer binds its props
+   * parameter to, or null for the raw caller record. Non-root components always
+   * receive null.
+   */
+  ssrPropsSource: string | null = null,
 ): EmittedComponent {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
@@ -524,6 +530,7 @@ export function emitComponent(
     records,
     componentByName,
     propsName,
+    ssrPropsSource,
     rootDirectory,
     lightRoot,
     rootInstance,
