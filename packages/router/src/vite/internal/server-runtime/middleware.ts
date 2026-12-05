@@ -162,9 +162,35 @@ export function createCorsMiddleware(options: CorsOptions = {}): WinterCgFetchMi
       return new Response(null, { status: 204, statusText: 'No Content', headers });
     }
     const response = await next();
-    if (origin !== '*') response.headers.append('Vary', 'Origin');
+    if (origin !== '*') return appendVaryOrigin(response);
     return response;
   };
+}
+
+/**
+ * Appends `Vary: Origin` to the answer, after any `Vary` it already carries.
+ * A mutable response is edited in place — the same Response object is
+ * returned. `Response.redirect()` and a proxied `fetch()` response carry an
+ * immutable header list: the append throws there, and left alone the app's
+ * dispatch guard turns the throw into a 500 that replaces the real answer —
+ * so those are rebuilt as a mutable copy (same status, status text, headers
+ * and body stream). An opaque response (`status` 0) cannot be rebuilt: the
+ * throw stands.
+ */
+function appendVaryOrigin(response: Response): Response {
+  try {
+    response.headers.append('Vary', 'Origin');
+    return response;
+  } catch (error) {
+    if (!(error instanceof TypeError) || response.status === 0) throw error;
+    const headers = new Headers(response.headers);
+    headers.append('Vary', 'Origin');
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
 }
 
 // ── secure-headers ────────────────────────────────────────────────────────
