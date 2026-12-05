@@ -975,4 +975,21 @@ describe('request-time parity: dev (hono) vs build (Nitro)', () => {
       await writeFile(componentPath, original);
     }
   });
+
+  // R6 characterization (C1): HEAD at the not-found terminal answers the
+  // GET's status and content type with no body — on both doors.
+  test('HEAD /missing/route → 404 with no body and the GET content type', async () => {
+    for (const [name, base] of Object.entries(both)) {
+      const get = await fetch(`${base}/missing/route`);
+      expect(get.status, `${name}: GET unmatched status`).toEqual(404);
+      const head = await fetch(`${base}/missing/route`, { method: 'HEAD' });
+      expect(head.status, `${name}: HEAD unmatched status`).toEqual(404);
+      expect(await head.text(), `${name}: HEAD unmatched carries no body`).toEqual('');
+      expect(
+        head.headers.get('content-type'),
+        `${name}: HEAD unmatched keeps the GET content type`,
+      ).toEqual(get.headers.get('content-type'));
+      await get.body?.cancel();
+    }
+  });
 });
