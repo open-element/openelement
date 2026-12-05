@@ -26,15 +26,15 @@ export function staticOpenElementError(message: string): OpenElementError {
 
 /**
  * Strip the TypeScript wrapper syntax that cannot change a runtime value —
- * parentheses, `as T` and `satisfies T` — and hand back the expression the
- * author actually wrote.
+ * parentheses, `as T`, `satisfies T` and the non-null `!` — and hand back the
+ * expression the author actually wrote.
  *
- * `defineIslandConfig({ root: 'shadow' } as const)`, `(({ ... }))` and
- * `... satisfies IslandConfig` are ordinary TypeScript an island author writes,
- * and every one of them evaluates to exactly the literal inside. The static
- * reader used to see only the wrapper node and refuse the whole sidecar as
- * dynamic; unwrapping here keeps ONE literal grammar (this module's readers)
- * instead of a second parse path that knows about wrapper node kinds.
+ * `defineIslandConfig({ root: 'shadow' } as const)`, `(({ ... }))`,
+ * `... satisfies IslandConfig` and `... !` are ordinary TypeScript an island
+ * author writes, and every one of them evaluates to exactly the literal inside.
+ * The static reader used to see only the wrapper node and refuse the whole
+ * sidecar as dynamic; unwrapping here keeps ONE literal grammar (this module's
+ * readers) instead of a second parse path that knows about wrapper node kinds.
  *
  * The unwrap is deliberately limited to wrappers that are runtime-identity:
  * a variable, a call, a spread or a computed key stays exactly what it is and
@@ -46,6 +46,12 @@ export function unwrapStaticExpression(node: ts.Expression): ts.Expression {
     if (ts.isParenthesizedExpression(current)) current = current.expression;
     else if (ts.isAsExpression(current)) current = current.expression;
     else if (ts.isSatisfiesExpression(current)) current = current.expression;
+    // The canonical runtime-identity rule is `unwrapExpression` in the
+    // compiler's `scope-resolution-contract.ts`. Its fifth kind — the
+    // angle-bracket `<T>x` assertion — is unreachable here: `readIslandConfig`
+    // parses with `ScriptKind.TSX`, where that spelling is JSX, so this set is
+    // the canonical one minus a kind this reader can never be handed.
+    else if (ts.isNonNullExpression(current)) current = current.expression;
     else return current;
   }
 }
