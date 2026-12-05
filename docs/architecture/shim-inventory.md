@@ -38,7 +38,7 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 | 12 | `Deno.Command` 形状仿真（deno→node 残余） | `tools/repo/node-command.ts`（形状仿真已删，模块保留为一等 spawn 助手） | **已删（N-1：重塑为一等 spawn 助手，2026-10-13）** |
 | 13 | TypeScript `ParserPort` 后端 | `packages/compiler/src/internal/compiler/semantic-core/parse-module.ts` | 保留为平台边缘（双触发器已写死） |
 | 14 | signal 引擎 Preact 适配 | `packages/element/src/internal/signal/` | 保留为平台边缘 |
-| 15 | `@openelement/url-pattern-list` 维护 fork | `packages/router/src/internal/router/route-table.ts` | 保留为平台边缘（附评估结论） |
+| 15 | `@openelement/url-pattern-list` 维护 fork | `packages/router/src/internal/router/url-pattern-router.ts` | 保留为平台边缘（附评估结论） |
 | 16 | CEM 兼容分类（第三方 WC 准入） | `packages/router/src/vite/internal/ssg/cem-compat.ts` | 保留为平台边缘（产品互操作面） |
 | 17 | 渲染器适配缝（native / lit；lit 分支已删） | ~~packages/router/src/lit.ts~~、~~packages/router/src/lit-ssr.ts~~（native 选择缝保留于 `packages/router/src/vite/internal/ssg/renderer-adapter.ts`） | **已删（ADR-0152 2026-11-08 零兼容退役；native 为唯一渲染器）** |
 | 18 | legacy 虚拟入口 id（`virtual:open-hono-entry`，ADR-0152） | `packages/router/src/vite/plugin-virtual-modules.ts` | 条件到即删（磁盘文件名前缀清理已移除。构建通过 Rolldown 入口及依赖元数据识别当前空触发器，验证见 `packages/router/__tests__/build-trigger-artifact.test.ts`。开发 SSR 仍通过原虚拟 ID 加载入口，待入口协议迁移后再移除） |
@@ -273,15 +273,15 @@ release 周期用这把尺子重温一遍。本文件是那个此前缺失的登
 
 ### 15. `@openelement/url-pattern-list` 维护 fork——保留为平台边缘（附评估结论）
 
-- 所有者：router 路由核（`route-table.ts:1-2` 独一消费点；独立仓库
+- 所有者：router 路由核（`url-pattern-router.ts:20` 独一消费点；独立仓库
   `open-element/url-pattern-list` 维护 fork，npm 0.6.4，
   `packages/router/package.json`；供给链已有 provenance 闸
   `tests/fixtures/url-pattern-list-audit`）。
-- 方向：URLPatternList（多模式优先级匹配数据结构）→ RouteTable 索引。
+- 方向：URLPatternList（多模式优先级匹配数据结构）→ URLPatternRouter 索引。
 - 评估结论（本任务对 issue #1559 候选 3 的回答）：**该包不是
   URLPattern 的 polyfill，Baseline 评估对它不构成退役条件。**
   `URLPattern` 本体在树中早已原生强制、fail-closed、无 polyfill——
-  `route-table.ts:95-108`：缺失即 `TypeError`，注释明言"there is no
+  `url-pattern-router.ts:113-126`：缺失即 `TypeError`，注释明言"there is no
   polyfill fallback"（[ADR-0154](../adr/ADR-0154-alpha-baseline-removals.md)
   §1：`urlpattern-polyfill` 回退已删；URLPattern 平台支持 Chrome 73 /
   Firefox 115 / Safari 16.4，2026 年的受支持目标全部自带）。树里待查的
