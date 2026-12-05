@@ -539,5 +539,47 @@ describe('16b-ER: the shared recipe child lane keeps its coded refusal', () => {
   });
 });
 
+describe('Alpha19 authored switch returns and synchronous helpers', () => {
+  test.each([
+    [
+      'switchreturn keeps its continuation fallback',
+      'switch(props.label){case "x":return <span>x</span>}return <button>{props.label}</button>',
+    ],
+    [
+      'helper can be called from returned JSX',
+      'function format(value:string){return value.toUpperCase()} return <button>{format(props.label)}</button>',
+    ],
+    [
+      'switch with a terminal default is a component',
+      'switch(props.label){case "x":return <span>x</span>;default:return <button>{props.label}</button>}',
+    ],
+    [
+      'a synchronous declaration is hoisted past a return',
+      'return <button>{format(props.label)}</button>; function format(value:string){return value.toUpperCase()}',
+    ],
+    [
+      'setup can call a synchronous declaration before its declaration',
+      'const snapshot = format(props.label); function format(value:string){return value.toUpperCase()} return <button>{snapshot}:{props.label}</button>',
+    ],
+    [
+      'a synchronous helper can capture a setup local',
+      'const prefix = props.label; function format(value:string){return prefix + ":" + value.toUpperCase()} return <button>{format(props.label)}</button>',
+    ],
+    [
+      'a synchronous helper can call itself',
+      'function suffix(value:string):string{return value.length === 0 ? "!" : value.charAt(0) + suffix(value.slice(1))} return <button>{suffix(props.label)}</button>',
+    ],
+  ])('%s without losing the generated SSR host entry', (_name, body) => {
+    const tag = 'page-control-flow';
+    const source =
+      sidecar(tag, "label: { default: '' }") +
+      `export default function ControlFlow(props: { label: string }) { ${body} }\n`;
+    // Do not prescribe a lowering, resource layout, or generated variable name.
+    // The matching Chromium cases assert the actual SSR/mount/claim/update output.
+    expect(frontend(source).components).toHaveLength(1);
+    expect(compileElement(source, tag).ssrHostExport).toEqual(expect.any(String));
+  });
+});
+
 void ts;
 void ((): FunctionModelNode[] => []);

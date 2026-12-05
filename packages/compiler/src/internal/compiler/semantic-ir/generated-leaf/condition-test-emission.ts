@@ -199,8 +199,38 @@ function prepareGuardSelection(
         );
         continue;
       }
+      if (step.kind === 'break') {
+        push(state, 'break;');
+        continue;
+      }
+      if (step.kind === 'block') {
+        push(state, '{');
+        state.indent += 1;
+        if (!emit(step.steps)) return false;
+        state.indent -= 1;
+        push(state, '}');
+        continue;
+      }
       const test = recordFor(state, step.test, records);
       if (test === null || !declareReads(state, test) || !reads(test)) return false;
+      if (step.kind === 'switch') {
+        pushParts(state, ['switch (', { record: test }, ') {'], step.test.span);
+        state.indent += 1;
+        for (const clause of step.clauses) {
+          if (clause.test === null) push(state, 'default:');
+          else {
+            const label = recordFor(state, clause.test, records);
+            if (label === null || !declareReads(state, label) || !reads(label)) return false;
+            pushParts(state, ['case (', { record: label }, '):'], clause.test.span);
+          }
+          state.indent += 1;
+          if (!emit(clause.steps)) return false;
+          state.indent -= 1;
+        }
+        state.indent -= 1;
+        push(state, '}');
+        continue;
+      }
       pushParts(state, ['if (', { record: test }, ') {'], step.test.span);
       state.indent += 1;
       if (!emit(step.then)) return false;

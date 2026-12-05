@@ -133,6 +133,16 @@ export type FunctionModelGuardStep =
       readonly then: readonly FunctionModelGuardStep[];
       readonly otherwise: readonly FunctionModelGuardStep[];
     }
+  | {
+      readonly kind: 'switch';
+      readonly test: FunctionExpressionRef;
+      readonly clauses: readonly {
+        readonly test: FunctionExpressionRef | null;
+        readonly steps: readonly FunctionModelGuardStep[];
+      }[];
+    }
+  | { readonly kind: 'block'; readonly steps: readonly FunctionModelGuardStep[] }
+  | { readonly kind: 'break' }
   | { readonly kind: 'select'; readonly arm: number; readonly captures: readonly BindingId[] };
 
 export interface FunctionModelCondition {

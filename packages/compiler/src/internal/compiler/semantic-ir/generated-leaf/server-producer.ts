@@ -234,6 +234,14 @@ function ssrReachableLocalResourceNames(
             collect(step.test);
             walkSelection(step.then);
             walkSelection(step.otherwise);
+          } else if (step.kind === 'switch') {
+            collect(step.test);
+            for (const clause of step.clauses) {
+              collect(clause.test);
+              walkSelection(clause.steps);
+            }
+          } else if (step.kind === 'block') {
+            walkSelection(step.steps);
           }
         }
       };

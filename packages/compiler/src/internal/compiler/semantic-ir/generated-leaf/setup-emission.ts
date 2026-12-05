@@ -73,6 +73,10 @@ export function emitUnretainedSetup(
 export function emitSetupBinding(state: EmitState, local: SetupLocal): void {
   if (local.kind === 'local') {
     if (local.record === null) return;
+    if (local.record.declarationForm === 'function') {
+      pushParts(state, [{ record: local.record }], local.span);
+      return;
+    }
     const keyword = local.mutable === true ? 'let' : 'const';
     pushParts(state, [`${keyword} ${local.name} = (`, { record: local.record }, ');'], local.span);
     return;

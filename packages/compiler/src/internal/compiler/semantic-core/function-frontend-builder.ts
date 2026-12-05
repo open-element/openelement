@@ -384,9 +384,15 @@ export class FunctionFrontendBuilder {
     if (
       ts.isFunctionDeclaration(statement) &&
       statement.name !== undefined &&
-      this.asyncEventBindings.has(statement.name.getStart(this.sourceFile))
+      statement.body !== undefined &&
+      statement.asteriskToken === undefined
     ) {
-      const expression = this.expression(statement, 'setup', { asyncEvent: true });
+      const async = ts
+        .getModifiers(statement)
+        ?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword);
+      if (async && !this.asyncEventBindings.has(statement.name.getStart(this.sourceFile)))
+        return false;
+      const expression = this.expression(statement, 'setup', async ? { asyncEvent: true } : {});
       resources.push({
         name: statement.name.text,
         kind: 'local',

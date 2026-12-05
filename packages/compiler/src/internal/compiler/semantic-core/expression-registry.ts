@@ -84,6 +84,7 @@ export interface LoweredExpressionRecord {
   readonly dependencies: readonly BindingId[];
   readonly runtimeSignalReads?: RuntimeSignalReads;
   readonly asyncEvent?: true;
+  readonly declarationForm?: 'function';
   /** A1 unresolved reads outside replaced JSX (always empty when a record exists). */
   readonly unresolvedReads: readonly UnresolvedRead[];
   /** Node-start anchors used to build the source-map segments. */
@@ -273,7 +274,15 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     if (node.getSourceFile() !== sourceFile) {
       return { record: null, diagnostics: [foreign()] };
     }
+    const nativeDeclaration =
+      mode === 'setup' &&
+      ts.isFunctionDeclaration(node) &&
+      node.name !== undefined &&
+      node.body !== undefined &&
+      node.asteriskToken === undefined &&
+      !ts.getModifiers(node)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword);
     if (
+      !nativeDeclaration &&
       !ts.isExpression(node) &&
       !isJsxNode(node) &&
       !(lowerOptions.setupCondition === true && mode === 'setup' && ts.isIfStatement(node)) &&
@@ -348,6 +357,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
       dependencies: resolved.dependencies,
       ...(runtimeSignalReads === undefined ? {} : { runtimeSignalReads }),
       ...(lowerOptions.asyncEvent === true ? { asyncEvent: true } : {}),
+      ...(nativeDeclaration ? { declarationForm: 'function' } : {}),
       unresolvedReads: resolved.unresolvedReads,
       anchors,
       segments,
