@@ -62,18 +62,72 @@ function isAndExpression(node: ts.Node): boolean {
   );
 }
 
+/** The two nullish spellings an arm may be written with. */
+function isNullishArm(value: ts.Node): boolean {
+  return (
+    value.kind === ts.SyntaxKind.NullKeyword ||
+    (ts.isIdentifier(value) && value.text === 'undefined')
+  );
+}
+
+/** The two boolean keyword spellings an arm may be written with. */
+function isBooleanArm(value: ts.Node): boolean {
+  return value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword;
+}
+
 /**
- * A19-01 — a conditional whose every arm produces TEXT, so the whole ternary is
- * one ordinary expression in the escaped text channel. `null`, `undefined` and
- * every JSX arm keep the branch grammar (and its fail-closed refusal).
+ * A19-01 / boolreq — a conditional whose every arm produces a SCALAR, so the
+ * whole ternary is one ordinary expression in the escaped text channel.
+ *
+ * Every scalar spelling is admitted: a string or numeric literal, a text read,
+ * the nullish spellings (`null`, `undefined`) and the boolean keywords
+ * (`true`, `false`), plus a nested conditional that is itself all-scalar. Only
+ * a STRUCTURAL (JSX) arm keeps the branch grammar; the branch grammar refuses
+ * anything that is neither JSX nor nullish.
  */
-function isTextValuedConditional(node: ts.ConditionalExpression): boolean {
-  const arm = (expression: ts.Expression): boolean => {
-    const value = unwrap(expression);
-    if (ts.isConditionalExpression(value)) return isTextValuedConditional(value);
-    return ts.isStringLiteralLike(value) || ts.isNumericLiteral(value) || isTextRead(value);
-  };
-  return arm(node.whenTrue) && arm(node.whenFalse);
+function isScalarArm(expression: ts.Expression): boolean {
+  const value = unwrap(expression);
+  if (ts.isConditionalExpression(value)) return isScalarValuedConditional(value);
+  return (
+    ts.isStringLiteralLike(value) ||
+    ts.isNumericLiteral(value) ||
+    isTextRead(value) ||
+    isNullishArm(value) ||
+    isBooleanArm(value)
+  );
+}
+
+function isScalarValuedConditional(node: ts.ConditionalExpression): boolean {
+  return isScalarArm(node.whenTrue) && isScalarArm(node.whenFalse);
+}
+
+/**
+ * The branch grammar's own EMPTY-arm spellings. `buildBranch` lowers each of
+ * these to no node at all, so an empty branch keeps emitting two adjacent
+ * markers; a mixed conditional must not turn one into a dynamic-text slot.
+ */
+function isEmptyBranchArm(value: ts.Node): boolean {
+  return isNullishArm(value) || value.kind === ts.SyntaxKind.FalseKeyword;
+}
+
+/**
+ * A19-01 / boolreq — one arm of a MIXED conditional in child position.
+ *
+ * A structural arm keeps the existing node model (`buildBranch`), and so does an
+ * EMPTY-arm spelling (`null`, `undefined`, `false`). Every other scalar arm
+ * takes the dynamic-text path, so `{c ? "yes" : <b>no</b>}` renders each side
+ * through its own channel. Anything that is neither stays with `buildBranch`,
+ * which keeps refusing it fail-closed.
+ */
+function buildConditionalArm(
+  builder: FunctionFrontendBuilder,
+  node: ts.Expression,
+): readonly FunctionModelNode[] {
+  if (isEmptyBranchArm(unwrap(node)) || !isScalarArm(node)) return builder.buildBranch(node);
+  const text = builder.expression(node, builder.currentEntryMode());
+  return text === null
+    ? []
+    : [{ kind: 'dynamic-text', expression: text, span: spanOf(builder.sourceFile, node) }];
 }
 
 export const slotMethods = {
@@ -106,32 +160,34 @@ export const slotMethods = {
     if (registry !== undefined) return buildTrackedRegistry(this, registry);
     const list = this.tryBuildList(value);
     if (list !== null) return list;
-    // A19-01: a conditional whose EVERY arm is a text value (`{ok ? "yes" : "no"}`)
-    // is one ordinary expression in the escaped text channel, exactly like the
+    // A19-01 / boolreq: a conditional whose EVERY arm is a scalar
+    // (`{ok ? "yes" : null}`, `{ok ? true : false}`, `{ok ? 0 : ""}`) is one
+    // ordinary expression in the escaped text channel, exactly like the
     // `{props.label ?? "x"}` and `{format(props.label)}` spellings. It is lowered
-    // as ONE dynamic-text slot instead of a branch pair, so the branch grammar
-    // keeps refusing an arm that is neither JSX nor nullish.
-    if (ts.isConditionalExpression(value) && isTextValuedConditional(value)) {
+    // as ONE dynamic-text slot instead of a branch pair. A conditional with a
+    // STRUCTURAL arm keeps the branch pair, whose arms each pick their own path.
+    if (ts.isConditionalExpression(value) && isScalarValuedConditional(value)) {
       const text = this.expression(value, this.currentEntryMode());
       if (text === null) return null;
       return { kind: 'dynamic-text', expression: text, span: spanOf(this.sourceFile, value) };
     }
     if (ts.isConditionalExpression(value) || isAndExpression(value)) {
       const conditional = value as ts.ConditionalExpression | ts.BinaryExpression;
-      const test = ts.isConditionalExpression(conditional)
-        ? conditional.condition
-        : conditional.left;
-      const consequent = ts.isConditionalExpression(conditional)
-        ? conditional.whenTrue
-        : conditional.right;
-      const alternate = ts.isConditionalExpression(conditional) ? conditional.whenFalse : undefined;
+      const ternary = ts.isConditionalExpression(conditional);
+      const test = ternary ? conditional.condition : conditional.left;
+      const consequent = ternary ? conditional.whenTrue : conditional.right;
+      const alternate = ternary ? conditional.whenFalse : undefined;
       const testRef = this.expression(test, 'inline');
       if (testRef === null) return null;
+      // Only a ternary takes the scalar-aware arms: `a && b` keeps the branch
+      // grammar it has always had.
+      const arm = (node: ts.Expression): readonly FunctionModelNode[] =>
+        ternary ? buildConditionalArm(this, node) : this.buildBranch(node);
       return {
         kind: 'condition',
         test: testRef,
-        consequent: this.buildBranch(consequent),
-        alternate: alternate === undefined ? null : this.buildBranch(alternate),
+        consequent: arm(consequent),
+        alternate: alternate === undefined ? null : arm(alternate),
         span: spanOf(this.sourceFile, conditional),
       };
     }
