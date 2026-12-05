@@ -3,14 +3,18 @@
  * docs-bug invariant (documented code must compile).
  *
  * The gate now runs every maintained-surface fence that authors a compiled
- * unit through the real compiler. This file pins the failure direction with
- * the exact shape the user-path audit reported as D4 (`recipe-form-actions`
- * branch text interpolation, `www/content/docs/guide/recipe-form-actions.md`
- * at the base SHA): that page is being rewritten in parallel, so the snippet
- * lives here as a stable local fixture rather than reaching into the doc:
+ * unit through the real compiler. This file keeps the exact shape the
+ * user-path audit reported as D4 (`recipe-form-actions` branch text
+ * interpolation, `www/content/docs/guide/recipe-form-actions.md` at the base
+ * SHA) as a stable local fixture rather than reaching into the doc (that page
+ * is being rewritten in parallel). That D4 shape is the POSITIVE control; the
+ * failure direction is pinned by its call-valued-arm sibling:
  *
- *   - the D4 branch-text shape is RED (OEC9012), carrying the compiler's own
- *     boundary+fix message;
+ *   - a conditional branch whose value is a call is RED (OEC9042), carrying
+ *     the compiler's own boundary message — no representable branch shape;
+ *   - the D4 branch-text shape (an all-scalar conditional in a child slot) is
+ *     GREEN since the owner's scalar-arm ruling (2026-12-05) admitted it,
+ *     which is why the negative proof moved to the call-valued arm;
  *   - the working shape the fixtures use (static branch text plus an
  *     attribute-bound value) is GREEN;
  *   - a fragment fence (no compiled unit) is not compile-run, by the
@@ -46,16 +50,48 @@ function example(code: string, file = 'www/content/docs/guide/fixture.md'): Cont
   return { file, index: serial, lang: 'tsx', code };
 }
 
-/** The D4 shape (branch text interpolation): the generated lane refuses it. */
+/**
+ * The D4 shape (an all-scalar conditional in a child slot): ADMITTED since the
+ * owner's scalar-arm ruling, so it is the POSITIVE control of this file. The
+ * property table is declared because a props parameter without one is refused
+ * by the props gate (`OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS`) for a reason
+ * that has nothing to do with the arm grammar.
+ */
 const D4_BRANCH_TEXT = `import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ tag: 'contact-page', root: 'shadow' });
+export const openElement = defineIslandConfig({
+  tag: 'contact-page',
+  root: 'shadow',
+  properties: { error: { default: '' } },
+});
 
 export default function ContactPage(props: { error: string }) {
   return (
     <main>
       <h1>contact</h1>
       {props.error ? 'has errors' : 'no errors'}
+    </main>
+  );
+}
+`;
+
+/**
+ * A branch whose value is a call: still refused — there is no representable
+ * branch shape for a call (OEC9042). This is the negative proof.
+ */
+const CALL_ARM_BRANCH_TEXT = `import { defineIslandConfig } from '@openelement/router';
+
+export const openElement = defineIslandConfig({
+  tag: 'contact-page',
+  root: 'shadow',
+  properties: { error: { default: '' }, label: { default: '' } },
+});
+
+export default function ContactPage(props: { error: string; label: string }) {
+  return (
+    <main>
+      <h1>contact</h1>
+      {props.error ? 'has errors' : props.label.toUpperCase()}
     </main>
   );
 }
@@ -79,12 +115,16 @@ export default function ContactPage() {
 }
 `;
 
-test('the D4 branch-text recipe is caught red with the compiler diagnostic', () => {
-  const failures = compileExample(example(D4_BRANCH_TEXT));
+test('a branch whose value is a call is caught red with the compiler diagnostic', () => {
+  const failures = compileExample(example(CALL_ARM_BRANCH_TEXT));
   expect(failures.length).toBeGreaterThan(0);
   expect(failures[0]!.message).toContain('OEC9042');
   expect(failures[0]!.message).toContain('a conditional branch must be JSX or null');
   expect(failures[0]!.file).toContain('fixture.md');
+});
+
+test('the D4 branch-text shape compiles clean since the scalar-arm ruling', () => {
+  expect(compileExample(example(D4_BRANCH_TEXT))).toEqual([]);
 });
 
 test('the working static-branch-text shape compiles clean', () => {
@@ -137,11 +177,11 @@ test('the documented-rejection exclusion matches the absolute paths the content 
     new URL('../../www/content/docs/guide/compiled-grammar.md', import.meta.url),
   );
   expect(isCompileExcluded(grammar)).toBe(true);
-  expect(compileExample({ ...example(D4_BRANCH_TEXT), file: grammar })).toEqual([]);
+  expect(compileExample({ ...example(CALL_ARM_BRANCH_TEXT), file: grammar })).toEqual([]);
 });
 
 test('compileExamples runs every fence it is given and aggregates the failures', () => {
-  const failures = compileExamples([example(D4_BRANCH_TEXT), example(STATIC_BRANCH_TEXT)]);
+  const failures = compileExamples([example(CALL_ARM_BRANCH_TEXT), example(STATIC_BRANCH_TEXT)]);
   expect(failures.length).toBeGreaterThan(0);
   expect(failures.every((failure) => failure.message.includes('OEC9042'))).toBe(true);
 });
@@ -291,7 +331,7 @@ test('elision suppression hides only elided context, never a framework-surface e
 });
 
 test('compileExamples respects the documented-rejection exclusion and nothing else', () => {
-  const excluded = example(D4_BRANCH_TEXT, 'www/content/docs/guide/compiled-grammar.md');
+  const excluded = example(CALL_ARM_BRANCH_TEXT, 'www/content/docs/guide/compiled-grammar.md');
   expect(compileExample(excluded)).toEqual([]);
   const live = { ...excluded, file: 'www/content/docs/guide/recipe-form-actions.md' };
   expect(compileExample(live).length).toBeGreaterThan(0);
