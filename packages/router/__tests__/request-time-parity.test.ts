@@ -837,4 +837,61 @@ describe('request-time parity: dev (hono) vs build (Nitro)', () => {
       await get.body?.cancel();
     }
   });
+
+  // c2-twin: a chunked action POST (a stream body, no content-length) is
+  // fully buffered by the action body limit, which swaps the bound scope's
+  // request for a buffered twin before the handler reads it. The dev door's
+  // request object is created without the Request constructor
+  // (@hono/node-server), so the swap must not depend on one running: the
+  // reassembled body must answer exactly like the known-length request, on
+  // both doors. The dev door is the subject; the build door is the control.
+  test('a chunked action POST is reassembled: same status and JSON as the known-length request', async () => {
+    const headers = {
+      'content-type': 'application/x-www-form-urlencoded',
+      'x-openelement-action': 'true',
+    };
+    type Answer = { status: number; body: string };
+    const read = async (response: Response): Promise<Answer> => ({
+      status: response.status,
+      body: await response.text(),
+    });
+    const measured: Record<string, { known: Answer; chunked: Answer }> = {};
+    for (const [name, base] of Object.entries(both)) {
+      const known = await fetch(`${base}/subscribe`, {
+        ...formBody({ email: 'a@b.test' }),
+        headers,
+      });
+      // A stream body has no known length: undici sends it chunked, in two
+      // writes split mid-field.
+      const chunked = await fetch(`${base}/subscribe`, {
+        method: 'POST',
+        headers,
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('email=a@b'));
+            controller.enqueue(new TextEncoder().encode('.test'));
+            controller.close();
+          },
+        }),
+        duplex: 'half',
+      } as RequestInit);
+      measured[name] = { known: await read(known), chunked: await read(chunked) };
+    }
+    // Both doors are measured before any assertion, so the control's
+    // numbers are on record even when the dev door fails below.
+    for (const [name, answer] of Object.entries(measured)) {
+      console.log(
+        `PROBE ${name} known=${answer.known.status} ${answer.known.body} chunked=${answer.chunked.status} ${answer.chunked.body}`,
+      );
+    }
+    for (const [name, answer] of Object.entries(measured)) {
+      expect(answer.chunked.status, `${name}: chunked status`).toEqual(answer.known.status);
+      expect(answer.chunked.body, `${name}: chunked body`).toEqual(answer.known.body);
+      expect(JSON.parse(answer.chunked.body), `${name}: chunked JSON`).toEqual({
+        type: 'redirect',
+        status: 303,
+        location: '/subscribe?welcome=a%40b.test',
+      });
+    }
+  });
 });

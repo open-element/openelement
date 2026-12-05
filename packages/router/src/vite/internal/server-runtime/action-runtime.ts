@@ -333,7 +333,14 @@ export function createActionBodyLimit(
     }
     const scope = boundRequestScope(request);
     if (scope) {
-      scope.req.raw = new Request(request, {
+      // Built from the request's own parts rather than copy-constructed: a
+      // host may hand over a `Request` created without its constructor
+      // (`@hono/node-server` on the dev door), which the copy-constructor
+      // rejects.
+      scope.req.raw = new Request(request.url, {
+        method: request.method,
+        headers: request.headers,
+        signal: request.signal,
         body: new ReadableStream({
           start(controller) {
             for (const chunk of chunks) controller.enqueue(chunk);
