@@ -113,8 +113,12 @@ function staticPathKey(pathname: string): string {
   return url.pathname;
 }
 
+/** The synthetic origin the table parses its own string inputs against. */
+const SYNTHETIC_BASE = 'https://localhost';
+
 /**
- * The URL a string input denotes.
+ * The URL a string input denotes — the single owner of "a pathname is parsed
+ * as a path" (docs/architecture/seams.md, Cross-entry URL → route identity).
  *
  * A string that begins with `/` is a PATHNAME: `path` is the table's only
  * pathname truth, and the pathname of `https://shop.example//a` really is
@@ -124,16 +128,26 @@ function staticPathKey(pathname: string): string {
  * `/`, so the `//a` route silently answers as the root route and an unrelated
  * host is conjured out of a path segment.
  *
- * The pathname form is therefore parsed as an absolute URL with the synthetic
- * origin already in place — the same WHATWG parser, entered in the state that
+ * The pathname form is therefore parsed as an absolute URL with the origin of
+ * `base` already in place — the same WHATWG parser, entered in the state that
  * keeps `//a` a path. Every other input (an absolute URL, a relative
- * reference) resolves against the synthetic base exactly as before, and a
- * pathname's own `?query`/`#fragment` still parses as such.
+ * reference) resolves against `base` exactly as before, and a pathname's own
+ * `?query`/`#fragment` still parses as such.
+ *
+ * `base` is a parameter so the client router reads the very same rule against
+ * the live document (`location.href`) and keeps the real origin instead of a
+ * fabricated one; the table itself always passes the synthetic default. The
+ * origin prefix is taken from `base` with path/query/fragment cleared rather
+ * than from `URL.origin`, so a real host, port and credentials survive and an
+ * opaque origin (`file:`) cannot turn the prefix into the unparseable `"null"`.
  */
-function parseInputUrl(input: string): URL {
-  return input.startsWith('/')
-    ? new URL('https://localhost' + input)
-    : new URL(input, 'https://localhost');
+export function parseInputUrl(input: string, base: string = SYNTHETIC_BASE): URL {
+  if (!input.startsWith('/')) return new URL(input, base);
+  const origin = new URL(base);
+  origin.pathname = '/';
+  origin.search = '';
+  origin.hash = '';
+  return new URL(origin.href.replace(/\/$/, '') + input);
 }
 
 function normalizeBasePath(basePath: string | undefined): string {

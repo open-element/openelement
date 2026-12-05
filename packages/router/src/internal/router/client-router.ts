@@ -12,7 +12,7 @@
  */
 import { createNavigationAdapter, type NavigationAdapter } from '../../navigation/adapter.ts';
 import { NavigationState, type NavigationTicket } from './navigation-state.ts';
-import { type RouteMatch, type RouteRecord, RouteTable } from './route-table.ts';
+import { parseInputUrl, type RouteMatch, type RouteRecord, RouteTable } from './route-table.ts';
 
 const ERROR_PREFIX = '[openElement]';
 const log = {
@@ -163,7 +163,12 @@ export function createRouter(options: RouterOptions): RouterInstance {
   }
 
   function routeUrl(path: string): URL {
-    if (mode === 'history') return new URL(path, location.href);
+    // History mode addresses pathname+search, so `path` arrives as a bare
+    // pathname string; route-table's parseInputUrl owns what such a string
+    // denotes (a leading `//` stays a path) and is applied here against the
+    // live document so the real origin survives. Absolute URLs and relative
+    // references still resolve against location.href exactly as before.
+    if (mode === 'history') return parseInputUrl(path, location.href);
     // Resolve against the document root with a path-relative prefix, so
     // leading slashes or backslashes in a hash route cannot form an authority.
     const base = new URL(location.href);
