@@ -473,17 +473,17 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
     );
   });
 
-  test('a top-level conditional return keeps the pre-slice branch-shape refusal', () => {
+  test('a top-level conditional return with a non-admissible arm keeps the branch-shape refusal', () => {
     const source =
       guardPrefix +
       'function P(props: { a: boolean; b: boolean; label: string }) {\n' +
-      '  return props.a ? <p>a</p> : <p>b</p>;\n' +
+      '  return props.a ? props.label.toUpperCase() : <p>b</p>;\n' +
       '}\n' +
       'export default P;\n';
     expectRefusal(
       source,
       'OEC9042',
-      'props.a ? <p>a</p> : <p>b</p>',
+      'props.label.toUpperCase()',
       'a conditional branch must be JSX or null',
     );
   });

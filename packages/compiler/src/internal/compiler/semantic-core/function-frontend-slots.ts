@@ -12,11 +12,16 @@
  */
 
 import ts from 'typescript';
-import { isTextRead } from './component-text-grammar.ts';
+import {
+  isEmptyBranchArm,
+  isAndExpression,
+  isScalarArm,
+  isScalarValuedConditional,
+} from './conditional-arm-grammar.ts';
 import { spanOf, unwrap } from './component-body-grammar.ts';
 import { GUARD_FALLTHROUGH } from './function-model.ts';
 import type { TrackedRegistryChoice } from './component-registry.ts';
-import type { FunctionModelNode } from './function-model.ts';
+import type { FunctionModelCondition, FunctionModelNode } from './function-model.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
 function buildTrackedRegistry(
@@ -56,58 +61,32 @@ function buildTrackedRegistry(
   };
 }
 
-function isAndExpression(node: ts.Node): boolean {
-  return (
-    ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
-  );
-}
-
-/** The two nullish spellings an arm may be written with. */
-function isNullishArm(value: ts.Node): boolean {
-  return (
-    value.kind === ts.SyntaxKind.NullKeyword ||
-    (ts.isIdentifier(value) && value.text === 'undefined')
-  );
-}
-
-/** The two boolean keyword spellings an arm may be written with. */
-function isBooleanArm(value: ts.Node): boolean {
-  return value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword;
-}
-
 /**
- * A19-01 / boolreq — a conditional whose every arm produces a SCALAR, so the
- * whole ternary is one ordinary expression in the escaped text channel.
- *
- * Every scalar spelling is admitted: a string or numeric literal, a text read,
- * the nullish spellings (`null`, `undefined`) and the boolean keywords
- * (`true`, `false`), plus a nested conditional that is itself all-scalar. Only
- * a STRUCTURAL (JSX) arm keeps the branch grammar; the branch grammar refuses
- * anything that is neither JSX nor nullish.
+ * The condition node a slot's top-level ternary or `&&` lowers to, or `null`
+ * when the test does not lower. `value` is the unwrapped expression.
  */
-function isScalarArm(expression: ts.Expression): boolean {
-  const value = unwrap(expression);
-  if (ts.isConditionalExpression(value)) return isScalarValuedConditional(value);
-  return (
-    ts.isStringLiteralLike(value) ||
-    ts.isNumericLiteral(value) ||
-    isTextRead(value) ||
-    isNullishArm(value) ||
-    isBooleanArm(value)
-  );
-}
-
-function isScalarValuedConditional(node: ts.ConditionalExpression): boolean {
-  return isScalarArm(node.whenTrue) && isScalarArm(node.whenFalse);
-}
-
-/**
- * The branch grammar's own EMPTY-arm spellings. `buildBranch` lowers each of
- * these to no node at all, so an empty branch keeps emitting two adjacent
- * markers; a mixed conditional must not turn one into a dynamic-text slot.
- */
-function isEmptyBranchArm(value: ts.Node): boolean {
-  return isNullishArm(value) || value.kind === ts.SyntaxKind.FalseKeyword;
+function lowerSlotCondition(
+  builder: FunctionFrontendBuilder,
+  value: ts.Node,
+): FunctionModelCondition | null {
+  const conditional = value as ts.ConditionalExpression | ts.BinaryExpression;
+  const ternary = ts.isConditionalExpression(conditional);
+  const test = ternary ? conditional.condition : conditional.left;
+  const consequent = ternary ? conditional.whenTrue : conditional.right;
+  const alternate = ternary ? conditional.whenFalse : undefined;
+  const testRef = builder.expression(test, 'inline');
+  if (testRef === null) return null;
+  // Only a ternary takes the scalar-aware arms: `a && b` keeps the branch
+  // grammar it has always had.
+  const arm = (node: ts.Expression): readonly FunctionModelNode[] =>
+    ternary ? buildConditionalArm(builder, node) : builder.buildBranch(node);
+  return {
+    kind: 'condition',
+    test: testRef,
+    consequent: arm(consequent),
+    alternate: alternate === undefined ? null : arm(alternate),
+    span: spanOf(builder.sourceFile, conditional),
+  };
 }
 
 /**
@@ -123,6 +102,16 @@ function buildConditionalArm(
   builder: FunctionFrontendBuilder,
   node: ts.Expression,
 ): readonly FunctionModelNode[] {
+  const value = unwrap(node);
+  // A nested conditional with a structural arm, or a nested `&&`, is the same
+  // condition node the slot top level builds.
+  if (
+    isAndExpression(value) ||
+    (ts.isConditionalExpression(value) && !isScalarValuedConditional(value))
+  ) {
+    const nested = lowerSlotCondition(builder, value);
+    return nested === null ? [] : [nested];
+  }
   if (isEmptyBranchArm(unwrap(node)) || !isScalarArm(node)) return builder.buildBranch(node);
   const text = builder.expression(node, builder.currentEntryMode());
   return text === null
@@ -172,24 +161,7 @@ export const slotMethods = {
       return { kind: 'dynamic-text', expression: text, span: spanOf(this.sourceFile, value) };
     }
     if (ts.isConditionalExpression(value) || isAndExpression(value)) {
-      const conditional = value as ts.ConditionalExpression | ts.BinaryExpression;
-      const ternary = ts.isConditionalExpression(conditional);
-      const test = ternary ? conditional.condition : conditional.left;
-      const consequent = ternary ? conditional.whenTrue : conditional.right;
-      const alternate = ternary ? conditional.whenFalse : undefined;
-      const testRef = this.expression(test, 'inline');
-      if (testRef === null) return null;
-      // Only a ternary takes the scalar-aware arms: `a && b` keeps the branch
-      // grammar it has always had.
-      const arm = (node: ts.Expression): readonly FunctionModelNode[] =>
-        ternary ? buildConditionalArm(this, node) : this.buildBranch(node);
-      return {
-        kind: 'condition',
-        test: testRef,
-        consequent: arm(consequent),
-        alternate: alternate === undefined ? null : arm(alternate),
-        span: spanOf(this.sourceFile, conditional),
-      };
+      return lowerSlotCondition(this, value);
     }
     const dynamic = this.expression(value, this.currentEntryMode());
     if (dynamic === null) return null;

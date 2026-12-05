@@ -8,7 +8,7 @@ import {
 } from './component-switch-grammar.ts';
 import type { EvaluationMode } from './scope-resolution.ts';
 import { sourceSpan as spanOf, unwrapExpression as unwrap } from './scope-resolution-contract.ts';
-import { isTextRead } from './component-text-grammar.ts';
+import { isAndExpression, isDynamicTextArm } from './conditional-arm-grammar.ts';
 import type {
   FunctionExpressionRef,
   FunctionModelBranchLocal,
@@ -308,21 +308,18 @@ function buildGuardSequence(
   return continuation;
 }
 
-function containsTextValue(node: ts.Expression): boolean {
-  const value = unwrap(node);
-  return ts.isConditionalExpression(value)
-    ? containsTextValue(value.whenTrue) || containsTextValue(value.whenFalse)
-    : ts.isStringLiteralLike(value) || isTextRead(value);
-}
-
-/** Share the guard output grammar only for mixed JSX/text conditional returns. */
+/** Share the guard output grammar for a returned conditional or `&&` that has a JSX value. */
 export function buildComponentReturn(
   host: ComponentBodyHost,
   output: ts.Expression,
 ): readonly FunctionModelNode[] {
   const value = unwrap(output);
-  if (ts.isConditionalExpression(value) && containsJsxValue(value) && containsTextValue(value)) {
+  if (ts.isConditionalExpression(value) && containsJsxValue(value)) {
     return guardOutput(host, value);
+  }
+  // `containsJsxValue` looks only at an `&&`'s right side.
+  if (isAndExpression(value) && containsJsxValue(value)) {
+    return guardOutput(host, value as ts.Expression);
   }
   return host.branch(output);
 }
@@ -345,7 +342,23 @@ function guardOutput(host: ComponentBodyHost, node: ts.Expression): readonly Fun
       },
     ];
   }
-  if (isTextRead(value)) {
+  // `a && b` is a condition with an empty false arm. The right side takes the
+  // branch grammar exactly as in a slot, so `c && 't'` is refused at `'t'`.
+  if (isAndExpression(value)) {
+    const and = value as ts.BinaryExpression;
+    const test = host.expression(and.left, 'inline');
+    if (test === null) return [];
+    return [
+      {
+        kind: 'condition',
+        test,
+        consequent: host.branch(and.right),
+        alternate: [],
+        span: spanOf(host.sourceFile, value),
+      },
+    ];
+  }
+  if (isDynamicTextArm(value)) {
     const expression = host.expression(value, 'inline');
     return expression === null
       ? []
