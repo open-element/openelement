@@ -261,7 +261,23 @@ export function classifyPropsParameter(
   parameter: ts.ParameterDeclaration | undefined,
 ): PropsParameterShape {
   if (parameter === undefined) return { kind: 'none' };
-  if (ts.isIdentifier(parameter.name)) return { kind: 'named', name: parameter.name.text };
+  if (ts.isIdentifier(parameter.name)) {
+    // The named parameter is emitted verbatim as the props alias of the
+    // generated mount/claim/SSR prologues, so the `__oe_` prefix — reserved for
+    // generated code — is refused here exactly like the object-pattern
+    // spellings below, at the AUTHORED identifier. Refusing in the grammar
+    // (rather than downstream) is what makes the diagnostic land on the
+    // parameter instead of a synthesized file-start span (ADR-0185 D-6).
+    if (parameter.name.text.startsWith('__oe_')) {
+      return {
+        kind: 'refused',
+        node: parameter.name,
+        message: 'a props parameter beginning with "__oe_" is reserved for generated code',
+        refusal: 'pattern-variant',
+      };
+    }
+    return { kind: 'named', name: parameter.name.text };
+  }
   if (!ts.isObjectBindingPattern(parameter.name)) {
     return {
       kind: 'refused',

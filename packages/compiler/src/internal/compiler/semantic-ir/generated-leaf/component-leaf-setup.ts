@@ -103,22 +103,24 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     return { diagnostics: state.diagnostics, lines: [], segments: [], placements: [] };
   const setupReadsProps =
     [...localLines, ...conditions].some((line) =>
-      (line.record?.reads ?? []).some((read) => isPropsRead(read)),
+      (line.record?.reads ?? []).some((read) => isPropsRead(read, propsName)),
     ) ||
-    admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read))) ||
+    admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read, propsName))) ||
     // `16b-CTX`: the provider THUNKS and the consumer TOKENS also live in the
     // retained factory, so either reading props needs the same alias. Without
     // this the emitted factory references an undeclared `props` (a runtime
     // ReferenceError on the first connect).
     component.contextProviders.some((provider) =>
       [records.get(provider.token.id), records.get(provider.value.id)].some((record) =>
-        (record?.reads ?? []).some((read) => isPropsRead(read)),
+        (record?.reads ?? []).some((read) => isPropsRead(read, propsName)),
       ),
     ) ||
     component.resources.some(
       (resource) =>
         resource.kind === 'context' &&
-        (records.get(resource.expression?.id ?? '')?.reads.some((read) => isPropsRead(read)) ??
+        (records
+          .get(resource.expression?.id ?? '')
+          ?.reads.some((read) => isPropsRead(read, propsName)) ??
           false),
     );
   const setupPrologue: string[] = [

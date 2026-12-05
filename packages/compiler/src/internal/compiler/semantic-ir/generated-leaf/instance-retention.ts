@@ -97,9 +97,10 @@ function collectModuleRefSites(module: FunctionModelModule, recipes: 'emitted' |
 function setupReadAllowed(
   read: LoweredExpressionRecord['reads'][number],
   setupLocals: ReadonlySet<string>,
+  propsName: string | null,
   imports?: ModuleImportContext,
 ): boolean {
-  if (isPropsRead(read)) return true;
+  if (isPropsRead(read, propsName)) return true;
   if (setupLocals.has(read.name) || setupLocals.has(read.binding.name)) return true;
   if (
     read.value === 'plain' &&
@@ -151,7 +152,13 @@ function setupGatewayPasses(
     const record = records.get(hook.callback.id);
     if (record === undefined) return false;
     if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
-    if (!record.reads.every((read) => setupReadAllowed(read, setupLocals, imports))) return false;
+    if (
+      !record.reads.every((read) =>
+        setupReadAllowed(read, setupLocals, component.propsParam, imports),
+      )
+    ) {
+      return false;
+    }
   }
   // `16b-CTX`: a provider THUNK is placement work too — it is re-read inside the
   // retained factory on every connect, so it must be evaluable there.
@@ -160,7 +167,11 @@ function setupGatewayPasses(
       const record = records.get(ref.id);
       if (record === undefined) return false;
       if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
-      if (!record.reads.every((read) => setupReadAllowed(read, setupLocals, imports))) {
+      if (
+        !record.reads.every((read) =>
+          setupReadAllowed(read, setupLocals, component.propsParam, imports),
+        )
+      ) {
         return false;
       }
     }
@@ -174,7 +185,7 @@ function setupGatewayPasses(
     if (record === undefined) return false;
     if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
     for (const read of record.reads) {
-      if (isPropsRead(read)) continue;
+      if (isPropsRead(read, component.propsParam)) continue;
       if (setupLocals.has(read.name) || setupLocals.has(read.binding.name)) continue;
       if (
         read.value === 'plain' &&
