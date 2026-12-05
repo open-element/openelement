@@ -7,7 +7,10 @@ import {
   matchRoute,
   type RouteConfig,
 } from '../src/internal/router/client-router.ts';
-import { RouteTable, type URLPatternConstructor } from '../src/internal/router/route-table.ts';
+import {
+  URLPatternRouter,
+  type URLPatternConstructor,
+} from '../src/internal/router/url-pattern-router.ts';
 import {
   NativeURLPattern,
   concreteMatch,
@@ -72,7 +75,7 @@ test('RouteTable preserves the 5,000-route static candidate regression', () => {
     path: `/catalog/${index}/details`,
     tagName: `catalog-${index}`,
   }));
-  const table = new RouteTable(largeRoutes, NativeURLPattern);
+  const table = new URLPatternRouter(largeRoutes, NativeURLPattern);
   const compiled = compileRouteMatcher(largeRoutes);
 
   const expected = { route: 'catalog-4999', params: {} };
@@ -96,7 +99,7 @@ test('RouteTable rejects malformed URLPattern patterns consistently', () => {
   for (const path of malformedPatterns) {
     for (const [, Pattern] of constructors) {
       assertThrowsIncludes(
-        () => new RouteTable([{ path, tagName: 'bad-page' }], Pattern),
+        () => new URLPatternRouter([{ path, tagName: 'bad-page' }], Pattern),
         TypeError,
       );
     }
@@ -112,7 +115,7 @@ test('RouteTable classifies methods, HEAD, base paths, and trailing-slash policy
     { path: '/items/:id', tagName: 'item', methods: ['GET', 'POST'] },
   ];
   const tables = [
-    new RouteTable(methodRoutes, NativeURLPattern, {
+    new URLPatternRouter(methodRoutes, NativeURLPattern, {
       basePath: '/api',
       trailingSlash: 'ignore',
     }),

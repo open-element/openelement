@@ -30,7 +30,7 @@ import {
   matchRoute,
   type RouteConfig,
 } from '../src/internal/router/client-router.ts';
-import { RouteTable } from '../src/internal/router/route-table.ts';
+import { URLPatternRouter } from '../src/internal/router/url-pattern-router.ts';
 import { createWinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
 import { flushBrowserNavigation, installFakeBrowser } from './client-router-testlib.ts';
 
@@ -76,7 +76,7 @@ const idOf = (route: RouteConfig): string => route.id ?? route.path;
 
 /** Door 1 — the canonical table, reading the request URL. */
 function tableEntry(routes: RouteConfig[], href: string): Verdict {
-  const match = new RouteTable(routes).match(new URL(href));
+  const match = new URLPatternRouter(routes).match(new URL(href));
   return { id: match?.id ?? null, q: match?.searchParams.get('q') ?? null };
 }
 
@@ -299,7 +299,7 @@ test('//a declared before a catch-all still wins //a by declaration order', asyn
 // ─── Request method ──────────────────────────────────────────────────────
 
 test('HEAD selects the same //a route through every entry', async () => {
-  const table = new RouteTable(ROWS).resolve(new URL(SPEC_HREF), '', 'HEAD');
+  const table = new URLPatternRouter(ROWS).resolve(new URL(SPEC_HREF), '', 'HEAD');
   expect(table.kind).toEqual('match');
   expect(table.kind === 'match' ? table.id : null).toEqual('double');
 
@@ -317,7 +317,7 @@ test('HEAD selects the same //a route through every entry', async () => {
 });
 
 test('method selection is unchanged: POST is not allowed where GET is', async () => {
-  const table = new RouteTable(ROWS).resolve(new URL(SPEC_HREF), '', 'POST');
+  const table = new URLPatternRouter(ROWS).resolve(new URL(SPEC_HREF), '', 'POST');
   expect(table.kind).toEqual('method-not-allowed');
 
   const middleware = await middlewareRequest(ROWS, SPEC_HREF, 'POST');

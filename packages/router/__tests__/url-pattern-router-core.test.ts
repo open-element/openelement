@@ -2,13 +2,13 @@
  * URLPatternRouter — the single pure routing core shared by browser and server.
  *
  * The project goal is one URLPattern-based routing core that both the browser
- * and the server can load, with `RouteTable` reduced to a thin compatibility
- * layer over it. This suite is the contract for that core, and it is written
+ * and the server can load, and `URLPatternRouter` is the only published
+ * spelling of it. This suite is the contract for that core, and it is written
  * in consumer form: everything is read through the PUBLIC `./router` entry
  * (`packages/router/src/router.ts`, the `"./router"` export in package.json),
- * never through `src/internal/router/route-table.ts`.
+ * never through an internal module path.
  *
- * Four things are pinned:
+ * Three things are pinned:
  *
  *   1. Existence + shape — `URLPatternRouter` is exported from the public
  *      entry and answers the same three operations the current core answers:
@@ -18,21 +18,13 @@
  *      import must not pull in `node:*`, `hono`, `@hono/*` or any other
  *      Node-only builtin. This is a structural guard over module SOURCE; the
  *      behavioural assertions below are what actually pin the semantics.
- *   3. Parity — `RouteTable` keeps its public API and, across a
- *      route × input × method matrix, produces results IDENTICAL to
- *      `URLPatternRouter` on observable values only (route id, params,
- *      searchParams, resolution kind, resolved method, allow list).
- *   4. Semantics — the matching rules that exist today must not move:
+ *   3. Semantics — the matching rules that exist today must not move:
  *      static paths, `:param`, the Hono `:name{regex}` dialect, non-pathname
  *      `pattern` components, `basePath`, `trailingSlash: 'ignore'`, duplicate
  *      identity rejection, `pattern.pathname` rejection, method policy
  *      (implicit HEAD from GET, the 405 `allow` list), the `//a`
  *      pathname-vs-URL-reference rule, and `params` excluding numeric group
  *      names plus `__proto__` / `prototype` / `constructor`.
- *
- * The `RouteTable`-only block is deliberately separate from the core block:
- * it must stay green on its own, which proves every expectation below is the
- * behaviour the package already has rather than an invented one.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -100,7 +92,6 @@ type RouterCtor = new (
 // ─── The public `./router` entry, read as a consumer would ────────────────
 
 const entry = publicRouterEntry as unknown as Record<string, unknown>;
-const Compat = entry.RouteTable as RouterCtor;
 const Core = entry.URLPatternRouter as RouterCtor | undefined;
 
 /** Fail loudly and legibly when the pure core is missing from the public entry. */
@@ -112,6 +103,9 @@ function requireCore(): RouterCtor {
   }
   return Core;
 }
+
+/** The one implementation every assertion below runs against. */
+const Router = requireCore();
 
 const NativePattern = globalThis.URLPattern as unknown as PatternCtor;
 
@@ -269,127 +263,9 @@ function declaresExport(source: string, name: string): boolean {
   );
 }
 
-// ─── The route × input × method matrix ─────────────────────────────────────
+// ─── Shared inputs ─────────────────────────────────────────────────────────
 
 const ORIGIN = 'https://shop.example';
-
-const ROUTE_SETS: Array<{ name: string; routes: RouteRec[]; options?: RouteOptions }> = [
-  {
-    name: 'static',
-    routes: [
-      { path: '/', id: 'root' },
-      { path: '/about', id: 'about' },
-    ],
-  },
-  { name: 'param', routes: [{ path: '/items/:id', id: 'item' }] },
-  { name: 'hono-regex-dialect', routes: [{ path: '/n/:num{\\d+}', id: 'num' }] },
-  {
-    name: 'non-pathname-pattern',
-    routes: [
-      {
-        path: '/items/:id',
-        id: 'secure',
-        pattern: { hostname: 'shop.example', protocol: 'https' },
-      },
-    ],
-  },
-  {
-    name: 'numeric-and-unsafe-groups',
-    routes: [
-      { path: '/w/*', id: 'wild' },
-      { path: '/mix/:id/*', id: 'mix' },
-      { path: '/g/:__proto__', id: 'proto' },
-      { path: '/c/:constructor', id: 'ctor' },
-      { path: '/p/:prototype', id: 'pro' },
-    ],
-  },
-  {
-    name: 'double-slash',
-    routes: [
-      { path: '//a', id: 'double' },
-      { path: '/', id: 'root' },
-    ],
-  },
-  {
-    name: 'base-path',
-    routes: [
-      { path: '/', id: 'root' },
-      { path: '/items/:id', id: 'item' },
-    ],
-    options: { basePath: '/app' },
-  },
-  {
-    name: 'trailing-slash-ignore',
-    routes: [{ path: '/trailing/', id: 'tr' }],
-    options: { trailingSlash: 'ignore' },
-  },
-  { name: 'trailing-slash-strict', routes: [{ path: '/trailing/', id: 'tr' }] },
-  {
-    name: 'methods',
-    routes: [
-      { path: '/m', id: 'm', methods: ['GET'] },
-      { path: '/p', id: 'p', methods: ['POST'] },
-      { path: '/a', id: 'a', methods: ['GET', 'POST'] },
-      { path: '/h', id: 'h', methods: ['GET', 'HEAD'] },
-      { path: '/lower', id: 'lower', methods: ['get'] },
-    ],
-  },
-];
-
-const INPUTS: Array<[string, string | URL, string]> = [
-  ['pathname-root', '/', ''],
-  ['pathname-about', '/about', ''],
-  ['pathname-item', '/items/a%2Fb', '?id=query&view=&view=full'],
-  ['pathname-item-encoded', '/items/hello%20world', ''],
-  ['pathname-item-inline-query', '/items/7?q=1#top', ''],
-  ['pathname-num', '/n/42', ''],
-  ['pathname-num-bad', '/n/abc', ''],
-  ['pathname-wild', '/w/a/b', ''],
-  ['pathname-mix', '/mix/7/x/y', ''],
-  ['pathname-proto', '/g/x', ''],
-  ['pathname-ctor', '/c/y', ''],
-  ['pathname-prototype', '/p/z', ''],
-  ['pathname-double', '//a', '?q=1'],
-  ['pathname-double-slash-tail', '//a/', ''],
-  ['pathname-double-other', '//b', ''],
-  ['pathname-single-a', '/a', ''],
-  ['pathname-trailing', '/trailing/', ''],
-  ['pathname-trailing-bare', '/trailing', ''],
-  ['pathname-app', '/app', ''],
-  ['pathname-app-slash', '/app/', ''],
-  ['pathname-app-items', '/app/items/3', ''],
-  ['pathname-other', '/other', ''],
-  ['pathname-m', '/m', ''],
-  ['pathname-p', '/p', ''],
-  ['pathname-a', '/a', ''],
-  ['pathname-h', '/h', ''],
-  ['pathname-lower', '/lower', ''],
-  ['url-shop-double', new URL(`${ORIGIN}//a?q=1`), ''],
-  ['url-shop-items', new URL(`${ORIGIN}/items/7`), ''],
-  ['url-shop-about', new URL(`${ORIGIN}/about`), ''],
-  ['url-other-items', new URL('https://other.example/items/7'), ''],
-  ['string-absolute-url', `${ORIGIN}/items/7`, ''],
-  ['string-absolute-url-other-host', 'https://other.example/items/7', ''],
-];
-
-const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'get', 'head', 'post'];
-
-/** An injectable Pattern that records construction, to pin the `Pattern` parameter. */
-class CountingPattern implements PatternLike {
-  static constructions: string[] = [];
-  readonly #inner: PatternLike;
-  readonly pathname: string;
-
-  constructor(init: PatternInit) {
-    this.#inner = new NativePattern(init);
-    this.pathname = init.pathname;
-    CountingPattern.constructions.push(init.pathname);
-  }
-
-  exec(input: string, baseURL?: string): PatternResultLike | null {
-    return this.#inner.exec(input, baseURL);
-  }
-}
 
 // ═══ 1. Existence + shape ═════════════════════════════════════════════════
 
@@ -401,7 +277,6 @@ test('URLPatternRouter is exported from the public ./router entry as a construct
 });
 
 test('URLPatternRouter is constructible from a route list and answers the three operations', () => {
-  const Router = requireCore();
   const core = new Router([{ path: '/about', id: 'about' }]);
 
   expect(typeof core.match).toEqual('function');
@@ -425,25 +300,6 @@ test('URLPatternRouter is constructible from a route list and answers the three 
   expect(typeof core.candidateCount('/about')).toEqual('number');
   expect(core.match('/nope')).toEqual(null);
   expect(core.resolve('/nope', '', 'GET').kind).toEqual('not-found');
-});
-
-test('URLPatternRouter takes the same (routes, Pattern?, options?) shape as RouteTable', () => {
-  const Router = requireCore();
-  const routes: RouteRec[] = [
-    { path: '/a', id: 'a' },
-    { path: '/b/:x', id: 'b' },
-  ];
-
-  CountingPattern.constructions = [];
-  const compat = new Compat(routes, CountingPattern, {});
-  const compatConstructions = [...CountingPattern.constructions];
-
-  CountingPattern.constructions = [];
-  const core = new Router(routes, CountingPattern, {});
-  expect([...CountingPattern.constructions]).toEqual(compatConstructions);
-  expect([...CountingPattern.constructions]).toEqual(['/a', '/b/:x']);
-
-  expect(snapshotMatch(core.match('/b/1'))).toEqual(snapshotMatch(compat.match('/b/1')));
 });
 
 // ═══ 2. Purity — browser-shareable module source ══════════════════════════
@@ -499,74 +355,10 @@ test('the public entry closure still exports the parseInputUrl / resolveRouteMet
   ).toEqual(true);
 });
 
-// ═══ 3. Parity — RouteTable stays a thin layer over the same verdicts ══════
-
-test('RouteTable remains exported from the public ./router entry with its compat surface', () => {
-  expect(typeof entry.RouteTable).toEqual('function');
-  expect(typeof entry.normalizeRoutePatternForURLPattern).toEqual('function');
-
-  const table = new Compat([{ path: '/about', id: 'about' }]);
-  expect(typeof table.match).toEqual('function');
-  expect(typeof table.resolve).toEqual('function');
-  expect(typeof table.candidateCount).toEqual('function');
-  expect(table.match('/about')?.id).toEqual('about');
-});
-
-test('RouteTable and URLPatternRouter answer identically across the route × input × method matrix', () => {
-  const Router = requireCore();
-
-  for (const set of ROUTE_SETS) {
-    const options = set.options ?? {};
-    const compat = new Compat(set.routes, NativePattern, options);
-    const core = new Router(set.routes, NativePattern, options);
-
-    for (const [label, input, search] of INPUTS) {
-      const where = `${set.name} / ${label}`;
-      expect(snapshotMatch(core.match(input, search)), `match ${where}`).toEqual(
-        snapshotMatch(compat.match(input, search)),
-      );
-      expect(core.candidateCount(input), `candidateCount ${where}`).toEqual(
-        compat.candidateCount(input),
-      );
-      for (const method of METHODS) {
-        expect(
-          snapshotResolution(core.resolve(input, search, method)),
-          `resolve ${where} [${method}]`,
-        ).toEqual(snapshotResolution(compat.resolve(input, search, method)));
-      }
-    }
-  }
-});
-
-test('RouteTable and URLPatternRouter reject the same construction errors', () => {
-  const Router = requireCore();
-
-  expect(
-    () =>
-      new Router([
-        { path: '/a', id: 'x' },
-        { path: '/b', id: 'x' },
-      ]),
-  ).toThrow(TypeError);
-  expect(
-    () =>
-      new Router([
-        { path: '/a', id: 'x' },
-        { path: '/b', id: 'x' },
-      ]),
-  ).toThrow(/Duplicate route identity/);
-
-  const pathnameOwning = [
-    { path: '/u/:id', pattern: { pathname: '/p/:slug', hostname: 'e.com' } },
-  ] as unknown as RouteRec[];
-  expect(() => new Router(pathnameOwning)).toThrow(TypeError);
-  expect(() => new Router(pathnameOwning)).toThrow(/only pathname truth/);
-});
-
-// ═══ 4. Semantics — RouteTable's own behaviour must not move (green today) ═
+// ═══ 4. Semantics — the matching rules must not move (green today) ════════
 
 test('static paths and :param segments match as they do today', () => {
-  const table = new Compat([
+  const table = new Router([
     { path: '/', id: 'root' },
     { path: '/about', id: 'about' },
     { path: '/items/:id', id: 'item' },
@@ -578,13 +370,13 @@ test('static paths and :param segments match as they do today', () => {
 });
 
 test('the Hono :name{regex} dialect still matches and still rejects', () => {
-  const table = new Compat([{ path: '/n/:num{\\d+}', id: 'num' }]);
+  const table = new Router([{ path: '/n/:num{\\d+}', id: 'num' }]);
   expect(paramEntries(table.match('/n/42')?.params)).toEqual([['num', '42']]);
   expect(table.match('/n/abc')).toEqual(null);
 });
 
 test('a non-pathname pattern component still gates the match', () => {
-  const table = new Compat([
+  const table = new Router([
     {
       path: '/items/:id',
       id: 'secure',
@@ -598,7 +390,7 @@ test('a non-pathname pattern component still gates the match', () => {
 });
 
 test('basePath still mounts prefix-free routes under the prefix', () => {
-  const table = new Compat(
+  const table = new Router(
     [
       { path: '/', id: 'root' },
       { path: '/items/:id', id: 'item' },
@@ -612,13 +404,13 @@ test('basePath still mounts prefix-free routes under the prefix', () => {
 });
 
 test("trailingSlash: 'ignore' still matches both spellings; strict still matches one", () => {
-  const ignore = new Compat([{ path: '/trailing/', id: 'tr' }], NativePattern, {
+  const ignore = new Router([{ path: '/trailing/', id: 'tr' }], NativePattern, {
     trailingSlash: 'ignore',
   });
   expect(ignore.match('/trailing/')?.id).toEqual('tr');
   expect(ignore.match('/trailing')?.id).toEqual('tr');
 
-  const strict = new Compat([{ path: '/trailing/', id: 'tr' }]);
+  const strict = new Router([{ path: '/trailing/', id: 'tr' }]);
   expect(strict.match('/trailing/')?.id).toEqual('tr');
   expect(strict.match('/trailing')).toEqual(null);
 });
@@ -626,31 +418,31 @@ test("trailingSlash: 'ignore' still matches both spellings; strict still matches
 test('duplicate route identity is still a TypeError; positional identities never collide', () => {
   expect(
     () =>
-      new Compat([
+      new Router([
         { path: '/a', id: 'x' },
         { path: '/b', id: 'x' },
       ]),
   ).toThrow(TypeError);
   expect(
     () =>
-      new Compat([
+      new Router([
         { path: '/a', id: 'x' },
         { path: '/b', id: 'x' },
       ]),
   ).toThrow(/Duplicate route identity/);
-  expect(new Compat([{ path: '/a' }, { path: '/a' }]).match('/a')?.id).toEqual('0');
+  expect(new Router([{ path: '/a' }, { path: '/a' }]).match('/a')?.id).toEqual('0');
 });
 
 test('pattern.pathname is still rejected as a second pathname owner', () => {
   const pathnameOwning = [
     { path: '/u/:id', pattern: { pathname: '/p/:slug', hostname: 'e.com' } },
   ] as unknown as RouteRec[];
-  expect(() => new Compat(pathnameOwning)).toThrow(TypeError);
-  expect(() => new Compat(pathnameOwning)).toThrow(/only pathname truth/);
+  expect(() => new Router(pathnameOwning)).toThrow(TypeError);
+  expect(() => new Router(pathnameOwning)).toThrow(/only pathname truth/);
 });
 
 test('method policy still resolves implicit HEAD from GET and still answers 405 with allow', () => {
-  const table = new Compat([
+  const table = new Router([
     { path: '/m', id: 'm', methods: ['GET'] },
     { path: '/p', id: 'p', methods: ['POST'] },
     { path: '/h', id: 'h', methods: ['GET', 'HEAD'] },
@@ -680,7 +472,7 @@ test('method policy still resolves implicit HEAD from GET and still answers 405 
 });
 
 test('the //a pathname is still a path, never a URL reference', () => {
-  const table = new Compat([
+  const table = new Router([
     { path: '//a', id: 'double' },
     { path: '/', id: 'root' },
   ]);
@@ -697,7 +489,7 @@ test('the //a pathname is still a path, never a URL reference', () => {
 });
 
 test('params still exclude numeric group names and __proto__ / prototype / constructor', () => {
-  const table = new Compat([
+  const table = new Router([
     { path: '/w/*', id: 'wild' },
     { path: '/mix/:id/*', id: 'mix' },
     { path: '/g/:__proto__', id: 'proto' },
@@ -728,7 +520,7 @@ test('params still exclude numeric group names and __proto__ / prototype / const
 });
 
 test('searchParams and query handling are unchanged', () => {
-  const table = new Compat([{ path: '/items/:id', id: 'item' }]);
+  const table = new Router([{ path: '/items/:id', id: 'item' }]);
 
   const explicitSearch = table.match('/items/a%252Fb', '?id=query&view=&view=full');
   expect(paramEntries(explicitSearch?.params)).toEqual([['id', 'a%2Fb']]);
@@ -745,9 +537,7 @@ test('searchParams and query handling are unchanged', () => {
 
 // ═══ 4b. The same semantics, pinned on the pure core ══════════════════════
 
-test('URLPatternRouter keeps every matching semantic RouteTable has today', () => {
-  const Router = requireCore();
-
+test('URLPatternRouter keeps every matching semantic it has today', () => {
   const dialect = new Router([{ path: '/n/:num{\\d+}', id: 'num' }]);
   expect(paramEntries(dialect.match('/n/42')?.params)).toEqual([['num', '42']]);
   expect(dialect.match('/n/abc')).toEqual(null);

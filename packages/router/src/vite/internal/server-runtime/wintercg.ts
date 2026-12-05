@@ -39,7 +39,7 @@ import {
   type HttpRouteMiddlewareOptions,
   type ServerRouteRecord,
 } from '../../../internal/router/http-middleware.ts';
-import { RouteTable } from '../../../router.ts';
+import { URLPatternRouter } from '../../../router.ts';
 
 /** The dialect-free fetch middleware the whole composition speaks. */
 export type WinterCgFetchMiddleware = (
@@ -275,7 +275,7 @@ export function createWinterCgApp(): WinterCgApp {
     | ((request: Request, scope: OpenElementRequestScope) => Response | Promise<Response>)
     | undefined;
   let dispatch: ((request: Request) => Promise<Response>) | undefined;
-  let apiTable: RouteTable<{ id: string; path: string }> | undefined;
+  let apiTable: URLPatternRouter<{ id: string; path: string }> | undefined;
 
   const rebuild = (): void => {
     dispatch = undefined;
@@ -296,7 +296,7 @@ export function createWinterCgApp(): WinterCgApp {
     // the matcher as a bare string would be re-parsed as a URL reference,
     // where a leading `//` is an authority rather than a path.
     const url = new URL(request.url);
-    apiTable ??= new RouteTable(
+    apiTable ??= new URLPatternRouter(
       mounts.map((mount, index) => ({ id: String(index), path: mount.path })),
     );
     const match = apiTable.match(url);

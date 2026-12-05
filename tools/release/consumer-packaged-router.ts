@@ -94,11 +94,11 @@ async function routeModeConsumer(tmp: string): Promise<void> {
   );
   await writeFile(
     join(tmp, 'route-mode.ts'),
-    `import { RouteTable, type RouteRecord } from '@openelement/router/router';
+    `import { URLPatternRouter, type RouteRecord } from '@openelement/router/router';
 import { createRouteMiddleware } from '@openelement/router/http';
 import { createRouter, type RouterInstance } from '@openelement/router/router/client';
 const records: RouteRecord[] = [{ path: '/items/:id', methods: ['GET'] }];
-const table = new RouteTable(records);
+const table = new URLPatternRouter(records);
 const resolved = table.resolve(new URL('https://example.test/items/42'), '', 'GET');
 if (resolved.kind === 'match') {
   const groups: Record<string, string | undefined> = resolved.patternResult.pathname.groups;
@@ -111,9 +111,9 @@ void createRouter; void typedOnly;
   );
   await writeFile(
     join(tmp, 'route-mode.mjs'),
-    `import { RouteTable } from '@openelement/router/router';
+    `import { URLPatternRouter } from '@openelement/router/router';
 import { createRouteMiddleware } from '@openelement/router/http';
-const table = new RouteTable([{ id: 'item', path: '/items/:id', methods: ['GET'] }]);
+const table = new URLPatternRouter([{ id: 'item', path: '/items/:id', methods: ['GET'] }]);
 const match = table.resolve(new URL('https://example.test/items/42?view=full'), '', 'GET');
 if (match.kind !== 'match' || match.params.id !== '42' || match.searchParams.get('view') !== 'full') throw new Error('route resolution failed');
 const method = table.resolve(new URL('https://example.test/items/42'), '', 'POST');

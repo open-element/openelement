@@ -15,7 +15,7 @@ import process from 'node:process';
 import { ScriptTarget, transpileModule } from 'typescript';
 
 const execFile = promisify(execFileCallback);
-import { RouteTable } from '../src/internal/router/route-table.ts';
+import { URLPatternRouter } from '../src/internal/router/url-pattern-router.ts';
 import { URLPatternList } from '@openelement/url-pattern-list';
 
 if (typeof globalThis.URLPattern !== 'function') {
@@ -120,7 +120,7 @@ async function main(): Promise<void> {
         const oldBuild = performance.now();
         const old = new Baseline(records, NativeURLPattern);
         const oldBuildMs = performance.now() - oldBuild;
-        const current = new RouteTable(records, NativeURLPattern);
+        const current = new URLPatternRouter(records, NativeURLPattern);
         const linear = (url: URL) => entries.find(([pattern]) => pattern.exec(url.href));
         for (const path of [
           `/shared/catalog/${count - 1}/details`,

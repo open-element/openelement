@@ -3,7 +3,7 @@
 // unhandledRejection trap, plus the View Transitions document stubs. Not a test file.
 
 import { type RouteConfig } from '../src/internal/router/client-router.ts';
-import { RouteTable } from '../src/internal/router/route-table.ts';
+import { URLPatternRouter } from '../src/internal/router/url-pattern-router.ts';
 
 if (typeof globalThis.URLPattern !== 'function') {
   throw new TypeError(
@@ -22,7 +22,7 @@ interface ExpectedRouteMatch {
 
 interface MatcherEngine {
   name: string;
-  table: RouteTable<RouteConfig>;
+  table: URLPatternRouter<RouteConfig>;
 }
 
 export function concreteMatch(
@@ -37,7 +37,7 @@ export function matcherEngines(routes: RouteConfig[]): MatcherEngine[] {
   return [
     {
       name: 'native',
-      table: new RouteTable(routes, NativeURLPattern),
+      table: new URLPatternRouter(routes, NativeURLPattern),
     },
   ];
 }

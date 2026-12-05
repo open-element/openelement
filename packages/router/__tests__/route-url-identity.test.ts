@@ -23,7 +23,7 @@
 
 import { expect, test } from 'vitest';
 import { matchRoute, type RouteConfig } from '../src/internal/router/client-router.ts';
-import { RouteTable } from '../src/internal/router/route-table.ts';
+import { URLPatternRouter } from '../src/internal/router/url-pattern-router.ts';
 import { createWinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
 
 const ROWS: RouteConfig[] = [
@@ -35,7 +35,7 @@ const ORIGIN = 'https://shop.example';
 
 /** Door 1: the canonical table, reading the URL. */
 function tableId(href: string): string | null {
-  return new RouteTable(ROWS).match(new URL(href))?.id ?? null;
+  return new URLPatternRouter(ROWS).match(new URL(href))?.id ?? null;
 }
 
 /** Door 2: the client router's pathname/search door. */
@@ -76,19 +76,19 @@ test('a double-slash pathname is a path, never an authority', () => {
   // The registered path is the identity; the URL parser agrees that the
   // pathname of `https://shop.example//a` is `//a`, and URLPattern matches it.
   expect(new URL(ORIGIN + '//a').pathname).toEqual('//a');
-  const table = new RouteTable(ROWS);
+  const table = new URLPatternRouter(ROWS);
   expect(table.match('//a')?.route.path).toEqual('//a');
   expect(table.match('//a', '?q=1')?.id).toEqual('double');
   expect(table.resolve('//a', '', 'GET').kind).toEqual('match');
   expect(table.candidateCount('//a')).toEqual(1);
   // An absolute URL string still resolves as a URL, host and all.
   expect(
-    new RouteTable([{ path: '/a', pattern: { hostname: 'shop.example' } }]).match(
+    new URLPatternRouter([{ path: '/a', pattern: { hostname: 'shop.example' } }]).match(
       'https://shop.example/a',
     )?.route.path,
   ).toEqual('/a');
   expect(
-    new RouteTable([{ path: '/a', pattern: { hostname: 'shop.example' } }]).match(
+    new URLPatternRouter([{ path: '/a', pattern: { hostname: 'shop.example' } }]).match(
       'https://other.example/a',
     ),
   ).toEqual(null);
@@ -105,7 +105,7 @@ test('the ordinary single-slash pathname keeps its route identity', () => {
     { path: '/café', tagName: 'cafe' },
     { path: '/trailing/', tagName: 'trailing' },
   ];
-  const table = new RouteTable(routes);
+  const table = new URLPatternRouter(routes);
   for (const pathname of [
     '/',
     '/items/a',

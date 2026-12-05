@@ -13,9 +13,9 @@
  * same module loads unchanged in a browser bundle and in a server runtime.
  * Nothing here reaches for a platform-only module or a server framework.
  *
- * `route-table.ts` stays as the thin public compatibility layer over this core
- * (`RouteTable extends URLPatternRouter`); every behaviour both classes expose
- * is decided here, once.
+ * This module is the whole public matching surface: `URLPatternRouter` is the
+ * only published constructor, so every behaviour it exposes is decided here,
+ * once.
  */
 import { URLPatternList } from '@openelement/url-pattern-list';
 import { normalizeRoutePatternForURLPattern } from './route-pattern.ts';
@@ -237,20 +237,23 @@ function isSafeParamName(name: string): boolean {
  * URLPattern implementation.
  *
  * This class is the single routing core: the browser client router, the HTTP
- * middleware and every generated entry compile to it, and `RouteTable` is only
- * the retained public spelling of it.
+ * middleware and every generated entry compile to it, and it is the only
+ * published spelling of that core.
  */
 export class URLPatternRouter<T extends RouteRecord> {
   readonly #list: URLPatternList<{ route: T; id: string }>;
   readonly routes: readonly T[];
   readonly options: RouteTableOptions;
 
-  constructor(
-    routes: readonly T[],
-    Pattern: URLPatternConstructor = runtimeURLPattern(),
-    options: RouteTableOptions = {},
-  ) {
-    this.options = Object.freeze({ ...options });
+  constructor(routes: readonly T[], Pattern?: URLPatternConstructor, options?: RouteTableOptions) {
+    // Declared optional (not defaulted) so the published signature reports the
+    // shape callers actually have; the defaults are applied here with an
+    // explicit `undefined` test rather than `??`, because a default parameter
+    // applies on `undefined` only and `??` would additionally swallow an
+    // explicit `null`.
+    const patternCtor = Pattern === undefined ? runtimeURLPattern() : Pattern;
+    const routeOptions = options === undefined ? {} : options;
+    this.options = Object.freeze({ ...routeOptions });
     this.routes = Object.freeze(
       routes.map((route) =>
         Object.freeze({
@@ -273,10 +276,14 @@ export class URLPatternRouter<T extends RouteRecord> {
         );
       }
       let pathname = normalizeRoutePatternForURLPattern(route.path);
-      if (options.trailingSlash === 'ignore' && pathname.length > 1 && pathname.endsWith('/')) {
+      if (
+        routeOptions.trailingSlash === 'ignore' &&
+        pathname.length > 1 &&
+        pathname.endsWith('/')
+      ) {
         pathname = pathname.slice(0, -1);
       }
-      return [new Pattern({ ...route.pattern, pathname }), { route, id }] as const;
+      return [new patternCtor({ ...route.pattern, pathname }), { route, id }] as const;
     });
     const list = new URLPatternList<{ route: T; id: string }>();
     for (const [pattern, value] of entries) {

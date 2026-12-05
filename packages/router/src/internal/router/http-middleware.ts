@@ -1,5 +1,9 @@
 import type { HttpHandler, HttpRouteContext, HttpRouteRecord } from '../../http.ts';
-import { resolveRouteMethod, RouteTable, type RouteTableOptions } from './route-table.ts';
+import {
+  resolveRouteMethod,
+  URLPatternRouter,
+  type RouteTableOptions,
+} from './url-pattern-router.ts';
 
 function runHandlers(
   handlers: readonly HttpHandler[],
@@ -51,7 +55,7 @@ export function createHttpRouteMiddleware(
     if (!methods.length) throw new TypeError(`No handlers for ${record.path}`);
     return { ...record, methods, dispatch };
   });
-  const table = new RouteTable(routes, undefined, options);
+  const table = new URLPatternRouter(routes, undefined, options);
   return async (request, next) => {
     const url = new URL(request.url);
     const match = table.match(url);

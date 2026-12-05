@@ -24,7 +24,7 @@ import { describe, expect, test } from 'vitest';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { createRouteMiddleware } from '../../router/src/http.ts';
-import { RouteTable } from '../../router/src/internal/router/route-table.ts';
+import { URLPatternRouter } from '../../router/src/internal/router/url-pattern-router.ts';
 import { normalizeRoutePatternForURLPattern } from '@openelement/router/router';
 import { renderRequestTimeServerModule } from '../src/vite/internal/ssg/ssg-helpers.ts';
 
@@ -284,7 +284,7 @@ function honoEntryFor(routes: CorpusRoute[]): Hono {
 describe('request-time admission parity: one observable winner across the corpus (#1215)', () => {
   for (const [index, corpusCase] of CORPUS.entries()) {
     test(corpusCase.name, async () => {
-      const table = new RouteTable(
+      const table = new URLPatternRouter(
         corpusCase.routes.map(({ path, methods }) => ({ path, methods })),
       );
       const admission = await loadAdmissionPredicate(corpusCase.routes, index);
@@ -376,7 +376,7 @@ test('generated request-time module owns admission only — no winner semantics 
 test('canonical-only semantics stay canonical: basePath and trailingSlash (#1215)', () => {
   // The generated predicate never re-implements these; pin them on the
   // canonical RouteTable so any drift is caught where the semantics live.
-  const table = new RouteTable([{ path: '/live' }], undefined, {
+  const table = new URLPatternRouter([{ path: '/live' }], undefined, {
     basePath: '/app',
     trailingSlash: 'ignore',
   });

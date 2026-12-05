@@ -12,7 +12,12 @@
  */
 import { createNavigationAdapter, type NavigationAdapter } from '../../navigation/adapter.ts';
 import { NavigationState, type NavigationTicket } from './navigation-state.ts';
-import { parseInputUrl, type RouteMatch, type RouteRecord, RouteTable } from './route-table.ts';
+import {
+  parseInputUrl,
+  type RouteMatch,
+  type RouteRecord,
+  URLPatternRouter,
+} from './url-pattern-router.ts';
 
 const ERROR_PREFIX = '[openElement]';
 const log = {
@@ -81,7 +86,7 @@ const MAX_GUARD_REDIRECTS = 10;
 
 /** The matcher surface a client route list compiles to: matching, resolution and candidate count. */
 export type CompiledRouteMatcher = Pick<
-  RouteTable<RouteConfig>,
+  URLPatternRouter<RouteConfig>,
   'match' | 'resolve' | 'candidateCount'
 >;
 
@@ -109,7 +114,7 @@ export function matchRoute(
  * with no router instance attached.
  */
 export function compileRouteMatcher(routes: RouteConfig[]): CompiledRouteMatcher {
-  return new RouteTable(routes);
+  return new URLPatternRouter(routes);
 }
 
 const compiledMatchers = new WeakMap<RouteConfig[], CompiledRouteMatcher>();
