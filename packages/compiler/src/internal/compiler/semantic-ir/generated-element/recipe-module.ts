@@ -43,7 +43,7 @@ import {
 } from '../../semantic-core/function-frontend.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
 import { analyzeModuleSemantics } from '../../semantic-core/module-analysis.ts';
-import { typescriptParser } from '../../semantic-core/parse-module.ts';
+import { parsesGeneratedModule, typescriptParser } from '../../semantic-core/parse-module.ts';
 import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import type { CompiledElementSourceMap } from '../../semantic-core/source-map.ts';
 import type { IrDiagnostic } from '../types.ts';
@@ -188,20 +188,6 @@ function componentDiagnostic(
     span: { ...component.span, file: moduleFile },
     origin: 'ir-object',
   };
-}
-
-/** Fail-closed parse check of one emitted module text (no execution). */
-function parsesAsModule(text: string): boolean {
-  const source = ts.createSourceFile(
-    'generated-recipe.js',
-    text,
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.ScriptKind.JS,
-  );
-  const parseDiagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] })
-    .parseDiagnostics;
-  return (parseDiagnostics ?? []).length === 0;
 }
 
 /**
@@ -527,7 +513,7 @@ export function compileGeneratedRecipeModuleInProject(
     }
   }
   const text = `${leaf.module}${appended.join('\n')}`;
-  if (!parsesAsModule(text)) {
+  if (!parsesGeneratedModule(text, 'generated-recipe.js')) {
     throw new CompiledElementError([
       toCompilerDiagnostic(
         moduleDiagnostic(

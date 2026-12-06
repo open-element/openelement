@@ -7,7 +7,6 @@
  * re-exports this module's surface unchanged.
  */
 
-import ts from 'typescript';
 import type { RootMode } from '@openelement/protocol/part-program';
 import type { GeneratedLeafModule } from '../generated-leaf/generate.ts';
 import type { IrDiagnostic } from '../types.ts';
@@ -71,20 +70,6 @@ export function hostTemplateRoot(root: RootMode | undefined): 'open' | 'closed' 
     case undefined:
       return null;
   }
-}
-
-/** The parser check the leaf generator applies to its own artifact. */
-export function parsesAsModule(text: string): boolean {
-  const source = ts.createSourceFile(
-    'generated-element.js',
-    text,
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.ScriptKind.JS,
-  );
-  const parseDiagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] })
-    .parseDiagnostics;
-  return (parseDiagnostics ?? []).length === 0;
 }
 
 export function emptyResult(

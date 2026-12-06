@@ -40,6 +40,20 @@ export function parseTsxSourceFile(source: string, fileName: string): ts.SourceF
   return ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
 }
 
+/** Check emitted JavaScript with TypeScript's syntax-only parser. */
+export function parsesGeneratedModule(text: string, fileName: string): boolean {
+  const source = ts.createSourceFile(
+    fileName,
+    text,
+    ts.ScriptTarget.ES2022,
+    true,
+    ts.ScriptKind.JS,
+  );
+  const parseDiagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] })
+    .parseDiagnostics;
+  return (parseDiagnostics ?? []).length === 0;
+}
+
 /** The one TypeScript-backed `ParserPort` implementation. */
 export const typescriptParser: ParserPort = {
   parseModule(source, fileName) {

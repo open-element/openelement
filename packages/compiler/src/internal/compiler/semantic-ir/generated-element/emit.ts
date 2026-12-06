@@ -58,6 +58,7 @@
 import { generateLeafModule } from '../generated-leaf/generate.ts';
 import { CLAIM_SUFFIX, MOUNT_PROPS, MOUNT_SUFFIX } from '../generated-leaf/emission.ts';
 import type { FunctionModelModule } from '../../semantic-core/function-frontend.ts';
+import { parsesGeneratedModule } from '../../semantic-core/parse-module.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
   GENERATED_ELEMENT_SHELL_SPECIFIER,
@@ -73,7 +74,6 @@ import {
   hostTemplateRoot,
   identifierOccurs,
   moduleDiagnostic,
-  parsesAsModule,
 } from './emit-support.ts';
 import { buildPropertyEmission } from './emit-property.ts';
 import { NESTED_HOST_RECORD_ARG, admitsDirectShadowDriver } from './emit-shadow-driver.ts';
@@ -529,7 +529,7 @@ export function generateElementModule(
   ].join('\n');
 
   const emitted = `${leafText}${tail}`;
-  if (!parsesAsModule(emitted)) {
+  if (!parsesGeneratedModule(emitted, 'generated-element.js')) {
     return emptyResult(leaf, [
       moduleDiagnostic(
         module.file,

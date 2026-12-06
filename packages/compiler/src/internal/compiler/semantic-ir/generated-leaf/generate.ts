@@ -1,13 +1,13 @@
 /** Coordinate code generation for a validated function-component module. */
 
 import { CREATE_SPREAD_PROPS_HELPER } from './component-ref-props.ts';
+import { parsesGeneratedModule } from '../../semantic-core/parse-module.ts';
 import {
   type CompiledElementSourceMap,
   type EmissionSegment,
   SourceMapSegmentBuilder,
 } from '../../semantic-core/source-map.ts';
 import { type IrDiagnostic } from '../types.ts';
-import ts from 'typescript';
 import {
   type FunctionModelModule,
   type FunctionModelImport,
@@ -73,20 +73,6 @@ export interface GeneratedLeafModule {
    * generated lane and stays byte-neutral.
    */
   readonly classCandidates: readonly string[];
-}
-
-/** Fail-closed parse check of the emitted module text (no execution). */
-function parsesAsModule(text: string): boolean {
-  const source = ts.createSourceFile(
-    'generated-leaf.js',
-    text,
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.ScriptKind.JS,
-  );
-  const parseDiagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] })
-    .parseDiagnostics;
-  return (parseDiagnostics ?? []).length === 0;
 }
 
 /**
@@ -493,7 +479,7 @@ export function generateLeafModule(
   }
   const preamble = options.modulePreamble;
   const text = (preamble?.text ?? '') + [...headerLines, ...chunks].join('\n');
-  if (!parsesAsModule(text)) {
+  if (!parsesGeneratedModule(text, 'generated-leaf.js')) {
     return {
       module: null,
       sourceMap: null,
