@@ -17,17 +17,63 @@ test('duplicate route identities are rejected, explicit and positional alike', (
   expect(table.match('/a')?.id).toEqual('0');
 });
 
-test('URL winner precedes method dispatch, including overlapping explicit records', () => {
-  const routes = [
-    { path: '/products/new', methods: ['GET'] },
-    { path: '/products/:id', methods: ['POST'] },
+test('indexed resolution agrees with a declaration-order URLPattern scan before method dispatch', () => {
+  const shapes: RouteRecord[] = [
+    { path: '/products/new' },
+    { path: '/products/:id' },
+    { path: '/products/:id', pattern: { hostname: 'store.example' } },
+    { path: '//products' },
   ];
-  const resolution = new URLPatternRouter(routes).resolve('/products/new', '', 'POST');
-  expect(resolution.kind).toEqual('method-not-allowed');
-  if (resolution.kind === 'method-not-allowed') expect(resolution.allow).toEqual(['GET', 'HEAD']);
-  expect(
-    new URLPatternRouter([...routes].reverse()).resolve('/products/new', '', 'POST').kind,
-  ).toEqual('match');
+  const variants = [
+    { methods: undefined, dispatch: { GET: 'GET', HEAD: 'GET' } },
+    { methods: ['post', 'POST'], dispatch: { POST: 'POST' } },
+    { methods: ['head', 'GET'], dispatch: { GET: 'GET', HEAD: 'HEAD' } },
+  ];
+  const rules = shapes.flatMap((shape) =>
+    variants.map(({ methods, dispatch }) => ({
+      route: { ...shape, methods },
+      pattern: new URLPattern({ ...shape.pattern, pathname: shape.path }),
+      dispatch,
+    })),
+  );
+  const urls = [
+    'https://store.example/products/new',
+    'https://store.example/products/other',
+    'https://other.example/products/new',
+    'https://store.example//products',
+    'https://store.example/absent',
+  ];
+  for (const first of rules) {
+    for (const second of rules) {
+      const ordered = [first, second];
+      const table = new URLPatternRouter(ordered.map(({ route }) => route));
+      for (const url of urls) {
+        const winner = ordered.findIndex(({ pattern }) => pattern.test(url));
+        for (const method of ['GET', 'HEAD', 'POST', 'DELETE'] as const) {
+          const actual = table.resolve(url, '', method);
+          const context = `${JSON.stringify(ordered.map(({ route }) => route))} ${method} ${url}`;
+          if (winner < 0) {
+            expect(actual, context).toEqual({ kind: 'not-found' });
+          } else {
+            const dispatch = ordered[winner].dispatch;
+            const admitted = method === 'DELETE' ? undefined : dispatch[method];
+            if (admitted === undefined) {
+              expect(actual, context).toEqual({
+                kind: 'method-not-allowed',
+                allow: Object.keys(dispatch).sort(),
+              });
+            } else {
+              expect(actual, context).toMatchObject({
+                kind: 'match',
+                id: String(winner),
+                method: admitted,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
 });
 
 test('query never becomes a path capture', () => {
