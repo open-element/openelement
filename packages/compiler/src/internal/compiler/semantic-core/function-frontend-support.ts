@@ -41,10 +41,7 @@ export function isLifecycleIntrinsicSpecifier(specifier: string): boolean {
 
 // ─── Internal helpers ──────────────────────────────────────────────────────
 
-export function fromRefusal(
-  sourceFile: ts.SourceFile,
-  diagnostic: ScopeDiagnostic,
-): CompilerDiagnostic {
+export function fromRefusal(diagnostic: ScopeDiagnostic): CompilerDiagnostic {
   return {
     code: CODES.expression,
     message: `[${diagnostic.code}] ${diagnostic.message}`,

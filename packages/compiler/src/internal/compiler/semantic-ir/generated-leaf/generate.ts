@@ -215,6 +215,8 @@ export function generateLeafModule(
      * Omitted (every other caller) keeps today's bytes exactly.
      */
     readonly ssrPropsSource?: string;
+    /** Skip the leaf parse self-check when an outer emitter parses the assembled module. */
+    readonly deferArtifactParseCheck?: boolean;
   } = {},
 ): GeneratedLeafModule {
   const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
@@ -479,7 +481,10 @@ export function generateLeafModule(
   }
   const preamble = options.modulePreamble;
   const text = (preamble?.text ?? '') + [...headerLines, ...chunks].join('\n');
-  if (!parsesGeneratedModule(text, 'generated-leaf.js')) {
+  if (
+    options.deferArtifactParseCheck !== true &&
+    !parsesGeneratedModule(text, 'generated-leaf.js')
+  ) {
     return {
       module: null,
       sourceMap: null,

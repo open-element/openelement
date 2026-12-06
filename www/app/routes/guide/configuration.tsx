@@ -2,60 +2,24 @@
 import { definePage } from '@openelement/router';
 import '../../site-ui/open-reading-shell.tsx';
 import '../../islands/open-page-rail.tsx';
-import type { TrustedHtml } from '@openelement/element';
-import { articlePageHead, projectArticleView } from '../../site-ui/article-page-model.ts';
+import {
+  type ArticleViewProps,
+  articlePageHead,
+  projectArticleView,
+} from '../../site-ui/article-page-model.ts';
+import { ArticleRouteView } from '../../site-ui/article-route-view.tsx';
 
-export function GuideConfigurationPage(props: {
-  articleHidden: boolean;
-  metadata: {
-    breadcrumb: string;
-    breadcrumbHref?: string;
-    title: string;
-    lede: string;
-    updated?: string;
-    version?: string;
-  };
-  navigation: {
-    previous?: { href: string; label: string };
-    next?: { href: string; label: string };
-  };
-  railItems: Array<{ id: string; href: string; label: string; depth: string }>;
-  locale: string;
-  articleHtml: TrustedHtml;
-  notFoundRows: Array<{ key: string; label: string }>;
-}) {
+export function GuideConfigurationPage(props: ArticleViewProps) {
   return (
-    <div>
-      <div hidden={props.articleHidden} data-pagefind-body>
-        <open-reading-shell
-          meta
-          rail
-          footer
-          metadata={props.metadata}
-          navigation={props.navigation}
-          locale={props.locale}
-        >
-          <div slot='rail'>
-            <open-page-rail items={props.railItems} locale={props.locale}></open-page-rail>
-          </div>
-          <div class='article-content' innerHTML={props.articleHtml} trustedHtml />
-        </open-reading-shell>
-      </div>
-      {props.notFoundRows.map((row) => (
-        <div
-          key={row.key}
-          class='relative mx-auto max-w-(--site-container-reading) px-4 pt-6 pb-10 wrap-break-word [word-break:normal] [background:linear-gradient(90deg,transparent,color-mix(in_srgb,var(--color-border)_20%,transparent),transparent)_top/100%_1px_no-repeat] min-[481px]:px-5 min-[481px]:pt-8 min-[481px]:pb-12 min-[901px]:px-6 min-[901px]:pt-[clamp(2rem,5vh,3.5rem)] min-[901px]:pb-[clamp(6rem,14vh,11rem)]'
-          data-pagefind-ignore
-        >
-          <p class='my-2 font-mono text-(length:--text-6xl) leading-[1.72] text-muted-foreground'>
-            404
-          </p>
-          <p class='my-2 text-sm leading-[1.72] text-foreground min-[901px]:text-(length:--text-base)'>
-            {row.label}
-          </p>
-        </div>
-      ))}
-    </div>
+    <ArticleRouteView
+      articleHidden={props.articleHidden}
+      metadata={props.metadata}
+      navigation={props.navigation}
+      railItems={props.railItems}
+      locale={props.locale}
+      articleHtml={props.articleHtml}
+      notFoundRows={props.notFoundRows}
+    />
   );
 }
 

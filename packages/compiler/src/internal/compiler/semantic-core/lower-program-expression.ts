@@ -111,7 +111,7 @@ export const expressionMethods = {
       const index = this.addPart({ k: 'text', signal: field }, path);
       return { k: 'part', id: `p${index}`, index };
     }
-    const literal = literalValue(expr, this.sf);
+    const literal = literalValue(expr);
     if (literal !== undefined) {
       const text = primitiveText(literal);
       if (text === null) {
@@ -161,7 +161,7 @@ export const expressionMethods = {
     }
     if (ts.isBinaryExpression(condition)) {
       const signal = this.fieldAccess(condition.left);
-      const value = literalValue(condition.right, this.sf);
+      const value = literalValue(condition.right);
       const op = CONDITION_TOKEN_OPS[condition.operatorToken.kind];
       if (
         signal &&
@@ -212,7 +212,7 @@ export const expressionMethods = {
           'the decision in a computed(...) property and branch on it',
       );
     }
-    if (literalValue(branch, this.sf) !== undefined) {
+    if (literalValue(branch) !== undefined) {
       this.fail(
         near,
         'OEC9012',

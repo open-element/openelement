@@ -259,7 +259,10 @@ export function artifactKey(
   const suffix = `g${String(GENERATOR_FORMAT)}`;
   switch (artifact.source.type) {
     case 'npm':
-      return `npm:${artifact.source.spec}:${artifact.source.integrity}:${suffix}`;
+      if ('spec' in artifact.source) {
+        return `npm:${artifact.source.spec}:${artifact.source.integrity}:${suffix}`;
+      }
+      return `npm:${artifact.outputs.map((out) => `${String(out.spec)}:${String(out.integrity)}`).join(',')}:${suffix}`;
     case 'repo':
       return `repo:${artifact.source.commit}:${suffix}`;
     case 'candidate-tree': {

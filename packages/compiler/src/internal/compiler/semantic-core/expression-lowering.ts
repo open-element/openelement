@@ -13,23 +13,10 @@
  *      `TransformationResult` in a `finally` — no transformed tree survives the
  *      call.
  *
- * Deliberate boundaries:
- *
- * - **Erasure is integrated (M03-I-3, A3).** `type-erasure.ts` strips the
- *   admitted TypeScript-only syntax inside the same transform (before/with JSX
- *   replacement); anything outside that set still fails closed
- *   (`OEIR_ERASURE_UNSUPPORTED` for class authoring, plus the context matrix).
- *   The differential `ts.transpileModule` erasure oracle lives in tests only.
- * - **No production compile-path wiring.** A4 owns the component frontend; the
- *   registry is a sidecar M05 consumes, not a stage in the current pipeline.
- * - **No runtime recipe naming.** The recipe-reference call shape is supplied by
- *   the caller (`RecipeReference`); this module invents no runtime identifier.
- * - **End-to-end module source map is M05.** This module produces expression
- *   segments in the existing `EmissionSegment` convention and supports codegen
- *   rebasing; composing them into the generated module's map is M05's job.
- *
- * Diagnostics reuse the A1 resolver's source-located shape (`ScopeDiagnostic`,
- * `SourceSpan`), so one module's diagnostics aggregate without translation.
+ * Boundaries: `type-erasure.ts` strips admitted TypeScript syntax inside the
+ * same transform (failing closed outside it), JSX replacement uses the
+ * caller-supplied `RecipeReference`, and diagnostics reuse `ScopeDiagnostic` /
+ * `SourceSpan`.
  */
 
 import ts from 'typescript';
@@ -48,6 +35,7 @@ import {
   markerNamespaceFor,
   scanLoweringMarkers,
   stripMarkers,
+  tryFastLowerExpressionText,
   type MarkerOccurrence,
 } from './expression-lowering-markers.ts';
 
@@ -322,17 +310,18 @@ interface PrintedWithAnchors {
   readonly diagnostics: ScopeDiagnostic[];
 }
 
+const sharedPrinter = ts.createPrinter();
+
 /** Print the marked tree once and resolve every marker anchor. */
 function printWithAnchors(
   sourceFile: ts.SourceFile,
   markedTree: MarkedTree,
   expressionSpan: SourceSpan,
+  namespace: string,
 ): PrintedWithAnchors {
-  const namespace = markerNamespaceFor(sourceFile);
   {
-    const printer = ts.createPrinter();
     const hint = ts.isStatement(markedTree.root) ? ts.EmitHint.Unspecified : ts.EmitHint.Expression;
-    const markedText = printer.printNode(hint, markedTree.root, sourceFile);
+    const markedText = sharedPrinter.printNode(hint, markedTree.root, sourceFile);
     const expected = new Set(markedTree.marked.map((entry) => entry.id));
     const scan = scanLoweringMarkers(markedText, namespace, expected);
     if (scan.diagnostics.length > 0) {
@@ -491,6 +480,8 @@ export function lowerExpressionText(
   expression: ts.Node,
   options: LowerExpressionTextOptions,
 ): LoweredExpressionText {
+  const fast = tryFastLowerExpressionText(sourceFile, expression, options);
+  if (fast !== null) return fast;
   const diagnostics: ScopeDiagnostic[] = [];
   const expressionSpan = sourceSpan(sourceFile, expression);
   collectContextRefusals(sourceFile, expression, diagnostics, options.asyncEventRoot);
@@ -510,12 +501,9 @@ export function lowerExpressionText(
         diagnostics: [...replacement.diagnostics],
       };
     }
-    markedTree = markAnchorTargets(
-      replacement.root,
-      replacement.replaced,
-      markerNamespaceFor(sourceFile),
-    );
-    const printed = printWithAnchors(sourceFile, markedTree, expressionSpan);
+    const namespace = markerNamespaceFor(sourceFile);
+    markedTree = markAnchorTargets(replacement.root, replacement.replaced, namespace);
+    const printed = printWithAnchors(sourceFile, markedTree, expressionSpan, namespace);
     return {
       text: printed.text,
       anchors: printed.anchors,

@@ -54,16 +54,65 @@ export function parsesGeneratedModule(text: string, fileName: string): boolean {
   return (parseDiagnostics ?? []).length === 0;
 }
 
+function scriptKindForModule(fileName: string): ts.ScriptKind {
+  const clean = fileName.split('?', 1)[0]!;
+  if (clean.endsWith('.jsx')) return ts.ScriptKind.JSX;
+  if (clean.endsWith('.js') || clean.endsWith('.mjs') || clean.endsWith('.cjs')) {
+    return ts.ScriptKind.JS;
+  }
+  return ts.ScriptKind.TSX;
+}
+
+const SYNTAX_COMPILER_OPTIONS: ts.CompilerOptions = {
+  jsx: ts.JsxEmit.ReactJSX,
+  target: ts.ScriptTarget.ES2022,
+  isolatedModules: true,
+  allowNonTsExtensions: true,
+  noLib: true,
+  noResolve: true,
+  skipLibCheck: true,
+  noEmit: true,
+};
+
+function syntacticDiagnosticsOf(sourceFile: ts.SourceFile): readonly ts.Diagnostic[] {
+  const inputFileName = sourceFile.fileName;
+  const normalizedInput = inputFileName.replaceAll('\\', '/');
+  const host: ts.CompilerHost = {
+    getSourceFile: (name) =>
+      name.replaceAll('\\', '/') === normalizedInput ? sourceFile : undefined,
+    writeFile: () => {},
+    getDefaultLibFileName: () => 'lib.d.ts',
+    useCaseSensitiveFileNames: () => false,
+    getCanonicalFileName: (name) => name,
+    getCurrentDirectory: () => '',
+    getNewLine: () => '\n',
+    fileExists: (name) => name.replaceAll('\\', '/') === normalizedInput,
+    readFile: () => '',
+    directoryExists: () => true,
+    getDirectories: () => [],
+  };
+  return ts
+    .createProgram([inputFileName], SYNTAX_COMPILER_OPTIONS, host)
+    .getSyntacticDiagnostics(sourceFile);
+}
+
 /** The one TypeScript-backed `ParserPort` implementation. */
 export const typescriptParser: ParserPort = {
   parseModule(source, fileName) {
-    const sourceFile = parseTsxSourceFile(source, fileName);
-    const syntaxDiagnostics =
-      ts.transpileModule(source, {
-        fileName,
-        reportDiagnostics: true,
-        compilerOptions: { jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
-      }).diagnostics ?? [];
-    return { sourceFile, syntaxDiagnostics };
+    const scriptKind = scriptKindForModule(fileName);
+    const sourceFile = ts.createSourceFile(
+      fileName,
+      source,
+      ts.ScriptTarget.ES2022,
+      true,
+      scriptKind,
+    );
+    const parseDiagnostics = (
+      sourceFile as unknown as { parseDiagnostics?: readonly ts.Diagnostic[] }
+    ).parseDiagnostics;
+    if (scriptKind === ts.ScriptKind.TSX && parseDiagnostics?.length === 0) {
+      return { sourceFile, syntaxDiagnostics: [] };
+    }
+    return { sourceFile, syntaxDiagnostics: syntacticDiagnosticsOf(sourceFile) };
   },
 };

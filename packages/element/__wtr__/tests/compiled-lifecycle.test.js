@@ -11,9 +11,7 @@
  *   - 'facade: event handlers wire to instance methods and survive reconnect
  *     once'
  * Node identity and observable behavior are asserted (not HTML snapshots);
- * the component is the byte-for-byte compiled output of the repo's canonical
- * compiler fixture packages/element/__fixtures__/compiled-element-v2/
- * counter.tsx.
+ * the component is compiled from `__wtr__/fixtures/wtr-counter.tsx`.
  */
 import { assert } from "chai";
 import { ProgramCounterElement } from "../generated/oe-program-counter.ts";

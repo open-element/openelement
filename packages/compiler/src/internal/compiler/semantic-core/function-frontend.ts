@@ -166,7 +166,7 @@ export function compileParsedFunctionModule(
       : { importClassifier: options.importClassifier }),
   });
   const diagnostics: CompilerDiagnostic[] = resolved.diagnostics.map((diagnostic) =>
-    fromRefusal(sourceFile, diagnostic),
+    fromRefusal(diagnostic),
   );
   if (diagnostics.length > 0) return { module: null, diagnostics };
 

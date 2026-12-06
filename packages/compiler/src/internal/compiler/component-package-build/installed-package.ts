@@ -49,10 +49,7 @@ function readPackageManifest(root: string): { name?: unknown; version?: unknown 
  * directory, the way Node's bare-specifier resolution does. Returns null when
  * the package is not installed anywhere above the start directory.
  */
-export function findInstalledPackage(
-  startDir: string,
-  packageName: string,
-): InstalledPackage | null {
+function findInstalledPackage(startDir: string, packageName: string): InstalledPackage | null {
   let directory = startDir;
   for (;;) {
     const candidate = join(directory, 'node_modules', ...packageName.split('/'));

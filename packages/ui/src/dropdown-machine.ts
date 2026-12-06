@@ -189,7 +189,7 @@ function focusTargetsPopover(host: DropdownHost, event: FocusEvent): boolean {
  * once per host on the retained root and are removed by
  * `disposeDropdownFocusWiring` at activation and at teardown.
  */
-export function watchDropdownFocusReturn(host: DropdownHost, signal?: AbortSignal): void {
+function watchDropdownFocusReturn(host: DropdownHost): void {
   if (readInstanceState(host, 'focusWired', () => false)) return;
   const root = host.shadowRoot;
   // The shell attaches the retained root before mounting, so the root exists
@@ -282,14 +282,6 @@ export function watchDropdownFocusReturn(host: DropdownHost, signal?: AbortSigna
   ];
   for (const [type, listener] of listeners) root.addEventListener(type, listener, true);
   writeInstanceState(host, 'focusListeners', listeners);
-  // NOTE: `env.signal` is the ELEMENT-lifetime channel (the shell's retained
-  // instance signal), not a per-connection one — the shell aborts it on a
-  // failed connect pass and at teardown, so it cannot bound a per-connection
-  // listener set (a reconnect would find the wiring disposed while the
-  // compiled nodes were re-claimed). The wiring therefore lives once per host
-  // on the retained root — which is precisely what a reconnect needs — and is
-  // removed by `disposeDropdownFocusWiring` at element teardown (`onDispose`).
-  void signal;
 }
 
 /**
@@ -318,12 +310,10 @@ export function disposeDropdownFocusWiring(host: DropdownHost): void {
 }
 
 /**
- * Activation = anchor sync + focus-return wiring. The wiring is element-lifetime
- * (idempotent while the same connection stays live); the optional `signal` is
- * accepted for the intrinsic call contract and deliberately ignored — see
- * `watchDropdownFocusReturn`.
+ * Activation = anchor sync + focus-return wiring (element-lifetime, idempotent
+ * while the same connection stays live).
  */
-export function activateDropdown(host: DropdownHost, signal?: AbortSignal): void {
+export function activateDropdown(host: DropdownHost): void {
   // A new activation opens a new connection generation: every listener set
   // wired by the previous generation is torn down first, so a queued task that
   // outlived its connection cannot mutate the fresh claim.
@@ -340,7 +330,7 @@ export function activateDropdown(host: DropdownHost, signal?: AbortSignal): void
   // and the open window re-applies it at beforetoggle.
   clearDropdownPositionAnchor(host);
   syncDropdownAnchor(host);
-  watchDropdownFocusReturn(host, signal);
+  watchDropdownFocusReturn(host);
   if (host.isConnected) syncDropdownTriggerAria(host);
 }
 

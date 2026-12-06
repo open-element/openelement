@@ -7,10 +7,10 @@ consumed only by the `@openelement/element` runtime it was built against, and th
 a cross-version pairing is refused at build time with a coded diagnostic instead
 of failing later in the browser.
 
-| compiled package | Alpha17 element                | candidate A18 element            |
-| ---------------- | ------------------------------ | -------------------------------- |
-| Alpha17          | **green** — builds and renders | fail closed (`_RUNTIME_MISMATCH`) |
-| candidate A18    | fail closed (`_RUNTIME_MISMATCH`) | **green** — builds and renders |
+| compiled package | Alpha18 element                   | candidate A19 element             |
+| ---------------- | --------------------------------- | --------------------------------- |
+| Alpha18          | **green** — builds and renders    | fail closed (`_RUNTIME_MISMATCH`) |
+| candidate A19    | fail closed (`_RUNTIME_MISMATCH`) | **green** — builds and renders    |
 
 Each cell installs verified `file:` tarballs into a fresh app outside the
 repository and proves the refusal/acceptance twice:
@@ -38,7 +38,7 @@ each cell's `schema` / `abi` / `runtime` rows separately:
 | `runtime.version` | exact `@openelement/element` version | The runtime the compiled bytes were built against; matched exactly against the version the consumer resolves. No range. |
 
 Both generations in this matrix carry schema v1 and ABI v1; only the runtime pin
-differs (`1.0.0-alpha.17` vs `1.0.0-alpha.18`). That is why the cross-version
+differs (`1.0.0-alpha.18` vs `1.0.0-alpha.19`). That is why the cross-version
 cells fail on the runtime row while their witness row still passes — the
 artifacts are well-formed; the pairing is not supported.
 
@@ -49,20 +49,18 @@ vendored here.
 
 | artifact | source | pinned by |
 | --- | --- | --- |
-| `element-a17` | npm registry, `@openelement/element@1.0.0-alpha.17` | `dist.integrity` (sha512) **and** sha256 in `abi-matrix.lock.json` |
-| `component-package-a17` | generated from the pinned Alpha17 published tree `17a91d29f` (reachable on `origin/main`) with **that tree's own fixture staging** — Alpha17 predates the `@openelement/compiler/package` producer entry | output sha256 in the lock |
-| `element-a18`, `toolchain-a18`, `component-package-a18` | built from the candidate tree under test | sha256 recorded per run in the cache manifest and the evidence JSON |
+| `element-a18` | npm registry, `@openelement/element@1.0.0-alpha.18` | `dist.integrity` (sha512) **and** sha256 in `abi-matrix.lock.json` |
+| `component-package-a18` | generated from the pinned Alpha18 published tree `4c9d1c300072` (reachable on `origin/main`) with the `@openelement/compiler/package` producer entry | output sha256 in the lock |
+| `element-a19`, `toolchain-a19`, `component-package-a19` | built from the candidate tree under test | sha256 recorded per run in the cache manifest and the evidence JSON |
 
-The A18 side is built in a **detached temporary worktree** that reproduces the
+The candidate side is built in a **detached temporary worktree** that reproduces the
 candidate tree (committed `HEAD` plus every uncommitted tracked change and
 untracked non-ignored file), so the matrix qualifies the developer's working
-tree, not a stale checkout. While the candidate is still `1.0.0-alpha.17`, the
-worktree is stamped to `1.0.0-alpha.18` with the release tooling
+tree, not a stale checkout. When the candidate is already `1.0.0-alpha.19`, the
+runner builds directly from it; if run before a version bump, the worktree is
+stamped to the target version with the release tooling
 (`node tools/repo/version-bump.ts <target> --write`) **in the temporary tree
-only**; the repository version is never changed. Once the real
-`1.0.0-alpha.18` bump lands the same path builds directly from the candidate,
-and the matrix must be re-run: the temp-bump evidence is a pre-bump rehearsal
-(the lock records this obligation).
+only**, and the matrix must be re-run after the real bump lands.
 
 Artifacts live in the git-ignored `.cache/` (restored in CI with
 `actions/cache`) and every file is sha256-verified fail-closed before use:

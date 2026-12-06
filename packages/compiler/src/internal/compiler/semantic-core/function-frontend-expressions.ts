@@ -145,7 +145,7 @@ export const expressionMethods = {
     });
     if (record === null) {
       for (const diagnostic of diagnostics) {
-        this.diagnostics.push(fromRefusal(this.sourceFile, diagnostic));
+        this.diagnostics.push(fromRefusal(diagnostic));
       }
       return null;
     }

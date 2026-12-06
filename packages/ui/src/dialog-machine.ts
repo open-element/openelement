@@ -45,7 +45,7 @@ function dialogElement(host: DialogHost): HTMLDialogElement | null {
  * attribute-driven open is closed first (#1030), and the exit restores the
  * sink-removed attribute before close() (#1226).
  */
-export function syncDialogElement(host: DialogHost): void {
+function syncDialogElement(host: DialogHost): void {
   const dialog = dialogElement(host);
   if (!dialog) return;
 
@@ -106,7 +106,7 @@ export function syncOpenDialog(host: DialogHost, states: DialogStates | undefine
  * `open` property (the change channel applies the states and the top-layer
  * exit) and dispatch the component's event.
  */
-export function handleDialogClose(host: DialogHost): void {
+function handleDialogClose(host: DialogHost): void {
   host.open = false;
   host.dispatchEvent(new CustomEvent('open-dialog-close', { bubbles: true, composed: true }));
 }

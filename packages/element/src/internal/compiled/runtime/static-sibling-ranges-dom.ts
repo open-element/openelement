@@ -13,7 +13,7 @@ import {
   RUNTIME_MESSAGES_ENABLED,
   RuntimeErrorCode,
 } from '@openelement/protocol/errors';
-import { HTML_NAMESPACE } from './claim-invariants.ts';
+import { asciiLower, HTML_NAMESPACE } from './claim-invariants.ts';
 
 /**
  * The directory parent is an HTML element or a real ShadowRoot. A bare
@@ -74,20 +74,6 @@ export function childrenOf(parent: Node): Node[] {
   return nodes;
 }
 
-function asciiLower(value: string): string {
-  let folded = '';
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    folded += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : value[index];
-  }
-  return folded;
-}
-
-/**
- * Admitted only when `namespaceURI` is the HTML namespace. `null` and every
- * other namespace are refused. The restricted local-name set is unchanged.
- * Returns the rejection detail, or `null` when the element is admitted.
- */
 export function elementRejection(element: Element): string | null {
   const namespace = element.namespaceURI;
   if (namespace !== HTML_NAMESPACE) {

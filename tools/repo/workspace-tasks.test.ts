@@ -244,6 +244,21 @@ test('generate-all and generator-gates share the canonical discovery', async () 
       throw new Error(`${name} must consume ./workspace-tasks.ts, not a private workspace list`);
     }
   }
+  const { planGeneratorWaves } = await import('./generate-all.ts');
+  const realEntries = generatorEntries(
+    await readWorkspaces(new URL('../../', import.meta.url).pathname),
+  );
+  const waves = planGeneratorWaves(realEntries);
+  expect(waves).toHaveLength(2);
+  const wave1Ids = waves[0]!.map((e) => `${e.workspace}#${e.taskKey}`);
+  const wave2Ids = waves[1]!.map((e) => `${e.workspace}#${e.taskKey}`);
+  expect(wave1Ids).toContain('packages/ui#generate:ui-manifest');
+  expect(wave1Ids).toContain('www#generate:article-routes');
+  expect(wave2Ids.sort()).toEqual([
+    'packages/ui#generate:ui-cem',
+    'www#generate:api-reference',
+    'www#generate:nav',
+  ]);
 });
 
 test('readWorkspaces: symlinked members resolving to one directory are duplicates', async () => {

@@ -22,12 +22,7 @@ export type AttributeChannel = ReturnType<
 /** The frontend's one diagnostic port (keeps this module node/host-free). */
 export type AttributeFail = (node: ts.Node, code: string, message: string) => void;
 
-export function screenStaticAttribute(
-  fail: AttributeFail,
-  name: string,
-  tag: string,
-  node: ts.Node,
-): boolean {
+export function screenStaticAttribute(fail: AttributeFail, name: string, node: ts.Node): boolean {
   if (name === 'innerHTML') {
     fail(
       node,
@@ -51,7 +46,6 @@ export function screenStaticAttribute(
 export function screenDynamicAttribute(
   fail: AttributeFail,
   name: string,
-  tag: string,
   channel: AttributeChannel,
   property: ts.Node,
 ): boolean {

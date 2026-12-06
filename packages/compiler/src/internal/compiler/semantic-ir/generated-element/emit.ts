@@ -199,6 +199,7 @@ export function generateElementModule(
       ? {}
       : { externalComponents: options.externalComponents }),
     ...(directPropsSource === null ? {} : { ssrPropsSource: directPropsSource }),
+    ...(site === null ? {} : { deferArtifactParseCheck: true }),
   });
   const leafText = leaf.module;
   if (leafText === null) {
@@ -530,10 +531,13 @@ export function generateElementModule(
 
   const emitted = `${leafText}${tail}`;
   if (!parsesGeneratedModule(emitted, 'generated-element.js')) {
+    const code = parsesGeneratedModule(leafText, 'generated-leaf.js')
+      ? GENERATED_ELEMENT_DIAGNOSTIC.INVALID_ARTIFACT
+      : 'OEIR_LEAF_INVALID_ARTIFACT';
     return emptyResult(leaf, [
       moduleDiagnostic(
         module.file,
-        GENERATED_ELEMENT_DIAGNOSTIC.INVALID_ARTIFACT,
+        code,
         'the emitted module with the generated element tail does not parse as JavaScript',
       ),
     ]);

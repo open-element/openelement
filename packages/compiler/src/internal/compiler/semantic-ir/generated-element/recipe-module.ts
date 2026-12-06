@@ -42,7 +42,7 @@ import {
   type FunctionModelComponent,
 } from '../../semantic-core/function-frontend.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
-import { analyzeModuleSemantics } from '../../semantic-core/module-analysis.ts';
+import { hasClassElementDecorator } from '../../semantic-core/module-analysis.ts';
 import { parsesGeneratedModule, typescriptParser } from '../../semantic-core/parse-module.ts';
 import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import type { CompiledElementSourceMap } from '../../semantic-core/source-map.ts';
@@ -313,8 +313,8 @@ export function compileGeneratedRecipeModuleInProject(
     ]);
   }
   if (!isJsxModuleId(id)) return null;
-  const semantics = analyzeModuleSemantics(code, id);
-  if (semantics.compiledElementDecorator || semantics.unsupportedElementDecorator !== undefined) {
+  const parsed = typescriptParser.parseModule(code, id);
+  if (hasClassElementDecorator(parsed.sourceFile)) {
     throw new CompiledElementError([
       toCompilerDiagnostic(
         moduleDiagnostic(
@@ -325,7 +325,6 @@ export function compileGeneratedRecipeModuleInProject(
       ),
     ]);
   }
-  const parsed = typescriptParser.parseModule(code, id);
   if (parsed.syntaxDiagnostics.length > 0) return null;
   // ADR-0185 D-6 row 5: the host's recipe import graph proved a cycle through
   // this module's outgoing component import. Refused BEFORE admission/emission so
@@ -461,6 +460,7 @@ export function compileGeneratedRecipeModuleInProject(
     // its `null` renderer for island roots, where no caller exists).
     crossModuleChildren: options.crossModuleChildren === true,
     projectionOwnState: options.ownState === true,
+    deferArtifactParseCheck: true,
     ...(externalComponents === undefined ? {} : { externalComponents }),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
   });
@@ -511,11 +511,14 @@ export function compileGeneratedRecipeModuleInProject(
   }
   const text = `${leaf.module}${appended.join('\n')}`;
   if (!parsesGeneratedModule(text, 'generated-recipe.js')) {
+    const code = parsesGeneratedModule(leaf.module, 'generated-leaf.js')
+      ? GENERATED_ELEMENT_DIAGNOSTIC.INVALID_ARTIFACT
+      : 'OEIR_LEAF_INVALID_ARTIFACT';
     throw new CompiledElementError([
       toCompilerDiagnostic(
         moduleDiagnostic(
           id,
-          GENERATED_ELEMENT_DIAGNOSTIC.INVALID_ARTIFACT,
+          code,
           'the emitted recipe module (leaf plus frozen entries) does not parse as JavaScript',
         ),
       ),

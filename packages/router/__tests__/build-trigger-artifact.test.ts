@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { afterEach, expect, test } from 'vitest';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
+import { checkPublishOutput } from '../src/vite/internal/publish-manifest.ts';
 import { RESOLVED_BUILD_TRIGGER_ID } from '../src/vite/plugin-virtual-modules.ts';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -123,9 +124,18 @@ test.each([
       'userAsset',
     );
     const deployment = join(root, `${directory}-public`);
+    const published = checkPublishOutput(dist);
     for (const [name, bytes] of Object.entries(publicFiles)) {
       await expect(readFile(join(deployment, name), 'utf8')).resolves.toBe(bytes);
+      expect(published.files.has(name)).toBe(true);
     }
+    await expect(readFile(join(deployment, 'assets/src-bundled.js'), 'utf8')).resolves.toContain(
+      'authored Vite entry',
+    );
+    expect(published.files.has('assets/src-bundled.js')).toBe(true);
+    expect(published.files.has('assets/src-bundled.js.map')).toBe(true);
+    expect(published.files.has('assets/src-emitted.js')).toBe(false);
+    expect(published.files.has('assets/src-prior-build.js')).toBe(false);
 
     const manifests: string[] = [];
     for (const outputDir of [directory, ...(secondary ? [secondary] : [])]) {
@@ -217,3 +227,85 @@ test('the output hook removes only a provably private entry and its declared map
     expect(Object.keys(undecidable)).toEqual(keys);
   }
 });
+
+test('CSS entries in build.rollupOptions.input are sealed into dist-public and publish-manifest.json without the virtual build trigger', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-phase1-css-entry-'));
+  roots.push(root);
+  const namespace = join(root, 'node_modules/@openelement');
+  await mkdir(namespace, { recursive: true });
+  for (const name of ['router', 'compiler', 'element', 'protocol']) {
+    await symlink(join(repo, 'packages', name), join(namespace, name), 'junction');
+  }
+  await symlink(join(repo, 'node_modules/vite'), join(root, 'node_modules/vite'), 'junction');
+
+  const files = {
+    'package.json': '{"name":"css-entry-publish","private":true,"type":"module"}',
+    'assets/site-chrome.css': ':root { --chrome-accent: #0f172a; }\nbody { margin: 0; }\n',
+    'vite.config.ts': `
+import { fileURLToPath } from 'node:url';
+import { openElement } from '@openelement/router/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  build: {
+    rollupOptions: {
+      input: [fileURLToPath(new URL('./assets/site-chrome.css', import.meta.url))],
+      output: {
+        assetFileNames: (asset) =>
+          asset.names.includes('site-chrome.css')
+            ? 'assets/site-chrome.css'
+            : 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
+  plugins: [
+    openElement(),
+    {
+      name: 'private-build-note',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'build-note.txt', source: 'workspace-only' });
+      },
+    },
+  ],
+});
+`,
+    'app/routes/index.tsx': `
+import { definePage } from '@openelement/router';
+import Home from '../components/home.tsx';
+export default definePage(Home, { renderIntent: { mode: 'static' } });
+`,
+    'app/components/home.tsx': `
+import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({ tag: 'chrome-home', root: 'shadow', hydrate: 'none' });
+export default function Home() { return <main>chrome css published</main>; }
+`,
+  };
+  for (const [name, bytes] of Object.entries(files)) {
+    const path = join(root, name);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, bytes);
+  }
+
+  const bin = join(repo, 'packages/router/src/cli/build.ts');
+  const result = spawnSync(process.execPath, [bin], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  expect(result.status, result.stderr).toBe(0);
+
+  const dist = join(root, 'dist');
+  await expect(readFile(join(dist, 'build-note.txt'), 'utf8')).resolves.toBe('workspace-only');
+  const published = checkPublishOutput(dist);
+  expect(published.files.has('assets/site-chrome.css')).toBe(true);
+  expect(published.files.has('build-note.txt')).toBe(false);
+  await expect(readFile(join(published.root, 'assets/site-chrome.css'), 'utf8')).resolves.toContain(
+    '--chrome-accent',
+  );
+  expect([...published.files.keys()].some((path) => path.includes('open-build-trigger'))).toBe(
+    false,
+  );
+  const manifestText = await readFile(join(dist, 'publish-manifest.json'), 'utf8');
+  expect(manifestText).toContain('"assets/site-chrome.css"');
+  expect(manifestText).not.toContain('open-build-trigger');
+}, 120_000);

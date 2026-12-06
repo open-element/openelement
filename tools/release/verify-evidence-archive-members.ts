@@ -1,9 +1,8 @@
 /**
  * Untrusted-archive handling: the report/runner types, the archive bounds, the constrained tar listing parser and validator (absolute paths, `..`, links, devices, sizes, counts), and the size-capped archive download.
  */
-import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdir, open, readFile, rm } from 'node:fs/promises';
+import { mkdir, open, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import type { JfbRecompute } from './verify-evidence-archive-measurements.ts';
@@ -51,12 +50,6 @@ export const defaultRunner: Runner = async (cmd, args, options = {}) =>
     child.on('error', reject);
     child.on('close', (code) => resolvePromise({ code: code ?? -1, stdout, stderr }));
   });
-
-export async function sha256File(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  hash.update(await readFile(path));
-  return hash.digest('hex');
-}
 
 // ── Untrusted archive admission ────────────────────────────────────────────
 //

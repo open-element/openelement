@@ -36,7 +36,7 @@ import type {
   GeneratedElementFeatures,
   GeneratedElementPropertyFeature,
 } from './shell-state.ts';
-import { ensureElementInternals } from './shell-channels.ts';
+import { ensureElementInternals, NO_LIVE_SCOPE_SIGNAL } from './shell-channels.ts';
 import { lightSsrProducer } from './shell-light-ssr.ts';
 
 export function createState(
@@ -121,14 +121,10 @@ export function setProperty(
  * (the existing first-error rule), and the value write itself is never rolled
  * back by a listener.
  */
-export function notifyPropertyChange(
-  element: HTMLElement,
-  state: ElementState,
-  name: string,
-): void {
+function notifyPropertyChange(element: HTMLElement, state: ElementState, name: string): void {
   const listeners = state.propertyChangeCallbacks;
   if (listeners.length === 0) return;
-  const signal = state.instance?.signal ?? new AbortController().signal;
+  const signal = state.instance?.signal ?? NO_LIVE_SCOPE_SIGNAL;
   // `states` is a getter so the one-shot ElementInternals record is attached
   // only for a component that actually reads it.
   const event = {

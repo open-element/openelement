@@ -37,8 +37,8 @@ import {
   failAt,
 } from './compiler-diagnostics.ts';
 import {
-  analyzeModuleSemantics,
   createModuleIntrinsicBindings,
+  hasClassElementDecorator,
   isDefaultServerFunction,
   isExportedServerComponentDeclaration,
   serverComponentName,
@@ -48,7 +48,7 @@ import { isCompoundText } from './component-text-grammar.ts';
 import { unwrapExpression } from './analyze-module.ts';
 import { serverLocalRoot } from './lower-program-support.ts';
 import { type CompiledElementSourceMap, SourceMapSegmentBuilder } from './source-map.ts';
-import { typescriptParser } from './parse-module.ts';
+import { type ParsedModule, typescriptParser } from './parse-module.ts';
 import { isJsxModuleId } from './jsx-module-id.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
 import { genericServerCallProblem, projectNestedPrimitiveText } from './server-project-types.ts';
@@ -178,16 +178,22 @@ export function compileServerComponentModule(
   fileName: string,
   options: ServerComponentCompileOptions = {},
 ): CompileServerComponentResult | null {
-  return compileServerModule(source, fileName, options);
+  return compileServerModule(
+    typescriptParser.parseModule(source, fileName),
+    source,
+    fileName,
+    options,
+  );
 }
 
 function compileServerModule(
+  parsed: ParsedModule,
   source: string,
   fileName: string,
   options: ServerComponentCompileOptions,
   project?: PropsTypeModuleResolver,
+  precomputedCandidates?: readonly ts.Statement[],
 ): CompileServerComponentResult | null {
-  const parsed = typescriptParser.parseModule(source, fileName);
   const sf = parsed.sourceFile;
   if (parsed.syntaxDiagnostics.length > 0) {
     throw new CompiledElementError(
@@ -208,7 +214,8 @@ function compileServerModule(
   }
   const fail: CompilerFail = failAt(sf);
 
-  const candidates = sf.statements.filter(isExportedServerComponentDeclaration);
+  const candidates =
+    precomputedCandidates ?? sf.statements.filter(isExportedServerComponentDeclaration);
 
   // Fail closed over near-misses: an exported function in a server-component
   // module whose body contains JSX but is not an admitted shape would
@@ -483,13 +490,12 @@ export function compileServerComponentInProject(
 ): CompileServerComponentResult | null {
   if (!isJsxModuleId(id)) return null;
   if (!code.includes('export') || !code.includes('<')) return null;
-  const facts = analyzeModuleSemantics(code, id);
-  if (facts.compiledElementDecorator || facts.unsupportedElementDecorator !== undefined)
-    return null;
-  if (facts.serverFunctionComponents.length === 0) {
-    const parsed = typescriptParser.parseModule(code, id);
+  const parsed = typescriptParser.parseModule(code, id);
+  if (hasClassElementDecorator(parsed.sourceFile)) return null;
+  const candidates = parsed.sourceFile.statements.filter(isExportedServerComponentDeclaration);
+  if (candidates.length === 0) {
     if (parsed.syntaxDiagnostics.length > 0) return null;
     if (serverComponentNearMiss(parsed.sourceFile, []) === undefined) return null;
   }
-  return compileServerModule(code, id, options, project);
+  return compileServerModule(parsed, code, id, options, project, candidates);
 }

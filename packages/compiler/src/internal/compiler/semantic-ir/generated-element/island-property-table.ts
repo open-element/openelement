@@ -150,7 +150,7 @@ function readPropertyDefault(
   // This function reports no node of its own — the CALLER positions the refusal
   // at the authored initializer — so unwrapping here cannot move a diagnostic.
   const value = unwrapExpression(initializer) as ts.Expression;
-  const literal = literalValue(value, sourceFile);
+  const literal = literalValue(value);
   if (literal !== undefined && defaultGraphDepthOk(literal, 0)) {
     if (literal === null) {
       return {

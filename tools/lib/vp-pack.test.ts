@@ -18,7 +18,12 @@ import {
   rootStagingPackageJsonFor,
   stagingPackageJsonFor,
 } from './vp-pack-manifests.ts';
-import { assembleVpPackageTree, prepareVpStagingFiles } from './vp-pack-tree.ts';
+import {
+  assembleVpPackageTree,
+  prepareSharedVpStagingWorkspace,
+  prepareVpStagingFiles,
+  selectVpStagedPackage,
+} from './vp-pack-tree.ts';
 import { ELEMENT_EXPORTS, lockFixture, pkg } from './vp-pack-test-helpers.ts';
 
 test('Element keeps the internal runtime probe in the pack without a package export', () => {
@@ -340,6 +345,47 @@ test('prepareVpStagingFiles stages manifests and config without network', async 
       gone = true;
     }
     expect(gone, 'cleanup must remove the staging root').toBeTruthy();
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
+test('prepareSharedVpStagingWorkspace reuses one staging root across multiple selected packages', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vp-pack-shared-'));
+  try {
+    const elementDir = join(root, 'element');
+    const routerDir = join(root, 'router');
+    mkdirSync(join(elementDir, 'src'), { recursive: true });
+    mkdirSync(join(routerDir, 'src'), { recursive: true });
+    writeFileSync(join(elementDir, 'src', 'index.ts'), 'export const e = 1;\n');
+    writeFileSync(join(routerDir, 'src', 'index.ts'), 'export const r = 1;\n');
+    const element = pkg('@openelement/element', ELEMENT_EXPORTS, elementDir);
+    const router = pkg('@openelement/router', { '.': './src/index.ts' }, routerDir);
+
+    const shared = await prepareSharedVpStagingWorkspace({
+      members: [element, router],
+      dependencyMap: new Map<string, Record<string, string>>([
+        ['@openelement/element', { typescript: '6.0.3' }],
+        ['@openelement/router', {}],
+      ]),
+      lock: lockFixture({ typescript: '6.0.3' }, ['@openelement/element', '@openelement/router']),
+    });
+    try {
+      const first = selectVpStagedPackage(shared, element);
+      expect(first.stagingRoot).toBe(shared.stagingRoot);
+      expect(first.packDir).toBe(join(shared.stagingRoot, 'element'));
+      expect(statSync(join(first.packDir, 'vite.config.ts')).isFile()).toBe(true);
+      await first.cleanup();
+      expect(statSync(shared.stagingRoot).isDirectory()).toBe(true);
+
+      const second = selectVpStagedPackage(shared, router);
+      expect(second.stagingRoot).toBe(shared.stagingRoot);
+      expect(second.packDir).toBe(join(shared.stagingRoot, 'router'));
+      expect(statSync(join(second.packDir, 'vite.config.ts')).isFile()).toBe(true);
+    } finally {
+      await shared.cleanup();
+    }
+    expect(() => statSync(shared.stagingRoot)).toThrow();
   } finally {
     await rm(root, { recursive: true });
   }

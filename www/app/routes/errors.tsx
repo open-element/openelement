@@ -315,8 +315,8 @@ export default definePage(PageErrors, {
         // Generated source excerpts for this code are expressions, not messages.
         const fromTypeScriptParser = record.occurrences.some(
           (site) =>
-            site.path.endsWith('/semantic-core/compiler-diagnostics.ts') &&
-            site.message === 'diagnosticMessage(…)',
+            site.path.includes('/semantic-core/') &&
+            site.message === 'ts.flattenDiagnosticMessageText(…)',
         );
         const help = recoveryFor(record.code, 'compiler', resolved);
         const variants = fromTypeScriptParser ? '' : record.messages.join('\n');

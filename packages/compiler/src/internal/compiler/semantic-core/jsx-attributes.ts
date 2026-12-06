@@ -113,7 +113,7 @@ export function buildJsxAttributes(
           );
           continue;
         }
-        if (screenDynamicAttribute((n, c, m) => host.fail(n, c, m), key, tag, channel, property)) {
+        if (screenDynamicAttribute((n, c, m) => host.fail(n, c, m), key, channel, property)) {
           continue;
         }
         // Event keys are attach-once handlers; every other channel keeps the
@@ -371,7 +371,7 @@ function buildExplicitAttribute(
   const name = property.name.getText(host.sourceFile);
   const initializer = property.initializer;
   if (initializer === undefined || ts.isStringLiteral(initializer)) {
-    if (intrinsic && screenStaticAttribute((n, c, m) => host.fail(n, c, m), name, tag, property)) {
+    if (intrinsic && screenStaticAttribute((n, c, m) => host.fail(n, c, m), name, property)) {
       return null;
     }
     return {
@@ -390,7 +390,7 @@ function buildExplicitAttribute(
       : classifyIntrinsicAttribute(name, tag);
   if (
     intrinsic &&
-    screenDynamicAttribute((n, c, m) => host.fail(n, c, m), name, tag, channel, property)
+    screenDynamicAttribute((n, c, m) => host.fail(n, c, m), name, channel, property)
   ) {
     return null;
   }

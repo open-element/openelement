@@ -120,9 +120,6 @@ export interface GeneratedElementSite {
   readonly styles?: readonly string[];
 }
 
-/** Host hook for the site fact; returning null keeps the lane inert. */
-export type GeneratedElementSiteResolver = (moduleId: string) => GeneratedElementSite | null;
-
 /** The three primitive property types the generated-element shell admits. */
 export type GeneratedElementPrimitiveType = 'string' | 'number' | 'boolean';
 

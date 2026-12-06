@@ -3,7 +3,7 @@
  */
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { PackageInfo } from '../lib/package-graph.ts';
 import { runCommand, runWithOutput } from '../lib/process.ts';
@@ -11,10 +11,19 @@ import { formatJson } from '@openelement/element/build-utils';
 import { buildDeclarationClosure, packageRootDeclarationIo } from '../lib/declaration-closure.ts';
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
-import { createDeterministicTarGz, readTreeEntries } from '../lib/deterministic-tar.ts';
+import {
+  createDeterministicTarGz,
+  readTreeEntries,
+  sha256FileHex,
+} from '../lib/deterministic-tar.ts';
 import { synthesizedPackedManifest } from '../lib/vp-pack-entries.ts';
 import { classifyVpPackLog, notIgnoredFiles, type StagingLock } from '../lib/vp-pack-manifests.ts';
-import { assembleVpPackageTree, prepareVpStagingFiles } from '../lib/vp-pack-tree.ts';
+import {
+  assembleVpPackageTree,
+  prepareVpStagingFiles,
+  selectVpStagedPackage,
+  type VpSharedStagingWorkspace,
+} from '../lib/vp-pack-tree.ts';
 import { installVpStagingWorkspace, runVpPack } from '../lib/vp-pack.ts';
 import {
   assertOnlyApprovedManifestChanges,
@@ -39,6 +48,7 @@ export async function packPackage(
   dependencyMap: ReadonlyMap<string, Record<string, string>>,
   allPackages: PackageInfo[],
   stagingLock: StagingLock,
+  sharedStaging?: Pick<VpSharedStagingWorkspace, 'stagingRoot' | 'lock'>,
 ): Promise<string> {
   const out = tarballPath(pkg);
   const sourceManifest = readPackageSourceManifest(pkg.dir);
@@ -51,14 +61,18 @@ export async function packPackage(
   // the package being packed does not declare it). The @openelement-scoped
   // registry fork (url-pattern-list) resolves through the install.
   const members = allPackages;
-  const staged = await prepareVpStagingFiles({
-    pkg,
-    members,
-    dependencyMap,
-    lock: stagingLock,
-  });
+  const staged = sharedStaging
+    ? selectVpStagedPackage(sharedStaging, pkg)
+    : await prepareVpStagingFiles({
+        pkg,
+        members,
+        dependencyMap,
+        lock: stagingLock,
+      });
   try {
-    await installVpStagingWorkspace(staged, members);
+    if (!sharedStaging) {
+      await installVpStagingWorkspace(staged, members);
+    }
     console.log(`$ vp pack  # cwd=${staged.packDir}`);
     const vpOutput = await runVpPack(staged);
     // Declared specifiers (deps, peers, the package itself) may stay external
@@ -306,9 +320,5 @@ export async function gitRef(ref: string): Promise<string> {
 }
 
 export async function sha256File(path: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', await readFile(path));
-  return (
-    'sha256:' +
-    [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-  );
+  return `sha256:${await sha256FileHex(path)}`;
 }

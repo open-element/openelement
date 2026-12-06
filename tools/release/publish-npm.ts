@@ -24,6 +24,8 @@ import { assertCleanWorktree } from '../lib/git-cleanliness.ts';
 import { fileURLToPath } from 'node:url';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { stagedDependencyName, type StagingLock } from '../lib/vp-pack-manifests.ts';
+import { prepareSharedVpStagingWorkspace } from '../lib/vp-pack-tree.ts';
+import { installVpStagingWorkspace } from '../lib/vp-pack.ts';
 import { lockedDirectVersions, parsePnpmLockIndex } from '../repo/pnpm-lock-index.ts';
 import { npmView, verifyNpmRelease } from './npm-release-verifier.ts';
 import { syncRegistryState } from './registry-sync.ts';
@@ -146,15 +148,26 @@ async function main(): Promise<void> {
   cleanStaleTarballs(packages);
 
   const tarballs: string[] = [];
-  for (const pkg of packages) {
-    const tar = await packPackage(
-      pkg,
-      dependencyMap.get(pkg.name) ?? {},
-      dependencyMap,
-      allPackages,
-      stagingLock,
-    );
-    tarballs.push(tar);
+  const sharedStaging = await prepareSharedVpStagingWorkspace({
+    members: allPackages,
+    dependencyMap,
+    lock: stagingLock,
+  });
+  try {
+    await installVpStagingWorkspace(sharedStaging, allPackages);
+    for (const pkg of packages) {
+      const tar = await packPackage(
+        pkg,
+        dependencyMap.get(pkg.name) ?? {},
+        dependencyMap,
+        allPackages,
+        stagingLock,
+        sharedStaging,
+      );
+      tarballs.push(tar);
+    }
+  } finally {
+    await sharedStaging.cleanup();
   }
 
   if (publish && dryRun) {

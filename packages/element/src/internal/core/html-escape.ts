@@ -24,28 +24,37 @@ import type { SafeHtml, UnsafeHtml } from '@openelement/protocol/framework';
 export type { SafeHtml, UnsafeHtml };
 
 /**
- * Escape a string for safe HTML text content insertion.
- * Uses single-pass replacement for performance. The Safe/Unsafe brands are
- * compile-time only; this runtime escaping is the enforcement point.
+ * Escape a string for safe HTML text content or double/single-quoted attribute
+ * insertion. Returns `str` unchanged with zero allocation when none of the five
+ * HTML-significant characters (`&`, `<`, `>`, `"`, `'`) is present.
  */
-const ESCAPE_MAP: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-};
-/** Escape the five HTML-significant characters in text content. */
 export function escapeHtml(str: string): string {
   if (typeof str !== 'string') return '';
-  return str.replace(/[&<>"']/g, (ch) => ESCAPE_MAP[ch] || ch);
+  const length = str.length;
+  let last = 0;
+  let out = '';
+  for (let index = 0; index < length; index += 1) {
+    const code = str.charCodeAt(index);
+    let replacement: string;
+    if (code === 38) replacement = '&amp;';
+    else if (code === 60) replacement = '&lt;';
+    else if (code === 62) replacement = '&gt;';
+    else if (code === 34) replacement = '&quot;';
+    else if (code === 39) replacement = '&#39;';
+    else continue;
+    if (last < index) out += str.slice(last, index);
+    out += replacement;
+    last = index + 1;
+  }
+  if (last === 0) return str;
+  return last < length ? out + str.slice(last) : out;
 }
 
 /**
  * Escape an HTML attribute value.
  *
- * Delegates to `escapeHtml` so both share the single `ESCAPE_MAP` and the
- * same single-pass replacement (consolidated in #633).
+ * Delegates to `escapeHtml` so both share the exact five-character replacement
+ * contract (consolidated in #633).
  *
  * Empty-value conventions remain intentionally distinct by design:
  * - `escapeHtml` returns '' for non-string input.
@@ -56,10 +65,12 @@ export function escapeAttr(value: string): string {
   return escapeHtml(value);
 }
 
-/** Escape a string for use as an attribute value (double-quoted) */
+/** Escape a value for use as an attribute value (double-quoted) */
 export function escapeAttrValue(value: unknown): string {
   if (value === null || value === undefined) return '';
-  return escapeAttr(String(value));
+  if (typeof value === 'string') return escapeHtml(value);
+  if (typeof value === 'number' || typeof value === 'boolean') return `${value}`;
+  return escapeHtml(String(value));
 }
 
 // The canonical HTML void-element set lives in one import-free protocol
@@ -173,6 +184,11 @@ export function isComponentStyleHref(href: string): boolean {
  * framework-emitted asset address always satisfies it, and a value that does
  * not is a defect that fails the render instead of escaping into markup.
  */
+/** Format one canonical marked stylesheet `<link>` element from an already-validated href. */
+export function formatMarkedStyleLinkTag(href: string): string {
+  return `<link rel="stylesheet" href="${escapeAttr(href)}" ${STATIC_STYLES_MARKER} />`;
+}
+
 function buildStyleLinkTags(links: readonly string[]): string {
   const tags: string[] = [];
   const seen = new Set<string>();
@@ -188,7 +204,7 @@ function buildStyleLinkTags(links: readonly string[]): string {
       );
     }
     seen.add(href);
-    tags.push(`  <link rel="stylesheet" href="${escapeAttr(href)}" ${STATIC_STYLES_MARKER} />`);
+    tags.push(`  ${formatMarkedStyleLinkTag(href)}`);
   }
   return tags.length === 0 ? '' : '\n' + tags.join('\n');
 }

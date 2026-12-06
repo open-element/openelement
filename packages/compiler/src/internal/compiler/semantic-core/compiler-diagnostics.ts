@@ -10,8 +10,21 @@ import {
   type CompilerDiagnostic,
   CompilerDiagnosticError,
   diagnosticAt,
-  diagnosticMessage,
 } from './diagnostics/index.ts';
+
+/** Admission diagnostic codes shared across the function-component frontend. */
+export const CODES = {
+  /** No component found / component shape outside the admitted model. */
+  shape: 'OEC9040',
+  /** A statement outside the admitted component body grammar. */
+  statement: 'OEC9041',
+  /** A declaration or JSX form outside the admitted component grammar. */
+  form: 'OEC9042',
+  /** A read/expression refused by A1/A2/A3 (original code kept in message). */
+  expression: 'OEC9043',
+  /** A security sink the function model refuses on its own. */
+  security: 'OEC9044',
+} as const;
 
 /** A source-aware compiler diagnostic: stable OEC code, message and source range. */
 export interface ElementCompilerDiagnostic extends CompilerDiagnostic {}
@@ -34,42 +47,5 @@ export type CompilerFail = (node: ts.Node, code: string, message: string) => nev
 export function failAt(sf: ts.SourceFile): CompilerFail {
   return (node, code, message) => {
     throw new CompiledElementError([diagnosticAt(sf, node, code, message)]);
-  };
-}
-
-export function sourceRange(
-  sf: ts.SourceFile,
-  node: ts.Node,
-): {
-  file: string;
-  start: { offset: number; line: number; column: number };
-  end: { offset: number; line: number; column: number };
-} {
-  const start = node.getStart(sf);
-  const end = node.getEnd();
-  const startPosition = sf.getLineAndCharacterOfPosition(start);
-  const endPosition = sf.getLineAndCharacterOfPosition(end);
-  return {
-    file: sf.fileName,
-    start: { offset: start, line: startPosition.line + 1, column: startPosition.character + 1 },
-    end: { offset: end, line: endPosition.line + 1, column: endPosition.character + 1 },
-  };
-}
-
-export function parseDiagnostic(
-  sf: ts.SourceFile,
-  diagnostic: ts.Diagnostic,
-): ElementCompilerDiagnostic {
-  const start = diagnostic.start ?? 0;
-  const end = diagnostic.start === undefined ? start : start + (diagnostic.length ?? 0);
-  const position = sf.getLineAndCharacterOfPosition(start);
-  return {
-    code: 'OEC9000',
-    message: diagnosticMessage(diagnostic),
-    file: sf.fileName,
-    line: position.line + 1,
-    character: position.character + 1,
-    start,
-    end,
   };
 }

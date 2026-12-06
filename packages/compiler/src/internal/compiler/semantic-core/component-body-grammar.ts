@@ -1,6 +1,7 @@
 /** Lower component setup and early returns onto the private condition model. */
 
 import ts from 'typescript';
+import { CODES } from './compiler-diagnostics.ts';
 import {
   alwaysReturns,
   buildSharedFallbackGuard,
@@ -16,23 +17,9 @@ import type {
   FunctionModelNode,
 } from './function-frontend.ts';
 
-/** Reuse the class frontend's admission codes for equivalent authored constructs. */
-export const CODES = {
-  /** No component found / component shape outside the admitted model. */
-  shape: 'OEC9040',
-  /** A statement outside the admitted component body grammar. */
-  statement: 'OEC9041',
-  /** A declaration or JSX form outside the admitted component grammar. */
-  form: 'OEC9042',
-  /** A read/expression refused by A1/A2/A3 (original code kept in message). */
-  expression: 'OEC9043',
-  /** A security sink the function model refuses on its own. */
-  security: 'OEC9044',
-} as const;
+export { CODES, spanOf, unwrap };
 
-export { spanOf, unwrap };
-
-export function isJsxLike(node: ts.Node): boolean {
+function isJsxLike(node: ts.Node): boolean {
   return (
     ts.isJsxElement(node) ||
     ts.isJsxSelfClosingElement(node) ||

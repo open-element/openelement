@@ -164,7 +164,7 @@ export function assertStagedDependencyVersions(stagingRoot: string, lock: Stagin
 }
 
 export async function installVpStagingWorkspace(
-  staged: VpStagedWorkspace,
+  staged: Pick<VpStagedWorkspace, 'stagingRoot' | 'lock'>,
   members: readonly PackageInfo[],
 ): Promise<void> {
   const install = await runWithOutput('npm', [...VP_STAGING_INSTALL_ARGS], {

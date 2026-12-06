@@ -239,7 +239,7 @@ export const elementMethods = {
         this.lowerDynamicAttribute(name, field, tag, path, prop, elementId, trustedHtmlCapability);
         continue;
       }
-      const literal = literalValue(expr, this.sf);
+      const literal = literalValue(expr);
       if (literal === undefined) {
         this.fail(
           prop,
@@ -269,11 +269,7 @@ export const elementMethods = {
     if (trustedHtmlCapability && !hasHtmlSink) {
       this.fail(sourceNode, 'OEC9026', 'trustedHtml capability marker requires an innerHTML sink');
     }
-    if (
-      !isCustomHost &&
-      hasHtmlSink &&
-      children.some((child) => hasMeaningfulJsxChild(this.sf, child))
-    ) {
+    if (!isCustomHost && hasHtmlSink && children.some((child) => hasMeaningfulJsxChild(child))) {
       this.fail(
         sourceNode,
         'OEC9026',
@@ -283,7 +279,7 @@ export const elementMethods = {
 
     const lowered = this.lowerChildren(children, staticOnly, path);
     if (VOID_TAGS.has(tag)) {
-      const child = children.find((candidate) => hasMeaningfulJsxChild(this.sf, candidate));
+      const child = children.find((candidate) => hasMeaningfulJsxChild(candidate));
       if (child) {
         this.fail(child, 'OEC9013', `void element <${tag}> may not have children`);
       }

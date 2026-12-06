@@ -205,7 +205,14 @@ export function projectArticlePage(
  */
 export type ArticleViewProps = {
   articleHidden: boolean;
-  metadata: ReadingMetadata & { lede: string };
+  metadata: {
+    breadcrumb: string;
+    breadcrumbHref?: string;
+    title: string;
+    lede: string;
+    updated?: string;
+    version?: string;
+  };
   navigation: {
     previous?: { href: string; label: string };
     next?: { href: string; label: string };

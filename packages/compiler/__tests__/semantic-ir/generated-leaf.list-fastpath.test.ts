@@ -59,7 +59,12 @@ describe('A18-02 — the item-identity skip stays withdrawn (documented repair g
     expect(module).not.toContain('itemOnly');
     // Same-reference refreshes must still run the entry update so the
     // compare-write repair of an outside DOM edit keeps working.
-    expect(module).toContain('found.item = item; found.update(item); next.push(found);');
+    expect(module).toContain(
+      '__oe_found.item = __oe_item; __oe_found.update(__oe_item); __oe_next.push(__oe_found);',
+    );
+    expect(module).toContain(
+      'found.item = item; if (!strict) found.update(item); next.push(found);',
+    );
   });
 });
 

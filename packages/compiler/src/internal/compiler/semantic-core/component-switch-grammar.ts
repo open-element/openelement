@@ -1,6 +1,7 @@
 /** Native switch control flow extends the shared lexical return selector. */
 import ts from 'typescript';
-import { CODES, type ComponentBodyHost } from './component-body-grammar.ts';
+import { CODES } from './compiler-diagnostics.ts';
+import type { ComponentBodyHost } from './component-body-grammar.ts';
 import { GUARD_FALLTHROUGH } from './function-model.ts';
 import { sourceSpan as spanOf } from './scope-resolution-contract.ts';
 import type {

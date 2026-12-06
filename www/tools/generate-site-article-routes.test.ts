@@ -164,15 +164,11 @@ test('article routes: the emitted modules name their content source', () => {
   expect(routeModule).toContain(`articlePageHead('architecture', 'dsd', locale)`);
   expect(routeModule).toContain('export default definePage(DsdPage, {');
   // The page component is an EXPORTED server function declared in the module
-  // (the page lane only records `pageComponentName` for that shape) and renders
-  // the shared article shell from its projected model.
-  expect(routeModule).toContain('export function DsdPage(props: {');
-  // The reading shell is INLINED: the `open-article-view` host retired with the
-  // class lane, because a function page's nested styled host never runs the class
-  // serializer's style walk. The page's presentation comes from the linked
-  // document sheet.
-  expect(routeModule).toContain('<open-reading-shell');
-  expect(routeModule).toContain('innerHTML={props.articleHtml}');
+  // (the page lane only records `pageComponentName` for that shape) and delegates
+  // presentation to the shared ArticleRouteView server component.
+  expect(routeModule).toContain('export function DsdPage(props: ArticleViewProps)');
+  expect(routeModule).toContain('<ArticleRouteView');
+  expect(routeModule).toContain('articleHtml={props.articleHtml}');
   expect(routeModule).not.toContain('open-article-view');
   expect(routeModule).not.toContain('@element(');
   expect(routeModule).not.toContain('extends OpenElement');

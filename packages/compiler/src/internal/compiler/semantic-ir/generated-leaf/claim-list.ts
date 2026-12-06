@@ -90,7 +90,6 @@ function emitClaimListSync(
   path: string,
   anchor: SpanLike,
   hasIndex = false,
-  initialized = false,
   structuralSiblings = false,
 ): void {
   push(state, `function ${functionName}(inputs, previous, strict) {`, anchor);
@@ -112,7 +111,7 @@ function emitClaimListSync(
   state.indent += 1;
   push(
     state,
-    `found.item = item; ${initialized ? 'if (!strict) ' : ''}found.update(item${hasIndex ? ', index' : ''}); next.push(found);`,
+    `found.item = item; if (!strict) found.update(item${hasIndex ? ', index' : ''}); next.push(found);`,
   );
   if (entryStarts !== null) emitCurrentEntryNodes(state, 'found', entryStarts, endVar);
   state.indent -= 1;
@@ -311,7 +310,7 @@ export function emitClaimList(
   const tokenVar = nextName(state, 'entryToken');
   push(
     state,
-    `const ${tokenVar} = ${state.helpers.use('readEntryKeyMarker')}(${markerVar}, ${JSON.stringify(`${here}/each/entry`)}${originArgs(node.span)});`,
+    `const ${tokenVar} = ${parsedVar}.token !== "u" ? ${parsedVar}.token : ${state.helpers.use('readEntryKeyMarker')}(${markerVar}, ${JSON.stringify(`${here}/each/entry`)}${originArgs(node.span)});`,
   );
   push(state, `${cursor}.node = ${markerVar}.nextSibling;`);
   let itemArg = 'null';
@@ -410,7 +409,6 @@ export function emitClaimList(
     here,
     node.span,
     node.indexParameter !== undefined,
-    prebound || entryFacts.locals !== undefined,
     hasStructuralEntrySiblings(node.template),
   );
   const refreshVar = nextName(state, 'eachRefresh');

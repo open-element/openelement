@@ -1,15 +1,6 @@
 /**
- * Neutral write-subscription and guarded-update plumbing shared by the Part
- * Program kernel and the generated-code runtime primitives.
- *
- * The Part Program kernel (`program-kernel.ts`) and the M04 recipe/projection
- * primitives need the same three mechanisms — resolve a host signal by name,
- * subscribe to future writes only, and isolate a signal-driven update error —
- * but the kernel's forms are bound to its `MountContext` (program origin,
- * host dialect) while the generated path must stay compiler-neutral. The
- * mechanism therefore lives once here; `program-kernel.ts` keeps its
- * context-shaped wrappers and delegates, so there is one subscription
- * discipline on both paths (no second subscription implementation).
+ * Neutral write-subscription and guarded-update plumbing for the generated-code
+ * runtime primitives (`leaf-runtime.ts`, `props.ts`, `shell-class.ts`).
  *
  * @module ./bindings.ts
  */
@@ -18,21 +9,7 @@ import type { SignalLike } from '@openelement/protocol/signal';
 import { raiseFrameworkError, RuntimeErrorCode } from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { runUntracked } from '../../signal/preact-engine.ts';
-import { recordSubscriptionClosed, recordSubscriptionOpened } from './observability.ts';
-
-/**
- * Look up one host signal without subscribing, discovering or validating the
- * host record: `undefined` means the name is not registered. The caller owns
- * the diagnostic (the Part Program kernel names the program origin; a
- * generated module names its own host contract).
- */
-export function lookupSignal<T>(
-  signals: Readonly<Record<string, SignalLike<T>>>,
-  name: string,
-): SignalLike<T> | undefined {
-  const signal: SignalLike<T> | undefined = signals[name];
-  return signal;
-}
+import { recordSubscriptionOpened, recordSubscriptionClosed } from './observability.ts';
 
 /**
  * Subscribe to FUTURE writes only, on a scope's lifetime.

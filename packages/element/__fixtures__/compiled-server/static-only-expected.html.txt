@@ -1,1 +1,0 @@
-<p data-kind="static">server-only</p>

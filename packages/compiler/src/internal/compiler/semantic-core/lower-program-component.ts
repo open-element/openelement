@@ -113,7 +113,7 @@ export const componentMethods = {
       if (this.expressionContainsAwait(expr)) {
         this.fail(prop, 'OEC9032', serverAwaitRefusal('componentProp'));
       }
-      const literal = literalValue(expr, this.sf);
+      const literal = literalValue(expr);
       if (literal === undefined) {
         this.fail(
           prop,

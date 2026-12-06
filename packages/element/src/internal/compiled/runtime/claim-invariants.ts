@@ -1,52 +1,32 @@
 /**
- * claim-invariants.ts — the single implementation of the generated-leaf claim
- * invariants.
- *
- * Four rules decide whether a generated leaf claim may adopt existing DOM:
- *
- *   1. the claim parent, its element ancestors and each claimed element are in
- *      the HTML namespace;
- *   2. each claimed element's static attribute seed matches the declared
- *      ordered set (names compared after HTML ASCII case folding, because the
- *      DOM exposes HTML attribute names lowercased; values compared exactly).
- *      An intrinsic element must match it EXACTLY; a nested custom-element host
- *      is compared by the sibling rule module (`./nested-host-claims.ts`):
- *      a framework-owned host exempts the framework's closed runtime-only set,
- *      a foreign host tolerates the attributes its own runtime writes at
- *      upgrade;
- *   3. each dynamic-text slot consumes one expected start/end comment pair with
- *      a matching canonical ordinal at the current position;
- *   4. a structural mismatch is reported as one catalogued internal identity.
- *
- * The generated claim calls into this module instead of emitting its own copy
- * of the rule, so the rule exists once. The directory consumer
- * (`./static-sibling-ranges.ts`) shares the same two predicates and maps a
- * failure onto its own `OE_RUNTIME_STATIC_RANGE_MISMATCH` identity: the codes
- * differ because the failure surfaces differ, the rule does not.
- *
- * `LEAF_CLAIM_MISMATCH` is deliberately not a member of the exported
- * `RuntimeErrorCode` catalogue (that catalogue requires the `OE_` prefix). It
- * is the internal generated-leaf identity and it stays internal: no public
- * runtime code, no `public-interface-snapshot` change.
+ * Generated-leaf claim invariants:
+ *   1. claim parent, element ancestors and claimed elements are in the HTML namespace;
+ *   2. claimed element static attribute seeds match declared order/values after ASCII folding;
+ *   3. dynamic-text slots consume matching `oe:t:` / `oe:/t:` comment boundaries;
+ *   4. structural mismatches throw `OEIR_LEAF_CLAIM_MISMATCH` (internal wire identity).
  *
  * @module ./claim-invariants.ts
  */
 
 import { frameworkError, OpenElementError } from '@openelement/protocol/errors';
 import { DATA_OE_LIGHT } from '@openelement/protocol/part-program';
-// The ONE fact for runtime-managed host attributes (P6/P8). The compiled
-// hydration executor already exempts these names from its drift check; the
-// generated-leaf claim of a nested custom-element host must use the SAME fact,
-// or the C-1 defect class returns as a fourth hand-written list. The leaf is
-// DOM-free (it only names strings), so importing it here cannot pull the shell
-// or the executor into a generated island chunk.
 import { DATA_OE_LIGHT_PROJECTION } from '../generated-element/runtime-only-host-attributes.ts';
+import {
+  beginClaimNamespacePass,
+  endClaimNamespacePass,
+  isClaimNamespacePassActive,
+  isVerifiedHtmlElement,
+  markVerifiedHtmlElement,
+  markVerifiedHtmlElementChain,
+} from './claim-pass.ts';
+
+export { beginClaimNamespacePass, endClaimNamespacePass };
 import { LIST_KEY_UNSUPPORTED } from './list-key.ts';
 import {
+  matchesTextSlotMarker,
   parseEachMarker,
-  parseEntryKeyMarker,
-  parseTextSlotMarker,
   parseWhenMarker,
+  readEntryKeyToken,
 } from './markers.ts';
 
 /** The HTML namespace. Every claimed element must be in it. */
@@ -130,6 +110,33 @@ export function leafClaimMismatch(detail: string, origin?: ClaimOrigin): OpenEle
 }
 
 /**
+ * HTML ASCII case folding (`A-Z` -> `a-z`) with a zero-allocation fast path
+ * when `value` contains no uppercase ASCII letters (true for 99.99% of live DOM
+ * HTML attribute and element local names).
+ */
+export function asciiLower(value: string): string {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 65 && code <= 90) {
+      let folded = value.slice(0, index) + String.fromCharCode(code + 32);
+      for (let rest = index + 1; rest < value.length; rest += 1) {
+        const next = value.charCodeAt(rest);
+        folded += next >= 65 && next <= 90 ? String.fromCharCode(next + 32) : value[rest]!;
+      }
+      return folded;
+    }
+  }
+  return value;
+}
+
+function matchesDynamicName(lowerName: string, dynamicNames: readonly string[]): boolean {
+  for (let index = 0; index < dynamicNames.length; index += 1) {
+    if (asciiLower(dynamicNames[index]!) === lowerName) return true;
+  }
+  return false;
+}
+
+/**
  * The live static attribute seed: the element's attributes with the names the
  * claim writes itself (dynamic slots) removed. Names are HTML-ASCII-case folded
  * because the DOM exposes HTML attribute names lowercased.
@@ -139,14 +146,12 @@ export function liveStaticAttributeSeed(
   dynamicNames: readonly string[],
 ): { name: string; value: string }[] {
   const { attributes } = element;
-  const skip = new Set(dynamicNames.map((name) => name.toLowerCase()));
   const live: { name: string; value: string }[] = [];
   for (let index = 0; index < attributes.length; index += 1) {
     const attribute = attributes.item(index);
     if (attribute === null) continue;
-    const name = attribute.name.toLowerCase();
-    // A slot the claim writes itself is not part of the static seed.
-    if (skip.has(name)) continue;
+    const name = asciiLower(attribute.name);
+    if (matchesDynamicName(name, dynamicNames)) continue;
     live.push({ name, value: attribute.value });
   }
   return live;
@@ -156,31 +161,65 @@ export function liveStaticAttributeSeed(
  * `null` when the element's static attribute seed equals `declared` in name,
  * value and order; otherwise a human-readable reason. Names are compared after
  * HTML ASCII case folding; values stay exact. Attributes the caller owns
- * dynamically are excluded by the caller, not here.
+ * dynamically are excluded by `dynamicNames` in-place with zero allocations.
  */
 export function staticAttributeSeedMismatch(
   element: Element,
   declared: readonly DeclaredStaticAttribute[],
   dynamicNames: readonly string[] = [],
 ): string | null {
-  const live = liveStaticAttributeSeed(element, dynamicNames);
-  if (live.length !== declared.length) {
-    return `static attribute seed count is ${live.length}, declared ${declared.length}`;
+  const { attributes } = element;
+  if (declared.length === 0 && dynamicNames.length === 0) {
+    return attributes.length === 0
+      ? null
+      : `static attribute seed count is ${attributes.length}, declared 0`;
   }
-  for (let index = 0; index < declared.length; index += 1) {
-    const actual = live[index];
-    const expected = declared[index];
-    if (actual === undefined || expected === undefined)
-      return 'static attribute seed is shorter than declared';
-    const name = expected.name.toLowerCase();
-    if (actual.name !== name) {
-      return `static attribute ${name} is out of order (found ${actual.name})`;
+  if (dynamicNames.length === 0) {
+    if (attributes.length !== declared.length) {
+      return `static attribute seed count is ${attributes.length}, declared ${declared.length}`;
     }
-    if (actual.value !== expected.value) {
-      return `static attribute ${name} has value ${describe(actual.value)}, declared ${describe(expected.value)}`;
+    for (let index = 0; index < declared.length; index += 1) {
+      const actual = attributes.item(index);
+      const expected = declared[index];
+      if (actual === null) break;
+      if (expected === undefined) return 'static attribute seed is shorter than declared';
+      const actualName = asciiLower(actual.name);
+      const expectedName = asciiLower(expected.name);
+      if (actualName !== expectedName) {
+        return `static attribute ${expectedName} is out of order (found ${actualName})`;
+      }
+      if (actual.value !== expected.value) {
+        return `static attribute ${expectedName} has value ${describe(actual.value)}, declared ${describe(expected.value)}`;
+      }
+      if (index + 1 === declared.length) return null;
     }
   }
-  return null;
+  let liveCount = 0;
+  let firstMismatch: string | null = null;
+  for (let index = 0; index < attributes.length; index += 1) {
+    const attribute = attributes.item(index);
+    if (attribute === null) continue;
+    const actualName = asciiLower(attribute.name);
+    if (dynamicNames.length > 0 && matchesDynamicName(actualName, dynamicNames)) continue;
+    if (firstMismatch === null && liveCount < declared.length) {
+      const expected = declared[liveCount];
+      if (expected === undefined) {
+        firstMismatch = 'static attribute seed is shorter than declared';
+      } else {
+        const expectedName = asciiLower(expected.name);
+        if (actualName !== expectedName) {
+          firstMismatch = `static attribute ${expectedName} is out of order (found ${actualName})`;
+        } else if (attribute.value !== expected.value) {
+          firstMismatch = `static attribute ${expectedName} has value ${describe(attribute.value)}, declared ${describe(expected.value)}`;
+        }
+      }
+    }
+    liveCount += 1;
+  }
+  if (liveCount !== declared.length) {
+    return `static attribute seed count is ${liveCount}, declared ${declared.length}`;
+  }
+  return firstMismatch;
 }
 
 /**
@@ -200,21 +239,8 @@ export function assertStaticAttributeSeed(
 }
 
 /**
- * True when a nested custom-element host owns its light subtree.
- *
- * The server's light-root ownership marker (`data-oe-light`, written by the DSD
- * serializer for a light-root host) is the ONE fact saying this element's
- * children are the CHILD element's generated region, not children the parent
- * template authored: a nested light-root component has no shadow root to hold
- * its content, so its children land in the parent's tree but belong to the
- * child's claim. The parent's claim must therefore consume that interior
- * opaquely (see the generated element claim) instead of walking it.
- *
- * The projection marker names an unsupported cross-owner claim. It is checked
- * here so generated modules keep using the established runtime helper surface;
- * the same predicate is called by the generated shell and parent claim.
- * Without the light-root marker there is no child-owned subtree, so a foreign
- * node inside a non-light host still reaches the parent's strict claim check.
+ * True when a nested custom-element host owns its light subtree (`data-oe-light`).
+ * Refuses unsupported cross-owner projected light content (`data-oe-light-projected`).
  */
 export function isExpandedLightRootHost(element: Element): boolean {
   if (element.hasAttribute(DATA_OE_LIGHT_PROJECTION)) {
@@ -226,38 +252,26 @@ export function isExpandedLightRootHost(element: Element): boolean {
   return element.hasAttribute(DATA_OE_LIGHT);
 }
 
-/**
- * The native `ShadowRoot.prototype.host` getter is the brand check. The getter
- * reads the platform's internal slot and throws for any object that is not a
- * real ShadowRoot, in this realm or another one. Unlike
- * `Object.prototype.toString`/`Symbol.toStringTag` or `host`/`mode` data
- * properties, it cannot be forged by a `DocumentFragment`; and unlike a
- * constructor-name comparison it does not depend on the caller's realm.
- *
- * The getter is captured once at module load. If the platform has no
- * `ShadowRoot` global (for example a DOM-less Node import), there is no native
- * brand to check and the predicate fails closed; no polyfill or duck-typed
- * fallback is invented.
- */
-const shadowRootHostGetter: (() => unknown) | undefined =
-  typeof ShadowRoot === 'undefined'
-    ? undefined
-    : Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'host')?.get;
+/** Native `ShadowRoot.prototype.host` brand check; unforgeable across realms. */
+let shadowRootHostGetter: (() => unknown) | null | undefined;
 
-/**
- * True only when the value is a REAL ShadowRoot platform object, checked by the
- * native brand accessor. A bare `DocumentFragment` shares `nodeType === 11` but
- * has no ShadowRoot internal slot (and cannot gain one by spoofing
- * `Symbol.toStringTag`, `host` or `mode`), so it is never accepted as a claim
- * parent by accident. The check stays valid across realms because it exercises
- * the platform's internal slot rather than a realm-local constructor or a
- * structural surface.
- */
+function getShadowRootHostGetter(): (() => unknown) | null {
+  if (shadowRootHostGetter === undefined) {
+    shadowRootHostGetter =
+      typeof ShadowRoot === 'undefined'
+        ? null
+        : (Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'host')?.get ?? null);
+  }
+  return shadowRootHostGetter;
+}
+
+/** True only when `node` is a real platform `ShadowRoot` (never a bare `DocumentFragment`). */
 export function isClaimParentShadowRoot(node: Node | null): node is ShadowRoot {
   if (node === null || node.nodeType !== 11) return false;
-  if (shadowRootHostGetter === undefined) return false;
+  const getter = getShadowRootHostGetter();
+  if (getter === null) return false;
   try {
-    const host = Reflect.apply(shadowRootHostGetter, node, []) as Node | null;
+    const host = Reflect.apply(getter, node, []) as Node | null;
     return host !== null && host.nodeType === 1;
   } catch {
     // A non-ShadowRoot throws the native brand error: fail closed.
@@ -296,6 +310,13 @@ export function assertTextSlotMarker(
   where: string,
   origin?: ClaimOrigin,
 ): void {
+  if (
+    node != null &&
+    node.nodeType === 8 &&
+    matchesTextSlotMarker((node as Comment).nodeValue, ordinal, end)
+  ) {
+    return;
+  }
   const position = end ? 'end' : 'start';
   if (node == null) {
     throw leafClaimMismatch(`text boundary ${position} is missing at ${where}`, origin);
@@ -303,13 +324,10 @@ export function assertTextSlotMarker(
   if (node.nodeType !== 8) {
     throw leafClaimMismatch(`text boundary ${position} at ${where} is not a comment`, origin);
   }
-  const parsed = parseTextSlotMarker((node as Comment).nodeValue);
-  if (parsed === null || parsed.end !== end || parsed.ordinal !== ordinal) {
-    throw leafClaimMismatch(
-      `text boundary ${position} at ${where} does not match ordinal ${ordinal}`,
-      origin,
-    );
-  }
+  throw leafClaimMismatch(
+    `text boundary ${position} at ${where} does not match ordinal ${ordinal}`,
+    origin,
+  );
 }
 
 /**
@@ -424,50 +442,49 @@ export function readEntryKeyMarker(
   if (node.nodeType !== 8) {
     throw leafClaimMismatch(`entry key marker at ${where} is not a comment`, origin);
   }
-  const parsed = parseEntryKeyMarker((node as Comment).nodeValue);
-  if (parsed === null) {
+  const token = readEntryKeyToken((node as Comment).nodeValue);
+  if (token === null) {
     throw leafClaimMismatch(`entry key marker at ${where} does not match`, origin);
   }
-  if (parsed.token === LIST_KEY_UNSUPPORTED) {
+  if (token === LIST_KEY_UNSUPPORTED) {
     throw leafClaimMismatch(`unsupported entry key kind at ${where}`, origin);
   }
-  return parsed.token;
+  return token;
 }
 
 /**
- * Server/client entry-seed comparison. Pure string work: no DOM, no decode, no
- * key recovery. The wire keeps the mount's duplicate-key semantics: the same
- * token may appear more than once and every occurrence is a distinct entry
- * identity. The rules run in order and the first failure wins:
- *
- *   S1 a client key outside the admitted primitives;
- *   S2 a wire token occurs more often than the client list (ambiguous borrowed
- *      identity: the extra server occurrence has no client item to adopt it);
- *   S3 a wire token with no client item at all (would require deleting borrowed
- *      DOM).
- *
- * Ordering is not compared: the claim matches by token and the existing
- * minimal-move placement handles reorder. Wire-more is S2/S3; client-more is
- * the insert path, not a mismatch here. Duplicate client keys are legal and are
- * handled by the mount used-set rule. The caller pairs the Nth occurrence of a
- * token with the Nth wire entry of that token, so cross-key reorder keeps each
- * token's occurrence order stable while every entry identity is consumed at
- * most once.
+ * Server/client entry-seed comparison: S1 unsupported client primitive, S2 wire
+ * occurrence excess, S3 wire key absent on client. Reorders are matched by token.
  */
 export function entrySeedMismatch(
   wireTokens: readonly string[],
   clientTokens: readonly (string | null)[],
 ): string | null {
-  for (const token of clientTokens) {
-    if (token === null) return 'client entry key is not a supported primitive';
+  if (wireTokens.length <= clientTokens.length) {
+    let prefixMatches = true;
+    for (let index = 0; index < wireTokens.length; index += 1) {
+      const wireToken = wireTokens[index];
+      if (wireToken === null || wireToken !== clientTokens[index]) {
+        prefixMatches = false;
+        break;
+      }
+    }
+    if (prefixMatches) {
+      for (let index = wireTokens.length; index < clientTokens.length; index += 1) {
+        if (clientTokens[index] === null) return 'client entry key is not a supported primitive';
+      }
+      return null;
+    }
   }
   const clientCounts = new Map<string, number>();
-  for (const token of clientTokens) {
-    if (token === null) continue;
+  for (let index = 0; index < clientTokens.length; index += 1) {
+    const token = clientTokens[index];
+    if (token === null) return 'client entry key is not a supported primitive';
     clientCounts.set(token, (clientCounts.get(token) ?? 0) + 1);
   }
   const wireCounts = new Map<string, number>();
-  for (const token of wireTokens) {
+  for (let index = 0; index < wireTokens.length; index += 1) {
+    const token = wireTokens[index]!;
     wireCounts.set(token, (wireCounts.get(token) ?? 0) + 1);
   }
   for (const [token, wireCount] of wireCounts) {
@@ -480,53 +497,14 @@ export function entrySeedMismatch(
   return null;
 }
 
-/**
- * The shadow-including ancestor step (R7).
- *
- * `ShadowRoot.parentNode` is `null` by platform definition, so a plain
- * `parentNode` walk stops at a shadow boundary: a claim parent — or a claim
- * target — nested inside ANOTHER shadow tree would never have the outer host's
- * element ancestors checked. The composed parent of a node with no `parentNode`
- * is therefore the host of the shadow root that node is, and only a real
- * `ShadowRoot` answers that question (the same native brand predicate the claim
- * parent check uses; no polyfill, no structural fallback).
- *
- * Nothing else moves: an element in the document tree still answers its
- * `parentNode`, a `Document`, a bare `DocumentFragment`, a text node and a
- * comment node still answer `null`, and the existing `nodeType !== 1` skip
- * still ignores the non-element nodes the walk passes through. The walk is
- * strictly stricter than before — it can only add a failure for a claim whose
- * ancestor chain crosses a shadow boundary into a non-HTML element.
- */
+/** Shadow-including ancestor step (R7): crosses real `ShadowRoot`s via `.host`. */
 function composedParent(node: Node): Node | null {
   const parent = node.parentNode;
   if (parent !== null) return parent;
   return isClaimParentShadowRoot(node) ? node.host : null;
 }
 
-/**
- * The claim parent, every element ancestor, and each claimed element must be
- * in the HTML namespace. The failure window does not write.
- *
- * A shadow root is a legal claim parent: its host is the element that owns the
- * tree, so the host and the host's element ancestors take the place of an
- * element parent's ancestors. The ancestor walk is shadow-including
- * ({@linkcode composedParent}): a host nested inside another shadow tree has
- * THAT tree's host ancestors checked too, up to the document (R7). A bare
- * `DocumentFragment` is not a ShadowRoot, is not an element, and stays
- * rejected. The function name is retained because generated claims already call
- * it; renaming it would require an emitter change for the same rule.
- */
-/**
- * Own-element namespace invariant for a claimed SVG subtree (and for an HTML
- * element inside an SVG `foreignObject`).
- *
- * The HTML walker above exists for the ROOT claim target, where the borrowed
- * element's ancestors up to the host must be HTML. Inside an SVG subtree the
- * ancestors are legitimately SVG, so the claim checks the element's own
- * namespace instead: the parser puts an `<svg>` subtree in the SVG namespace,
- * and a claim that adopted an HTML-namespaced lookalike would render nothing.
- */
+/** Own-element namespace invariant for claimed SVG subtrees and `foreignObject` children. */
 export function assertElementInNamespace(
   node: Node | null,
   namespace: string,
@@ -551,13 +529,46 @@ export function assertElementInHtmlNamespace(
   where: string,
   origin?: ClaimOrigin,
 ): void {
-  // A real shadow root starts at its owning element. Other claim targets
-  // must themselves be elements. Above the target, only elements are checked.
-  let current = isClaimParentShadowRoot(node) ? node.host : node;
-  let reason = elementHtmlNamespaceViolation(current);
-  while (current !== null && reason === null) {
-    current = composedParent(current);
-    if (current?.nodeType === 1) reason = elementHtmlNamespaceViolation(current);
+  const start = isClaimParentShadowRoot(node) ? node.host : node;
+  const passActive = isClaimNamespacePassActive();
+  if (passActive && start !== null && isVerifiedHtmlElement(start as Element)) {
+    return;
+  }
+  let reason = elementHtmlNamespaceViolation(start);
+  if (reason === null && start !== null) {
+    if (passActive) {
+      const startElement = start as Element;
+      const immediateParent = startElement.parentNode;
+      if (
+        immediateParent !== null &&
+        immediateParent.nodeType === 1 &&
+        isVerifiedHtmlElement(immediateParent as Element)
+      ) {
+        markVerifiedHtmlElement(startElement);
+        return;
+      }
+      const walked: Element[] = [startElement];
+      let current: Node | null = immediateParent;
+      while (current !== null && reason === null) {
+        if (current.nodeType === 1) {
+          const ancestor = current as Element;
+          if (isVerifiedHtmlElement(ancestor)) break;
+          reason = elementHtmlNamespaceViolation(ancestor);
+          if (reason === null) walked.push(ancestor);
+        }
+        current = composedParent(current);
+      }
+      if (reason === null) {
+        markVerifiedHtmlElementChain(walked, startElement);
+        return;
+      }
+    } else {
+      let current: Node | null = start;
+      while (current !== null && reason === null) {
+        current = composedParent(current);
+        if (current?.nodeType === 1) reason = elementHtmlNamespaceViolation(current);
+      }
+    }
   }
   if (reason !== null) {
     throw leafClaimMismatch(`non-HTML namespace at ${where} (${reason})`, origin);

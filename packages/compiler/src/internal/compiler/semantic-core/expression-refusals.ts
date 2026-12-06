@@ -10,7 +10,7 @@
 
 import ts from 'typescript';
 import type { ScopeDiagnostic } from './scope-resolution.ts';
-import { sourceSpan } from './scope-resolution-contract.ts';
+import { isNewTarget, sourceSpan } from './scope-resolution-contract.ts';
 
 /** `true` for the JSX nodes M03 replaces with recipe references. */
 export function isJsxNode(node: ts.Node): boolean {
@@ -56,7 +56,6 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
     ts.isClassDeclaration(parent) ||
     ts.isClassExpression(parent) ||
     ts.isMethodDeclaration(parent) ||
-    ts.isPropertyDeclaration(parent) ||
     ts.isGetAccessorDeclaration(parent) ||
     ts.isSetAccessorDeclaration(parent)
   ) {
@@ -121,11 +120,7 @@ export function collectContextRefusals(
       );
       return;
     }
-    if (
-      ts.isMetaProperty(node) &&
-      node.keywordToken === ts.SyntaxKind.NewKeyword &&
-      node.name.text === 'target'
-    ) {
+    if (isNewTarget(node)) {
       diagnostics.push(
         refusal(
           sourceFile,

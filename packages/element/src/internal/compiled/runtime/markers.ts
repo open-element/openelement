@@ -41,7 +41,7 @@ import { decodeUtf8Hex, encodeUtf8Hex } from './utf8-hex.ts';
  * emitted-module type check rather than quietly inventing a second spelling —
  * the constraint is the type system, not a linter, a registry or a test.
  */
-const MARKER_BRAND: unique symbol = Symbol('openelement.marker');
+const MARKER_BRAND: unique symbol = /* @__PURE__ */ Symbol('openelement.marker');
 
 export interface Marker {
   readonly [MARKER_BRAND]: true;
@@ -49,6 +49,7 @@ export interface Marker {
   readonly text: string;
 }
 
+/* @__NO_SIDE_EFFECTS__ */
 function makeMarker(text: string): Marker {
   return { [MARKER_BRAND]: true, text };
 }
@@ -63,10 +64,10 @@ const EACH_CLOSE = 'oe:/each';
 
 /** The private marker vocabulary. One table, one owner, branded values. */
 export const MARKERS = {
-  when: makeMarker(WHEN_OPEN),
-  whenEnd: makeMarker(WHEN_CLOSE),
-  each: makeMarker(EACH_OPEN),
-  eachEnd: makeMarker(EACH_CLOSE),
+  when: /* @__PURE__ */ makeMarker(WHEN_OPEN),
+  whenEnd: /* @__PURE__ */ makeMarker(WHEN_CLOSE),
+  each: /* @__PURE__ */ makeMarker(EACH_OPEN),
+  eachEnd: /* @__PURE__ */ makeMarker(EACH_CLOSE),
 } as const;
 
 const ENTRY_KEY_PREFIX = 'oe:k:';
@@ -85,6 +86,17 @@ export function entryKeyMarker(token: string | null): Marker {
 }
 
 /**
+ * Read an entry-key marker token without allocating a wrapper object. Returns
+ * the token for `oe:k:u` and any canonical `s:`/`n:`/`b:` token, else `null`.
+ */
+export function readEntryKeyToken(value: string | null): string | null {
+  if (value === null || !value.startsWith(ENTRY_KEY_PREFIX)) return null;
+  const token = value.slice(ENTRY_KEY_PREFIX.length);
+  if (token === LIST_KEY_UNSUPPORTED) return token;
+  return isCanonicalListKeyToken(token) ? token : null;
+}
+
+/**
  * Read an entry-key marker value. Returns `{ token }` for `oe:k:u` and for any
  * canonical `s:`/`n:`/`b:` token; every other comment returns `null`. The
  * claim uses this as a non-throwing lookahead (so the `u` case reaches the
@@ -92,10 +104,8 @@ export function entryKeyMarker(token: string | null): Marker {
  * key.
  */
 export function parseEntryKeyMarker(value: string | null): { readonly token: string } | null {
-  if (value === null || !value.startsWith(ENTRY_KEY_PREFIX)) return null;
-  const token = value.slice(ENTRY_KEY_PREFIX.length);
-  if (token === LIST_KEY_UNSUPPORTED) return { token };
-  return isCanonicalListKeyToken(token) ? { token } : null;
+  const token = readEntryKeyToken(value);
+  return token === null ? null : { token };
 }
 
 const RANGE_OPEN = 'oe:r:';
@@ -113,27 +123,24 @@ const TEXT_OPEN = 'oe:t:';
 const TEXT_CLOSE = 'oe:/t:';
 
 /**
- * Longest canonical decimal that still fits `Number.MAX_SAFE_INTEGER`.
- * Computed once so the parser and the writer cannot disagree on the bound.
+ * Longest canonical decimal that still fits `Number.MAX_SAFE_INTEGER` (16 digits).
  */
-const MAX_ORDINAL_DIGITS = String(Number.MAX_SAFE_INTEGER).length;
+const MAX_ORDINAL_DIGITS = 16;
 
-/**
- * Canonical decimal, no sign, no leading zero, no truncation. `parseInt` is
- * intentionally not used: it accepts `01` and stops early on `1e2` / `1.0`.
- * A digit string that would exceed `Number.MAX_SAFE_INTEGER` is rejected
- * instead of being rounded.
- */
-export function canonicalOrdinal(digits: string): number | null {
-  if (!/^(0|[1-9][0-9]*)$/.test(digits)) return null;
-  if (digits.length > MAX_ORDINAL_DIGITS) return null;
-  let value = 0;
-  for (const char of digits) {
-    const digit = char.charCodeAt(0) - 48;
-    if (value > (Number.MAX_SAFE_INTEGER - digit) / 10) return null;
-    value = value * 10 + digit;
+function canonicalOrdinalRange(value: string, start: number, end: number): number | null {
+  const length = end - start;
+  if (length <= 0 || length > MAX_ORDINAL_DIGITS) return null;
+  const first = value.charCodeAt(start);
+  if (length === 1) return first >= 48 && first <= 57 ? first - 48 : null;
+  if (first < 49 || first > 57) return null;
+  let parsed = first - 48;
+  for (let index = start + 1; index < end; index += 1) {
+    const digit = value.charCodeAt(index) - 48;
+    if (digit < 0 || digit > 9) return null;
+    if (parsed > (Number.MAX_SAFE_INTEGER - digit) / 10) return null;
+    parsed = parsed * 10 + digit;
   }
-  return value;
+  return parsed;
 }
 
 /** One static sibling range marker. `end` selects the closing marker. */
@@ -204,13 +211,27 @@ export function emitComment(marker: Marker): Comment {
  */
 export function parseRangeMarker(value: string | null): { end: boolean; ordinal: number } | null {
   if (value === null) return null;
-  for (const end of [false, true]) {
-    const prefix = end ? RANGE_CLOSE : RANGE_OPEN;
-    if (!value.startsWith(prefix)) continue;
-    const ordinal = canonicalOrdinal(value.slice(prefix.length));
-    return ordinal === null ? null : { end, ordinal };
+  if (value.startsWith(RANGE_OPEN)) {
+    const ordinal = canonicalOrdinalRange(value, RANGE_OPEN.length, value.length);
+    return ordinal === null ? null : { end: false, ordinal };
+  }
+  if (value.startsWith(RANGE_CLOSE)) {
+    const ordinal = canonicalOrdinalRange(value, RANGE_CLOSE.length, value.length);
+    return ordinal === null ? null : { end: true, ordinal };
   }
   return null;
+}
+
+/** Zero-allocation check for one expected dynamic-text boundary marker. */
+export function matchesTextSlotMarker(
+  value: string | null,
+  ordinal: number,
+  end: boolean,
+): boolean {
+  if (value === null) return false;
+  const prefix = end ? TEXT_CLOSE : TEXT_OPEN;
+  if (!value.startsWith(prefix)) return false;
+  return canonicalOrdinalRange(value, prefix.length, value.length) === ordinal;
 }
 
 /**
@@ -223,11 +244,13 @@ export function parseTextSlotMarker(
   value: string | null,
 ): { end: boolean; ordinal: number } | null {
   if (value === null) return null;
-  for (const end of [false, true]) {
-    const prefix = end ? TEXT_CLOSE : TEXT_OPEN;
-    if (!value.startsWith(prefix)) continue;
-    const ordinal = canonicalOrdinal(value.slice(prefix.length));
-    return ordinal === null ? null : { end, ordinal };
+  if (value.startsWith(TEXT_OPEN)) {
+    const ordinal = canonicalOrdinalRange(value, TEXT_OPEN.length, value.length);
+    return ordinal === null ? null : { end: false, ordinal };
+  }
+  if (value.startsWith(TEXT_CLOSE)) {
+    const ordinal = canonicalOrdinalRange(value, TEXT_CLOSE.length, value.length);
+    return ordinal === null ? null : { end: true, ordinal };
   }
   return null;
 }
@@ -246,18 +269,15 @@ export function parseSlotAnchorMarker(
   value: string | null,
 ): { end: boolean; ordinal: number; name: string } | null {
   if (value === null) return null;
-  for (const end of [false, true]) {
-    const prefix = end ? SLOT_CLOSE : SLOT_OPEN;
-    if (!value.startsWith(prefix)) continue;
-    const rest = value.slice(prefix.length);
-    const separator = rest.indexOf(SLOT_NAME_SEPARATOR);
-    if (separator < 0) return null;
-    const ordinal = canonicalOrdinal(rest.slice(0, separator));
-    if (ordinal === null) return null;
-    const name = decodeUtf8Hex(rest.slice(separator + 1));
-    return name === null ? null : { end, ordinal, name };
-  }
-  return null;
+  const end = value.startsWith(SLOT_CLOSE) ? true : value.startsWith(SLOT_OPEN) ? false : null;
+  if (end === null) return null;
+  const prefixLength = end ? SLOT_CLOSE.length : SLOT_OPEN.length;
+  const separator = value.indexOf(SLOT_NAME_SEPARATOR, prefixLength);
+  if (separator < 0) return null;
+  const ordinal = canonicalOrdinalRange(value, prefixLength, separator);
+  if (ordinal === null) return null;
+  const name = decodeUtf8Hex(value.slice(separator + 1));
+  return name === null ? null : { end, ordinal, name };
 }
 
 /**

@@ -18,6 +18,15 @@
  * once.
  */
 import { URLPatternList } from '@openelement/url-pattern-list';
+import {
+  applyMethodPolicy,
+  compileMethodPolicy,
+  type CompiledRouteEntry,
+  extractRouteParams,
+  FastRouteIndex,
+  isCleanAsciiPathname,
+  type MethodPolicy,
+} from './fast-route-index.ts';
 import { normalizeRoutePatternForURLPattern } from './route-pattern.ts';
 
 /**
@@ -174,37 +183,23 @@ function normalizeBasePath(basePath: string | undefined): string {
   return normalized.endsWith('/') ? normalized.slice(0, -1) : normalized;
 }
 
+const frozenMethodPolicies = new WeakMap<RouteRecord, MethodPolicy>();
+
 /** Apply method policy to the path winner selected by the table. */
 export function resolveRouteMethod<T extends RouteRecord>(
   winner: RouteMatch<T>,
   method: string,
 ): Exclude<RouteResolution<T>, { kind: 'not-found' }> {
-  const requested = method.toUpperCase();
-  const methods = winner.route.methods;
-  const explicit = methods?.length ? methods.map((m) => m.toUpperCase()) : ['GET'];
-  if (explicit.includes(requested)) return { kind: 'match', ...winner, method: requested };
-  if (explicit.includes('GET')) {
-    if (requested === 'HEAD') return { kind: 'match', ...winner, method: 'GET' };
-    explicit.push('HEAD');
+  const route = winner.route;
+  const cached = frozenMethodPolicies.get(route);
+  if (cached !== undefined) {
+    return applyMethodPolicy(winner, method, cached);
   }
-  return { kind: 'method-not-allowed', allow: [...new Set(explicit)].sort() };
-}
-
-function decodeComponent(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    // Raw fallback is deliberate and layer-scoped (M-R7): match() is a pure
-    // value matcher shared with the SPA router, which has no HTTP status to
-    // answer with. At the HTTP edge the canonical dispatch (static-serve
-    // dispatchRequest) 400s malformed pathnames before matching, so wires
-    // agree while in-app matching never throws.
-    return value;
+  const policy = compileMethodPolicy(route.methods);
+  if (Object.isFrozen(route) && (!route.methods || Object.isFrozen(route.methods))) {
+    frozenMethodPolicies.set(route, policy);
   }
-}
-
-function isSafeParamName(name: string): boolean {
-  return name !== '__proto__' && name !== 'prototype' && name !== 'constructor';
+  return applyMethodPolicy(winner, method, policy);
 }
 
 /**
@@ -220,7 +215,9 @@ function isSafeParamName(name: string): boolean {
  */
 export class URLPatternRouter<T extends RouteRecord> {
   readonly #basePath: string;
-  readonly #list: URLPatternList<{ route: T; id: string }>;
+  readonly #ignoreTrailingSlash: boolean;
+  readonly #list: URLPatternList<{ route: T; id: string; policy: MethodPolicy }>;
+  readonly #fastIndex: FastRouteIndex<T> | null;
   readonly routes: readonly T[];
   readonly options: RouteOptions;
 
@@ -231,9 +228,11 @@ export class URLPatternRouter<T extends RouteRecord> {
     // applies on `undefined` only and `??` would additionally swallow an
     // explicit `null`.
     const patternCtor = Pattern === undefined ? runtimeURLPattern() : Pattern;
+    const isNativePattern = patternCtor === (globalThis.URLPattern as unknown);
     const routeOptions = options === undefined ? {} : options;
     this.options = Object.freeze({ ...routeOptions });
     this.#basePath = normalizeBasePath(this.options.basePath);
+    this.#ignoreTrailingSlash = routeOptions.trailingSlash === 'ignore';
     this.routes = Object.freeze(
       routes.map((route) =>
         Object.freeze({
@@ -244,7 +243,10 @@ export class URLPatternRouter<T extends RouteRecord> {
       ),
     );
     const ids = new Set<string>();
-    const entries = this.routes.map((route, index) => {
+    const compiledEntries: CompiledRouteEntry<T>[] = [];
+    const list = new URLPatternList<{ route: T; id: string; policy: MethodPolicy }>();
+    for (let index = 0; index < this.routes.length; index++) {
+      const route = this.routes[index];
       const id = route.id ?? String(index);
       if (ids.has(id)) throw new TypeError(`Duplicate route identity: ${id}`);
       ids.add(id);
@@ -256,23 +258,39 @@ export class URLPatternRouter<T extends RouteRecord> {
         );
       }
       let pathname = normalizeRoutePatternForURLPattern(route.path);
-      if (
-        routeOptions.trailingSlash === 'ignore' &&
-        pathname.length > 1 &&
-        pathname.endsWith('/')
-      ) {
+      if (this.#ignoreTrailingSlash && pathname.length > 1 && pathname.endsWith('/')) {
         pathname = pathname.slice(0, -1);
       }
-      return [new patternCtor({ ...route.pattern, pathname }), { route, id }] as const;
-    });
-    const list = new URLPatternList<{ route: T; id: string }>();
-    for (const [pattern, value] of entries) {
+      const pattern = new patternCtor({ ...route.pattern, pathname });
+      const policy = compileMethodPolicy(route.methods);
+      frozenMethodPolicies.set(route, policy);
+      compiledEntries.push({ sequence: index, route, id, policy, pattern });
       // The list only stores/execs patterns; Router's structural contract is
       // the public one, so adapt at this single internal boundary rather than
       // leaking the global URLPattern result type into declarations.
-      list.addPattern(pattern as unknown as Parameters<typeof list.addPattern>[0], value);
+      list.addPattern(pattern as unknown as Parameters<typeof list.addPattern>[0], {
+        route,
+        id,
+        policy,
+      });
     }
     this.#list = list;
+    this.#fastIndex = isNativePattern ? new FastRouteIndex(compiledEntries) : null;
+  }
+
+  #normalizePathname(pathname: string): string | undefined {
+    let path = pathname;
+    const base = this.#basePath;
+    if (base) {
+      if (path !== base && (!path.startsWith(base) || path.charCodeAt(base.length) !== 47)) {
+        return undefined;
+      }
+      path = path.slice(base.length) || '/';
+    }
+    if (this.#ignoreTrailingSlash && path.length > 1 && path.charCodeAt(path.length - 1) === 47) {
+      path = path.slice(0, -1);
+    }
+    return path;
   }
 
   #url(input: string | URL, search: string): URL | undefined {
@@ -282,44 +300,79 @@ export class URLPatternRouter<T extends RouteRecord> {
     // Other schemes can have an opaque path or treat backslashes as ordinary text.
     let path = url.pathname;
     if (url.protocol !== 'https:' && url.protocol !== 'http:') path = staticPathKey(path);
-    const base = this.#basePath;
-    if (base) {
-      if (path !== base && !path.startsWith(base + '/')) return undefined;
-      path = path.slice(base.length) || '/';
-    }
-    if (this.options.trailingSlash === 'ignore' && path.length > 1 && path.endsWith('/')) {
-      path = path.slice(0, -1);
-    }
-    if (path !== url.pathname) url.pathname = path;
+    const normalized = this.#normalizePathname(path);
+    if (normalized === undefined) return undefined;
+    if (normalized !== url.pathname) url.pathname = normalized;
     return url;
   }
 
-  match(input: string | URL, search = ''): RouteMatch<T> | null {
-    const url = this.#url(input, search);
-    if (!url) return null;
+  #matchWithList(url: URL): { match: RouteMatch<T>; policy: MethodPolicy } | null {
     const winner = this.#list.match(url);
     if (!winner) return null;
-    const params: Record<string, string> = Object.create(null);
-    for (const [name, value] of Object.entries(winner.result.pathname.groups)) {
-      if (value !== undefined && !/^\d+$/.test(name) && isSafeParamName(name)) {
-        params[name] = decodeComponent(value);
-      }
-    }
+    const { route, id, policy } = winner.value;
     return {
-      ...winner.value,
-      params,
-      searchParams: url.searchParams,
-      patternResult: winner.result,
+      match: {
+        route,
+        id,
+        params: extractRouteParams(winner.result.pathname.groups),
+        searchParams: url.searchParams,
+        patternResult: winner.result,
+      },
+      policy,
     };
   }
 
+  #matchInternal(
+    input: string | URL,
+    search: string,
+  ): { match: RouteMatch<T>; policy: MethodPolicy } | null {
+    const fast = this.#fastIndex;
+    if (fast !== null) {
+      if (typeof input === 'string' && search === '' && isCleanAsciiPathname(input)) {
+        const path = this.#normalizePathname(input);
+        return path === undefined ? null : fast.matchCleanPathname(path);
+      }
+      if (
+        input instanceof URL &&
+        search === '' &&
+        (input.protocol === 'https:' || input.protocol === 'http:')
+      ) {
+        const path = this.#normalizePathname(input.pathname);
+        if (path === undefined) return null;
+        if (path === input.pathname) {
+          return fast.matchHttpUrl(input, input.href, path);
+        }
+        const mutated = new URL(input.href);
+        mutated.pathname = path;
+        return fast.matchHttpUrl(mutated, mutated.href, path);
+      }
+      const url = this.#url(input, search);
+      if (!url) return null;
+      if (url.protocol === 'https:' || url.protocol === 'http:') {
+        return fast.matchHttpUrl(url, url.href, url.pathname);
+      }
+      return this.#matchWithList(url);
+    }
+    const url = this.#url(input, search);
+    return url ? this.#matchWithList(url) : null;
+  }
+
+  match(input: string | URL, search = ''): RouteMatch<T> | null {
+    return this.#matchInternal(input, search)?.match ?? null;
+  }
+
   resolve(input: string | URL, search = '', method = 'GET'): RouteResolution<T> {
-    const winner = this.match(input, search);
-    if (!winner) return { kind: 'not-found' };
-    return resolveRouteMethod(winner, method);
+    const hit = this.#matchInternal(input, search);
+    if (!hit) return { kind: 'not-found' };
+    return applyMethodPolicy(hit.match, method, hit.policy);
   }
 
   candidateCount(input: string | URL): number {
+    if (input instanceof URL && (input.protocol === 'https:' || input.protocol === 'http:')) {
+      const path = this.#normalizePathname(input.pathname);
+      if (path === undefined) return 0;
+      if (path === input.pathname) return this.#list.candidateCount(input);
+    }
     const url = this.#url(input, '');
     return url ? this.#list.candidateCount(url) : 0;
   }

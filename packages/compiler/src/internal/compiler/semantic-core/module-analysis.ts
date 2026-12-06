@@ -31,57 +31,17 @@ export {
  */
 export interface ModuleSemanticFacts {
   relativeImports: string[];
-  /**
-   * Every runtime-capable static import/export specifier, relative or not —
-   * present only when the caller asks for it (`collectSpecifiers`), because a
-   * host that walks a module graph through its own resolver (S-C1.4's
-   * server-rendered style-edge pass) needs the aliased and package specifiers
-   * too, while every other consumer's facts stay exactly as they were.
-   */
+  /** Every runtime-capable static import/export specifier, when `collectSpecifiers` is set. */
   moduleSpecifiers?: string[];
   compiledElementDecorator: boolean;
-  /**
-   * Set when a class decorator spells the `element` intrinsic through
-   * unsupported or ambiguous provenance (type-only import, namespace access,
-   * default import, conflicting duplicate bindings, or a relative-module
-   * re-export). Never set for clearly foreign bindings (third-party packages,
-   * local declarations, bare/global spellings) — those modules are simply not
-   * OpenElement modules. No lane compiles such a module any more, so the fact
-   * survives as REFUSAL EVIDENCE: both admission bridges answer null for it
-   * instead of compiling a class grammar that no longer has an entry point.
-   */
+  /** Unsupported or ambiguous `@element` decorator provenance (refusal evidence). */
   unsupportedElementDecorator?: string;
   exportedTagName?: string;
-  /**
-   * True when the module default-exports a page-definition factory call from
-   * the host's injected vocabulary, or is an .mdx route. The default scan
-   * (no injected vocabulary) never recognizes another package's factories.
-   */
+  /** True when default-exporting an injected page-definition factory call, or an `.mdx` route. */
   definePage: boolean;
-  /**
-   * The server function page fact (alpha15 server lane): the first argument
-   * of a default-exported `definePage(…)` call when that argument is an
-   * identifier resolving to a server function component THIS module
-   * declares. A function component never carries a Part Program, so the
-   * route cannot be a compiled class page; the host build renders it through
-   * the component function. Spread-conditional: absent for class pages and
-   * non-page modules. The scan is order-independent (the module's server
-   * function components are collected before the page call is judged), so a
-   * default export written above its component declaration admits
-   * identically. An inline arrow or an unexported local — the shapes whose
-   * JSX would otherwise escape to runtime — never records the fact.
-   */
+  /** First identifier argument of a default-exported `definePage(…)` naming a local server component. */
   pageComponentName?: string;
-  /**
-   * The exported functions whose body returns JSX — the
-   * server-only TSX function components this module declares (alpha15 server
-   * lane). Discovery is structural and deterministic: `export function`
-   * declarations with a JSX return reached through blocks
-   * and guards, or `export const` arrows with a JSX expression body. The
-   * fact is the cheap graph-walker face; admission and lowering stay the
-   * compile entry's job (`compileServerComponentModule`), which fails closed
-   * on everything this scan only reports. Sorted alphabetically.
-   */
+  /** Exported JSX-returning function names (sorted). */
   serverFunctionComponents: string[];
   usesExportedTagName: boolean;
   enhancedForm: boolean;
@@ -89,22 +49,7 @@ export interface ModuleSemanticFacts {
   definedCustomElementTags: string[];
   referencedCustomElementTags: string[];
   compilerInteractionEvents: string[];
-  /**
-   * The module declares a GENERATED element: it carries the island policy
-   * sidecar statement (`export const openElement = defineIslandConfig({...})` /
-   * `defineComponentConfig({...})`) that the generated-element lane reads.
-   *
-   * This is the generated lane's counterpart to `definedCustomElementTags`:
-   * a generated component never applies the `@element` decorator (its element
-   * class is emitted by the compiler), so a consumer that asks "is this module
-   * a component module?" must consult BOTH facts. The TAG is deliberately NOT
-   * derived here — it stays the manifest's identity (the sidecar does not
-   * spell it), and this boolean only answers the module-shape question.
-   *
-   * The statement shape is read through the compiler's own sidecar locator
-   * (`hasIslandPolicyStatement`), so this fact and the generated-element lane
-   * cannot disagree about which statement is the policy.
-   */
+  /** True when the module carries the island/component policy sidecar statement. */
   hasGeneratedElementSidecar: boolean;
 }
 
@@ -282,7 +227,35 @@ export function analyzeModuleSemantics(
   fileName: string,
   options: ModuleSemanticsOptions = {},
 ): ModuleSemanticFacts {
-  return analyzeSourceModule(source, fileName, options);
+  return analyzeSourceFileSemantics(parseAnalysisSourceFile(source, fileName), options);
+}
+
+/** Analyze an already-parsed `ts.SourceFile` without re-parsing its text. */
+export function analyzeSourceFileSemantics(
+  sourceFile: ts.SourceFile,
+  options: ModuleSemanticsOptions = {},
+  dynamicImportSpecifiers?: string[],
+): ModuleSemanticFacts {
+  return analyzeSourceModule(sourceFile, options, dynamicImportSpecifiers);
+}
+
+/**
+ * Fast top-level check for retired `@element` class decorators (canonical or
+ * unsupported provenance) over an already-parsed `ts.SourceFile`, avoiding a
+ * second parse and full-AST traversal in the function-component lanes.
+ */
+export function hasClassElementDecorator(sourceFile: ts.SourceFile): boolean {
+  if (!sourceFile.statements.some(ts.isClassDeclaration)) return false;
+  const imports = createModuleIntrinsicBindings(sourceFile);
+  for (const statement of sourceFile.statements) {
+    if (!ts.isClassDeclaration(statement)) continue;
+    for (const decorator of ts.getDecorators(statement) ?? []) {
+      if (!ts.isCallExpression(decorator.expression)) continue;
+      const resolution = imports.resolveIntrinsic(decorator.expression.expression, 'element');
+      if (resolution.canonical || resolution.unsupported !== undefined) return true;
+    }
+  }
+  return false;
 }
 
 /** Vite's graph consumes all its source facts together. */
@@ -294,8 +267,7 @@ export function analyzeModuleForGraph(
   const dynamicImportSpecifiers: string[] = [];
   return {
     ...analyzeSourceModule(
-      source,
-      fileName,
+      parseAnalysisSourceFile(source, fileName),
       { vocabulary, collectSpecifiers: true },
       dynamicImportSpecifiers,
     ),
@@ -303,19 +275,22 @@ export function analyzeModuleForGraph(
   };
 }
 
-function analyzeSourceModule(
-  source: string,
-  fileName: string,
-  options: ModuleSemanticsOptions,
-  dynamicImportSpecifiers?: string[],
-): ModuleSemanticFacts {
-  const sourceFile = ts.createSourceFile(
+function parseAnalysisSourceFile(source: string, fileName: string): ts.SourceFile {
+  return ts.createSourceFile(
     fileName,
     source,
     ts.ScriptTarget.Latest,
     true,
     isJsxModuleId(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
+}
+
+function analyzeSourceModule(
+  sourceFile: ts.SourceFile,
+  options: ModuleSemanticsOptions,
+  dynamicImportSpecifiers?: string[],
+): ModuleSemanticFacts {
+  const fileName = sourceFile.fileName;
   const imports = createModuleIntrinsicBindings(sourceFile);
   const vocabulary = [...CORE_VOCABULARY, ...(options.vocabulary ?? [])];
   const pageDefinitionBindings = vocabulary.filter(

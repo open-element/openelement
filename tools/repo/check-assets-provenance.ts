@@ -18,7 +18,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
-import { sha256Hex } from '../lib/deterministic-tar.ts';
+import { sha256FileHex } from '../lib/deterministic-tar.ts';
 
 export const ASSETS_DIR = 'www/public/assets';
 export const MANIFEST_PATH = `${ASSETS_DIR}/manifest.json`;
@@ -79,8 +79,8 @@ export interface AssetFile {
   sha256: string;
 }
 
-export async function sha256File(path: string | URL): Promise<string> {
-  return sha256Hex(new Uint8Array(await readFile(path)));
+export function sha256File(path: string | URL): Promise<string> {
+  return sha256FileHex(path);
 }
 
 export function isMediaPath(path: string): boolean {

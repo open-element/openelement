@@ -324,7 +324,21 @@ test('build output: pages ship exactly two eager scripts — theme-init and the 
 });
 
 test('published site documents link stylesheets and keep inline scripts inert', () => {
-  const { root } = checkPublishOutput(DIST);
+  const { root, files } = checkPublishOutput(DIST);
+  expect(
+    files.has('assets/site-chrome.css'),
+    'Public snapshot is missing Phase 1 CSS entry assets/site-chrome.css',
+  ).toBe(true);
+  const homeHtml = readFileSync(join(root, 'index.html'), 'utf8');
+  const rootStylesheets = [
+    ...homeHtml.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="(\/[^"]+)"[^>]*>/g),
+  ].map((match) => match[1]!);
+  expect(rootStylesheets).toContain('/assets/site-chrome.css');
+  for (const href of rootStylesheets) {
+    expect(files.has(href.slice(1)), `Public snapshot is missing linked stylesheet ${href}`).toBe(
+      true,
+    );
+  }
   const pages = walkHtmlFileEntries(root);
   expect(pages.length).toBeGreaterThan(0);
   const inertScript = /\btype="(?:application\/(?:ld\+json|open-islands\+json)|speculationrules)"/i;

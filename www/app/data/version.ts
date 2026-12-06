@@ -57,12 +57,6 @@ export function packageCountWord(locale: ReleaseLocale, count = PUBLISHED_PACKAG
   return COUNT_WORDS[locale][count] ?? String(count);
 }
 
-/** "six packages" / "六个包". */
-export function packageCountPhrase(locale: ReleaseLocale): string {
-  const word = packageCountWord(locale);
-  return locale === 'zh' ? `${word}个包` : `${word} packages`;
-}
-
 /** Attributive form for noun phrases: "six-package surface" / "六包表面". */
 export function packageCountModifier(locale: ReleaseLocale): string {
   const word = packageCountWord(locale);

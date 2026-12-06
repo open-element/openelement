@@ -22,7 +22,7 @@ import {
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
-import { analyzeModuleSemantics } from '../../semantic-core/module-analysis.ts';
+import { hasClassElementDecorator } from '../../semantic-core/module-analysis.ts';
 import { typescriptParser } from '../../semantic-core/parse-module.ts';
 import type { CompiledElementSourceMap } from '../../semantic-core/source-map.ts';
 import type { IrDiagnostic } from '../types.ts';
@@ -239,13 +239,11 @@ function compileGeneratedElement(
   // plain script id as JSX: the function grammar cannot appear in one.
   if (!isJsxModuleId(id)) return null;
 
-  const classFacts = analyzeModuleSemantics(code, id);
-  if (classFacts.compiledElementDecorator || classFacts.unsupportedElementDecorator !== undefined) {
+  const parsed = typescriptParser.parseModule(code, id);
+  if (hasClassElementDecorator(parsed.sourceFile)) {
     // The class lane owns (or fails closed on) the module; never shadow it.
     return null;
   }
-
-  const parsed = typescriptParser.parseModule(code, id);
   if (parsed.syntaxDiagnostics.length > 0) {
     // The host reports the syntax error; a lane that invents a second parse
     // dialect here would hide the authored location.

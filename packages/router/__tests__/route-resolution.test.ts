@@ -146,3 +146,74 @@ test('path is the only pathname truth: pattern.pathname is rejected, not silentl
   expect(table.match(new URL('https://example.com/users/7'))?.params.id).toEqual('7');
   expect(table.match(new URL('https://other.example/users/7'))).toEqual(null);
 });
+
+test('fast native index matches wrapped URLPattern across mixed static, param, wildcard and options', () => {
+  class WrappedPattern {
+    readonly pathname: string;
+    readonly #inner: URLPattern;
+    constructor(init: Record<string, string> & { pathname: string }) {
+      this.#inner = new URLPattern(init);
+      this.pathname = this.#inner.pathname;
+    }
+    exec(input: string, baseURL?: string) {
+      return baseURL === undefined ? this.#inner.exec(input) : this.#inner.exec(input, baseURL);
+    }
+  }
+  const routes: RouteRecord[] = [
+    { path: '/users/me', id: 'me', methods: ['GET'] },
+    { path: '/users/:id', id: 'user', methods: ['GET', 'POST'] },
+    { path: '/users/:id/posts/:postId', id: 'post' },
+    { path: '/n/:num{\\d+}', id: 'num' },
+    { path: '/docs/:slug*', id: 'docs' },
+    { path: '/g/:__proto__', id: 'proto' },
+    { path: '//double', id: 'double' },
+    { path: '/fallback/*', id: 'wild' },
+  ];
+  for (const options of [
+    undefined,
+    { basePath: '/app' },
+    { trailingSlash: 'ignore' as const },
+    { basePath: '/app', trailingSlash: 'ignore' as const },
+  ]) {
+    const fast = new URLPatternRouter(routes, undefined, options);
+    const reference = new URLPatternRouter(routes, WrappedPattern as never, options);
+    const prefix = options?.basePath ?? '';
+    for (const raw of [
+      '/users/me',
+      '/users/me/',
+      '/users/42',
+      '/users/a%2Fb/posts/99',
+      '/n/123',
+      '/n/abc',
+      '/docs',
+      '/docs/a/b',
+      '/g/val',
+      '//double',
+      '/fallback/x/y',
+      '/unmatched/path',
+    ]) {
+      const input = prefix + raw || '/';
+      for (const door of [input, new URL('https://localhost' + input + '?k=1#frag')]) {
+        const a = fast.match(door);
+        const b = reference.match(door);
+        expect(a?.id ?? null, String(door)).toEqual(b?.id ?? null);
+        expect({ ...(a?.params ?? {}) }, String(door)).toEqual({ ...(b?.params ?? {}) });
+        expect([...(a?.searchParams.entries() ?? [])], String(door)).toEqual([
+          ...(b?.searchParams.entries() ?? []),
+        ]);
+        expect(a?.patternResult ?? null, String(door)).toEqual(b?.patternResult ?? null);
+      }
+      for (const method of ['GET', 'HEAD', 'POST', 'DELETE']) {
+        const ra = fast.resolve(input, '', method);
+        const rb = reference.resolve(input, '', method);
+        expect(ra.kind, `${input} ${method}`).toEqual(rb.kind);
+        if (ra.kind === 'method-not-allowed' && rb.kind === 'method-not-allowed') {
+          expect(ra.allow).toEqual(rb.allow);
+          ra.allow.push('MUTATED');
+          const again = fast.resolve(input, '', method);
+          expect(again.kind === 'method-not-allowed' ? again.allow : []).toEqual(rb.allow);
+        }
+      }
+    }
+  }
+});

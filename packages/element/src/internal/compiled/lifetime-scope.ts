@@ -9,23 +9,27 @@ import { frameworkError, KernelErrorCode } from '@openelement/protocol/errors';
  * walks at most one insertion's owner depth, and no scope-creating path pays
  * for the feature beyond this one WeakMap entry.
  */
-const scopeParents = new WeakMap<LifetimeScope, LifetimeScope>();
+let readParentScope!: (scope: LifetimeScope) => LifetimeScope | undefined;
 
 /** The parent scope of `scope`, or `undefined` for a root scope. Internal. */
 export function parentScopeOf(scope: LifetimeScope): LifetimeScope | undefined {
-  return scopeParents.get(scope);
+  return readParentScope(scope);
 }
 
 /** One tree-shaped browser lifetime owner for components, Parts and Blocks. */
 export class LifetimeScope {
   #parent?: LifetimeScope;
-  #children = new Set<LifetimeScope>();
-  #cleanups: Array<() => void> = [];
-  #rangeCleanups: Array<() => void> = [];
+  #children: Set<LifetimeScope> | null = null;
+  #cleanups: Array<() => void> | null = null;
+  #rangeCleanups: Array<() => void> | null = null;
   #controller?: AbortController;
   #active = false;
   #disposed = false;
   #detachOwnedNodes = false;
+
+  static {
+    readParentScope = (scope) => scope.#parent;
+  }
 
   constructor(parent?: LifetimeScope) {
     this.#parent = parent;
@@ -37,8 +41,7 @@ export class LifetimeScope {
           { phase: 'csr' },
         );
       }
-      parent.#children.add(this);
-      scopeParents.set(this, parent);
+      (parent.#children ??= new Set()).add(this);
     }
   }
 
@@ -74,7 +77,7 @@ export class LifetimeScope {
       cleanup();
       return;
     }
-    this.#cleanups.push(cleanup);
+    (this.#cleanups ??= []).push(cleanup);
   }
 
   addRangeCleanup(cleanup: () => void): void {
@@ -82,7 +85,7 @@ export class LifetimeScope {
       if (this.#detachOwnedNodes) cleanup();
       return;
     }
-    this.#rangeCleanups.push(cleanup);
+    (this.#rangeCleanups ??= []).push(cleanup);
   }
 
   setTimeout(handler: TimerHandler, timeout?: number): number {
@@ -111,24 +114,58 @@ export class LifetimeScope {
     this.#active = false;
     let firstError: unknown;
     let hasError = false;
-    const attempt = (cleanup: () => void) => {
+
+    if (this.#controller) {
       try {
-        cleanup();
+        this.#controller.abort();
       } catch (error) {
-        if (!hasError) firstError = error;
+        firstError = error;
         hasError = true;
       }
-    };
-
-    if (this.#controller) attempt(() => this.#controller!.abort());
-    for (const child of [...this.#children]) attempt(() => child.dispose(detachOwnedNodes));
-    this.#children.clear();
-    for (const cleanup of this.#cleanups.splice(0).reverse()) attempt(cleanup);
-    const rangeCleanups = this.#rangeCleanups.splice(0).reverse();
-    if (detachOwnedNodes) {
-      for (const cleanup of rangeCleanups) attempt(cleanup);
     }
-    if (this.#parent) this.#parent.#children.delete(this);
+    const children = this.#children;
+    this.#children = null;
+    if (children !== null) {
+      for (const child of children) {
+        try {
+          child.dispose(detachOwnedNodes);
+        } catch (error) {
+          if (!hasError) {
+            firstError = error;
+            hasError = true;
+          }
+        }
+      }
+    }
+    const cleanups = this.#cleanups;
+    this.#cleanups = null;
+    if (cleanups !== null) {
+      for (let index = cleanups.length - 1; index >= 0; index -= 1) {
+        try {
+          cleanups[index]!();
+        } catch (error) {
+          if (!hasError) {
+            firstError = error;
+            hasError = true;
+          }
+        }
+      }
+    }
+    const rangeCleanups = this.#rangeCleanups;
+    this.#rangeCleanups = null;
+    if (detachOwnedNodes && rangeCleanups !== null) {
+      for (let index = rangeCleanups.length - 1; index >= 0; index -= 1) {
+        try {
+          rangeCleanups[index]!();
+        } catch (error) {
+          if (!hasError) {
+            firstError = error;
+            hasError = true;
+          }
+        }
+      }
+    }
+    if (this.#parent) this.#parent.#children?.delete(this);
     if (hasError) throw firstError;
   }
 }

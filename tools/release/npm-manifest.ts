@@ -8,7 +8,7 @@
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
-import { sha256Hex } from '../lib/deterministic-tar.ts';
+import { sha256HexSync } from '../lib/deterministic-tar.ts';
 import { ROUTER_BIN_ENTRY } from '../lib/vp-pack-entries.ts';
 
 export const REPOSITORY = {
@@ -213,23 +213,23 @@ export const APPROVED_MANIFEST_MUTATIONS: ReadonlySet<string> = new Set([
 ]);
 
 /** Sorted package-relative path -> SHA-256 for every file under `root`. */
-export async function hashFileTree(root: string): Promise<Record<string, string>> {
+export function hashFileTree(root: string): Promise<Record<string, string>> {
   const manifest: Record<string, string> = {};
-  const visit = async (dir: string, prefix: string): Promise<void> => {
+  const visit = (dir: string, prefix: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const diskPath = `${dir}/${entry.name}`;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        await visit(diskPath, path);
+        visit(diskPath, path);
       } else if (entry.isFile()) {
-        manifest[path] = await sha256Hex(readFileSync(diskPath));
+        manifest[path] = sha256HexSync(readFileSync(diskPath));
       }
     }
   };
-  await visit(root, '');
+  visit(root, '');
   const sorted: Record<string, string> = {};
   for (const path of Object.keys(manifest).sort()) sorted[path] = manifest[path];
-  return sorted;
+  return Promise.resolve(sorted);
 }
 
 /**

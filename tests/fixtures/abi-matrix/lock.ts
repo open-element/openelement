@@ -43,22 +43,22 @@ export const EXPECTED_MISMATCH_CODES: readonly string[] = [
 ];
 
 /** The two release generations the matrix couples. */
-export type Generation = 'a17' | 'a18';
+export type Generation = 'published' | 'candidate';
 
 export type ArtifactKind = 'element-runtime' | 'component-package' | 'runtime-toolchain';
 
 /** One of the three independent version numbers ADR-0186 D-6 freezes. */
 export interface VersionRow {
   readonly constant: string;
-  readonly a17: number;
-  readonly a18: number;
+  readonly published: number;
+  readonly candidate: number;
   readonly semantics: string;
 }
 
 export interface RuntimeVersionRow {
   readonly package: string;
-  readonly a17: string;
-  readonly a18: string;
+  readonly published: string;
+  readonly candidate: string;
   readonly semantics: string;
 }
 
@@ -69,7 +69,7 @@ export interface VersionTable {
 }
 
 /** An artifact obtained from the npm registry by exact version + integrity. */
-export interface NpmArtifactSource {
+export interface NpmSingleArtifactSource {
   readonly type: 'npm';
   readonly spec: string;
   readonly registry: string;
@@ -77,6 +77,14 @@ export interface NpmArtifactSource {
   /** The registry `dist.integrity` SRI (sha512), verified on every download. */
   readonly integrity: string;
 }
+
+/** A multi-tarball toolchain artifact obtained from the npm registry. */
+export interface NpmToolchainArtifactSource {
+  readonly type: 'npm';
+  readonly registry: string;
+}
+
+export type NpmArtifactSource = NpmSingleArtifactSource | NpmToolchainArtifactSource;
 
 /** An artifact generated from a pinned repository commit. */
 export interface RepoArtifactSource {
@@ -101,6 +109,10 @@ export interface ArtifactOutput {
   readonly fileName: string;
   /** Pinned sha256 for immutable artifacts; null for candidate-tree artifacts (recorded per run). */
   readonly sha256: string | null;
+  /** Optional per-output npm registry pin for multi-tarball `runtime-toolchain` artifacts. */
+  readonly spec?: string;
+  readonly tarballUrl?: string;
+  readonly integrity?: string;
 }
 
 export interface ArtifactEntry {
@@ -246,13 +258,13 @@ export function validateLock(value: unknown): asserts value is MatrixLock {
   const runtime = versions.runtime;
   must(isRecord(runtime), '/versions/runtime', 'must be an object');
   nonEmptyString(runtime.package, '/versions/runtime/package');
-  nonEmptyString(runtime.a17, '/versions/runtime/a17');
-  nonEmptyString(runtime.a18, '/versions/runtime/a18');
+  nonEmptyString(runtime.published, '/versions/runtime/published');
+  nonEmptyString(runtime.candidate, '/versions/runtime/candidate');
   nonEmptyString(runtime.semantics, '/versions/runtime/semantics');
   must(
-    runtime.a17 !== runtime.a18,
+    runtime.published !== runtime.candidate,
     '/versions/runtime',
-    'a17 and a18 must be distinct runtime versions (the cells would not be distinct)',
+    'published and candidate must be distinct runtime versions (the cells would not be distinct)',
   );
   const versionTable = versions as unknown as VersionTable;
 
@@ -277,8 +289,8 @@ export function validateLock(value: unknown): asserts value is MatrixLock {
 function validateVersionRow(row: unknown, path: string, constant: string): void {
   must(isRecord(row), path, 'must be an object');
   must(row.constant === constant, `${path}/constant`, `must be ${constant}`);
-  positiveInteger(row.a17, `${path}/a17`);
-  positiveInteger(row.a18, `${path}/a18`);
+  positiveInteger(row.published, `${path}/published`);
+  positiveInteger(row.candidate, `${path}/candidate`);
   nonEmptyString(row.semantics, `${path}/semantics`);
 }
 
@@ -288,9 +300,9 @@ function validateCandidate(value: unknown, versions: VersionTable): void {
   nonEmptyString(value.note, `${path}/note`);
   nonEmptyString(value.targetVersion, `${path}/targetVersion`);
   must(
-    value.targetVersion === versions.runtime.a18,
+    value.targetVersion === versions.runtime.candidate,
     `${path}/targetVersion`,
-    `must equal versions.runtime.a18 (${versions.runtime.a18})`,
+    `must equal versions.runtime.candidate (${versions.runtime.candidate})`,
   );
   const bump = value.versionBump;
   must(isRecord(bump), `${path}/versionBump`, 'must be an object');
@@ -314,15 +326,15 @@ function validateArtifact(id: string, value: unknown, versions: VersionTable): v
     'must be element-runtime, component-package or runtime-toolchain',
   );
   must(
-    value.generation === 'a17' || value.generation === 'a18',
+    value.generation === 'published' || value.generation === 'candidate',
     `${path}/generation`,
-    'must be a17 or a18',
+    'must be published or candidate',
   );
   const generation = value.generation;
   nonEmptyString(value.version, `${path}/version`);
   nonEmptyString(value.generator, `${path}/generator`);
 
-  validateSource(id, value.source, value.version, generation, versions);
+  validateSource(id, value.kind, value.source, value.outputs, value.version, generation, versions);
 
   const outputs = value.outputs;
   must(
@@ -428,7 +440,9 @@ function validateArtifact(id: string, value: unknown, versions: VersionTable): v
 
 function validateSource(
   id: string,
+  kind: unknown,
   value: unknown,
+  outputs: unknown,
   version: unknown,
   generation: Generation,
   versions: VersionTable,
@@ -437,16 +451,43 @@ function validateSource(
   must(isRecord(value), path, 'must be an object');
   switch (value.type) {
     case 'npm': {
+      must(
+        typeof value.registry === 'string' && value.registry.startsWith('https://'),
+        `${path}/registry`,
+        'must be an https registry URL',
+      );
+      if (kind === 'runtime-toolchain' && value.spec === undefined) {
+        must(
+          Array.isArray(outputs) && outputs.length > 0,
+          `/artifacts/${id}/outputs`,
+          'must be a non-empty array',
+        );
+        for (const [index, output] of (outputs as unknown[]).entries()) {
+          const outPath = `/artifacts/${id}/outputs[${index}]`;
+          must(isRecord(output), outPath, 'must be an object');
+          nonEmptyString(output.role, `${outPath}/role`);
+          nonEmptyString(output.spec, `${outPath}/spec`);
+          must(
+            output.spec === `@openelement/${output.role}@${String(version)}`,
+            `${outPath}/spec`,
+            `must name @openelement/${output.role}@${String(version)}`,
+          );
+          must(
+            typeof output.tarballUrl === 'string' &&
+              output.tarballUrl.startsWith(value.registry) &&
+              output.tarballUrl.endsWith('.tgz'),
+            `${outPath}/tarballUrl`,
+            'must be an https tarball URL under the declared registry',
+          );
+          sri(output.integrity, `${outPath}/integrity`);
+        }
+        return;
+      }
       nonEmptyString(value.spec, `${path}/spec`);
       must(
         value.spec === `${versions.runtime.package}@${String(version)}`,
         `${path}/spec`,
         `must name ${versions.runtime.package}@${String(version)}`,
-      );
-      must(
-        typeof value.registry === 'string' && value.registry.startsWith('https://'),
-        `${path}/registry`,
-        'must be an https registry URL',
       );
       must(
         typeof value.tarballUrl === 'string' &&

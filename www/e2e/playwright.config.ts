@@ -73,14 +73,14 @@ export default defineConfig({
   },
 
   // Auto-start the node static file server (www/e2e/static-server.ts, a
-  // node:* port — the fresh-clone runner has no deno binary) for www/dist/.
+  // node:* port — the fresh-clone runner has no deno binary) for www/dist-public/.
   // Callers that need parallel isolation can pass openElement_E2E_PORT.  A
   // deterministic default keeps the server and all workers on the same URL.
   webServer: {
     // `exec` prevents the shell Playwright launches from orphaning the
     // server when the suite finishes or is interrupted. Node direct-runs the
     // .ts entry (type stripping), the same as every other www script.
-    command: `exec node static-server.ts --port ${PORT} --dir ../dist`,
+    command: `exec node static-server.ts --port ${PORT} --dir ../dist-public`,
     url: baseURL,
     reuseExistingServer: false,
     timeout: 120_000,

@@ -30,21 +30,27 @@ import {
 import { apiReference } from '../app/data/_generated-api-reference.ts';
 import { stripHtmlToText } from '../app/site-ui/article-body.ts';
 import { currentContentTitles, retiredContentTitles } from './lib/site-retired.ts';
+import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import process from 'node:process';
+import { checkPublishOutput } from '../../packages/router/src/vite/internal/publish-manifest.ts';
 
 export const SITE_DIST = 'www/dist';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise<LinkFailure[]> {
+  const scanRoot =
+    existsSync(join(dist, 'publish-manifest.json')) || existsSync(`${dist}-public`)
+      ? checkPublishOutput(dist).root
+      : dist;
   const failures: LinkFailure[] = [];
   const files = new Set<string>();
   const htmlFiles: string[] = [];
-  for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
+  for (const entry of await readdir(scanRoot, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue;
     const entryPath = `${entry.parentPath}/${entry.name}`;
-    const rel = entryPath.slice(dist.length + 1);
+    const rel = entryPath.slice(scanRoot.length + 1);
     if (rel.split('/').includes('pagefind')) continue;
     files.add(rel);
     if (entryPath.endsWith('.html')) htmlFiles.push(entryPath);
@@ -54,14 +60,14 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
   const readHtml = async (file: string): Promise<string> => {
     const cached = htmlCache.get(file);
     if (cached !== undefined) return cached;
-    const text = await readFile(join(dist, file), 'utf8');
+    const text = await readFile(join(scanRoot, file), 'utf8');
     htmlCache.set(file, text);
     return text;
   };
 
   const pages: ReturnType<typeof pageSeo>[] = [];
   for (const htmlFile of htmlFiles.sort()) {
-    const relative = htmlFile.slice(dist.length + 1);
+    const relative = htmlFile.slice(scanRoot.length + 1);
     const html = await readHtml(relative);
     failures.push(...findSeoFailures(html, relative));
     pages.push(pageSeo(html, relative, SITE_LOCALES, SITE_DEFAULT_LOCALE));
@@ -95,7 +101,7 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
 
   // Sitemap URLs must resolve to built pages.
   if (exists('sitemap.xml')) {
-    const sitemap = await readFile(join(dist, 'sitemap.xml'), 'utf8');
+    const sitemap = await readFile(join(scanRoot, 'sitemap.xml'), 'utf8');
     for (const match of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
       const url = match[1];
       const path = new URL(url).pathname;
@@ -115,7 +121,7 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
   // and any #fragment must anchor there — a redirect to a 404 is a second
   // broken link wearing a 301.
   if (exists('_redirects')) {
-    const redirects = await readFile(join(dist, '_redirects'), 'utf8');
+    const redirects = await readFile(join(scanRoot, '_redirects'), 'utf8');
     for (const [index, line] of redirects.split('\n').entries()) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('#')) continue;
@@ -156,7 +162,7 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
   const seeAlsoHeading = /<h2[^>]*id="(see-also|另见)"[^>]*>/;
   const sectionEnd = /<h2[\s>]|<footer[\s>]|<nav[\s>]|<aside[\s>]/;
   for (const htmlFile of htmlFiles.sort()) {
-    const relative = htmlFile.slice(dist.length + 1);
+    const relative = htmlFile.slice(scanRoot.length + 1);
     const html = await readHtml(relative);
     const heading = seeAlsoHeading.exec(html);
     if (!heading) continue;

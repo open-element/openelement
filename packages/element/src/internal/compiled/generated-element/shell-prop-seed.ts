@@ -18,7 +18,7 @@ import type { GeneratedElementProperty } from './descriptor.ts';
 import { hasParameterDefault } from './descriptor-properties.ts';
 
 /** The attribute name a declared row observes (the compiler's one derivation). */
-export function hostPropertyAttribute(property: GeneratedElementProperty): string | null {
+function hostPropertyAttribute(property: GeneratedElementProperty): string | null {
   if (property.attribute === null) return null;
   return property.attribute ?? camelToKebab(property.name);
 }
@@ -51,7 +51,7 @@ export const GENERATED_PROP_SEED_ROWS = '__oePropSeedRows';
  * client both use {@link isJsonPropertySeedRow} to include these types and
  * property-only primitives (`attribute: null`).
  */
-export const JSON_SEEDABLE_PROPERTY_TYPES: ReadonlySet<string> = new Set(['array', 'object']);
+const JSON_SEEDABLE_PROPERTY_TYPES: ReadonlySet<string> = new Set(['array', 'object']);
 
 /**
  * The claim rejected the non-primitive prop seed. It shares the claim-mismatch
@@ -66,7 +66,7 @@ export const PROP_SEED_MISMATCH = 'OEIR_SHELL_PROP_SEED_MISMATCH';
  * true or an unencodable JSON seed. Reject either before rendering bytes
  * that would disagree with the upgraded property.
  */
-export const UNSEEDABLE_PROPERTY = 'OEIR_LEAF_UNSEEDABLE_PROPERTY';
+const UNSEEDABLE_PROPERTY = 'OEIR_LEAF_UNSEEDABLE_PROPERTY';
 
 /** The canonical primitive fallback for a declared row (same rule as the client). */
 function primitiveRowFallback(property: GeneratedElementProperty): unknown {

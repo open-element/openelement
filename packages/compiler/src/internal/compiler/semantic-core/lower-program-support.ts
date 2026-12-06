@@ -215,11 +215,11 @@ export function cleanJsxText(raw: string): string {
 }
 
 /** Meaningful under the same React contract the emission applies. */
-export function hasMeaningfulJsxChild(sf: ts.SourceFile, child: ts.JsxChild): boolean {
+export function hasMeaningfulJsxChild(child: ts.JsxChild): boolean {
   if (ts.isJsxText(child)) return cleanJsxText(child.text).length > 0;
   if (ts.isJsxExpression(child)) {
     if (!child.expression) return false;
-    const literal = literalValue(child.expression, sf);
+    const literal = literalValue(child.expression);
     if (literal !== undefined) return primitiveText(literal) !== '';
   }
   return true;

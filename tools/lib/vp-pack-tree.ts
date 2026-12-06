@@ -4,7 +4,7 @@
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { formatJson } from '@openelement/element/build-utils';
 import type { PackageInfo } from './package-graph.ts';
 import type { StagingLock } from './vp-pack-manifests.ts';
@@ -47,7 +47,7 @@ function walkFiles(root: string, prefix = ''): string[] {
 function copyFile(from: string, to: string): void {
   const parent = to.slice(0, Math.max(to.lastIndexOf('/'), 0));
   mkdirSync(parent, { recursive: true });
-  writeFileSync(to, readFileSync(from));
+  copyFileSync(from, to);
 }
 
 export interface AssembleVpPackageTreeOptions {
@@ -140,23 +140,34 @@ export interface VpStagedWorkspace {
   cleanup: () => Promise<void>;
 }
 
-export interface PrepareVpStagingOptions {
-  pkg: PackageInfo;
-  /** pkg plus every workspace member its sources import. */
+export interface VpSharedStagingWorkspace {
+  /** The temp workspace root (holds the shared node_modules and all member dirs). */
+  stagingRoot: string;
+  /** The committed-lockfile pins the install is verified against (#1715). */
+  lock: StagingLock;
+  cleanup: () => Promise<void>;
+}
+
+export interface PrepareSharedVpStagingOptions {
+  /** Every workspace member copied into the shared staging root. */
   members: readonly PackageInfo[];
   dependencyMap: ReadonlyMap<string, Record<string, string>>;
   /** The committed `pnpm-lock.yaml` resolutions (#1715). */
   lock: StagingLock;
 }
 
+export interface PrepareVpStagingOptions extends PrepareSharedVpStagingOptions {
+  pkg: PackageInfo;
+}
+
 /**
- * Materialize the staged vp workspace files (no network): member copies,
- * workspace root manifest, per-member manifests and the pack config.
+ * Materialize one shared staged vp workspace for all workspace members (no
+ * network): root manifest, member copies, and per-member staging manifests.
  */
-export async function prepareVpStagingFiles(
-  options: PrepareVpStagingOptions,
-): Promise<VpStagedWorkspace> {
-  const { pkg, members, dependencyMap, lock } = options;
+export async function prepareSharedVpStagingWorkspace(
+  options: PrepareSharedVpStagingOptions,
+): Promise<VpSharedStagingWorkspace> {
+  const { members, dependencyMap, lock } = options;
   const stagingRoot = await mkdtemp(join(tmpdir(), 'openelement-vp-pack-'));
   const cleanup = () => rm(stagingRoot, { recursive: true }).catch(() => undefined);
   try {
@@ -173,11 +184,46 @@ export async function prepareVpStagingFiles(
         formatJson(stagingPackageJsonFor(member, dependencyMap.get(member.name) ?? {}, lock)),
       );
     }
-    const packDir = `${stagingRoot}/${pkg.dir.split('/').pop()!}`;
-    writeFileSync(`${packDir}/vite.config.ts`, vpPackConfigFile(vpPackEntries(pkg)));
-    return { stagingRoot, packDir, distDir: `${packDir}/dist`, lock, cleanup };
+    return { stagingRoot, lock, cleanup };
   } catch (error) {
     await cleanup();
+    throw error;
+  }
+}
+
+/**
+ * Prepare one member inside an already-staged shared workspace for `vp pack`.
+ */
+export function selectVpStagedPackage(
+  shared: Pick<VpSharedStagingWorkspace, 'stagingRoot' | 'lock'>,
+  pkg: PackageInfo,
+): VpStagedWorkspace {
+  const packDir = `${shared.stagingRoot}/${pkg.dir.split('/').pop()!}`;
+  const distDir = `${packDir}/dist`;
+  rmSync(distDir, { recursive: true, force: true });
+  writeFileSync(`${packDir}/vite.config.ts`, vpPackConfigFile(vpPackEntries(pkg)));
+  return {
+    stagingRoot: shared.stagingRoot,
+    packDir,
+    distDir,
+    lock: shared.lock,
+    cleanup: () => Promise.resolve(),
+  };
+}
+
+/**
+ * Materialize the staged vp workspace files (no network): member copies,
+ * workspace root manifest, per-member manifests and the pack config.
+ */
+export async function prepareVpStagingFiles(
+  options: PrepareVpStagingOptions,
+): Promise<VpStagedWorkspace> {
+  const shared = await prepareSharedVpStagingWorkspace(options);
+  try {
+    const selected = selectVpStagedPackage(shared, options.pkg);
+    return { ...selected, cleanup: shared.cleanup };
+  } catch (error) {
+    await shared.cleanup();
     throw error;
   }
 }

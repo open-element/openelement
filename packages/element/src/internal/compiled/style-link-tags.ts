@@ -7,8 +7,7 @@
  * Node built-in. A malformed href fails closed instead of reaching markup.
  */
 
-import { STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
-import { escapeAttr, isComponentStyleHref } from '../core/html-escape.ts';
+import { formatMarkedStyleLinkTag, isComponentStyleHref } from '../core/html-escape.ts';
 import { CompiledProgramValidationError } from './runtime/values.ts';
 
 /** The marked `<link>` tags for a set of component stylesheet URLs. */
@@ -22,7 +21,7 @@ export function serializeStyleLinks(links: readonly string[] | undefined): strin
         `component stylesheet href must be a site-absolute path or an absolute http(s) URL, got ${JSON.stringify(href)}`,
       );
     }
-    markup += `<link rel="stylesheet" href="${escapeAttr(href)}" ${STATIC_STYLES_MARKER} />`;
+    markup += formatMarkedStyleLinkTag(href);
   }
   return markup;
 }

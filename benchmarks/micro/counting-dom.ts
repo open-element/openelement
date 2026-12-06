@@ -122,12 +122,11 @@ export class FText extends FNodeBase {
 
 export class FComment extends FNodeBase {
   readonly nodeType = 8;
+  readonly data: string;
 
-  constructor(
-    ownerDocument: FDocument,
-    readonly data: string,
-  ) {
+  constructor(ownerDocument: FDocument, data: string) {
     super(ownerDocument);
+    this.data = data;
   }
 }
 

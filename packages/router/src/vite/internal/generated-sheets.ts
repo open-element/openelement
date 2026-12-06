@@ -28,10 +28,10 @@
  * every emitted sheet uses (`cssAssetUrl`).
  */
 
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'pathe';
 import type { Plugin } from 'vite';
+import { publicFileDigest } from './publish-manifest.ts';
 import { cssAssetUrl } from './style-assets-edge.ts';
 import { fetchSheetAdapterModule, styleAssetFileName } from './style-assets-identity.ts';
 
@@ -48,10 +48,6 @@ interface SheetEmitContext {
   emitFile(file: { type: 'asset'; name: string; source: Uint8Array }): string;
   /** Emit the sheet itself under its own content address. */
   emitFile(file: { type: 'asset'; fileName: string; source: string }): string;
-}
-
-function contentDigest(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex');
 }
 
 /**
@@ -103,7 +99,7 @@ function rebaseSheetUrls(
       // exactly as the engine wrote it.
       return whole;
     }
-    const digest = contentDigest(bytes);
+    const digest = publicFileDigest(bytes);
     if (!assetReferences.has(digest)) {
       assetReferences.set(
         digest,

@@ -31,6 +31,7 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/compiler/src/internal/compiler/semantic-core/type-check.ts#emittedModuleTypeChecks', '输出模块通过类型检查时返回 true。'],
   ['packages/compiler/src/internal/compiler/semantic-core/type-check.ts#typeCheckEmittedModule', '对一个编译后输出的模块执行类型检查。'],
   ['packages/compiler/src/internal/compiler/semantic-ir/generated-element/compile.ts#compileGeneratedElementIfAdmitted', '宿主已为模块声明编译条件时，将该模块编译成原生自定义元素。'],
+  ['packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-modules.ts#GeneratedComponentModuleAnalysis', '单个模块的组件与导入分析结果：导出的函数组件、投影 children 的组件，以及用作 JSX 标签的静态导入。'],
   ['packages/compiler/src/internal/compiler/semantic-ir/generated-element/contract.ts#GeneratedElementSite', '宿主提供的模块信息，据此决定是否用生成式元素编译流程。'],
   ['packages/compiler/src/internal/compiler/style-requests.ts#clearStyleRequests', '从样式注册表清除所有依赖记录，结束本轮构建的记录周期。'],
   ['packages/compiler/src/internal/compiler/style-requests.ts#getStyleRequest', '按已解析的样式表模块 ID 查找注册记录。'],

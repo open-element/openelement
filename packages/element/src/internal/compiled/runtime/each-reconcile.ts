@@ -58,7 +58,7 @@ export interface EachReconcileEntryView {
  * is the largest old position. Equal heads replace one another, retaining
  * the first occurrence in next order. O(n log n) time, O(n) space.
  */
-function longestIncreasingStablePositions(ordered: ReadonlyArray<number>): Uint8Array {
+export function longestIncreasingStablePositions(ordered: ArrayLike<number>): Uint8Array {
   const heads: number[] = [];
   const successor = new Uint32Array(ordered.length);
   for (let index = ordered.length - 1; index >= 0; index -= 1) {
@@ -86,6 +86,15 @@ function longestIncreasingStablePositions(ordered: ReadonlyArray<number>): Uint8
   return stable;
 }
 
+function isUnattachedEntry(entry: EachReconcileEntryView, parent: Node): boolean {
+  const { nodes } = entry;
+  if (nodes.length === 0) return false;
+  for (let index = 0; index < nodes.length; index += 1) {
+    if (nodes[index]!.parentNode === parent) return false;
+  }
+  return true;
+}
+
 /**
  * Place the next entry order into the parent with minimal node moves.
  *
@@ -101,23 +110,40 @@ export function reconcileEachEntries(
   tail: Node | null,
   previous: ReadonlyArray<EachReconcileEntryView>,
 ): void {
-  if (parent === null) return;
+  if (parent === null || next.length === 0) return;
   if (next.length === previous.length) {
-    const seen = new Set<EachReconcileEntryView>();
+    let allIdenticalAndAttached = true;
     for (let index = 0; index < next.length; index += 1) {
       const entry = next[index]!;
-      if (entry !== previous[index] || entry.nodes[0]?.parentNode !== parent) break;
-      seen.add(entry);
+      if (entry !== previous[index] || entry.nodes[0]?.parentNode !== parent) {
+        allIdenticalAndAttached = false;
+        break;
+      }
     }
     // Only a complete pass over distinct entries can skip placement.
-    if (seen.size === next.length) return;
+    if (allIdenticalAndAttached && new Set(next).size === next.length) return;
   }
-  const oldPosition = new Map<EachReconcileEntryView, number>();
-  for (let index = 0; index < previous.length; index += 1) {
-    oldPosition.set(previous[index]!, index);
+  let stable: Uint8Array | undefined;
+  if (previous.length > 0) {
+    const oldPosition = new Map<EachReconcileEntryView, number>();
+    for (let index = 0; index < previous.length; index += 1) {
+      oldPosition.set(previous[index]!, index);
+    }
+    const ordered = new Int32Array(next.length);
+    let matchedCount = 0;
+    for (let index = 0; index < next.length; index += 1) {
+      const oldIndex = oldPosition.get(next[index]!);
+      if (oldIndex === undefined) {
+        ordered[index] = -1;
+      } else {
+        ordered[index] = oldIndex;
+        matchedCount += 1;
+      }
+    }
+    if (matchedCount > 0) {
+      stable = longestIncreasingStablePositions(ordered);
+    }
   }
-  const ordered = next.map((entry) => oldPosition.get(entry) ?? -1);
-  const stable = longestIncreasingStablePositions(ordered);
   const moveBefore = (parent as Partial<ParentNode>).moveBefore;
   let reference = tail;
   for (let index = next.length - 1; index >= 0; index -= 1) {
@@ -126,8 +152,45 @@ export function reconcileEachEntries(
     // A stable entry is left exactly where it is: its relative DOM order is
     // already correct, so placing it again could only detach a focused or
     // animating subtree the platform was keeping alive.
-    if (first !== undefined && stable[index] && first.parentNode === parent) {
+    if (
+      first !== undefined &&
+      stable !== undefined &&
+      stable[index] &&
+      first.parentNode === parent
+    ) {
       reference = first;
+      continue;
+    }
+    if (isUnattachedEntry(entry, parent)) {
+      let runStart = index;
+      while (runStart > 0) {
+        const prev = next[runStart - 1]!;
+        const prevFirst = prev.nodes[0];
+        if (
+          prevFirst !== undefined &&
+          stable !== undefined &&
+          stable[runStart - 1] &&
+          prevFirst.parentNode === parent
+        ) {
+          break;
+        }
+        if (!isUnattachedEntry(prev, parent)) break;
+        runStart -= 1;
+      }
+      for (let cursor = runStart; cursor <= index; cursor += 1) {
+        const runEntry = next[cursor]!;
+        for (let nodeIndex = 0; nodeIndex < runEntry.nodes.length; nodeIndex += 1) {
+          const node = runEntry.nodes[nodeIndex]!;
+          const attached = node.parentNode === parent;
+          if (!attached || node.nextSibling !== reference) {
+            if (attached && typeof moveBefore === 'function')
+              moveBefore.call(parent, node, reference);
+            else parent.insertBefore(node, reference);
+          }
+        }
+      }
+      reference = next[runStart]!.nodes[0]!;
+      index = runStart;
       continue;
     }
     for (let nodeIndex = entry.nodes.length - 1; nodeIndex >= 0; nodeIndex -= 1) {
