@@ -1,7 +1,7 @@
 /**
  * Text-point readers and rewriters: one reader/rewriter pair per stamped file shape (package.json, create version, release state, admitted target, twin fixture, README source line) plus package selection.
  */
-import { isScalar, parseDocument } from 'yaml';
+import { createRequire } from 'node:module';
 import {
   readConfigVersion,
   ADMITTED_TARGET_SOURCE,
@@ -15,20 +15,21 @@ export { readConfigVersion };
 
 /** Rewrite only the root version, preserving every byte outside its value. */
 export function rewriteConfigVersion(text: string, from: string, to: string): string {
-  // The workspace YAML parser also provides source ranges for JSON scalars.
-  const document = parseDocument(text, { schema: 'json' });
-  const version = document.get('version', true);
-  if (
-    readConfigVersion(text) !== from ||
-    document.errors.length ||
-    !isScalar(version) ||
-    !version.range ||
-    version.value !== from
-  ) {
-    throw new Error(`package.json does not declare version "${from}"`);
+  // Keep TypeScript off the read-only release checks' startup path.
+  const ts: typeof import('typescript') = createRequire(import.meta.url)('typescript');
+  const file = ts.parseJsonText('package.json', text);
+  const root = file.statements[0]?.expression;
+  if (root && ts.isObjectLiteralExpression(root) && readConfigVersion(text) === from) {
+    // JSON.parse takes the last occurrence of a repeated key.
+    const field = root.properties.findLast(
+      ({ name }) => name && ts.isStringLiteral(name) && name.text === 'version',
+    );
+    if (field && ts.isPropertyAssignment(field)) {
+      const value = field.initializer;
+      return text.slice(0, value.getStart(file)) + JSON.stringify(to) + text.slice(value.end);
+    }
   }
-  const [start, end] = version.range;
-  return text.slice(0, start) + JSON.stringify(to) + text.slice(end);
+  throw new Error(`package.json does not declare version "${from}"`);
 }
 
 /** Rewrite the CREATE_VERSION anchor; the other embedded starter pins stay put. */

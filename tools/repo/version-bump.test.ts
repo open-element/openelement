@@ -91,7 +91,7 @@ test('version-bump: rewriters move only the version token', () => {
 test('version-bump: only the root version changes at every field position', () => {
   const siblings = ['"a":{"version":"1.0.0"}', '"b":[{"version":"1.0.0"}]', '"c":"1.0.0"'];
   for (const key of ['"version"', '"vers\\u0069on"']) {
-    for (const gap of ['', ' ', '\r\n  ']) {
+    for (const gap of ['', ' ', '\r\n  ', '\r', '\t']) {
       for (let at = 0; at <= siblings.length; at += 1) {
         const config = (version: string) => {
           const fields = siblings.toSpliced(at, 0, `${key}:${gap}"${version}"`);
@@ -102,6 +102,9 @@ test('version-bump: only the root version changes at every field position', () =
       }
     }
   }
+  expect(rewriteConfigVersion('{"version":"a","version":"a"}', 'a', 'b')).toBe(
+    '{"version":"a","version":"b"}',
+  );
   expect(() => rewriteConfigVersion('{"a":{"version":"1.0.0"}}', '1.0.0', '2.0.0')).toThrow();
 });
 
