@@ -35,16 +35,15 @@ export function authoredPropsType(parameter: ts.ParameterDeclaration): ts.TypeNo
   return parameter.type ?? (isJavaScriptJsx ? ts.getJSDocType(parameter) : undefined);
 }
 
+/** AST-only readers share the strict lane's TSX syntax without emitting JavaScript. */
+export function parseTsxSourceFile(source: string, fileName: string): ts.SourceFile {
+  return ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+}
+
 /** The one TypeScript-backed `ParserPort` implementation. */
 export const typescriptParser: ParserPort = {
   parseModule(source, fileName) {
-    const sourceFile = ts.createSourceFile(
-      fileName,
-      source,
-      ts.ScriptTarget.ES2022,
-      true,
-      ts.ScriptKind.TSX,
-    );
+    const sourceFile = parseTsxSourceFile(source, fileName);
     const syntaxDiagnostics =
       ts.transpileModule(source, {
         fileName,

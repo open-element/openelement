@@ -65,6 +65,28 @@ test('F3: a star-only façade is not attributed, the named form is', async () =>
   ).resolves.toBe(providerId);
 });
 
+test.each([
+  `export * as Button from './compiler-output.js';`,
+  `import { LocalButton } from './compiler-output.js'; export { LocalButton as Button };`,
+])(
+  'does not attribute a namespace or local export as a direct constructor forward',
+  async (code) => {
+    const provider = await resolvePackageIslandProvider(buildFacade(code), ['Button'], () => {
+      throw new Error('the facade does not directly forward a binding from this source');
+    });
+    expect(provider).toBeUndefined();
+  },
+);
+
+test('attributes an explicitly forwarded default export', async () => {
+  const provider = await resolvePackageIslandProvider(
+    buildFacade(`export { LocalButton as default } from './compiler-output.js';`),
+    ['default'],
+    resolveOne('./compiler-output.js', ['LocalButton']),
+  );
+  expect(provider).toBe(providerId);
+});
+
 test('F4: a façade that does not parse rejects instead of resolving', async () => {
   const resolveTarget = resolveOne('./x.js', ['A']);
   // Unterminated string literal: the façade does not parse. The error's message,

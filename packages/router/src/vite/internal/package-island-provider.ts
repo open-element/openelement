@@ -21,10 +21,7 @@ export async function resolvePackageIslandProvider(
 ): Promise<string | undefined> {
   if (!facade?.code) return undefined;
 
-  const { errors, program } = parseSync(facade.id, facade.code, {
-    lang: 'js',
-    preserveParens: false,
-  });
+  const { errors, module } = parseSync(facade.id, facade.code, { lang: 'js' });
   // The parser reports a syntax error in `errors` instead of throwing; a façade
   // that does not parse must fail the build, not be read as an empty module.
   if (errors.length > 0) {
@@ -34,13 +31,15 @@ export async function resolvePackageIslandProvider(
   }
 
   const forwards = new Map<string, { source: string; name: string }>();
-  for (const node of program.body) {
-    if (node.type !== 'ExportNamedDeclaration' || !node.source) continue;
-    for (const { exported, local } of node.specifiers) {
-      const name = exported.type === 'Literal' ? exported.value : exported.name;
-      const localName = local.type === 'Literal' ? local.value : local.name;
-      if (forwards.has(name)) return undefined;
-      forwards.set(name, { source: node.source.value, name: localName });
+  for (const { entries } of module.staticExports) {
+    for (const { start, end, moduleRequest, exportName, importName } of entries) {
+      if (moduleRequest === null || exportName.name === null || importName.name === null) continue;
+      // Oxc also resolves local import aliases. Only names written in the
+      // export specifier itself prove a direct constructor forward.
+      if (importName.start === null || importName.start < start || importName.start >= end)
+        continue;
+      if (forwards.has(exportName.name)) return undefined;
+      forwards.set(exportName.name, { source: moduleRequest.value, name: importName.name });
     }
   }
 
