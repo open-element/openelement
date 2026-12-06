@@ -265,6 +265,9 @@ importers:
       '@csstools/css-tokenizer':
         specifier: 4.0.3
         version: 4.0.3
+      '@jridgewell/sourcemap-codec':
+        specifier: 1.6.0
+        version: 1.6.0
       '@openelement/protocol':
         specifier: workspace:*
         version: link:../protocol

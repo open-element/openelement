@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@csstools/css-tokenizer": "4.0.3",
+    "@jridgewell/sourcemap-codec": "1.6.0",
     "@openelement/protocol": "workspace:*",
     "typescript": "6.0.3"
   },
