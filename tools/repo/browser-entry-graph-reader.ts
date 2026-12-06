@@ -4,6 +4,7 @@ import {
   type BrowserEntryGraphEvaluation,
   evaluateBrowserEntryGraphArtifact,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
+import { unproven } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact-parse.ts';
 
 interface BrowserEntryGraphRead {
   artifact: BrowserEntryGraphArtifact | null;
@@ -14,21 +15,7 @@ function unreadableGraph(
   reason: 'artifact-missing' | 'artifact-not-json',
   detail: string,
 ): BrowserEntryGraphRead {
-  return {
-    artifact: null,
-    evaluation: {
-      verdict: 'UNPROVEN',
-      reason,
-      detail,
-      violations: [],
-      diagnostics: { executorSupport: [], serverPrivate: [], authoring: [], leafSurface: [] },
-      parsedOnlyExecutorResidues: [],
-      loadedModuleCount: 0,
-      chunkCount: 0,
-      islandCount: 0,
-      gateListDigest: null,
-    },
-  };
+  return { artifact: null, evaluation: unproven(reason, detail) };
 }
 
 /** Read and prove an emitted graph before any consumer relies on its chunk facts. */
