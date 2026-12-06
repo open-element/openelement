@@ -37,9 +37,9 @@ The marker vocabularies stay disjoint: `parseWhenMarker`, `parseTextSlotMarker`,
 `parseEntryKeyMarker` is the only reader of the `oe:k:` prefix. The prefix
 belongs to the marker owner (`markers.ts`); a token never contains it.
 
-The list wire exists only when the component emits a claim/SSR. A mount-only
-component keeps its historical shape: no inert comments and no second marker
-vocabulary to maintain.
+The list wire exists only when the component emits claim/SSR. Mount-only
+entries with direct structural children reuse the closing marker for browser
+placement. Ordinary mount-only lists emit their opening marker alone.
 
 ## 2. Canonical key tokens
 
@@ -232,6 +232,8 @@ Matching consumes duplicate key tokens in occurrence order. A verified entry
 activates its branches and nested lists on its own scope and updates them on
 reuse. The original list and condition markers also bound entry placement when
 the authored template contains a list or branch as siblings.
+Mount-only entries with structural siblings use a private closing comment to
+keep a growing nested list in the correct outer position.
 
 Mapper-local declarations run in authored order within a fresh lexical scope
 on SSR, mount, claim, and reuse. A forward read in a deferred expression throws

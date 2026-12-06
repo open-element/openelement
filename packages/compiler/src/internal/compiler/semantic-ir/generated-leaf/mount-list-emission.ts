@@ -172,6 +172,15 @@ export function emitEntryBuilder(
     emitNode(state, node, sink, records);
     appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
   }
+  // Without the SSR wire a direct nested list can grow past its original last
+  // child. Close this entry's owned run so the parent can locate its live end.
+  if (!state.emitTextBoundaries && hasStructuralEntrySiblings(prepared)) {
+    push(
+      state,
+      `${INTERNAL_PREFIX}nodes.push(${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.eachEnd));`,
+      anchor,
+    );
+  }
   state.refreshStack.pop();
   if (!outerEntryNames) state.entryNames.delete(itemName);
   if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
@@ -277,9 +286,8 @@ export function emitList(
     node.span,
   );
   sink.push({ kind: 'node', name: anchorVar });
-  // The list wire (end marker + per-entry key marker) exists only when this
-  // component emits a claim/SSR. A mount-only component keeps its historical
-  // shape: no inert comments and no second marker vocabulary to maintain.
+  // Claim/SSR adds a list-level end and a per-entry key. Mount-only structural
+  // entries use their own placement closure in emitEntryBuilder.
   const wire = state.emitTextBoundaries;
   const endVar = `${INTERNAL_PREFIX}eachEnd${id}`;
   if (wire)
@@ -326,10 +334,9 @@ export function emitList(
     state,
     `const ${INTERNAL_PREFIX}matchEntry = ${LIST_ENTRY_MATCHER}(${INTERNAL_PREFIX}previous);`,
   );
-  const entryStarts =
-    wire && hasStructuralEntrySiblings(node.template)
-      ? emitEntryStartIndex(state, `${INTERNAL_PREFIX}previous`)
-      : null;
+  const entryStarts = hasStructuralEntrySiblings(node.template)
+    ? emitEntryStartIndex(state, `${INTERNAL_PREFIX}previous`)
+    : null;
   push(state, `const ${INTERNAL_PREFIX}next = [];`);
   push(
     state,
@@ -352,7 +359,7 @@ export function emitList(
     `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item${node.indexParameter === undefined ? '' : `, ${INTERNAL_PREFIX}index`}); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
   );
   if (entryStarts !== null)
-    emitCurrentEntryNodes(state, `${INTERNAL_PREFIX}found`, entryStarts, endVar);
+    emitCurrentEntryNodes(state, `${INTERNAL_PREFIX}found`, entryStarts, wire ? endVar : 'null');
   state.indent -= 1;
   push(state, `} else {`);
   state.indent += 1;
