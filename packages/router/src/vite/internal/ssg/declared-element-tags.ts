@@ -54,7 +54,11 @@ import {
 
 /** Stable code for a note this pass owns (a malformed sidecar it skipped). */
 export const DeclaredElementTagScanCode = {
-  /** A module carrying the sidecar marker could not be parsed by the scan. */
+  /**
+   * A module this pass could not read, or whose sidecar (authored or lowered)
+   * could not be read or declares no tag. The note names the module and no
+   * tag is recorded.
+   */
   SIDECAR_UNREADABLE: 'OE_DECLARED_TAG_SIDECAR_UNREADABLE',
   /** The discovery walk stopped at its module bound (a partial map). */
   MODULE_BOUND_EXCEEDED: 'OE_DECLARED_TAG_MODULE_BOUND_EXCEEDED',
