@@ -102,11 +102,7 @@ export interface EmitState {
   readonly entryNames: Set<string>;
   /** Refresh-function collectors for the enclosing list-entry builder (if any). */
   readonly refreshStack: string[][];
-  /**
-   * Number of enclosing list-entry templates. A component reference inside one
-   * is refused: a keyed reuse re-assigns the mapper parameter but the child
-   * instance has no update hook to re-read its props (M06b1b).
-   */
+  /** Number of enclosing list-entry templates, which own child prop refreshes on reuse. */
   listDepth: number;
   /** Whether the current mounted entry has an authored key. */
   keyedEntry?: boolean;

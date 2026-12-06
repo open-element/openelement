@@ -349,8 +349,7 @@ export function emitDynamicSsrNodes(
           pushParts(state, [`const ${local.binding.name} = (`, { record }, ');'], local.span);
         }
       }
-      // A component reference inside an entry cannot re-read props on a keyed
-      // reuse (M06b1b), so the SSR walk keeps mount's refusal.
+      // Component references here read props from this entry's bindings.
       state.listDepth += 1;
       const entriesEmitted = emitDynamicSsrNodes(
         handlers,

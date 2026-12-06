@@ -322,23 +322,23 @@ function C(props) { const label = signal('a'); return <Row text={label.value} />
     expect(self.diagnostics[0]!.message).toContain('component reference cycle: S -> S');
   });
 
-  test('a component reference inside a list entry template is refused (needs the M06b1b child update hook)', () => {
+  test('a component reference with caller-owned children inside a list entry is refused', () => {
     const result = generate(`import { signal } from '@openelement/element';
-function Item(props) { return <li>{props.text}</li>; }
+function Item(props) { return <li>{props.children}</li>; }
 function List(props) {
   const items = signal([]);
-  return <ul>{items.value.map((item) => <li><Item text={item.text} /></li>)}</ul>;
+  return <ul>{items.value.map((item) => <li><Item>{item.text}</Item></li>)}</ul>;
 }
 `);
     expect(result.module).toBeNull();
     expect(codes(result)).toEqual(['OEIR_LEAF_UNSUPPORTED_COMPONENT']);
-    expect(result.diagnostics[0]!.message).toContain('needs the child update hook (M06b1b)');
+    expect(result.diagnostics[0]!.message).toContain('need a separate recipe owner for each entry');
     // A condition nested under the list template is still inside it.
     const nested = generate(`import { signal } from '@openelement/element';
-function Item(props) { return <li>{props.text}</li>; }
+function Item(props) { return <li>{props.children}</li>; }
 function List(props) {
   const items = signal([]);
-  return <ul>{items.value.map((item) => <li>{props.ok ? <Item text="a" /> : null}</li>)}</ul>;
+  return <ul>{items.value.map((item) => <li>{props.ok ? <Item>{item.text}</Item> : null}</li>)}</ul>;
 }
 `);
     expect(nested.module).toBeNull();

@@ -13,6 +13,8 @@ import {
   componentPropAdmitted,
   IDENTIFIER_PATTERN,
   INTERNAL_PREFIX,
+  readsEntryLocal,
+  registerRefresh,
 } from './emission.ts';
 import {
   type FunctionModelAttribute,
@@ -22,6 +24,11 @@ import { type LoweredExpressionRecord } from '../../semantic-core/expression-reg
 import { type IrSpan } from '../types.ts';
 
 const CREATE_SPREAD_PROPS = `${INTERNAL_PREFIX}createSpreadProps`;
+
+function registerChildEntryRefresh(state: EmitState, refresh: string): void {
+  if (state.claimEntry === null) registerRefresh(state, refresh);
+  else state.claimEntry.refreshes.push(refresh);
+}
 
 /** One emitted factory per module for every live spread site. */
 export const CREATE_SPREAD_PROPS_HELPER = [
@@ -161,6 +168,9 @@ export function emitComponentRefProps(
   // Pass 2: resolve the dynamic prop expressions (prologue reads + the defining
   // scope dependencies the child refreshes through) before emitting the record.
   const memberDependencies = new Map<string, readonly Dependency[]>();
+  const id = options?.id ?? state.counter.value++;
+  const entryRevision = `${INTERNAL_PREFIX}entryPropRevision${id}`;
+  let refreshesWithEntry = false;
   const resolved: Array<
     | { readonly kind: 'static'; readonly name: string; readonly value: string }
     | {
@@ -179,11 +189,28 @@ export function emitComponentRefProps(
     if (record === null || !declareReads(state, record)) return null;
     const dependencies = dependencyNames(state, record);
     if (dependencies === null) return null;
-    memberDependencies.set(prop.name, dependencies);
+    if (!options?.server && state.listDepth > 0 && readsEntryLocal(state, record)) {
+      refreshesWithEntry = true;
+      memberDependencies.set(prop.name, [
+        ...dependencies,
+        { name: entryRevision, fromProps: false, local: true },
+      ]);
+    } else {
+      memberDependencies.set(prop.name, dependencies);
+    }
     resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
   }
-  const id = options?.id ?? state.counter.value++;
   const propsVar = `${INTERNAL_PREFIX}childProps${id}`;
+  if (refreshesWithEntry) {
+    const refresh = `${INTERNAL_PREFIX}refreshEntryProps${id}`;
+    push(state, `const ${entryRevision} = ${state.helpers.use('signal')}(0);`, span);
+    push(
+      state,
+      `function ${refresh}() { ${state.helpers.use('runUntracked')}(() => { ${entryRevision}.value += 1; }); }`,
+      span,
+    );
+    registerChildEntryRefresh(state, refresh);
+  }
   if (resolved.length > 0 || childrenExpr !== null) {
     push(state, `const ${propsVar} = {`, span);
     state.indent += 1;
@@ -223,6 +250,7 @@ function emitSpreadProps(
     state.retention?.retainedRefs.has(node) &&
     state.retention.setupBodies.has(node.name);
   const dependencies: Dependency[] = [];
+  let refreshesWithEntry = false;
   let lastSpread: LoweredExpressionRecord | null = null;
 
   push(state, `function ${assemble}() {`, span);
@@ -255,6 +283,7 @@ function emitSpreadProps(
       const reads = dependencyNames(state, record);
       if (reads === null) return null;
       dependencies.push(...reads);
+      refreshesWithEntry ||= state.listDepth > 0 && readsEntryLocal(state, record);
     }
     if (operand.kind === 'spread') lastSpread = record;
     const prefix = operand.kind === 'spread' ? '...(' : `[${JSON.stringify(operand.name)}]: (`;
@@ -292,7 +321,7 @@ function emitSpreadProps(
   state.indent -= 1;
   push(state, '}');
 
-  if (dependencies.length === 0 && !retained) {
+  if (dependencies.length === 0 && !retained && !refreshesWithEntry) {
     push(state, `const ${props} = ${assemble}();`, span);
     return { propsExpr: props, hostFields: 'propDeps: []' };
   }
@@ -306,9 +335,10 @@ function emitSpreadProps(
   state.helpers.use('signal');
   push(state, `let ${held};`, span);
   push(state, `const ${get} = () => (${held} ??= ${CREATE_SPREAD_PROPS}(${initial}));`, span);
-  if (dependencies.length > 0) {
+  if (dependencies.length > 0 || refreshesWithEntry) {
     push(state, `function ${refresh}() { ${get}().replace(${untracked}(${assemble})); }`, span);
   }
+  if (refreshesWithEntry) registerChildEntryRefresh(state, refresh);
 
   const recordKey = `${INTERNAL_PREFIX}spreadState`;
   return {

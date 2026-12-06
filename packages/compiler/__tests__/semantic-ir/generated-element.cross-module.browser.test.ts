@@ -100,6 +100,14 @@ export default function ShadowRoot() {
 }
 `;
 
+const LIST_PARENT_SOURCE = `${SIDECAR}import { Child } from './child.tsx';
+import { signal } from '@openelement/element';
+export default function ListRoot() {
+  const rows = signal([{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]);
+  return <section>{rows.value.map((row) => <Child key={row.id} {...row} />)}</section>;
+}
+`;
+
 const LEAF_RUNTIME_ENTRY = join(
   REPO_ROOT,
   'packages/element/src/internal/compiled/leaf-runtime.ts',
@@ -156,12 +164,14 @@ interface BrowserApi {
   readonly createRootRecipe: (owner: unknown, host: unknown) => unknown;
   readonly createLightRootRecipe: (owner: unknown, host: unknown) => unknown;
   readonly createShadowRootRecipe: (owner: unknown, host: unknown) => unknown;
+  readonly createListRootRecipe: (owner: unknown, host: unknown) => unknown;
 }
 
 interface Fixture {
   readonly rootWire: string;
   readonly lightWire: string;
   readonly shadowWire: string;
+  readonly listWire: string;
   readonly browserBundle: string;
   readonly lightCode: string;
   readonly shadowCode: string;
@@ -217,6 +227,7 @@ async function buildFixture(): Promise<Fixture> {
     '/proj/app/islands/shadow.tsx',
     'x-root-shadow',
   );
+  const list = compileParent(LIST_PARENT_SOURCE, '/proj/app/islands/list.tsx', 'x-root-list');
 
   const dir = mkdtempSync(join(tmpdir(), 'oe-b5-cross-module-'));
   fixtureRoots.push(dir);
@@ -226,6 +237,7 @@ async function buildFixture(): Promise<Fixture> {
   writeFileSync(join(dir, 'root.js'), parentLeaf(root.code));
   writeFileSync(join(dir, 'light.js'), parentLeaf(light.code));
   writeFileSync(join(dir, 'shadow.js'), parentLeaf(shadow.code));
+  writeFileSync(join(dir, 'list.js'), parentLeaf(list.code));
   const imports = [
     `import { createRecipe, insertRecipe, claimRecipe } from ${JSON.stringify(LEAF_RUNTIME_ENTRY)};`,
     `import { LifetimeScope } from ${JSON.stringify(LIFETIME_SCOPE_ENTRY)};`,
@@ -233,17 +245,18 @@ async function buildFixture(): Promise<Fixture> {
     `import { createRootRecipe, Root__ssr } from './root.js';`,
     `import { createLightRootRecipe, LightRoot__ssr } from './light.js';`,
     `import { createShadowRootRecipe, ShadowRoot__ssr } from './shadow.js';`,
+    `import { createListRootRecipe, ListRoot__ssr } from './list.js';`,
     `import { __oe_component_Child } from './child.tsx';`,
   ].join('\n');
   writeFileSync(
     join(dir, 'browser.ts'),
     `${imports}\n(globalThis as unknown as { __oeCrossModule: unknown }).__oeCrossModule = { createRecipe, insertRecipe, claimRecipe, ` +
-      `LifetimeScope, signal, createRootRecipe, createLightRootRecipe, createShadowRootRecipe, ` +
+      `LifetimeScope, signal, createRootRecipe, createLightRootRecipe, createShadowRootRecipe, createListRootRecipe, ` +
       `childEntry: __oe_component_Child };\n`,
   );
   writeFileSync(
     join(dir, 'node.ts'),
-    `${imports}\nexport { Root__ssr, LightRoot__ssr, ShadowRoot__ssr };\n`,
+    `${imports}\nexport { Root__ssr, LightRoot__ssr, ShadowRoot__ssr, ListRoot__ssr };\n`,
   );
   const alias = { [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY };
   const browserBuilt = await build({
@@ -280,6 +293,7 @@ async function buildFixture(): Promise<Fixture> {
     Root__ssr: (props: Record<string, unknown>, host: unknown) => string;
     LightRoot__ssr: (props: Record<string, unknown>, host: unknown) => string;
     ShadowRoot__ssr: (props: Record<string, unknown>, host: unknown) => string;
+    ListRoot__ssr: (props: Record<string, unknown>, host: unknown) => string;
   };
   // Zero-parameter component bodies keep the parameterless producer form; the
   // host record is the leaf's `{bindings}` shape (the SERVER producer creates
@@ -289,6 +303,7 @@ async function buildFixture(): Promise<Fixture> {
     rootWire: nodeModule.Root__ssr({}, host),
     lightWire: nodeModule.LightRoot__ssr({}, host),
     shadowWire: nodeModule.ShadowRoot__ssr({}, host),
+    listWire: nodeModule.ListRoot__ssr({}, host),
     browserBundle,
     lightCode: light.code,
     shadowCode: shadow.code,
@@ -350,6 +365,54 @@ for (const engine of MATRIX) {
 
     afterAll(async () => {
       await browser?.close();
+    });
+
+    test('a list spread refreshes an imported child on its adopted keyed nodes', async () => {
+      const result = await page.evaluate(async (serverHtml) => {
+        const api = (globalThis as unknown as { __oeCrossModule: BrowserApi }).__oeCrossModule;
+        const test = (globalThis as unknown as { __oeTest: PageTestHelpers }).__oeTest;
+        const host = document.createElement('div');
+        host.innerHTML = serverHtml;
+        document.body.replaceChildren(host);
+        const rows = api.signal([
+          { id: 'a', label: 'A' },
+          { id: 'b', label: 'B' },
+        ]);
+        const paragraphs = () => [...host.querySelectorAll('p.child')];
+        const before = paragraphs();
+        const observation = test.observe(host);
+        const scope = new api.LifetimeScope();
+        const recipe = api.createListRootRecipe(scope, { props: {}, bindings: { rows } });
+        const projection = api.claimRecipe(scope, recipe, host);
+        await test.flush();
+        const adopted = paragraphs();
+        const claimedSame = before.length === 2 && before.every((node, i) => adopted[i] === node);
+        const claimMutations = observation.take();
+        rows.value = [
+          { id: 'b', label: 'B2' },
+          { id: 'a', label: 'A2' },
+        ];
+        await test.flush();
+        const updated = paragraphs();
+        const reorderedSame = updated[0] === before[1] && updated[1] === before[0];
+        const updatedText = updated.map((node) => node.textContent);
+        projection.dispose(true);
+        observation.disconnect();
+        return {
+          claimedSame,
+          claimMutations,
+          reorderedSame,
+          updatedText,
+          remaining: host.childNodes.length,
+        };
+      }, fixture.listWire);
+      expect(result).toEqual({
+        claimedSame: true,
+        claimMutations: [],
+        reorderedSame: true,
+        updatedText: ['B2', 'A2'],
+        remaining: 0,
+      });
     });
 
     test('SSR bytes parse into the claimed region with zero claim-period mutations', async () => {

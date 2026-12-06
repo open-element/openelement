@@ -141,19 +141,18 @@ const BLOCK_SHAPE: Shape = {
 const GUARD_TAG = 'oe-list-entry-component-guard';
 
 /**
- * A conditional whose arms are COMPONENT references inside a list entry. The
- * owner declined to widen component references inside a list entry, so this
- * must stay refused — today and after the Spelling 乙 fix.
+ * A conditional containing caller-owned JSX children inside a list entry.
+ * Each entry would need its own children recipe definition owner.
  */
 const GUARD_DECLARATIONS =
-  'function Child(props: { value: string }) {\n' +
-  '  return <span class="child">{props.value}</span>;\n' +
+  'function Child(props: { children: unknown }) {\n' +
+  '  return <span class="child">{props.children}</span>;\n' +
   '}\n';
 
 const GUARD_BODY = `  return (
     <ul>
       {props.items.map((item) => (
-        <li key={item.id}>{item.on ? <Child value={item.label} /> : null}</li>
+        <li key={item.id}>{item.on ? <Child>{item.label}</Child> : null}</li>
       ))}
     </ul>
   );`;
@@ -530,8 +529,8 @@ suite(BLOCK_SHAPE);
 
 // ── boundary guard ──────────────────────────────────────────────────────────
 
-describe('a component reference in a list entry condition branch stays refused', () => {
-  test('the lane refuses it with the M06b1b child update hook diagnostic', () => {
+describe('a component reference with JSX children in a list entry condition stays refused', () => {
+  test('the lane names the missing per-entry recipe owner', () => {
     const outcome = compile(GUARD_TAG, island(GUARD_TAG, GUARD_BODY, GUARD_DECLARATIONS));
     if (!('diagnostics' in outcome)) {
       throw new Error('the lane admitted a component reference inside a list entry');
@@ -544,8 +543,8 @@ describe('a component reference in a list entry condition branch stays refused',
       `expected OEIR_LEAF_UNSUPPORTED_COMPONENT; got ${describeDiagnostics(outcome.diagnostics)}`,
     ).toBeGreaterThan(0);
     for (const diagnostic of refused) {
-      expect(diagnostic.message, 'the refusal names the missing child update hook').toContain(
-        'needs the child update hook (M06b1b)',
+      expect(diagnostic.message, 'the refusal names the missing recipe owner').toContain(
+        'need a separate recipe owner for each entry',
       );
       expect(diagnostic.file, 'the diagnostic names the authored module').toBe(
         `/proj/${GUARD_TAG}.tsx`,

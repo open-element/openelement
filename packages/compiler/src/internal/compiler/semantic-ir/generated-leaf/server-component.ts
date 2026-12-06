@@ -11,7 +11,10 @@ import { type FunctionModelComponentRef } from '../../semantic-core/function-fro
 import { type IrSpan } from '../types.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { componentProjectsChildren } from './structure.ts';
-import { localComponentAcceptsReference } from './structure-claimability.ts';
+import {
+  listComponentRefAdmitted,
+  localComponentAcceptsReference,
+} from './structure-claimability.ts';
 import {
   type EmitState,
   recordFor,
@@ -121,11 +124,11 @@ export function emitSsrComponentRef(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): boolean {
   const span: IrSpan = node.span;
-  if (state.listDepth > 0) {
+  if (state.listDepth > 0 && !listComponentRefAdmitted(node)) {
     diag(
       state,
       'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' inside a list entry template needs the child update hook (M06b1b); a keyed reuse would keep the first mount's props`,
+      `JSX children on '<${node.name}>' inside a list entry need a separate recipe owner for each entry`,
       span,
     );
     return false;

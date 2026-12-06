@@ -7,6 +7,7 @@ export function hasStructuralEntrySiblings(nodes: readonly FunctionModelNode[]):
     (node) =>
       node.kind === 'condition' ||
       node.kind === 'list' ||
+      node.kind === 'component-ref' ||
       (node.kind === 'fragment' && hasStructuralEntrySiblings(node.children)),
   );
 }

@@ -54,6 +54,7 @@ function needsClaimSeed(nodes: readonly FunctionModelNode[]): boolean {
     (node) =>
       node.kind === 'condition' ||
       node.kind === 'list' ||
+      node.kind === 'component-ref' ||
       ((node.kind === 'element' || node.kind === 'fragment') && needsClaimSeed(node.children)),
   );
 }
@@ -482,6 +483,7 @@ function emitClaimEntryBuilder(
   const outerOrdinals = state.textOrdinals;
   const outerShared = state.claimCursorShared;
   const outerActivation = state.claimActivationVar;
+  const outerAdopted = state.claimAdoptedVar;
   const outerEntry = state.claimEntry;
   const outerGuardLocals = state.guardLocals;
   const outerShadowsMath = state.claimShadowsMath;
@@ -505,6 +507,8 @@ function emitClaimEntryBuilder(
   const prepared = emissionNodes(state, nodes);
   state.textOrdinals = textSlotOrdinals(prepared);
   const nodesVar = nextName(state, 'entryNodes');
+  const directComponent = prepared.some(({ kind }) => kind === 'component-ref');
+  if (directComponent) state.claimAdoptedVar = nodesVar;
   push(state, `const ${nodesVar} = [];`);
   push(state, `let ${itemName} = ${itemParam};`);
   if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
@@ -523,8 +527,8 @@ function emitClaimEntryBuilder(
     phase2,
     (name) => push(state, `${nodesVar}.push(${name});`),
     (name, condition) => push(state, `if (${condition}) ${nodesVar}.push(${name});`),
-    'null',
-    false,
+    directComponent ? `(${cursorParam}.node?.parentNode ?? null)` : 'null',
+    directComponent,
   );
   // The slot refreshes are emitted at the builder scope, not inside `activate`;
   // `update(next)` must be able to call the same closures after rebinding item.
@@ -551,6 +555,7 @@ function emitClaimEntryBuilder(
   state.textOrdinals = outerOrdinals;
   state.claimCursorShared = outerShared;
   state.claimActivationVar = outerActivation;
+  state.claimAdoptedVar = outerAdopted;
   state.claimEntry = outerEntry;
   state.scopeVar = outerScope;
   state.indent -= 1;

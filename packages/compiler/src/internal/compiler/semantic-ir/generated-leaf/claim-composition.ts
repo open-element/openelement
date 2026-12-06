@@ -224,7 +224,8 @@ function emitClaimExternalComponentRef(
   state.indent -= 1;
   push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
   push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
-  if (props.activate !== undefined) phase2.push(() => props.activate?.(scopeVar));
+  if (props.activate !== undefined)
+    (state.claimEntry?.activate ?? phase2).push(() => props.activate?.(scopeVar));
   emitClaimCollectedList(state, nodesVar, collect);
 }
 
@@ -314,7 +315,8 @@ export function emitClaimComponentRef(
     state.indent -= 1;
     push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
     push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
-    if (props.activate !== undefined) phase2.push(() => props.activate?.(scopeVar));
+    if (props.activate !== undefined)
+      (state.claimEntry?.activate ?? phase2).push(() => props.activate?.(scopeVar));
     emitClaimCollectedList(state, nodesVar, collect);
     return;
   }

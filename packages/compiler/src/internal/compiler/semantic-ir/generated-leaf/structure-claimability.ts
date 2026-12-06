@@ -54,6 +54,11 @@ export function localComponentAcceptsReference(
   );
 }
 
+/** Children recipes would need a definition owner per entry, not the caller's shared table. */
+export function listComponentRefAdmitted(node: FunctionModelComponentRef): boolean {
+  return node.childrenRecipeId === null && !node.forwardsChildren;
+}
+
 export function recipeMap(component: FunctionModelComponent): Map<string, FunctionModelRecipe> {
   return new Map(component.recipes.map((recipe) => [recipe.id, recipe] as const));
 }
@@ -100,8 +105,9 @@ function attributesClaimable(attributes: readonly FunctionModelAttribute[]): boo
  *
  * The `chunk` flag is the composition boundary. A direct condition arm may
  * adopt a passive local leaf using its existing parent cursor. List entries
- * and nested projections have their own ownership and keep the mount-only
- * boundary. `16b-ER` (early-return guards) lets a CONDITION and a LIST live in a
+ * own their direct child ranges and refresh child props on reuse. Projections
+ * inside those entries keep their own admission boundary. `16b-ER`
+ * (early-return guards) lets a CONDITION and a LIST live in a
  * condition branch: a guard chain lowers to nested conditions and a populated
  * guard branch renders its own rows, so refusing them would drop the whole
  * component to mount-only (no SSR producer, no claim parity).
@@ -162,10 +168,9 @@ export function nodeClaimable(
     }
     case 'list': {
       // The list claim is a chunk of its own: its entry template must be
-      // claimable with composition refused ('list' chunk), including entries
-      // nested in another list. The list markers are comments, so a
-      // restricted parser context keeps the component mount-only (no unreadable
-      // wire; no module diagnostic).
+      // claimable in the list chunk, including entries nested in another
+      // list and component references without children recipes. The list
+      // markers are comments, so a restricted parser context stays mount-only.
       if (context.kind !== 'flow') return false;
       return node.template.every((child) => nodeClaimable(child, component, ctx, 'list', context));
     }
@@ -198,7 +203,9 @@ export function nodeClaimable(
           node.forwardsChildren !== undefined
         )
           return false;
-      } else if (chunk !== 'none') return false;
+      } else if (chunk !== 'none' && !(chunk === 'list' && listComponentRefAdmitted(node))) {
+        return false;
+      }
       if (node.props.some((prop) => prop.name === 'children')) return false;
       const props = node.props.filter((prop) => prop.name !== 'key');
       if (!attributesClaimable(props)) return false;

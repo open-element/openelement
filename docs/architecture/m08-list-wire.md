@@ -216,7 +216,8 @@ per-row resource gate.
 
 The list is claimable only when it is not inside a template, its parser context
 is flow, and every entry-template child is claimable. Entry templates can
-include conditions and nested lists. SSR emits the
+include conditions, nested lists, and component references without children
+recipes. SSR emits the
 anchor, one key marker per item and the list end, evaluating the items
 expression once and each key once per item. It throws before returning a string
 if a key is unsupported; it never returns a half string.
@@ -230,8 +231,9 @@ Claim pairs each nested-structure entry with its client item and index before
 walking the entry so the branch and child list can read mapper bindings.
 Matching consumes duplicate key tokens in occurrence order. A verified entry
 activates its branches and nested lists on its own scope and updates them on
-reuse. The original list and condition markers also bound entry placement when
-the authored template contains a list or branch as siblings.
+reuse. A direct component reference contributes its adopted nodes to that
+entry's range. The original markers bound placement when a nested list,
+condition, or child component can change the entry's siblings.
 Mount-only entries with structural siblings use a private closing comment to
 keep a growing nested list in the correct outer position.
 
@@ -241,8 +243,15 @@ the native ReferenceError when executed. A successful entry publishes its
 new item, index, and locals before refreshing the DOM. A failed initializer
 leaves the previous entry bindings available to already active slots.
 
-Component references, insertion sites and children projections inside entries
-remain mount-only. A supported leaf `property` binding inside an entry can claim.
+Explicit child props that read the row refresh through the child's existing
+prop dependencies. A spread such as `<Row key={row.id} {...row} />` copies
+its operands in authored order for each entry update. The explicit key belongs
+to the list and the spread's reserved `key` never reaches the child.
+
+Caller-owned JSX children recipes inside list entries require a separate
+definition owner and are refused. Insertion sites and children projections
+inside entries remain mount-only. A supported leaf `property` binding inside
+an entry can claim.
 For example, SSR emits an input's bound `value` as an attribute, and claim
 activates the property binding after verifying structure. A list inside a
 reusable-JSX element recipe stays mount-only under the `treeHasList` gate

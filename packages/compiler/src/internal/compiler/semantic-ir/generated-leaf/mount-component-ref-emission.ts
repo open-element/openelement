@@ -20,7 +20,10 @@ import {
 } from './child-instance-lifecycle.ts';
 import { emitComponentRefProps } from './component-ref-props.ts';
 import { componentProjectsChildren } from './structure.ts';
-import { localComponentAcceptsReference } from './structure-claimability.ts';
+import {
+  listComponentRefAdmitted,
+  localComponentAcceptsReference,
+} from './structure-claimability.ts';
 import {
   siteKeyLiteral,
   LEAF_SETUP_SUFFIX,
@@ -156,11 +159,11 @@ export function emitComponentRef(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): void {
   const span: IrSpan = node.span;
-  if (state.listDepth > 0) {
+  if (state.listDepth > 0 && !listComponentRefAdmitted(node)) {
     diag(
       state,
       'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' inside a list entry template needs the child update hook (M06b1b); a keyed reuse would keep the first mount's props`,
+      `JSX children on '<${node.name}>' inside a list entry need a separate recipe owner for each entry`,
       span,
     );
     return;
