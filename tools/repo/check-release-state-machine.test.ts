@@ -9,8 +9,8 @@ import {
 
 const PINNED_STATE: ReleaseStateV4 = {
   schemaVersion: 4,
-  sourceVersion: '1.0.0-alpha.18',
-  activeTarget: 'v1.0.0-alpha.18',
+  sourceVersion: '1.0.0-alpha.19',
+  activeTarget: 'v1.0.0-alpha.19',
   nextPlannedTrain: 'not scheduled',
   maturity: 'alpha',
   commonCompleteVersion: null,
@@ -50,11 +50,11 @@ export const UNRELEASED_PACKAGES = ["@openelement/protocol"];
 `;
 
 const VERSIONS = new Map([
-  ['@openelement/protocol', '1.0.0-alpha.18'],
-  ['@openelement/element', '1.0.0-alpha.18'],
-  ['@openelement/router', '1.0.0-alpha.18'],
-  ['@openelement/create', '1.0.0-alpha.18'],
-  ['@openelement/ui', '1.0.0-alpha.18'],
+  ['@openelement/protocol', '1.0.0-alpha.19'],
+  ['@openelement/element', '1.0.0-alpha.19'],
+  ['@openelement/router', '1.0.0-alpha.19'],
+  ['@openelement/create', '1.0.0-alpha.19'],
+  ['@openelement/ui', '1.0.0-alpha.19'],
 ]);
 
 function evidence(): RegistryEvidence {

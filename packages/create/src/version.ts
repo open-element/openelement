@@ -1,5 +1,5 @@
 /** The published CLI version, embedded so packed npm installs are self-contained. */
-export const CREATE_VERSION = '1.0.0-alpha.18';
+export const CREATE_VERSION = '1.0.0-alpha.19';
 
 /**
  * The Tailwind line pinned into the generated starter's devDependencies (the

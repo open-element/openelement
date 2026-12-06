@@ -34,7 +34,7 @@ npm run dev
 
 ## 预览当前源码
 
-当前源码预览的是 `1.0.0-alpha.18`。如需验证本地源码改动，可以用 setup 任务构建当前检出的包，并将其安装到临时示例应用。[发布状态](./docs/release/release-state.json)
+当前源码预览的是 `1.0.0-alpha.19`。如需验证本地源码改动，可以用 setup 任务构建当前检出的包，并将其安装到临时示例应用。[发布状态](./docs/release/release-state.json)
 
 ```sh
 pnpm install --frozen-lockfile
