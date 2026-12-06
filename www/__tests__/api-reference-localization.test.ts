@@ -10,6 +10,7 @@ type ExportRow = {
   anchor: string;
   source: { path: string; line: number };
   summary: string;
+  options: readonly { name: string }[];
 };
 
 const exports = apiReference.packages.flatMap<ExportRow>((pkg) =>
@@ -43,4 +44,11 @@ test('the same export fragments offer concise descriptions in both languages', (
     if (chinese) expect(chinese, exported.anchor).toMatch(/\p{Script=Han}/u);
   }
   expect(missing).toEqual([]);
+});
+
+test('published option paths spell computed keys without compiler-generated symbol IDs', () => {
+  const names = exports.flatMap((row) => row.options.map((option) => option.name));
+  expect(names.filter((name) => /__@|\.\[/.test(name))).toEqual([]);
+  expect(names).toContain('key[Symbol.toPrimitive]');
+  expect(names).toContain('[Symbol.iterator]');
 });

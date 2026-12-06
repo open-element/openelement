@@ -66,7 +66,7 @@
 import ts from 'typescript';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readPackages } from '../../tools/lib/package-graph.ts';
+import { readPackages, workspacePaths } from '../../tools/lib/package-graph.ts';
 import { apiReference } from '../app/data/_generated-api-reference.ts';
 import {
   compileGeneratedElementIfAdmitted,
@@ -309,23 +309,6 @@ export function compileExamples(examples: ContentExample[]): ExampleFailure[] {
   return examples.flatMap((example) => compileExample(example));
 }
 
-/** Build a paths map resolving workspace @openelement/* specifiers to files. */
-export async function workspacePaths(): Promise<Record<string, string[]>> {
-  const paths: Record<string, string[]> = {};
-  for (const pkg of await readPackages()) {
-    const entries =
-      typeof pkg.exports === 'string'
-        ? { '.': pkg.exports }
-        : ((pkg.exports ?? {}) as Record<string, string>);
-    for (const [key, target] of Object.entries(entries)) {
-      if (typeof target !== 'string') continue;
-      const specifier = key === '.' ? pkg.name : `${pkg.name}/${key.replace(/^\.\//, '')}`;
-      paths[specifier] = [`${pkg.dir}/${target.replace(/^\.\//, '')}`];
-    }
-  }
-  return paths;
-}
-
 /**
  * Type-check the given example blocks against the real framework. Each block
  * is compiled as its own module in one shared program so diagnostics carry
@@ -356,7 +339,7 @@ export async function typeCheckExamples(examples: ContentExample[]): Promise<Exa
       await writeFile(`${dir}/${name}`, code);
       files.push(`${dir}/${name}`);
     }
-    const paths = await workspacePaths();
+    const paths = workspacePaths(await readPackages());
     const options: ts.CompilerOptions = {
       allowImportingTsExtensions: true,
       experimentalDecorators: true,
