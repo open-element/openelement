@@ -83,6 +83,10 @@ function buildEntryReturn(
   expression: ts.Expression,
 ): readonly FunctionModelNode[] {
   const value = unwrap(expression);
+  const before = builder.diagnostics.length;
+  const list = builder.tryBuildList(value);
+  if (list !== null) return [list];
+  if (builder.diagnostics.length !== before) return [];
   if (
     ts.isConditionalExpression(value) ||
     (ts.isBinaryExpression(value) &&

@@ -46,6 +46,7 @@ import { bundleSsrIsland } from './testlib/generated-claim-bundle.ts';
 interface Row {
   readonly id: string;
   readonly label: string;
+  readonly children?: readonly { readonly labels: readonly Row[] }[];
 }
 
 const A: Row = { id: 'a', label: 'A' };
@@ -79,7 +80,7 @@ function sidecar(tag: string): string {
 function island(tag: string, body: string): string {
   return (
     sidecar(tag) +
-    'function Rows(props: { items: Array<{ id: string; label: string }> }) {\n' +
+    'function Rows(props: { items: Array<{ id: string; label: string; children: { labels: { id: string; label: string }[] }[] }> }) {\n' +
     body +
     '\n}\nexport default Rows;\n'
   );
@@ -113,7 +114,7 @@ const SHADOW_BODY = `  return (
 
 interface Shape {
   /** Which inner-callback binding rule the authored body exercises. */
-  readonly key: 'closure' | 'shadow';
+  readonly key: 'closure' | 'shadow' | 'bare';
   readonly tag: string;
   readonly body: string;
   /**
@@ -301,10 +302,22 @@ async function drive(
          * The DOM plain JavaScript builds for these props — the authored JSX
          * written out with `createElement`, into a real shadow root.
          */
-        const buildNative = (items: ReadonlyArray<{ id: string; label: string }>): ShadowRoot => {
+        const buildNative = (items: readonly Row[]): ShadowRoot => {
           const root = document.createElement('div').attachShadow({ mode: 'open' });
           const ul = document.createElement('ul');
           root.append(ul);
+          if (shapeKey === 'bare') {
+            for (const item of items) {
+              for (const child of item.children ?? []) {
+                for (const nested of child.labels) {
+                  const li = document.createElement('li');
+                  li.textContent = nested.label;
+                  ul.append(li);
+                }
+              }
+            }
+            return root;
+          }
           items.forEach((item, i) => {
             const li = document.createElement('li');
             const label = document.createElement('b');
@@ -324,7 +337,7 @@ async function drive(
         };
 
         // 0. What native JavaScript builds for the SSR props.
-        const nativeItems = ssrProps.items as ReadonlyArray<{ id: string; label: string }>;
+        const nativeItems = ssrProps.items as readonly Row[];
         const native = describeDom(buildNative(nativeItems));
 
         // 1. SSR bytes parsed by the real browser parser (claim), or a bare host.
@@ -379,7 +392,7 @@ async function drive(
         for (const step of steps) {
           if (step.kind === 'update') {
             for (const [name, value] of Object.entries(step.props)) host[name] = value;
-            currentItems = step.props.items as ReadonlyArray<{ id: string; label: string }>;
+            currentItems = step.props.items as readonly Row[];
             await settle();
           } else if (step.kind === 'disconnect') {
             frame.remove();
@@ -505,3 +518,85 @@ function suite(shape: Shape): void {
 
 suite(CLOSURE_SHAPE);
 suite(SHADOW_SHAPE);
+
+test.each([
+  [
+    'arrow',
+    'props.items.map((row) => row.children.map((child) => child.labels.map((label) => <li key={label.id}>{label.label}</li>)))',
+  ],
+  [
+    'block',
+    'props.items.map((row) => { const children = row.children; return children.map((child) => child.labels.map((label) => <li key={label.id}>{label.label}</li>)); })',
+  ],
+])(
+  'a bare nested mapper (%s) claims and updates all entry ranges',
+  async (spelling, mapper) => {
+    const shape: Shape = {
+      key: 'bare',
+      tag: `oe-bare-map-${spelling}`,
+      body: `return <ul>{${mapper}}</ul>;`,
+      initialStructure: 'ul li li',
+      initialText: 'AB',
+    };
+    const first: Row = { id: 'first', label: '', children: [{ labels: [A, B] }, { labels: [] }] };
+    const empty: Row = { id: 'empty', label: '', children: [] };
+    const reordered: Row = {
+      ...first,
+      children: [{ labels: [B, { ...A, label: 'X' }] }, { labels: [C] }],
+    };
+    const code = await bundle(admitted(shape));
+    for (const phase of ['mount', 'claim'] as const) {
+      const result = await drive(code, shape, phase, { items: [first, empty] }, [
+        { kind: 'update', props: { items: [reordered, empty] } },
+        { kind: 'update', props: { items: [empty, reordered] } },
+        { kind: 'disconnect' },
+        { kind: 'reconnect' },
+        { kind: 'update', props: { items: [] } },
+        { kind: 'update', props: { items: [empty, first] } },
+      ]);
+      expect(result.pageErrors).toEqual([]);
+      expect(result.errors).toEqual([]);
+      expect(result.initial).toEqual({
+        structure: shape.initialStructure,
+        text: shape.initialText,
+      });
+      if (phase === 'claim') {
+        expect(result.server).toEqual(result.initial);
+        expect(result.sameNodes).toBe(true);
+        expect(result.claimMutations).toBe(0);
+      }
+      expect(result.stages.map(({ dom }) => dom)).toEqual(
+        result.stages.map(({ expected }) => expected),
+      );
+      expect(result.stages.map(({ dom }) => dom.text)).toEqual([
+        'BXC',
+        'BXC',
+        'BXC',
+        'BXC',
+        '',
+        'AB',
+      ]);
+    }
+  },
+  180_000,
+);
+
+test('an arbitrary call returned by a mapper keeps the existing diagnostic', () => {
+  const outcome = compile(
+    'oe-bare-map-control',
+    'return <ul>{props.items.map((row) => String(row.label))}</ul>;',
+  );
+  expect(outcome).toMatchObject({
+    diagnostics: [{ code: 'OEC9042', message: 'a conditional branch must be JSX or null' }],
+  });
+});
+
+test('a nested map still requires an inline callback', () => {
+  const outcome = compile(
+    'oe-bare-map-invalid-callback',
+    'return <ul>{props.items.map((row) => row.children.map(renderChild))}</ul>;',
+  );
+  expect(outcome).toMatchObject({
+    diagnostics: [{ code: 'OEC9042', message: 'a list mapper must be a single inline function' }],
+  });
+});

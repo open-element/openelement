@@ -221,6 +221,11 @@ anchor, one key marker per item and the list end, evaluating the items
 expression once and each key once per item. It throws before returning a string
 if a key is unsupported; it never returns a half string.
 
+A mapper may return a nested `.map()` directly from a concise body or an
+admitted block. The outer entry uses a positional key when its result is a
+list. An explicit key on an inner returned element still belongs to the inner
+list. Empty inner lists keep their paired markers.
+
 Claim pairs each nested-structure entry with its client item and index before
 walking the entry so the branch and child list can read mapper bindings.
 Matching consumes duplicate key tokens in occurrence order. A verified entry
