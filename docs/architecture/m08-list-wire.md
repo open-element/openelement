@@ -233,6 +233,12 @@ activates its branches and nested lists on its own scope and updates them on
 reuse. The original list and condition markers also bound entry placement when
 the authored template contains a list or branch as siblings.
 
+Mapper-local declarations run in authored order within a fresh lexical scope
+on SSR, mount, claim, and reuse. A forward read in a deferred expression throws
+the native ReferenceError when executed. A successful entry publishes its
+new item, index, and locals before refreshing the DOM. A failed initializer
+leaves the previous entry bindings available to already active slots.
+
 Component references, insertion sites and children projections inside entries
 remain mount-only. A supported leaf `property` binding inside an entry can claim.
 For example, SSR emits an input's bound `value` as an attribute, and claim

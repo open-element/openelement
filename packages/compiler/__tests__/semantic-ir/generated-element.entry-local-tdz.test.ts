@@ -19,13 +19,10 @@
  * 3. The SAME read-before-declaration shape at COMPONENT scope is refused by the
  *    same mechanism (the component body is an admitted block of `const` setup
  *    declarations, so the shape is reachable there too).
- * 4. Outside the resolver's provable bound — a read behind a TDZ BARRIER
- *    (conditional expression, logical short-circuit) — the source IS admitted
- *    with zero diagnostics. The SSR host then throws the native `ReferenceError`,
- *    but the MOUNTED client does not: `emitEntryLocals` hoists `let` declarations
- *    for every entry local and assigns them in order, so the read sees
- *    `undefined`. That is the real, observable divergence from authored
- *    JavaScript, and it is an SSR/client divergence on the same module.
+ * 4. Outside the resolver's provable bound, deferred reads follow native
+ *    lexical semantics in SSR, mount, claim, and refresh. A taken read throws
+ *    ReferenceError, a dead arm is skipped, and a failed update preserves
+ *    the previous entry bindings.
  *
  * Every assertion is on observable behaviour: the frontend's own diagnostic
  * record, the lane's refusal, the SSR host's rendered text / thrown error, and
@@ -38,7 +35,6 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser } from 'playwright';
-import { build } from 'vite';
 import {
   CompiledElementError,
   type ElementCompilerDiagnostic,
@@ -48,10 +44,8 @@ import {
   compileGeneratedElementIfAdmitted,
   type CompiledGeneratedElement,
 } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
-import { ELEMENT_CLASSIFIER, REPO_ROOT } from './testlib/element-classifier.ts';
+import { bundleSsrIsland } from './testlib/generated-claim-bundle.ts';
+import { ELEMENT_CLASSIFIER } from './testlib/element-classifier.ts';
 
 const FILE = '/proj/src/islands/rows.tsx';
 
@@ -71,8 +65,9 @@ function island(
 ): string {
   return (
     "import { defineIslandConfig } from '@openelement/router';\n" +
+    "import { signal } from '@openelement/element';\n" +
     `export const openElement = defineIslandConfig({ tag: '${tag}', hydrate: 'load', root: 'shadow', properties: { ${entries} } });\n` +
-    'function Rows(props: { items: Array<{ id: string; label: string }> }) {\n' +
+    'function Rows(props: { items: Array<{ id: string; label: string; stamp?: string }> }) {\n' +
     body +
     '\n}\nexport default Rows;\n'
   );
@@ -120,45 +115,8 @@ function admitted(tag: string, body: string, entries?: string): CompiledGenerate
   return outcome.compiled;
 }
 
-async function bundle(compiled: CompiledGeneratedElement, format: 'es' | 'iife'): Promise<string> {
-  expect(compiled.ssrHostExport, 'the island must emit an SSR host producer').toEqual(
-    expect.any(String),
-  );
-  const dir = mkdtempSync(join(tmpdir(), 'oe-entry-local-tdz-'));
-  try {
-    writeFileSync(join(dir, 'island.js'), compiled.code);
-    const entry = join(dir, 'entry.js');
-    writeFileSync(
-      entry,
-      `export { default as Element, ${compiled.ssrHostExport} as ssrHost } from './island.js';`,
-    );
-    const result = await build({
-      root: dir,
-      configFile: false,
-      logLevel: 'silent',
-      resolve: {
-        alias: {
-          [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
-          [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(
-            REPO_ROOT,
-            'packages/element/src/internal/compiled/generated-element/shell.ts',
-          ),
-        },
-      },
-      build: {
-        write: false,
-        minify: false,
-        lib: { entry, formats: [format], name: '__oeEntryLocalTdz', fileName: () => 'mod.js' },
-      },
-    });
-    const built = Array.isArray(result) ? result[0]! : result;
-    if (!('output' in built)) throw new Error('entry-local-tdz build started a watcher');
-    const chunk = built.output.find((item) => item.type === 'chunk');
-    if (chunk?.type !== 'chunk') throw new Error('entry-local-tdz bundle produced no JavaScript');
-    return chunk.code;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+function bundle(compiled: CompiledGeneratedElement, format: 'es' | 'iife'): Promise<string> {
+  return bundleSsrIsland(compiled, '__oeEntryLocalTdz', format);
 }
 
 /** The text a reader sees: no element tags and no claim/anchor comment markers. */
@@ -200,7 +158,7 @@ async function mount(
 ): Promise<{ readonly errors: readonly string[]; readonly text: string }> {
   const page = await browser.newPage();
   const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('pageerror', (error) => errors.push(`${error.name}: ${error.message}`));
   try {
     await page.addScriptTag({ content: code });
     const text = await page.evaluate(
@@ -230,6 +188,86 @@ async function mount(
       { tag, items },
     );
     return { errors, text };
+  } finally {
+    await page.close();
+  }
+}
+
+async function exerciseEntry(
+  code: string,
+  tag: string,
+  phase: 'mount' | 'claim' | 'invalid-claim' | 'malformed-claim',
+) {
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.name));
+  try {
+    await page.addScriptTag({ content: code });
+    const result = await page.evaluate(
+      async ({ tag, phase }) => {
+        const api = (
+          window as unknown as {
+            __oeEntryLocalTdz: {
+              Element: CustomElementConstructor;
+              ssrHost(props: unknown): string;
+            };
+          }
+        ).__oeEntryLocalTdz;
+        const reads: string[] = [];
+        const row = (label: string) => ({
+          id: 'a',
+          stamp: label,
+          get label() {
+            reads.push(label);
+            return label;
+          },
+        });
+        const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+        const frame = document.createElement('div');
+        if (phase === 'mount') frame.append(document.createElement(tag));
+        else frame.setHTMLUnsafe(api.ssrHost({ items: [{ id: 'a', label: 'prime' }] }));
+        const host = frame.firstElementChild as HTMLElement & { items: unknown };
+        const serverRow = host.shadowRoot?.querySelector('li span');
+        if (phase === 'malformed-claim') host.shadowRoot?.querySelector('ul')?.lastChild?.remove();
+        const initialLabel = phase === 'invalid-claim' ? 'bad' : 'prime';
+        host.items = [row(initialLabel)];
+        customElements.define(tag, api.Element);
+        document.body.append(frame);
+        await tick();
+        const rowText = host.shadowRoot?.querySelector('li span');
+        const initial = rowText?.textContent;
+        if (phase === 'invalid-claim' || phase === 'malformed-claim') {
+          return { initial, reads, preserved: rowText === serverRow };
+        }
+        const initialReads = reads.splice(0);
+        let errorName: string | undefined;
+        try {
+          host.items = [row('bad')];
+        } catch (error) {
+          errorName = (error as Error).name;
+        }
+        await tick();
+        const failedReads = reads.splice(0);
+        const afterFailure = rowText?.textContent;
+        host.shadowRoot?.querySelector('button')?.click();
+        const oldBinding = host.shadowRoot?.querySelector('li small')?.textContent;
+        host.items = [row('last')];
+        await tick();
+        return {
+          initial,
+          initialReads,
+          errorName,
+          failedReads,
+          afterFailure,
+          oldBinding,
+          recovered: rowText?.textContent,
+          recoveredReads: reads,
+          preserved: rowText === host.shadowRoot?.querySelector('li span'),
+        };
+      },
+      { tag, phase },
+    );
+    return { ...result, errors };
   } finally {
     await page.close();
   }
@@ -279,6 +317,27 @@ const ENTRY_BARRIER_BODY = `  return (
       })}
     </ul>
   );`;
+
+function transactionBody(prebound: boolean): string {
+  return `const revision = signal(0);
+  return (
+    <section>
+      <button onClick={() => { revision.value += 1; }}>Probe</button>
+      <ul>
+        {props.items.map((item) => {
+          const label = item.label;
+          const first = label === 'bad' ? later : 0;
+          const format = () => later + label.length;
+          const later = 1;
+          return <li key={item.id}>
+            <span>{label}:{format()}{${prebound ? 'first === 0 ? <i /> : null' : 'first'}}</span>
+            <small>{revision.value > 0 ? item.stamp : ''}</small>
+          </li>;
+        })}
+      </ul>
+    </section>
+  );`;
+}
 
 /** The component-scope spelling of the same read-before-declaration shape. */
 const SCOPE_TDZ_BODY = `  const a = b;
@@ -396,41 +455,72 @@ describe('a read behind a TDZ barrier is outside the resolver provable bound', (
     }
   }, 60_000);
 
-  test('the MOUNTED client of the same module yields undefined where native throws', async () => {
+  test('the mounted client throws the native ReferenceError before creating a row', async () => {
     const code = await bundle(admitted('oe-entry-barrier', ENTRY_BARRIER_BODY), 'iife');
     const result = await mount(code, 'oe-entry-barrier', [A, B]);
-    // No ReferenceError reaches the page: the entry builder declares every entry
-    // local with `let` BEFORE the assignment closure runs, so the read sees the
-    // hoisted `undefined` instead of the authored temporal dead zone.
-    expect(result.errors).toEqual([]);
-    // Native JavaScript for the same authored body throws; `displayValue(undefined)`
-    // is the empty string, so each entry renders nothing at all.
-    expect(result.text).toBe('|');
+    expect(result.errors).toEqual([expect.stringMatching(/^ReferenceError:/)]);
+    expect(result.text).toBe('');
   }, 120_000);
 
-  test('the SSR host and the mounted client disagree on the same admitted module', async () => {
-    const compiled = admitted('oe-entry-barrier', ENTRY_BARRIER_BODY);
-    const code = await bundle(compiled, 'iife');
-    // SSR: throws. Client: renders. One authored module, two outcomes.
-    const dir = mkdtempSync(join(tmpdir(), 'oe-entry-barrier-diverge-'));
-    try {
-      const out = join(dir, 'mod.js');
-      writeFileSync(out, await bundle(compiled, 'es'));
-      const loaded = (await import(pathToFileURL(out).href)) as { ssrHost(props: unknown): string };
-      let ssrThrew = false;
-      try {
-        loaded.ssrHost({ items: [A] });
-      } catch {
-        ssrThrew = true;
+  test.each([
+    ['and', "(item.label === 'bad' && b) || 0"],
+    ['or', "+(item.label !== 'bad' || b) - 1"],
+    ['nullish', "(item.label === 'bad' ? null : 0) ?? b"],
+  ])(
+    'keeps taken and skipped reads consistent through %s',
+    async (kind, initializer) => {
+      const tag = `oe-entry-barrier-${kind}`;
+      const body = ENTRY_BARRIER_BODY.replace('item.label ? b : 0', initializer);
+      const compiled = admitted(tag, body);
+      await expect(ssrTexts(compiled, [[A]])).resolves.toEqual(['0']);
+      const bad = [{ ...A, label: 'bad' }];
+      await expect(ssrTexts(compiled, [bad])).rejects.toBeInstanceOf(ReferenceError);
+      const code = await bundle(compiled, 'iife');
+      expect(await mount(code, tag, [A])).toEqual({ text: '0', errors: [] });
+      expect(await mount(code, tag, bad)).toEqual({
+        text: '',
+        errors: [expect.stringMatching(/^ReferenceError:/)],
+      });
+    },
+    120_000,
+  );
+
+  test.each([false, true])(
+    'successful entries evaluate once and failed updates keep the old bindings (prebound=%s)',
+    async (prebound) => {
+      const tag = `oe-entry-transaction-${prebound ? 'structural' : 'flat'}`;
+      const code = await bundle(admitted(tag, transactionBody(prebound)), 'iife');
+      const suffix = prebound ? '' : '0';
+      for (const phase of ['mount', 'claim'] as const) {
+        const result = await exerciseEntry(code, tag, phase);
+        expect(result).toMatchObject({
+          initial: `prime:6${suffix}`,
+          initialReads: ['prime'],
+          errorName: 'ReferenceError',
+          failedReads: ['bad'],
+          afterFailure: `prime:6${suffix}`,
+          oldBinding: 'prime',
+          recovered: `last:5${suffix}`,
+          recoveredReads: ['last'],
+          preserved: true,
+          errors: [],
+        });
       }
-      const mounted = await mount(code, 'oe-entry-barrier', [A]);
-      expect(ssrThrew, 'the SSR host throws the native ReferenceError').toBe(true);
-      expect(mounted.errors, 'the mounted client raises no page error').toEqual([]);
-      expect(mounted.text, 'the mounted client renders the empty display value').toBe('');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }, 180_000);
+      expect(await exerciseEntry(code, tag, 'invalid-claim')).toMatchObject({
+        initial: `prime:6${suffix}`,
+        reads: ['bad'],
+        preserved: true,
+        errors: ['ReferenceError'],
+      });
+      if (!prebound) {
+        const malformed = await exerciseEntry(code, tag, 'malformed-claim');
+        expect(malformed.reads).toEqual([]);
+        expect(malformed.preserved).toBe(true);
+        expect(malformed.errors).toHaveLength(1);
+      }
+    },
+    180_000,
+  );
 
   test('component scope keeps native const ordering, so the barrier shape throws at runtime', async () => {
     const compiled = admitted('oe-scope-barrier', SCOPE_BARRIER_BODY);

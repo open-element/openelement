@@ -88,7 +88,7 @@ function emitClaimListSync(
   path: string,
   anchor: SpanLike,
   hasIndex = false,
-  prebound = false,
+  initialized = false,
   structuralSiblings = false,
 ): void {
   push(state, `function ${functionName}(items, keys, previous, strict) {`, anchor);
@@ -112,7 +112,7 @@ function emitClaimListSync(
   state.indent += 1;
   push(
     state,
-    `found.item = item; ${prebound ? 'if (!strict) ' : ''}found.update(item${hasIndex ? ', index' : ''}); next.push(found);`,
+    `found.item = item; ${initialized ? 'if (!strict) ' : ''}found.update(item${hasIndex ? ', index' : ''}); next.push(found);`,
   );
   if (entryStarts !== null) emitCurrentEntryNodes(state, 'found', entryStarts, endVar);
   state.indent -= 1;
@@ -402,7 +402,7 @@ export function emitClaimList(
     here,
     node.span,
     node.indexParameter !== undefined,
-    prebound,
+    prebound || entryFacts.locals !== undefined,
     hasStructuralEntrySiblings(node.template),
   );
   const refreshVar = nextName(state, 'eachRefresh');
@@ -508,8 +508,11 @@ function emitClaimEntryBuilder(
   push(state, `const ${nodesVar} = [];`);
   push(state, `let ${itemName} = ${itemParam};`);
   if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
-  const localsRefresh = emitEntryLocals(state, locals ?? [], records);
-  if (prebound && localsRefresh !== null) push(state, `${localsRefresh}();`);
+  const bindings = hasIndex ? [itemName, indexName] : [itemName];
+  const localsRefresh = emitEntryLocals(state, locals ?? [], records, bindings);
+  if (prebound && localsRefresh !== null) {
+    push(state, `${localsRefresh}(${bindings.join(', ')});`);
+  }
   const phase2: Array<() => void> = [];
   walk(
     state,
@@ -526,11 +529,10 @@ function emitClaimEntryBuilder(
   // The slot refreshes are emitted at the builder scope, not inside `activate`;
   // `update(next)` must be able to call the same closures after rebinding item.
   emitPhase2Steps(state, phase2);
-  const rebind = [
-    `${itemName} = next;`,
-    ...(hasIndex ? [`${indexName} = nextIndex;`] : []),
-    ...(localsRefresh === null ? [] : [`${localsRefresh}();`]),
-  ].join(' ');
+  const rebind =
+    localsRefresh === null
+      ? [`${itemName} = next;`, ...(hasIndex ? [`${indexName} = nextIndex;`] : [])].join(' ')
+      : `${localsRefresh}(next${hasIndex ? ', nextIndex' : ''});`;
   push(state, `function activate(next${hasIndex ? ', nextIndex' : ''}) {`);
   state.indent += 1;
   if (!prebound) push(state, rebind);

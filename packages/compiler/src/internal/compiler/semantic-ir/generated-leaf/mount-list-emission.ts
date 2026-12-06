@@ -57,12 +57,16 @@ export function listEntryFacts(node: FunctionModelList): ListEntryFacts {
 /**
  * Emit one list entry's entry-local declarations as a re-runnable closure: the
  * declarations depend on the entry item, so a keyed reuse must re-evaluate them
- * before the entry's refresh closures run.
+ * before the entry's refresh closures run. Authored parameters and consts have
+ * lexical scope for each evaluation. Publish their values together only after
+ * every initializer succeeds so live refresh closures keep the previous entry
+ * bindings on failure.
  */
 export function emitEntryLocals(
   state: EmitState,
   locals: readonly FunctionModelBranchLocal[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
+  bindings: readonly string[],
 ): string | null {
   const emitted: Array<{ readonly name: string; readonly record: LoweredExpressionRecord }> = [];
   for (const local of locals) {
@@ -82,12 +86,21 @@ export function emitEntryLocals(
     emitted.push({ name, record });
   }
   if (emitted.length === 0) return null;
+  const publish = nextName(state, 'publishEntry');
+  const names = [...bindings, ...emitted.map(({ name }) => name)];
+  const params = names.map((_, index) => `${INTERNAL_PREFIX}value${index}`);
+  push(state, `function ${publish}(${params.join(', ')}) {`);
+  state.indent += 1;
+  names.forEach((name, index) => push(state, `${name} = ${params[index]};`));
+  state.indent -= 1;
+  push(state, '}');
   const refresh = nextName(state, 'entryLocals');
-  push(state, `function ${refresh}() {`);
+  push(state, `function ${refresh}(${bindings.join(', ')}) {`);
   state.indent += 1;
   for (const { name, record } of emitted) {
-    pushParts(state, [`${name} = (`, { record }, ');'], record.authoredSpan);
+    pushParts(state, [`const ${name} = (`, { record }, ');'], record.authoredSpan);
   }
+  push(state, `${publish}(${names.join(', ')});`);
   state.indent -= 1;
   push(state, '}');
   return refresh;
@@ -151,8 +164,9 @@ export function emitEntryBuilder(
   if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
   const collector: string[] = [];
   state.refreshStack.push(collector);
-  const localsRefresh = emitEntryLocals(state, locals ?? [], records);
-  if (localsRefresh !== null) push(state, `${localsRefresh}();`);
+  const bindings = hasIndex ? [itemName, indexName] : [itemName];
+  const localsRefresh = emitEntryLocals(state, locals ?? [], records, bindings);
+  if (localsRefresh !== null) push(state, `${localsRefresh}(${bindings.join(', ')});`);
   for (const node of prepared) {
     const sink: SinkEntry[] = [];
     emitNode(state, node, sink, records);
@@ -163,12 +177,11 @@ export function emitEntryBuilder(
   if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
   state.guardLocals = outerGuardLocals;
   state.claimShadowsMath = outerShadowsMath;
-  const updateBody = [
-    `${itemName} = next;`,
-    ...(hasIndex ? [`${indexName} = nextIndex;`] : []),
-    ...(localsRefresh === null ? [] : [`${localsRefresh}();`]),
-    ...collector.map((name) => `${name}(true);`),
-  ].join(' ');
+  const rebind =
+    localsRefresh === null
+      ? [`${itemName} = next;`, ...(hasIndex ? [`${indexName} = nextIndex;`] : [])]
+      : [`${localsRefresh}(next${hasIndex ? ', nextIndex' : ''});`];
+  const updateBody = [...rebind, ...collector.map((name) => `${name}(true);`)].join(' ');
   push(
     state,
     `return { nodes: ${INTERNAL_PREFIX}nodes, update(next${hasIndex ? ', nextIndex' : ''}) { ${updateBody} } };`,
