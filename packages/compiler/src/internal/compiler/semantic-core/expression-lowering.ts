@@ -391,20 +391,6 @@ function printWithAnchors(
   }
 }
 
-/** Generated line/column for an offset (1-based line, 0-based column). */
-function generatedPosition(text: string, offset: number): { line: number; column: number } {
-  let line = 1;
-  let lineStart = 0;
-  const clamped = Math.min(Math.max(offset, 0), text.length);
-  for (let index = 0; index < clamped; index++) {
-    if (text.charCodeAt(index) === 10) {
-      line += 1;
-      lineStart = index + 1;
-    }
-  }
-  return { line, column: clamped - lineStart };
-}
-
 /** Authored line/column for an offset (1-based line, 0-based column). */
 function authoredPosition(
   sourceFile: ts.SourceFile,
@@ -425,26 +411,35 @@ export function anchorsToSegments(
   loweredText: string,
   sourceFile: ts.SourceFile,
 ): EmissionSegment[] {
-  const byPosition = new Map<string, LoweredAnchor>();
+  const byOffset = new Map<number, LoweredAnchor>();
   for (const anchor of anchors) {
-    const position = generatedPosition(loweredText, anchor.generatedStart);
-    const key = `${position.line}:${position.column}`;
-    const existing = byPosition.get(key);
-    if (existing === undefined || anchor.depth > existing.depth) byPosition.set(key, anchor);
+    const offset = Math.min(Math.max(anchor.generatedStart, 0), loweredText.length);
+    const existing = byOffset.get(offset);
+    if (existing === undefined || anchor.depth > existing.depth) byOffset.set(offset, anchor);
   }
-  return [...byPosition.values()]
-    .sort((left, right) => left.generatedStart - right.generatedStart)
-    .map((anchor) => {
-      const generated = generatedPosition(loweredText, anchor.generatedStart);
-      const authored = authoredPosition(sourceFile, anchor.authoredStart);
-      return {
-        generatedLine: generated.line,
-        generatedColumn: generated.column,
-        sourceLine: authored.line,
-        sourceColumn: authored.column,
-        ...(anchor.name === undefined ? {} : { name: anchor.name }),
-      };
+
+  // A generated offset identifies one UTF-16 position. Walk line feeds once
+  // in offset order, keeping each line feed on the line it terminates.
+  let generatedLine = 1;
+  let lineStart = 0;
+  let nextLineFeed = loweredText.indexOf('\n');
+  const segments: EmissionSegment[] = [];
+  for (const [offset, anchor] of [...byOffset].sort(([left], [right]) => left - right)) {
+    while (nextLineFeed !== -1 && nextLineFeed < offset) {
+      generatedLine += 1;
+      lineStart = nextLineFeed + 1;
+      nextLineFeed = loweredText.indexOf('\n', lineStart);
+    }
+    const authored = authoredPosition(sourceFile, anchor.authoredStart);
+    segments.push({
+      generatedLine,
+      generatedColumn: offset - lineStart,
+      sourceLine: authored.line,
+      sourceColumn: authored.column,
+      ...(anchor.name === undefined ? {} : { name: anchor.name }),
     });
+  }
+  return segments;
 }
 
 /** Where a lowered text is placed in the generated module. */
