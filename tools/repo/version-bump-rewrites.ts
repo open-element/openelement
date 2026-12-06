@@ -1,7 +1,9 @@
 /**
  * Text-point readers and rewriters: one reader/rewriter pair per stamped file shape (package.json, create version, release state, admitted target, twin fixture, README source line) plus package selection.
  */
+import { isScalar, parseDocument } from 'yaml';
 import {
+  readConfigVersion,
   ADMITTED_TARGET_SOURCE,
   ADMITTED_TWIN_FIXTURE,
   PACKAGE_CONFIGS,
@@ -9,25 +11,24 @@ import {
   VERSION_SOURCE,
 } from './version-bump-targets.ts';
 import { escapeRegExp } from '../lib/text.ts';
-export { readConfigVersion } from './version-bump-targets.ts';
+export { readConfigVersion };
 
-/** The version a generated manifest declares, or null when absent/invalid. */
-export function readGeneratedManifestVersion(text: string): string | null {
-  try {
-    const parsed = JSON.parse(text) as { version?: unknown };
-    return typeof parsed.version === 'string' ? parsed.version : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Rewrite a package.json `version` field in place, preserving formatting. */
+/** Rewrite only the root version, preserving every byte outside its value. */
 export function rewriteConfigVersion(text: string, from: string, to: string): string {
-  const pattern = new RegExp(`("version"\\s*:\\s*")${escapeRegExp(from)}(")`);
-  if (!pattern.test(text)) {
+  // The workspace YAML parser also provides source ranges for JSON scalars.
+  const document = parseDocument(text, { schema: 'json' });
+  const version = document.get('version', true);
+  if (
+    readConfigVersion(text) !== from ||
+    document.errors.length ||
+    !isScalar(version) ||
+    !version.range ||
+    version.value !== from
+  ) {
     throw new Error(`package.json does not declare version "${from}"`);
   }
-  return text.replace(pattern, `$1${to}$2`);
+  const [start, end] = version.range;
+  return text.slice(0, start) + JSON.stringify(to) + text.slice(end);
 }
 
 /** Rewrite the CREATE_VERSION anchor; the other embedded starter pins stay put. */

@@ -33,7 +33,6 @@ import {
 } from './version-bump-shipped.ts';
 import {
   readConfigVersion,
-  readGeneratedManifestVersion,
   resolvePackageSubset,
   rewriteAdmittedTarget,
   rewriteConfigVersion,
@@ -87,6 +86,23 @@ test('version-bump: rewriters move only the version token', () => {
   const rewritten = rewriteCreateVersion(anchor, '1.0.0-alpha.2', '1.0.0-alpha.3');
   expect(rewritten.includes("CREATE_VERSION = '1.0.0-alpha.3'"), rewritten).toBeTruthy();
   expect(rewritten.includes("TAILWIND_STARTER_PIN = '4.3.3'"), rewritten).toBeTruthy();
+});
+
+test('version-bump: only the root version changes at every field position', () => {
+  const siblings = ['"a":{"version":"1.0.0"}', '"b":[{"version":"1.0.0"}]', '"c":"1.0.0"'];
+  for (const key of ['"version"', '"vers\\u0069on"']) {
+    for (const gap of ['', ' ', '\r\n  ']) {
+      for (let at = 0; at <= siblings.length; at += 1) {
+        const config = (version: string) => {
+          const fields = siblings.toSpliced(at, 0, `${key}:${gap}"${version}"`);
+          return `{${gap}${fields.join(',' + gap)}${gap}}\n`;
+        };
+        expect(rewriteConfigVersion(config('1.0.0'), '1.0.0', '2.0.0')).toBe(config('2.0.0'));
+        expect(() => rewriteConfigVersion(config('2.0.0'), '1.0.0', '3.0.0')).toThrow();
+      }
+    }
+  }
+  expect(() => rewriteConfigVersion('{"a":{"version":"1.0.0"}}', '1.0.0', '2.0.0')).toThrow();
 });
 
 test('version-bump: the release-state rewriter moves bookkeeping, never registry truth', () => {
@@ -147,9 +163,9 @@ test('version-bump: README source versions change while npm examples keep the pu
 });
 
 test('version-bump: generated manifest versions are read defensively', () => {
-  expect(readGeneratedManifestVersion('{"version": "1.0.0-alpha.2"}')).toEqual('1.0.0-alpha.2');
-  expect(readGeneratedManifestVersion('{"schemaVersion": "1.0.0"}')).toEqual(null);
-  expect(readGeneratedManifestVersion('not json')).toEqual(null);
+  expect(readConfigVersion('{"version": "1.0.0-alpha.2"}')).toEqual('1.0.0-alpha.2');
+  expect(readConfigVersion('{"schemaVersion": "1.0.0"}')).toEqual(null);
+  expect(readConfigVersion('not json')).toEqual(null);
 });
 
 test('version-bump: the release-line shape keys on base plus prerelease train', () => {
