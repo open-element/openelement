@@ -34,9 +34,11 @@ const PROPERTY_TYPES: ReadonlySet<string> = new Set([
   'trustedHtml',
 ]);
 /**
- * The compiler uses the existing factory carrier to preserve a missing string
- * before the component runs. Previous runtimes reject this row during
- * descriptor admission instead of silently substituting the string zero.
+ * The compiler uses the existing factory carrier for two authored shapes: a string member with an
+ * authored parameter default (`{ label = 'ready' }`, no sidecar default) and an optional string
+ * member with no default anywhere (`{ label }: { label?: string }`). Both stay `undefined` until a
+ * consumer supplies a value; a number or boolean row has no such carrier. Previous runtimes reject
+ * this row during descriptor admission instead of silently substituting the string zero.
  */
 export function hasParameterDefault(property: GeneratedElementProperty): boolean {
   return property.type === 'string' && typeof property.default === 'function';

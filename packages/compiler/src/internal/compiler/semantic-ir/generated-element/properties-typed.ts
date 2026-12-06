@@ -8,8 +8,12 @@
  * two and refuse a row the component cannot actually receive.
  *
  * Alpha19 file-size lane: the value-type grammar each proven member may carry
- * moved verbatim to the sibling `properties-value-types.ts`; this module still
- * owns the row walk, the parameter-default carrier facts and every refusal.
+ * moved verbatim to the sibling `properties-value-types.ts`; this module owns the
+ * row walk and every refusal, and records which proven members carry an authored
+ * STRING parameter default (the `parameterDefault` member fact that
+ * `properties-admission.ts` writes as the row's carrier spelling). The carrier
+ * contract itself has ONE owner, `hasParameterDefault` in the element package's
+ * `descriptor-properties.ts`; this module only writes to it.
  */
 
 import ts from 'typescript';
