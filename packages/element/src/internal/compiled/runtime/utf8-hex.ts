@@ -19,7 +19,8 @@
  */
 
 const UTF8_ENCODER = new TextEncoder();
-const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+// These are string payloads, so an initial U+FEFF belongs to the value.
+const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const HEX = '0123456789abcdef';
 const HEX_PAYLOAD = /^[0-9a-f]*$/;
 
