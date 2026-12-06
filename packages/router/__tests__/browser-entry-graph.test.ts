@@ -37,6 +37,7 @@ import {
   EXECUTOR_ENTRY_RELATIVE_MODULES,
   STYLE_ASSET_VIRTUAL_MODULE_PREFIX,
   browserEntryGraphGateListDigest,
+  deriveBrowserEntryGraphHonoReport,
   deriveBrowserEntryGraphSummary,
   evaluateBrowserEntryGraphArtifact,
   executorEntryModuleIds,
@@ -156,7 +157,45 @@ test('T1 real router CLI build emits a normalized, MET browser-entry graph', asy
   expect(checked.code, checked.stderr).toBe(0);
   expect(checked.stdout).toContain('MET');
   evidence = { t1: artifact };
+  checkCyclicAttribution(structuredClone(artifact));
 });
+
+// Executor and Hono attribution must agree through every edge type, including cycles.
+function checkCyclicAttribution(graph: BrowserEntryGraphArtifact) {
+  const island = graph.islands[0]!;
+  const root = graph.chunks.find((chunk) => chunk.file === island.chunkFile)!;
+  const executor = executorEntryModuleIds(graph.element.packageRoot)[0]!;
+  const hono = 'pkg:hono/index.js';
+  const file = 'probe-cycle.js';
+  graph.parsedModuleIds.push(executor, hono);
+  const modules = [executor, hono].map((id) => ({ id, renderedLength: 0 }));
+  graph.chunks.push({
+    ...root,
+    isEntry: false,
+    facadeModuleId: null,
+    file,
+    modules,
+    imports: [root.file],
+    dynamicImports: [],
+    implicitlyLoadedBefore: [],
+  });
+  for (const edge of ['imports', 'dynamicImports', 'implicitlyLoadedBefore'] as const) {
+    root[edge].push(file);
+    for (const renderedLength of [0, 1]) {
+      for (const module of modules) module.renderedLength = renderedLength;
+      const summary = deriveBrowserEntryGraphSummary(graph);
+      const report = deriveBrowserEntryGraphHonoReport(graph);
+      const expected = (moduleId: string) =>
+        renderedLength ? [{ moduleId, chunkFile: file, islands: [island.tag] }] : [];
+      expect(summary.loadedViolations).toEqual(expected(executor));
+      expect(report.loadedViolations).toEqual(expected(hono));
+      expect(summary.parsedOnlyExecutorResidues.includes(executor)).toBe(!renderedLength);
+      expect(report.parsedOnlyResidues.includes(hono)).toBe(!renderedLength);
+      graph.chunks.reverse();
+    }
+    root[edge].pop();
+  }
+}
 
 test('T2 real Vite build of the generated shell + neutral primitives is MET', async () => {
   const root = await makeDirectFixture('shell-met', SHELL_ENTRY);

@@ -66,11 +66,7 @@
 
 import { evaluateBrowserEntryGraphArtifact as evaluateP1Artifact } from './browser-entry-graph-artifact-evaluate.ts';
 import { parseArtifact } from './browser-entry-graph-artifact-parse.ts';
-import {
-  compareStrings,
-  reachableChunkFiles,
-  sortedUnique,
-} from './browser-entry-graph-artifact-summary.ts';
+import { deriveModuleReport } from './browser-entry-graph-artifact-summary.ts';
 import {
   STYLE_ASSET_VIRTUAL_MODULE_PREFIX,
   type BrowserEntryGraphCore,
@@ -222,44 +218,9 @@ export interface BrowserEntryGraphHonoReport {
 export function deriveBrowserEntryGraphHonoReport(
   core: BrowserEntryGraphCore,
 ): BrowserEntryGraphHonoReport {
-  const reachable = reachableChunkFiles(
-    core.chunks,
-    core.entry.chunkFile,
-    ...core.islands.flatMap(({ activationChunkFile }) => activationChunkFile ?? []),
-  );
-  const loadedByModule = new Map<string, string>();
-  for (const chunk of core.chunks) {
-    if (!reachable.has(chunk.file)) continue;
-    for (const module of chunk.modules) {
-      if (module.renderedLength <= 0) continue;
-      if (!isHonoBrowserEntryGraphModuleId(module.id)) continue;
-      loadedByModule.set(module.id, chunk.file);
-    }
-  }
-
-  const islandClosures = new Map<string, Set<string>>();
-  for (const island of core.islands) {
-    islandClosures.set(
-      island.tag,
-      reachableChunkFiles(core.chunks, island.activationChunkFile ?? island.chunkFile),
-    );
-  }
-
-  const loadedViolations: BrowserEntryGraphViolation[] = sortedUnique(loadedByModule.keys()).map(
-    (moduleId) => {
-      const chunkFile = loadedByModule.get(moduleId)!;
-      const islands = core.islands
-        .filter((island) => islandClosures.get(island.tag)?.has(chunkFile) === true)
-        .map((island) => island.tag)
-        .sort(compareStrings);
-      return { moduleId, chunkFile, islands };
-    },
-  );
-
-  const parsedOnlyResidues = sortedUnique(
-    core.parsedModuleIds.filter(
-      (moduleId) => isHonoBrowserEntryGraphModuleId(moduleId) && !loadedByModule.has(moduleId),
-    ),
+  const { loadedViolations, parsedOnlyResidues } = deriveModuleReport(
+    core,
+    isHonoBrowserEntryGraphModuleId,
   );
   return { loadedViolations, parsedOnlyResidues };
 }
@@ -288,12 +249,12 @@ export interface BrowserEntryGraphHonoEvaluation extends BrowserEntryGraphEvalua
  * parsed-only Hono module is reported by name.
  */
 export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryGraphHonoEvaluation {
-  const evaluation = evaluateP1Artifact(value);
-  if (evaluation.verdict === 'UNPROVEN') {
-    return { ...evaluation, honoViolations: [], parsedOnlyHonoResidues: [] };
-  }
   const parsed = parseArtifact(value);
   if (!parsed.ok) {
+    return { ...parsed.evaluation, honoViolations: [], parsedOnlyHonoResidues: [] };
+  }
+  const evaluation = evaluateP1Artifact(parsed.artifact);
+  if (evaluation.verdict === 'UNPROVEN') {
     return { ...evaluation, honoViolations: [], parsedOnlyHonoResidues: [] };
   }
   const hono = deriveBrowserEntryGraphHonoReport(parsed.artifact);
