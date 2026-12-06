@@ -54,43 +54,36 @@ export interface EachReconcileEntryView {
  * position, so a two-entry reversal moves the entry that HEADED the list and
  * keeps the tail-side entry's nodes untouched (a focused control inside it
  * keeps focus — the backward walker's behaviour, measured before this
- * helper existed). O(n log n): patience pass for the chain length ending at
- * each position, then a length-bucketed backward selection that takes the
- * largest old position satisfying the chain's descending bound.
+ * helper existed). Scan right to left so the best head for each chain length
+ * is the largest old position. Equal heads replace one another, retaining
+ * the first occurrence in next order. O(n log n) time, O(n) space.
  */
-function longestIncreasingStablePositions(ordered: ReadonlyArray<number>): Set<number> {
-  const tailValues: number[] = [];
-  const buckets = new Map<number, Array<{ old: number; at: number }>>();
-  for (let index = 0; index < ordered.length; index += 1) {
+function longestIncreasingStablePositions(ordered: ReadonlyArray<number>): Uint8Array {
+  const heads: number[] = [];
+  const successor = new Uint32Array(ordered.length);
+  for (let index = ordered.length - 1; index >= 0; index -= 1) {
     const value = ordered[index]!;
     if (value < 0) continue;
     let low = 0;
-    let high = tailValues.length;
+    let high = heads.length;
     while (low < high) {
-      const middle = (low + high) >> 1;
-      if (tailValues[middle]! < value) low = middle + 1;
+      const middle = (low + high) >>> 1;
+      if (ordered[heads[middle]!]! > value) low = middle + 1;
       else high = middle;
     }
-    if (low === tailValues.length) tailValues.push(value);
-    else tailValues[low] = value;
-
-    // Within one chain length, old positions arrive in descending order.
-    // A larger value would extend that chain, landing in a longer bucket.
-    const length = low + 1;
-    const bucket = buckets.get(length) ?? [];
-    bucket.push({ old: value, at: index });
-    buckets.set(length, bucket);
+    // Capture the shorter chain before its head can change.
+    if (low > 0) successor[index] = heads[low - 1]!;
+    heads[low] = index;
   }
-  const positions = new Set<number>();
-  let bound = Number.POSITIVE_INFINITY;
-  for (let need = tailValues.length; need >= 1; need -= 1) {
-    const bucket = buckets.get(need)!;
-    const chosen = bucket.find((entry) => entry.old < bound);
-    if (chosen === undefined) continue;
-    positions.add(chosen.at);
-    bound = chosen.old;
+  const stable = new Uint8Array(ordered.length);
+  let index = heads.at(-1);
+  if (index !== undefined) {
+    for (let remaining = heads.length; remaining > 0; remaining -= 1) {
+      stable[index] = 1;
+      index = successor[index]!;
+    }
   }
-  return positions;
+  return stable;
 }
 
 /**
@@ -111,16 +104,13 @@ export function reconcileEachEntries(
   if (parent === null) return;
   if (next.length === previous.length) {
     const seen = new Set<EachReconcileEntryView>();
-    let unchanged = true;
     for (let index = 0; index < next.length; index += 1) {
       const entry = next[index]!;
-      if (entry !== previous[index] || seen.has(entry) || entry.nodes[0]?.parentNode !== parent) {
-        unchanged = false;
-        break;
-      }
+      if (entry !== previous[index] || entry.nodes[0]?.parentNode !== parent) break;
       seen.add(entry);
     }
-    if (unchanged) return;
+    // Only a complete pass over distinct entries can skip placement.
+    if (seen.size === next.length) return;
   }
   const oldPosition = new Map<EachReconcileEntryView, number>();
   for (let index = 0; index < previous.length; index += 1) {
@@ -136,7 +126,7 @@ export function reconcileEachEntries(
     // A stable entry is left exactly where it is: its relative DOM order is
     // already correct, so placing it again could only detach a focused or
     // animating subtree the platform was keeping alive.
-    if (first !== undefined && stable.has(index) && first.parentNode === parent) {
+    if (first !== undefined && stable[index] && first.parentNode === parent) {
       reference = first;
       continue;
     }

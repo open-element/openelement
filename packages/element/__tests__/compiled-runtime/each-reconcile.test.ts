@@ -156,3 +156,40 @@ test('a detached anchor (parent null) is a no-op', () => {
   expect(() => reconcileEachEntries(entries.slice(), null, tail, entries)).not.toThrow();
   expect(doc.counts.insertions).toEqual(0);
 });
+
+test('#1455: every five-entry permutation preserves the maximal tail-preferred chain', () => {
+  function check(order: number[]): void {
+    if (order.length < 5) {
+      for (let i = 0; i < 5; i += 1) if (!order.includes(i)) check([...order, i]);
+      return;
+    }
+    // Independent oracle: enumerate every subsequence. With one bit per old
+    // position, larger masks prefer keeping the later entry on equal lengths.
+    let best = 0;
+    let longest = 0;
+    for (let mask = 1; mask < 1 << order.length; mask += 1) {
+      const chain = order.filter((i) => mask & (1 << i));
+      if (chain.length >= longest && chain.every((v, i) => !i || v > chain[i - 1]!)) {
+        best = mask;
+        longest = chain.length;
+      }
+    }
+    const { parent, doc, entries, tail } = fixture(order.length);
+    const moved = new Set<FNode>();
+    Object.defineProperty(parent, 'moveBefore', {
+      value(node: FNode, reference: FNode) {
+        moved.add(node);
+        parent.insertBefore(node, reference);
+      },
+    });
+    const next = order.map((i) => entries[i]!);
+    doc.resetCounts();
+    reconcileEachEntries(next, parent, tail, entries);
+    expect(doc.counts.insertions).toBe(2 * (order.length - longest));
+    expect(parent.childNodes).toEqual([...next.flatMap((entry) => entry.nodes), tail]);
+    entries.forEach((entry, i) => {
+      for (const node of entry.nodes) expect(moved.has(node as FNode)).toBe(!(best & (1 << i)));
+    });
+  }
+  check([]);
+});
