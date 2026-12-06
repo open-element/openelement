@@ -7,10 +7,7 @@
  * pushes the child recipe module's content-only producer bytes synchronously).
  */
 
-import {
-  type FunctionModelComponentRef,
-  type FunctionExpressionRef,
-} from '../../semantic-core/function-frontend.ts';
+import { type FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
 import { type IrSpan } from '../types.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { componentProjectsChildren } from './structure.ts';
@@ -23,7 +20,6 @@ import {
   push,
   diag,
   type SpanLike,
-  componentPropAdmitted,
   externalComponentOf,
   registerExternalComponentUse,
   INTERNAL_PREFIX,
@@ -31,7 +27,7 @@ import {
   SSR_HELPER_PREFIX,
   SSR_SUFFIX,
 } from './emission.ts';
-import { emitComponentRefProps } from './component-ref-props.ts';
+import { admitComponentRefProps, emitComponentRefProps } from './component-ref-props.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
   componentNeedsSsrContextScope,
@@ -206,35 +202,11 @@ export function emitSsrComponentRef(
     if (props === null) return false;
     propsExpr = props.propsExpr;
   } else {
-    const admitted: Array<
-      | { readonly kind: 'static'; readonly name: string; readonly value: string }
-      | {
-          readonly kind: 'dynamic';
-          readonly name: string;
-          readonly expression: FunctionExpressionRef;
-          readonly span: SpanLike;
-        }
-    > = [];
-    let refused = false;
-    for (const attribute of node.props) {
-      if (attribute.name === 'key') continue;
-      if (attribute.name === 'children') {
-        diag(
-          state,
-          'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-          `'children' on component '<${node.name}>' must be authored as JSX children, not a prop value: it is the recipe projection channel (JSX value model §4.4)`,
-          span,
-        );
-        refused = true;
-        continue;
-      }
-      if (!componentPropAdmitted(state, attribute, node.name, span)) {
-        refused = true;
-        continue;
-      }
-      admitted.push(attribute);
-    }
-    if (refused) return false;
+    // The mount phase reports this refusal first (a component is emitted mount, then
+    // claim, then SSR), so this call is not observable today; it stays so the SSR
+    // call never carries an unadmitted prop.
+    const admitted = admitComponentRefProps(state, node);
+    if (admitted === null) return false;
     type ResolvedProp =
       | { readonly kind: 'static'; readonly name: string; readonly value: string }
       | {

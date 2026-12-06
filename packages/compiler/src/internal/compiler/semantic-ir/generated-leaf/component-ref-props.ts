@@ -90,6 +90,40 @@ function childPropHostFields(
 }
 
 /**
+ * Pass 1 of a component reference: admit each prop DOM channel, or refuse.
+ * `key` is list identity, consumed by the enclosing list emitter and never a
+ * DOM write or a child prop.
+ */
+export function admitComponentRefProps(
+  state: EmitState,
+  node: FunctionModelComponentRef,
+): readonly FunctionModelAttribute[] | null {
+  const span: IrSpan = node.span;
+  let refused = false;
+  const admitted: FunctionModelAttribute[] = [];
+  for (const attribute of node.props) {
+    if (attribute.name === 'key') continue;
+    if (attribute.name === 'children') {
+      diag(
+        state,
+        'OEIR_LEAF_UNSUPPORTED_COMPONENT',
+        `'children' on component '<${node.name}>' must be authored as JSX children, not a prop value: it is the recipe projection channel (JSX value model §4.4)`,
+        span,
+      );
+      refused = true;
+      continue;
+    }
+    if (!componentPropAdmitted(state, attribute, node.name, span)) {
+      refused = true;
+      continue;
+    }
+    admitted.push(attribute);
+  }
+  if (refused) return null;
+  return admitted;
+}
+
+/**
  * Emit the per-read props record of one component reference.
  *
  * This helper is the module-local call site's exact shape, extracted for the
@@ -121,29 +155,8 @@ export function emitComponentRefProps(
     );
   }
   const span: IrSpan = node.span;
-  // Pass 1: admit the prop DOM channels. `key` is list identity, consumed by the
-  // enclosing list emitter and never a DOM write or a child prop.
-  let refused = false;
-  const admitted: FunctionModelAttribute[] = [];
-  for (const attribute of node.props) {
-    if (attribute.name === 'key') continue;
-    if (attribute.name === 'children') {
-      diag(
-        state,
-        'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-        `'children' on component '<${node.name}>' must be authored as JSX children, not a prop value: it is the recipe projection channel (JSX value model §4.4)`,
-        span,
-      );
-      refused = true;
-      continue;
-    }
-    if (!componentPropAdmitted(state, attribute, node.name, span)) {
-      refused = true;
-      continue;
-    }
-    admitted.push(attribute);
-  }
-  if (refused) return null;
+  const admitted = admitComponentRefProps(state, node);
+  if (admitted === null) return null;
 
   // Pass 2: resolve the dynamic prop expressions (prologue reads + the defining
   // scope dependencies the child refreshes through) before emitting the record.
