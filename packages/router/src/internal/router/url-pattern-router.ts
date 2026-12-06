@@ -161,6 +161,7 @@ const SYNTHETIC_BASE = 'https://localhost';
  */
 export function parseInputUrl(input: string, base: string = SYNTHETIC_BASE): URL {
   if (!input.startsWith('/')) return new URL(input, base);
+  if (base === SYNTHETIC_BASE) return new URL(SYNTHETIC_BASE + input);
   const origin = new URL(base);
   origin.pathname = '/';
   origin.search = '';
@@ -174,54 +175,32 @@ function normalizeBasePath(basePath: string | undefined): string {
   return normalized.endsWith('/') ? normalized.slice(0, -1) : normalized;
 }
 
-function routePathname(pathname: string, options: RouteOptions): string | undefined {
-  let normalized = staticPathKey(pathname);
-  const base = normalizeBasePath(options.basePath);
-  if (base) {
-    if (normalized !== base && !normalized.startsWith(base + '/')) return undefined;
-    normalized = normalized.slice(base.length) || '/';
-  }
-  if (options.trailingSlash === 'ignore' && normalized.length > 1 && normalized.endsWith('/')) {
-    normalized = normalized.slice(0, -1);
-  }
-  return normalized;
-}
-
-function methodsFor(route: RouteRecord): string[] {
-  const methods = [
-    ...new Set((route.methods?.length ? route.methods : ['GET']).map((m) => m.toUpperCase())),
-  ];
-  if (methods.includes('GET') && !methods.includes('HEAD')) methods.push('HEAD');
-  return methods.sort();
-}
-
 /** Apply method policy to the path winner selected by the table. */
 export function resolveRouteMethod<T extends RouteRecord>(
   winner: RouteMatch<T>,
   method: string,
 ): Exclude<RouteResolution<T>, { kind: 'not-found' }> {
   const requested = method.toUpperCase();
-  const allow = methodsFor(winner.route);
-  if (!allow.includes(requested)) return { kind: 'method-not-allowed', allow };
-  const explicit = winner.route.methods?.map((m) => m.toUpperCase()) ?? ['GET'];
-  return {
-    kind: 'match',
-    ...winner,
-    method: requested === 'HEAD' && !explicit.includes('HEAD') ? 'GET' : requested,
-  };
+  const methods = winner.route.methods;
+  const explicit = methods?.length ? methods.map((m) => m.toUpperCase()) : ['GET'];
+  if (explicit.includes(requested)) return { kind: 'match', ...winner, method: requested };
+  if (explicit.includes('GET')) {
+    if (requested === 'HEAD') return { kind: 'match', ...winner, method: 'GET' };
+    explicit.push('HEAD');
+  }
+  return { kind: 'method-not-allowed', allow: [...new Set(explicit)].sort() };
 }
 
-function decodeComponent(value: string, plusAsSpace = false): string {
-  const normalized = plusAsSpace ? value.replace(/\+/g, ' ') : value;
+function decodeComponent(value: string): string {
   try {
-    return decodeURIComponent(normalized);
+    return decodeURIComponent(value);
   } catch {
     // Raw fallback is deliberate and layer-scoped (M-R7): match() is a pure
     // value matcher shared with the SPA router, which has no HTTP status to
     // answer with. At the HTTP edge the canonical dispatch (static-serve
     // dispatchRequest) 400s malformed pathnames before matching, so wires
     // agree while in-app matching never throws.
-    return normalized;
+    return value;
   }
 }
 
@@ -241,6 +220,7 @@ function isSafeParamName(name: string): boolean {
  * published spelling of that core.
  */
 export class URLPatternRouter<T extends RouteRecord> {
+  readonly #basePath: string;
   readonly #list: URLPatternList<{ route: T; id: string }>;
   readonly routes: readonly T[];
   readonly options: RouteOptions;
@@ -254,6 +234,7 @@ export class URLPatternRouter<T extends RouteRecord> {
     const patternCtor = Pattern === undefined ? runtimeURLPattern() : Pattern;
     const routeOptions = options === undefined ? {} : options;
     this.options = Object.freeze({ ...routeOptions });
+    this.#basePath = normalizeBasePath(this.options.basePath);
     this.routes = Object.freeze(
       routes.map((route) =>
         Object.freeze({
@@ -298,9 +279,19 @@ export class URLPatternRouter<T extends RouteRecord> {
   #url(input: string | URL, search: string): URL | undefined {
     const url = input instanceof URL ? new URL(input.href) : parseInputUrl(input);
     if (search) url.search = search;
-    const pathname = routePathname(url.pathname, this.options);
-    if (pathname === undefined) return undefined;
-    url.pathname = pathname;
+    // HTTP(S) paths already went through the same special-URL parser as staticPathKey.
+    // Other schemes can have an opaque path or treat backslashes as ordinary text.
+    let path = url.pathname;
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') path = staticPathKey(path);
+    const base = this.#basePath;
+    if (base) {
+      if (path !== base && !path.startsWith(base + '/')) return undefined;
+      path = path.slice(base.length) || '/';
+    }
+    if (this.options.trailingSlash === 'ignore' && path.length > 1 && path.endsWith('/')) {
+      path = path.slice(0, -1);
+    }
+    if (path !== url.pathname) url.pathname = path;
     return url;
   }
 

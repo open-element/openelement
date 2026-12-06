@@ -639,62 +639,37 @@ test('searchParams and query handling are unchanged', () => {
   expect(inlineQuery?.searchParams.get('q')).toEqual('1');
 });
 
-// ═══ 4b. The same semantics, pinned on the pure core ══════════════════════
+test('path, absolute URL and URL object retain the same route input across mounts', () => {
+  for (const base of ['', '/app', '/東京']) {
+    for (const trailingSlash of ['strict', 'ignore'] as const) {
+      const table = new Router([{ path: '*' }], NativePattern, {
+        basePath: base + '/',
+        trailingSlash,
+      });
+      for (const suffix of ['/', '//a', '/a//', '/東京/', '/a%2Fb', '/a\\b', '/a/%2e%2e/b']) {
+        const path = base + suffix + '?old=1#top';
+        const url = new URL('https://localhost' + path);
+        const original = url.href;
+        const expected = new URL('https://localhost' + suffix + '?x=1&x=2#top');
+        if (trailingSlash === 'ignore' && expected.pathname !== '/') {
+          expected.pathname = expected.pathname.replace(/\/$/, '');
+        }
+        for (const input of [path, original, url]) {
+          const match = table.match(input, '?x=1&x=2');
+          expect(match?.patternResult.inputs).toEqual([expected.href]);
+          expect(match?.searchParams.getAll('x')).toEqual(['1', '2']);
+          match?.searchParams.delete('x');
+          expect(url.href).toBe(original);
+        }
+      }
+    }
+  }
+});
 
-test('URLPatternRouter keeps every matching semantic it has today', () => {
-  const dialect = new Router([{ path: '/n/:num{\\d+}', id: 'num' }]);
-  expect(paramEntries(dialect.match('/n/42')?.params)).toEqual([['num', '42']]);
-  expect(dialect.match('/n/abc')).toEqual(null);
-
-  const hosted = new Router([
-    { path: '/items/:id', id: 'secure', pattern: { hostname: 'shop.example', protocol: 'https' } },
+test('non-special URLs still use route path normalization while opaque paths stay opaque', () => {
+  const table = new Router([{ path: '*' }]);
+  expect(table.match('custom://example/a\\b')?.patternResult.inputs).toEqual([
+    'custom://example/a/b',
   ]);
-  expect(hosted.match(new URL(`${ORIGIN}/items/7`))?.id).toEqual('secure');
-  expect(hosted.match(new URL('https://other.example/items/7'))).toEqual(null);
-
-  const based = new Router(
-    [
-      { path: '/', id: 'root' },
-      { path: '/items/:id', id: 'item' },
-    ],
-    NativePattern,
-    { basePath: '/app' },
-  );
-  expect(based.match('/app')?.id).toEqual('root');
-  expect(based.match('/app/items/3')?.id).toEqual('item');
-  expect(based.match('/other')).toEqual(null);
-
-  const ignoring = new Router([{ path: '/trailing/', id: 'tr' }], NativePattern, {
-    trailingSlash: 'ignore',
-  });
-  expect(ignoring.match('/trailing/')?.id).toEqual('tr');
-  expect(ignoring.match('/trailing')?.id).toEqual('tr');
-
-  const double = new Router([
-    { path: '//a', id: 'double' },
-    { path: '/', id: 'root' },
-  ]);
-  expect(double.match('//a')?.id).toEqual('double');
-  expect(double.match(new URL(`${ORIGIN}//a?q=1`))?.id).toEqual('double');
-  expect(double.candidateCount('//a')).toEqual(1);
-  expect(double.match('/a')).toEqual(null);
-
-  const methods = new Router([
-    { path: '/m', id: 'm', methods: ['GET'] },
-    { path: '/p', id: 'p', methods: ['POST'] },
-  ]);
-  const head = methods.resolve('/m', '', 'HEAD');
-  expect(head.kind === 'match' ? head.method : null).toEqual('GET');
-  const post = methods.resolve('/m', '', 'POST');
-  expect(post.kind).toEqual('method-not-allowed');
-  expect(post.kind === 'method-not-allowed' ? post.allow : null).toEqual(['GET', 'HEAD']);
-
-  const unsafe = new Router([
-    { path: '/w/*', id: 'wild' },
-    { path: '/mix/:id/*', id: 'mix' },
-    { path: '/g/:__proto__', id: 'proto' },
-  ]);
-  expect(paramEntries(unsafe.match('/w/a/b')?.params)).toEqual([]);
-  expect(paramEntries(unsafe.match('/mix/7/x/y')?.params)).toEqual([['id', '7']]);
-  expect(paramEntries(unsafe.match('/g/x')?.params)).toEqual([]);
+  expect(table.match('custom:opaque')?.patternResult.inputs).toEqual(['custom:opaque']);
 });
