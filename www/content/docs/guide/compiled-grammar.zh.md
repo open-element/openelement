@@ -445,9 +445,9 @@ export default function MyTotal(props: { label: string; price: number }) {
 
 文本表达式创建一个响应式 slot，可独立于周围 DOM 更新。在不止一处使用的派生值仍然更适合做成 `computed`，好让派生只跑一次。
 
-## 分支是 JSX 或 null
+## 分支是 JSX、文本或 null
 
-条件可以选择 JSX、受支持的文本表达式或 `null`。守卫以及 JSX 与文本混合的返回保留书写顺序；没有 JSX 结构的纯文本根仍不属于此元素范式。
+同一套条件分支语法服务于函数组件的每一个位置：子节点槽位 `{…}`、守卫分支（`if (…) return X;`）、`switch` 分支、简洁表达式主体（`const P = (props) => X;`）以及直线 `return`。分支是一个 JSX 元素、自闭合元素或 fragment；空（`null`、`undefined` 或 `false`）；或一个文本值——字符串字面量、数字、`true` 或文本读取（声明过的 prop、信号读取、局部值，或文本操作数的拼接与插值）。三元分支也可以是一个嵌套的条件或 `&&`，其自身分支遵循同一条规则。在 `a && b` 中，`a` 是测试，`b` 是 JSX 元素或空。其他任何分支——函数调用、对象字面量——会以 `OEC9042` 被拒绝。守卫以及 JSX 与文本混合的返回保留书写顺序；没有 JSX 结构的纯文本根仍不属于此元素范式。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -464,9 +464,14 @@ export default function MyStatus(props: { ready: boolean }) {
 ```
 
 ```text
-// 承认：条件可以返回文本
+// 承认：每个分支都是文本值的子节点槽位条件是一个文本表达式
 export default function MyStatus(props: { ready: boolean }) { return <div>{props.ready ? 'yes' : 'no'}</div>; }
 
+```
+
+```text
+// 拒绝：取值为函数调用的分支 —— OEC9042
+export default function MyStatus(props: { ready: boolean }) { return <div>{props.ready ? <b data-state='ready'>Ready</b> : String(props.ready)}</div>; }
 ```
 
 ## 处理器是函数

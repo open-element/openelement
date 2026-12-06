@@ -453,9 +453,9 @@ export default function MyTotal(props: { label: string; price: number }) {
 
 A text expression creates a reactive slot and updates independently of its surrounding DOM. A derived value used in more than one place is still better as a `computed` so the derivation runs once.
 
-## Branches are JSX or null
+## Branches are JSX, text, or null
 
-A conditional can select JSX, supported text expressions or `null`. Guard and mixed JSX/text returns preserve their authored order; a text-only root without JSX structure remains outside this element lane.
+One conditional-arm grammar serves every position of a function component: a child slot `{…}`, a guard arm (`if (…) return X;`), a `switch` arm, a concise expression body (`const P = (props) => X;`) and a straight-line `return`. An arm is a JSX element, a self-closing element or a fragment; nothing (`null`, `undefined` or `false`); or a text value — a string literal, a number, `true` or a text read (a declared prop, a signal read, a local, or concatenation and interpolation of text operands). A ternary arm may also be a nested conditional or `&&` whose own arms follow the same rule. In `a && b`, `a` is the test and `b` is a JSX element or nothing. Any other arm — a call, an object literal — is refused with `OEC9042`. Guard and mixed JSX/text returns preserve their authored order; a text-only root without JSX structure remains outside this element lane.
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -472,9 +472,14 @@ export default function MyStatus(props: { ready: boolean }) {
 ```
 
 ```text
-// admitted: a conditional can return text
+// admitted: a child-slot conditional whose every arm is a text value is one text expression
 export default function MyStatus(props: { ready: boolean }) { return <div>{props.ready ? 'yes' : 'no'}</div>; }
 
+```
+
+```text
+// rejected: a branch whose value is a call — OEC9042
+export default function MyStatus(props: { ready: boolean }) { return <div>{props.ready ? <b data-state='ready'>Ready</b> : String(props.ready)}</div>; }
 ```
 
 ## Handlers are functions

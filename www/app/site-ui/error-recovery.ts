@@ -41,8 +41,8 @@ export const recoveryGuides = {
     zh: { href: '/guide/compiled-grammar#属性是字面量或受承认的通道', label: 'HTML 特性绑定' },
   },
   blocks: {
-    en: { href: '/guide/compiled-grammar#branches-are-jsx-or-null', label: 'Conditional JSX' },
-    zh: { href: '/guide/compiled-grammar#分支是-jsx-或-null', label: '条件 JSX' },
+    en: { href: '/guide/compiled-grammar#branches-are-jsx-text-or-null', label: 'Conditional JSX' },
+    zh: { href: '/guide/compiled-grammar#分支是-jsx-文本或-null', label: '条件 JSX' },
   },
   handlers: {
     en: { href: '/guide/compiled-grammar#handlers-are-functions', label: 'Event handlers' },

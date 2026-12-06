@@ -51,7 +51,7 @@ export default function ContactPage(props: { error: string; echoed: string }) {
 }
 ```
 
-The two message elements sit outside any conditional on purpose. A branch admits a JSX element or `null`, and a branch whose *value* is text — `{props.error ? 'has an error' : null}` — fails closed with `OEC9042` ("a conditional branch must be JSX or null"). The recipe keeps both messages unconditionally rendered and derives a boolean `computed()` per row, toggling the `hidden` attribute instead. The echoed value therefore stays an ordinary text interpolation: it has one stable node, and it is never the thing a branch has to re-create.
+The two message elements sit outside any conditional on purpose. A branch may be a JSX element, nothing or a text value — `{props.error ? 'has an error' : null}` is admitted — but a branch that swaps an element re-creates that element whenever its condition flips. The recipe keeps both messages unconditionally rendered and derives a boolean `computed()` per row, toggling the `hidden` attribute instead. The echoed value therefore stays an ordinary text interpolation: it has one stable node, and it is never the thing a branch has to re-create.
 
 ## The route
 
