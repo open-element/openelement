@@ -320,6 +320,8 @@ export interface BrowserEntryGraphSummary {
 
 /** A stable code for one UNPROVEN cause (used by the CLI and the tests). */
 export type BrowserEntryGraphUnprovenReason =
+  | 'artifact-missing'
+  | 'artifact-not-json'
   | 'artifact-not-an-object'
   | 'unsupported-schema-version'
   | 'foreign-kind'
