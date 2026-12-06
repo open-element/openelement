@@ -27,8 +27,8 @@
  *
  * Differences between slot and return positions that stay are asserted in tests
  * named for the difference (rows 3 and 7 are green at HEAD; rows 11 and 16 are
- * red until the return positions move). A conditional that a list mapper
- * returns is pinned refused: this slice does not widen list entries.
+ * red until the return positions move). Mapper-return conditions are recorded
+ * at the model boundary as well.
  *
  * No DOM: everything goes through `compileFunctionModule`, the model path the
  * `generated-element.early-return.test.ts` helpers call.
@@ -499,14 +499,20 @@ describe('a straight-line conditional root is the equivalent guard form (span ig
   }
 });
 
-describe('list entries are not widened by this slice', () => {
-  test('a conditional that a list mapper returns stays refused with OEC9042', () => {
+describe('list-entry returns use the slot condition grammar', () => {
+  test.each([
+    ['props.a ? <li>a</li> : <li>{item}</li>', 'condition[element,element]'],
+    ['props.a && <li>{item}</li>', 'condition[element,∅]'],
+  ])('lowers %s as an entry condition', (expression, expected) => {
     const source = island(
-      '  return <ul>{props.items.map((item) => (props.a ? <li>a</li> : <li>{item}</li>))}</ul>;\n',
+      `  return <ul>{props.items.map((item) => (${expression}))}</ul>;\n`,
       LIST_PROPS,
       LIST_PREFIX,
     );
-    expectRefusal(source, 'props.a ? <li>a</li> : <li>{item}</li>');
+    const root = rootsOf(source)[0];
+    const list = root?.kind === 'element' ? root.children[0] : undefined;
+    expect(list?.kind).toBe('list');
+    expect(nodesShape(list?.kind === 'list' ? list.template : [])).toBe(expected);
   });
 });
 
