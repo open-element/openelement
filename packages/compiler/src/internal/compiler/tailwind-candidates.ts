@@ -63,8 +63,8 @@ export interface ClassCandidateRegistry {
    */
   register(moduleId: string, candidates: readonly string[], options: { shadow: boolean }): void;
   /**
-   * Register ONE module's candidates for EACH importing root kind (ADR-0185
-   * D-5): a recipe module has no root of its own, so its tokens belong to the
+   * Register a module's candidates for each importing root kind. A recipe
+   * module has no root of its own, so its tokens belong to the
    * sheet scope of every root that imports it — a shadow root reads the
    * component sheet, a light root the document sheet. Calling this is
    * authoritative for the module across BOTH kinds: a kind no longer listed

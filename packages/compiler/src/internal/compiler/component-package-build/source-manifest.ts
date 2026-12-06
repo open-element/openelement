@@ -1,10 +1,10 @@
 /**
- * ADR-0187 — the authored-input half of the component-package producer.
+ * The authored-input half of the component-package producer.
  *
  * Extracted verbatim from `build.ts` (Alpha18 wave 5, L2): read the authored
  * `package.json`, validate the v1 author contract and discover the published
  * modules from its string `exports` map. The exports map IS the module
- * identity rule (`./leaf` → `./src/leaf.tsx`, ADR-0186 D-3); there is no
+ * identity rule (`./leaf` → `./src/leaf.tsx`); there is no
  * per-component table and no second registry. Anything this v1 cannot
  * precompile fails closed with a `SOURCE_MANIFEST_INVALID` code — there is no
  * fallback interpretation.

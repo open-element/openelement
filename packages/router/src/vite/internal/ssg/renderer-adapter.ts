@@ -82,7 +82,7 @@ export function selectRendererAdapter(value: unknown): RendererAdapter {
   if (value === undefined || value === 'native') return native;
   if (value === 'lit') {
     throw new Error(
-      "[openElement] renderer 'lit' is retired (ADR-0152, 2026-11-08 owner ruling): " +
+      "[openElement] renderer 'lit' is retired: " +
         'the first-party Lit renderer was removed because a Web Component host ' +
         'cannot carry the full-stack rendering scope. Use the compiled native ' +
         'renderer; no compatibility adapter is provided.',

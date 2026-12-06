@@ -1,9 +1,5 @@
 /**
- * M03-I-2 — expression lowering text mechanics (Alpha16a, compiler-private).
- *
- * Design authority: `docs/architecture/m03-expression-identity.md` (M03-B,
- * including the adopted M1 anchor mechanism). This module is the **production**
- * transform behind Route 3:
+ * Lower expressions while retaining source positions for source maps.
  *
  *   1. transform the existing SourceFile (no reparse): every JSX node in the
  *      expression is replaced 1:1 by a caller-supplied recipe **reference**

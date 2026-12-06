@@ -36,7 +36,7 @@ import {
 } from './instance-emission.ts';
 
 /**
- * B2 / ADR-0185 D-2/D-4 — one CROSS-MODULE function-component reference.
+ * One CROSS-MODULE function-component reference.
  *
  * The parent imports the child recipe module's frozen entry and calls the SAME
  * mount phase a module-local reference calls, with the same ownership mapping:

@@ -88,7 +88,7 @@ export function declareReads(
   record: LoweredExpressionRecord,
   /**
    * Names the ENCLOSING retained setup factory declares as sibling locals
-   * (ADR-0183 D-4: the ROOT's `signal`/`computed` resources). A read of one is a
+   * (the root's `signal`/`computed` resources). A read of one is a
    * closure capture there, not a host-binding demand: the factory creates the
    * value before the hook closures are recorded, and mount/claim demand the same
    * name through the bindings record in their own `declareReads` calls. An empty

@@ -245,9 +245,8 @@ export function elementRuntimePreloads(
 
 /** B2: no document entry may statically reach island runtime modules. */
 /**
- * #1544's single-runtime rule over the whole reachable graph, as a client
- * build plugin: at most ONE `@openelement/element` package root may be
- * reachable (ADR-0186 F5). The chunk guards above prove the runtime the
+ * Enforce a single reachable `@openelement/element` package root across the
+ * client build graph. The chunk guards above prove the runtime the
  * generated entry imports is homed correctly; they cannot see a package that
  * vendored its own nested runtime copy — that copy's modules are grouped by
  * their own root and ship a second runtime instance with its own module state

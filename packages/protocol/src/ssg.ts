@@ -203,11 +203,9 @@ export interface StaticComponentDecl {
    * The compiler-emitted SSR host producer export (`<Name>__ssrHost`) when this
    * static component belongs to the GENERATED lane, or absent for a class.
    *
-   * Same fact, same rule as {@linkcode LayoutDecl.generatedHostExport}: a
-   * generated component carries no Part Program, so a class-only registration
-   * fails every render with PROGRAM_MISSING. The entry therefore registers the
-   * generated host PAIR. The name is the compiler's return value, never a
-   * `${X}__ssrHost` convention (ADR-0182 forbids re-deriving it).
+   * As with {@linkcode LayoutDecl.generatedHostExport}, use the export name
+   * returned by the compiler. A generated component has no Part Program, so
+   * registering only its class causes `PROGRAM_MISSING` during SSR.
    */
   generatedHostExport?: string;
   /**
@@ -279,11 +277,10 @@ export interface LayoutDecl {
    * The compiler-emitted SSR host producer export (`<Name>__ssrHost`) when the
    * layout module is a GENERATED element, or absent when it is a class.
    *
-   * A generated layout cannot be registered class-only: a generated element
-   * carries no Part Program, so `renderToString` fails with PROGRAM_MISSING on
-   * every render. The entry therefore registers the generated host PAIR — the
-   * same channel an island uses. The name is the compiler's return value, never
-   * a `${X}__ssrHost` convention (ADR-0182 forbids re-deriving it).
+   * Use the compiler's returned export name to register the SSR host alongside
+   * the layout class, just as for an island. Generated layouts have no Part
+   * Program, so registering only the class causes `renderToString` to fail
+   * with `PROGRAM_MISSING`.
    */
   generatedHostExport?: string;
 }

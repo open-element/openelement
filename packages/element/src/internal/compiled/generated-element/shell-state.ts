@@ -43,9 +43,8 @@ export type GeneratedElementConstructor = new () => GeneratedElement;
 export interface ElementState {
   readonly descriptor: NormalizedDescriptor;
   /**
-   * The ONE props record (ADR-0183 D-5): the M04 tracked-props primitive. Its
-   * getters read one version signal, so a read inside an effect tracks; the
-   * shell keeps only its element-specific write paths and no second record.
+   * The shell writes to a single tracked props record. Its getters read a
+   * shared version signal so effects can track property reads.
    */
   readonly tracked: TrackedProps<Record<string, unknown>>;
   readonly props: Readonly<Record<string, unknown>>;

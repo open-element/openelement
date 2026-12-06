@@ -1,30 +1,7 @@
 /**
- * The owner-authorized js/bad-code-sanitization disposition (FRM-05 / REL-02)
- * as tests: the two code-construction boundaries of the server function
- * component emitter, driven with hostile input instead of asserted in prose.
- *
- * CodeQL alerts #4238 and #4281 report "code construction depends on an improperly
- * sanitized value" at the emitter's concatenation sites. Neither reported
- * mechanism is an injection gap in the emitted artifact's context:
- *
- *   1. Literal boundary — every value the emitter quotes is written with
- *      `JSON.stringify`, the ECMAScript QuoteJSONString escaping for a string
- *      literal. The query publishes JSON.stringify as NOT a sanitizer (its help
- *      page says so); that model is about embedding generated code in an HTML
- *      <script> element, while this artifact is a standalone TS module handed
- *      to the host build's Vite transform. The tests below prove the executable
- *      property the model proxies for: a hostile authored value cannot leave
- *      its literal slot — the emitted module re-parses with zero syntax
- *      diagnostics and the literal re-reads as exactly the authored value.
- *
- *   2. Identifier boundary — every lowering-produced NAME the emitter splices
- *      into an identifier position must match the plain-identifier shape and
- *      otherwise fails the compile CLOSED with OEC9032. The query does not
- *      model the custom validator, so each name splice reports as unsanitized;
- *      the tests drive every splice category (including the class sink, which
- *      now takes the same boundary) with a hostile name.
- *
- * CodeQL alert and data-flow evidence: https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/release/evidence/alpha15/rel02-codeql-disposition.md
+ * Generated literals must survive parsing with their exact authored values.
+ * Names in identifier positions must fail compilation with OEC9032 when they
+ * are not plain identifiers.
  */
 import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
@@ -67,7 +44,7 @@ function literalTexts(source: string): string[] {
 /**
  * One authored module carrying ONE hostile value in four literal slots: a
  * static attribute value (×2), a static text child, and an equality-test
- * literal on a when part (the three `JSON.stringify` splice families).
+ * literal on a when part.
  */
 function hostileLiteralsComponent(value: string): string {
   const literal = JSON.stringify(value);
@@ -113,16 +90,6 @@ describe('literal boundary: a hostile value cannot leave its quoted slot', () =>
     }
   });
 
-  test('the literal slot is exactly JSON.stringify output — the query reports a proxy', () => {
-    for (const value of HOSTILE_LITERALS) {
-      const code = emittedModule(hostileLiteralsComponent(value));
-      // What CodeQL sees: JSON.stringify output inside generated code. What the
-      // context makes it: a correctly quoted TS string literal (see the module
-      // docblock and the disposition's consumer-context table).
-      expect(code).toContain(JSON.stringify(value));
-    }
-  });
-
   test('a list item preserves its attribute and text literals in the generated mapper', () => {
     const title = 'path\\name, "quoted"\n<example>';
     const label = 'Example "label"';
@@ -140,14 +107,11 @@ describe('literal boundary: a hostile value cannot leave its quoted slot', () =>
     expect(code).toContain('__t(item.label)');
   });
 
-  test('the escape set is JS-literal escaping only: </script> and U+2028 stay raw inside the literal', () => {
-    // JSON.stringify leaves these raw. That is safe in a TS module (ES2019
-    // JSON-superset string literals) and unsafe only if the module text were
-    // embedded in an HTML <script> element — which no consumer does; the
-    // artifact is a bundled/imported module (see rel02 disposition).
+  test('script delimiters and line separators are escaped in every literal slot', () => {
     const value = '</script>\u2028\u2029';
     const code = emittedModule(hostileLiteralsComponent(value));
-    expect(code).toContain(JSON.stringify(value));
+    expect(code).not.toMatch(/<\/script>|[\u2028\u2029]/i);
+    expect(literalTexts(code).filter((literal) => literal === value)).toHaveLength(4);
     expect(typescriptParser.parseModule(code, FILE).syntaxDiagnostics).toEqual([]);
   });
 });

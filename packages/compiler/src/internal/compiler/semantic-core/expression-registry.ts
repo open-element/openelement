@@ -1,8 +1,5 @@
 /**
- * M03-I-2 — ExpressionRegistry sidecar (Alpha16a, compiler-private).
- *
- * Design authority: `docs/architecture/m03-expression-identity.md` (M03-B §4):
- * the registry is a **sidecar**, separate from the semantic IR.
+ * The expression registry stores lowered expressions separately from the semantic IR.
  *
  * - IR: `ExprId` references, binding references, tracking semantics (`mode`,
  *   `dependencies`), recipe relationships, authored spans.

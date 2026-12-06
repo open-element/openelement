@@ -31,7 +31,7 @@ export interface ExpressionPlacement {
 export interface EmitState {
   readonly component: FunctionModelComponent;
   /**
-   * ADR-0183 D-4: this SSR body belongs to the ELEMENT ROOT, whose host record
+   * This SSR body belongs to the ELEMENT ROOT, whose host record
    * has no bindings channel — so its `signal`/`computed` resources are created
    * inline per render instead of being read from `host.bindings`.
    */
@@ -154,7 +154,7 @@ export interface EmitState {
    */
   claimActivationVar: string | null;
   /**
-   * ADR-0175 D-2. Mount emits range markers only when this component emits a
+   * Mount emits range markers only when this component emits a
    * claim function. A pure-mount tree leaves the flag false.
    */
   emitDirectoryMarkers: boolean;

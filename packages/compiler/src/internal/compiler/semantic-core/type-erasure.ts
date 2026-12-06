@@ -1,11 +1,8 @@
 /**
- * M03-I-3 — TypeScript-only syntax erasure for lowered expression text.
+ * Erase TypeScript-only syntax from lowered expressions.
  *
- * Design authority: `docs/architecture/m03-expression-identity.md` (M03-B) §3
- * Route 3 step 2a and §8 rule 2. The erasure visitor is the one place where
- * this design takes on work TypeScript's own emitter would otherwise do, which
- * is exactly why §10 keeps a differential `ts.transpileModule` oracle: the
- * oracle checks this visitor, it is never the mechanism.
+ * Differential tests compare this visitor's output with `ts.transpileModule`.
+ * The transform itself operates on the existing syntax tree.
  *
  * Scope (the admitted erasure set):
  * - wrappers: `as`, `satisfies`, non-null `!`, angle-bracket type assertions and

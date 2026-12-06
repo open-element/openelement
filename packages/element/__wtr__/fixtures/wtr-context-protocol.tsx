@@ -7,11 +7,11 @@ export const openElement = defineIslandConfig({ root: 'light' });
 export default function ProtocolContextReader() {
   const primary = useContext(themeContext);
   const secondary = useContext(secondaryContext);
-  const primaryProbe = observeTheme(primary);
-  const secondaryProbe = observeTheme(secondary);
+  const observedPrimary = observeTheme(primary);
+  const observedSecondary = observeTheme(secondary);
   return (
     <p>
-      {primary.value} / {secondary.value}
+      {observedPrimary.value} / {observedSecondary.value}
     </p>
   );
 }

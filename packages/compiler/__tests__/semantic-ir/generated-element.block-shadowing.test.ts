@@ -24,6 +24,7 @@
  * must render exactly what native JavaScript would render for the same props.
  * No assertion reaches into the internal step model or the emitted text shape.
  */
+import { visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -117,11 +118,6 @@ const SINGLE_BLOCK_ROWS: readonly Row[] = [
   { props: { label: 'x', b: false, c: true }, text: 'fallback:x' },
   { props: { label: 'y', b: true, c: false }, text: 'fallback:y' },
 ];
-
-/** The text a reader sees: no element tags and no claim/anchor comment markers. */
-function visibleText(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '');
-}
 
 /**
  * Compile, bundle and load the emitted module, then drive its SSR host.

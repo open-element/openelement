@@ -32,9 +32,8 @@
  *
  * Hard boundaries (deliberate):
  *
- * - **No `vite` import.** `tools/repo/check-browser-entry-graph.ts` typechecks
- *   and runs under the tools tsconfig; importing the router's Vite plugin
- *   types would drag the whole build surface in. Only Node builtins are used.
+ * - **No `vite` import.** The standalone graph checker uses only Node builtins
+ *   so it can run without the router's Vite plugin types.
  * - **No public surface.** This file is internal build plumbing; it adds no
  *   package export, no error code, and no release gate.
  * - **No embedded app-completeness claim.** The evaluator judges the
@@ -162,7 +161,7 @@ function honoCandidatePath(moduleId: string): string | null {
  *
  * The name is read as a package NAME (one segment, or two for a scoped
  * `@scope/name`), never by substring: `@hono/vite-dev-server`,
- * `some-hono-helper` and `packages/router/src/hono-adapter.ts` are all
+ * `some-hono-helper` and `src/hono-adapter.ts` are all
  * different owners of the letters `hono`.
  */
 function owningPackageOf(path: string): string | null {

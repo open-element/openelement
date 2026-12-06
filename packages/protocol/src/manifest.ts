@@ -97,13 +97,10 @@ export interface OpenElementExtensions {
    * (`<Component>__ssrHost`) for a generated declaration whose root is
    * `shadow`.
    *
-   * A consuming build cannot otherwise learn it: the name is the compiler's
-   * return-only `ssrHostExport` metadata, and re-deriving it from a naming
-   * convention inside the router would be exactly the drift ADR-0182 forbids
-   * ("read the compiler's return value, never re-derive it"). With it, a
-   * package island can be paired through the SAME `__registerSsrIsland` channel
-   * a local island uses, so its SSR emits the DSD template and the client can
-   * claim it.
+   * Use the compiler's `ssrHostExport` metadata instead of inferring the name
+   * from the component. This lets a consuming build register the package
+   * island through the same `__registerSsrIsland` channel as a local island,
+   * so SSR emits the declarative shadow DOM template the client can claim.
    *
    * Absent for a class declaration and for a LIGHT-root generated declaration
    * (a light root serializes through the shell-attached `__ssr` static instead,
@@ -154,25 +151,21 @@ export interface OpenElementPackageManifest {
 // nothing here is read by the browser runtime.
 
 /**
- * The `componentManifest` document format generation this protocol emits and
- * accepts. A consumer accepts exactly the generations it supports — v1 accepts
- * exactly this value, not a range (ADR-0186 D-6).
+ * The `componentManifest` document format version. Consumers of v1 require
+ * an exact match.
  */
 export const COMPONENT_MANIFEST_SCHEMA_VERSION = 1;
 
 /**
- * The emitted recipe-entry/phase contract generation these bytes implement.
- * `abiVersion` is independent of the document format: a consumer accepts
- * exactly {@link COMPONENT_ABI_VERSION} in v1 (ADR-0186 D-4/D-6), and a change
- * to the entry's phase members, signatures, claim ownership or the
- * content-only invariant bumps this number.
+ * The compiled component ABI version is independent of the manifest format.
+ * Consumers require an exact match. Changes to phase members, signatures,
+ * claim ownership or the content-only invariant require a new ABI version.
  */
 export const COMPONENT_ABI_VERSION = 1;
 
 /**
- * One phase member the compiled component entry exposes. ABI v1 freezes
- * exactly `mount`, `claim` and `ssr` (ADR-0186 D-4); `setup` arriving as a
- * consumer-visible phase is a new ABI generation, not an additive field.
+ * ABI v1 exposes exactly three phases — `mount`, `claim` and `ssr`.
+ * Exposing `setup` to consumers would require a new ABI version.
  */
 export type ComponentManifestPhase = 'mount' | 'claim' | 'ssr';
 
@@ -182,8 +175,8 @@ export interface ComponentManifestRuntime {
   readonly package: '@openelement/element';
   /**
    * The exact `@openelement/element` version the package was compiled against.
-   * A consumer compares it with the version IT resolves; an exact pin, no range
-   * (ADR-0186 D-6) — a package must be repacked per element release.
+   * Consumers must resolve that exact version. Repack the component package
+   * for each new Element release.
    */
   readonly version: string;
 }

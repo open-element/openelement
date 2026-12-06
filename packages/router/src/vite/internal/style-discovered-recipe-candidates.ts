@@ -20,7 +20,7 @@
  * A recipe module owns no authored style EDGE in this architecture (sheets are
  * declared by the island/package manifest that composes it, GH #1800); this
  * helper contributes the child's class tokens to each consumer root kind's
- * sheet scope (ADR-0185 D-5), exactly like the transform's recipe branch, and
+ * sheet scope, exactly like the transform's recipe branch, and
  * the caller then skips the server-function lane entirely.
  */
 

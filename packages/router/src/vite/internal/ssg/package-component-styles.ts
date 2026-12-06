@@ -1,6 +1,5 @@
 /**
- * package-component-styles.ts — the delivery join for PRECOMPILED component
- * package sheets (A18-04 I3; ADR-0186 D-5).
+ * Deliver stylesheets from precompiled component packages.
  *
  * WHAT. A precompiled component package declares its sheets in
  * `componentManifest.components[].styles` (`./styles/leaf.css`, package
@@ -21,10 +20,9 @@
  * sheet ships its authored bytes verbatim and is declared by the DSD marked
  * `<link>` prefix. No second emitter, hash, manifest or resolver is introduced.
  *
- * ATTRIBUTION. A package component has no root of its own (ADR-0185 D-5 /
- * ADR-0186 D-5), so a declared sheet belongs to the sheet scope of every island
- * that reaches it — directly, or through the local recipe modules the island
- * composes. The recipe scan records that per-island attribution
+ * A package component has no root of its own. Its declared sheets belong
+ * to the stylesheet scope of every island that reaches it directly or through
+ * a local recipe module. The recipe scan records that per-island attribution
  * (`RecipeModuleGraphScan.packageSheetsByIsland`); this module turns it into
  * carrier records. The relative specifier is the SAME form the carrier's
  * authored lists use: the sheet file relative to the consuming island module's

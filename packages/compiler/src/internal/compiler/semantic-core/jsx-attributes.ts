@@ -152,7 +152,7 @@ export function buildJsxAttributes(
     }
     const built = buildExplicitAttribute(host, property, tag, intrinsic);
     if (built === null) continue;
-    if (intrinsic && built.name === 'class') {
+    if (built.name === 'class') {
       if (built.kind === 'static') {
         if (dynamicClass) {
           host.fail(

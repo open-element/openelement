@@ -1,5 +1,5 @@
 /**
- * ADR-0187 — the declaration half of a component package.
+ * The declaration half of a component package.
  *
  * A publishable component package ships TYPES beside its compiled modules
  * (`dist/<module>.d.ts`); the producer derives them with the TypeScript

@@ -47,7 +47,7 @@ import {
   generateLeafModule,
   type GeneratedLeafModule,
 } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { quoteGeneratedJavaScriptValue } from '../../src/internal/compiler/semantic-ir/generated-leaf/codegen-literals.ts';
+import { quoteGeneratedJavaScriptValue } from '../../src/internal/compiler/semantic-core/codegen-literals.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
 
 const FILE = '/proj/src/islands/event-ref.tsx';

@@ -53,7 +53,7 @@ import {
  * children channel.
  */
 /**
- * B2 / ADR-0185 D-4 — one CROSS-MODULE component reference in the SSR producer.
+ * One CROSS-MODULE component reference in the SSR producer.
  *
  * The child's content-only `<Name>__ssr(props, host)` bytes are pushed
  * synchronously into the parent's output; the parent owns composition of the

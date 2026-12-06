@@ -32,6 +32,7 @@
  * bundling is the load step, so an emitted module that is not valid JavaScript
  * fails there instead of rendering something wrong.
  */
+import { visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -217,11 +218,6 @@ function expectRefusal(
     end: expected.end,
   });
   expect(first.message).toContain(messagePart);
-}
-
-/** The text a reader sees: no element tags and no claim/anchor comment markers. */
-function visibleText(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '');
 }
 
 interface LoadedModule {

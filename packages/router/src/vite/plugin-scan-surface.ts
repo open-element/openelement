@@ -126,7 +126,7 @@ export async function scanCemClassificationsInto(
         `components are not classified (${entry.reason}). ` +
         (downgradedTags.length > 0
           ? `${downgradedTags.length} delivered tag(s) are downgraded to client-only for this ` +
-            "build: the manifest's openElement.ssr flag is a candidate signal (ADR-0157), not " +
+            "build: the manifest's openElement.ssr flag is a candidate signal, not " +
             'proof, and no classifier ran.'
           : 'No delivered tag was downgraded: the package is not an admitted component package ' +
             'here, or every delivered tag already has real classification evidence.'),

@@ -51,11 +51,6 @@ interface SsrApi {
   Counter__ssr: (props?: Record<string, unknown>) => string;
 }
 
-/** The marker comments the leaf prints around a text slot, removed. */
-function rendered(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->/g, '');
-}
-
 /**
  * A DOM-free stand-in for the shell specifier: the REAL declared-property
  * resolver and seeders (so a fix that routes the default through them is not
@@ -130,9 +125,9 @@ test('the <Name>__ssr producer applies the element-declared default for an absen
 
   // Regression guard: the PROVIDED path must keep rendering the supplied value.
   expect(
-    rendered(api.Counter__ssr({ label: { name: 'n1' } })),
+    api.Counter__ssr({ label: { name: 'n1' } }),
     'a supplied label still renders its own name',
-  ).toBe('<button>n1</button>');
+  ).toBe('<button><!--oe:t:0-->n1<!--oe:/t:0--></button>');
 
   // The defect: with the property ABSENT the producer must apply the declared
   // `default: { name: "" }` instead of throwing.
@@ -147,8 +142,7 @@ test('the <Name>__ssr producer applies the element-declared default for an absen
     thrown,
     'the __ssr producer must not throw when the declared property is absent',
   ).toBeNull();
-  expect(
-    rendered(absent ?? ''),
-    'an absent label renders the element-declared default { name: "" }',
-  ).toBe('<button></button>');
+  expect(absent, 'an absent label renders the element-declared default { name: "" }').toBe(
+    '<button><!--oe:t:0--><!--oe:/t:0--></button>',
+  );
 });

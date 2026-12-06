@@ -12,7 +12,7 @@ export function failNextThemeSetup(): void {
 
 // Observe every bridge write, including a duplicate of the current value.
 // Subscriber callbacks would coalesce identical writes and hide that defect.
-export function observeTheme(theme: WritableSignal<string>): void {
+export function observeTheme(theme: WritableSignal<string>): WritableSignal<string> {
   const { get, set } = Object.getOwnPropertyDescriptor(theme, 'value')!;
   Object.defineProperty(theme, 'value', {
     get,
@@ -25,4 +25,5 @@ export function observeTheme(theme: WritableSignal<string>): void {
     failNextSetup = false;
     throw new Error('fixture setup failed');
   }
+  return theme;
 }

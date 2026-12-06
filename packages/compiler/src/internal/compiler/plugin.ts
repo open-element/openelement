@@ -142,7 +142,7 @@ export interface CompiledElementPluginOptions {
    */
   generatedElementSite?: (moduleId: string) => GeneratedElementSite | null;
   /**
-   * Host fact marking one module as a component-recipe module (ADR-0185 D-2):
+   * Host fact marking one module as a component-recipe module:
    * answer the module's recipe admission (`{ components }`, or `{}` for every
    * exported named function component), and null for every other module.
    *
@@ -163,7 +163,7 @@ export interface CompiledElementPluginOptions {
   generatedRecipeModule?: (moduleId: string) => GeneratedRecipeModuleAdmission | null;
   /**
    * Host capability resolving an island's imported JSX tag to the recipe module
-   * this build compiled for it (ADR-0185 D-1), mirroring
+   * this build compiled for it, mirroring
    * {@link resolveServerComponentModule}: given the authored specifier and the
    * importing module's stable id, answer the resolved module's stable id plus the
    * named function-component exports its recipe lane admitted, or null.
@@ -208,7 +208,7 @@ export function registerStyleEdges(
  * Every lane's admission is a host capability: hosts that resolve islands
  * before the compiler transform supply the generated-element site fact
  * (M09-1b); hosts that know this build's component-recipe modules supply the
- * recipe fact and the importing resolver (ADR-0185); hosts that do neither (a
+ * recipe fact and the importing resolver; hosts that do neither (a
  * plain standalone build) omit them and those lanes stay inert.
  */
 export function compiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {

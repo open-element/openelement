@@ -50,7 +50,7 @@ function isRelativeSpecifier(specifier: string): boolean {
 
 /**
  * The v1 runtime-import rule for one authored module: a package module is a
- * self-contained leaf (ADR-0186 "no composition depth"). Relative VALUE imports
+ * self-contained leaf. Relative VALUE imports
  * are refused (shipping a module graph would be the linker shape the scope
  * freeze forbids); type-only relative imports are allowed and their declaration
  * closure ships in `dist/`. Bare imports must be declared dependencies or the

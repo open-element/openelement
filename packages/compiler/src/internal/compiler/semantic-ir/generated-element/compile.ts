@@ -79,7 +79,7 @@ export interface CompiledGeneratedElement {
   readonly classCandidates: readonly string[];
   /**
    * Whether this module's tree contains a `when`/`each` Block — the blocks axis of
-   * the runtime-shape floor table (ADR-0166), which picks the `./no-blocks` entry
+   * the runtime-shape floor table, which picks the `./no-blocks` entry
    * when no island in the app uses one.
    *
    * This replaces the class lane's `program.blocks`: the router's scan used to read
@@ -173,19 +173,18 @@ export function compileGeneratedElementIfAdmitted(
 }
 
 /**
- * ADR-0185 D-2 — the internal CROSS-MODULE admission of the generated-element
- * lane: the public compile plus the host resolver that turns an imported JSX tag
- * into a static import of a child recipe module's frozen entry.
+ * Cross-module compilation adds a host resolver that turns an imported JSX
+ * tag into a static import of a child recipe module's frozen entry.
  *
  * This entry keeps its own published option shape alongside
- * `CompileGeneratedElementOptions` (ADR-0185 D-7).
+ * `CompileGeneratedElementOptions`.
  */
 export interface CompileGeneratedElementCrossModuleOptions {
   /** The host's site fact; null keeps the lane inert. */
   readonly site: GeneratedElementSite | null;
   /** The authored source for the emitted module's source map. */
   readonly authoredSource?: string;
-  /** The host's cross-module component module resolver (ADR-0185 D-1). */
+  /** The host's resolver for imported component modules. */
   readonly componentModules: GeneratedComponentModuleResolver | null;
 }
 

@@ -137,7 +137,7 @@ export function emitClaimChildrenProjection(
 }
 
 /**
- * Claim one CROSS-MODULE component reference (B2 / ADR-0185 D-4).
+ * Claim one CROSS-MODULE component reference.
  *
  * The imported entry's claim cannot share this module's claim globals, so the
  * parent passes its OWN live cursor position and the entry returns the

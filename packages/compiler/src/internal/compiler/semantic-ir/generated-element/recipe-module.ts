@@ -1,5 +1,5 @@
 /**
- * ADR-0185 D-2 — the generated RECIPE module lane (B2 first slice).
+ * Generate recipe modules for cross-module composition.
  *
  * A module the host marks as a component-recipe module is compiled by this lane
  * to the SAME content-only leaf the generated-element lane emits, plus ONE frozen
@@ -15,7 +15,7 @@
  * There is no shell import, no descriptor, no default export and no
  * `customElements.define`: exactly one module — the island root — owns the
  * element class. The parent imports the entries its JSX references and calls
- * the SAME phase functions a module-local reference calls (ADR-0185 D-2/D-4).
+ * the SAME phase functions a module-local reference calls.
  *
  * Claim is the one phase whose ownership cannot cross the boundary: module-local
  * claim state is a module-level cursor plus activation queue. The entry's claim
@@ -80,15 +80,14 @@ export interface CompileGeneratedRecipeModuleOptions {
   readonly recipeModule: GeneratedRecipeModuleAdmission | null;
   /**
    * The generated-element site fact for the same module, when the host reported
-   * one. Present means the module was admitted in TWO composition roles, which
-   * ADR-0185 D-2 refuses: an island module exports a CE class, not recipe
-   * entries, so a parent importing entries from it could never work.
+   * one. The compiler rejects a module with both roles because an island
+   * exports a custom element class and cannot supply recipe entries.
    */
   readonly site?: GeneratedElementSite | null;
   /** The authored source for the emitted module's source map. */
   readonly authoredSource?: string;
   /**
-   * Host resolver for THIS module's own imported JSX tags (ADR-0185 D-1/D-6).
+   * Host resolver for THIS module's own imported JSX tags.
    * Depth-2 composition: a recipe child may itself import and compose another
    * recipe child, so the child module resolves its tags through the SAME host
    * capability the island lane uses — the compiler never guesses that an
@@ -103,7 +102,7 @@ export interface CompileGeneratedRecipeModuleOptions {
    * recipe module, so a caller-owned recipe object can cross the emitted import
    * (mount/claim) and a caller-supplied renderer can ride `props.children` in
    * SSR. The PRECOMPILED PACKAGE producer does not: the frozen package ABI v1
-   * (ADR-0186 D-4) has no caller-owned children channel and no consumer supplies
+   * has no caller-owned children channel and no consumer supplies
    * one, so a package component projecting children would fail at render time.
    * Refusing it at the child's authored export keeps the package boundary
    * fail-closed and honest instead of shipping bytes no consumer can call.
@@ -145,7 +144,7 @@ export interface CompileGeneratedRecipeModuleOptions {
  * destructured props / JSX spread fail the whole build).
  *
  * The PRECOMPILED PACKAGE producer does NOT use this constant: the frozen
- * package ABI v1 (ADR-0186 D-4) has no caller-owned children channel and no
+ * package ABI v1 has no caller-owned children channel and no
  * per-projection state, so its producer keeps the options omitted.
  */
 export const IN_BUILD_RECIPE_MODULE_OPTIONS: Pick<
@@ -230,10 +229,8 @@ function emitClaimEntry(componentName: string, functionName: string): string[] {
 }
 
 /**
- * The authored-import diagnostic for a host graph cycle fact (ADR-0185 D-6 row
- * 5). The host's import-graph scan owns DETECTION; the compiler owns the
- * authored LOCATION, so it finds the import declaration the fact names in its
- * own parsed source instead of trusting a host line number.
+ * The host detects a cycle in the import graph. The compiler locates the
+ * corresponding import declaration in its own syntax tree for diagnostics.
  */
 function cycleAdmissionDiagnostic(
   id: string,

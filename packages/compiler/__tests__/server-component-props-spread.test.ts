@@ -93,6 +93,22 @@ test('a spread cannot supply raw SSR children, but authored children still overr
   expect(render(withChildren)(input)).toBe('<main><p>order / override<i>owned</i></p></main>');
 });
 
+test('spread diagnostics and static props preserve hostile data without raw script delimiters', () => {
+  const value = '</script><script>throw 1</script>\u2028\u2029';
+  const file = `app/*/${value}/index.tsx`;
+  const source = PAGE.replace('"override"', `{${JSON.stringify(value)}}`);
+  const { code } = compileServerComponentModule(source, file, {
+    resolveModule: (specifier) => (specifier === './terms.tsx' ? TERMS : undefined),
+  })!;
+  expect(code).not.toMatch(/<\/script>|[\u2028\u2029]/i);
+  const terms = compileServerComponentModule(TERMS, 'app/components/terms.tsx')!;
+  const page = evaluate(code, { './terms.tsx': evaluate(terms.code, {}) }).Page!;
+  expect(page({ product: 'order' })).toBe(`<main><p>order / ${__t(value)}</p></main>`);
+  expect(() => page({ children: 'unowned' })).toThrow(
+    `${file}:3:17 - OEIR_LEAF_UNSUPPORTED_CHILDREN`,
+  );
+});
+
 test('raw DOM spreads keep the authored server diagnostic', () => {
   const raw = PAGE.replace(
     '<Terms product={props.product} {...props} finish="override" />',

@@ -37,7 +37,7 @@ function recipeScanCacheBusting(): string {
 /**
  * Derive the scan this plugin instance's state currently describes, WITHOUT
  * publishing it. Shared by the buildStart/rescan publish path and the dev
- * watcher's re-derive-and-compare path (one producer, ADR-0185 D-1).
+ * watcher's re-derive-and-compare path.
  *
  * Returns `null` for a scan path that never captured the bundler resolver: the
  * pre-slice behavior keeps no recipe facts, so an imported JSX tag still refuses

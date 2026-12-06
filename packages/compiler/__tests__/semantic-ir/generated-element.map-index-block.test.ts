@@ -27,6 +27,7 @@
  * the same index/local values after a reorder, a delete and a re-insertion. No
  * assertion reaches into the internal step model, the emitted text or a golden.
  */
+import { visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -109,11 +110,6 @@ function admitted(tag: string, body: string): CompiledGeneratedElement {
 
 function bundle(compiled: CompiledGeneratedElement, format: 'es' | 'iife'): Promise<string> {
   return bundleSsrIsland(compiled, '__oeMapIndexBlock', format);
-}
-
-/** The text a reader sees: no element tags and no claim/anchor comment markers. */
-function visibleText(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '');
 }
 
 /** Load the emitted module in Node and drive its SSR host once per prop set. */

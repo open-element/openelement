@@ -1,5 +1,5 @@
 /**
- * The ADR-0186 artifact witness: the declared ABI v1 entry must be statically
+ * The artifact witness checks that the declared ABI v1 entry is statically
  * present in the resolved compiled module as an exported frozen const whose
  * phase targets are immutable module-scope callables.
  *
@@ -229,7 +229,7 @@ function entryShapeFailure(identity: string, file: string, message: string): nev
 }
 
 /**
- * The artifact witness (ADR-0186 D-4/D-7): the declared `entry` must be
+ * The artifact witness: the declared `entry` must be
  * statically present in the resolved compiled module's static text as an
  * exported `const` bound to the intrinsic `Object.freeze({ ... })`, whose
  * members are exactly the declared phase members plus the `source` label; every
@@ -338,7 +338,7 @@ export function witnessComponentEntry(
         file,
         `entry "${row.entry}" exposes member ${JSON.stringify(name)}, which ABI v1 does not ` +
           `freeze (expected exactly ${JSON.stringify(frozenMembers)}). Adding a phase member ` +
-          'requires a new ABI generation (ADR-0186 D-4), not an additive field.',
+          'requires a new ABI generation, not an additive field.',
       );
     }
   }

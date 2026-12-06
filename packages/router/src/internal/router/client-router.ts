@@ -7,8 +7,8 @@
  * no client-local route grammars or compatibility matchers: browser navigation
  * and the other route consumers share one semantic owner. The address-bar
  * transport is the Navigation-API driver (navigation/adapter.ts): this file
- * never calls history.pushState/popstate plumbing directly, and the browser
- * floor is "engines with the Navigation API" (ADR-0188).
+ * never calls history.pushState/popstate plumbing directly, and requires
+ * a browser with the Navigation API.
  */
 import { createNavigationAdapter, type NavigationAdapter } from '../../navigation/adapter.ts';
 import { NavigationState, type NavigationTicket } from './navigation-state.ts';

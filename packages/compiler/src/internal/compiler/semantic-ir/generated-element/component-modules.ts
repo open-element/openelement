@@ -1,5 +1,5 @@
 /**
- * ADR-0185 D-1/D-6 — resolve the generated-element lane's imported JSX targets.
+ * Resolve the generated-element lane's imported JSX targets.
  *
  * A JSX tag the module does not declare locally may still be an ADMITTED
  * cross-module function component: `<Child label="x"/>` where `Child` is a
@@ -169,9 +169,8 @@ export interface GeneratedComponentImportRef {
 }
 
 /**
- * The per-module facts the HOST's recipe import-graph scan needs (ADR-0185
- * D-1/D-2, PR2 B4), answered from the ONE function frontend the recipe lane
- * consumes — no second parser and no second component-shape authority:
+ * The host's import graph scan and recipe compilation share the same
+ * function frontend. The scan reads two sets of facts from each module.
  *
  * - `components` are the module's statically named function exports (shape
  *   only; whether the recipe lane ADMITS one is the lane's decision);

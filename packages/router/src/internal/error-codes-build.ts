@@ -11,8 +11,8 @@
  * own JSDoc says otherwise.
  *
  * These tables are defined ONCE here; error-codes.ts re-exports them so the
- * registry keeps one authoritative import surface. `www/tools/
- * generate-error-codes.ts` scans this module for the /errors page.
+ * registry keeps one authoritative import surface. The error reference
+ * generator scans this module for the /errors page.
  */
 
 /**
@@ -303,8 +303,7 @@ export const PackageAdmissionErrorCode = {
 } as const;
 
 /**
- * Stable codes for the PRECOMPILED-component package consumer host
- * (`vite/internal/ssg/`, ADR-0186 §3.5). Phase `build`.
+ * Build-phase codes for the host consuming precompiled component packages.
  *
  * These are the host-owned half of the component-package contract: the
  * compiler's `COMPONENT_ABI_DIAGNOSTIC` family reports what is wrong with a

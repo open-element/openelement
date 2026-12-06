@@ -2,7 +2,7 @@
 import { type FunctionModelAttribute } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { type IrSpan } from '../types.ts';
-import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
+import { quoteGeneratedJavaScriptValue } from '../../semantic-core/codegen-literals.ts';
 import {
   type EmitState,
   push,

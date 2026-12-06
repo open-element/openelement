@@ -19,6 +19,7 @@
  * emitted SSR host actually produces in Node. Nothing here asserts on private
  * lowering state.
  */
+import { trimmedText as visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -212,14 +213,6 @@ function ssrProducerSource(code: string): string {
 
 function kinds(steps: readonly FunctionModelGuardStep[]): readonly string[] {
   return steps.map((step) => step.kind);
-}
-
-/** The visible text of an SSR host payload: comments and tags are not content. */
-function visibleText(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<[^>]+>/g, '')
-    .trim();
 }
 
 describe('Alpha19 switch clause block step and guard captures', () => {

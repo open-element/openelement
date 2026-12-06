@@ -47,10 +47,9 @@ export const GENERATED_PROP_SEED_ROWS = '__oePropSeedRows';
 // drift again (C-1).
 
 /**
- * The declared NON-PRIMITIVE row types a JSON seed may carry (D-18c). The other
- * family the same seed carries is a property-only PRIMITIVE row
- * (`attribute: null`), which joins the wire under the ADR-0181 A5 amendment;
- * see {@link isJsonPropertySeedRow}, the ONE predicate both halves read.
+ * Non-primitive property types eligible for a JSON seed. The server and
+ * client both use {@link isJsonPropertySeedRow} to include these types and
+ * property-only primitives (`attribute: null`).
  */
 export const JSON_SEEDABLE_PROPERTY_TYPES: ReadonlySet<string> = new Set(['array', 'object']);
 

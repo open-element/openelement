@@ -1,13 +1,11 @@
 /**
- * @openelement/router — the stock consumer's package I/O for PRECOMPILED
- * component packages (A18-04 I2; ADR-0186 D-2/D-3/D-7, ADR-0187).
+ * Read precompiled component packages for the router build.
  *
  * A package that ships precompiled recipe modules declares them on its existing
  * `./manifest` channel as the additive `componentManifest` value. The compiler
  * cannot read a package (it never touches the filesystem and never guesses a
  * module); the HOST owns that half, and this module is its one implementation.
- * It absorbs exactly the package I/O the fixture consumer used to hand-write
- * (ADR-0186 §2.3 host contract):
+ * The host performs the following checks.
  *
  * 1. resolve the authored JSX-used specifier's target to its INSTALLED package
  *    root (the nearest `package.json` naming the owner — no path shape), read
@@ -314,7 +312,7 @@ async function loadUncached(
           `${JSON.stringify(input.reach.specifier)} to a compiled component module but ships ` +
           'no readable `componentManifest` on its `./manifest` channel, so its ABI/runtime ' +
           'compatibility cannot be proven. Rebuild the package so its `./manifest` module ' +
-          'exports `componentManifest` (ADR-0186 D-2).',
+          'exports `componentManifest`.',
       );
     }
     return null;
@@ -356,7 +354,7 @@ async function loadUncached(
           `${JSON.stringify(input.reach.specifier)} to a compiled component module ` +
           `(${JSON.stringify(cleanTarget)}), but no componentManifest row declares that ` +
           'module. The metadata and the shipped artifact disagree: rebuild the package from ' +
-          'the same sources (ADR-0186 D-3).',
+          'the same sources.',
       );
     }
     return null;

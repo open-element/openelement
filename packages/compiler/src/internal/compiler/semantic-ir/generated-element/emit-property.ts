@@ -6,7 +6,7 @@
  * re-exports this module's surface unchanged.
  */
 
-import { quoteGeneratedJavaScriptValue } from '../generated-leaf/codegen-literals.ts';
+import { quoteGeneratedJavaScriptValue } from '../../semantic-core/codegen-literals.ts';
 import type { GeneratedElementDefaultGraph, GeneratedElementPlatformProperty } from './contract.ts';
 
 /** Render one admitted literal default graph as JavaScript source. */

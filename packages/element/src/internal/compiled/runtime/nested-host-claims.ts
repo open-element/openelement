@@ -1,6 +1,5 @@
 /**
- * nested-host-claims.ts — the static attribute seed rule of a NESTED
- * custom-element host, split from `claim-invariants.ts` (ADR-0189).
+ * Validate the static attributes of a nested custom element during claim.
  *
  * A nested host's live tag carries two attribute families:
  *

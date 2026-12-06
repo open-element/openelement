@@ -6,6 +6,6 @@ export const openElement = defineIslandConfig({ root: 'light' });
 
 export default function ContextReader() {
   const theme = useContext(themeContext);
-  const probe = observeTheme(theme);
-  return <p>{theme.value}</p>;
+  const observedTheme = observeTheme(theme);
+  return <p>{observedTheme.value}</p>;
 }

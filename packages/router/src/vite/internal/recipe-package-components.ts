@@ -1,6 +1,5 @@
 /**
- * recipe-package-components.ts — the PACKAGE-BOUNDARY half of the recipe scan
- * (A18-04 I2/I3; ADR-0186 D-2/D-3/D-5/D-7).
+ * Resolve installed component packages during the recipe scan.
  *
  * The recipe scan (`recipe-module-graph.ts`) owns the in-build walk: islands,
  * local recipe modules, edges and consumer root kinds. This module owns what the
@@ -19,7 +18,7 @@
  *    once per reached module and caches per scan.
  * 3. sheet attribution (I3): the declared sheets of every reached package
  *    component belong to the stylesheet scope of every ISLAND whose closure
- *    reaches it (ADR-0185 D-5). The attribution is a breadth-first pass over the
+ *    reaches it. The attribution is a breadth-first pass over the
  *    same local recipe adjacency, collecting each reached importer's package
  *    facts and deduplicating sheets by resolved file.
  *

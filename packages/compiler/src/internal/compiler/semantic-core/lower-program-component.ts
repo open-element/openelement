@@ -11,6 +11,7 @@
  */
 
 import ts from 'typescript';
+import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
 import { conditionalClassReadsProp, literalValue, unwrapExpression } from './analyze-module.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
 import { diagnosticAt } from './diagnostics/index.ts';
@@ -89,7 +90,7 @@ export const componentMethods = {
         continue;
       }
       if (ts.isStringLiteral(initializer)) {
-        propsEntries.push([propName, JSON.stringify(initializer.text)]);
+        propsEntries.push([propName, quote(initializer.text)]);
         continue;
       }
       if (!ts.isJsxExpression(initializer) || !initializer.expression) {
@@ -121,7 +122,7 @@ export const componentMethods = {
             'expressions are outside the server function grammar',
         );
       }
-      propsEntries.push([propName, JSON.stringify(literal)]);
+      propsEntries.push([propName, quote(literal)]);
     }
     const childNodes = this.lowerChildren(children, false, path);
     const call = { component: local!, propsEntries, children: childNodes };

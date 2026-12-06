@@ -1,5 +1,5 @@
 /**
- * ADR-0187 — the producer-side diagnostic family of the component-package build
+ * The producer-side diagnostic family of the component-package build
  * entry (`@openelement/compiler/package`).
  *
  * The consumer side already has one frozen family (`COMPONENT_ABI_DIAGNOSTIC`,

@@ -11,7 +11,7 @@ code to mount fresh DOM, claim server-rendered DOM, and update reactive bindings
 | --- | --- |
 | `@openelement/compiler` | Compiler integration for build hosts. Use `analyzeModuleSemantics` for discovery, `compileServerComponentIfAdmitted` for server components, and `compileGeneratedElementIfAdmitted` for generated elements. This entry also exposes structured diagnostics, style-edge helpers, and `stableModuleId`. |
 | `@openelement/compiler/vite` | The standalone `element()` Vite plugin, which runs before Vite lowers JSX. Hosts enable the generated-element transform by supplying a tag through `generatedElementSite`. |
-| `@openelement/compiler/package` | The supported producer entry for precompiled component packages (ADR-0187). Programmatic and Node-only: `buildComponentPackage({ root, outDir })` stages compiled component ESM modules, the `componentManifest` on the package `./manifest` channel, CSS assets and declaration files from an authored library (`package.json` + `src/*.tsx` + side-effect `.css` imports). Used from the library's own build script; packing and publishing stay `npm`'s job. |
+| `@openelement/compiler/package` | The Node.js-only producer for precompiled component packages. `buildComponentPackage({ root, outDir })` stages compiled component ESM modules, the `componentManifest` on the package `./manifest` channel, CSS assets and declaration files from an authored library (`package.json` + `src/*.tsx` + side-effect `.css` imports). Call it from the library's build script, then pack and publish with `npm`. |
 
 ### Building a component package
 
@@ -29,7 +29,7 @@ The authored library's `package.json` declares its component modules in
 component (optionally with a side-effect `import './leaf.css';`), and
 declarations are emitted from the typed TSX — there is no per-component table
 and no hand-written published manifest. Failures are coded
-`OE_COMPONENT_PACKAGE_BUILD_*` diagnostics (see ADR-0187).
+`OE_COMPONENT_PACKAGE_BUILD_*` diagnostics.
 
 Declare each local stylesheet with its own side-effect import. Within a sheet,
 use data URLs, fragment references, site-root URLs supplied by the host or

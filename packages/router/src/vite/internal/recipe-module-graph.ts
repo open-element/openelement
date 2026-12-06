@@ -1,6 +1,5 @@
 /**
- * @openelement/router — the authoritative cross-module component-recipe graph
- * (ADR-0185 D-1/D-2/D-5/D-6; PR2 B4).
+ * Build the cross-module component recipe graph for the router.
  *
  * The compiler can compose a module-local JSX reference and it can resolve an
  * IMPORTED tag through the host's `generatedComponentModule` fact, but it cannot
@@ -24,7 +23,7 @@
  *
  * Boundaries, stated rather than guessed:
  * - package islands are not seeds: composing from a package's island module is
- *   the precompiled/ABI boundary PR3 owns (ADR-0185 D-7);
+ *   handled by the precompiled component package validator;
  * - a module no island reaches adds no recipe fact, so a page/helper module that
  *   imports a component can never turn it into a recipe module;
  * - the transform that owns a module stays the authoritative reporter of that

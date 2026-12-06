@@ -49,6 +49,7 @@
  * LOCAL Node evidence. Not an M13 matrix row, not a public API freeze.
  */
 
+import { trimmedText as textOf } from './testlib/ssr-text.ts';
 import { hashBeforeFormFactorySplit } from './testlib/generated-element-baseline.ts';
 import { describe, expect, test } from 'vitest';
 import {
@@ -283,29 +284,6 @@ function ssrOf(loaded: Record<string, unknown>, name: string): SsrFunction {
   const value = loaded[`${name}__ssr`];
   if (typeof value !== 'function') throw new Error(`missing ${name}__ssr`);
   return value as SsrFunction;
-}
-
-/** The visible text of a producer's HTML, with its marker comments removed. */
-function textOf(html: string): string {
-  // Extraction, not sanitization: the output is built character-by-character
-  // from the spans BETWEEN tags, so no substring of the input (including any
-  // `<script` sequence) survives into the result as markup. This is why the
-  // sanitizer lints stay quiet — there is no cleaned-up tainted string, there
-  // is a freshly assembled plain-text one.
-  let out = '';
-  let inTag = false;
-  for (const ch of html) {
-    if (ch === '<') {
-      inTag = true;
-      continue;
-    }
-    if (ch === '>') {
-      inTag = false;
-      continue;
-    }
-    if (!inTag) out += ch;
-  }
-  return out.trim();
 }
 
 /**

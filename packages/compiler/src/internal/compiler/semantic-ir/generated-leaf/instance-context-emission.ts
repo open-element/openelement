@@ -75,8 +75,8 @@ export function emitContextProviders(
  * The ROOT owns the element anchor. Every other component is a hostless owner,
  * so its scope is `anchor.owner()` — a child of the anchor. Two sibling hostless
  * children therefore get two distinct scopes and cannot see each other's
- * providers, while both still resolve the element's ancestors, which is exactly
- * the ADR-0182 "nearest owning component, hostless owners included" rule.
+ * providers. Each child still inherits from the nearest owning component,
+ * including a hostless owner, and can resolve the element's ancestors.
  *
  * The declaration is emitted only for a component that uses a context intrinsic,
  * so every other component's bytes are unchanged.

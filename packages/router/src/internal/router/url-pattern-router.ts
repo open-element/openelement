@@ -135,8 +135,7 @@ function staticPathKey(pathname: string): string {
 const SYNTHETIC_BASE = 'https://localhost';
 
 /**
- * The URL a string input denotes — the single owner of "a pathname is parsed
- * as a path" (docs/architecture/seams.md, Cross-entry URL → route identity).
+ * Parse a string route input consistently across browser and server entry points.
  *
  * A string that begins with `/` is a PATHNAME: `path` is the table's only
  * pathname truth, and the pathname of `https://shop.example//a` really is

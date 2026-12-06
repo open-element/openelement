@@ -50,7 +50,7 @@ export default definePage(Page, { head: { title: 'SSR shadow' } });
   );
 }
 
-function assertDsdLinks(html: string, mode: Mode): string[] {
+export function assertDsdLinks(html: string, mode: Mode): string[] {
   const template = html.match(
     new RegExp(`<template shadowrootmode="${mode}"[^>]*>(.*?)</template>`, 's'),
   )?.[1];
@@ -59,13 +59,12 @@ function assertDsdLinks(html: string, mode: Mode): string[] {
     /^(?:<link rel="stylesheet" href="[^"]+" data-oe-static-styles\s*\/>)+/,
   )?.[0];
   const links = [...(prefix ?? '').matchAll(/href="([^"]+)"/g)].map((match) => match[1]!);
-  must(
-    links.length === 2,
-    `expected two canonical stylesheet links in the ${mode} DSD prefix`,
-    () => html,
-  );
-  for (const link of links) {
-    must(html.split(link).length === 2, `the ${mode} page must deliver ${link} exactly once`);
+  must(links.length === 2, `expected two canonical stylesheet links in the ${mode} DSD prefix`);
+  for (const [index, link] of links.entries()) {
+    must(
+      html.split(link).length === 2,
+      `the ${mode} page must deliver DSD stylesheet ${index + 1} exactly once`,
+    );
   }
   return links;
 }
