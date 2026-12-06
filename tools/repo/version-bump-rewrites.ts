@@ -1,22 +1,18 @@
 /**
- * Text-point readers and rewriters: one reader/rewriter pair per stamped file shape (package.json, create version, release state, admitted target, twin fixture, README source line) plus package selection.
+ * Text rewrites for the release-line stamp sites.
  */
-import { createRequire } from 'node:module';
+import ts from 'typescript';
 import {
   readConfigVersion,
   ADMITTED_TARGET_SOURCE,
   ADMITTED_TWIN_FIXTURE,
-  PACKAGE_CONFIGS,
   RELEASE_STATE,
   VERSION_SOURCE,
 } from './version-bump-targets.ts';
 import { escapeRegExp } from '../lib/text.ts';
-export { readConfigVersion };
 
 /** Rewrite only the root version, preserving every byte outside its value. */
 export function rewriteConfigVersion(text: string, from: string, to: string): string {
-  // Keep TypeScript off the read-only release checks' startup path.
-  const ts: typeof import('typescript') = createRequire(import.meta.url)('typescript');
   const file = ts.parseJsonText('package.json', text);
   const root = file.statements[0]?.expression;
   if (root && ts.isObjectLiteralExpression(root) && readConfigVersion(text) === from) {
@@ -98,30 +94,4 @@ export function rewriteReadmeSourceLine(
     throw new Error(`${path} does not carry the source-tree line for "${from}"`);
   }
   return text.replace(pattern, `$1${to}$2`);
-}
-
-/** Resolve a `--packages` name list to PACKAGE_CONFIGS paths (T7 per-package mode). */
-export function resolvePackageSubset(names: readonly string[]): string[] {
-  const byShort = new Map(PACKAGE_CONFIGS.map((path) => [path.split('/')[1], path] as const));
-  // Explicit <string, string> keys: the lookup value is a user-typed `--packages`
-  // name, so the map must accept any string — the inferred
-  // `@openelement/${string}` key type made `get(name)` a type error while the
-  // runtime lookup (and its error message below) is exactly this general.
-  const byFull = new Map<string, string>(
-    PACKAGE_CONFIGS.map((path) => [`@openelement/${path.split('/')[1]}`, path] as const),
-  );
-  const resolved: string[] = [];
-  for (const raw of names) {
-    const name = raw.trim();
-    const path = byShort.get(name) ?? byFull.get(name);
-    if (!path) {
-      throw new Error(
-        `unknown package "${name}" (expected ${[...byShort.keys()].join(', ')}, ` +
-          'optionally @openelement/-scoped)',
-      );
-    }
-    if (!resolved.includes(path)) resolved.push(path);
-  }
-  if (resolved.length === 0) throw new Error('--packages needs at least one package name');
-  return resolved;
 }

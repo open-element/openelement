@@ -27,6 +27,25 @@ export const PACKAGE_CONFIGS: readonly string[] = [
   'packages/ui/package.json',
 ];
 
+/** Resolve a `--packages` name list to PACKAGE_CONFIGS paths (T7 per-package mode). */
+export function resolvePackageSubset(names: readonly string[]): string[] {
+  const byShort = new Map(PACKAGE_CONFIGS.map((path) => [path.split('/')[1], path] as const));
+  const resolved: string[] = [];
+  for (const raw of names) {
+    const name = raw.trim();
+    const path = byShort.get(name.replace(/^@openelement\//, ''));
+    if (!path) {
+      throw new Error(
+        `unknown package "${name}" (expected ${[...byShort.keys()].join(', ')}, ` +
+          'optionally @openelement/-scoped)',
+      );
+    }
+    if (!resolved.includes(path)) resolved.push(path);
+  }
+  if (resolved.length === 0) throw new Error('--packages needs at least one package name');
+  return resolved;
+}
+
 /** The embedded create-CLI version anchor. */
 export const VERSION_SOURCE = 'packages/create/src/version.ts';
 

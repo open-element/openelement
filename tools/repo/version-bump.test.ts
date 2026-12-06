@@ -24,6 +24,8 @@ import {
   VERSION_SOURCE,
   WORKSPACE_ROOT_CONFIG,
   workspaceMemberConfigPaths,
+  readConfigVersion,
+  resolvePackageSubset,
 } from './version-bump-targets.ts';
 import {
   historicalReleaseNameFindings,
@@ -32,8 +34,6 @@ import {
   shippedScanAllowlisted,
 } from './version-bump-shipped.ts';
 import {
-  readConfigVersion,
-  resolvePackageSubset,
   rewriteAdmittedTarget,
   rewriteConfigVersion,
   rewriteCreateVersion,

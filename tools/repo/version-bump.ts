@@ -87,10 +87,10 @@ import {
   isReleaseLineShape,
   workspaceMemberConfigPaths,
   workspaceMemberStamps,
-} from './version-bump-targets.ts';
-import {
   readConfigVersion,
   resolvePackageSubset,
+} from './version-bump-targets.ts';
+import {
   rewriteAdmittedTarget,
   rewriteConfigVersion,
   rewriteCreateVersion,
