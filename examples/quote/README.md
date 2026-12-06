@@ -12,17 +12,17 @@ From the checkout root, create the six candidate tarballs using the repository's
 vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack
 ```
 
-Copy this example to an empty directory outside the checkout. Set `QUOTE_REPO` to the absolute path of the checkout that produced the packs; then run the following from that copy. The paths refer to the current Alpha18 source version; use the actual pack output names if the version changes. Passing all six together ensures the consumer resolves the matching candidate, rather than a same-version registry package.
+Copy this example to an empty directory outside the checkout. Set `QUOTE_REPO` to the absolute path of the checkout that produced the packs; then run the following from that copy. The paths refer to the current Alpha19 source version; use the actual pack output names if the version changes. Passing all six together ensures the consumer resolves the matching candidate, rather than a same-version registry package.
 
 ```sh
 QUOTE_REPO=/absolute/path/to/openelement
 npm install --no-save --package-lock=false \
-  "$QUOTE_REPO/packages/protocol/openelement-protocol-1.0.0-alpha.18.tgz" \
-  "$QUOTE_REPO/packages/element/openelement-element-1.0.0-alpha.18.tgz" \
-  "$QUOTE_REPO/packages/compiler/openelement-compiler-1.0.0-alpha.18.tgz" \
-  "$QUOTE_REPO/packages/router/openelement-router-1.0.0-alpha.18.tgz" \
-  "$QUOTE_REPO/packages/ui/openelement-ui-1.0.0-alpha.18.tgz" \
-  "$QUOTE_REPO/packages/create/openelement-create-1.0.0-alpha.18.tgz"
+  "$QUOTE_REPO/packages/protocol/openelement-protocol-1.0.0-alpha.19.tgz" \
+  "$QUOTE_REPO/packages/element/openelement-element-1.0.0-alpha.19.tgz" \
+  "$QUOTE_REPO/packages/compiler/openelement-compiler-1.0.0-alpha.19.tgz" \
+  "$QUOTE_REPO/packages/router/openelement-router-1.0.0-alpha.19.tgz" \
+  "$QUOTE_REPO/packages/ui/openelement-ui-1.0.0-alpha.19.tgz" \
+  "$QUOTE_REPO/packages/create/openelement-create-1.0.0-alpha.19.tgz"
 npm run typecheck
 npm run build
 OPEN_ELEMENT_PORT=4210 npm run start
