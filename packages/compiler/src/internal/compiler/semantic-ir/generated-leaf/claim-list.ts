@@ -38,6 +38,7 @@ import {
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import { claimError, claimErrorFrom, emitPhase2Steps, prepareClaimSlot } from './claim-cursor.ts';
 import { type ClaimNodeWalk } from './claim-walk-contract.ts';
+import { openListInputLoop } from './list-input-emission.ts';
 import {
   emitClaimListPlacement,
   emitCurrentEntryNodes,
@@ -92,22 +93,20 @@ function emitClaimListSync(
   initialized = false,
   structuralSiblings = false,
 ): void {
-  push(state, `function ${functionName}(items, keys, previous, strict) {`, anchor);
+  push(state, `function ${functionName}(inputs, previous, strict) {`, anchor);
   state.indent += 1;
   // A supported key is a precondition of every write below. The preflight runs
   // before matching, updates, inserts and placement, so a claimed list that is
   // updated to an unsupported key throws the internal unsupported identity with
   // the claimed DOM, owners and entries untouched. The refresh assignment keeps
   // the previous entry list, so the next legal signal value can recover.
-  push(state, `for (const key of keys) ${state.helpers.use('encodeListKey')}(key);`);
+  push(state, `for (const { key } of inputs) ${state.helpers.use('encodeListKey')}(key);`);
   state.helpers.needsListMatching = true;
   push(state, `const matchEntry = ${LIST_ENTRY_MATCHER}(previous);`);
   const entryStarts = structuralSiblings ? emitEntryStartIndex(state, 'previous') : null;
   push(state, 'const next = [];');
-  push(state, 'for (let index = 0; index < items.length; index++) {');
+  push(state, `for (const { item, key${hasIndex ? ', index' : ''} } of inputs) {`);
   state.indent += 1;
-  push(state, 'const item = items[index];');
-  push(state, 'const key = keys[index];');
   push(state, 'const found = matchEntry(key);');
   push(state, 'if (found !== undefined) {');
   state.indent += 1;
@@ -162,6 +161,28 @@ function emitClaimListSync(
   push(state, 'return next;');
   state.indent -= 1;
   push(state, '}');
+}
+
+/** Snapshot present items and their authored indexes before matching or touching the DOM. */
+function emitClaimListInputs(
+  state: EmitState,
+  record: LoweredExpressionRecord,
+  span: SpanLike,
+  keyFn: string,
+  seed: boolean,
+): string {
+  const items = nextName(state, 'eachItems');
+  const inputs = nextName(state, 'eachInputs');
+  pushParts(state, [`const ${items} = (`, { record }, ');'], span);
+  push(state, `const ${inputs} = [];`);
+  openListInputLoop(state, items, 'index');
+  push(state, `const item = ${items}[index];`);
+  push(state, `const key = ${keyFn}(item, index);`);
+  const token = seed ? `, token: ${state.helpers.use('tryEncodeListKey')}(key)` : '';
+  push(state, `${inputs}.push({ index, item, key${token} });`);
+  state.indent -= 1;
+  push(state, '}');
+  return inputs;
 }
 
 /**
@@ -264,34 +285,18 @@ export function emitClaimList(
   const seededVar = nextName(state, 'eachSeeded');
   push(state, `const ${wireTokensVar} = [];`);
   push(state, `const ${seededVar} = [];`);
-  let itemsVar = '';
-  let keysVar = '';
+  let inputsVar = '';
   let tokensVar = '';
   const emitSeedInputs = (): void => {
-    itemsVar = nextName(state, 'eachItems');
-    pushParts(state, [`const ${itemsVar} = (`, { record: slot.record }, ');'], node.span);
-    keysVar = nextName(state, 'eachKeys');
+    inputsVar = emitClaimListInputs(state, slot.record, node.span, keyFn, true);
     tokensVar = nextName(state, 'eachTokens');
-    push(state, `const ${keysVar} = [];`);
-    push(state, `const ${tokensVar} = [];`);
-    push(state, `for (let index = 0; index < ${itemsVar}.length; index++) {`);
-    state.indent += 1;
-    push(state, `const key = ${keyFn}(${itemsVar}[index], index);`);
-    push(
-      state,
-      `${keysVar}.push(key); ${tokensVar}.push(${state.helpers.use('tryEncodeListKey')}(key));`,
-    );
-    state.indent -= 1;
-    push(state, '}');
+    push(state, `const ${tokensVar} = ${inputsVar}.map(({ token }) => token);`);
   };
   let clientByToken = '';
   if (prebound) {
     emitSeedInputs();
     clientByToken = nextName(state, 'clientByToken');
-    push(
-      state,
-      `const ${clientByToken} = ${LIST_ENTRY_INDEX}(${tokensVar}.map((token, index) => ({ token, index })), "token");`,
-    );
+    push(state, `const ${clientByToken} = ${LIST_ENTRY_INDEX}(${inputsVar}, "token");`);
   }
   push(state, 'for (;;) {');
   state.indent += 1;
@@ -320,7 +325,7 @@ export function emitClaimList(
       `if (${client} === undefined) throw ${claimErrorFrom(state, mismatch, node.span)};`,
     );
     indexArg = `${client}.index`;
-    itemArg = `${itemsVar}[${indexArg}]`;
+    itemArg = `${client}.item`;
   }
   const ownerVar = nextName(state, 'entryOwner');
   push(state, `const ${ownerVar} = ${state.scopeVar}.child();`);
@@ -376,14 +381,16 @@ export function emitClaimList(
   );
   const seedByToken = nextName(state, 'seedByToken');
   push(state, `const ${seedByToken} = ${LIST_ENTRY_INDEX}(${seededVar}, "token");`);
-  push(state, `for (let index = 0; index < ${itemsVar}.length; index++) {`);
+  push(
+    state,
+    `for (const { token, key, item${node.indexParameter === undefined ? '' : ', index'} } of ${inputsVar}) {`,
+  );
   state.indent += 1;
-  push(state, `const token = ${tokensVar}[index];`);
   push(state, 'if (token === null) continue;');
   push(state, `const entry = ${seedByToken}.get(token)?.pop();`);
   push(
     state,
-    `if (entry !== undefined) { entry.assigned = true; entry.key = ${keysVar}[index]; entry.item = ${itemsVar}[index];${node.indexParameter === undefined ? '' : ' entry.index = index;'} }`,
+    `if (entry !== undefined) { entry.assigned = true; entry.key = key; entry.item = item;${node.indexParameter === undefined ? '' : ' entry.index = index;'} }`,
   );
   state.indent -= 1;
   push(state, '}');
@@ -409,19 +416,8 @@ export function emitClaimList(
   const refreshVar = nextName(state, 'eachRefresh');
   push(state, `function ${refreshVar}() {`, node.span);
   state.indent += 1;
-  const refreshItemsVar = nextName(state, 'eachItems');
-  pushParts(state, [`const ${refreshItemsVar} = (`, { record: slot.record }, ');'], node.span);
-  const refreshKeysVar = nextName(state, 'eachKeys');
-  push(state, `const ${refreshKeysVar} = [];`);
-  push(state, `for (let index = 0; index < ${refreshItemsVar}.length; index++) {`);
-  state.indent += 1;
-  push(state, `${refreshKeysVar}.push(${keyFn}(${refreshItemsVar}[index], index));`);
-  state.indent -= 1;
-  push(state, '}');
-  push(
-    state,
-    `${entriesVar} = ${syncFn}(${refreshItemsVar}, ${refreshKeysVar}, ${entriesVar}, false);`,
-  );
+  const refreshInputs = emitClaimListInputs(state, slot.record, node.span, keyFn, false);
+  push(state, `${entriesVar} = ${syncFn}(${refreshInputs}, ${entriesVar}, false);`);
   state.indent -= 1;
   push(state, '}');
 
@@ -440,7 +436,7 @@ export function emitClaimList(
     });
   }
   activation.push(() => {
-    push(state, `${entriesVar} = ${syncFn}(${itemsVar}, ${keysVar}, ${seededVar}, true);`);
+    push(state, `${entriesVar} = ${syncFn}(${inputsVar}, ${seededVar}, true);`);
   });
   entry?.refreshes.push(refreshVar);
   registerRefresh(state, refreshVar);

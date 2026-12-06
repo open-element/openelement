@@ -27,6 +27,7 @@ import {
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
+import { openListInputLoop } from './list-input-emission.ts';
 import {
   emitCurrentEntryNodes,
   emitEntryStartIndex,
@@ -338,11 +339,7 @@ export function emitList(
     ? emitEntryStartIndex(state, `${INTERNAL_PREFIX}previous`)
     : null;
   push(state, `const ${INTERNAL_PREFIX}next = [];`);
-  push(
-    state,
-    `for (let ${INTERNAL_PREFIX}index = 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}items.length; ${INTERNAL_PREFIX}index++) {`,
-  );
-  state.indent += 1;
+  openListInputLoop(state, `${INTERNAL_PREFIX}items`, `${INTERNAL_PREFIX}index`);
   push(state, `const ${INTERNAL_PREFIX}item = ${INTERNAL_PREFIX}items[${INTERNAL_PREFIX}index];`);
   push(
     state,

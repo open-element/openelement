@@ -46,6 +46,7 @@ import {
 } from './emission.ts';
 import { emitSsrComponentRef } from './server-component.ts';
 import { literalText } from './server-static.ts';
+import { openListInputLoop } from './list-input-emission.ts';
 import {
   type SsrCompositionGroups,
   type SsrFormContext,
@@ -284,8 +285,7 @@ export function emitDynamicSsrNodes(
         node.span,
       );
       const indexVar = nextName(state, 'eachIndex');
-      push(state, `for (let ${indexVar} = 0; ${indexVar} < ${itemsVar}.length; ${indexVar}++) {`);
-      state.indent += 1;
+      openListInputLoop(state, itemsVar, indexVar);
       const itemVar = node.parameter;
       push(state, `const ${itemVar} = ${itemsVar}[${indexVar}];`);
       const outerEntryName = state.entryNames.has(node.parameter);
