@@ -208,12 +208,28 @@ export async function scanDeclaredElementTags(
       let mdxSource: string;
       try {
         mdxSource = await readFile(file, 'utf8');
-      } catch {
+      } catch (error) {
+        notes.push({
+          code: DeclaredElementTagScanCode.SIDECAR_UNREADABLE,
+          file,
+          message: `the .mdx route could not be read (${
+            error instanceof Error ? error.message : String(error)
+          }), so its lowered sidecar tag is not admitted`,
+        });
         continue;
       }
       const lowered = await lower(mdxSource, file, input.routesDir);
       const loweredTag = mdxLoweredTag(lowered);
-      if (loweredTag === undefined) continue;
+      if (loweredTag === undefined) {
+        notes.push({
+          code: DeclaredElementTagScanCode.SIDECAR_UNREADABLE,
+          file,
+          message:
+            'the lowered .mdx module declares no readable tag, so no tag is recorded and ' +
+            'the route cannot be classified',
+        });
+        continue;
+      }
       // The VIRTUAL module id, because that is the id the transform compiles under
       // and therefore the id the classification lookup is keyed by.
       const virtualId = `${file}.tsx`;
