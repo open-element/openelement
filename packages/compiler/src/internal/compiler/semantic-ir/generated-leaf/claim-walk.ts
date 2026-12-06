@@ -208,7 +208,8 @@ export function emitClaimInto(
           if (record === null || !declareReads(state, record)) return;
           const elementName = name;
           const clientAttribute = attribute;
-          phase2.push(() => emitClientOnlyInstall(state, elementName, clientAttribute, record));
+          const activation = state.claimEntry?.activate ?? phase2;
+          activation.push(() => emitClientOnlyInstall(state, elementName, clientAttribute, record));
           continue;
         }
         const slot = prepareClaimSlot(state, attribute.expression, records);

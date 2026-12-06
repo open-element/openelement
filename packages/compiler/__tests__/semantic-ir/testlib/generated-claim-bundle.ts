@@ -1,14 +1,63 @@
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
+import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
+import { type CompiledGeneratedElement } from '../../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { REPO_ROOT } from './element-classifier.ts';
 
 export const LEAF_RUNTIME_ENTRY = join(
   REPO_ROOT,
   'packages/element/src/internal/compiled/leaf-runtime.ts',
 );
+
+/** Bundle a generated island and its SSR producer through the real leaf and shell entries. */
+export async function bundleSsrIsland(
+  compiled: CompiledGeneratedElement,
+  name: string,
+  format: 'es' | 'iife' = 'iife',
+): Promise<string> {
+  if (typeof compiled.ssrHostExport !== 'string') {
+    throw new Error('the island must emit an SSR host producer');
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'oe-ssr-island-'));
+  try {
+    writeFileSync(join(dir, 'island.js'), compiled.code);
+    const entry = join(dir, 'entry.js');
+    writeFileSync(
+      entry,
+      `export { default as Element, ${compiled.ssrHostExport} as ssrHost } from './island.js';`,
+    );
+    const result = await build({
+      root: dir,
+      configFile: false,
+      logLevel: 'silent',
+      resolve: {
+        alias: {
+          [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
+          [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(
+            REPO_ROOT,
+            'packages/element/src/internal/compiled/generated-element/shell.ts',
+          ),
+        },
+      },
+      build: {
+        write: false,
+        minify: false,
+        lib: { entry, formats: [format], name, fileName: () => 'mod.js' },
+      },
+    });
+    const built = Array.isArray(result) ? result[0]! : result;
+    if (!('output' in built)) throw new Error('SSR island build started a watcher');
+    const chunk = built.output.find((item) => item.type === 'chunk');
+    if (chunk?.type !== 'chunk') throw new Error('SSR island bundle produced no JavaScript');
+    return chunk.code;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 /** Bundle generated leaf artifacts with the entry they import in production. */
 export async function loadGeneratedClaimBundle<Loaded>(

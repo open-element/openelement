@@ -27,6 +27,11 @@ import {
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
+import {
+  emitCurrentEntryNodes,
+  emitEntryStartIndex,
+  hasStructuralEntrySiblings,
+} from './list-entry-placement.ts';
 
 /**
  * A19-01 — the extra facts one list entry builder needs beyond its item: the
@@ -308,6 +313,10 @@ export function emitList(
     state,
     `const ${INTERNAL_PREFIX}matchEntry = ${LIST_ENTRY_MATCHER}(${INTERNAL_PREFIX}previous);`,
   );
+  const entryStarts =
+    wire && hasStructuralEntrySiblings(node.template)
+      ? emitEntryStartIndex(state, `${INTERNAL_PREFIX}previous`)
+      : null;
   push(state, `const ${INTERNAL_PREFIX}next = [];`);
   push(
     state,
@@ -329,6 +338,8 @@ export function emitList(
     state,
     `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item${node.indexParameter === undefined ? '' : `, ${INTERNAL_PREFIX}index`}); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
   );
+  if (entryStarts !== null)
+    emitCurrentEntryNodes(state, `${INTERNAL_PREFIX}found`, entryStarts, endVar);
   state.indent -= 1;
   push(state, `} else {`);
   state.indent += 1;

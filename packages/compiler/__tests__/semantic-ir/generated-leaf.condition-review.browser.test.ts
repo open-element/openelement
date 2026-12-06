@@ -179,6 +179,7 @@ beforeAll(async () => {
       `export { emitComment, MARKERS, markerText, parseRangeMarker, parseTextSlotMarker, parseWhenMarker, rangeMarker, textSlotMarker } from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
       `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
       `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
+      `export { assertEachAnchor, assertEachEndMarker, encodeListKey, entryKeyMarker, entrySeedMismatch, parseEntryKeyMarker, readEntryKeyMarker, tryEncodeListKey } from ${JSON.stringify(join(element, 'compiled/leaf-runtime.ts'))};`,
       `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
       `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
       `export { LifetimeScope } from ${JSON.stringify(join(element, 'compiled/lifetime-scope.ts'))};`,
@@ -870,10 +871,10 @@ describe('M08-2 condition review — Chromium red/green', () => {
     };
 
     expect(result.initialInner).toBe(
-      '<ul><!--oe:each--><li><!--oe:when--><b>A</b><!--oe:/when--></li><li><!--oe:when--><em>off</em><!--oe:/when--></li></ul>',
+      `<ul><!--oe:each--><!--oe:k:s:61--><li><!--oe:when--><b><!--oe:t:0-->A<!--oe:/t:0--></b><!--oe:/when--></li><!--oe:k:s:62--><li><!--oe:when--><em>off</em><!--oe:/when--></li><!--oe:/each--></ul>`,
     );
     expect(result.updatedInner).toBe(
-      '<ul><!--oe:each--><li><!--oe:when--><em>off</em><!--oe:/when--></li><li><!--oe:when--><b>B2</b><!--oe:/when--></li></ul>',
+      `<ul><!--oe:each--><!--oe:k:s:61--><li><!--oe:when--><em>off</em><!--oe:/when--></li><!--oe:k:s:62--><li><!--oe:when--><b><!--oe:t:0-->B2<!--oe:/t:0--></b><!--oe:/when--></li><!--oe:/each--></ul>`,
     );
     expect(result.error).toBeNull();
     expect(result.toggleError).toBeNull();

@@ -10,8 +10,7 @@
  * rejects. Duplicate tokens are legal in every producer with mount's rule: the
  * claim pairs each wire occurrence with a distinct client occurrence and
  * requires server multiplicity <= client multiplicity. Unkeyed lists keep
- * mount's positional key (the index). Nested condition/list/composition inside
- * an entry stays mount-only.
+ * mount's positional key (the index). Nested conditions and lists inside an entry use the same wire.
  *
  * The claim checks the parsed DOM. An EOF truncation the HTML parser repairs
  * into the same legal comment (for example `<!--oe:/each` at EOF) is not
@@ -426,7 +425,7 @@ function C(props) {
     expect(tree.module).not.toContain('entryKeyMarker(');
   });
 
-  test('insertion-site and nested condition in an entry stay mount-only; property is admitted', () => {
+  test('nested condition and property in an entry claim; an insertion site stays mount-only', () => {
     const insertion = compile(
       `import { signal } from '@openelement/element';
 function C(props) {
@@ -450,8 +449,7 @@ function C(props) {
 `,
     );
     // A property channel inside a list entry is claimable since F16 (SSR renders
-    // it as an attribute); the insertion-site and nested-condition shapes below
-    // stay mount-only on their own grounds.
+    // it as an attribute). The insertion-site case above stays mount-only.
     expect(property.diagnostics).toEqual([]);
     expect(property.module).toContain('function C__claim');
     expect(property.module).toContain('function C__ssr');
@@ -465,8 +463,8 @@ function C(props) {
 `,
     );
     expect(condition.diagnostics).toEqual([]);
-    expect(condition.module).not.toContain('function C__claim');
-    expect(condition.module).not.toContain('function C__ssr');
+    expect(condition.module).toContain('function C__claim');
+    expect(condition.module).toContain('function C__ssr');
   });
 
   test('a list inside a reusable JSX value stays mount-only until it has a consumer test', () => {

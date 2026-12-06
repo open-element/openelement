@@ -166,7 +166,7 @@ export function registerRefresh(state: EmitState, name: string): void {
 export function readsEntryLocal(state: EmitState, record: LoweredExpressionRecord): boolean {
   // Outside an entry builder there is nothing to re-run against (a component
   // mount has no `update` hook); keep today's static write byte-identical.
-  if (state.refreshStack.length === 0) return false;
+  if (state.refreshStack.length === 0 && state.claimEntry === null) return false;
   return record.reads.some(
     (read) =>
       state.entryNames.has(read.name) ||

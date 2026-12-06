@@ -32,7 +32,7 @@ import { textContextForChild } from './structure-text.ts';
 // without constructing another owner.
 const FRAME_BOUNDARY_TAGS: ReadonlySet<string> = new Set(STREAM_FRAME_FORBIDDEN_TAGS);
 
-function canRefreshBranch(
+export function canRefreshBranch(
   state: EmitState,
   nodes: readonly FunctionModelNode[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
@@ -196,15 +196,16 @@ export function emitsRetentionReleaseText(state: EmitState): boolean {
   );
 }
 
-function emitSameArmRefresh(
+export function emitSameArmRefresh(
   state: EmitState,
   anchor: string,
   end: string,
   active: string,
   owner: string,
   branch: string,
+  next = `${INTERNAL_PREFIX}next`,
 ): void {
-  push(state, `if (${INTERNAL_PREFIX}next === ${active} && ${branch}?.refresh) {`);
+  push(state, `if (${next} === ${active} && ${branch}?.refresh) {`);
   state.indent += 1;
   // If outside code moved the owned range, rebuild it through the existing
   // placement path. The check never reads or touches the retained controls.

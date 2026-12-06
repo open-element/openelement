@@ -78,6 +78,22 @@ function isPlainEntryLocalDeclaration(
   return kind !== 'signal' && kind !== 'computed';
 }
 
+function buildEntryReturn(
+  builder: FunctionFrontendBuilder,
+  expression: ts.Expression,
+): readonly FunctionModelNode[] {
+  const value = unwrap(expression);
+  if (
+    ts.isConditionalExpression(value) ||
+    (ts.isBinaryExpression(value) &&
+      value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
+  ) {
+    const condition = builder.buildSlot(expression);
+    return condition === null ? [] : [condition];
+  }
+  return builder.buildBranch(expression);
+}
+
 export const listMethods = {
   tryBuildList(this: FunctionFrontendBuilder, value: ts.Node): FunctionModelList | null {
     if (!ts.isCallExpression(value)) return null;
@@ -182,7 +198,7 @@ export const listMethods = {
     readonly template: readonly FunctionModelNode[];
     readonly locals: readonly FunctionModelBranchLocal[];
   } | null {
-    if (!ts.isBlock(body)) return { template: this.buildBranch(body), locals: [] };
+    if (!ts.isBlock(body)) return { template: buildEntryReturn(this, body), locals: [] };
     if (!isAdmittedEntryBlock(this, body)) {
       return { template: this.buildBranch(body), locals: [] };
     }
@@ -216,6 +232,6 @@ export const listMethods = {
       this.fail(body, CODES.shape, 'a list entry needs one JSX return');
       return null;
     }
-    return { template: this.buildBranch(returnExpression), locals };
+    return { template: buildEntryReturn(this, returnExpression), locals };
   },
 };

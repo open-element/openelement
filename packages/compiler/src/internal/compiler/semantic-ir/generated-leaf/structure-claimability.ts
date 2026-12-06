@@ -135,8 +135,6 @@ export function nodeClaimable(
       );
     }
     case 'condition': {
-      // `16b-ER`: a nested condition is claimable inside a condition branch.
-      if (chunk === 'list') return false;
       // The condition markers are comments. A restricted parser context turns
       // them into literal text (or moves them outside `.childNodes`), so the
       // shape stays mount-only rather than emitting an unreadable wire.
@@ -148,12 +146,15 @@ export function nodeClaimable(
             child,
             component,
             ctx,
-            (node.componentCase !== undefined || node.guardSelection?.registryLookup === true) &&
-              child.kind === 'component-ref'
-              ? 'none'
-              : child.kind === 'component-ref'
-                ? 'condition-leaf'
-                : 'condition',
+            chunk === 'list'
+              ? 'list'
+              : (node.componentCase !== undefined ||
+                    node.guardSelection?.registryLookup === true) &&
+                  child.kind === 'component-ref'
+                ? 'none'
+                : child.kind === 'component-ref'
+                  ? 'condition-leaf'
+                  : 'condition',
             context,
           ),
         ),
@@ -161,12 +162,10 @@ export function nodeClaimable(
     }
     case 'list': {
       // The list claim is a chunk of its own: its entry template must be
-      // claimable with composition refused ('list' chunk). A list may hang off
-      // the root chunk or a condition branch (`16b-ER`); a condition/list inside
-      // an ENTRY stays mount-only. The list markers are comments, so a
+      // claimable with composition refused ('list' chunk), including entries
+      // nested in another list. The list markers are comments, so a
       // restricted parser context keeps the component mount-only (no unreadable
       // wire; no module diagnostic).
-      if (chunk === 'list') return false;
       if (context.kind !== 'flow') return false;
       return node.template.every((child) => nodeClaimable(child, component, ctx, 'list', context));
     }

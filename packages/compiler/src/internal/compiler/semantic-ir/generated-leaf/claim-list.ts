@@ -38,9 +38,25 @@ import {
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import { claimError, claimErrorFrom, emitPhase2Steps, prepareClaimSlot } from './claim-cursor.ts';
 import { type ClaimNodeWalk } from './claim-walk-contract.ts';
+import {
+  emitClaimListPlacement,
+  emitCurrentEntryNodes,
+  emitEntryStartIndex,
+  hasStructuralEntrySiblings,
+} from './list-entry-placement.ts';
 
 const GLOBAL_LIST_MIN = 'Math.min(next.length, previous.length)';
 const LOCAL_LIST_MIN = '(next.length < previous.length ? next.length : previous.length)';
+
+/** Structural children read entry bindings while verifying the server DOM. */
+function needsClaimSeed(nodes: readonly FunctionModelNode[]): boolean {
+  return nodes.some(
+    (node) =>
+      node.kind === 'condition' ||
+      node.kind === 'list' ||
+      ((node.kind === 'element' || node.kind === 'fragment') && needsClaimSeed(node.children)),
+  );
+}
 
 /** A host binding discovered during the walk is hoisted over every claimed list. */
 export function avoidShadowedListMinimum(state: EmitState): void {
@@ -72,6 +88,8 @@ function emitClaimListSync(
   path: string,
   anchor: SpanLike,
   hasIndex = false,
+  prebound = false,
+  structuralSiblings = false,
 ): void {
   push(state, `function ${functionName}(items, keys, previous, strict) {`, anchor);
   state.indent += 1;
@@ -83,6 +101,7 @@ function emitClaimListSync(
   push(state, `for (const key of keys) ${state.helpers.use('encodeListKey')}(key);`);
   state.helpers.needsListMatching = true;
   push(state, `const matchEntry = ${LIST_ENTRY_MATCHER}(previous);`);
+  const entryStarts = structuralSiblings ? emitEntryStartIndex(state, 'previous') : null;
   push(state, 'const next = [];');
   push(state, 'for (let index = 0; index < items.length; index++) {');
   state.indent += 1;
@@ -93,8 +112,9 @@ function emitClaimListSync(
   state.indent += 1;
   push(
     state,
-    `found.item = item; found.update(item${hasIndex ? ', index' : ''}); next.push(found);`,
+    `found.item = item; ${prebound ? 'if (!strict) ' : ''}found.update(item${hasIndex ? ', index' : ''}); next.push(found);`,
   );
+  if (entryStarts !== null) emitCurrentEntryNodes(state, 'found', entryStarts, endVar);
   state.indent -= 1;
   push(state, '} else {');
   state.indent += 1;
@@ -144,60 +164,13 @@ function emitClaimListSync(
 }
 
 /**
- * A claimed list may already have been edited outside the runtime. Only trust
- * the previous entry order for minimal placement after checking its live node
- * runs. An intact list with the same order and no insertions needs no placement.
- * Passing an empty previous order lets the shared reconciler repair drift.
- */
-function emitClaimListPlacement(state: EmitState, endVar: string): void {
-  push(state, `const parent = ${endVar}.parentNode;`);
-  push(state, 'if (parent === null) return next;');
-  push(state, `let reference = ${endVar};`);
-  push(state, 'let nextIndex = next.length - 1;');
-  push(state, 'const hasInsertions = next.length > count;');
-  push(state, 'let reordered = false;');
-  push(state, 'let intact = true;');
-  push(
-    state,
-    'verifyOrder: for (let entryIndex = (used === undefined ? count : previous.length) - 1; entryIndex >= 0; entryIndex--) {',
-  );
-  state.indent += 1;
-  push(state, 'const entry = previous[entryIndex];');
-  push(state, 'if (used !== undefined) {');
-  state.indent += 1;
-  push(state, 'if (!used.has(entry)) continue;');
-  push(state, 'while (hasInsertions && !used.has(next[nextIndex])) nextIndex--;');
-  push(state, 'if (entry !== next[nextIndex]) reordered = true;');
-  push(state, 'nextIndex--;');
-  state.indent -= 1;
-  push(state, '}');
-  push(state, 'for (let nodeIndex = entry.nodes.length - 1; nodeIndex >= 0; nodeIndex--) {');
-  state.indent += 1;
-  push(state, 'const node = entry.nodes[nodeIndex];');
-  push(state, 'if (node.parentNode !== parent || node.nextSibling !== reference) {');
-  state.indent += 1;
-  push(state, 'intact = false;');
-  push(state, 'break verifyOrder;');
-  state.indent -= 1;
-  push(state, '}');
-  push(state, 'reference = node;');
-  state.indent -= 1;
-  push(state, '}');
-  state.indent -= 1;
-  push(state, '}');
-  push(
-    state,
-    `if (!intact || reordered || hasInsertions) ${state.helpers.use('reconcileEachEntries')}(next, parent, ${endVar}, intact && reordered ? previous : []);`,
-  );
-}
-
-/**
  * Claim one keyed (or unkeyed positional) list.
  *
- * Verify order is deliberate: anchor, every `oe:k:` entry and its read-only
- * template adoption, the `oe:/each` end, then one items evaluation and one key
- * evaluation per item. The seed predicate runs before any assignment write or
- * activation; a wire token with more occurrences than the client list, an extra
+ * A flat template is verified before evaluating the items and keys. A nested
+ * condition or list needs its entry bindings during verification, so that
+ * path computes the client occurrences after the anchor and uses them during
+ * the read-only walk. The seed predicate precedes activation on both paths:
+ * a wire token with more occurrences than the client list, an extra
  * wire token or an unsupported wire key leaves the borrowed DOM untouched and
  * opens no subscription. The seed predicate's client-key failure is also the
  * only place an unsupported client key can stop the claim. Each wire occurrence
@@ -236,20 +209,27 @@ export function emitClaimList(
 
   const entryClaimFn = nextName(state, 'eachEntryClaim');
   const entryFacts = listEntryFacts(node);
-  emitClaimEntryBuilder(
-    state,
-    entryClaimFn,
-    nextName(state, 'eachEntryClaimScope'),
-    cursor,
-    nextName(state, 'eachEntryItem'),
-    node.parameter,
-    node.template,
-    records,
-    `${here}/each/entry`,
-    node.span,
-    walk,
-    entryFacts,
-  );
+  const prebound = needsClaimSeed(node.template);
+  state.listDepth += 1;
+  try {
+    emitClaimEntryBuilder(
+      state,
+      entryClaimFn,
+      nextName(state, 'eachEntryClaimScope'),
+      cursor,
+      nextName(state, 'eachEntryItem'),
+      node.parameter,
+      node.template,
+      records,
+      `${here}/each/entry`,
+      node.span,
+      walk,
+      entryFacts,
+      prebound,
+    );
+  } finally {
+    state.listDepth -= 1;
+  }
   const entryCreateFn = nextName(state, 'eachEntryCreate');
   state.listDepth += 1;
   try {
@@ -283,6 +263,35 @@ export function emitClaimList(
   const seededVar = nextName(state, 'eachSeeded');
   push(state, `const ${wireTokensVar} = [];`);
   push(state, `const ${seededVar} = [];`);
+  let itemsVar = '';
+  let keysVar = '';
+  let tokensVar = '';
+  const emitSeedInputs = (): void => {
+    itemsVar = nextName(state, 'eachItems');
+    pushParts(state, [`const ${itemsVar} = (`, { record: slot.record }, ');'], node.span);
+    keysVar = nextName(state, 'eachKeys');
+    tokensVar = nextName(state, 'eachTokens');
+    push(state, `const ${keysVar} = [];`);
+    push(state, `const ${tokensVar} = [];`);
+    push(state, `for (let index = 0; index < ${itemsVar}.length; index++) {`);
+    state.indent += 1;
+    push(state, `const key = ${keyFn}(${itemsVar}[index], index);`);
+    push(
+      state,
+      `${keysVar}.push(key); ${tokensVar}.push(${state.helpers.use('tryEncodeListKey')}(key));`,
+    );
+    state.indent -= 1;
+    push(state, '}');
+  };
+  let clientByToken = '';
+  if (prebound) {
+    emitSeedInputs();
+    clientByToken = nextName(state, 'clientByToken');
+    push(
+      state,
+      `const ${clientByToken} = ${LIST_ENTRY_INDEX}(${tokensVar}.map((token, index) => ({ token, index })), "token");`,
+    );
+  }
   push(state, 'for (;;) {');
   state.indent += 1;
   const markerVar = nextName(state, 'entryMarker');
@@ -299,6 +308,19 @@ export function emitClaimList(
     `const ${tokenVar} = ${state.helpers.use('readEntryKeyMarker')}(${markerVar}, ${JSON.stringify(`${here}/each/entry`)}${originArgs(node.span)});`,
   );
   push(state, `${cursor}.node = ${markerVar}.nextSibling;`);
+  let itemArg = 'null';
+  let indexArg = 'null';
+  if (prebound) {
+    const client = nextName(state, 'clientEntry');
+    push(state, `const ${client} = ${clientByToken}.get(${tokenVar})?.pop();`);
+    const mismatch = `${state.helpers.use('entrySeedMismatch')}([...${wireTokensVar}, ${tokenVar}], ${tokensVar}) + ${JSON.stringify(` at ${here}/each`)}`;
+    push(
+      state,
+      `if (${client} === undefined) throw ${claimErrorFrom(state, mismatch, node.span)};`,
+    );
+    indexArg = `${client}.index`;
+    itemArg = `${itemsVar}[${indexArg}]`;
+  }
   const ownerVar = nextName(state, 'entryOwner');
   push(state, `const ${ownerVar} = ${state.scopeVar}.child();`);
   const builtVar = nextName(state, 'entryBuilt');
@@ -307,7 +329,7 @@ export function emitClaimList(
   state.indent += 1;
   push(
     state,
-    `${builtVar} = ${entryClaimFn}(${ownerVar}, ${cursor}, null${node.indexParameter === undefined ? '' : ', null'});`,
+    `${builtVar} = ${entryClaimFn}(${ownerVar}, ${cursor}, ${itemArg}${node.indexParameter === undefined ? '' : `, ${indexArg}`});`,
   );
   state.indent -= 1;
   push(state, `} catch (error) { ${ownerVar}.dispose(false); throw error; }`);
@@ -338,21 +360,7 @@ export function emitClaimList(
   push(state, `${cursor}.node = ${endVar}.nextSibling;`);
   adopt(endVar);
 
-  const itemsVar = nextName(state, 'eachItems');
-  pushParts(state, [`const ${itemsVar} = (`, { record: slot.record }, ');'], node.span);
-  const keysVar = nextName(state, 'eachKeys');
-  const tokensVar = nextName(state, 'eachTokens');
-  push(state, `const ${keysVar} = [];`);
-  push(state, `const ${tokensVar} = [];`);
-  push(state, `for (let index = 0; index < ${itemsVar}.length; index++) {`);
-  state.indent += 1;
-  push(state, `const key = ${keyFn}(${itemsVar}[index], index);`);
-  push(
-    state,
-    `${keysVar}.push(key); ${tokensVar}.push(${state.helpers.use('tryEncodeListKey')}(key));`,
-  );
-  state.indent -= 1;
-  push(state, '}');
+  if (!prebound) emitSeedInputs();
   const mismatchVar = nextName(state, 'seedMismatch');
   push(
     state,
@@ -394,6 +402,8 @@ export function emitClaimList(
     here,
     node.span,
     node.indexParameter !== undefined,
+    prebound,
+    hasStructuralEntrySiblings(node.template),
   );
   const refreshVar = nextName(state, 'eachRefresh');
   push(state, `function ${refreshVar}() {`, node.span);
@@ -414,7 +424,9 @@ export function emitClaimList(
   state.indent -= 1;
   push(state, '}');
 
-  phase2.push(() => {
+  const entry = state.claimEntry;
+  const activation = entry?.activate ?? phase2;
+  activation.push(() => {
     push(
       state,
       `for (const entry of ${seededVar}) entry.activate(entry.item${node.indexParameter === undefined ? '' : ', entry.index'});`,
@@ -422,13 +434,14 @@ export function emitClaimList(
   });
   const combinedDependencies = [...slot.dependencies, ...keyDependencies];
   if (combinedDependencies.length > 0) {
-    phase2.push(() => {
+    activation.push(() => {
       emitDependencySubscriptions(state, combinedDependencies, refreshVar, node.span);
     });
   }
-  phase2.push(() => {
+  activation.push(() => {
     push(state, `${entriesVar} = ${syncFn}(${itemsVar}, ${keysVar}, ${seededVar}, true);`);
   });
+  entry?.refreshes.push(refreshVar);
   registerRefresh(state, refreshVar);
 }
 
@@ -455,6 +468,7 @@ function emitClaimEntryBuilder(
   anchor: SpanLike,
   walk: ClaimNodeWalk,
   entry: ListEntryFacts = {},
+  prebound = false,
 ): void {
   const { indexName, indexParam, locals } = entry;
   const hasIndex = indexName !== undefined && indexParam !== undefined;
@@ -495,6 +509,7 @@ function emitClaimEntryBuilder(
   push(state, `let ${itemName} = ${itemParam};`);
   if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
   const localsRefresh = emitEntryLocals(state, locals ?? [], records);
+  if (prebound && localsRefresh !== null) push(state, `${localsRefresh}();`);
   const phase2: Array<() => void> = [];
   walk(
     state,
@@ -518,7 +533,7 @@ function emitClaimEntryBuilder(
   ].join(' ');
   push(state, `function activate(next${hasIndex ? ', nextIndex' : ''}) {`);
   state.indent += 1;
-  push(state, rebind);
+  if (!prebound) push(state, rebind);
   for (const step of entryState.activate) step();
   state.indent -= 1;
   push(state, '}');

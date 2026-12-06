@@ -215,24 +215,27 @@ per-row resource gate.
 ## 5. SSR producer and the entry composition boundary
 
 The list is claimable only when it is not inside a template, its parser context
-is flow, and every entry-template child is a previously admitted shape (text, a
-dynamic-text pair, an element or a fragment). In that shape SSR emits the
+is flow, and every entry-template child is claimable. Entry templates can
+include conditions and nested lists. SSR emits the
 anchor, one key marker per item and the list end, evaluating the items
 expression once and each key once per item. It throws before returning a string
 if a key is unsupported; it never returns a half string.
 
-Composition inside an entry stays **mount-only** in this slice, with no module
-diagnostic: a nested condition, nested list, component reference, insertion
-site or children projection inside an entry template keeps the whole component
-mount-only. A supported leaf `property` binding inside an entry can claim.
+Claim pairs each nested-structure entry with its client item and index before
+walking the entry so the branch and child list can read mapper bindings.
+Matching consumes duplicate key tokens in occurrence order. A verified entry
+activates its branches and nested lists on its own scope and updates them on
+reuse. The original list and condition markers also bound entry placement when
+the authored template contains a list or branch as siblings.
+
+Component references, insertion sites and children projections inside entries
+remain mount-only. A supported leaf `property` binding inside an entry can claim.
 For example, SSR emits an input's bound `value` as an attribute, and claim
 activates the property binding after verifying structure. A list inside a
 reusable-JSX element recipe stays mount-only under the `treeHasList` gate
 until it has a real browser consumer test of its own. A list under a
 restricted parser context (e.g. `textarea`) is refused the same way: no unreadable wire, no partial
-producer. The actual M08 target is the authored S2 Board with the condition as
-a **sibling** of the list; an entry-internal condition is not required and is
-not claimed.
+producer.
 
 ## 6. Parsed DOM, not byte integrity
 
