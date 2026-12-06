@@ -134,13 +134,16 @@ function createTrackedClaimDom() {
   return { documentShim, makeElement, stats, resetStats };
 }
 
+const ENTITY_TABLE: Readonly<Record<string, string>> = {
+  '&#39;': "'",
+  '&quot;': '"',
+  '&gt;': '>',
+  '&lt;': '<',
+  '&amp;': '&',
+};
+
 function unescapeEntities(raw: string): string {
-  return raw
-    .replaceAll('&#39;', "'")
-    .replaceAll('&quot;', '"')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&amp;', '&');
+  return raw.replace(/&(?:#39|quot|gt|lt|amp);/g, (entity) => ENTITY_TABLE[entity] ?? entity);
 }
 
 function serializeClaimNode(node: ClaimNode): string {
@@ -188,6 +191,37 @@ function visibleStructure(parent: ClaimNode): unknown {
   return project(parent.childNodes ?? []);
 }
 
+function parseAttributesInto(el: ClaimNode, rawAttrs: string): void {
+  let cursor = 0;
+  const len = rawAttrs.length;
+  while (cursor < len) {
+    while (cursor < len && rawAttrs.charCodeAt(cursor) <= 32) cursor += 1;
+    if (cursor >= len || rawAttrs[cursor] === '/') break;
+    const nameStart = cursor;
+    while (
+      cursor < len &&
+      rawAttrs.charCodeAt(cursor) > 32 &&
+      rawAttrs[cursor] !== '=' &&
+      rawAttrs[cursor] !== '/'
+    ) {
+      cursor += 1;
+    }
+    const name = rawAttrs.slice(nameStart, cursor);
+    if (!name) break;
+    let value = '';
+    if (rawAttrs[cursor] === '=') {
+      cursor += 1;
+      if (rawAttrs[cursor] === '"') {
+        cursor += 1;
+        const valEnd = rawAttrs.indexOf('"', cursor);
+        value = valEnd >= 0 ? rawAttrs.slice(cursor, valEnd) : rawAttrs.slice(cursor);
+        cursor = valEnd >= 0 ? valEnd + 1 : len;
+      }
+    }
+    el.setAttribute!(name, unescapeEntities(value));
+  }
+}
+
 function parseSsrHtmlInto(
   dom: ReturnType<typeof createTrackedClaimDom>,
   html: string,
@@ -195,30 +229,44 @@ function parseSsrHtmlInto(
   const container = dom.makeElement('div');
   const allNodes: ClaimNode[] = [];
   const stack: ClaimNode[] = [container];
-  const tokenRe =
-    /<!--([\s\S]*?)-->|<\/([a-zA-Z0-9-]+)>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:="[^"]*")?)*)\s*\/?>|([^<]+)/g;
-  for (const match of html.matchAll(tokenRe)) {
+  let index = 0;
+  while (index < html.length) {
     const top = stack[stack.length - 1]!;
-    if (match[1] !== undefined) {
-      const c = dom.documentShim.createComment(match[1]);
+    if (html.startsWith('<!--', index)) {
+      const end = html.indexOf('-->', index + 4);
+      const body = end >= 0 ? html.slice(index + 4, end) : html.slice(index + 4);
+      const c = dom.documentShim.createComment(body);
       allNodes.push(c);
       top.appendChild!(c);
-    } else if (match[2] !== undefined) {
-      stack.pop();
-    } else if (match[3] !== undefined) {
-      const tag = match[3].toLowerCase();
-      const el = dom.documentShim.createElement(tag);
-      for (const attrMatch of (match[4] ?? '').matchAll(/([^\s=/>]+)(?:="([^"]*)")?/g)) {
-        el.setAttribute!(attrMatch[1]!, unescapeEntities(attrMatch[2] ?? ''));
+      index = end >= 0 ? end + 3 : html.length;
+      continue;
+    }
+    if (html[index] === '<') {
+      const closeBracket = html.indexOf('>', index + 1);
+      const rawTag =
+        closeBracket >= 0 ? html.slice(index + 1, closeBracket) : html.slice(index + 1);
+      index = closeBracket >= 0 ? closeBracket + 1 : html.length;
+      if (rawTag.startsWith('/')) {
+        stack.pop();
+        continue;
       }
+      const trimmed = rawTag.endsWith('/') ? rawTag.slice(0, -1) : rawTag;
+      let splitAt = 0;
+      while (splitAt < trimmed.length && trimmed.charCodeAt(splitAt) > 32) splitAt += 1;
+      const tag = trimmed.slice(0, splitAt).toLowerCase();
+      const el = dom.documentShim.createElement(tag);
+      parseAttributesInto(el, trimmed.slice(splitAt));
       allNodes.push(el);
       top.appendChild!(el);
-      if (!VOID_TAGS.has(tag)) stack.push(el);
-    } else if (match[5] !== undefined) {
-      const t = dom.documentShim.createTextNode(unescapeEntities(match[5]));
-      allNodes.push(t);
-      top.appendChild!(t);
+      if (!VOID_TAGS.has(tag) && !rawTag.endsWith('/')) stack.push(el);
+      continue;
     }
+    const nextAngle = html.indexOf('<', index);
+    const textChunk = nextAngle >= 0 ? html.slice(index, nextAngle) : html.slice(index);
+    const t = dom.documentShim.createTextNode(unescapeEntities(textChunk));
+    allNodes.push(t);
+    top.appendChild!(t);
+    index = nextAngle >= 0 ? nextAngle : html.length;
   }
   return { container, allNodes };
 }
