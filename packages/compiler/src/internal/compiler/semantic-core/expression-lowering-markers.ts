@@ -310,30 +310,6 @@ export function tryFastLowerExpressionText(
         'PropertyAccessExpression',
       );
     }
-    if (ts.isElementAccessExpression(node) && node.questionDotToken === undefined) {
-      if (
-        source
-          .slice(node.expression.end, node.argumentExpression.getStart(sourceFile))
-          .includes('/') ||
-        source.slice(node.argumentExpression.end, authoredEnd).includes('/')
-      ) {
-        return null;
-      }
-      const index = anchors.push(null!) - 1;
-      const left = visit(node.expression, depth + 1, offset + 1);
-      if (left === null) return null;
-      const arg = visit(node.argumentExpression, depth + 1, offset + 1 + left.length + 1);
-      if (arg === null) return null;
-      return setTrimmed(
-        index,
-        ` ${left}[${arg}] `,
-        authoredStart,
-        authoredEnd,
-        depth,
-        offset,
-        'ElementAccessExpression',
-      );
-    }
     return null;
   };
 
