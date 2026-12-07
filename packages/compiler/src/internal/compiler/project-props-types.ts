@@ -10,6 +10,7 @@ import {
   type ProjectTypeObservation,
   projectOwner,
 } from './project-module-cache.ts';
+import { createProjectSourceFiles, type ProjectSourceFiles } from './project-source-cache.ts';
 import {
   authoredPropsField,
   type ProjectPropsMemberReader,
@@ -48,10 +49,7 @@ interface ProjectInput {
   readonly entries: Map<string, string>;
   readonly overlays: Map<string, string>;
   current?: ProjectRevision;
-  /** Previous Program handed to `ts.createProgram({ oldProgram })` for structural reuse. */
-  lastProgram?: ts.Program;
-  /** The configuration the previous Program was built from; reuse is only sound when unchanged. */
-  lastConfiguration?: ProjectConfiguration | undefined;
+  readonly sourceFiles: ProjectSourceFiles;
 }
 
 interface ProjectRevision {
@@ -169,7 +167,7 @@ function buildRevision(input: ProjectInput): ProjectRevision {
     }
     try {
       const text = host.readFile(file);
-      return text === undefined ? undefined : ts.createSourceFile(file, text, options, true);
+      return text === undefined ? undefined : input.sourceFiles.get(file, text, options);
     } catch (error) {
       onError?.(String(error));
       return undefined;
@@ -252,19 +250,12 @@ function buildRevision(input: ProjectInput): ProjectRevision {
       return result;
     });
   };
-  // Hand TypeScript the previous Program so it can reuse unchanged source files
-  // and symbols; only sound while the configuration is unchanged.
-  const oldProgram =
-    input.lastConfiguration === input.configuration ? input.lastProgram : undefined;
   const program = ts.createProgram({
     rootNames: [...rootNames.values()],
     options: parsed.options,
     host,
     projectReferences: parsed.projectReferences,
-    oldProgram,
   });
-  input.lastProgram = program;
-  input.lastConfiguration = input.configuration;
   const ambient: Dependency[] = [];
   for (const source of program.getSourceFiles()) {
     const path = canonicalPath(source.fileName);
@@ -429,11 +420,18 @@ export function createCompilerTypeProjects(): CompilerTypeProjects {
     const key = canonicalPath(configuration?.file ?? root);
     let project = projects.get(key);
     if (project === undefined) {
-      project = { configuration, root, entries: new Map(), overlays: new Map() };
+      project = {
+        configuration,
+        root,
+        entries: new Map(),
+        overlays: new Map(),
+        sourceFiles: createProjectSourceFiles(),
+      };
       projects.set(key, project);
     } else if (project.configuration !== configuration) {
       project.configuration = configuration;
       project.current = undefined;
+      project.sourceFiles.clear();
     }
     const fileKey = canonicalPath(file);
     project.entries.set(fileKey, file);
