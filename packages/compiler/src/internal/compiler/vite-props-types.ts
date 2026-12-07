@@ -48,6 +48,15 @@ export function createVitePropsTypeWatch(
     return affected;
   }
 
+  function everyOwner(environment: DevEnvironment) {
+    const owners = [];
+    for (const id of states.get(environment)?.owners.keys() ?? []) {
+      const owner = environment.moduleGraph.getModuleById(id);
+      if (owner !== undefined) owners.push(owner);
+    }
+    return owners;
+  }
+
   const hooks: Pick<
     Plugin,
     'configureServer' | 'perEnvironmentWatchChangeDuringDev' | 'watchChange' | 'hotUpdate'
@@ -68,16 +77,21 @@ export function createVitePropsTypeWatch(
           if (module.id !== null) states.get(environment)?.owners.delete(module.id);
         }
       }
-      // With HMR disabled Vite still serves cached transforms, but skips hotUpdate.
-      if (environment.config.server.hmr === false) {
-        for (const owner of affectedOwners(environment, file, event !== 'update')) {
-          environment.moduleGraph.invalidateModule(owner);
-        }
-      }
+      // A cached transform must not outlive the type facts it read, whether or
+      // not HMR delivers the update. A declaration file that no owner recorded
+      // explicitly is still a contributor, so it invalidates every owner.
+      const affected = affectedOwners(environment, file, event !== 'update');
+      const owners =
+        affected.length > 0 ? affected : file.endsWith('.d.ts') ? everyOwner(environment) : [];
+      for (const owner of owners) environment.moduleGraph.invalidateModule(owner);
     },
     hotUpdate({ type, file, modules }) {
       const affected = affectedOwners(this.environment, file, type !== 'update');
       if (affected.length > 0) return [...new Set([...modules, ...affected])];
+      // A declaration file no owner recorded still invalidated every owner in
+      // `watchChange`; return no HMR modules so Vite does not pre-transform and
+      // swallow a compiler error before the next request observes it.
+      if (file.endsWith('.d.ts')) return [];
     },
   };
 

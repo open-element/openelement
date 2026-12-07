@@ -577,6 +577,8 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         return null;
       } catch (error) {
         if (error instanceof CompiledElementError) {
+          // The failed revision may be stale; rebuild from disk next time.
+          projectTypes.reset();
           // #1413: hand the build the structured diagnostic record
           // ({id, loc, frame} plus the diagnostics array) instead of the
           // pre-joined display string — the overlay underlines the authored

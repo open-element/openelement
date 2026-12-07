@@ -24,16 +24,11 @@ export interface ModuleScanSources {
   analyzeRouterModule(source: string, file: string): ScanFacts;
 }
 
-/** Discovery shares all facts for the same file and source bytes. */
+/**
+ * Discovery reads the Compiler project cache directly. The stable view there is
+ * one frozen object per (file, source, vocabulary), so the per-scan-cycle
+ * identity contract is owned in one place instead of by a second map here.
+ */
 export function createModuleScanSources(): ModuleScanSources {
-  const facts = new Map<string, { source: string; result: ScanFacts }>();
-  return {
-    analyzeRouterModule(source: string, file: string): ScanFacts {
-      const previous = facts.get(file);
-      if (previous?.source === source) return previous.result;
-      const result = analyzeRouterModule(source, file);
-      facts.set(file, { source, result });
-      return result;
-    },
-  };
+  return { analyzeRouterModule };
 }

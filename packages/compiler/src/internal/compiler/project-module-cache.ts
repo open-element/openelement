@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { anonymousDefaultFunction } from './semantic-core/function-frontend-support.ts';
 import type { FunctionFrontendResult } from './semantic-core/function-model.ts';
 import {
@@ -8,6 +9,12 @@ import {
 import { type ParsedModule, typescriptParser } from './semantic-core/parse-module.ts';
 import type { PropsTypeModuleResolver } from './semantic-core/props-type.ts';
 import type { GeneratedComponentModuleAnalysis } from './semantic-ir/generated-element/component-modules.ts';
+import { toPosixModulePath } from './vite-module-path.ts';
+
+function canonicalPath(file: string): string {
+  const path = toPosixModulePath(file);
+  return ts.sys.useCaseSensitiveFileNames ? path : path.toLowerCase();
+}
 
 export interface ProjectTypeObservation {
   file(filename: string, missing: boolean): void;
@@ -99,10 +106,34 @@ interface CachedProjectModuleEntry {
   componentAnalysis?: CachedComponentAnalysisEntry;
 }
 
+type ModuleGraphFacts = ModuleSemanticFacts & { dynamicImportSpecifiers: string[] };
+
 interface CachedGraphEntry {
   readonly source: string;
   readonly vocabularyKey: string;
-  readonly result: ModuleSemanticFacts & { readonly dynamicImportSpecifiers: readonly string[] };
+  readonly result: StableModuleGraphFacts;
+}
+
+/**
+ * The facts are one frozen object per (file, source, vocabulary). Freezing is
+ * what makes sharing safe: a consumer that used to push onto `relativeImports`
+ * can no longer rewrite the cached analysis for every later reader, and the
+ * same object can be handed to every scanner instead of a per-reader copy.
+ */
+export type StableModuleGraphFacts = ModuleSemanticFacts & {
+  readonly dynamicImportSpecifiers: readonly string[];
+};
+
+function freezeGraphFacts(facts: ModuleGraphFacts): StableModuleGraphFacts {
+  Object.freeze(facts.relativeImports);
+  if (facts.moduleSpecifiers !== undefined) Object.freeze(facts.moduleSpecifiers);
+  Object.freeze(facts.serverFunctionComponents);
+  Object.freeze(facts.definedCustomElementTags);
+  Object.freeze(facts.referencedCustomElementTags);
+  Object.freeze(facts.compilerInteractionEvents);
+  Object.freeze(facts.dynamicImportSpecifiers);
+  Object.freeze(facts);
+  return facts;
 }
 
 export interface ProjectModuleCacheSlot {
@@ -123,11 +154,18 @@ export interface ProjectModuleCacheSlot {
 
 export interface ProjectModuleCache {
   clear(): void;
+  /**
+   * Drop the type-dependent layers only. Parsed ASTs and graph facts depend on
+   * the module's own bytes and vocabulary, so a type-file edit does not force
+   * every module in the graph through parsing again. The frontend IR is
+   * rebuilt because it embeds resolved props facts.
+   */
+  invalidateTypeDependent(changed: string): void;
   analyzeModuleForGraph(
     source: string,
     fileName: string,
     vocabulary: readonly ModuleVocabularyDescriptor[],
-  ): ModuleSemanticFacts & { dynamicImportSpecifiers: string[] };
+  ): StableModuleGraphFacts;
   slot(fileKey: string, id: string, source: string): ProjectModuleCacheSlot;
 }
 
@@ -253,6 +291,15 @@ function vocabularyCacheKey(vocabulary: readonly ModuleVocabularyDescriptor[]): 
  * Invalidated on `invalidate(...)` or `reset()`, and shared across build phases
  * via `adoptProjectFrom`. Recorded watch/type effects replay on every hit.
  */
+function referencesChanged(recorded: RecordedTypeEffects | undefined, key: string): boolean {
+  if (recorded === undefined) return false;
+  return (
+    recorded.files.some((file) => canonicalPath(file.file) === key) ||
+    recorded.declarations.some((declaration) => canonicalPath(declaration.fileName) === key) ||
+    (recorded.declarationScope?.(key) ?? false)
+  );
+}
+
 export function createProjectModuleCache(): ProjectModuleCache {
   const graphCache = new Map<string, CachedGraphEntry>();
   const moduleCache = new Map<string, CachedProjectModuleEntry>();
@@ -262,11 +309,32 @@ export function createProjectModuleCache(): ProjectModuleCache {
       graphCache.clear();
       moduleCache.clear();
     },
+    invalidateTypeDependent(changed: string): void {
+      const key = canonicalPath(changed);
+      // A declaration file can change any consumer's resolved types, so it keeps
+      // the conservative full reset. A component source edit only invalidates the
+      // modules that actually read its declarations (plus its own slot).
+      const declarationSurface = /\.(?:[cm]?ts|d\.ts)$/u.test(key) && !/\.tsx$/u.test(key);
+      for (const [slotKey, entry] of moduleCache) {
+        const owner = slotKey.slice(0, slotKey.indexOf('\0'));
+        if (declarationSurface || owner === key) {
+          entry.componentAnalysis = undefined;
+          entry.frontendFalse = undefined;
+          entry.frontendTrue = undefined;
+          continue;
+        }
+        if (referencesChanged(entry.frontendFalse?.recorded, key)) entry.frontendFalse = undefined;
+        if (referencesChanged(entry.frontendTrue?.recorded, key)) entry.frontendTrue = undefined;
+        if (referencesChanged(entry.componentAnalysis?.recorded, key)) {
+          entry.componentAnalysis = undefined;
+        }
+      }
+    },
     analyzeModuleForGraph(
       source: string,
       fileName: string,
       vocabulary: readonly ModuleVocabularyDescriptor[],
-    ): ModuleSemanticFacts & { dynamicImportSpecifiers: string[] } {
+    ): StableModuleGraphFacts {
       const vocabularyKey = vocabularyCacheKey(vocabulary);
       const cached = graphCache.get(fileName);
       if (
@@ -274,21 +342,11 @@ export function createProjectModuleCache(): ProjectModuleCache {
         cached.source === source &&
         cached.vocabularyKey === vocabularyKey
       ) {
-        return {
-          ...cached.result,
-          dynamicImportSpecifiers: [...cached.result.dynamicImportSpecifiers],
-        };
+        return cached.result;
       }
-      const computed = analyzeModuleForGraph(source, fileName, vocabulary);
-      graphCache.set(fileName, {
-        source,
-        vocabularyKey,
-        result: {
-          ...computed,
-          dynamicImportSpecifiers: [...computed.dynamicImportSpecifiers],
-        },
-      });
-      return computed;
+      const frozen = freezeGraphFacts(analyzeModuleForGraph(source, fileName, vocabulary));
+      graphCache.set(fileName, { source, vocabularyKey, result: frozen });
+      return frozen;
     },
     slot(fileKey: string, id: string, source: string): ProjectModuleCacheSlot {
       const key = `${fileKey}\0${id}`;

@@ -10,6 +10,7 @@ import {
   type ProjectTypeObservation,
   projectOwner,
 } from './project-module-cache.ts';
+import { createProjectSourceFiles, type ProjectSourceFiles } from './project-source-cache.ts';
 import {
   authoredPropsField,
   type ProjectPropsMemberReader,
@@ -48,6 +49,7 @@ interface ProjectInput {
   readonly entries: Map<string, string>;
   readonly overlays: Map<string, string>;
   current?: ProjectRevision;
+  readonly sourceFiles: ProjectSourceFiles;
 }
 
 interface ProjectRevision {
@@ -165,7 +167,7 @@ function buildRevision(input: ProjectInput): ProjectRevision {
     }
     try {
       const text = host.readFile(file);
-      return text === undefined ? undefined : ts.createSourceFile(file, text, options, true);
+      return text === undefined ? undefined : input.sourceFiles.get(file, text, options);
     } catch (error) {
       onError?.(String(error));
       return undefined;
@@ -418,11 +420,18 @@ export function createCompilerTypeProjects(): CompilerTypeProjects {
     const key = canonicalPath(configuration?.file ?? root);
     let project = projects.get(key);
     if (project === undefined) {
-      project = { configuration, root, entries: new Map(), overlays: new Map() };
+      project = {
+        configuration,
+        root,
+        entries: new Map(),
+        overlays: new Map(),
+        sourceFiles: createProjectSourceFiles(),
+      };
       projects.set(key, project);
     } else if (project.configuration !== configuration) {
       project.configuration = configuration;
       project.current = undefined;
+      project.sourceFiles.clear();
     }
     const fileKey = canonicalPath(file);
     project.entries.set(fileKey, file);
@@ -464,7 +473,10 @@ export function createCompilerTypeProjects(): CompilerTypeProjects {
   return {
     analyzeModuleForGraph: moduleCache.analyzeModuleForGraph,
     invalidate(file: string, event: 'create' | 'delete' | 'update' = 'update') {
-      moduleCache.clear();
+      // A single edited file invalidates the type-dependent layers, not the
+      // parsed ASTs: the frontend IR embeds resolved props facts and must be
+      // rebuilt, but re-parsing every module in the graph was pure waste.
+      moduleCache.invalidateTypeDependent(file);
       const key = canonicalPath(file);
       for (const [id, configuration] of configurations) {
         const membershipChanged =

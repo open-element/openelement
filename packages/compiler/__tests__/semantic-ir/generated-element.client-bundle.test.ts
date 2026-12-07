@@ -208,10 +208,11 @@ describe('cross-phase AST & component analysis cache', () => {
       expect(r1?.code).toContain('export function Row__ssr(');
       expect(r2?.code).not.toContain('Row__ssr');
 
-      // Graph analysis is also cached across adopted phases and returns isolated arrays
+      // Graph analysis is cached across adopted phases as one frozen object
       const g1 = phase1.api!.analyzeModuleForGraph(rowSource, 'row.tsx', []);
-      g1.dynamicImportSpecifiers.push('mutated');
+      expect(Object.isFrozen(g1.dynamicImportSpecifiers)).toBe(true);
       const g2 = phase2.api!.analyzeModuleForGraph(rowSource, 'row.tsx', []);
+      expect(g2).toBe(g1);
       expect(g2.dynamicImportSpecifiers).toEqual([]);
 
       // Invalidation clears cached analyses so type updates take effect immediately
@@ -224,7 +225,10 @@ describe('cross-phase AST & component analysis cache', () => {
         { recipeModule: {}, ...IN_BUILD_RECIPE_MODULE_OPTIONS, clientBundle: true },
         { root },
       );
-      expect(parseSpy).toHaveBeenCalledTimes(2);
+      // A type-file edit drops the type-dependent analysis but keeps the module's
+      // own syntactic layers warm: the same row source is not parsed again, while
+      // the rebuilt analysis still observes the new props member.
+      expect(parseSpy).toHaveBeenCalledTimes(1);
       expect(r3?.code).toContain('props.extra');
     } finally {
       parseSpy.mockRestore();
