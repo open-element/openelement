@@ -1,5 +1,5 @@
 /**
- * Phase 4 & Phase 5 — URLPatternRouter + FastRouteIndex Property-Based & Bounded-Exhaustive Suite
+ * Phase 4 & Phase 5 — URLPatternRouter property-based & bounded-exhaustive suite
  *
  * Historical Bug Lineage (from git fix-mining):
  * - #1325      -> Root cause: `route.pattern.pathname` could fork route identity from `route.path`
@@ -12,7 +12,7 @@
  *              -> Root cause: implicit `HEAD` -> `GET` fallback vs explicit `HEAD` & `405 Allow` canonicalization
  *              -> Invariant: `resolveRouteMethod` obeys RFC 9110 `HEAD`/`GET` & sorted uppercase `Allow` [Exhaustively checked within bounds]
  * - 41384b39e  -> Root cause: invalid route patterns silently yielded empty params instead of failing closed
- *              -> Invariant: `FastRouteIndex` + `URLPatternRouter` agree 100% with linear native `URLPattern` [Property tested]
+ *              -> Invariant: `URLPatternRouter` matches 100% with a linear native `URLPattern` scan [Property tested]
  * - M-R7       -> Root cause: malformed `%ZZ` threw `URIError` in `decodeURIComponent`; `__proto__` polluted `params`
  *              -> Invariant: `Object.getPrototypeOf(params) === null`, malformed `%` falls back raw, unsafe/numeric groups excluded [Property tested]
  */
@@ -75,7 +75,7 @@ describe('GOAL 1 — assertProperty shrinking self-test', () => {
   });
 });
 
-/** Wrapper around native `URLPattern` that bypasses `FastRouteIndex` to exercise `URLPatternList`. */
+/** Wrapper around native `URLPattern` that forces the list's full `match(url)` fallback. */
 class UnindexedNativeURLPattern {
   readonly pathname: string;
   readonly #inner: URLPattern;
@@ -433,14 +433,14 @@ function assertResolutionsAgree<T extends RouteRecord>(
 }
 
 describe('Phase 4 & 5 — URLPatternRouter differential & bounded-exhaustive verification', () => {
-  test('Property (seed=0x0e19a1fa, 120 tables x 35 inputs = 4,200 queries): 3-way exact parity (FastRouteIndex vs URLPatternList vs Naive Linear Oracle)', () => {
+  test('Property (seed=0x0e19a1fa, 120 tables x 35 inputs = 4,200 queries): 3-way exact parity (pathname matcher vs list fallback vs Naive Linear Oracle)', () => {
     type Case = readonly [
       { readonly routes: RouteRecord[]; readonly options: RouteOptions | undefined },
       QuerySpec[],
     ];
 
     assertProperty<Case>({
-      name: 'URLPatternRouter + FastRouteIndex === Naive Linear URLPattern Oracle',
+      name: 'URLPatternRouter === Naive Linear URLPattern Oracle',
       seed: DEFAULT_PROPERTY_SEED,
       runs: 120,
       generate: (rng) => {
