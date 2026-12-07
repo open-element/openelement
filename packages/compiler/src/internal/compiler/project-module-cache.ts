@@ -99,10 +99,32 @@ interface CachedProjectModuleEntry {
   componentAnalysis?: CachedComponentAnalysisEntry;
 }
 
+type ModuleGraphFacts = ModuleSemanticFacts & { dynamicImportSpecifiers: string[] };
+
 interface CachedGraphEntry {
   readonly source: string;
   readonly vocabularyKey: string;
-  readonly result: ModuleSemanticFacts & { readonly dynamicImportSpecifiers: readonly string[] };
+  readonly result: ModuleGraphFacts;
+}
+
+/**
+ * Every array in the facts is caller-visible, so the cache must never hand out
+ * (or keep) the array identities it owns: a consumer that sorts or pushes onto
+ * `relativeImports` would otherwise rewrite the cached analysis for every later
+ * reader. One scanner's mutation must not be observable through another.
+ */
+function copyGraphFacts(facts: ModuleGraphFacts): ModuleGraphFacts {
+  const copy: ModuleGraphFacts = {
+    ...facts,
+    relativeImports: [...facts.relativeImports],
+    serverFunctionComponents: [...facts.serverFunctionComponents],
+    definedCustomElementTags: [...facts.definedCustomElementTags],
+    referencedCustomElementTags: [...facts.referencedCustomElementTags],
+    compilerInteractionEvents: [...facts.compilerInteractionEvents],
+    dynamicImportSpecifiers: [...facts.dynamicImportSpecifiers],
+  };
+  if (facts.moduleSpecifiers !== undefined) copy.moduleSpecifiers = [...facts.moduleSpecifiers];
+  return copy;
 }
 
 export interface ProjectModuleCacheSlot {
@@ -123,6 +145,13 @@ export interface ProjectModuleCacheSlot {
 
 export interface ProjectModuleCache {
   clear(): void;
+  /**
+   * Drop the type-dependent layers only. Parsed ASTs and graph facts depend on
+   * the module's own bytes and vocabulary, so a type-file edit does not force
+   * every module in the graph through parsing again. The frontend IR is
+   * rebuilt because it embeds resolved props facts.
+   */
+  invalidateTypeDependent(): void;
   analyzeModuleForGraph(
     source: string,
     fileName: string,
@@ -262,6 +291,13 @@ export function createProjectModuleCache(): ProjectModuleCache {
       graphCache.clear();
       moduleCache.clear();
     },
+    invalidateTypeDependent(): void {
+      for (const entry of moduleCache.values()) {
+        entry.componentAnalysis = undefined;
+        entry.frontendFalse = undefined;
+        entry.frontendTrue = undefined;
+      }
+    },
     analyzeModuleForGraph(
       source: string,
       fileName: string,
@@ -274,19 +310,13 @@ export function createProjectModuleCache(): ProjectModuleCache {
         cached.source === source &&
         cached.vocabularyKey === vocabularyKey
       ) {
-        return {
-          ...cached.result,
-          dynamicImportSpecifiers: [...cached.result.dynamicImportSpecifiers],
-        };
+        return copyGraphFacts(cached.result);
       }
       const computed = analyzeModuleForGraph(source, fileName, vocabulary);
       graphCache.set(fileName, {
         source,
         vocabularyKey,
-        result: {
-          ...computed,
-          dynamicImportSpecifiers: [...computed.dynamicImportSpecifiers],
-        },
+        result: copyGraphFacts(computed),
       });
       return computed;
     },
