@@ -12,9 +12,8 @@
  * entry points every host imports.
  */
 
-import process from 'node:process';
 import type { Plugin } from 'vite';
-import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import { createModuleScanSources } from './internal/scan-module-sources.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import { createLogger, formatError, OpenElementError } from '@openelement/element';
@@ -98,7 +97,7 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // discovers its own graph and owns its own registry.
         if (state.produceMode === 'serve') {
           await collectShadowClassCandidates({
-            root: state.viteRoot ?? process.cwd(),
+            root: projectRoot(state),
             project: state.compilerProject,
             workspaceRoot: state.workspaceRoot,
             componentModules: state.recipeModuleGraph?.resolve,

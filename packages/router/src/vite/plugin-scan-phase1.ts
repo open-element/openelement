@@ -8,11 +8,10 @@
  * declarations, and regenerate/sync the entry descriptor.
  */
 
-import process from 'node:process';
 import { join } from 'pathe';
 import type { RouteEntry } from './framework.ts';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';
-import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import {
   fileToTagName,
   scanRoutes,
@@ -39,9 +38,12 @@ export async function scanRoutesAndStaticComponents(
   state: OpenPluginState,
   sources?: ModuleScanSources,
 ): Promise<RouteEntry[]> {
+  // The routes dir is a convention of the PROJECT root: the resolved Vite
+  // config's `root` is the ONE owner (`projectRoot`), so the scan, the package
+  // admission derivation and the dev watcher all read the same tree even when
+  // the process cwd is elsewhere.
   const routes = await scanRoutes(state.resolvedOptions.routesDir!, '', {
-    root: state.viteRoot ?? process.cwd(),
-    workspaceRoot: state.workspaceRoot,
+    root: projectRoot(state),
   });
   // The route scan's Tier-2 degradation notes surface through the envelope
   // channel (#1612): reported, never silent, never fatal. Warnings print on
@@ -71,7 +73,7 @@ export async function scanRoutesAndStaticComponents(
     );
   }
   const staticScan = await scanStaticComponents({
-    root: process.cwd(),
+    root: projectRoot(state),
     routesDir: state.resolvedOptions.routesDir!,
     islandsDir: state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
     routes,
@@ -118,7 +120,7 @@ export async function scanDeclaredTagsInto(
   sources?: ModuleScanSources,
 ): Promise<void> {
   const resolve = state.resolveModule;
-  const root = state.viteRoot ?? process.cwd();
+  const root = projectRoot(state);
   const routesDir = state.resolvedOptions.routesDir!;
   const islandsDir = state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR;
   const seeds: string[] = [];
@@ -195,7 +197,7 @@ export async function scanIslandsIntoCtx(state: OpenPluginState): Promise<string
   // edit. `viteRoot` is the anchor the very same scan already uses for the
   // compiler identity; the cwd fallback only serves hosts without a config.
   const islandsRoot = join(
-    state.viteRoot ?? process.cwd(),
+    projectRoot(state),
     state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
   );
   const islandFiles = await scanIslands(islandsRoot);
@@ -207,7 +209,7 @@ export async function scanIslandsIntoCtx(state: OpenPluginState): Promise<string
   state.ctx.phase1.islandMeta = await scanIslandMeta(
     islandsRoot,
     islandFiles,
-    state.viteRoot ?? process.cwd(),
+    projectRoot(state),
     state.compilerProject?.compileGeneratedElement,
   );
   // The island scan reset the style declaration carrier; re-register the
@@ -221,7 +223,7 @@ export async function scanIslandsIntoCtx(state: OpenPluginState): Promise<string
   registerPackageIslandStyleDeclarations(
     state.ctx.phase1.packageIslandDecls ?? [],
     state.ctx.phase1.packageManifests ?? [],
-    { root: state.viteRoot ?? process.cwd(), workspaceRoot: state.workspaceRoot },
+    { root: projectRoot(state), workspaceRoot: state.workspaceRoot },
   );
   return islandsRoot;
 }

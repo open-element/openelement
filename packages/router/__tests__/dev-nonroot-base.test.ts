@@ -15,6 +15,11 @@
  * Every request the framework produces carries the configured base; the dev
  * host must strip it before the app and Vite see the path, exactly as a base
  * deployment does.
+ *
+ * The project root here is the Vite root (`createServer({ root: FIXTURE_DIR })`)
+ * while the process cwd stays whatever the test runner was started from — no
+ * `process.chdir` masking. A consumer of the project tree must read Vite's
+ * resolved root (RK-02/R2), so this file is also a standing cwd != root guard.
  */
 
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -331,19 +336,14 @@ async function browserFor(name: string, engine: BrowserType): Promise<Browser> {
 }
 
 const handles: DevHandle[] = [];
-let previousCwd = '';
 
 beforeAll(() => {
   writeFixture();
-  // The dev island client scans process.cwd() at request time (#951).
-  previousCwd = process.cwd();
-  process.chdir(FIXTURE_DIR);
 });
 
 afterAll(async () => {
   for (const handle of handles) await handle.close();
   for (const browser of browsers.values()) await browser.close();
-  process.chdir(previousCwd);
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
 });
 

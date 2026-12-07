@@ -411,24 +411,29 @@ test('build output: island runtime is shared and preloaded only by pages that re
   ]);
   expect(
     graph.predicate.loadedViolations,
-    `B2 (a): the page floor loads executor entry modules: ${graph.predicate.loadedViolations
+    `B2 (a): the retired executor-entry predicate must report no loaded violation: ${graph.predicate.loadedViolations
       .map((violation) => `${violation.moduleId} (chunk ${violation.chunkFile})`)
       .join(', ')}`,
   ).toEqual([]);
-  // The bundled evaluator recomputes that predicate from the chunk/module facts
-  // instead of trusting the writer's summary — the same recomputation the P1
+  // The bundled evaluator recomputes the report summary from the chunk/module
+  // facts instead of trusting the writer's summary — the same recomputation the
   // checker runs, so a forger-of-summaries (or a writer bug) reds here too.
   expect(
     evaluateBrowserEntryGraphArtifact(graph).verdict,
-    'B2 (a): the recomputed browser-entry graph verdict must be MET (no executor entry loaded)',
+    'B2 (a): the recomputed browser-entry graph verdict must be MET (structurally complete, no Hono module)',
   ).toBe('MET');
 
+  // RK-01 (P0): the executor-entry table points at modules Alpha17 deleted, so
+  // its MET was vacuous; it RETIRED empty. The artifact still carries the empty
+  // table and its pinned digest as a fail-closed revision marker (a stale
+  // pre-retirement artifact is UNPROVEN `gate-list-drift`, never MET).
   const executorIds = executorEntryModuleIds(graph.element.packageRoot);
   expect(
-    EXECUTOR_ENTRY_RELATIVE_MODULES.length,
-    'The executor denylist must be non-empty',
-  ).toBeGreaterThan(0);
-  expect(executorIds.slice().sort()).toEqual(graph.predicate.executorEntry.slice().sort());
+    EXECUTOR_ENTRY_RELATIVE_MODULES,
+    'The executor-entry table is retired empty (audit RK-01): a denylist of deleted modules can never fire',
+  ).toEqual([]);
+  expect(executorIds).toEqual([]);
+  expect(graph.predicate.executorEntry).toEqual([]);
 
   const chunksByFile = new Map(graph.chunks.map((chunk) => [chunk.file, chunk]));
   const staticClosure = (roots: readonly string[]): Set<string> => {
@@ -489,13 +494,8 @@ test('build output: island runtime is shared and preloaded only by pages that re
   expect([...runtimeFiles].filter((file) => eagerFiles.has(file) || islandFiles.has(file))).toEqual(
     [],
   );
-  for (const file of runtimeFiles) {
-    const executorModules = chunksByFile
-      .get(file)!
-      .modules.map(({ id }) => id)
-      .filter((id) => executorIds.includes(id));
-    expect(executorModules, `Executor modules in runtime chunk ${file}`).toEqual([]);
-  }
+  // RK-01: the executor-entry table retired empty, so there is no runtime-chunk
+  // executor id to check; the retirement is pinned above (table + digest).
 
   // Match preloads to islands due at page load or the first idle turn.
   // Redirects written after the Router build have no island manifest.

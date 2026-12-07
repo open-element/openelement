@@ -1,0 +1,132 @@
+/**
+ * RK-02/R2 — the project root has ONE owner: Vite's resolved `root`
+ * (`state.viteRoot`, assigned by `configResolved`). Nothing that scans or
+ * watches the project tree may read `process.cwd()` for it.
+ *
+ * These rows are the non-server unit form of that contract: the route scanner
+ * consumes its `root` anchor (it used to be a dead option, so a RELATIVE
+ * routesDir silently read the cwd tree), and the scan-surface channels (CEM
+ * detection, foreign-tag discovery) resolve against `state.viteRoot`. The
+ * dev-server consumer form — `cwd != root` with NO `process.chdir`, startup
+ * routes plus an added-route rescan — is `dev-project-root-owner.test.ts`.
+ */
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
+import type { ViteDevServer } from 'vite';
+import { createOpenPluginState, projectRoot } from '../src/vite/plugin-config.ts';
+import { createConfigureServerHook } from '../src/vite/plugin-watch.ts';
+import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
+import { realPathKey } from '../src/vite/internal/real-path-key.ts';
+import type { ForeignTagScanResult } from '../src/vite/internal/ssg/foreign-tag-scanner.ts';
+import {
+  scanCemClassificationsInto,
+  scanForeignTagsInto,
+} from '../src/vite/plugin-scan-surface.ts';
+
+const PAGE = `import { definePage } from '@openelement/router';
+export function ProbePage() {
+  return <main>probe</main>;
+}
+export default definePage(ProbePage);
+`;
+
+const created: string[] = [];
+
+/** A project tree that is NOT the process cwd (the scanner must not read cwd). */
+async function makeProject(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'oe-project-root-'));
+  created.push(dir);
+  await mkdir(join(dir, 'app/routes'), { recursive: true });
+  await mkdir(join(dir, 'app/islands'), { recursive: true });
+  await writeFile(join(dir, 'app/routes/index.tsx'), PAGE);
+  return realpath(dir);
+}
+
+afterEach(async () => {
+  for (const dir of created.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+test('scanRoutes: a relative routesDir anchors at options.root, not process.cwd()', async () => {
+  const root = await makeProject();
+  // The premise of the row: the project tree and the cwd are different trees.
+  expect(process.cwd()).not.toEqual(root);
+
+  const found = await scanRoutes('app/routes', '', { root });
+  expect(found.map((entry) => entry.filePath)).toEqual(['index.tsx']);
+
+  // Without the anchor the same relative spelling reads the cwd tree — the
+  // defect the consumed option removes. (cwd/app/routes does not exist here.)
+  expect(await scanRoutes('app/routes')).toEqual([]);
+});
+
+test('scanRoutes: an absolute routesDir is used as given even with a root anchor', async () => {
+  const root = await makeProject();
+  const absolute = join(root, 'app/routes');
+  const found = await scanRoutes(absolute, '', { root: join(root, 'elsewhere') });
+  expect(found.map((entry) => entry.filePath)).toEqual(['index.tsx']);
+});
+
+test('CEM detection scans the PROJECT tree’s node_modules, not the cwd’s', async () => {
+  const root = await makeProject();
+  const state = createOpenPluginState({});
+  state.viteRoot = root;
+  expect(projectRoot(state)).toEqual(root);
+
+  let scanned: string | undefined;
+  await scanCemClassificationsInto(state, (nodeModulesDir) => {
+    scanned = nodeModulesDir;
+    return Promise.resolve({ classifications: [], skipped: [] });
+  });
+
+  expect(scanned).toEqual(join(root, 'node_modules'));
+  expect(scanned).not.toEqual(join(process.cwd(), 'node_modules'));
+});
+
+test('foreign-tag discovery reads the PROJECT tree’s routesDir, not the cwd’s', async () => {
+  const root = await makeProject();
+  const state = createOpenPluginState({});
+  state.viteRoot = root;
+
+  let routesDir: string | undefined;
+  const scan = (options: { routesDir: string }): Promise<ForeignTagScanResult> => {
+    routesDir = options.routesDir;
+    return Promise.resolve({ foreignTags: [], unreadable: [] });
+  };
+  await scanForeignTagsInto(state, [], join(root, 'app/islands'), [], scan as never);
+
+  expect(routesDir).toEqual(join(root, 'app/routes'));
+  expect(routesDir).not.toEqual(join(process.cwd(), 'app/routes'));
+});
+
+test('dev watcher registers the PROJECT tree’s routes/islands dirs, not the cwd’s', async () => {
+  const root = await makeProject();
+  const state = createOpenPluginState({ routesDir: 'app/routes', islandsDir: 'app/islands' });
+  state.viteRoot = root;
+
+  const added: string[] = [];
+  const hook = createConfigureServerHook(state);
+  await hook.configureServer!({
+    config: { root },
+    watcher: {
+      add: (path: string) => added.push(path),
+      on: () => {},
+      off: () => {},
+    },
+    hot: { send: () => {} },
+    httpServer: null,
+  } as unknown as ViteDevServer);
+
+  // Both registrations land on the project tree. A cwd-relative spelling
+  // registered trees the app does not own, so route/island edits never
+  // produced an event and the dev server never reloaded.
+  expect(added).toEqual([
+    realPathKey(join(root, 'app/routes')),
+    realPathKey(join(root, 'app/islands')),
+  ]);
+  expect(added).not.toEqual([
+    realPathKey(join(process.cwd(), 'app/routes')),
+    realPathKey(join(process.cwd(), 'app/islands')),
+  ]);
+});

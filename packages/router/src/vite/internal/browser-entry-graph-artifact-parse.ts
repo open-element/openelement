@@ -263,6 +263,10 @@ export function parseArtifact(
   }
   const parsedModuleIds = sortedUnique(value.parsedModuleIds);
 
+  // The executor-entry predicate RETIRED empty (audit RK-01, 2026-12-08). The
+  // stored shape is still admitted — one schema for both sides of the
+  // retirement — and the evaluator refuses a pre-retirement table/digest as
+  // `gate-list-drift`, never as MET.
   const predicate = value.predicate;
   if (!isRecord(predicate) || typeof predicate.gateListDigest !== 'string') {
     return malformed('predicate must carry gateListDigest');

@@ -3,12 +3,17 @@
  *
  * Reads one or more `oe-browser-entry-graph.json` artifacts emitted by the
  * router client build (`packages/router/src/vite/internal/browser-entry-graph.ts`)
- * and evaluates TWO predicates on each, both owned by the artifact contract:
- * the frozen P1 predicate (no production browser entry LOADS the generic Part
- * Program executor's entry modules) and the Hono-absence predicate (the browser
- * dependency graph must not introduce Hono — no module of the `hono` PACKAGE,
- * matched by package identity, may be rendered into a chunk the browser can
- * reach over static, dynamic or implicit edges).
+ * and evaluates the artifact's structural integrity chain plus the LIVE
+ * predicates on each. The historical P1 predicate — no production browser
+ * entry LOADS the generic Part Program executor's entry modules — RETIRED
+ * empty on 2026-12-08 (audit RK-01): the executor it named was deleted in
+ * Alpha17, so the denylist could never match and its MET was vacuous. The
+ * retired table and its digest stay in the artifact as a fail-closed revision
+ * marker (a pre-retirement artifact is UNPROVEN `gate-list-drift`, never MET).
+ * The live gate is the Hono-absence predicate (the browser dependency graph
+ * must not introduce Hono — no module of the `hono` PACKAGE, matched by
+ * package identity, may be rendered into a chunk the browser can reach over
+ * static, dynamic or implicit edges).
  *
  * Read-only by construction: it opens the artifact files it is given, prints a
  * verdict, and exits. It writes nothing, has no registry state, and — on
@@ -25,19 +30,19 @@
  * - missing file, unreadable JSON, foreign/older schema, `status:
  *   "incomplete"`, malformed fields, absolute/query/backslash ids, dangling
  *   chunk references, unreachable chunks, ambiguous module/chunk attribution,
- *   an unparsed entry/chunk facade, a drifted executor-entry table, or a
- *   summary that disagrees with the chunk facts → `UNPROVEN`, exit 2. Evidence
- *   cannot be claimed from an artifact that cannot carry it.
- * - at least one executor-entry module in the loaded set, or at least one
- *   `hono`-package module rendered into a browser-reachable chunk → `VIOLATED`,
- *   exit 1.
+ *   an unparsed entry/chunk facade, a pre-retirement executor-entry
+ *   table/digest (`gate-list-drift`), or a summary that disagrees with the
+ *   chunk facts → `UNPROVEN`, exit 2. Evidence cannot be claimed from an
+ *   artifact that cannot carry it.
+ * - at least one `hono`-package module rendered into a browser-reachable chunk
+ *   → `VIOLATED`, exit 1.
  * - otherwise → `MET`, exit 0 for that artifact.
  *
  * Report-only categories (executor support, server-private, authoring,
- * generated-leaf surface), parsed-only executor residues and parsed-only Hono
- * residues (a Hono module the build parsed but rendered into no reachable
- * chunk) are carried into `--json` and the `--report <path>` artifact, but
- * they never change the verdict.
+ * generated-leaf surface), parsed-only executor residues (always empty since
+ * the predicate retired) and parsed-only Hono residues (a Hono module the build
+ * parsed but rendered into no reachable chunk) are carried into `--json` and
+ * the `--report <path>` artifact, but they never change the verdict.
  *
  * Output discipline: stdout is a data channel. A passing human-mode run prints
  * exactly one summary line (through tools/repo/checker-io.ts, the single
@@ -45,17 +50,17 @@
  * artifacts name their path and expectation on stderr; `--json` emits its
  * documented multi-line machine document.
  *
- * Exit codes: 0 = every supplied artifact MET; 1 = at least one VIOLATED;
- * 2 = no VIOLATED artifact but at least one UNPROVEN (including a missing or
- * unreadable artifact), or a CLI usage error.
+ * Exit codes: 0 = every supplied artifact MET; 1 = at least one VIOLATED (a
+ * loaded Hono module); 2 = no VIOLATED artifact but at least one UNPROVEN
+ * (including a missing or unreadable artifact), or a CLI usage error.
  *
  * Threat model — what this checker can and cannot say:
  *
  * - The artifact is TRUSTED BUILD OUTPUT, not authenticated JSON. Recomputing
- *   the predicate and cross-checking the writer's summary catches writer bugs,
+ *   the summary and cross-checking the writer's copy catches writer bugs,
  *   truncated/partial captures, a structurally inconsistent chunk table, and
  *   non-canonical id spellings (empty segments, `.`/`..`, trailing `/`) that
- *   would otherwise bypass the exact-identity gate by accident.
+ *   would otherwise bypass the exact-identity checks by accident.
  * - It cannot authenticate provenance: an actor able to write the artifact can
  *   write a coherent MET document (all chunk facts, summary and canonical ids
  *   agreeing), and nothing in this read-only checker detects that. Do not read
@@ -137,17 +142,12 @@ function formatHumanResult(result: BrowserEntryGraphCheckResult): string[] {
         `${result.chunkCount} chunk(s), ${result.islandCount} island(s))`,
     );
   } else if (label === 'VIOLATED') {
+    // Only the live Hono predicate can produce VIOLATED: the executor-entry
+    // predicate retired empty on 2026-12-08 (audit RK-01).
     lines.push(
-      `VIOLATED  ${result.path} — ${result.violations.length} executor-entry module(s) loaded ` +
-        `in the browser entry graph; ${result.honoViolations.length} hono module(s) loaded ` +
+      `VIOLATED  ${result.path} — ${result.honoViolations.length} hono module(s) loaded ` +
         `in the browser entry graph`,
     );
-    for (const violation of result.violations) {
-      const islands =
-        violation.islands.length === 0 ? 'entry-level' : `islands: ${violation.islands.join(', ')}`;
-      lines.push(`  loaded ${violation.moduleId}`);
-      lines.push(`    chunk: ${violation.chunkFile} (${islands})`);
-    }
     for (const violation of result.honoViolations) {
       const islands =
         violation.islands.length === 0 ? 'entry-level' : `islands: ${violation.islands.join(', ')}`;
@@ -303,9 +303,9 @@ function summaryLine(results: readonly BrowserEntryGraphCheckResult[]): string {
   const exitCode = summarizeExitCode(results);
   const verdict =
     exitCode === 0
-      ? 'verdict: MET (the supplied artifacts load no generic executor entry and no hono module — this is not an app-completeness claim)'
+      ? 'verdict: MET (the supplied artifacts are structurally complete and load no hono module; the executor-entry predicate is retired empty — this is not an app-completeness claim)'
       : exitCode === 1
-        ? 'verdict: VIOLATED (at least one artifact loads a generic executor entry or a hono module)'
+        ? 'verdict: VIOLATED (at least one artifact loads a hono module)'
         : 'verdict: UNPROVEN (evidence is missing or incomplete; do not claim MET)';
   return (
     `browser-entry-graph: ${results.length} artifact(s) — ` +

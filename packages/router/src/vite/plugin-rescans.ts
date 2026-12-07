@@ -8,10 +8,9 @@
  * endpoint (the build derives it from Phase 2's emitted assets).
  */
 
-import process from 'node:process';
 import { resolve } from 'pathe';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';
-import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 import { islandStyleDeclarations } from './internal/island-style-declarations.ts';
 import {
@@ -130,7 +129,7 @@ export async function deriveDevRouteDocumentStyleLinks(
   // module declaration carries the module's absolute id in `filePath` (a page
   // has no islands-relative path); `resolve` against the SAME project root makes
   // the two one key, exactly as the build's join does.
-  const routeRoot = resolve(state.viteRoot ?? process.cwd(), state.resolvedOptions.routesDir!);
+  const routeRoot = resolve(projectRoot(state), state.resolvedOptions.routesDir!);
   const routePathByPageModule = new Map<string, string>();
   for (const route of state.ctx.phase1.cachedRoutes || []) {
     if (route.type !== 'page' || route.special) continue;
@@ -145,7 +144,7 @@ export async function deriveDevRouteDocumentStyleLinks(
     pageModuleStyleUrls.set(routePath, urls);
   }
   const result = await buildRouteDocumentStyleLinks({
-    root: state.viteRoot ?? process.cwd(),
+    root: projectRoot(state),
     routes: state.ctx.phase1.cachedRoutes || [],
     routesDir: state.resolvedOptions.routesDir!,
     // Phase 1 always installs the resolver before the first scan; the guard keeps

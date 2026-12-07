@@ -10,7 +10,6 @@
  * dispose function.
  */
 
-import process from 'node:process';
 import type { EnvironmentModuleGraph, Plugin, ViteDevServer } from 'vite';
 import { createLogger } from '@openelement/element';
 import { isAbsolute, relative, resolve } from 'pathe';
@@ -26,7 +25,7 @@ import {
 } from './plugin-scan-packages.ts';
 import { RESOLVED_ENTRY_ID } from './plugin-virtual-modules.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
-import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import { createModuleScanSources } from './internal/scan-module-sources.ts';
 import { realPathKey } from './internal/real-path-key.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
@@ -139,6 +138,12 @@ export function createConfigureServerHook(
   const registrations = new Map<ViteDevServer, WatchRegistration>();
   return {
     async configureServer(server: ViteDevServer) {
+      // The project tree every registration below anchors at: Vite's resolved
+      // config root (`state.viteRoot`, assigned in configResolved) — never the
+      // process cwd, which a host may keep elsewhere. Registering cwd-relative
+      // dirs watched a tree that does not contain the app, so a route/island
+      // edit produced no event and the dev server never reloaded.
+      const projectRootPath = projectRoot(state);
       const registration: WatchRegistration = { dispose: null, closed: false };
       // Register the placeholder BEFORE the scan await: a close landing in
       // that window must be attributable to this exact server and cancellable.
@@ -194,10 +199,10 @@ export function createConfigureServerHook(
         return;
       }
       const absoluteRoutesDir = realPathKey(
-        resolve(process.cwd(), state.resolvedOptions.routesDir!),
+        resolve(projectRootPath, state.resolvedOptions.routesDir!),
       );
       const absoluteIslandsDir = realPathKey(
-        resolve(process.cwd(), state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR),
+        resolve(projectRootPath, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR),
       );
       server.watcher.add(absoluteRoutesDir);
       server.watcher.add(absoluteIslandsDir);
@@ -216,7 +221,7 @@ export function createConfigureServerHook(
       // The project roots a newly ADDED source may join the closure from. The
       // resolved Vite root is the anchor the scan uses; the workspace root is
       // the second identity anchor for linked workspace sources.
-      const projectSourceRoots = [state.viteRoot, state.workspaceRoot]
+      const projectSourceRoots = [projectRootPath, state.workspaceRoot]
         .filter((root): root is string => root !== undefined)
         .map((root) => realPathKey(root));
       /** Whether a file added under a project root can enter the recipe closure. */
@@ -380,7 +385,7 @@ export function createConfigureServerHook(
                 ...(scanIslandsNow || recipeFactsChanged ? [RESOLVED_CLIENT_ENTRY_ID] : []),
               ]);
               log.info(
-                `Sources changed: ${relative(process.cwd(), latestChangedFile)} - reloading`,
+                `Sources changed: ${relative(projectRootPath, latestChangedFile)} - reloading`,
               );
               server.hot.send({ type: 'full-reload' });
             })

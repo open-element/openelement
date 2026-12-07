@@ -19,7 +19,6 @@ import type {
 } from '../vite/framework.ts';
 import type { IslandDecl, StaticComponentDecl } from '@openelement/protocol/ssg';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
-import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import { clientIslandUtilityTags } from '../vite/internal/island-style-build-assets.ts';
 import {
   islandStyleDeclarations,
@@ -227,10 +226,9 @@ export async function prepareSsgInputs(
   // internal/ssg barrel, #847).
   const routes =
     options.routes ??
-    (await scanRoutes(routesDir, '', {
-      root,
-      workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
-    }));
+    // `root` anchors a RELATIVE routesDir (options/ctx spelling); the scanner
+    // no longer carries a dead workspace anchor.
+    (await scanRoutes(routesDir, '', { root }));
   const staticComponents =
     options.staticComponents ??
     (await (async () => {

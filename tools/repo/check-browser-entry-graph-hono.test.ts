@@ -4,12 +4,15 @@
  *
  * The project goal is explicit: 浏览器依赖图不得引入 Hono (the browser
  * dependency graph must not introduce Hono). The browser-graph guard is
- * `tools/repo/check-browser-entry-graph.ts`; today it evaluates ONE predicate —
- * the frozen P1 executor-entry table — and nothing else. A module that pulls
- * `hono` into a browser-reachable chunk is invisible to it: the id classifies
- * as `null`, lands in no diagnostic category, and the artifact is MET.
+ * `tools/repo/check-browser-entry-graph.ts`; its LIVE gating predicate is the
+ * Hono-absence predicate. (The historical P1 executor-entry table RETIRED empty
+ * on 2026-12-08, audit RK-01: the generic executor it named was deleted in
+ * Alpha17, so a denylist of deleted modules could never fire. A pre-retirement
+ * artifact is now refused as UNPROVEN `gate-list-drift`, never judged.) Before
+ * this suite landed, a module that pulled `hono` into a browser-reachable chunk
+ * was invisible to the guard.
  *
- * This suite pins the missing predicate at the guard's own boundary:
+ * This suite pins the predicate at the guard's own boundary:
  *
  *   - a browser-reachable module that imports `hono` (bare, deep `hono/cors`,
  *     and a dynamic `import('hono')` chunk) must be reported and must exit
@@ -17,8 +20,9 @@
  *   - a browser graph with no Hono module must still exit 0 (no false
  *     positive — the control that proves the fixtures below are structurally
  *     sound, so a rejection can only come from the Hono predicate);
- *   - the guard's existing checks stay intact (an executor-entry violation
- *     still exits 1, a malformed artifact still exits 2);
+ *   - the guard's existing checks stay intact (a stale pre-retirement artifact
+ *     is UNPROVEN exit 2 — never a VIOLATED verdict — and a malformed artifact
+ *     still exits 2);
  *   - the real repository tree carries no Hono import in the sources the
  *     browser graph is built from, so the real tree keeps passing.
  *
@@ -77,7 +81,16 @@ const RUNTIME_CHUNK = 'islands/element-runtime-ABC.js';
 const ISLAND_CHUNK = 'islands/island-open-probe-ABC.js';
 const ISLAND_MODULE_ID = 'www/app/islands/open-probe.tsx';
 const LEAF_MODULE_ID = 'packages/element/src/internal/compiled/runtime/recipe.ts';
-const LOADED_ENTRY_MODULE_ID = 'packages/element/src/internal/compiled/runtime/program-kernel.ts';
+/** The four ids the executor-entry table named before it retired empty (RK-01). */
+const RETIRED_EXECUTOR_ENTRY_MODULE_IDS = [
+  'packages/element/src/internal/compiled/runtime-program.ts',
+  'packages/element/src/internal/compiled/runtime/fresh-dom.ts',
+  'packages/element/src/internal/compiled/runtime/hydrate.ts',
+  'packages/element/src/internal/compiled/runtime/program-kernel.ts',
+] as const;
+/** The digest pinned by the four-id table — what a pre-retirement write carries. */
+const PRE_RETIREMENT_GATE_LIST_DIGEST =
+  'sha256:db632836f1e28bbfd8f4b5c876bb4d8c1eceffe4ccdd25a90bff44c8548631b2';
 
 /** What the router client build emits for `import { Hono } from 'hono'`. */
 const HONO_BARE_MODULE_ID = 'node_modules/hono/dist/index.js';
@@ -202,12 +215,29 @@ function dynamicHonoArtifact(): BrowserEntryGraphArtifact {
   return seal(core);
 }
 
-/** The guard's existing P1 predicate: an executor entry rendered into a chunk. */
-function executorEntryArtifact(): BrowserEntryGraphArtifact {
+/**
+ * A stale artifact written before the executor-entry table retired (audit
+ * RK-01, 2026-12-08): it still carries the pre-retirement digest and the four
+ * deleted ids, exactly like a `dist/` produced by an older revision. The guard
+ * must REFUSE it as UNPROVEN `gate-list-drift`; it must never turn it into a
+ * VIOLATED verdict (the retired predicate cannot judge deleted modules).
+ */
+function preRetirementExecutorEntryArtifact(): BrowserEntryGraphArtifact {
+  const retiredEntryModuleId = RETIRED_EXECUTOR_ENTRY_MODULE_IDS[3];
   const core = makeCore();
-  core.chunks[1]!.modules.push({ id: LOADED_ENTRY_MODULE_ID, renderedLength: 900 });
-  core.parsedModuleIds.push(LOADED_ENTRY_MODULE_ID);
-  return seal(core);
+  core.chunks[1]!.modules.push({ id: retiredEntryModuleId, renderedLength: 900 });
+  core.parsedModuleIds.push(retiredEntryModuleId);
+  const summary = deriveBrowserEntryGraphSummary(core);
+  return {
+    ...core,
+    predicate: {
+      gateListDigest: PRE_RETIREMENT_GATE_LIST_DIGEST,
+      executorEntry: [...RETIRED_EXECUTOR_ENTRY_MODULE_IDS],
+      loadedViolations: summary.loadedViolations,
+      parsedOnlyExecutorResidues: summary.parsedOnlyExecutorResidues,
+      diagnostics: summary.diagnostics,
+    },
+  };
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -278,11 +308,21 @@ test('a browser-reachable dynamic `import("hono")` is reported and fails the gua
   expect(output, output).toMatch(/hono/iu);
 });
 
-test('the guard keeps its existing checks: executor-entry still exits 1, malformed still exits 2', async () => {
-  const violatedPath = await writeArtifact('executor-entry.json', executorEntryArtifact());
-  const violated = await runCheckerCli([violatedPath]);
-  expect(violated.code, `${violated.stdout}${violated.stderr}`).toBe(1);
-  expect(violated.stderr).toContain('VIOLATED');
+test('the guard keeps its existing checks: a stale executor-entry artifact exits 2, malformed exits 2', async () => {
+  const stalePath = await writeArtifact(
+    'pre-retirement-executor-entry.json',
+    preRetirementExecutorEntryArtifact(),
+  );
+  const stale = await runCheckerCli([stalePath]);
+  // The retired predicate cannot judge a deleted-module table: a stale artifact
+  // is refused, and the refusal is never escalated into a VIOLATED verdict.
+  expect(stale.code, `${stale.stdout}${stale.stderr}`).toBe(2);
+  expect(stale.stderr).toContain('UNPROVEN');
+  expect(stale.stderr).toContain('gate-list-drift');
+  // Exit 2 (never the VIOLATED exit 1) is the verdict proof; the summary line
+  // says it in words too, and stdout stays empty on a failing run.
+  expect(stale.stderr).toContain('0 VIOLATED');
+  expect(stale.stdout).toBe('');
 
   const root = await makeTemporaryRoot();
   const malformedPath = join(root, 'malformed.json');

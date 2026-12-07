@@ -22,10 +22,14 @@
  *   chunk file names, module ids and chunk code hashes are identical with and
  *   without the plugin mounted.
  *
- * The predicate (which modules are the generic executor's entry surface) is
- * NOT decided here: {@linkcode deriveBrowserEntryGraphSummary} is shared with
- * the checker, which recomputes the summary from the emitted facts instead of
- * trusting this writer. The artifact reports; the checker determines the verdict.
+ * The executor-entry predicate of the artifact RETIRED empty on 2026-12-08
+ * (audit RK-01): the generic Part Program executor it named was deleted in
+ * Alpha17, so a denylist naming deleted modules could never match. The writer
+ * still stores the retired table's empty summary because the stored schema is
+ * one shape for both sides of the retirement; the checker's drift guard refuses
+ * a pre-retirement artifact (`gate-list-drift`, UNPROVEN) and derives the live
+ * Hono-absence verdict from the emitted facts. The artifact reports; the checker
+ * determines the verdict.
  *
  * @module ./browser-entry-graph.ts
  */
@@ -39,6 +43,7 @@ import {
   BROWSER_ENTRY_GRAPH_KIND,
   BROWSER_ENTRY_GRAPH_PRODUCER,
   BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
+  EXECUTOR_ENTRY_RELATIVE_MODULES,
   type BrowserEntryGraphArtifact,
   type BrowserEntryGraphChunk,
   type BrowserEntryGraphIncompleteArtifact,
@@ -48,6 +53,7 @@ import {
   browserEntryGraphGateListDigest,
   executorEntryModuleIds,
   isBrowserEntryGraphAppRoot,
+  isExecutorEntryGateListDead,
   isNormalizedBrowserEntryGraphRelativePath,
   normalizeBrowserEntryGraphModuleId,
   serializeBrowserEntryGraphArtifact,
@@ -103,6 +109,7 @@ type CaptureReason =
   | 'module-parsed-empty'
   | 'element-identity-unavailable'
   | 'element-identity-mismatch'
+  | 'executor-gate-list-dead'
   | 'app-root-outside-workspace'
   | 'client-outdir-outside-root'
   | 'island-module-unresolved'
@@ -392,6 +399,18 @@ function captureBrowserEntryGraph(
   if (elementName !== null && elementName !== ELEMENT_PACKAGE_NAME) {
     throw new CaptureIncomplete('element-identity-mismatch', ['element-package-name']);
   }
+  // LIVENESS CANARY (audit RK-01): the executor-entry table RETIRED empty on
+  // 2026-12-08 because its four ids named Alpha17-deleted modules; a denylist
+  // whose entries are all dead can never fire, so its MET is vacuous. If a
+  // future reviewed change re-adds a table whose entries ALL fail to resolve
+  // under the audited element package, the capture reports incomplete — the
+  // checker then reports UNPROVEN (exit 2) and no green claim can ship. The
+  // retired empty table makes this branch inert today.
+  if (isExecutorEntryGateListDead(rawElementPackageRoot)) {
+    throw new CaptureIncomplete('executor-gate-list-dead', [
+      `unresolvable-entries:${EXECUTOR_ENTRY_RELATIVE_MODULES.length}`,
+    ]);
+  }
 
   // App facts: workspace-relative root, outDir relative to that root. No
   // absolute path may reach the artifact.
@@ -474,6 +493,11 @@ function captureBrowserEntryGraph(
     parsedModuleIds,
   } satisfies Omit<BrowserEntryGraphArtifact, 'predicate'>;
 
+  // The executor-entry predicate retired empty (audit RK-01, 2026-12-08): the
+  // table, the digest and the (always empty) summary sections are written so the
+  // stored schema has one shape across the retirement. The checker refuses a
+  // pre-retirement digest/table instead of judging it, and the live verdict is
+  // the Hono-absence predicate it derives from these same facts.
   const summary = deriveBrowserEntryGraphSummary(core);
   return {
     ...core,
