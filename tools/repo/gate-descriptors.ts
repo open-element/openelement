@@ -58,7 +58,6 @@ const RELEASE = {
       steps: [
         '@openelement/www#check:api-reference',
         '@openelement/www#check:errors',
-        '@openelement/www#check:error-codes',
         '@openelement/www#check:install-command',
         '@openelement/www#check:content-data',
         '@openelement/www#check:article-routes',

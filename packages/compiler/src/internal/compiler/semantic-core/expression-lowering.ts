@@ -1,9 +1,5 @@
 /**
- * M03-I-2 — expression lowering text mechanics (Alpha16a, compiler-private).
- *
- * Design authority: `docs/architecture/m03-expression-identity.md` (M03-B) and
- * `docs/architecture/m03-i0-sourcemap-prototype.md` (M03-I-0, adopted M1
- * mechanism). This module is the **production** transform behind Route 3:
+ * Lower expressions while retaining source positions for source maps.
  *
  *   1. transform the existing SourceFile (no reparse): every JSX node in the
  *      expression is replaced 1:1 by a caller-supplied recipe **reference**
@@ -17,23 +13,10 @@
  *      `TransformationResult` in a `finally` — no transformed tree survives the
  *      call.
  *
- * Deliberate boundaries:
- *
- * - **Erasure is integrated (M03-I-3, A3).** `type-erasure.ts` strips the
- *   admitted TypeScript-only syntax inside the same transform (before/with JSX
- *   replacement); anything outside that set still fails closed
- *   (`OEIR_ERASURE_UNSUPPORTED` for class authoring, plus the context matrix).
- *   The differential `ts.transpileModule` erasure oracle lives in tests only.
- * - **No production compile-path wiring.** A4 owns the component frontend; the
- *   registry is a sidecar M05 consumes, not a stage in the current pipeline.
- * - **No runtime recipe naming.** The recipe-reference call shape is supplied by
- *   the caller (`RecipeReference`); this module invents no runtime identifier.
- * - **End-to-end module source map is M05.** This module produces expression
- *   segments in the existing `EmissionSegment` convention and supports codegen
- *   rebasing; composing them into the generated module's map is M05's job.
- *
- * Diagnostics reuse the A1 resolver's source-located shape (`ScopeDiagnostic`,
- * `SourceSpan`), so one module's diagnostics aggregate without translation.
+ * Boundaries: `type-erasure.ts` strips admitted TypeScript syntax inside the
+ * same transform (failing closed outside it), JSX replacement uses the
+ * caller-supplied `RecipeReference`, and diagnostics reuse `ScopeDiagnostic` /
+ * `SourceSpan`.
  */
 
 import ts from 'typescript';
@@ -52,6 +35,7 @@ import {
   markerNamespaceFor,
   scanLoweringMarkers,
   stripMarkers,
+  tryFastLowerExpressionText,
   type MarkerOccurrence,
 } from './expression-lowering-markers.ts';
 
@@ -103,6 +87,7 @@ export interface LowerExpressionTextOptions {
    * lowered text whose JSX has no recipe identity.
    */
   readonly recipeReference: (jsx: ts.Node) => RecipeReference | undefined;
+  readonly asyncEventRoot?: ts.FunctionLikeDeclaration | undefined;
   /**
    * A18-06 / #1820: rewrites one VALUE-position identifier into another
    * expression while keeping the authored range. The expression registry uses
@@ -325,16 +310,18 @@ interface PrintedWithAnchors {
   readonly diagnostics: ScopeDiagnostic[];
 }
 
+const sharedPrinter = ts.createPrinter();
+
 /** Print the marked tree once and resolve every marker anchor. */
 function printWithAnchors(
   sourceFile: ts.SourceFile,
   markedTree: MarkedTree,
   expressionSpan: SourceSpan,
+  namespace: string,
 ): PrintedWithAnchors {
-  const namespace = markerNamespaceFor(sourceFile);
   {
-    const printer = ts.createPrinter();
-    const markedText = printer.printNode(ts.EmitHint.Expression, markedTree.root, sourceFile);
+    const hint = ts.isStatement(markedTree.root) ? ts.EmitHint.Unspecified : ts.EmitHint.Expression;
+    const markedText = sharedPrinter.printNode(hint, markedTree.root, sourceFile);
     const expected = new Set(markedTree.marked.map((entry) => entry.id));
     const scan = scanLoweringMarkers(markedText, namespace, expected);
     if (scan.diagnostics.length > 0) {
@@ -389,20 +376,6 @@ function printWithAnchors(
   }
 }
 
-/** Generated line/column for an offset (1-based line, 0-based column). */
-function generatedPosition(text: string, offset: number): { line: number; column: number } {
-  let line = 1;
-  let lineStart = 0;
-  const clamped = Math.min(Math.max(offset, 0), text.length);
-  for (let index = 0; index < clamped; index++) {
-    if (text.charCodeAt(index) === 10) {
-      line += 1;
-      lineStart = index + 1;
-    }
-  }
-  return { line, column: clamped - lineStart };
-}
-
 /** Authored line/column for an offset (1-based line, 0-based column). */
 function authoredPosition(
   sourceFile: ts.SourceFile,
@@ -423,26 +396,35 @@ export function anchorsToSegments(
   loweredText: string,
   sourceFile: ts.SourceFile,
 ): EmissionSegment[] {
-  const byPosition = new Map<string, LoweredAnchor>();
+  const byOffset = new Map<number, LoweredAnchor>();
   for (const anchor of anchors) {
-    const position = generatedPosition(loweredText, anchor.generatedStart);
-    const key = `${position.line}:${position.column}`;
-    const existing = byPosition.get(key);
-    if (existing === undefined || anchor.depth > existing.depth) byPosition.set(key, anchor);
+    const offset = Math.min(Math.max(anchor.generatedStart, 0), loweredText.length);
+    const existing = byOffset.get(offset);
+    if (existing === undefined || anchor.depth > existing.depth) byOffset.set(offset, anchor);
   }
-  return [...byPosition.values()]
-    .sort((left, right) => left.generatedStart - right.generatedStart)
-    .map((anchor) => {
-      const generated = generatedPosition(loweredText, anchor.generatedStart);
-      const authored = authoredPosition(sourceFile, anchor.authoredStart);
-      return {
-        generatedLine: generated.line,
-        generatedColumn: generated.column,
-        sourceLine: authored.line,
-        sourceColumn: authored.column,
-        ...(anchor.name === undefined ? {} : { name: anchor.name }),
-      };
+
+  // A generated offset identifies one UTF-16 position. Walk line feeds once
+  // in offset order, keeping each line feed on the line it terminates.
+  let generatedLine = 1;
+  let lineStart = 0;
+  let nextLineFeed = loweredText.indexOf('\n');
+  const segments: EmissionSegment[] = [];
+  for (const [offset, anchor] of [...byOffset].sort(([left], [right]) => left - right)) {
+    while (nextLineFeed !== -1 && nextLineFeed < offset) {
+      generatedLine += 1;
+      lineStart = nextLineFeed + 1;
+      nextLineFeed = loweredText.indexOf('\n', lineStart);
+    }
+    const authored = authoredPosition(sourceFile, anchor.authoredStart);
+    segments.push({
+      generatedLine,
+      generatedColumn: offset - lineStart,
+      sourceLine: authored.line,
+      sourceColumn: authored.column,
+      ...(anchor.name === undefined ? {} : { name: anchor.name }),
     });
+  }
+  return segments;
 }
 
 /** Where a lowered text is placed in the generated module. */
@@ -498,9 +480,11 @@ export function lowerExpressionText(
   expression: ts.Node,
   options: LowerExpressionTextOptions,
 ): LoweredExpressionText {
+  const fast = tryFastLowerExpressionText(sourceFile, expression, options);
+  if (fast !== null) return fast;
   const diagnostics: ScopeDiagnostic[] = [];
   const expressionSpan = sourceSpan(sourceFile, expression);
-  collectContextRefusals(sourceFile, expression, diagnostics);
+  collectContextRefusals(sourceFile, expression, diagnostics, options.asyncEventRoot);
   collectErasureBoundaryRefusals(sourceFile, expression, diagnostics);
   if (diagnostics.length > 0) {
     return { text: '', anchors: [], replacedJsxSpans: [], diagnostics };
@@ -517,12 +501,9 @@ export function lowerExpressionText(
         diagnostics: [...replacement.diagnostics],
       };
     }
-    markedTree = markAnchorTargets(
-      replacement.root,
-      replacement.replaced,
-      markerNamespaceFor(sourceFile),
-    );
-    const printed = printWithAnchors(sourceFile, markedTree, expressionSpan);
+    const namespace = markerNamespaceFor(sourceFile);
+    markedTree = markAnchorTargets(replacement.root, replacement.replaced, namespace);
+    const printed = printWithAnchors(sourceFile, markedTree, expressionSpan, namespace);
     return {
       text: printed.text,
       anchors: printed.anchors,

@@ -1,35 +1,14 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "lib": [
-      "ES2023",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "strict": true,
-    "skipLibCheck": true,
-    "noEmit": true,
-    "types": [
-      "node"
-    ],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
     "jsx": "react-jsx",
     "jsxImportSource": "@openelement/element",
-    "allowImportingTsExtensions": true,
-    "experimentalDecorators": true
+    "experimentalDecorators": true,
+    "noEmit": true,
+    "declaration": true,
+    "isolatedDeclarations": true
   },
-  "files": [
-    "src/index.ts",
-    "src/jsx-runtime.ts",
-    "src/jsx-dev-runtime.ts",
-    "src/authoring.ts",
-    "src/html.ts",
-    "src/logger.ts",
-    "src/build-utils.ts",
-    "src/css-modules.d.ts",
-    "src/server.ts",
-    "src/internal/compiled/generated-element/shell.ts",
-    "src/internal/compiled/generated-element/dsd-ssr.ts"
-  ]
+  "include": ["src"]
 }

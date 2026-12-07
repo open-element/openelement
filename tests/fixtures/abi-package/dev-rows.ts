@@ -12,8 +12,11 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, renameSync, rmSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import {
+  errorMessage,
   failures,
   freePort,
   httpGet,
@@ -41,6 +44,8 @@ export async function runDevRows(
   app: StockApp,
   backup: string,
 ): Promise<{ readonly port: number }> {
+  // Reset the full package before Vite can open files inside it.
+  restoreInstalledPackage(app, backup);
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const server = startDevServer(app.root, port);
@@ -69,7 +74,7 @@ export async function runDevRows(
 
     const islandModule = await devIslandModule(baseUrl);
     must(
-      islandModule.includes('__oe_component_Leaf'),
+      /\b__oe_component_Leaf\b/.test(islandModule),
       'the dev-transformed island does not import the declared packaged entry',
       () => islandModule.slice(0, 800),
     );
@@ -94,7 +99,6 @@ export async function runDevRows(
     // Scan-refresh row: a CHANGED installed manifest (and its matching artifact
     // entry) is picked up by the refresh path — the served island module now
     // imports the new declared entry.
-    restoreInstalledPackage(app, backup);
     mutateInstalledPackage(
       { manifestFile: app.leafManifestFile, moduleFile: app.leafModuleFile },
       (mutate) => {
@@ -112,7 +116,14 @@ export async function runDevRows(
     setIslandLabel(app.islandFile, 'updated-dev-2');
     await waitFor(
       'the dev scan refresh to pick up the changed manifest',
-      async () => (await devIslandModule(baseUrl)).includes('__oe_component_Leaf_v2'),
+      async () => {
+        const module = await devIslandModule(baseUrl);
+        return (
+          module.includes('updated-dev-2') &&
+          /\b__oe_component_Leaf_v2\b/.test(module) &&
+          !/\b__oe_component_Leaf\b/.test(module)
+        );
+      },
       60_000,
     );
     record(
@@ -123,7 +134,17 @@ export async function runDevRows(
     // Broken-manifest row: the refresh reports the coded diagnostic (fail
     // closed through the dev recovery channel rather than silently accepting
     // the unvalidated package).
-    restoreInstalledPackage(app, backup);
+    // The live server can be optimizing other package entries. Restore only
+    // the two files changed by the previous row, atomically at their paths.
+    for (const file of [app.leafModuleFile, app.leafManifestFile]) {
+      const temporary = `${file}.${randomUUID()}.tmp`;
+      try {
+        copyFileSync(join(backup, relative(app.leafKitRoot, file)), temporary);
+        renameSync(temporary, file);
+      } finally {
+        rmSync(temporary, { force: true });
+      }
+    }
     mutateInstalledPackage(
       { manifestFile: app.leafManifestFile, moduleFile: app.leafModuleFile },
       (mutate) => {
@@ -143,6 +164,10 @@ export async function runDevRows(
       'the scan-refresh path reported OEIR_COMPONENT_PACKAGE_ENTRY_MISSING',
     );
     return { port };
+  } catch (error) {
+    throw new Error(`${errorMessage(error)}\nStock dev output:\n${server.output().slice(-8000)}`, {
+      cause: error,
+    });
   } finally {
     await server.stop();
     restoreInstalledPackage(app, backup);

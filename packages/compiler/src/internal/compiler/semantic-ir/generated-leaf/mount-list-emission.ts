@@ -2,10 +2,12 @@
 import { appendSinkToArray, type SinkEntry } from './mount-sink.ts';
 
 import {
+  type FunctionModelBranchLocal,
   type FunctionModelNode,
   type FunctionModelList,
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
+import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import {
   type EmitState,
   push,
@@ -25,6 +27,85 @@ import {
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
+import { openListInputLoop } from './list-input-emission.ts';
+import {
+  emitCurrentEntryNodes,
+  emitEntryStartIndex,
+  hasStructuralEntrySiblings,
+} from './list-entry-placement.ts';
+
+/**
+ * A19-01 — the extra facts one list entry builder needs beyond its item: the
+ * authored INDEX parameter (`map((item, index) => …)`) and the entry-local const
+ * declarations of a block-bodied mapper.
+ */
+export interface ListEntryFacts {
+  readonly indexParam?: string;
+  readonly indexName?: string;
+  readonly locals?: readonly FunctionModelBranchLocal[];
+}
+
+/** The entry facts a list node asks for. */
+export function listEntryFacts(node: FunctionModelList): ListEntryFacts {
+  return {
+    ...(node.indexParameter === undefined
+      ? {}
+      : { indexParam: `${INTERNAL_PREFIX}eachIndexParam`, indexName: node.indexParameter }),
+    ...(node.locals === undefined || node.locals.length === 0 ? {} : { locals: node.locals }),
+  };
+}
+
+/**
+ * Emit one list entry's entry-local declarations as a re-runnable closure: the
+ * declarations depend on the entry item, so a keyed reuse must re-evaluate them
+ * before the entry's refresh closures run. Authored parameters and consts have
+ * lexical scope for each evaluation. Publish their values together only after
+ * every initializer succeeds so live refresh closures keep the previous entry
+ * bindings on failure.
+ */
+export function emitEntryLocals(
+  state: EmitState,
+  locals: readonly FunctionModelBranchLocal[],
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  bindings: readonly string[],
+): string | null {
+  const emitted: Array<{ readonly name: string; readonly record: LoweredExpressionRecord }> = [];
+  for (const local of locals) {
+    const name = local.binding.name;
+    if (!IDENTIFIER_PATTERN.test(name) || name.startsWith(INTERNAL_PREFIX)) {
+      diag(
+        state,
+        'OEIR_LEAF_INVALID_BINDING',
+        `binding '${name}' is not a usable identifier`,
+        local.span,
+      );
+      continue;
+    }
+    const record = recordFor(state, local.initializer, records);
+    if (record === null || !declareReads(state, record)) continue;
+    push(state, `let ${name};`, local.span);
+    emitted.push({ name, record });
+  }
+  if (emitted.length === 0) return null;
+  const publish = nextName(state, 'publishEntry');
+  const names = [...bindings, ...emitted.map(({ name }) => name)];
+  const params = names.map((_, index) => `${INTERNAL_PREFIX}value${index}`);
+  push(state, `function ${publish}(${params.join(', ')}) {`);
+  state.indent += 1;
+  names.forEach((name, index) => push(state, `${name} = ${params[index]};`));
+  state.indent -= 1;
+  push(state, '}');
+  const refresh = nextName(state, 'entryLocals');
+  push(state, `function ${refresh}(${bindings.join(', ')}) {`);
+  state.indent += 1;
+  for (const { name, record } of emitted) {
+    pushParts(state, [`const ${name} = (`, { record }, ');'], record.authoredSpan);
+  }
+  push(state, `${publish}(${names.join(', ')});`);
+  state.indent -= 1;
+  push(state, '}');
+  return refresh;
+}
 
 /**
  * Emit the per-entry list builder: binds the authored mapper parameter, builds
@@ -42,12 +123,21 @@ export function emitEntryBuilder(
   nodes: readonly FunctionModelNode[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   anchor: SpanLike,
+  entry: ListEntryFacts = {},
 ): void {
-  push(state, `function ${functionName}(${scopeParam}, ${itemParam}) {`, anchor);
+  const { indexName, indexParam, locals } = entry;
+  const hasIndex = indexName !== undefined && indexParam !== undefined;
+  push(
+    state,
+    `function ${functionName}(${scopeParam}, ${itemParam}${hasIndex ? `, ${indexParam}` : ''}) {`,
+    anchor,
+  );
   state.indent += 1;
   const outerScope = state.scopeVar;
   const outerOrdinals = state.textOrdinals;
   const outerKeyedEntry = state.keyedEntry;
+  const outerGuardLocals = state.guardLocals;
+  const outerShadowsMath = state.claimShadowsMath;
   state.scopeVar = scopeParam;
   state.keyedEntry = hasKey;
   // Save/restore rather than add/delete: a nested list entry may shadow the same
@@ -55,6 +145,16 @@ export function emitEntryBuilder(
   // reads (refresh registration and `declareReads` both consult this set).
   const outerEntryNames = state.entryNames.has(itemName);
   state.entryNames.add(itemName);
+  const outerIndexName = hasIndex && state.entryNames.has(indexName);
+  if (hasIndex) state.entryNames.add(indexName);
+  if (locals !== undefined && locals.length > 0) {
+    state.guardLocals = new Set([
+      ...(outerGuardLocals ?? []),
+      ...locals.map((local) => bindingKey(local.binding)),
+    ]);
+    state.claimShadowsMath =
+      outerShadowsMath === true || locals.some(({ binding }) => binding.name === 'Math');
+  }
   // Every generated builder is its own text chunk: entry-local ordinals restart
   // at 0 and top-level static runs use the normalized view the claim/SSR walk
   // consumes. Mount, claim-create and SSR all go through this same chunk view.
@@ -62,19 +162,40 @@ export function emitEntryBuilder(
   state.textOrdinals = textSlotOrdinals(prepared);
   push(state, `const ${INTERNAL_PREFIX}nodes = [];`);
   push(state, `let ${itemName} = ${itemParam};`);
+  if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
   const collector: string[] = [];
   state.refreshStack.push(collector);
+  const bindings = hasIndex ? [itemName, indexName] : [itemName];
+  const localsRefresh = emitEntryLocals(state, locals ?? [], records, bindings);
+  if (localsRefresh !== null) push(state, `${localsRefresh}(${bindings.join(', ')});`);
   for (const node of prepared) {
     const sink: SinkEntry[] = [];
     emitNode(state, node, sink, records);
     appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
   }
+  // Without the SSR wire a direct nested list can grow past its original last
+  // child. Close this entry's owned run so the parent can locate its live end.
+  if (!state.emitTextBoundaries && hasStructuralEntrySiblings(prepared)) {
+    push(
+      state,
+      `${INTERNAL_PREFIX}nodes.push(${state.helpers.use('emitComment')}(${state.helpers.use('MARKERS')}.eachEnd));`,
+      anchor,
+    );
+  }
   state.refreshStack.pop();
   if (!outerEntryNames) state.entryNames.delete(itemName);
-  const updateBody = [`${itemName} = next;`, ...collector.map((name) => `${name}(true);`)].join(
-    ' ',
+  if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
+  state.guardLocals = outerGuardLocals;
+  state.claimShadowsMath = outerShadowsMath;
+  const rebind =
+    localsRefresh === null
+      ? [`${itemName} = next;`, ...(hasIndex ? [`${indexName} = nextIndex;`] : [])]
+      : [`${localsRefresh}(next${hasIndex ? ', nextIndex' : ''});`];
+  const updateBody = [...rebind, ...collector.map((name) => `${name}(true);`)].join(' ');
+  push(
+    state,
+    `return { nodes: ${INTERNAL_PREFIX}nodes, update(next${hasIndex ? ', nextIndex' : ''}) { ${updateBody} } };`,
   );
-  push(state, `return { nodes: ${INTERNAL_PREFIX}nodes, update(next) { ${updateBody} } };`);
   state.textOrdinals = outerOrdinals;
   state.scopeVar = outerScope;
   state.keyedEntry = outerKeyedEntry;
@@ -100,14 +221,24 @@ export function emitListKeyFunction(
     if (keyRecord === null) return null;
     const outerKeyEntryName = state.entryNames.has(node.parameter);
     state.entryNames.add(node.parameter);
+    const outerKeyIndexName =
+      node.indexParameter !== undefined && state.entryNames.has(node.indexParameter);
+    if (node.indexParameter !== undefined) state.entryNames.add(node.indexParameter);
     const declared = declareReads(state, keyRecord);
     const keyDeps = declared ? dependencyNames(state, keyRecord, propDriven) : null;
     if (!outerKeyEntryName) state.entryNames.delete(node.parameter);
+    if (node.indexParameter !== undefined && !outerKeyIndexName) {
+      state.entryNames.delete(node.indexParameter);
+    }
     if (keyDeps === null) return null;
     pushParts(
       state,
       [
-        `function ${keyFn}(${INTERNAL_PREFIX}eachItem, ${INTERNAL_PREFIX}eachIndex) { const ${node.parameter} = ${INTERNAL_PREFIX}eachItem; return (`,
+        `function ${keyFn}(${INTERNAL_PREFIX}eachItem, ${INTERNAL_PREFIX}eachIndex) { const ${node.parameter} = ${INTERNAL_PREFIX}eachItem;` +
+          (node.indexParameter === undefined
+            ? ''
+            : ` const ${node.indexParameter} = ${INTERNAL_PREFIX}eachIndex;`) +
+          ' return (',
         { record: keyRecord },
         '); }',
       ],
@@ -156,9 +287,8 @@ export function emitList(
     node.span,
   );
   sink.push({ kind: 'node', name: anchorVar });
-  // The list wire (end marker + per-entry key marker) exists only when this
-  // component emits a claim/SSR. A mount-only component keeps its historical
-  // shape: no inert comments and no second marker vocabulary to maintain.
+  // Claim/SSR adds a list-level end and a per-entry key. Mount-only structural
+  // entries use their own placement closure in emitEntryBuilder.
   const wire = state.emitTextBoundaries;
   const endVar = `${INTERNAL_PREFIX}eachEnd${id}`;
   if (wire)
@@ -180,6 +310,7 @@ export function emitList(
       node.template,
       records,
       node.span,
+      listEntryFacts(node),
     );
   } finally {
     state.listDepth -= 1;
@@ -204,12 +335,11 @@ export function emitList(
     state,
     `const ${INTERNAL_PREFIX}matchEntry = ${LIST_ENTRY_MATCHER}(${INTERNAL_PREFIX}previous);`,
   );
+  const entryStarts = hasStructuralEntrySiblings(node.template)
+    ? emitEntryStartIndex(state, `${INTERNAL_PREFIX}previous`)
+    : null;
   push(state, `const ${INTERNAL_PREFIX}next = [];`);
-  push(
-    state,
-    `for (let ${INTERNAL_PREFIX}index = 0; ${INTERNAL_PREFIX}index < ${INTERNAL_PREFIX}items.length; ${INTERNAL_PREFIX}index++) {`,
-  );
-  state.indent += 1;
+  openListInputLoop(state, `${INTERNAL_PREFIX}items`, `${INTERNAL_PREFIX}index`);
   push(state, `const ${INTERNAL_PREFIX}item = ${INTERNAL_PREFIX}items[${INTERNAL_PREFIX}index];`);
   push(
     state,
@@ -223,8 +353,10 @@ export function emitList(
   state.indent += 1;
   push(
     state,
-    `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
+    `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item${node.indexParameter === undefined ? '' : `, ${INTERNAL_PREFIX}index`}); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
   );
+  if (entryStarts !== null)
+    emitCurrentEntryNodes(state, `${INTERNAL_PREFIX}found`, entryStarts, wire ? endVar : 'null');
   state.indent -= 1;
   push(state, `} else {`);
   state.indent += 1;
@@ -234,7 +366,7 @@ export function emitList(
   state.indent += 1;
   push(
     state,
-    `${INTERNAL_PREFIX}built = ${entryFn}(${INTERNAL_PREFIX}owner, ${INTERNAL_PREFIX}item);`,
+    `${INTERNAL_PREFIX}built = ${entryFn}(${INTERNAL_PREFIX}owner, ${INTERNAL_PREFIX}item${node.indexParameter === undefined ? '' : `, ${INTERNAL_PREFIX}index`});`,
   );
   state.indent -= 1;
   push(state, `} catch (error) { ${INTERNAL_PREFIX}owner.dispose(true); throw error; }`);

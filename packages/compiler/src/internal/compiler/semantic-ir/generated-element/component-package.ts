@@ -47,7 +47,7 @@ import { componentManifestRows, readComponentManifest } from './component-packag
 import { witnessComponentEntry } from './component-package-witness.ts';
 
 /**
- * The host's one-call validation (ADR-0186 §2.3 steps 2-5): read the manifest
+ * The host's one-call validation: read the manifest
  * against the installed package and this build's runtime, select the rows for
  * the resolved module and witness every declared entry in the resolved module's
  * static text. Returns the declared rows (empty when the manifest declares

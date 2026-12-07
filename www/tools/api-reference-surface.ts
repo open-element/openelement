@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import type { PackageInfo } from '../../tools/lib/package-graph.ts';
+import { publicSymbolName, resolveAlias } from '../../tools/lib/typescript-ast.ts';
 import { relativePathWithin } from '../../tools/lib/relative-path-within.ts';
 
 export const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -98,51 +98,8 @@ function exportKind(flags: ts.SymbolFlags): string {
   return 'export';
 }
 
-export function resolveAlias(checker: ts.TypeChecker, symbol: ts.Symbol): ts.Symbol {
-  let current = symbol;
-  const seen = new Set<ts.Symbol>();
-  while ((current.flags & ts.SymbolFlags.Alias) !== 0 && !seen.has(current)) {
-    seen.add(current);
-    current = checker.getAliasedSymbol(current);
-  }
-  return current;
-}
-
 function repoRelativePath(file: string, repoRoot: string): string {
   return relativePathWithin(repoRoot, file) || file;
-}
-
-/**
- * Exact `paths` mapping pinning every declared `@openelement/*` export subpath
- * to its workspace source entry (the same rule
- * tools/repo/check-public-interface-snapshot.ts applies), so the checker never
- * falls through to ambient node_modules copies of workspace packages.
- */
-export function workspacePaths(packages: PackageInfo[]): Record<string, string[]> {
-  const paths: Record<string, string[]> = {};
-  for (const pkg of packages) {
-    const exports = typeof pkg.exports === 'string' ? { '.': pkg.exports } : pkg.exports;
-    for (const [subpath, source] of Object.entries(exports ?? {})) {
-      const specifier = subpath === '.' ? pkg.name : `${pkg.name}/${subpath.replace(/^\.\//, '')}`;
-      paths[specifier] = [resolve(pkg.dir, String(source).replace(/^\.\//, ''))];
-    }
-  }
-  return paths;
-}
-
-export function programOptions(paths: Record<string, string[]>): ts.CompilerOptions {
-  return {
-    allowImportingTsExtensions: true,
-    jsx: ts.JsxEmit.ReactJSX,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    noEmit: true,
-    skipLibCheck: true,
-    strict: true,
-    target: ts.ScriptTarget.ESNext,
-    baseUrl: repoRoot,
-    paths,
-  };
 }
 
 // Presentation ceiling for a rendered type: the reference page shows the call
@@ -294,7 +251,7 @@ export function optionRows(
   for (const member of type.getProperties()) {
     const declaration = member.valueDeclaration ?? member.declarations?.[0];
     if (!declaration) continue;
-    const name = member.getName();
+    const name = publicSymbolName(member);
     const memberType = context.checker.getTypeOfSymbolAtLocation(member, declaration);
     // Optional members resolve to `T | undefined`; the `?` in the row already
     // says that, so the rendered type stays the declared `T`.
@@ -307,7 +264,7 @@ export function optionRows(
       ),
       MEMBER_LIMIT,
     ).replace(/ \| undefined$/, '');
-    const path = prefix === '' ? name : `${prefix}.${name}`;
+    const path = prefix === '' || name.startsWith('[') ? prefix + name : `${prefix}.${name}`;
     const required =
       !('questionToken' in declaration) ||
       (declaration as { questionToken?: ts.QuestionToken }).questionToken === undefined;
@@ -417,10 +374,10 @@ export function entryRecord(entryFile: string, repoRoot: string): ExportRecord {
 export function enumerateExports(
   entryFile: string,
   repoRoot: string,
-  paths: Record<string, string[]>,
+  load: (entry: string) => ts.Program,
 ): ExportRecord[] {
   const resolvedEntry = resolve(entryFile);
-  const program = ts.createProgram([resolvedEntry], programOptions(paths));
+  const program = load(resolvedEntry);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(resolvedEntry);
   if (!source) throw new Error(`TypeScript did not load public entry ${entryFile}`);

@@ -1,20 +1,7 @@
 /**
- * Semantic IR — a compiler-private feasibility spike (Alpha16a M02).
- *
- * This module defines the **minimum** IR needed to express the five approved
- * worked examples in `docs/architecture/compiler-ir-and-abi-boundary.md` §11.
- * It is deliberately not:
- *
- * - a public API (nothing here is exported from the package entry),
- * - a wire format (never serialized to a browser),
- * - a JavaScript AST (expressions are stored as authored **source slices** with
- *   a span and a resolved read list — never a re-parsed node tree),
- * - a codegen input yet (no backend consumes it in this milestone).
- *
- * The spike exists to answer one question: can a small, composable IR carry the
- * semantics the approved TSX contract requires? If a case cannot be expressed,
- * that is the finding — extending the node set is a later decision, not a
- * default.
+ * Compiler-private semantic IR for TSX. Expressions retain their authored
+ * source slices, spans and resolved reads. The compiler keeps this data in
+ * memory and never serializes it to the browser.
  */
 
 /** A half-open source range in the authored file. */

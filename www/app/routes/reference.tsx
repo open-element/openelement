@@ -413,14 +413,17 @@ interface GeneratedElementDetail {
  * one-level descent into nested option bags, so a group's members are rows.
  */
 function projectConfigOptions(requiredLabel: string, optionalLabel: string): ApiOptionRow[] {
-  return apiReference.configOptions.map((option) => ({
-    key: `config-option-${option.name}`,
-    name: option.name,
-    type: option.type,
-    required: option.required ? requiredLabel : optionalLabel,
-    defaultValue: option.default === '' ? '' : `= ${option.default}`,
-    description: brandProse(option.description),
-  }));
+  return apiReference.configOptions.map((option) => {
+    const def: string = option.default;
+    return {
+      key: `config-option-${option.name}`,
+      name: option.name,
+      type: option.type,
+      required: option.required ? requiredLabel : optionalLabel,
+      defaultValue: def === '' ? '' : `= ${def}`,
+      description: brandProse(option.description),
+    };
+  });
 }
 
 /** Render one generated detail list (attributes/events/slots/CSS parts) as inline text. */

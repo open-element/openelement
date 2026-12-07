@@ -174,8 +174,11 @@ export default function PageProbe() {
 }
 `;
 
-async function runBuild(appDir: string): Promise<{ code: number; output: string }> {
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
+async function runBuild(
+  appDir: string,
+  ...args: string[]
+): Promise<{ code: number; output: string }> {
+  const build = spawn(process.execPath, [ROUTER_BUILD_CLI, ...args], { cwd: appDir });
   let output = '';
   build.stdout.on('data', (chunk) => (output += chunk));
   build.stderr.on('data', (chunk) => (output += chunk));
@@ -374,3 +377,127 @@ test('a conditional page-root composition fails closed with the coded no-produce
   expect(output).toContain('the shadow leaf emitted no compiler-owned host producer');
   expect(output).not.toContain('PROGRAM_MISSING');
 });
+
+const IMPORTED_PAGE_PROPS = {
+  firstLine: "import type { Input } from './input';\n",
+  properties: ', properties: { label: {} }',
+  component:
+    'export default function Page(props: Input) { return <button>{props.label}</button>; }',
+};
+
+async function writeDeclaredPage(
+  app: string,
+  source: { firstLine: string; properties?: string; component: string },
+): Promise<void> {
+  await write(
+    join(app, 'app/components/page.tsx'),
+    "import { defineIslandConfig } from '@openelement/router';\n" +
+      source.firstLine +
+      `export const openElement = defineIslandConfig({ tag: 'diagnostic-page', root: 'shadow', hydrate: 'load'${source.properties ?? ''} });\n` +
+      source.component,
+  );
+  await write(
+    join(app, 'app/routes/index.tsx'),
+    "import { definePage } from '@openelement/router';\n" +
+      "import Page from '../components/page.tsx';\n" +
+      "export default definePage(Page, { renderIntent: { mode: 'dynamic' }, props() { return { label: 'ready' }; } });",
+  );
+}
+
+test('a declared shadow page uses imported props through production and request-time rendering', async () => {
+  const app = await createApp('oe-page-root-imported-props-');
+  await write(join(app, 'app/components/input.ts'), 'export interface Input { label: string }');
+  await writeDeclaredPage(app, IMPORTED_PAGE_PROPS);
+
+  const result = await runBuild(app);
+  expect(result.code, result.output).toBe(0);
+  const distDir = join(app, 'dist');
+  const serverMod = await importRequestTimeServer(join(distDir, 'server/index.js'));
+  const handler = createFetchHandler({ distDir, serverMod } as never);
+  const response = await handler(new Request('http://localhost/'));
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toMatch(/<diagnostic-page\b[^>]*\bdata-oe-page-root=""/);
+  const shadow = /<template shadowrootmode="open">([\s\S]*?)<\/template>/.exec(html)?.[1];
+  expect(shadow).toMatch(/<button\b[^>]*>[\s\S]*?ready[\s\S]*?<\/button>/);
+});
+
+test('a declared shadow page builds with await in an async event handler', async () => {
+  const app = await createApp('oe-page-root-async-event-');
+  await writeDeclaredPage(app, {
+    firstLine: '',
+    component:
+      'export default function Page() { return <button onClick={async () => { await Promise.resolve(); }}>ready</button>; }',
+  });
+  const result = await runBuild(app);
+  expect(result.code, result.output).toBe(0);
+});
+
+test.each([
+  {
+    label: 'bare CustomEvent',
+    firstLine: '',
+    component:
+      'export default function Page() { return <button onClick={() => { globalThis.dispatchEvent(new CustomEvent("ready")); }}>ready</button>; }',
+    diagnostics: [{ code: 'OEC9043', line: 3, column: 95, message: 'unresolved identifier' }],
+  },
+  {
+    label: 'await in an async function also called during setup',
+    firstLine: '',
+    component:
+      'export default function Page() { const handle = async () => { await Promise.resolve(); }; handle(); return <button onClick={handle}>ready</button>; }',
+    diagnostics: [
+      {
+        code: 'OEC9043',
+        line: 3,
+        column: 63,
+        message: 'OEIR_AWAIT_OUTSIDE_ASYNC',
+      },
+      {
+        code: 'OEC9041',
+        line: 3,
+        column: 91,
+        message: 'ExpressionStatement',
+      },
+    ],
+  },
+  {
+    label: 'a missing imported props declaration',
+    ...IMPORTED_PAGE_PROPS,
+    diagnostics: [
+      {
+        code: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
+        line: 4,
+        column: 37,
+        message: 'Input',
+      },
+    ],
+  },
+])(
+  'a declared shadow page reports the first compiler refusal for $label',
+  async ({ firstLine, properties = '', component, diagnostics }) => {
+    const app = await createApp('oe-page-root-diagnostic-');
+    await writeDeclaredPage(app, { firstLine, properties, component });
+    const result = await runBuild(app, '--diagnostics=json');
+    const reportLine = result.output.split('\n').find((line) => line.startsWith('{"format":'));
+    expect(result.code, result.output).toBe(1);
+    expect(reportLine, result.output).toBeDefined();
+    expect(JSON.parse(reportLine!).diagnostics).toEqual([
+      expect.objectContaining({ code: 'ROUTE_SCAN_ERROR' }),
+      expect.objectContaining({ code: 'OE_COMPILER_DIAGNOSTICS' }),
+      ...diagnostics.map(({ message, ...location }) =>
+        expect.objectContaining({
+          file: 'app/components/page.tsx',
+          ...location,
+          message: expect.stringContaining(message),
+        }),
+      ),
+    ]);
+    for (const { line, column } of diagnostics) {
+      expect(result.output).toContain(`app/components/page.tsx:${line}:${column}`);
+    }
+    expect(result.output).not.toMatch(
+      /light-no-producer|OE_ROUTE_SCAN_GENERATED_ELEMENT_PAGE_UNSUPPORTED/,
+    );
+  },
+);

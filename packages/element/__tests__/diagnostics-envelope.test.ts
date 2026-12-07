@@ -202,34 +202,41 @@ test('the parser keeps unknown envelope fields (forward compat) but never trusts
     ],
   });
   const report = parseDiagnosticReport(wire);
-  expect(JSON.parse(serializeDiagnosticReport(report))).toMatchObject({
-    producerVersion: 'future',
-  });
-  expect(report.diagnostics[0]).toMatchObject({ code: ErrorCode.UNKNOWN, severity: 'info' });
-  expect((report.diagnostics[0] as Record<string, unknown>).suggestedAction).toEqual(
-    'a field this build does not know',
-  );
+  expect(serializeDiagnosticReport(report)).toBe(wire);
 });
 
-test.each([
-  { ok: true, severity: 'error' },
-  { ok: false, severity: 'warning' },
-])('the parser rejects an inconsistent verdict $ok with severity $severity', ({ ok, severity }) => {
-  const wire = JSON.stringify({
-    format: DIAGNOSTIC_REPORT_FORMAT,
-    ok,
-    diagnostics: [{ code: 'OEC9029', severity, phase: 'build', message: 'Build diagnostic' }],
-  });
-  expect(() => parseDiagnosticReport(wire)).toThrow(/report\.ok/);
-});
-
-test('a future severity can explain a failing verdict', () => {
-  const wire = JSON.stringify({
-    format: DIAGNOSTIC_REPORT_FORMAT,
-    ok: false,
-    diagnostics: [
-      { code: 'OE_FUTURE', severity: 'fatal', phase: 'build', message: 'Build diagnostic' },
-    ],
-  });
-  expect(parseDiagnosticReport(wire)).toEqual(JSON.parse(wire));
+test('mixed diagnostic severities determine which verdicts can round-trip', () => {
+  function check(severities: string[]): void {
+    const diagnostics = severities.map((severity) => ({
+      code: 'OE_FUTURE',
+      severity,
+      phase: 'bundle',
+      message: 'Build diagnostic',
+      suggestedAction: { retry: true },
+    }));
+    for (const ok of [true, false]) {
+      const wire = JSON.stringify({
+        format: DIAGNOSTIC_REPORT_FORMAT,
+        ok,
+        producerVersion: 'future',
+        diagnostics,
+      });
+      // A future severity might be fatal. A known error always is.
+      const valid = ok
+        ? !severities.includes('error')
+        : severities.some((severity) => severity === 'error' || severity === 'fatal');
+      if (valid) {
+        const open = parseDiagnosticReport(wire, { openVocabulary: true });
+        expect(open).toEqual(parseDiagnosticReport(wire));
+        expect(serializeDiagnosticReport(open)).toBe(wire);
+      } else {
+        expect(() => parseDiagnosticReport(wire)).toThrow(/report\.ok/);
+      }
+    }
+    if (severities.length < 3) {
+      for (const severity of ['error', 'warning', 'info', 'fatal'])
+        check([...severities, severity]);
+    }
+  }
+  check([]);
 });

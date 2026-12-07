@@ -11,6 +11,7 @@
 import ts from 'typescript';
 import type { RootMode } from '@openelement/protocol/part-program';
 import { isCustomElementTag } from '../../semantic-core/module-analysis.ts';
+import { unwrapExpression } from '../../semantic-core/scope-resolution-contract.ts';
 import type { IrDiagnostic } from '../types.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
 import type { IslandPropertyDeclaration } from './island-property-table.ts';
@@ -200,15 +201,21 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
         };
       }
       seenRoot = true;
-      const initializer = property.initializer;
+      // The shape test reads THROUGH the runtime-identity TypeScript wrappers
+      // (`(...)`, `as T`, `satisfies T`, `!`, `<T>`) the canonical
+      // `unwrapExpression` strips; every diagnostic keeps reporting the
+      // AUTHORED node and its authored text, so a refusal still points at what
+      // the author wrote.
+      const authored = property.initializer;
+      const initializer = unwrapExpression(authored);
       if (!ts.isStringLiteral(initializer)) {
         return {
           kind: 'refused',
           diagnostic: rootDiagnostic(
             sourceFile,
-            initializer,
+            authored,
             'openElement.root must be a static literal, got dynamic value ' +
-              `"${initializer.getText(sourceFile)}"`,
+              `"${authored.getText(sourceFile)}"`,
           ),
         };
       }
@@ -221,7 +228,7 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
           kind: 'refused',
           diagnostic: rootDiagnostic(
             sourceFile,
-            initializer,
+            authored,
             `openElement.root has unsupported value "${initializer.text}"; ` +
               'use "light", "shadow" or "closed"',
           ),
@@ -248,7 +255,8 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
         };
       }
       seenSsr = true;
-      const initializer = property.initializer;
+      const authored = property.initializer;
+      const initializer = unwrapExpression(authored);
       if (
         initializer.kind !== ts.SyntaxKind.TrueKeyword &&
         initializer.kind !== ts.SyntaxKind.FalseKeyword
@@ -257,10 +265,10 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
           kind: 'refused',
           diagnostic: diagnosticAt(
             sourceFile,
-            initializer,
+            authored,
             GENERATED_ELEMENT_DIAGNOSTIC.SSR_INVALID,
             'openElement.ssr must be a static literal, got dynamic value ' +
-              `"${initializer.getText(sourceFile)}"`,
+              `"${authored.getText(sourceFile)}"`,
           ),
         };
       }
@@ -275,7 +283,8 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
       // drift class that would leave its sheet unemitted and the render
       // unstyled). Other hydrate values carry no phase fact for this lane; the
       // router scan owns their validation.
-      if (ts.isStringLiteral(property.initializer) && property.initializer.text === 'only') {
+      const hydrate = unwrapExpression(property.initializer);
+      if (ts.isStringLiteral(hydrate) && hydrate.text === 'only') {
         hydrateOnly = true;
       }
       continue;
@@ -283,9 +292,11 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
     if (name === 'styles') {
       // Presence is the compiler fact; the router scan validates the list and
       // owns the coded refusals. The literals are carried so a package manifest
-      // can publish the declaration without a second sidecar read.
+      // can publish the declaration without a second sidecar read. The wrapper
+      // unwrap is the caller's because `staticStyleSpecifiers` reports no
+      // diagnostic of its own, so what it receives cannot move a span.
       declaresStyles = true;
-      styles = staticStyleSpecifiers(property.initializer);
+      styles = staticStyleSpecifiers(unwrapExpression(property.initializer) as ts.Expression);
       continue;
     }
     if (name === 'properties') {
@@ -301,6 +312,8 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
         };
       }
       seenProperties = true;
+      // The AUTHORED node goes in: `readIslandPropertyTable` unwraps at its own
+      // shape inspection so a refusal still reports the node the author wrote.
       const read = readIslandPropertyTable(sourceFile, property.initializer);
       if (read.kind === 'refused') return read;
       properties = read.declarations;
@@ -323,15 +336,16 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
         };
       }
       seenTag = true;
-      const initializer = property.initializer;
+      const authored = property.initializer;
+      const initializer = unwrapExpression(authored);
       if (!ts.isStringLiteral(initializer)) {
         return {
           kind: 'refused',
           diagnostic: tagDiagnostic(
             sourceFile,
-            initializer,
+            authored,
             'openElement.tag must be a static literal, got dynamic value ' +
-              `"${initializer.getText(sourceFile)}"`,
+              `"${authored.getText(sourceFile)}"`,
           ),
         };
       }
@@ -340,7 +354,7 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
           kind: 'refused',
           diagnostic: tagDiagnostic(
             sourceFile,
-            initializer,
+            authored,
             `openElement.tag "${initializer.text}" is not a valid custom-element name; ` +
               'use a lowercase hyphenated name such as "open-page-rail"',
           ),
@@ -363,7 +377,8 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
         };
       }
       seenFormAssociated = true;
-      const initializer = property.initializer;
+      const authored = property.initializer;
+      const initializer = unwrapExpression(authored);
       if (
         initializer.kind !== ts.SyntaxKind.TrueKeyword &&
         initializer.kind !== ts.SyntaxKind.FalseKeyword
@@ -372,10 +387,10 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
           kind: 'refused',
           diagnostic: diagnosticAt(
             sourceFile,
-            initializer,
+            authored,
             GENERATED_ELEMENT_DIAGNOSTIC.FORM_ASSOCIATED_INVALID,
             'openElement.formAssociated must be a static literal, got dynamic value ' +
-              `"${initializer.getText(sourceFile)}"`,
+              `"${authored.getText(sourceFile)}"`,
           ),
         };
       }
@@ -396,7 +411,8 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
     }
     seenDelegatesFocus = true;
     delegatesFocusSpan = property;
-    const initializer = property.initializer;
+    const authored = property.initializer;
+    const initializer = unwrapExpression(authored);
     if (
       initializer.kind !== ts.SyntaxKind.TrueKeyword &&
       initializer.kind !== ts.SyntaxKind.FalseKeyword
@@ -405,9 +421,9 @@ export function readIslandMetadata(sourceFile: ts.SourceFile): IslandMetadataRea
         kind: 'refused',
         diagnostic: delegatesFocusDiagnostic(
           sourceFile,
-          initializer,
+          authored,
           'openElement.delegatesFocus must be a static literal, got dynamic value ' +
-            `"${initializer.getText(sourceFile)}"`,
+            `"${authored.getText(sourceFile)}"`,
         ),
       };
     }

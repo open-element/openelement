@@ -62,6 +62,7 @@
  * test and a host can still branch on them.
  */
 
+import { CompiledElementError } from '@openelement/compiler';
 import { normalizeSeparators, pathToTagName } from '@openelement/element/build-utils';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import type { RouteEntry } from '../../framework.ts';
@@ -216,24 +217,11 @@ export interface PageClassificationContextInput {
   readonly islandTagNames: readonly string[];
   readonly islandFiles: readonly string[];
   readonly islandMeta: Readonly<Record<string, Partial<IslandDecl>>>;
-  /**
-   * The declared-component map the phase-1 scan already produced (module id ->
-   * tag) and its compiler-resolved host identities. Optional so a hand-built
-   * context keeps the pre-fix behaviour: absent means "only the islands view",
-   * which is exactly what a host that never ran the scan has.
-   */
+  /** The phase-1 scan's module-id to declared tag and full compiler verdict. */
   readonly declaredTags?: ReadonlyMap<string, string>;
+  readonly declaredHostIdentities?: ReadonlyMap<string, GeneratedElementHostIdentity>;
+  /** Older descriptor inputs may supply only the compiler-proven export names. */
   readonly declaredHostExports?: ReadonlyMap<string, string>;
-  /**
-   * Resolve a declared module's compiler host identity. The scan records the
-   * PRODUCER NAME; classification needs the full identity (kind + name) to tell a
-   * producer from a missing/light lane. Omitted: every declared module is treated
-   * as producer-unknown, which the classifier refuses rather than guesses.
-   */
-  readonly resolveHostIdentity?: (
-    moduleId: string,
-    tagName: string,
-  ) => GeneratedElementHostIdentity;
 }
 
 /**
@@ -250,9 +238,16 @@ export function buildPageClassificationContext(
 ): PageClassificationContext {
   const declaredComponents = new Map<string, DeclaredPageComponent>();
   for (const [moduleId, tagName] of input.declaredTags ?? []) {
-    const identity = input.resolveHostIdentity?.(moduleId, tagName);
-    if (identity === undefined) continue;
-    declaredComponents.set(moduleId, { tagName, identity });
+    const identity = input.declaredHostIdentities?.get(moduleId);
+    const producer = input.declaredHostExports?.get(moduleId);
+    if (identity !== undefined) {
+      declaredComponents.set(moduleId, { tagName, identity });
+    } else if (producer !== undefined) {
+      declaredComponents.set(moduleId, {
+        tagName,
+        identity: { kind: 'producer', component: tagName, ssrHostExport: producer },
+      });
+    }
   }
   return {
     routesDir: input.routesDir,
@@ -489,6 +484,12 @@ export function classifyPageRoute(
     : facts.pageArgument?.kind === 'import'
       ? resolveLocalIsland(facts.pageArgument.specifier, route.filePath, context)
       : undefined;
+  // Only the page component actually selected by this route can stop
+  // generation here. Other scanned modules keep their transform diagnostics.
+  const identity = resolvedIsland?.generatedElementHost;
+  if (identity?.kind === 'lane-refused') {
+    throw new CompiledElementError([...identity.diagnostics]);
+  }
   const classification = classifyPageModule(facts, resolvedIsland);
   if (classification.kind === 'classified') {
     if (classification.pageKind !== 'generated-element-page') {

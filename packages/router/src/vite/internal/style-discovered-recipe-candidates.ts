@@ -20,12 +20,11 @@
  * A recipe module owns no authored style EDGE in this architecture (sheets are
  * declared by the island/package manifest that composes it, GH #1800); this
  * helper contributes the child's class tokens to each consumer root kind's
- * sheet scope (ADR-0185 D-5), exactly like the transform's recipe branch, and
+ * sheet scope, exactly like the transform's recipe branch, and
  * the caller then skips the server-function lane entirely.
  */
 
 import {
-  compileGeneratedRecipeModuleIfAdmitted,
   IN_BUILD_RECIPE_MODULE_OPTIONS,
   type ClassCandidateRegistry,
   type GeneratedComponentModuleResolver,
@@ -33,7 +32,11 @@ import {
 } from '@openelement/compiler';
 
 /** Inputs for {@linkcode registerDiscoveredRecipeModuleCandidates}. */
+import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
+
 export interface DiscoveredRecipeModuleInput {
+  readonly file: string;
+  readonly project?: CompilerProject | undefined;
   /** The module source the discovery walk already read. */
   readonly source: string;
   /** The module's STABLE compiler id (registration key + resolver importer key). */
@@ -61,11 +64,18 @@ export function registerDiscoveredRecipeModuleCandidates(
   input: DiscoveredRecipeModuleInput,
 ): boolean {
   try {
-    const compiled = compileGeneratedRecipeModuleIfAdmitted(input.source, input.compilerModuleId, {
+    const options = {
       recipeModule: input.admission,
       ...IN_BUILD_RECIPE_MODULE_OPTIONS,
       componentModules: input.componentModules,
-    });
+    };
+    const compiler = input.project ?? sourceCompiler;
+    const compiled = compiler.compileGeneratedRecipeModule(
+      input.source,
+      input.compilerModuleId,
+      input.file,
+      options,
+    );
     if (compiled === null) return false;
     input.candidates.registerRootKinds(
       input.compilerModuleId,

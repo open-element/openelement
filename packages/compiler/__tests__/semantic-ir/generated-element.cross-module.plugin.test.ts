@@ -370,6 +370,50 @@ async function runBuild(
   return { chunks, captured };
 }
 
+const IMPORTED_RECIPE_SOURCE = `import type { ChildProps } from './input';
+export function Child(props: ChildProps) { return <span {...props}>child</span>; }
+`;
+
+test('a declared recipe uses the project types for an authored JSX spread', async () => {
+  const { root, entry } = writeFixture();
+  const child = join(root, 'app/components/child.tsx');
+  const declaration = join(root, 'app/components/input.ts');
+  writeFileSync(child, IMPORTED_RECIPE_SOURCE);
+  writeFileSync(declaration, 'export interface ChildProps { title: string }');
+  writeFileSync(
+    join(root, 'app/islands/root.tsx'),
+    PARENT_SOURCE.replace('label="hello"', 'title="recipe-title"'),
+  );
+
+  const id = 'app/components/child.tsx';
+  const project = compiledElementPlugin().api.openElementProject;
+  const scope = { root };
+  const analyze = () =>
+    project.analyzeGeneratedComponentModule(IMPORTED_RECIPE_SOURCE, id, child, scope);
+  const compile = () =>
+    project.compileGeneratedRecipeModule(
+      IMPORTED_RECIPE_SOURCE,
+      id,
+      child,
+      { recipeModule: { components: ['Child'] } },
+      scope,
+    );
+  expect(analyze()?.components).toEqual(['Child']);
+  expect(compile()?.code).toContain('export const __oe_component_Child = Object.freeze({');
+
+  for (const ssr of [false, true]) {
+    const { chunks, captured } = await runBuild(root, entry, { ssr });
+    expect(captured.get(child)).toContain('export const __oe_component_Child = Object.freeze({');
+    expect(captured.get(child)).not.toContain('./input');
+    expect(chunks.join('\n')).toContain('recipe-title');
+  }
+
+  rmSync(declaration);
+  project.invalidate(declaration, 'delete');
+  expect(analyze()).toBeNull();
+  expect(compile).toThrow(/cannot resolve the props type "ChildProps" from "\.\/input"/u);
+});
+
 describe('B2c end-to-end build: the real plugin path compiles the child recipe module', () => {
   test('SSR and client builds resolve the child recipe module and the island import', async () => {
     const { root, entry } = writeFixture();

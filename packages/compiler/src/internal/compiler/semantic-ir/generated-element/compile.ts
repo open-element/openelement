@@ -12,17 +12,18 @@
  * the first gate. The router wiring that supplies a site is M09-1b.
  */
 
+import type { PrecomputedProjectFrontend } from '../../project-module-cache.ts';
 import {
   CompiledElementError,
   type ElementCompilerDiagnostic,
 } from '../../semantic-core/compiler-diagnostics.ts';
 import {
-  compileFunctionModule,
+  compileParsedFunctionModule,
   type FunctionModelComponent,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
-import { analyzeModuleSemantics } from '../../semantic-core/module-analysis.ts';
+import { hasClassElementDecorator } from '../../semantic-core/module-analysis.ts';
 import { typescriptParser } from '../../semantic-core/parse-module.ts';
 import type { CompiledElementSourceMap } from '../../semantic-core/source-map.ts';
 import type { IrDiagnostic } from '../types.ts';
@@ -34,6 +35,9 @@ import {
 } from './contract.ts';
 import { resolveExternalComponents } from './component-modules.ts';
 import { generateElementModule } from './emit.ts';
+import type { GenerateElementModuleOptions } from './emit-contract.ts';
+import { modulePreamble, preambleConflict } from './module-preamble.ts';
+import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import {
   admitGeneratedElementSite,
   gateGeneratedElementBindings,
@@ -76,7 +80,7 @@ export interface CompiledGeneratedElement {
   readonly classCandidates: readonly string[];
   /**
    * Whether this module's tree contains a `when`/`each` Block — the blocks axis of
-   * the runtime-shape floor table (ADR-0166), which picks the `./no-blocks` entry
+   * the runtime-shape floor table, which picks the `./no-blocks` entry
    * when no island in the app uses one.
    *
    * This replaces the class lane's `program.blocks`: the router's scan used to read
@@ -170,31 +174,60 @@ export function compileGeneratedElementIfAdmitted(
 }
 
 /**
- * ADR-0185 D-2 — the internal CROSS-MODULE admission of the generated-element
- * lane: the public compile plus the host resolver that turns an imported JSX tag
- * into a static import of a child recipe module's frozen entry.
+ * Cross-module compilation adds a host resolver that turns an imported JSX
+ * tag into a static import of a child recipe module's frozen entry.
  *
- * It is a separate internal entry (never re-exported from `compiler.ts`) because
- * the public `CompileGeneratedElementOptions` type is pinned by the released
- * interface snapshot; the facade delta is the ABI-freeze PR's decision
- * (ADR-0185 D-7).
+ * This entry keeps its own published option shape alongside
+ * `CompileGeneratedElementOptions`.
  */
 export interface CompileGeneratedElementCrossModuleOptions {
   /** The host's site fact; null keeps the lane inert. */
   readonly site: GeneratedElementSite | null;
   /** The authored source for the emitted module's source map. */
   readonly authoredSource?: string;
-  /** The host's cross-module component module resolver (ADR-0185 D-1). */
+  /** The host's resolver for imported component modules. */
   readonly componentModules: GeneratedComponentModuleResolver | null;
+  /** Omit `<Name>__ssr`, `ssrProducer`, and `<Name>__ssrHost` in client-only bundles. */
+  readonly clientBundle?: boolean;
 }
 
-/** Internal cross-module entry; see {@link CompileGeneratedElementCrossModuleOptions}. */
+/** Cross-module entry; see {@link CompileGeneratedElementCrossModuleOptions}. */
 export function compileGeneratedElementCrossModuleIfAdmitted(
   code: string,
   id: string,
   options: CompileGeneratedElementCrossModuleOptions,
 ): CompiledGeneratedElement | null {
-  return compileGeneratedElement(code, id, options, options.componentModules);
+  return compileGeneratedElement(
+    code,
+    id,
+    options,
+    options.componentModules,
+    'none',
+    undefined,
+    undefined,
+    options.clientBundle === true,
+  );
+}
+
+/** The Vite transform can leave ordinary authored TypeScript for Vite to lower. */
+export function compileGeneratedElementForVite(
+  code: string,
+  id: string,
+  options: CompileGeneratedElementCrossModuleOptions,
+  resolveTypeModule: PropsTypeModuleResolver,
+  retainModulePreamble = true,
+  precomputed?: PrecomputedProjectFrontend,
+): CompiledGeneratedElement | null {
+  return compileGeneratedElement(
+    code,
+    id,
+    options,
+    options.componentModules,
+    retainModulePreamble ? 'vite-transform' : 'vite-analysis',
+    resolveTypeModule,
+    precomputed,
+    options.clientBundle === true,
+  );
 }
 
 function compileGeneratedElement(
@@ -213,41 +246,48 @@ function compileGeneratedElement(
    * pass null.
    */
   componentModules: GeneratedComponentModuleResolver | null,
+  preambleMode: 'none' | 'vite-analysis' | 'vite-transform' = 'none',
+  resolveTypeModule?: PropsTypeModuleResolver,
+  precomputed?: PrecomputedProjectFrontend,
+  clientBundle = false,
 ): CompiledGeneratedElement | null {
   if (options.site === null) return null;
   // The site predicate is a host decision, but the lane never parses a
   // plain script id as JSX: the function grammar cannot appear in one.
   if (!isJsxModuleId(id)) return null;
 
-  const classFacts = analyzeModuleSemantics(code, id);
-  if (classFacts.compiledElementDecorator || classFacts.unsupportedElementDecorator !== undefined) {
+  const parsed =
+    precomputed !== undefined ? precomputed.parsed() : typescriptParser.parseModule(code, id);
+  if (hasClassElementDecorator(parsed.sourceFile)) {
     // The class lane owns (or fails closed on) the module; never shadow it.
     return null;
   }
-
-  const parsed = typescriptParser.parseModule(code, id);
   if (parsed.syntaxDiagnostics.length > 0) {
     // The host reports the syntax error; a lane that invents a second parse
     // dialect here would hide the authored location.
     return null;
   }
-  const siteAdmission = admitGeneratedElementSite(parsed.sourceFile, options.site);
+  const siteAdmission = admitGeneratedElementSite(
+    parsed.sourceFile,
+    options.site,
+    resolveTypeModule,
+  );
   if (siteAdmission.kind === 'declined') return null;
   if (siteAdmission.kind === 'refused') {
     throw new CompiledElementError(siteAdmission.diagnostics.map(toCompilerDiagnostic));
   }
   const admission = siteAdmission.admission;
 
-  const frontend = compileFunctionModule(code, id, {
-    importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-    // `16b-LC`: the generated-element lane is the ONLY host that admits the
-    // author lifecycle intrinsics, and it admits them module-wide here. The
-    // generator owns the placement verdict: a hook is carried only by the root
-    // setup or a depth-1 retained hostless child setup; every other placement
-    // fails closed with the authored span. Every other function-lane caller
-    // keeps today's statement grammar (the existing OEC9041 refusal).
-    lifecycleAdmission: { admission: 'module' },
-  });
+  const frontend =
+    precomputed !== undefined
+      ? precomputed.frontend(false)
+      : compileParsedFunctionModule(parsed, {
+          importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+          resolveTypeModule,
+          // `16b-LC`: the generated-element lane is the ONLY host that admits the
+          // author lifecycle intrinsics, and it admits them module-wide here.
+          lifecycleAdmission: { admission: 'module' },
+        });
   if (frontend.module === null) {
     // Authored diagnostics from the real frontend keep their OEC codes and
     // source locations; the lane must not re-label them.
@@ -278,7 +318,7 @@ function compileGeneratedElement(
   const externalComponents =
     resolvedComponents.targets.size === 0 ? undefined : resolvedComponents.targets;
 
-  const emitted = generateElementModule(frontend.module, options.site, {
+  const emissionOptions: GenerateElementModuleOptions = {
     rootComponent: root.name,
     // Unlike the lowered props name, this AST fact also detects destructuring.
     allowDirectShadowDriver: admission.propsParameter === null,
@@ -338,13 +378,95 @@ function compileGeneratedElement(
       : {}),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
     ...(externalComponents === undefined ? {} : { externalComponents }),
-  });
+    ...(clientBundle ? { clientBundle: true } : {}),
+  };
+  let emitted = generateElementModule(frontend.module, options.site, emissionOptions);
   if (emitted.diagnostics.length > 0) {
     throw new CompiledElementError(emitted.diagnostics.map(toCompilerDiagnostic));
   }
-  const bindingDiagnostics = gateGeneratedElementBindings(id, emitted);
+  const asyncDeclarations = frontend.module.moduleAsyncEvents ?? [];
+  const asyncRequired = emitted.requiredBindings.filter((name) =>
+    asyncDeclarations.some((event) => event.name === name),
+  );
+  // The retained root factory owns component resources, never module functions.
+  // Require these specific names to have a real producer before publishing the host.
+  const bindingDiagnostics = gateGeneratedElementBindings(
+    id,
+    asyncRequired.length === 0
+      ? emitted
+      : { ...emitted, rootInstanceFactory: null, requiredBindings: asyncRequired },
+  );
   if (bindingDiagnostics.length > 0) {
-    throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    const canonicalAsync = asyncRequired.length > 0;
+    const canRetain = canonicalAsync
+      ? preambleMode !== 'none'
+      : preambleMode === 'vite-transform' && componentModules === null;
+    const preamble =
+      canRetain &&
+      frontend.resolved !== undefined &&
+      (canonicalAsync || frontend.module.components.length === 1)
+        ? modulePreamble(
+            frontend.resolved,
+            root.name,
+            canonicalAsync ? asyncRequired : emitted.requiredBindings,
+            canonicalAsync
+              ? {
+                  asyncEvents: new Set(
+                    asyncDeclarations
+                      .filter(({ eventOwned }) => eventOwned)
+                      .map(({ start }) => start),
+                  ),
+                  components: frontend.module.components,
+                  expressions: frontend.module.expressions,
+                  erasedRegistryDeclarations: frontend.module.erasedRegistryDeclarations,
+                  externalComponents,
+                }
+              : undefined,
+          )
+        : null;
+    if (preamble === null) {
+      throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    }
+    if ('diagnostic' in preamble) {
+      throw new CompiledElementError([toCompilerDiagnostic(preamble.diagnostic)]);
+    }
+    const retained = generateElementModule(frontend.module, options.site, {
+      ...emissionOptions,
+      authoredSource: code,
+      modulePreamble: preamble,
+    });
+    const unproduced = retained.requiredBindings.filter(
+      (name) =>
+        !canonicalAsync ||
+        !root.resources.some(
+          (resource) =>
+            resource.name === name && (resource.kind === 'signal' || resource.kind === 'computed'),
+        ),
+    );
+    if (retained.module === null || unproduced.length > 0) {
+      throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    }
+    const conflict = preambleConflict(
+      retained.module,
+      preamble,
+      frontend.module.expressions,
+      retained.placements,
+    );
+    if (conflict === 'generated-binding') {
+      throw new CompiledElementError(bindingDiagnostics.map(toCompilerDiagnostic));
+    }
+    if (conflict !== undefined) {
+      throw new CompiledElementError([
+        toCompilerDiagnostic({
+          severity: 'error',
+          code: GENERATED_ELEMENT_DIAGNOSTIC.UNBOUND_BINDING,
+          message: `module binding '${conflict.name}' would shadow a global used by the generated element`,
+          span: conflict.span,
+          origin: 'source',
+        }),
+      ]);
+    }
+    emitted = retained;
   }
   if (emitted.module === null) {
     // Defensive: the emitter returns a module whenever its diagnostics are

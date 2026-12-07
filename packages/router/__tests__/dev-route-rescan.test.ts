@@ -13,7 +13,7 @@ import { expect, test } from 'vitest';
 import { join } from 'node:path';
 import { DEV_STYLE_LINKS_MODULE_ID } from '../src/vite/dev-style-components.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
-import { TestFileWatcher } from './test-watcher.ts';
+import { TestFileWatcher, testDevModuleGraphs } from './test-watcher.ts';
 
 const RESOLVED_ENTRY_ID = '\0virtual:open-hono-entry';
 
@@ -83,14 +83,12 @@ test('openPlugin: route file added during dev triggers descriptor rescan (#1028)
     const watcher = new TestFileWatcher();
     const sent: unknown[] = [];
     const invalidated: string[] = [];
+    const ssrInvalidated: string[] = [];
     core.configureServer!({
       config: { root: dir },
       watcher,
       hot: { send: (payload: unknown) => sent.push(payload) },
-      moduleGraph: {
-        getModuleById: (id: string) => ({ id }),
-        invalidateModule: (mod: { id: string }) => invalidated.push(mod.id),
-      },
+      ...testDevModuleGraphs((id, env) => (env === 'ssr' ? ssrInvalidated : invalidated).push(id)),
       httpServer: null,
     });
 
@@ -101,6 +99,7 @@ test('openPlugin: route file added during dev triggers descriptor rescan (#1028)
     await waitFor(() => sent.length === 1, 'full-reload after route rescan');
     expect(sent[0]).toEqual({ type: 'full-reload' });
     expect(invalidated).toEqual([RESOLVED_ENTRY_ID, DEV_STYLE_LINKS_MODULE_ID]);
+    expect(ssrInvalidated).toEqual(invalidated);
 
     // load() must render from the re-scanned descriptor.
     const entryAfter = String(virtualEntry.load!(RESOLVED_ENTRY_ID));
@@ -134,10 +133,7 @@ test('openPlugin: dev watcher ignores non-route files outside routesDir (#1028)'
       config: { root: dir },
       watcher,
       hot: { send: (payload: unknown) => sent.push(payload) },
-      moduleGraph: {
-        getModuleById: (id: string) => ({ id }),
-        invalidateModule: () => {},
-      },
+      ...testDevModuleGraphs(),
       httpServer: null,
     });
 
@@ -172,11 +168,10 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
       config: { root: dir },
       watcher,
       hot: { send: (payload: unknown) => sent.push(payload) },
-      moduleGraph: {
-        getModuleById: (id: string) => ({ id }),
-        getModulesByFile: () => new Set([{ id: routeFile }]),
-        invalidateModule: (mod: { id: string }) => invalidated.push(mod.id),
-      },
+      ...testDevModuleGraphs(
+        (id) => invalidated.push(id),
+        () => new Set([{ id: routeFile }]),
+      ),
       httpServer: null,
     });
 

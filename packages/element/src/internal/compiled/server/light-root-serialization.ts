@@ -25,9 +25,8 @@ export interface LightSsrResult {
   readonly content: string;
   readonly hostAttributes: readonly (readonly [string, string])[] | undefined;
   /**
-   * The declared rows whose ONLY host wire is the JSON seed (`array`/`object`
-   * rows, and since the 2026-11-23 ADR-0181 A5 amendment the property-only
-   * primitives). The shell owns that set; the light writer only needs the names.
+   * The shell supplies the names of arrays, objects and property-only
+   * primitives serialized exclusively through the JSON seed.
    * A caller pair addressed to one of them has no attribute channel — the
    * descriptor refuses one and `observedAttributes` never observes it — so the
    * writer must not spell it as text. Absent for the string shape (an older
@@ -68,10 +67,9 @@ export function lightResult(rendered: unknown, lane: string, tag: string): Light
  * `class`/`style`, so an array arrives as `items="[object Object],…"`. Both
  * sides are dropped for those names, and the value travels on
  * `data-oe-prop-seed` alone (the ONE channel `applyGeneratedPropSeed` reads).
- * The family is every JSON-seedable `array`/`object` row plus, since the
- * 2026-11-23 ADR-0181 A5 amendment, the property-only primitives. Primitive
- * rows with an attribute channel and static attributes keep their bytes; a row
- * the seed does not carry is untouched.
+ * This applies to JSON-seedable arrays, objects and property-only primitives.
+ * Attribute-backed primitives, static attributes and rows absent from the
+ * seed keep their original bytes.
  */
 export function mergeHostAttributes(
   authored: readonly (readonly [name: string, value: unknown])[] | undefined,

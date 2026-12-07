@@ -22,7 +22,11 @@ import {
   materialiseDefault,
   normalizeDescriptor,
 } from './descriptor.ts';
-import type { NormalizedDescriptor, NormalizedProperty } from './descriptor.ts';
+import type {
+  GeneratedElementDescriptor,
+  NormalizedDescriptor,
+  NormalizedProperty,
+} from './descriptor.ts';
 import { isJsonPropertySeedRow, PROP_SEED_MISMATCH } from './shell-prop-seed.ts';
 import {
   PRE_UPGRADE_PROPERTY_LOCKED,
@@ -36,13 +40,43 @@ import type {
   GeneratedElementFeatures,
   GeneratedElementPropertyFeature,
 } from './shell-state.ts';
-import { ensureElementInternals } from './shell-channels.ts';
+import { ensureElementInternals, NO_LIVE_SCOPE_SIGNAL } from './shell-channels.ts';
 import { lightSsrProducer } from './shell-light-ssr.ts';
+
+// Router defines this only in its production document client build; SSR, tests,
+// and dev keep the light-root `__ssr` producer wired.
+declare const OE_DOCUMENT_CLIENT_BUILD: boolean | undefined;
+
+export interface PropertyRuntime {
+  readonly normalize: (descriptor: GeneratedElementDescriptor) => NormalizedDescriptor;
+  readonly initialize: (
+    descriptor: NormalizedDescriptor,
+    initial: Record<string, unknown>,
+  ) => Set<string> | null;
+  readonly reconcile: (element: HTMLElement, state: ElementState) => void;
+  readonly applySeed: (element: HTMLElement, state: ElementState) => void;
+  readonly applyAttribute: (
+    element: HTMLElement,
+    state: ElementState,
+    name: string,
+    value: string | null,
+  ) => void;
+  readonly install: (prototype: HTMLElement, properties: readonly NormalizedProperty[]) => void;
+  readonly writeFormValue: (
+    element: HTMLElement,
+    state: ElementState,
+    property: NormalizedProperty,
+    next: string,
+  ) => void;
+  readonly lightSsr: (
+    ...args: Parameters<typeof lightSsrProducer>
+  ) => ReturnType<typeof lightSsrProducer> | undefined;
+}
 
 export function createState(
   descriptor: NormalizedDescriptor,
   features: GeneratedElementFeatures,
-  properties: typeof propertyRuntime | undefined,
+  properties: PropertyRuntime | undefined,
 ): ElementState {
   const initial: Record<string, unknown> = Object.create(null);
   const propSeedOverrides = properties?.initialize(descriptor, initial) ?? null;
@@ -121,14 +155,10 @@ export function setProperty(
  * (the existing first-error rule), and the value write itself is never rolled
  * back by a listener.
  */
-export function notifyPropertyChange(
-  element: HTMLElement,
-  state: ElementState,
-  name: string,
-): void {
+function notifyPropertyChange(element: HTMLElement, state: ElementState, name: string): void {
   const listeners = state.propertyChangeCallbacks;
   if (listeners.length === 0) return;
-  const signal = state.instance?.signal ?? new AbortController().signal;
+  const signal = state.instance?.signal ?? NO_LIVE_SCOPE_SIGNAL;
   // `states` is a getter so the one-shot ElementInternals record is attached
   // only for a component that actually reads it.
   const event = {
@@ -351,7 +381,7 @@ function writeDeclaredFormValue(
   reflectProperty(element, state, property, next);
 }
 
-const propertyRuntime = {
+const propertyRuntime: PropertyRuntime = {
   normalize: normalizeDescriptor,
   initialize: initializeDeclaredProperties,
   reconcile: reconcilePreUpgradeProperties,
@@ -359,11 +389,14 @@ const propertyRuntime = {
   applyAttribute: applyDeclaredAttribute,
   install: installDeclaredAccessors,
   writeFormValue: writeDeclaredFormValue,
-  lightSsr: lightSsrProducer,
+  lightSsr: (descriptor, producer) =>
+    typeof OE_DOCUMENT_CLIENT_BUILD !== 'undefined' && OE_DOCUMENT_CLIENT_BUILD === true
+      ? undefined
+      : lightSsrProducer(descriptor, producer),
 };
 
 /** Runtime feature token for generated elements with declared properties. */
 export const generatedElementProperties: GeneratedElementPropertyFeature =
-  propertyRuntime as typeof propertyRuntime & GeneratedElementPropertyFeature;
+  propertyRuntime as PropertyRuntime & GeneratedElementPropertyFeature;
 
 export { propertyRuntime };

@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
-import { classifyVpPackLog } from '../lib/vp-pack-manifests.ts';
 import {
   deriveAllDependencies,
   deriveDependencies,
@@ -700,36 +699,6 @@ test('previousPrerelease returns the predecessor on the same line', () => {
   expect(previousPrerelease('0.41.0-rc.2')).toEqual('0.41.0-rc.1');
   expect(previousPrerelease('0.41.0-alpha.1')).toEqual(null);
   expect(previousPrerelease('0.41.0')).toEqual(null);
-});
-
-test('classifyVpPackLog classifies errors, unexpected warnings and undeclared unresolved imports', () => {
-  const parsed = classifyVpPackLog(
-    "src/a.ts (1:1) [UNRESOLVED_IMPORT] Could not resolve 'lit' in src/a.ts\n" +
-      "src/b.ts (2:2) [UNRESOLVED_IMPORT] Could not resolve 'undeclared-pkg' in src/b.ts\n" +
-      'ERROR something broke\n' +
-      'warn: deprecated option used\n',
-    { has: (specifier) => ['lit', '@openelement/element'].includes(specifier) },
-  );
-  expect(parsed.errors).toEqual(['ERROR something broke']);
-  expect(parsed.unexpectedWarnings).toEqual(['warn: deprecated option used']);
-  expect(parsed.unresolvedImports.sort()).toEqual(['lit', 'undeclared-pkg']);
-  expect(parsed.disallowedUnresolved).toEqual(['undeclared-pkg']);
-});
-
-test('classifyVpPackLog leaves clean vp pack output empty', () => {
-  expect(
-    classifyVpPackLog('ℹ dist/index.js 1.2 kB\n✔ Build complete in 1s\n', { has: () => false }),
-  ).toEqual({
-    errors: [],
-    unexpectedWarnings: [],
-    unresolvedImports: [],
-    disallowedUnresolved: [],
-  });
-});
-
-test('classifyVpPackLog treats ANSI-colored output like plain text', () => {
-  const parsed = classifyVpPackLog('\x1b[31mERROR\x1b[0m boom\n', { has: () => false });
-  expect(parsed.errors).toEqual(['ERROR boom']);
 });
 
 // ─── Post-publish release flow (receipt + partial publish) ───────────

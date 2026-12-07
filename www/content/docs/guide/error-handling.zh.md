@@ -53,7 +53,7 @@ export default function PostPage(props: { title: string; error: string; status: 
 }
 ```
 
-条件分支只准入一个 JSX 元素或 `null`，因此上面每个分支都是元素，「没有错误」的情况是 `null` 而不是裸字符串（取值为文本的分支会以 `OEC9042` 失败关闭）。错误变体是同一份编译标记的普通组成部分——没有第二个错误页，也没有运行时 JSX 路径。
+条件分支准入 JSX 元素、空（`null`、`undefined` 或 `false`）或一个文本值。上面每个分支都是元素，「没有错误」的情况是 `null`，因为 `null` 不渲染任何东西。语法无法表示的分支——例如函数调用——会以 `OEC9042` 失败关闭。错误变体是同一份编译标记的普通组成部分——没有第二个错误页，也没有运行时 JSX 路径。
 
 ### app/routes/posts/[id].tsx
 

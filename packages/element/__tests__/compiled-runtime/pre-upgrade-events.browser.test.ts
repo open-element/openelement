@@ -5,6 +5,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { chromium, type Browser } from 'playwright';
 import { build } from 'vite';
 import type * as capture from '../../src/internal/compiled/runtime/pre-upgrade-events.ts';
+import type * as captureKernel from '../../src/internal/compiled/runtime/pre-upgrade-capture.ts';
+import type * as pathKernel from '../../src/internal/compiled/runtime/pre-upgrade-event-path.ts';
 import type * as hook from '../../src/internal/compiled/runtime/pre-upgrade-replay-hook.ts';
 
 const elementSource = new URL('../../src/', import.meta.url).pathname;
@@ -12,7 +14,11 @@ const runtime = join(elementSource, 'internal/compiled/runtime');
 
 type FacadeRuntime = Pick<typeof capture, 'ensurePreHydrationClickCapture'> &
   Pick<typeof hook, 'replayPreUpgradeCaptures' | 'releasePreUpgradeCapturesFor'>;
-type ManualRuntime = Pick<typeof capture, 'capturePreUpgradeEvents' | 'replayPreUpgradeEvents'>;
+// The manual pair is the kernel-level entry, deliberately NOT on the
+// `pre-upgrade-events.ts` barrel (no production path reaches it), so the manual
+// bundle below imports each symbol from the module that owns it.
+type ManualRuntime = Pick<typeof captureKernel, 'capturePreUpgradeEvents'> &
+  Pick<typeof pathKernel, 'replayPreUpgradeEvents'>;
 
 declare global {
   interface Window {
@@ -63,7 +69,10 @@ beforeAll(async () => {
   );
   manual = await bundle(
     '__oeReplayManual',
-    `export { capturePreUpgradeEvents, replayPreUpgradeEvents } from ${JSON.stringify(join(runtime, 'pre-upgrade-events.ts'))};`,
+    [
+      `export { capturePreUpgradeEvents } from ${JSON.stringify(join(runtime, 'pre-upgrade-capture.ts'))};`,
+      `export { replayPreUpgradeEvents } from ${JSON.stringify(join(runtime, 'pre-upgrade-event-path.ts'))};`,
+    ].join('\n'),
   );
   browser = await chromium.launch();
 }, 60_000);

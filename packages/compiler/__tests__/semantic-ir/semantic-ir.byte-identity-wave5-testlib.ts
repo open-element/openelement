@@ -80,8 +80,8 @@ export function Panel(props: {
 export const Badge = (props: { label: string }) => <b class="badge">{props.label}</b>;
 `;
 
-/** An exported JSX function outside the admitted single-return shape. */
-const SERVER_COMPONENT_NEAR_MISS = `export function Page(props: { title: string }) {
+/** A server component with a plain local bound to escaped text. */
+const SERVER_COMPONENT_LOCAL = `export function Page(props: { title: string }) {
   const title = props.title;
   return <h1>{title}</h1>;
 }
@@ -226,10 +226,10 @@ export const WAVE5_CORPUS: readonly CorpusCase[] = [
     source: SERVER_COMPONENT_PAGE,
   },
   {
-    name: 'sc-near-miss-refusal',
+    name: 'sc-local-text',
     lane: 'server-component',
-    file: '/proj/app/server/near-miss.tsx',
-    source: SERVER_COMPONENT_NEAR_MISS,
+    file: '/proj/app/server/local-text.tsx',
+    source: SERVER_COMPONENT_LOCAL,
   },
   {
     name: 'analysis-class-registration',

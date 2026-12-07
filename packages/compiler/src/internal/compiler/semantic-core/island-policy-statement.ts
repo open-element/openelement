@@ -5,6 +5,7 @@
  *
  *   `export const openElement = defineIslandConfig({ ... })`   (router islands)
  *   `export const openElement = defineComponentConfig({ ... })` (ui components)
+ *   `export const openElement = { ... }` (an explicitly configured compiler site)
  *
  * Two independent readers need this shape: the generated-element lane (which
  * validates and reads the config) and the module-semantics fact
@@ -18,6 +19,7 @@
  * either reader runs. This is the statement SHAPE only.
  */
 import ts from 'typescript';
+import { unwrapExpression } from './scope-resolution-contract.ts';
 
 /** The exported name the sidecar statement must bind. */
 const SIDECAR_NAME = 'openElement';
@@ -26,10 +28,13 @@ const SIDECAR_NAME = 'openElement';
  * Locate the sidecar's config object literal, or `null` when the module has
  * none. Exactly one `export const openElement = <call>({...})` statement is
  * recognized: extra modifiers, a multi-declaration list, a non-identifier name,
- * a non-call initializer or a non-object argument all mean "not the sidecar".
+ * a non-call initializer or a non-object argument all mean "not the sidecar"
+ * unless the caller permits a direct const object with optional parentheses or
+ * erased TypeScript wrappers. The policy helper call shape is unchanged.
  */
 export function islandPolicyObjectLiteral(
   sourceFile: ts.SourceFile,
+  allowDirectObject = false,
 ): ts.ObjectLiteralExpression | null {
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
@@ -40,9 +45,15 @@ export function islandPolicyObjectLiteral(
     const declaration = declarations[0]!;
     if (!ts.isIdentifier(declaration.name) || declaration.name.text !== SIDECAR_NAME) continue;
     const initializer = declaration.initializer;
-    if (initializer === undefined || !ts.isCallExpression(initializer)) continue;
-    if (initializer.arguments.length !== 1) continue;
-    const descriptor = initializer.arguments[0]!;
+    if (initializer === undefined) continue;
+    if (allowDirectObject && (statement.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+      const object = unwrapExpression(initializer);
+      if (ts.isObjectLiteralExpression(object)) return object;
+    }
+    const call = unwrapExpression(initializer);
+    if (!ts.isCallExpression(call)) continue;
+    if (call.arguments.length !== 1) continue;
+    const descriptor = unwrapExpression(call.arguments[0]!);
     if (ts.isObjectLiteralExpression(descriptor)) return descriptor;
   }
   return null;

@@ -1,5 +1,5 @@
 /**
- * ADR-0185 D-2 — the generated RECIPE module lane (B2 first slice).
+ * Generate recipe modules for cross-module composition.
  *
  * A module the host marks as a component-recipe module is compiled by this lane
  * to the SAME content-only leaf the generated-element lane emits, plus ONE frozen
@@ -15,7 +15,7 @@
  * There is no shell import, no descriptor, no default export and no
  * `customElements.define`: exactly one module — the island root — owns the
  * element class. The parent imports the entries its JSX references and calls
- * the SAME phase functions a module-local reference calls (ADR-0185 D-2/D-4).
+ * the SAME phase functions a module-local reference calls.
  *
  * Claim is the one phase whose ownership cannot cross the boundary: module-local
  * claim state is a module-level cursor plus activation queue. The entry's claim
@@ -37,22 +37,25 @@ import {
   CompiledElementError,
   type ElementCompilerDiagnostic,
 } from '../../semantic-core/compiler-diagnostics.ts';
+import type { PrecomputedProjectFrontend } from '../../project-module-cache.ts';
 import {
-  compileFunctionModule,
+  compileParsedFunctionModule,
   type FunctionModelComponent,
 } from '../../semantic-core/function-frontend.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
-import { analyzeModuleSemantics } from '../../semantic-core/module-analysis.ts';
-import { typescriptParser } from '../../semantic-core/parse-module.ts';
+import { hasClassElementDecorator } from '../../semantic-core/module-analysis.ts';
+import { parsesGeneratedModule, typescriptParser } from '../../semantic-core/parse-module.ts';
+import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import type { CompiledElementSourceMap } from '../../semantic-core/source-map.ts';
 import type { IrDiagnostic } from '../types.ts';
 import { generateLeafModule } from '../generated-leaf/generate.ts';
 import { CLAIM_ACTIVATION } from '../generated-leaf/claim-emission.ts';
 import { INTERNAL_PREFIX } from '../generated-leaf/emission.ts';
+import { findMountCycle } from '../generated-leaf/instance-mount-cycle.ts';
 import { componentClaimable, type ClaimContext } from '../generated-leaf/structure.ts';
 import { toCompilerDiagnostic } from './compile.ts';
 import { recipeShapeRefusal } from './recipe-shape.ts';
-import { exportedFunctionNames, resolveExternalComponents } from './component-modules.ts';
+import { exportedFunctionBindings, resolveExternalComponents } from './component-modules.ts';
 import {
   GENERATED_ELEMENT_DIAGNOSTIC,
   GENERATED_ELEMENT_IMPORT_CLASSIFIER,
@@ -78,15 +81,14 @@ export interface CompileGeneratedRecipeModuleOptions {
   readonly recipeModule: GeneratedRecipeModuleAdmission | null;
   /**
    * The generated-element site fact for the same module, when the host reported
-   * one. Present means the module was admitted in TWO composition roles, which
-   * ADR-0185 D-2 refuses: an island module exports a CE class, not recipe
-   * entries, so a parent importing entries from it could never work.
+   * one. The compiler rejects a module with both roles because an island
+   * exports a custom element class and cannot supply recipe entries.
    */
   readonly site?: GeneratedElementSite | null;
   /** The authored source for the emitted module's source map. */
   readonly authoredSource?: string;
   /**
-   * Host resolver for THIS module's own imported JSX tags (ADR-0185 D-1/D-6).
+   * Host resolver for THIS module's own imported JSX tags.
    * Depth-2 composition: a recipe child may itself import and compose another
    * recipe child, so the child module resolves its tags through the SAME host
    * capability the island lane uses — the compiler never guesses that an
@@ -101,7 +103,7 @@ export interface CompileGeneratedRecipeModuleOptions {
    * recipe module, so a caller-owned recipe object can cross the emitted import
    * (mount/claim) and a caller-supplied renderer can ride `props.children` in
    * SSR. The PRECOMPILED PACKAGE producer does not: the frozen package ABI v1
-   * (ADR-0186 D-4) has no caller-owned children channel and no consumer supplies
+   * has no caller-owned children channel and no consumer supplies
    * one, so a package component projecting children would fail at render time.
    * Refusing it at the child's authored export keeps the package boundary
    * fail-closed and honest instead of shipping bytes no consumer can call.
@@ -127,6 +129,8 @@ export interface CompileGeneratedRecipeModuleOptions {
    * scope (no SSR bytes, no second callback API).
    */
   readonly ownState?: boolean;
+  /** Omit `<Name>__ssr` and `ssr:` entry members when emitting a browser-only bundle. */
+  readonly clientBundle?: boolean;
 }
 
 /**
@@ -143,7 +147,7 @@ export interface CompileGeneratedRecipeModuleOptions {
  * destructured props / JSX spread fail the whole build).
  *
  * The PRECOMPILED PACKAGE producer does NOT use this constant: the frozen
- * package ABI v1 (ADR-0186 D-4) has no caller-owned children channel and no
+ * package ABI v1 has no caller-owned children channel and no
  * per-projection state, so its producer keeps the options omitted.
  */
 export const IN_BUILD_RECIPE_MODULE_OPTIONS: Pick<
@@ -188,20 +192,6 @@ function componentDiagnostic(
   };
 }
 
-/** Fail-closed parse check of one emitted module text (no execution). */
-function parsesAsModule(text: string): boolean {
-  const source = ts.createSourceFile(
-    'generated-recipe.js',
-    text,
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.ScriptKind.JS,
-  );
-  const parseDiagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] })
-    .parseDiagnostics;
-  return (parseDiagnostics ?? []).length === 0;
-}
-
 /**
  * The explicit-cursor claim wrapper for one component. It seeds this module's
  * own claim globals, calls the generated module-local `<Name>__claim` as a
@@ -242,10 +232,8 @@ function emitClaimEntry(componentName: string, functionName: string): string[] {
 }
 
 /**
- * The authored-import diagnostic for a host graph cycle fact (ADR-0185 D-6 row
- * 5). The host's import-graph scan owns DETECTION; the compiler owns the
- * authored LOCATION, so it finds the import declaration the fact names in its
- * own parsed source instead of trusting a host line number.
+ * The host detects a cycle in the import graph. The compiler locates the
+ * corresponding import declaration in its own syntax tree for diagnostics.
  */
 function cycleAdmissionDiagnostic(
   id: string,
@@ -306,6 +294,16 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   id: string,
   options: CompileGeneratedRecipeModuleOptions,
 ): CompiledGeneratedRecipeModule | null {
+  return compileGeneratedRecipeModuleInProject(code, id, options);
+}
+
+export function compileGeneratedRecipeModuleInProject(
+  code: string,
+  id: string,
+  options: CompileGeneratedRecipeModuleOptions,
+  resolveTypeModule?: PropsTypeModuleResolver,
+  precomputed?: PrecomputedProjectFrontend,
+): CompiledGeneratedRecipeModule | null {
   if (options.recipeModule === null) return null;
   if (options.site !== null && options.site !== undefined) {
     throw new CompiledElementError([
@@ -319,8 +317,9 @@ export function compileGeneratedRecipeModuleIfAdmitted(
     ]);
   }
   if (!isJsxModuleId(id)) return null;
-  const semantics = analyzeModuleSemantics(code, id);
-  if (semantics.compiledElementDecorator || semantics.unsupportedElementDecorator !== undefined) {
+  const parsed =
+    precomputed !== undefined ? precomputed.parsed() : typescriptParser.parseModule(code, id);
+  if (hasClassElementDecorator(parsed.sourceFile)) {
     throw new CompiledElementError([
       toCompilerDiagnostic(
         moduleDiagnostic(
@@ -331,7 +330,6 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       ),
     ]);
   }
-  const parsed = typescriptParser.parseModule(code, id);
   if (parsed.syntaxDiagnostics.length > 0) return null;
   // ADR-0185 D-6 row 5: the host's recipe import graph proved a cycle through
   // this module's outgoing component import. Refused BEFORE admission/emission so
@@ -341,15 +339,21 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   if (cycle !== null) {
     throw new CompiledElementError([cycleAdmissionDiagnostic(id, parsed.sourceFile, cycle)]);
   }
-  const frontend = compileFunctionModule(code, id, {
-    importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-    // `16b-LC`: admit lifecycle intrinsics into the model so `recipeShapeRefusal`
-    // can refuse a lifecycle child with THIS lane's coded diagnostic. Without
-    // this option the frontend keeps the generic `OEC9041` statement refusal at
-    // the hook statement and the lifecycle branch is dead code (verifier F3):
-    // the placement verdict never runs because the statement is rejected first.
-    lifecycleAdmission: { admission: 'module' },
-  });
+  const admitDefault = options.recipeModule.components?.includes('default') === true;
+  const frontend =
+    precomputed !== undefined
+      ? precomputed.frontend(admitDefault)
+      : compileParsedFunctionModule(
+          parsed,
+          {
+            importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+            // `16b-LC`: admit lifecycle intrinsics into the model so `recipeShapeRefusal`
+            // can refuse a lifecycle child with THIS lane's coded diagnostic.
+            lifecycleAdmission: { admission: 'module' },
+            resolveTypeModule,
+          },
+          admitDefault,
+        );
   if (frontend.module === null) {
     throw new CompiledElementError([...frontend.diagnostics]);
   }
@@ -371,15 +375,12 @@ export function compileGeneratedRecipeModuleIfAdmitted(
     resolvedComponents.targets.size === 0 ? undefined : resolvedComponents.targets;
   const externalTargets: ReadonlyMap<string, ExternalComponentTarget> =
     externalComponents ?? new Map();
-  const exportedNames = exportedFunctionNames(parsed.sourceFile);
-  const requested =
-    options.recipeModule.components === undefined || options.recipeModule.components === null
-      ? [...exportedNames].sort()
-      : options.recipeModule.components;
+  const explicit = options.recipeModule.components;
+  const exportedNames = exportedFunctionBindings(parsed.sourceFile, explicit != null);
+  const requested = explicit ?? [...exportedNames.keys()];
   const componentByName = new Map(
     module.components.map((component) => [component.name, component]),
   );
-  const localComponents: ReadonlySet<string> = new Set(componentByName.keys());
   const context: ClaimContext = {
     componentByName,
     stack: new Set(),
@@ -388,11 +389,15 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   const records = new Map(
     module.expressions.expressions.map((record) => [record.id, record] as const),
   );
-  const admitted: FunctionModelComponent[] = [];
+  // The caller-owned children channel is only offered to recipes compiled
+  // in the same build. Those builds also own the reachable local bodies.
+  const inBuild = options.crossModuleChildren === true;
+  const admitted = new Map<FunctionModelComponent, string[]>();
   const diagnostics: IrDiagnostic[] = [];
   for (const name of [...new Set(requested)].sort()) {
-    const component = componentByName.get(name);
-    if (component === undefined || !exportedNames.has(name)) {
+    const localName = exportedNames.get(name);
+    const component = localName === undefined ? undefined : componentByName.get(localName);
+    if (component === undefined) {
       diagnostics.push(
         moduleDiagnostic(
           id,
@@ -402,19 +407,16 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       );
       continue;
     }
-    const shapeRefusal = recipeShapeRefusal(
-      component,
-      externalTargets,
-      localComponents,
-      options.crossModuleChildren === true,
-      options.ownState === true,
-      records,
-    );
+    const shapeRefusal = recipeShapeRefusal(component, externalTargets, componentByName, records, {
+      crossModuleChildren: inBuild,
+      ownState: options.ownState === true,
+      localComposition: inBuild,
+    });
     if (shapeRefusal !== null) {
       diagnostics.push(
         componentDiagnostic(
           id,
-          component,
+          shapeRefusal.component,
           shapeRefusal.code,
           `export '${name}' is outside the B2 cross-module component slice: ${shapeRefusal.message}`,
         ),
@@ -422,6 +424,8 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       continue;
     }
     if (!componentClaimable(component, context)) {
+      const cycle = inBuild ? findMountCycle(module) : null;
+      if (cycle !== null) throw new CompiledElementError([toCompilerDiagnostic(cycle)]);
       diagnostics.push(
         componentDiagnostic(
           id,
@@ -432,12 +436,14 @@ export function compileGeneratedRecipeModuleIfAdmitted(
       );
       continue;
     }
-    admitted.push(component);
+    const aliases = admitted.get(component) ?? [];
+    aliases.push(name);
+    admitted.set(component, aliases);
   }
   if (diagnostics.length > 0) {
     throw new CompiledElementError(diagnostics.map(toCompilerDiagnostic));
   }
-  if (admitted.length === 0) {
+  if (admitted.size === 0) {
     throw new CompiledElementError([
       toCompilerDiagnostic(
         moduleDiagnostic(
@@ -460,15 +466,21 @@ export function compileGeneratedRecipeModuleIfAdmitted(
     // its `null` renderer for island roots, where no caller exists).
     crossModuleChildren: options.crossModuleChildren === true,
     projectionOwnState: options.ownState === true,
+    deferArtifactParseCheck: true,
+    ...(options.clientBundle === true ? { omitSsr: true } : {}),
     ...(externalComponents === undefined ? {} : { externalComponents }),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
   });
   if (leaf.module === null) {
     throw new CompiledElementError(leaf.diagnostics.map(toCompilerDiagnostic));
   }
+  const omitSsr = options.clientBundle === true;
   const appended: string[] = [''];
   const components: CompiledRecipeComponent[] = [];
-  for (const component of admitted) {
+  for (const [component, aliases] of admitted) {
+    const entryName = recipeEntryName(
+      aliases.includes(component.name) ? component.name : aliases[0]!,
+    );
     const claimFunction = `${INTERNAL_PREFIX}recipeClaim_${component.name}`;
     // Fail closed on an artifact invariant: the entry names functions the leaf
     // must actually have emitted. A missing phase would otherwise surface as a
@@ -476,7 +488,7 @@ export function compileGeneratedRecipeModuleIfAdmitted(
     if (
       !leaf.module.includes(`function ${component.name}__mount(`) ||
       !leaf.module.includes(`function ${component.name}__claim(`) ||
-      !leaf.module.includes(`export function ${component.name}__ssr(`)
+      (!omitSsr && !leaf.module.includes(`export function ${component.name}__ssr(`))
     ) {
       throw new CompiledElementError([
         toCompilerDiagnostic(
@@ -491,23 +503,30 @@ export function compileGeneratedRecipeModuleIfAdmitted(
     }
     appended.push(...emitClaimEntry(component.name, claimFunction), '');
     appended.push(
-      `export const ${recipeEntryName(component.name)} = Object.freeze({`,
+      `export const ${entryName} = Object.freeze({`,
       `  mount: ${component.name}__mount,`,
       `  claim: ${claimFunction},`,
-      `  ssr: ${component.name}__ssr,`,
+      ...(omitSsr ? [] : [`  ssr: ${component.name}__ssr,`]),
       `  source: ${JSON.stringify(`${id}#${component.name}`)},`,
       '});',
       '',
     );
-    components.push({ name: component.name, entryName: recipeEntryName(component.name) });
+    for (const name of aliases) {
+      const entry = recipeEntryName(name);
+      if (entry !== entryName) appended.push(`export { ${entryName} as ${entry} };`);
+      components.push({ name, entryName: entry });
+    }
   }
   const text = `${leaf.module}${appended.join('\n')}`;
-  if (!parsesAsModule(text)) {
+  if (!parsesGeneratedModule(text, 'generated-recipe.js')) {
+    const code = parsesGeneratedModule(leaf.module, 'generated-leaf.js')
+      ? GENERATED_ELEMENT_DIAGNOSTIC.INVALID_ARTIFACT
+      : 'OEIR_LEAF_INVALID_ARTIFACT';
     throw new CompiledElementError([
       toCompilerDiagnostic(
         moduleDiagnostic(
           id,
-          GENERATED_ELEMENT_DIAGNOSTIC.INVALID_ARTIFACT,
+          code,
           'the emitted recipe module (leaf plus frozen entries) does not parse as JavaScript',
         ),
       ),

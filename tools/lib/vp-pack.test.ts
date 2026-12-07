@@ -1,25 +1,36 @@
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { expect, test } from 'vitest';
-import { assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
 import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { assertRejectsIncludes, assertThrowsIncludes } from '../../tests/lib/vitest-asserts.ts';
+import type { PackageInfo } from './package-graph.ts';
 import {
   ROUTER_BIN_ENTRY,
   ROUTER_CLIENT_RUNTIME_ENTRIES,
+  barePackageName,
+  buildVpPackageDist,
   synthesizedPackedManifest,
-  VITE_ALIAS_SPEC,
-  VP_TOOLCHAIN,
-  vpPackConfigFile,
   vpPackEntries,
-} from './vp-pack-entries.ts';
-import {
-  publishGlobToRegExp,
-  rootStagingPackageJsonFor,
-  stagingPackageJsonFor,
-} from './vp-pack-manifests.ts';
-import { assembleVpPackageTree, prepareVpStagingFiles } from './vp-pack-tree.ts';
-import { ELEMENT_EXPORTS, lockFixture, pkg } from './vp-pack-test-helpers.ts';
+} from './vp-pack.ts';
+import { assembleVpPackageTree, publishGlobToRegExp } from './vp-pack-tree.ts';
+
+const ELEMENT_EXPORTS: Record<string, string> = {
+  '.': './src/index.ts',
+  './vite': './src/vite.ts',
+};
+
+function pkg(name: string, exportsField: unknown, dir = 'packages/element'): PackageInfo {
+  return {
+    name,
+    version: '1.0.0-test',
+    dir,
+    deps: [],
+    exports: exportsField,
+    importKeys: new Set(),
+    importValues: {},
+  };
+}
 
 test('Element keeps the internal runtime probe in the pack without a package export', () => {
   const element = pkg('@openelement/element', ELEMENT_EXPORTS);
@@ -41,9 +52,6 @@ test('vpPackEntries appends the router client-runtime entries and the bin dispat
   };
   const entries = vpPackEntries(pkg('@openelement/router', routerExports, 'packages/router'));
   expect(entries.slice(0, 2)).toEqual(['src/index.ts', 'src/vite/index.ts']);
-  // The client-runtime modules first, then the `openelement` bin dispatcher: a
-  // bin target is not an exports subpath, so the pack carries it as an
-  // explicit entry (tools/release/npm-manifest.ts declares the same path).
   expect(entries.slice(2)).toEqual([...ROUTER_CLIENT_RUNTIME_ENTRIES, ROUTER_BIN_ENTRY]);
   expect(new Set(entries).size).toEqual(entries.length);
 });
@@ -67,20 +75,16 @@ test('asset export targets ship verbatim: no compile entry, default-only export 
     './instance-state': './src/instance-state.ts',
     './theme.css': './src/theme.css',
   });
-  // The CSS target is not a compile entry — it ships through the staged-tree
-  // copy (assembleVpPackageTree), like every publish-scoped non-module file.
   expect(vpPackEntries(ui)).toEqual(['src/index.ts', 'src/instance-state.ts']);
   const manifest = synthesizedPackedManifest(ui) as {
     exports: Record<string, Record<string, string>>;
   };
-  // Verbatim asset: no types, no module shapes — one default condition.
   expect(manifest.exports['./theme.css']).toEqual({ default: './src/theme.css' });
   expect(manifest.exports['./instance-state']).toEqual({
     types: './src/instance-state.d.ts',
     import: './src/instance-state.js',
     default: './src/instance-state.js',
   });
-  // Assets must live under src/ — anything else fails closed.
   assertThrowsIncludes(
     () =>
       synthesizedPackedManifest(
@@ -89,16 +93,6 @@ test('asset export targets ship verbatim: no compile entry, default-only export 
     Error,
     'must live under src/',
   );
-});
-
-test('vpPackConfigFile pins the verified recipe', () => {
-  const file = vpPackConfigFile(['src/index.ts']);
-  expect(file).toContain('dts: true');
-  expect(file).toContain('treeshake: false');
-  expect(file).toContain('unbundle: true');
-  expect(file).toContain('fixedExtension: false');
-  expect(file).toContain('neverBundle');
-  expect(file).toContain('"src/index.ts"');
 });
 
 test('synthesizedPackedManifest preserves the published exports shape', () => {
@@ -132,43 +126,11 @@ test('synthesizedPackedManifest preserves the published exports shape', () => {
   });
 });
 
-test('stagingPackageJsonFor declares self-name and pins the toolchain', () => {
-  const staged = stagingPackageJsonFor(pkg('@openelement/element', ELEMENT_EXPORTS), {
-    typescript: '6.0.3',
-    '@preact/signals-core': '^1.12.1',
-  }) as {
-    dependencies: Record<string, string>;
-    peerDependencies: Record<string, string> | undefined;
-    devDependencies: Record<string, string>;
-  };
-  expect(staged.dependencies['@openelement/element']).toEqual('1.0.0-test');
-  expect(staged.dependencies['typescript']).toEqual('6.0.3');
-  // Peers are not staged: they never resolve in the shared install, and the
-  // published manifest applies them in the coordinator's post-processing.
-  expect(staged.peerDependencies).toEqual(undefined);
-  expect(staged.devDependencies).toEqual({
-    vite: VITE_ALIAS_SPEC,
-    'vite-plus': VP_TOOLCHAIN.vitePlus,
-  });
-});
-
-test('rootStagingPackageJsonFor unions member dependencies', () => {
-  const members = [
-    pkg('@openelement/element', ELEMENT_EXPORTS),
-    pkg('@openelement/router', { '.': './src/index.ts' }, 'packages/router'),
-  ];
-  const dependencyMap = new Map<string, Record<string, string>>([
-    ['@openelement/element', { typescript: '6.0.3' }],
-    ['@openelement/router', { hono: '^4.12', typescript: '6.0.3' }],
-  ]);
-  const root = rootStagingPackageJsonFor(members, dependencyMap) as {
-    private: boolean;
-    dependencies: Record<string, string>;
-    devDependencies: Record<string, string>;
-  };
-  expect(root.private).toBeTruthy();
-  expect(root.dependencies).toEqual({ typescript: '6.0.3', hono: '^4.12' });
-  expect(root.devDependencies.vite).toEqual(VITE_ALIAS_SPEC);
+test('barePackageName extracts scoped and unscoped package roots', () => {
+  expect(barePackageName('@openelement/element/jsx-runtime')).toBe('@openelement/element');
+  expect(barePackageName('@openelement/protocol')).toBe('@openelement/protocol');
+  expect(barePackageName('hono/http-exception')).toBe('hono');
+  expect(barePackageName('vite')).toBe('vite');
 });
 
 test('publishGlobToRegExp matches the publish dialect used by the manifests', () => {
@@ -194,38 +156,41 @@ test('publishGlobToRegExp matches the publish dialect used by the manifests', ()
 test('assembleVpPackageTree maps dist to src, copies scoped payload, fails on unreachable modules', async () => {
   const root = await mkdtemp(join(tmpdir(), 'vp-pack-assemble-'));
   try {
-    const staged = join(root, 'staged');
-    const dist = join(staged, 'dist');
+    const sourceDir = join(root, 'source');
+    const dist = join(root, 'dist');
     const out = join(root, 'package');
     mkdirSync(join(dist, 'internal'), { recursive: true });
     writeFileSync(join(dist, 'index.js'), 'export {};\n');
     writeFileSync(join(dist, 'index.d.ts'), 'export declare const x: number;\n');
     writeFileSync(join(dist, 'internal', 'helper.js'), 'export {};\n');
-    mkdirSync(join(staged, 'src'), { recursive: true });
-    mkdirSync(join(staged, 'src', 'internal'), { recursive: true });
-    writeFileSync(join(staged, 'src', 'index.ts'), 'export const x = 1;\n');
-    writeFileSync(join(staged, 'src', 'internal', 'helper.ts'), 'export const y = 2;\n');
-    mkdirSync(join(staged, 'src', 'unreachable'), { recursive: true });
-    writeFileSync(join(staged, 'src', 'unreachable', 'orphan.ts'), 'export const z = 3;\n');
-    // An ambient declaration (#1558's ./css-modules pattern): payload by
-    // design — nothing imports it, so the dist graph carries no stem for it.
-    writeFileSync(join(staged, 'src', 'css-modules.d.ts'), 'declare module "*.css";\n');
-    writeFileSync(join(staged, 'README.md'), 'readme\n');
-    writeFileSync(join(staged, 'src', 'tokens.css'), ':root {}\n');
-    writeFileSync(join(staged, 'vite.config.ts'), 'export default {};\n');
+    mkdirSync(join(sourceDir, 'src', 'internal'), { recursive: true });
+    writeFileSync(join(sourceDir, 'src', 'index.ts'), 'export const x: number = 1;\n');
+    writeFileSync(join(sourceDir, 'src', 'internal', 'helper.ts'), 'export const y: number = 2;\n');
+    mkdirSync(join(sourceDir, 'src', 'unreachable'), { recursive: true });
+    writeFileSync(
+      join(sourceDir, 'src', 'unreachable', 'orphan.ts'),
+      'export const z: number = 3;\n',
+    );
+    writeFileSync(join(sourceDir, 'src', 'css-modules.d.ts'), 'declare module "*.css";\n');
+    writeFileSync(join(sourceDir, 'README.md'), 'readme\n');
+    writeFileSync(join(sourceDir, 'src', 'tokens.css'), ':root {}\n');
+    writeFileSync(join(sourceDir, 'vite.config.ts'), 'export default {};\n');
+    writeFileSync(join(sourceDir, 'tsconfig.json'), '{}\n');
 
     assembleVpPackageTree({
-      pkg: pkg('@openelement/demo', ELEMENT_EXPORTS),
-      stagedPackDir: staged,
+      pkg: pkg('@openelement/demo', ELEMENT_EXPORTS, sourceDir),
+      sourceDir,
       distDir: dist,
       outDir: out,
-      manifest: synthesizedPackedManifest(pkg('@openelement/demo', ELEMENT_EXPORTS)),
+      manifest: synthesizedPackedManifest(pkg('@openelement/demo', ELEMENT_EXPORTS, sourceDir)),
       notIgnored: new Set([
         'src/index.ts',
         'src/internal/helper.ts',
         'src/tokens.css',
         'src/css-modules.d.ts',
         'README.md',
+        'vite.config.ts',
+        'tsconfig.json',
       ]),
       publishInclude: ['src/**', 'README.md'],
       publishExclude: [],
@@ -242,32 +207,26 @@ test('assembleVpPackageTree maps dist to src, copies scoped payload, fails on un
     expect(statSync(join(out, 'src', 'index.d.ts')).isFile()).toBeTruthy();
     expect(statSync(join(out, 'src', 'internal', 'helper.js')).isFile()).toBeTruthy();
     expect(statSync(join(out, 'src', 'tokens.css')).isFile()).toBeTruthy();
-    // The ambient declaration ships verbatim, without a dist stem.
     expect(statSync(join(out, 'src', 'css-modules.d.ts')).isFile()).toBeTruthy();
-    // The synthesized vite.config.ts never ships.
-    let leaked = false;
-    try {
-      statSync(join(out, 'vite.config.ts'));
-      leaked = true;
-    } catch {
-      /* expected absent */
-    }
-    expect(leaked).toEqual(false);
+    expect(() => statSync(join(out, 'vite.config.ts'))).toThrow();
+    expect(() => statSync(join(out, 'tsconfig.json'))).toThrow();
 
-    // An orphan source module (no dist emission at all) fails closed.
     const failRoot = await mkdtemp(join(tmpdir(), 'vp-pack-assemble-fail-'));
     try {
-      const failDist = join(failRoot, 'staged', 'dist');
+      const failDist = join(failRoot, 'dist');
       mkdirSync(failDist, { recursive: true });
       writeFileSync(join(failDist, 'index.js'), 'export {};\n');
-      const failStaged = join(failRoot, 'staged');
-      mkdirSync(join(failStaged, 'src', 'unreachable'), { recursive: true });
-      writeFileSync(join(failStaged, 'src', 'unreachable', 'orphan.ts'), 'export const z = 3;\n');
+      const failSource = join(failRoot, 'source');
+      mkdirSync(join(failSource, 'src', 'unreachable'), { recursive: true });
+      writeFileSync(
+        join(failSource, 'src', 'unreachable', 'orphan.ts'),
+        'export const z: number = 3;\n',
+      );
       assertThrowsIncludes(
         () =>
           assembleVpPackageTree({
-            pkg: pkg('@openelement/demo', ELEMENT_EXPORTS),
-            stagedPackDir: failStaged,
+            pkg: pkg('@openelement/demo', ELEMENT_EXPORTS, failSource),
+            sourceDir: failSource,
             distDir: failDist,
             outDir: join(failRoot, 'out'),
             manifest: {},
@@ -286,60 +245,125 @@ test('assembleVpPackageTree maps dist to src, copies scoped payload, fails on un
   }
 });
 
-test('prepareVpStagingFiles stages manifests and config without network', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'vp-pack-prepare-'));
-  try {
-    const pkgDir = join(root, 'element');
-    const depDir = join(root, 'router');
-    mkdirSync(pkgDir, { recursive: true });
-    mkdirSync(depDir, { recursive: true });
-    const element = pkg('@openelement/element', ELEMENT_EXPORTS, pkgDir);
-    const router = pkg('@openelement/router', { '.': './src/index.ts' }, depDir);
-    mkdirSync(join(pkgDir, 'src'), { recursive: true });
-    writeFileSync(join(pkgDir, 'src', 'index.ts'), 'export {};\n');
+function writeSyntheticPackageFixture(root: string, indexSource: string): PackageInfo {
+  const pkgDir = join(root, 'pkg');
+  mkdirSync(join(pkgDir, 'src'), { recursive: true });
+  writeFileSync(
+    join(pkgDir, 'package.json'),
+    JSON.stringify({
+      name: '@openelement/demo',
+      version: '1.0.0-test',
+      type: 'module',
+    }),
+  );
+  writeFileSync(
+    join(pkgDir, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: {
+        target: 'ES2023',
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        strict: true,
+        declaration: true,
+        isolatedDeclarations: true,
+      },
+      include: ['src'],
+    }),
+  );
+  writeFileSync(join(pkgDir, 'src', 'index.ts'), indexSource);
+  return pkg('@openelement/demo', { '.': './src/index.ts' }, pkgDir);
+}
 
-    const staged = await prepareVpStagingFiles({
-      pkg: router,
-      members: [element, router],
-      dependencyMap: new Map<string, Record<string, string>>([
-        ['@openelement/element', { typescript: '6.0.3' }],
-        ['@openelement/router', {}],
-      ]),
-      lock: lockFixture({ typescript: '6.0.3' }, ['@openelement/element', '@openelement/router']),
+test('buildVpPackageDist emits unbundled JS + Oxc .d.ts in-process and keeps declared externals untouched', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vp-pack-inproc-ok-'));
+  try {
+    const demo = writeSyntheticPackageFixture(
+      root,
+      [
+        "import { sep } from 'node:path';",
+        "import { helper } from '@openelement/protocol';",
+        "import { peerFn } from 'vite';",
+        "import { selfSub } from '@openelement/demo/sub';",
+        'export function greet(name: string): string {',
+        '  return `${name}${sep}${String(helper)}${String(peerFn)}${String(selfSub)}`;',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const outDir = join(root, 'dist');
+    const result = await buildVpPackageDist({
+      pkg: demo,
+      outDir,
+      dependencies: { '@openelement/protocol': '1.0.0-test' },
+      peerDependencies: { vite: '^8.0.0' },
     });
-    try {
-      expect(staged.packDir).toEqual(join(staged.stagingRoot, 'router'));
-      // Root manifest unions member deps and pins the toolchain.
-      const rootManifest = JSON.parse(
-        readFileSync(join(staged.stagingRoot, 'package.json'), 'utf8'),
-      ) as {
-        dependencies: Record<string, string>;
-        devDependencies: Record<string, string>;
-      };
-      expect(rootManifest.dependencies).toEqual({ typescript: '6.0.3' });
-      expect(rootManifest.devDependencies['vite-plus']).toEqual(VP_TOOLCHAIN.vitePlus);
-      // Each member carries a staging manifest with its self-name.
-      const memberManifest = JSON.parse(
-        readFileSync(join(staged.stagingRoot, 'element', 'package.json'), 'utf8'),
-      ) as { dependencies: Record<string, string> };
-      expect(memberManifest.dependencies['@openelement/element']).toEqual('1.0.0-test');
-      // Pack config lands in the pack dir.
-      expect(statSync(join(staged.packDir, 'vite.config.ts')).isFile()).toBeTruthy();
-      // The member copy must not drag package.json along.
-      expect(readFileSync(join(staged.stagingRoot, 'element', 'src', 'index.ts'), 'utf8')).toEqual(
-        'export {};\n',
-      );
-    } finally {
-      await staged.cleanup();
+
+    for (const expected of [
+      'node:path',
+      '@openelement/protocol',
+      'vite',
+      '@openelement/demo/sub',
+    ]) {
+      expect(result.externalImports.has(expected)).toBe(true);
     }
-    // Cleanup removes the whole staging root.
-    let gone = false;
-    try {
-      statSync(staged.stagingRoot);
-    } catch {
-      gone = true;
+    for (const recorded of result.externalImports) {
+      expect(
+        recorded.startsWith('node:') ||
+          ['@openelement/protocol', 'vite', '@openelement/demo/sub'].includes(recorded),
+      ).toBe(true);
     }
-    expect(gone, 'cleanup must remove the staging root').toBeTruthy();
+    const js = readFileSync(join(outDir, 'index.js'), 'utf8');
+    const dts = readFileSync(join(outDir, 'index.d.ts'), 'utf8');
+    expect(js).toContain('from "node:path"');
+    expect(js).toContain('from "@openelement/protocol"');
+    expect(js).toContain('from "vite"');
+    expect(js).toContain('from "@openelement/demo/sub"');
+    expect(js).not.toContain('..');
+    expect(dts).toContain('export declare function greet(name: string): string;');
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
+test('buildVpPackageDist fails closed on undeclared bare specifiers even when present in monorepo node_modules', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vp-pack-inproc-undeclared-'));
+  try {
+    const demo = writeSyntheticPackageFixture(
+      root,
+      "import { expect } from 'vitest';\nexport const leak: unknown = expect;\n",
+    );
+    await assertRejectsIncludes(
+      () =>
+        buildVpPackageDist({
+          pkg: demo,
+          outDir: join(root, 'dist'),
+          dependencies: {},
+          peerDependencies: {},
+        }),
+      Error,
+      "could not allow undeclared external specifier 'vitest'",
+    );
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
+test('buildVpPackageDist fails closed when an exported declaration violates isolatedDeclarations', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'vp-pack-inproc-iso-'));
+  try {
+    const demo = writeSyntheticPackageFixture(
+      root,
+      'function internalValue() { return 42; }\nexport const missingAnnotation = internalValue();\n',
+    );
+    await assertRejectsIncludes(
+      () =>
+        buildVpPackageDist({
+          pkg: demo,
+          outDir: join(root, 'dist'),
+        }),
+      Error,
+      'TS9010',
+    );
   } finally {
     await rm(root, { recursive: true });
   }

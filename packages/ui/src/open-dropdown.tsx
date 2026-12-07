@@ -34,13 +34,18 @@ import {
   toggleDropdown,
   type DropdownHost,
 } from './dropdown-machine.ts';
+import type { JSX } from '@openelement/element/jsx-runtime';
 
 /**
  * Platform facts for the generated element: shadow root, the authored
  * package stylesheets, and the property-only `anchorName` row (the anchor
  * identity is assigned at activation, never spelled as an attribute).
  */
-export const openElement = /* @__PURE__ */ defineComponentConfig({
+export const openElement: {
+  root: 'shadow';
+  styles: string[];
+  properties: { anchorName: { default: string; attribute: false } };
+} = /* @__PURE__ */ defineComponentConfig({
   root: 'shadow',
   styles: ['./overlay-recipe.css', './open-dropdown.css'],
   properties: { anchorName: { default: '', attribute: false } },
@@ -51,7 +56,7 @@ export const openElement = /* @__PURE__ */ defineComponentConfig({
 // needs no prop read; the parameter stays because it is the compiler's
 // props-gate face (the cross-check against the sidecar table).
 // oxlint-disable-next-line no-unused-vars
-function OpenDropdown(props: { anchorName: string }) {
+function OpenDropdown(props: { anchorName: string }): JSX.Element {
   /** The host the inline handler's currentTarget belongs to. */
   const hostOf = (event: Event): DropdownHost =>
     ((event.currentTarget as HTMLElement).getRootNode() as ShadowRoot).host as DropdownHost;

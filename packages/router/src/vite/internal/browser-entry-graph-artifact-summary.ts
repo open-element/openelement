@@ -20,13 +20,11 @@ import type {
   BrowserEntryGraphViolation,
 } from './browser-entry-graph-artifact-schema.ts';
 
-/** Sorted chunk names reachable from `start` over all emitted chunk edges. */
+/** Walk all emitted edges using the same file index for every root. */
 export function reachableChunkFiles(
-  chunks: readonly BrowserEntryGraphChunk[],
+  byFile: ReadonlyMap<string, BrowserEntryGraphChunk>,
   ...roots: string[]
 ): Set<string> {
-  const byFile = new Map<string, BrowserEntryGraphChunk>();
-  for (const chunk of chunks) byFile.set(chunk.file, chunk);
   const reached = new Set<string>();
   const pending = roots;
   while (pending.length > 0) {
@@ -42,24 +40,25 @@ export function reachableChunkFiles(
 
 /** Deterministic sort helpers (the artifact is byte-compared across builds). */
 export function sortedUnique(values: Iterable<string>): string[] {
-  return [...new Set(values)].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  return [...new Set(values)].sort(compareStrings);
 }
 
 export function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-/**
- * Recompute the three report sections from a structurally valid core. This is
- * the ONE implementation: the writer stores its result, the evaluator
- * recomputes and compares it, so a drifted summary is caught instead of being
- * trusted.
- */
-export function deriveBrowserEntryGraphSummary(
+// Both predicates use the same definition of rendered, reachable and attributed.
+export function deriveModuleReport(
   core: BrowserEntryGraphCore,
-): BrowserEntryGraphSummary {
+  matches: (id: string) => boolean,
+): {
+  loadedByModule: Map<string, string>;
+  loadedViolations: BrowserEntryGraphViolation[];
+  parsedOnlyResidues: string[];
+} {
+  const chunksByFile = new Map(core.chunks.map((chunk) => [chunk.file, chunk]));
   const reachable = reachableChunkFiles(
-    core.chunks,
+    chunksByFile,
     core.entry.chunkFile,
     ...core.islands.flatMap(({ activationChunkFile }) => activationChunkFile ?? []),
   );
@@ -72,14 +71,17 @@ export function deriveBrowserEntryGraphSummary(
     }
   }
 
-  const gateIds = new Set(executorEntryModuleIds(core.element.packageRoot));
-  const loadedGateIds = [...gateIds].filter((id) => loadedByModule.has(id)).sort(compareStrings);
+  const loadedGateIds = [...loadedByModule.keys()].filter(matches).sort(compareStrings);
+  const parsedOnlyResidues = sortedUnique(
+    core.parsedModuleIds.filter((id) => !loadedByModule.has(id) && matches(id)),
+  );
+  if (!loadedGateIds.length) return { loadedByModule, loadedViolations: [], parsedOnlyResidues };
 
   const islandClosures = new Map<string, Set<string>>();
   for (const island of core.islands) {
     islandClosures.set(
       island.tag,
-      reachableChunkFiles(core.chunks, island.activationChunkFile ?? island.chunkFile),
+      reachableChunkFiles(chunksByFile, island.activationChunkFile ?? island.chunkFile),
     );
   }
 
@@ -92,11 +94,22 @@ export function deriveBrowserEntryGraphSummary(
     return { moduleId, chunkFile, islands };
   });
 
-  const parsed = new Set(core.parsedModuleIds);
-  const residueSet = new Set<string>();
-  for (const gateId of gateIds) {
-    if (parsed.has(gateId) && !loadedByModule.has(gateId)) residueSet.add(gateId);
-  }
+  return { loadedByModule, loadedViolations, parsedOnlyResidues };
+}
+
+/**
+ * Recompute the three report sections from a structurally valid core. This is
+ * the ONE implementation: the writer stores its result, the evaluator
+ * recomputes and compares it, so a drifted summary is caught instead of being
+ * trusted.
+ */
+export function deriveBrowserEntryGraphSummary(
+  core: BrowserEntryGraphCore,
+): BrowserEntryGraphSummary {
+  const gateIds = new Set(executorEntryModuleIds(core.element.packageRoot));
+  const { loadedByModule, loadedViolations, parsedOnlyResidues } = deriveModuleReport(core, (id) =>
+    gateIds.has(id),
+  );
 
   const diagnostics: BrowserEntryGraphDiagnostics = {
     executorSupport: [],
@@ -111,7 +124,7 @@ export function deriveBrowserEntryGraphSummary(
   }
   return {
     loadedViolations,
-    parsedOnlyExecutorResidues: sortedUnique(residueSet),
+    parsedOnlyExecutorResidues: parsedOnlyResidues,
     diagnostics: {
       executorSupport: sortedUnique(diagnostics.executorSupport),
       serverPrivate: sortedUnique(diagnostics.serverPrivate),

@@ -288,6 +288,10 @@ export default defineConfig({
               replacement: `${rootDir}packages/element/src/logger.ts`,
             },
             {
+              find: '@openelement/element/jsx-runtime',
+              replacement: `${rootDir}packages/element/src/jsx-runtime.ts`,
+            },
+            {
               find: '@openelement/element',
               replacement: `${rootDir}packages/element/src/index.ts`,
             },

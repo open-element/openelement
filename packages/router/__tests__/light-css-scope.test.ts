@@ -310,3 +310,67 @@ test('hex escapes consume digits of every case and every whitespace terminator',
   const scoped = scopeLightRootCss('oe-x', css);
   expect(scoped.match(/:scope/g)?.length).toEqual(7);
 });
+
+// ── the token is matched by what it spells, not by how it is spelled ───────
+//
+// A CSS escape is part of the identifier it appears in and denotes the code
+// point it escapes, so `:\68 ost` IS the `:host` pseudo-class. The projection
+// decodes the name before matching instead of pattern-matching raw text, so
+// every escaped spelling projects exactly like the plain one — and an escaped
+// identifier that merely CONTAINS the letters (`\68 ost` as a class name's
+// tail) is still not a token.
+
+test('an escaped :host / ::slotted token projects like the plain spelling', () => {
+  const scoped = scopeLightRootCss(
+    'oe-x',
+    [
+      String.raw`:\68 ost { color: blue; }`,
+      String.raw`:\48 OST { color: blue; }`,
+      String.raw`:\68\6f st([rail]) .shell { color: blue; }`,
+      String.raw`::\73 lotted(p) { margin: 0; }`,
+      String.raw`::\53 LOTTED(p) { margin: 0; }`,
+    ].join('\n'),
+  );
+
+  expect(scoped.match(/:scope \{ color: blue; \}/g)?.length).toEqual(2);
+  expect(scoped).toContain(':scope:is([rail]) .shell { color: blue; }');
+  expect(scoped.match(/slot > :is\(p\)/g)?.length).toEqual(2);
+  expect(scoped).not.toContain(String.raw`\68 ost`);
+});
+
+test('an escaped token name that is not :host stays authored', () => {
+  const scoped = scopeLightRootCss(
+    'oe-x',
+    [
+      String.raw`:\68 ost-context(.dark) .x { color: red; }`,
+      String.raw`:\68 osting { color: red; }`,
+      String.raw`::\73 lotted-x(p) { color: red; }`,
+      String.raw`.a\68 ost { color: red; }`,
+      // An escaped COLON is an identifier character, never a pseudo-class.
+      String.raw`.\3a host { color: red; }`,
+    ].join('\n'),
+  );
+
+  expect(scoped).toContain(String.raw`:\68 ost-context(.dark) .x {`);
+  expect(scoped).toContain(String.raw`:\68 osting {`);
+  expect(scoped).toContain(String.raw`::\73 lotted-x(p) {`);
+  expect(scoped).toContain(String.raw`.a\68 ost {`);
+  expect(scoped).toContain(String.raw`.\3a host {`);
+  expect(scoped).not.toContain(':scope');
+  expect(scoped).not.toContain('slot > :is(');
+});
+
+test('a prologue at-rule after a leading @layer statement is still hoisted', () => {
+  // CSS Cascade ignores an `@layer` STATEMENT when it checks that an `@import`
+  // precedes every other rule, so this sheet is legal — and the import would
+  // be dropped by the parser if it stayed inside `@scope`.
+  const scoped = scopeLightRootCss('oe-x', '@layer reset; @import "example.css"; :host{color:red}');
+  const scopeIndex = scoped.indexOf('@scope (oe-x) {');
+  expect(scoped.startsWith('@layer reset; @import "example.css";')).toEqual(true);
+  expect(scoped.indexOf('@import "example.css";')).toBeLessThan(scopeIndex);
+  expect(scoped.indexOf(':scope{color:red}')).toBeGreaterThan(scopeIndex);
+  // A layer BLOCK ends the leading run like any other rule: nothing to hoist,
+  // and the sheet is wrapped verbatim.
+  const blocked = scopeLightRootCss('oe-x', '@layer reset { .a { color: red } }');
+  expect(blocked).toEqual(`@scope (oe-x) {\n@layer reset { .a { color: red } }\n}`);
+});

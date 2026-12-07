@@ -1,6 +1,6 @@
 {
   "name": "@openelement/element",
-  "version": "1.0.0-alpha.18",
+  "version": "1.0.0-alpha.19",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -29,7 +29,6 @@
     "lint": "oxlint src __tests__",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --root ../.. --project element",
-    "test:ci": "vitest run --root ../.. --project element --coverage",
     "browser:compile": "node __wtr__/tools/compile-fixtures.ts",
     "browser:install": "node ../../tools/repo/run-in.ts --root __wtr__ --env PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 -- npm ci --no-audit --no-fund",
     "browser:test": "pnpm run browser:compile && vitest run --root ../.. --project element-browser",

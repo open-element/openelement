@@ -1,7 +1,7 @@
 ---
 status: active
 topic: M14 full-await definition
-summary: Owner-approved Alpha16 definition of M14 full await: exactly two await positions (a text child, a nested server-component prop), nine located OEC9032 boundaries with their carriers, the #1801 / Alpha18 §7 extension carrier, and the evidence the consolidation PR still owes. Not the M14 exit.
+summary: Owner-approved Alpha16 definition of M14 full await: exactly two await positions (a text child, a nested server-component prop), located OEC9032 boundaries with their carriers, the #1801 / Alpha18 §7 extension carrier, and the evidence the consolidation PR still owes. Not the M14 exit.
 ---
 
 # M14 full await — the Alpha16 DEFINITION (exactly two positions)
@@ -64,10 +64,10 @@ Rules that belong to the definition, not to a slice:
   `async` arrow; `await` in a sync component is refused
   (`'await is admitted only inside an async server function component'`,
   `lower-program.ts:476-484`).
-- **R2 — the envelope is a single JSX return.** A component is a single
-  `return <jsx>` (or an arrow with an expression body). The production
-  admission bridge re-derives the same shape and refuses near-misses
-  (`server-component.ts:201-232`, `:631-647`).
+- **R2 — await runs in a component's returned JSX.** The Alpha16 envelope was a single
+  JSX return. Alpha19 also admits block-bodied arrows with synchronous guards and
+  supported `const` declarations before their JSX returns. Each reached return can
+  await only in D1 or D2. The production admission bridge refuses other await positions.
 - **R3 — a sync parent cannot call an async child.** The message says why —
   HTML is built only after the child settles — and the fix is inside the
   definition: mark the parent async (`lower-program.ts:1009-1015`).
@@ -112,8 +112,7 @@ deferred work. All locations are line numbers at the baseline `6bd3667d4`.
 | **Component prop outside the nested position** (a D2 value that is not one whole await — a second await or a larger expression; a host/intrinsic prop falls to the attribute row) | `lower-program.ts:1068` (`'componentProp'`) | "the refused position is inside a nested server-component prop, and a prop admits one leading await as its whole value; await the value in its own prop first" | D2 admits exactly one whole-value await per prop. Anything more is the operand boundary again, in prop position, and would need scheduling inside a child's argument construction. | Today: one await per prop value; additional values via D1/D2 in the child. Widen: #1801 / Alpha18 §7. |
 | **Reserved callee** (`__h`, `__t`, `__ssr`, `eval`, an imported server-component binding) | `lower-program.ts:513` (`'reservedCallee'`) | "the refused shape is a reserved callee; that callee belongs to the generated constructor module — await the authored function instead" | The reserved names are generated-module machinery, not author-callable functions; composition is D2, and an async child is already awaited by its parent's direct call (R7). | Today: nest the child (R7 auto-await) and await only authored data functions. Widen: #1801 / Alpha18 §7 for the scheduling question only — the name reservation is not a missing capability. |
 | **Promise-annotated prop read at a sink** | `lower-program.ts:589` via `refusePromiseField` (text child call site `:1441`, attribute call site `:836`); the `Promise<...>` annotation table is read in admission (`server-component.ts:139-197`, wired `:470-475`) | "a Promise is not a normal child/attribute value — props.p is annotated Promise<...>, so this read would stringify the pending value (`[object Promise]`); await it first: {await props.p} …" | A pending thenable has no display value; this is the TSX-17 negative "a Promise is not a normal child". The guard is on the read, never on the declaration, so the sanctioned spelling never passes through it. | Today: `{await props.p}` or `value={await props.p}` (D1/D2). Widen: **no widening** — permanent negative (TSX-17; Alpha18 §7 "Not allowed: arbitrary Promise as a child"), with the internal `OE_SERVER_TEXT_THENABLE` backstop for untyped reads (`packages/element/src/server.ts:115`). |
-| **Statements before the return** | `server-component.ts:381-394` — the production admission bridge's near-miss gate (`OEC9032`); the admitted-shape re-derivation is `server-component.ts:201-232` | "this exported function renders JSX but is not an admitted server function component (a component is a single return of one JSX element) — runtime JSX has no interpreter in the server lane; fix the shape or move it out of the module" | R2's envelope exists so the ONE lowering walk sees a JSX-rooted body; a statement body admits control flow and non-JSX computation the generative lane does not model, and a near-miss must not fall through as runtime JSX. | Today: put the awaits in D1/D2 of the single returned JSX. Widen: #1801 (a definition change, not a bug fix). |
-| **Block-bodied arrow** | `server-component.ts:381-394` — the same near-miss gate; the admitted arrow shape requires an expression body (fact predicate `module-analysis.ts:455-500`) | same near-miss sentence | Same envelope reason: a block body is a statement body, and the near-miss must fail closed rather than ship JSX the server lane cannot evaluate. | Today: `export const C = (props) => <…>`. Widen: #1801. |
+| **Await in a statement before the return** | `server-component-body.ts` refuses an await in a guard or local initializer with `OEC9032` | "a server guard or local initializer must be a synchronous value without JSX" | Supported guards and local declarations run synchronously before the chosen JSX return. | Put the await in D1 or D2 in the returned JSX. |
 
 One boundary is *inside* the definition and therefore needs no extension
 carrier: **a synchronous parent of an async child** is refused with a located
@@ -175,7 +174,9 @@ At the baseline `6bd3667d4`, after both bounded merges above:
   list-item attribute, member-expression callee); and "a Promise is not a
   normal child (M14-2)" (text read, attribute read, the sanctioned
   `{await props.p}`, the untyped-prop runtime backstop, and the class path
-  unchanged).
+  unchanged). Alpha19 adds a production-transform control for a block-bodied async
+  arrow with a text-child await and a refusal for an attribute await in the same
+  arrow form.
 - **Router tests.** `packages/router/__tests__/function-page.test.ts` — the
   awaited seam, the preserved synchronous contract, and the generated-entry
   wiring.
@@ -228,7 +229,7 @@ Explicit, because the definition is easy to over-read:
   cancels. Bounded defer, cancellation and streamed regions stay Alpha18 §7
   and are not implemented.
 - **No extension of await positions in Alpha16.** The two positions in §2 are
-  the whole set. None of the nine boundaries in §3 is a placeholder for
+  the whole set. None of the await positions refused in §3 is a placeholder for
   upcoming Alpha16 work, and no row is scheduled to flip in this milestone.
 - **No second async path.** There is one admission bridge, one lowering walk,
   one server-helpers module and the existing escaped sinks; the synchronous
@@ -297,7 +298,7 @@ dirty intermediate runs (test file edited before commit) are not baseline-clean
 records. The pre-correction text stands as the mis-attribution history; this
 paragraph is the correction.
 
-**Coverage map (read from the passing rows, not asserted).**
+**Alpha16 baseline coverage map.**
 
 - **D1/D2 admission** (5 emission rows): the sync shape is preserved; an async
   function awaits a call before the text helper runs (D1); an async arrow keeps

@@ -1,9 +1,11 @@
+import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 /** Emit conditional (`when`) replacement, branch ownership and nested builders. */
 import { STREAM_FRAME_FORBIDDEN_TAGS } from '@openelement/protocol/stream-frame-policy';
 import { appendSinkToArray, type SinkEntry } from './mount-sink.ts';
 
 import {
   type FunctionModelNode,
+  type FunctionModelBranchLocal,
   type FunctionModelCondition,
   type FunctionExpressionRef,
 } from '../../semantic-core/function-frontend.ts';
@@ -14,9 +16,6 @@ import {
   INTERNAL_PREFIX,
   type SpanLike,
   nextName,
-  recordFor,
-  declareReads,
-  dependencyNames,
   pushParts,
   emitDependencySubscriptions,
   registerRefresh,
@@ -24,6 +23,8 @@ import {
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
+import { emitRegistryDispatch, prepareConditionTest } from './condition-test-emission.ts';
+import { withGuardLocals } from './guard-local-emission.ts';
 import { textContextForChild } from './structure-text.ts';
 
 // Use the existing parser and generated-frame restrictions for native
@@ -31,7 +32,7 @@ import { textContextForChild } from './structure-text.ts';
 // without constructing another owner.
 const FRAME_BOUNDARY_TAGS: ReadonlySet<string> = new Set(STREAM_FRAME_FORBIDDEN_TAGS);
 
-function canRefreshBranch(
+export function canRefreshBranch(
   state: EmitState,
   nodes: readonly FunctionModelNode[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
@@ -90,6 +91,7 @@ export function emitNodesBuilder(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   anchor: SpanLike,
   retention?: { readonly refreshable: boolean },
+  locals?: readonly FunctionModelBranchLocal[],
 ): void {
   push(state, `function ${functionName}(${scopeParam}) {`, anchor);
   state.indent += 1;
@@ -107,11 +109,13 @@ export function emitNodesBuilder(
   const refreshes: string[] = [];
   state.refreshStack.push(refreshes);
   try {
-    for (const node of prepared) {
-      const sink: SinkEntry[] = [];
-      emitNode(state, node, sink, records);
-      appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
-    }
+    withGuardLocals(state, locals, records, () => {
+      for (const node of prepared) {
+        const sink: SinkEntry[] = [];
+        emitNode(state, node, sink, records);
+        appendSinkToArray(state, sink, `${INTERNAL_PREFIX}nodes`);
+      }
+    });
   } finally {
     state.refreshStack.pop();
   }
@@ -192,15 +196,16 @@ export function emitsRetentionReleaseText(state: EmitState): boolean {
   );
 }
 
-function emitSameArmRefresh(
+export function emitSameArmRefresh(
   state: EmitState,
   anchor: string,
   end: string,
   active: string,
   owner: string,
   branch: string,
+  next = `${INTERNAL_PREFIX}next`,
 ): void {
-  push(state, `if (${INTERNAL_PREFIX}next === ${active} && ${branch}?.refresh) {`);
+  push(state, `if (${next} === ${active} && ${branch}?.refresh) {`);
   state.indent += 1;
   // If outside code moved the owned range, rebuild it through the existing
   // placement path. The check never reads or touches the retained controls.
@@ -241,25 +246,36 @@ export function emitCondition(
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): void {
-  const record = recordFor(state, node.test, records);
-  if (record === null || !declareReads(state, record)) return;
-  const dependencies = dependencyNames(state, record);
-  if (dependencies === null) return;
+  const test = prepareConditionTest(state, node, records, true);
+  if (test === null) return;
+  const registry = test.registryArms;
   const id = state.counter.value++;
   const anchorVar = `${INTERNAL_PREFIX}whenAnchor${id}`;
   const endVar = `${INTERNAL_PREFIX}whenEnd${id}`;
   const activeVar = `${INTERNAL_PREFIX}whenActive${id}`;
   const ownerVar = `${INTERNAL_PREFIX}whenOwner${id}`;
   const refreshVar = `${INTERNAL_PREFIX}whenRefresh${id}`;
-  const consequentFn = node.consequent.length > 0 ? `${INTERNAL_PREFIX}whenThen${id}` : null;
+  const consequentFn =
+    node.consequent.length > 0 || node.consequentLocals !== undefined
+      ? `${INTERNAL_PREFIX}whenThen${id}`
+      : null;
   const alternateFn =
-    node.alternate !== null && node.alternate.length > 0 ? `${INTERNAL_PREFIX}whenElse${id}` : null;
+    registry === undefined &&
+    ((node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined)
+      ? `${INTERNAL_PREFIX}whenElse${id}`
+      : null;
 
-  const mayRetain = state.keyedEntry === true;
+  const mayRetain = registry === undefined && state.keyedEntry === true;
   const retainThen =
-    mayRetain && consequentFn !== null && canRefreshBranch(state, node.consequent, records);
+    mayRetain &&
+    node.consequentLocals === undefined &&
+    consequentFn !== null &&
+    canRefreshBranch(state, node.consequent, records);
   const retainElse =
-    mayRetain && alternateFn !== null && canRefreshBranch(state, node.alternate!, records);
+    mayRetain &&
+    node.alternateLocals === undefined &&
+    alternateFn !== null &&
+    canRefreshBranch(state, node.alternate!, records);
   const retainsArm = retainThen || retainElse;
   const branchVar = `${INTERNAL_PREFIX}whenBranch${id}`;
 
@@ -269,7 +285,11 @@ export function emitCondition(
     node.span,
   );
   sink.push({ kind: 'node', name: anchorVar });
-  if (consequentFn !== null) {
+  if (registry !== undefined && consequentFn !== null) {
+    emitRegistryDispatch(state, consequentFn, registry, 'whenThen', (builder, ref) => {
+      emitNodesBuilder(state, builder, nextName(state, 'whenThenScope'), [ref], records, node.span);
+    });
+  } else if (consequentFn !== null) {
     emitNodesBuilder(
       state,
       consequentFn,
@@ -278,6 +298,7 @@ export function emitCondition(
       records,
       node.span,
       retainsArm ? { refreshable: retainThen } : undefined,
+      node.consequentLocals,
     );
   }
   if (alternateFn !== null) {
@@ -289,6 +310,7 @@ export function emitCondition(
       records,
       node.span,
       retainsArm ? { refreshable: retainElse } : undefined,
+      node.alternateLocals,
     );
   }
 
@@ -297,8 +319,11 @@ export function emitCondition(
   if (retainsArm) push(state, `let ${branchVar} = null;`);
   push(state, `function ${refreshVar}(force) {`, node.span);
   state.indent += 1;
-  const select = alternateFn === null ? `? 1 : 0` : `? 1 : 2`;
-  pushParts(state, [`const ${INTERNAL_PREFIX}next = (`, { record }, `) ${select};`]);
+  const selectsReturn = registry !== undefined || node.guardSelection !== undefined;
+  const returnsIn = (value: string): string =>
+    selectsReturn ? `${value} > ${GUARD_FALLTHROUGH}` : `${value} === 1`;
+  const select = selectsReturn ? '' : alternateFn === null ? ' ? 1 : 0' : ' ? 1 : 2';
+  pushParts(state, [`const ${INTERNAL_PREFIX}next = (`, ...test.parts, `)${select};`]);
   push(state, `if (!force && ${INTERNAL_PREFIX}next === ${activeVar}) return;`);
   if (retainsArm) {
     emitSameArmRefresh(state, anchorVar, endVar, activeVar, ownerVar, branchVar);
@@ -320,11 +345,16 @@ export function emitCondition(
   push(state, `let ${builtVar};`);
   push(state, `try {`);
   state.indent += 1;
-  const thenCall = consequentFn === null ? empty : `${consequentFn}(${INTERNAL_PREFIX}branchOwner)`;
+  const mountThen = (arm: string, owner: string): string => {
+    if (consequentFn === null) return empty;
+    const mount = registry === undefined ? consequentFn : `${consequentFn}[${arm}]`;
+    return `${mount}(${owner})`;
+  };
+  const thenCall = mountThen(`${INTERNAL_PREFIX}next`, `${INTERNAL_PREFIX}branchOwner`);
   const elseCall = alternateFn === null ? empty : `${alternateFn}(${INTERNAL_PREFIX}branchOwner)`;
   push(
     state,
-    `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${INTERNAL_PREFIX}next === 1 ? ${thenCall} : ${elseCall});`,
+    `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${returnsIn(`${INTERNAL_PREFIX}next`)} ? ${thenCall} : ${elseCall});`,
   );
   state.indent -= 1;
   if (emitsRetentionReleaseText(state)) {
@@ -360,13 +390,16 @@ export function emitCondition(
   const initialNodesVar = `${INTERNAL_PREFIX}initialNodes${id}`;
   const initialBuiltVar = retainsArm ? `${INTERNAL_PREFIX}initialBranch${id}` : initialNodesVar;
   push(state, `const ${initialOwnerVar} = ${state.scopeVar}.child();`);
-  pushParts(state, [`const ${initialTestVar} = (`, { record }, ');']);
+  pushParts(state, [`const ${initialTestVar} = (`, ...test.parts, ');']);
   push(state, `let ${initialBuiltVar};`);
   push(state, `try {`);
   state.indent += 1;
-  const initialThen = consequentFn === null ? empty : `${consequentFn}(${initialOwnerVar})`;
+  const initialThen = mountThen(initialTestVar, initialOwnerVar);
   const initialElse = alternateFn === null ? empty : `${alternateFn}(${initialOwnerVar})`;
-  push(state, `${initialBuiltVar} = ${initialTestVar} ? ${initialThen} : ${initialElse};`);
+  push(
+    state,
+    `${initialBuiltVar} = ${selectsReturn ? returnsIn(initialTestVar) : initialTestVar} ? ${initialThen} : ${initialElse};`,
+  );
   state.indent -= 1;
   push(state, `} catch (error) { ${initialOwnerVar}.dispose(true); throw error; }`);
   if (retainsArm) {
@@ -376,7 +409,7 @@ export function emitCondition(
   push(state, `${initialOwnerVar}.addRangeCleanup(() => removeNodes(${initialNodesVar}));`);
   push(
     state,
-    `${activeVar} = ${initialTestVar} ? 1 : ${alternateFn === null ? 0 : 2}; ${ownerVar} = ${initialOwnerVar};`,
+    `${activeVar} = ${selectsReturn ? initialTestVar : `${initialTestVar} ? 1 : ${alternateFn === null ? 0 : 2}`}; ${ownerVar} = ${initialOwnerVar};`,
   );
   push(
     state,
@@ -385,7 +418,7 @@ export function emitCondition(
   );
   sink.push({ kind: 'spread', name: initialNodesVar });
   sink.push({ kind: 'node', name: endVar });
-  emitDependencySubscriptions(state, dependencies, refreshVar, node.span, {
+  emitDependencySubscriptions(state, test.dependencies, refreshVar, node.span, {
     ignoreSignalValue: true,
   });
   registerRefresh(state, refreshVar);

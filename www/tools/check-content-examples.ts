@@ -66,7 +66,7 @@
 import ts from 'typescript';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readPackages } from '../../tools/lib/package-graph.ts';
+import { readPackages, workspacePaths } from '../../tools/lib/package-graph.ts';
 import { apiReference } from '../app/data/_generated-api-reference.ts';
 import {
   compileGeneratedElementIfAdmitted,
@@ -309,23 +309,6 @@ export function compileExamples(examples: ContentExample[]): ExampleFailure[] {
   return examples.flatMap((example) => compileExample(example));
 }
 
-/** Build a paths map resolving workspace @openelement/* specifiers to files. */
-export async function workspacePaths(): Promise<Record<string, string[]>> {
-  const paths: Record<string, string[]> = {};
-  for (const pkg of await readPackages()) {
-    const entries =
-      typeof pkg.exports === 'string'
-        ? { '.': pkg.exports }
-        : ((pkg.exports ?? {}) as Record<string, string>);
-    for (const [key, target] of Object.entries(entries)) {
-      if (typeof target !== 'string') continue;
-      const specifier = key === '.' ? pkg.name : `${pkg.name}/${key.replace(/^\.\//, '')}`;
-      paths[specifier] = [`${pkg.dir}/${target.replace(/^\.\//, '')}`];
-    }
-  }
-  return paths;
-}
-
 /**
  * Type-check the given example blocks against the real framework. Each block
  * is compiled as its own module in one shared program so diagnostics carry
@@ -356,24 +339,35 @@ export async function typeCheckExamples(examples: ContentExample[]): Promise<Exa
       await writeFile(`${dir}/${name}`, code);
       files.push(`${dir}/${name}`);
     }
-    const paths = await workspacePaths();
+    const paths = workspacePaths(await readPackages());
+    const wwwTsConfigPath = join(repoRoot, 'www/tsconfig.json');
+    const configFile = ts.readConfigFile(wwwTsConfigPath, ts.sys.readFile);
+    if (configFile.error) {
+      throw new Error(
+        `Failed to read ${wwwTsConfigPath}: ${ts.flattenDiagnosticMessageText(configFile.error.messageText, ' ')}`,
+      );
+    }
+    const parsedConfig = ts.parseJsonConfigFileContent(
+      configFile.config,
+      ts.sys,
+      join(repoRoot, 'www'),
+    );
+    if (parsedConfig.errors.length > 0) {
+      throw new Error(
+        `Failed to parse ${wwwTsConfigPath}: ${parsedConfig.errors
+          .map((err) => ts.flattenDiagnosticMessageText(err.messageText, ' '))
+          .join('; ')}`,
+      );
+    }
     const options: ts.CompilerOptions = {
-      allowImportingTsExtensions: true,
-      experimentalDecorators: true,
-      jsx: ts.JsxEmit.ReactJSX,
-      jsxImportSource: '@openelement/element',
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      noEmit: true,
-      skipLibCheck: true,
-      strict: true,
-      target: ts.ScriptTarget.ESNext,
+      ...parsedConfig.options,
       baseUrl: repoRoot,
       paths,
       // Doc snippets are teaching material, not shippable modules: unused
       // locals and missing return-type annotations are not defects there.
       noUnusedLocals: false,
       noUnusedParameters: false,
+      noEmit: true,
     };
     const program = ts.createProgram(files, options);
     const failures: ExampleFailure[] = [];

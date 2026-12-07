@@ -21,7 +21,7 @@ import {
   resolveAnchor,
   scanMarkers,
   type PrintAnchor,
-} from '../../src/internal/compiler/semantic-ir/sourcemap-prototype/segmented-print.ts';
+} from './fixtures/segmented-print-prototype.ts';
 import { SourceMapSegmentBuilder } from '../../src/internal/compiler/semantic-core/source-map.ts';
 
 function parse(source: string): ts.SourceFile {

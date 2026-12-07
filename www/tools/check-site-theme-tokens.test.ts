@@ -1,5 +1,5 @@
 /** Bare-palette gate semantics: role table precedence, allowlist, parse, and
- * the linked authored sheet (A5: www/site-chrome.css is a scan target). */
+ * the linked authored sheet (A5: www/assets/site-chrome.css is a scan target). */
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,7 +21,7 @@ import {
 
 const ROLES = new Set(['muted-foreground', 'primary', 'chart-1', 'border']);
 const SHEET = '/repo/www/app/site-ui/prose-styles.ts';
-const CHROME_SHEET = fileURLToPath(new URL('../site-chrome.css', import.meta.url));
+const CHROME_SHEET = fileURLToPath(new URL('../assets/site-chrome.css', import.meta.url));
 const APP_ROOT = fileURLToPath(new URL('../app/', import.meta.url));
 
 function flagTexts(lines: string[], file: string = SHEET): string[] {
@@ -66,7 +66,7 @@ test('role tokens pass; unknown names and per-line dupes do not double-report', 
 
 test('the allowlist is empty: every scanned sheet is role-token clean', () => {
   // The retired open-search scrim entry left with its sheet: the scrim rule
-  // moved into the linked www/site-chrome.css layer, which the scan does not
+  // moved into the linked www/assets/site-chrome.css layer, which the scan does not
   // read. An empty allowlist means every bare-palette flag the scan raises is
   // a real regression.
   expect(Object.keys(BARE_PALETTE_ALLOWLIST)).toEqual([]);
@@ -103,7 +103,7 @@ test('allowlist entries stay live: token still referenced by its sheet', async (
 
 // ─── A5: the linked authored sheet is inside the gate ─────────────────────
 // #1569 moved the shell/pseudo-element rules out of the scanned CSS-in-TS set
-// into www/site-chrome.css (a plain .css file, delivered through the
+// into www/assets/site-chrome.css (a plain .css file, delivered through the
 // `tailwind.theme` source list). A plain `.css` file is not CSS-in-TS, so the
 // www/app walk never read it: the sheet carried 9 bare-palette refs while the
 // gate reported green. These tests pin the two halves of the fix: the sheet is

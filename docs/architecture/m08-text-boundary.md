@@ -260,13 +260,13 @@ contract:
   `update(next)` hook (the `__oe_refreshN is not defined` failure); the
   condition's own refresh stays registered and its forced rebuild re-runs the
   branch against the re-bound mapper parameter. A real same-key replacement
-  case in Chromium covers the update path. This does not claim list SSR, list
-  claim, keyed-entry completion or a new list shape.
+  case in Chromium covers the update path. Alpha19 also claims an entry's
+  condition from parsed SSR output, with the client item available during
+  verification and the branch's writes deferred until activation.
 - **Claimable branch shapes** are the previously admitted ones: static text,
-  dynamic-text pairs, attributes and static elements. A nested condition,
-  list, component reference, insertion site, children projection or property
-  channel inside a branch remains mount-only, as does a condition under a
-  restricted parser context. The text context scan descends condition
+  dynamic-text pairs, attributes and static elements, as well as nested
+  conditions and lists with claimable templates. A condition under a restricted
+  parser context remains mount-only. The text context scan descends condition
   branches, so a claimable condition carrying a dynamic text slot in an
   unsupported parser context is still a source-located
   `OEIR_LEAF_UNSUPPORTED_TEXT_CONTEXT` refusal rather than an unclaimable wire.

@@ -1,6 +1,6 @@
 {
-  "$comment": "T10 R8 performance baseline. Measured by www/e2e/performance-budget.spec.ts (mobile 4G: 4 Mbps/3 Mbps/150 ms RTT, CPU 4x throttle, 390x844 DPR2, cold cache per run, median of N) on the alpha.15 candidate build in lane/t10-audit. Every field is a real measurement: INP is the worst event-timing duration across the scripted interactions (open search, type, escape, theme toggle, Tab), so a run with no interaction would report 0 and the comparison skips zero baselines.",
-  "note": "Re-baselined from the harness's own first run (2026-10-18, 5 routes x 3 runs, --workers=1). The phase-1 audit numbers it replaced were measured without interactions (INP unmeasured, long-task totals correspondingly lower) and with content-length accounting, so they were not comparable: transferBytes now comes from CDP Network.loadingFinished.encodedDataLength and includes the scripted search round, and the home page's dragon media loads progressively — a run can capture only part of it, which is why / reads ~6.4 MB here against ~10.7 MB when the same page was observed with header accounting for longer.",
+  "$comment": "T10 R8 performance baseline. Measured by www/e2e/performance-budget.spec.ts (mobile 4G: 4 Mbps/3 Mbps/150 ms RTT, CPU 4x throttle, 390x844 DPR2, cold cache per run, median of N) on the alpha.15 candidate build in lane/t10-audit. Every field is a real measurement: INP is the worst event-timing duration across the scripted interactions (open search, type, escape, theme toggle, Tab), so a run with no interaction would report 0 and the comparison diagnoses unmeasured samples.",
+  "note": "Re-baselined from the harness's own first run (2026-10-18, 5 routes x 3 runs, --workers=1). The phase-1 audit numbers it replaced were measured without interactions (INP unmeasured, long-task totals correspondingly lower) and with content-length accounting, so they were not comparable: transferBytes now comes from CDP Network.loadingFinished.encodedDataLength and includes the scripted search round, and the home page's dragon media loads progressively — a run can capture only part of it, which is why / reads ~6.4 MB here against ~10.7 MB when the same page was observed with header accounting for longer. loadMs alone was remeasured as navigation loadEventEnd on 2026-12-04 from Alpha18 4c9d1c300072314a2244d53f089a06a02334fa78 built site, same mobile 4G and 4x CPU profile, three cold runs per route; other metrics retain their Alpha15 provenance. Zero baseline CLS uses a local scripted-run ceiling of 0.1, not a field p75 score.",
   "measuredAt": "2026-10-18",
   "profile": "mobile-4g-cpu4x",
   "runs": 3,
@@ -11,7 +11,7 @@
       "inpMs": 272,
       "longTasks": 14,
       "longTaskMs": 1423,
-      "loadMs": 21379,
+      "loadMs": 1689,
       "requests": 89,
       "transferBytes": 6443837
     },
@@ -21,7 +21,7 @@
       "inpMs": 120,
       "longTasks": 5,
       "longTaskMs": 329,
-      "loadMs": 5267,
+      "loadMs": 1729,
       "requests": 29,
       "transferBytes": 761199
     },
@@ -31,7 +31,7 @@
       "inpMs": 944,
       "longTasks": 47,
       "longTaskMs": 5603,
-      "loadMs": 10423,
+      "loadMs": 3713,
       "requests": 26,
       "transferBytes": 2722972
     },
@@ -41,7 +41,7 @@
       "inpMs": 224,
       "longTasks": 6,
       "longTaskMs": 783,
-      "loadMs": 5610,
+      "loadMs": 1660,
       "requests": 26,
       "transferBytes": 784329
     },
@@ -51,7 +51,7 @@
       "inpMs": 112,
       "longTasks": 5,
       "longTaskMs": 366,
-      "loadMs": 5234,
+      "loadMs": 1724,
       "requests": 28,
       "transferBytes": 737901
     }

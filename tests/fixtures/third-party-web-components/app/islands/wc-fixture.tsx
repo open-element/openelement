@@ -152,17 +152,16 @@ export default function ThirdPartyWcFixture(props: { eventCount: number }) {
         <h2>Shoelace</h2>
         <div class='row'>
           <sl-button id='sl-button' variant='primary'>Shoelace Button</sl-button>
-          <sl-switch id='sl-switch'></sl-switch>
+          <sl-switch id='sl-switch'>Shoelace Switch</sl-switch>
         </div>
-        <sl-dialog id='sl-dialog' label='Shoelace Dialog'></sl-dialog>
+        <sl-dialog id='sl-dialog' label='Shoelace Dialog'>Dialog content</sl-dialog>
       </section>
       <section id='material-section'>
         <h2>Material Web</h2>
         <div class='row'>
           <md-filled-button id='md-button'>Material Button</md-filled-button>
-          <md-outlined-text-field id='md-field' label='Material Field' value='interop'>
-          </md-outlined-text-field>
-          <md-switch id='md-switch'></md-switch>
+          <md-outlined-text-field id='md-field' label='Material Field' value='interop'><span slot='leading-icon'>Search</span></md-outlined-text-field>
+          <md-switch id='md-switch' icons><span slot='on-icon'>On</span></md-switch>
         </div>
       </section>
       <section id='interop-section'>
@@ -171,15 +170,15 @@ export default function ThirdPartyWcFixture(props: { eventCount: number }) {
       </section>
       <section id='fast-section'>
         <h2>FAST</h2>
-        <wc-fast-counter id='fast-counter'></wc-fast-counter>
+        <wc-fast-counter id='fast-counter'><span slot='label'>FAST slot label</span></wc-fast-counter>
       </section>
       <section id='stencil-section'>
         <h2>Stencil compiled output (Ionic)</h2>
-        <ion-button id='ionic-button'></ion-button>
+        <ion-button id='ionic-button'>Ionic Stencil Button</ion-button>
       </section>
       <section id='native-section'>
         <h2>Bare native</h2>
-        <wc-native-badge id='native-badge'></wc-native-badge>
+        <wc-native-badge id='native-badge'>Native badge light child</wc-native-badge>
       </section>
       {/*
         The late-host corpus. None of these hosts exists in the SSR markup:

@@ -25,6 +25,10 @@ import { createRequire } from 'node:module';
 import { eachMapping, originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import ts from 'typescript';
 import {
+  anchorsToSegments,
+  type LoweredAnchor,
+} from '../../src/internal/compiler/semantic-core/expression-lowering.ts';
+import {
   createExpressionRegistry,
   type LoweredExpressionRecord,
 } from '../../src/internal/compiler/semantic-core/expression-registry.ts';
@@ -174,6 +178,50 @@ const FUNCTION_SOURCE = `function Fixture(props) {
 }`;
 
 describe('M03-I-4b — expression segments decode through @jridgewell/trace-mapping', () => {
+  test.each(['', '\r', '\n', '\r\n', '🟢\r\nx\n', '\uFEFFx\ry\u2028z\u2029'])(
+    'segments match the prefix-position oracle at every offset in %j',
+    (text) => {
+      const sourceFile = ts.createSourceFile(FILE, text, ts.ScriptTarget.ES2022);
+      const clamp = (offset: number) => Math.min(Math.max(offset, 0), text.length);
+      const anchor = (generatedStart: number, depth: number, name: string): LoweredAnchor => ({
+        generatedStart,
+        generatedEnd: generatedStart,
+        authoredStart: text.length - generatedStart,
+        authoredEnd: text.length - generatedStart,
+        depth,
+        kind: 'Identifier',
+        fromJsx: false,
+        name,
+      });
+      const offsets = Array.from({ length: text.length + 1 }, (_, offset) => offset);
+      const winners = offsets.map((offset) => {
+        const start = offset === 0 ? -1 : offset === text.length ? offset + 1 : offset;
+        return anchor(start, 2, `winner${offset}`);
+      });
+      const anchors = [...offsets]
+        .reverse()
+        .flatMap((offset) => [
+          anchor(offset, 1, 'shallow'),
+          winners[offset]!,
+          anchor(offset, 2, 'laterTie'),
+        ]);
+
+      expect(anchorsToSegments(anchors, text, sourceFile)).toEqual(
+        winners.map((winner) => {
+          const generated = generatedPosition(text, clamp(winner.generatedStart));
+          const authored = authoredPosition(sourceFile, clamp(winner.authoredStart));
+          return {
+            generatedLine: generated.line,
+            generatedColumn: generated.column,
+            sourceLine: authored.line,
+            sourceColumn: authored.column,
+            name: winner.name,
+          };
+        }),
+      );
+    },
+  );
+
   test('the pinned consumer version is 0.3.31 (the router/element pin)', () => {
     const require = createRequire(import.meta.url);
     const packagePath = require.resolve('@jridgewell/trace-mapping/package.json');

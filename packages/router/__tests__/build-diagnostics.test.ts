@@ -25,6 +25,7 @@ import {
   buildExitReport,
   buildFailureEnvelopes,
   formatDiagnosticLine,
+  formatNativeRouteScanFailure,
   recordBuildDiagnostic,
   resetBuildExitRecords,
   takeBuildDiagnostics,
@@ -199,6 +200,45 @@ test('a bundler-clobbered code is never laundered into a producer code', () => {
       message: 'SSR render failed: SSG pipeline',
     },
   ]);
+});
+
+test('native scan decoding rejects other plugin errors and malformed locations', () => {
+  const source = {
+    code: 'PLUGIN_ERROR',
+    pluginCode: 'ROUTE_SCAN_ERROR',
+    plugin: 'open:core',
+    hook: 'buildStart',
+    severity: 'error',
+    phase: 'build',
+    message: 'Route scan failed',
+    id: FILE,
+    loc: { line: 0, column: -1 },
+  };
+  const failures = [source, source, new Error('another build failure')];
+  expect(buildFailureEnvelopes({ errors: failures }).map((envelope) => envelope.code)).toEqual([
+    'ROUTE_SCAN_ERROR',
+    ErrorCode.UNKNOWN,
+  ]);
+  expect(buildFailureEnvelopes(source)[0]).toEqual({
+    code: 'ROUTE_SCAN_ERROR',
+    message: 'Route scan failed',
+    severity: 'error',
+    phase: 'build',
+    file: FILE,
+  });
+
+  for (const other of [
+    { ...source, plugin: 'author-plugin' },
+    { ...source, pluginCode: 'OE_AUTHOR_ERROR' },
+    { ...source, hook: 'transform' },
+    { ...source, severity: 'warning' },
+  ]) {
+    const wrapper = Object.assign(new Error('Native build error'), { errors: [other] });
+    expect(formatNativeRouteScanFailure(wrapper)).toBeUndefined();
+    expect(buildFailureEnvelopes(wrapper).map((envelope) => envelope.code)).toEqual([
+      ErrorCode.UNKNOWN,
+    ]);
+  }
 });
 
 test('the flattened record rides from the compiler boundary record (#1612)', () => {

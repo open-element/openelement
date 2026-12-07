@@ -10,8 +10,7 @@
  * rejects. Duplicate tokens are legal in every producer with mount's rule: the
  * claim pairs each wire occurrence with a distinct client occurrence and
  * requires server multiplicity <= client multiplicity. Unkeyed lists keep
- * mount's positional key (the index). Nested condition/list/composition inside
- * an entry stays mount-only.
+ * mount's positional key (the index). Nested conditions and lists inside an entry use the same wire.
  *
  * The claim checks the parsed DOM. An EOF truncation the HTML parser repairs
  * into the same legal comment (for example `<!--oe:/each` at EOF) is not
@@ -20,6 +19,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
+import ts from 'typescript';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
@@ -55,6 +55,37 @@ function compile(authoredSource: string) {
   expect(generated.module).not.toBeNull();
   return generated;
 }
+
+test('a host binding discovered after a keyed list cannot capture its minimum', () => {
+  const generated = compile(`
+    const Math = 'host value';
+    function Counter(props: { items: string[] }) {
+      return <section><ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul><p>{Math}</p></section>;
+    }
+  `);
+  expect(generated.requiredBindings).toEqual(['Math']);
+  expect(generated.module).toContain('const Math = __oe_requireBinding("Math");');
+  expect(generated.module).toContain(
+    'next.length < previous.length ? next.length : previous.length',
+  );
+  expect(generated.module).not.toContain('Math.min(next.length, previous.length)');
+});
+
+test('a guard-local shadow changes only the keyed claim inside its arm', () => {
+  const generated = compile(`
+    function Counter(props: { label: string; items: string[] }) {
+      if (props.label) {
+        const Math = props.label;
+        return <section><p>{Math}</p><ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul></section>;
+      }
+      return <ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul>;
+    }
+  `);
+  expect(generated.module?.match(/Math\.min\(next\.length, previous\.length\)/gu)).toHaveLength(1);
+  expect(
+    generated.module?.match(/next\.length < previous\.length \? next\.length : previous\.length/gu),
+  ).toHaveLength(1);
+});
 
 interface Host {
   readonly bindings: Record<string, unknown>;
@@ -177,6 +208,39 @@ function Booleans(props) {
     // Kind separation: "1" / 1 / true never share a token.
     expect(compiledRuntime.encodeListKey('1')).not.toBe(compiledRuntime.encodeListKey(1));
     expect(compiledRuntime.encodeListKey(1)).not.toBe(compiledRuntime.encodeListKey(true));
+  });
+
+  test('an indexed entry claim call explicitly supplies both unassigned item and index slots', () => {
+    const tree = compile(`import { signal } from '@openelement/element';
+function Indexed(props) {
+  const items = signal([]);
+  return <ul>{items.value.map((item, index) => <li key={item.id}>{item.label}: {index}</li>)}</ul>;
+}
+`);
+    // This is an emitted-call contract, not evidence of visible DOM damage.
+    // The Chromium suite separately exercises the unmodified generated module.
+    const emitted = ts.createSourceFile('indexed.js', tree.module!, ts.ScriptTarget.Latest, true);
+    const builders: ts.FunctionDeclaration[] = [];
+    const calls: ts.CallExpression[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isFunctionDeclaration(node) && node.name?.text.startsWith('__oe_eachEntryClaim')) {
+        builders.push(node);
+      }
+      if (ts.isCallExpression(node)) calls.push(node);
+      ts.forEachChild(node, visit);
+    };
+    visit(emitted);
+    expect(builders).toHaveLength(1);
+    const builder = builders[0]!;
+    expect(builder.parameters).toHaveLength(4);
+    const invocations = calls.filter(
+      (call) => ts.isIdentifier(call.expression) && call.expression.text === builder.name!.text,
+    );
+    expect(invocations).toHaveLength(1);
+    expect(invocations[0]!.arguments).toHaveLength(builder.parameters.length);
+    expect(invocations[0]!.arguments.slice(2).map((argument) => argument.getText(emitted))).toEqual(
+      ['null', 'null'],
+    );
   });
 
   test('a mapper parameter named `index` cannot collide with generated state', () => {
@@ -361,7 +425,7 @@ function C(props) {
     expect(tree.module).not.toContain('entryKeyMarker(');
   });
 
-  test('insertion-site and nested condition in an entry stay mount-only; property is admitted', () => {
+  test('nested condition and property in an entry claim; an insertion site stays mount-only', () => {
     const insertion = compile(
       `import { signal } from '@openelement/element';
 function C(props) {
@@ -385,8 +449,7 @@ function C(props) {
 `,
     );
     // A property channel inside a list entry is claimable since F16 (SSR renders
-    // it as an attribute); the insertion-site and nested-condition shapes below
-    // stay mount-only on their own grounds.
+    // it as an attribute). The insertion-site case above stays mount-only.
     expect(property.diagnostics).toEqual([]);
     expect(property.module).toContain('function C__claim');
     expect(property.module).toContain('function C__ssr');
@@ -400,8 +463,8 @@ function C(props) {
 `,
     );
     expect(condition.diagnostics).toEqual([]);
-    expect(condition.module).not.toContain('function C__claim');
-    expect(condition.module).not.toContain('function C__ssr');
+    expect(condition.module).toContain('function C__claim');
+    expect(condition.module).toContain('function C__ssr');
   });
 
   test('a list inside a reusable JSX value stays mount-only until it has a consumer test', () => {

@@ -25,6 +25,10 @@
 /client/assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The document chrome URL is stable, so deployments must revalidate it.
+/assets/site-chrome.css
+  Cache-Control: public, max-age=0, must-revalidate
+
 # The OG/social image is referenced by absolute URL in every page's head; its
 # name is stable, so it gets a week, not a year.
 /brand/og-default.png

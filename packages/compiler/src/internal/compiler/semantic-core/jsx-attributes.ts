@@ -20,8 +20,7 @@
  *
  * Everything outside that set fails closed at the authored node with the
  * existing code vocabulary (`OEC9042` form, the screening codes for unsafe
- * names, the security code for `innerHTML`): a spread on a component reference,
- * a spread source whose keys are not statically provable (a call, an imported
+ * names, the security code for `innerHTML`): a DOM spread source whose keys are not statically provable (a call, an imported
  * object, a rest/namespace member, a destructured parameter's local), a spread
  * carrying the `key`/`ref` identity/attach channels, and a spread on a
  * class-lane or server-function module (those lanes keep their own refusals).
@@ -37,6 +36,7 @@ import {
 } from './attribute-screening.ts';
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
 import { CODES, spanOf } from './component-body-grammar.ts';
+import type { PropsTypeModuleResolver } from './props-type.ts';
 import { propsParameterKeys } from './props-parameter.ts';
 
 /** The frontend services one attribute build needs. */
@@ -46,10 +46,15 @@ export interface JsxAttributeHost {
   readonly resolved: ResolvedModule;
   /** The component whose subtree is being built (spread key facts come from it). */
   readonly componentNode: ts.FunctionLikeDeclaration | null;
+  readonly resolveTypeModule?: PropsTypeModuleResolver | undefined;
   /** The enclosing statement entry mode (setup/inline/derived/...). */
   readonly entryMode: EvaluationMode;
   /** Lower one authored expression (the frontend's registry port). */
-  readonly expression: (node: ts.Expression, mode: EvaluationMode) => FunctionExpressionRef | null;
+  readonly expression: (
+    node: ts.Expression,
+    mode: EvaluationMode,
+    event?: true,
+  ) => FunctionExpressionRef | null;
   /** Source-located refusal port. */
   readonly fail: (node: ts.Node, code: string, message: string) => void;
 }
@@ -74,7 +79,9 @@ export function buildJsxAttributes(
   intrinsic: boolean,
 ): readonly FunctionModelAttribute[] {
   const hasSpread = attributes.properties.some(ts.isJsxSpreadAttribute);
-  if (!hasSpread) return buildExplicitAttributes(host, attributes, tag, intrinsic);
+  if (!hasSpread || !intrinsic) {
+    return buildExplicitAttributes(host, attributes, tag, intrinsic, hasSpread);
+  }
 
   const ordered = new Map<string, FunctionModelAttribute>();
   let literalClass = false;
@@ -88,15 +95,6 @@ export function buildJsxAttributes(
   };
   for (const property of attributes.properties) {
     if (ts.isJsxSpreadAttribute(property)) {
-      if (!intrinsic) {
-        host.fail(
-          property,
-          CODES.form,
-          'a JSX spread on a component reference is outside the admitted grammar: forward the ' +
-            'props explicitly (`name={…}`) so the child prop channels stay named reads',
-        );
-        continue;
-      }
       const expansion = expandSpread(host, property);
       if (expansion === null) continue;
       for (const key of expansion.keys) {
@@ -115,7 +113,7 @@ export function buildJsxAttributes(
           );
           continue;
         }
-        if (screenDynamicAttribute((n, c, m) => host.fail(n, c, m), key, tag, channel, property)) {
+        if (screenDynamicAttribute((n, c, m) => host.fail(n, c, m), key, channel, property)) {
           continue;
         }
         // Event keys are attach-once handlers; every other channel keeps the
@@ -154,7 +152,7 @@ export function buildJsxAttributes(
     }
     const built = buildExplicitAttribute(host, property, tag, intrinsic);
     if (built === null) continue;
-    if (intrinsic && built.name === 'class') {
+    if (built.name === 'class') {
       if (built.kind === 'static') {
         if (dynamicClass) {
           host.fail(
@@ -238,7 +236,7 @@ function expandSpread(
   if (binding.origin.form === 'prop-param') {
     const parameter = host.componentNode?.parameters[0];
     if (parameter === undefined) return refuse(argument, 'the props parameter was not found');
-    const resolved = propsParameterKeys(parameter);
+    const resolved = propsParameterKeys(parameter, host.resolveTypeModule);
     if ('reason' in resolved) return refuse(resolved.node, resolved.reason);
     return {
       expression: argument,
@@ -323,13 +321,14 @@ function buildExplicitAttributes(
   attributes: ts.JsxAttributes,
   tag: string,
   intrinsic: boolean,
+  componentSpread: boolean,
 ): readonly FunctionModelAttribute[] {
   const built: FunctionModelAttribute[] = [];
   let literalClass = false;
   let dynamicClass = false;
   for (const property of attributes.properties) {
     if (ts.isJsxSpreadAttribute(property)) continue;
-    const attribute = buildExplicitAttribute(host, property, tag, intrinsic);
+    const attribute = buildExplicitAttribute(host, property, tag, intrinsic, componentSpread);
     if (attribute === null) continue;
     if (intrinsic && attribute.name === 'class') {
       if (attribute.kind === 'static') {
@@ -367,26 +366,31 @@ function buildExplicitAttribute(
   property: ts.JsxAttribute,
   tag: string,
   intrinsic: boolean,
+  componentSpread = false,
 ): FunctionModelAttribute | null {
   const name = property.name.getText(host.sourceFile);
   const initializer = property.initializer;
   if (initializer === undefined || ts.isStringLiteral(initializer)) {
-    if (intrinsic && screenStaticAttribute((n, c, m) => host.fail(n, c, m), name, tag, property)) {
+    if (intrinsic && screenStaticAttribute((n, c, m) => host.fail(n, c, m), name, property)) {
       return null;
     }
     return {
       kind: 'static',
       name,
       value: initializer === undefined ? 'true' : initializer.text,
+      ...(componentSpread && initializer === undefined ? { bare: true } : {}),
       span: spanOf(host.sourceFile, property),
     };
   }
   if (!ts.isJsxExpression(initializer) || initializer.expression === undefined) return null;
   const expressionNode = initializer.expression;
-  const channel = classifyIntrinsicAttribute(name, tag);
+  const channel =
+    componentSpread && name !== 'key' && name !== 'ref'
+      ? 'attribute'
+      : classifyIntrinsicAttribute(name, tag);
   if (
     intrinsic &&
-    screenDynamicAttribute((n, c, m) => host.fail(n, c, m), name, tag, channel, property)
+    screenDynamicAttribute((n, c, m) => host.fail(n, c, m), name, channel, property)
   ) {
     return null;
   }
@@ -401,7 +405,11 @@ function buildExplicitAttribute(
       : channel === 'key'
         ? 'key'
         : host.entryMode;
-  const expression = host.expression(expressionNode, mode);
+  const expression = host.expression(
+    expressionNode,
+    mode,
+    intrinsic && channel === 'event' ? true : undefined,
+  );
   if (expression === null) return null;
   return {
     kind: 'dynamic',

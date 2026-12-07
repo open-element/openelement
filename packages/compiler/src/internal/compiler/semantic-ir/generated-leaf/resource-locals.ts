@@ -35,6 +35,19 @@ export interface ComponentLocalsOptions {
   readonly projectionOwnState: boolean;
 }
 
+/** Parameter snapshots take the same retained capture slots as setup locals. */
+export function collectPropsPatternLocals(
+  state: EmitState,
+  component: FunctionModelComponent,
+): SetupLocal[] {
+  const pattern = component.propsPattern;
+  if (pattern === undefined) return [];
+  return pattern.bindings.map(({ name, span }) => {
+    state.localResources.add(name);
+    return { name, kind: 'local', record: null, span };
+  });
+}
+
 /**
  * Classify one component's resources into the ordered setup-local list, recording
  * host-binding demands / declared locals on `state`. Every shape the leaf slice
@@ -46,7 +59,7 @@ export function collectComponentLocals(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   options: ComponentLocalsOptions,
 ): SetupLocal[] {
-  const localLines: SetupLocal[] = [];
+  const localLines = collectPropsPatternLocals(state, component);
   for (const resource of component.resources) {
     if (!IDENTIFIER_PATTERN.test(resource.name) || resource.name.startsWith(INTERNAL_PREFIX)) {
       continue;
@@ -94,7 +107,13 @@ export function collectComponentLocals(
       const record = recordFor(state, resource.expression, records);
       if (record === null || !declareReads(state, record)) continue;
       state.localResources.add(resource.name);
-      localLines.push({ name: resource.name, kind: 'local', record, span: resource.span });
+      localLines.push({
+        name: resource.name,
+        kind: 'local',
+        ...(resource.mutable === true ? { mutable: true } : {}),
+        record,
+        span: resource.span,
+      });
       continue;
     }
     if (

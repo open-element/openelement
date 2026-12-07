@@ -53,7 +53,7 @@ export default function PostPage(props: { title: string; error: string; status: 
 }
 ```
 
-A conditional branch admits a JSX element or `null`, which is why each branch above is an element and the "no error" case is `null` rather than a bare string (a text-valued branch fails closed with `OEC9042`). The error variant is an ordinary part of the same compiled markup — there is no second error page and no runtime JSX path.
+A conditional branch admits a JSX element, nothing (`null`, `undefined` or `false`) or a text value. Each branch above is an element, and the "no error" case is `null` because `null` renders nothing. An arm the grammar cannot represent, such as a call, fails closed with `OEC9042`. The error variant is an ordinary part of the same compiled markup — there is no second error page and no runtime JSX path.
 
 ### app/routes/posts/[id].tsx
 

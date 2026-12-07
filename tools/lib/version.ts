@@ -106,6 +106,18 @@ export function prereleaseChannel(version: string): PrereleaseChannel | undefine
   return undefined;
 }
 
+/**
+ * npm dist-tag used for a publishable prerelease. The 1.0 line rides `latest`
+ * from 1.0.0-alpha.11 (owner ruling 2026-10-07); earlier lines use channel tags.
+ */
+export function npmPublishTag(version: string): string {
+  const channel = prereleaseChannel(version);
+  if (!channel) {
+    throw new Error(`No npm publish tag for version: ${version}`);
+  }
+  return version.startsWith('1.0.0-') ? 'latest' : channel;
+}
+
 /** Previous numeric prerelease on the same line, including multi-identifier checkpoints. */
 export function previousPrereleaseVersion(version: string): string | null {
   const parsed = parseLineVersion(version);

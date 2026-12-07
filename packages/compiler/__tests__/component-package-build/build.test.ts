@@ -92,6 +92,26 @@ describe('buildComponentPackage — emitted package', () => {
     }
   });
 
+  test('keeps the ABI v1 named entries sorted independent of source order and local aliases', () => {
+    const leaf = `export function B(props: { label: string }) { return <b>{props.label}</b>; }
+export function A(props: { label: string }) { return <i>{props.label}</i>; }
+export { A as Alias };
+export default A;
+`;
+    const library = createLibrary(withFile(defaultLibraryFiles(), 'src/leaf.tsx', leaf));
+    const built = buildComponentPackage({ root: library.root, outDir: library.outDir() });
+    const staged = readStaged(built.packageRoot, 'dist/leaf.js');
+    const names = built.componentManifest.components
+      .filter((row) => row.module.endsWith('/leaf'))
+      .map((row) => row.export);
+    expect(names).toEqual(['A', 'B']);
+    expect(staged.indexOf('const __oe_component_A')).toBeLessThan(
+      staged.indexOf('const __oe_component_B'),
+    );
+    expect(staged).not.toContain('__oe_component_Alias');
+    expect(staged).not.toContain('__oe_component_default');
+  });
+
   test('T3 rows are generated from the compiler facts, never re-derived', () => {
     const library = createLibrary(defaultLibraryFiles());
     const built = buildComponentPackage({ root: library.root, outDir: library.outDir() });

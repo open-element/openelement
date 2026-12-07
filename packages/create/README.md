@@ -70,7 +70,7 @@ npx @openelement/create my-app --no-install --no-git -t showcase
 version explicitly, name it:
 
 ```bash
-npm create @openelement@1.0.0-alpha.17 my-app
+npm create @openelement@1.0.0-alpha.18 my-app
 ```
 
 The starter writes caret ranges for the OpenElement packages based on the

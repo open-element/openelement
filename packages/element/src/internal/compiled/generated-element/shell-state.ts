@@ -43,9 +43,8 @@ export type GeneratedElementConstructor = new () => GeneratedElement;
 export interface ElementState {
   readonly descriptor: NormalizedDescriptor;
   /**
-   * The ONE props record (ADR-0183 D-5): the M04 tracked-props primitive. Its
-   * getters read one version signal, so a read inside an effect tracks; the
-   * shell keeps only its element-specific write paths and no second record.
+   * The shell writes to a single tracked props record. Its getters read a
+   * shared version signal so effects can track property reads.
    */
   readonly tracked: TrackedProps<Record<string, unknown>>;
   readonly props: Readonly<Record<string, unknown>>;
@@ -170,7 +169,7 @@ export interface ElementState {
   readonly features: GeneratedElementFeatures;
 }
 
-export const states = new WeakMap<HTMLElement, ElementState>();
+export const states: WeakMap<HTMLElement, ElementState> = new WeakMap<HTMLElement, ElementState>();
 
 /**
  * Internal shell identity for a declared property the page locked with a
@@ -249,11 +248,19 @@ export interface GeneratedElementPropertyFeature {
   readonly [propertyFeatureBrand]: true;
 }
 
+export interface GeneratedElementLedgerFeature {
+  readonly abortInstancePass: (owner: LifetimeScope) => void;
+  readonly releaseRetainedChildren: (owner: LifetimeScope) => void;
+}
+
 export interface GeneratedElementFeatures {
   readonly form?: typeof GeneratedElementForm;
   readonly context?: typeof createGeneratedElementContext;
-  readonly ledger?: typeof generatedElementLedger;
+  readonly ledger?: GeneratedElementLedgerFeature;
   readonly properties?: GeneratedElementPropertyFeature;
 }
 
-export const generatedElementLedger = { abortInstancePass, releaseRetainedChildren };
+export const generatedElementLedger: GeneratedElementLedgerFeature = {
+  abortInstancePass,
+  releaseRetainedChildren,
+};

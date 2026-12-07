@@ -10,26 +10,16 @@
  */
 
 import ts from 'typescript';
+import { islandPolicyObjectLiteral as locateIslandPolicyObjectLiteral } from '../../semantic-core/island-policy-statement.ts';
 import {
-  hasIslandPolicyStatement as locateIslandPolicyStatement,
-  islandPolicyObjectLiteral as locateIslandPolicyObjectLiteral,
-} from '../../semantic-core/island-policy-statement.ts';
-import { type SourceSpan } from '../../semantic-core/scope-resolution.ts';
+  emptySpan,
+  sourceSpan as spanOf,
+  unwrapExpression,
+} from '../../semantic-core/scope-resolution-contract.ts';
 import type { IrDiagnostic } from '../types.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
 
-export function spanOf(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
-}
+export { spanOf };
 
 export function diagnosticAt(
   sourceFile: ts.SourceFile,
@@ -37,16 +27,7 @@ export function diagnosticAt(
   code: string,
   message: string,
 ): IrDiagnostic {
-  const span =
-    node === null
-      ? {
-          file: sourceFile.fileName,
-          start: 0,
-          end: 0,
-          line: 1,
-          column: 1,
-        }
-      : spanOf(sourceFile, node);
+  const span = node === null ? emptySpan(sourceFile.fileName) : spanOf(sourceFile, node);
   return { severity: 'error', code, message, span, origin: 'module' };
 }
 
@@ -63,30 +44,32 @@ export function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
   return (ts.getModifiers(node) ?? []).some((modifier) => modifier.kind === kind);
 }
 
-/**
- * The island policy statement locator lives in `semantic-core/island-policy-statement.ts`
- * — ONE definition shared with the module-semantics fact
- * `hasGeneratedElementSidecar`, so the two readers cannot disagree about which
- * statement is the policy. Re-exported through explicit forwarding bindings (not
- * `export { ... } from`) because the bundler's re-export handling of a name this
- * module ALSO imports left the inner call site unbound.
- */
-export const hasIslandPolicyStatement = (sourceFile: ts.SourceFile): boolean =>
-  locateIslandPolicyStatement(sourceFile);
+/** The host already admitted this site, so it can use a plain static object. */
+export const islandPolicyObjectLiteral = (
+  sourceFile: ts.SourceFile,
+): ts.ObjectLiteralExpression | null => locateIslandPolicyObjectLiteral(sourceFile, true);
 
-export const islandPolicyObjectLiteral = locateIslandPolicyObjectLiteral;
+export const hasIslandPolicyStatement = (sourceFile: ts.SourceFile): boolean =>
+  islandPolicyObjectLiteral(sourceFile) !== null;
 
 /**
  * The static string entries of a `styles` initializer. A non-array initializer
  * or a non-literal element contributes nothing here: the router scan refuses
  * that shape with its own coded diagnostic, so this reader never becomes a
  * second validator and never invents a specifier.
+ *
+ * Every element is read through the canonical `unwrapExpression`, because the
+ * router's `parseStaticStyleList` unwraps each element through
+ * `unwrapStaticExpression` (`island-sidecar-literal.ts`). Reading the raw
+ * element made `styles: ['./a.css' as const]` admitted by the scan and EMPTY
+ * here — the island shipped unstyled, with no diagnostic.
  */
 export function staticStyleSpecifiers(initializer: ts.Expression): readonly string[] {
   if (!ts.isArrayLiteralExpression(initializer)) return [];
   const specifiers: string[] = [];
   for (const element of initializer.elements) {
-    if (ts.isStringLiteralLike(element)) specifiers.push(element.text);
+    const value = unwrapExpression(element);
+    if (ts.isStringLiteralLike(value)) specifiers.push(value.text);
   }
   return specifiers;
 }

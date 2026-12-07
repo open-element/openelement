@@ -103,10 +103,13 @@ const HEAD_FRAGMENT_EMITTERS = {
 } satisfies Partial<Record<keyof HeadConfig, HeadFragmentEmitter>>;
 
 const HEAD_DOCUMENT_FIELDS = { lang: true } as const;
-export const HEAD_INJECT_FIELDS = {
+export const HEAD_INJECT_FIELDS: {
+  readonly scripts: typeof headScriptsToInject;
+  readonly stylesheets: typeof headStylesheetsToInject;
+} = {
   scripts: headScriptsToInject,
   stylesheets: headStylesheetsToInject,
-} as const;
+};
 
 /**
  * Fail closed when the accepted head surface and this loader's handling of it

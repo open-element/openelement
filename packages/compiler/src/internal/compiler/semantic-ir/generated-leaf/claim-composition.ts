@@ -13,7 +13,6 @@
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
-  type FunctionExpressionRef,
   type FunctionModelInsertionSite,
   type FunctionModelChildrenProjection,
   type FunctionModelComponentRef,
@@ -24,22 +23,19 @@ import {
   INTERNAL_PREFIX,
   type EmitState,
   nextName,
-  pushParts,
   push,
-  type SpanLike,
-  IDENTIFIER_PATTERN,
   diag,
-  recordFor,
-  declareReads,
-  dependencyNames,
-  type Dependency,
   CLAIM_SUFFIX,
   MOUNT_SCOPE,
   externalComponentContextOf,
   externalComponentOf,
   registerExternalComponentUse,
 } from './emission.ts';
-import { childPropHostFields, emitComponentRefProps } from './component-ref-props.ts';
+import {
+  releaseChildInstanceStatement,
+  retainChildInstanceStatement,
+} from './child-instance-lifecycle.ts';
+import { emitComponentRefProps } from './component-ref-props.ts';
 import { crossModuleChildrenRecipeIds } from './children-channel.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
@@ -141,7 +137,7 @@ export function emitClaimChildrenProjection(
 }
 
 /**
- * Claim one CROSS-MODULE component reference (B2 / ADR-0185 D-4).
+ * Claim one CROSS-MODULE component reference.
  *
  * The imported entry's claim cannot share this module's claim globals, so the
  * parent passes its OWN live cursor position and the entry returns the
@@ -160,6 +156,7 @@ function emitClaimExternalComponentRef(
   parentExpr: string,
   collect: boolean,
   cursor: string,
+  phase2: Array<() => void>,
 ): void {
   const span: IrSpan = node.span;
   const external = externalComponentOf(state.component, node.name);
@@ -167,7 +164,7 @@ function emitClaimExternalComponentRef(
     diag(
       state,
       UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
-      `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
+      `cannot resolve component '<${node.name}>': declare a function component in this module or import one admitted by the build`,
       span,
     );
     return;
@@ -177,7 +174,7 @@ function emitClaimExternalComponentRef(
   // claim body accepts THIS module's cursor object (see `emitClaimTimeRecipes`),
   // so the adopted children range continues exactly where the child's own walk
   // is standing and the node identity is the server bytes' (no re-creation).
-  if (node.childrenRecipeId === null && external.projectsChildren) {
+  if (node.childrenRecipeId === null && !node.forwardsChildren && external.projectsChildren) {
     diag(
       state,
       'OEIR_LEAF_MISSING_CHILDREN',
@@ -186,8 +183,11 @@ function emitClaimExternalComponentRef(
     );
     return;
   }
-  const childrenRecipeVar =
-    node.childrenRecipeId === null ? null : (state.recipeVars.get(node.childrenRecipeId) ?? null);
+  const childrenRecipeVar = node.forwardsChildren
+    ? state.childrenRecipeVar
+    : node.childrenRecipeId === null
+      ? null
+      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
     diag(
       state,
@@ -224,7 +224,25 @@ function emitClaimExternalComponentRef(
   state.indent -= 1;
   push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
   push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  if (props.activate !== undefined)
+    (state.claimEntry?.activate ?? phase2).push(() => props.activate?.(scopeVar));
   emitClaimCollectedList(state, nodesVar, collect);
+}
+
+/** A conditional branch owns an explicit cursor; nested local claims share it. */
+function emitLocalClaimCall(state: EmitState, cursor: string, call: string, span: IrSpan): void {
+  if (state.claimCursorShared) {
+    push(state, call, span);
+    return;
+  }
+  const saved = nextName(state, 'componentCursor');
+  push(state, `const ${saved} = __oe_claimCursor;`);
+  push(state, `__oe_claimCursor = ${cursor};`);
+  push(state, 'try {');
+  state.indent += 1;
+  push(state, call, span);
+  state.indent -= 1;
+  push(state, `} finally { __oe_claimCursor = ${saved}; }`);
 }
 
 /**
@@ -239,6 +257,7 @@ export function emitClaimComponentRef(
   parentExpr: string,
   collect: boolean,
   cursor: string,
+  phase2: Array<() => void>,
 ): void {
   const span: IrSpan = node.span;
   const target = state.componentByName.get(node.name);
@@ -247,11 +266,14 @@ export function emitClaimComponentRef(
     // reference; a tag that is neither local nor resolved keeps its authored
     // refusal here (the claimability walk already returned false for it, so
     // this is the defensive path for a malformed model).
-    emitClaimExternalComponentRef(state, node, records, parentExpr, collect, cursor);
+    emitClaimExternalComponentRef(state, node, records, parentExpr, collect, cursor, phase2);
     return;
   }
-  const childrenRecipeVar =
-    node.childrenRecipeId === null ? null : (state.recipeVars.get(node.childrenRecipeId) ?? null);
+  const childrenRecipeVar = node.forwardsChildren
+    ? state.childrenRecipeVar
+    : node.childrenRecipeId === null
+      ? null
+      : (state.recipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRecipeVar === null) {
     diag(
       state,
@@ -261,21 +283,13 @@ export function emitClaimComponentRef(
     );
     return;
   }
-  const admitted: Array<
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly expression: FunctionExpressionRef;
-        readonly span: SpanLike;
-      }
-  > = [];
-  for (const attribute of node.props) {
-    if (attribute.name === 'key' || attribute.name === 'children') continue;
-    admitted.push(attribute);
-  }
+
   const id = state.counter.value++;
-  const propsVar = `${INTERNAL_PREFIX}childProps${id}`;
+  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar, {
+    id,
+  });
+  if (props === null) return;
+  const { propsExpr, hostFields } = props;
   // 16b-LC retained-child: the claim mirror of the mount site. The same authored span yields
   // the same site key, the retained record is reused (setup never re-runs) and
   // the per-connect claim scope stays parented on the structural owner.
@@ -286,61 +300,23 @@ export function emitClaimComponentRef(
   const setupHostVar = `${INTERNAL_PREFIX}childSetupHost${id}`;
   const instanceVar = `${INTERNAL_PREFIX}childInstance${id}`;
   const failureVar = `${INTERNAL_PREFIX}childFailure${id}`;
-  const memberDependencies = new Map<string, readonly Dependency[]>();
-  type ResolvedProp =
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly record: LoweredExpressionRecord;
-        readonly span: SpanLike;
-      };
-  const resolved: ResolvedProp[] = [];
-  for (const prop of admitted) {
-    if (prop.kind === 'static') {
-      resolved.push(prop);
-      continue;
-    }
-    const record = recordFor(state, prop.expression, records);
-    if (record === null || !declareReads(state, record)) return;
-    const dependencies = dependencyNames(state, record);
-    if (dependencies === null) return;
-    memberDependencies.set(prop.name, dependencies);
-    resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
-  }
-  if (resolved.length > 0 || childrenRecipeVar !== null) {
-    push(state, `const ${propsVar} = {`, span);
-    state.indent += 1;
-    if (childrenRecipeVar !== null) push(state, `children: ${childrenRecipeVar},`, span);
-    for (const prop of resolved) {
-      if (prop.kind === 'static') {
-        const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
-        push(state, `${key}: ${JSON.stringify(prop.value)},`);
-        continue;
-      }
-      const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
-      pushParts(state, [`get ${key}() { return (`, { record: prop.record }, '); },'], prop.span);
-    }
-    state.indent -= 1;
-    push(state, '};');
-  }
-  const propsExpr = resolved.length > 0 || childrenRecipeVar !== null ? propsVar : '{}';
-  const hostFields = childPropHostFields(state, state.hostVar, memberDependencies);
-
   if (!retained) {
     push(state, `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields} };`, span);
     push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
     push(state, `let ${nodesVar};`);
     push(state, 'try {');
     state.indent += 1;
-    push(
+    emitLocalClaimCall(
       state,
+      cursor,
       `${nodesVar} = ${node.name}${CLAIM_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar}, ${parentExpr});`,
       span,
     );
     state.indent -= 1;
     push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
     push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+    if (props.activate !== undefined)
+      (state.claimEntry?.activate ?? phase2).push(() => props.activate?.(scopeVar));
     emitClaimCollectedList(state, nodesVar, collect);
     return;
   }
@@ -350,19 +326,19 @@ export function emitClaimComponentRef(
   // reuses the mount-time record, so the claim does not re-evaluate setup.
   const siteKey = siteKeyLiteral(span);
   const setupScopeVar = `${INTERNAL_PREFIX}setupScope${id}`;
+  const setupBody = `${node.name}${LEAF_SETUP_SUFFIX}(${setupScopeVar}, ${propsExpr}, ${setupHostVar})`;
   const setupCall = state.retention!.setupBodies.has(node.name)
-    ? `(${setupScopeVar}) => ${node.name}${LEAF_SETUP_SUFFIX}(${setupScopeVar}, ${propsExpr}, ${setupHostVar})`
+    ? props.retainedSpread === undefined
+      ? `(${setupScopeVar}) => ${setupBody}`
+      : `(${setupScopeVar}) => ({ ...${setupBody}, ${props.retainedSpread.entry} })`
     : `() => ({})`;
   push(
     state,
     `const ${setupHostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${childHostElementField(state, node)}${childPropertyChangeField(state, node)}${childErrorBoundaryField(state, node)}${childContextField(state, node)} };`,
     span,
   );
-  push(
-    state,
-    `const ${instanceVar} = ${state.helpers.use('retainChildInstance')}(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
-    span,
-  );
+  retainChildInstanceStatement(state, instanceVar, siteKey, setupCall, span);
+  props.retainedSpread?.adopt(`${instanceVar}.record`);
   push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
   push(
     state,
@@ -372,8 +348,9 @@ export function emitClaimComponentRef(
   push(state, `let ${nodesVar};`);
   push(state, 'try {');
   state.indent += 1;
-  push(
+  emitLocalClaimCall(
     state,
+    cursor,
     `${nodesVar} = ${node.name}${CLAIM_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar}, ${parentExpr});`,
     span,
   );
@@ -385,14 +362,12 @@ export function emitClaimComponentRef(
   state.indent += 1;
   push(state, `let ${failureVar} = null;`);
   push(state, `try { ${scopeVar}.dispose(false); } catch (failure) { ${failureVar} = failure; }`);
-  push(
-    state,
-    `try { ${state.helpers.use('releaseChildInstance')}(${state.hostVar}.instance, ${siteKey}); } catch (failure) { ${failureVar} ??= failure; }`,
-  );
+  releaseChildInstanceStatement(state, siteKey, failureVar);
   push(state, `throw ${failureVar} ?? error;`);
   state.indent -= 1;
   push(state, `}`);
   push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  if (props.activate !== undefined) phase2.push(() => props.activate?.(scopeVar));
   emitClaimCollectedList(state, nodesVar, collect);
 }
 
@@ -429,7 +404,7 @@ export function emitClaimTimeRecipes(
   const referenced = referencedRecipeIds(state.component);
   if (referenced.size === 0) return;
   const ctx: ClaimContext = claimContextFor(state.component, state.componentByName);
-  const crossModuleChildren = crossModuleChildrenRecipeIds(state.component);
+  const crossModuleChildren = crossModuleChildrenRecipeIds(state.component, state.componentByName);
   for (const recipe of state.component.recipes) {
     if (state.diagnostics.length > 0) return;
     if (!referenced.has(recipe.id)) continue;

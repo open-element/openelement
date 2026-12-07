@@ -31,7 +31,7 @@ export interface ExpressionPlacement {
 export interface EmitState {
   readonly component: FunctionModelComponent;
   /**
-   * ADR-0183 D-4: this SSR body belongs to the ELEMENT ROOT, whose host record
+   * This SSR body belongs to the ELEMENT ROOT, whose host record
    * has no bindings channel — so its `signal`/`computed` resources are created
    * inline per render instead of being read from `host.bindings`.
    */
@@ -65,6 +65,11 @@ export interface EmitState {
   readonly requiredProps: Set<string>;
   readonly hostBindings: Set<string>;
   readonly localResources: Set<string>;
+  /** Lexical binding identities in enclosing early-return arms. */
+  guardLocals?: ReadonlySet<string>;
+  claimShadowsMath?: boolean;
+  /** Count statements that may need the shadow-safe minimum once claim bindings are known. */
+  claimListMinLines?: number[];
   counter: { value: number };
   readonly propsName: string | null;
   requiresPropsChanged: boolean;
@@ -97,11 +102,7 @@ export interface EmitState {
   readonly entryNames: Set<string>;
   /** Refresh-function collectors for the enclosing list-entry builder (if any). */
   readonly refreshStack: string[][];
-  /**
-   * Number of enclosing list-entry templates. A component reference inside one
-   * is refused: a keyed reuse re-assigns the mapper parameter but the child
-   * instance has no update hook to re-read its props (M06b1b).
-   */
+  /** Number of enclosing list-entry templates, which own child prop refreshes on reuse. */
   listDepth: number;
   /** Whether the current mounted entry has an authored key. */
   keyedEntry?: boolean;
@@ -153,7 +154,7 @@ export interface EmitState {
    */
   claimActivationVar: string | null;
   /**
-   * ADR-0175 D-2. Mount emits range markers only when this component emits a
+   * Mount emits range markers only when this component emits a
    * claim function. A pure-mount tree leaves the flag false.
    */
   emitDirectoryMarkers: boolean;
@@ -212,6 +213,15 @@ export interface EmitState {
    * pre-existing bytes and fail-closed root guard.
    */
   crossModuleChildren: boolean;
+  /** Compact claim helper tracking for multi-element `<Name>__claim` bodies. */
+  claimCompact?: {
+    readonly file: string;
+    readonly enableClaimEl: boolean;
+    usedFile: boolean;
+    usedLoc: boolean;
+    usedEmpty: boolean;
+    usedClaimEl: boolean;
+  };
 }
 
 /**

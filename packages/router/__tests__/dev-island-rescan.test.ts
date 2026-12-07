@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { DEV_STYLE_LINKS_MODULE_ID } from '../src/vite/dev-style-components.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
 import { OpenElementBuildContext } from '../src/vite/build-context.ts';
-import { TestFileWatcher } from './test-watcher.ts';
+import { TestFileWatcher, testDevModuleGraphs } from './test-watcher.ts';
 
 const RESOLVED_ENTRY_ID = '\0virtual:open-hono-entry';
 const RESOLVED_CLIENT_ENTRY_ID = '\0virtual:open-client-entry';
@@ -106,6 +106,7 @@ test('openPlugin: island file added during dev triggers descriptor + client map 
     const watcher = new TestFileWatcher();
     const sent: unknown[] = [];
     const invalidated: string[] = [];
+    const ssrInvalidated: string[] = [];
     // Awaited: a rejection here (the hook's first act awaits the package
     // admission scan) would otherwise float and the watcher registrations
     // below it would silently never install — the CI timeout with a dead
@@ -115,10 +116,7 @@ test('openPlugin: island file added during dev triggers descriptor + client map 
       config: { root: dir },
       watcher,
       hot: { send: (payload: unknown) => sent.push(payload) },
-      moduleGraph: {
-        getModuleById: (id: string) => ({ id }),
-        invalidateModule: (mod: { id: string }) => invalidated.push(mod.id),
-      },
+      ...testDevModuleGraphs((id, env) => (env === 'ssr' ? ssrInvalidated : invalidated).push(id)),
       httpServer: null,
     });
 
@@ -146,6 +144,7 @@ test('openPlugin: island file added during dev triggers descriptor + client map 
       DEV_STYLE_LINKS_MODULE_ID,
       RESOLVED_CLIENT_ENTRY_ID,
     ]);
+    expect(ssrInvalidated).toEqual(invalidated);
 
     // The rescan reached the descriptor inputs (SSR admission plan source)
     // and both rendered entries.
@@ -197,10 +196,7 @@ test('openPlugin: dev watcher ignores non-island files outside islandsDir (#1062
       config: { root: dir },
       watcher,
       hot: { send: (payload: unknown) => sent.push(payload) },
-      moduleGraph: {
-        getModuleById: (id: string) => ({ id }),
-        invalidateModule: () => {},
-      },
+      ...testDevModuleGraphs(),
       httpServer: null,
     });
 

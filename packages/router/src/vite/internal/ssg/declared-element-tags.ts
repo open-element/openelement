@@ -33,6 +33,7 @@
  *   authoritative reporter for a malformed sidecar it actually compiles.
  */
 
+import type { CompileGeneratedInProject } from '../compiler-project.ts';
 import { readFile } from 'node:fs/promises';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
 import { existsSync } from 'node:fs';
@@ -46,7 +47,6 @@ import {
 import { readComponentDeclaration } from '../component-declaration.ts';
 import { mdxScanLowering } from '../../plugin-mdx-scan-hook.ts';
 import {
-  ownsGeneratedLaneKind,
   resolveGeneratedElementHost,
   type DeclaredElementHostRefusal,
   type GeneratedElementHostIdentity,
@@ -54,7 +54,11 @@ import {
 
 /** Stable code for a note this pass owns (a malformed sidecar it skipped). */
 export const DeclaredElementTagScanCode = {
-  /** A module carrying the sidecar marker could not be parsed by the scan. */
+  /**
+   * A module this pass could not read, or whose sidecar (authored or lowered)
+   * could not be read or declares no tag. The note names the module and no
+   * tag is recorded.
+   */
   SIDECAR_UNREADABLE: 'OE_DECLARED_TAG_SIDECAR_UNREADABLE',
   /** The discovery walk stopped at its module bound (a partial map). */
   MODULE_BOUND_EXCEEDED: 'OE_DECLARED_TAG_MODULE_BOUND_EXCEEDED',
@@ -66,6 +70,7 @@ export const DeclaredElementTagScanCode = {
 } as const;
 
 export interface ScanDeclaredElementTagsInput {
+  readonly projectCompiler?: CompileGeneratedInProject | undefined;
   /**
    * The application root (absolute) — the stable-module-id anchor AND the
    * containment bound: only modules under it are candidates.
@@ -105,18 +110,7 @@ export interface ScanDeclaredElementTagsResult {
    * convention: re-deriving it is the drift ADR-0182 forbids.
    */
   readonly hostExports: ReadonlyMap<string, string>;
-  /**
-   * The full generated-host identity for every declared component the lane
-   * OWNS (`producer`, `missing-producer`, `light-producer`, `light-no-producer`),
-   * keyed by the same stable module id.
-   *
-   * The producer map above cannot express the two no-producer kinds, so a page
-   * classification that needs the honest reason (a light root vs a shadow root
-   * whose leaf emitted no `<Name>__ssr`) reads the identity here. A
-   * `lane-declined`/`lane-refused` module stays OUT of the map: its pre-existing
-   * classification fallback is preserved, and the post-recipe-scan refresh
-   * re-resolves a conservative refusal before classification runs.
-   */
+  /** The compiler verdict and authored refusal, keyed by stable module id. */
   readonly hostIdentities: ReadonlyMap<string, GeneratedElementHostIdentity>;
   /**
    * Declared components the scan-side resolution CONSERVATIVELY refused: the
@@ -218,12 +212,28 @@ export async function scanDeclaredElementTags(
       let mdxSource: string;
       try {
         mdxSource = await readFile(file, 'utf8');
-      } catch {
+      } catch (error) {
+        notes.push({
+          code: DeclaredElementTagScanCode.SIDECAR_UNREADABLE,
+          file,
+          message: `the .mdx route could not be read (${
+            error instanceof Error ? error.message : String(error)
+          }), so its lowered sidecar tag is not admitted`,
+        });
         continue;
       }
       const lowered = await lower(mdxSource, file, input.routesDir);
       const loweredTag = mdxLoweredTag(lowered);
-      if (loweredTag === undefined) continue;
+      if (loweredTag === undefined) {
+        notes.push({
+          code: DeclaredElementTagScanCode.SIDECAR_UNREADABLE,
+          file,
+          message:
+            'the lowered .mdx module declares no readable tag, so no tag is recorded and ' +
+            'the route cannot be classified',
+        });
+        continue;
+      }
       // The VIRTUAL module id, because that is the id the transform compiles under
       // and therefore the id the classification lookup is keyed by.
       const virtualId = `${file}.tsx`;
@@ -237,7 +247,8 @@ export async function scanDeclaredElementTags(
         root: 'shadow',
         site: { tag: loweredTag },
       });
-      hostExports.set(moduleId, identity.kind === 'producer' ? identity.ssrHostExport : '');
+      hostIdentities.set(moduleId, identity);
+      if (identity.kind === 'producer') hostExports.set(moduleId, identity.ssrHostExport);
       continue;
     }
     // Match the generated lane's extension gate. A package module's identity
@@ -278,20 +289,22 @@ export async function scanDeclaredElementTags(
     tags.set(moduleId, declaration.tag);
     // The generated-host identity is resolved from the SAME source this loop
     // already read, through the SAME compiler entry the island scan uses. A
-    // refusal or a lane decline is not this pass's diagnostic to report (the
-    // transform owns the authored refusal); it simply contributes no host.
+    // refusal belongs to the reached consumer. The page classifier reads it
+    // only when the route selects this module as its page component.
     const identity = resolveGeneratedElementHost({
       source,
       moduleId,
       filePath: file,
+      project:
+        input.projectCompiler === undefined ? undefined : { file, compile: input.projectCompiler },
       root: declaration.root,
       site: { tag: declaration.tag },
     });
-    if (ownsGeneratedLaneKind(identity.kind)) hostIdentities.set(moduleId, identity);
+    hostIdentities.set(moduleId, identity);
     if (identity.kind === 'producer') hostExports.set(moduleId, identity.ssrHostExport);
     else if (identity.kind === 'lane-refused') {
-      // Carried for the post-recipe-scan re-resolution only: the transform
-      // remains the authoritative reporter of a refusal it also makes.
+      // Re-resolve after the graph can distinguish missing recipe facts from
+      // a refusal that persists with the complete module graph.
       refusedHosts.push({
         moduleId,
         file,

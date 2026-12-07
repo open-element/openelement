@@ -6,6 +6,7 @@
  * release tasks.
  */
 
+import { resolve } from 'node:path';
 import { readFileSync, readdirSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { formatError } from '@openelement/element';
@@ -158,6 +159,23 @@ export async function readPackages(): Promise<PackageInfo[]> {
     if (info) packages.push(info);
   }
   return packages.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Pin package export specifiers to workspace sources, independent of node_modules. */
+export function workspacePaths(
+  packages: PackageInfo[],
+  include?: (source: string) => boolean,
+): Record<string, string[]> {
+  const paths: Record<string, string[]> = {};
+  for (const pkg of packages) {
+    const exports = typeof pkg.exports === 'string' ? { '.': pkg.exports } : pkg.exports;
+    for (const [subpath, source] of Object.entries(exports ?? {})) {
+      if (typeof source !== 'string' || (include && !include(source))) continue;
+      const specifier = subpath === '.' ? pkg.name : `${pkg.name}/${subpath.replace(/^\.\//, '')}`;
+      paths[specifier] = [resolve(pkg.dir, source.replace(/^\.\//, ''))];
+    }
+  }
+  return paths;
 }
 
 export function buildDependencyGraph(packages: PackageInfo[]): Map<string, string[]> {

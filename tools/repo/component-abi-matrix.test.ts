@@ -21,11 +21,11 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { createScratchFixture } from './component-abi-matrix-test-helpers.ts';
 import { COMPONENT_ABI_DIAGNOSTIC } from '../../packages/compiler/src/internal/compiler/semantic-ir/generated-element/component-package.ts';
 import {
   ArtifactHashMismatchError,
@@ -64,21 +64,11 @@ import {
 import { classifyMatrixFailure } from '../../tests/fixtures/abi-matrix/run-matrix.ts';
 
 const MATRIX_DIR = join(import.meta.dirname!, '..', '..', 'tests/fixtures/abi-matrix');
-const scratchDirs: string[] = [];
-
-function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'oe-abi-matrix-test-'));
-  scratchDirs.push(dir);
-  return dir;
-}
-
-afterEach(() => {
-  for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const scratch = createScratchFixture();
 
 /** A mutable view of the lock for the failure-injection tests (the validated document is readonly). */
 interface MutableLock {
-  versions: { runtime: { a17: string; a18: string } };
+  versions: { runtime: { published: string; candidate: string } };
   candidate: { targetVersion: string };
   artifacts: Record<
     string,
@@ -123,7 +113,7 @@ describe('committed abi-matrix lock', () => {
   test('is valid and covers the four package×runtime cells', () => {
     const lock = loadLock();
     expect(lock.lockFormat).toBe(1);
-    expect(Object.keys(lock.artifacts)).toHaveLength(5);
+    expect(Object.keys(lock.artifacts)).toHaveLength(6);
     expect(lock.cells).toHaveLength(4);
     const outcomes = lock.cells.map((entry) => entry.expect.outcome).sort();
     expect(outcomes).toEqual(['green', 'green', 'mismatch', 'mismatch']);
@@ -132,22 +122,33 @@ describe('committed abi-matrix lock', () => {
     expect(lock.claims.abiV2).toMatch(/not established/i);
   });
 
-  test('pins the immutable Alpha17 inputs and records the candidate sha policy', () => {
+  test('pins the immutable Alpha18 inputs and records the candidate sha policy', () => {
     const lock = loadLock();
-    const elementA17 = lock.artifacts['element-a17']!;
-    expect(elementA17.source.type).toBe('npm');
-    expect(elementA17.source).toMatchObject({
-      spec: '@openelement/element@1.0.0-alpha.17',
+    const elementA18 = lock.artifacts['element-a18']!;
+    expect(elementA18.source.type).toBe('npm');
+    expect(elementA18.source).toMatchObject({
+      spec: '@openelement/element@1.0.0-alpha.18',
       integrity: expect.stringMatching(/^sha512-/),
     });
-    expect(elementA17.outputs[0]!.sha256).toMatch(/^[0-9a-f]{64}$/);
-    const packageA17 = lock.artifacts['component-package-a17']!;
-    expect(packageA17.source).toMatchObject({
+    expect(elementA18.outputs[0]!.sha256).toMatch(/^[0-9a-f]{64}$/);
+    const toolchainA18 = lock.artifacts['toolchain-a18']!;
+    expect(toolchainA18.source.type).toBe('npm');
+    expect(toolchainA18.outputs.map((output) => output.role)).toEqual([
+      'protocol',
+      'compiler',
+      'router',
+    ]);
+    expect(toolchainA18.outputs.every((output) => /^[0-9a-f]{64}$/.test(output.sha256 ?? ''))).toBe(
+      true,
+    );
+    const packageA18 = lock.artifacts['component-package-a18']!;
+    expect(packageA18.source).toMatchObject({
       type: 'repo',
-      commit: '17a91d29fdfa20616d83ffb2996ce08821df4f6e',
+      commit: '4c9d1c300072314a2244d53f089a06a02334fa78',
+      producerEntry: true,
     });
-    expect(packageA17.runtimePin).toBe('1.0.0-alpha.17');
-    for (const id of ['element-a18', 'toolchain-a18', 'component-package-a18']) {
+    expect(packageA18.runtimePin).toBe('1.0.0-alpha.18');
+    for (const id of ['element-a19', 'toolchain-a19', 'component-package-a19']) {
       const artifact = lock.artifacts[id]!;
       expect(artifact.source.type, id).toBe('candidate-tree');
       expect(
@@ -160,9 +161,9 @@ describe('committed abi-matrix lock', () => {
 
   test('the three version generations are reported independently', () => {
     const lock = loadLock();
-    expect(lock.versions.schema.a17).toBe(lock.versions.schema.a18);
-    expect(lock.versions.abi.a17).toBe(lock.versions.abi.a18);
-    expect(lock.versions.runtime.a17).not.toBe(lock.versions.runtime.a18);
+    expect(lock.versions.schema.published).toBe(lock.versions.schema.candidate);
+    expect(lock.versions.abi.published).toBe(lock.versions.abi.candidate);
+    expect(lock.versions.runtime.published).not.toBe(lock.versions.runtime.candidate);
     expect(lock.versions.schema.constant).toBe('COMPONENT_MANIFEST_SCHEMA_VERSION');
     expect(lock.versions.abi.constant).toBe('COMPONENT_ABI_VERSION');
   });
@@ -199,7 +200,7 @@ describe('committed abi-matrix lock', () => {
 describe('lock validation rejects weakened claims', () => {
   test('a green cell whose pins differ', () => {
     const lock = cloneLock();
-    mutableCell(lock, 'a17-package__a17-element').expect = {
+    mutableCell(lock, 'a18-package__a18-element').expect = {
       outcome: 'mismatch',
       code: 'OEIR_COMPONENT_PACKAGE_RUNTIME_MISMATCH',
     };
@@ -208,25 +209,25 @@ describe('lock validation rejects weakened claims', () => {
 
   test('a mismatch cell with an unshipped diagnostic code', () => {
     const lock = cloneLock();
-    mutableCell(lock, 'a17-package__a18-element').expect.code = 'OEIR_NOT_A_SHIPPED_CODE';
+    mutableCell(lock, 'a18-package__a19-element').expect.code = 'OEIR_NOT_A_SHIPPED_CODE';
     expectLockRefusal(lock, '/cells[1]/expect/code');
   });
 
   test('a mismatch cell that tolerates emitted output', () => {
     const lock = cloneLock();
-    mutableCell(lock, 'a17-package__a18-element').expect.emitted = true;
+    mutableCell(lock, 'a18-package__a19-element').expect.emitted = true;
     expectLockRefusal(lock, '/cells[1]/expect/emitted');
   });
 
   test('a mismatch cell that names the wrong expected version', () => {
     const lock = cloneLock();
-    mutableCell(lock, 'a18-package__a17-element').expect.expectedVersion = '1.0.0-alpha.17';
+    mutableCell(lock, 'a19-package__a18-element').expect.expectedVersion = '1.0.0-alpha.18';
     expectLockRefusal(lock, '/cells[2]/expect/expectedVersion');
   });
 
   test('a dropped matrix cell (the claim would silently shrink)', () => {
     const lock = cloneLock();
-    lock.cells = lock.cells.filter((entry) => entry.id !== 'a18-package__a18-element');
+    lock.cells = lock.cells.filter((entry) => entry.id !== 'a19-package__a19-element');
     expectLockRefusal(lock, '/cells');
   });
 
@@ -238,41 +239,41 @@ describe('lock validation rejects weakened claims', () => {
 
   test('an npm artifact without its pinned sha256', () => {
     const lock = cloneLock();
-    lock.artifacts['element-a17'].outputs[0].sha256 = null;
-    lock.artifacts['element-a17'].sha256Policy = 'recorded per run';
-    expectLockRefusal(lock, '/artifacts/element-a17/outputs');
+    lock.artifacts['element-a18'].outputs[0].sha256 = null;
+    lock.artifacts['element-a18'].sha256Policy = 'recorded per run';
+    expectLockRefusal(lock, '/artifacts/element-a18/outputs');
   });
 
   test('a candidate-tree artifact with a fixed sha256 (a pin that would qualify a different tree)', () => {
     const lock = cloneLock();
-    lock.artifacts['element-a18'].outputs[0].sha256 = 'a'.repeat(64);
-    expectLockRefusal(lock, '/artifacts/element-a18/outputs');
+    lock.artifacts['element-a19'].outputs[0].sha256 = 'a'.repeat(64);
+    expectLockRefusal(lock, '/artifacts/element-a19/outputs');
   });
 
   test('a repo artifact without its pinned sha256', () => {
     const lock = cloneLock();
-    lock.artifacts['component-package-a17'].outputs[0].sha256 = null;
-    lock.artifacts['component-package-a17'].sha256Policy = 'recorded per run';
-    expectLockRefusal(lock, '/artifacts/component-package-a17/outputs');
+    lock.artifacts['component-package-a18'].outputs[0].sha256 = null;
+    lock.artifacts['component-package-a18'].sha256Policy = 'recorded per run';
+    expectLockRefusal(lock, '/artifacts/component-package-a18/outputs');
   });
 
   test('a cell that references the wrong artifact kind', () => {
     const lock = cloneLock();
-    lock.cells[0].runtime = 'toolchain-a18';
+    lock.cells[0].runtime = 'toolchain-a19';
     expectLockRefusal(lock, '/cells[0]/runtime');
   });
 
-  test('a candidate plan whose target is not the A18 runtime version', () => {
+  test('a candidate plan whose target is not the candidate runtime version', () => {
     const lock = cloneLock();
-    lock.candidate.targetVersion = '1.0.0-alpha.17';
+    lock.candidate.targetVersion = '1.0.0-alpha.18';
     expectLockRefusal(lock, '/candidate/targetVersion');
   });
 
   test('an npm source whose tarball URL is not https', () => {
     const lock = cloneLock();
-    lock.artifacts['element-a17'].source.tarballUrl =
-      'http://registry.npmjs.org/@openelement/element/-/element-1.0.0-alpha.17.tgz';
-    expectLockRefusal(lock, '/artifacts/element-a17/source/tarballUrl');
+    lock.artifacts['element-a18'].source.tarballUrl =
+      'http://registry.npmjs.org/@openelement/element/-/element-1.0.0-alpha.18.tgz';
+    expectLockRefusal(lock, '/artifacts/element-a18/source/tarballUrl');
   });
 });
 
@@ -291,7 +292,7 @@ describe('cell expectation algebra', () => {
 
   test('a matching observation passes and a wrong outcome fails', () => {
     const lock = loadLock();
-    const green = cell(lock, 'a17-package__a17-element');
+    const green = cell(lock, 'a18-package__a18-element');
     const expected = deriveExpectation(lock, green);
     expect(compareCell(lock, green, { ...expected, outcome: 'green' })).toEqual([]);
     expect(compareCell(lock, green, { ...expected, outcome: 'mismatch' })).toContain(
@@ -304,7 +305,7 @@ describe('cell expectation algebra', () => {
 
   test('a cross-version observation must name the declared code and both versions', () => {
     const lock = loadLock();
-    const cross = cell(lock, 'a17-package__a18-element');
+    const cross = cell(lock, 'a18-package__a19-element');
     const expected = deriveExpectation(lock, cross);
     expect(compareCell(lock, cross, { ...expected, outcome: 'mismatch' })).toEqual([]);
     const wrongCode = compareCell(lock, cross, {
@@ -347,7 +348,7 @@ function runCacheWorker(options: {
     import { appendFileSync } from 'node:fs';
     import { ensureArtifact } from ${JSON.stringify(cacheModule)};
     const result = await ensureArtifact({
-      artifactId: 'component-package-a18',
+      artifactId: 'component-package-a19',
       artifact: ${JSON.stringify(options.artifact)},
       cacheDir: ${JSON.stringify(options.cacheDir)},
       key: ${JSON.stringify(options.key)},
@@ -380,14 +381,14 @@ function runCacheWorker(options: {
 }
 
 describe('artifact cache', () => {
-  const artifact: ArtifactEntry = loadLock().artifacts['component-package-a18']!;
-  const key = 'candidate:tree:overlay:1.0.0-alpha.18:g1';
+  const artifact: ArtifactEntry = loadLock().artifacts['component-package-a19']!;
+  const key = 'candidate:tree:overlay:1.0.0-alpha.19:g1';
   const fileName = artifact.outputs[0]!.fileName;
   const bytes = Buffer.from('component package bytes\n');
 
   function request(cacheDir: string, offline = false) {
     return {
-      artifactId: 'component-package-a18',
+      artifactId: 'component-package-a19',
       artifact,
       cacheDir,
       key,
@@ -403,7 +404,7 @@ describe('artifact cache', () => {
     const first = await ensureArtifact(request(cacheDir), manifest);
     expect(first.outcome).toBe('generated');
     writeCacheManifest(cacheDir, manifest);
-    expect(sha256File(cacheFilePath(cacheDir, 'component-package-a18', key, fileName))).toBe(
+    expect(sha256File(cacheFilePath(cacheDir, 'component-package-a19', key, fileName))).toBe(
       sha256Bytes(bytes),
     );
 
@@ -430,7 +431,7 @@ describe('artifact cache', () => {
     await ensureArtifact(request(cacheDir), manifest);
     writeCacheManifest(cacheDir, manifest);
     writeFileSync(
-      cacheFilePath(cacheDir, 'component-package-a18', key, fileName),
+      cacheFilePath(cacheDir, 'component-package-a19', key, fileName),
       'tampered bytes',
     );
 
@@ -449,21 +450,21 @@ describe('artifact cache', () => {
     await expect(outcome).rejects.toThrow(/TAMPERED/);
     expect(regenerated).toBe(0);
     expect(
-      readFileSync(cacheFilePath(cacheDir, 'component-package-a18', key, fileName), 'utf8'),
+      readFileSync(cacheFilePath(cacheDir, 'component-package-a19', key, fileName), 'utf8'),
     ).toBe('tampered bytes');
   });
 
   test('a pinned artifact generated with the wrong bytes fails closed before caching', async () => {
     const cacheDir = scratch();
-    const pinned = loadLock().artifacts['component-package-a17']!;
+    const pinned = loadLock().artifacts['component-package-a18']!;
     const pinnedName = pinned.outputs[0]!.fileName;
     await expect(
       ensureArtifact(
         {
-          artifactId: 'component-package-a17',
+          artifactId: 'component-package-a18',
           artifact: pinned,
           cacheDir,
-          key: artifactKey('component-package-a17', pinned),
+          key: artifactKey('component-package-a18', pinned),
           offline: false,
           generate: () =>
             Promise.resolve(new Map([[pinnedName, Buffer.from('not the pinned bytes')]])),
@@ -474,7 +475,7 @@ describe('artifact cache', () => {
     // Nothing was committed to the cache: no manifest entry, no file.
     expect(
       readCacheManifest(cacheDir).entries[
-        cacheEntryKey('component-package-a17', artifactKey('component-package-a17', pinned))
+        cacheEntryKey('component-package-a18', artifactKey('component-package-a18', pinned))
       ],
     ).toBeUndefined();
   });
@@ -514,10 +515,10 @@ describe('artifact cache', () => {
     expect(changed.outcome).toBe('generated');
     expect(changed.files[fileName]!.sha256).toBe(sha256Bytes(Buffer.from('second generation')));
     expect(changed.files[fileName]!.path).not.toBe(
-      cacheFilePath(cacheDir, 'component-package-a18', key, fileName),
+      cacheFilePath(cacheDir, 'component-package-a19', key, fileName),
     );
     expect(
-      readFileSync(cacheFilePath(cacheDir, 'component-package-a18', key, fileName), 'utf8'),
+      readFileSync(cacheFilePath(cacheDir, 'component-package-a19', key, fileName), 'utf8'),
     ).toBe('component package bytes\n');
     expect(Object.keys(manifest.entries)).toHaveLength(2);
   });
@@ -607,26 +608,26 @@ describe('candidate artifact keys', () => {
     overlayKey: sha256Bytes(Buffer.from('clean')),
     dirtyFiles: [],
     untrackedFiles: [],
-    version: '1.0.0-alpha.17',
-    stagedVersion: '1.0.0-alpha.18',
+    version: '1.0.0-alpha.18',
+    stagedVersion: '1.0.0-alpha.19',
     mode: 'temp-version-bump',
   };
 
   test('same tree + overlay + target yields the same key; any input change misses', () => {
-    const first = candidateKey(lock, base, 'element-a18');
-    expect(candidateKey(lock, base, 'element-a18')).toBe(first);
-    expect(candidateKey(lock, { ...base, treeSha: 'c'.repeat(40) }, 'element-a18')).not.toBe(first);
+    const first = candidateKey(lock, base, 'element-a19');
+    expect(candidateKey(lock, base, 'element-a19')).toBe(first);
+    expect(candidateKey(lock, { ...base, treeSha: 'c'.repeat(40) }, 'element-a19')).not.toBe(first);
     expect(
-      candidateKey(lock, { ...base, overlayKey: sha256Bytes(Buffer.from('dirty')) }, 'element-a18'),
+      candidateKey(lock, { ...base, overlayKey: sha256Bytes(Buffer.from('dirty')) }, 'element-a19'),
     ).not.toBe(first);
     expect(
-      candidateKey(lock, { ...base, stagedVersion: '1.0.0-alpha.19' }, 'element-a18'),
+      candidateKey(lock, { ...base, stagedVersion: '1.0.0-alpha.20' }, 'element-a19'),
     ).not.toBe(first);
     expect(first).toContain(base.stagedVersion);
   });
 
   test('a candidate-tree key requires the candidate tree key', () => {
-    expect(() => artifactKey('element-a18', lock.artifacts['element-a18']!)).toThrow(/content key/);
+    expect(() => artifactKey('element-a19', lock.artifacts['element-a19']!)).toThrow(/content key/);
   });
 });
 
@@ -657,7 +658,7 @@ describe('fetch CLI', () => {
     );
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toContain('offline cache is incomplete');
-    expect(`${result.stdout}${result.stderr}`).toMatch(/element-a17|component-package-a17/);
+    expect(`${result.stdout}${result.stderr}`).toMatch(/element-a18|component-package-a18/);
   });
 });
 
@@ -666,7 +667,7 @@ describe('fetch CLI', () => {
 describe('matrix failure classification (UNRUN is never PASS)', () => {
   test('an unavailable artifact is UNRUN with a non-zero exit code', () => {
     const classification = classifyMatrixFailure(
-      new ArtifactUnavailableError('element-a17', 'npm registry unreachable'),
+      new ArtifactUnavailableError('element-a18', 'npm registry unreachable'),
     );
     expect(classification.status).toBe('UNRUN');
     expect(classification.exitCode).toBe(3);

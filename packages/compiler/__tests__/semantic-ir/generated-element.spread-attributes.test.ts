@@ -142,7 +142,7 @@ describe('JSX spread <input {...props} /> — per-channel lowering', () => {
     const compiled = compileElement(source, 'page-spread-property');
     // `value` on <input> is the IDL property channel; the spread member access
     // is the assigned value and SSR renders it as the attribute form (F16).
-    expect(compiled.code).toMatch(/__oe_el\d+\[\"value\"\] = \(props\.value\)/);
+    expect(compiled.code).toMatch(/__oe_el\d+\["value"\] = \(props\.value\)/);
     expect(compiled.code).toMatch(/attributeValueOf\(\(props\.value\)\)/);
   });
 
@@ -257,15 +257,6 @@ describe('JSX spread — source-located refusals', () => {
         '  return <input {...attrs} />;\n}\nexport default C;\n',
       message: 'nested spreads',
     },
-    {
-      label: 'spread on a component reference',
-      source:
-        sidecar('page-spread-component', SPREAD_PROPERTIES) +
-        'function Child(props: { name: string }) {\n  return <b>{props.name}</b>;\n}\n' +
-        'function C(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
-        '  return <Child {...props} />;\n}\nexport default C;\n',
-      message: 'component reference',
-    },
   ];
   for (const entry of cases) {
     test(`a ${entry.label} refuses at the authored node`, () => {
@@ -276,6 +267,43 @@ describe('JSX spread — source-located refusals', () => {
       expect(diagnostic.line).toBeGreaterThan(1);
     });
   }
+
+  test('a component spread through the whole typed props record reaches all three phase bodies', () => {
+    const source =
+      sidecar('page-spread-component', SPREAD_PROPERTIES) +
+      'function Child(props: { name: string }) {\n  return <b>{props.name}</b>;\n}\n' +
+      'function C(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
+      '  return <Child {...props} />;\n}\nexport default C;\n';
+    const compiled = compileElement(source, 'page-spread-component');
+    expect(compiled.code).toMatch(/\.\.\.\(props\)/);
+    expect(compiled.ssrHostExport).toBe('C__ssrHost');
+  });
+
+  test('a copied props object that escapes cannot forward trusted children', () => {
+    const source =
+      sidecar('page-spread-escaped', '') +
+      `
+import type { JSX } from '@openelement/element/jsx-runtime';
+function Project(props: { children?: JSX.Element }) {
+  return <article>{props.children}</article>;
+}
+function Relay(props: { children?: JSX.Element }) {
+  const forwarded = {...props};
+  const altered = Object.assign(forwarded, { children: 'unowned' });
+  return <Project {...forwarded}/>;
+}
+export default function Review() {
+  return <Relay><p>owned</p></Relay>;
+}
+`;
+    const { diagnostics } = compileError(source, 'page-spread-escaped');
+    expect(diagnostics[0]).toMatchObject({
+      code: 'OEIR_LEAF_MISSING_CHILDREN',
+      file: FILE,
+      line: 16,
+      character: 10,
+    });
+  });
 
   test('a destructured parameter local is not a spreadable record', () => {
     const source =

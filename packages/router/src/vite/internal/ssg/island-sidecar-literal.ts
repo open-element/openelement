@@ -24,6 +24,38 @@ export function staticOpenElementError(message: string): OpenElementError {
   );
 }
 
+/**
+ * Strip the TypeScript wrapper syntax that cannot change a runtime value —
+ * parentheses, `as T`, `satisfies T` and the non-null `!` — and hand back the
+ * expression the author actually wrote.
+ *
+ * `defineIslandConfig({ root: 'shadow' } as const)`, `(({ ... }))`,
+ * `... satisfies IslandConfig` and `... !` are ordinary TypeScript an island
+ * author writes, and every one of them evaluates to exactly the literal inside.
+ * The static reader used to see only the wrapper node and refuse the whole
+ * sidecar as dynamic; unwrapping here keeps ONE literal grammar (this module's
+ * readers) instead of a second parse path that knows about wrapper node kinds.
+ *
+ * The unwrap is deliberately limited to wrappers that are runtime-identity:
+ * a variable, a call, a spread or a computed key stays exactly what it is and
+ * is still refused by the readers below.
+ */
+export function unwrapStaticExpression(node: ts.Expression): ts.Expression {
+  let current = node;
+  for (;;) {
+    if (ts.isParenthesizedExpression(current)) current = current.expression;
+    else if (ts.isAsExpression(current)) current = current.expression;
+    else if (ts.isSatisfiesExpression(current)) current = current.expression;
+    // The canonical runtime-identity rule is `unwrapExpression` in the
+    // compiler's `scope-resolution-contract.ts`. Its fifth kind — the
+    // angle-bracket `<T>x` assertion — is unreachable here: `readIslandConfig`
+    // parses with `ScriptKind.TSX`, where that spelling is JSX, so this set is
+    // the canonical one minus a kind this reader can never be handed.
+    else if (ts.isNonNullExpression(current)) current = current.expression;
+    else return current;
+  }
+}
+
 function staticEntryKey(name: ts.PropertyName): string {
   if (ts.isIdentifier(name) || (ts.isStringLiteral(name) && name.text.length > 0)) {
     return name.text;
@@ -38,15 +70,16 @@ export function staticEntries(
     if (!ts.isPropertyAssignment(property)) {
       throw staticOpenElementError('metadata must contain key/value pairs');
     }
-    return [staticEntryKey(property.name), property.initializer];
+    return [staticEntryKey(property.name), unwrapStaticExpression(property.initializer)];
   });
 }
 
 function staticStringValue(node: ts.Expression, context: string): string {
-  if (!ts.isStringLiteral(node)) {
+  const value = unwrapStaticExpression(node);
+  if (!ts.isStringLiteral(value)) {
     throw staticOpenElementError(context + ' must be a string literal');
   }
-  return node.text;
+  return value.text;
 }
 
 export function parseStaticStringArray(node: ts.Expression, context: string): string[] {
@@ -77,13 +110,14 @@ export function parseStaticStyleList(
     if (ts.isSpreadElement(element)) {
       throw staticOpenElementError(context + ' must not contain spreads');
     }
-    if (!ts.isStringLiteral(element) && !ts.isNoSubstitutionTemplateLiteral(element)) {
+    const value = unwrapStaticExpression(element);
+    if (!ts.isStringLiteral(value) && !ts.isNoSubstitutionTemplateLiteral(value)) {
       throw staticOpenElementError(
         `${context} must be a static array of string literals, got dynamic value ` +
           `"${element.getText(sourceFile)}"`,
       );
     }
-    values.push(element.text);
+    values.push(value.text);
   }
   const check = checkIslandStyleList(values);
   if (!check.ok) throw staticOpenElementError(`${context} ${check.reason}`);
@@ -106,7 +140,7 @@ export function parseStaticStringRecord(
 
 /** Locate the defineIslandConfig() call the openElement export initializes to. */
 export function locateDefineIslandConfigCall(initializer: ts.Expression): ts.CallExpression {
-  let node = initializer;
+  let node = unwrapStaticExpression(initializer);
   let wrapped = false;
   for (;;) {
     if (
@@ -128,7 +162,7 @@ export function locateDefineIslandConfigCall(initializer: ts.Expression): ts.Cal
     ) {
       throw staticOpenElementError('openElement export must call defineIslandConfig(...)');
     }
-    node = node.expression;
+    node = unwrapStaticExpression(node.expression);
     wrapped = true;
   }
 }
@@ -170,7 +204,7 @@ function parseStaticDefaultGraph(
   if (depth > PROPERTY_DEFAULT_MAX_DEPTH) {
     throw staticOpenElementError(context + ' is nested deeper than the admitted literal depth');
   }
-  const value = ts.isParenthesizedExpression(node) ? node.expression : node;
+  const value = unwrapStaticExpression(node);
   if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) return value.text;
   if (ts.isNumericLiteral(value)) {
     const number = Number(value.text);
@@ -280,7 +314,7 @@ function parseStaticPropertyDefault(
   raw: ts.Expression,
   context: string,
 ): LocalIslandPropertyDefault {
-  const value = ts.isParenthesizedExpression(raw) ? raw.expression : raw;
+  const value = unwrapStaticExpression(raw);
   if (ts.isCallExpression(value)) {
     const callee = value.expression;
     if (!ts.isIdentifier(callee)) {
@@ -303,7 +337,7 @@ function parseStaticPropertyDefault(
     if (value.arguments.length !== 1) {
       throw staticOpenElementError(context + ' trustedHtml(...) takes exactly one literal string');
     }
-    const html = value.arguments[0]!;
+    const html = unwrapStaticExpression(value.arguments[0]!);
     if (!ts.isStringLiteral(html) && !ts.isNoSubstitutionTemplateLiteral(html)) {
       throw staticOpenElementError(
         context + ' trustedHtml(...) requires a literal string argument',

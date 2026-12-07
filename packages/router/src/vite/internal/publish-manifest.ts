@@ -36,7 +36,7 @@ export function publicFileDigest(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-function isReservedPublicPath(path: string): boolean {
+export function isReservedPublicPath(path: string): boolean {
   const lower = path.toLowerCase();
   return ['server', '.openelement', 'client/.vite', MANIFEST_FILE].some(
     (reserved) => lower === reserved || lower.startsWith(reserved + '/'),

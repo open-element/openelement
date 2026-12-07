@@ -42,25 +42,13 @@
 
 import {
   CompiledElementError,
-  compileGeneratedElementCrossModuleIfAdmitted,
-  compileGeneratedElementIfAdmitted,
   isJsxModuleId,
+  type ElementCompilerDiagnostic,
   type GeneratedComponentModuleResolver,
   type GeneratedElementSite,
 } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
-
-/** One source-located compiler diagnostic a refused generated-element compile carries. */
-export interface GeneratedElementHostRefusalDiagnostic {
-  /** Stable compiler diagnostic code (`OEIR_GENERATED_ELEMENT_*`, `OEC…`). */
-  readonly code: string;
-  readonly message: string;
-  readonly file: string;
-  /** 1-based line of the authored span. */
-  readonly line: number;
-  /** 1-based column of the authored span. */
-  readonly character: number;
-}
+import { sourceCompiler, type CompileGeneratedInProject } from '../compiler-project.ts';
 
 /**
  * What the generated-element compiler lane reported for one island module.
@@ -121,7 +109,7 @@ export type GeneratedElementHostIdentity =
    */
   | {
       readonly kind: 'lane-refused';
-      readonly diagnostics: readonly GeneratedElementHostRefusalDiagnostic[];
+      readonly diagnostics: readonly ElementCompilerDiagnostic[];
     };
 
 /**
@@ -229,6 +217,10 @@ export interface ResolveGeneratedElementHostInput {
    * identity instead of the conservative refusal.
    */
   readonly componentModules?: GeneratedComponentModuleResolver | null;
+  /** Physical path and Compiler host for Vite-backed project resolution. */
+  readonly project?:
+    | { readonly file: string; readonly compile: CompileGeneratedInProject }
+    | undefined;
 }
 
 /**
@@ -250,7 +242,8 @@ export function resolveGeneratedElementHost(
   if (input.site === null) {
     return { kind: 'lane-declined', reason: 'site-not-admitted' };
   }
-  let compiled: ReturnType<typeof compileGeneratedElementIfAdmitted>;
+  const compile = input.project?.compile ?? sourceCompiler.compileGeneratedElement;
+  let compiled: ReturnType<typeof compile>;
   try {
     // B5/F5 — RECORDED CONSERVATIVE FALLBACK, not a silent skip. This scan
     // cannot supply the cross-module recipe facts: they are produced by a Vite
@@ -269,40 +262,32 @@ export function resolveGeneratedElementHost(
     // `componentModules`; a composing module then records its real identity.
     //
     // The consequence is a LANE-FACT DISAGREEMENT, not a refusal: `lane-refused`
-    // is not an owned kind, so `client-island-entries.ts:65` omits
-    // `generatedLane` and `entry-client-codegen.ts:67-84` emits the legacy
-    // class-lane factory for the island (it loads `__loadElementRuntime()` and
-    // counts the island as runtime-needing at `:493-499`) while the transform
-    // emits the generated lane — an extra runtime load, never a dropped island.
+    // is not an owned kind, so `ownsGeneratedLaneKind` is false and
+    // `client-island-entries.ts:65,78` omits `generatedLane`. Downstream that
+    // only changes HOW the island is activated, never whether it ships:
+    // `createIslandActivationModules` (`entry-client-codegen.ts:171-176`) does
+    // not put the module in the generated-lane set, so `direct`
+    // (`entry-client-codegen.ts:201-204`) is false and the activation module is
+    // emitted as a dynamic `import()` facade instead of a static
+    // `import * as mod` (`entry-client-codegen.ts:217-223`); and
+    // `build-client-manifests.ts:77-79,116-118` does not count the island as a
+    // generated-lane one. No class-lane runtime factory is involved — the
+    // `__loadElementRuntime()` this comment used to name exists in no source
+    // file since M11-3 landed.
     // It stays conservative because it records the REAL single-module answer as
-    // data: no generated-lane claim is manufactured from missing facts, the
-    // class lane keeps the delivery (the pre-slice behavior), and a host that
-    // has the facts compiles the module through the cross-module entry instead
-    // (`dev-style-components.ts`, `style-assets.ts`).
-    compiled =
-      input.componentModules === undefined || input.componentModules === null
-        ? compileGeneratedElementIfAdmitted(input.source, input.moduleId, {
-            site: input.site,
-          })
-        : compileGeneratedElementCrossModuleIfAdmitted(input.source, input.moduleId, {
-            site: input.site,
-            componentModules: input.componentModules,
-          });
+    // data: no generated-lane claim is manufactured from missing facts, and a
+    // host that has the facts compiles the module through the cross-module entry
+    // instead (`dev-style-components.ts`, `style-assets.ts`).
+    compiled = compile(input.source, input.moduleId, input.project?.file ?? input.filePath, {
+      site: input.site,
+      componentModules: input.componentModules ?? null,
+    });
   } catch (error) {
     if (error instanceof CompiledElementError) {
       // The compiler's own refusal is metadata here: the scan does not throw
       // (that would report a second, source-less copy) and the transform stays
       // the authoritative reporter of the authored diagnostic.
-      return {
-        kind: 'lane-refused',
-        diagnostics: error.diagnostics.map((diagnostic) => ({
-          code: diagnostic.code,
-          message: diagnostic.message,
-          file: diagnostic.file,
-          line: diagnostic.line,
-          character: diagnostic.character,
-        })),
-      };
+      return { kind: 'lane-refused', diagnostics: error.diagnostics };
     }
     throw error;
   }

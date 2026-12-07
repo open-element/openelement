@@ -242,11 +242,6 @@ export function tailwindEntryPlugin(root: string, options: ResolvedTailwindOptio
  */
 export const COMPONENT_SHEET_PATH = '.openElement/tailwind-components.css' as const;
 
-/** The absolute path of the component stylesheet's virtual entry module. */
-export function componentStyleEntryPath(root: string): string {
-  return join(root, COMPONENT_SHEET_PATH);
-}
-
 /** Escape one candidate for a double-quoted `@source inline(…)` string. */
 function escapeInlineCandidate(candidate: string): string {
   return candidate.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -385,7 +380,7 @@ async function loadOfficialCompiler(): Promise<{
   const { pathToFileURL } = await import('node:url');
   let peerEntry: string;
   try {
-    peerEntry = await import.meta.resolve('@tailwindcss/vite');
+    peerEntry = import.meta.resolve('@tailwindcss/vite');
   } catch (cause) {
     throw buildError(
       PresetErrorCode.TAILWIND_UNRESOLVABLE,

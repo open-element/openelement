@@ -13,9 +13,9 @@ import { generateEntry } from './plugin-scanners.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 
 export const VIRTUAL_ENTRY_ID = 'virtual:open-hono-entry';
-export const RESOLVED_ENTRY_ID = '\0' + VIRTUAL_ENTRY_ID;
+export const RESOLVED_ENTRY_ID: string = '\0' + VIRTUAL_ENTRY_ID;
 export const VIRTUAL_BUILD_TRIGGER_ID = 'virtual:open-build-trigger';
-export const RESOLVED_BUILD_TRIGGER_ID = '\0' + VIRTUAL_BUILD_TRIGGER_ID;
+export const RESOLVED_BUILD_TRIGGER_ID: string = '\0' + VIRTUAL_BUILD_TRIGGER_ID;
 // Dev SSR polyfill: route modules call customElements.define()
 // at module top level, so the dev SSR entry imports the polyfill as its
 // first module — ESM evaluates it before every other import. The build
@@ -32,6 +32,37 @@ export function createVirtualEntryPlugin(state: OpenPluginState): Plugin {
       if (id === VIRTUAL_ENTRY_ID) return RESOLVED_ENTRY_ID;
       if (id === VIRTUAL_BUILD_TRIGGER_ID) return RESOLVED_BUILD_TRIGGER_ID;
       if (id === VIRTUAL_POLYFILL_ID) return RESOLVED_POLYFILL_ID;
+    },
+
+    generateBundle: {
+      // Remove the private scheduling entry before Vite writes its manifest
+      // or copies the bundle to disk. The Phase 3 SSR build has its own entry.
+      order: 'pre',
+      handler(_options, bundle) {
+        const chunks = Object.values(bundle).filter((output) => output.type === 'chunk');
+        for (const chunk of chunks) {
+          if (
+            !chunk.isEntry ||
+            chunk.facadeModuleId !== RESOLVED_BUILD_TRIGGER_ID ||
+            chunk.moduleIds.length !== 1 ||
+            chunk.moduleIds[0] !== RESOLVED_BUILD_TRIGGER_ID ||
+            chunk.code.trim() !== ''
+          )
+            continue;
+
+          const referenced = chunks.some(
+            (other) =>
+              other !== chunk &&
+              (other.imports.includes(chunk.fileName) ||
+                other.dynamicImports.includes(chunk.fileName)),
+          );
+          if (referenced) continue;
+
+          delete bundle[chunk.fileName];
+          const map = chunk.sourcemapFileName;
+          if (map && bundle[map]?.type === 'asset') delete bundle[map];
+        }
+      },
     },
 
     load(id) {

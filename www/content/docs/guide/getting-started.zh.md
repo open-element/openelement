@@ -189,7 +189,7 @@ export default function HelloCounter(props) {
 }
 ```
 
-在 `/hello` 页面已有的 `<section>` 中添加 `<hello-counter label='Clicks'></hello-counter>`。标签名来自 island 文件名。先检查首次响应中的 Shadow DOM 标记，再点击已升级的按钮，确认计数递增。每个元素在挂载期间各自保留状态。同一套 JSX 文法也支持条件渲染、带键的列表以及通过同文件函数组件投影的子节点。动态选择组件和导入其他模块的无宿主组件配方超出当前文法范围。[编译模块文法](/zh/guide/compiled-grammar)
+在 `/hello` 页面已有的 `<section>` 中添加 `<hello-counter label='Clicks'></hello-counter>`。标签名来自 island 文件名。先检查首次响应中的 Shadow DOM 标记，再点击已升级的按钮，确认计数递增。每个元素在挂载期间各自保留状态。同一套 JSX 文法也支持条件渲染、带键的列表以及通过同文件函数组件投影的子节点。静态导入的已承认无宿主组件配方也可组合；动态选择组件仍超出当前文法范围。[编译模块文法](/zh/guide/compiled-grammar)
 
 ## 构建与部署
 
@@ -226,15 +226,29 @@ npm start      # 起真实构建产物，包含请求时路由
 
 ## 只把 element 当库用
 
-脚手架是可选的。只想要组件运行时的项目需要装两个包——编译后的组件所加载的运行时，以及构建期把 TSX 变成生成式自定义元素的编译器：
+脚手架和 Router 都是可选的。从完整的 [独立 Vite 示例](https://github.com/open-element/openelement/tree/main/examples/standalone-vite)开始；它固定使用已发布的 Alpha18 包。安装 Node.js 24 和 Git 后，将示例复制到新项目：
 
 ```bash
-npm install @openelement/element
-npm install -D @openelement/compiler
+git clone --depth 1 --filter=blob:none --sparse https://github.com/open-element/openelement.git oe-source
+git -C oe-source sparse-checkout set examples/standalone-vite
+cp -R oe-source/examples/standalone-vite my-counter
+cd my-counter
+npm install
+npm run build
+npm run preview
 ```
 
-两行都需要。`@openelement/element` 只依赖 `@openelement/protocol` 与 signals 内核，别的都不依赖，所以它**不会**带上编译器：只执行第一行的话，拿到的是运行时，编译不出组件。编译器是构建期那一半，属于 `devDependencies`，下面那句 Vite 接缝就是从这里导入的。
+打开输出的 URL，点击 **Count: 0**，按钮应变为 **Count: 1**。项目没有 Router 依赖。`vite.config.js` 向 `element` 传入 `generatedElementSite`：回调匹配相对于 Vite 根目录的 `counter.tsx`，并返回 `{ tag: 'proof-counter', root: 'shadow' }`。这些值与 `openElement` sidecar 一致。如果缺少映射或路径不匹配，构建可能报无法解析 `react/jsx-runtime`；请检查回调和相对根目录的路径。
 
-- **Vite 项目**通过包的 Vite 接缝挂载编译器：`import { element } from '@openelement/compiler/vite'`，把 `element()` 加进 `plugins`。该插件在构建期把每个组件模块——函数组件与它的 sidecar——编译成一个 Native Custom Element。任何运行该插件的宿主都可以——Router 的 Vite 构建，或一个纯 Vite 项目；编译器不属于运行时。
-- **其他打包器**通过 `@openelement/compiler` 以编程方式驱动同一套编译器——即 Vite 插件自己调用的那个 TSX 到元素的编译内核——再把产物接进自己的流水线。
-- **产物是标准 Custom Elements。** 编译后的组件就是一个普通构造器，模块把它作为默认导出注册，所以产出的 bundle 可以直接进任何页面或框架，无需内嵌运行时，也不需要再跑编译器：消费已编译的 bundle 就是在纯 HTML 里写一个 `<script type="module">`，两个包都不需要。这条消费路径每轮发布都会验证：打包产物验收用 `@openelement/element` 与 `@openelement/compiler` 两个 tarball 在无 Router、无脚手架的项目里构建一个组件，再从独立的纯 HTML 页面在三个浏览器里加载该 bundle（`tools/release/consumer-packaged-element.ts`）。
+编译器导出生成的构造器。`register.js` 显式调用 `customElements.define('proof-counter', Counter)`，`index.html` 加载该入口。元素连接时挂载到 shadow root；断开时释放连接资源，同一个元素重新连接时恢复投影并保留实例状态。新元素从零开始。
+
+如果要使用**本地候选**而不是已发布的 Alpha18 包，先在干净的源码检出中运行 `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack` 生成候选 tarball。在复制出的 `my-counter` 中将 `OE_REPO` 设为该检出的绝对路径，再安装三份匹配的产物：
+
+```bash
+OE_REPO=/absolute/path/to/openelement
+npm install "$OE_REPO/packages/protocol/openelement-protocol-1.0.0-alpha.18.tgz" "$OE_REPO/packages/element/openelement-element-1.0.0-alpha.18.tgz" "$OE_REPO/packages/compiler/openelement-compiler-1.0.0-alpha.18.tgz"
+```
+
+本地候选中，可将示例 sidecar 改为 `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };`，仍需保留显式的 `generatedElementSite` 映射和注册。重新运行 `npm run build` 与 `npm run preview`。已发布 Alpha18 示例保留身份辅助函数；配合映射使用普通对象是候选能力，不代表已发布包支持它。
+
+运行时包是 `@openelement/element`；`@openelement/compiler` 和 Vite 是构建依赖。其他打包器可以通过 `@openelement/compiler` 以编程方式驱动编译器，并将输出接入自己的流水线。

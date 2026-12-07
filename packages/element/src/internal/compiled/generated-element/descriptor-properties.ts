@@ -33,11 +33,16 @@ const PROPERTY_TYPES: ReadonlySet<string> = new Set([
   'object',
   'trustedHtml',
 ]);
-const NON_PRIMITIVE_PROPERTY_TYPES: ReadonlySet<string> = new Set([
-  'array',
-  'object',
-  'trustedHtml',
-]);
+/**
+ * The compiler uses the existing factory carrier for two authored shapes: a string member with an
+ * authored parameter default (`{ label = 'ready' }`, no sidecar default) and an optional string
+ * member with no default anywhere (`{ label }: { label?: string }`). Both stay `undefined` until a
+ * consumer supplies a value; a number or boolean row has no such carrier. Previous runtimes reject
+ * this row during descriptor admission instead of silently substituting the string zero.
+ */
+export function hasParameterDefault(property: GeneratedElementProperty): boolean {
+  return property.type === 'string' && typeof property.default === 'function';
+}
 
 /**
  * Property names that would replace platform/lifecycle surface on the element
@@ -77,7 +82,7 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
     descriptorError(`property "${name}" has unsupported type ${String(property.type)}`);
   }
 
-  if (NON_PRIMITIVE_PROPERTY_TYPES.has(property.type)) {
+  if (property.type === 'array' || property.type === 'object' || property.type === 'trustedHtml') {
     // Property-only retention: no attribute/JSON channel, no reflection, an
     // explicit default carrier, and a write that never promotes an arbitrary
     // value (plain object/string) into trustedHtml.
@@ -142,7 +147,14 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
   const defaultForType: string | number | boolean =
     property.type === 'boolean' ? false : property.type === 'number' ? 0 : '';
   const rawDefault = property.default;
+  const parameterDefault = hasParameterDefault(property);
+  if (parameterDefault && typeof rawDefault === 'function' && rawDefault() !== undefined) {
+    descriptorError(
+      `property "${name}" default must be a string primitive value; the parameter default carrier must return undefined`,
+    );
+  }
   if (
+    !parameterDefault &&
     rawDefault !== undefined &&
     typeof rawDefault !== 'string' &&
     typeof rawDefault !== 'number' &&
@@ -153,13 +165,14 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
         'carrier belongs only to a property-only non-primitive row',
     );
   }
-  const defaultValue =
-    typeof rawDefault === 'string' ||
-    typeof rawDefault === 'number' ||
-    typeof rawDefault === 'boolean'
+  const defaultValue = parameterDefault
+    ? undefined
+    : typeof rawDefault === 'string' ||
+        typeof rawDefault === 'number' ||
+        typeof rawDefault === 'boolean'
       ? rawDefault
       : defaultForType;
-  if (typeof defaultValue !== property.type) {
+  if (!parameterDefault && typeof defaultValue !== property.type) {
     descriptorError(
       `property "${name}" default must be a ${property.type}, got ${typeof defaultValue}`,
     );
@@ -179,7 +192,8 @@ export function normalizeProperty(property: GeneratedElementProperty): Normalize
     attribute,
     type: property.type,
     reflect: property.reflect === true,
-    defaultValue,
+    ...(defaultValue === undefined ? {} : { defaultValue }),
+    ...(parameterDefault ? { defaultFactory: () => undefined } : {}),
     conversion,
   };
 }

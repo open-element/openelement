@@ -9,7 +9,7 @@
  */
 
 import type { RootMode } from '@openelement/protocol/part-program';
-import type { GeneratedLeafModule } from '../generated-leaf/generate.ts';
+import type { GeneratedLeafModule, LeafModulePreamble } from '../generated-leaf/generate.ts';
 import type { ExternalComponentTarget } from '../generated-leaf/emission.ts';
 import type { GeneratedElementPlatformProperty } from './contract.ts';
 
@@ -87,6 +87,7 @@ export interface GenerateElementModuleOptions {
   readonly properties?: readonly GeneratedElementPlatformProperty[];
   /** The authored source for the leaf source map (required for `sourcesContent`). */
   readonly authoredSource?: string;
+  readonly modulePreamble?: LeafModulePreamble;
   /**
    * B2 / ADR-0185 D-2: the host-resolved cross-module component targets this
    * module's JSX references, keyed by the authored import local. Passed straight
@@ -123,4 +124,10 @@ export interface GenerateElementModuleOptions {
    * emitter's own closure over the same fact.
    */
   readonly styles?: readonly string[];
+  /**
+   * Omit `<Name>__ssr`, `ssrProducer`, and `<Name>__ssrHost` when emitting a
+   * browser-only bundle (`clientBundle: true`). Omitted/false preserves all SSR
+   * exports byte-for-byte.
+   */
+  readonly clientBundle?: boolean;
 }

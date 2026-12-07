@@ -1,98 +1,25 @@
-// Single-file cohesion is deliberate: this module is the component-body statement
-// grammar (setup statements + the `16b-ER` early-return guard slice + component
-// shape detection) and the `OEC9040` diagnostic vocabulary it speaks. It is one
-// semantic grouping, split out of the function frontend so that file can stay at
-// its served size; the frontend owns the model/expression lowering this grammar
-// drives, and the two meet at the {@linkcode ComponentBodyHost} port. Nothing
-// here is serialized, package-exported or written to disk.
-/**
- * Component body statement grammar (compiler-private).
- *
- * The body of a function component is a setup function, not a general method.
- * This module owns exactly which statements that body may spell and how they
- * lower onto the existing model nodes:
- *
- * - the straight-line grammar: setup statements (declarations + erased
- *   lifecycle/context intrinsics), then one JSX return — unchanged from the
- *   pre-slice frontend;
- * - the `16b-ER` early-return guard grammar (issue #1819): derived locals stay
- *   at the top, then one or more `if (<condition>) return <JSX/>;` guards
- *   (optionally an `else if` / `else return <JSX/>` chain), then an optional
- *   final `return <JSX/>;`. The guard chain lowers to NESTED `condition` roots —
- *   the same node kind an inline JSX conditional already uses — so the existing
- *   mount/claim/SSR/update/dispose emitters carry it with no new runtime and no
- *   second control-flow mechanism.
- *
- * Anything outside that subset fails closed with a source-located `OEC90xx`
- * diagnostic through the host `fail` port: a statement after a guard, a branch
- * that is not a single `return <JSX/>`, a guard chain that does not cover every
- * path, dead code after a terminal chain, and so on.
- */
+/** Lower component setup and early returns onto the private condition model. */
 
 import ts from 'typescript';
-import type { EvaluationMode, SourceSpan } from './scope-resolution.ts';
+import { CODES } from './compiler-diagnostics.ts';
+import {
+  alwaysReturns,
+  buildSharedFallbackGuard,
+  type GuardArm,
+} from './component-switch-grammar.ts';
+import type { EvaluationMode } from './scope-resolution.ts';
+import { sourceSpan as spanOf, unwrapExpression as unwrap } from './scope-resolution-contract.ts';
+import { isAndExpression, isDynamicTextArm } from './conditional-arm-grammar.ts';
 import type {
   FunctionExpressionRef,
+  FunctionModelBranchLocal,
   FunctionModelCondition,
   FunctionModelNode,
 } from './function-frontend.ts';
 
-// ─── Diagnostics vocabulary (new codes, documented for review) ──────────────
+export { CODES, spanOf, unwrap };
 
-/**
- * Function-frontend diagnostics. Codes `OEC9010`/`OEC9011`/`OEC9017` are the
- * EXISTING Alpha15 admission/security codes, reused verbatim by the shared
- * predicates so parity holds for equivalent authored constructs. The `OEC9040`
- * band is new to this slice and documented here; `OEC9043` carries a private
- * `OEIR_*` refusal in its message until A4 promotes the vocabulary.
- */
-export const CODES = {
-  /** No component found / component shape outside the admitted model. */
-  shape: 'OEC9040',
-  /** A statement outside the admitted component body grammar. */
-  statement: 'OEC9041',
-  /** A declaration or JSX form outside the admitted component grammar. */
-  form: 'OEC9042',
-  /** A read/expression refused by A1/A2/A3 (original code kept in message). */
-  expression: 'OEC9043',
-  /** A security sink the function model refuses on its own. */
-  security: 'OEC9044',
-} as const;
-
-// ─── Shared AST helpers ────────────────────────────────────────────────────
-
-export function spanOf(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
-}
-
-/** Unwrap the transparent wrappers the admitted grammar allows around JSX. */
-export function unwrap(node: ts.Node): ts.Node {
-  let current = node;
-  for (;;) {
-    if (
-      ts.isParenthesizedExpression(current) ||
-      ts.isAsExpression(current) ||
-      ts.isSatisfiesExpression(current) ||
-      ts.isNonNullExpression(current) ||
-      ts.isTypeAssertionExpression(current)
-    ) {
-      current = current.expression;
-      continue;
-    }
-    return current;
-  }
-}
-
-export function isJsxLike(node: ts.Node): boolean {
+function isJsxLike(node: ts.Node): boolean {
   return (
     ts.isJsxElement(node) ||
     ts.isJsxSelfClosingElement(node) ||
@@ -103,8 +30,6 @@ export function isJsxLike(node: ts.Node): boolean {
   );
 }
 
-// ─── Component shape ───────────────────────────────────────────────────────
-
 /** The part of a discovered component candidate this module needs. */
 export interface ComponentBodyCandidate {
   readonly node: { readonly body?: ts.ConciseBody };
@@ -114,22 +39,42 @@ export interface ComponentBodyCandidate {
  * A function is a component when its body returns JSX-like output. Helpers that
  * never return JSX are module-local functions, not components.
  *
- * The return positions are the ones the component-body grammar admits: a direct
- * return, the then/else branch of a top-level early-return guard, and a
- * single-statement block. Every return reached through those positions must be
- * JSX-like; a function that returns JSX on one path and a non-JSX value on
- * another is NOT silently treated as a helper — it stays a component candidate
- * and the builder refuses the non-JSX path with a source-located diagnostic.
+ * Follow block and guard returns without treating nested callbacks as components.
+ * A component with a JSX return can also take a text or empty branch.
  */
 export function isComponentShape(candidate: ComponentBodyCandidate): boolean {
   const body = candidate.node.body;
   if (body === undefined) return false;
   if (!ts.isBlock(body)) return isJsxLike(unwrap(body));
-  const returns = collectComponentReturns(body.statements);
-  if (returns.length === 0) return false;
-  return returns.every(
-    (statement) => statement.expression !== undefined && isJsxLike(unwrap(statement.expression)),
+  const values = collectComponentReturns(body.statements).map(
+    (statement) => statement.expression && unwrap(statement.expression),
   );
+  return (
+    values.length > 0 &&
+    (values.every((value) => value !== undefined && isJsxLike(value)) ||
+      values.some((value) => value !== undefined && containsJsxValue(value)))
+  );
+}
+
+function isReturningGuard(node: ts.Statement): boolean {
+  return (
+    (ts.isIfStatement(node) || ts.isSwitchStatement(node)) &&
+    collectComponentReturns([node]).length > 0
+  );
+}
+
+function containsJsxValue(node: ts.Node): boolean {
+  const value = unwrap(node);
+  if (ts.isConditionalExpression(value)) {
+    return containsJsxValue(value.whenTrue) || containsJsxValue(value.whenFalse);
+  }
+  if (
+    ts.isBinaryExpression(value) &&
+    value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+  ) {
+    return containsJsxValue(value.right);
+  }
+  return ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value);
 }
 
 /**
@@ -150,6 +95,12 @@ function collectComponentReturns(statements: readonly ts.Statement[]): ts.Return
       if (statement.elseStatement !== undefined) visit(statement.elseStatement);
       return;
     }
+    if (ts.isSwitchStatement(statement)) {
+      for (const clause of statement.caseBlock.clauses) {
+        for (const nested of clause.statements) visit(nested);
+      }
+      return;
+    }
     if (ts.isBlock(statement)) {
       for (const nested of statement.statements) visit(nested);
     }
@@ -157,8 +108,6 @@ function collectComponentReturns(statements: readonly ts.Statement[]): ts.Return
   for (const statement of statements) visit(statement);
   return found;
 }
-
-// ─── Body grammar port ─────────────────────────────────────────────────────
 
 /**
  * The frontend operations the body grammar drives. The frontend owns the model
@@ -171,34 +120,31 @@ export interface ComponentBodyHost {
   readonly componentNode: ts.Node;
   /** Lower one setup statement; `false` when the statement is not a setup statement. */
   setupStatement(statement: ts.Statement): boolean;
+  setupCondition(statement: ts.IfStatement): void;
   /** Report one source-located `OEC90xx` diagnostic. */
   fail(node: ts.Node, code: string, message: string): void;
   /** Lower an expression in the given mode (registry-backed). */
   expression(node: ts.Node, mode: EvaluationMode): FunctionExpressionRef | null;
   /** Lower a JSX branch value (`JSX` or nullish) onto model nodes. */
   branch(node: ts.Node): readonly FunctionModelNode[];
+  branchLocals(statement: ts.VariableStatement): readonly FunctionModelBranchLocal[];
+  mutableBranchLocal(
+    statement: ts.VariableStatement,
+    assignments: readonly ts.ExpressionStatement[],
+    block: ts.Block,
+  ): FunctionModelBranchLocal | null;
 }
 
-/**
- * Lower a block component body. A body with a top-level `if` enters the
- * early-return guard grammar; every other body keeps the pre-slice straight-line
- * grammar byte-for-byte. The guard grammar is a superset of the same setup
- * statements, so no previously admitted body changes meaning.
- */
+/** Only an if containing a component return starts the early-return grammar. */
 export function buildComponentBody(
   host: ComponentBodyHost,
   body: ts.Block,
 ): readonly FunctionModelNode[] | null {
-  return body.statements.some((statement) => ts.isIfStatement(statement))
-    ? buildGuardedBody(host, body)
+  return body.statements.some(isReturningGuard)
+    ? (buildGuardSequence(host, body.statements)?.nodes ?? null)
     : buildStraightLineBody(host, body);
 }
 
-/**
- * The pre-slice straight-line component body: setup statements followed by one
- * JSX return. Unchanged semantics (a non-admitted statement is reported and the
- * walk continues, exactly as before this slice).
- */
 function buildStraightLineBody(
   host: ComponentBodyHost,
   body: ts.Block,
@@ -206,6 +152,10 @@ function buildStraightLineBody(
   let returnExpression: ts.Expression | null = null;
   for (const statement of body.statements) {
     if (host.setupStatement(statement)) continue;
+    if (ts.isIfStatement(statement) && returnExpression === null) {
+      host.setupCondition(statement);
+      continue;
+    }
     if (ts.isReturnStatement(statement)) {
       if (returnExpression !== null) {
         host.fail(statement, CODES.statement, 'a component has exactly one return');
@@ -228,33 +178,34 @@ function buildStraightLineBody(
     host.fail(host.componentNode, CODES.shape, 'a component needs one JSX return');
     return null;
   }
-  return host.branch(returnExpression);
+  return buildComponentReturn(host, returnExpression);
 }
 
 /**
- * `16b-ER` — the early-return guard body grammar.
- *
- * Admitted statement order: the same setup statements as the straight-line
- * grammar (declarations + erased lifecycle/context intrinsics), then one or
- * more top-level `if (<admitted condition>) return <JSX/>;` guards, optionally
- * chained through `else if` / `else return <JSX/>`, then an OPTIONAL final
- * `return <JSX/>;` (required when the chain does not already return on every
- * path; forbidden when it does).
- *
- * Lowering REUSES the existing condition node: the guard chain becomes nested
- * `condition` roots in authored order, with the final return as the innermost
- * alternate (or the tail of the last `else if`). Not admitted (source-located
- * refusals): a declaration or side-effecting statement after a guard, a
- * statement after the final return, a guard branch that is not a single
- * `return <JSX/>`, and an `else` body that is neither a return nor another `if`.
+ * Preserve the authored sequence. Declarations before the first top-level
+ * guard are instance setup; declarations after it belong to that guard's
+ * continuation. A nested block starts a new lexical arm.
  */
-function buildGuardedBody(
+function buildGuardSequence(
   host: ComponentBodyHost,
-  body: ts.Block,
-): readonly FunctionModelNode[] | null {
-  const guards: ts.IfStatement[] = [];
+  statements: readonly ts.Statement[],
+  block?: ts.Block,
+): GuardArm | null {
+  const guards: Array<{
+    statement: ts.IfStatement | ts.SwitchStatement;
+    next: ts.Statement | undefined;
+    locals: FunctionModelBranchLocal[];
+  }> = [];
+  let locals: FunctionModelBranchLocal[] = [];
   let finalReturn: ts.ReturnStatement | null = null;
-  for (const statement of body.statements) {
+  for (let index = 0; index < statements.length; index += 1) {
+    const statement = statements[index]!;
+    if (
+      block === undefined &&
+      ts.isFunctionDeclaration(statement) &&
+      host.setupStatement(statement)
+    )
+      continue;
     if (finalReturn !== null) {
       host.fail(
         statement,
@@ -263,19 +214,44 @@ function buildGuardedBody(
       );
       return null;
     }
-    if (host.setupStatement(statement)) {
-      if (guards.length > 0) {
-        host.fail(
-          statement,
-          CODES.statement,
-          `statement '${statementKindName(statement)}' is outside the admitted guard slice: setup declarations and lifecycle intrinsics must precede the first early-return guard`,
-        );
-        return null;
+    if (block === undefined && guards.length === 0) {
+      if (host.setupStatement(statement)) continue;
+      if (ts.isIfStatement(statement) && !isReturningGuard(statement)) {
+        host.setupCondition(statement);
+        continue;
       }
+    }
+    if (ts.isVariableStatement(statement)) {
+      // A returning block or the component's post-guard continuation can
+      // publish its resulting snapshot through the selected arm.
+      const scope = statement.parent;
+      if (
+        ts.isBlock(scope) &&
+        (statement.declarationList.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Let &&
+        ts.isReturnStatement(statements.at(-1)!)
+      ) {
+        const assignments: ts.ExpressionStatement[] = [];
+        for (let next = statements[index + 1]; next && ts.isExpressionStatement(next);) {
+          assignments.push(next);
+          index += 1;
+          next = statements[index + 1];
+        }
+        if (assignments.length > 0) {
+          const local = host.mutableBranchLocal(statement, assignments, scope);
+          if (local === null) return null;
+          locals.push(local);
+          continue;
+        }
+      }
+      locals.push(...host.branchLocals(statement));
       continue;
     }
-    if (ts.isIfStatement(statement)) {
-      guards.push(statement);
+    if (ts.isIfStatement(statement) || ts.isSwitchStatement(statement)) {
+      const next = statements
+        .slice(index + 1)
+        .find((child) => block !== undefined || !ts.isFunctionDeclaration(child));
+      guards.push({ statement, next, locals });
+      locals = [];
       continue;
     }
     if (ts.isReturnStatement(statement)) {
@@ -286,69 +262,174 @@ function buildGuardedBody(
       finalReturn = statement;
       continue;
     }
+    const singleGuardStatement = block?.statements.length === 1;
     host.fail(
-      statement,
-      CODES.statement,
+      singleGuardStatement ? statement : (block ?? statement),
+      singleGuardStatement ? CODES.form : CODES.statement,
       `statement '${statementKindName(statement)}' is outside the admitted component grammar`,
     );
     return null;
   }
 
-  // Build the chain back to front: each guard's branch-false continuation is
-  // the next guard's condition node (or the final return's nodes). `null` means
-  // the chain does not cover every path, which is only legal when a guard's
-  // `else` returns.
-  let continuation: readonly FunctionModelNode[] | null =
-    finalReturn === null ? null : host.branch(finalReturn.expression!);
+  let continuation =
+    finalReturn === null ? null : { nodes: guardOutput(host, finalReturn.expression!), locals };
   for (let index = guards.length - 1; index >= 0; index -= 1) {
-    const guard = buildGuard(host, guards[index]!, continuation);
+    const { statement, next, locals } = guards[index]!;
+    const guard = buildGuard(host, statement, continuation);
     if (guard === null) return null;
-    if (guard.terminal) {
-      if (index !== guards.length - 1) {
-        host.fail(
-          guards[index + 1]!,
-          CODES.statement,
-          'this early-return guard is unreachable: the preceding guard chain returns on every path',
-        );
-        return null;
-      }
-      if (finalReturn !== null) {
-        host.fail(
-          finalReturn,
-          CODES.statement,
-          'the final return is unreachable: the guard chain returns on every path',
-        );
-        return null;
-      }
+    if (guard.terminal && next !== undefined) {
+      host.fail(
+        next,
+        CODES.statement,
+        ts.isReturnStatement(next)
+          ? 'the final return is unreachable: the guard chain returns on every path'
+          : 'this statement is unreachable: the preceding guard chain returns on every path',
+      );
+      return null;
     }
-    continuation = [guard.node];
+    continuation = { nodes: [guard.node], locals };
+  }
+  if (continuation === null && block !== undefined) {
+    host.fail(block, CODES.statement, 'an early-return guard block must return on every path');
   }
   return continuation;
 }
 
-/**
- * Lower one early-return guard into the existing condition node.
- *
- * `continuation` is what renders when this guard's test is false AND the guard
- * has no `else`; `null` means no such path exists, so the absent-else form is a
- * coverage failure. Returns the node plus whether the guard chain is `terminal`
- * (a path in the `else` chain is a `return`, so nothing after this guard is
- * reachable).
- */
+/** Share the guard output grammar for a returned conditional or `&&` that has a JSX value. */
+export function buildComponentReturn(
+  host: ComponentBodyHost,
+  output: ts.Expression,
+): readonly FunctionModelNode[] {
+  const value = unwrap(output);
+  if (ts.isConditionalExpression(value) && containsJsxValue(value)) {
+    return guardOutput(host, value);
+  }
+  // `containsJsxValue` looks only at an `&&`'s right side.
+  if (isAndExpression(value) && containsJsxValue(value)) {
+    return guardOutput(host, value as ts.Expression);
+  }
+  return host.branch(output);
+}
+
+function guardOutput(host: ComponentBodyHost, node: ts.Expression): readonly FunctionModelNode[] {
+  const value = unwrap(node);
+  if (ts.isStringLiteralLike(value)) {
+    return [{ kind: 'text', value: value.text, span: spanOf(host.sourceFile, value) }];
+  }
+  if (ts.isConditionalExpression(value)) {
+    const test = host.expression(value.condition, 'inline');
+    if (test === null) return [];
+    return [
+      {
+        kind: 'condition',
+        test,
+        consequent: guardOutput(host, value.whenTrue),
+        alternate: guardOutput(host, value.whenFalse),
+        span: spanOf(host.sourceFile, value),
+      },
+    ];
+  }
+  // `a && b` is a condition with an empty false arm. The right side takes the
+  // branch grammar exactly as in a slot, so `c && 't'` is refused at `'t'`.
+  if (isAndExpression(value)) {
+    const and = value as ts.BinaryExpression;
+    const test = host.expression(and.left, 'inline');
+    if (test === null) return [];
+    return [
+      {
+        kind: 'condition',
+        test,
+        consequent: host.branch(and.right),
+        alternate: [],
+        span: spanOf(host.sourceFile, value),
+      },
+    ];
+  }
+  if (isDynamicTextArm(value)) {
+    const expression = host.expression(value, 'inline');
+    return expression === null
+      ? []
+      : [{ kind: 'dynamic-text', expression, span: spanOf(host.sourceFile, value) }];
+  }
+  return host.branch(node);
+}
+
+/** A nested guard with no intervening statements can share the enclosing false arm. */
+function nestedFallthroughGuard(statement: ts.IfStatement): ts.IfStatement | undefined {
+  if (statement.elseStatement !== undefined) return undefined;
+  const then = statement.thenStatement;
+  const child = ts.isBlock(then) && then.statements.length === 1 ? then.statements[0]! : then;
+  return ts.isIfStatement(child) && child.elseStatement === undefined ? child : undefined;
+}
+
+function needsSharedFallback(statement: ts.IfStatement): boolean {
+  const nested = nestedFallthroughGuard(statement);
+  if (nested !== undefined) return needsSharedFallback(nested);
+  return (
+    ((ts.isBlock(statement.thenStatement) || ts.isIfStatement(statement.thenStatement)) &&
+      !alwaysReturns(statement.thenStatement)) ||
+    (statement.elseStatement !== undefined &&
+      ts.isBlock(statement.elseStatement) &&
+      !alwaysReturns(statement.elseStatement))
+  );
+}
+
 function buildGuard(
   host: ComponentBodyHost,
-  statement: ts.IfStatement,
-  continuation: readonly FunctionModelNode[] | null,
+  statement: ts.IfStatement | ts.SwitchStatement,
+  continuation: GuardArm | null,
 ): { readonly node: FunctionModelCondition; readonly terminal: boolean } | null {
   const test = host.expression(statement.expression, 'inline');
   if (test === null) return null;
-  const thenReturn = guardReturn(host, statement.thenStatement, 'then');
-  if (thenReturn === null) return null;
-  const consequent = host.branch(thenReturn.expression!);
+  if (ts.isSwitchStatement(statement)) {
+    const terminal = alwaysReturns(statement);
+    if (!terminal && continuation === null) {
+      host.fail(
+        statement,
+        CODES.statement,
+        'a switch that can fall through must be followed by another guard or a final return',
+      );
+      return null;
+    }
+    const node = buildSharedFallbackGuard(
+      host,
+      statement,
+      test,
+      continuation ?? { nodes: [], locals: [] },
+      (value) => guardOutput(host, value),
+    );
+    return node === null ? null : { node, terminal };
+  }
+  if (
+    continuation !== null &&
+    needsSharedFallback(statement) &&
+    collectComponentReturns([statement]).length > 0
+  ) {
+    const node = buildSharedFallbackGuard(host, statement, test, continuation, (value) =>
+      guardOutput(host, value),
+    );
+    return node === null ? null : { node, terminal: false };
+  }
+  const andTests: FunctionExpressionRef[] = [];
+  let guard = statement;
+  if (continuation !== null) {
+    for (
+      let nested = nestedFallthroughGuard(guard);
+      nested !== undefined;
+      nested = nestedFallthroughGuard(guard)
+    ) {
+      const nestedTest = host.expression(nested.expression, 'inline');
+      if (nestedTest === null) return null;
+      andTests.push(nestedTest);
+      guard = nested;
+    }
+  }
+  const consequent = buildGuardArm(host, guard.thenStatement, 'then');
+  if (consequent === null) return null;
 
-  let alternate: readonly FunctionModelNode[] | null;
+  let alternate: GuardArm | null;
   let terminal = false;
-  const elseStatement = statement.elseStatement;
+  const elseStatement = guard.elseStatement;
   if (elseStatement === undefined) {
     if (continuation === null) {
       host.fail(
@@ -362,12 +443,11 @@ function buildGuard(
   } else if (ts.isIfStatement(elseStatement)) {
     const nested = buildGuard(host, elseStatement, continuation);
     if (nested === null) return null;
-    alternate = [nested.node];
+    alternate = { nodes: [nested.node], locals: [] };
     terminal = nested.terminal;
   } else {
-    const elseReturn = guardReturn(host, elseStatement, 'else');
-    if (elseReturn === null) return null;
-    alternate = host.branch(elseReturn.expression!);
+    alternate = buildGuardArm(host, elseStatement, 'else');
+    if (alternate === null) return null;
     terminal = true;
   }
 
@@ -375,55 +455,38 @@ function buildGuard(
     node: {
       kind: 'condition',
       test,
-      consequent,
-      alternate,
+      ...(andTests.length > 0 ? { andTests } : {}),
+      consequent: consequent.nodes,
+      alternate: alternate.nodes,
+      ...(consequent.locals.length > 0 ? { consequentLocals: consequent.locals } : {}),
+      ...(alternate.locals.length > 0 ? { alternateLocals: alternate.locals } : {}),
       span: spanOf(host.sourceFile, statement),
     },
     terminal,
   };
 }
 
-/**
- * The single `return <JSX/>` a guard branch position must spell. A one-return
- * block is the same shape with braces; any other statement (a side effect, a
- * second return, a nested statement) is refused at its own span.
- */
-function guardReturn(
+function buildGuardArm(
   host: ComponentBodyHost,
   statement: ts.Statement,
   label: 'then' | 'else',
-): ts.ReturnStatement | null {
-  let target = statement;
-  if (ts.isBlock(target)) {
-    if (target.statements.length !== 1) {
-      host.fail(
-        target,
-        CODES.statement,
-        `an early-return guard's ${label}-branch must be a single \`return <JSX/>\``,
-      );
-      return null;
-    }
-    target = target.statements[0]!;
-  }
-  if (!ts.isReturnStatement(target)) {
+): GuardArm | null {
+  if (ts.isBlock(statement)) return buildGuardSequence(host, statement.statements, statement);
+  if (!ts.isReturnStatement(statement)) {
     host.fail(
-      target,
+      statement,
       CODES.form,
       `an early-return guard's ${label}-branch must be a single \`return <JSX/>\``,
     );
     return null;
   }
-  if (target.expression === undefined) {
-    host.fail(target, CODES.statement, 'the return must produce JSX');
+  if (statement.expression === undefined) {
+    host.fail(statement, CODES.statement, 'the return must produce JSX');
     return null;
   }
-  return target;
+  return { nodes: guardOutput(host, statement.expression), locals: [] };
 }
 
-/**
- * `ts.SyntaxKind[...]` prints `FirstStatement` for a variable statement (the
- * enum aliases it); name the common case the way an author reads it.
- */
 function statementKindName(statement: ts.Statement): string {
   return ts.isVariableStatement(statement) ? 'VariableStatement' : ts.SyntaxKind[statement.kind];
 }

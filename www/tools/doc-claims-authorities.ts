@@ -354,8 +354,9 @@ export function readAuthorities(root: string = repoRoot): Authorities {
 
   const { exportsByPackage, scriptsByPackage, scriptsByDirectory } = readPackages(root);
   const templateScripts = new Set<string>();
-  if (existsSync(templateManifest)) {
-    const json = readJson(templateManifest) as { scripts?: Record<string, string> };
+  for (const manifest of [templateManifest, join(root, 'examples/standalone-vite/package.json')]) {
+    if (!existsSync(manifest)) continue;
+    const json = readJson(manifest) as { scripts?: Record<string, string> };
     for (const name of Object.keys(json.scripts ?? {})) templateScripts.add(name);
   }
 

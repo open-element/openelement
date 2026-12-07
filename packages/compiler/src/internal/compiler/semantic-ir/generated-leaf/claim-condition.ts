@@ -1,3 +1,4 @@
+import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 /**
  * Claim one condition (`when` region).
  *
@@ -11,8 +12,11 @@
  * `claim-walk-contract.ts`), never through an import of the walk module.
  */
 
+import { emitRegistryDispatch, prepareConditionTest } from './condition-test-emission.ts';
+import { withGuardLocals } from './guard-local-emission.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
+  type FunctionModelBranchLocal,
   type FunctionModelCondition,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
@@ -32,8 +36,9 @@ import {
   emitBranchRelease,
   emitBranchRollback,
 } from './mount-emission.ts';
-import { emitPhase2Steps, prepareClaimSlot } from './claim-cursor.ts';
+import { emitPhase2Steps } from './claim-cursor.ts';
 import { type ClaimNodeWalk } from './claim-walk-contract.ts';
+import { canRefreshBranch, emitSameArmRefresh } from './mount-when-emission.ts';
 
 /**
  * Claim one condition. Verify is read-only: the anchor/end are asserted, the
@@ -58,14 +63,17 @@ export function emitConditionClaim(
   adopt: (name: string) => void,
   walk: ClaimNodeWalk,
 ): void {
-  const slot = prepareClaimSlot(state, node.test, records);
+  const slot = prepareConditionTest(state, node, records, true);
   if (slot === null) return;
+  const registry = slot.registryArms;
+  const entry = state.claimEntry;
+  const activation = entry?.activate ?? phase2;
   const here = path;
   const anchorVar = nextName(state, 'whenAnchor');
   push(state, `const ${anchorVar} = ${cursor}.node;`, node.span);
   push(
     state,
-    `${state.helpers.use('assertWhenAnchor')}(${anchorVar}, ${JSON.stringify(`${here}/anchor`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertWhenAnchor')}(${anchorVar}, ${JSON.stringify(`${here}/anchor`)}${originArgs(node.span, state)});`,
     node.span,
   );
   push(state, `${cursor}.node = ${anchorVar}.nextSibling;`);
@@ -74,8 +82,36 @@ export function emitConditionClaim(
   // insert path. They are emitted once per condition into the same chunk the
   // claim lives in; their scope parameter is the branch owner, so subscriptions
   // and writes they create are owned by that branch.
-  const thenCreate = node.consequent.length > 0 ? nextName(state, 'whenThen') : null;
-  if (thenCreate !== null) {
+  const hasThen = node.consequent.length > 0 || node.consequentLocals !== undefined;
+  const hasElse =
+    registry === undefined &&
+    ((node.alternate !== null && node.alternate.length > 0) || node.alternateLocals !== undefined);
+  const thenCreate = hasThen ? nextName(state, 'whenThen') : null;
+  const refreshThen =
+    entry !== null &&
+    registry === undefined &&
+    node.consequentLocals === undefined &&
+    canRefreshBranch(state, node.consequent, records);
+  const refreshElse =
+    entry !== null &&
+    node.alternate !== null &&
+    node.alternateLocals === undefined &&
+    canRefreshBranch(state, node.alternate, records);
+  const builderOptions = (refreshable: boolean): { refreshable: boolean } | undefined =>
+    entry === null ? undefined : { refreshable };
+  if (registry !== undefined && thenCreate !== null) {
+    emitRegistryDispatch(state, thenCreate, registry, 'whenThen', (builder, ref) => {
+      emitNodesBuilder(
+        state,
+        builder,
+        nextName(state, 'whenThenScope'),
+        [ref],
+        records,
+        node.span,
+        builderOptions(false),
+      );
+    });
+  } else if (thenCreate !== null) {
     emitNodesBuilder(
       state,
       thenCreate,
@@ -83,10 +119,11 @@ export function emitConditionClaim(
       node.consequent,
       records,
       node.span,
+      builderOptions(refreshThen),
+      node.consequentLocals,
     );
   }
-  const elseCreate =
-    node.alternate !== null && node.alternate.length > 0 ? nextName(state, 'whenElse') : null;
+  const elseCreate = hasElse ? nextName(state, 'whenElse') : null;
   if (elseCreate !== null) {
     emitNodesBuilder(
       state,
@@ -95,13 +132,29 @@ export function emitConditionClaim(
       node.alternate!,
       records,
       node.span,
+      builderOptions(refreshElse),
+      node.alternateLocals,
     );
   }
 
   // Read-only adoption chunks for the client branches. A branch with no nodes
   // has no builder: its whole verify is the end-marker check below.
-  const thenClaim = node.consequent.length > 0 ? nextName(state, 'whenThenClaim') : null;
-  if (thenClaim !== null) {
+  const thenClaim = hasThen ? nextName(state, 'whenThenClaim') : null;
+  if (registry !== undefined && thenClaim !== null) {
+    emitRegistryDispatch(state, thenClaim, registry, 'whenThenClaim', (builder, ref) => {
+      emitClaimConditionBranchBuilder(
+        state,
+        builder,
+        nextName(state, 'whenThenClaimScope'),
+        cursor,
+        [ref],
+        records,
+        `${here}/then`,
+        node.span,
+        walk,
+      );
+    });
+  } else if (thenClaim !== null) {
     emitClaimConditionBranchBuilder(
       state,
       thenClaim,
@@ -112,10 +165,10 @@ export function emitConditionClaim(
       `${here}/then`,
       node.span,
       walk,
+      node.consequentLocals,
     );
   }
-  const elseClaim =
-    node.alternate !== null && node.alternate.length > 0 ? nextName(state, 'whenElseClaim') : null;
+  const elseClaim = hasElse ? nextName(state, 'whenElseClaim') : null;
   if (elseClaim !== null) {
     emitClaimConditionBranchBuilder(
       state,
@@ -127,14 +180,18 @@ export function emitConditionClaim(
       `${here}/else`,
       node.span,
       walk,
+      node.alternateLocals,
     );
   }
 
   const testVar = nextName(state, 'whenTest');
-  pushParts(state, [`const ${testVar} = (`, { record: slot.record }, ');'], node.span);
+  pushParts(state, [`const ${testVar} = (`, ...slot.parts, ');'], node.span);
   const activeVar = nextName(state, 'whenActive');
+  const selectsReturn = registry !== undefined || node.guardSelection !== undefined;
+  const returnsIn = (value: string): string =>
+    selectsReturn ? `${value} > ${GUARD_FALLTHROUGH}` : `${value} === 1`;
   const emptyActive = elseCreate === null ? 0 : 2;
-  push(state, `let ${activeVar} = ${testVar} ? 1 : ${emptyActive};`);
+  push(state, `let ${activeVar} = ${selectsReturn ? testVar : `${testVar} ? 1 : ${emptyActive}`};`);
   const ownerVar = nextName(state, 'whenOwner');
   const nodesVar = nextName(state, 'whenNodes');
   const adoptedVar = nextName(state, 'whenAdopted');
@@ -145,7 +202,10 @@ export function emitConditionClaim(
   push(state, `let ${insertVar} = false;`);
 
   const verifyBranch = (activeValue: number, claimFn: string | null): void => {
-    push(state, `if (${activeVar} === ${activeValue}) {`);
+    push(
+      state,
+      `if (${activeValue === 1 ? returnsIn(activeVar) : `${activeVar} === ${activeValue}`}) {`,
+    );
     state.indent += 1;
     if (claimFn !== null) {
       push(state, `if (${state.helpers.use('isWhenEndMarker')}(${cursor}.node)) {`);
@@ -157,7 +217,8 @@ export function emitConditionClaim(
       push(state, `${ownerVar} = ${state.scopeVar}.child();`);
       push(state, 'try {');
       state.indent += 1;
-      push(state, `${adoptedVar} = ${claimFn}(${ownerVar}, ${cursor});`, node.span);
+      const claim = registry === undefined ? claimFn : `${claimFn}[${activeVar}]`;
+      push(state, `${adoptedVar} = ${claim}(${ownerVar}, ${cursor});`, node.span);
       state.indent -= 1;
       push(state, `} catch (error) { ${ownerVar}.dispose(false); throw error; }`);
       push(state, `${nodesVar} = ${adoptedVar}.nodes;`);
@@ -172,7 +233,7 @@ export function emitConditionClaim(
 
   push(
     state,
-    `${state.helpers.use('assertWhenEndMarker')}(${cursor}.node, ${JSON.stringify(`${here}/end`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertWhenEndMarker')}(${cursor}.node, ${JSON.stringify(`${here}/end`)}${originArgs(node.span, state)});`,
     node.span,
   );
   const endVar = nextName(state, 'whenEnd');
@@ -204,10 +265,14 @@ export function emitConditionClaim(
   state.indent += 1;
   pushParts(
     state,
-    [`const ${nextVar} = (`, { record: slot.record }, `) ? 1 : ${emptyActive};`],
+    [`const ${nextVar} = (`, ...slot.parts, selectsReturn ? ');' : `) ? 1 : ${emptyActive};`],
     node.span,
   );
   push(state, `if (!force && ${nextVar} === ${activeVar}) return;`);
+  if (entry !== null) {
+    emitSameArmRefresh(state, anchorVar, endVar, activeVar, ownerVar, adoptedVar, nextVar);
+    push(state, `${adoptedVar} = null;`);
+  }
   push(state, `${activeVar} = -1;`);
   if (emitsRetentionReleaseText(state)) {
     emitBranchRelease(state, ownerVar);
@@ -217,13 +282,18 @@ export function emitConditionClaim(
   push(state, `${ownerVar} = null;`);
   push(state, `const ${branchOwnerVar} = ${state.scopeVar}.child();`);
   push(state, `let ${branchNodesVar};`);
+  const builtVar = entry === null ? branchNodesVar : nextName(state, 'whenBuilt');
+  if (entry !== null) push(state, `let ${builtVar};`);
   push(state, 'try {');
   state.indent += 1;
-  const thenCall = thenCreate === null ? '[]' : `${thenCreate}(${branchOwnerVar})`;
-  const elseCall = elseCreate === null ? '[]' : `${elseCreate}(${branchOwnerVar})`;
+  const create = (arm: string) => (registry === undefined ? thenCreate : `${thenCreate}[${arm}]`);
+  const mount = create(nextVar);
+  const empty = entry === null ? '[]' : '{ nodes: [], refresh: null }';
+  const thenCall = mount === null ? empty : `${mount}(${branchOwnerVar})`;
+  const elseCall = elseCreate === null ? empty : `${elseCreate}(${branchOwnerVar})`;
   push(
     state,
-    `${branchNodesVar} = ${state.helpers.use('runUntracked')}(() => ${nextVar} === 1 ? ${thenCall} : ${elseCall});`,
+    `${builtVar} = ${state.helpers.use('runUntracked')}(() => ${returnsIn(nextVar)} ? ${thenCall} : ${elseCall});`,
   );
   state.indent -= 1;
   if (emitsRetentionReleaseText(state)) {
@@ -233,6 +303,9 @@ export function emitConditionClaim(
       state,
       `} catch (error) { ${activeVar} = -1; ${branchOwnerVar}.dispose(true); throw error; }`,
     );
+  }
+  if (entry !== null) {
+    push(state, `${branchNodesVar} = ${builtVar}.nodes; ${adoptedVar} = ${builtVar};`);
   }
   push(state, `${branchOwnerVar}.addRangeCleanup(() => removeNodes(${branchNodesVar}));`);
   push(state, `const ${refreshParentVar} = ${endVar}.parentNode;`);
@@ -247,18 +320,18 @@ export function emitConditionClaim(
   state.indent -= 1;
   push(state, '}');
 
-  phase2.push(() => {
+  activation.push(() => {
     push(state, `if (${adoptedVar} !== null) ${adoptedVar}.activate();`);
   });
   if (slot.dependencies.length > 0) {
-    phase2.push(() => {
+    activation.push(() => {
       emitDependencySubscriptions(state, slot.dependencies, refreshVar, node.span, {
         ignoreSignalValue: true,
       });
     });
   }
   if (thenCreate !== null || elseCreate !== null) {
-    phase2.push(() => {
+    activation.push(() => {
       push(state, `if (${insertVar}) {`);
       state.indent += 1;
       const insertNodesVar = nextName(state, 'whenInsertNodes');
@@ -266,9 +339,17 @@ export function emitConditionClaim(
       push(state, `let ${insertNodesVar};`);
       push(state, 'try {');
       state.indent += 1;
-      const insertThen = thenCreate === null ? '[]' : `${thenCreate}(${ownerVar})`;
-      const insertElse = elseCreate === null ? '[]' : `${elseCreate}(${ownerVar})`;
-      push(state, `${insertNodesVar} = ${activeVar} === 1 ? ${insertThen} : ${insertElse};`);
+      const insert = create(activeVar);
+      const insertThen = insert === null ? empty : `${insert}(${ownerVar})`;
+      const insertElse = elseCreate === null ? empty : `${elseCreate}(${ownerVar})`;
+      if (entry === null) {
+        push(state, `${insertNodesVar} = ${returnsIn(activeVar)} ? ${insertThen} : ${insertElse};`);
+      } else {
+        push(
+          state,
+          `${adoptedVar} = ${returnsIn(activeVar)} ? ${insertThen} : ${insertElse}; ${insertNodesVar} = ${adoptedVar}.nodes;`,
+        );
+      }
       state.indent -= 1;
       push(state, `} catch (error) { ${ownerVar}.dispose(true); throw error; }`);
       push(state, `const ${insertParentVar} = ${endVar}.parentNode;`);
@@ -281,6 +362,7 @@ export function emitConditionClaim(
       push(state, '}');
     });
   }
+  entry?.refreshes.push(refreshVar);
 }
 
 /**
@@ -293,9 +375,9 @@ export function emitConditionClaim(
  *
  * The function is a chunk: its text-slot ordinals restart at 0 and its static
  * top-level runs use the same normalized view as mount/SSR. Its internal cursor
- * is the explicit parameter, so the shared-cursor mode is disabled while its
- * body is emitted; the caller passes either a local cursor object or the
- * module-level shared cursor object.
+ * is the explicit parameter. A direct local component call temporarily gives
+ * that cursor to the shared claim function; deferred writes and subscriptions
+ * stay with the appropriate activation queue.
  */
 function emitClaimConditionBranchBuilder(
   state: EmitState,
@@ -307,6 +389,7 @@ function emitClaimConditionBranchBuilder(
   path: string,
   anchor: SpanLike,
   walk: ClaimNodeWalk,
+  locals?: readonly FunctionModelBranchLocal[],
 ): void {
   push(state, `function ${functionName}(${scopeParam}, ${cursorParam}) {`, anchor);
   state.indent += 1;
@@ -314,6 +397,11 @@ function emitClaimConditionBranchBuilder(
   const outerOrdinals = state.textOrdinals;
   const outerShared = state.claimCursorShared;
   const outerActivation = state.claimActivationVar;
+  const outerAdopted = state.claimAdoptedVar;
+  const outerEntry = state.claimEntry;
+  const branch =
+    outerEntry === null ? null : { refreshes: [] as string[], activate: [] as Array<() => void> };
+  state.claimEntry = branch;
   state.scopeVar = scopeParam;
   state.claimCursorShared = false;
   // This chunk's own phase 2 belongs to the returned `activate` closure: it is
@@ -323,33 +411,46 @@ function emitClaimConditionBranchBuilder(
   const prepared = emissionNodes(state, nodes);
   state.textOrdinals = textSlotOrdinals(prepared);
   const nodesVar = nextName(state, 'branchNodes');
+  const hasDirectComponent = prepared.some(({ kind }) => kind === 'component-ref');
+  if (hasDirectComponent) state.claimAdoptedVar = nodesVar;
   push(state, `const ${nodesVar} = [];`);
   const phase2: Array<() => void> = [];
-  walk(
-    state,
-    prepared,
-    cursorParam,
-    path,
-    records,
-    phase2,
-    (name) => {
-      push(state, `${nodesVar}.push(${name});`);
-    },
-    (name, condition) => {
-      push(state, `if (${condition}) ${nodesVar}.push(${name});`);
-    },
-    'null',
-    false,
-  );
+  withGuardLocals(state, locals, records, () => {
+    walk(
+      state,
+      prepared,
+      cursorParam,
+      path,
+      records,
+      phase2,
+      (name) => {
+        push(state, `${nodesVar}.push(${name});`);
+      },
+      (name, condition) => {
+        push(state, `if (${condition}) ${nodesVar}.push(${name});`);
+      },
+      hasDirectComponent ? `(${cursorParam}.node?.parentNode ?? null)` : 'null',
+      hasDirectComponent,
+    );
+  });
+  // List entries can refresh an adopted arm later, so its refresh closures
+  // must be declared alongside activate, which alone installs their effects.
+  if (branch !== null) emitPhase2Steps(state, phase2);
   push(state, 'function activate() {');
   state.indent += 1;
-  emitPhase2Steps(state, phase2);
+  emitPhase2Steps(state, branch?.activate ?? phase2);
   state.indent -= 1;
   push(state, '}');
-  push(state, `return { nodes: ${nodesVar}, activate };`);
+  const refresh =
+    branch === null || locals !== undefined
+      ? ''
+      : `, refresh() { ${branch.refreshes.map((name) => `${name}(true);`).join(' ')} }`;
+  push(state, `return { nodes: ${nodesVar}, activate${refresh} };`);
   state.textOrdinals = outerOrdinals;
   state.claimCursorShared = outerShared;
   state.claimActivationVar = outerActivation;
+  state.claimAdoptedVar = outerAdopted;
+  state.claimEntry = outerEntry;
   state.scopeVar = outerScope;
   state.indent -= 1;
   push(state, '}');

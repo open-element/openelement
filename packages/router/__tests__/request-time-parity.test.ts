@@ -23,139 +23,15 @@
  *   pnpm --dir tests/fixtures/router-request-time run build
  */
 
-import { spawnSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
-import process from 'node:process';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { createServer as createNodeServer } from 'node:http';
-
-const fixtureDir = join(import.meta.dirname!, '../../../tests/fixtures/router-request-time');
-const serverEntryPath = join(fixtureDir, 'dist/server/index.js');
-
-type ServerHandle = { base: string; close: () => Promise<void> };
-
-async function bootBuildServer(): Promise<ServerHandle> {
-  const entry = await import(pathToFileURL(serverEntryPath).href);
-  const handle = entry.default as (event: { req: Request }) => Promise<Response>;
-  // The same node:http ↔ fetch adapter the start CLI uses in production
-  // (packages/router/src/internal/node-http.ts) — the oracle pins semantic
-  // parity, so the harness bridge must be the shipped one.
-  const { serveFetch } = await import('../src/internal/node-http.ts');
-  const server = serveFetch({
-    hostname: '127.0.0.1',
-    port: 0,
-    handler: (request) => handle({ req: request }),
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once('listening', resolve);
-    server.once('error', reject);
-  });
-  const addr = server.address() as { port: number };
-  return {
-    base: `http://127.0.0.1:${addr.port}`,
-    close: async () => {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
-  };
-}
-
-async function bootDevServer(): Promise<ServerHandle> {
-  // The dev (hono) SSR entry imports the ADR-0044 customElements polyfill as
-  // its first module (plugin.ts virtual:open-ssr-polyfill) so the dev SSR
-  // runtime always has customElements defined on every route.
-  const { createServer } = await import('vite');
-  // The plugin scans routes relative to the process cwd, so boot from the
-  // fixture directory — the dev command runs from the app root, and the tests
-  // mirror that shape.
-  const previousCwd = process.cwd();
-  process.chdir(fixtureDir);
-  let server;
-  try {
-    server = await createServer({
-      root: fixtureDir,
-      logLevel: 'silent',
-      // Vite's errorMiddleware in middlewareMode logs and calls plain next()
-      // (the parent app owns error responses), which would turn an out-of-app
-      // throw (a failing fetch middleware) into the wrapper's 404 instead of
-      // the 500 a real `vite dev` server answers. Register the same
-      // error-to-500 mapping a standalone dev server gets from Vite's overlay
-      // error middleware, so dev/build parity is asserted on the real
-      // semantic: a contained 500.
-      plugins: [
-        {
-          name: 'open-test:error-to-500',
-          configureServer(errorServer) {
-            return () => {
-              errorServer.middlewares.use(
-                (
-                  error: unknown,
-                  _req: unknown,
-                  response: { statusCode: number; end: (body: string) => void },
-                  _next: unknown,
-                ) => {
-                  console.error('[dev] request error:', error);
-                  response.statusCode = 500;
-                  response.end('Internal Server Error');
-                },
-              );
-            };
-          },
-        },
-      ],
-      // Vite probes wildcard addresses before binding its standalone server,
-      // even when `host` is loopback. Run the exact Hono/Vite middleware stack
-      // behind our own loopback-only server so this contract remains safe in
-      // restricted CI and local adversarial runs (#1147).
-      server: { middlewareMode: true, ws: false },
-    });
-  } finally {
-    process.chdir(previousCwd);
-  }
-  const httpServer = createNodeServer((request, response) => {
-    server.middlewares(request, response, (error: unknown) => {
-      response.statusCode = error ? 500 : 404;
-      response.end(error instanceof Error ? error.message : 'Not Found');
-    });
-  });
-  try {
-    await new Promise<void>((resolve, reject) => {
-      httpServer.once('error', reject);
-      httpServer.listen(0, '127.0.0.1', resolve);
-    });
-  } catch (error) {
-    await server.close();
-    throw error;
-  }
-  const address = httpServer.address();
-  expect(
-    address && typeof address === 'object',
-    'vite dev server did not bind a port',
-  ).toBeTruthy();
-  expect(address.address, 'vite dev server must stay on loopback').toEqual('127.0.0.1');
-  return {
-    base: `http://127.0.0.1:${address.port}`,
-    close: async () => {
-      try {
-        await new Promise<void>((resolve, reject) => {
-          httpServer.close((error) => (error ? reject(error) : resolve()));
-        });
-      } finally {
-        await server.close();
-      }
-    },
-  };
-}
-
-function formBody(fields: Record<string, string>): RequestInit {
-  return {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(fields),
-    redirect: 'manual',
-  };
-}
+import {
+  fixtureDir,
+  formBody,
+  startParityServers,
+  type ServerHandle,
+} from './request-time-parity-testlib.ts';
 
 describe('request-time parity: dev (hono) vs build (Nitro)', () => {
   const both: Record<'dev' | 'build', string> = { dev: '', build: '' };
@@ -163,38 +39,7 @@ describe('request-time parity: dev (hono) vs build (Nitro)', () => {
   let build: ServerHandle | undefined;
 
   beforeAll(async () => {
-    // The fixture dist is not committed, and the coverage/test gates run
-    // before any build gate, so this builds it on demand. It builds
-    // unconditionally: "the entry exists" is not evidence that it matches the
-    // sources around it, and a stale entry makes the suite assert a past build
-    // while reporting on the working tree (2026-09-17: a fixture dist and a
-    // shadowing node_modules copy each hid the same stale codegen).
-    //
-    // The build runs with NODE_ENV removed. Vitest sets NODE_ENV=test for its
-    // workers, and Vite derives the SSR bundle's `import.meta.env.PROD` from
-    // the ambient NODE_ENV — inheriting it inlined `PROD=false` into the
-    // generated server entry, so the fixture left on disk answered with
-    // development error details. The e2e suite serves the same dist, and its
-    // production-scrubbing assertion then failed on every engine: the
-    // intermittent full-suite failure (one per engine) was this unit test
-    // rewriting the shared artifact in test semantics. Build with the
-    // documented environment (no NODE_ENV), so the artifact this suite
-    // validates against dev is the production build the e2e suite runs on.
-    const buildEnv = { ...process.env };
-    delete buildEnv.NODE_ENV;
-    const fixtureBuild = spawnSync(
-      'pnpm',
-      ['--dir', 'tests/fixtures/router-request-time', 'run', 'build'],
-      {
-        cwd: join(fixtureDir, '../../..'),
-        env: buildEnv,
-        stdio: 'inherit',
-      },
-    );
-    if ((fixtureBuild.status ?? -1) !== 0) throw new Error('fixture build failed');
-
-    build = await bootBuildServer();
-    dev = await bootDevServer();
+    ({ dev, build } = await startParityServers());
     both.dev = dev.base;
     both.build = build.base;
   }, 600_000);
@@ -973,6 +818,80 @@ describe('request-time parity: dev (hono) vs build (Nitro)', () => {
       }
     } finally {
       await writeFile(componentPath, original);
+    }
+  });
+
+  // R6 characterization (C1): HEAD at the not-found terminal answers the
+  // GET's status and content type with no body — on both doors.
+  test('HEAD /missing/route → 404 with no body and the GET content type', async () => {
+    for (const [name, base] of Object.entries(both)) {
+      const get = await fetch(`${base}/missing/route`);
+      expect(get.status, `${name}: GET unmatched status`).toEqual(404);
+      const head = await fetch(`${base}/missing/route`, { method: 'HEAD' });
+      expect(head.status, `${name}: HEAD unmatched status`).toEqual(404);
+      expect(await head.text(), `${name}: HEAD unmatched carries no body`).toEqual('');
+      expect(
+        head.headers.get('content-type'),
+        `${name}: HEAD unmatched keeps the GET content type`,
+      ).toEqual(get.headers.get('content-type'));
+      await get.body?.cancel();
+    }
+  });
+
+  // c2-twin: a chunked action POST (a stream body, no content-length) is
+  // fully buffered by the action body limit, which swaps the bound scope's
+  // request for a buffered twin before the handler reads it. The dev door's
+  // request object is created without the Request constructor
+  // (@hono/node-server), so the swap must not depend on one running: the
+  // reassembled body must answer exactly like the known-length request, on
+  // both doors. The dev door is the subject; the build door is the control.
+  test('a chunked action POST is reassembled: same status and JSON as the known-length request', async () => {
+    const headers = {
+      'content-type': 'application/x-www-form-urlencoded',
+      'x-openelement-action': 'true',
+    };
+    type Answer = { status: number; body: string };
+    const read = async (response: Response): Promise<Answer> => ({
+      status: response.status,
+      body: await response.text(),
+    });
+    const measured: Record<string, { known: Answer; chunked: Answer }> = {};
+    for (const [name, base] of Object.entries(both)) {
+      const known = await fetch(`${base}/subscribe`, {
+        ...formBody({ email: 'a@b.test' }),
+        headers,
+      });
+      // A stream body has no known length: undici sends it chunked, in two
+      // writes split mid-field.
+      const chunked = await fetch(`${base}/subscribe`, {
+        method: 'POST',
+        headers,
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('email=a@b'));
+            controller.enqueue(new TextEncoder().encode('.test'));
+            controller.close();
+          },
+        }),
+        duplex: 'half',
+      } as RequestInit);
+      measured[name] = { known: await read(known), chunked: await read(chunked) };
+    }
+    // Both doors are measured before any assertion, so the control's
+    // numbers are on record even when the dev door fails below.
+    for (const [name, answer] of Object.entries(measured)) {
+      console.log(
+        `PROBE ${name} known=${answer.known.status} ${answer.known.body} chunked=${answer.chunked.status} ${answer.chunked.body}`,
+      );
+    }
+    for (const [name, answer] of Object.entries(measured)) {
+      expect(answer.chunked.status, `${name}: chunked status`).toEqual(answer.known.status);
+      expect(answer.chunked.body, `${name}: chunked body`).toEqual(answer.known.body);
+      expect(JSON.parse(answer.chunked.body), `${name}: chunked JSON`).toEqual({
+        type: 'redirect',
+        status: 303,
+        location: '/subscribe?welcome=a%40b.test',
+      });
     }
   });
 });

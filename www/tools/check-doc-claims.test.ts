@@ -11,6 +11,7 @@ import {
   checkMeasuredCoverage,
   checkParity,
   codeSpans,
+  readAuthorities,
   countValue,
   validateAllowlist,
   type Authorities,
@@ -236,6 +237,12 @@ describe('commands', () => {
         'cli-command',
       ),
     ).toEqual([]);
+  });
+
+  test('standalone example scripts come from its real manifest', () => {
+    const scripts = readAuthorities().templateScripts;
+    expect(scripts.has('preview')).toBe(true);
+    expect(scripts.has('nonexistent-example-command')).toBe(false);
   });
 
   test('generated-project scripts are in the task universe', () => {

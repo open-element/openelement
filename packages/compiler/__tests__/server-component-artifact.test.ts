@@ -20,10 +20,15 @@
  * and foreign custom hosts emit their tag as-is.
  */
 
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { compiledElementPlugin } from '../src/compiler.ts';
 import {
   ConstructorEmitter,
   compileServerComponentModule,
+  compileServerComponentIfAdmitted,
 } from '../src/internal/compiler/semantic-core/server-component.ts';
 import {
   CompiledElementError,
@@ -285,7 +290,7 @@ describe('discovery: analyzeModuleSemantics recognizes server function component
     expect(facts.serverFunctionComponents).toEqual(['Card']);
   });
 
-  test('an exported const arrow returning JSX counts; classes and helpers do not', () => {
+  test('exported arrows and default JSX functions contribute their declaration names', () => {
     const facts = analyzeModuleSemantics(
       `
       export const Icon = (props: { name: string }) => <i>{props.name}</i>;
@@ -297,7 +302,33 @@ describe('discovery: analyzeModuleSemantics recognizes server function component
     `,
       FILE,
     );
-    expect(facts.serverFunctionComponents).toEqual(['Icon']);
+    expect(facts.serverFunctionComponents).toEqual(['Icon', 'Page']);
+  });
+
+  test('the default constructor preserves its ESM name and composes through an import alias', () => {
+    const terms = `export default function Terms(props: { product: string }) {
+      return <p>{props.product}</p>;
+    }`;
+    const producer = compile(terms);
+    expect(producer?.code).toContain('export default function Terms(');
+    const consumer = compile(
+      `
+      import { default as Policy } from './terms.tsx';
+      export function Card() { return <main><Policy product="sample" /></main>; }
+    `,
+      { resolveModule: (specifier: string) => (specifier === './terms.tsx' ? terms : undefined) },
+    );
+    expect(consumer?.code).toContain("import { default as Policy } from './terms.tsx'");
+    expect(consumer?.code).toContain('Policy({');
+  });
+
+  test.each([
+    "export const openElement = defineIslandConfig({ root: 'shadow' });",
+    "export const openElement = { root: 'shadow' };",
+  ])('keeps generated element defaults in their site lane (%s)', (policy) => {
+    const source = `${policy}\nexport default function Native() { return <aside/>; }`;
+    expect(analyzeModuleSemantics(source, FILE).serverFunctionComponents).toEqual([]);
+    expect(compileServerComponentIfAdmitted(source, FILE)).toBeNull();
   });
 
   test('a module without JSX-returning exports carries no component facts', () => {
@@ -321,19 +352,62 @@ describe('discovery: analyzeModuleSemantics recognizes server function component
 });
 
 describe('admission: the shared walk is the one semantic authority', () => {
-  test('multi-statement bodies are outside the server grammar (single return)', () => {
-    let thrown: unknown;
+  test('a local value compiles as a declaration with an escaped text read', () => {
+    const result = compile(`
+      export function Card(props: { name: string }) {
+        const loud = props.name.toUpperCase();
+        return <p>{loud}</p>;
+      }
+    `);
+    expect(result.code).toContain('const loud = props.name.toUpperCase();');
+    expect(result.code).toContain('__t(loud)');
+  });
+
+  test('the server evaluates guards and locals in authored order and escapes text', async () => {
+    const result = compile(`
+      export function Quote(props: { blocked: boolean; explain: boolean; price: number; note: string }) {
+        if (props.blocked && props.explain) return 'Order <blocked>';
+        const total = props.price * 2;
+        const note = props.note;
+        return <p>{total}/{note}</p>;
+      }
+    `);
+    const dir = mkdtempSync(join(import.meta.dirname, '.tmp-guarded-server-'));
     try {
-      compile(`
-        export function Card(props: { name: string }) {
-          const loud = props.name.toUpperCase();
-          return <p>{loud}</p>;
-        }
-      `);
-    } catch (error) {
-      thrown = error;
+      const file = join(dir, 'page.ts');
+      writeFileSync(file, result.code);
+      const { Quote } = (await import(pathToFileURL(file).href)) as {
+        Quote: (props: {
+          blocked: boolean;
+          explain: boolean;
+          price: number;
+          note: string;
+        }) => string;
+      };
+      const reads: string[] = [];
+      const props = {
+        blocked: true,
+        get explain() {
+          reads.push('explain');
+          return true;
+        },
+        get price() {
+          reads.push('price');
+          return 6;
+        },
+        get note() {
+          reads.push('note');
+          return '<quote>';
+        },
+      };
+      expect(Quote(props)).toBe('Order &lt;blocked&gt;');
+      expect(reads.splice(0)).toEqual(['explain']);
+      props.blocked = false;
+      expect(Quote(props)).toBe('<p>12/&lt;quote&gt;</p>');
+      expect(reads).toEqual(['price', 'note']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    expect(thrown).toBeDefined();
   });
 
   test('raw-text tags are rejected by the same shared sink rule', () => {
@@ -364,6 +438,105 @@ describe('admission: the shared walk is the one semantic authority', () => {
     }
     expect(thrown).toBeDefined();
   });
+});
+
+function projectServerFixture(dir: string, source: string) {
+  const file = join(dir, 'page.tsx');
+  writeFileSync(file, source);
+  writeFileSync(
+    join(dir, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: { strict: true, noEmit: true, jsx: 'preserve' },
+      files: ['page.tsx'],
+    }),
+  );
+  return compiledElementPlugin().api.openElementProject.compileServerComponent(
+    source,
+    'page.tsx',
+    file,
+    {},
+    { root: dir },
+  );
+}
+
+test.each(['<User>', ''])(
+  'a static generic call preserves its server constructor and props %s',
+  async (typeArguments) => {
+    const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
+    try {
+      const source = [
+        'type User = { name: string };',
+        'export const calls: string[] = [];',
+        "function select() { calls.push('select'); return { get row() { calls.push('row'); return { name: '<Ada>' }; } }; }",
+        'export function Page() { const selected = select(); return <Table' +
+          typeArguments +
+          ' {...selected} />; }',
+        'export function Table<T extends User>(props: { row?: T }) { return <p>{props.row?.name}</p>; }',
+      ].join('\n');
+      const result = projectServerFixture(dir, source);
+      expect(result.code).toContain('function Table<T extends User>(props: { row?: T })');
+      const file = join(dir, 'render.ts');
+      writeFileSync(file, result.code);
+      const { Page, Table, calls } = (await import(pathToFileURL(file).href)) as {
+        Page: () => string;
+        Table: (props: { row?: { name: string } }) => string;
+        calls: string[];
+      };
+      expect(Page()).toBe('<p>&lt;Ada&gt;</p>');
+      expect(Table({})).toBe('<p></p>');
+      expect(calls).toEqual(['select', 'row']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test('a generic type parameter unused by the server props needs no runtime carrier', async () => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
+  try {
+    const result = projectServerFixture(
+      dir,
+      'export function Card<T>(props: { label: string }) { return <p>{props.label}</p>; }',
+    );
+    expect(result.code).toContain('function Card<T>(props: { label: string })');
+    expect(result.code).toContain('__t(props.label)');
+    const file = join(dir, 'render.ts');
+    writeFileSync(file, result.code);
+    const { Card } = (await import(pathToFileURL(file).href)) as {
+      Card: <_T>(props: { label: string }) => string;
+    };
+    expect(Card<number>({ label: '<Ada>' })).toBe('<p>&lt;Ada&gt;</p>');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  [
+    'export function Page<T>(props: { label: T }) { return <p>{props.label}</p>; }',
+    /OEC9032: the TypeScript project cannot determine a server runtime type for props member "label"/u,
+  ],
+  [
+    'export function Table<T extends string>(props: { label: T }) { return <p>{props.label}</p>; }\n' +
+      "export function Page() { const Table = () => 'local'; return <Table />; }",
+    /OEC9032: <Table> is not a server function component/u,
+  ],
+  [
+    'export function Table<T extends string>(props: { label: T }) { return <p>{props.label}</p>; }\n' +
+      'export function Page() { return <Table<number> label={1} />; }',
+    /OEC9032: the TypeScript project rejected this component signature: Type 'number' does not satisfy the constraint 'string'/u,
+  ],
+  [
+    'export function Page(props: { item: { value: string | object } }) { return <p>{props.item.value}</p>; }',
+    /OEC9013: unsupported dynamic expression/u,
+  ],
+])('a project server component preserves unsupported runtime facts', (source, expected) => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.tmp-generic-server-'));
+  try {
+    expect(() => projectServerFixture(dir, source)).toThrow(expected);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** One emitter over a lowering-shaped source tree, with a real fail closure. */

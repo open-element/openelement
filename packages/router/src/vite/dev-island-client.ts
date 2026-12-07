@@ -39,7 +39,7 @@ import { devAuthoredIslandStyleGraphIds } from './internal/style-assets-dev.ts';
 const VIRTUAL_CLIENT_ENTRY_ID = 'virtual:open-client-entry';
 // Exported for plugin.ts: the dev watcher invalidates this module when the
 // island set changes so the client entry re-renders from the rescan (#1062).
-export const RESOLVED_CLIENT_ENTRY_ID = '\0' + VIRTUAL_CLIENT_ENTRY_ID;
+export const RESOLVED_CLIENT_ENTRY_ID: string = '\0' + VIRTUAL_CLIENT_ENTRY_ID;
 const CLIENT_ENTRY_PUBLIC_PATH = 'client/islands/client.js';
 
 /**
@@ -96,15 +96,20 @@ function resolvesToInstalledCopy(root: string, name: string): boolean {
 }
 
 /**
- * The `optimizeDeps.include` entries for one dev project root: both packages
- * when both are installed copies, otherwise none. All-or-nothing keeps a
- * half-installed tree (one linked, one installed) from pre-bundling the
- * linked half.
+ * Only installed packages enter the first client optimization. The compiler's
+ * two generated entry points must join Element's public entry in that batch:
+ * Vite cannot discover imports introduced by the transform in its initial
+ * scan, and serving them from source can split the signal engine.
  */
 export function devRuntimePrebundleInclude(root: string): string[] {
-  return DEV_RUNTIME_PREBUNDLE_PACKAGES.every((name) => resolvesToInstalledCopy(root, name))
-    ? [...DEV_RUNTIME_PREBUNDLE_PACKAGES]
-    : [];
+  if (!DEV_RUNTIME_PREBUNDLE_PACKAGES.every((name) => resolvesToInstalledCopy(root, name))) {
+    return [];
+  }
+  return [
+    ...DEV_RUNTIME_PREBUNDLE_PACKAGES,
+    '@openelement/element/internal/compiled/leaf-runtime',
+    '@openelement/element/internal/compiled/generated-element/shell',
+  ];
 }
 
 // Runtime module paths resolve through the shared runtimeModulePath helper

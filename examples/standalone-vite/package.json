@@ -1,0 +1,17 @@
+{
+  "name": "openelement-standalone-vite",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@openelement/element": "1.0.0-alpha.18"
+  },
+  "devDependencies": {
+    "@openelement/compiler": "1.0.0-alpha.18",
+    "vite": "8.1.6"
+  }
+}

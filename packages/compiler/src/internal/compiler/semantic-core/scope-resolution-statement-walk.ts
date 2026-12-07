@@ -12,6 +12,7 @@
  */
 
 import ts from 'typescript';
+import { classifyPropsParameter } from './props-parameter.ts';
 import {
   isScopeFunctionNode,
   isVarDeclarationList,
@@ -158,9 +159,11 @@ export const statementWalkMethods = {
       this.declareBinding(scope, node.name.text, 'function', node.name, true, null, null);
     }
     for (const parameter of node.parameters) {
-      const propsParameter = this.propsParameters.has(parameter);
+      const livePropsParameter =
+        this.propsParameters.has(parameter) &&
+        classifyPropsParameter(parameter).kind !== 'snapshot';
       if (ts.isIdentifier(parameter.name) && parameter.name.text === 'this') continue;
-      this.declarePattern(scope, parameter.name, 'param', true, null, propsParameter);
+      this.declarePattern(scope, parameter.name, 'param', true, null, livePropsParameter);
       this.walkBindingNameExpressions(scope, parameter.name);
       this.walkExpression(scope, parameter.initializer);
     }

@@ -7,13 +7,13 @@
  * compile-time literals; every dynamic value enters through a helper boundary.
  *
  * The emitter produces a standalone TS module for the host build's transform.
- * Each JSON.stringify call reported by CodeQL #4281 (the relocated #4238)
- * writes a literal in that module. `identifier()` checks names emitted by this
- * class. Lowering admits only finite numeric ordering operands and supplies
+ * `quote()` writes data literals and `identifier()` checks names.
+ * Lowering admits only finite numeric ordering operands and supplies
  * source expressions from the application module's parsed AST.
  */
 
 import ts from 'typescript';
+import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
 import { type CompilerFail } from './compiler-diagnostics.ts';
 import type { Lowering } from './lower-program.ts';
 import {
@@ -86,14 +86,20 @@ export class ConstructorEmitter {
   private slotNameExpressionOf(child: ProgramTreeNode): string {
     if (child.k !== 'el') return "''";
     const staticSlot = child.attrs.find(([name]) => name === 'slot')?.[1];
-    if (staticSlot !== undefined) return JSON.stringify(staticSlot);
+    if (staticSlot !== undefined) return quote(staticSlot);
     for (const sink of this.sinksOf(child.id)) {
       if (sink.k === 'attr' && (sink as { name?: string }).name === 'slot') {
-        const signal = (sink as { signal: string }).signal;
-        return `${this.parameter}.${this.identifier(signal, 'the slot sink')}`;
+        return this.attributeValue(sink, 'the slot sink');
       }
     }
     return "''";
+  }
+
+  private attributeValue(part: Extract<ProgramPart, { signal: string }>, what: string): string {
+    return (
+      this.lowering.serverAttributeReads?.get(part.index) ??
+      `${this.parameter}.${this.identifier(part.signal, what)}`
+    );
   }
 
   private conditionText(test: ProgramCondition): string {
@@ -102,9 +108,9 @@ export class ConstructorEmitter {
       case 'truthy':
         return test.value ? ref : `!${ref}`;
       case 'equals':
-        return `${ref} === ${JSON.stringify(test.value)}`;
+        return `${ref} === ${quote(test.value)}`;
       case 'not-equals':
-        return `${ref} !== ${JSON.stringify(test.value)}`;
+        return `${ref} !== ${quote(test.value)}`;
       case 'greater-than':
         return `${ref} > ${String(test.value)}`;
       case 'greater-or-equal':
@@ -121,7 +127,7 @@ export class ConstructorEmitter {
     if (node.k === 'text') {
       // Static text rides the SAME runtime text boundary as dynamic text —
       // one channel, no second escaper anywhere in the pipeline.
-      return `__t(${JSON.stringify(node.value)})`;
+      return `__t(${quote(node.value)})`;
     }
     if (node.k === 'ival') {
       const field = this.identifier(node.field ?? 'item', 'the item field');
@@ -153,24 +159,30 @@ export class ConstructorEmitter {
         `sink ${part.k} cannot anchor in server function output`,
       );
     }
-    // Element node. An await text slot is recorded beside the tree so the
+    // Element node. A dynamic server text slot is recorded beside the tree so the
     // protocol node vocabulary stays unchanged; it is not a tag.
     const awaitedSlot = this.lowering.serverExpressionSlots?.get(node.id);
     if (awaitedSlot !== undefined) return awaitedSlot;
     const componentCall = this.lowering.componentCalls.get(node.id);
     if (componentCall !== undefined) {
-      const entries = componentCall.propsEntries.map(
-        ([name, value]) => `${JSON.stringify(name)}: ${value}`,
+      const entries = componentCall.propsEntries.map(([name, value]) =>
+        name === null ? `...(${value})` : `${quote(name)}: ${value}`,
       );
       if (componentCall.children.length > 0) {
         entries.push(
-          `${JSON.stringify('children')}: [${componentCall.children
+          `"children": [${componentCall.children
             .map((child) => this.node(child))
             .join(', ')}].join('')`,
         );
       }
       const component = this.identifier(componentCall.component, 'the nested component binding');
-      const call = `${component}({ ${entries.join(', ')} })`;
+      const snapshot = `{ ${entries.join(', ')} }`;
+      // The callee reads children with ordinary member access, including inherited values.
+      const props =
+        componentCall.rawChildrenError === undefined
+          ? snapshot
+          : `((values) => { if ("children" in values) throw new Error(${quote(componentCall.rawChildrenError)}); return values; })(${snapshot})`;
+      const call = `${component}(${props})`;
       // A partial lowering (the identifier-boundary fixture) has no async table.
       const asyncChild = this.lowering.isServerAsyncComponent?.(component) === true;
       return asyncChild ? `await ${call}` : call;
@@ -179,7 +191,7 @@ export class ConstructorEmitter {
     const isSsr = this.lowering.ssrCalls.has(node.id);
     const attrEntries: string[] = [];
     for (const [name, value] of node.attrs) {
-      attrEntries.push(`${JSON.stringify(name)}: ${JSON.stringify(value)}`);
+      attrEntries.push(`${quote(name)}: ${quote(value)}`);
     }
     for (const part of sinks) {
       if (part.k === 'event' || part.k === 'ref') {
@@ -196,7 +208,7 @@ export class ConstructorEmitter {
           );
         }
         const signal = this.identifier(part.signal, 'the innerHTML sink');
-        attrEntries.push(`${JSON.stringify('innerHTML')}: ${this.parameter}.${signal}`);
+        attrEntries.push(`"innerHTML": ${this.parameter}.${signal}`);
         continue;
       }
       if (part.k === 'class') {
@@ -208,23 +220,23 @@ export class ConstructorEmitter {
         // widen the splice silently.
         const signal = this.identifier(part.signal, 'the class sink');
         const synthesized = this.lowering.synthesizedFields.find((field) => field.name === signal);
-        const value = synthesized
-          ? `(${synthesized.computed.body.getText(this.sf)})`
-          : `${this.parameter}.${signal}`;
-        attrEntries.push(`${JSON.stringify('class')}: ${value}`);
+        const value =
+          this.lowering.serverAttributeReads?.get(part.index) ??
+          (synthesized
+            ? `(${synthesized.computed.body.getText(this.sf)})`
+            : `${this.parameter}.${signal}`);
+        attrEntries.push(`"class": ${value}`);
         continue;
       }
       // attr / bool / prop / style: the raw prop value crosses (attributes
       // for tags, props for __ssr hosts); __h escapes at the wire. class and
       // style Parts carry no attribute name of their own.
       if (part.k === 'style') {
-        const signal = this.identifier(part.signal, 'the style sink');
-        attrEntries.push(`${JSON.stringify('style')}: ${this.parameter}.${signal}`);
+        attrEntries.push(`"style": ${this.attributeValue(part, 'the style sink')}`);
         continue;
       }
-      const signal = this.identifier(part.signal, 'the attribute sink');
       attrEntries.push(
-        `${JSON.stringify((part as { name: string }).name)}: ${this.parameter}.${signal}`,
+        `${quote((part as { name: string }).name)}: ${this.attributeValue(part, 'the attribute sink')}`,
       );
     }
     // Per-item attribute slots ([name, itemField]) resolve from the enclosing
@@ -235,7 +247,7 @@ export class ConstructorEmitter {
     // false/null/undefined omit, anything else serializes with String().
     for (const [name, field] of node.iattrs ?? []) {
       const itemField = this.identifier(field, 'the item attribute field');
-      attrEntries.push(`${JSON.stringify(name)}: item.${itemField}`);
+      attrEntries.push(`${quote(name)}: item.${itemField}`);
     }
     const attrsText = `{ ${attrEntries.join(', ')}${attrEntries.length > 0 ? ' ' : ''}}`;
     if (isSsr) {
@@ -248,14 +260,14 @@ export class ConstructorEmitter {
       // two-argument call — byte-identical to the pre-composition lane.
       const childNodes = node.children;
       if (childNodes.length === 0) {
-        return `__ssr(${JSON.stringify(node.tag)}, ${attrsText})`;
+        return `__ssr(${quote(node.tag)}, ${attrsText})`;
       }
       const groupEntries = childNodes.map(
         (child) => `[${this.slotNameExpressionOf(child)}, ${this.node(child)}]`,
       );
-      return `__ssr(${JSON.stringify(node.tag)}, ${attrsText}, undefined, { groups: [${groupEntries.join(', ')}] })`;
+      return `__ssr(${quote(node.tag)}, ${attrsText}, undefined, { groups: [${groupEntries.join(', ')}] })`;
     }
     const children = node.children.map((child) => this.node(child));
-    return `__h(${JSON.stringify(node.tag)}, ${attrsText}, [${children.join(', ')}])`;
+    return `__h(${quote(node.tag)}, ${attrsText}, [${children.join(', ')}])`;
   }
 }

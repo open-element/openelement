@@ -9,7 +9,6 @@ import { pathToFileURL } from 'node:url';
 import { join, resolve } from 'pathe';
 import { formatError } from '@openelement/element';
 import { buildError, PackageIslandErrorCode } from '../../../internal/error-codes.ts';
-import { reportScanFatal } from '../build-diagnostics.ts';
 import { type OpenElementPackageManifest } from '../../framework.ts';
 
 const log = createLogger('island-scan');
@@ -309,15 +308,9 @@ export async function scanPackageManifests(
       continue;
     }
     if (load.status === 'missing-package') {
-      // reportScanFatal first (#1616): the buildStart error surface does not
-      // carry a thrown message to the CLI on rolldown-vite 8 — a fatal that
-      // only throws never reaches the developer, and the build walks on to a
-      // misleading downstream failure.
-      throw reportScanFatal(
-        buildError(
-          PackageIslandErrorCode.PACKAGE_MISSING,
-          `Package "${pkg}" is not installed: install it or remove it from the package-island list`,
-        ),
+      throw buildError(
+        PackageIslandErrorCode.PACKAGE_MISSING,
+        `Package "${pkg}" is not installed: install it or remove it from the package-island list`,
       );
     }
     if (load.status === 'component-manifest') {
@@ -326,14 +319,12 @@ export async function scanPackageManifests(
       // are no CE declarations to admit, so the listing is a coded failure
       // rather than a silent skip (the precompiled component channel is
       // discovered through the island import graph, never through this list).
-      throw reportScanFatal(
-        buildError(
-          'PACKAGE_MANIFEST_ERROR',
-          `Package ${pkg} ships only a componentManifest; it declares no custom-element ` +
-            'declarations, so it cannot be a package-island source. Do not list it in ' +
-            '`packageIslands` — precompiled component packages are discovered from the ' +
-            'islands that import them.',
-        ),
+      throw buildError(
+        'PACKAGE_MANIFEST_ERROR',
+        `Package ${pkg} ships only a componentManifest; it declares no custom-element ` +
+          'declarations, so it cannot be a package-island source. Do not list it in ' +
+          '`packageIslands` — precompiled component packages are discovered from the ' +
+          'islands that import them.',
       );
     }
     if (load.status === 'no-manifest') {
@@ -347,21 +338,15 @@ export async function scanPackageManifests(
         );
         continue;
       }
-      throw reportScanFatal(
-        buildError('PACKAGE_MANIFEST_ERROR', `Package ${pkg} does not export a manifest`),
-      );
+      throw buildError('PACKAGE_MANIFEST_ERROR', `Package ${pkg} does not export a manifest`);
     }
     if (load.status === 'invalid') {
-      throw reportScanFatal(
-        buildError('PACKAGE_MANIFEST_ERROR', `Invalid manifest in ${pkg}: ${load.reason}`),
-      );
+      throw buildError('PACKAGE_MANIFEST_ERROR', `Invalid manifest in ${pkg}: ${load.reason}`);
     }
-    throw reportScanFatal(
-      buildError(
-        'PACKAGE_SCAN_ERROR',
-        `Failed to scan package manifest from "${pkg}": ${formatError(load.error)}`,
-        { cause: load.error instanceof Error ? load.error : undefined },
-      ),
+    throw buildError(
+      'PACKAGE_SCAN_ERROR',
+      `Failed to scan package manifest from "${pkg}": ${formatError(load.error)}`,
+      { cause: load.error instanceof Error ? load.error : undefined },
     );
   }
 

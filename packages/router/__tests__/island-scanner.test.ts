@@ -428,3 +428,97 @@ test('readIslandConfig: requires a string literal for tag', () => {
     'openElement.tag must be a static literal',
   );
 });
+
+/**
+ * TypeScript wrapper syntax is not dynamic metadata.
+ *
+ * `as const`, `satisfies T` and a parenthesised expression cannot change a
+ * runtime value, so the sidecar's static grammar reads THROUGH them (one
+ * unwrap in `island-sidecar-literal.ts`, not a second parse path). These seven
+ * spellings are ordinary TypeScript an island author writes, and every one of
+ * them describes the same sidecar as the bare form — the scanner refused six
+ * of them before, which made the build-time authority disagree with what the
+ * module actually evaluates to.
+ */
+test('readIslandConfig: reads the sidecar through TypeScript wrapper syntax', () => {
+  const forms = [
+    `defineIslandConfig({ root: 'shadow' })`,
+    `defineIslandConfig({ root: 'shadow' } as const)`,
+    `(defineIslandConfig({ root: 'shadow' }))`,
+    `defineIslandConfig(({ root: 'shadow' }))`,
+    `defineIslandConfig({ root: 'shadow' } satisfies IslandConfig)`,
+    `defineIslandConfig({ root: 'shadow' as const })`,
+    `defineIslandConfig({ root: 'shadow' }) satisfies IslandConfig`,
+  ];
+  for (const form of forms) {
+    expect(readIslandConfig(`export const openElement = ${form};\n`), form).toEqual({
+      root: 'shadow',
+    });
+  }
+  // The unwrap is per-value, so every other literal position is read too.
+  expect(
+    readIslandConfig(
+      `export const openElement = defineIslandConfig({ ` +
+        `root: 'shadow' as const, ssr: (false), hydrate: 'idle' satisfies string, ` +
+        `tags: ['open-a' as const, ('open-b')], properties: { count: { default: (0) as const } } } as const);\n`,
+    ),
+  ).toEqual({
+    root: 'shadow',
+    ssr: false,
+    hydrate: 'idle',
+    tags: ['open-a', 'open-b'],
+    properties: {
+      count: { attribute: 'count', attributeExplicit: false, reflect: false, default: 0 },
+    },
+  });
+});
+
+/**
+ * The wrapper unwrap is runtime-identity only: it must never turn a value the
+ * scanner cannot prove into an accepted one. A variable, a call and a computed
+ * key stay exactly what they are — through every wrapper an author can put
+ * around them.
+ */
+test('readIslandConfig: still refuses genuinely non-static metadata behind wrappers', () => {
+  const cases: Array<[string, string]> = [
+    [
+      `const config = { root: 'shadow' };\nexport const openElement = defineIslandConfig(config);\n`,
+      'argument must be a static object literal',
+    ],
+    [
+      `const config = { root: 'shadow' };\nexport const openElement = defineIslandConfig(config as IslandConfig);\n`,
+      'argument must be a static object literal',
+    ],
+    [
+      `export const openElement = defineIslandConfig(makeConfig() satisfies IslandConfig);\n`,
+      'argument must be a static object literal',
+    ],
+    [
+      `const root = 'shadow';\nexport const openElement = defineIslandConfig({ root } as const);\n`,
+      'metadata must contain key/value pairs',
+    ],
+    [
+      `const root = 'shadow';\nexport const openElement = defineIslandConfig({ root: root } satisfies IslandConfig);\n`,
+      'openElement.root must be a static literal',
+    ],
+    [
+      `export const openElement = defineIslandConfig({ root: getRoot() as const });\n`,
+      'openElement.root must be a static literal',
+    ],
+    [
+      `const key = 'root';\nexport const openElement = defineIslandConfig({ [key]: 'shadow' } as const);\n`,
+      'metadata keys must be identifiers or string literals',
+    ],
+    [
+      `const base = { root: 'shadow' };\nexport const openElement = defineIslandConfig({ ...base } as const);\n`,
+      'metadata must contain key/value pairs',
+    ],
+    [
+      `export const openElement = (defineIslandConfig({ root: 'shadow' }) as const).tag;\n`,
+      'must be one static object literal',
+    ],
+  ];
+  for (const [source, message] of cases) {
+    assertThrowsIncludes(() => readIslandConfig(source), Error, message);
+  }
+});

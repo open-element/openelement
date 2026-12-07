@@ -14,7 +14,7 @@
  * - the table spelling and its rationale: an object map keyed by the typed
  *   member name carrying only `reflect`/`attribute`/`default`;
  * - the cross-check in BOTH directions (typed member without an entry, entry
- *   without a typed member) and the no-parameter/no-annotation/rest-destructured/
+ *   without a typed member) and the no-parameter/no-annotation/
  *   imported/generic/optional/non-primitive refusals;
  * - the one-way attribute resolution (omitted ⇒ camelToKebab, false ⇒ null,
  *   string ⇒ lowercased/safe) shared with the scanner;
@@ -223,7 +223,6 @@ test('the table and the typed members must match in both directions', () => {
 test('the typed props extraction refuses shapes it cannot prove', () => {
   const cases: Array<[string, string, string]> = [
     ['no annotation', 'props', 'has no type annotation'],
-    ['destructured with rest', '{ count, ...rest }: { count: number }', 'rest element'],
     ['non-primitive member', 'props: { count: ReadonlyArray<number> }', 'ReadonlyArray'],
     ['optional member', 'props: { count?: number }', 'is optional'],
     ['union member', 'props: { count: number | string }', 'not an admitted value type'],
@@ -585,3 +584,66 @@ test('a sink must read the prop inline to gain a refresh edge (aliases are one-s
   expect(boundSinks(inline!.code), 'the inline expression must be reactive').toBe(2);
   expect(boundSinks(aliased!.code), 'an aliased sink must not look reactive').toBe(0);
 });
+
+test('a props rest pattern evaluates one ordered snapshot before component setup', () => {
+  const compiled = compileGeneratedElementIfAdmitted(
+    island(
+      "root: 'shadow', properties: { label: {}, count: {}, info: {} }",
+      `function Counter({ label: name, ...rest }: { label: string; count: number; info: string }) {
+        const text = name + ':' + rest.count + ':' + rest.info;
+        return <button>{text}</button>;
+      }
+      export default Counter;`,
+    ),
+    FILE,
+    { site: { tag: SITE.tag, root: 'shadow' } },
+  );
+  expect(compiled?.code).toContain('const { label: name, ...rest } = __oe_props;');
+  expect(compiled?.ssrHostExport).toBe('Counter__ssrHost');
+});
+
+test.each(['document', 'Object', 'displayValue'])(
+  'a rest binding cannot capture the generated %s reference',
+  (name) => {
+    const contents = (pattern: string): string =>
+      island(
+        "root: 'shadow', properties: { label: {}, count: {} }",
+        `export default function Counter(${pattern}: { label: string; count: number }) {
+  return <button>{${name}}</button>;
+}
+`,
+      );
+    expect(
+      compileGeneratedElementIfAdmitted(contents(`{ label: ${name} }`), FILE, {
+        site: { tag: SITE.tag, root: 'shadow' },
+      }),
+    ).not.toBeNull();
+    expect(() =>
+      compileGeneratedElementIfAdmitted(contents(`{ label: ${name}, ...rest }`), FILE, {
+        site: { tag: SITE.tag, root: 'shadow' },
+      }),
+    ).toThrow(new RegExp(`counter\\.tsx:3:42 - error OEIR_LEAF_INVALID_BINDING: .*"${name}"`));
+  },
+);
+
+test.each(['label: string', 'label?: string'])(
+  'preserves absence for a native string parameter default (%s)',
+  (annotation) => {
+    const compiled = compileGeneratedElementIfAdmitted(
+      island(
+        "root: 'shadow', properties: { label: {} }",
+        `export default function Counter({ label = 'ready' }: { ${annotation} }) {
+          return <button>{label}</button>;
+        }`,
+      ),
+      FILE,
+      { site: { tag: SITE.tag, root: 'shadow' } },
+    );
+    // A parameter default no longer demotes the whole parameter to a setup
+    // snapshot: the member stays live and the read site carries the authored
+    // default, so absence is still preserved by the descriptor carrier alone.
+    expect(compiled?.code).not.toContain("const { label = 'ready' } = __oe_props;");
+    expect(compiled?.code).toMatch(/props\.label === undefined \? ["']ready["'] : props\.label/);
+    expect(compiled?.code).toContain('default: () => undefined');
+  },
+);

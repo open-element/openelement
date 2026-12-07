@@ -69,7 +69,7 @@ export function searchChromeStrings(locale: string): {
   inputLabel: string;
   placeholder: string;
   resultsLabel: string;
-  resultCount: (count: number) => string;
+  resultCount: (count: number, total: number) => string;
   emptyMessage: string;
   loadingMessage: string;
   closeLabel: string;
@@ -85,7 +85,8 @@ export function searchChromeStrings(locale: string): {
       inputLabel: '搜索文档',
       placeholder: '搜索文档…',
       resultsLabel: '搜索结果',
-      resultCount: (count) => `${count} 条结果`,
+      resultCount: (count, total) =>
+        count < total ? `显示 ${count} 条结果，共 ${total} 条` : `${count} 条结果`,
       emptyMessage: '输入至少 2 个字符以搜索',
       loadingMessage: '正在搜索…',
       closeLabel: '关闭对话框',
@@ -101,7 +102,10 @@ export function searchChromeStrings(locale: string): {
     inputLabel: 'Search documentation',
     placeholder: 'Search documentation...',
     resultsLabel: 'Search results',
-    resultCount: (count) => `${count} ${count === 1 ? 'result' : 'results'}`,
+    resultCount: (count, total) =>
+      count < total
+        ? `${count} results shown of ${total}`
+        : `${count} ${count === 1 ? 'result' : 'results'}`,
     emptyMessage: 'Type at least 2 characters to search',
     loadingMessage: 'Searching…',
     closeLabel: 'Close dialog',

@@ -1,7 +1,7 @@
 /** Recover the compiler's shadow stylesheet candidates from a packed module. */
 
 import ts from 'typescript';
-import { typescriptParser } from './semantic-core/parse-module.ts';
+import { parseTsxSourceFile } from './semantic-core/parse-module.ts';
 
 const CANDIDATE_MEMBER_NAME = '__oeClassCandidates';
 const GENERATED_CANDIDATE_FOOTER = '// openElement:class-candidates ';
@@ -54,7 +54,7 @@ export function compiledArtifactClassCandidates(
   if (!source.includes(CANDIDATE_MEMBER_NAME) && !source.includes(GENERATED_CANDIDATE_FOOTER)) {
     return undefined;
   }
-  const { sourceFile: sf } = typescriptParser.parseModule(source, fileName);
+  const sf = parseTsxSourceFile(source, fileName);
   const footer = generatedCandidateFooter(source, sf);
   if (footer !== undefined) return decodeGeneratedCandidates(footer);
 

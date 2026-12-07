@@ -24,7 +24,7 @@
 import { beforeAll, afterAll, describe, expect, test } from 'vitest';
 import { chromium, firefox, webkit, type Browser, type Page } from 'playwright';
 import { buildSemanticIr } from '../../src/internal/compiler/semantic-ir/index.ts';
-import { generateLeafRecipe } from '../../src/internal/compiler/semantic-ir/leaf-codegen/generate.ts';
+import { generateLeafRecipe } from './fixtures/leaf-codegen/generate.ts';
 
 interface Engine {
   name: string;

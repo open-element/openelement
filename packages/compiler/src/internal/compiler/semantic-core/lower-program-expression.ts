@@ -21,6 +21,7 @@ import {
   BRANCH_BOUNDARY,
   CONDITION_TOKEN_OPS,
   serverAwaitRefusal,
+  serverLocalRoot,
   type ServerAwaitPosition,
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
@@ -83,7 +84,17 @@ export const expressionMethods = {
     if (this.expressionContainsAwait(expr)) {
       this.fail(child, 'OEC9032', serverAwaitRefusal(this.refusedAwaitChildPosition(expr)));
     }
+    if (serverLocalRoot(expr, this.server.localBindings) !== null) {
+      const id = this.nextElementId();
+      this.serverExpressionSlots.set(id, `__t(${expr.getText(this.sf)})`);
+      return this.addElement(id, 'slot', [], []);
+    }
     this.refusePromiseField(expr, child, 'child');
+    if (!staticOnly && this.server.projectText?.(expr) === true) {
+      const id = this.nextElementId();
+      this.serverExpressionSlots.set(id, '__t(' + expr.getText(this.sf) + ')');
+      return this.addElement(id, 'slot', [], []);
+    }
     const field = this.fieldAccess(expr);
     if (field) {
       // alpha15 widened branches to admit this.<property> attribute sinks; text
@@ -100,7 +111,7 @@ export const expressionMethods = {
       const index = this.addPart({ k: 'text', signal: field }, path);
       return { k: 'part', id: `p${index}`, index };
     }
-    const literal = literalValue(expr, this.sf);
+    const literal = literalValue(expr);
     if (literal !== undefined) {
       const text = primitiveText(literal);
       if (text === null) {
@@ -150,7 +161,7 @@ export const expressionMethods = {
     }
     if (ts.isBinaryExpression(condition)) {
       const signal = this.fieldAccess(condition.left);
-      const value = literalValue(condition.right, this.sf);
+      const value = literalValue(condition.right);
       const op = CONDITION_TOKEN_OPS[condition.operatorToken.kind];
       if (
         signal &&
@@ -201,7 +212,7 @@ export const expressionMethods = {
           'the decision in a computed(...) property and branch on it',
       );
     }
-    if (literalValue(branch, this.sf) !== undefined) {
+    if (literalValue(branch) !== undefined) {
       this.fail(
         near,
         'OEC9012',

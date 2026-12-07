@@ -28,6 +28,7 @@ import { computed, signal } from '@openelement/element';
 import { onConnect, onDispose, onPropertyChange } from '@openelement/element/lifecycle';
 import { defineComponentConfig } from './component-config.ts';
 import { cancelCopyReset, scheduleCopyReset } from './copy-feedback.ts';
+import type { JSX } from '@openelement/element/jsx-runtime';
 import { log } from './component-recipes.ts';
 
 /**
@@ -35,7 +36,11 @@ import { log } from './component-recipes.ts';
  * component stylesheet, and the `copyLabel` property (property-only, no
  * attribute form).
  */
-export const openElement = /* @__PURE__ */ defineComponentConfig({
+export const openElement: {
+  root: 'shadow';
+  styles: string[];
+  properties: { copyLabel: { default: string; attribute: false } };
+} = /* @__PURE__ */ defineComponentConfig({
   root: 'shadow',
   styles: ['./open-code-block.css'],
   properties: { copyLabel: { default: 'Copy', attribute: false } },
@@ -45,7 +50,7 @@ export const openElement = /* @__PURE__ */ defineComponentConfig({
 type CopyHost = HTMLElement & { copyLabel: string };
 
 /** Code block with a copy button. */
-function OpenCodeBlock(props: { copyLabel: string }) {
+function OpenCodeBlock(props: { copyLabel: string }): JSX.Element {
   const chinese = signal(false);
   // Preserve the public property values while presenting one accessible label.
   const translatedLabel = computed(() =>
@@ -60,7 +65,11 @@ function OpenCodeBlock(props: { copyLabel: string }) {
             : props.copyLabel,
   );
 
+  const connection = { signal: undefined as AbortSignal | undefined, sequence: 0 };
   onConnect((env) => {
+    connection.signal = env.signal;
+    const host = env.host as CopyHost;
+    if (host.copyLabel === 'Copied!' || host.copyLabel === 'Failed') scheduleCopyReset(host);
     globalThis.queueMicrotask(() => {
       if (env.signal.aborted) return;
       const language =
@@ -68,6 +77,7 @@ function OpenCodeBlock(props: { copyLabel: string }) {
         env.host.ownerDocument.documentElement.lang;
       chinese.value = /^zh(?:-|$)/i.test(language);
     });
+    return () => cancelCopyReset(host);
   });
 
   /**
@@ -78,19 +88,27 @@ function OpenCodeBlock(props: { copyLabel: string }) {
    */
   const copy = (host: HTMLElement): void => {
     const text = host.textContent || '';
+    const signal = connection.signal;
+    const sequence = ++connection.sequence;
+    const report = (label: string) => {
+      if (!signal || signal.aborted || sequence !== connection.sequence) return;
+      const element = host as CopyHost;
+      if (element.copyLabel === label) scheduleCopyReset(host);
+      else element.copyLabel = label;
+    };
     try {
       globalThis.navigator.clipboard.writeText(text).then(
         () => {
-          (host as CopyHost).copyLabel = 'Copied!';
+          report('Copied!');
         },
         (error: unknown) => {
           log.warn('Clipboard write failed:', error);
-          (host as CopyHost).copyLabel = 'Failed';
+          report('Failed');
         },
       );
     } catch (error) {
       log.warn('Clipboard write failed:', error);
-      (host as CopyHost).copyLabel = 'Failed';
+      report('Failed');
     }
   };
 

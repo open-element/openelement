@@ -49,7 +49,7 @@ export function siteKeyLiteral(span: IrSpan): string {
  * documented undefined-means-missing identity (two records, two deliberate
  * semantics).
  */
-export const ROOT_SETUP_RECORD = `${INTERNAL_PREFIX}setup`;
+export const ROOT_SETUP_RECORD: string = `${INTERNAL_PREFIX}setup`;
 
 /** The own-property presence helper used by the root mount/claim aliases. */
-export const ROOT_SETUP_REQUIRE = `${INTERNAL_PREFIX}requireRootSetup`;
+export const ROOT_SETUP_REQUIRE: string = `${INTERNAL_PREFIX}requireRootSetup`;

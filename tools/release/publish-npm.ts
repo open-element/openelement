@@ -13,7 +13,7 @@
  * them before touching this file.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import {
   type PackageInfo,
   packagesByVersion,
@@ -23,8 +23,6 @@ import {
 import { assertCleanWorktree } from '../lib/git-cleanliness.ts';
 import { fileURLToPath } from 'node:url';
 import { tarballPath } from '../lib/npm-tarball.ts';
-import { stagedDependencyName, type StagingLock } from '../lib/vp-pack-manifests.ts';
-import { lockedDirectVersions, parsePnpmLockIndex } from '../repo/pnpm-lock-index.ts';
 import { npmView, verifyNpmRelease } from './npm-release-verifier.ts';
 import { syncRegistryState } from './registry-sync.ts';
 import { deriveAllDependencies } from './npm-manifest-dependencies.ts';
@@ -104,28 +102,6 @@ async function main(): Promise<void> {
   // Dependency versions resolve against the FULL tree even for a subset pack:
   // an unselected dependency's tree version is what the packed manifest pins.
   const dependencyMap = deriveAllDependencies(allPackages);
-  // #1715: the published manifests keep their semver ranges, but the ephemeral
-  // vp staging install must use the committed lockfile's exact resolutions for
-  // its DIRECT entries instead of letting npm float a range against the
-  // registry at pack time. Transitive ranges are not pinned here (bounded
-  // staging manifest, not a hermetic full-graph install).
-  const lockIndex = parsePnpmLockIndex(await readFile('pnpm-lock.yaml', 'utf8'));
-  const workspaceNames = new Set(allPackages.map((pkg) => pkg.name));
-  const stagingNames = new Set<string>();
-  for (const deps of dependencyMap.values()) {
-    for (const [key, spec] of Object.entries(deps)) {
-      const name = stagedDependencyName(key, spec);
-      if (!workspaceNames.has(name)) stagingNames.add(name);
-    }
-  }
-  const stagingLock: StagingLock = {
-    lockedVersions: lockedDirectVersions(
-      lockIndex,
-      ['.', ...allPackages.map((pkg) => pkg.dir)],
-      [...stagingNames].sort(),
-    ),
-    workspaceNames,
-  };
   if (packages.length === 0) {
     throw new Error('No packages found under packages/.');
   }
@@ -145,17 +121,9 @@ async function main(): Promise<void> {
   // accumulate `.tgz` artifacts.
   cleanStaleTarballs(packages);
 
-  const tarballs: string[] = [];
-  for (const pkg of packages) {
-    const tar = await packPackage(
-      pkg,
-      dependencyMap.get(pkg.name) ?? {},
-      dependencyMap,
-      allPackages,
-      stagingLock,
-    );
-    tarballs.push(tar);
-  }
+  const tarballs = await Promise.all(
+    packages.map((pkg) => packPackage(pkg, dependencyMap.get(pkg.name) ?? {})),
+  );
 
   if (publish && dryRun) {
     // Dry-run: exercise `npm publish --dry-run` for each package, but never

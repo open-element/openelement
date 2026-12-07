@@ -192,11 +192,64 @@ test.describe('Search', () => {
   });
 
   test('search positioner anchors below the input at matching width', async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = CSSStyleDeclaration.prototype.setProperty;
+      const pending: Array<[CSSStyleDeclaration, string, string | null, string | undefined]> = [];
+      const state = window as unknown as {
+        pendingSearchCoordinates: string[];
+        releaseSearchCoordinates: () => void;
+      };
+      state.pendingSearchCoordinates = [];
+      CSSStyleDeclaration.prototype.setProperty = function (name, value, priority) {
+        if (
+          (name === '--x' || name === '--y') &&
+          this === document.getElementById('open-search-positioner')?.style
+        ) {
+          pending.push([this, name, value, priority]);
+          state.pendingSearchCoordinates.push(name);
+          return;
+        }
+        return original.call(this, name, value, priority);
+      };
+      state.releaseSearchCoordinates = () => {
+        CSSStyleDeclaration.prototype.setProperty = original;
+        for (const [style, name, value, priority] of pending) {
+          original.call(style, name, value, priority);
+        }
+      };
+    });
+    const chunk = deferred();
+    let requested = false;
+    await page.route(COMBOBOX_CHUNK, async (route) => {
+      requested = true;
+      await chunk.promise;
+      await route.continue();
+    });
     await page.goto('/');
     await page.waitForLoadState('networkidle');
     await page.waitForFunction(() => customElements.get('open-search'));
 
     await page.getByRole('button', { name: 'Search' }).click();
+    await expect.poll(() => requested).toBe(true);
+    const initial = await page.locator('#open-search-positioner').boundingBox();
+    expect(initial).not.toBeNull();
+    chunk.release();
+    await page.waitForFunction(() => {
+      const coordinates = (window as unknown as { pendingSearchCoordinates: string[] })
+        .pendingSearchCoordinates;
+      return coordinates.includes('--x') && coordinates.includes('--y');
+    });
+    const pending = await page.locator('#open-search-positioner').boundingBox();
+    expect(pending).not.toBeNull();
+    await expect(page.locator('#open-search-positioner')).toHaveCSS('position', 'static');
+    expect(Math.abs(pending!.x - initial!.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(pending!.y - initial!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(pending!.width - initial!.width)).toBeLessThanOrEqual(2);
+    await page.evaluate(() => {
+      (window as unknown as { releaseSearchCoordinates: () => void }).releaseSearchCoordinates();
+      window.dispatchEvent(new Event('resize'));
+    });
+    await expect(page.locator('#open-search-positioner')).toHaveCSS('position', 'fixed');
 
     const dialog = page.getByRole('dialog', { name: 'Search' });
     const input = page.getByRole('combobox', { name: 'Search documentation' });
@@ -243,6 +296,11 @@ test.describe('Search', () => {
       // sameWidth: the popover spans the whole control row (input + close).
       expect(geometry!.widthDelta).toBeLessThanOrEqual(2);
     }).toPass({ timeout: 10_000 });
+    const connected = await page.locator('#open-search-positioner').boundingBox();
+    expect(connected).not.toBeNull();
+    expect(Math.abs(connected!.x - initial!.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(connected!.y - initial!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(connected!.width - initial!.width)).toBeLessThanOrEqual(2);
   });
 
   test('search initial HTML does not stringify computed signals', async ({ page }) => {
@@ -791,4 +849,66 @@ test.describe('Search session races', () => {
     await expect(results.getByRole('option').first()).toBeVisible({ timeout: 30_000 });
     expect(attempts).toBeGreaterThanOrEqual(2);
   });
+});
+
+test('Chinese full-query match ranks the routing guide first and reports the total', async ({
+  page,
+}) => {
+  await page.goto('/zh/');
+  await page.waitForFunction(() => customElements.get('open-search'));
+  await page.keyboard.press('Control+K');
+  const field = page.getByRole('combobox', { name: '搜索文档' });
+  await field.fill('路由');
+  const options = page.getByRole('option');
+  await expect(options.first()).toHaveAttribute('href', '/zh/guide/routing-and-data/', {
+    timeout: 30_000,
+  });
+  await expect(options.first().locator('mark')).toHaveText('路由');
+  const total = await page.evaluate(async () => {
+    const pagefindUrl = '/pagefind/pagefind.js';
+    const pagefind = await import(/* @vite-ignore */ pagefindUrl);
+    return (await pagefind.search('路由')).results.length as number;
+  });
+  const shown = Math.min(total, 10);
+  await expect(options).toHaveCount(shown);
+  await expect(page.locator('#open-search-count')).toHaveText(
+    total > shown ? `显示 ${shown} 条结果，共 ${total} 条` : `${shown} 条结果`,
+  );
+  await page.keyboard.press('ArrowDown');
+  await expect(field).toHaveAttribute(
+    'aria-activedescendant',
+    (await options.first().getAttribute('id'))!,
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: '搜索', exact: true }).first()).toBeFocused();
+});
+
+test('another Chinese title hit ranks first', async ({ page }) => {
+  await page.goto('/zh/');
+  await page.waitForFunction(() => customElements.get('open-search'));
+  await page.keyboard.press('Control+K');
+  await page.getByRole('combobox', { name: '搜索文档' }).fill('样式');
+  const first = page.getByRole('option').first();
+  await expect(first).toHaveAttribute('href', '/zh/guide/styling/', { timeout: 30_000 });
+  await expect(first.locator('mark')).toHaveText('样式');
+});
+
+test('English search distinguishes visible results from all matches', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => customElements.get('open-search'));
+  await page.keyboard.press('Control+K');
+  await page.getByRole('combobox', { name: 'Search documentation' }).fill('routing');
+  const options = page.getByRole('option');
+  await expect(options.first()).toHaveAttribute('href', '/guide/routing-and-data/', {
+    timeout: 30_000,
+  });
+  const total = await page.evaluate(async () => {
+    const pagefindUrl = '/pagefind/pagefind.js';
+    const pagefind = await import(/* @vite-ignore */ pagefindUrl);
+    return (await pagefind.search('routing')).results.length as number;
+  });
+  expect(total).toBeGreaterThan(10);
+  await expect(options).toHaveCount(10);
+  await expect(page.locator('#open-search-count')).toHaveText(`10 results shown of ${total}`);
+  await expect(page.locator('#open-search-status')).toHaveText(`10 results shown of ${total}`);
 });

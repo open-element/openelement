@@ -30,11 +30,19 @@
  * path, any method, params resolved from the match); unmatched requests
  * fall to `notFound`; a missing `notFound` answers plain-text
  * `404 Not Found`; a rejection the chain leaks answers plain-text
- * `500 Internal Server Error` — the host never sees a rejected fetch.
+ * `500 Internal Server Error` — the host never sees a rejected fetch. A
+ * `HEAD` answer leaves the boundary with no body whatever produced it
+ * (RFC 9110 §9.3.2), an opaque `Response.error()` passing as is.
  */
 
 import { composeFetchMiddleware } from '@openelement/element/build-utils';
-import { RouteTable } from '../../../router.ts';
+import {
+  createHttpRouteMiddleware,
+  disposeHeadResponse,
+  type HttpRouteMiddlewareOptions,
+  type ServerRouteRecord,
+} from '../../../internal/router/http-middleware.ts';
+import { URLPatternRouter } from '../../../router.ts';
 
 /** The dialect-free fetch middleware the whole composition speaks. */
 export type WinterCgFetchMiddleware = (
@@ -195,13 +203,7 @@ interface ApiMount {
 export interface WinterCgApp {
   /** Registers middleware, optionally path-scoped (`'*'`, `'/p/*'`, or a bare `'/p'`). */
   use(pattern: string, middleware: WinterCgFetchMiddleware): void;
-  /**
-   * Registers the route-table layer: theWinterCG middleware that resolves
-   * method-keyed records (createRouteMiddleware). It composes after the
-   * fn-form mounts — the route layer, not an outer middleware — so a mount
-   * and a record at the same path resolve with route specificity, the way
-   * the replaced composition ordered them.
-   */
+  /** Registers the route layer after direct mounts and before the terminal. */
   route(middleware: WinterCgFetchMiddleware): void;
   /** Mounts a fn-form API handler at a path — every method reaches it, params resolve from the match. */
   all(path: string, handler: ApiRouteFunction): void;
@@ -257,7 +259,7 @@ export function boundRequestScope(request: Request): OpenElementRequestScope | u
 
 /**
  * Route-match path params, bound per scope: the fn-form mount layer sets
- * them from its RouteTable match right before the handler runs; every
+ * them from its URLPatternRouter match right before the handler runs; every
  * other request reads the empty record.
  */
 const scopeParams = new WeakMap<object, Record<string, string>>();
@@ -271,11 +273,12 @@ export function createWinterCgApp(): WinterCgApp {
   const middleware: Array<{ pattern: string; handler: WinterCgFetchMiddleware }> = [];
   const mounts: ApiMount[] = [];
   let routeLayer: WinterCgFetchMiddleware | undefined;
+  let routeMounts: WinterCgApp['routes'] = [];
   let notFoundHandler:
     | ((request: Request, scope: OpenElementRequestScope) => Response | Promise<Response>)
     | undefined;
   let dispatch: ((request: Request) => Promise<Response>) | undefined;
-  let apiTable: RouteTable<{ id: string; path: string }> | undefined;
+  let apiTable: URLPatternRouter<{ id: string; path: string }> | undefined;
 
   const rebuild = (): void => {
     dispatch = undefined;
@@ -288,19 +291,31 @@ export function createWinterCgApp(): WinterCgApp {
     return Promise.resolve(notFoundHandler(request, scope));
   };
 
+  // The boundary is the last HEAD owner to run: whatever produced the answer
+  // — a handler, a mount, a 405, the 404 terminal, a middleware answer or
+  // the contained 500 — a HEAD response carries no content (RFC 9110 §9.3.2).
+  // An opaque answer (status 0) cannot be rebuilt and passes as is.
+  const finish = (request: Request, response: Response): Response =>
+    request.method === 'HEAD' && response.status !== 0 ? disposeHeadResponse(response) : response;
+
   const apiFnDispatch: WinterCgFetchMiddleware = (request, next) => {
     if (mounts.length === 0) return next();
     const scope = boundScopes.get(request);
     if (!scope) return next();
-    const pathname = new URL(request.url).pathname;
-    apiTable ??= new RouteTable(
+    // The request URL is matched as the URL it is: a pathname handed back to
+    // the matcher as a bare string would be re-parsed as a URL reference,
+    // where a leading `//` is an authority rather than a path.
+    const url = new URL(request.url);
+    apiTable ??= new URLPatternRouter(
       mounts.map((mount, index) => ({ id: String(index), path: mount.path })),
     );
-    const match = apiTable.match(pathname);
+    const match = apiTable.match(url);
     if (!match) return next();
     const mount = mounts[Number(match.id)];
     scopeParams.set(scope, match.params);
-    return Promise.resolve(mount.handler(request, scope));
+    return Promise.resolve(mount.handler(request, scope)).then((response) =>
+      request.method === 'HEAD' ? disposeHeadResponse(response) : response,
+    );
   };
 
   return {
@@ -308,8 +323,21 @@ export function createWinterCgApp(): WinterCgApp {
       middleware.push({ pattern, handler });
       rebuild();
     },
-    route(middleware) {
-      routeLayer = middleware;
+    // Generated entries also hand their ordered route records to the same
+    // layer. Keep the middleware form for callers of the composition surface.
+    route(
+      layer: WinterCgFetchMiddleware | readonly ServerRouteRecord[],
+      options?: HttpRouteMiddlewareOptions,
+    ) {
+      if (typeof layer === 'function') {
+        routeMounts = [];
+        routeLayer = layer;
+      } else {
+        routeLayer = createHttpRouteMiddleware(layer, options);
+        routeMounts = layer
+          .filter(({ handlers }) => typeof handlers === 'function')
+          .map(({ path }) => ({ method: 'ALL', path }));
+      }
       rebuild();
     },
     all(path, handler) {
@@ -321,7 +349,7 @@ export function createWinterCgApp(): WinterCgApp {
       rebuild();
     },
     get routes() {
-      return mounts.map((mount) => ({ method: 'ALL' as const, path: mount.path }));
+      return [...mounts.map(({ path }) => ({ method: 'ALL' as const, path })), ...routeMounts];
     },
     requestScope: boundRequestScope,
     fetch(request, env = {}, platform) {
@@ -331,9 +359,11 @@ export function createWinterCgApp(): WinterCgApp {
       // The dispatch never rejects (buildDispatch's async wrapper) and the
       // channel merges into whatever response the chain produced — the
       // prepared-headers behavior of the replaced composition: middleware
-      // headers ride every response, however the handler built it.
+      // headers ride every response, however the handler built it. A HEAD
+      // answer is disposed after that merge, so the headers the channel wrote
+      // stay on it.
       return dispatch(request)
-        .then((response) => applyChannelHeaders(response, scope.headers))
+        .then((response) => finish(request, applyChannelHeaders(response, scope.headers)))
         .catch((error) => {
           // The host never sees a rejected fetch: an uncaught chain rejection
           // answers plain-text 500 (the previous composition's default).
@@ -341,10 +371,13 @@ export function createWinterCgApp(): WinterCgApp {
             '[openElement] Unhandled request failure for ' + scope.req.path + ':',
             error,
           );
-          return new Response('Internal Server Error', {
-            status: 500,
-            headers: { 'Content-Type': TEXT_PLAIN },
-          });
+          return finish(
+            request,
+            new Response('Internal Server Error', {
+              status: 500,
+              headers: { 'Content-Type': TEXT_PLAIN },
+            }),
+          );
         });
     },
     request(input, init, env = {}) {
@@ -360,10 +393,10 @@ export function createWinterCgApp(): WinterCgApp {
 /**
  * Builds the composed dispatch once registration settles: the `use`
  * middleware in registration order (scope-filtered where scoped), then the
- * route layer — the fn-form mounts ahead of the method-keyed records — then
- * the notFound terminal. `composeFetchMiddleware` keeps the onion: the first
- * `use` sees the request first. The async wrapper turns a synchronous
- * middleware throw into a rejection so the caller's guard always applies.
+ * direct all() mounts, the route layer, and the notFound terminal.
+ * `composeFetchMiddleware` keeps the onion: the first `use` sees the request
+ * first. The async wrapper turns a synchronous middleware throw into a
+ * rejection so the caller's guard always applies.
  */
 function buildDispatch(
   middleware: Array<{ pattern: string; handler: WinterCgFetchMiddleware }>,

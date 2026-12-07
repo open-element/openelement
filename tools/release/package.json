@@ -1,7 +1,7 @@
 {
   "name": "@openelement/tools-release",
   "private": true,
-  "version": "1.0.0-alpha.18",
+  "version": "1.0.0-alpha.19",
   "type": "module",
   "//": "The release toolchain is node-hosted end to end (owner ruling 2026-10-03): scripts enter through node with type stripping, no Deno host required.",
   "scripts": {
@@ -16,7 +16,7 @@
     "publish:npm:dry-run": "node ../repo/run-in.ts --root ../.. -- node tools/release/publish-npm.ts publish:npm:dry-run",
     "consumer:packaged": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-starter.ts && node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-ui-app.ts",
     "consumer:packaged-element": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-element.ts",
-    "consumer:packaged-router": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-router.ts",
+    "consumer:packaged-router": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-router.ts && node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packed-dev-signal.ts",
     "consumer:packaged-ui": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-ui.ts",
     "consumer:packaged-ui-app": "node ../repo/run-in.ts --root ../.. -- node tools/release/consumer-packaged-ui-app.ts",
     "reference-payload:check": "node ../repo/run-in.ts --root ../.. -- node tools/release/check-reference-payload.ts",

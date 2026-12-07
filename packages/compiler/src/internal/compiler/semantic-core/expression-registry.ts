@@ -1,8 +1,5 @@
 /**
- * M03-I-2 — ExpressionRegistry sidecar (Alpha16a, compiler-private).
- *
- * Design authority: `docs/architecture/m03-expression-identity.md` (M03-B §4):
- * the registry is a **sidecar**, separate from the semantic IR.
+ * The expression registry stores lowered expressions separately from the semantic IR.
  *
  * - IR: `ExprId` references, binding references, tracking semantics (`mode`,
  *   `dependencies`), recipe relationships, authored spans.
@@ -32,6 +29,7 @@
  */
 
 import ts from 'typescript';
+import { asyncEventFunction } from './async-event-handlers.ts';
 import {
   EXPRESSION_LOWERING_TRANSFORM_VERSION,
   anchorsToSegments,
@@ -41,8 +39,11 @@ import {
   type RecipeReference,
   type ReplacedJsxSpan,
 } from './expression-lowering.ts';
+import type { PropsMemberDefault } from './props-parameter.ts';
 import type { EmissionSegment } from './source-map.ts';
+import { collectRuntimeSignalReads, type RuntimeSignalReads } from './runtime-signal-reads.ts';
 import { bindingKey } from './scope-resolution.ts';
+import { sourceSpan } from './scope-resolution-contract.ts';
 import type {
   BindingId,
   EvaluationMode,
@@ -79,6 +80,9 @@ export interface LoweredExpressionRecord {
   readonly captures: readonly BindingId[];
   /** Subset of `reads`; the reactive reads a tracked slot subscribes to. */
   readonly dependencies: readonly BindingId[];
+  readonly runtimeSignalReads?: RuntimeSignalReads;
+  readonly asyncEvent?: true;
+  readonly declarationForm?: 'function';
   /** A1 unresolved reads outside replaced JSX (always empty when a record exists). */
   readonly unresolvedReads: readonly UnresolvedRead[];
   /** Node-start anchors used to build the source-map segments. */
@@ -114,6 +118,26 @@ export interface ExpressionRegistryOptions {
 export interface LowerExpressionOptions {
   /** The component's named props record, when its parameter is destructured. */
   readonly propsRecord?: string;
+  /**
+   * A19-01: the props-record access path each destructured binding lowers to,
+   * keyed by `bindingKey`. A one-level member needs no entry (the resolver's
+   * `propName` IS the path); a NESTED pattern element supplies its full path
+   * here (`name` → `['label', 'name']`) so the read stays one live props read
+   * of the outermost member.
+   */
+  readonly propsMemberPaths?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * A19-01: the authored STATIC parameter default each DEFAULTED destructured
+   * binding carries, keyed by `bindingKey`. Unlike `propsMemberPaths` this map
+   * holds EVERY defaulted binding — a renamed one-level member included —
+   * because a path that keeps caller-resolved props applies the authored
+   * default nowhere else, so the read site is the only place the fallback can
+   * live.
+   */
+  readonly propsMemberDefaults?: ReadonlyMap<string, PropsMemberDefault>;
+  readonly setupCondition?: true;
+  readonly componentRegistry?: readonly (readonly [key: string, arm: number])[];
+  readonly asyncEvent?: true;
 }
 
 /** One per compilation; compiler-private and not serializable. */
@@ -139,19 +163,6 @@ export interface ExpressionRegistry {
   ): ExpressionLoweringResult;
 }
 
-function sourceSpan(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
-}
-
 function isInsideRange(
   span: { readonly start: number },
   ranges: readonly ReplacedJsxSpan[],
@@ -163,6 +174,7 @@ interface FilteredResolution {
   readonly reads: readonly ResolvedRead[];
   readonly captures: readonly BindingId[];
   readonly dependencies: readonly BindingId[];
+  readonly runtimeSignalReads?: RuntimeSignalReads;
   readonly unresolvedReads: readonly UnresolvedRead[];
   readonly diagnostics: readonly ScopeDiagnostic[];
 }
@@ -205,22 +217,72 @@ const PROPS_MEMBER_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * A18-06 / #1820: lower one DESTRUCTURED props member read to the named props
  * record. Binding identity (A1) decides — a shadowing local in a nested scope
  * resolves to a different binding and is never rewritten.
+ *
+ * A19-01: a NESTED pattern element lowers to its FULL access path
+ * (`props.label.name`), which the frontend supplies keyed by binding identity.
+ * The read is still ONE live props read of the outermost member, so the
+ * dependency and subscription stay a single props member.
+ *
+ * A19-01 close-out: a DEFAULTED binding lowers to a parenthesized conditional
+ * `(props.<path> === undefined ? <literal> : props.<path>)`. The predicate is
+ * EXACTLY `=== undefined` — never `??`, never a falsy test — so a supplied
+ * `false`, `0` or `""` survives. The literal is rebuilt synthetically (never
+ * the authored node) so the anchor walk cannot leave a marker comment on a node
+ * of the authored tree.
  */
 function rewritePropsMemberRead(
   module: ResolvedModule,
   propsRecord: string,
   identifier: ts.Identifier,
+  paths: ReadonlyMap<string, readonly string[]> | undefined,
+  defaults: ReadonlyMap<string, PropsMemberDefault> | undefined,
 ): ts.Expression | undefined {
   const binding = module.resolveIdentifier(identifier);
   const origin = binding?.origin;
   if (origin === undefined || origin.form !== 'prop-param-member') return undefined;
-  const record = ts.factory.createIdentifier(propsRecord);
-  return PROPS_MEMBER_IDENTIFIER.test(origin.propName)
-    ? ts.factory.createPropertyAccessExpression(record, origin.propName)
-    : ts.factory.createElementAccessExpression(
-        record,
-        ts.factory.createStringLiteral(origin.propName),
-      );
+  const key = binding === undefined ? undefined : bindingKey(binding.id);
+  const fallback = key === undefined ? undefined : defaults?.get(key);
+  const path = key === undefined ? undefined : paths?.get(key);
+  const segments =
+    path !== undefined && path.length > 0
+      ? path
+      : fallback !== undefined && fallback.path.length > 0
+        ? fallback.path
+        : [origin.propName];
+  const access = (): ts.Expression => {
+    let expression: ts.Expression = ts.factory.createIdentifier(propsRecord);
+    for (const segment of segments) {
+      expression = PROPS_MEMBER_IDENTIFIER.test(segment)
+        ? ts.factory.createPropertyAccessExpression(expression, segment)
+        : ts.factory.createElementAccessExpression(
+            expression,
+            ts.factory.createStringLiteral(segment),
+          );
+    }
+    return expression;
+  };
+  if (fallback === undefined) return access();
+  const literal =
+    fallback.kind === 'string'
+      ? ts.factory.createStringLiteral(fallback.text)
+      : fallback.kind === 'number'
+        ? ts.factory.createNumericLiteral(fallback.text)
+        : fallback.text === 'true'
+          ? ts.factory.createTrue()
+          : ts.factory.createFalse();
+  return ts.factory.createParenthesizedExpression(
+    ts.factory.createConditionalExpression(
+      ts.factory.createBinaryExpression(
+        access(),
+        ts.SyntaxKind.EqualsEqualsEqualsToken,
+        ts.factory.createIdentifier('undefined'),
+      ),
+      ts.factory.createToken(ts.SyntaxKind.QuestionToken),
+      literal,
+      ts.factory.createToken(ts.SyntaxKind.ColonToken),
+      access(),
+    ),
+  );
 }
 
 /**
@@ -258,7 +320,20 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     if (node.getSourceFile() !== sourceFile) {
       return { record: null, diagnostics: [foreign()] };
     }
-    if (!ts.isExpression(node) && !isJsxNode(node)) {
+    const nativeDeclaration =
+      mode === 'setup' &&
+      ts.isFunctionDeclaration(node) &&
+      node.name !== undefined &&
+      node.body !== undefined &&
+      node.asteriskToken === undefined &&
+      !ts.getModifiers(node)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword);
+    if (
+      !nativeDeclaration &&
+      !ts.isExpression(node) &&
+      !isJsxNode(node) &&
+      !(lowerOptions.setupCondition === true && mode === 'setup' && ts.isIfStatement(node)) &&
+      !(lowerOptions.asyncEvent === true && mode === 'setup' && ts.isFunctionDeclaration(node))
+    ) {
       return {
         record: null,
         diagnostics: [
@@ -274,11 +349,18 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     }
     const lowered = lowerExpressionText(sourceFile, node, {
       recipeReference: options.recipeReference,
+      ...(lowerOptions.asyncEvent === true ? { asyncEventRoot: asyncEventFunction(node) } : {}),
       ...(lowerOptions.propsRecord === undefined
         ? {}
         : {
             rewriteIdentifier: (identifier: ts.Identifier) =>
-              rewritePropsMemberRead(module, lowerOptions.propsRecord!, identifier),
+              rewritePropsMemberRead(
+                module,
+                lowerOptions.propsRecord!,
+                identifier,
+                lowerOptions.propsMemberPaths,
+                lowerOptions.propsMemberDefaults,
+              ),
           }),
     });
     if (lowered.diagnostics.length > 0) {
@@ -292,19 +374,39 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     if (resolved.diagnostics.length > 0) {
       return { record: null, diagnostics: resolved.diagnostics };
     }
-    const segments = anchorsToSegments(lowered.anchors, lowered.text, sourceFile);
+    const table = lowerOptions.componentRegistry;
+    const prefix =
+      table === undefined
+        ? ''
+        : `({__proto__: null, ${table.map(([key, arm]) => `[${JSON.stringify(key)}]: ${arm}`).join(', ')}})[(`;
+    const text = table === undefined ? lowered.text : `${prefix}${lowered.text})]`;
+    const anchors =
+      table === undefined
+        ? lowered.anchors
+        : lowered.anchors.map((anchor) => ({
+            ...anchor,
+            generatedStart: anchor.generatedStart + prefix.length,
+          }));
+    const segments = anchorsToSegments(anchors, text, sourceFile);
     const id: ExprId = `${module.moduleId}#expr${ordinal}`;
     ordinal += 1;
+    const runtimeSignalReads =
+      mode === 'inline' || mode === 'setup' || mode === 'per-entry'
+        ? collectRuntimeSignalReads(node, module)
+        : undefined;
     const record: LoweredExpressionRecord = {
       id,
-      lowered: lowered.text,
+      lowered: text,
       authoredSpan: sourceSpan(sourceFile, node),
       mode,
       reads: resolved.reads,
       captures: resolved.captures,
       dependencies: resolved.dependencies,
+      ...(runtimeSignalReads === undefined ? {} : { runtimeSignalReads }),
+      ...(lowerOptions.asyncEvent === true ? { asyncEvent: true } : {}),
+      ...(nativeDeclaration ? { declarationForm: 'function' } : {}),
       unresolvedReads: resolved.unresolvedReads,
-      anchors: lowered.anchors,
+      anchors,
       segments,
       provenance: {
         typescriptVersion: ts.version,

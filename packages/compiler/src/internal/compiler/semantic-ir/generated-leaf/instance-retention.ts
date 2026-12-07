@@ -97,9 +97,10 @@ function collectModuleRefSites(module: FunctionModelModule, recipes: 'emitted' |
 function setupReadAllowed(
   read: LoweredExpressionRecord['reads'][number],
   setupLocals: ReadonlySet<string>,
+  propsName: string | null,
   imports?: ModuleImportContext,
 ): boolean {
-  if (isPropsRead(read)) return true;
+  if (isPropsRead(read, propsName)) return true;
   if (setupLocals.has(read.name) || setupLocals.has(read.binding.name)) return true;
   if (
     read.value === 'plain' &&
@@ -141,6 +142,7 @@ function setupGatewayPasses(
       )
       .map((resource) => resource.name),
   );
+  for (const { name } of component.propsPattern?.bindings ?? []) setupLocals.add(name);
   // `16b-LC` nested/hostless depth-1: a lifecycle callback is placement work,
   // not a resource, but it reads the SAME retained setup scope. Any read the
   // setup gateway cannot evaluate (host binding, recipe reference) keeps the
@@ -150,7 +152,13 @@ function setupGatewayPasses(
     const record = records.get(hook.callback.id);
     if (record === undefined) return false;
     if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
-    if (!record.reads.every((read) => setupReadAllowed(read, setupLocals, imports))) return false;
+    if (
+      !record.reads.every((read) =>
+        setupReadAllowed(read, setupLocals, component.propsParam, imports),
+      )
+    ) {
+      return false;
+    }
   }
   // `16b-CTX`: a provider THUNK is placement work too — it is re-read inside the
   // retained factory on every connect, so it must be evaluable there.
@@ -159,7 +167,11 @@ function setupGatewayPasses(
       const record = records.get(ref.id);
       if (record === undefined) return false;
       if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
-      if (!record.reads.every((read) => setupReadAllowed(read, setupLocals, imports))) {
+      if (
+        !record.reads.every((read) =>
+          setupReadAllowed(read, setupLocals, component.propsParam, imports),
+        )
+      ) {
         return false;
       }
     }
@@ -173,7 +185,7 @@ function setupGatewayPasses(
     if (record === undefined) return false;
     if (record.lowered.includes(RECIPE_REFERENCE_CALLEE)) return false;
     for (const read of record.reads) {
-      if (isPropsRead(read)) continue;
+      if (isPropsRead(read, component.propsParam)) continue;
       if (setupLocals.has(read.name) || setupLocals.has(read.binding.name)) continue;
       if (
         read.value === 'plain' &&
@@ -311,6 +323,7 @@ export function planRetention(
     if (
       component.lifecycle.length > 0 ||
       component.contextProviders.length > 0 ||
+      component.propsPattern !== undefined ||
       component.resources.some(
         (resource) =>
           (resource.kind === 'local' || resource.kind === 'ref' || resource.kind === 'context') &&
@@ -387,6 +400,7 @@ export function collectChildrenProjectionEdges(
 /** One component-local setup snapshot (M03 "evaluate once" resource). */
 export interface SetupLocal {
   readonly name: string;
+  readonly mutable?: true;
   /**
    * `local` is a snapshot evaluated once in the retained setup factory; `ref`
    * is a `16b-REF` NODE HANDLE the factory builds (one object for the whole

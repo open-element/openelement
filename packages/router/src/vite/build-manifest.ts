@@ -8,9 +8,8 @@
  *   - HTML page counts and compression potential
  *   - headExtras injection size
  *
- * Output discipline (docs/architecture/design-principles.md): the DEFAULT
- * success output is ONE summary line (phase, key counts, budget verdict) so
- * build logs stay a data channel. Two opt-in modes exist:
+ * By default, a successful build prints a single summary line with the phase,
+ * key counts and budget verdict. Two opt-in modes are available.
  *   - OE_BUILD_MANIFEST_VERBOSE=1 prints the full fixed-width table
  *     (ASCII-only, via console.info, no external dependency).
  *   - `json: true` prints the machine payload — exactly one JSON line of the

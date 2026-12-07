@@ -10,6 +10,7 @@
 
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
+  type FunctionModelComponent,
   type FunctionModelNode,
   type FunctionModelAttribute,
 } from '../../semantic-core/function-frontend.ts';
@@ -26,7 +27,12 @@ import {
   CONSUMED_ATTRIBUTE_CHANNELS,
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
 } from './emission.ts';
-import { declaredStaticLiteral } from './structure.ts';
+import {
+  declaredStaticLiteral,
+  directoryParentAllowed,
+  referencedRecipeIds,
+  staticElementDirectory,
+} from './structure.ts';
 
 /**
  * Claim-period dynamic-text slot write. The slot is a boundary pair plus an
@@ -44,9 +50,10 @@ export function emitClaimTextSlotWrite(
   slotVar: string,
   endVar: string,
   record: LoweredExpressionRecord,
+  value?: string,
 ): void {
   const valueVar = nextName(state, 'value');
-  pushParts(state, [`const ${valueVar} = displayValue((`, { record }, '));']);
+  pushParts(state, [`const ${valueVar} = displayValue((`, value ?? { record }, '));']);
   push(state, `if (${slotVar} === null) {`);
   push(state, `  if (${valueVar} !== "") {`);
   const lazyVar = nextName(state, 'text');
@@ -115,7 +122,7 @@ export function emitClaimElementNamespace(
     state,
     `${state.helpers.use('assertElementInNamespace')}(${nodeExpr}, ${JSON.stringify(
       namespace === 'svg' ? SVG_NAMESPACE : HTML_NAMESPACE,
-    )}, ${JSON.stringify(where)}${originArgs(anchor)});`,
+    )}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
   );
 }
 
@@ -127,8 +134,47 @@ export function emitClaimHtmlNamespace(
 ): void {
   push(
     state,
-    `${state.helpers.use('assertElementInHtmlNamespace')}(${nodeExpr}, ${JSON.stringify(where)}${originArgs(anchor)});`,
+    `${state.helpers.use('assertElementInHtmlNamespace')}(${nodeExpr}, ${JSON.stringify(where)}${originArgs(anchor, state)});`,
   );
+}
+
+function formatStaticAttributeSeedArgs(
+  state: EmitState,
+  attributes: readonly FunctionModelAttribute[],
+): { readonly attrsExpr: string; readonly skipExpr: string } {
+  const staticAttrs = attributes.filter((attribute) => attribute.kind === 'static');
+  const dynamicNames = attributes
+    .filter(
+      (attribute) =>
+        attribute.kind === 'dynamic' &&
+        !CONSUMED_ATTRIBUTE_CHANNELS.has(attribute.channel) &&
+        !CLIENT_ONLY_ATTRIBUTE_CHANNELS.has(attribute.channel),
+    )
+    .map((attribute) => attribute.name);
+  const compact = state.claimCompact;
+  let attrsExpr: string;
+  if (staticAttrs.length === 0 && compact !== undefined) {
+    compact.usedEmpty = true;
+    attrsExpr = '__oe_empty';
+  } else {
+    const declared = staticAttrs
+      .map((attribute) => {
+        const seedValue = BOOLEAN_ATTRIBUTES.has(attribute.name.toLowerCase())
+          ? ''
+          : attribute.value;
+        return `{ name: ${JSON.stringify(attribute.name)}, value: ${JSON.stringify(seedValue)} }`;
+      })
+      .join(', ');
+    attrsExpr = `[${declared}]`;
+  }
+  let skipExpr: string;
+  if (dynamicNames.length === 0 && compact !== undefined) {
+    compact.usedEmpty = true;
+    skipExpr = '__oe_empty';
+  } else {
+    skipExpr = `[${dynamicNames.map((name) => JSON.stringify(name)).join(', ')}]`;
+  }
+  return { attrsExpr, skipExpr };
 }
 
 /**
@@ -162,30 +208,127 @@ export function emitClaimStaticAttributeSeed(
    */
   nestedHost = false,
 ): void {
-  const staticAttrs = attributes.filter((attribute) => attribute.kind === 'static');
-  const dynamicNames = attributes
-    .filter(
-      (attribute) =>
-        attribute.kind === 'dynamic' &&
-        !CONSUMED_ATTRIBUTE_CHANNELS.has(attribute.channel) &&
-        !CLIENT_ONLY_ATTRIBUTE_CHANNELS.has(attribute.channel),
-    )
-    .map((attribute) => attribute.name);
-  const declared = staticAttrs
-    .map((attribute) => {
-      // The seed must spell a static BOOLEAN attribute exactly as the mount and
-      // the SSR bytes do (`name=""`), or the claim compares the parsed empty
-      // value against the authored "true" shorthand and fails closed.
-      const seedValue = BOOLEAN_ATTRIBUTES.has(attribute.name.toLowerCase()) ? '' : attribute.value;
-      return `{ name: ${JSON.stringify(attribute.name)}, value: ${JSON.stringify(seedValue)} }`;
-    })
-    .join(', ');
-  const skip = `[${dynamicNames.map((name) => JSON.stringify(name)).join(', ')}]`;
+  const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes);
   const assertion = nestedHost
     ? 'assertNestedHostStaticAttributeSeed'
     : 'assertStaticAttributeSeed';
   push(
     state,
-    `${state.helpers.use(assertion)}(${elementVar}, [${declared}], ${JSON.stringify(where)}, ${skip}${originArgs(anchor)});`,
+    `${state.helpers.use(assertion)}(${elementVar}, ${attrsExpr}, ${JSON.stringify(where)}, ${skipExpr}${originArgs(anchor, state)});`,
   );
+}
+
+export function tryEmitCompactHtmlElementClaim(
+  state: EmitState,
+  cursor: string,
+  elementVar: string,
+  tag: string,
+  attributes: readonly FunctionModelAttribute[],
+  emptyChildren: boolean,
+  where: string,
+  anchor?: SpanLike,
+): boolean {
+  const compact = state.claimCompact;
+  if (
+    compact === undefined ||
+    !compact.enableClaimEl ||
+    (anchor !== undefined && anchor.file !== compact.file)
+  ) {
+    return false;
+  }
+  compact.usedFile = true;
+  compact.usedClaimEl = true;
+  const { attrsExpr, skipExpr } = formatStaticAttributeSeedArgs(state, attributes);
+  const line = anchor?.line ?? 0;
+  const column = anchor?.column ?? 0;
+  push(
+    state,
+    `const ${elementVar} = __oe_claimEl(${cursor}, ${JSON.stringify(tag)}, ${JSON.stringify(where)}, ${attrsExpr}, ${skipExpr}, ${emptyChildren ? 1 : 0}, ${line}, ${column});`,
+    anchor,
+  );
+  return true;
+}
+
+export function countClaimFootprint(
+  component: FunctionModelComponent,
+  useShared: boolean,
+  usesDirectoryFastPath: boolean,
+): { readonly htmlElements: number; readonly originCount: number } {
+  if (usesDirectoryFastPath) return { htmlElements: 0, originCount: 0 };
+  let htmlElements = 0;
+  let originCount = 2;
+  const visit = (nodes: readonly FunctionModelNode[], namespace: 'html' | 'svg'): void => {
+    for (const node of nodes) {
+      if (node.kind === 'element') {
+        const elementNs = node.tag === 'svg' ? 'svg' : namespace;
+        const isHtml = !node.tag.includes('-') && elementNs === 'html' && namespace === 'html';
+        if (isHtml) {
+          htmlElements += 1;
+        } else {
+          originCount += 4;
+        }
+        const usesChildDir =
+          directoryParentAllowed(node.tag) && staticElementDirectory(node.children) !== null;
+        if (!usesChildDir) {
+          if (!isHtml || node.children.length > 0) originCount += 1;
+          visit(node.children, elementNs);
+        }
+      } else if (node.kind === 'dynamic-text') {
+        originCount += 4;
+      } else if (node.kind === 'text') {
+        originCount += 2;
+      } else if (node.kind === 'fragment') {
+        visit(node.children, namespace);
+      } else if (node.kind === 'condition') {
+        originCount += 2;
+        visit(node.consequent, namespace);
+        if (node.alternate !== null) visit(node.alternate, namespace);
+      } else if (node.kind === 'list') {
+        originCount += 3;
+        visit(node.template, namespace);
+      }
+    }
+  };
+  visit(component.roots, 'html');
+  if (useShared && component.recipes.length > 0) {
+    const usedIds = referencedRecipeIds(component);
+    for (const recipe of component.recipes) {
+      if (usedIds.has(recipe.id)) visit([recipe.target], 'html');
+    }
+  }
+  return { htmlElements, originCount };
+}
+
+export function compactClaimPrologueLines(state: EmitState): string[] {
+  const compact = state.claimCompact;
+  if (compact === undefined) return [];
+  const lines: string[] = [];
+  if (compact.usedFile) {
+    lines.push(`  const __oe_file = ${JSON.stringify(compact.file)};`);
+  }
+  if (compact.usedLoc) {
+    lines.push('  const __oe_loc = (line, column) => ({ file: __oe_file, line, column });');
+  }
+  if (compact.usedEmpty) {
+    lines.push('  const __oe_empty = [];');
+  }
+  if (compact.usedClaimEl) {
+    const mismatch = state.helpers.use('leafClaimMismatch');
+    const assertNs = state.helpers.use('assertElementInHtmlNamespace');
+    const assertSeed = state.helpers.use('assertStaticAttributeSeed');
+    lines.push(
+      '  function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column) {',
+      '    const el = cursor.node;',
+      '    const origin = line === 0 ? undefined : { file: __oe_file, line, column };',
+      `    if (el == null) throw ${mismatch}("missing node at " + where, origin);`,
+      '    cursor.node = el.nextSibling;',
+      `    if (el.nodeType !== 1 || String(el.localName || el.tagName || "").toLowerCase() !== tag) throw ${mismatch}("expected element '" + tag + "' at " + where, origin);`,
+      `    ${assertNs}(el, where, origin);`,
+      `    ${assertSeed}(el, attrs, where, skip, origin);`,
+      `    if (empty && el.firstChild !== null) throw ${mismatch}("extra node at " + where, origin);`,
+      '    return el;',
+      '  }',
+    );
+  }
+  return lines;
 }

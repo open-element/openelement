@@ -20,6 +20,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
+  asciiLower,
   assertEachAnchor,
   assertEachEndMarker,
   assertElementInHtmlNamespace,
@@ -27,10 +28,13 @@ import {
   assertTextSlotMarker,
   assertWhenAnchor,
   assertWhenEndMarker,
+  beginClaimNamespacePass,
   type ClaimOrigin,
+  endClaimNamespacePass,
   LEAF_CLAIM_MISMATCH,
   leafClaimMismatch,
   readEntryKeyMarker,
+  staticAttributeSeedMismatch,
 } from '../../src/internal/compiled/runtime/claim-invariants.ts';
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
@@ -393,5 +397,76 @@ describe('HTML namespace origin', () => {
       () => assertElementInHtmlNamespace(null, '/'),
       'non-HTML namespace at / (no node)',
     );
+  });
+
+  test('active claim pass memoizes verified HTML ancestors across nested passes and clears on exit', () => {
+    let rootParentReads = 0;
+    const root = element({ localName: 'section' });
+    Object.defineProperty(root, 'parentNode', {
+      configurable: true,
+      get() {
+        rootParentReads += 1;
+        return null;
+      },
+    });
+    const container = withParent(element({ localName: 'ul' }), root);
+    const firstChild = withParent(element({ localName: 'li' }), container);
+    const secondChild = withParent(element({ localName: 'li' }), container);
+
+    beginClaimNamespacePass();
+    try {
+      assertElementInHtmlNamespace(root, '/0');
+      expect(rootParentReads).toBe(1);
+      beginClaimNamespacePass();
+      try {
+        assertElementInHtmlNamespace(container, '/0/0');
+        assertElementInHtmlNamespace(firstChild, '/0/0/0');
+      } finally {
+        endClaimNamespacePass();
+      }
+      // Outer pass is still active: sibling shares cached `container` without re-walking `root`.
+      assertElementInHtmlNamespace(secondChild, '/0/0/1');
+      expect(rootParentReads).toBe(1);
+    } finally {
+      endClaimNamespacePass();
+    }
+
+    // Once the outermost pass exits, standalone calls do not read stale cache entries.
+    const svgRoot = element({ localName: 'svg', namespaceURI: SVG_NAMESPACE });
+    Object.defineProperty(root, 'parentNode', { configurable: true, value: svgRoot });
+    expectThrown(
+      () => assertElementInHtmlNamespace(secondChild, '/0/0/1', ORIGIN),
+      `non-HTML namespace at /0/0/1 (non-HTML namespace "${SVG_NAMESPACE}" on "svg")`,
+      ORIGIN,
+    );
+  });
+});
+
+describe('zero-allocation static attribute seed fast paths', () => {
+  test('asciiLower preserves lowercase strings without allocation and folds A-Z', () => {
+    const lower = 'data-oe-item-1';
+    expect(asciiLower(lower)).toBe(lower);
+    expect(asciiLower('DATA-Live-Attr')).toBe('data-live-attr');
+  });
+
+  test('count mismatch still precedes order/value mismatch when dynamicNames are skipped', () => {
+    expect(staticAttributeSeedMismatch(element(), [])).toBeNull();
+    expect(
+      staticAttributeSeedMismatch(element({ attributes: [{ name: 'id', value: 'x' }] }), []),
+    ).toBe('static attribute seed count is 1, declared 0');
+    expect(
+      staticAttributeSeedMismatch(
+        element({
+          attributes: [
+            { name: 'DATA-LIVE', value: '1' },
+            { name: 'class', value: 'wrong' },
+            { name: 'id', value: 't' },
+            { name: 'extra', value: '2' },
+          ],
+        }),
+        DECLARED,
+        ['data-live'],
+      ),
+    ).toBe('static attribute seed count is 3, declared 2');
   });
 });

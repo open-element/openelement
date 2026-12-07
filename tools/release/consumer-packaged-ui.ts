@@ -11,6 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
 import { cssExportSubpaths } from './check-package-artifacts-scans.ts';
+import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 
 const repoRoot = resolve(import.meta.dirname!, '../..');
@@ -52,7 +53,7 @@ try {
         '@openelement/element': `file:${elementTarball}`,
         // element's #1557 transitive workspace pin, satisfied locally.
         '@openelement/protocol': `file:${protocolTarball}`,
-        typescript: '6.0.3',
+        typescript: ROOT_DEV_PINS.typescript,
       },
     }),
   );

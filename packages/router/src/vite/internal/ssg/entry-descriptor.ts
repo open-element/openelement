@@ -175,21 +175,6 @@ export function buildEntryDescriptor(
     ...(options.declaredElementHostIdentities === undefined
       ? {}
       : { declaredHostIdentities: options.declaredElementHostIdentities }),
-    resolveHostIdentity: (moduleId, tagName) => {
-      // The full identity first: it is the only carrier that can name a
-      // `missing-producer` / `light-producer` (the honest refusal reason for a
-      // generated page root). It is also where the post-recipe-scan
-      // re-resolution lands a composing module's real producer identity.
-      const identity = options.declaredElementHostIdentities?.get(moduleId);
-      if (identity !== undefined) return identity;
-      const producer = options.declaredElementHostExports?.get(moduleId);
-      // A recorded producer name is the only identity the scan keeps; a module
-      // WITHOUT one is a lawful light lane, which classification refuses for a
-      // page root (no host producer to render). Never guess a kind.
-      return producer === undefined
-        ? { kind: 'light-no-producer', component: tagName }
-        : { kind: 'producer', component: tagName, ssrHostExport: producer };
-    },
   });
 
   // --- Routes ---

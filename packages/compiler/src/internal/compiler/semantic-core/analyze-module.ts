@@ -29,10 +29,7 @@ export function unwrapExpression(expr: ts.Expression): ts.Expression {
 }
 
 /** Return a JSON-safe literal, or undefined when the expression is not literal. */
-export function literalValue(
-  expr: ts.Expression,
-  sf: ts.SourceFile,
-): SerializableValue | undefined {
+export function literalValue(expr: ts.Expression): SerializableValue | undefined {
   const value = unwrapExpression(expr);
   if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) return value.text;
   if (ts.isNumericLiteral(value)) {
@@ -51,7 +48,7 @@ export function literalValue(
     const entries: SerializableValue[] = [];
     for (const element of value.elements) {
       if (ts.isSpreadElement(element)) return undefined;
-      const entry = literalValue(element, sf);
+      const entry = literalValue(element);
       if (entry === undefined) return undefined;
       entries.push(entry);
     }
@@ -67,7 +64,7 @@ export function literalValue(
           ? name.text
           : undefined;
       if (key === undefined || key === '__proto__') return undefined;
-      const entry = literalValue(property.initializer, sf);
+      const entry = literalValue(property.initializer);
       if (entry === undefined) return undefined;
       object[key] = entry;
     }

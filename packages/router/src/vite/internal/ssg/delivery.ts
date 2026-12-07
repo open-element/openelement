@@ -21,7 +21,14 @@ import { buildError, DeliveryErrorCode } from '../../../internal/error-codes.ts'
 // Derived from the element protocol's single-source strategy list (same
 // derivation as authoring.ts): a new hydration strategy lands here
 // automatically instead of drifting behind a hardcoded copy.
-export const ISLAND_DELIVERY_STRATEGIES = [...HYDRATION_STRATEGIES, 'media'] as const;
+export const ISLAND_DELIVERY_STRATEGIES: readonly [
+  'load',
+  'idle',
+  'visible',
+  'only',
+  'none',
+  'media',
+] = [...HYDRATION_STRATEGIES, 'media'] as const;
 
 /** One capability module may deliver several native custom elements. */
 export interface ClientIslandDeliveryEntry extends ClientIslandEntry {
@@ -108,7 +115,7 @@ export function resolveIslandDeliveryTags(
   primaryTag: string,
   tags: readonly string[] | undefined,
   tagNames: readonly string[] | undefined,
-  context = primaryTag,
+  context: string = primaryTag,
 ): string[] {
   if (!isValidTagName(primaryTag)) {
     throw buildError(

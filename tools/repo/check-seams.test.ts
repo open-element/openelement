@@ -11,7 +11,7 @@
  *
  *   - the parser matrix: escaped pipes stay inside a cell, an unescaped pipe
  *     splits a row into six cells and is reported, empty cells are reported,
- *     a missing header/table is reported;
+ *     a missing header/table and rows hidden by a prose interruption are reported;
  *   - the guard matrix: a nonexistent `*.test.ts` path is a violation, a repo
  *     guard script (`check-*.ts`) is accepted, and a fixture-relative token
  *     (`e2e/probe.spec.ts` after the fixture directory) resolves;
@@ -97,6 +97,26 @@ test('a well-formed row with an existing test guard and the vaccine clause passe
   expect(report.violations).toEqual([]);
   expect(report.rowCount).toBe(2);
   expect(report.guardedRows).toBe(2);
+});
+
+test('a prose interruption cannot hide later registry rows', () => {
+  const guard = '`tools/repo/check-vp-selector-flags.test.ts`';
+  const report = checkSeamsMarkdown(
+    registry([
+      `| First seam | owner | writer → reader | ${VACCINE} | ${guard} |`,
+      '',
+      '> Historical note about the preceding seam.',
+      '| Hidden seam | owner | writer → reader | no fallback recorded | missing.test.ts |',
+    ]),
+    repoRoot,
+  );
+  expect(report.violations).toContainEqual(
+    expect.objectContaining({
+      kind: 'malformed-row',
+      line: 8,
+      detail: expect.stringContaining('after the registry table'),
+    }),
+  );
 });
 
 test('an unescaped pipe splits a row into six cells and is reported as malformed', () => {

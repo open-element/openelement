@@ -34,8 +34,8 @@
  * Two measurement rules worth knowing before reading a number:
  *   - INP needs interactions, so each run drives the chrome the reader would
  *     touch (open search, type, escape, toggle theme, Tab) and reports the
- *     worst event-timing duration. A run with no interaction reports 0, which
- *     means "not measured", not "instant".
+ *     worst event-timing duration. A run with no event-timing entries is
+ *     marked unmeasured independently of its numeric value.
  *   - Bytes come from CDP Network.loadingFinished.encodedDataLength, not from
  *     content-length headers: the built tree's responses do not all carry one
  *     (the T10 audit hit exactly that wall with the static test server).
@@ -46,6 +46,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { compareSample, median } from './perf-budget-math.ts';
 
 const BASELINE_PATH = fileURLToPath(new URL('./perf-baseline.json', import.meta.url));
 const RUNS = Number(process.env.PERF_RUNS ?? '3');
@@ -73,6 +74,7 @@ interface PerfBaseline {
 }
 
 interface Measurement {
+  inpSampled: boolean;
   lcpMs: number;
   cls: number;
   inpMs: number;
@@ -97,11 +99,12 @@ declare global {
   var __vitals: Pick<Measurement, 'cls' | 'longTaskMs' | 'longTasks'> & {
     lcp: number;
     inp: number;
+    inpSamples: number;
   };
 }
 
 const VITALS_SCRIPT = () => {
-  globalThis.__vitals = { lcp: 0, cls: 0, inp: 0, longTasks: 0, longTaskMs: 0 };
+  globalThis.__vitals = { lcp: 0, cls: 0, inp: 0, inpSamples: 0, longTasks: 0, longTaskMs: 0 };
   try {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
@@ -128,6 +131,7 @@ const VITALS_SCRIPT = () => {
     };
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
+        globalThis.__vitals.inpSamples++;
         globalThis.__vitals.inp = Math.max(globalThis.__vitals.inp, entry.duration ?? 0);
       }
     }).observe(options);
@@ -168,11 +172,6 @@ async function interact(page: Page): Promise<void> {
   for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
 }
 
-const median = (values: readonly number[]): number => {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? 0;
-};
-
 async function measureOnce(browser: Browser, path: string): Promise<Measurement> {
   // Fresh context per run: cold cache is the point of a first-visit profile.
   const context = await browser.newContext({
@@ -204,18 +203,24 @@ async function measureOnce(browser: Browser, path: string): Promise<Measurement>
   });
 
   await page.addInitScript(VITALS_SCRIPT);
-  const started = Date.now();
   await page.goto(path, { waitUntil: 'load', timeout: 180_000 });
+  const loadMs = await page.evaluate(() => {
+    const entry = performance.getEntriesByType('navigation')[0] as
+      | PerformanceNavigationTiming
+      | undefined;
+    if (!entry) throw new Error('Missing navigation timing sample');
+    return entry.loadEventEnd;
+  });
   await page.waitForTimeout(2_000);
   await interact(page);
   await page.waitForTimeout(1_500);
   const vitals = await page.evaluate(() => globalThis.__vitals);
-  const loadMs = Date.now() - started;
   await context.close();
   return {
     lcpMs: Math.round(vitals.lcp),
     cls: Number(vitals.cls.toFixed(4)),
     inpMs: Math.round(vitals.inp),
+    inpSampled: vitals.inpSamples > 0,
     longTasks: vitals.longTasks,
     longTaskMs: Math.round(vitals.longTaskMs),
     loadMs,
@@ -228,12 +233,9 @@ function compare(route: string, measured: Measurement, expected: RouteBaseline):
   const notes: string[] = [];
   for (const key of Object.keys(expected) as Array<keyof RouteBaseline>) {
     const before = expected[key];
-    const now = measured[key];
-    if (before === 0) continue;
-    const delta = (now - before) / before;
-    if (delta > REGRESSION_BAND) {
-      notes.push(`${route} ${key}: ${before} → ${now} (+${(delta * 100).toFixed(0)}%)`);
-    }
+    const now = key === 'inpMs' && !measured.inpSampled ? undefined : measured[key];
+    const note = compareSample(route, key, before, now, REGRESSION_BAND);
+    if (note) notes.push(note);
   }
   return notes;
 }
@@ -249,6 +251,7 @@ test.describe('Performance profile (mobile 4G, 4x CPU, cold cache)', () => {
       const runs: Measurement[] = [];
       for (let i = 0; i < RUNS; i++) runs.push(await measureOnce(browser, route));
       const measured: Measurement = {
+        inpSampled: runs.every((run) => run.inpSampled),
         lcpMs: median(runs.map((run) => run.lcpMs)),
         cls: Number(median(runs.map((run) => run.cls)).toFixed(4)),
         inpMs: median(runs.map((run) => run.inpMs)),
@@ -269,7 +272,7 @@ test.describe('Performance profile (mobile 4G, 4x CPU, cold cache)', () => {
       console.log(summary);
 
       test.info().annotations.push({ type: 'performance', description: summary });
-      if (measured.inpMs === 0) {
+      if (!measured.inpSampled) {
         // Honesty marker: no interaction produced an event-timing sample.
         test.info().annotations.push({
           type: 'performance-inp-unmeasured',

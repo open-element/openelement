@@ -32,7 +32,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 
 const PORT = Number(args.port ?? '4174');
-const ROOT = args.dir ?? 'www/dist';
+const ROOT = args.dir ?? 'www/dist-public';
 
 // Orphan self-reaping: Playwright owns this server as its child and kills it
 // on teardown, but a hard kill of Playwright (or of the whole gate process

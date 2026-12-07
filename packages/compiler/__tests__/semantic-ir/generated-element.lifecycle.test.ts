@@ -317,10 +317,11 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
         '}\n' +
         'export default Host;\n',
     );
-    // Same B4 row: one light-root producer line on a composable light host.
+    // Same B4 row: one light-root producer line on a composable light host;
+    // `Host__claim` claims 2 HTML elements (`<span>` + `<b>`) via `__oe_claimEl`.
     expect(rootChild).toContain('  ssrProducer: Host__ssr,');
     expect(hashBeforeFormFactorySplit(rootChild)).toBe(
-      '43e4ec9ccb7da4840a819934ff1a55d630646b2027c5289bafd6f58ddb2be774',
+      'e43f8c1ff83a96185d0684b7b16356f6e3efdced2e6fa81c2ed84a0fff35da80',
     );
     expect(hashBeforeFormFactorySplit(functionText(rootChild, 'Host__ssr'))).toBe(
       'd361eae8d21a2959954c5ca83cf12b68887ed2fe5e4da21a21fd335259526863',

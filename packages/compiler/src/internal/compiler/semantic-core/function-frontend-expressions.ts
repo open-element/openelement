@@ -12,6 +12,8 @@
  */
 
 import ts from 'typescript';
+import type { LowerExpressionOptions } from './expression-registry.ts';
+import { isAsyncEventValue } from './async-event-handlers.ts';
 import { CODES, unwrap } from './component-body-grammar.ts';
 import { fromRefusal, isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
 import type { FunctionExpressionRef, FunctionModelFragment } from './function-model.ts';
@@ -64,6 +66,12 @@ export const expressionMethods = {
     this: FunctionFrontendBuilder,
     node: ts.Node,
     mode: EvaluationMode,
+    options: {
+      readonly setupCondition?: true;
+      readonly event?: true | undefined;
+      readonly asyncEvent?: true;
+      readonly componentRegistry?: LowerExpressionOptions['componentRegistry'];
+    } = {},
   ): FunctionExpressionRef | null {
     // `props.children` is a recipe projection channel (JSX value model §4.4), not
     // a readable value: only the direct child slot `{props.children}` is
@@ -104,7 +112,7 @@ export const expressionMethods = {
     // would emit a snapshot that never refreshes — the silently-stale surface
     // class this lane exists to remove. Fail closed at the read, with the
     // authored span, instead of compiling a one-shot write.
-    if (mode !== 'handler') {
+    if (mode !== 'handler' && options.asyncEvent !== true) {
       const handle = this.refHandleReadIn(node);
       if (handle !== null) {
         this.fail(
@@ -118,14 +126,26 @@ export const expressionMethods = {
         return null;
       }
     }
-    const { record, diagnostics } = this.registry.lower(
-      node,
-      mode,
-      this.currentPropsRecord === null ? undefined : { propsRecord: this.currentPropsRecord },
-    );
+    const asyncEvent =
+      options.asyncEvent === true ||
+      (options.event === true && isAsyncEventValue(node, this.resolved, this.asyncEventBindings));
+    const { record, diagnostics } = this.registry.lower(node, mode, {
+      ...(this.currentPropsRecord === null ? {} : { propsRecord: this.currentPropsRecord }),
+      ...(this.currentPropsMemberPaths === null
+        ? {}
+        : { propsMemberPaths: this.currentPropsMemberPaths }),
+      ...(this.currentPropsMemberDefaults === null
+        ? {}
+        : { propsMemberDefaults: this.currentPropsMemberDefaults }),
+      ...(options.setupCondition === undefined ? {} : { setupCondition: options.setupCondition }),
+      ...(asyncEvent ? { asyncEvent: true } : {}),
+      ...(options.componentRegistry === undefined
+        ? {}
+        : { componentRegistry: options.componentRegistry }),
+    });
     if (record === null) {
       for (const diagnostic of diagnostics) {
-        this.diagnostics.push(fromRefusal(this.sourceFile, diagnostic));
+        this.diagnostics.push(fromRefusal(diagnostic));
       }
       return null;
     }

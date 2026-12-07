@@ -120,7 +120,9 @@ function C(props) {
     case: 'TSX-06 conditions/zero',
     cPlus:
       'function C(props) { return <main>{props.ok ? <p>a</p> : null}{props.ok && <i>b</i>}</main>; }\n',
-    cMinus: "function C(props) { return <main>{props.ok ? 'text' : null}</main>; }\n",
+    // The scalar-arm ruling admits `{cond ? 'text' : null}`; a branch that is
+    // neither JSX nor a scalar text value is still refused.
+    cMinus: 'function C(props) { return <main>{props.ok ? {} : null}</main>; }\n',
     cMinusCodes: ['OEC9042'],
     tPlus: `${JSX_STUB}function C(props: { ok: boolean }) { return <main>{props.ok ? <p>a</p> : null}</main>; }\n`,
     tMinus: `${JSX_STUB}function C(props: { ok: boolean }) { return <main>{props.ok.toFixed(2) ? <p>a</p> : null}</main>; }\n`,

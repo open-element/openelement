@@ -72,6 +72,7 @@ import {
   RuntimeErrorCode,
 } from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
+import { beginClaimNamespacePass, endClaimNamespacePass } from './claim-pass.ts';
 import { assertOwnProjectionAllowed, assertProjectionAllowed } from './lineage.ts';
 import {
   recordOwnerCreated,
@@ -231,7 +232,12 @@ function project<P>(
   let nodes: Node[];
   try {
     props = createProps();
-    nodes = createNodes(owner, props);
+    if (!insert) beginClaimNamespacePass();
+    try {
+      nodes = createNodes(owner, props);
+    } finally {
+      if (!insert) endClaimNamespacePass();
+    }
   } catch (error) {
     rollbackProjection(owner, insert);
     throw error;

@@ -15,6 +15,7 @@
  * - `package-manifest-scan.ts` — the package `./manifest` loader and scan;
  * - `delivery.ts` — the delivery strategy resolvers and delivery-tag expansion.
  */
+import type { CompileGeneratedInProject } from '../compiler-project.ts';
 import { createLogger } from '@openelement/element';
 import process from 'node:process';
 import { join } from 'pathe';
@@ -267,6 +268,7 @@ export async function scanIslandMeta(
   islandsDir: string,
   islandFiles: string[],
   projectRoot: string = process.cwd(),
+  projectCompiler?: CompileGeneratedInProject,
 ): Promise<Record<string, StoredIslandMeta>> {
   const meta: Record<string, LocalIslandMeta> = {};
   /** tag -> the island file that first wrote it (islandsDir-relative). */
@@ -339,6 +341,8 @@ export async function scanIslandMeta(
       source,
       moduleId,
       filePath,
+      project:
+        projectCompiler === undefined ? undefined : { file: fullPath, compile: projectCompiler },
       root: islandConfig.root,
       // The same host-side site fact the compiler transform resolves for this
       // module path (M09-1b); null means this host never admits the module.

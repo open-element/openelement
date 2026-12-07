@@ -35,7 +35,7 @@ export const STREAM_FRAME_URL_CONTROL_MAX = 32;
 /**
  * Schemes refused on URL-carrying attributes.
  */
-export const STREAM_FRAME_UNSAFE_URL = /^(javascript|vbscript|data):/i;
+export const STREAM_FRAME_UNSAFE_URL: RegExp = /^(javascript|vbscript|data):/i;
 
 const urlAttributes: ReadonlySet<string> = new Set(STREAM_FRAME_URL_ATTRIBUTES);
 
@@ -82,6 +82,25 @@ function decodeStreamFrameEntities(value: string): string {
   });
 }
 
+function stripAsciiControls(value: string): string {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) <= STREAM_FRAME_URL_CONTROL_MAX) {
+      let out = value.slice(0, index);
+      for (let rest = index + 1; rest < value.length; rest += 1) {
+        if (value.charCodeAt(rest) > STREAM_FRAME_URL_CONTROL_MAX) out += value[rest]!;
+      }
+      return out;
+    }
+  }
+  return value;
+}
+
+function hasUnsafeUrlScheme(value: string): boolean {
+  const decoded = value.includes('&') ? decodeStreamFrameEntities(value) : value;
+  if (!decoded.includes(':')) return false;
+  return STREAM_FRAME_UNSAFE_URL.test(stripAsciiControls(decoded));
+}
+
 /**
  * Whether a static attribute (name/value as authored into the Part Program)
  * makes a streamed frame unsafely installable: event-handler, seed-spoofing,
@@ -94,12 +113,6 @@ export function unsafeStreamFrameAttribute(name: string, value: string): boolean
     lower.startsWith('on') ||
     lower.startsWith('data-oe-') ||
     lower === 'srcdoc' ||
-    (urlAttributes.has(lower) &&
-      STREAM_FRAME_UNSAFE_URL.test(
-        decodeStreamFrameEntities(value)
-          .split('')
-          .filter((char) => char.charCodeAt(0) > STREAM_FRAME_URL_CONTROL_MAX)
-          .join(''),
-      ))
+    (urlAttributes.has(lower) && hasUnsafeUrlScheme(value))
   );
 }

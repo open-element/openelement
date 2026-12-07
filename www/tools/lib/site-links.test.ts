@@ -1,5 +1,10 @@
 /** Built-output link/fragment/SEO checker unit tests (#1159). */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { writePublishOutput } from '../../../packages/router/src/vite/internal/publish-manifest.ts';
+import { checkBuiltLinks } from '../check-site-links.ts';
 import {
   anchorsFragment,
   extractBuiltLinks,
@@ -171,4 +176,38 @@ test('resolveBuiltPath: dotted locale slugs are real directories, not assumed as
   expect(resolveBuiltPath('/legacy', exists)).toBe('legacy.html');
   expect(resolveBuiltPath('/articles/missing.zh/', exists)).toBeNull();
   expect(resolveBuiltPath('/assets/missing.js', exists)).toBeNull();
+});
+
+test('checkBuiltLinks verifies dist-public when publish-manifest.json is present', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'site-links-publish-'));
+  try {
+    const dist = join(scratch, 'dist');
+    mkdirSync(join(dist, 'assets'), { recursive: true });
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<head><title>Home — openElement</title>' +
+        '<meta name="description" content="A sufficiently long description."/>' +
+        '<meta property="og:title" content="Home — openElement"/>' +
+        '<link rel="canonical" href="https://openelement.org/">' +
+        '<link rel="alternate" href="https://openelement.org/" hreflang="en">' +
+        '<link rel="alternate" href="https://openelement.org/zh" hreflang="zh">' +
+        '<link rel="stylesheet" href="/assets/site-chrome.css"></head>',
+    );
+    writeFileSync(join(dist, 'assets/site-chrome.css'), ':root {}');
+    // Seal only index.html (simulating an omitted Phase 1 CSS asset in dist-public).
+    writePublishOutput(dist, ['index.html']);
+    const missingCss = await checkBuiltLinks(dist);
+    expect(
+      missingCss.some((f) => f.message.includes("broken internal link '/assets/site-chrome.css'")),
+    ).toBe(true);
+
+    // Once sealed in dist-public, the stylesheet link resolves cleanly.
+    writePublishOutput(dist, ['index.html', 'assets/site-chrome.css']);
+    const afterSeal = await checkBuiltLinks(dist);
+    expect(
+      afterSeal.some((f) => f.message.includes("broken internal link '/assets/site-chrome.css'")),
+    ).toBe(false);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });

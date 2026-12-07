@@ -266,8 +266,19 @@ describe('M08-2 condition — claimability boundaries (mount stays available)', 
     expect(list.module).toContain('function C__claim');
     expect(list.module).toContain('function C__ssr');
 
+    // Alpha19 A2 re-baseline (the fixture, not the expectations): a condition
+    // branch reference whose TARGET declares a named props parameter, or whose
+    // call site passes props, is claimable now, so the previous `Child(props)`
+    // fixture no longer pins the boundary. The replacement is refused by the SAME
+    // arm through a predicate this slice did NOT relax —
+    // `treeHasComposition(target.roots)` in
+    // `generated-leaf/structure-claimability.ts` (`nodeClaimable`, `case
+    // 'component-ref'`, `chunk === 'condition-leaf'`): `Child`'s OWN roots wrap a
+    // module-local reference (`Inner`). `Child` still declares `props` and is
+    // still called with none, so composition is the ONLY remaining blocker.
     const child = compile(
-      'function Child(props) { return <b>child</b>; }\n' +
+      'function Inner() { return <i>inner</i>; }\n' +
+        'function Child(props) { return <b><Inner /></b>; }\n' +
         'function C(props) { return <div>{props.ok ? <Child /> : null}</div>; }\n',
     );
     expect(child.diagnostics).toEqual([]);
@@ -275,8 +286,13 @@ describe('M08-2 condition — claimability boundaries (mount stays available)', 
     expect(child.module).not.toContain('function C__claim');
     expect(child.module).not.toContain('function C__ssr');
     // The child itself remains mountable/claimable; only the branch claim is
-    // outside this slice.
+    // outside this slice. Its own roots are judged with chunk `'none'`, which
+    // admits composition, so its claim/SSR entries must stay present — that is
+    // what proves the refusal above belongs to the CONDITION ARM and is not a
+    // whole-module refusal.
     expect(child.module).toContain('function Child__mount');
+    expect(child.module).toContain('function Child__claim');
+    expect(child.module).toContain('function Child__ssr');
   });
 
   test('a property channel in a branch is claimable (F16)', () => {

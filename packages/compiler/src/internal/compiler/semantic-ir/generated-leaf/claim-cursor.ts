@@ -29,6 +29,7 @@ import {
   emitDependencySubscriptions,
 } from './emission.ts';
 import { type InputValueClaim } from './claim-attribute-write.ts';
+import { emitRuntimeSignalSlot, type RuntimeSignalTracking } from './runtime-signal-slot.ts';
 
 /**
  * Module-level activation queue for the shared-cursor claim path (M08-2 B2).
@@ -37,7 +38,7 @@ import { type InputValueClaim } from './claim-attribute-write.ts';
  * captured local after the whole enclosing structure validated. A verify throw
  * therefore leaves no module-level queue behind.
  */
-export const CLAIM_ACTIVATION = `${INTERNAL_PREFIX}claimPhase2`;
+export const CLAIM_ACTIVATION: string = `${INTERNAL_PREFIX}claimPhase2`;
 
 /**
  * The emitted mismatch expression. The message prefix, the code and the error
@@ -47,12 +48,12 @@ export const CLAIM_ACTIVATION = `${INTERNAL_PREFIX}claimPhase2`;
  * ` (authored file:line:column)` suffix.
  */
 export function claimError(state: EmitState, detail: string, anchor?: SpanLike): string {
-  return `${state.helpers.use('leafClaimMismatch')}(${JSON.stringify(detail)}${originArgs(anchor)})`;
+  return `${state.helpers.use('leafClaimMismatch')}(${JSON.stringify(detail)}${originArgs(anchor, state)})`;
 }
 
 /** Same, for a generated detail expression (the strict list seed mismatch). */
 export function claimErrorFrom(state: EmitState, detailExpr: string, anchor?: SpanLike): string {
-  return `${state.helpers.use('leafClaimMismatch')}(${detailExpr}${originArgs(anchor)})`;
+  return `${state.helpers.use('leafClaimMismatch')}(${detailExpr}${originArgs(anchor, state)})`;
 }
 
 /** Emit a conditional leaf-claim mismatch. */
@@ -209,13 +210,7 @@ export function emitClaimSlot(
     return;
   }
   const refresh = nextName(state, 'refresh');
-  const inputValueClaim = adoptsInputValue
-    ? { first: nextName(state, 'firstValueWrite'), previous: nextName(state, 'previousValue') }
-    : undefined;
-  if (inputValueClaim !== undefined) {
-    push(state, `let ${inputValueClaim.first} = true;`, anchor);
-    push(state, `let ${inputValueClaim.previous};`, anchor);
-  }
+  const inputValueClaim = adoptsInputValue ? emitInputValueClaim(state, anchor) : undefined;
   push(state, `function ${refresh}() {`, anchor);
   state.indent += 1;
   write(inputValueClaim);
@@ -233,4 +228,36 @@ export function emitClaimSlot(
   }
   push(state, `${refresh}();`);
   emitDependencySubscriptions(state, dependencies, refresh, anchor);
+}
+
+function emitInputValueClaim(state: EmitState, anchor: SpanLike): InputValueClaim {
+  const claim = {
+    first: nextName(state, 'firstValueWrite'),
+    previous: nextName(state, 'previousValue'),
+  };
+  push(state, `let ${claim.first} = true;`, anchor);
+  push(state, `let ${claim.previous};`, anchor);
+  return claim;
+}
+
+export function emitClaimRuntimeSignalSlot(
+  state: EmitState,
+  slot: PreparedSlot,
+  tracking: RuntimeSignalTracking,
+  anchor: SpanLike,
+  write: (value: string, valueClaim?: InputValueClaim) => void,
+  adoptsInputValue = false,
+  accessor = '',
+): void {
+  const entry = state.claimEntry;
+  const valueClaim = adoptsInputValue ? emitInputValueClaim(state, anchor) : undefined;
+  emitRuntimeSignalSlot(
+    state,
+    slot.record,
+    tracking,
+    anchor,
+    (value) => write(value, valueClaim),
+    entry === null ? undefined : (refresh) => entry.refreshes.push(refresh),
+    accessor,
+  );
 }

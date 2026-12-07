@@ -9,25 +9,15 @@
  */
 
 import ts from 'typescript';
-import type { ScopeDiagnostic, SourceSpan } from './scope-resolution.ts';
+import type { ScopeDiagnostic } from './scope-resolution.ts';
+import { isNewTarget, sourceSpan } from './scope-resolution-contract.ts';
 
 /** `true` for the JSX nodes M03 replaces with recipe references. */
 export function isJsxNode(node: ts.Node): boolean {
   return ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node);
 }
 
-export function sourceSpan(sourceFile: ts.SourceFile, node: ts.Node): SourceSpan {
-  const start = node.getStart(sourceFile);
-  const end = node.getEnd();
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    file: sourceFile.fileName,
-    start,
-    end,
-    line: position.line + 1,
-    column: position.character + 1,
-  };
-}
+export { sourceSpan };
 
 export function refusal(
   sourceFile: ts.SourceFile,
@@ -66,7 +56,6 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
     ts.isClassDeclaration(parent) ||
     ts.isClassExpression(parent) ||
     ts.isMethodDeclaration(parent) ||
-    ts.isPropertyDeclaration(parent) ||
     ts.isGetAccessorDeclaration(parent) ||
     ts.isSetAccessorDeclaration(parent)
   ) {
@@ -90,11 +79,25 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
   return true;
 }
 
+/** An await is deferred only inside the proven listener's async body. */
+function inAsyncEventBody(
+  node: ts.AwaitExpression,
+  eventRoot: ts.FunctionLikeDeclaration | undefined,
+): boolean {
+  if (eventRoot === undefined) return false;
+  for (let parent: ts.Node | undefined = node; parent !== undefined; parent = parent.parent) {
+    if (parent === eventRoot.body) return true;
+    if (ts.isFunctionLike(parent)) return false;
+  }
+  return false;
+}
+
 /** Collect the M03-B §6 context-sensitive constructs (JSX interiors excluded). */
 export function collectContextRefusals(
   sourceFile: ts.SourceFile,
   root: ts.Node,
   diagnostics: ScopeDiagnostic[],
+  asyncEventRoot?: ts.FunctionLikeDeclaration,
 ): void {
   const visit = (node: ts.Node): void => {
     // JSX subtrees are recipe interiors (separate expressions owned by the
@@ -117,11 +120,7 @@ export function collectContextRefusals(
       );
       return;
     }
-    if (
-      ts.isMetaProperty(node) &&
-      node.keywordToken === ts.SyntaxKind.NewKeyword &&
-      node.name.text === 'target'
-    ) {
+    if (isNewTarget(node)) {
       diagnostics.push(
         refusal(
           sourceFile,
@@ -132,13 +131,13 @@ export function collectContextRefusals(
       );
       return;
     }
-    if (ts.isAwaitExpression(node)) {
+    if (ts.isAwaitExpression(node) && !inAsyncEventBody(node, asyncEventRoot)) {
       diagnostics.push(
         refusal(
           sourceFile,
           node,
           'OEIR_AWAIT_OUTSIDE_ASYNC',
-          '`await` is only admitted inside an async server component (M14); not in M03',
+          '`await` requires an async server component or a statically bound async event handler',
         ),
       );
       return;

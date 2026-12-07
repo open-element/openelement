@@ -1,6 +1,5 @@
 /**
- * nested-host-claims.ts — the static attribute seed rule of a NESTED
- * custom-element host, split from `claim-invariants.ts` (ADR-0189).
+ * Validate the static attributes of a nested custom element during claim.
  *
  * A nested host's live tag carries two attribute families:
  *
@@ -41,6 +40,7 @@
 import { DATA_OE_LIGHT } from '@openelement/protocol/part-program';
 import { GENERATED_RUNTIME_ONLY_ATTRIBUTES } from '../generated-element/runtime-only-host-attributes.ts';
 import {
+  asciiLower,
   assertStaticAttributeSeed,
   leafClaimMismatch,
   liveStaticAttributeSeed,
@@ -65,12 +65,12 @@ function staticAuthoredAttributeSeedMismatch(
   declared: readonly DeclaredStaticAttribute[],
   dynamicNames: readonly string[] = [],
 ): string | null {
-  const authoredNames = new Set(declared.map(({ name }) => name.toLowerCase()));
+  const authoredNames = new Set(declared.map(({ name }) => asciiLower(name)));
   const live = liveStaticAttributeSeed(element, dynamicNames).filter(({ name }) =>
     authoredNames.has(name),
   );
   for (const [index, expected] of declared.entries()) {
-    const name = expected.name.toLowerCase();
+    const name = asciiLower(expected.name);
     const actual = live[index];
     if (actual?.name !== name) {
       if (actual === undefined || !live.some((attribute) => attribute.name === name)) {
@@ -127,9 +127,9 @@ export function assertNestedHostStaticAttributeSeed(
   origin?: ClaimOrigin,
 ): void {
   if (nestedHostOwnership(element) !== 'foreign') {
-    const authoredStatic = new Set(declared.map((entry) => entry.name.toLowerCase()));
+    const authoredStatic = new Set(declared.map((entry) => asciiLower(entry.name)));
     const runtimeOnly = [...GENERATED_RUNTIME_ONLY_ATTRIBUTES].filter(
-      (name) => !authoredStatic.has(name.toLowerCase()),
+      (name) => !authoredStatic.has(asciiLower(name)),
     );
     assertStaticAttributeSeed(element, declared, where, [...dynamicNames, ...runtimeOnly], origin);
     return;

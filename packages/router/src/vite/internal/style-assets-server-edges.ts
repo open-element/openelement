@@ -11,10 +11,9 @@ import { BuildEnvironment, createIdResolver, type Plugin } from 'vite';
 import {
   analyzeModuleSemantics,
   type ClassCandidateRegistry,
-  compileGeneratedElementCrossModuleIfAdmitted,
-  compileGeneratedElementIfAdmitted,
-  compileServerComponentIfAdmitted,
+  CompiledElementError,
   prepareServerComponentImports,
+  recordCompilerDiagnostics,
   type GeneratedComponentModuleResolver,
   type GeneratedRecipeModuleAdmission,
   type RegisteredStyleRequest,
@@ -32,6 +31,7 @@ import { registerDeclaredIslandStyleEdges } from './style-declared-edges.ts';
 import { readComponentDeclaration } from './component-declaration.ts';
 import { owningPackageName, packageNameAt } from './package-identity.ts';
 import type { StyleAssetEmission, StyleAssetEmitContext } from './style-assets-edge.ts';
+import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 
 /**
  * The server-rendered graph's roots (S-C1.4): the module FILES the discovery
@@ -121,6 +121,7 @@ export function serverRenderedStyleEdgesPlugin(
    * `componentModules`; `null`/absent keeps the pre-slice behavior.
    */
   recipeModules: () => ReadonlyMap<string, GeneratedRecipeModuleAdmission> | null = () => null,
+  project?: CompilerProject,
 ): Plugin {
   let admitted = false;
   let edges: Map<string, RegisteredStyleRequest> | undefined;
@@ -168,19 +169,27 @@ export function serverRenderedStyleEdgesPlugin(
     async buildStart() {
       if (admitted) return;
       admitted = true;
-      edges = await discoverServerRenderedModules.call(
-        this,
-        seeds,
-        candidates,
-        new Set(admittedPackages),
-        sources,
-        resolvedRoot,
-        admissionMode,
-        serverComponentTags,
-        serverResolver ?? this,
-        componentModules,
-        recipeModules,
-      );
+      edges = await discoverServerRenderedModules
+        .call(
+          this,
+          seeds,
+          candidates,
+          new Set(admittedPackages),
+          sources,
+          resolvedRoot,
+          admissionMode,
+          serverComponentTags,
+          serverResolver ?? this,
+          componentModules,
+          recipeModules,
+          project,
+        )
+        .catch((error: unknown) => {
+          // Preserve the same source diagnostics as the Compiler's transform
+          // when Rolldown flattens a Phase 2 discovery failure.
+          if (error instanceof CompiledElementError) recordCompilerDiagnostics(error.diagnostics);
+          throw error;
+        });
     },
     // The module-LOADING phase: reaching a sheet's text through Vite's `?inline`
     // CSS module is only possible while the toolchain is loading modules (a
@@ -239,6 +248,7 @@ async function discoverServerRenderedModules(
    * module they name is classified by the RECIPE lane, never the server grammar.
    */
   recipeModules: () => ReadonlyMap<string, GeneratedRecipeModuleAdmission> | null = () => null,
+  project?: CompilerProject,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
   // is their ONE producer, and this pass is the ONE consumer that turns a
@@ -297,6 +307,7 @@ async function discoverServerRenderedModules(
     );
   }
   /** The compiled ELEMENT modules the walk reached, package ones included. */
+  const compiler = project ?? sourceCompiler;
   const elementFiles: string[] = [];
   for (const file of walk.files) {
     let source: string;
@@ -329,9 +340,8 @@ async function discoverServerRenderedModules(
     // sheet).
     const compilerModuleId = stableModuleId(file, effectiveRoot, workspaceRoot);
     const declared = generatedSites.get(file) ?? pageLocalGeneratedSite(source);
-    const generatedSite = declared;
-    if (generatedSite !== undefined) {
-      let generated: ReturnType<typeof compileGeneratedElementIfAdmitted> = null;
+    if (declared !== undefined) {
+      let generated: ReturnType<typeof compiler.compileGeneratedElement>;
       try {
         // B5/F5: a generated island that composes an IMPORTED component is
         // refused by the single-module entry (no host fact). The SSR build has
@@ -341,15 +351,11 @@ async function discoverServerRenderedModules(
         // the component sheet; without facts the single-module compile keeps the
         // pre-slice behavior and its refusal is the transform's to report.
         const recipeFacts = componentModules();
-        generated =
-          recipeFacts === null
-            ? compileGeneratedElementIfAdmitted(source, file, {
-                site: { tag: generatedSite.tagName },
-              })
-            : compileGeneratedElementCrossModuleIfAdmitted(source, compilerModuleId, {
-                site: { tag: generatedSite.tagName },
-                componentModules: recipeFacts,
-              });
+        const id = project === undefined && recipeFacts === null ? file : compilerModuleId;
+        generated = compiler.compileGeneratedElement(source, id, file, {
+          site: { tag: declared.tagName },
+          componentModules: recipeFacts,
+        });
       } catch {
         // The authoritative transform reports the authored diagnostic.
         continue;
@@ -361,7 +367,7 @@ async function discoverServerRenderedModules(
         // registered a fact no lookup could find (measured: 15 tokens in the
         // registry, 0 for the declaration's module).
         candidates.register(compilerModuleId, generated.classCandidates, {
-          shadow: generatedSite.root === 'shadow',
+          shadow: declared.root === 'shadow',
         });
         elementFiles.push(file);
         continue;
@@ -378,6 +384,8 @@ async function discoverServerRenderedModules(
       recipeAdmission !== undefined &&
       registerDiscoveredRecipeModuleCandidates({
         source,
+        file,
+        project,
         compilerModuleId,
         admission: recipeAdmission,
         componentModules: componentModules(),
@@ -392,14 +400,22 @@ async function discoverServerRenderedModules(
     // no shadow root), and its style EDGES are honestly skipped — a function
     // page owns no element class to hang the DSD `<link>` on, and a
     // registered edge with no consumer would emit an orphan CSS asset.
-    const moduleId = stableModuleId(file, effectiveRoot, workspaceRoot);
-    const resolveModule = await prepareServerComponentImports(source, moduleId, (specifier) =>
-      resolveViteServerComponentSource(specifier, (target) => resolver.resolve(target, file)),
+    const resolveModule = await prepareServerComponentImports(
+      source,
+      compilerModuleId,
+      (specifier) =>
+        resolveViteServerComponentSource(specifier, (target) => resolver.resolve(target, file)),
     );
-    const serverCompiled = compileServerComponentIfAdmitted(source, moduleId, {
+    const serverOptions = {
       ...(resolveModule === undefined ? {} : { resolveModule }),
       compiledTags: serverComponentTags,
-    });
+    };
+    const serverCompiled = compiler.compileServerComponent(
+      source,
+      compilerModuleId,
+      file,
+      serverOptions,
+    );
     if (serverCompiled !== null) {
       candidates.register(file, serverCompiled.classCandidates ?? [], { shadow: false });
       continue;

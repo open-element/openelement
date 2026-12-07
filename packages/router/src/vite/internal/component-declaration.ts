@@ -27,7 +27,7 @@
  * island scan owns. This module adds no second grammar; it adds one answer.
  */
 
-import { readIslandConfig, type StaticIslandConfig } from './ssg/island-scanner.ts';
+import { readIslandConfig, type StaticIslandConfig } from './ssg/island-sidecar-config.ts';
 
 /** The descriptor root a component declares, as the site fact spells it. */
 export type DeclaredRoot = 'light' | 'shadow' | 'closed';

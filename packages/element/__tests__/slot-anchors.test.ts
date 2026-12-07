@@ -188,6 +188,25 @@ describe('slot-anchor substitution — foreign markers', () => {
 });
 
 describe('slot-anchor substitution — non-ASCII and hostile names', () => {
+  test.each(['', 'header', 'é', 'e\u0301', '名', '🦊'])(
+    'keeps the slots distinct when U+FEFF prefixes %j',
+    (suffix) => {
+      const names = [suffix, `\uFEFF${suffix}`, `\uFEFF\uFEFF${suffix}`];
+      const content = names.map((name, ordinal) => anchored(name, ordinal, 'fallback')).join('');
+      const projection = new Map(names.map((name, ordinal) => [name, `<b>${ordinal}</b>`]));
+      const expected = names
+        .map((name) => {
+          const attribute = name === '' ? '' : ` name="${name}"`;
+          return `<slot${attribute}>${projection.get(name)}</slot>`;
+        })
+        .join('');
+      expect(substituteSlotAnchors(content, projection)).toEqual({
+        html: expected,
+        consumed: new Set(names),
+      });
+    },
+  );
+
   test('a non-ASCII name round-trips through the hex payload', () => {
     const content = `<div>${anchored('héader → 名', 0)}</div>`;
     const result = substituteSlotAnchors(content, new Map([['héader → 名', '<b>z</b>']]));

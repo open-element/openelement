@@ -2,11 +2,8 @@
  * The scan lane's two-tier degradation contract (TA-OU remediation):
  *
  * - Tier-1 — a scan CHANNEL crash (the CEM detection pass, the foreign-tag
- *   discovery pass) fails the build CLOSED with a coded error, reported
- *   first through `reportScanFatal` (the buildStart error surface does not
- *   carry the thrown message to the CLI on rolldown-vite 8): the throw
- *   carries the code, the envelope is recorded for the machine-readable
- *   exit, and the `[CODE]` line reaches the build log.
+ *   discovery pass) fails closed. The thrown error identifies the class and
+ *   carries its cause to the exit boundary.
  * - Tier-2 — per-item degradation (an unparseable CEM manifest, an
  *   unreadable module) rides the structured result envelope and surfaces as
  *   a coded warning through the build-diagnostics channel (#1612): reported,
@@ -28,6 +25,7 @@ import type {
 } from '@openelement/protocol/framework';
 import { ScanSurfaceErrorCode } from '../src/internal/error-codes.ts';
 import {
+  buildFailureEnvelopes,
   resetBuildExitRecords,
   takeBuildDiagnostics,
 } from '../src/vite/internal/build-diagnostics.ts';
@@ -39,14 +37,6 @@ import {
   type CemDetectionResult,
   type ForeignTagScanResult,
 } from '../src/vite/internal/ssg/index.ts';
-
-function captureConsoleError(): { lines: string[]; spy: MockInstance } {
-  const lines: string[] = [];
-  const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
-    lines.push(args.map((argument) => String(argument)).join(' '));
-  });
-  return { lines, spy };
-}
 
 function captureConsoleWarn(): { lines: string[]; spy: MockInstance } {
   const lines: string[] = [];
@@ -81,60 +71,46 @@ test('scan: a crashing CEM detection channel fails closed with OE_SCAN_CEM_DETEC
   const state = createOpenPluginState({}, undefined, {});
   const boom = new Error('cem walk exploded');
   resetBuildExitRecords();
-  const capture = captureConsoleError();
   let thrown: unknown;
   try {
     await scanCemClassificationsInto(state, () => Promise.reject(boom));
   } catch (error) {
     thrown = error;
-  } finally {
-    capture.spy.mockRestore();
   }
   expect(thrown, 'the channel crash stays fail-closed').toBeInstanceOf(OpenElementError);
   expect((thrown as OpenElementError).code).toEqual(ScanSurfaceErrorCode.CEM_DETECTION_UNAVAILABLE);
   expect((thrown as OpenElementError).message).toContain('cem walk exploded');
   expect((thrown as OpenElementError).cause).toBe(boom);
-  // The log-before-throw seam: the coded line reached the build log AND the
-  // envelope is recorded for the machine-readable exit.
-  expect(
-    capture.lines.some((line) => line.includes('[OE_SCAN_CEM_DETECTION_UNAVAILABLE]')),
-    `expected the coded fatal line, got: ${JSON.stringify(capture.lines)}`,
-  ).toBeTruthy();
-  const envelopes = takeBuildDiagnostics();
-  expect(envelopes.map((envelope) => envelope.code)).toContain(
-    ScanSurfaceErrorCode.CEM_DETECTION_UNAVAILABLE,
-  );
-  expect(
-    envelopes.find((envelope) => envelope.code === ScanSurfaceErrorCode.CEM_DETECTION_UNAVAILABLE)
-      ?.severity,
-  ).toEqual('error');
+  expect(buildFailureEnvelopes(thrown)[0]).toMatchObject({
+    code: ScanSurfaceErrorCode.CEM_DETECTION_UNAVAILABLE,
+    severity: 'error',
+    phase: 'build',
+  });
+  expect(takeBuildDiagnostics()).toEqual([]);
 });
 
 test('scan: a crashing foreign-tag channel fails closed with OE_SCAN_FOREIGN_TAG_UNAVAILABLE', async () => {
   const state = createOpenPluginState({}, undefined, {});
   const boom = new Error('foreign-tag discovery exploded');
   resetBuildExitRecords();
-  const capture = captureConsoleError();
   let thrown: unknown;
   try {
     await scanForeignTagsInto(state, [], '/tmp/whatever-islands', [], () => Promise.reject(boom));
   } catch (error) {
     thrown = error;
-  } finally {
-    capture.spy.mockRestore();
   }
   expect(thrown).toBeInstanceOf(OpenElementError);
   expect((thrown as OpenElementError).code).toEqual(
     ScanSurfaceErrorCode.FOREIGN_TAG_SCAN_UNAVAILABLE,
   );
   expect((thrown as OpenElementError).message).toContain('foreign-tag discovery exploded');
-  expect(
-    capture.lines.some((line) => line.includes('[OE_SCAN_FOREIGN_TAG_UNAVAILABLE]')),
-    `expected the coded fatal line, got: ${JSON.stringify(capture.lines)}`,
-  ).toBeTruthy();
-  expect(takeBuildDiagnostics().map((envelope) => envelope.code)).toContain(
-    ScanSurfaceErrorCode.FOREIGN_TAG_SCAN_UNAVAILABLE,
-  );
+  expect((thrown as OpenElementError).cause).toBe(boom);
+  expect(buildFailureEnvelopes(thrown)[0]).toMatchObject({
+    code: ScanSurfaceErrorCode.FOREIGN_TAG_SCAN_UNAVAILABLE,
+    severity: 'error',
+    phase: 'build',
+  });
+  expect(takeBuildDiagnostics()).toEqual([]);
 });
 
 test('scan: skipped CEM manifests surface as coded warnings through the envelope channel', async () => {

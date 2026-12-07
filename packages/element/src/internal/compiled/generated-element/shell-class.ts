@@ -27,7 +27,7 @@ import {
 } from './driver-ownership.ts';
 import { descriptorError, normalizeRowlessDescriptor } from './descriptor.ts';
 import type { GeneratedElementDescriptor } from './descriptor.ts';
-import { createState, propertyRuntime } from './shell-properties.ts';
+import { createState, type PropertyRuntime } from './shell-properties.ts';
 import {
   ensureElementInternals,
   hostFor,
@@ -37,7 +37,7 @@ import {
   runErrorHandlers,
   NO_LIVE_SCOPE_SIGNAL,
 } from './shell-channels.ts';
-import { stateOf, states } from './shell-state.ts';
+import { type ElementState, stateOf, states } from './shell-state.ts';
 import type {
   GeneratedElement,
   GeneratedElementConstructor,
@@ -45,13 +45,23 @@ import type {
 } from './shell-state.ts';
 import { lightSsrProducerWithoutRows } from './shell-light-ssr.ts';
 
+// Router defines this only in its production document client build; SSR, tests,
+// and dev keep the light-root `__ssr` static attached.
+declare const OE_DOCUMENT_CLIENT_BUILD: boolean | undefined;
+
+function disposeGeneratedContext(state: ElementState): void {
+  const context = state.context;
+  state.context = null;
+  context?.scope.dispose();
+}
+
 /** The compiler supplies the features its emitted module needs. */
 export function createGeneratedElementClassWithFeatures<P extends object = Record<string, unknown>>(
   descriptor: GeneratedElementDescriptor<P>,
   features: GeneratedElementFeatures,
 ): GeneratedElementConstructor {
   const Form = features.form;
-  const properties = features.properties as typeof propertyRuntime | undefined;
+  const properties = features.properties as PropertyRuntime | undefined;
   const normalize = properties?.normalize ?? normalizeRowlessDescriptor;
   const normalized = normalize(descriptor as GeneratedElementDescriptor);
   const formMapping = normalized.form;
@@ -262,9 +272,8 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           // adopted on a root whose connect never completed: the retry
           // re-adopts through the same element-lifetime scope.
           () => state.styleScope.disconnect(),
-          // `16b-CTX`: a failed attempt leaves no published provider and no
-          // consumer bridge behind. Disconnect (not dispose) keeps the scope and
-          // its intents, so a retry republishes them on the next connect.
+          // Release the failed connection's providers and bridges. A reconnect
+          // keeps its setup intents; a failed first activation discards them too.
           () => state.context?.scope.disconnect(),
           () => connection?.dispose(false),
         ];
@@ -288,6 +297,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           release.push(() => features.ledger?.releaseRetainedChildren(instance));
           release.push(() => instance.dispose(true));
         }
+        if (!hadInstance) release.push(() => disposeGeneratedContext(state));
         releaseIgnoringErrors(release);
         // No handler: the pre-`16b-EB` rethrow, unchanged. With a handler the
         // boundary owns the error. A handler that itself throws REPLACES the
@@ -418,7 +428,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           // drops the owner tree, the provider records and the consumer
           // bridges; a later connect creates a NEW scope, which is what
           // "dispose is not disconnect" means for context too.
-          () => state.context?.scope.dispose(),
+          () => disposeGeneratedContext(state),
         ]);
         return;
       }
@@ -431,7 +441,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
       captureCleanupFailures([
         () => state.styleScope.disconnect(),
         () => projection?.dispose(true),
-        () => state.context?.scope.dispose(),
+        () => disposeGeneratedContext(state),
         // The projection's range cleanup normally removes the region; remove
         // the recorded owned range explicitly as well so a throwing cleanup
         // cannot leave it behind. This is still only the owned range: never
@@ -496,29 +506,35 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
 
   properties?.install(GeneratedElementShell.prototype, normalized.properties);
 
-  if (normalized.ssrProducer !== undefined) {
-    // The light-root SSR producer rides the class the serializer already
-    // resolves (`customElements.get(tag)`), so `renderToString` needs no second
-    // lookup table and an unregistered light host still fails closed.
-    Object.defineProperty(GeneratedElementShell, '__ssr', {
-      configurable: true,
-      enumerable: false,
-      writable: false,
-      // The compiler-emitted producer takes `(props, host)` — a light root's
-      // content is a function of its declared rows, exactly like a shadow
-      // root's template. The SHADOW lane gets its props from the `<Name>__ssrHost`
-      // wrapper, which seeds them from the host attribute pairs. A light root has
-      // no wrapper (`ssrHostExport` is null by design), so the caller of the
-      // class static is the only place left to seed — and it used to call the
-      // producer with NO arguments, which meant EVERY light-root component with
-      // a declared row threw on `props.x` while a rowless one worked. Do the
-      // seeding HERE, inside the class static, so both light call sites (root and
-      // nested) get it without each having to know the mechanism.
-      value:
-        properties === undefined
-          ? lightSsrProducerWithoutRows(normalized.ssrProducer)
-          : properties.lightSsr(normalized, normalized.ssrProducer),
-    });
+  if (
+    !(typeof OE_DOCUMENT_CLIENT_BUILD !== 'undefined' && OE_DOCUMENT_CLIENT_BUILD === true) &&
+    normalized.ssrProducer !== undefined
+  ) {
+    const seededLightSsr =
+      properties === undefined
+        ? lightSsrProducerWithoutRows(normalized.ssrProducer)
+        : properties.lightSsr(normalized, normalized.ssrProducer);
+    if (seededLightSsr !== undefined) {
+      // The light-root SSR producer rides the class the serializer already
+      // resolves (`customElements.get(tag)`), so `renderToString` needs no second
+      // lookup table and an unregistered light host still fails closed.
+      Object.defineProperty(GeneratedElementShell, '__ssr', {
+        configurable: true,
+        enumerable: false,
+        writable: false,
+        // The compiler-emitted producer takes `(props, host)` — a light root's
+        // content is a function of its declared rows, exactly like a shadow
+        // root's template. The SHADOW lane gets its props from the `<Name>__ssrHost`
+        // wrapper, which seeds them from the host attribute pairs. A light root has
+        // no wrapper (`ssrHostExport` is null by design), so the caller of the
+        // class static is the only place left to seed — and it used to call the
+        // producer with NO arguments, which meant EVERY light-root component with
+        // a declared row threw on `props.x` while a rowless one worked. Do the
+        // seeding HERE, inside the class static, so both light call sites (root and
+        // nested) get it without each having to know the mechanism.
+        value: seededLightSsr,
+      });
+    }
   }
 
   return GeneratedElementShell as GeneratedElementConstructor;

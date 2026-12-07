@@ -42,13 +42,14 @@ function sidecar(tag: string): string {
   );
 }
 
-function body(componentName: string): string {
+function body(componentName: string, labelBinding = 'label'): string {
+  const pattern = labelBinding === 'label' ? 'label' : `label: ${labelBinding}`;
   return (
-    `function ${componentName}({ label, count }: { label: string; count: number }) {\n` +
+    `function ${componentName}({ ${pattern}, count }: { label: string; count: number }) {\n` +
     '  const initial = count;\n' +
     '  return (\n' +
     '    <p id="probe">\n' +
-    '      {label}:{count}:{initial}\n' +
+    `      {${labelBinding}}:{count}:{initial}\n` +
     '    </p>\n' +
     '  );\n' +
     '}\n' +
@@ -56,7 +57,7 @@ function body(componentName: string): string {
   );
 }
 
-const MOUNT_SOURCE = sidecar(MOUNT_TAG) + body('DestructuredMount');
+const MOUNT_SOURCE = sidecar(MOUNT_TAG) + body('DestructuredMount', 'document');
 const CLAIM_SOURCE = sidecar(CLAIM_TAG) + body('DestructuredClaim');
 
 interface DestructuredHost extends HTMLElement {
@@ -216,7 +217,7 @@ afterAll(async () => {
 });
 
 describe('destructured props parameter (Chromium)', () => {
-  test('MOUNT: destructured reads are live; a derived local stays a snapshot', async () => {
+  test('MOUNT: an aliased destructured read is live, and a derived local stays a snapshot', async () => {
     const page = await openPage(mountBundle);
     try {
       const result = (await page.evaluate(async (tagName) => {
@@ -313,3 +314,203 @@ describe('destructured props parameter (Chromium)', () => {
     }
   });
 });
+
+test('a rest parameter observes native reads and stays a snapshot after mount and claim', async () => {
+  const tag = 'oe-rest-snapshot';
+  const source =
+    sidecar(tag) +
+    `export default function Rest({ label: name, ...rest }: { label: string; count: number }) {
+      const text = name + ':' + rest.count + ':' + Object.hasOwn(rest, 'label');
+      return <p id="probe">{text}</p>;
+    }`;
+  const compiled = compileGeneratedElementIfAdmitted(source, '/proj/app/islands/rest.tsx', {
+    site: { tag, root: 'shadow' },
+  });
+  expect(compiled).not.toBeNull();
+  const bundle = await buildBundle({
+    name: 'rest',
+    globalName: '__oeRest',
+    code: compiled!.code,
+    extraEntry: [
+      "export { default as Element, Rest__ssr, Rest__ssrHost } from './rest-island.js';",
+    ],
+  });
+  const page = await openPage(bundle);
+  try {
+    const result = await page.evaluate(async (tagName) => {
+      const { __oeRest: api } = window as unknown as {
+        __oeRest: {
+          Element: CustomElementConstructor;
+          Rest__ssr: (input: DestructuredHost) => string;
+          Rest__ssrHost: (input: { label: string; count: number }) => string;
+        };
+      };
+      const reads: string[] = [];
+      const input = {
+        get count() {
+          reads.push('count');
+          return 1;
+        },
+        get label() {
+          reads.push('label');
+          return 'a';
+        },
+      };
+      const native = ({ label: name, ...rest }: { label: string; count: number }): string =>
+        name + ':' + rest.count + ':' + Object.hasOwn(rest, 'label');
+      const plain = native(input);
+      const nativeReads = reads.splice(0);
+      const rendered = api.Rest__ssr(input as DestructuredHost);
+      const producerReads = reads.splice(0);
+
+      const frame = document.createElement('div');
+      frame.setHTMLUnsafe(api.Rest__ssrHost({ label: 'a', count: 1 }));
+      const claimed = frame.firstElementChild as DestructuredHost;
+      const serverNode = claimed.shadowRoot!.querySelector('#probe');
+      customElements.define(tagName, api.Element);
+      document.body.append(frame);
+
+      const mounted = document.createElement(tagName) as DestructuredHost;
+      mounted.label = 'a';
+      mounted.count = 1;
+      document.body.append(mounted);
+      await window.__oeTick();
+      const claimedNode = claimed.shadowRoot!.querySelector('#probe');
+      const mountedNode = mounted.shadowRoot!.querySelector('#probe');
+      const initial = [claimedNode?.textContent, mountedNode?.textContent];
+
+      claimed.count = 4;
+      mounted.label = 'b';
+      await window.__oeTick();
+      return {
+        plain,
+        nativeReads,
+        producerReads,
+        renderedMatches: rendered.includes(plain),
+        initial,
+        after: [claimedNode?.textContent, mountedNode?.textContent],
+        adopted: claimedNode === serverNode,
+        errors: (window as unknown as { __oeErrors: string[] }).__oeErrors,
+      };
+    }, tag);
+    expect(result).toEqual({
+      plain: 'a:1:false',
+      nativeReads: ['label', 'count'],
+      producerReads: ['label', 'count'],
+      renderedMatches: true,
+      initial: ['a:1:false', 'a:1:false'],
+      after: ['a:1:false', 'a:1:false'],
+      adopted: true,
+      errors: [],
+    });
+  } finally {
+    await page.close();
+  }
+});
+
+test.each([
+  ['required', 'label: string', '{}', 'ready', 'label'],
+  ['optional', 'label?: string', '{}', 'ready', 'label'],
+  ['explicit host', 'label?: string', "{ default: 'host' }", 'host', 'label'],
+  ['keyed list', 'label?: string', '{}', 'ready', 'Math'],
+  ['setup local', 'label: string', "{ default: 'ready' }", 'ready', 'Math'],
+])(
+  '%s string default agrees across native setup, SSR, mount and claim',
+  async (name, annotation, row, expected, binding) => {
+    const key = name.replace(' ', '-');
+    const tag = 'oe-default-' + key;
+    const setupLocal = name === 'setup local';
+    const parameter = setupLocal
+      ? `props: { ${annotation} }`
+      : `{ label: ${binding} = 'ready' }: { ${annotation} }`;
+    const source = `
+    import { signal } from '@openelement/element';
+    export const openElement = {
+      tag: '${tag}', root: 'shadow', hydrate: 'load', properties: { label: ${row} }
+    };
+    export default function Defaulted(${parameter}) {
+      ${setupLocal ? 'const Math = props.label;' : ''}
+      const items = signal(['A']);
+      return <section>
+        <button onClick={() => { items.value = ['A', 'B']; }}>{${binding}}</button>
+        <ul>{items.value.map(item => <li key={item}>{item}</li>)}</ul>
+      </section>;
+    }
+  `;
+    const compiled = compileGeneratedElementIfAdmitted(source, 'defaulted.tsx', {
+      site: { tag, root: 'shadow' },
+    });
+    expect(compiled?.ssrHostExport).toBe('Defaulted__ssrHost');
+    const bundle = await buildBundle({
+      name: key,
+      globalName: '__oeDefault',
+      code: compiled!.code,
+      extraEntry: [`export { default as Element, Defaulted__ssrHost } from './${key}-island.js';`],
+    });
+    const page = await openPage(bundle);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    try {
+      const result = await page.evaluate(
+        async ({ tagName, hostDefault }) => {
+          const { __oeDefault: api } = window as unknown as {
+            __oeDefault: {
+              Element: CustomElementConstructor;
+              Defaulted__ssrHost: (input: { label?: string | undefined }) => string;
+            };
+          };
+          const plain = ({ label = 'ready' }: { label?: string | undefined }) => label;
+          const control = [undefined, '', 'given'].map((label) =>
+            plain({ label: label ?? hostDefault }),
+          );
+          const inputs = [{}, { label: undefined }, { label: '' }, { label: 'given' }];
+          const frame = document.createElement('div');
+          frame.setHTMLUnsafe(inputs.map((input) => api.Defaulted__ssrHost(input)).join(''));
+          const hosts = [...frame.children] as HTMLElement[];
+          const original = hosts.map((host) => host.shadowRoot!.querySelector('button')!);
+          const originalItems = hosts.map((host) => host.shadowRoot!.querySelector('li')!);
+          const serverValues = original.map((node) => node.textContent);
+          customElements.define(tagName, api.Element);
+          document.body.append(frame);
+          const mounted = inputs.map((input) => {
+            const host = Object.assign(document.createElement(tagName), input);
+            document.body.append(host);
+            return host;
+          });
+          await window.__oeTick();
+          const claimedRoot = hosts[0]!.shadowRoot!;
+          claimedRoot.querySelector('button')!.click();
+          await window.__oeTick();
+          return {
+            control,
+            serverValues,
+            claimed: hosts.map(
+              (host, index) => host.shadowRoot!.querySelector('button') === original[index],
+            ),
+            claimValues: hosts.map((host) => host.shadowRoot!.querySelector('button')!.textContent),
+            mountValues: mounted.map(
+              (host) => host.shadowRoot!.querySelector('button')!.textContent,
+            ),
+            claimedItems: hosts.map(
+              (host, index) => host.shadowRoot!.querySelector('li') === originalItems[index],
+            ),
+            mountedItems: mounted.map((host) => host.shadowRoot!.querySelector('li')?.textContent),
+            updatedItems: [...claimedRoot.querySelectorAll('li')].map((node) => node.textContent),
+          };
+        },
+        { tagName: tag, hostDefault: name === 'explicit host' ? 'host' : undefined },
+      );
+      expect(result.control).toEqual([expected, '', 'given']);
+      expect(result.serverValues).toEqual([expected, expected, '', 'given']);
+      expect(result.claimed).toEqual([true, true, true, true]);
+      expect(result.claimValues).toEqual(result.serverValues);
+      expect(result.mountValues).toEqual(result.serverValues);
+      expect(result.claimedItems).toEqual([true, true, true, true]);
+      expect(result.mountedItems).toEqual(['A', 'A', 'A', 'A']);
+      expect(result.updatedItems).toEqual(['A', 'B']);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  },
+);

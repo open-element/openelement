@@ -90,7 +90,10 @@ export function installVisibleStrategy(
 export function installMediaStrategy(
   deps: IslandSchedulerDeps,
   { load, dispatchReady, armProbe }: Omit<StrategyHooks, 'startBucket'>,
-) {
+): {
+  rescan: () => void;
+  appendPending(add: (tag: string) => void): void;
+} {
   const { strategies, log, map } = deps;
   // client:media islands - import when their declarative media query matches.
   // The generated entry creates these MediaQueryList values before

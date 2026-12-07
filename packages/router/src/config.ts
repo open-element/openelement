@@ -57,8 +57,7 @@ export { assertValidUserConfig, frameworkOptionsConflict } from './internal/conf
 // `@openelement/element/authoring` is the kernel-free leaf: importing the
 // package root barrel here would pull the compiled runtime kernel into the
 // config surface (entry-graph-boundary.test.ts).
-/** Canonical config-file name, resolved in the project root. */
-export const OPEN_ELEMENT_CONFIG_FILE = 'openelement.config.ts';
+export { OPEN_ELEMENT_CONFIG_FILE } from './config-schema.ts';
 
 /** Default route directory (`app/routes`), the `dirs.routes` default. */
 export const CONVENTION_ROUTES_DIR = 'app/routes';
@@ -85,13 +84,13 @@ export const CONVENTION_LAYOUT_SUFFIX = 'layout.tsx';
 export const CONVENTION_HEAD_SUFFIX = 'head.tsx';
 
 /** Convention path for the design-token stylesheet. */
-export const CONVENTION_TOKENS_PATH = `${CONVENTION_BASE_DIR}/${CONVENTION_STYLES_SUFFIX}`;
+export const CONVENTION_TOKENS_PATH: 'app/styles/tokens.css' = `${CONVENTION_BASE_DIR}/${CONVENTION_STYLES_SUFFIX}`;
 
 /** Convention path for the auto-registered layout. */
-export const CONVENTION_LAYOUT_PATH = `${CONVENTION_BASE_DIR}/${CONVENTION_LAYOUT_SUFFIX}`;
+export const CONVENTION_LAYOUT_PATH: 'app/layout.tsx' = `${CONVENTION_BASE_DIR}/${CONVENTION_LAYOUT_SUFFIX}`;
 
 /** Convention path for the structural document-head module (`app/head.tsx`). */
-export const CONVENTION_HEAD_PATH = `${CONVENTION_BASE_DIR}/${CONVENTION_HEAD_SUFFIX}`;
+export const CONVENTION_HEAD_PATH: 'app/head.tsx' = `${CONVENTION_BASE_DIR}/${CONVENTION_HEAD_SUFFIX}`;
 
 /** The tag name the convention layout is registered under. */
 export const CONVENTION_LAYOUT_TAG = 'app-layout';
@@ -291,80 +290,20 @@ export function defineConfig(config: OpenElementUserConfig): OpenElementUserConf
   return config;
 }
 
-/**
- * The exact accepted key set, used by the fail-closed unknown-key check and by
- * the error message (the message must name the accepted surface, never just
- * reject). The nested arrays below are this module's single copy of the
- * sub-key surfaces; the host-tooling loader imports them instead of restating
- * them.
- */
-export const OPEN_ELEMENT_CONFIG_KEYS: readonly string[] = [
-  'renderer',
-  'dirs',
-  'layout',
-  'packageIslands',
-  'head',
-  'styles',
-  'i18n',
-  'viewTransition',
-  'tailwind',
-  'unocss',
-  'speculation',
-  'build',
-  'middleware',
-];
-
-/** Accepted keys inside the `tailwind` options object. */
-export const OPEN_ELEMENT_TAILWIND_KEYS: readonly string[] = ['theme'];
-
-/** Accepted keys inside the `unocss` options object. */
-export const OPEN_ELEMENT_UNOCSS_KEYS: readonly string[] = ['theme', 'config'];
-
-/** Accepted keys inside `head`. */
-export const OPEN_ELEMENT_HEAD_KEYS: readonly string[] = [
-  'title',
-  'description',
-  'lang',
-  'favicon',
-  'ogImage',
-  'stylesheets',
-  'scripts',
-];
-
-/** Keys of one `head.scripts` entry. */
-export const OPEN_ELEMENT_HEAD_SCRIPT_KEYS: readonly string[] = [
-  'src',
-  'defer',
-  'crossOrigin',
-  'integrity',
-];
-
-/** Head keys that carry a plain string value. */
-export const OPEN_ELEMENT_HEAD_STRING_KEYS: readonly string[] = [
-  'title',
-  'description',
-  'lang',
-  'favicon',
-  'ogImage',
-];
-
-/** Accepted keys inside `dirs`. */
-export const OPEN_ELEMENT_DIRS_KEYS: readonly string[] = ['routes', 'islands', 'components'];
-
-/** Accepted keys inside `layout`. */
-export const OPEN_ELEMENT_LAYOUT_KEYS: readonly string[] = ['import', 'props'];
-
-/** Accepted keys inside `styles`. */
-export const OPEN_ELEMENT_STYLES_KEYS: readonly string[] = ['tokens'];
-
-/** Accepted keys inside `i18n`. */
-export const OPEN_ELEMENT_I18N_KEYS: readonly string[] = ['locales', 'defaultLocale'];
-
-/** Accepted keys inside `build`. */
-export const OPEN_ELEMENT_BUILD_KEYS: readonly string[] = ['manifestBudget'];
-
-/** Accepted keys inside `middleware`. */
-export const OPEN_ELEMENT_MIDDLEWARE_KEYS: readonly string[] = ['corsOrigin'];
+export {
+  OPEN_ELEMENT_BUILD_KEYS,
+  OPEN_ELEMENT_CONFIG_KEYS,
+  OPEN_ELEMENT_DIRS_KEYS,
+  OPEN_ELEMENT_HEAD_KEYS,
+  OPEN_ELEMENT_HEAD_SCRIPT_KEYS,
+  OPEN_ELEMENT_HEAD_STRING_KEYS,
+  OPEN_ELEMENT_I18N_KEYS,
+  OPEN_ELEMENT_LAYOUT_KEYS,
+  OPEN_ELEMENT_MIDDLEWARE_KEYS,
+  OPEN_ELEMENT_STYLES_KEYS,
+  OPEN_ELEMENT_TAILWIND_KEYS,
+  OPEN_ELEMENT_UNOCSS_KEYS,
+} from './config-schema.ts';
 
 /** True when a config-file export carries at least one override. */
 export function hasUserConfigEntries(config: OpenElementUserConfig): boolean {

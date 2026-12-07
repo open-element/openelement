@@ -61,7 +61,7 @@ export default definePage(HomePage, {
 /** The composing LIGHT island: it imports the shared recipe child. */
 const ISLAND_TSX = `/** @jsxImportSource @openelement/element */
 import { defineIslandConfig } from '@openelement/router';
-import { Child } from '../components/shared-child.tsx';
+import { Local, PublicChild as Child } from '../components/barrel.tsx';
 
 export const openElement = defineIslandConfig({
   tag: 'probe-card',
@@ -72,7 +72,7 @@ export const openElement = defineIslandConfig({
 });
 
 export default function ProbeCard(props: { label: string }) {
-  return <article class="probe-card"><Child label={props.label} /></article>;
+  return <article class="probe-card"><Child label={props.label} /><Local label={props.label} /></article>;
 }
 `;
 
@@ -93,15 +93,64 @@ export function Child(props: { label: string }) {
 `;
 
 const CHILD_PATH = join(FIXTURE_DIR, 'app/components/shared-child.tsx');
+const BARREL_PATH = join(FIXTURE_DIR, 'app/components/barrel.tsx');
+const BARREL = `/** @jsxImportSource @openelement/element */
+import { Child as ImportedChild } from './shared-child.tsx';
+export { ImportedChild as PublicChild };
+export function Local(props: { label: string }) {
+  return <div id="barrel-local">{props.label}<ImportedChild label="local" /></div>;
+}
+`;
+
+const AMBIENT_PATH = join(FIXTURE_DIR, 'types/recipe-props.d.ts');
+const AMBIENT_PROPS = 'type AmbientRecipeProps = { title: string };';
+
+function writeAmbientRecipe(): void {
+  writeFileSync(
+    join(FIXTURE_DIR, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', strict: true },
+      include: ['app', 'types'],
+    }),
+  );
+  writeFileSync(AMBIENT_PATH, AMBIENT_PROPS);
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/components/ambient-child.tsx'),
+    'export function Child(props: AmbientRecipeProps) { return <span {...props}>ambient</span>; }',
+  );
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/islands/ambient-panel.tsx'),
+    `import { defineIslandConfig } from '@openelement/router';
+import { Child } from '../components/ambient-child.tsx';
+export const openElement = defineIslandConfig({ tag: 'ambient-panel', root: 'shadow', hydrate: 'load' });
+export default function Panel() { return <section><Child title="recipe-title" /></section>; }
+`,
+  );
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/routes/ambient.tsx'),
+    `import { definePage } from '@openelement/router';
+import Panel from '../islands/ambient-panel.tsx';
+export default definePage(Panel, { renderIntent: { mode: 'dynamic' } });
+`,
+  );
+}
 
 function writeFixture(): void {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
-  for (const dir of ['app/routes', 'app/components', 'app/islands', 'node_modules/@openelement']) {
+  for (const dir of [
+    'app/routes',
+    'app/components',
+    'app/islands',
+    'types',
+    'node_modules/@openelement',
+  ]) {
     mkdirSync(join(FIXTURE_DIR, dir), { recursive: true });
   }
+  writeAmbientRecipe();
   writeFileSync(join(FIXTURE_DIR, 'index.html'), '<html><body></body></html>', 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/components/page-home.tsx'), PAGE_TSX, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/components/shared-child.tsx'), CHILD_TSX, 'utf8');
+  writeFileSync(CHILD_PATH, CHILD_TSX, 'utf8');
+  writeFileSync(BARREL_PATH, BARREL, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/islands/probe-card.tsx'), ISLAND_TSX, 'utf8');
   writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), ROUTE_TSX, 'utf8');
   writeFileSync(
@@ -236,6 +285,8 @@ test(
     );
     expect(initial.body).toContain('class="probe-card"');
     expect(initial.body).toContain('v1');
+    expect(initial.body).toMatch(/id="barrel-local">[^<]*<!--oe:t:[0-9]+-->from-child/);
+    expect(initial.body).toMatch(/id="barrel-local">.*?id="child-text">.*?-->local/s);
 
     // 2. A real Chromium client claims the SSR bytes; record page errors (a
     //    stale module graph shows up as an uncaught OEIR_LEAF_CLAIM_MISMATCH on
@@ -257,22 +308,38 @@ test(
           | null;
         return host?.shadowRoot?.querySelector('#child-text')?.textContent ?? null;
       });
+    const waitForClaim = (revision: string) =>
+      page.waitForFunction(
+        (expected) => {
+          const host = document.querySelector('home-page');
+          const island = host?.shadowRoot?.querySelector('probe-card');
+          const defined = customElements.get('probe-card');
+          return (
+            customElements.get('home-page') !== undefined &&
+            defined !== undefined &&
+            island instanceof defined &&
+            (island.querySelector('#child-text')?.textContent?.includes(expected) ?? false)
+          );
+        },
+        revision,
+        { timeout: 20_000 },
+      );
     await page.goto(`${handle.base}/`);
-    await page.waitForFunction(
-      () => {
-        const host = document.querySelector('home-page') as
-          | (HTMLElement & { shadowRoot: ShadowRoot })
-          | null;
-        return (
-          host?.shadowRoot?.querySelector('#child-text')?.textContent?.includes('from-child:2:4') ??
-          false
-        );
-      },
-      undefined,
-      { timeout: 20_000 },
-    );
-    const claimedText = await shadowText();
-    expect(claimedText).toContain('v1');
+    // Declarative shadow DOM has v1 text before either client element upgrades.
+    await waitForClaim('v1');
+    const island = page.locator('home-page').locator('probe-card');
+    const child = island.locator('#child-text').first();
+    const claimedChild = await child.elementHandle();
+    const writeLabel = (label: string) =>
+      island.evaluate((host, value) => {
+        (host as HTMLElement & { label: string }).label = value;
+      }, label);
+    await writeLabel('claim-check');
+    await expect.poll(shadowText).toContain('claim-check:2:4');
+    expect(await child.evaluate((node, original) => node === original, claimedChild)).toBe(true);
+    await writeLabel('from-child');
+    await expect.poll(shadowText).toContain('from-child:2:4');
+    expect(await shadowText()).toContain('v1');
     const navigationsBefore = navigations;
     const payloadsBefore = handle.hotPayloads.length;
 
@@ -298,16 +365,7 @@ test(
 
     // 5. The client must reload ONCE and show the new child text with no claim
     //    mismatch (the server and client module graphs agree).
-    await page.waitForFunction(
-      () => {
-        const host = document.querySelector('home-page') as
-          | (HTMLElement & { shadowRoot: ShadowRoot })
-          | null;
-        return host?.shadowRoot?.querySelector('#child-text')?.textContent?.includes('v2') ?? false;
-      },
-      undefined,
-      { timeout: 20_000 },
-    );
+    await waitForClaim('v2');
     const updatedText = await shadowText();
     expect(updatedText).toContain('from-child:2:4');
     expect(pageErrors).toEqual([]);
@@ -346,7 +404,7 @@ test(
     // `COMPONENT_MODULE_UNRESOLVED` — either way the author gets the coded,
     // source-located refusal instead of a stale success.
     expect(failed.body).toMatch(
-      /OEIR_GENERATED_ELEMENT_(COMPONENT_MODULE_UNRESOLVED|RECIPE_EXPORT_MISSING)/,
+      /OEIR_GENERATED_ELEMENT_(COMPONENT_MODULE_UNRESOLVED|COMPONENT_EXPORT_REFUSED|RECIPE_EXPORT_MISSING)/,
     );
 
     // Restoring the export recovers on the same dev server: no restart, no
@@ -373,3 +431,136 @@ test(
     expect(RELOAD_COUNT(handle, payloadsBefore)).toBeLessThanOrEqual(4);
   },
 );
+
+test('a rewritten barrel edit invalidates its consumers and preserves recovery', async () => {
+  writeFileSync(BARREL_PATH, BARREL.replace('PublicChild', 'OtherName'), 'utf8');
+  const rejected = await waitForPage(
+    handle,
+    (response) => response.status === 500 && response.body.includes('COMPONENT_EXPORT_REFUSED'),
+    'the authored island import to be rejected after the barrel stops re-exporting it',
+  );
+  expect(rejected.body).toMatch(/app\/islands\/probe-card\.tsx:[0-9]+:[0-9]+/);
+  writeFileSync(BARREL_PATH, BARREL, 'utf8');
+  const recovered = await waitForPage(
+    handle,
+    (response) => response.status === 200 && response.body.includes('v2'),
+    'the dev server to recover once the re-export is restored',
+  );
+  expect(recovered.body).toMatch(CHILD_SSR_TEXT);
+}, 120_000);
+
+test('a mixed recipe barrel forwards a default assignment in dev', async () => {
+  writeFileSync(
+    BARREL_PATH,
+    BARREL.replace(
+      'export { ImportedChild as PublicChild };',
+      'export default ImportedChild;',
+    ).replace('id="barrel-local"', 'id="barrel-default"'),
+    'utf8',
+  );
+  const islandPath = join(FIXTURE_DIR, 'app/islands/probe-card.tsx');
+  writeFileSync(
+    islandPath,
+    ISLAND_TSX.replace('import { Local, PublicChild as Child }', 'import Child, { Local }'),
+    'utf8',
+  );
+  const document = await waitForPage(
+    handle,
+    (response) => response.status === 200 && response.body.includes('id="barrel-default"'),
+    'the default-assignment barrel to compose in dev',
+  );
+  expect(document.body).toMatch(CHILD_SSR_TEXT);
+  const page = await browser!.newPage();
+  try {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`${handle.base}/`);
+    const island = page.locator('home-page').locator('probe-card');
+    await page.waitForFunction(() => customElements.get('probe-card') !== undefined);
+    await island.evaluate((host) => {
+      (host as HTMLElement & { label: string }).label = 'default-claim';
+    });
+    await expect
+      .poll(() => island.locator('#child-text').first().textContent())
+      .toContain('default-claim:2:4');
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 120_000);
+
+test('a nested star arm becoming a competing export invalidates the dev recipe graph', async () => {
+  const other = join(FIXTURE_DIR, 'app/components/other.ts');
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/components/other-barrel.ts'),
+    "export * from './other.ts';",
+    'utf8',
+  );
+  writeFileSync(other, 'export const unrelated = true;', 'utf8');
+  writeFileSync(
+    BARREL_PATH,
+    BARREL.replace(
+      'export { ImportedChild as PublicChild };',
+      "export * from './shared-child.tsx';\nexport * from './other-barrel.ts';",
+    ).replace('id="barrel-local"', 'id="barrel-stars"'),
+    'utf8',
+  );
+  writeFileSync(
+    join(FIXTURE_DIR, 'app/islands/probe-card.tsx'),
+    ISLAND_TSX.replace('Local, PublicChild as Child', 'Local, Child'),
+    'utf8',
+  );
+  const rendered = await waitForPage(
+    handle,
+    (response) => response.status === 200 && response.body.includes('id="barrel-stars"'),
+    'the distinct stars to resolve to the shared child',
+  );
+  expect(rendered.body).toMatch(CHILD_SSR_TEXT);
+
+  writeFileSync(other, 'export const Child = 1;', 'utf8');
+  const rejected = await waitForPage(
+    handle,
+    (response) => response.status === 500 && response.body.includes('COMPONENT_EXPORT_REFUSED'),
+    'the new competing export to make the island import ambiguous',
+  );
+  expect(rejected.body).toMatch(/app\/islands\/probe-card\.tsx:14:38/);
+  writeFileSync(other, 'export const unrelated = true;', 'utf8');
+  const recovered = await waitForPage(
+    handle,
+    (response) => response.status === 200 && response.body.includes('id="barrel-stars"'),
+    'the graph to recover when the competing export is removed',
+  );
+  expect(recovered.body).toMatch(CHILD_SSR_TEXT);
+}, 120_000);
+
+test('an ambient declaration edit refreshes the recipe graph and parent diagnostic', async () => {
+  const authoredCode = 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED';
+  async function servingRecipe() {
+    const response = await getPage(handle, '/ambient');
+    expect(response.status).toBe(200);
+    expect(response.body).toContain('<span title="recipe-title">ambient</span>');
+  }
+  await servingRecipe();
+
+  try {
+    writeFileSync(AMBIENT_PATH, 'type AmbientRecipeProps = { title: string } | undefined;');
+    await expect
+      .poll(
+        async () => {
+          const response = await getPage(handle, '/ambient');
+          return [response.status, response.body.includes(authoredCode)];
+        },
+        { timeout: 10_000, interval: 100 },
+      )
+      .toEqual([500, true]);
+  } finally {
+    writeFileSync(AMBIENT_PATH, AMBIENT_PROPS);
+  }
+  await expect
+    .poll(async () => (await getPage(handle, '/ambient')).status, {
+      timeout: 10_000,
+      interval: 100,
+    })
+    .toBe(200);
+  await servingRecipe();
+});

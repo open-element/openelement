@@ -423,8 +423,7 @@ export async function provePackedShadowBrowsers(ctx: PackedShadowBrowserContext)
       });
       assert.strictEqual(teardown.afterDispose.listGone, true, 'dispose(true) removed the root');
       assert.strictEqual(teardown.reconnectCount, 3, 'reconnect mounts one list, not a duplicate');
-      // Recorded shell semantics (clarified in
-      // docs/architecture/m09-generated-element-shell.md): after explicit
+      // Recorded shell semantics: after explicit
       // dispose(true) + reconnect the retained instance is recreated and setup
       // re-runs, while declared properties/attributes stay host/platform state
       // on the element node (B,C,A here), so this proof asserts the

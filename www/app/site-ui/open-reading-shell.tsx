@@ -1,4 +1,3 @@
-/** @jsxImportSource @openelement/element */
 /** Private WWW long-form reading shell. */
 
 import { computed } from '@openelement/element';

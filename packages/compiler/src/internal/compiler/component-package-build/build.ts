@@ -1,12 +1,12 @@
 /**
- * ADR-0187 — the component-package producer build.
+ * The component-package producer build.
  *
  * `buildComponentPackage` turns an AUTHORED component library into a staged,
  * publishable package with ONE supported entry (`@openelement/compiler/package`),
  * reusing the shipped compiler and the shipped package channel:
  *
  * 1. discover: the source `package.json` `exports` map is the module identity
- *    (`./leaf` → `./src/leaf.tsx`, ADR-0186 D-3); there is no per-component
+ *    (`./leaf` → `./src/leaf.tsx`); there is no per-component
  *    table and no second registry;
  * 2. compile: every module goes through the SAME recipe lane the Vite plugin
  *    calls (`analyzeGeneratedComponentModule` + `compileGeneratedRecipeModuleIfAdmitted`);

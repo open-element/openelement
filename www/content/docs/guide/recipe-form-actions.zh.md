@@ -51,7 +51,7 @@ export default function ContactPage(props: { error: string; echoed: string }) {
 }
 ```
 
-两个消息元素刻意放在任何条件分支之外。分支只准入一个 JSX 元素或 `null`，而取值为文本的分支——`{props.error ? 'has an error' : null}`——会以 `OEC9042`（"a conditional branch must be JSX or null"）失败关闭。这份配方让两条消息无条件渲染，并为每一行派生一个布尔 `computed()`，改为切换 `hidden` attribute。因此回显值仍是普通的文本插值：它有一个稳定的节点，永远不会成为分支必须重新创建的东西。
+两个消息元素刻意放在任何条件分支之外。分支可以是 JSX 元素、空或一个文本值——`{props.error ? 'has an error' : null}` 会被承认——但交换元素的分支在条件翻转时要重新创建那个元素。这份配方让两条消息无条件渲染，并为每一行派生一个布尔 `computed()`，改为切换 `hidden` attribute。因此回显值仍是普通的文本插值：它有一个稳定的节点，永远不会成为分支必须重新创建的东西。
 
 ## 路由
 

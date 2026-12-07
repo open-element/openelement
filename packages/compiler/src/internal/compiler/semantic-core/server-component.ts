@@ -2,7 +2,7 @@
  * Server-only TSX function components (alpha15 server lane): the admission
  * and generative lowering entry.
  *
- * An exported function returning one JSX element compiles to a plain TS
+ * An exported function returning JSX compiles to a plain TS
  * function that composes the Element server constructor helpers:
  *
  *   __h("article", { class: "card" }, [__h("h2", {}, [__t(props.name)])])
@@ -37,25 +37,38 @@ import {
   failAt,
 } from './compiler-diagnostics.ts';
 import {
-  analyzeModuleSemantics,
   createModuleIntrinsicBindings,
+  hasClassElementDecorator,
+  isDefaultServerFunction,
   isExportedServerComponentDeclaration,
   serverComponentName,
 } from './module-analysis.ts';
 import { Lowering } from './lower-program.ts';
+import { isCompoundText } from './component-text-grammar.ts';
+import { unwrapExpression } from './analyze-module.ts';
+import { serverLocalRoot } from './lower-program-support.ts';
 import { type CompiledElementSourceMap, SourceMapSegmentBuilder } from './source-map.ts';
-import { typescriptParser } from './parse-module.ts';
+import { type ParsedModule, typescriptParser } from './parse-module.ts';
 import { isJsxModuleId } from './jsx-module-id.ts';
+import type { PropsTypeModuleResolver } from './props-type.ts';
+import { genericServerCallProblem, projectNestedPrimitiveText } from './server-project-types.ts';
 import {
   SERVER_HELPER_SPECIFIER,
   admitComponent,
   assertNoThisReads,
   exportedServerComponents,
   parameterTextOf,
+  typeParametersTextOf,
   serverComponentNearMiss,
   serverComponentValueImports,
+  statementIsAsync,
 } from './server-component-admission.ts';
 import { ConstructorEmitter } from './server-component-emitter.ts';
+import {
+  emitServerBody,
+  serverSynchronousValue,
+  type ServerBodyLine,
+} from './server-component-body.ts';
 
 export { ConstructorEmitter } from './server-component-emitter.ts';
 
@@ -142,8 +155,8 @@ export async function prepareServerComponentImports(
     if (isExportedServerComponentDeclaration(statement)) visit(statement);
   }
   const specifiers = new Set<string>();
-  for (const { specifier, elements } of serverComponentValueImports(sourceFile)) {
-    if (elements.some((element) => tags.has(element.name.text))) specifiers.add(specifier);
+  for (const { specifier, bindings } of serverComponentValueImports(sourceFile)) {
+    if (bindings.some(({ local }) => tags.has(local))) specifiers.add(specifier);
   }
   if (specifiers.size === 0) return undefined;
   const modules = new Map(
@@ -165,7 +178,22 @@ export function compileServerComponentModule(
   fileName: string,
   options: ServerComponentCompileOptions = {},
 ): CompileServerComponentResult | null {
-  const parsed = typescriptParser.parseModule(source, fileName);
+  return compileServerModule(
+    typescriptParser.parseModule(source, fileName),
+    source,
+    fileName,
+    options,
+  );
+}
+
+function compileServerModule(
+  parsed: ParsedModule,
+  source: string,
+  fileName: string,
+  options: ServerComponentCompileOptions,
+  project?: PropsTypeModuleResolver,
+  precomputedCandidates?: readonly ts.Statement[],
+): CompileServerComponentResult | null {
   const sf = parsed.sourceFile;
   if (parsed.syntaxDiagnostics.length > 0) {
     throw new CompiledElementError(
@@ -174,7 +202,7 @@ export function compileServerComponentModule(
         const position = sf.getLineAndCharacterOfPosition(start);
         return {
           code: 'OEC9000',
-          message: String(diagnostic.messageText),
+          message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
           file: fileName,
           line: position.line + 1,
           character: position.character + 1,
@@ -186,7 +214,8 @@ export function compileServerComponentModule(
   }
   const fail: CompilerFail = failAt(sf);
 
-  const candidates = sf.statements.filter(isExportedServerComponentDeclaration);
+  const candidates =
+    precomputedCandidates ?? sf.statements.filter(isExportedServerComponentDeclaration);
 
   // Fail closed over near-misses: an exported function in a server-component
   // module whose body contains JSX but is not an admitted shape would
@@ -201,7 +230,7 @@ export function compileServerComponentModule(
       nearMiss,
       'OEC9032',
       'this exported function renders JSX but is not an admitted server function component ' +
-        '(a component is a single return of one JSX element) — runtime JSX has no interpreter ' +
+        '(a component needs an authored JSX return) — runtime JSX has no interpreter ' +
         'in the server lane; fix the shape or move it out of the module',
     );
   }
@@ -226,8 +255,19 @@ export function compileServerComponentModule(
   // host supplies the imported sources).
   const componentBindings = new Map<string, string>();
   const asyncComponents = new Set<string>();
+  const localCandidates = new Map<number, string>();
+  if (project?.withProjectNode !== undefined) {
+    for (const candidate of candidates) {
+      const name = serverComponentName(candidate);
+      const declaration = ts.isVariableStatement(candidate)
+        ? candidate.declarationList.declarations[0]!
+        : candidate;
+      localCandidates.set(declaration.getStart(sf), name);
+      if (statementIsAsync(candidate)) asyncComponents.add(name);
+    }
+  }
   if (options.resolveModule !== undefined) {
-    for (const { specifier, elements } of serverComponentValueImports(sf)) {
+    for (const { specifier, bindings } of serverComponentValueImports(sf)) {
       const importedModule = options.resolveModule(specifier);
       if (importedModule === undefined) continue;
       if (typeof importedModule !== 'string' && !isJsxModuleId(importedModule.fileName)) continue;
@@ -235,11 +275,10 @@ export function compileServerComponentModule(
         typeof importedModule === 'string' ? importedModule : importedModule.source,
         typeof importedModule === 'string' ? `${fileName}→${specifier}` : importedModule.fileName,
       );
-      for (const element of elements) {
-        const imported = element.propertyName?.text ?? element.name.text;
+      for (const { imported, local } of bindings) {
         if (!importedComponents.has(imported)) continue;
-        componentBindings.set(element.name.text, element.name.text);
-        if (importedComponents.get(imported) === true) asyncComponents.add(element.name.text);
+        componentBindings.set(local, local);
+        if (importedComponents.get(imported) === true) asyncComponents.add(local);
       }
     }
   }
@@ -249,6 +288,34 @@ export function compileServerComponentModule(
     components: componentBindings,
     compiledTags: new Set(options.compiledTags ?? []),
     asyncComponents,
+    ...(project?.withProjectNode === undefined
+      ? {}
+      : {
+          projectComponent: (tag: ts.JsxTagNameExpression) => {
+            const opening = tag.parent;
+            if (!ts.isJsxOpeningLikeElement(opening)) return undefined;
+            const target = project.withProjectNode?.(opening, (node, checker, program) => {
+              if (!ts.isJsxOpeningLikeElement(node)) return undefined;
+              const problem = genericServerCallProblem(node, checker, program);
+              if (problem !== undefined) fail(tag, 'OEC9032', problem);
+              const declaration = checker.getSymbolAtLocation(node.tagName)?.valueDeclaration;
+              return {
+                local:
+                  declaration?.getSourceFile() === node.getSourceFile()
+                    ? localCandidates.get(declaration.getStart())
+                    : undefined,
+              };
+            });
+            if (target === undefined && opening.typeArguments?.length) {
+              fail(
+                tag,
+                'OEC9032',
+                'the TypeScript project could not resolve the component signature',
+              );
+            }
+            return target?.local;
+          },
+        }),
   };
 
   // Pass 1: admit and lower every component; keep its generated pieces and
@@ -256,50 +323,65 @@ export function compileServerComponentModule(
   interface GeneratedComponent {
     statement: ts.Statement;
     name: string;
-    /** Single line for arrows; three pieces for function declarations. */
+    /** Single line for expression arrows; a signature and body for block forms. */
     single?: string;
     signature?: string;
-    bodyLine?: string;
     closing?: string;
+    body?: readonly ServerBodyLine[];
     signatureNode: ts.Node;
-    bodyNode: ts.Node;
   }
   const generatedByStatement = new Map<ts.Statement, GeneratedComponent>();
   const classCandidates = new Set<string>();
   for (const statement of candidates) {
-    const component = admitComponent(statement, fail);
-    assertNoThisReads(
-      component.isArrow
-        ? ((statement as ts.VariableStatement).declarationList.declarations[0]
-            .initializer as ts.ArrowFunction)
-        : (statement as ts.FunctionDeclaration),
-      fail,
-    );
-    const lowering = new Lowering(sf, component.fields, {
-      ...serverBinding,
-      asyncFunction: component.isAsync,
-      promiseFields: component.promiseFields,
-    });
-    const root = lowering.lowerRoot(component.returned);
-    if (root.k !== 'el') {
-      fail(component.returned, 'OEC9007', 'a server function component must return one element');
-    }
-    for (const token of lowering.classCandidates) classCandidates.add(token);
-    const body = new ConstructorEmitter(sf, lowering, serverBinding.parameter, fail).emit(root);
+    const component = admitComponent(statement, fail, project);
+    assertNoThisReads(component.declaration, fail);
+    const parameter = component.declaration.parameters[0];
+    const emitOutput = (output: ts.Expression, locals?: ReadonlySet<string>): string => {
+      const value = unwrapExpression(output);
+      if (ts.isStringLiteralLike(value)) return `__t(${JSON.stringify(value.text)})`;
+      if (serverLocalRoot(value, locals) !== null || isCompoundText(value)) {
+        return `__t(${value.getText(sf)})`;
+      }
+      if (ts.isConditionalExpression(value)) {
+        const test = serverSynchronousValue(sf, value.condition, fail);
+        return `((${test}) ? ${emitOutput(value.whenTrue, locals)} : ${emitOutput(value.whenFalse, locals)})`;
+      }
+      const lowering = new Lowering(sf, component.fields, {
+        ...serverBinding,
+        asyncFunction: component.isAsync,
+        promiseFields: component.promiseFields,
+        localBindings: locals,
+        ...(project === undefined || parameter === undefined
+          ? {}
+          : {
+              projectText: (expression) =>
+                projectNestedPrimitiveText(expression, parameter, project),
+            }),
+      });
+      const root = lowering.lowerRoot(output);
+      if (root.k !== 'el') {
+        fail(output, 'OEC9007', 'a server function component must return one element');
+      }
+      for (const token of lowering.classCandidates) classCandidates.add(token);
+      return new ConstructorEmitter(sf, lowering, serverBinding.parameter, fail).emit(root);
+    };
     const parameterText = parameterTextOf(component);
+    const typeParametersText = typeParametersTextOf(component);
     const piece: GeneratedComponent = {
       statement,
       name: component.name,
       signatureNode: statement,
-      bodyNode: component.returned,
     };
     const asyncKeyword = component.isAsync ? 'async ' : '';
-    if (component.isArrow) {
-      piece.single = `export const ${component.name} = ${asyncKeyword}(${parameterText}) => ${body};`;
+    const exportDefault = isDefaultServerFunction(statement) ? 'default ' : '';
+    if (ts.isBlock(component.body)) {
+      piece.signature = component.isArrow
+        ? `export const ${component.name} = ${asyncKeyword}${typeParametersText}(${parameterText}) => {`
+        : `export ${exportDefault}${asyncKeyword}function ${component.name}${typeParametersText}(${parameterText}) {`;
+      if (component.isArrow) piece.closing = '};';
+      piece.body = emitServerBody(sf, component.body, fail, emitOutput);
     } else {
-      piece.signature = `export ${asyncKeyword}function ${component.name}(${parameterText}) {`;
-      piece.bodyLine = `  return ${body};`;
-      piece.closing = '}';
+      piece.single = `export const ${component.name} = ${asyncKeyword}${typeParametersText}(${parameterText}) => ${emitOutput(component.body)};`;
     }
     generatedByStatement.set(statement, piece);
   }
@@ -309,7 +391,7 @@ export function compileServerComponentModule(
   // replaced), recording one real source-map segment per generated line.
   const used = new Set<string>();
   for (const piece of generatedByStatement.values()) {
-    const text = piece.single ?? `${piece.signature}\n${piece.bodyLine}\n${piece.closing}`;
+    const text = piece.single ?? piece.body!.map((line) => line.code).join('\n');
     for (const helper of SERVER_HELPERS) {
       if (text.includes(`${helper}(`)) used.add(helper);
     }
@@ -331,7 +413,7 @@ export function compileServerComponentModule(
   };
   const codeLines: string[] = [
     '/**',
-    ` * Generated by @openelement/compiler — the server function components of ${fileName}.`,
+    ' * Generated by @openelement/compiler for server function components.',
     ' * The admitted JSX lowered to the element server constructor helpers',
     ` * (${SERVER_HELPER_SPECIFIER}); pure server output — no Part Program, no`,
     ' * element registration, no client graph edge.',
@@ -353,9 +435,11 @@ export function compileServerComponentModule(
     }
     mapLine(codeLines.length + 1, piece.signatureNode, piece.name);
     codeLines.push(piece.signature!);
-    mapLine(codeLines.length + 1, piece.bodyNode);
-    codeLines.push(piece.bodyLine!);
-    codeLines.push(piece.closing!);
+    for (const line of piece.body!) {
+      mapLine(codeLines.length + 1, line.node);
+      codeLines.push(...line.code.split('\n'));
+    }
+    codeLines.push(piece.closing ?? '}');
   }
   const code = `${codeLines.join('\n')}\n`;
   return {
@@ -394,15 +478,25 @@ export function compileServerComponentIfAdmitted(
   id: string,
   options: ServerComponentCompileOptions = {},
 ): CompileServerComponentResult | null {
+  return compileServerComponentInProject(code, id, options);
+}
+
+/** Project-backed admission for compiler host instances. */
+export function compileServerComponentInProject(
+  code: string,
+  id: string,
+  options: ServerComponentCompileOptions = {},
+  project?: PropsTypeModuleResolver,
+  preParsed?: () => ParsedModule,
+): CompileServerComponentResult | null {
   if (!isJsxModuleId(id)) return null;
   if (!code.includes('export') || !code.includes('<')) return null;
-  const facts = analyzeModuleSemantics(code, id);
-  if (facts.compiledElementDecorator || facts.unsupportedElementDecorator !== undefined)
-    return null;
-  if (facts.serverFunctionComponents.length === 0) {
-    const parsed = typescriptParser.parseModule(code, id);
+  const parsed = preParsed !== undefined ? preParsed() : typescriptParser.parseModule(code, id);
+  if (hasClassElementDecorator(parsed.sourceFile)) return null;
+  const candidates = parsed.sourceFile.statements.filter(isExportedServerComponentDeclaration);
+  if (candidates.length === 0) {
     if (parsed.syntaxDiagnostics.length > 0) return null;
     if (serverComponentNearMiss(parsed.sourceFile, []) === undefined) return null;
   }
-  return compileServerComponentModule(code, id, options);
+  return compileServerModule(parsed, code, id, options, project, candidates);
 }

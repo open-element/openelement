@@ -1,11 +1,8 @@
 /**
- * M03-I-3 — TypeScript-only syntax erasure for lowered expression text.
+ * Erase TypeScript-only syntax from lowered expressions.
  *
- * Design authority: `docs/architecture/m03-expression-identity.md` (M03-B) §3
- * Route 3 step 2a and §8 rule 2. The erasure visitor is the one place where
- * this design takes on work TypeScript's own emitter would otherwise do, which
- * is exactly why §10 keeps a differential `ts.transpileModule` oracle: the
- * oracle checks this visitor, it is never the mechanism.
+ * Differential tests compare this visitor's output with `ts.transpileModule`.
+ * The transform itself operates on the existing syntax tree.
  *
  * Scope (the admitted erasure set):
  * - wrappers: `as`, `satisfies`, non-null `!`, angle-bracket type assertions and
@@ -33,6 +30,7 @@
  */
 
 import ts from 'typescript';
+import { refusal } from './expression-refusals.ts';
 import type { ScopeDiagnostic } from './scope-resolution.ts';
 
 /** Continues the full lowering traversal for a node this visitor does not erase. */
@@ -57,18 +55,23 @@ function parameterNeedsErasure(parameter: ts.ParameterDeclaration): boolean {
 
 /** Erase parameter annotations, optional markers and `this` parameters. */
 function eraseParameters(
-  parameters: readonly ts.ParameterDeclaration[],
+  parameters: ts.NodeArray<ts.ParameterDeclaration>,
   visit: ChildVisitor,
-): ts.ParameterDeclaration[] {
+): readonly ts.ParameterDeclaration[] {
+  let changed = false;
   const erased: ts.ParameterDeclaration[] = [];
   for (const parameter of parameters) {
-    if (isThisParameter(parameter)) continue;
+    if (isThisParameter(parameter)) {
+      changed = true;
+      continue;
+    }
     const initializer =
       parameter.initializer === undefined ? undefined : visitAs(visit, parameter.initializer);
     if (!parameterNeedsErasure(parameter) && initializer === parameter.initializer) {
       erased.push(parameter);
       continue;
     }
+    changed = true;
     erased.push(
       withAuthoredRange(
         ts.factory.updateParameterDeclaration(
@@ -84,113 +87,134 @@ function eraseParameters(
       ),
     );
   }
-  return erased;
+  return changed ? erased : parameters;
 }
 
-function eraseArrow(node: ts.ArrowFunction, visit: ChildVisitor): ts.ArrowFunction {
-  return withAuthoredRange(
-    ts.factory.updateArrowFunction(
-      node,
-      node.modifiers,
-      undefined,
-      eraseParameters(node.parameters, visit),
-      undefined,
-      node.equalsGreaterThanToken,
-      visitAs(visit, node.body),
-    ),
-    node,
-  );
-}
-
-function eraseFunctionExpression(
-  node: ts.FunctionExpression,
+function eraseCallableParts<
+  TNode extends ts.SignatureDeclarationBase & { readonly body?: ts.Node },
+>(
+  node: TNode,
   visit: ChildVisitor,
-): ts.FunctionExpression {
-  return withAuthoredRange(
-    ts.factory.updateFunctionExpression(
-      node,
-      node.modifiers,
-      node.asteriskToken,
-      node.name,
-      undefined,
-      eraseParameters(node.parameters, visit),
-      undefined,
-      visitAs(visit, node.body),
-    ),
-    node,
-  );
+): {
+  readonly parameters: readonly ts.ParameterDeclaration[];
+  readonly body: TNode['body'];
+  readonly unchanged: boolean;
+} {
+  const parameters = eraseParameters(node.parameters, visit);
+  const body = (node.body === undefined ? undefined : visitAs(visit, node.body)) as TNode['body'];
+  const unchanged =
+    node.typeParameters === undefined &&
+    node.type === undefined &&
+    parameters === node.parameters &&
+    body === node.body;
+  return { parameters, body, unchanged };
 }
 
-function eraseFunctionDeclaration(
-  node: ts.FunctionDeclaration,
-  visit: ChildVisitor,
-): ts.FunctionDeclaration {
-  return withAuthoredRange(
-    ts.factory.updateFunctionDeclaration(
-      node,
-      node.modifiers,
-      node.asteriskToken,
-      node.name,
-      undefined,
-      eraseParameters(node.parameters, visit),
-      undefined,
-      node.body === undefined ? undefined : visitAs(visit, node.body),
-    ),
-    node,
-  );
-}
-
-function eraseMethodDeclaration(
-  node: ts.MethodDeclaration,
-  visit: ChildVisitor,
-): ts.MethodDeclaration {
-  return withAuthoredRange(
-    ts.factory.updateMethodDeclaration(
-      node,
-      node.modifiers,
-      node.asteriskToken,
-      node.name,
-      node.questionToken,
-      undefined,
-      eraseParameters(node.parameters, visit),
-      undefined,
-      node.body === undefined ? undefined : visitAs(visit, node.body),
-    ),
-    node,
-  );
-}
-
-function eraseGetAccessor(
-  node: ts.GetAccessorDeclaration,
-  visit: ChildVisitor,
-): ts.GetAccessorDeclaration {
-  return withAuthoredRange(
-    ts.factory.updateGetAccessorDeclaration(
-      node,
-      node.modifiers,
-      node.name,
-      eraseParameters(node.parameters, visit),
-      undefined,
-      node.body === undefined ? undefined : visitAs(visit, node.body),
-    ),
-    node,
-  );
-}
-
-function eraseSetAccessor(
-  node: ts.SetAccessorDeclaration,
-  visit: ChildVisitor,
-): ts.SetAccessorDeclaration {
-  return withAuthoredRange(
-    ts.factory.updateSetAccessorDeclaration(
-      node,
-      node.modifiers,
-      node.name,
-      eraseParameters(node.parameters, visit),
-      node.body === undefined ? undefined : visitAs(visit, node.body),
-    ),
-    node,
-  );
+function eraseCallable(node: ts.Node, visit: ChildVisitor): ts.Node | undefined {
+  if (ts.isArrowFunction(node)) {
+    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
+    return unchanged
+      ? node
+      : withAuthoredRange(
+          ts.factory.updateArrowFunction(
+            node,
+            node.modifiers,
+            undefined,
+            parameters,
+            undefined,
+            node.equalsGreaterThanToken,
+            body,
+          ),
+          node,
+        );
+  }
+  if (ts.isFunctionExpression(node)) {
+    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
+    return unchanged
+      ? node
+      : withAuthoredRange(
+          ts.factory.updateFunctionExpression(
+            node,
+            node.modifiers,
+            node.asteriskToken,
+            node.name,
+            undefined,
+            parameters,
+            undefined,
+            body,
+          ),
+          node,
+        );
+  }
+  if (ts.isFunctionDeclaration(node)) {
+    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
+    return unchanged
+      ? node
+      : withAuthoredRange(
+          ts.factory.updateFunctionDeclaration(
+            node,
+            node.modifiers,
+            node.asteriskToken,
+            node.name,
+            undefined,
+            parameters,
+            undefined,
+            body,
+          ),
+          node,
+        );
+  }
+  if (ts.isMethodDeclaration(node)) {
+    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
+    return unchanged
+      ? node
+      : withAuthoredRange(
+          ts.factory.updateMethodDeclaration(
+            node,
+            node.modifiers,
+            node.asteriskToken,
+            node.name,
+            node.questionToken,
+            undefined,
+            parameters,
+            undefined,
+            body,
+          ),
+          node,
+        );
+  }
+  if (ts.isGetAccessorDeclaration(node)) {
+    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
+    return unchanged
+      ? node
+      : withAuthoredRange(
+          ts.factory.updateGetAccessorDeclaration(
+            node,
+            node.modifiers,
+            node.name,
+            parameters,
+            undefined,
+            body,
+          ),
+          node,
+        );
+  }
+  if (ts.isSetAccessorDeclaration(node)) {
+    const { parameters, body, unchanged } = eraseCallableParts(node, visit);
+    return unchanged
+      ? node
+      : withAuthoredRange(
+          ts.factory.updateSetAccessorDeclaration(
+            node,
+            node.modifiers,
+            node.name,
+            parameters,
+            body,
+          ),
+          node,
+        );
+  }
+  return undefined;
 }
 
 /**
@@ -249,37 +273,7 @@ export function eraseTypeScriptSyntax(node: ts.Node, visit: ChildVisitor): ts.No
       node,
     );
   }
-  if (ts.isArrowFunction(node)) return eraseArrow(node, visit);
-  if (ts.isFunctionExpression(node)) return eraseFunctionExpression(node, visit);
-  if (ts.isFunctionDeclaration(node)) return eraseFunctionDeclaration(node, visit);
-  if (ts.isMethodDeclaration(node)) return eraseMethodDeclaration(node, visit);
-  if (ts.isGetAccessorDeclaration(node)) return eraseGetAccessor(node, visit);
-  if (ts.isSetAccessorDeclaration(node)) return eraseSetAccessor(node, visit);
-  return undefined;
-}
-
-/** A source-located erasure refusal. */
-function refusal(
-  sourceFile: ts.SourceFile,
-  node: ts.Node,
-  code: string,
-  message: string,
-): ScopeDiagnostic {
-  const start = node.getStart(sourceFile);
-  const position = sourceFile.getLineAndCharacterOfPosition(start);
-  return {
-    severity: 'error',
-    code,
-    message,
-    span: {
-      file: sourceFile.fileName,
-      start,
-      end: node.getEnd(),
-      line: position.line + 1,
-      column: position.character + 1,
-    },
-    origin: 'source',
-  };
+  return eraseCallable(node, visit);
 }
 
 /**

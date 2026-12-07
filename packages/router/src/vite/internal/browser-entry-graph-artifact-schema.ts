@@ -24,8 +24,7 @@ export const BROWSER_ENTRY_GRAPH_ARTIFACT_FILE = '.vite/oe-browser-entry-graph.j
 export const BROWSER_ENTRY_GRAPH_PRODUCER = '@openelement/router';
 
 /**
- * The router client build's style-asset graph id prefix
- * (`packages/router/src/vite/internal/style-assets.ts`):
+ * The client build emits style assets with ids of the form
  * `\0oe-style-asset:<base64url(registry key)>.js`. The registry key is the
  * sheet file's ABSOLUTE path plus the optional light-root scope tag (NUL
  * separator), so the raw id is machine-path-bearing by construction and must
@@ -47,13 +46,13 @@ export const VERBATIM_VIRTUAL_MODULES: ReadonlySet<string> = new Set([
 ]);
 
 /** `\0virtual:<name>`: plugin-namespaced virtuals carry no path segments. */
-export const VIRTUAL_PLAIN_ID = /^[A-Za-z0-9_.:-]+$/u;
+export const VIRTUAL_PLAIN_ID: RegExp = /^[A-Za-z0-9_.:-]+$/u;
 
 /** Bundler-owned helper roots whose tail must still be a clean relative path. */
 export const VIRTUAL_HELPER_ROOTS: readonly string[] = ['\0vite/', '\0rolldown/'];
 
 /** A canonical custom-element tag (the light-root scope record in a style key). */
-export const STYLE_SCOPE_TAG = /^[a-z][a-z0-9._-]*$/u;
+export const STYLE_SCOPE_TAG: RegExp = /^[a-z][a-z0-9._-]*$/u;
 
 /**
  * The P1 gate: the generic executor's **entry** modules, element-package
@@ -87,10 +86,8 @@ export const EXECUTOR_ENTRY_RELATIVE_MODULES = [
 ] as const;
 
 /**
- * Report-only: executor **support** modules (implementation resources reached
- * only through an executor entry). Listed for the evidence record, never
- * gated — the gate is the entry path, and the plan/ADR retain these resources
- * and their server-side consumers.
+ * Report executor support modules separately. Server consumers also use
+ * these resources, so only executor entry paths affect the verdict.
  */
 export const EXECUTOR_SUPPORT_RELATIVE_MODULES = [
   'src/internal/compiled/runtime/parts.ts',
@@ -104,10 +101,8 @@ export const EXECUTOR_SUPPORT_RELATIVE_MODULES = [
 ] as const;
 
 /**
- * Report-only: modules ADR-0174 explicitly keeps OUTSIDE the P1 gate (the Part
- * Program artifact/validator/metadata and the server serialization
- * consumers). A browser graph loading them is suspicious and reported loudly,
- * but it is not the gate's item.
+ * Report browser loads of server serialization modules for investigation.
+ * These modules do not affect the executor-entry verdict.
  */
 export const SERVER_PRIVATE_RELATIVE_MODULES = [
   'src/internal/compiled/serializer/serialize-program.ts',
@@ -132,9 +127,8 @@ export const AUTHORING_RELATIVE_MODULES = [
 ] as const;
 
 /**
- * Report-only: the generated-leaf/neutral M04 surface the sanctioned
- * ADR-0177 generated path legitimately imports. Only OBSERVED ids are listed;
- * no classification here can change the verdict.
+ * Report only the shared runtime modules observed in generated leaf code.
+ * These imports do not affect the verdict.
  */
 export const LEAF_SURFACE_RELATIVE_MODULES = [
   'src/internal/compiled/runtime.ts',
@@ -320,6 +314,8 @@ export interface BrowserEntryGraphSummary {
 
 /** A stable code for one UNPROVEN cause (used by the CLI and the tests). */
 export type BrowserEntryGraphUnprovenReason =
+  | 'artifact-missing'
+  | 'artifact-not-json'
   | 'artifact-not-an-object'
   | 'unsupported-schema-version'
   | 'foreign-kind'

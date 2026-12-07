@@ -81,7 +81,7 @@ An island is still one component with one program: a page-scope component that i
 
 ## Conditional blocks and the expression bound
 
-A conditional lowers a JSX conditional into a compiled `when` block rather than shipping a comparison for a runtime interpreter. Each branch must be one JSX element or `null` — a text branch and a nested ternary have no representable branch shape and fail closed with `OEC9042`.
+A conditional lowers a JSX conditional into a compiled `when` block rather than shipping a comparison for a runtime interpreter. Each branch is a JSX element, nothing (`null`, `undefined` or `false`) or a text value — a string literal, a number, `true` or a text read; a nested ternary follows the same rule. Any other branch value, such as a call or an object literal, has no representable branch shape and fails closed with `OEC9042`.
 
 The condition itself is an ordinary expression over declared props, signals and imports, evaluated where the block lives:
 
@@ -89,7 +89,7 @@ The condition itself is an ordinary expression over declared props, signals and 
 - `{props.status === 'pending' && <Spinner />}` — equality against any expression the module can read.
 - `{props.ready && <Dashboard />}` and `{!props.ready && <Spinner />}` — truthiness, optionally negated.
 
-A ternary is the two-branch spelling of the same test: `{props.status === 'pending' ? <Spinner /> : <Done />}`. Both branches stay JSX elements, so a text-only ternary is the one shape to avoid — derive the text with a `computed(...)` and interpolate `{value}` instead.
+A ternary is the two-branch spelling of the same test: `{props.status === 'pending' ? <Spinner /> : <Done />}`. A text-only ternary in a slot, such as `{props.ok ? 'yes' : 'no'}`, is admitted as one text expression.
 
 Why the bound is where it is: a branch has to lower to a serializable test that the server serializer, a fresh mount and an existing-DOM claim can all evaluate identically. That is what keeps the three paths byte-identical, and it is why the *branch shape* is constrained rather than the condition's arithmetic.
 

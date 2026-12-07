@@ -24,6 +24,7 @@ import {
 } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import {
   compileGeneratedRecipeModuleIfAdmitted,
+  IN_BUILD_RECIPE_MODULE_OPTIONS,
   type CompiledGeneratedRecipeModule,
 } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 import {
@@ -427,21 +428,12 @@ export default function Root() {
     );
   });
 
-  test('a default import is refused: the default slot is the module role slot', () => {
-    expect(() =>
-      compileParent('<div class="root"><Child label="x" /></div>', {
-        imports: "import Child from './child.tsx';",
-        resolver: (specifier) => childResolver(specifier),
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        diagnostics: expect.arrayContaining([
-          expect.objectContaining({
-            code: GENERATED_ELEMENT_DIAGNOSTIC.COMPONENT_IMPORT_FORM,
-          }),
-        ]),
-      }),
-    );
+  test('a default import uses the default recipe entry when the host admits it', () => {
+    const result = compileParent('<div class="root"><Child label="x" /></div>', {
+      imports: "import Child from './child.tsx';",
+      resolver: (specifier) => childResolver(specifier, ['default']),
+    });
+    expect(result).toContain('import { __oe_component_default as __oe_extComponent0 }');
   });
 
   test('a module admitted in two roles is refused', () => {
@@ -524,6 +516,49 @@ export default function Root() {
         }),
       );
     }
+  });
+
+  test.each(['<Badge><b>child</b></Badge>', '<Badge label="extra" />'])(
+    'rejects props and children on a parameterless local reference (%s)',
+    (ref) => {
+      expect(() =>
+        compileParent(`<div>${ref}</div>`, {
+          imports: 'function Badge() { return <em>badge</em>; }',
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          diagnostics: [
+            expect.objectContaining({
+              code: 'OEIR_LEAF_UNSUPPORTED_COMPONENT',
+              message: expect.stringContaining('this reference passes props or children'),
+            }),
+          ],
+        }),
+      );
+    },
+  );
+
+  test('an in-build recipe reports a local mount cycle on the recursive JSX tag', () => {
+    expect(() =>
+      compileGeneratedRecipeModuleIfAdmitted(
+        `export function Child(props) { return <Local label={props.label} />; }
+function Local(props) {
+  return <Child label={props.label} />;
+}`,
+        CHILD_FILE,
+        { recipeModule: { components: ['Child'] }, ...IN_BUILD_RECIPE_MODULE_OPTIONS },
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        diagnostics: [
+          expect.objectContaining({
+            code: 'OEIR_LEAF_COMPONENT_CYCLE',
+            line: 3,
+            message: 'component reference cycle: Child -> Local -> Child',
+          }),
+        ],
+      }),
+    );
   });
 
   test('a lifecycle child is refused by the lane code, not the generic statement refusal (F3)', () => {
@@ -671,8 +706,8 @@ export default function Page() { return <div><Body /></div>; }
       'app/components/parent.tsx',
     );
     expect(analysis).not.toBeNull();
-    // Default export is the module's role slot, never a cross-module entry.
-    expect(analysis!.components).toEqual(['Arrow', 'Card']);
+    // The graph decides whether a default export is a host or a recipe.
+    expect(analysis!.components).toEqual(['Arrow', 'Card', 'default']);
     // One entry per binding, alias preserved, authored specifier verbatim; a
     // non-JSX import is not a component reference.
     expect(analysis!.imports).toEqual([
@@ -680,14 +715,14 @@ export default function Page() { return <div><Body /></div>; }
     ]);
   });
 
-  test('a default-exported island root contributes its refs but no component export', () => {
+  test('a default function contributes its binding and its JSX imports', () => {
     const analysis = analyzeGeneratedComponentModule(
       `import { Card } from '../components/card.tsx';
 export default function Root() { return <div><Card label="x" /></div>; }
 `,
       'app/islands/root.tsx',
     );
-    expect(analysis!.components).toEqual([]);
+    expect(analysis!.components).toEqual(['default']);
     expect(analysis!.imports).toEqual([
       { local: 'Card', imported: 'Card', specifier: '../components/card.tsx', form: 'named' },
     ]);

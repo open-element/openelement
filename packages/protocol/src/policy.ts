@@ -10,7 +10,7 @@ export const MAX_COMPOSITION_DEPTH = 8;
  * Request-body bound (bytes) the generated entry applies to action POST
  * routes; larger uploads belong on API routes with explicit limits.
  */
-export const MAX_ACTION_BODY_BYTES = 10 * 1024 * 1024;
+export const MAX_ACTION_BODY_BYTES: number = 10 * 1024 * 1024;
 
 /**
  * Idle-hydration scheduling fallback (milliseconds) when neither

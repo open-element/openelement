@@ -127,10 +127,10 @@ test('claim source follows authored insertion order and keeps one directory laye
   expect(mountInsert).toBeGreaterThan(mountB);
   expect(mountChild).toBeGreaterThan(mountInsert);
   expect(mountU).toBeGreaterThan(mountChild);
-  const claimB = mixedClaim.indexOf("expected element 'b'");
+  const claimB = mixedClaim.search(/expected element 'b'|__oe_claimEl\([^,]+, "b",/);
   const claimInsert = mixedClaim.indexOf('claimRecipe(');
   const claimChild = mixedClaim.indexOf('Child__claim(');
-  const claimU = mixedClaim.indexOf("expected element 'u'");
+  const claimU = mixedClaim.search(/expected element 'u'|__oe_claimEl\([^,]+, "u",/);
   expect(claimB).toBeGreaterThanOrEqual(0);
   expect(claimInsert).toBeGreaterThan(claimB);
   expect(claimChild).toBeGreaterThan(claimInsert);

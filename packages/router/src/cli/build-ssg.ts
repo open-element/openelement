@@ -16,6 +16,7 @@ import { normalizePath } from 'vite';
 import { join, resolve } from 'pathe';
 import { ISLAND_ADMISSION } from '@openelement/protocol/island-admission';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
+import { type CompilerProject, compilerProjectOf } from '../vite/internal/compiler-project.ts';
 import { elementStyleLinksPlugin } from '../vite/internal/element-style-links.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import { clientIslandStyleAssets } from '../vite/internal/island-style-build-assets.ts';
@@ -54,8 +55,9 @@ const RESOLVED_SSG_ENTRY_ID = '\0' + VIRTUAL_SSG_ENTRY_ID;
 const log = createLogger('build-ssg');
 
 async function buildSSG(
-  options: BuildSSGOptions = {},
+  options: BuildSSGOptions | undefined = {},
   ctx: OpenElementBuildContext,
+  project?: CompilerProject,
 ): Promise<void> {
   const {
     root,
@@ -154,6 +156,42 @@ async function buildSSG(
         return { file, rootKind: site?.root === 'shadow' ? 'shadow' : 'light' };
       });
 
+    // Keep SSR lowering identical to the outer Vite and client builds;
+    // this inline build has its own plugin list. The compiled modules
+    // here register the same `.css` style edges the client build
+    // intercepted — the SSR half of the protocol. The server function
+    // component lane (alpha15) rides the same transform: nested
+    // composition resolves through the host source resolver and admitted
+    // component tags route nested hosts through `__ssr`.
+    const compiler = compiledElementPlugin({
+      // Linked workspace packages sit outside the project root; without the
+      // workspace anchor their absolute ids would land in the source maps.
+      workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
+      // Route/island sources carry the island delivery policy statement;
+      // the compiler admits it only through the injected descriptor.
+      resolveServerComponentModule: (specifier, _importer, resolve) =>
+        resolveViteServerComponentSource(specifier, resolve),
+      // The union the entry's SSR registry carries — renderable islands
+      // plus static compiled components (the same union
+      // entry-orchestrator binds as the render's ssrRenderableTags), so a
+      // function page's nested host rides the expansion a class page's
+      // does.
+      compiledTags: ssrRenderableTags,
+      // The generated Native Custom Element site (M09-1b): the SSR build
+      // must lower an admitted island's function default export to the
+      // same generated class the client build emits. The SAME closure feeds
+      // the recipe graph scan's root-kind facts.
+      generatedElementSite,
+      // ADR-0185 D-1/D-2 (PR2 B4): the recipe set + parent-side resolver
+      // derived from the buildStart scan above; with no islands both stay
+      // empty and the lanes keep their pre-slice refusals.
+      generatedRecipeModule: (moduleId) => recipeModuleGraph.current?.modules.get(moduleId) ?? null,
+      generatedComponentModule: (specifier, importer) =>
+        recipeModuleGraph.current?.resolve(specifier, importer) ?? null,
+    });
+    const mountedProject = compilerProjectOf(compiler);
+    if (project !== undefined) mountedProject.adoptProjectFrom(project);
+
     await viteBuild({
       configFile: false,
       root,
@@ -242,42 +280,10 @@ async function buildSSG(
             ? {}
             : { workspaceRoot: recipeModuleWorkspaceRoot }),
           host: recipeModuleGraph,
+          project: mountedProject,
           islandSeeds: recipeIslandSeeds,
         }),
-        // Keep SSR lowering identical to the outer Vite and client builds;
-        // this inline build has its own plugin list. The compiled modules
-        // here register the same `.css` style edges the client build
-        // intercepted — the SSR half of the protocol. The server function
-        // component lane (alpha15) rides the same transform: nested
-        // composition resolves through the host source resolver and admitted
-        // component tags route nested hosts through `__ssr`.
-        compiledElementPlugin({
-          // Linked workspace packages sit outside the project root; without the
-          // workspace anchor their absolute ids would land in the source maps.
-          workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
-          // Route/island sources carry the island delivery policy statement;
-          // the compiler admits it only through the injected descriptor.
-          resolveServerComponentModule: (specifier, _importer, resolve) =>
-            resolveViteServerComponentSource(specifier, resolve),
-          // The union the entry's SSR registry carries — renderable islands
-          // plus static compiled components (the same union
-          // entry-orchestrator binds as the render's ssrRenderableTags), so a
-          // function page's nested host rides the expansion a class page's
-          // does.
-          compiledTags: ssrRenderableTags,
-          // The generated Native Custom Element site (M09-1b): the SSR build
-          // must lower an admitted island's function default export to the
-          // same generated class the client build emits. The SAME closure feeds
-          // the recipe graph scan's root-kind facts.
-          generatedElementSite,
-          // ADR-0185 D-1/D-2 (PR2 B4): the recipe set + parent-side resolver
-          // derived from the buildStart scan above; with no islands both stay
-          // empty and the lanes keep their pre-slice refusals.
-          generatedRecipeModule: (moduleId) =>
-            recipeModuleGraph.current?.modules.get(moduleId) ?? null,
-          generatedComponentModule: (specifier, importer) =>
-            recipeModuleGraph.current?.resolve(specifier, importer) ?? null,
-        }),
+        compiler,
         // serves the server half of the style edge protocol — the
         // sheet adapter embeds the authored .css file's bytes, the same bytes
         // the client build emitted content-hashed, so the DSD text and the

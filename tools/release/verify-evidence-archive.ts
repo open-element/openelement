@@ -45,13 +45,13 @@ import type {
   VerifyReport,
 } from './verify-evidence-archive-members.ts';
 import type { Describe, JfbRawResult } from './verify-evidence-archive-measurements.ts';
+import { sha256FileHex as sha256File } from '../lib/deterministic-tar.ts';
 import {
   EVIDENCE_LIMITS,
   defaultRunner,
   downloadArchive,
   manifestEntryPath,
   readArchiveMembers,
-  sha256File,
   validateArchiveMembers,
 } from './verify-evidence-archive-members.ts';
 import {

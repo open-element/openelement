@@ -1,6 +1,5 @@
 /**
- * package-component-styles.ts — the delivery join for PRECOMPILED component
- * package sheets (A18-04 I3; ADR-0186 D-5).
+ * Deliver stylesheets from precompiled component packages.
  *
  * WHAT. A precompiled component package declares its sheets in
  * `componentManifest.components[].styles` (`./styles/leaf.css`, package
@@ -21,10 +20,9 @@
  * sheet ships its authored bytes verbatim and is declared by the DSD marked
  * `<link>` prefix. No second emitter, hash, manifest or resolver is introduced.
  *
- * ATTRIBUTION. A package component has no root of its own (ADR-0185 D-5 /
- * ADR-0186 D-5), so a declared sheet belongs to the sheet scope of every island
- * that reaches it — directly, or through the local recipe modules the island
- * composes. The recipe scan records that per-island attribution
+ * A package component has no root of its own. Its declared sheets belong
+ * to the stylesheet scope of every island that reaches it directly or through
+ * a local recipe module. The recipe scan records that per-island attribution
  * (`RecipeModuleGraphScan.packageSheetsByIsland`); this module turns it into
  * carrier records. The relative specifier is the SAME form the carrier's
  * authored lists use: the sheet file relative to the consuming island module's
@@ -39,10 +37,8 @@
  * CLIENT-ONLY SHADOW root — which has no template and no server render — gets
  * the sheet as a real module-graph import the compiler emits from the same host
  * fact and the shell adopts into the root it creates (the already-shipped
- * client-only style-adoption path). The one shape with no carrier left is a
- * SERVER-RENDERED shadow COMPOSITE: it has no compiler-proven DSD host producer
- * (the island scan predates the recipe facts), so no template can declare the
- * link — a coded `OE_ISLAND_STYLE_SHADOW_UNWIRED` refusal, never silence.
+ * client-only style-adoption path). A SERVER-RENDERED shadow root without a
+ * proven DSD host producer is refused with `OE_ISLAND_STYLE_SHADOW_UNWIRED`.
  *
  * RE-DERIVATION. The join is idempotent and authoritative: a re-derivation
  * (dev rescan/refresh) replaces a previous join's specifiers instead of
@@ -64,7 +60,6 @@ import { dirname, relative } from 'node:path';
 import { registerStyleEdges } from '@openelement/compiler';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, IslandErrorCode } from '../../../internal/error-codes.ts';
-import { reportScanFatal } from '../build-diagnostics.ts';
 import {
   islandStyleDeclarationFor,
   islandStyleDeclarationGeneration,
@@ -89,6 +84,8 @@ export interface PackageComponentStyleTarget {
   readonly root: 'light' | 'shadow' | 'closed';
   /** True for an `ssr: false` / `hydrate: 'only'` island (no server render). */
   readonly clientOnly: boolean;
+  /** True when the resolved SSR host can deliver the canonical DSD links. */
+  readonly dsdProducer?: boolean;
 }
 
 /** Inputs for {@link applyPackageComponentStyleDeclarations}. */
@@ -139,23 +136,15 @@ export function applyPackageComponentStyleDeclarations(
   for (const island of input.islands) {
     const sheets = input.scan.packageSheetsByIsland.get(island.stableModuleId);
     if (sheets === undefined || sheets.length === 0) continue;
-    // A SERVER-RENDERED shadow composite has no compiler-proven host producer
-    // (the island scan runs before the recipe facts exist), so no DSD template
-    // can carry the marked link — the sheet would be silently lost. The
-    // client-only shadow shape is deliverable (the compiler-emitted import the
-    // shell adopts); this one is the coded refusal in the existing family.
-    if (!island.clientOnly && (island.root === 'shadow' || island.root === 'closed')) {
-      throw reportScanFatal(
-        buildError(
-          IslandErrorCode.STYLE_SHADOW_UNWIRED,
-          `Island "${island.filePath}" (<${island.tagName}>) composes a precompiled component ` +
-            'package that declares a stylesheet on a SERVER-RENDERED shadow root. A composing ' +
-            'shadow island has no compiler-proven DSD host producer (the island scan predates ' +
-            'the recipe facts), so no template can declare the canonical style link and the ' +
-            'sheet would be silently lost. Render the island client-only (ssr: false — the ' +
-            'compiler-emitted import is adopted by the shadow root), change the root to ' +
-            "'light' (the document link reaches it), or remove the package's declared styles.",
-        ),
+    if (!island.clientOnly && island.root !== 'light' && island.dsdProducer !== true) {
+      throw buildError(
+        IslandErrorCode.STYLE_SHADOW_UNWIRED,
+        `Island "${island.filePath}" (<${island.tagName}>) composes a precompiled component ` +
+          'package that declares a stylesheet on a SERVER-RENDERED shadow root. The resolved ' +
+          'island has no DSD host producer available to declare the canonical style link and the ' +
+          'sheet would be silently lost. Render the island client-only (ssr: false — the ' +
+          'compiler-emitted import is adopted by the shadow root), change the root to ' +
+          "'light' (the document link reaches it), or remove the package's declared styles.",
       );
     }
     const moduleId = normalizeSeparators(island.moduleId);

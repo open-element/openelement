@@ -28,9 +28,7 @@ import {
   compilerDiagnosticsToEnvelopes,
   takeCompilerDiagnostics,
 } from '@openelement/compiler';
-import { createLogger, formatError, type Logger } from '@openelement/element';
-
-const log = createLogger('router-vite');
+import { formatError, type Logger } from '@openelement/element';
 
 /** The warnings recorded during the current build, in report order. */
 let recorded: DiagnosticEnvelope[] = [];
@@ -78,37 +76,6 @@ export function formatDiagnosticLine(envelope: DiagnosticEnvelope): string {
   return `[${envelope.code}] ${envelope.message}${location}${hint}`;
 }
 
-// ─── The scan-phase fatal report (#1616) ────────────────────────────
-
-/**
- * Report one scan-phase fatal and hand it back to throw — the established
- * log-before-throw pattern (#1616).
- *
- * WHY THIS EXISTS. On rolldown-vite 8 the bundler's `buildStart` error surface
- * does not carry the thrown message to the CLI (pre-existing; verified on the
- * alpha15 baseline): a scan-phase fatal that only THROWS is a diagnostic the
- * developer never sees — the build walks on with a half-empty scan and fails
- * later with a misleading downstream error. The interim contract, until the
- * bundler is fixed (out of scope here), is that every scan-phase fatal
- * REPORTS FIRST, through both channels of the diagnostics envelope (#1612):
- * the human line (`[CODE] …`) reaches the build log, and the envelope is
- * recorded so the machine-readable exit replays it even when the throw itself
- * is swallowed. The error is returned, not thrown, so the raise site keeps its
- * own `throw` (the fail-closed semantics stay visible at the raise site).
- *
- * Every scan-phase fatal goes through this ONE seam — a fatal that throws
- * without reporting is exactly the defect class this lane closed.
- */
-export function reportScanFatal(
-  error: OpenElementError,
-  options: { hint?: string } = {},
-): OpenElementError {
-  const envelope = errorToEnvelope(error, options);
-  recordBuildDiagnostic(envelope);
-  log.error(formatDiagnosticLine(envelope));
-  return error;
-}
-
 /**
  * Report a HANDLED failure — a recovery path that keeps serving and must not
  * swallow the reason (#1616). The dev server's recovery channels (style
@@ -149,7 +116,7 @@ function plainMessage(message: string): string {
  * `PLUGIN_ERROR`), and the envelope must not launder it into a producer code.
  */
 const PRODUCER_CODE =
-  /^(?:OE_|OEC\d|OPEN_ELEMENT_|SSR_RENDER_ERROR|BOUNDARY_CAUGHT|RENDER_ERROR|UNKNOWN)/;
+  /^(?:OE_|OEC\d|OPEN_ELEMENT_|SSR_RENDER_ERROR|BOUNDARY_CAUGHT|RENDER_ERROR|UNKNOWN|(?:ROUTE_SCAN_ERROR|PACKAGE_MANIFEST_ERROR|PACKAGE_SCAN_ERROR)$)/;
 
 /**
  * The compiler's structured record as it rides a build error: the shape the
@@ -187,7 +154,55 @@ interface WalkerError {
   phase?: unknown;
   cause?: unknown;
   id?: unknown;
+  loc?: unknown;
   diagnostics?: unknown;
+  plugin?: unknown;
+  pluginCode?: unknown;
+  hook?: unknown;
+  errors?: unknown;
+}
+
+/** The exact wrapper thrown by open:core, as reclassified by Rolldown. */
+function isNativeRouteScanFailure(
+  value: unknown,
+): value is WalkerError & { pluginCode: 'ROUTE_SCAN_ERROR'; message: string } {
+  if (typeof value !== 'object' || value === null) return false;
+  const source = value as WalkerError;
+  return (
+    source.code === 'PLUGIN_ERROR' &&
+    source.plugin === 'open:core' &&
+    source.hook === 'buildStart' &&
+    source.pluginCode === 'ROUTE_SCAN_ERROR' &&
+    source.severity === 'error' &&
+    source.phase === 'build' &&
+    typeof source.message === 'string' &&
+    source.message.length > 0
+  );
+}
+
+/** Decode Rolldown's aggregate only when it carries the framework's scan failure. */
+function nativeRouteScanMembers(error: WalkerError): unknown[] | undefined {
+  if (Array.isArray(error.errors) && error.errors.some(isNativeRouteScanFailure)) {
+    return error.errors;
+  }
+}
+
+/** Rolldown uses 1-based lines and 0-based columns. The envelope is 1-based. */
+function nativeLocation(source: WalkerError): Pick<DiagnosticEnvelope, 'file' | 'line' | 'column'> {
+  const loc = source.loc as { file?: unknown; line?: unknown; column?: unknown } | undefined;
+  const file = typeof loc?.file === 'string' && loc.file ? loc.file : source.id;
+  if (typeof file !== 'string' || !file) return {};
+  if (typeof loc?.line !== 'number' || !Number.isSafeInteger(loc.line) || loc.line < 1) {
+    return { file };
+  }
+  const column = loc.column;
+  return {
+    file,
+    line: loc.line,
+    ...(typeof column === 'number' && Number.isSafeInteger(column + 1) && column >= 0
+      ? { column: column + 1 }
+      : {}),
+  };
 }
 
 /** One walk step, depth-bounded and cycle-safe. */
@@ -201,6 +216,11 @@ function walkError(
   if (visited.has(error)) return;
   visited.add(error);
   const source = error as WalkerError;
+
+  const members = nativeRouteScanMembers(source);
+  if (members) {
+    for (const member of members) walkError(member, depth + 1, visited, out);
+  }
 
   const diagnostics = Array.isArray(source.diagnostics)
     ? source.diagnostics.filter(isCarriedCompilerDiagnostic)
@@ -226,6 +246,14 @@ function walkError(
       file: first.file,
     });
     out.push(...compilerDiagnosticsToEnvelopes(diagnostics));
+  } else if (isNativeRouteScanFailure(source)) {
+    out.push({
+      code: source.pluginCode,
+      severity: 'error',
+      phase: 'build',
+      message: plainMessage(source.message),
+      ...nativeLocation(source),
+    });
   } else if (
     typeof source.code === 'string' &&
     PRODUCER_CODE.test(source.code) &&
@@ -236,7 +264,7 @@ function walkError(
     // The one error dialect: every coded producer raises this shape, so the
     // envelope reads its fields verbatim (producers keep their codes).
     out.push(errorToEnvelope(error as never));
-  } else {
+  } else if (!members) {
     // An uncoded failure still reports — the UNKNOWN envelope keeps the
     // aggregate total, and a rollup module id rides as the file when present.
     out.push({
@@ -263,6 +291,16 @@ export function buildFailureEnvelopes(error: unknown): DiagnosticEnvelope[] {
   const out: DiagnosticEnvelope[] = [];
   walkError(error, 0, new Set(), out);
   return out;
+}
+
+/** Human projection of the framework's native buildStart failure. */
+export function formatNativeRouteScanFailure(error: unknown): string | undefined {
+  if (
+    isNativeRouteScanFailure(error) ||
+    (typeof error === 'object' && error !== null && nativeRouteScanMembers(error as WalkerError))
+  ) {
+    return buildFailureEnvelopes(error).map(formatDiagnosticLine).join('\n');
+  }
 }
 
 // ─── Exit assembly ──────────────────────────────────────────────────

@@ -20,8 +20,8 @@ import {
  * loudly and must re-pin after review — the diff itself shows the change.
  */
 const HISTORICAL_DIGESTS: Readonly<Record<string, string>> = {
-  // The stock ABI proof moved to packed, after tarball staging.
-  release: 'e980dc7822b010002a463dfa0729ffd16c93781bc28df8418f4ca720bdb4d0d0',
+  // The stock ABI proof runs after packing, and one check covers the error catalogue.
+  release: '2ed8d6617d72495b6d3325434fdff4ae8866efbe3b2b64f9bff21812ea585cbc',
   // Re-pinned in the Alpha18 fixtures-reducibility S3: the source
   // `fixtures-browser` phase lost `@openelement/fixture-router-base-path#gate`
   // when that package merged into `@openelement/fixture-router-static-only`.

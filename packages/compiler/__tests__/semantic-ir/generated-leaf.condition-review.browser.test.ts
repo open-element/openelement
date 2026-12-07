@@ -179,6 +179,7 @@ beforeAll(async () => {
       `export { emitComment, MARKERS, markerText, parseRangeMarker, parseTextSlotMarker, parseWhenMarker, rangeMarker, textSlotMarker } from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
       `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
       `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
+      `export { assertEachAnchor, assertEachEndMarker, encodeListKey, entryKeyMarker, entrySeedMismatch, parseEntryKeyMarker, readEntryKeyMarker, tryEncodeListKey } from ${JSON.stringify(join(element, 'compiled/leaf-runtime.ts'))};`,
       `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
       `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
       `export { LifetimeScope } from ${JSON.stringify(join(element, 'compiled/lifetime-scope.ts'))};`,
@@ -870,10 +871,10 @@ describe('M08-2 condition review — Chromium red/green', () => {
     };
 
     expect(result.initialInner).toBe(
-      '<ul><!--oe:each--><li><!--oe:when--><b>A</b><!--oe:/when--></li><li><!--oe:when--><em>off</em><!--oe:/when--></li></ul>',
+      `<ul><!--oe:each--><!--oe:k:s:61--><li><!--oe:when--><b><!--oe:t:0-->A<!--oe:/t:0--></b><!--oe:/when--></li><!--oe:k:s:62--><li><!--oe:when--><em>off</em><!--oe:/when--></li><!--oe:/each--></ul>`,
     );
     expect(result.updatedInner).toBe(
-      '<ul><!--oe:each--><li><!--oe:when--><em>off</em><!--oe:/when--></li><li><!--oe:when--><b>B2</b><!--oe:/when--></li></ul>',
+      `<ul><!--oe:each--><!--oe:k:s:61--><li><!--oe:when--><em>off</em><!--oe:/when--></li><!--oe:k:s:62--><li><!--oe:when--><b><!--oe:t:0-->B2<!--oe:/t:0--></b><!--oe:/when--></li><!--oe:/each--></ul>`,
     );
     expect(result.error).toBeNull();
     expect(result.toggleError).toBeNull();
@@ -885,5 +886,50 @@ describe('M08-2 condition review — Chromium red/green', () => {
     expect(result.toggleIdentity).toBe(true);
     expect(result.afterDispose).toBe(0);
     await page.close();
+  });
+
+  test('a mount-only bare nested list keeps newly grown rows before the next outer row', async () => {
+    const module = compile(`import { signal } from '@openelement/element';
+function Bare(props) {
+  const groups = signal([]);
+  return <select>{groups.value.map((group) =>
+    group.map((item) => <option key={item} data-id={item}>row</option>)
+  )}</select>;
+}
+`);
+    expect(module).not.toContain('function Bare__claim');
+    await prepare(module);
+    try {
+      const result = await page.evaluate(() => {
+        const runtime = (window as unknown as { __oeRuntime: RuntimePage }).__oeRuntime;
+        const factories = (window as unknown as { __oeModule: PageModule }).__oeModule;
+        const host = document.createElement('div');
+        document.body.append(host);
+        const groups = runtime.signal([['A1'], ['B1']]);
+        const ids = () => [...host.querySelectorAll('option')].map((option) => option.dataset.id);
+        const scope = new runtime.LifetimeScope();
+        const recipe = factories.createBareRecipe!(scope, {
+          props: {},
+          bindings: { groups },
+          propsChanged: runtime.signal(0),
+        });
+        const projection = runtime.insertRecipe(scope, recipe, host);
+        const initial = ids();
+        groups.value = [['A1', 'A2'], ['B1'], ['C1']];
+        const grown = ids();
+        groups.value = [[], ['B2'], ['C1', 'C2']];
+        const shrunk = ids();
+        projection.dispose(true);
+        return { initial, grown, shrunk, remaining: host.childNodes.length };
+      });
+      expect(result).toEqual({
+        initial: ['A1', 'B1'],
+        grown: ['A1', 'A2', 'B1', 'C1'],
+        shrunk: ['B2', 'C1', 'C2'],
+        remaining: 0,
+      });
+    } finally {
+      await page.close();
+    }
   });
 });

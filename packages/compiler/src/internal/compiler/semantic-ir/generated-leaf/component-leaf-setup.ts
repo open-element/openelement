@@ -32,7 +32,12 @@ import {
   emitContextProviders,
   emitContextScopeDeclaration,
 } from './instance-emission.ts';
-import { emitSetupBinding } from './setup-emission.ts';
+import {
+  emitPropsPattern,
+  emitSetupBinding,
+  emitSetupCondition,
+  withSetupConditions,
+} from './setup-emission.ts';
 import {
   type ComponentSetupInputs,
   type ComponentSetupOutput,
@@ -59,6 +64,7 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
     records,
     propsName,
     localLines,
+    conditions,
     admittedHooks,
     connectHooks,
     disposeHooks,
@@ -96,21 +102,25 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   if (state.diagnostics.length > 0)
     return { diagnostics: state.diagnostics, lines: [], segments: [], placements: [] };
   const setupReadsProps =
-    localLines.some((line) => (line.record?.reads ?? []).some((read) => isPropsRead(read))) ||
-    admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read))) ||
+    [...localLines, ...conditions].some((line) =>
+      (line.record?.reads ?? []).some((read) => isPropsRead(read, propsName)),
+    ) ||
+    admittedHooks.some((hook) => hook.record.reads.some((read) => isPropsRead(read, propsName))) ||
     // `16b-CTX`: the provider THUNKS and the consumer TOKENS also live in the
     // retained factory, so either reading props needs the same alias. Without
     // this the emitted factory references an undeclared `props` (a runtime
     // ReferenceError on the first connect).
     component.contextProviders.some((provider) =>
       [records.get(provider.token.id), records.get(provider.value.id)].some((record) =>
-        (record?.reads ?? []).some((read) => isPropsRead(read)),
+        (record?.reads ?? []).some((read) => isPropsRead(read, propsName)),
       ),
     ) ||
     component.resources.some(
       (resource) =>
         resource.kind === 'context' &&
-        (records.get(resource.expression?.id ?? '')?.reads.some((read) => isPropsRead(read)) ??
+        (records
+          .get(resource.expression?.id ?? '')
+          ?.reads.some((read) => isPropsRead(read, propsName)) ??
           false),
     );
   const setupPrologue: string[] = [
@@ -134,13 +144,17 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   // providers are invisible to its siblings and visible to its subtree. Same
   // ordering as the root factory: the provider publishes before a consumer of
   // the SAME component resolves.
+  emitPropsPattern(setupState);
   emitContextScopeDeclaration(setupState, component, true);
   emitContextProviders(setupState, component.contextProviders, records);
   const lateDisposeHooks = emitSetupSteps(
     setupState,
-    localLines.map((line) => ({
+    withSetupConditions(localLines, conditions).map((line) => ({
       order: setupOrder(line.span),
-      emit: () => emitSetupBinding(setupState, line),
+      emit: () =>
+        line.kind === 'setup-condition'
+          ? emitSetupCondition(setupState, line)
+          : emitSetupBinding(setupState, line),
     })),
     disposeHooks,
   );

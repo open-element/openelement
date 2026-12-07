@@ -3,9 +3,9 @@
  *
  * Cell grid (real artifacts only, no fabricated compatibility):
  *
- *                       Alpha17 element     candidate A18 element
- *   Alpha17 package     green (consume)     fail closed (runtime pin)
- *   candidate A18 pkg   fail closed         green (consume)
+ *                       Alpha18 element     candidate A19 element
+ *   Alpha18 package     green (consume)     fail closed (runtime pin)
+ *   candidate A19 pkg   fail closed         green (consume)
  *
  * Each cell installs verified `file:` tarballs into a fresh app outside the
  * repository, proves the exact-pin contract through the independent compiler
@@ -127,11 +127,17 @@ function artifactPaths(
 ): CellArtifactPaths {
   const packageArtifact = resolved.artifacts[cell.package];
   const runtimeArtifact = resolved.artifacts[cell.runtime];
-  const toolchain = resolved.artifacts['toolchain-a18'];
+  const runtimeGeneration = lock.artifacts[cell.runtime]?.generation;
+  const toolchainId =
+    Object.entries(lock.artifacts).find(
+      ([, entry]) => entry.kind === 'runtime-toolchain' && entry.generation === runtimeGeneration,
+    )?.[0] ??
+    Object.entries(lock.artifacts).find(([, entry]) => entry.kind === 'runtime-toolchain')?.[0];
+  const toolchain = toolchainId === undefined ? undefined : resolved.artifacts[toolchainId];
   if (packageArtifact === undefined || runtimeArtifact === undefined || toolchain === undefined) {
     throw new Error(
       `cell ${cell.id} references an artifact the resolver did not materialize ` +
-        `(${cell.package}, ${cell.runtime}, toolchain-a18)`,
+        `(${cell.package}, ${cell.runtime}, ${String(toolchainId)})`,
     );
   }
   // Resolution verified these paths once; rehash immediately before this cell
@@ -217,10 +223,10 @@ async function main(): Promise<void> {
       cells: lock.cells.map((cell) => ({ id: cell.id, label: cell.label, expect: cell.expect })),
     };
     console.log(
-      `A18-05 ABI matrix: ${String(lock.cells.length)} cells, schema v${String(lock.versions.schema.a17)}/` +
-        `v${String(lock.versions.schema.a18)}, ABI v${String(lock.versions.abi.a17)}/` +
-        `v${String(lock.versions.abi.a18)}, runtime ${lock.versions.runtime.a17} / ` +
-        `${lock.versions.runtime.a18}`,
+      `A18-05 ABI matrix: ${String(lock.cells.length)} cells, schema v${String(lock.versions.schema.published)}/` +
+        `v${String(lock.versions.schema.candidate)}, ABI v${String(lock.versions.abi.published)}/` +
+        `v${String(lock.versions.abi.candidate)}, runtime ${lock.versions.runtime.published} / ` +
+        `${lock.versions.runtime.candidate}`,
     );
 
     const resolved = await resolveAllArtifacts({
@@ -344,8 +350,8 @@ function failedCell(
     },
     installed: { packageName: '', packageVersion: '', runtimeVersion: '', runtimeRoot: '' },
     versions: {
-      schema: { declared: 0, supported: lock.versions.schema.a18, match: false },
-      abi: { declared: 0, supported: lock.versions.abi.a18, match: false },
+      schema: { declared: 0, supported: lock.versions.schema.candidate, match: false },
+      abi: { declared: 0, supported: lock.versions.abi.candidate, match: false },
       runtime: {
         packagePin: lock.artifacts[cell.package]!.runtimePin!,
         resolved: lock.artifacts[cell.runtime]!.version,

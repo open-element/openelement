@@ -13,12 +13,18 @@ import type {
   ProgramCondition,
   ProgramTreeNode,
 } from '@openelement/protocol/part-program';
-import { literalValue, primitiveText } from './analyze-module.ts';
+import { literalValue, primitiveText, unwrapExpression } from './analyze-module.ts';
 
 /** Props and composition facts for one server function component. */
 export interface ServerComponentBindings {
   /** The component function's single parameter (fixed `props` by admission). */
   readonly parameter: string;
+  /** Ordinary const bindings visible at this server return site. */
+  readonly localBindings?: ReadonlySet<string>;
+  /** Project proof for ordinary nested props reads at an escaped text sink. */
+  readonly projectText?: (expression: ts.Expression) => boolean;
+  /** The exact same-file declaration of an admitted server component. */
+  readonly projectComponent?: (tag: ts.JsxTagNameExpression) => string | undefined;
   /** JSX identifier tag → the local binding the generated call targets. */
   readonly components: ReadonlyMap<string, string>;
   /** Custom-element host tags the build admitted as compiled components (`__ssr`). */
@@ -38,6 +44,20 @@ export interface ServerComponentBindings {
    * `Promise<...>` annotation is recognised — this is not a type checker.
    */
   readonly promiseFields: ReadonlySet<string>;
+}
+
+/**
+ * One lexical value read at a return site. Restrict member interpolation to
+ * access paths rooted at a visible const; calls keep the existing grammar.
+ */
+export function serverLocalRoot(
+  expression: ts.Expression,
+  locals: ReadonlySet<string> | undefined,
+): string | null {
+  if (locals === undefined || locals.size === 0) return null;
+  let root = unwrapExpression(expression);
+  while (ts.isPropertyAccessExpression(root)) root = unwrapExpression(root.expression);
+  return ts.isIdentifier(root) && locals.has(root.text) ? root.text : null;
 }
 
 /** Distributive input union for addPart (Omit<union> collapses; do not use). */
@@ -195,11 +215,11 @@ export function cleanJsxText(raw: string): string {
 }
 
 /** Meaningful under the same React contract the emission applies. */
-export function hasMeaningfulJsxChild(sf: ts.SourceFile, child: ts.JsxChild): boolean {
+export function hasMeaningfulJsxChild(child: ts.JsxChild): boolean {
   if (ts.isJsxText(child)) return cleanJsxText(child.text).length > 0;
   if (ts.isJsxExpression(child)) {
     if (!child.expression) return false;
-    const literal = literalValue(child.expression, sf);
+    const literal = literalValue(child.expression);
     if (literal !== undefined) return primitiveText(literal) !== '';
   }
   return true;

@@ -350,11 +350,11 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
       source,
       'OEC9041',
       '{ props.a; return <p>a</p>; }',
-      'then-branch must be a single `return <JSX/>`',
+      'outside the admitted component grammar',
     );
   });
 
-  test('a declaration after a guard is refused at the declaration span', () => {
+  test('a declaration after a guard compiles on the guard continuation', () => {
     const source =
       guardPrefix +
       'function P(props: { a: boolean; b: boolean; label: string }) {\n' +
@@ -363,11 +363,26 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
       '  return <p>{x}</p>;\n' +
       '}\n' +
       'export default P;\n';
+    const compiled = compileElement(source, 'page-refusals');
+    expect(compiled.ssrHostExport).toBe('P__ssrHost');
+    expect(compiled.code).toMatch(/const x = \(props\s*\.\s*label\);/);
+  });
+
+  test('guarded resource declarations keep the instance-owned setup boundary', () => {
+    const source =
+      guardPrefix +
+      "import { signal } from '@openelement/element';\n" +
+      'function P(props: { a: boolean; b: boolean; label: string }) {\n' +
+      '  if (props.a) return <p>a</p>;\n' +
+      '  const resource = signal(0);\n' +
+      '  return <button onClick={() => resource.value++}>{resource.value}</button>;\n' +
+      '}\n' +
+      'export default P;\n';
     expectRefusal(
       source,
       'OEC9041',
-      'const x = props.label;',
-      'setup declarations and lifecycle intrinsics must precede the first early-return guard',
+      'resource = signal(0)',
+      'component resources belong in setup before the first guard',
     );
   });
 
@@ -427,7 +442,7 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
     expectRefusal(source, 'OEC9042', 'props.b;', 'else-branch must be a single `return <JSX/>`');
   });
 
-  test('a nested if inside a guard branch is refused (no nested control flow)', () => {
+  test('simple nested guard fallthrough shares one continuation arm', () => {
     const source =
       guardPrefix +
       'function P(props: { a: boolean; b: boolean; label: string }) {\n' +
@@ -435,12 +450,12 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
       '  return <p>c</p>;\n' +
       '}\n' +
       'export default P;\n';
-    expectRefusal(
-      source,
-      'OEC9042',
-      'if (props.b) return <p>b</p>;',
-      'then-branch must be a single `return <JSX/>`',
-    );
+    const model = component(source);
+    const guard = model.roots[0];
+    expect(guard?.kind).toBe('condition');
+    if (guard?.kind !== 'condition') throw new Error('expected the nested guard');
+    expect(guard.andTests).toHaveLength(1);
+    expect(guard.alternate?.[0]?.kind).toBe('element');
   });
 
   test('an early return inside a list mapper stays refused at the mapper body', () => {
@@ -458,17 +473,17 @@ describe('16b-ER early-return guard grammar: source-located refusals', () => {
     );
   });
 
-  test('a top-level conditional return keeps the pre-slice branch-shape refusal', () => {
+  test('a top-level conditional return with a non-admissible arm keeps the branch-shape refusal', () => {
     const source =
       guardPrefix +
       'function P(props: { a: boolean; b: boolean; label: string }) {\n' +
-      '  return props.a ? <p>a</p> : <p>b</p>;\n' +
+      '  return props.a ? props.label.toUpperCase() : <p>b</p>;\n' +
       '}\n' +
       'export default P;\n';
     expectRefusal(
       source,
       'OEC9042',
-      'props.a ? <p>a</p> : <p>b</p>',
+      'props.label.toUpperCase()',
       'a conditional branch must be JSX or null',
     );
   });
@@ -521,6 +536,48 @@ describe('16b-ER: the shared recipe child lane keeps its coded refusal', () => {
       GENERATED_ELEMENT_DIAGNOSTIC.RECIPE_COMPONENT_UNSUPPORTED,
     );
     expect(thrown!.diagnostics[0]!.message).toContain('it contains a condition or a list');
+  });
+});
+
+describe('Alpha19 authored switch returns and synchronous helpers', () => {
+  test.each([
+    [
+      'switchreturn keeps its continuation fallback',
+      'switch(props.label){case "x":return <span>x</span>}return <button>{props.label}</button>',
+    ],
+    [
+      'helper can be called from returned JSX',
+      'function format(value:string){return value.toUpperCase()} return <button>{format(props.label)}</button>',
+    ],
+    [
+      'switch with a terminal default is a component',
+      'switch(props.label){case "x":return <span>x</span>;default:return <button>{props.label}</button>}',
+    ],
+    [
+      'a synchronous declaration is hoisted past a return',
+      'return <button>{format(props.label)}</button>; function format(value:string){return value.toUpperCase()}',
+    ],
+    [
+      'setup can call a synchronous declaration before its declaration',
+      'const snapshot = format(props.label); function format(value:string){return value.toUpperCase()} return <button>{snapshot}:{props.label}</button>',
+    ],
+    [
+      'a synchronous helper can capture a setup local',
+      'const prefix = props.label; function format(value:string){return prefix + ":" + value.toUpperCase()} return <button>{format(props.label)}</button>',
+    ],
+    [
+      'a synchronous helper can call itself',
+      'function suffix(value:string):string{return value.length === 0 ? "!" : value.charAt(0) + suffix(value.slice(1))} return <button>{suffix(props.label)}</button>',
+    ],
+  ])('%s without losing the generated SSR host entry', (_name, body) => {
+    const tag = 'page-control-flow';
+    const source =
+      sidecar(tag, "label: { default: '' }") +
+      `export default function ControlFlow(props: { label: string }) { ${body} }\n`;
+    // Do not prescribe a lowering, resource layout, or generated variable name.
+    // The matching Chromium cases assert the actual SSR/mount/claim/update output.
+    expect(frontend(source).components).toHaveLength(1);
+    expect(compileElement(source, tag).ssrHostExport).toEqual(expect.any(String));
   });
 });
 

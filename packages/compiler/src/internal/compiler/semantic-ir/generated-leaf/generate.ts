@@ -1,12 +1,13 @@
 /** Coordinate code generation for a validated function-component module. */
 
+import { CREATE_SPREAD_PROPS_HELPER } from './component-ref-props.ts';
+import { parsesGeneratedModule } from '../../semantic-core/parse-module.ts';
 import {
   type CompiledElementSourceMap,
   type EmissionSegment,
   SourceMapSegmentBuilder,
 } from '../../semantic-core/source-map.ts';
 import { type IrDiagnostic } from '../types.ts';
-import ts from 'typescript';
 import {
   type FunctionModelModule,
   type FunctionModelImport,
@@ -74,20 +75,6 @@ export interface GeneratedLeafModule {
   readonly classCandidates: readonly string[];
 }
 
-/** Fail-closed parse check of the emitted module text (no execution). */
-function parsesAsModule(text: string): boolean {
-  const source = ts.createSourceFile(
-    'generated-leaf.js',
-    text,
-    ts.ScriptTarget.ES2022,
-    true,
-    ts.ScriptKind.JS,
-  );
-  const parseDiagnostics = (source as unknown as { parseDiagnostics?: readonly unknown[] })
-    .parseDiagnostics;
-  return (parseDiagnostics ?? []).length === 0;
-}
-
 /**
  * Emit the generated leaf module for one M03 `FunctionModelModule`.
  * Deterministic for the same model/registry; unsupported shapes fail closed.
@@ -118,10 +105,34 @@ function emitAuthoredImport(entry: FunctionModelImport): string {
   }
 }
 
+/** Source Vite will finish lowering as ordinary TypeScript in the same ESM. */
+export interface LeafModulePreamble {
+  readonly text: string;
+  readonly lineCount: number;
+  readonly segments: readonly EmissionSegment[];
+  readonly retainedFunctions: ReadonlySet<string>;
+  readonly runtimeBindings: ReadonlyMap<string, unknown>;
+  /** Aliases already bound at their authored ESM positions. */
+  readonly recipeImports?: ReadonlySet<string>;
+}
+
+// Browser and language globals read inside the emitted phase bodies. The
+// runtime helpers are checked separately using the actual generated imports.
+const GENERATED_BODY_GLOBALS: ReadonlySet<string> = new Set([
+  'Boolean',
+  'document',
+  'Error',
+  'Object',
+  'Set',
+  'String',
+  'undefined',
+]);
+
 export function generateLeafModule(
   module: FunctionModelModule,
   options: {
     readonly authoredSource?: string;
+    readonly modulePreamble?: LeafModulePreamble;
     /**
      * T3 / 16b-LC-1 compiler-private root marker: the name of the component
      * whose local setup snapshots become a retained `__oe_rootInstance(owner,
@@ -196,6 +207,18 @@ export function generateLeafModule(
      * hands the phase calls owns the subscriptions.
      */
     readonly projectionOwnState?: boolean;
+    /**
+     * Compiler-private element marker: the expression the ELEMENT ROOT
+     * component's `<Name>__ssr` producer binds its props parameter to instead
+     * of the raw caller record. The generated-element lane supplies it when no
+     * other carrier resolves the declared rows before that producer is called.
+     * Omitted (every other caller) keeps today's bytes exactly.
+     */
+    readonly ssrPropsSource?: string;
+    /** Skip the leaf parse self-check when an outer emitter parses the assembled module. */
+    readonly deferArtifactParseCheck?: boolean;
+    /** Omit `<Name>__ssr` (and SSR-only runtime imports) for client-only bundles. */
+    readonly omitSsr?: boolean;
   } = {},
 ): GeneratedLeafModule {
   const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
@@ -227,7 +250,11 @@ export function generateLeafModule(
   // The module's static imports are admitted as DIRECT references: every
   // component shares one context, and the used entries are re-emitted in the
   // module header. A model without an import table keeps today's bytes.
-  const importContext = createImportContext(module);
+  const importContext: ModuleImportContext = {
+    ...createImportContext(module),
+    retainedFunctions: options.modulePreamble?.retainedFunctions,
+    preambleShadowsMath: options.modulePreamble?.runtimeBindings.has('Math'),
+  };
   for (const component of module.components) importContexts.set(component, importContext);
   // B2 cross-module targets: one module-wide table. Its `used` set is filled by
   // the mount/claim/SSR call sites and read back for the module header below, so
@@ -303,6 +330,8 @@ export function generateLeafModule(
       options.crossModuleChildren === true,
       helpers,
       options.projectionOwnState === true,
+      options.ssrPropsSource ?? null,
+      options.omitSsr === true,
     );
     diagnostics.push(...emitted.diagnostics);
     if (emitted.diagnostics.length > 0) continue;
@@ -328,6 +357,24 @@ export function generateLeafModule(
     );
     chunks.push(...emitted.lines);
   }
+  const runtimeImports = helpers.runtimeImports();
+  for (const component of module.components) {
+    const snapshotBindings = [
+      ...(component.propsPattern?.bindings ?? []),
+      ...component.resources.filter(({ componentChoice }) => componentChoice === true),
+    ];
+    for (const { name, span } of snapshotBindings) {
+      if (GENERATED_BODY_GLOBALS.has(name) || runtimeImports.includes(name)) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'OEIR_LEAF_INVALID_BINDING',
+          message: `the setup binding "${name}" collides with a generated name; use a different binding name`,
+          span,
+          origin: 'source',
+        });
+      }
+    }
+  }
   if (diagnostics.length > 0) {
     return {
       module: null,
@@ -345,37 +392,47 @@ export function generateLeafModule(
       diagnostics,
     };
   }
-  const runtimeImports = helpers.runtimeImports();
-  const authoredImports = [...importContext.used.values()]
-    .sort((left, right) =>
-      left.specifier === right.specifier
-        ? left.imported < right.imported
-          ? -1
-          : left.imported > right.imported
-            ? 1
-            : 0
-        : left.specifier < right.specifier
-          ? -1
-          : 1,
-    )
-    .map(emitAuthoredImport);
-  // B2: one static import per REFERENCED cross-module identity, from the authored
-  // specifier (the emitted child module sits at the same graph position). Sorted
-  // by resolved identity, so two aliases or two spellings of one component emit
-  // one row and the bytes do not depend on reference order.
-  const externalImports = [...(externalContext?.used ?? [])]
-    .sort((left, right) =>
-      left.identity < right.identity ? -1 : left.identity > right.identity ? 1 : 0,
-    )
-    .map(
-      (target) =>
-        `import { ${target.entryName} as ${target.alias} } from ${JSON.stringify(target.specifier)};`,
-    );
+  const authoredImports = [...importContext.used.values()].sort((left, right) =>
+    left.specifier === right.specifier
+      ? left.imported < right.imported
+        ? -1
+        : left.imported > right.imported
+          ? 1
+          : 0
+      : left.specifier < right.specifier
+        ? -1
+        : 1,
+  );
+  const externalImports = [...(externalContext?.used ?? [])].sort((left, right) =>
+    left.identity < right.identity ? -1 : left.identity > right.identity ? 1 : 0,
+  );
+  const imports = [
+    ...(options.modulePreamble === undefined
+      ? authoredImports.map((entry) => ({
+          specifier: entry.specifier,
+          code: emitAuthoredImport(entry),
+        }))
+      : []),
+    ...externalImports
+      .filter(({ alias }) => !options.modulePreamble?.recipeImports?.has(alias))
+      .map((entry) => ({
+        specifier: entry.specifier,
+        code: `import { ${entry.entryName} as ${entry.alias} } from ${JSON.stringify(entry.specifier)};`,
+      })),
+  ];
+  if (externalImports.length > 0) {
+    // Keep the relative evaluation order of the authored ESM dependencies.
+    // Relayed recipes still import the module the author named.
+    const order = new Map<string, number>();
+    for (const { specifier } of module.imports ?? []) {
+      if (!order.has(specifier)) order.set(specifier, order.size);
+    }
+    imports.sort((left, right) => order.get(left.specifier)! - order.get(right.specifier)!);
+  }
   const headerLines = [
     '// <generated by openelement M07a leaf-claim (mount M06b2a); do not edit>',
     `import { ${runtimeImports.join(', ')} } from ${JSON.stringify(GENERATED_LEAF_RUNTIME_SPECIFIER)};`,
-    ...authoredImports,
-    ...externalImports,
+    ...imports.map(({ code }) => code),
     '',
   ];
   if (helpers.needsListMatching) {
@@ -421,11 +478,16 @@ export function generateLeafModule(
   if (helpers.needsPropWriteBinding) {
     headerLines.push(...PROP_WRITE_BINDING_HELPER);
   }
+  if (helpers.needsSpreadProps) headerLines.push(...CREATE_SPREAD_PROPS_HELPER);
   if (sharedClaimCursor) {
     headerLines.push('let __oe_claimCursor = null;', `let ${CLAIM_ACTIVATION} = null;`, '');
   }
-  const text = [...headerLines, ...chunks].join('\n');
-  if (!parsesAsModule(text)) {
+  const preamble = options.modulePreamble;
+  const text = (preamble?.text ?? '') + [...headerLines, ...chunks].join('\n');
+  if (
+    options.deferArtifactParseCheck !== true &&
+    !parsesGeneratedModule(text, 'generated-leaf.js')
+  ) {
     return {
       module: null,
       sourceMap: null,
@@ -447,7 +509,7 @@ export function generateLeafModule(
       ],
     };
   }
-  const headerShift = headerLines.length;
+  const headerShift = headerLines.length + (preamble?.lineCount ?? 0);
   const moduleSegments = segments.map((segment) => ({
     ...segment,
     generatedLine: segment.generatedLine + headerShift,
@@ -459,6 +521,7 @@ export function generateLeafModule(
   let sourceMap: CompiledElementSourceMap | null = null;
   if (options.authoredSource !== undefined) {
     const builder = new SourceMapSegmentBuilder();
+    for (const segment of preamble?.segments ?? []) builder.add(segment);
     for (const segment of moduleSegments) builder.add(segment);
     sourceMap = builder.build(module.file, options.authoredSource);
   }

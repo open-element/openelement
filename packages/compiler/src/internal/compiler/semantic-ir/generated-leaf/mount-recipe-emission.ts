@@ -192,7 +192,7 @@ function appendGeneratedNode(
 /**
  * Mount one pure static directory. Interiors are emitted with directories
  * suppressed, so a range does not contain another range. Called only when
- * this component emits a claim function (ADR-0175 D-2).
+ * this component emits a claim function.
  */
 export function emitMountedDirectory(
   state: EmitState,

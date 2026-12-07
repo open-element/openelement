@@ -1,23 +1,10 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "lib": [
-      "ES2023",
-      "DOM",
-      "DOM.Iterable",
-      "DOM.AsyncIterable"
-    ],
-    "strict": true,
-    "skipLibCheck": true,
-    "noEmit": true,
-    "types": [
-      "node"
-    ],
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "types": ["node"],
     "jsx": "react-jsx",
-    "jsxImportSource": "@openelement/element",
-    "allowImportingTsExtensions": true
+    "jsxImportSource": "@openelement/element"
   },
   "include": [
     "app/**/*.ts",
@@ -26,7 +13,5 @@
     "cloudflare-entry.ts",
     "scanner-worker.ts"
   ],
-  "exclude": [
-    "app/__tests__"
-  ]
+  "exclude": ["app/__tests__"]
 }

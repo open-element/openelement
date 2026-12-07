@@ -171,7 +171,8 @@ describe('reactive class channel — model + artifact contract', () => {
 
   test('the claim static-seed skip list names the dynamic class channel', () => {
     const compiled = compileElement(CLASS_SOURCE, 'page-class-channel');
-    expect(compiled.code).toMatch(/assertStaticAttributeSeed\([^)]*\[[^\]]*"class"/);
+    expect(compiled.code).toContain('assertStaticAttributeSeed(');
+    expect(compiled.code).toMatch(/(__oe_claimEl|assertStaticAttributeSeed)\([^)]*\[[^\]]*"class"/);
   });
 });
 

@@ -63,7 +63,7 @@ import {
   appendSinkToArray,
 } from './mount-emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
-import { emitSetupBinding } from './setup-emission.ts';
+import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
 import { type EmittedComponent, assembleComponent } from './component-assembly.ts';
 import {
   type ComponentSetupInputs,
@@ -93,6 +93,13 @@ export function emitComponent(
    * before.
    */
   projectionOwnState = false,
+  /**
+   * The expression the ELEMENT ROOT component's SSR producer binds its props
+   * parameter to, or null for the raw caller record. Non-root components always
+   * receive null.
+   */
+  ssrPropsSource: string | null = null,
+  omitSsr = false,
 ): EmittedComponent {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
@@ -189,6 +196,7 @@ export function emitComponent(
   // mount and claim bodies can never disagree about which resource is a local
   // capture and which is a host-binding demand.
   const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
+  const conditions = setupConditions(state, records);
   if (state.diagnostics.length > 0) {
     return {
       lines: [],
@@ -358,6 +366,7 @@ export function emitComponent(
     records,
     propsName,
     localLines,
+    conditions,
     admittedHooks,
     connectHooks,
     disposeHooks,
@@ -466,7 +475,7 @@ export function emitComponent(
   } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
     emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
   } else {
-    for (const line of localLines) emitSetupBinding(state, line);
+    emitUnretainedSetup(state, localLines, conditions);
   }
   emitJoinTransaction(state);
   // One read of the children recipe per mount (M06b2a): every projection site
@@ -522,6 +531,8 @@ export function emitComponent(
     records,
     componentByName,
     propsName,
+    ssrPropsSource,
+    omitSsr,
     rootDirectory,
     lightRoot,
     rootInstance,

@@ -207,7 +207,9 @@ test('renderEntry: API routes support method-keyed WinterCG handlers and direct 
   const desc = buildEntryDescriptor(basicRoutes);
   const code = renderEntry(desc);
 
-  expect(code).toContain('app.all("/api/hello"');
+  expect(code).toContain(
+    '__apiRouteRecords.push({ id: "api/hello.ts", path: "/api/hello", handlers: async (request, { params }) => {',
+  );
   expect(code).toContain(
     '__apiRouteRecords.push({ id: "api/hello.ts", path: "/api/hello", handlers: $apiHello.default })',
   );

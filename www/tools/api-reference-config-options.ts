@@ -10,14 +10,9 @@
  * renderer.
  */
 import { join } from 'node:path';
-import ts from 'typescript';
-import {
-  optionRows,
-  programOptions,
-  repoRoot,
-  resolveAlias,
-  type OptionRecord,
-} from './api-reference-surface.ts';
+import type ts from 'typescript';
+import { resolveAlias } from '../../tools/lib/typescript-ast.ts';
+import { optionRows, repoRoot, type OptionRecord } from './api-reference-surface.ts';
 
 /**
  * The application config option table's source: the type an
@@ -29,9 +24,9 @@ import {
 const CONFIG_TYPE = { entry: 'packages/router/src/vite/index.ts', type: 'OpenElementOptions' };
 
 /** The application config option table, rendered from the config options type. */
-export function readConfigOptions(paths: Record<string, string[]>): OptionRecord[] {
+export function readConfigOptions(load: (entry: string) => ts.Program): OptionRecord[] {
   const entry = join(repoRoot, CONFIG_TYPE.entry);
-  const program = ts.createProgram([entry], programOptions(paths));
+  const program = load(entry);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(entry);
   if (!source) throw new Error(`TypeScript did not load config type entry ${CONFIG_TYPE.entry}`);

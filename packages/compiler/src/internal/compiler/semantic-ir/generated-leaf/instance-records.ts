@@ -21,7 +21,7 @@ import { INTERNAL_PREFIX } from './emission.ts';
  * authored name nor a generator-local name can collide with this fixed
  * module-scope declaration.
  */
-export const GENERATED_ROOT_INSTANCE_NAME = `${INTERNAL_PREFIX}rootInstance`;
+export const GENERATED_ROOT_INSTANCE_NAME: string = `${INTERNAL_PREFIX}rootInstance`;
 
 /**
  * `16b-LC` option 1a: the compiler-owned key/array name carrying the ROOT's
@@ -36,7 +36,7 @@ export const GENERATED_ROOT_INSTANCE_NAME = `${INTERNAL_PREFIX}rootInstance`;
  * name is a fixed compiler-owned local, so it cannot collide with an authored
  * name or a `nextName` identifier.
  */
-export const GENERATED_ROOT_CONNECT_RECORD = `${INTERNAL_PREFIX}connect`;
+export const GENERATED_ROOT_CONNECT_RECORD: string = `${INTERNAL_PREFIX}connect`;
 
 /**
  * `16b-LC` option 1a env form: the compiler-owned retained-record key carrying
@@ -45,7 +45,7 @@ export const GENERATED_ROOT_CONNECT_RECORD = `${INTERNAL_PREFIX}connect`;
  * pre-env bytes, and the replay for each form is emitted only when that form is
  * present. Like `__oe_connect`, the key is read by generated code only.
  */
-export const GENERATED_ROOT_CONNECT_ENV_RECORD = `${INTERNAL_PREFIX}connectEnv`;
+export const GENERATED_ROOT_CONNECT_ENV_RECORD: string = `${INTERNAL_PREFIX}connectEnv`;
 
 /**
  * The compiler-private host-record property carrying the element a connection
@@ -54,10 +54,10 @@ export const GENERATED_ROOT_CONNECT_ENV_RECORD = `${INTERNAL_PREFIX}connectEnv`;
  * attaches it as a runtime property (`hostFor`/`instanceHostFor`) — the
  * exported host types are not changed and no exported symbol is added.
  */
-export const HOST_ELEMENT_PROPERTY = `${INTERNAL_PREFIX}hostElement`;
+export const HOST_ELEMENT_PROPERTY: string = `${INTERNAL_PREFIX}hostElement`;
 
 /** The instance-lifetime signal an `onDispose(env)` registration captures. */
-export const TEARDOWN_SIGNAL_VAR = `${INTERNAL_PREFIX}teardownSignal`;
+export const TEARDOWN_SIGNAL_VAR: string = `${INTERNAL_PREFIX}teardownSignal`;
 
 /**
  * The compiler-private host-record property that registers an element-lifetime
@@ -65,10 +65,10 @@ export const TEARDOWN_SIGNAL_VAR = `${INTERNAL_PREFIX}teardownSignal`;
  * env it builds; generated code only registers through this channel, exactly
  * like `__oe_hostElement` is a runtime property and not an exported symbol.
  */
-export const PROPERTY_CHANGE_PROPERTY = `${INTERNAL_PREFIX}onPropertyChange`;
+export const PROPERTY_CHANGE_PROPERTY: string = `${INTERNAL_PREFIX}onPropertyChange`;
 
 /** The host-record property exposing the element's `CustomStateSet` to the env. */
-export const STATES_PROPERTY = `${INTERNAL_PREFIX}states`;
+export const STATES_PROPERTY: string = `${INTERNAL_PREFIX}states`;
 
 /**
  * `16b-EB`: the compiler-private host-record property that registers the
@@ -77,7 +77,7 @@ export const STATES_PROPERTY = `${INTERNAL_PREFIX}states`;
  * `__oe_onPropertyChange`. Registration is FORWARDED through host literals only
  * for modules that use the intrinsic, so every other module keeps its bytes.
  */
-export const ERROR_HANDLER_PROPERTY = `${INTERNAL_PREFIX}onError`;
+export const ERROR_HANDLER_PROPERTY: string = `${INTERNAL_PREFIX}onError`;
 
 /**
  * `16b-CTX`: the compiler-private host-record property that exposes the
@@ -86,7 +86,7 @@ export const ERROR_HANDLER_PROPERTY = `${INTERNAL_PREFIX}onError`;
  * this channel, exactly like `__oe_onPropertyChange` and `__oe_onError` are
  * runtime properties rather than exported symbols.
  */
-export const CONTEXT_SCOPE_PROPERTY = `${INTERNAL_PREFIX}context`;
+export const CONTEXT_SCOPE_PROPERTY: string = `${INTERNAL_PREFIX}context`;
 
 /**
  * `16b-CTX`: the compiler-owned retained record field carrying THIS component's
@@ -100,7 +100,7 @@ export const CONTEXT_SCOPE_PROPERTY = `${INTERNAL_PREFIX}context`;
  * makes the component's whole subtree — and its own consumers — agree on one
  * scope across a reconnect.
  */
-export const GENERATED_CONTEXT_SCOPE_RECORD = `${INTERNAL_PREFIX}contextScope`;
+export const GENERATED_CONTEXT_SCOPE_RECORD: string = `${INTERNAL_PREFIX}contextScope`;
 
 /**
  * `16b-CTX` — the SSR producer's optional trailing parameter carrying the
@@ -119,4 +119,4 @@ export const GENERATED_CONTEXT_SCOPE_RECORD = `${INTERNAL_PREFIX}contextScope`;
  * scope), and a depth-1 child joins it as `anchor.owner()` — the identical rule
  * the client's retained setup factory uses.
  */
-export const SSR_CONTEXT_PARAM = `${INTERNAL_PREFIX}ssrContext`;
+export const SSR_CONTEXT_PARAM: string = `${INTERNAL_PREFIX}ssrContext`;

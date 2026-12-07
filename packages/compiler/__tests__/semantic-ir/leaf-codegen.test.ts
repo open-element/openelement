@@ -39,7 +39,7 @@ import {
   generateLeafRecipe,
   type LeafCodegenResult,
   type LeafRecipe,
-} from '../../src/internal/compiler/semantic-ir/leaf-codegen/generate.ts';
+} from './fixtures/leaf-codegen/generate.ts';
 
 const FILE = '/proj/src/leaf.tsx';
 

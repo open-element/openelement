@@ -11,7 +11,7 @@ import type { ComponentManifestPhase } from '@openelement/protocol/manifest';
 import { CompiledElementError } from '../../semantic-core/compiler-diagnostics.ts';
 
 /**
- * The compiler-owned component-package diagnostics (ADR-0186 §3.5). Matched by
+ * The compiler-owned component-package diagnostics. Matched by
  * token; messages may improve within the schema/ABI generation.
  */
 export const COMPONENT_ABI_DIAGNOSTIC = {
@@ -50,7 +50,7 @@ export const MANIFEST_LABEL = 'componentManifest';
 /**
  * The facts the consumer host resolved from disk: the installed package
  * identity, the runtime version the emitted leaf-runtime import will resolve to,
- * and that runtime root (message context for a mismatch, ADR-0186 F7).
+ * and that runtime root (message context for a mismatch).
  */
 export interface ComponentPackageFacts {
   /** The installed `package.json` `name` the document must agree with. */
@@ -90,7 +90,7 @@ export function fail(code: string, message: string, file: string): never {
   ]);
 }
 
-/** `name@version` + module context every message repeats (ADR-0186 F7). */
+/** `name@version` + module context every message repeats. */
 export function context(input: ComponentPackageFacts, moduleSpecifier?: string): string {
   const packageLabel = `${input.packageName}@${input.packageVersion}`;
   return moduleSpecifier === undefined

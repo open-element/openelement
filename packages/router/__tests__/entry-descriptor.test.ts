@@ -262,7 +262,9 @@ test('renderEntry: API routes mount as functions or method-keyed WinterCG record
 
   // API routes accept (ctx) => Response functions and method-keyed handler
   // records joined into the shared route middleware.
-  expect(code).toContain('app.all("/api/hello"');
+  expect(code).toContain(
+    '__apiRouteRecords.push({ id: "api/hello.ts", path: "/api/hello", handlers: async (request, { params }) => {',
+  );
   expect(code).toContain(
     '__apiRouteRecords.push({ id: "api/hello.ts", path: "/api/hello", handlers: $apiHello.default })',
   );

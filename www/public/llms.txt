@@ -8,8 +8,8 @@
 
 ## Start here
 
-- [Home](https://openelement.org/): the framework overview and the published version line.
-- [Release status](https://openelement.org/changelog/): published npm packages and the current source preview.
+- [Home](https://openelement.org/): the framework overview, source version and release evidence.
+- [Release status](https://openelement.org/changelog/): per-package npm tags from an available build observation, the dated registry snapshot and the source checkout.
 - [Getting started](https://openelement.org/guide/getting-started/): install and scaffold a first project.
 - [Core concepts](https://openelement.org/guide/core-concepts/): elements, blocks, islands, and the compiled-element model.
 - [Tutorial](https://openelement.org/guide/tutorial/): create a page, an island and a form action, then build and serve the app.
@@ -20,7 +20,9 @@
 ## Reference
 
 - [API reference](https://openelement.org/reference/): the public exports, generated from the real package surface.
-- [Error codes](https://openelement.org/errors/): every `OEC####` / `OE_*` diagnostic code with its message, generated from the code registries.
+- [Error codes](https://openelement.org/errors/): compiler `OEC####` diagnostics and framework codes collected from source, with recovery steps and stable page fragments for the listed codes.
+- [Internal diagnostics](https://openelement.org/errors/#internal-diagnostics): troubleshoot compiler `OEIR_*` tokens and other codes without a reference entry.
+- [错误码](https://openelement.org/zh/errors/): 查找公开诊断的中文排查步骤，或查看内部诊断标识的排查入口。
 - [Error handling](https://openelement.org/guide/error-handling/): the machine-readable diagnostics envelope (`openelement.diagnostics/1`).
 
 ## For openElement repository contributors

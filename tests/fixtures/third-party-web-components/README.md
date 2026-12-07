@@ -31,9 +31,11 @@ Ionic/Stencil, bare-native, plus the OpenElement control island):
   was actually captured;
 - metadata availability per library (CEM / Stencil collection manifest).
 
-The run prints a deterministic JSON record to stdout. Three Lit-based
-representatives also probe no-JS server-born children, `:defined` styling,
-and pre-upgrade host/child identity. The tier report grants only the highest
+The run prints a deterministic JSON record to stdout. Ten representatives probe
+no-JS server-born children, `:defined` styling, actual slot assignment, and
+pre-upgrade host/child identity. Material uses named icon slots rather than
+default text-label slots. The fixture’s `wc-lit-host` has no slot, so its
+slot-first proof is unavailable; it remains a separate host-upgrade probe. The tier report grants only the highest
 observed tier; unavailable probes are named as gaps, and T1/T2 are never
 inferred from CEM metadata. Set `OPEN_ELEMENT_TIER_REPORT` to a writable path
 to emit the generated JSON. The release workflow uploads it as an advisory

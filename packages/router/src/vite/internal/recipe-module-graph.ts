@@ -1,6 +1,5 @@
 /**
- * @openelement/router — the authoritative cross-module component-recipe graph
- * (ADR-0185 D-1/D-2/D-5/D-6; PR2 B4).
+ * Build the cross-module component recipe graph for the router.
  *
  * The compiler can compose a module-local JSX reference and it can resolve an
  * IMPORTED tag through the host's `generatedComponentModule` fact, but it cannot
@@ -24,7 +23,7 @@
  *
  * Boundaries, stated rather than guessed:
  * - package islands are not seeds: composing from a package's island module is
- *   the precompiled/ABI boundary PR3 owns (ADR-0185 D-7);
+ *   handled by the precompiled component package validator;
  * - a module no island reaches adds no recipe fact, so a page/helper module that
  *   imports a component can never turn it into a recipe module;
  * - the transform that owns a module stays the authoritative reporter of that
@@ -33,9 +32,9 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 import type { ModuleScanSources } from './scan-module-sources.ts';
 import {
-  analyzeGeneratedComponentModule,
   isJsxModuleId,
   stableModuleId,
   type GeneratedComponentModuleResolver,
@@ -49,18 +48,18 @@ import {
   type ModuleWalkResolver,
 } from './module-graph-walk.ts';
 import { recipeGraphFactsKey, resolutionByImporter } from './recipe-graph-facts.ts';
+import {
+  collectRecipeComponentEdges,
+  forwardedRecipeExports,
+  type RecipeComponentEdge,
+  type RecipeForwardedExport,
+} from './recipe-component-edges.ts';
 import type {
   PackageComponentModuleFact,
   PackageComponentSheet,
 } from './package-component-module.ts';
 import { ROOT_KIND_ORDER, scanPackageComponentBoundary } from './recipe-package-components.ts';
 
-export {
-  createRecipeModuleGraphHost,
-  recipeModuleGraphPlugin,
-  type RecipeModuleGraphHost,
-  type RecipeModuleGraphPluginOptions,
-} from './recipe-module-graph-plugin.ts';
 export { recipeModuleGraphFactsChanged } from './recipe-graph-facts.ts';
 
 /** The descriptor root kind of an importing root (ADR-0185 D-5). */
@@ -81,6 +80,8 @@ export interface ScanRecipeModuleGraphInput {
   /** The BUILD's resolver (`this.resolve`), never a path convention. */
   readonly resolve: ModuleWalkResolver;
   readonly sources?: ModuleScanSources;
+  readonly project?: CompilerProject | undefined;
+  readonly addWatchFile?: (file: string) => void;
   /** The local island entries whose import closures define the recipe set. */
   readonly islandSeeds: readonly RecipeModuleIslandSeed[];
   /** The walk's module bound, forwarded to `walkModuleGraph` (tests only). */
@@ -113,15 +114,14 @@ export interface RecipeModuleGraphScan {
   readonly edges: readonly RecipeModuleEdge[];
   /** The parent-side resolver: authored specifier + importer id → recipe fact. */
   readonly resolve: GeneratedComponentModuleResolver;
+  readonly reexports: ReadonlyMap<string, ReadonlyMap<string, RecipeForwardedExport>>;
   /** Reported walk boundaries (the scan's own and `walkModuleGraph`'s). */
   readonly notes: readonly ModuleWalkDiagnostic[];
   readonly islandSeedCount: number;
   readonly recipeModuleCount: number;
   /**
-   * The ABSOLUTE resolved module files the walk reached, in deterministic walk
-   * order (island seeds first). This is the dev watcher's change/unlink trigger
-   * set: a `change`/`unlink` of any file outside it cannot change these facts
-   * (the scan reads no other module), so the watcher must not re-derive then.
+   * The resolved files reached by the walk in deterministic order; the dev
+   * host also includes Compiler-observed type dependencies in its trigger set.
    *
    * It can legitimately contain `node_modules` sources (a bundled dependency
    * that is part of the island closure); the watcher filters those out before
@@ -189,16 +189,6 @@ export interface RecipeModuleGraphScan {
   readonly packageSheetsByIsland: ReadonlyMap<string, readonly PackageComponentSheet[]>;
 }
 
-/** One static import binding used as a JSX tag that resolves to a component export. */
-interface CandidateEdge {
-  readonly importerFile: string;
-  readonly targetFile: string;
-  /** The authored specifier in the importer (what a cycle diagnostic names). */
-  readonly specifier: string;
-  /** The imported named export (what a cycle diagnostic names). */
-  readonly imported: string;
-}
-
 /** Reported scan boundaries (never silent, never fatal: a hole fails closed). */
 export const RecipeModuleScanDiagnosticCode = {
   /** The walk stopped at its module bound, so the recipe set may be partial. */
@@ -220,6 +210,7 @@ export async function scanRecipeModuleGraph(
     modules: new Map(),
     edges: [],
     resolve: () => null,
+    reexports: new Map(),
     notes,
     islandSeedCount: input.islandSeeds.length,
     recipeModuleCount: 0,
@@ -277,9 +268,17 @@ export async function scanRecipeModuleGraph(
   // non-JSX module cannot export a function component, and an unanalyzable one
   // contributes no edge (its transform owns the authored diagnostic).
   const resolved = resolutionByImporter(graph.resolvedEdges);
+  const compiler = input.project ?? sourceCompiler;
+  const observation =
+    input.addWatchFile === undefined
+      ? undefined
+      : {
+          root: input.root,
+          addWatchFile: input.addWatchFile,
+        };
   const analyses = new Map<
     string,
-    NonNullable<ReturnType<typeof analyzeGeneratedComponentModule>>
+    NonNullable<ReturnType<typeof compiler.analyzeGeneratedComponentModule>>
   >();
   for (const file of walk.files) {
     if (!isJsxModuleId(file)) continue;
@@ -289,40 +288,28 @@ export async function scanRecipeModuleGraph(
     } catch {
       continue; // The walk already reported the unreadable source.
     }
-    const analysis = analyzeGeneratedComponentModule(source, stableIdOf(file));
+    const moduleId = stableIdOf(file);
+    const analysis = compiler.analyzeGeneratedComponentModule(source, moduleId, file, observation);
     if (analysis !== null) analyses.set(file, analysis);
   }
 
-  // 2) Candidate edges: an imported binding used as JSX whose target module
-  // exports a component-shaped function of that name. Anything else stays out:
-  // the compiler refuses an unresolved/non-component target at the authored tag.
-  const edgesByImporter = new Map<string, CandidateEdge[]>();
-  const allEdges: CandidateEdge[] = [];
-  for (const [file, analysis] of analyses) {
-    const edges: CandidateEdge[] = [];
-    const seen = new Set<string>();
-    for (const ref of analysis.imports) {
-      if (ref.form !== 'named') continue;
-      const targetFile = resolved.get(file)?.get(ref.specifier);
-      if (targetFile === undefined) continue;
-      const target = analyses.get(targetFile);
-      if (target === undefined || !target.components.includes(ref.imported)) continue;
-      // Self-resolution is the compiler's own role-conflict refusal; it is not a
-      // recipe dependency edge.
-      if (targetFile === file) continue;
-      const key = `${ref.specifier}\u0000${ref.imported}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const edge = {
-        importerFile: file,
-        targetFile,
-        specifier: ref.specifier,
-        imported: ref.imported,
-      };
-      edges.push(edge);
-      allEdges.push(edge);
-    }
-    if (edges.length > 0) edgesByImporter.set(file, edges);
+  // 2) Candidate edges follow Vite's resolved static bindings, including re-exports.
+  const queriedPaths = new Set<string>();
+  const allEdges = await collectRecipeComponentEdges(
+    analyses,
+    resolved,
+    (file, specifier) => {
+      const edge = graph.resolvedEdges.get(file)?.find((row) => row.specifier === specifier);
+      // A query-qualified module may have different exports from the disk source.
+      return edge?.hasQuery || specifier.includes('?') ? undefined : edge?.id;
+    },
+    (file, specifier) => queriedPaths.add(`${stableIdOf(file)}\u0000${specifier}`),
+  );
+  const edgesByImporter = new Map<string, RecipeComponentEdge[]>();
+  for (const edge of allEdges) {
+    const rows = edgesByImporter.get(edge.importerFile) ?? [];
+    rows.push(edge);
+    edgesByImporter.set(edge.importerFile, rows);
   }
 
   // 3) Recipe set: exactly the modules an island — or an already-admitted recipe
@@ -338,7 +325,7 @@ export async function scanRecipeModuleGraph(
       if (islandKindsByFile.has(edge.targetFile)) continue;
       recipeFiles.add(edge.targetFile);
       const components = componentsByFile.get(edge.targetFile) ?? new Set<string>();
-      components.add(edge.imported);
+      components.add(edge.target.name);
       componentsByFile.set(edge.targetFile, components);
       if (!visited.has(edge.targetFile)) {
         visited.add(edge.targetFile);
@@ -404,7 +391,7 @@ export async function scanRecipeModuleGraph(
   // 5) Cycles among recipe modules. Each module on a cycle carries the authored
   // import that contributes its edge, so the recipe lane can refuse at THAT
   // statement; one deterministic cycle is reported (first in sorted DFS order).
-  const edgeIdentity = (edge: CandidateEdge): { specifier: string; imported: string } => ({
+  const edgeIdentity = (edge: RecipeComponentEdge): { specifier: string; imported: string } => ({
     specifier: edge.specifier,
     imported: edge.imported,
   });
@@ -490,19 +477,26 @@ export async function scanRecipeModuleGraph(
     });
   }
   const resolutionByStable = new Map<string, string>();
+  const resolutionFacts: Array<readonly [string, string, string]> = [];
   for (const [importer, bySpecifier] of resolved) {
     const importerStable = stableIdOf(importer);
     for (const [specifier, target] of bySpecifier) {
-      resolutionByStable.set(`${importerStable}\u0000${specifier}`, stableIdOf(target));
+      const key = `${importerStable}\u0000${specifier}`;
+      if (queriedPaths.has(key)) continue;
+      const targetStable = stableIdOf(target);
+      resolutionByStable.set(key, targetStable);
+      resolutionFacts.push([importerStable, specifier, targetStable]);
     }
   }
   const islandStableIds = new Set([...islandKindsByFile.keys()].map(stableIdOf));
-  const edges: RecipeModuleEdge[] = allEdges
-    .filter(
-      (edge) =>
-        (islandKindsByFile.has(edge.importerFile) || recipeFiles.has(edge.importerFile)) &&
-        recipeFiles.has(edge.targetFile),
-    )
+  const liveEdges = allEdges.filter(
+    (edge) =>
+      (islandKindsByFile.has(edge.importerFile) || recipeFiles.has(edge.importerFile)) &&
+      recipeFiles.has(edge.targetFile),
+  );
+  const forwards = forwardedRecipeExports(liveEdges);
+  const reexports = new Map([...forwards].map(([file, entries]) => [stableIdOf(file), entries]));
+  const edges: RecipeModuleEdge[] = liveEdges
     .map((edge) => ({
       importerModuleId: stableIdOf(edge.importerFile),
       specifier: edge.specifier,
@@ -519,6 +513,18 @@ export async function scanRecipeModuleGraph(
     const targetStable = resolutionByStable.get(`${importerModuleId}\u0000${specifier}`);
     if (targetStable === undefined) return null;
     const admission = modules.get(targetStable);
+    const forwarded = reexports.get(targetStable);
+    if (forwarded !== undefined) {
+      return {
+        moduleId: targetStable,
+        components: [...(admission?.components ?? []), ...forwarded.keys()],
+        entries: Object.fromEntries([...forwarded].map(([name, row]) => [name, row.exportedEntry])),
+        children: [
+          ...(admission?.children ?? []),
+          ...[...forwarded.values()].filter((row) => row.children).map((row) => row.exported),
+        ],
+      };
+    }
     if (admission !== undefined) {
       return {
         moduleId: targetStable,
@@ -556,13 +562,6 @@ export async function scanRecipeModuleGraph(
       kinds: ROOT_KIND_ORDER.filter((kind) => kinds.has(kind)),
     }))
     .sort((left, right) => left.moduleId.localeCompare(right.moduleId));
-  const resolutionFacts: Array<readonly [string, string, string]> = [];
-  for (const [importer, bySpecifier] of resolved) {
-    const importerStable = stableIdOf(importer);
-    for (const [specifier, target] of bySpecifier) {
-      resolutionFacts.push([importerStable, specifier, stableIdOf(target)]);
-    }
-  }
   resolutionFacts.sort(
     (left, right) =>
       left[0].localeCompare(right[0]) ||
@@ -570,12 +569,13 @@ export async function scanRecipeModuleGraph(
       left[2].localeCompare(right[2]),
   );
   const factConsumerFiles = [
-    ...new Set<string>([...islandKindsByFile.keys(), ...recipeFiles]),
+    ...new Set<string>([...islandKindsByFile.keys(), ...recipeFiles, ...forwards.keys()]),
   ].sort((left, right) => left.localeCompare(right));
   return {
     modules,
     edges,
     resolve,
+    reexports,
     notes,
     islandSeedCount: input.islandSeeds.length,
     recipeModuleCount: modules.size,
@@ -589,6 +589,7 @@ export async function scanRecipeModuleGraph(
       modules,
       edges,
       resolutions: resolutionFacts,
+      reexports,
       packageComponents,
       packageConsumerKinds: packageConsumerKindsOrdered,
       packageSheetsByIsland,

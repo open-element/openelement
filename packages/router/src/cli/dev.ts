@@ -24,6 +24,9 @@
 
 import process from 'node:process';
 import { formatError } from '@openelement/element';
+import { errorToEnvelope } from '@openelement/protocol/diagnostics';
+import { OpenElementError } from '@openelement/protocol/errors';
+import { formatDiagnosticLine } from '../vite/internal/build-diagnostics.ts';
 import { enforceNodeFloor } from './node-version.ts';
 
 const USAGE = [
@@ -128,7 +131,10 @@ export function parseDevArgs(argv: string[]): DevListenOptions {
  * it.
  */
 function renderDevFailure(error: unknown, debug: boolean): string {
-  const message = formatError(error);
+  const message =
+    error instanceof OpenElementError && error.phase === 'build'
+      ? formatDiagnosticLine(errorToEnvelope(error))
+      : formatError(error);
   if (!debug) return `Dev failed: ${message}`;
   const stack = error instanceof Error ? error.stack : undefined;
   return `Dev failed: ${message}\n${stack ?? '(no stack captured)'}`;

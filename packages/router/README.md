@@ -166,7 +166,7 @@ Route Mode is consumable without Element or a renderer through three
 subpaths.
 
 ```ts
-import { RouteTable } from '@openelement/router/router'; // route records + matching
+import { URLPatternRouter } from '@openelement/router/router'; // route records + matching
 // Browser navigation entry (compiled matcher + router instance):
 import { createRouter } from '@openelement/router/router/client';
 // WinterCG fetch middleware for Route Mode, and its method policy:

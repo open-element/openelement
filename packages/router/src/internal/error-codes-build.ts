@@ -11,8 +11,8 @@
  * own JSDoc says otherwise.
  *
  * These tables are defined ONCE here; error-codes.ts re-exports them so the
- * registry keeps one authoritative import surface. `www/tools/
- * generate-error-codes.ts` scans this module for the /errors page.
+ * registry keeps one authoritative import surface. The error reference
+ * generator scans this module for the /errors page.
  */
 
 /**
@@ -303,8 +303,7 @@ export const PackageAdmissionErrorCode = {
 } as const;
 
 /**
- * Stable codes for the PRECOMPILED-component package consumer host
- * (`vite/internal/ssg/`, ADR-0186 §3.5). Phase `build`.
+ * Build-phase codes for the host consuming precompiled component packages.
  *
  * These are the host-owned half of the component-package contract: the
  * compiler's `COMPONENT_ABI_DIAGNOSTIC` family reports what is wrong with a
@@ -336,8 +335,7 @@ export const PackageComponentErrorCode = {
  *
  * Two severity tiers, per the two-level semantics of scan degradation: the
  * two UNAVAILABLE codes are fatal classes — the whole scan CHANNEL crashed,
- * so the build fails closed (log-before-throw through `reportScanFatal`)
- * instead of shipping a silently half-empty scan. The rest are per-item
+ * so the build fails closed with a diagnostic from the scan. The rest are per-item
  * degradation classes — one broken input (an unparseable manifest, an
  * unreadable module, a vanished file) is skipped with a structured reason
  * while the rest of the scan proceeds, and the reason reaches the developer
@@ -367,12 +365,7 @@ export const ScanSurfaceErrorCode = {
   ROUTE_TAG_NAME_MISSING: 'OE_SCAN_ROUTE_TAG_NAME_MISSING',
 } as const;
 
-/**
- * Stable codes for the SSG post-processor's hygiene channel
- * (`vite/internal/ssg/build-postprocess.ts` `cleanSsrArtifacts`). Phase
- * `build`: the cleanup never fails the build it cleans up after, but a
- * failure is reported with its code and the path instead of swallowed.
- */
+/** Historical codes retained for lookup in logs from builds with disk-based cleanup. */
 export const SsgHygieneErrorCode = {
   /** The dist/assets listing failed; stale artifacts, if any, stay. */
   ASSETS_LIST_FAILED: 'OE_SSG_HYGIENE_ASSETS_LIST_FAILED',

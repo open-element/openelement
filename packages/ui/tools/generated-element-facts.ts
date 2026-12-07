@@ -38,10 +38,7 @@ import type {
   OpenElementCssPart,
   OpenElementSlot,
 } from '@openelement/element';
-import {
-  CompiledElementError,
-  parseDiagnostic,
-} from '../../compiler/src/internal/compiler/semantic-core/compiler-diagnostics.ts';
+import { CompiledElementError } from '../../compiler/src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import {
   compileFunctionModule,
   type FunctionModelComponent,
@@ -331,13 +328,13 @@ export function readGeneratedElementFacts(input: GeneratedElementInput): Generat
     return {
       kind: 'refused',
       diagnostics: parsed.syntaxDiagnostics.map((diagnostic) => {
-        const located = parseDiagnostic(parsed.sourceFile, diagnostic);
+        const position = parsed.sourceFile.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
         return refusal(
-          located.code,
-          located.message,
-          located.file ?? input.file,
-          located.line,
-          located.character,
+          'OEC9000',
+          ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
+          parsed.sourceFile.fileName || input.file,
+          position.line + 1,
+          position.character + 1,
         );
       }),
     };

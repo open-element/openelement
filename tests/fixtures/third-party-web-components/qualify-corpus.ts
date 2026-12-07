@@ -134,7 +134,7 @@ export const CORPUS: CorpusEntry[] = [
     library: '@shoelace-style/shoelace',
     metadata: 'cem',
     expect: {
-      lightDomChildren: [],
+      lightDomChildren: ['Shoelace Switch'],
       dsdTemplate: false,
       dataEid: false,
       admission: 'client-only',
@@ -145,7 +145,7 @@ export const CORPUS: CorpusEntry[] = [
     library: '@shoelace-style/shoelace',
     metadata: 'cem',
     expect: {
-      lightDomChildren: [],
+      lightDomChildren: ['Dialog content'],
       dsdTemplate: false,
       dataEid: false,
       admission: 'client-only',
@@ -167,7 +167,7 @@ export const CORPUS: CorpusEntry[] = [
     library: '@material/web',
     metadata: 'none',
     expect: {
-      lightDomChildren: [],
+      lightDomChildren: ['Search'],
       dsdTemplate: false,
       dataEid: false,
       admission: 'client-only',
@@ -178,7 +178,7 @@ export const CORPUS: CorpusEntry[] = [
     library: '@material/web',
     metadata: 'none',
     expect: {
-      lightDomChildren: [],
+      lightDomChildren: ['On'],
       dsdTemplate: false,
       dataEid: false,
       admission: 'client-only',
@@ -189,7 +189,7 @@ export const CORPUS: CorpusEntry[] = [
     library: 'bare-native',
     metadata: 'none',
     expect: {
-      lightDomChildren: [],
+      lightDomChildren: ['Native badge light child'],
       dsdTemplate: false,
       dataEid: false,
       admission: 'client-only',
@@ -200,7 +200,7 @@ export const CORPUS: CorpusEntry[] = [
     library: '@microsoft/fast-element@3.0.2',
     metadata: 'none',
     expect: {
-      lightDomChildren: [],
+      lightDomChildren: ['FAST slot label'],
       dsdTemplate: false,
       dataEid: false,
       admission: 'client-only',
@@ -211,7 +211,7 @@ export const CORPUS: CorpusEntry[] = [
     library: '@ionic/core@8.8.18 (Stencil compiled output)',
     metadata: 'stencil-collection',
     expect: {
-      lightDomChildren: [],
+      lightDomChildren: ['Ionic Stencil Button'],
       dsdTemplate: false,
       dataEid: false,
       admission: 'client-only',

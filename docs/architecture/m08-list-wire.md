@@ -37,9 +37,9 @@ The marker vocabularies stay disjoint: `parseWhenMarker`, `parseTextSlotMarker`,
 `parseEntryKeyMarker` is the only reader of the `oe:k:` prefix. The prefix
 belongs to the marker owner (`markers.ts`); a token never contains it.
 
-The list wire exists only when the component emits a claim/SSR. A mount-only
-component keeps its historical shape: no inert comments and no second marker
-vocabulary to maintain.
+The list wire exists only when the component emits claim/SSR. Mount-only
+entries with direct structural children reuse the closing marker for browser
+placement. Ordinary mount-only lists emit their opening marker alone.
 
 ## 2. Canonical key tokens
 
@@ -215,24 +215,49 @@ per-row resource gate.
 ## 5. SSR producer and the entry composition boundary
 
 The list is claimable only when it is not inside a template, its parser context
-is flow, and every entry-template child is a previously admitted shape (text, a
-dynamic-text pair, an element or a fragment). In that shape SSR emits the
+is flow, and every entry-template child is claimable. Entry templates can
+include conditions, nested lists, and component references without children
+recipes. SSR emits the
 anchor, one key marker per item and the list end, evaluating the items
 expression once and each key once per item. It throws before returning a string
 if a key is unsupported; it never returns a half string.
 
-Composition inside an entry stays **mount-only** in this slice, with no module
-diagnostic: a nested condition, nested list, component reference, insertion
-site or children projection inside an entry template keeps the whole component
-mount-only. A supported leaf `property` binding inside an entry can claim.
+A mapper may return a nested `.map()` directly from a concise body or an
+admitted block. The outer entry uses a positional key when its result is a
+list. An explicit key on an inner returned element still belongs to the inner
+list. Empty inner lists keep their paired markers.
+
+Claim pairs each nested-structure entry with its client item and index before
+walking the entry so the branch and child list can read mapper bindings.
+Matching consumes duplicate key tokens in occurrence order. A verified entry
+activates its branches and nested lists on its own scope and updates them on
+reuse. A direct component reference contributes its adopted nodes to that
+entry's range. The original markers bound placement when a nested list,
+condition, or child component can change the entry's siblings.
+Mount-only entries with structural siblings use a private closing comment to
+keep a growing nested list in the correct outer position.
+
+Mapper-local declarations run in authored order within a fresh lexical scope
+on SSR, mount, claim, and reuse. A forward read in a deferred expression throws
+the native ReferenceError when executed. A successful entry publishes its
+new item, index, and locals before refreshing the DOM. A failed initializer
+leaves the previous entry bindings available to already active slots.
+
+Explicit child props that read the row refresh through the child's existing
+prop dependencies. A spread such as `<Row key={row.id} {...row} />` copies
+its operands in authored order for each entry update. The explicit key belongs
+to the list and the spread's reserved `key` never reaches the child.
+
+Caller-owned JSX children recipes inside list entries require a separate
+definition owner and are refused. Insertion sites and children projections
+inside entries remain mount-only. A supported leaf `property` binding inside
+an entry can claim.
 For example, SSR emits an input's bound `value` as an attribute, and claim
 activates the property binding after verifying structure. A list inside a
 reusable-JSX element recipe stays mount-only under the `treeHasList` gate
 until it has a real browser consumer test of its own. A list under a
 restricted parser context (e.g. `textarea`) is refused the same way: no unreadable wire, no partial
-producer. The actual M08 target is the authored S2 Board with the condition as
-a **sibling** of the list; an entry-internal condition is not required and is
-not claimed.
+producer.
 
 ## 6. Parsed DOM, not byte integrity
 

@@ -22,9 +22,15 @@ import type {
 export interface ModuleImportContext {
   readonly byLocal: ReadonlyMap<string, FunctionModelImport>;
   readonly used: Map<string, FunctionModelImport>;
+  /** Exact lexical identities with a native retained module declaration. */
+  readonly retainedFunctions?: ReadonlySet<string>;
+  readonly preambleShadowsMath?: boolean;
 }
 
-export const importContexts = new WeakMap<FunctionModelComponent, ModuleImportContext>();
+export const importContexts: WeakMap<FunctionModelComponent, ModuleImportContext> = new WeakMap<
+  FunctionModelComponent,
+  ModuleImportContext
+>();
 
 export function importContextOf(
   component: FunctionModelComponent,
@@ -86,10 +92,8 @@ export interface ExternalComponentContext {
   readonly used: Set<ExternalComponentTarget>;
 }
 
-export const externalComponentContexts = new WeakMap<
-  FunctionModelComponent,
-  ExternalComponentContext
->();
+export const externalComponentContexts: WeakMap<FunctionModelComponent, ExternalComponentContext> =
+  new WeakMap<FunctionModelComponent, ExternalComponentContext>();
 
 export function externalComponentContextOf(
   component: FunctionModelComponent,

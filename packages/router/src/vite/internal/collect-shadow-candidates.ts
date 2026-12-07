@@ -31,10 +31,10 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import {
   type ClassCandidateRegistry,
-  compileGeneratedElementIfAdmitted,
-  compileServerComponentIfAdmitted,
   compiledArtifactClassCandidates,
+  type GeneratedComponentModuleResolver,
   prepareServerComponentImports,
+  stableModuleId,
 } from '@openelement/compiler';
 import { join, resolve } from 'pathe';
 import { readComponentDeclaration, type ComponentDeclaration } from './component-declaration.ts';
@@ -44,6 +44,7 @@ import {
   resolveViteServerComponentSource,
 } from './server-component-host.ts';
 import type { ModuleWalkResolver } from './module-graph-walk.ts';
+import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 
 /** One module the collection pass should compile. */
 export interface CandidateModule {
@@ -85,6 +86,9 @@ export interface CollectShadowCandidatesOptions {
    */
   readonly serverComponentTags?: readonly string[];
   readonly viteResolver?: ModuleWalkResolver | undefined;
+  readonly project?: CompilerProject | undefined;
+  readonly workspaceRoot?: string | undefined;
+  readonly componentModules?: GeneratedComponentModuleResolver | undefined;
 }
 
 /**
@@ -124,6 +128,8 @@ export async function collectShadowClassCandidates(
   options: CollectShadowCandidatesOptions,
 ): Promise<number> {
   let contributed = 0;
+  const project = options.project;
+  const compiler = project ?? sourceCompiler;
   const seen = new Set<string>();
   for (const entry of options.modules) {
     let file: string;
@@ -152,12 +158,15 @@ export async function collectShadowClassCandidates(
     //
     // Try generated islands first so the server component lane does not
     // register a shadow island's tokens in the light sheet (P-1, F16).
+    const moduleId =
+      project === undefined ? file : stableModuleId(file, options.root, options.workspaceRoot);
     const site = generatedCandidateSite(file, source, entry.tag);
     if (site?.tag !== undefined) {
-      let generated: ReturnType<typeof compileGeneratedElementIfAdmitted>;
+      let generated: ReturnType<typeof compiler.compileGeneratedElement>;
       try {
-        generated = compileGeneratedElementIfAdmitted(source, file, {
+        generated = compiler.compileGeneratedElement(source, moduleId, file, {
           site: { tag: site.tag },
+          componentModules: project === undefined ? null : (options.componentModules ?? null),
         });
       } catch {
         // The authoritative compile reports diagnostics; see the module header.
@@ -175,7 +184,7 @@ export async function collectShadowClassCandidates(
     // an exported JSX-returning function. Its classes are LIGHT facts (no
     // element class, no shadow root) — the same registry, the same
     // authoritative registration.
-    let serverCompiled: ReturnType<typeof compileServerComponentIfAdmitted>;
+    let serverCompiled: ReturnType<typeof compiler.compileServerComponent>;
     try {
       const resolver = options.viteResolver;
       const resolveModule =
@@ -188,12 +197,13 @@ export async function collectShadowClassCandidates(
                 resolver.resolve(target, file),
               ),
             );
-      serverCompiled = compileServerComponentIfAdmitted(source, file, {
+      const serverOptions = {
         ...(resolveModule === undefined ? {} : { resolveModule }),
         ...(options.serverComponentTags === undefined
           ? {}
           : { compiledTags: options.serverComponentTags }),
-      });
+      };
+      serverCompiled = compiler.compileServerComponent(source, moduleId, file, serverOptions);
     } catch {
       // The authoritative compile reports diagnostics; see the module header.
       continue;

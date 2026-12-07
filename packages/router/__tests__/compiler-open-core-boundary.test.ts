@@ -150,38 +150,61 @@ function recordingContext(): { error: unknown[]; context: TransformContext } {
   };
 }
 
-test('open:core reports the compiler’s structured diagnostic, not a bare message', async () => {
-  // Both hosts of one compiler must hand the build the same shape (#1413): the
-  // standalone plugin passes `diagnosticPluginError(...)` — `{id, loc, frame,
-  // diagnostics}` — and the Router's open:core used to pass `error.message`,
-  // which dropped the authored location, the code frame and the diagnostic
-  // codes for every Router dev build. The failure below is a real server-lane
-  // refusal: an exported JSX function that is not the lane's single-return
-  // shape (OEC9032).
-  const broken = [
-    'export function BoundaryBroken() {',
+test('open:core compiles a server component with a local value', async () => {
+  const source = [
+    'export function BoundaryPage() {',
     '  const late = 1;',
     '  return <div>{late}</div>;',
     '}',
   ].join('\n');
+  const transformed = await coreTransform().call(failingContext(), source, FILE);
+  expect(transformed && typeof transformed === 'object' ? transformed.code : transformed).toContain(
+    '__t(late)',
+  );
+});
+
+test('open:core reports the compiler’s structured diagnostic, not a bare message', async () => {
+  // A server-lane DOM spread is refused at the spread syntax. The Router host
+  // carries the compiler's exact record through the adapter boundary (#1413).
+  const authoredLine = '  return <div {...attrs}>invalid spread</div>;';
+  const broken = [
+    'export function BoundaryBroken() {',
+    '  const attrs = { id: "broken" };',
+    authoredLine,
+    '}',
+  ].join('\n');
   const { error, context } = recordingContext();
-  await expect(coreTransform().call(context, broken, FILE)).rejects.toThrow();
-  expect(error.length, 'the host was told about the failure').toBeGreaterThan(0);
-  const reported = error[0] as {
-    id?: string;
-    loc?: { file?: string; line?: number; column?: number };
-    frame?: string;
-    diagnostics?: Array<{ code?: string; line?: number }>;
-  };
-  expect(typeof reported, 'the record is structured, not a string').toBe('object');
-  expect(reported.id, 'the record names the module').toBe(FILE);
-  expect(reported.loc?.file, 'the record carries the authored file').toBe(FILE);
-  expect(reported.loc?.line, 'the record carries a 1-based authored line').toBeGreaterThan(0);
-  expect(reported.loc?.column, 'the record carries a 1-based authored column').toBeGreaterThan(0);
-  expect(reported.frame ?? '', 'the record carries a code frame').toContain('late');
-  expect(
-    reported.diagnostics?.length ?? 0,
-    'the diagnostic array travels with it, codes included',
-  ).toBeGreaterThan(0);
-  expect(reported.diagnostics![0]!.code, 'the diagnostic carries its code').toMatch(/^OEC\d+/);
+  await expect(coreTransform().call(context, broken, FILE)).rejects.toThrow(/OEC9011/);
+  expect(error).toHaveLength(1);
+  expect(error[0]).toMatchObject({
+    id: FILE,
+    loc: { file: FILE, line: 3, column: 15 },
+    frame: expect.stringContaining(authoredLine),
+    diagnostics: [{ code: 'OEC9011', file: FILE, line: 3, character: 15 }],
+  });
+  expect((error[0] as { frame: string }).frame).toMatch(/\^+$/m);
+});
+
+test('open:core preserves a block arrow export and rejects bad JSX at its authored location', async () => {
+  const source = [
+    'export const BoundaryPage = (props: { visible: boolean }) => {',
+    '  const local = "text";',
+    '  return props.visible ? <div>{local}</div> : local;',
+    '};',
+  ].join('\n');
+  const transformed = await coreTransform().call(failingContext(), source, FILE);
+  expect(transformed).toMatchObject({
+    code: expect.stringContaining('export const BoundaryPage = (props: { visible: boolean }) => {'),
+  });
+  const badLine = '  return props.visible ? <div {...local} /> : local;';
+  const broken = source.replace('  return props.visible ? <div>{local}</div> : local;', badLine);
+  const { error, context } = recordingContext();
+  await expect(coreTransform().call(context, broken, FILE)).rejects.toThrow(/OEC9011/);
+  expect(error).toEqual([
+    expect.objectContaining({
+      loc: { file: FILE, line: 3, column: 31 },
+      frame: expect.stringContaining(badLine),
+      diagnostics: [expect.objectContaining({ code: 'OEC9011', line: 3, character: 31 })],
+    }),
+  ]);
 });

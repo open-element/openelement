@@ -18,9 +18,8 @@ import { PROJECT_NAME, fixtureDir, repoRoot, THIRD_PARTY_IMPORTS } from './quali
 
 export async function verifySsrHtml(appDir: string): Promise<void> {
   const html = await readFile(join(appDir, 'dist', 'third-party-wc', 'index.html'), 'utf8');
-  // SSR form: foreign tags remain opaque hosts; three slot-first Lit probes
-  // have server-born children, while the other labels are attached by the
-  // fixture after activation. The legacy data-eid marker is not emitted.
+  // Foreign tags remain opaque hosts. The corpus separately verifies each
+  // authored light child inside its own host. The legacy marker is not emitted.
   for (const expected of [
     '<wc-fixture',
     '<wc-lit-counter',

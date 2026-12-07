@@ -12,6 +12,7 @@
  */
 
 import ts from 'typescript';
+import { localComponentChoice } from './component-choice.ts';
 import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
 import { isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
 import type { FunctionModelResource } from './function-model.ts';
@@ -26,13 +27,38 @@ export const declarationMethods = {
       this.fail(declaration, CODES.form, 'only plain identifier declarations are admitted');
       return null;
     }
+    const start = declaration.name.getStart(this.sourceFile);
+    if (this.registries.erasedDeclarations.has(start)) return null;
     const name = declaration.name.text;
+    const registry = this.registries.choices.get(start);
+    if (registry !== undefined) {
+      return {
+        name,
+        kind: 'local',
+        componentChoice: true,
+        expression: this.expression(registry.key, 'setup', { componentRegistry: registry.entries }),
+        recipeId: null,
+        span: spanOf(this.sourceFile, declaration),
+      };
+    }
     const initializer = declaration.initializer;
     if (initializer === undefined) {
       this.fail(declaration, CODES.form, 'a declaration needs an initializer');
       return null;
     }
     const value = unwrap(initializer);
+    const choice = localComponentChoice(this, declaration, value);
+    if (choice !== null) {
+      this.componentChoices.set(declaration.name.getStart(this.sourceFile), choice);
+      return {
+        name,
+        kind: 'local',
+        componentChoice: true,
+        expression: this.expression(choice.condition, 'setup'),
+        recipeId: null,
+        span: spanOf(this.sourceFile, declaration),
+      };
+    }
     if (ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value)) {
       // A direct JSX initializer is a reusable JSX value (M06b1a-2): one recipe
       // is created here and every `{name}` slot becomes its insertion site. The
@@ -84,7 +110,12 @@ export const declarationMethods = {
     if (ts.isCallExpression(value) && this.useHostIntrinsicImport(value) !== null) {
       return this.buildHostAccess(declaration, name, value);
     }
-    const expression = this.expression(value, 'setup');
+    const asyncEvent = this.asyncEventBindings.has(declaration.name.getStart(this.sourceFile));
+    const expression = this.expression(
+      value,
+      'setup',
+      asyncEvent ? { asyncEvent: true } : undefined,
+    );
     return {
       name,
       kind: 'local',

@@ -137,25 +137,27 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
 /**
  * Render an API route. Two authoring forms (api.md):
  * - a function `(ctx) => Response` receiving `{ request, params, env, platform }`
- *   (mounted on the WinterCG app — every method reaches the function), or
+ *   (every method reaches the function after the path wins), or
  * - method-keyed WinterCG handlers (`{ GET: (request, context) => Response, ... }`,
  *   the HttpRouteRecord shape from @openelement/router/http), joined into the
  *   shared route middleware with 405/Allow semantics.
  */
 export function renderApiRoute(lines: string[], route: ApiRouteDecl): void {
   const pathLiteral = quoteGeneratedJavaScriptValue(route.path);
+  const record = `id: ${quoteGeneratedJavaScriptValue(route.filePath)}, path: ${pathLiteral}`;
   lines.push(`// API: ${route.path} (${route.filePath})`);
   lines.push(`if (typeof ${route.varName}.default === 'function') {`);
-  lines.push(`  app.all(${pathLiteral}, async (request, c) => {`);
+  lines.push(`  __apiRouteRecords.push({ ${record}, handlers: async (request, { params }) => {`);
+  lines.push(`    const c = __requestScope(request);`);
   lines.push(`    return await ${route.varName}.default({`);
   lines.push(`      request,`);
-  lines.push(`      params: c.req.param() || {},`);
+  lines.push(`      params,`);
   lines.push(`      env: c.env || {},`);
   lines.push(
     `      platform: (() => { try { return c.executionCtx } catch { return undefined } })(),`,
   );
   lines.push(`    })`);
-  lines.push(`  })`);
+  lines.push(`  } });`);
   lines.push(
     `} else if (${route.varName}.default && typeof ${route.varName}.default.fetch === 'function') {`,
   );
@@ -165,11 +167,7 @@ export function renderApiRoute(lines: string[], route: ApiRouteDecl): void {
   lines.push(
     `} else if (${route.varName}.default && typeof ${route.varName}.default === 'object') {`,
   );
-  lines.push(
-    `  __apiRouteRecords.push({ id: ${quoteGeneratedJavaScriptValue(
-      route.filePath,
-    )}, path: ${pathLiteral}, handlers: ${route.varName}.default })`,
-  );
+  lines.push(`  __apiRouteRecords.push({ ${record}, handlers: ${route.varName}.default })`);
   lines.push(`} else {`);
   lines.push(
     `  throw new Error('API route ' + ${pathLiteral} + ' must default-export method-keyed WinterCG handlers or a function (ctx) => Response')`,

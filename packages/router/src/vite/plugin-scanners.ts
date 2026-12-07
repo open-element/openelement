@@ -21,9 +21,7 @@ import { createLogger, formatError, OpenElementError } from '@openelement/elemen
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { collectShadowClassCandidates } from './internal/collect-shadow-candidates.ts';
 import { serverComponentAdmissionTags } from './internal/server-component-host.ts';
-import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 import { pageUrlCount } from './internal/ssg/page-url-forms.ts';
-import { reportScanFatal } from './internal/build-diagnostics.ts';
 import {
   scanDeclaredTagsInto,
   scanIslandsIntoCtx,
@@ -76,13 +74,6 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // compiler for an imported component module.
         await scanRecipeModuleGraphInto(state, sources);
 
-        // BL-7 / #1818: the scans above run before the recipe facts exist, so a
-        // module that composes an imported component carries the conservative
-        // single-module refusal. Re-resolve those rows through the cross-module
-        // entry the transform uses; only then does a composing PAGE ROOT have
-        // the producer identity page classification needs.
-        await refreshGeneratedElementHostIdentities(state);
-
         // Auto admission derives the package set from the scanned graph, so
         // the admission scan runs on EVERY build now — the value may be an
         // explicit list, 'auto'/'manual', or omitted (auto default).
@@ -107,7 +98,10 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // discovers its own graph and owns its own registry.
         if (state.produceMode === 'serve') {
           await collectShadowClassCandidates({
-            root: process.cwd(),
+            root: state.viteRoot ?? process.cwd(),
+            project: state.compilerProject,
+            workspaceRoot: state.workspaceRoot,
+            componentModules: state.recipeModuleGraph?.resolve,
             viteResolver: state.resolveModule,
             candidates: state.classCandidates,
             modules: [
@@ -160,23 +154,14 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
           `Routes: ${pageCount} page(s), ${apiCount} API route(s), ` + `${totalIslands} island(s)`,
         );
       } catch (err) {
-        // The scan-phase fatal wrapper (#1616). Reported through the ONE
-        // log-before-throw seam: on rolldown-vite 8 the buildStart error
-        // surface does not carry the thrown message to the CLI (pre-existing;
-        // verified on the alpha15 baseline), so a scan failure that only
-        // throws leaves the operator with a misleading downstream error (an
-        // empty scan fails SSG with OE_SSG_ROUTE_INFO_EMPTY, never the scan's
-        // own verdict). The cause is preserved so the exit walk carries the
-        // producer code underneath.
-        throw reportScanFatal(
-          new OpenElementError(`Route scan failed: ${formatError(err)}`, {
-            code: 'ROUTE_SCAN_ERROR',
-            statusCode: 500,
-            recoverable: false,
-            phase: 'build',
-            ...(err instanceof Error ? { cause: err } : {}),
-          }),
-        );
+        // Preserve the producer error under the buildStart boundary for the CLI and dev host.
+        throw new OpenElementError(`Route scan failed: ${formatError(err)}`, {
+          code: 'ROUTE_SCAN_ERROR',
+          statusCode: 500,
+          recoverable: false,
+          phase: 'build',
+          ...(err instanceof Error ? { cause: err } : {}),
+        });
       }
     },
   };

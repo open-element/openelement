@@ -18,9 +18,10 @@
  *   children keep their recipe admission, and the emitted phases are the same
  *   mount/claim/SSR surface as the named spelling (the two compile identically);
  * - unsupported pattern variants stay SOURCE-LOCATED refusals with codes: a
- *   rest element, a default value, a nested pattern and a computed name; a
+ *   a default value and a computed name; a
  *   destructured member that is not a typed/declared props member refuses at the
- *   props gate.
+ *   props gate. A NESTED object pattern is admitted (A19-01): each bound
+ *   identifier lowers to its full props-record access path.
  *
  * The browser phase proof is `generated-element.destructured-props.browser.test.ts`.
  */
@@ -205,8 +206,17 @@ describe('destructured props parameter — shared B2 recipe child', () => {
     expect(readsPropsMember(compiled!.code, 'required')).toBe(true);
   });
 
+  test('the recipe child preserves an ordinary rest snapshot', () => {
+    const compiled = compileGeneratedRecipeModuleIfAdmitted(
+      'export function Child({ ...rest }: { name: string }) { return <input name={rest.name} />; }',
+      RECIPE_FILE,
+      { recipeModule: { components: ['Child'] } },
+    );
+    expect(compiled?.code).toContain('const { ...rest } = __oe_props;');
+  });
+
   test('the child lane keeps refusing unsupported pattern variants at the frontend', () => {
-    for (const pattern of ['{ ...rest }', '{ name = "x" }']) {
+    for (const pattern of ['{ name = String(1) }']) {
       const source =
         `export function Child(${pattern}: { name: string }) {\n` +
         '  return <input name={name} />;\n' +
@@ -228,22 +238,16 @@ describe('destructured props parameter — shared B2 recipe child', () => {
 describe('destructured props parameter — source-located refusals', () => {
   const cases: ReadonlyArray<{ label: string; body: string; code: string; message: string }> = [
     {
-      label: 'rest element',
-      body: 'function C({ label, ...rest }: { label: string; rest: string[] }) { return <p>{label}</p>; }',
+      label: 'reserved rest binding',
+      body: 'function C({ label, ...__oe_props }: { label: string; count: number }) { return <p>{label}</p>; }',
       code: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
-      message: 'rest element',
+      message: 'reserved for generated code',
     },
     {
       label: 'default value',
-      body: 'function C({ label = "x" }: { label: string }) { return <p>{label}</p>; }',
+      body: 'function C({ label = String(1) }: { label: string }) { return <p>{label}</p>; }',
       code: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
       message: 'default value',
-    },
-    {
-      label: 'nested pattern',
-      body: 'function C({ nested: { label } }: { nested: { label: string } }) { return <p>{label}</p>; }',
-      code: 'OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED',
-      message: 'nested destructuring',
     },
   ];
   for (const entry of cases) {
@@ -259,6 +263,31 @@ describe('destructured props parameter — source-located refusals', () => {
       expect(diagnostic.line).toBeGreaterThan(1);
     });
   }
+
+  test('a nested pattern lowers every binding to its full props-record path', () => {
+    // A19-01 contract change: a NESTED object pattern element is the same
+    // statement one level deeper. Each bound identifier reads the FULL access
+    // path (`props.nested.label`) so the reactive dependency stays the OUTERMOST
+    // member — one props member, one subscription.
+    const nested =
+      sidecar('page-destructured-nested', "nested: { attribute: false, default: { label: '' } }") +
+      'function NestedPage({ nested: { label } }: { nested: { label: string } }) {\n' +
+      '  return <p id="nested">{label}</p>;\n' +
+      '}\n' +
+      'export default NestedPage;\n';
+    const compiled = compileGeneratedElementIfAdmitted(nested, FILE, {
+      site: { tag: 'page-destructured-nested' },
+    });
+    expect(compiled).not.toBeNull();
+    // The full path is read, not a one-level member.
+    expect(compiled!.code).toMatch(/props\s*\.\s*nested\s*\.\s*label\b/);
+    expect(compiled!.code).not.toMatch(/props\s*\.\s*label\b/);
+    // The nested binding is one props read of the OUTERMOST member: no host
+    // binding is demanded for the local spelling.
+    const subscriptionLabels = (code: string): string[] =>
+      [...code.matchAll(/bindSignalWrites\([^)]*?"([^"]+)"/g)].map((match) => match[1]!);
+    expect(subscriptionLabels(compiled!.code)).not.toContain('label');
+  });
 
   test('a destructured member absent from the typed members refuses at the props gate', () => {
     const source =
@@ -299,4 +328,23 @@ describe('destructured props parameter — source-located refusals', () => {
     expect(error.diagnostics[0]!.code).toBe('OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED');
     expect(error.diagnostics[0]!.message).toContain('identifier or an object pattern');
   });
+});
+
+test('a retained child initializes its formal rest snapshot in the instance factory', () => {
+  const tag = 'page-rest-retained-child';
+  const source =
+    sidecar(tag, PROPERTIES) +
+    `
+function Child({ label: name, ...rest }: { label: string; count: number }) {
+  return <span>{name}:{rest.count}</span>;
+}
+export default function C(props: { label: string; count: number }) {
+  return <div><Child label={props.label} count={props.count}/></div>;
+}
+`;
+  const artifact = compileGeneratedElementIfAdmitted(source, 'page-rest-retained-child.tsx', {
+    site: { tag, root: 'shadow' },
+  });
+  expect(artifact?.code).toMatch(/retainChildInstance[^\n]+=> Child__setup/);
+  expect(artifact?.code).not.toMatch(/retainChildInstance[^\n]+=> \(\{\}\)/);
 });

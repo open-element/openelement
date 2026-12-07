@@ -1,13 +1,10 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
     "lib": ["ES2023", "DOM"],
-    "strict": true,
-    "skipLibCheck": true,
     "noEmit": true,
-    "allowImportingTsExtensions": true
+    "declaration": true,
+    "isolatedDeclarations": true
   },
-  "include": ["src"]
+  "include": ["src", "__tests__/semantic-ir/fixtures"]
 }

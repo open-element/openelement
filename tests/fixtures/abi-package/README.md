@@ -43,6 +43,7 @@ negatives by reference).
 | `run-stock-consumer.ts` | the stock consumer harness: install, green build, declared-entry row, fail-closed matrix and dev rows through the installed Router CLI |
 | `stock-consumer-support.ts` | the fresh-app/build/mutation plumbing the two stock row sets share (evidence bookkeeping, tarball app, installed-copy mutators) |
 | `stock-style-delivery.ts` | the A18-04 I3 delivery row set over the same fresh app: light `@scope` asset + one document link, client-only shadow adoption, local non-regression, coded refusals (escape/refusal/unused), Chromium before/after claim, dev resources |
+| `stock-shadow-ssr.ts` | packed assets on real generated open and closed Shadow DOM hosts, canonical DSD link order, Chromium styling before upgrade and node reuse on claim, dev resources, and coded refusal when the compiler emits no host |
 | `stock-declarations.ts` | the A18-04 I4 declaration row set over the same installed app: `tsc --noEmit` consumes the producer-emitted `.d.ts` through the published entry, wrong props fail the consumer compile (`TS2322`), a missing declaration fails closed (`TS7016`) |
 | `stock-browser-lifecycle.ts` | the A18-04 I5 three-engine row set (Chromium + Firefox + WebKit) over the SAME built app: SSR->claim->update->dispose for light and shadow roots, independent instances, disconnect/reconnect retention, claim-failure rollback, styles before/after activation (#1847 shape) and the #1846 host-attribute regression |
 

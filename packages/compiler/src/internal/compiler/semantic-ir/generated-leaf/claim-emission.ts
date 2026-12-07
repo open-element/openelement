@@ -38,9 +38,10 @@ import {
   CLAIM_PARENT,
   MOUNT_PROPS,
   fragmentLineCount,
+  importContextOf,
 } from './emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
-import { emitSetupBinding } from './setup-emission.ts';
+import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
 import {
   textSlotOrdinals,
   staticElementDirectory,
@@ -68,7 +69,7 @@ import {
   emitClaimTimeRecipes,
 } from './claim-composition.ts';
 import { emitConditionClaim } from './claim-condition.ts';
-import { emitClaimList } from './claim-list.ts';
+import { avoidShadowedListMinimum, emitClaimList } from './claim-list.ts';
 import {
   CLAIM_ACTIVATION,
   claimError,
@@ -79,7 +80,12 @@ import {
   emitClaimQueueInit,
   emitPhase2Steps,
 } from './claim-cursor.ts';
-import { emitClaimHtmlNamespace, emitClaimedDirectory } from './claim-node-write.ts';
+import {
+  compactClaimPrologueLines,
+  countClaimFootprint,
+  emitClaimHtmlNamespace,
+  emitClaimedDirectory,
+} from './claim-node-write.ts';
 import { emitClaimInto } from './claim-walk.ts';
 import { type ClaimNodeHandlers, type ClaimNodeWalk } from './claim-walk-contract.ts';
 
@@ -209,6 +215,13 @@ export function emitClaimFunction(
   }
   // A18-06 increment B: the SAME shared classification pass the mount body uses.
   const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
+  const imports = importContextOf(component);
+  state.claimShadowsMath =
+    propsName === 'Math' ||
+    localLines.some(({ name }) => name === 'Math') ||
+    imports?.byLocal.has('Math') === true ||
+    imports?.preambleShadowsMath === true;
+  const conditions = setupConditions(state, records);
   const leafSetup = state.leafBody && localLines.length > 0;
   // 16b-LC retained-child: the ROOT retaining body opens exactly one instance pass before
   // any claim work, so a failed claim is evicted by the shell's abort. Only the
@@ -230,6 +243,18 @@ export function emitClaimFunction(
   // check, so they must append closures and let the owner drain after that
   // check. The non-shared path already validates its root before phase 2.
   state.claimActivationVar = useShared ? CLAIM_ACTIVATION : null;
+  const rootDirectory = staticElementDirectory(component.roots);
+  const footprint = countClaimFootprint(component, useShared, !useShared && rootDirectory !== null);
+  if (footprint.htmlElements >= 2) {
+    state.claimCompact = {
+      file,
+      enableClaimEl: true,
+      usedFile: false,
+      usedLoc: false,
+      usedEmpty: false,
+      usedClaimEl: false,
+    };
+  }
   const rootAdoptedVar = useShared ? null : nextName(state, 'adopted');
   if (!useShared) {
     // Local snapshots are setup work (B1). A non-root chunk evaluates them once
@@ -245,12 +270,11 @@ export function emitClaimFunction(
     } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
       emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
     } else {
-      for (const line of localLines) emitSetupBinding(state, line);
+      emitUnretainedSetup(state, localLines, conditions);
     }
     emitJoinTransaction(state);
     push(state, `const ${rootAdoptedVar} = [];`);
   }
-  const rootDirectory = staticElementDirectory(component.roots);
   // M09-2e / #1803 + F16: a DSD template may PREFIX its claimed content with
   // canonical marked stylesheet links — this module's own declared sheets, or a
   // nested LIGHT child's sheets the runtime lifted into the template. Both claim
@@ -311,7 +335,7 @@ export function emitClaimFunction(
     } else if (leafSetup && (localLines.length > 0 || componentUsesContextIntrinsic(component))) {
       emitSetupAlias(state, localLines, LEAF_SETUP_HOST_PROPERTY);
     } else {
-      for (const line of localLines) emitSetupBinding(state, line);
+      emitUnretainedSetup(state, localLines, conditions);
     }
     emitJoinTransaction(state);
     if (state.childrenRecipeVar !== null) {
@@ -412,6 +436,8 @@ export function emitClaimFunction(
   if (connectEnvReplaySource !== null) {
     for (const line of emitLifecycleEnvReplay(connectEnvReplaySource)) prologue.push(line);
   }
+  for (const line of compactClaimPrologueLines(state)) prologue.push(line);
+  if (state.requiredBindings.has('Math')) avoidShadowedListMinimum(state);
   const shift = fragmentLineCount(prologue);
   return {
     lines: [...prologue, ...state.lines, '}', ''],

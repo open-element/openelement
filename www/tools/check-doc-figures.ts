@@ -28,6 +28,7 @@ import {
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import { clientImportGraph, payloadClosure } from '../../tools/release/payload-closure.ts';
 import { spawnCommand } from '../../tools/repo/node-command.ts';
+import { DOC_FIGURE_GZIP_ARGS, HOME_COUNTER_FIGURE } from '../app/data/home-measurements.ts';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const dist = join(repoRoot, 'www/dist');
@@ -57,7 +58,7 @@ async function gzipSize(file: string): Promise<number> {
   // Must be gzip -9: the doc figures are measured that way and
   // CompressionStream would produce different bytes.
   const child = await spawnCommand('gzip', {
-    args: ['-9', '-c', file],
+    args: [...DOC_FIGURE_GZIP_ARGS, file],
     stdin: 'null',
     stdout: 'piped',
     stderr: 'null',
@@ -146,6 +147,22 @@ function chunkStem(docName: string): string {
   return hits[0] ?? docName;
 }
 
+const counterSizes = chunkSize.get(chunkStem(HOME_COUNTER_FIGURE.chunk));
+if (counterSizes) {
+  check(
+    'shared home/architecture counter raw',
+    HOME_COUNTER_FIGURE.rawBytes,
+    counterSizes.raw,
+    0.01,
+  );
+  check(
+    'shared home/architecture counter gzip',
+    HOME_COUNTER_FIGURE.gzipBytes,
+    counterSizes.gzip,
+    0.03,
+  );
+}
+
 const eagerImports = clientImportGraph(
   JSON.parse(await readFile(join(dist, 'client/.vite/manifest.json'), 'utf8')) as Manifest,
 );
@@ -176,6 +193,14 @@ for (const docPath of docs) {
   const text = await readFile(docPath, 'utf8');
   const short = docPath.slice(repoRoot.length).replace(/^\//, '');
   const scope = `${short}: `;
+  const counterPrefix = `| \`${HOME_COUNTER_FIGURE.chunk}\` |`;
+  const counterRows = text.split('\n').filter((line) => line.startsWith(counterPrefix));
+  if (
+    counterRows.length !== 1 ||
+    counterRows[0] !== `${counterPrefix} {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |`
+  ) {
+    failures.push(`${scope}expected one counter row using the shared home counter figures`);
+  }
   const zh = docPath.endsWith('.zh.md');
   const num = (pattern: RegExp): number => {
     const match = pattern.exec(text);

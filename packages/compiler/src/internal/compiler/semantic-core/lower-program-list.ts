@@ -233,7 +233,7 @@ export const listMethods = {
         iattrs.push([name, attrExpr.name.text]);
         continue;
       }
-      const literal = literalValue(prop.initializer.expression, this.sf);
+      const literal = literalValue(prop.initializer.expression);
       if (literal === undefined) {
         this.fail(
           prop,
@@ -257,10 +257,10 @@ export const listMethods = {
     const children: ProgramTreeNode[] = [];
     const rawChildren = ts.isJsxElement(element) ? [...element.children] : [];
     if (VOID_TAGS.has(tag)) {
-      const child = rawChildren.find((candidate) => hasMeaningfulJsxChild(this.sf, candidate));
+      const child = rawChildren.find((candidate) => hasMeaningfulJsxChild(candidate));
       if (child) this.fail(child, 'OEC9013', `void element <${tag}> may not have children`);
     }
-    if (isCustomHost && rawChildren.some((child) => hasMeaningfulJsxChild(this.sf, child))) {
+    if (isCustomHost && rawChildren.some((child) => hasMeaningfulJsxChild(child))) {
       this.fail(
         element,
         'OEC9017',

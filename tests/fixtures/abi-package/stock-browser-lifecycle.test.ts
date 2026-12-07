@@ -11,6 +11,7 @@ import {
   type StockBrowserMatrixDependencies,
 } from './stock-browser-lifecycle.ts';
 import {
+  failures,
   freePort,
   recordUnrun,
   startStaticServer,
@@ -18,6 +19,7 @@ import {
   type RowRecord,
   type StockApp,
 } from './stock-consumer-support.ts';
+import { assertDsdLinks } from './stock-shadow-ssr.ts';
 
 const FIXTURE_DIR = fileURLToPath(new URL('.', import.meta.url));
 const TEST_FILE = fileURLToPath(import.meta.url);
@@ -248,6 +250,22 @@ function assertFailedControl(result: ControlResult): void {
 if (isScenario(process.argv[2]) && process.env.OE_I5_CONTROL_EVENTS !== undefined) {
   await runControlChild(process.argv[2]);
 } else {
+  test('duplicate DSD links keep response data out of failure evidence', (t) => {
+    const diagnostic = t.mock.method(console, 'error', () => undefined);
+    const href = '/private.css?token=secret';
+    const link = `<link rel="stylesheet" href="${href}" data-oe-static-styles />`;
+    const html = `<template shadowrootmode="open">${link}${link}shadow-0</template>`;
+    const start = failures.length;
+    try {
+      const message = 'the open page must deliver DSD stylesheet 1 exactly once';
+      assert.throws(() => assertDsdLinks(html, 'open'), { message });
+      assert.deepEqual(failures.slice(start), [message]);
+      assert.equal(diagnostic.mock.callCount(), 0);
+    } finally {
+      failures.length = start;
+    }
+  });
+
   test('the browser server serves a snapshot of published fixture assets', async () => {
     const root = mkdtempSync(join(tmpdir(), 'oe-static-test-'));
     let server: Awaited<ReturnType<typeof startStaticServer>> | undefined;

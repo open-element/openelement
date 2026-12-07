@@ -1,4 +1,4 @@
-// Client-router matching: path/query decoding and RouteTable <-> URLPattern parity.
+// Client-router matching: path/query decoding and URLPatternRouter <-> URLPattern parity.
 
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
@@ -7,7 +7,10 @@ import {
   matchRoute,
   type RouteConfig,
 } from '../src/internal/router/client-router.ts';
-import { RouteTable, type URLPatternConstructor } from '../src/internal/router/route-table.ts';
+import {
+  URLPatternRouter,
+  type URLPatternConstructor,
+} from '../src/internal/router/url-pattern-router.ts';
 import {
   NativeURLPattern,
   concreteMatch,
@@ -43,7 +46,7 @@ test('client router preserves malformed query escapes without aborting matching'
   expect(match?.searchParams.get('key%')).toEqual('value%');
 });
 
-test('RouteTable and URLPattern engines agree on the semantic corpus', () => {
+test('URLPatternRouter and URLPattern engines agree on the semantic corpus', () => {
   const engines = matcherEngines(semanticRoutes);
   const compiled = compileRouteMatcher(semanticRoutes);
 
@@ -67,12 +70,12 @@ test('RouteTable and URLPattern engines agree on the semantic corpus', () => {
   }
 });
 
-test('RouteTable preserves the 5,000-route static candidate regression', () => {
+test('URLPatternRouter preserves the 5,000-route static candidate regression', () => {
   const largeRoutes = Array.from({ length: 5_000 }, (_, index) => ({
     path: `/catalog/${index}/details`,
     tagName: `catalog-${index}`,
   }));
-  const table = new RouteTable(largeRoutes, NativeURLPattern);
+  const table = new URLPatternRouter(largeRoutes, NativeURLPattern);
   const compiled = compileRouteMatcher(largeRoutes);
 
   const expected = { route: 'catalog-4999', params: {} };
@@ -82,7 +85,7 @@ test('RouteTable preserves the 5,000-route static candidate regression', () => {
   expect(compiled.candidateCount('/catalog/4999/details')).toEqual(1);
 });
 
-test('RouteTable rejects malformed URLPattern patterns consistently', () => {
+test('URLPatternRouter rejects malformed URLPattern patterns consistently', () => {
   const malformedPatterns = [
     '/foo/:',
     '/foo/bar?',
@@ -96,7 +99,7 @@ test('RouteTable rejects malformed URLPattern patterns consistently', () => {
   for (const path of malformedPatterns) {
     for (const [, Pattern] of constructors) {
       assertThrowsIncludes(
-        () => new RouteTable([{ path, tagName: 'bad-page' }], Pattern),
+        () => new URLPatternRouter([{ path, tagName: 'bad-page' }], Pattern),
         TypeError,
       );
     }
@@ -106,13 +109,13 @@ test('RouteTable rejects malformed URLPattern patterns consistently', () => {
   }
 });
 
-test('RouteTable classifies methods, HEAD, base paths, and trailing-slash policy', () => {
+test('URLPatternRouter classifies methods, HEAD, base paths, and trailing-slash policy', () => {
   type MethodRoute = RouteConfig & { methods: readonly string[] };
   const methodRoutes: MethodRoute[] = [
     { path: '/items/:id', tagName: 'item', methods: ['GET', 'POST'] },
   ];
   const tables = [
-    new RouteTable(methodRoutes, NativeURLPattern, {
+    new URLPatternRouter(methodRoutes, NativeURLPattern, {
       basePath: '/api',
       trailingSlash: 'ignore',
     }),
@@ -145,7 +148,7 @@ test('RouteTable classifies methods, HEAD, base paths, and trailing-slash policy
   }
 });
 
-test('static RouteTable lookup preserves URLPattern Unicode normalization', () => {
+test('static URLPatternRouter lookup preserves URLPattern Unicode normalization', () => {
   const unicodeRoutes: RouteConfig[] = [{ path: '/café', tagName: 'cafe-page' }];
   for (const { table } of matcherEngines(unicodeRoutes)) {
     expect(table.match('/café')?.route.tagName).toEqual('cafe-page');

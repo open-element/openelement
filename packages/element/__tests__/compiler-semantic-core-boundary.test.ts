@@ -11,10 +11,11 @@ const CORE_ROOT = new URL(
 );
 /**
  * The canonical Part Program protocol module (ADR-0148 exchange artifact).
- * It is the one deliberate outside-module import: import-free, bundler-neutral,
- * and shared with the runtime so compiler and runtime cannot drift.
+ * It is bundler-neutral and shared with the runtime so compiler and runtime
+ * cannot drift.
  */
 const PROTOCOL_PROGRAM = new URL('../../../packages/protocol/src/part-program.ts', import.meta.url);
+const SOURCE_MAP_CODEC = '@jridgewell/sourcemap-codec';
 /** The import-free, host-free canonical VOID_TAGS owner (protocol base). */
 const PROTOCOL_VOID_TAGS = new URL('../../../packages/protocol/src/void-tags.ts', import.meta.url);
 /** The import-free, host-free canonical forbidden-sink owner (protocol base). */
@@ -111,6 +112,7 @@ function moduleSpecifiers(source: string, file: URL): string[] {
  */
 function boundaryViolations(source: string, file: URL, coreRoot: URL): string[] {
   const violations: string[] = [];
+  const ownsSourceMap = file.href === new URL('source-map.ts', coreRoot).href;
   for (const specifier of moduleSpecifiers(source, file)) {
     if (specifier === OPAQUE_DYNAMIC_SPECIFIER) {
       violations.push(
@@ -120,7 +122,8 @@ function boundaryViolations(source: string, file: URL, coreRoot: URL): string[] 
       continue;
     }
     if (!specifier.startsWith('.')) {
-      if (!/^(?:typescript|@openelement\/protocol\/[a-z-]+)$/.test(specifier)) {
+      const isCodecEdge = ownsSourceMap && specifier === SOURCE_MAP_CODEC;
+      if (!isCodecEdge && !/^(?:typescript|@openelement\/protocol\/[a-z-]+)$/.test(specifier)) {
         violations.push(`${file.pathname}: external import "${specifier}"`);
       }
       continue;
@@ -176,6 +179,27 @@ test('ADR-0148 semantic core imports stay bundler-neutral and inside the core', 
       !/PluginContext|moduleGraph|hotUpdate|devServer|Deno\./.test(source),
       `${label} must not accept integration or host state`,
     ).toBeTruthy();
+  }
+});
+
+test('ADR-0148 admits the pure source-map codec only from the source-map builder', async () => {
+  const sourceMapFile = new URL('source-map.ts', CORE_ROOT);
+  const source = await readFile(sourceMapFile, 'utf8');
+  expect(moduleSpecifiers(source, sourceMapFile)).toContain(SOURCE_MAP_CODEC);
+  expect(boundaryViolations(source, sourceMapFile, CORE_ROOT)).toEqual([]);
+
+  for (const [path, specifier] of [
+    ['other.ts', SOURCE_MAP_CODEC],
+    ['nested/source-map.ts', SOURCE_MAP_CODEC],
+    ['source-map.ts', `${SOURCE_MAP_CODEC}/dist/sourcemap-codec.umd.js`],
+    ['source-map.ts', '@jridgewell/trace-mapping'],
+    ['source-map.ts', 'node:fs'],
+    ['source-map.ts', 'vite'],
+  ] as const) {
+    const file = new URL(path, CORE_ROOT);
+    expect(boundaryViolations(`import '${specifier}';`, file, CORE_ROOT)).toEqual([
+      `${file.pathname}: external import "${specifier}"`,
+    ]);
   }
 });
 

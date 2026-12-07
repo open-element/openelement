@@ -7,6 +7,7 @@
  * refusals for a declaration the props type does not prove.
  */
 
+import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import ts from 'typescript';
 import type { IrDiagnostic } from '../types.ts';
 import {
@@ -74,9 +75,10 @@ export function admitGeneratedElementProperties(
   sourceFile: ts.SourceFile,
   node: ts.FunctionLikeDeclaration,
   declared: readonly IslandPropertyDeclaration[] | undefined,
+  resolveTypeModule?: PropsTypeModuleResolver,
 ): GeneratedElementPropertiesAdmission {
   if (declared === undefined) return { kind: 'none' };
-  const typed = readTypedProps(sourceFile, node);
+  const typed = readTypedProps(sourceFile, node, resolveTypeModule);
   if (typed.kind === 'refused') return { kind: 'refused', diagnostics: [typed.diagnostic] };
   if (typed.kind === 'none') {
     if (declared.length === 0) return { kind: 'admitted', properties: [] };
@@ -157,10 +159,14 @@ export function admitGeneratedElementProperties(
         typeof literalDefault === 'boolean'
           ? literalDefault
           : undefined;
+      // A19-01: an AUTHORED parameter default (`{ label = 0 }`) is the value the
+      // element starts from when the sidecar declares none — without this the
+      // shell's implicit type zero would shadow it and the author's default
+      // would never apply.
       const defaultValue =
-        declaredDefault === undefined
-          ? zeroPropertyValue(member.type as GeneratedElementPrimitiveType)
-          : declaredDefault;
+        declaredDefault ??
+        member.parameterDefaultValue ??
+        zeroPropertyValue(member.type as GeneratedElementPrimitiveType);
       if (declaration.default !== undefined && declaredDefault === undefined) {
         return {
           kind: 'refused',
@@ -190,12 +196,41 @@ export function admitGeneratedElementProperties(
           ],
         };
       }
+      // A19-01: an OPTIONAL member with no default anywhere must read `undefined`
+      // until supplied — that is what `label?: string` promises the author. The
+      // shell's only missing-preserving carrier is the STRING parameter-default
+      // row (`hasParameterDefault`); a number/boolean row can only start from its
+      // type zero, which would silently make the author's `undefined` branch
+      // dead code. Refuse that shape instead of compiling a lie.
+      const missingOptional =
+        member.optional === true &&
+        declaredDefault === undefined &&
+        member.parameterDefault !== true &&
+        member.parameterDefaultValue === undefined;
+      if (missingOptional && member.type !== 'string') {
+        return {
+          kind: 'refused',
+          diagnostics: [
+            propertyDiagnostic(
+              sourceFile,
+              declaration.node,
+              `the props member "${declaration.name}" is optional and has no default, but the ` +
+                `generated element cannot preserve a missing ${member.type}: the runtime's ` +
+                'missing-value carrier is string-only. Give the member a sidecar default, an ' +
+                'authored parameter default, or declare it required.',
+              GENERATED_ELEMENT_DIAGNOSTIC.PROPS_TYPE_UNSUPPORTED,
+            ),
+          ],
+        };
+      }
+      const preservesMissing =
+        declaredDefault === undefined && (member.parameterDefault === true || missingOptional);
       properties.push({
         name: declaration.name,
         attribute: declaration.attribute,
         type: member.type,
         reflect: declaration.reflect,
-        default: defaultValue,
+        ...(preservesMissing ? { parameterDefault: true } : { default: defaultValue }),
       });
       continue;
     }

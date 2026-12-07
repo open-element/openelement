@@ -37,7 +37,7 @@ import { OPEN_ELEMENT_DIR } from './internal/paths.ts';
 import { resolveHeadConventionExport, serializeHeadConvention } from './head-channel.ts';
 
 /** Where the compiled head module is written, relative to the project root. */
-export const HEAD_CONVENTION_BUILD_DIR = `${OPEN_ELEMENT_DIR}/head`;
+export const HEAD_CONVENTION_BUILD_DIR: string = `${OPEN_ELEMENT_DIR}/head`;
 
 export interface HeadConventionInput {
   /** Absolute project root (the build's cwd). */

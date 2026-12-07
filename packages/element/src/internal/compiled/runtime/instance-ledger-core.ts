@@ -95,8 +95,11 @@ export const NO_PASS = 0;
  * but a live structural scope's set strongly holds its entries — explicit
  * release is mandated by the module contract, not a memory optimization.
  */
-export const ledgers = new WeakMap<LifetimeScope, Ledger>();
-export const structuralIndex = new WeakMap<LifetimeScope, Set<LedgerEntry>>();
+export const ledgers: WeakMap<LifetimeScope, Ledger> = new WeakMap<LifetimeScope, Ledger>();
+export const structuralIndex: WeakMap<LifetimeScope, Set<LedgerEntry>> = new WeakMap<
+  LifetimeScope,
+  Set<LedgerEntry>
+>();
 
 /** A cleanup error captured during eviction, or `null` for a clean disposal. */
 export type CleanupFailure = { readonly error: unknown } | null;

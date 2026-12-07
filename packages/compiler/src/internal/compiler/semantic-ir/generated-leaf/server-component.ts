@@ -7,13 +7,14 @@
  * pushes the child recipe module's content-only producer bytes synchronously).
  */
 
-import {
-  type FunctionModelComponentRef,
-  type FunctionExpressionRef,
-} from '../../semantic-core/function-frontend.ts';
+import { type FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
 import { type IrSpan } from '../types.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { componentProjectsChildren } from './structure.ts';
+import {
+  listComponentRefAdmitted,
+  localComponentAcceptsReference,
+} from './structure-claimability.ts';
 import {
   type EmitState,
   recordFor,
@@ -22,7 +23,6 @@ import {
   push,
   diag,
   type SpanLike,
-  componentPropAdmitted,
   externalComponentOf,
   registerExternalComponentUse,
   INTERNAL_PREFIX,
@@ -30,7 +30,7 @@ import {
   SSR_HELPER_PREFIX,
   SSR_SUFFIX,
 } from './emission.ts';
-import { emitComponentRefProps } from './component-ref-props.ts';
+import { admitComponentRefProps, emitComponentRefProps } from './component-ref-props.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
 import {
   componentNeedsSsrContextScope,
@@ -53,7 +53,7 @@ import {
  * children channel.
  */
 /**
- * B2 / ADR-0185 D-4 — one CROSS-MODULE component reference in the SSR producer.
+ * One CROSS-MODULE component reference in the SSR producer.
  *
  * The child's content-only `<Name>__ssr(props, host)` bytes are pushed
  * synchronously into the parent's output; the parent owns composition of the
@@ -75,7 +75,7 @@ function emitSsrExternalComponentRef(
     diag(
       state,
       UNKNOWN_COMPONENT_DIAGNOSTIC_CODE,
-      `component '<${node.name}>' is not declared in this module (external components are M06b2)`,
+      `cannot resolve component '<${node.name}>': declare a function component in this module or import one admitted by the build`,
       span,
     );
     return false;
@@ -85,7 +85,7 @@ function emitSsrExternalComponentRef(
   // passed in the child's props record and the child's exported `ssr` wrapper
   // forwards it to every projection. The wrapper is content-only and stays
   // synchronous; no host byte or renderer handle escapes the parent's graph.
-  if (node.childrenRecipeId === null && external.projectsChildren) {
+  if (node.childrenRecipeId === null && !node.forwardsChildren && external.projectsChildren) {
     diag(
       state,
       'OEIR_LEAF_MISSING_CHILDREN',
@@ -94,8 +94,9 @@ function emitSsrExternalComponentRef(
     );
     return false;
   }
-  const childrenRenderVar =
-    node.childrenRecipeId === null
+  const childrenRenderVar = node.forwardsChildren
+    ? state.ssrChildrenRenderVar
+    : node.childrenRecipeId === null
       ? null
       : (state.ssrRecipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRenderVar === null) {
@@ -107,7 +108,9 @@ function emitSsrExternalComponentRef(
     );
     return false;
   }
-  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRenderVar);
+  const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRenderVar, {
+    server: true,
+  });
   if (props === null) return false;
   registerExternalComponentUse(state.component, external);
   push(state, `${outVar}.push(${external.alias}.ssr(${props.propsExpr}, ${state.hostVar}));`, span);
@@ -121,11 +124,11 @@ export function emitSsrComponentRef(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): boolean {
   const span: IrSpan = node.span;
-  if (state.listDepth > 0) {
+  if (state.listDepth > 0 && !listComponentRefAdmitted(node)) {
     diag(
       state,
       'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' inside a list entry template needs the child update hook (M06b1b); a keyed reuse would keep the first mount's props`,
+      `JSX children on '<${node.name}>' inside a list entry need a separate recipe owner for each entry`,
       span,
     );
     return false;
@@ -137,11 +140,11 @@ export function emitSsrComponentRef(
     // other unresolved tag keeps the authored refusal.
     return emitSsrExternalComponentRef(state, node, outVar, records);
   }
-  if (target.propsParam === null) {
+  if (!localComponentAcceptsReference(target, node)) {
     diag(
       state,
       'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-      `component '<${node.name}>' has no named props parameter (destructured or absent); component references need a named props parameter (M06b2 owns destructuring)`,
+      `component '<${node.name}>' does not declare a props parameter, but this reference passes props or children`,
       span,
     );
     return false;
@@ -167,7 +170,11 @@ export function emitSsrComponentRef(
     );
     return false;
   }
-  if (node.childrenRecipeId === null && componentProjectsChildren(target)) {
+  if (
+    node.childrenRecipeId === null &&
+    !node.forwardsChildren &&
+    componentProjectsChildren(target)
+  ) {
     diag(
       state,
       'OEIR_LEAF_MISSING_CHILDREN',
@@ -176,8 +183,9 @@ export function emitSsrComponentRef(
     );
     return false;
   }
-  const childrenRenderVar =
-    node.childrenRecipeId === null
+  const childrenRenderVar = node.forwardsChildren
+    ? state.ssrChildrenRenderVar
+    : node.childrenRecipeId === null
       ? null
       : (state.ssrRecipeVars.get(node.childrenRecipeId) ?? null);
   if (node.childrenRecipeId !== null && childrenRenderVar === null) {
@@ -189,70 +197,54 @@ export function emitSsrComponentRef(
     );
     return false;
   }
-  const admitted: Array<
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly expression: FunctionExpressionRef;
-        readonly span: SpanLike;
-      }
-  > = [];
-  let refused = false;
-  for (const attribute of node.props) {
-    if (attribute.name === 'key') continue;
-    if (attribute.name === 'children') {
-      diag(
-        state,
-        'OEIR_LEAF_UNSUPPORTED_COMPONENT',
-        `'children' on component '<${node.name}>' must be authored as JSX children, not a prop value: it is the recipe projection channel (JSX value model §4.4)`,
-        span,
-      );
-      refused = true;
-      continue;
-    }
-    if (!componentPropAdmitted(state, attribute, node.name, span)) {
-      refused = true;
-      continue;
-    }
-    admitted.push(attribute);
-  }
-  if (refused) return false;
-  type ResolvedProp =
-    | { readonly kind: 'static'; readonly name: string; readonly value: string }
-    | {
-        readonly kind: 'dynamic';
-        readonly name: string;
-        readonly record: LoweredExpressionRecord;
-        readonly span: SpanLike;
-      };
-  const resolved: ResolvedProp[] = [];
-  for (const prop of admitted) {
-    if (prop.kind === 'static') {
-      resolved.push(prop);
-      continue;
-    }
-    const record = recordFor(state, prop.expression, records);
-    if (record === null || !declareReads(state, record)) return false;
-    resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
-  }
   let propsExpr = '{}';
-  if (resolved.length > 0) {
-    const id = state.counter.value++;
-    const propsVar = `${INTERNAL_PREFIX}childProps${id}`;
-    push(state, `const ${propsVar} = {`, span);
-    state.indent += 1;
-    for (const prop of resolved) {
-      const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
+  if (node.spreadProps !== undefined) {
+    const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRenderVar, {
+      server: true,
+    });
+    if (props === null) return false;
+    propsExpr = props.propsExpr;
+  } else {
+    // The mount phase reports this refusal first (a component is emitted mount, then
+    // claim, then SSR), so this call is not observable today; it stays so the SSR
+    // call never carries an unadmitted prop.
+    const admitted = admitComponentRefProps(state, node);
+    if (admitted === null) return false;
+    type ResolvedProp =
+      | { readonly kind: 'static'; readonly name: string; readonly value: string }
+      | {
+          readonly kind: 'dynamic';
+          readonly name: string;
+          readonly record: LoweredExpressionRecord;
+          readonly span: SpanLike;
+        };
+    const resolved: ResolvedProp[] = [];
+    for (const prop of admitted) {
       if (prop.kind === 'static') {
-        push(state, `${key}: ${JSON.stringify(prop.value)},`);
+        resolved.push(prop);
         continue;
       }
-      pushParts(state, [`get ${key}() { return (`, { record: prop.record }, '); },'], prop.span);
+      const record = recordFor(state, prop.expression, records);
+      if (record === null || !declareReads(state, record)) return false;
+      resolved.push({ kind: 'dynamic', name: prop.name, record, span: prop.span });
     }
-    state.indent -= 1;
-    push(state, '};');
-    propsExpr = propsVar;
+    if (resolved.length > 0) {
+      const id = state.counter.value++;
+      const propsVar = `${INTERNAL_PREFIX}childProps${id}`;
+      push(state, `const ${propsVar} = {`, span);
+      state.indent += 1;
+      for (const prop of resolved) {
+        const key = IDENTIFIER_PATTERN.test(prop.name) ? prop.name : JSON.stringify(prop.name);
+        if (prop.kind === 'static') {
+          push(state, `${key}: ${JSON.stringify(prop.value)},`);
+          continue;
+        }
+        pushParts(state, [`get ${key}() { return (`, { record: prop.record }, '); },'], prop.span);
+      }
+      state.indent -= 1;
+      push(state, '};');
+      propsExpr = propsVar;
+    }
   }
   // `16b-CTX` SERVER side: a child producer whose subtree uses context takes the
   // render scope as its trailing argument. The scope is the CALLER's own

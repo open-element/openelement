@@ -15,9 +15,10 @@ import { CompiledProgramValidationError } from '../runtime/values.ts';
 import { GENERATED_PROP_SEED } from './runtime-only-host-attributes.ts';
 import { isPrimitivePropertyType } from './descriptor.ts';
 import type { GeneratedElementProperty } from './descriptor.ts';
+import { hasParameterDefault } from './descriptor-properties.ts';
 
 /** The attribute name a declared row observes (the compiler's one derivation). */
-export function hostPropertyAttribute(property: GeneratedElementProperty): string | null {
+function hostPropertyAttribute(property: GeneratedElementProperty): string | null {
   if (property.attribute === null) return null;
   return property.attribute ?? camelToKebab(property.name);
 }
@@ -46,12 +47,11 @@ export const GENERATED_PROP_SEED_ROWS = '__oePropSeedRows';
 // drift again (C-1).
 
 /**
- * The declared NON-PRIMITIVE row types a JSON seed may carry (D-18c). The other
- * family the same seed carries is a property-only PRIMITIVE row
- * (`attribute: null`), which joins the wire under the ADR-0181 A5 amendment;
- * see {@link isJsonPropertySeedRow}, the ONE predicate both halves read.
+ * Non-primitive property types eligible for a JSON seed. The server and
+ * client both use {@link isJsonPropertySeedRow} to include these types and
+ * property-only primitives (`attribute: null`).
  */
-export const JSON_SEEDABLE_PROPERTY_TYPES: ReadonlySet<string> = new Set(['array', 'object']);
+const JSON_SEEDABLE_PROPERTY_TYPES: ReadonlySet<string> = new Set(['array', 'object']);
 
 /**
  * The claim rejected the non-primitive prop seed. It shares the claim-mismatch
@@ -66,10 +66,11 @@ export const PROP_SEED_MISMATCH = 'OEIR_SHELL_PROP_SEED_MISMATCH';
  * true or an unencodable JSON seed. Reject either before rendering bytes
  * that would disagree with the upgraded property.
  */
-export const UNSEEDABLE_PROPERTY = 'OEIR_LEAF_UNSEEDABLE_PROPERTY';
+const UNSEEDABLE_PROPERTY = 'OEIR_LEAF_UNSEEDABLE_PROPERTY';
 
 /** The canonical primitive fallback for a declared row (same rule as the client). */
 function primitiveRowFallback(property: GeneratedElementProperty): unknown {
+  if (hasParameterDefault(property)) return undefined;
   return (
     property.default ?? (property.type === 'boolean' ? false : property.type === 'number' ? 0 : '')
   );
@@ -150,14 +151,20 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
       // property conversion apply; non-primitive rows keep the resolver/factory
       // boundary (no fabricated seed here).
       const primitiveFallback = isPrimitivePropertyType(property.type)
-        ? (property.default ??
-          (property.type === 'boolean' ? false : property.type === 'number' ? 0 : ''))
+        ? primitiveRowFallback(property)
         : undefined;
+      const parameterDefault = hasParameterDefault(property);
       Object.defineProperty(seeded, property.name, {
         enumerable: true,
         configurable: false,
         get: () => {
           const value = supplied[property.name];
+          if (parameterDefault && value === null) {
+            throw new CompiledProgramValidationError(
+              'props',
+              `${UNSEEDABLE_PROPERTY}: ${property.name} cannot carry null as an authored string parameter input.`,
+            );
+          }
           if (value === undefined && primitiveFallback !== undefined) return primitiveFallback;
           // The canonical BARE-ATTRIBUTE encoding: a JSX `<host rail>` lowers to
           // `"rail": ""`, and on the wire attribute presence means true. The
@@ -225,7 +232,9 @@ export function seedGeneratedElementHostProperties<P extends object = Record<str
     // Neither the dynamic channel nor the attribute wire supplied the row: the
     // declared primitive default is the client's initial state, so the server
     // content must start from the same value.
-    if (property.default !== undefined) seeded[property.name] = property.default;
+    if (property.default !== undefined) {
+      seeded[property.name] = hasParameterDefault(property) ? undefined : property.default;
+    }
   }
   copySuppliedProperties(supplied, seeded);
 

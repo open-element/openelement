@@ -100,5 +100,6 @@ export interface ClaimNodeHandlers {
     parentExpr: string,
     collect: boolean,
     cursor: string,
+    phase2: Array<() => void>,
   ) => void;
 }

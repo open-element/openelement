@@ -41,8 +41,8 @@ export const recoveryGuides = {
     zh: { href: '/guide/compiled-grammar#属性是字面量或受承认的通道', label: 'HTML 特性绑定' },
   },
   blocks: {
-    en: { href: '/guide/compiled-grammar#branches-are-jsx-or-null', label: 'Conditional JSX' },
-    zh: { href: '/guide/compiled-grammar#分支是-jsx-或-null', label: '条件 JSX' },
+    en: { href: '/guide/compiled-grammar#branches-are-jsx-text-or-null', label: 'Conditional JSX' },
+    zh: { href: '/guide/compiled-grammar#分支是-jsx-文本或-null', label: '条件 JSX' },
   },
   handlers: {
     en: { href: '/guide/compiled-grammar#handlers-are-functions', label: 'Event handlers' },
@@ -332,6 +332,50 @@ export const runtimeSpecific: Readonly<Record<string, Recovery>> = {
       '保留原始消息、原因和堆栈。根据报告中的阶段以及触发它的命令或请求，定位最先失败的调用。',
     ],
   },
+  ROUTE_SCAN_ERROR: {
+    guide: 'routes',
+    en: [
+      'The build could not scan or classify the routes.',
+      'Read the specific cause in the message. Check the named route module and its default export, and reduce it to one page entry before rebuilding.',
+    ],
+    zh: [
+      '构建未能扫描路由或判定路由类型。',
+      '阅读消息中的具体原因，核对指明的路由模块及其默认导出，确认只有一个页面入口后重新构建。',
+    ],
+  },
+  OE_ROUTE_SCAN_AMBIGUOUS_PAGE_MODULE: {
+    guide: 'routes',
+    en: [
+      'More than one page shape claims the same route module.',
+      'Keep one supported page entry in the route module. Move unrelated component declarations out of the route, then rebuild.',
+    ],
+    zh: [
+      '同一路由模块匹配了多种页面形式。',
+      '在路由模块中保留一个受支持的页面入口，将无关组件声明移到其他模块后重新构建。',
+    ],
+  },
+  OE_ROUTE_STYLE_UNRESOLVED_IMPORT: {
+    guide: 'styles',
+    en: [
+      'A static import could not be resolved while tracing the styles used by a route.',
+      'Open the reported importing file. Check the target file, its spelling and case, and any path alias. Fix the import and rebuild.',
+    ],
+    zh: [
+      '追踪路由所用样式时，有一条静态导入无法解析。',
+      '打开消息指明的导入方文件，核对目标文件、路径的拼写和大小写及路径别名。修复导入后重新构建。',
+    ],
+  },
+  OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID: {
+    guide: 'styles',
+    en: [
+      'The component package build refused a stylesheet import, resource URL, or CSS export.',
+      'Inspect the path named in the package build error. Declare additional local sheets as side-effect CSS imports in the component and check stylesheet resource URLs and exports.',
+    ],
+    zh: [
+      '组件包构建拒绝了某条样式表导入、资源地址或 CSS 导出。',
+      '检查构建消息指明的文件。附加的本地样式表应在组件中通过 CSS 副作用导入声明，并核对样式表中的资源地址及导出项。',
+    ],
+  },
   OE_COMPILER_INVALID_SOURCE: {
     guide: 'envelope',
     en: [
@@ -487,6 +531,14 @@ const stages = {
 
 export const runtimeStages: Readonly<Record<string, keyof typeof stages>> = {
   ErrorCode: 'compiler',
+  BuildEvidenceErrorCode: 'build',
+  COMPONENT_PACKAGE_BUILD_DIAGNOSTIC: 'build',
+  DirectFrameworkError: 'compiler',
+  ModuleWalkDiagnosticCode: 'build',
+  PageClassificationCode: 'routing',
+  RecipeModuleScanDiagnosticCode: 'build',
+  RouteStyleLinksDiagnosticCode: 'styles',
+  StaticScanDiagnosticCode: 'build',
   ClaimErrorCode: 'browser',
   CompilerErrorCode: 'compiler',
   FacadeErrorCode: 'browser',

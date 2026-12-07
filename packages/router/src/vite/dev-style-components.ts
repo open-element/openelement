@@ -138,6 +138,9 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
       if (facts.root === 'light') continue;
       await collectShadowClassCandidates({
         root,
+        project: state.compilerProject,
+        workspaceRoot: state.workspaceRoot,
+        componentModules: state.recipeModuleGraph?.resolve,
         viteResolver: state.resolveModule,
         modules: [{ path: facts.moduleId, tag: facts.tagName }],
         candidates: state.classCandidates,
@@ -268,6 +271,9 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
           // the whole app).
           await collectShadowClassCandidates({
             root,
+            project: state.compilerProject,
+            workspaceRoot: state.workspaceRoot,
+            componentModules: state.recipeModuleGraph?.resolve,
             viteResolver: state.resolveModule,
             modules: [{ path: file }],
             candidates: state.classCandidates,
@@ -406,7 +412,7 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
         const documentSheetUrls: string[] = [
           ...(session.current() === undefined ? [] : [devComponentSheetUrl(base, engine())]),
           ...islandStyleDeclarations()
-            .filter((declaration) => declaration.root !== 'shadow')
+            .filter((declaration) => declaration.root === 'light')
             .flatMap((declaration) => devAuthoredIslandStyleUrls(base, declaration)),
         ];
         // The generated entry's own pageRuntime carries this same server tag

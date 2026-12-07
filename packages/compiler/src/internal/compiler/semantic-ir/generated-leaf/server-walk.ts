@@ -1,3 +1,4 @@
+import { GUARD_FALLTHROUGH } from '../../semantic-core/function-model.ts';
 /**
  * The dynamic SSR node walk.
  *
@@ -17,7 +18,13 @@
  * shared primitives). See `server-walk-contract.ts` for the seam.
  */
 
-import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
+import { prepareConditionTest } from './condition-test-emission.ts';
+import { withGuardLocals } from './guard-local-emission.ts';
+import { bindingKey } from '../../semantic-core/scope-resolution.ts';
+import {
+  type FunctionModelBranchLocal,
+  type FunctionModelNode,
+} from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
   type SlotAnchors,
@@ -39,6 +46,7 @@ import {
 } from './emission.ts';
 import { emitSsrComponentRef } from './server-component.ts';
 import { literalText } from './server-static.ts';
+import { openListInputLoop } from './list-input-emission.ts';
 import {
   type SsrCompositionGroups,
   type SsrFormContext,
@@ -180,12 +188,12 @@ export function emitDynamicSsrNodes(
       continue;
     }
     if (node.kind === 'condition') {
-      const record = recordFor(state, node.test, records);
-      if (record === null || !declareReads(state, record)) return false;
+      const test = prepareConditionTest(state, node, records, false);
+      if (test === null) return false;
       // Evaluate the test once per __ssr call. The branch selection is a
       // request-time fact, so a static branch body still needs this producer.
       const testVar = nextName(state, 'whenTest');
-      pushParts(state, [`const ${testVar} = (`, { record }, ');'], node.span);
+      pushParts(state, [`const ${testVar} = (`, ...test.parts, ');'], node.span);
       // Keep the control markers in `outVar`, the caller's raw fallback bytes.
       // A selected branch may project roots into different slot parents, so a
       // single when range cannot be copied into the expanded groups safely.
@@ -194,41 +202,18 @@ export function emitDynamicSsrNodes(
         `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.when), "-->");`,
         node.span,
       );
-      push(state, `if (${testVar}) {`, node.span);
-      state.indent += 1;
-      const thenOrdinals = state.textOrdinals;
-      const preparedThen = emissionNodes(state, node.consequent);
-      state.textOrdinals = textSlotOrdinals(preparedThen);
-      if (
-        !emitDynamicSsrNodes(
-          handlers,
-          state,
-          preparedThen,
-          outVar,
-          markers,
-          records,
-          slots,
-          slotCaptureVar,
-          formContext,
-          composition,
-        )
-      ) {
-        state.textOrdinals = thenOrdinals;
-        return false;
-      }
-      state.textOrdinals = thenOrdinals;
-      state.indent -= 1;
-      push(state, '} else {', node.span);
-      state.indent += 1;
-      if (node.alternate !== null && node.alternate.length > 0) {
-        const elseOrdinals = state.textOrdinals;
-        const preparedElse = emissionNodes(state, node.alternate);
-        state.textOrdinals = textSlotOrdinals(preparedElse);
-        if (
-          !emitDynamicSsrNodes(
+      const renderBranch = (
+        nodes: readonly FunctionModelNode[],
+        locals?: readonly FunctionModelBranchLocal[],
+      ) => {
+        const ordinals = state.textOrdinals;
+        const prepared = emissionNodes(state, nodes);
+        state.textOrdinals = textSlotOrdinals(prepared);
+        const emitted = withGuardLocals(state, locals, records, () =>
+          emitDynamicSsrNodes(
             handlers,
             state,
-            preparedElse,
+            prepared,
             outVar,
             markers,
             records,
@@ -236,15 +221,45 @@ export function emitDynamicSsrNodes(
             slotCaptureVar,
             formContext,
             composition,
-          )
+          ),
+        );
+        state.textOrdinals = ordinals;
+        return emitted;
+      };
+      if (test.registryArms !== undefined) {
+        push(state, `switch (${testVar}) {`, node.span);
+        state.indent += 1;
+        for (const [arm, ref] of test.registryArms) {
+          push(state, `case ${arm}: {`, ref.span);
+          state.indent += 1;
+          if (!renderBranch([ref])) return false;
+          push(state, 'break;');
+          state.indent -= 1;
+          push(state, '}');
+        }
+        state.indent -= 1;
+        push(state, '}', node.span);
+      } else {
+        push(
+          state,
+          `if (${testVar}${node.guardSelection === undefined ? '' : ` > ${GUARD_FALLTHROUGH}`}) {`,
+          node.span,
+        );
+        state.indent += 1;
+        if (!renderBranch(node.consequent, node.consequentLocals)) return false;
+        state.indent -= 1;
+        push(state, '} else {', node.span);
+        state.indent += 1;
+        if (
+          node.alternate !== null &&
+          (node.alternate.length > 0 || node.alternateLocals !== undefined) &&
+          !renderBranch(node.alternate, node.alternateLocals)
         ) {
-          state.textOrdinals = elseOrdinals;
           return false;
         }
-        state.textOrdinals = elseOrdinals;
+        state.indent -= 1;
+        push(state, '}', node.span);
       }
-      state.indent -= 1;
-      push(state, '}', node.span);
       push(
         state,
         `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.whenEnd), "-->");`,
@@ -270,17 +285,35 @@ export function emitDynamicSsrNodes(
         node.span,
       );
       const indexVar = nextName(state, 'eachIndex');
-      push(state, `for (let ${indexVar} = 0; ${indexVar} < ${itemsVar}.length; ${indexVar}++) {`);
-      state.indent += 1;
+      openListInputLoop(state, itemsVar, indexVar);
       const itemVar = node.parameter;
       push(state, `const ${itemVar} = ${itemsVar}[${indexVar}];`);
       const outerEntryName = state.entryNames.has(node.parameter);
       state.entryNames.add(node.parameter);
+      // A19-01: the authored index parameter is entry-local in SSR too.
+      const outerIndexName =
+        node.indexParameter !== undefined && state.entryNames.has(node.indexParameter);
+      if (node.indexParameter !== undefined) {
+        state.entryNames.add(node.indexParameter);
+        push(state, `const ${node.indexParameter} = ${indexVar};`);
+      }
+      const outerGuardLocals = state.guardLocals;
+      const entryLocals = node.locals ?? [];
+      if (entryLocals.length > 0) {
+        state.guardLocals = new Set([
+          ...(outerGuardLocals ?? []),
+          ...entryLocals.map((local) => bindingKey(local.binding)),
+        ]);
+      }
       const tokenVar = nextName(state, 'eachToken');
       if (node.key !== null) {
         const keyRecord = recordFor(state, node.key, records);
         if (keyRecord === null || !declareReads(state, keyRecord)) {
           if (!outerEntryName) state.entryNames.delete(node.parameter);
+          if (node.indexParameter !== undefined && !outerIndexName) {
+            state.entryNames.delete(node.indexParameter);
+          }
+          state.guardLocals = outerGuardLocals;
           return false;
         }
         pushParts(
@@ -308,8 +341,15 @@ export function emitDynamicSsrNodes(
       const outerOrdinals = state.textOrdinals;
       const prepared = emissionNodes(state, node.template);
       state.textOrdinals = textSlotOrdinals(prepared);
-      // A component reference inside an entry cannot re-read props on a keyed
-      // reuse (M06b1b), so the SSR walk keeps mount's refusal.
+      // A19-01: the block-bodied mapper's entry-local declarations. SSR renders
+      // each entry once, so a plain `const` per entry is the whole contract.
+      for (const local of entryLocals) {
+        const record = recordFor(state, local.initializer, records);
+        if (record !== null && declareReads(state, record)) {
+          pushParts(state, [`const ${local.binding.name} = (`, { record }, ');'], local.span);
+        }
+      }
+      // Component references here read props from this entry's bindings.
       state.listDepth += 1;
       const entriesEmitted = emitDynamicSsrNodes(
         handlers,
@@ -326,6 +366,10 @@ export function emitDynamicSsrNodes(
       state.listDepth -= 1;
       state.textOrdinals = outerOrdinals;
       if (!outerEntryName) state.entryNames.delete(node.parameter);
+      if (node.indexParameter !== undefined && !outerIndexName) {
+        state.entryNames.delete(node.indexParameter);
+      }
+      state.guardLocals = outerGuardLocals;
       if (!entriesEmitted) return false;
       state.indent -= 1;
       push(state, '}');

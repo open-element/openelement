@@ -116,6 +116,15 @@ export function checkSeamsMarkdown(
       violations,
     };
   }
+  const tableEnd = tableStart + tableLines.length;
+  const laterRow = lines.findIndex((line, index) => index >= tableEnd && line.startsWith('|'));
+  if (laterRow !== -1) {
+    violations.push({
+      kind: 'malformed-row',
+      line: laterRow + 1,
+      detail: 'found a row after the registry table; keep every registry row in one table',
+    });
+  }
   const exists = (repoRelative: string): boolean => existsSync(join(root, repoRelative));
   const kindOf = (repoRelative: string): 'file' | 'dir' => {
     try {

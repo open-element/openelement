@@ -13,7 +13,13 @@ import { readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { emitSummary } from './checker-io.ts';
 import { sha256Hex } from '../lib/deterministic-tar.ts';
-import { type PackageInfo, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
+import {
+  publicSymbolName,
+  entryPrograms,
+  isTypeScriptEntry,
+  resolveAlias,
+} from '../lib/typescript-ast.ts';
+import { workspacePaths, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
 
 const SNAPSHOT = 'docs/release/public-interface-snapshot.json';
 const TYPE_FLAGS =
@@ -21,49 +27,9 @@ const TYPE_FLAGS =
   ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope |
   ts.TypeFormatFlags.WriteTypeArgumentsOfSignature;
 
-function resolveAlias(checker: ts.TypeChecker, symbol: ts.Symbol): ts.Symbol {
-  let current = symbol;
-  const seen = new Set<ts.Symbol>();
-  while ((current.flags & ts.SymbolFlags.Alias) !== 0 && !seen.has(current)) {
-    seen.add(current);
-    current = checker.getAliasedSymbol(current);
-  }
-  return current;
-}
-
 function isInsidePackage(declaration: ts.Declaration, packageDir: string): boolean {
   const file = resolve(declaration.getSourceFile().fileName);
   return file.startsWith(`${resolve(packageDir)}/`);
-}
-
-/**
- * Whether an exports-map target is a TypeScript entry this gate enumerates.
- * Non-module targets (the CSS style assets the Tailwind preset and plain-CSS
- * consumers import, #1505) declare no symbols, so they are skipped instead of
- * failing the load. Ambient-declaration targets (#1558's `./css-modules` — a
- * wildcard `declare module` carrier consumed through tsconfig `types`) are
- * the same category: a global script has no module symbol to enumerate.
- */
-function isTypeScriptEntry(source: unknown): boolean {
-  return typeof source === 'string' && /\.(?:[cm]?tsx?)$/.test(source) && !/\.d\.ts$/.test(source);
-}
-
-/**
- * Exact `paths` mapping pinning every declared `@openelement/*` export
- * subpath to its workspace source entry, so `ts.createProgram` never falls
- * through to ambient `node_modules` copies for workspace packages.
- */
-function workspacePaths(packages: PackageInfo[]): Record<string, string[]> {
-  const paths: Record<string, string[]> = {};
-  for (const pkg of packages) {
-    const exports = typeof pkg.exports === 'string' ? { '.': pkg.exports } : pkg.exports;
-    for (const [subpath, source] of Object.entries(exports ?? {})) {
-      if (!isTypeScriptEntry(source)) continue;
-      const specifier = subpath === '.' ? pkg.name : `${pkg.name}/${subpath.replace(/^\.\//, '')}`;
-      paths[specifier] = [resolve(pkg.dir, String(source).replace(/^\.\//, ''))];
-    }
-  }
-  return paths;
 }
 
 function isPrivate(symbol: ts.Symbol): boolean {
@@ -84,19 +50,6 @@ function isReadonly(symbol: ts.Symbol): boolean {
         .getModifiers(declaration)
         ?.some((modifier) => modifier.kind === ts.SyntaxKind.ReadonlyKeyword),
   );
-}
-
-function publicSymbolName(symbol: ts.Symbol): string {
-  const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
-  if (
-    declaration &&
-    'name' in declaration &&
-    declaration.name &&
-    ts.isComputedPropertyName(declaration.name as ts.Node)
-  ) {
-    return (declaration.name as ts.ComputedPropertyName).getText();
-  }
-  return symbol.getName();
 }
 
 function signatureShape(
@@ -254,21 +207,10 @@ function typeShape(
 export async function publicInterfaceShape(
   entryFile: string,
   packageDir: string,
-  paths: Record<string, string[]> = {},
+  load = entryPrograms({}),
 ): Promise<{ publicShapeSha256: string; publicSymbols: string[]; localAnyTypeAliases: string[] }> {
   const resolvedEntry = resolve(entryFile);
-  const program = ts.createProgram([resolvedEntry], {
-    allowImportingTsExtensions: true,
-    baseUrl: resolve('.'),
-    jsx: ts.JsxEmit.ReactJSX,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    noEmit: true,
-    paths,
-    skipLibCheck: true,
-    strict: true,
-    target: ts.ScriptTarget.ESNext,
-  });
+  const program = load(resolvedEntry);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(resolvedEntry);
   if (!source) throw new Error(`TypeScript did not load public entry ${entryFile}`);
@@ -334,7 +276,7 @@ export async function publicInterfaceShape(
 async function main(): Promise<void> {
   const write = process.argv.slice(2).includes('--write');
   const packages = releasePublishOrder(await readPackages());
-  const paths = workspacePaths(packages);
+  const load = entryPrograms(workspacePaths(packages, isTypeScriptEntry));
   const degraded: string[] = [];
   const snapshot = {
     schema: 2,
@@ -346,7 +288,7 @@ async function main(): Promise<void> {
             .filter(([, source]) => isTypeScriptEntry(source))
             .map(async ([path, source]) => {
               const entry = resolve(pkg.dir, String(source).replace(/^\.\//, ''));
-              const shape = await publicInterfaceShape(entry, pkg.dir, paths);
+              const shape = await publicInterfaceShape(entry, pkg.dir, load);
               for (const alias of shape.localAnyTypeAliases) {
                 degraded.push(`${pkg.name} ${path}: ${alias}`);
               }

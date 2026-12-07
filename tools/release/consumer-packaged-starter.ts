@@ -123,7 +123,7 @@ async function main(): Promise<void> {
       );
       return;
     }
-    await runPackedStarterServerLegs({ starter, npmEnv: setup.npmEnv });
+    await runPackedStarterServerLegs({ starter, consumerRoot: setup.tmp, npmEnv: setup.npmEnv });
   } finally {
     await rm(tmp, { recursive: true }).catch(() => undefined);
   }

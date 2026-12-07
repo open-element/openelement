@@ -73,7 +73,7 @@ export class Lowering {
    * interprets Tailwind's class grammar, and the build layer hands the list
    * to the official Tailwind compiler as explicit candidates.
    */
-  readonly classCandidates = new Set<string>();
+  readonly classCandidates: Set<string> = new Set<string>();
   /**
    * Server mode side tables (alpha15 server lane): the nested server function
    * component calls (element id → the recorded call shape, props entries as
@@ -81,18 +81,22 @@ export class Lowering {
    * compiled components (`__ssr`). The tree stays Part Program vocabulary —
    * the code generator consumes these alongside it.
    */
-  readonly componentCalls = new Map<
+  readonly componentCalls: Map<
     string,
-    { component: string; propsEntries: Array<[string, string]>; children: ProgramTreeNode[] }
-  >();
-  readonly ssrCalls = new Set<string>();
+    {
+      component: string;
+      propsEntries: Array<[name: string | null, expression: string]>;
+      rawChildrenError?: string;
+      children: ProgramTreeNode[];
+    }
+  > = new Map();
+  readonly ssrCalls: Set<string> = new Set<string>();
   /**
-   * Server-lane await text slots (element id → the expression the constructor
-   * emitter splices in place of a tag). The text is built only from the
-   * admitted await grammar, then wrapped in `__t`, so it crosses the one
-   * text escape.
+   * Server-lane escaped local and await text slots (element id → the expression the constructor
+   * emitter splices in place of a tag). Every emitted value is wrapped in `__t` and crosses the same text boundary.
    */
-  readonly serverExpressionSlots = new Map<string, string>();
+  readonly serverExpressionSlots: Map<string, string> = new Map<string, string>();
+  readonly serverAttributeReads: Map<number, string> = new Map<number, string>();
   readonly server: ServerComponentBindings;
   readonly plainFieldNames: Set<string>;
   readonly sf: ts.SourceFile;

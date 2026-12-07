@@ -1,21 +1,23 @@
 /**
  * @openelement/router — request-time admission parity (#1215, A10.7).
  *
- * Canonical application routing semantics live in the app RouteTable
+ * Canonical application routing semantics live in the app URLPatternRouter
  * (declaration-index priority, method semantics, query merging, safe params)
  * with URLPattern as the path grammar. The generated dist/server/index.js
  * must NOT own a second winner: it exports a DERIVED admission predicate
  * (`isRequestTimePath(pathname): boolean`) that is a conservative superset of
  * request-time paths. Winner selection at request time stays with the
- * canonical path (the entry's Hono app, registered in declaration order).
+ * canonical path (the entry's app, registered in declaration order).
  *
  * This suite runs one adversarial corpus across all three surfaces and proves:
- *   1. Exactly one observable winner: RouteTable (client) and the Hono entry
- *      semantics (server) agree on the winner for every probe.
+ *   1. Exactly one observable winner: URLPatternRouter (client) and the Hono
+ *      entry semantics (server) agree on the winner for every probe.
  *   2. Admission never false-negatives: whenever the canonical winner is a
  *      request-time route, isRequestTimePath(pathname) is true.
- *   3. Admission is exactly the derived OR over request-time URLPatterns —
- *      no precedence, no params, no decoding, no method/query/slash logic.
+ *   3. Admission is exactly the derived OR over request-time URLPatterns and
+ *      their trailing-slash twins — both spellings of every request-time route
+ *      are admitted; no precedence, no params, no decoding, no method/query
+ *      logic, and no slash logic inside the predicate loop.
  */
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -24,7 +26,7 @@ import { describe, expect, test } from 'vitest';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { createRouteMiddleware } from '../../router/src/http.ts';
-import { RouteTable } from '../../router/src/internal/router/route-table.ts';
+import { URLPatternRouter } from '../../router/src/internal/router/url-pattern-router.ts';
 import { normalizeRoutePatternForURLPattern } from '@openelement/router/router';
 import { renderRequestTimeServerModule } from '../src/vite/internal/ssg/ssg-helpers.ts';
 
@@ -126,6 +128,21 @@ const CORPUS: CorpusCase[] = [
       { pathname: '/docs/a/b/c', winner: '/docs/:path{.+}', params: { path: 'a/b/c' } },
       // The `.+` catch-all needs at least one segment; '/docs/' is no hit.
       { pathname: '/docs/', winner: null },
+    ],
+  },
+  {
+    // Trailing-slash tolerance (owner ruling, R2-b): the other spelling of a
+    // request-time route is admitted too. The canonical table stays strict
+    // here, so '/live/' has no winner — but admission must still be true, or
+    // a stale static artifact 'live/index.html' would answer before the
+    // server entry could.
+    name: 'trailing-slash spelling of a request-time route is admitted',
+    routes: [{ path: '/live', requestTime: true }],
+    probes: [
+      { pathname: '/live/', winner: null },
+      // Not the other spelling: tolerance never becomes prefix matching.
+      { pathname: '/live/x', winner: null },
+      { pathname: '/liv', winner: null },
     ],
   },
   {
@@ -237,18 +254,26 @@ async function loadAdmissionPredicate(
   }
 }
 
-/** The derived contract: OR over the request-time URLPatterns, nothing else. */
+/**
+ * The derived contract: OR over the request-time URLPatterns, each together
+ * with its trailing-slash twin, nothing else. The root has no other spelling.
+ */
 function derivedAdmission(routes: CorpusRoute[], pathname: string): boolean {
-  return routes
+  const patterns = routes
     .filter((route) => route.requestTime)
-    .some(
-      (route) =>
-        new URLPattern({ pathname: normalizeRoutePatternForURLPattern(route.path) }).exec({
-          protocol: 'https',
-          hostname: 'localhost',
-          pathname,
-        }) !== null,
-    );
+    .flatMap((route) => {
+      const declared = normalizeRoutePatternForURLPattern(route.path);
+      if (declared.length <= 1) return [declared];
+      return [declared, declared.endsWith('/') ? declared.slice(0, -1) : `${declared}/`];
+    });
+  return patterns.some(
+    (pattern) =>
+      new URLPattern({ pathname: pattern }).exec({
+        protocol: 'https',
+        hostname: 'localhost',
+        pathname,
+      }) !== null,
+  );
 }
 
 /**
@@ -284,7 +309,7 @@ function honoEntryFor(routes: CorpusRoute[]): Hono {
 describe('request-time admission parity: one observable winner across the corpus (#1215)', () => {
   for (const [index, corpusCase] of CORPUS.entries()) {
     test(corpusCase.name, async () => {
-      const table = new RouteTable(
+      const table = new URLPatternRouter(
         corpusCase.routes.map(({ path, methods }) => ({ path, methods })),
       );
       const admission = await loadAdmissionPredicate(corpusCase.routes, index);
@@ -294,16 +319,16 @@ describe('request-time admission parity: one observable winner across the corpus
         const method = probe.method ?? 'GET';
         const label = `${method} ${probe.pathname}${probe.search ?? ''}`;
 
-        // 1. Canonical client semantics: RouteTable owns the winner.
+        // 1. Canonical client semantics: URLPatternRouter owns the winner.
         const resolution = table.resolve(probe.pathname, probe.search ?? '', method);
         const canonicalWinner = resolution.kind === 'match' ? resolution.route.path : null;
-        expect(canonicalWinner, `RouteTable winner for ${label}`).toEqual(probe.winner);
+        expect(canonicalWinner, `URLPatternRouter winner for ${label}`).toEqual(probe.winner);
         if (resolution.kind === 'match' && probe.params) {
           const params: Record<string, string> = {};
           for (const key of Object.keys(resolution.params)) {
             params[key] = resolution.params[key];
           }
-          expect(params, `RouteTable params for ${label}`).toEqual(probe.params);
+          expect(params, `URLPatternRouter params for ${label}`).toEqual(probe.params);
         }
 
         // 2. Server semantics: the entry's Hono app picks the SAME winner.
@@ -364,8 +389,13 @@ test('generated request-time module owns admission only — no winner semantics 
   expect(code.includes('.sort(')).toEqual(false);
   expect(code.includes('paramNames')).toEqual(false);
   expect(code.includes('decodeURIComponent')).toEqual(false);
+  // Slash tolerance is data, not logic: every non-root route contributes its
+  // declared pattern and its trailing-slash twin to the list the loop reads.
+  const listStart = code.indexOf('const requestTimePatterns = [');
+  const list = code.slice(listStart, code.indexOf('];', listStart));
+  expect(list.match(/pathname:/g)).toHaveLength(6);
   // The predicate body itself carries no method/basePath/trailing-slash
-  // logic — those stay with the canonical path (Hono entry / RouteTable).
+  // logic — those stay with the canonical path (the entry's URLPatternRouter).
   const fnStart = code.indexOf('export function isRequestTimePath');
   const predicateBody = code.slice(fnStart, code.indexOf('\n}', fnStart));
   expect(predicateBody.includes('method')).toEqual(false);
@@ -375,8 +405,8 @@ test('generated request-time module owns admission only — no winner semantics 
 
 test('canonical-only semantics stay canonical: basePath and trailingSlash (#1215)', () => {
   // The generated predicate never re-implements these; pin them on the
-  // canonical RouteTable so any drift is caught where the semantics live.
-  const table = new RouteTable([{ path: '/live' }], undefined, {
+  // canonical URLPatternRouter so any drift is caught where the semantics live.
+  const table = new URLPatternRouter([{ path: '/live' }], undefined, {
     basePath: '/app',
     trailingSlash: 'ignore',
   });

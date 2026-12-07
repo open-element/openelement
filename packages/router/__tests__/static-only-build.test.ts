@@ -62,6 +62,13 @@ test('static-only build: no dist/server, mdx route prerendered (#953, #954)', as
   expect(mdxHtml).toContain('MDX route page');
 });
 
+test('static-only build renders a guarded server page and escapes local text', async () => {
+  const html = await readFile(join(distDir, 'guarded', 'index.html'), 'utf8');
+  expect(html).toContain('<p id="total">27</p>');
+  expect(html).toContain('<p id="note">&lt;b&gt;quote&lt;/b&gt;</p>');
+  expect(html).not.toContain('<script');
+});
+
 test('static-only build: zero islands, zero enhanced forms, zero client JS', async () => {
   // Phase 2 fail-closed hardening (client asset manifest) must not pull a
   // zero-JS build into client output: with no islands, no compiler-proven

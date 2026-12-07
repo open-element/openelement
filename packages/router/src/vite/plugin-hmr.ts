@@ -14,16 +14,18 @@ import type { Plugin } from 'vite';
 import {
   CompiledElementError,
   compiledArtifactClassCandidates,
-  compileGeneratedElementCrossModuleIfAdmitted,
-  compileGeneratedRecipeModuleIfAdmitted,
-  compileServerComponentIfAdmitted,
   diagnosticPluginError,
   isJsxModuleId,
+  IN_BUILD_RECIPE_MODULE_OPTIONS,
   prepareServerComponentImports,
   recordCompilerDiagnostics,
   stableModuleId,
   styleEdgesForFile,
 } from '@openelement/compiler';
+import {
+  appendRecipeReexports,
+  rewriteRecipeReexports,
+} from './internal/recipe-component-edges.ts';
 import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
 import { styleAssetGraphId } from './internal/style-assets-identity.ts';
 import { devClientModulePath } from './internal/dev-client-path.ts';
@@ -32,6 +34,7 @@ import {
   serverComponentAdmissionTags,
 } from './internal/server-component-host.ts';
 import type { OpenPluginState } from './plugin-config.ts';
+import { sourceCompiler } from './internal/compiler-project.ts';
 import {
   packageFactForModuleId,
   registerPackageComponentCandidates,
@@ -50,6 +53,7 @@ export function createCompilerHooks(
   // The emitted text is the shape: source maps and authored offsets shift on
   // ANY edit, so the map holds the module's generated text only.
   const generatedModuleShapes = new Map<string, string>();
+  const compiler = state.compilerProject ?? sourceCompiler;
   // One site closure per plugin instance (one dev server), built from the
   // resolved islands dir — the same invariant the island transform plugin
   // captures. The generated lane needs the tag the island pipeline will
@@ -70,7 +74,7 @@ export function createCompilerHooks(
   const recipeCompileOptions = (
     moduleId: string,
     site: ReturnType<typeof generatedElementSite>,
-  ): Parameters<typeof compileGeneratedRecipeModuleIfAdmitted>[2] | null => {
+  ): Parameters<typeof compiler.compileGeneratedRecipeModule>[3] | null => {
     const recipeModule = state.recipeModuleGraph?.modules.get(moduleId) ?? null;
     if (recipeModule === null) return null;
     return {
@@ -80,11 +84,24 @@ export function createCompilerHooks(
       // the same scan facts the island transform uses, so dev and build compose
       // the same closure.
       componentModules: state.recipeModuleGraph?.resolve ?? null,
-      // A18-06: dev composes the same children channel the builds do.
-      crossModuleChildren: true,
-      // A18-06 increment B: and the same per-projection own state.
-      ownState: true,
+      ...IN_BUILD_RECIPE_MODULE_OPTIONS,
     };
+  };
+
+  const compileGeneratedInDev = (
+    source: string,
+    moduleId: string,
+    file: string,
+    site: NonNullable<ReturnType<typeof generatedElementSite>>,
+    observation?: Parameters<typeof compiler.compileGeneratedElement>[4],
+  ) => {
+    return compiler.compileGeneratedElement(
+      source,
+      moduleId,
+      file,
+      { site, componentModules: state.recipeModuleGraph?.resolve ?? null },
+      observation,
+    );
   };
 
   // A generated module's emitted text IS the shape: any edit re-evaluates the
@@ -99,6 +116,16 @@ export function createCompilerHooks(
 
   return {
     async transform(code, id) {
+      const root = state.viteRoot;
+      const observation =
+        root === undefined
+          ? undefined
+          : {
+              root,
+              environment: this.environment,
+              addWatchFile: (file: string) => this.addWatchFile(file),
+            };
+      state.compilerProject?.clearWatch(this.environment, id);
       try {
         const moduleId = stableModuleId(id, state.viteRoot, state.workspaceRoot);
         // The generated Native Custom Element lane (M09-1b): when the host
@@ -113,16 +140,16 @@ export function createCompilerHooks(
         // content-only generated leaf plus its frozen entries, never a page; a
         // module marked in BOTH roles fails closed with the coded role conflict.
         const recipeOptions = recipeCompileOptions(moduleId, site);
+        const forwards = state.recipeModuleGraph?.reexports.get(moduleId);
+        const rewritten = rewriteRecipeReexports(code, id, forwards);
+        if (rewritten !== null && recipeOptions === null && site === null) return rewritten;
         const recipeResult =
           recipeOptions === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, recipeOptions);
+            : compiler.compileGeneratedRecipeModule(code, moduleId, id, recipeOptions, observation);
         const generatedResult =
           recipeResult === null && site !== null
-            ? compileGeneratedElementCrossModuleIfAdmitted(code, moduleId, {
-                site,
-                componentModules: state.recipeModuleGraph?.resolve ?? null,
-              })
+            ? compileGeneratedInDev(code, moduleId, id, site, observation)
             : null;
         // The server function component lane (alpha15): when the generated lane
         // declined, a route module carrying an exported JSX-returning function
@@ -136,16 +163,17 @@ export function createCompilerHooks(
                 resolveViteServerComponentSource(specifier, (target) => this.resolve(target, id)),
               )
             : undefined;
-        const serverResult =
-          generatedResult === null && recipeResult === null
-            ? compileServerComponentIfAdmitted(code, moduleId, {
-                ...(resolveModule === undefined ? {} : { resolveModule }),
-                compiledTags: serverComponentAdmissionTags(
-                  state.ctx.phase1.staticComponents,
-                  state.ctx.phase1.ssrAdmissionPlan?.renderableTags,
-                ),
-              })
-            : null;
+        let serverResult: ReturnType<typeof compiler.compileServerComponent> = null;
+        if (generatedResult === null && recipeResult === null) {
+          const options = {
+            ...(resolveModule === undefined ? {} : { resolveModule }),
+            compiledTags: serverComponentAdmissionTags(
+              state.ctx.phase1.staticComponents,
+              state.ctx.phase1.ssrAdmissionPlan?.renderableTags,
+            ),
+          };
+          serverResult = compiler.compileServerComponent(code, moduleId, id, options, observation);
+        }
         // The class-candidate channel (alpha15 S lane) travels with the same
         // host binding: the compile's statically admitted class tokens are
         // registered exactly as the style edges are, so the build layer can
@@ -209,12 +237,24 @@ export function createCompilerHooks(
         if (recipeResult !== null) {
           // Same shape as the build host: the content-only leaf plus its frozen
           // entries, unchanged map.
-          return { code: recipeResult.code, map: recipeResult.map };
+          return {
+            code: appendRecipeReexports(
+              recipeResult.code,
+              rewritten === null ? undefined : forwards,
+            ),
+            map: recipeResult.map,
+          };
         }
         if (generatedResult !== null) {
           // Same shape as the build host: the leaf's unchanged map, no authored
           // source for the appended tail, no inline map comment to strip.
-          return { code: generatedResult.code, map: generatedResult.map };
+          return {
+            code: appendRecipeReexports(
+              generatedResult.code,
+              rewritten === null ? undefined : forwards,
+            ),
+            map: generatedResult.map,
+          };
         }
         if (serverResult !== null) {
           return { code: serverResult.code, map: serverResult.map };
@@ -297,13 +337,10 @@ export function createCompilerHooks(
         const recipeResult =
           recipeOptions === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(source, moduleId, recipeOptions);
+            : compiler.compileGeneratedRecipeModule(source, moduleId, hmr.file, recipeOptions);
         const generatedResult =
           recipeResult === null && site !== null
-            ? compileGeneratedElementCrossModuleIfAdmitted(source, moduleId, {
-                site,
-                componentModules: state.recipeModuleGraph?.resolve ?? null,
-              })
+            ? compileGeneratedInDev(source, moduleId, hmr.file, site)
             : null;
         if (recipeResult === null && generatedResult === null) {
           generatedModuleShapes.delete(hmr.file);
@@ -320,6 +357,16 @@ export function createCompilerHooks(
           // reload is the bounded fail-closed path; an edit inside the same
           // emitted text shape retains the element module's live state through
           // ordinary Vite HMR.
+          // The browser can request its new document as soon as this hook
+          // sends the reload. Evict the edited recipe and its ESM importers
+          // now, before Vite's normal post-hook update walks the graphs.
+          if (recipeResult !== null) {
+            for (const { moduleGraph } of Object.values(hmr.server.environments ?? {})) {
+              for (const module of moduleGraph.getModulesByFile(hmr.file) ?? []) {
+                moduleGraph.invalidateModule(module, new Set(), hmr.timestamp, true);
+              }
+            }
+          }
           hmr.server.ws.send({ type: 'full-reload' });
           return [];
         }

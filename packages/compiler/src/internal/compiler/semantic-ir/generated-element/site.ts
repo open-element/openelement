@@ -53,6 +53,7 @@ import {
 } from './contract.ts';
 import { readIslandMetadata } from './island-metadata.ts';
 import type { IslandPropertyDeclaration } from './island-property-table.ts';
+import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import { admitGeneratedElementProperties } from './properties-admission.ts';
 import { diagnosticAt, hasIslandPolicyStatement, hasModifier, spanOf } from './site-syntax.ts';
 
@@ -242,6 +243,7 @@ function propsParameterOf(node: ts.FunctionLikeDeclaration): string | null {
 export function admitGeneratedElementSite(
   sourceFile: ts.SourceFile,
   site: GeneratedElementSite,
+  resolveTypeModule?: PropsTypeModuleResolver,
 ): GeneratedElementSiteAdmissionResult {
   const fact = findDefaultExport(sourceFile);
   if (
@@ -261,7 +263,7 @@ export function admitGeneratedElementSite(
           fact.node,
           GENERATED_ELEMENT_DIAGNOSTIC.MISSING_SITE_MARKER,
           `the generated element site "${site.tag}" requires the island policy statement ` +
-            '`export const openElement = defineIslandConfig({ ... })` in the same module',
+            '`export const openElement = { ... }` or a statically readable policy helper in the same module',
         ),
       ],
     };
@@ -287,6 +289,7 @@ export function admitGeneratedElementSite(
     sourceFile,
     fact.node,
     facts.properties,
+    resolveTypeModule,
   );
   if (propertiesAdmission.kind === 'refused') {
     return { kind: 'refused', diagnostics: propertiesAdmission.diagnostics };

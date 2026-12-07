@@ -10,6 +10,7 @@ import type { IrSpan } from '../types.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import type { FunctionExpressionRef } from '../../semantic-core/function-frontend.ts';
 import type { EmitState } from './emission-state.ts';
+import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import { INTERNAL_PREFIX } from './emission-names.ts';
 
 export function diag(state: EmitState, code: string, message: string, span: IrSpan): void {
@@ -88,14 +89,20 @@ export function push(state: EmitState, text: string, anchor?: SpanLike): void {
  * coordinates (multi-line lowering keeps later lines at their own columns).
  */
 export function pushParts(state: EmitState, parts: readonly LinePart[], anchor?: SpanLike): void {
-  const lineNumber = state.physicalLine + 1;
+  let lineNumber = state.physicalLine + 1;
   let column = currentColumn(state);
   let text = '  '.repeat(state.indent);
   if (anchor !== undefined) addSegment(state, lineNumber, column, anchor.line, anchor.column - 1);
   for (const part of parts) {
     if (typeof part === 'string') {
       text += part;
-      column += part.length;
+      const lastBreak = part.lastIndexOf('\n');
+      if (lastBreak === -1) {
+        column += part.length;
+      } else {
+        lineNumber += countLineBreaks(part);
+        column = part.length - lastBreak - 1;
+      }
       continue;
     }
     const record = part.record;
@@ -132,6 +139,7 @@ export function pushParts(state: EmitState, parts: readonly LinePart[], anchor?:
     }
     text += lowered;
     const lines = lowered.split('\n');
+    lineNumber += lines.length - 1;
     column = lines.length === 1 ? startColumn + lowered.length : lines[lines.length - 1]!.length;
   }
   state.lines.push(text);
@@ -146,18 +154,24 @@ export function registerRefresh(state: EmitState, name: string): void {
 
 /**
  * True when the record reads a name bound by an enclosing list-entry builder
- * (the mapper parameter). Such a read has no reactive dependency: a keyed reuse
- * or an unkeyed positional reuse re-binds the parameter through
- * `update(next)`. A zero-dependency slot that reads an entry-local name must
- * therefore still register a refresh closure, otherwise it keeps the first
- * snapshot (the M06b2c defect).
+ * (the mapper parameter) or by an enclosing entry-local scope. Such a read has
+ * no reactive dependency: a keyed reuse or an unkeyed positional reuse re-binds
+ * the parameter through `update(next)`. A zero-dependency slot that reads an
+ * entry-local name must therefore still register a refresh closure, otherwise it
+ * keeps the first snapshot (the M06b2c defect). A block-bodied mapper's entry
+ * locals (`const text = item.label;`) are recorded in `state.guardLocals`, not in
+ * `state.entryNames`, and `update(next)` re-evaluates them before the collected
+ * refresh closures run.
  */
 export function readsEntryLocal(state: EmitState, record: LoweredExpressionRecord): boolean {
   // Outside an entry builder there is nothing to re-run against (a component
   // mount has no `update` hook); keep today's static write byte-identical.
-  if (state.refreshStack.length === 0) return false;
+  if (state.refreshStack.length === 0 && state.claimEntry === null) return false;
   return record.reads.some(
-    (read) => state.entryNames.has(read.name) || state.entryNames.has(read.binding.name),
+    (read) =>
+      state.entryNames.has(read.name) ||
+      state.entryNames.has(read.binding.name) ||
+      state.guardLocals?.has(bindingKey(read.binding)) === true,
   );
 }
 
@@ -191,7 +205,13 @@ export function toIrSpan(ref: FunctionExpressionRef): IrSpan {
  * constants; the runtime never parses a source map. `line`/`column` are the
  * 1-based `SpanLike` values, used as-is.
  */
-export function originArgs(anchor: SpanLike | undefined): string {
+export function originArgs(anchor: SpanLike | undefined, state?: EmitState): string {
   if (anchor === undefined) return '';
+  const compact = state?.claimCompact;
+  if (compact !== undefined && anchor.file === compact.file) {
+    compact.usedFile = true;
+    compact.usedLoc = true;
+    return `, __oe_loc(${anchor.line}, ${anchor.column})`;
+  }
   return `, { file: ${JSON.stringify(anchor.file)}, line: ${anchor.line}, column: ${anchor.column} }`;
 }

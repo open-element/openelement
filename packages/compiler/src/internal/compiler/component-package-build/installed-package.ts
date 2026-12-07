@@ -1,9 +1,9 @@
 /**
- * ADR-0187 — resolve the packages the producer compiles against from the
+ * Resolve the packages the producer compiles against from the
  * LIBRARY's own installation, never from the repository:
  *
  * - `@openelement/element` is the runtime the compiled bytes bind to
- *   (`ComponentManifest.runtime`, ADR-0186 D-6). The producer pins the exact
+ *   (`ComponentManifest.runtime`). The producer pins the exact
  *   version the author compiles against, resolved by walking up from the
  *   library root the way Node resolves a bare specifier (the fixture host
  *   adapter's proven rule, producer side).
@@ -49,10 +49,7 @@ function readPackageManifest(root: string): { name?: unknown; version?: unknown 
  * directory, the way Node's bare-specifier resolution does. Returns null when
  * the package is not installed anywhere above the start directory.
  */
-export function findInstalledPackage(
-  startDir: string,
-  packageName: string,
-): InstalledPackage | null {
+function findInstalledPackage(startDir: string, packageName: string): InstalledPackage | null {
   let directory = startDir;
   for (;;) {
     const candidate = join(directory, 'node_modules', ...packageName.split('/'));
@@ -111,7 +108,7 @@ function owningPackageRoot(moduleFile: string): string {
  * The `@openelement/protocol` generation this producer builds against. The
  * published `dist/manifest.d.ts` imports `ComponentManifest` from
  * `@openelement/protocol/manifest`, so the generated package declares the exact
- * protocol peer of the compiler's own release line (ADR-0187 D-5): resolving it
+ * protocol peer of the compiler's own release line: resolving it
  * from the producer module — not from the author's tree — keeps the nested
  * source-vs-packed layouts out of the contract.
  */

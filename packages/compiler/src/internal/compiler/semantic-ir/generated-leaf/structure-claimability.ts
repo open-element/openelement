@@ -10,6 +10,7 @@
 import type {
   FunctionModelAttribute,
   FunctionModelComponent,
+  FunctionModelComponentRef,
   FunctionModelModule,
   FunctionModelNode,
   FunctionModelRecipe,
@@ -36,6 +37,26 @@ export interface ClaimContext {
    * answer exactly (`undefined` ⇒ an unknown tag is not claimable).
    */
   readonly externalComponents?: ReadonlyMap<string, ExternalComponentTarget>;
+}
+
+/** A parameterless local component can receive a key, but no props or children. */
+export function localComponentAcceptsReference(
+  component: FunctionModelComponent,
+  ref: FunctionModelComponentRef,
+): boolean {
+  return (
+    component.propsParam !== null ||
+    component.propsPattern !== undefined ||
+    (ref.childrenRecipeId === null &&
+      !ref.forwardsChildren &&
+      ref.spreadProps === undefined &&
+      ref.props.every((prop) => prop.name === 'key'))
+  );
+}
+
+/** Children recipes would need a definition owner per entry, not the caller's shared table. */
+export function listComponentRefAdmitted(node: FunctionModelComponentRef): boolean {
+  return node.childrenRecipeId === null && !node.forwardsChildren;
 }
 
 export function recipeMap(component: FunctionModelComponent): Map<string, FunctionModelRecipe> {
@@ -82,10 +103,11 @@ function attributesClaimable(attributes: readonly FunctionModelAttribute[]): boo
  * claimable before the condition itself (text, dynamic-text pairs, attributes),
  * plus `16b-ER` nested conditions inside a condition branch.
  *
- * The `chunk` flag is the composition boundary: a component reference, insertion
- * site or children projection inside a condition/list chunk is refused
- * (mount-only) because the chunk would have to align three ownership layers at
- * once. `16b-ER` (early-return guards) lets a CONDITION and a LIST live in a
+ * The `chunk` flag is the composition boundary. A direct condition arm may
+ * adopt a passive local leaf using its existing parent cursor. List entries
+ * own their direct child ranges and refresh child props on reuse. Projections
+ * inside those entries keep their own admission boundary. `16b-ER`
+ * (early-return guards) lets a CONDITION and a LIST live in a
  * condition branch: a guard chain lowers to nested conditions and a populated
  * guard branch renders its own rows, so refusing them would drop the whole
  * component to mount-only (no SSR producer, no claim parity).
@@ -96,7 +118,7 @@ function attributesClaimable(attributes: readonly FunctionModelAttribute[]): boo
  * crosses a component reference. This is a claimability decision, never a
  * silent marker emitted inside a context that would not parse it.
  */
-export type ClaimChunk = 'none' | 'condition' | 'list';
+export type ClaimChunk = 'none' | 'condition' | 'condition-leaf' | 'list';
 export function nodeClaimable(
   node: FunctionModelNode,
   component: FunctionModelComponent,
@@ -119,25 +141,36 @@ export function nodeClaimable(
       );
     }
     case 'condition': {
-      // `16b-ER`: a nested condition is claimable inside a condition branch.
-      if (chunk === 'list') return false;
       // The condition markers are comments. A restricted parser context turns
       // them into literal text (or moves them outside `.childNodes`), so the
       // shape stays mount-only rather than emitting an unreadable wire.
       if (context.kind !== 'flow') return false;
       const branches = [node.consequent, ...(node.alternate === null ? [] : [node.alternate])];
       return branches.every((branch) =>
-        branch.every((child) => nodeClaimable(child, component, ctx, 'condition', context)),
+        branch.every((child) =>
+          nodeClaimable(
+            child,
+            component,
+            ctx,
+            chunk === 'list'
+              ? 'list'
+              : (node.componentCase !== undefined ||
+                    node.guardSelection?.registryLookup === true) &&
+                  child.kind === 'component-ref'
+                ? 'none'
+                : child.kind === 'component-ref'
+                  ? 'condition-leaf'
+                  : 'condition',
+            context,
+          ),
+        ),
       );
     }
     case 'list': {
       // The list claim is a chunk of its own: its entry template must be
-      // claimable with composition refused ('list' chunk). A list may hang off
-      // the root chunk or a condition branch (`16b-ER`); a condition/list inside
-      // an ENTRY stays mount-only. The list markers are comments, so a
-      // restricted parser context keeps the component mount-only (no unreadable
-      // wire; no module diagnostic).
-      if (chunk === 'list') return false;
+      // claimable in the list chunk, including entries nested in another
+      // list and component references without children recipes. The list
+      // markers are comments, so a restricted parser context stays mount-only.
       if (context.kind !== 'flow') return false;
       return node.template.every((child) => nodeClaimable(child, component, ctx, 'list', context));
     }
@@ -156,11 +189,26 @@ export function nodeClaimable(
     case 'children-projection':
       return chunk === 'none';
     case 'component-ref': {
-      if (chunk !== 'none') return false;
+      const target = ctx.componentByName.get(node.name);
+      if (chunk === 'condition-leaf') {
+        if (
+          target === undefined ||
+          target.propsPattern !== undefined ||
+          target.resources.length > 0 ||
+          target.lifecycle.length > 0 ||
+          target.contextProviders.length > 0 ||
+          treeHasComposition(target.roots) ||
+          node.childrenRecipeId !== null ||
+          node.spreadProps !== undefined ||
+          node.forwardsChildren !== undefined
+        )
+          return false;
+      } else if (chunk !== 'none' && !(chunk === 'list' && listComponentRefAdmitted(node))) {
+        return false;
+      }
       if (node.props.some((prop) => prop.name === 'children')) return false;
       const props = node.props.filter((prop) => prop.name !== 'key');
       if (!attributesClaimable(props)) return false;
-      const target = ctx.componentByName.get(node.name);
       if (target === undefined) {
         // B2/A18-06: claimable on the module-local reference's terms; JSX
         // children are the caller-owned recipe, so they must be claimable too.
@@ -171,7 +219,7 @@ export function nodeClaimable(
         if (recipe === undefined) return false;
         return nodeClaimable(recipe.target, component, ctx, 'none', context);
       }
-      if (target.propsParam === null) return false;
+      if (!localComponentAcceptsReference(target, node)) return false;
       if (componentOwnsReactiveResources(target)) return false;
       // The directory parent would be the shared sibling list, which the
       // consumer rejects unless it is exactly one directory. Not this slice.
@@ -182,7 +230,7 @@ export function nodeClaimable(
         if (recipe === undefined) return false;
         return nodeClaimable(recipe.target, component, ctx, 'none', context);
       }
-      if (componentProjectsChildren(target)) return false;
+      if (componentProjectsChildren(target) && !node.forwardsChildren) return false;
       return true;
     }
     default:

@@ -87,11 +87,10 @@ import {
   isReleaseLineShape,
   workspaceMemberConfigPaths,
   workspaceMemberStamps,
+  readConfigVersion,
+  resolvePackageSubset,
 } from './version-bump-targets.ts';
 import {
-  readConfigVersion,
-  readGeneratedManifestVersion,
-  resolvePackageSubset,
   rewriteAdmittedTarget,
   rewriteConfigVersion,
   rewriteCreateVersion,
@@ -199,7 +198,7 @@ export async function planVersionBump(
   const generated: GeneratedOutputPreview[] = [];
   try {
     const manifest = await readFile(join(root, GENERATED_MANIFEST), 'utf8');
-    generated.push({ path: GENERATED_MANIFEST, version: readGeneratedManifestVersion(manifest) });
+    generated.push({ path: GENERATED_MANIFEST, version: readConfigVersion(manifest) });
   } catch {
     generated.push({ path: GENERATED_MANIFEST, version: null });
   }
@@ -287,7 +286,7 @@ export async function inconsistencyFailures(root: string, expected: string): Pro
   }
 
   const manifest = await readFile(join(root, GENERATED_MANIFEST), 'utf8');
-  const manifestVersion = readGeneratedManifestVersion(manifest);
+  const manifestVersion = readConfigVersion(manifest);
   if (manifestVersion !== expected) {
     failures.push(
       `${GENERATED_MANIFEST}: version ${String(manifestVersion)} != ${expected} ` +

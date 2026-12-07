@@ -51,7 +51,14 @@ import {
   MOUNT_PROPS,
   fragmentLineCount,
 } from './emission.ts';
-import { emitSetupBinding } from './setup-emission.ts';
+import {
+  emitPropsPattern,
+  emitSetupBinding,
+  emitSetupCondition,
+  setupConditions,
+  withSetupConditions,
+} from './setup-emission.ts';
+import { collectPropsPatternLocals } from './resource-locals.ts';
 import {
   componentNeedsSsrContextScope,
   componentUsesContextIntrinsic,
@@ -219,6 +226,31 @@ function ssrReachableLocalResourceNames(
     }
     if (node.kind === 'condition') {
       collect(node.test);
+      const walkSelection = (steps: NonNullable<typeof node.guardSelection>['steps']): void => {
+        for (const step of steps) {
+          if (step.kind === 'locals') {
+            for (const local of step.locals) collect(local.initializer);
+          } else if (step.kind === 'test') {
+            collect(step.test);
+            walkSelection(step.then);
+            walkSelection(step.otherwise);
+          } else if (step.kind === 'switch') {
+            collect(step.test);
+            for (const clause of step.clauses) {
+              collect(clause.test);
+              walkSelection(clause.steps);
+            }
+          } else if (step.kind === 'block') {
+            walkSelection(step.steps);
+          }
+        }
+      };
+      if (node.guardSelection !== undefined) walkSelection(node.guardSelection.steps);
+      for (const test of node.andTests ?? []) collect(test);
+      for (const local of [...(node.consequentLocals ?? []), ...(node.alternateLocals ?? [])]) {
+        collect(local.initializer);
+        for (const assignment of local.assignments ?? []) collect(assignment);
+      }
       walkNodes(node.consequent);
       if (node.alternate !== null) walkNodes(node.alternate);
       return;
@@ -231,6 +263,9 @@ function ssrReachableLocalResourceNames(
     }
     if (node.kind === 'component-ref') {
       walkAttributes(node.props);
+      for (const operand of node.spreadProps ?? []) {
+        if (operand.kind === 'spread') collect(operand.expression);
+      }
       if (node.childrenRecipeId !== null) walkRecipe(node.childrenRecipeId);
       return;
     }
@@ -276,6 +311,12 @@ export function emitDynamicSsrFunction(
   elementRootBinding: boolean,
   crossModuleChildren: boolean,
   helpers: EmissionHelpers,
+  /**
+   * The expression this producer's props parameter is bound to, or null for the
+   * raw caller record. The generated-element lane supplies it when NO other
+   * carrier resolves the declared rows before the producer is called.
+   */
+  ssrPropsSource: string | null = null,
 ): SsrEmission | null {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
@@ -291,6 +332,8 @@ export function emitDynamicSsrFunction(
   state.crossModuleChildren = crossModuleChildren;
   if (elementRootBinding) state.elementRootBinding = true;
   if (!assertTextBoundaryContext(state, component.roots)) return failedSsr(state);
+  collectPropsPatternLocals(state, component);
+  emitPropsPattern(state);
   const usesContext = componentUsesContextIntrinsic(component);
   // `16b-CTX` SERVER side: the render's owner scope is a PARAMETER of this
   // producer call (or a fresh scope created here for the module root). It is
@@ -309,10 +352,10 @@ export function emitDynamicSsrFunction(
   // callable it never reads; surviving locals keep their authored order.
   // ADR-0183 D-4: the derived nodes' own bodies are evaluated here too, so the
   // reachability closure is seeded with them.
-  const reachableLocalResources = ssrReachableLocalResourceNames(
-    component,
-    records,
-    (elementRootBinding ? component.resources : [])
+  const conditions = setupConditions(state, records);
+  const reachableLocalResources = ssrReachableLocalResourceNames(component, records, [
+    ...conditions.map(({ record }) => record),
+    ...(elementRootBinding ? component.resources : [])
       .filter(
         (resource) =>
           (resource.kind === 'signal' || resource.kind === 'computed') &&
@@ -320,8 +363,12 @@ export function emitDynamicSsrFunction(
       )
       .map((resource) => records.get(resource.expression!.id))
       .filter((record): record is LoweredExpressionRecord => record !== undefined),
-  );
-  for (const resource of component.resources) {
+  ]);
+  for (const resource of withSetupConditions(component.resources, conditions)) {
+    if (resource.kind === 'setup-condition') {
+      emitSetupCondition(state, resource);
+      continue;
+    }
     if (!IDENTIFIER_PATTERN.test(resource.name) || resource.name.startsWith(INTERNAL_PREFIX)) {
       continue;
     }
@@ -358,10 +405,16 @@ export function emitDynamicSsrFunction(
       // Recognized as a local for read classification even when pruned, so a
       // miss would fail as a missing declaration instead of a fake binding.
       state.localResources.add(resource.name);
-      if (!reachableLocalResources.has(resource.name)) continue;
+      if (resource.mutable !== true && !reachableLocalResources.has(resource.name)) continue;
       const record = recordFor(state, resource.expression, records);
       if (record === null || !declareReads(state, record)) return failedSsr(state);
-      pushParts(state, [`const ${resource.name} = (`, { record }, ');'], resource.span);
+      emitSetupBinding(state, {
+        name: resource.name,
+        kind: 'local',
+        ...(resource.mutable === true ? { mutable: true } : {}),
+        record,
+        span: resource.span,
+      });
       continue;
     }
     // ADR-0183 D-4: the server has no bindings channel and must not acquire one
@@ -442,7 +495,7 @@ export function emitDynamicSsrFunction(
         `export function ${component.name}${SSR_SUFFIX}(${MOUNT_PROPS}, ${MOUNT_HOST}${scopeParam}) {`,
       ];
   if (propsName !== null) {
-    prologue.push(`  const ${propsName} = ${MOUNT_PROPS};`);
+    prologue.push(`  const ${propsName} = ${ssrPropsSource ?? MOUNT_PROPS};`);
     state.requiredProps.add(propsName);
   }
   if (state.requiredBindings.size > 0) {

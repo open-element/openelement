@@ -4,15 +4,16 @@
  * (tools/release/consumer-packaged-element.ts).
  *
  * One scratch author project installed from the packed tarballs only: the
- * counter component compiles through the packed compiler's Vite plugin, its
- * emitted module/map are written into the plain-HTML consumer tree, the packed
+ * standalone Vite example compiles through the packed compiler's plugin, its
+ * production output is staged in the plain-HTML consumer tree, the packed
  * declaration graph is walked, and the generated Native Custom Element
  * registers and upgrades from plain HTML.
  */
 
 import { strict as assert } from 'node:assert/strict';
-import { readFile, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import { runConsumerOrThrow, walkPackedDeclarations } from './consumer-packaged-shared.ts';
@@ -26,8 +27,9 @@ export interface PackedElementCompileInput {
   protocolTarball: string;
 }
 
-/** The packed declaration walk the entry reprints in its closing verdict. */
+/** Production asset names and the packed declaration-walk verdict. */
 export interface PackedElementCompileResult {
+  counterAssets: string[];
   declarationWalk: ReturnType<typeof walkPackedDeclarations>;
 }
 
@@ -36,49 +38,20 @@ export async function runPackedElementCompileLegs(
   input: PackedElementCompileInput,
 ): Promise<PackedElementCompileResult> {
   const { author, consumer, elementTarball, compilerTarball, protocolTarball } = input;
-  await writeFile(
-    join(author, 'package.json'),
-    JSON.stringify({
-      name: 'oe-standalone-author-proof',
-      version: '1.0.0',
-      private: true,
-      type: 'module',
-      dependencies: {
-        '@openelement/element': `file:${elementTarball}`,
-        // The compiler split (#1557): the standalone vite plugin entry lives in
-        // the compiler package, so the authoring proof installs both tarballs.
-        '@openelement/compiler': `file:${compilerTarball}`,
-        // element's own transitive workspace pin — declared directly so npm
-        // dedupe resolves it from the local tarball pre-publish.
-        '@openelement/protocol': `file:${protocolTarball}`,
-      },
-      devDependencies: {
-        vite: VITE_DEV_PIN,
-      },
-    }),
-  );
-  await writeFile(
-    join(author, 'counter.tsx'),
-    `import { signal } from '@openelement/element';
+  const example = fileURLToPath(new URL('../../examples/standalone-vite/', import.meta.url));
+  await cp(example, author, {
+    recursive: true,
+    filter: (source) => !['node_modules', 'dist', 'package-lock.json'].includes(basename(source)),
+  });
 
-function defineIslandConfig<T>(config: T): T { return config; }
-export const openElement = defineIslandConfig({ tag: 'proof-counter', hydrate: 'only', root: 'shadow' });
-
-export default function Counter() {
-  const count = signal(0);
-  return <button title={count.value} onClick={() => { count.value = count.value + 1; }}>Count: {count.value}</button>;
-}
-`,
-  );
-  await writeFile(
-    join(author, 'register.js'),
-    `import Counter from './counter.tsx'; customElements.define('proof-counter',Counter);`,
-  );
-  await writeFile(
-    join(author, 'vite.config.js'),
-    `import {element} from '@openelement/compiler/vite';
-export default {plugins:[element({generatedElementSite:(id)=>id==='counter.tsx'?{tag:'proof-counter',root:'shadow'}:null}), {name:'proof-module-boundary',generateBundle(){for(const id of this.getModuleIds()){if(/compiler|router\\/src\\/(?:vite|cli)|node:/.test(id))this.error('Browser tooling leak: '+id)}}}],build:{sourcemap:true,lib:{entry:'register.js',formats:['es'],fileName:'counter'}}};`,
-  );
+  const manifestPath = join(author, 'package.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  assert.equal(manifest.devDependencies.vite, VITE_DEV_PIN, 'standalone example Vite pin');
+  manifest.dependencies['@openelement/element'] = `file:${elementTarball}`;
+  manifest.devDependencies['@openelement/compiler'] = `file:${compilerTarball}`;
+  // Element and Compiler's transitive pin must resolve to the candidate before publish.
+  manifest.dependencies['@openelement/protocol'] = `file:${protocolTarball}`;
+  await writeFile(manifestPath, JSON.stringify(manifest));
   await runConsumerOrThrow(
     'npm',
     [
@@ -98,7 +71,25 @@ export default {plugins:[element({generatedElementSite:(id)=>id==='counter.tsx'?
     )),
     'Router must not be installed',
   );
-  await runConsumerOrThrow('node', ['node_modules/vite/bin/vite.js', 'build'], author);
+  // Vite loads the copied example config. The qualification adds graph
+  // inspection and source maps without introducing test plugins in the example.
+  await writeFile(
+    join(author, 'build-packed-counter.js'),
+    `import { build } from 'vite';
+
+await build({
+  build: { sourcemap: true },
+  plugins: [{
+    name: 'proof-module-boundary',
+    generateBundle() {
+      for (const id of this.getModuleIds()) {
+        if (/compiler|router\\/src\\/(?:vite|cli)|node:/.test(id)) this.error('Browser tooling leak: ' + id);
+      }
+    },
+  }],
+});`,
+  );
+  await runConsumerOrThrow('node', ['build-packed-counter.js'], author);
   // Follow local and external declaration edges from the browser entry through
   // the shared packed-declaration walker, rather than rejecting separate
   // supported tooling declarations elsewhere in the package: every specifier
@@ -113,25 +104,26 @@ export default {plugins:[element({generatedElementSite:(id)=>id==='counter.tsx'?
       `Packed element declaration graph violations:\n${declarationWalk.problems.join('\n')}`,
     );
   }
-  const map = JSON.parse(await readFile(join(author, 'dist/counter.js.map'), 'utf8'));
-  assert(
-    map.sources.some((s: string) => s.endsWith('counter.tsx')),
-    'authored source map must survive',
-  );
-  const js = await readFile(join(author, 'dist/counter.js'), 'utf8');
-  assert(
-    ts
-      .preProcessFile(js)
-      .importedFiles.every(
-        ({ fileName }) => !/workspace:|@openelement\/router\/(?:vite|cli)|^node:/.test(fileName),
-      ),
-    'compiled browser artifact boundary',
-  );
-  await writeFile(join(consumer, 'counter.js'), js);
-  await writeFile(
-    join(consumer, 'index.html'),
-    '<!doctype html><proof-counter></proof-counter><script type="module" src="/counter.js"></script>',
-  );
+  const dist = join(author, 'dist');
+  const assets = join(dist, 'assets');
+  const counterAssets = await readdir(assets);
+  let hasAuthoredSource = false;
+  for (const file of counterAssets.filter((name) => name.endsWith('.js'))) {
+    const js = await readFile(join(assets, file), 'utf8');
+    assert(
+      ts
+        .preProcessFile(js)
+        .importedFiles.every(
+          ({ fileName }) =>
+            !/workspace:|@openelement\/(?:router|compiler)\/(?:vite|cli)|^node:/.test(fileName),
+        ),
+      'compiled browser artifact boundary',
+    );
+    const map = JSON.parse(await readFile(join(assets, `${file}.map`), 'utf8'));
+    hasAuthoredSource ||= map.sources.some((source: string) => source.endsWith('/counter.tsx'));
+  }
+  assert(hasAuthoredSource, 'authored source map must survive');
+  await cp(dist, consumer, { recursive: true });
 
   // ---- M09-1b: a second packed generated Native Custom Element consumer ----
   //
@@ -208,5 +200,5 @@ export default {
     '<!doctype html><proof-profile></proof-profile><script type="module" src="/generated.js"></script>',
   );
 
-  return { declarationWalk };
+  return { counterAssets, declarationWalk };
 }

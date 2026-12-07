@@ -46,11 +46,15 @@
 import ts from 'typescript';
 import { CODES, isComponentShape } from './component-body-grammar.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
-import { fromRefusal } from './function-frontend-support.ts';
+import {
+  ANONYMOUS_RECIPE_DEFAULT,
+  anonymousDefaultFunction,
+  fromRefusal,
+} from './function-frontend-support.ts';
 import type { ComponentCandidate } from './function-frontend-support.ts';
 import { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 import { resolveModule } from './scope-resolution.ts';
-import { typescriptParser } from './parse-module.ts';
+import { type ParsedModule, typescriptParser } from './parse-module.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import type { FunctionFrontendOptions, FunctionFrontendResult } from './function-model.ts';
 
@@ -59,9 +63,17 @@ import type { FunctionFrontendOptions, FunctionFrontendResult } from './function
 // specifier (`./function-frontend.ts`).
 export type * from './function-model.ts';
 
-function discoverComponents(sourceFile: ts.SourceFile): ComponentCandidate[] {
+function discoverComponents(
+  sourceFile: ts.SourceFile,
+  admitAnonymousDefault: boolean,
+): ComponentCandidate[] {
   const candidates: ComponentCandidate[] = [];
   for (const statement of sourceFile.statements) {
+    const anonymous = admitAnonymousDefault ? anonymousDefaultFunction(statement) : undefined;
+    if (anonymous !== undefined) {
+      candidates.push({ name: ANONYMOUS_RECIPE_DEFAULT, node: anonymous });
+      continue;
+    }
     if (ts.isFunctionDeclaration(statement) && statement.body !== undefined && statement.name) {
       candidates.push({ name: statement.name.text, bindingName: statement.name, node: statement });
       continue;
@@ -96,20 +108,32 @@ export function compileFunctionModule(
   source: string,
   fileName: string,
   options: FunctionFrontendOptions = {},
+  admitAnonymousDefault = false,
 ): FunctionFrontendResult {
-  const parsed = typescriptParser.parseModule(source, fileName);
-  const sourceFile = parsed.sourceFile;
-  if (parsed.syntaxDiagnostics.length > 0) {
+  return compileParsedFunctionModule(
+    typescriptParser.parseModule(source, fileName),
+    options,
+    admitAnonymousDefault,
+  );
+}
+
+/** Compile the same parsed module that the host used for lane admission. */
+export function compileParsedFunctionModule(
+  { sourceFile, syntaxDiagnostics }: ParsedModule,
+  options: FunctionFrontendOptions = {},
+  admitAnonymousDefault = false,
+): FunctionFrontendResult {
+  if (syntaxDiagnostics.length > 0) {
     return {
       module: null,
-      diagnostics: parsed.syntaxDiagnostics.map((diagnostic) => {
+      diagnostics: syntaxDiagnostics.map((diagnostic) => {
         const start = diagnostic.start ?? 0;
         const end = start + (diagnostic.length ?? 0);
         const position = sourceFile.getLineAndCharacterOfPosition(start);
         return {
           code: 'OEC9000',
           message: ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '),
-          file: fileName,
+          file: sourceFile.fileName,
           line: position.line + 1,
           character: position.character + 1,
           start,
@@ -119,7 +143,7 @@ export function compileFunctionModule(
     };
   }
 
-  const candidates = discoverComponents(sourceFile);
+  const candidates = discoverComponents(sourceFile, admitAnonymousDefault);
   const components = candidates.filter(isComponentShape);
   if (components.length === 0) {
     return {
@@ -142,13 +166,18 @@ export function compileFunctionModule(
       : { importClassifier: options.importClassifier }),
   });
   const diagnostics: CompilerDiagnostic[] = resolved.diagnostics.map((diagnostic) =>
-    fromRefusal(sourceFile, diagnostic),
+    fromRefusal(diagnostic),
   );
   if (diagnostics.length > 0) return { module: null, diagnostics };
 
-  const builder = new FunctionFrontendBuilder(sourceFile, resolved, options.lifecycleAdmission);
+  const builder = new FunctionFrontendBuilder(
+    sourceFile,
+    resolved,
+    options.lifecycleAdmission,
+    options.resolveTypeModule,
+  );
   const module = builder.build(components);
   return module === null
     ? { module: null, diagnostics: builder.diagnosticsView() }
-    : { module, diagnostics: [] };
+    : { module, resolved, diagnostics: [] };
 }

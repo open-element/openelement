@@ -1,4 +1,3 @@
-/** @jsxImportSource @openelement/element */
 /** Compiler-owned search view; browser behavior lives in open-search-controller.ts. */
 
 import { onConnect, onDispose } from '@openelement/element/lifecycle';
@@ -40,7 +39,7 @@ interface SearchHitRow {
 export const openElement = defineIslandConfig({
   // LIGHT, not the DSD default: `@element('open-search')` carried no root option,
   // so the class lane compiled a light-root program and the built page carries
-  // `data-oe-light` with the content inline. `www/site-chrome.css` selects
+  // `data-oe-light` with the content inline. `www/assets/site-chrome.css` selects
   // `open-search .overlay` in the document tree, which a shadow root would put
   // out of reach — declaring `shadow` would be a behaviour change dressed as a
   // migration (compiled slot updates).
@@ -93,7 +92,7 @@ export const openElement = defineIslandConfig({
  * dependency edge instead of becoming a setup-time one-shot.
  *
  * The rules the class kept in `static styles` are Tailwind utilities on this
- * markup; `www/site-chrome.css` keeps the host box and the scrim ink, selected
+ * markup; `www/assets/site-chrome.css` keeps the host box and the scrim ink, selected
  * through the light-root tag exactly as before.
  */
 function OpenSearch(props: {

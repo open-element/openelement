@@ -7,7 +7,7 @@
 
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { buildSemanticIr } from '../../src/internal/compiler/semantic-ir/build.ts';
-import { generateLeafRecipe } from '../../src/internal/compiler/semantic-ir/leaf-codegen/generate.ts';
+import { generateLeafRecipe } from './fixtures/leaf-codegen/generate.ts';
 import {
   componentManifestRows,
   readComponentManifest,

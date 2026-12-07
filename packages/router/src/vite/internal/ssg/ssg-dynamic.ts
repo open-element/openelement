@@ -52,10 +52,7 @@ type PageOutcome =
  * Classify a renderRoute() output into the action the pipeline must take.
  * Only plain 2xx results with no collected errors are writable pages.
  */
-function classifyPageOutput(output: SsgPageOutput | string): PageOutcome {
-  // Legacy string output has no diagnostics - treat as a successful page.
-  if (typeof output === 'string') return { kind: 'ok', html: output };
-
+function classifyPageOutput(output: SsgPageOutput): PageOutcome {
   const status = output.status ?? 200;
   if (output.redirect || (status >= 300 && status < 400)) {
     return { kind: 'redirect', status, location: output.redirect?.location };

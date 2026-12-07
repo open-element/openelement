@@ -227,18 +227,15 @@ export function runErrorHandlers(
  * connection/instance scope existed. A handler that inspects `signal.aborted`
  * then correctly learns "there is no live connection".
  */
-export const NO_LIVE_SCOPE_CONTROLLER = new AbortController();
-NO_LIVE_SCOPE_CONTROLLER.abort();
-export const NO_LIVE_SCOPE_SIGNAL = NO_LIVE_SCOPE_CONTROLLER.signal;
+const noLiveScopeController = new AbortController();
+noLiveScopeController.abort();
+export const NO_LIVE_SCOPE_SIGNAL: AbortSignal = noLiveScopeController.signal;
 
 /**
  * Resolve handlers and the instance signal at dispatch. Late registrations
  * own earlier subscriptions and clearing the handlers restores propagation.
  */
-export function errorReporterFor(
-  element: HTMLElement,
-  state: ElementState,
-): (error: unknown) => void {
+function errorReporterFor(element: HTMLElement, state: ElementState): (error: unknown) => void {
   return (error: unknown): void => {
     const handlers = state.errorHandlers;
     if (handlers.length === 0) throw error;
@@ -255,7 +252,7 @@ export function errorReporterFor(
 export function hostFor(
   state: ElementState,
   element: HTMLElement,
-  props = state.props,
+  props: Readonly<Record<string, unknown>> = state.props,
 ): GeneratedElementHost<Record<string, unknown>> {
   return withContextChannel(
     withInternalsStates(

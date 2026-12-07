@@ -61,8 +61,7 @@ function publishRecipeModuleGraphScan(state: OpenPluginState, scan: RecipeModule
 }
 
 /**
- * Derive this plugin instance's authoritative cross-module recipe graph
- * (ADR-0185 D-1/D-2/D-5, PR2 B4).
+ * Derive this plugin instance's cross-module recipe graph.
  *
  * The DEV transform calls the compiler lane entries directly (`plugin-hmr.ts`),
  * so it needs the same two host facts the inline build hosts pass to
@@ -91,8 +90,8 @@ export async function scanRecipeModuleGraphInto(
 }
 
 /**
- * Dev-watcher entry point (ADR-0185 HMR limitation): re-derive the recipe graph
- * and answer whether the OBSERVABLE facts changed.
+ * Recompute the recipe graph for the dev watcher and report whether its
+ * observable facts changed.
  *
  * This is not a second producer: it publishes through the same derivation and
  * the same `state.recipeModuleGraph` carrier the buildStart scan and every

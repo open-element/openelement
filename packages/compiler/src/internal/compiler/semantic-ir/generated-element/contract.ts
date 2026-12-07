@@ -104,7 +104,7 @@ export interface GeneratedElementSite {
   readonly root?: 'light' | 'shadow' | 'closed';
   /**
    * Declared stylesheets the host resolved for this module from EXTERNAL,
-   * package-declared facts (A18-04 I3; ADR-0186 D-5), as module-graph
+   * package-declared facts, as module-graph
    * specifiers relative to THIS module (the host answers per module, so the
    * specifier names the installed file).
    *
@@ -119,9 +119,6 @@ export interface GeneratedElementSite {
    */
   readonly styles?: readonly string[];
 }
-
-/** Host hook for the site fact; returning null keeps the lane inert. */
-export type GeneratedElementSiteResolver = (moduleId: string) => GeneratedElementSite | null;
 
 /** The three primitive property types the generated-element shell admits. */
 export type GeneratedElementPrimitiveType = 'string' | 'number' | 'boolean';
@@ -174,6 +171,8 @@ export interface GeneratedElementPlatformProperty {
   readonly type: GeneratedElementPlatformPropertyType;
   /** Reflect property writes back to the attribute. */
   readonly reflect: boolean;
+  /** Omit the implicit host zero so a native parameter initializer can run. */
+  readonly parameterDefault?: true;
   /**
    * Declared initial value. Primitive rows carry the value; a `trustedHtml`
    * row carries the literal HTML string the shell brands per materialisation;
@@ -289,7 +288,7 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
   /** The appended tail did not parse (an emitter invariant, not author input). */
   INVALID_ARTIFACT: 'OEIR_GENERATED_ELEMENT_INVALID_ARTIFACT',
   /**
-   * ADR-0185 D-2/D-6: a JSX tag resolved to a static import, but the host
+   * A JSX tag resolved to a static import, but the host
    * resolver did not answer the authored specifier with a module this build
    * compiles. The lane refuses at the authored tag instead of emitting an import
    * the graph cannot honour (a missing entry would only surface as a bundler
@@ -297,21 +296,21 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
    */
   COMPONENT_MODULE_UNRESOLVED: 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED',
   /**
-   * ADR-0185 D-6: the resolved module does not admit the imported NAME as a
+   * The resolved module does not admit the imported NAME as a
    * cross-module function component (a const, a class, a helper, or a component
    * shape the recipe lane refused). Refused at the authored tag, never left to
    * a bundler missing-export.
    */
   COMPONENT_EXPORT_REFUSED: 'OEIR_GENERATED_ELEMENT_COMPONENT_EXPORT_REFUSED',
   /**
-   * ADR-0185 D-1/D-6: the import form cannot supply a `(module, export)`
+   * The import form cannot supply a `(module, export)`
    * identity — a default import is the module's role slot, a namespace member
    * has no static local binding, and a re-export's defining module is a PR3
    * concern. The slice admits static named imports only.
    */
   COMPONENT_IMPORT_FORM: 'OEIR_GENERATED_ELEMENT_COMPONENT_IMPORT_FORM',
   /**
-   * ADR-0185 D-2/D-6: one module was admitted in two composition roles — a
+   * One module was admitted in two composition roles — a
    * resolved target that the host also compiled as an island (it would export a
    * CE class, not a recipe entry), or a module resolving to itself. Composition
    * roles are exclusive; the lane refuses instead of shipping an import whose
@@ -319,7 +318,7 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
    */
   MODULE_ROLE_CONFLICT: 'OEIR_GENERATED_ELEMENT_MODULE_ROLE_CONFLICT',
   /**
-   * ADR-0185 D-2: a module the host marked as a recipe module failed recipe
+   * A module the host marked as a recipe module failed recipe
    * admission — no admitted named function-component export, or a component
    * shape outside the B2 static leaf grammar (own signal/computed/local/ref/
    * context resource, lifecycle hook, JSX children projection, condition, list,
@@ -337,13 +336,13 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
    */
   RECIPE_COMPONENT_NONDETERMINISTIC: 'OEIR_GENERATED_ELEMENT_RECIPE_COMPONENT_NONDETERMINISTIC',
   /**
-   * ADR-0185 D-2: the named export the host admitted is not a function component
+   * The named export the host admitted is not a function component
    * of the module (an `export function` whose body returns JSX), so no frozen
    * entry can name it.
    */
   RECIPE_EXPORT_MISSING: 'OEIR_GENERATED_ELEMENT_RECIPE_EXPORT_MISSING',
   /**
-   * ADR-0185 D-6: the host's import-graph scan found a cycle among the recipe
+   * The host's import-graph scan found a cycle among the recipe
    * modules this build composes (A imports a component of B, B imports one of
    * A). The refusal is reported at the authored `import` declaration of the
    * consumer-side edge this module contributes to the cycle; a cycle would
@@ -354,7 +353,7 @@ export const GENERATED_ELEMENT_DIAGNOSTIC = {
 } as const;
 
 /**
- * ADR-0185 D-2: the compiler-private frozen entry a recipe module exports for
+ * The compiler-private frozen entry a recipe module exports for
  * one admitted component. ONE name, one identity, one module instance.
  *
  * The parent imports exactly the entries its JSX references; the entry names the
@@ -370,7 +369,7 @@ export function recipeEntryName(exportName: string): string {
 }
 
 /**
- * ADR-0185 D-1: the host-supplied fact that resolves one authored specifier to a
+ * The host-supplied fact that resolves one authored specifier to a
  * recipe module in THIS build. `moduleId` is the host's stable (project-relative
  * POSIX) module id — the identity anchor, never the authored specifier — and
  * `components` lists the named function-component exports the recipe lane
@@ -384,7 +383,7 @@ export interface GeneratedComponentModuleFact {
   /** Named function-component exports admitted by the recipe lane. */
   readonly components: readonly string[];
   /**
-   * ADR-0186 D-3: the DECLARED entry export name for each admitted component
+   * The DECLARED entry export name for each admitted component
    * (authored export name → the frozen entry the module actually exports),
    * when the host read it from a package's `componentManifest`. A
    * precompiled package declares its own entry names, so the consumer must
@@ -398,7 +397,7 @@ export interface GeneratedComponentModuleFact {
   readonly entries?: Readonly<Record<string, string>>;
   /**
    * True when the host ALSO admitted this module as a generated element island.
-   * Composition roles are exclusive (ADR-0185 D-2): the island module exports a
+   * Composition roles are exclusive: the island module exports a
    * CE class/default export, not recipe entries, so the lane refuses the pair.
    */
   readonly island?: boolean;
@@ -419,7 +418,7 @@ export type GeneratedComponentModuleResolver = (
 ) => GeneratedComponentModuleFact | null | undefined;
 
 /**
- * ADR-0185 D-5: the descriptor root kind of one importing root. A recipe
+ * The descriptor root kind of one importing root. A recipe
  * module's static class tokens belong to the sheet scope of EACH root kind that
  * imports it (a shadow root reads the component sheet, a light root the
  * document sheet), so the host states the importing roots' kinds as a fact.
@@ -427,7 +426,7 @@ export type GeneratedComponentModuleResolver = (
 export type GeneratedRecipeRootKind = 'light' | 'shadow';
 
 /**
- * ADR-0185 D-6: the host graph scan's cycle fact for ONE module. `specifier` and
+ * The host graph scan's cycle fact for ONE module. `specifier` and
  * `imported` identify the authored import declaration this module contributes to
  * the cycle (the lane locates it in its own parsed source); `chain` is the
  * cycle's stable module ids in order, for the message only.
@@ -439,7 +438,7 @@ export interface GeneratedRecipeCycleFact {
 }
 
 /**
- * ADR-0185 D-2: the host fact that admits one module to the RECIPE lane. The
+ * The host fact that admits one module to the RECIPE lane. The
  * lane compiles the module to a content-only leaf plus one frozen entry per
  * admitted component — no shell import, no descriptor, no default export and no
  * `customElements.define` — so the parent's static import can call its phases.

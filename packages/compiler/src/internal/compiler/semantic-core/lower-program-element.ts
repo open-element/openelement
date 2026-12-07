@@ -26,6 +26,7 @@ import {
   cleanJsxText,
   hasMeaningfulJsxChild,
   serverAwaitRefusal,
+  serverLocalRoot,
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
 
@@ -192,8 +193,11 @@ export const elementMethods = {
           continue;
         }
       }
-      const field = this.fieldAccess(expr);
-      if (field) {
+      const propsField = this.fieldAccess(expr);
+      const local = propsField === null ? serverLocalRoot(expr, this.server.localBindings) : null;
+      const field = propsField ?? local;
+      if (field !== null) {
+        if (local !== null) this.serverAttributeReads.set(this.parts.length, expr.getText(this.sf));
         this.refusePromiseField(expr, prop, 'attribute');
         // alpha15: a when-branch element admits `this.<property>` attribute
         // sinks — the sink Part's path is branch-relative (the branch tree has
@@ -235,7 +239,7 @@ export const elementMethods = {
         this.lowerDynamicAttribute(name, field, tag, path, prop, elementId, trustedHtmlCapability);
         continue;
       }
-      const literal = literalValue(expr, this.sf);
+      const literal = literalValue(expr);
       if (literal === undefined) {
         this.fail(
           prop,
@@ -265,11 +269,7 @@ export const elementMethods = {
     if (trustedHtmlCapability && !hasHtmlSink) {
       this.fail(sourceNode, 'OEC9026', 'trustedHtml capability marker requires an innerHTML sink');
     }
-    if (
-      !isCustomHost &&
-      hasHtmlSink &&
-      children.some((child) => hasMeaningfulJsxChild(this.sf, child))
-    ) {
+    if (!isCustomHost && hasHtmlSink && children.some((child) => hasMeaningfulJsxChild(child))) {
       this.fail(
         sourceNode,
         'OEC9026',
@@ -279,7 +279,7 @@ export const elementMethods = {
 
     const lowered = this.lowerChildren(children, staticOnly, path);
     if (VOID_TAGS.has(tag)) {
-      const child = children.find((candidate) => hasMeaningfulJsxChild(this.sf, candidate));
+      const child = children.find((candidate) => hasMeaningfulJsxChild(candidate));
       if (child) {
         this.fail(child, 'OEC9013', `void element <${tag}> may not have children`);
       }

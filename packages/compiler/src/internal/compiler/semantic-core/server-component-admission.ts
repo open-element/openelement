@@ -1,13 +1,10 @@
 /**
  * Server-only TSX function components: the admission half.
  *
- * Extracted verbatim from `server-component.ts` (Alpha18 wave 5, L2) — the
- * shape authority the compile entry drives. An admitted server function
- * component is exactly one named `export function` whose body is a single
- * `return <jsx>`, or an `export const` arrow with a JSX expression body; the
- * props parameter, when present, is a plain identifier annotated inline as an
- * object type literal. Everything else that carries JSX fails closed with the
- * lane's coded refusals.
+ * The compile entry admits named exports with an authored JSX return. Functions
+ * and synchronous block arrows share the body grammar; expression arrows use its output
+ * grammar. The props parameter is a plain identifier with an inline object
+ * type. Other JSX-carrying exports fail closed with a source-located refusal.
  *
  * This module owns the authored-shape facts only: admission, near-miss
  * detection, exported composition scanning and the per-module import
@@ -20,7 +17,13 @@ import ts from 'typescript';
 import { type CompilerFail } from './compiler-diagnostics.ts';
 import { type CompiledField } from './analyze-module.ts';
 import { authoredPropsType, typescriptParser } from './parse-module.ts';
-import { isExportedServerComponentDeclaration, serverComponentName } from './module-analysis.ts';
+import type { PropsTypeModuleResolver } from './props-type.ts';
+import { projectServerProps } from './server-project-types.ts';
+import {
+  isDefaultServerFunction,
+  isExportedServerComponentDeclaration,
+  serverComponentName,
+} from './module-analysis.ts';
 import type { PropertyValueType } from '@openelement/protocol/part-program';
 
 /** The helper module the generated constructor module imports from. */
@@ -28,13 +31,14 @@ export const SERVER_HELPER_SPECIFIER = '@openelement/element/server';
 
 interface AdmittedComponent {
   readonly statement: ts.Statement;
+  readonly declaration: ts.FunctionDeclaration | ts.ArrowFunction;
   readonly name: string;
   /** The declared props parameter name, when the component takes one. */
   readonly parameter: string | null;
   readonly fields: CompiledField[];
-  /** The returned JSX expression (the single return's expression). */
-  readonly returned: ts.Expression;
-  /** True for `export const X = (props) => jsx` (vs `export function X`). */
+  /** The authored block or expression body. */
+  readonly body: ts.Block | ts.Expression;
+  /** True for an exported arrow binding, including a block body. */
   readonly isArrow: boolean;
   /** `async function` / `async` arrow. Sync components stay sync in the artifact. */
   readonly isAsync: boolean;
@@ -84,10 +88,18 @@ interface PropsTypeFacts {
 }
 
 /** Build the synthetic field table one props type literal admits. */
-function fieldsOfPropsType(typeNode: ts.TypeNode | undefined, fail: CompilerFail): PropsTypeFacts {
+function fieldsOfPropsType(
+  typeNode: ts.TypeNode | undefined,
+  fail: CompilerFail,
+  project: PropsTypeModuleResolver | undefined,
+  generic: boolean,
+): PropsTypeFacts {
   if (typeNode === undefined) return { fields: [], promiseFields: new Set() };
   let literal: ts.TypeNode = typeNode;
   while (ts.isParenthesizedTypeNode(literal)) literal = literal.type;
+  if (project?.withProjectNode !== undefined && (generic || !ts.isTypeLiteralNode(literal))) {
+    return projectServerProps(typeNode, project, fail);
+  }
   if (!ts.isTypeLiteralNode(literal)) {
     fail(
       typeNode,
@@ -110,12 +122,17 @@ function fieldsOfPropsType(typeNode: ts.TypeNode | undefined, fail: CompilerFail
 }
 
 /** One component's admitted shape, with the diagnostics every other shape rejects. */
-export function admitComponent(statement: ts.Statement, fail: CompilerFail): AdmittedComponent {
+export function admitComponent(
+  statement: ts.Statement,
+  fail: CompilerFail,
+  project?: PropsTypeModuleResolver,
+): AdmittedComponent {
   const name = serverComponentName(statement);
   if (ts.isFunctionDeclaration(statement)) {
     const modifiers = ts.getModifiers(statement) ?? [];
     const isAsync = modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword);
-    if (statement.typeParameters?.length) {
+    const generic = (statement.typeParameters?.length ?? 0) > 0;
+    if (generic && project?.withProjectNode === undefined) {
       fail(
         statement,
         'OEC9032',
@@ -124,14 +141,6 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
     }
     if (statement.body === undefined || !ts.isBlock(statement.body)) {
       fail(statement, 'OEC9032', `server function component ${name} must have a body`);
-    }
-    const returns = statement.body!.statements.filter(ts.isReturnStatement);
-    if (statement.body!.statements.length !== 1 || returns.length !== 1 || !returns[0].expression) {
-      fail(
-        statement.body ?? statement,
-        'OEC9007',
-        'a server function component must be a single return of one JSX element',
-      );
     }
     const parameters = statement.parameters;
     if (parameters.length > 1) {
@@ -149,24 +158,29 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
         fail(parameters[0], 'OEC9032', 'the props parameter must be a plain identifier');
       }
       parameter = parameters[0].name.text;
-      const facts = fieldsOfPropsType(authoredPropsType(parameters[0]), fail);
+      const facts = fieldsOfPropsType(authoredPropsType(parameters[0]), fail, project, generic);
       fields = facts.fields;
       promiseFields = facts.promiseFields;
     }
     return {
       statement,
+      declaration: statement,
       name,
       parameter,
       fields,
-      returned: returns[0].expression!,
+      body: statement.body!,
       isArrow: false,
       isAsync,
       promiseFields,
     };
   }
-  // export const Name = (props) => jsx
+  // Keep the authored arrow export in both body forms.
   const declaration = (statement as ts.VariableStatement).declarationList.declarations[0];
   const arrow = declaration.initializer as ts.ArrowFunction;
+  const generic = (arrow.typeParameters?.length ?? 0) > 0;
+  if (generic && project?.withProjectNode === undefined) {
+    fail(arrow, 'OEC9032', 'a generic server component needs a TypeScript project');
+  }
   if (arrow.parameters.length > 1) {
     fail(arrow.parameters[1], 'OEC9032', `${name} takes at most one props parameter`);
   }
@@ -178,17 +192,18 @@ export function admitComponent(statement: ts.Statement, fail: CompilerFail): Adm
       fail(arrow.parameters[0], 'OEC9032', 'the props parameter must be a plain identifier');
     }
     parameter = arrow.parameters[0].name.text;
-    const facts = fieldsOfPropsType(authoredPropsType(arrow.parameters[0]), fail);
+    const facts = fieldsOfPropsType(authoredPropsType(arrow.parameters[0]), fail, project, generic);
     fields = facts.fields;
     promiseFields = facts.promiseFields;
   }
   const arrowModifiers = ts.canHaveModifiers(arrow) ? (ts.getModifiers(arrow) ?? []) : [];
   return {
     statement,
+    declaration: arrow,
     name,
     parameter,
     fields,
-    returned: arrow.body as ts.Expression,
+    body: arrow.body,
     isArrow: true,
     isAsync: arrowModifiers.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword),
     promiseFields,
@@ -214,14 +229,18 @@ export function assertNoThisReads(fn: ts.FunctionLikeDeclaration, fail: Compiler
 /** The authored props parameter text, verbatim (annotation included). */
 export function parameterTextOf(component: AdmittedComponent): string {
   if (component.parameter === null) return '';
-  const fn = component.isArrow
-    ? ((component.statement as ts.VariableStatement).declarationList.declarations[0]
-        .initializer as ts.ArrowFunction)
-    : (component.statement as ts.FunctionDeclaration);
-  const found = fn.parameters.find(
+  const found = component.declaration.parameters.find(
     (candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === component.parameter,
   );
   return found ? found.getText() : (component.parameter ?? '');
+}
+
+/** Keep the compiler-erased signature that TypeScript callers authored. */
+export function typeParametersTextOf(component: AdmittedComponent): string {
+  const parameters = component.declaration.typeParameters;
+  if (parameters === undefined || parameters.length === 0) return '';
+  const trailingComma = component.isArrow && parameters.length === 1 ? ',' : '';
+  return '<' + parameters.map((parameter) => parameter.getText()).join(', ') + trailingComma + '>';
 }
 
 /** Exported server function components of one module: name → whether it is async. */
@@ -231,30 +250,48 @@ export function exportedServerComponents(source: string, fileName: string): Map<
   if (parsed.syntaxDiagnostics.length === 0) {
     for (const statement of parsed.sourceFile.statements) {
       if (!isExportedServerComponentDeclaration(statement)) continue;
-      components.set(serverComponentName(statement), statementIsAsync(statement));
+      components.set(
+        isDefaultServerFunction(statement) ? 'default' : serverComponentName(statement),
+        statementIsAsync(statement),
+      );
     }
   }
   return components;
 }
 
-/** Static named value imports are the only candidates for direct server JSX calls. */
-export function* serverComponentValueImports(sourceFile: ts.SourceFile) {
+/** Static value import bindings eligible for direct server JSX calls. */
+export function* serverComponentValueImports(
+  sourceFile: ts.SourceFile,
+): Generator<
+  { specifier: string; bindings: Array<{ imported: string; local: string }> },
+  void,
+  unknown
+> {
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
       continue;
     }
     const clause = statement.importClause;
-    const bindings = clause?.namedBindings;
-    if (clause?.isTypeOnly || bindings === undefined || !ts.isNamedImports(bindings)) continue;
     const specifier = statement.moduleSpecifier.text;
-    const elements = bindings.elements.filter((element) => !element.isTypeOnly);
-    if (specifier !== SERVER_HELPER_SPECIFIER && elements.length > 0) {
-      yield { specifier, elements };
+    if (clause === undefined || clause.isTypeOnly || specifier === SERVER_HELPER_SPECIFIER)
+      continue;
+    const bindings: Array<{ imported: string; local: string }> = [];
+    if (clause.name !== undefined) bindings.push({ imported: 'default', local: clause.name.text });
+    const named = clause.namedBindings;
+    if (named !== undefined && ts.isNamedImports(named)) {
+      for (const element of named.elements) {
+        if (element.isTypeOnly) continue;
+        bindings.push({
+          imported: (element.propertyName ?? element.name).text,
+          local: element.name.text,
+        });
+      }
     }
+    if (bindings.length > 0) yield { specifier, bindings };
   }
 }
 
-function statementIsAsync(statement: ts.Statement): boolean {
+export function statementIsAsync(statement: ts.Statement): boolean {
   if (ts.isFunctionDeclaration(statement)) {
     return (ts.getModifiers(statement) ?? []).some(
       (modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword,
@@ -268,14 +305,8 @@ function statementIsAsync(statement: ts.Statement): boolean {
 }
 
 /**
- * An exported function or arrow whose body contains JSX but is not the
- * admitted single-return shape. Statements before the return and a
- * block-bodied arrow are the shapes authors actually write; both carry JSX
- * the server lane cannot leave for a runtime JSX transform. Default exports
- * stay out: they are page/route surface, not composed components. The fact
- * scan ({@link isExportedServerComponentDeclaration}) does not count these,
- * so an admission bridge that stops on an empty component list would return
- * null and the host would pass the module through unchanged.
+ * A named export that contains JSX without returning it in an admitted position.
+ * The host must surface a refusal instead of leaving raw JSX in the module.
  */
 export function serverComponentNearMiss(
   sf: ts.SourceFile,

@@ -28,6 +28,7 @@ export interface PagefindSearchResult {
 
 export interface PagefindModule {
   init?: () => Promise<void>;
+  options?: (options: { ranking: { metaWeights: { title: number } } }) => Promise<void>;
   search: (query: string) => Promise<{ results: PagefindSearchResult[] }>;
 }
 

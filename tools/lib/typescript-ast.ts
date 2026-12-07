@@ -1,4 +1,5 @@
 // esm-boundary:scanner — this helper extracts Node/CJS constructs, so it names them.
+import { resolve } from 'node:path';
 import ts from 'typescript';
 
 interface StaticModuleSpecifier {
@@ -40,4 +41,68 @@ export function extractStaticModuleSpecifiers(
   };
   visit(file);
   return found;
+}
+
+export function resolveAlias(checker: ts.TypeChecker, symbol: ts.Symbol): ts.Symbol {
+  let current = symbol;
+  const seen = new Set<ts.Symbol>();
+  while ((current.flags & ts.SymbolFlags.Alias) !== 0 && !seen.has(current)) {
+    seen.add(current);
+    current = checker.getAliasedSymbol(current);
+  }
+  return current;
+}
+
+/**
+ * Whether an exports-map target is a TypeScript entry this gate enumerates.
+ * Non-module targets (the CSS style assets the Tailwind preset and plain-CSS
+ * consumers import, #1505) declare no symbols, so they are skipped instead of
+ * failing the load. Ambient-declaration targets (#1558's `./css-modules` — a
+ * wildcard `declare module` carrier consumed through tsconfig `types`) are
+ * the same category: a global script has no module symbol to enumerate.
+ */
+export function isTypeScriptEntry(source: unknown): source is string {
+  return typeof source === 'string' && /\.(?:[cm]?tsx?)$/.test(source) && !/\.d\.ts$/.test(source);
+}
+
+// Independent programs keep an entry's ambient declarations out of its
+// siblings. Only reuse declaration files during this one read-only snapshot.
+export function entryPrograms(paths: Record<string, string[]>) {
+  const options: ts.CompilerOptions = {
+    allowImportingTsExtensions: true,
+    baseUrl: resolve('.'),
+    jsx: ts.JsxEmit.ReactJSX,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    noEmit: true,
+    paths,
+    skipLibCheck: true,
+    strict: true,
+    target: ts.ScriptTarget.ESNext,
+  };
+  const host = ts.createCompilerHost(options);
+  const load = host.getSourceFile;
+  const declarations = new Map<string, ts.SourceFile>();
+  host.getSourceFile = (name, version, onError, fresh) => {
+    const existing = fresh ? undefined : declarations.get(name);
+    if (existing) return existing;
+    const file = load(name, version, onError, fresh);
+    if (file?.isDeclarationFile) declarations.set(name, file);
+    return file;
+  };
+  return (entry: string) => ts.createProgram([entry], options, host);
+}
+
+/** Spell computed keys as authored. TypeScript internal symbol IDs depend on traversal order. */
+export function publicSymbolName(symbol: ts.Symbol): string {
+  const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
+  if (
+    declaration &&
+    'name' in declaration &&
+    declaration.name &&
+    ts.isComputedPropertyName(declaration.name as ts.Node)
+  ) {
+    return (declaration.name as ts.ComputedPropertyName).getText();
+  }
+  return symbol.getName();
 }

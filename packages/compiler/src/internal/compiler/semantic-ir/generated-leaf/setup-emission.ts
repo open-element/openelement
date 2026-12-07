@@ -9,18 +9,76 @@
  * added the per-projection `signal`/`computed` forms without a second emitter.
  */
 
+import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import type { EmitState } from './emission.ts';
-import { push, pushParts } from './emission.ts';
+import type { SpanLike } from './emission-text.ts';
+import { MOUNT_PROPS, declareReads, push, pushParts, recordFor } from './emission.ts';
 import {
   GENERATED_CONTEXT_SCOPE_RECORD,
   HOST_ELEMENT_PROPERTY,
   type SetupLocal,
 } from './instance-emission.ts';
 
+export function emitPropsPattern(state: EmitState): void {
+  const pattern = state.component.propsPattern;
+  if (pattern !== undefined) {
+    push(state, `const ${pattern.source} = ${MOUNT_PROPS};`, pattern.span);
+  }
+}
+
+export interface SetupCondition {
+  readonly kind: 'setup-condition';
+  readonly record: LoweredExpressionRecord;
+  readonly span: SpanLike;
+}
+
+export function setupConditions(
+  state: EmitState,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+): readonly SetupCondition[] {
+  return (state.component.setupConditions ?? []).flatMap((ref) => {
+    const record = recordFor(state, ref, records);
+    return record === null ? [] : [{ kind: 'setup-condition', record, span: ref.span }];
+  });
+}
+
+export function withSetupConditions<T extends { readonly span: SpanLike }>(
+  declarations: readonly T[],
+  conditions: readonly SetupCondition[],
+): readonly (T | SetupCondition)[] {
+  if (conditions.length === 0) return declarations;
+  return [...declarations, ...conditions].sort(
+    (left, right) => left.span.line - right.span.line || left.span.column - right.span.column,
+  );
+}
+
+export function emitSetupCondition(state: EmitState, condition: SetupCondition): void {
+  if (declareReads(state, condition.record)) {
+    pushParts(state, [{ record: condition.record }], condition.span);
+  }
+}
+
+export function emitUnretainedSetup(
+  state: EmitState,
+  locals: readonly SetupLocal[],
+  conditions: readonly SetupCondition[],
+): void {
+  emitPropsPattern(state);
+  for (const local of withSetupConditions(locals, conditions)) {
+    if (local.kind === 'setup-condition') emitSetupCondition(state, local);
+    else emitSetupBinding(state, local);
+  }
+}
+
 export function emitSetupBinding(state: EmitState, local: SetupLocal): void {
   if (local.kind === 'local') {
     if (local.record === null) return;
-    pushParts(state, [`const ${local.name} = (`, { record: local.record }, ');'], local.span);
+    if (local.record.declarationForm === 'function') {
+      pushParts(state, [{ record: local.record }], local.span);
+      return;
+    }
+    const keyword = local.mutable === true ? 'let' : 'const';
+    pushParts(state, [`${keyword} ${local.name} = (`, { record: local.record }, ');'], local.span);
     return;
   }
   if (local.kind === 'signal' || local.kind === 'computed') {

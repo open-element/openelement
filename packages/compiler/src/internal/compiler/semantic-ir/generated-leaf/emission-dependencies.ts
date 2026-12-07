@@ -6,6 +6,8 @@
  * re-exports this module's surface unchanged.
  */
 
+import { bindingKey } from '../../semantic-core/scope-resolution.ts';
+import { PROPS_RECORD_NAME } from '../../semantic-core/props-parameter.ts';
 import type {
   FunctionExpressionRef,
   FunctionModelAttribute,
@@ -21,15 +23,15 @@ import {
   INTERNAL_PREFIX,
   RECIPE_REFERENCE_CALLEE,
 } from './emission-names.ts';
-import { type SpanLike, diag, push, toIrSpan } from './emission-text.ts';
+import { type SpanLike, diag, nextName, push, toIrSpan } from './emission-text.ts';
 import { importContextOf } from './emission-context.ts';
 import { moduleUsesErrorBoundary } from './emission-features.ts';
 import { COMPONENT_PROP_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 
-export const PROP_WRITE_BINDING = `${INTERNAL_PREFIX}bindPropWrites`;
+export const PROP_WRITE_BINDING: string = `${INTERNAL_PREFIX}bindPropWrites`;
 
 /** Shared by client phases. The legacy branch keeps the original subscription order. */
-export const PROP_WRITE_BINDING_HELPER = [
+export const PROP_WRITE_BINDING_HELPER: readonly string[] = [
   `function ${PROP_WRITE_BINDING}(host, scope, fields, refresh, orderedSources) {`,
   '  const channel = host.propDepsFor;',
   '  if (channel !== undefined) {',
@@ -45,10 +47,6 @@ export const PROP_WRITE_BINDING_HELPER = [
   '}',
   '',
 ] as const;
-
-function bindingKey(id: BindingId): string {
-  return `${id.scope.path}#${id.name}#${id.declarationOrder}`;
-}
 
 export function recordFor(
   state: EmitState,
@@ -90,7 +88,7 @@ export function declareReads(
   record: LoweredExpressionRecord,
   /**
    * Names the ENCLOSING retained setup factory declares as sibling locals
-   * (ADR-0183 D-4: the ROOT's `signal`/`computed` resources). A read of one is a
+   * (the root's `signal`/`computed` resources). A read of one is a
    * closure capture there, not a host-binding demand: the factory creates the
    * value before the hook closures are recorded, and mount/claim demand the same
    * name through the bindings record in their own `declareReads` calls. An empty
@@ -99,6 +97,9 @@ export function declareReads(
   localCaptures?: ReadonlySet<string>,
 ): boolean {
   for (const read of record.reads) {
+    if (state.guardLocals?.has(bindingKey(read.binding))) continue;
+    if (importContextOf(state.component)?.retainedFunctions?.has(bindingKey(read.binding)))
+      continue;
     if (localCaptures?.has(read.name) || localCaptures?.has(read.binding.name)) continue;
     // The enclosing list-entry mapper shadows every same-named outer binding,
     // including `props`. Check the entry binding before the component-props
@@ -107,7 +108,7 @@ export function declareReads(
     if (state.entryNames.has(read.name) || state.entryNames.has(read.binding.name)) {
       continue;
     }
-    if (isPropsRead(read)) {
+    if (isPropsRead(read, state.propsName)) {
       if (state.propsName === null) {
         diag(
           state,
@@ -217,13 +218,29 @@ export function declareReads(
  * read resolves to `propMember` and lowers to `props.<member>`, so it must
  * refresh through the host `propsChanged`/`propDeps` channels exactly like a
  * named-record read rather than become a host binding).
+ *
+ * The named branch reads the AUTHORED parameter name (`state.propsName` /
+ * `component.propsParam`) rather than the literal record spelling: the grammar
+ * admits any identifier as the named props parameter, and classifying by the
+ * literal made every read of a parameter not spelled `props` a host-binding
+ * demand — which emits `const <name> = __oe_requireBinding("<name>")` beside
+ * the mount prologue's `const <name> = __oe_props` and produces an invalid
+ * module. A parameter spelled `props` keeps exactly today's classification.
+ *
+ * `null` (a component with no named props record) falls back to the
+ * compiler-owned record name, which is what keeps `declareReads`'s
+ * `OEIR_LEAF_UNSUPPORTED_PROPS` refusal reachable: a read of a binding named
+ * like the compiler-owned record is a props read with no parameter to alias.
  */
 export function isPropsRead(
   read:
     | ResolvedRead
     | { readonly name: string; readonly binding: BindingId; readonly propMember?: string },
+  propsName: string | null,
 ): boolean {
-  return read.name === 'props' || read.binding.name === 'props' || read.propMember !== undefined;
+  if (read.propMember !== undefined) return true;
+  const record = propsName ?? PROPS_RECORD_NAME;
+  return read.name === record || read.binding.name === record;
 }
 
 export interface Dependency {
@@ -253,7 +270,9 @@ export function dependencyNames(
   // A prop-driven list used to re-read every key on any prop write. Preserve
   // the key's outer props reads when narrowing that already-live list.
   const ids = includeKeyProps
-    ? record.reads.filter(isPropsRead).map(({ binding }) => binding)
+    ? record.reads
+        .filter((read) => isPropsRead(read, state.propsName))
+        .map(({ binding }) => binding)
     : record.dependencies;
   for (const id of ids) {
     const read = byKey.get(bindingKey(id));
@@ -276,7 +295,7 @@ export function dependencyNames(
     if (state.entryNames.has(read.name) || state.entryNames.has(read.binding.name)) {
       continue;
     }
-    const fromProps = isPropsRead(read);
+    const fromProps = isPropsRead(read, state.propsName);
     // `16b-CTX`: a consumer is a component-local setup value, so it is neither a
     // props read nor a host binding. It still refreshes through the ordinary
     // `bindSignalWrites` subscription below — the signal protocol is the same
@@ -363,9 +382,13 @@ export function emitDependencySubscriptions(
      * `refresh(true)` calls.
      */
     readonly ignoreSignalValue?: boolean;
+    readonly scope?: string;
+    /** A spread refresh rebuilds one snapshot for a batch of direct writes. */
+    readonly combineDirect?: boolean;
   },
 ): void {
   if (dependencies.length === 0) return;
+  const scope = options?.scope ?? state.scopeVar;
   const handler = options?.ignoreSignalValue === true ? `() => ${refreshVar}()` : refreshVar;
   // `16b-EB`: a module that registers an `onError` handler submits its refresh
   // closures through the executor's existing `guardUpdate` (the ONE
@@ -410,15 +433,26 @@ export function emitDependencySubscriptions(
             .join(', ')}]`;
     push(
       state,
-      `${PROP_WRITE_BINDING}(${state.hostVar}, ${state.scopeVar}, ${fields}, ${guarded}${direct});`,
+      `${PROP_WRITE_BINDING}(${state.hostVar}, ${scope}, ${fields}, ${guarded}${direct});`,
       anchor,
     );
+    return;
+  }
+  if (options?.combineDirect && ordered.size > 1) {
+    const group = nextName(state, 'spreadSources');
+    const reads = [...ordered.keys()].map((name) => `${name}.value`);
+    push(
+      state,
+      `const ${group} = ${state.helpers.use('computed')}(() => [${reads.join(', ')}]);`,
+      anchor,
+    );
+    push(state, `bindSignalWrites(${scope}, ${group}, "component spread", ${guarded});`, anchor);
     return;
   }
   for (const { name } of ordered.values()) {
     push(
       state,
-      `bindSignalWrites(${state.scopeVar}, ${name}, ${JSON.stringify(name)}, ${guarded});`,
+      `bindSignalWrites(${scope}, ${name}, ${JSON.stringify(name)}, ${guarded});`,
       anchor,
     );
   }

@@ -44,13 +44,12 @@ function List(props) {
 }
 `;
 
-// A nested list is outside the claim slice, so this module keeps the pure-mount
-// shape (no wire) and therefore the non-wire placement path: previousNodes set
-// + sibling tail scan instead of the fixed each-end tail.
-const NESTED_LIST = `import { signal } from '@openelement/element';
+// A list inside a reusable JSX recipe keeps the pure-mount placement path.
+const MOUNT_ONLY_LIST = `import { signal } from '@openelement/element';
 function List(props) {
   const items = signal([]);
-  return <ul>{items.value.map((item) => <li>{item.children.map((child) => <b>{child}</b>)}</li>)}</ul>;
+  const rows = <ul>{items.value.map((item) => <li>{item.children.map((child) => <b>{child}</b>)}</li>)}</ul>;
+  return <div>{rows}</div>;
 }
 `;
 
@@ -60,7 +59,12 @@ describe('A18-02 — the item-identity skip stays withdrawn (documented repair g
     expect(module).not.toContain('itemOnly');
     // Same-reference refreshes must still run the entry update so the
     // compare-write repair of an outside DOM edit keeps working.
-    expect(module).toContain('found.item = item; found.update(item); next.push(found);');
+    expect(module).toContain(
+      '__oe_found.item = __oe_item; __oe_found.update(__oe_item); __oe_next.push(__oe_found);',
+    );
+    expect(module).toContain(
+      'found.item = item; if (!strict) found.update(item); next.push(found);',
+    );
   });
 });
 
@@ -85,8 +89,8 @@ describe('A18-02 — order-unchanged tail fast path', () => {
     expect(reconcileAt).toBeGreaterThan(guardAt);
   });
 
-  test('the non-wire placement path (nested list) is inside the same guard', () => {
-    const mount = mountPart(generate(NESTED_LIST));
+  test('the non-wire placement path is inside the same guard', () => {
+    const mount = mountPart(generate(MOUNT_ONLY_LIST));
     const guardAt = mount.indexOf('if (!__oe_unchangedOrder) {');
     const previousNodesAt = mount.indexOf('previousNodes');
     expect(guardAt).toBeGreaterThan(-1);

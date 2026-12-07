@@ -15,7 +15,9 @@
  * Reading still uses the platform tar for extraction; boundaries are stable
  * because reading never defines the shipped bytes.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 
 export interface TarFileEntry {
   /** Archive path, `/`-separated, no leading slash or `..`. */
@@ -182,13 +184,20 @@ export function readTreeEntries(root: string): TarFileEntry[] {
 
 /** Lowercase hex encoding of a byte array (no prefix). */
 export function toHex(bytes: Uint8Array): string {
-  let out = '';
-  for (const byte of bytes) out += byte.toString(16).padStart(2, '0');
-  return out;
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('hex');
+}
+
+/** Synchronous hex SHA-256 of a byte array. */
+export function sha256HexSync(data: Uint8Array): string {
+  return createHash('sha256').update(data).digest('hex');
 }
 
 /** Hex SHA-256 of one file or byte array. */
-export async function sha256Hex(data: Uint8Array): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data as BufferSource));
-  return toHex(digest);
+export function sha256Hex(data: Uint8Array): Promise<string> {
+  return Promise.resolve(sha256HexSync(data));
+}
+
+/** Hex SHA-256 of a file path or URL. */
+export async function sha256FileHex(path: string | URL): Promise<string> {
+  return sha256HexSync(await readFile(path));
 }

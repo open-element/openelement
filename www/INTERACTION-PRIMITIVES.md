@@ -56,6 +56,13 @@ wholesale style write. The shell lands per declaration instead — the sync
 splits the style string out of the spread props and applies each
 `;`-separated declaration with `style.setProperty`, so both writers' values
 coexist. Reference implementation: `open-search-combobox.ts` (`sync()`).
+The modal keeps its original in-flow position until the public positioning
+callback has completed and the current positioner has both coordinates and
+the reference width.
+Closing invalidates the pending handoff, so a stale completion cannot position
+a reopened or replaced node. This avoids showing the fixed shell before its
+variables resolve; the existing search geometry test holds those writes and
+checks both the fallback and the eventual positioned surface.
 
 ### Focus management — native-first
 

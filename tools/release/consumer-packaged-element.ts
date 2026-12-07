@@ -35,7 +35,7 @@ await assertPackedTarballsFresh([elementTarball, compilerTarball, protocolTarbal
 const author = await mkdtemp(join(tmpdir(), 'oe-element-author-'));
 const consumer = await mkdtemp(join(tmpdir(), 'oe-element-html-'));
 try {
-  const { declarationWalk } = await runPackedElementCompileLegs({
+  const { counterAssets, declarationWalk } = await runPackedElementCompileLegs({
     author,
     consumer,
     elementTarball,
@@ -46,6 +46,7 @@ try {
   await buildPackedBoard(author, consumer);
 
   // Qualification server on node:http via the shared fetch adapter.
+  const counterAssetPaths = new Set(counterAssets.map((file) => `/assets/${file}`));
   let serverOrigin = '';
   const serve = await import('../../packages/router/src/internal/node-http.ts');
   const server: import('node:http').Server = serve.serveFetch({
@@ -54,7 +55,6 @@ try {
     handler: async (request) => {
       const path = new URL(request.url).pathname;
       const files: Record<string, string> = {
-        '/counter.js': 'counter.js',
         '/generated.js': 'generated.js',
         '/generated': 'generated.html',
         '/board': 'board.html',
@@ -69,7 +69,7 @@ try {
         '/shadow-seed': 'shadow-seed.html',
         '/shadow-seed-mismatch': 'shadow-seed-mismatch.html',
       };
-      const file = files[path] ?? 'index.html';
+      const file = counterAssetPaths.has(path) ? path.slice(1) : (files[path] ?? 'index.html');
       return new Response(await readFile(join(consumer, file), 'utf8'), {
         headers: {
           'content-type': /\.js$/.test(file)
@@ -88,7 +88,10 @@ try {
       const browser = await type.launch({ headless: true });
       try {
         const page = await browser.newPage();
-        await page.goto(serverOrigin);
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        const response = await page.goto(serverOrigin);
+        assert.strictEqual(response?.status(), 200);
         const button = page.locator('proof-counter button');
         await button.waitFor();
         assert.strictEqual(await button.textContent(), 'Count: 0');
@@ -101,8 +104,9 @@ try {
         );
         assert.strictEqual(await button.textContent(), 'Count: 1');
         assert.strictEqual(await button.getAttribute('title'), '1');
+        assert.deepEqual(errors, []);
         console.log(
-          `PASS ${type.name()} ${browser.version()}: packed generated Element registration and signal update`,
+          `PASS ${type.name()} ${browser.version()}: packed standalone Vite example registered and updated 0 → 1`,
         );
       } finally {
         await browser.close();

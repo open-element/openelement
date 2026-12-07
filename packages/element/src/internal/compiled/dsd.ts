@@ -65,13 +65,6 @@ export function serializeDsdAttributes(options: CompiledDsdOptions | undefined):
 }
 
 /**
- * The typed platform options the M09-shadow producer may supply. This is the
- * same option set the old server serializer carries; it is not a raw-markup
- * channel.
- */
-export type ShadowTemplateOptions = CompiledDsdOptions;
-
-/**
  * Wrap content-only generated SSR output in the canonical DSD template:
  *
  * ```html
@@ -85,7 +78,7 @@ export type ShadowTemplateOptions = CompiledDsdOptions;
 export function serializeShadowTemplate(
   mode: CompiledDsdRootMode,
   content: string,
-  options: ShadowTemplateOptions = {},
+  options: CompiledDsdOptions = {},
 ): string {
   if (mode !== 'open' && mode !== 'closed') {
     throw new CompiledProgramValidationError(

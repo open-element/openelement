@@ -1,18 +1,23 @@
 /**
- * @openelement/router/internal/router/client-router - URLPattern/RouteTable client router.
+ * @openelement/router/internal/router/client-router - URLPattern/URLPatternRouter client router.
  *
  * Supports history (pathname+search addressing), hash (fragment addressing),
- * and auto-detection modes. URLPattern owns pathname grammar; RouteTable owns
- * declaration order, separate query/captures, and HTTP policy. There are no
- * client-local route grammars or compatibility matchers: browser navigation
+ * and auto-detection modes. URLPattern owns pathname grammar; URLPatternRouter
+ * owns declaration order, separate query/captures, and HTTP policy. There are
+ * no client-local route grammars or compatibility matchers: browser navigation
  * and the other route consumers share one semantic owner. The address-bar
  * transport is the Navigation-API driver (navigation/adapter.ts): this file
- * never calls history.pushState/popstate plumbing directly, and the browser
- * floor is "engines with the Navigation API" (ADR-0188).
+ * never calls history.pushState/popstate plumbing directly, and requires
+ * a browser with the Navigation API.
  */
 import { createNavigationAdapter, type NavigationAdapter } from '../../navigation/adapter.ts';
 import { NavigationState, type NavigationTicket } from './navigation-state.ts';
-import { type RouteMatch, type RouteRecord, RouteTable } from './route-table.ts';
+import {
+  parseInputUrl,
+  type RouteMatch,
+  type RouteRecord,
+  URLPatternRouter,
+} from './url-pattern-router.ts';
 
 const ERROR_PREFIX = '[openElement]';
 const log = {
@@ -81,7 +86,7 @@ const MAX_GUARD_REDIRECTS = 10;
 
 /** The matcher surface a client route list compiles to: matching, resolution and candidate count. */
 export type CompiledRouteMatcher = Pick<
-  RouteTable<RouteConfig>,
+  URLPatternRouter<RouteConfig>,
   'match' | 'resolve' | 'candidateCount'
 >;
 
@@ -95,7 +100,7 @@ function resolveMode(mode: RouterMode): 'history' | 'hash' {
   return mode;
 }
 
-/** Match a route through the canonical RouteTable. */
+/** Match a route through the canonical URLPatternRouter. */
 export function matchRoute(
   pathname: string,
   search: string,
@@ -105,11 +110,11 @@ export function matchRoute(
 }
 
 /**
- * Compile a client route list into the canonical {@link RouteTable} matcher,
- * with no router instance attached.
+ * Compile a client route list into the canonical {@link URLPatternRouter}
+ * matcher, with no router instance attached.
  */
 export function compileRouteMatcher(routes: RouteConfig[]): CompiledRouteMatcher {
-  return new RouteTable(routes);
+  return new URLPatternRouter(routes);
 }
 
 const compiledMatchers = new WeakMap<RouteConfig[], CompiledRouteMatcher>();
@@ -127,8 +132,8 @@ function matcherFor(routes: RouteConfig[]): CompiledRouteMatcher {
 
 /**
  * Create the client-side SPA router for `options.mode` over `options.routes`:
- * it matches through the shared RouteTable, owns its navigation listeners and
- * history/hash state, and reports every committed navigation through
+ * it matches through the shared URLPatternRouter, owns its navigation listeners
+ * and history/hash state, and reports every committed navigation through
  * `onChange`.
  */
 export function createRouter(options: RouterOptions): RouterInstance {
@@ -163,7 +168,12 @@ export function createRouter(options: RouterOptions): RouterInstance {
   }
 
   function routeUrl(path: string): URL {
-    if (mode === 'history') return new URL(path, location.href);
+    // History mode addresses pathname+search, so `path` arrives as a bare
+    // pathname string; route-table's parseInputUrl owns what such a string
+    // denotes (a leading `//` stays a path) and is applied here against the
+    // live document so the real origin survives. Absolute URLs and relative
+    // references still resolve against location.href exactly as before.
+    if (mode === 'history') return parseInputUrl(path, location.href);
     // Resolve against the document root with a path-relative prefix, so
     // leading slashes or backslashes in a hash route cannot form an authority.
     const base = new URL(location.href);

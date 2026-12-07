@@ -6,7 +6,16 @@ import { join } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
 import fastGlob from 'fast-glob';
 import { readWorkspaceGlobs } from './workspace-tasks.ts';
-import { readConfigVersion } from './version-bump-rewrites.ts';
+
+/** The version a package.json declares, or null when absent/invalid. */
+export function readConfigVersion(text: string): string | null {
+  try {
+    const parsed = JSON.parse(text) as { version?: unknown };
+    return typeof parsed.version === 'string' ? parsed.version : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Packages whose package.json carries the release line version. */
 export const PACKAGE_CONFIGS: readonly string[] = [
@@ -17,6 +26,25 @@ export const PACKAGE_CONFIGS: readonly string[] = [
   'packages/create/package.json',
   'packages/ui/package.json',
 ];
+
+/** Resolve a `--packages` name list to PACKAGE_CONFIGS paths (T7 per-package mode). */
+export function resolvePackageSubset(names: readonly string[]): string[] {
+  const byShort = new Map(PACKAGE_CONFIGS.map((path) => [path.split('/')[1], path] as const));
+  const resolved: string[] = [];
+  for (const raw of names) {
+    const name = raw.trim();
+    const path = byShort.get(name.replace(/^@openelement\//, ''));
+    if (!path) {
+      throw new Error(
+        `unknown package "${name}" (expected ${[...byShort.keys()].join(', ')}, ` +
+          'optionally @openelement/-scoped)',
+      );
+    }
+    if (!resolved.includes(path)) resolved.push(path);
+  }
+  if (resolved.length === 0) throw new Error('--packages needs at least one package name');
+  return resolved;
+}
 
 /** The embedded create-CLI version anchor. */
 export const VERSION_SOURCE = 'packages/create/src/version.ts';

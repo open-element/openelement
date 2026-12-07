@@ -1,22 +1,12 @@
 /**
- * View-transition opt-in, speculation rule and SSR artifact hygiene rows.
+ * View-transition opt-in and speculation rule checks.
  *
  * Split from `ssg-postprocess.test.ts` (Alpha18 wave 3b): the tests are moved
  * verbatim (their names are unchanged); shared fixtures live in
  * `ssg-postprocess-testlib.ts`.
  */
 
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import {
   buildSpeculationRulesJson,
@@ -24,9 +14,8 @@ import {
   injectViewTransitionOptIn,
   routeFromRelativePath,
 } from '../src/vite/internal/ssg/index.ts';
-import { cleanSsrArtifacts } from '../src/vite/internal/ssg/build-postprocess.ts';
 import { join } from 'node:path';
-import { captureWarn, cleanup, makeTempDir, postprocessCtx } from './ssg-postprocess-testlib.ts';
+import { cleanup, makeTempDir } from './ssg-postprocess-testlib.ts';
 
 test('injectViewTransitionOptIn links a static stylesheet with the reduced-motion opt-out', () => {
   const tmp = makeTempDir();
@@ -402,43 +391,4 @@ test('routeFromRelativePath is the single output-path → route derivation', () 
   expect(routeFromRelativePath('index.html')).toEqual('/');
   expect(routeFromRelativePath('about.html')).toEqual('/about');
   expect(routeFromRelativePath(join('guide', 'intro', 'index.html'))).toEqual('/guide/intro');
-});
-
-test('SSR artifact hygiene reports an unlistable assets dir with its coded warn', async () => {
-  // Make the assets dir unreadable (EACCES, not ENOENT): safeReadDir's "not
-  // found means legal silence" branch must not swallow a real I/O failure, so
-  // the pass names the code and the consequence instead.
-  const tmp = mkdtempSync(join(tmpdir(), 'oe-postprocess-'));
-  const assets = join(tmp, 'dist', 'assets');
-  try {
-    mkdirSync(assets, { recursive: true });
-    chmodSync(assets, 0o000);
-    const lines = await captureWarn(() => cleanSsrArtifacts(postprocessCtx(tmp)));
-    expect(lines.some((line) => line.includes('[OE_SSG_HYGIENE_ASSETS_LIST_FAILED]'))).toBe(true);
-    expect(lines.some((line) => line.includes('stale SSR artifacts'))).toBe(true);
-  } finally {
-    chmodSync(assets, 0o755);
-    rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
-test('SSR artifact hygiene reports a failed removal with its coded warn and keeps going', async () => {
-  // A directory named like a stale artifact cannot be unlinked: rm throws
-  // EISDIR. The pass reports the code for that path and continues with the
-  // remaining entries instead of aborting the whole cleanup.
-  const tmp = mkdtempSync(join(tmpdir(), 'oe-postprocess-'));
-  try {
-    const assets = join(tmp, 'dist', 'assets');
-    mkdirSync(assets, { recursive: true });
-    mkdirSync(join(assets, '_virtual_open-hono-entry'));
-    writeFileSync(join(assets, '_virtual_open-build-trigger'), 'x');
-    const lines = await captureWarn(() => cleanSsrArtifacts(postprocessCtx(tmp)));
-    expect(lines.some((line) => line.includes('[OE_SSG_HYGIENE_ARTIFACT_REMOVE_FAILED]'))).toBe(
-      true,
-    );
-    // The second matching entry was removable and is gone: the pass continued.
-    expect(() => statSync(join(assets, '_virtual_open-build-trigger'))).toThrow();
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
 });

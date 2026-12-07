@@ -75,6 +75,9 @@ export function componentProjectsChildren(component: FunctionModelComponent): bo
       switch (node.kind) {
         case 'children-projection':
           return true;
+        case 'component-ref':
+          if (node.forwardsChildren) return true;
+          break;
         case 'element':
         case 'fragment':
           if (walk(node.children)) return true;

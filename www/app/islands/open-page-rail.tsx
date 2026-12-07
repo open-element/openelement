@@ -1,4 +1,3 @@
-/** @jsxImportSource @openelement/element */
 /** Compiler-owned WWW table of contents; browser state lives in open-page-rail-controller.ts. */
 
 import { onConnect, onDispose } from '@openelement/element/lifecycle';

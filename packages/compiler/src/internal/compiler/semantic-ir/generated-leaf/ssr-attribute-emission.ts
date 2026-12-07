@@ -108,7 +108,7 @@ export function emitSsrDynamicAttribute(
     push(state, `${valueCaptureVar} = ${valueVar};`, attribute.span);
   }
   if (slotCaptureVar !== undefined && attribute.name.toLowerCase() === 'slot') {
-    push(state, `${slotCaptureVar} = ${valueVar} ?? \"\";`, attribute.span);
+    push(state, `${slotCaptureVar} = ${valueVar} ?? "";`, attribute.span);
   }
   push(state, `if (${valueVar} !== null) {`, attribute.span);
   push(state, `  assertSafeUrlAttribute(${literal}, ${valueVar});`, attribute.span);

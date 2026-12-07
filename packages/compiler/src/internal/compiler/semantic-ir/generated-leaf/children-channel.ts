@@ -10,6 +10,7 @@
  */
 import {
   type FunctionModelComponent,
+  type FunctionModelComponentRef,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
 import { externalComponentOf } from './emission.ts';
@@ -23,31 +24,45 @@ import { externalComponentOf } from './emission.ts';
  * module-local children recipes keep the shipped shared-cursor shape (their
  * caller is this module itself).
  */
-export function crossModuleChildrenRecipeIds(component: FunctionModelComponent): Set<string> {
-  const ids = new Set<string>();
-  const walk = (nodes: readonly FunctionModelNode[]): void => {
-    for (const node of nodes) {
-      if (node.kind === 'component-ref') {
-        if (
-          node.childrenRecipeId !== null &&
-          externalComponentOf(component, node.name) !== undefined
-        ) {
-          ids.add(node.childrenRecipeId);
-        }
-        continue;
-      }
-      if (node.kind === 'element' || node.kind === 'fragment') {
-        walk(node.children);
-        continue;
-      }
-      if (node.kind === 'condition') {
-        walk(node.consequent);
-        if (node.alternate !== null) walk(node.alternate);
-        continue;
-      }
-      if (node.kind === 'list') walk(node.template);
-    }
+export function crossModuleChildrenRecipeIds(
+  component: FunctionModelComponent,
+  components: ReadonlyMap<string, FunctionModelComponent>,
+): Set<string> {
+  const crossesBoundary = (
+    owner: FunctionModelComponent,
+    ref: FunctionModelComponentRef,
+    visited: Set<FunctionModelComponent>,
+  ): boolean => {
+    if (externalComponentOf(owner, ref.name) !== undefined) return true;
+    const child = components.get(ref.name);
+    if (child === undefined || visited.has(child)) return false;
+    visited.add(child);
+    let crosses = false;
+    walkReferences(child.roots, (forwarded) => {
+      if (forwarded.forwardsChildren && crossesBoundary(child, forwarded, visited)) crosses = true;
+    });
+    return crosses;
   };
-  walk(component.roots);
+  const ids = new Set<string>();
+  walkReferences(component.roots, (ref) => {
+    if (ref.childrenRecipeId !== null && crossesBoundary(component, ref, new Set())) {
+      ids.add(ref.childrenRecipeId);
+    }
+  });
   return ids;
+}
+
+function walkReferences(
+  nodes: readonly FunctionModelNode[],
+  visit: (ref: FunctionModelComponentRef) => void,
+): void {
+  for (const node of nodes) {
+    if (node.kind === 'component-ref') visit(node);
+    else if (node.kind === 'element' || node.kind === 'fragment')
+      walkReferences(node.children, visit);
+    else if (node.kind === 'condition') {
+      walkReferences(node.consequent, visit);
+      if (node.alternate !== null) walkReferences(node.alternate, visit);
+    } else if (node.kind === 'list') walkReferences(node.template, visit);
+  }
 }

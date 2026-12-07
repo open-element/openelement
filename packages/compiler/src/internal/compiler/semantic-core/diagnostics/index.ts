@@ -78,11 +78,6 @@ export function diagnosticAt(
   };
 }
 
-/** Flatten a TypeScript parse diagnostic without leaking compiler internals. */
-export function diagnosticMessage(diagnostic: ts.Diagnostic): string {
-  return ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ');
-}
-
 /**
  * The ONE authored diagnostic code that a build host outside this package
  * gates on: the conservative "JSX tag this single-module compile cannot

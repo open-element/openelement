@@ -108,7 +108,27 @@ const semanticCases: SemanticCase[] = [
         return <p>{prose}</p>;
       }
     `,
-    expected: {},
+    expected: { serverFunctionComponents: ['Page'] },
+  },
+  {
+    name: 'keeps a generated element default with its sidecar',
+    vocabulary: ROUTER_VOCABULARY,
+    source: `
+      import { defineIslandConfig } from '@openelement/router';
+      export const openElement = defineIslandConfig({ tag: 'oe-generated-panel' });
+      export default function Panel() { return <main />; }
+    `,
+    expected: { hasGeneratedElementSidecar: true },
+  },
+  {
+    name: 'reports a definePage route and its server function independently',
+    vocabulary: ROUTER_VOCABULARY,
+    source: `
+      import { definePage } from '@openelement/router';
+      export function Page() { return <main />; }
+      export default definePage(Page);
+    `,
+    expected: { definePage: true, pageComponentName: 'Page', serverFunctionComponents: ['Page'] },
   },
   {
     name: 'recognizes a valid compiled @element application',
@@ -237,6 +257,7 @@ const semanticCases: SemanticCase[] = [
     `,
     expected: {
       exportedTagName: 'oe-jsx-use',
+      serverFunctionComponents: ['Page'],
       usesExportedTagName: true,
       referencedCustomElementTags: ['oe-jsx-use'],
     },
@@ -248,7 +269,7 @@ const semanticCases: SemanticCase[] = [
         return <form method="post" data-open-enhance />;
       }
     `,
-    expected: { enhancedForm: true },
+    expected: { enhancedForm: true, serverFunctionComponents: ['Form'] },
   },
   {
     name: 'detects data-open-enhance inside a lit html template literal (#1339)',
@@ -289,7 +310,7 @@ const semanticCases: SemanticCase[] = [
         return <p>data-open-enhance {prose}</p>;
       }
     `,
-    expected: {},
+    expected: { serverFunctionComponents: ['Page'] },
   },
   {
     name: 'collects custom tags while excluding intrinsic HTML tags',

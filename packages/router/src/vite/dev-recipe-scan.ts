@@ -19,6 +19,7 @@ import { createStateGeneratedElementSiteResolver } from './internal/generated-el
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
+import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 
 /**
  * Dev scan-refresh manifest cache token (A18-04 I2). A re-scan MUST observe an
@@ -36,7 +37,7 @@ function recipeScanCacheBusting(): string {
 /**
  * Derive the scan this plugin instance's state currently describes, WITHOUT
  * publishing it. Shared by the buildStart/rescan publish path and the dev
- * watcher's re-derive-and-compare path (one producer, ADR-0185 D-1).
+ * watcher's re-derive-and-compare path.
  *
  * Returns `null` for a scan path that never captured the bundler resolver: the
  * pre-slice behavior keeps no recipe facts, so an imported JSX tag still refuses
@@ -60,10 +61,12 @@ export async function deriveRecipeModuleGraphScan(
     meta: state.ctx.phase1.islandMeta,
     site: createStateGeneratedElementSiteResolver(state),
   });
+  const typeDependencies = new Set<string>();
   const scan = await scanRecipeModuleGraph({
     root,
     ...(state.workspaceRoot === undefined ? {} : { workspaceRoot: state.workspaceRoot }),
     resolve,
+    project: state.compilerProject,
     islandSeeds: recipePlan.seeds(),
     sources,
     // DEV ONLY: every re-derivation re-reads installed package manifests, so an
@@ -71,12 +74,24 @@ export async function deriveRecipeModuleGraphScan(
     // instead of being masked by the ESM module cache. A production build runs
     // its scans in one pass over one tree, so it keeps the ESM cache and pays
     // one import (its manifest edits are a rebuild, not an invalidate).
-    ...(state.produceMode === 'serve' ? { cacheBusting: recipeScanCacheBusting() } : {}),
+    ...(state.produceMode === 'serve'
+      ? {
+          cacheBusting: recipeScanCacheBusting(),
+          addWatchFile: (file: string) => {
+            typeDependencies.add(file);
+          },
+        }
+      : {}),
   });
   // The declared package sheets join the style carrier BEFORE any consumer of
   // the dev style channel reads it (the island rescan path orders this scan
   // before the route-style derivation; the channels read lazily).
+  await refreshGeneratedElementHostIdentities(state, scan.resolve);
   recipePlan.join(scan);
   state.recipeIslandPlan = recipePlan;
-  return scan;
+  // Vite's runtime walk omits type-only imports and program declarations.
+  // Reuse the dependencies the Compiler actually consulted for recipe admission.
+  return typeDependencies.size === 0
+    ? scan
+    : { ...scan, files: [...new Set([...scan.files, ...typeDependencies])] };
 }

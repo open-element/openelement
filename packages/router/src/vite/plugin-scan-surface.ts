@@ -4,7 +4,7 @@
  * The CEM auto-detection (custom-elements.json compatibility classification)
  * and the #979 foreign-tag discovery: both fill a ctx.phase1 fact the entry
  * descriptor's admission plan consumes, both fail closed on a whole-channel
- * crash (reported through reportScanFatal) and report per-item degradation
+ * crash and report per-item degradation
  * through the build-diagnostics envelope.
  */
 
@@ -27,11 +27,7 @@ import {
   errorCause,
   ScanSurfaceErrorCode,
 } from '../internal/error-codes.ts';
-import {
-  formatDiagnosticLine,
-  recordBuildDiagnostic,
-  reportScanFatal,
-} from './internal/build-diagnostics.ts';
+import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
 import { createLogger } from '@openelement/element';
 
 const log = createLogger('router-vite');
@@ -58,10 +54,8 @@ export type ForeignTagScanner = typeof scanForeignTags;
  * Two-tier semantics. Tier-1: the whole detection channel crashing (a
  * directory-walk I/O failure) fails the build closed with a coded error — a
  * half-read compatibility surface would silently mis-admit components, and
- * "best-effort" is not a licence for a silently half-empty scan. The fatal
- * reports first through `reportScanFatal` (the buildStart error surface does
- * not carry the thrown message to the CLI on rolldown-vite 8 — see the
- * reportScanFatal contract). Tier-2: one unparseable manifest is a per-item
+ * "best-effort" is not a licence for a silently half-empty scan.
+ * Tier-2: one unparseable manifest is a per-item
  * degradation — its structured reason rides the envelope channel (#1612) and
  * the scan proceeds without that package's classifications.
  */
@@ -74,13 +68,11 @@ export async function scanCemClassificationsInto(
   try {
     detection = await detect(nodeModulesDir);
   } catch (err) {
-    throw reportScanFatal(
-      buildError(
-        ScanSurfaceErrorCode.CEM_DETECTION_UNAVAILABLE,
-        'CEM auto-detection failed, so the component compatibility surface cannot be ' +
-          `proven: ${describeError(err)}`,
-        { cause: errorCause(err) },
-      ),
+    throw buildError(
+      ScanSurfaceErrorCode.CEM_DETECTION_UNAVAILABLE,
+      'CEM auto-detection failed, so the component compatibility surface cannot be ' +
+        `proven: ${describeError(err)}`,
+      { cause: errorCause(err) },
     );
   }
   // A skipped manifest leaves its package's capability unproven, so record one
@@ -134,7 +126,7 @@ export async function scanCemClassificationsInto(
         `components are not classified (${entry.reason}). ` +
         (downgradedTags.length > 0
           ? `${downgradedTags.length} delivered tag(s) are downgraded to client-only for this ` +
-            "build: the manifest's openElement.ssr flag is a candidate signal (ADR-0157), not " +
+            "build: the manifest's openElement.ssr flag is a candidate signal, not " +
             'proof, and no classifier ran.'
           : 'No delivered tag was downgraded: the package is not an admitted component package ' +
             'here, or every delivered tag already has real classification evidence.'),
@@ -166,7 +158,7 @@ export async function scanCemClassificationsInto(
  *
  * Two-tier semantics. Tier-1: the whole discovery channel crashing (the
  * known-tag assembly or the compiler-backed discovery pass) fails the build
- * closed with a coded error, reported first through `reportScanFatal`. A
+ * closed with a coded error. A
  * single unreadable module is NOT a channel crash — it is the scan result's
  * own per-item degradation record (Tier-2), surfaced here through the
  * envelope channel (#1612) while the rest of the scan proceeds.
@@ -236,13 +228,11 @@ export async function scanForeignTagsInto(
       knownTags,
     });
   } catch (err) {
-    throw reportScanFatal(
-      buildError(
-        ScanSurfaceErrorCode.FOREIGN_TAG_SCAN_UNAVAILABLE,
-        'The foreign-tag scan failed, so the admission plan cannot record the third-party ' +
-          `custom elements this app consumes: ${describeError(err)}`,
-        { cause: errorCause(err) },
-      ),
+    throw buildError(
+      ScanSurfaceErrorCode.FOREIGN_TAG_SCAN_UNAVAILABLE,
+      'The foreign-tag scan failed, so the admission plan cannot record the third-party ' +
+        `custom elements this app consumes: ${describeError(err)}`,
+      { cause: errorCause(err) },
     );
   }
   state.ctx.phase1.foreignTags = result.foreignTags;

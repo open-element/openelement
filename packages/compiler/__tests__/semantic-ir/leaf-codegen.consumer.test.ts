@@ -28,7 +28,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { buildSemanticIr } from '../../src/internal/compiler/semantic-ir/index.ts';
-import { generateLeafRecipe } from '../../src/internal/compiler/semantic-ir/leaf-codegen/generate.ts';
+import { generateLeafRecipe } from './fixtures/leaf-codegen/generate.ts';
 
 const PACKAGE_NAME = '@openelement/leaf-recipe-fixture';
 const ARTIFACT_SOURCE =

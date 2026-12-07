@@ -11,9 +11,17 @@
  * the M05/M06 generators through the frontend entry.
  */
 import { classifyIntrinsicAttribute } from './attribute-classification.ts';
+import type { ModuleAsyncEvent } from './async-event-handlers.ts';
+import type { PropsTypeModuleResolver } from './props-type.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import type { ExprId, ExpressionRegistry } from './expression-registry.ts';
-import type { EvaluationMode, ImportClassifier, SourceSpan } from './scope-resolution.ts';
+import type {
+  BindingId,
+  EvaluationMode,
+  ImportClassifier,
+  ResolvedModule,
+  SourceSpan,
+} from './scope-resolution.ts';
 
 // ─── Component model (compiler-private; M05/M06 consumers) ─────────────────
 
@@ -28,6 +36,8 @@ export interface FunctionModelStaticAttribute {
   readonly kind: 'static';
   readonly name: string;
   readonly value: string;
+  /** A bare attribute on a spread-bearing component passes a boolean value. */
+  readonly bare?: true;
   readonly span: SourceSpan;
 }
 
@@ -75,10 +85,20 @@ export interface FunctionModelDynamicText {
   readonly span: SourceSpan;
 }
 
+export interface FunctionModelComponentSpread {
+  readonly kind: 'spread';
+  readonly expression: FunctionExpressionRef;
+  readonly span: SourceSpan;
+}
+
 export interface FunctionModelComponentRef {
   readonly kind: 'component-ref';
   readonly name: string;
   readonly props: readonly FunctionModelAttribute[];
+  /** Source-ordered JSX operands when this reference contains a spread. */
+  readonly spreadProps?: readonly (FunctionModelAttribute | FunctionModelComponentSpread)[];
+  /** Pass the incoming caller-owned children recipe to this reference. */
+  readonly forwardsChildren?: true | 'copy';
   /**
    * The children recipe this reference passes as `props.children` (M06b2a,
    * JSX value model §4.4): non-null only for `<Frame>…</Frame>`, where the
@@ -90,11 +110,61 @@ export interface FunctionModelComponentRef {
   readonly span: SourceSpan;
 }
 
+/** An ordinary snapshot evaluated when its guarded branch is entered. */
+export interface FunctionModelBranchLocal {
+  readonly binding: BindingId;
+  readonly initializer: FunctionExpressionRef;
+  /** Consecutive lexical assignments run once before this arm renders. */
+  readonly assignments?: readonly FunctionExpressionRef[];
+  readonly span: SourceSpan;
+  /** A local evaluated by the enclosing guard selector and captured on return. */
+  readonly guardCapture?: { readonly selector: number; readonly index: number };
+}
+
+/** Reuse the existing alternate-arm key; real guard returns use higher keys. */
+export const GUARD_FALLTHROUGH = 2;
+
+/** A lexical guard selector chooses a return without projecting any DOM. */
+export type FunctionModelGuardStep =
+  | { readonly kind: 'locals'; readonly locals: readonly FunctionModelBranchLocal[] }
+  | {
+      readonly kind: 'test';
+      readonly test: FunctionExpressionRef;
+      readonly then: readonly FunctionModelGuardStep[];
+      readonly otherwise: readonly FunctionModelGuardStep[];
+    }
+  | {
+      readonly kind: 'switch';
+      readonly test: FunctionExpressionRef;
+      readonly clauses: readonly {
+        readonly test: FunctionExpressionRef | null;
+        readonly steps: readonly FunctionModelGuardStep[];
+      }[];
+    }
+  | { readonly kind: 'block'; readonly steps: readonly FunctionModelGuardStep[] }
+  | { readonly kind: 'break' }
+  | { readonly kind: 'select'; readonly arm: number; readonly captures: readonly BindingId[] };
+
 export interface FunctionModelCondition {
   readonly kind: 'condition';
   readonly test: FunctionExpressionRef;
+  /** A finite registry case compares the captured lookup result to this arm. */
+  readonly componentCase?: number;
+  /** Ordered short-circuit tests with the same fallthrough arm. */
+  readonly andTests?: readonly FunctionExpressionRef[];
+  /** Shared fallback selection for a statement with returning and falling-through paths. */
+  readonly guardSelection?: {
+    readonly selector: number;
+    readonly steps: readonly FunctionModelGuardStep[];
+    /** The guard reads its arm directly from one tracked registry lookup. */
+    readonly registryLookup?: true;
+  };
+  /** A nested choice among actual returns selected by the enclosing guard. */
+  readonly guardMatch?: { readonly selector: number; readonly arm: number };
   readonly consequent: readonly FunctionModelNode[];
   readonly alternate: readonly FunctionModelNode[] | null;
+  readonly consequentLocals?: readonly FunctionModelBranchLocal[];
+  readonly alternateLocals?: readonly FunctionModelBranchLocal[];
   readonly span: SourceSpan;
 }
 
@@ -102,8 +172,15 @@ export interface FunctionModelList {
   readonly kind: 'list';
   /** Authored mapper parameter name (`items.map((item) => …)`). */
   readonly parameter: string;
+  /**
+   * A19-01: authored mapper INDEX parameter name (`items.map((item, i) => …)`).
+   * Entry-local exactly like the item; absent for the one-parameter spelling.
+   */
+  readonly indexParameter?: string;
   readonly items: FunctionExpressionRef;
   readonly key: FunctionExpressionRef | null;
+  /** A19-01: entry-local const declarations of a block-bodied mapper. */
+  readonly locals?: readonly FunctionModelBranchLocal[];
   readonly template: readonly FunctionModelNode[];
   readonly span: SourceSpan;
 }
@@ -146,6 +223,8 @@ export interface FunctionModelRecipe {
 /** One component-scope value declaration. */
 export interface FunctionModelResource {
   readonly name: string;
+  readonly mutable?: true;
+  readonly componentChoice?: true;
   /**
    * `ref` is a `16b-REF` NODE HANDLE, not a readable value: it is a
    * compiler-owned object whose `current` field the emitted `ref` channel
@@ -224,7 +303,15 @@ export interface FunctionModelComponent {
   readonly name: string;
   /** Authored props parameter name; `null` for a destructured props parameter. */
   readonly propsParam: string | null;
+  /** An ordinary parameter snapshot, evaluated once before the component body. */
+  readonly propsPattern?: {
+    readonly source: string;
+    readonly bindings: readonly { readonly name: string; readonly span: SourceSpan }[];
+    readonly span: SourceSpan;
+  };
   readonly resources: readonly FunctionModelResource[];
+  /** Non-returning setup conditions in their authored positions. */
+  readonly setupConditions?: readonly FunctionExpressionRef[];
   readonly recipes: readonly FunctionModelRecipe[];
   readonly roots: readonly FunctionModelNode[];
   /**
@@ -259,6 +346,10 @@ export interface FunctionModelImport {
 }
 
 export interface FunctionModelModule {
+  /** Native module declarations considered by the Vite event preamble. */
+  readonly moduleAsyncEvents?: readonly ModuleAsyncEvent[];
+  /** Authored binding-name offsets proven erasable by registry selection. */
+  readonly erasedRegistryDeclarations?: ReadonlySet<number>;
   readonly file: string;
   readonly components: readonly FunctionModelComponent[];
   /** A2 sidecar: lowered text, captures/dependencies, anchors, segments. */
@@ -292,6 +383,7 @@ export type FunctionLifecycleAdmission =
   | { readonly admission: 'module' };
 
 export interface FunctionFrontendOptions {
+  readonly resolveTypeModule?: PropsTypeModuleResolver | undefined;
   /** Host classifier for imported symbols (A1 §6); omitted = nothing known. */
   readonly importClassifier?: ImportClassifier;
   /** Compiler-private lifecycle admission; see {@linkcode FunctionLifecycleAdmission}. */
@@ -301,5 +393,7 @@ export interface FunctionFrontendOptions {
 export interface FunctionFrontendResult {
   /** Non-null only when `diagnostics` is empty (fail closed). */
   readonly module: FunctionModelModule | null;
+  /** Existing lexical resolution for compiler-private consumers of a successful model. */
+  readonly resolved?: ResolvedModule;
   readonly diagnostics: readonly CompilerDiagnostic[];
 }

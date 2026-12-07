@@ -11,6 +11,9 @@
  */
 
 import type { Plugin } from 'vite';
+import type { CompilerProject } from './compiler-project.ts';
+import { stableModuleId } from '@openelement/compiler';
+import { appendRecipeReexports, rewriteRecipeReexports } from './recipe-component-edges.ts';
 import { scanRecipeModuleGraph } from './recipe-module-graph.ts';
 import type { RecipeModuleGraphScan, RecipeModuleIslandSeed } from './recipe-module-graph.ts';
 
@@ -34,6 +37,7 @@ export function createRecipeModuleGraphHost(): RecipeModuleGraphHost {
 export interface RecipeModuleGraphPluginOptions {
   readonly root: string;
   readonly workspaceRoot?: string;
+  readonly project?: CompilerProject | undefined;
   /** The host's holder; its `current` is replaced by the finished scan. */
   readonly host: RecipeModuleGraphHost;
   /** The island entries as the same host admits them (files + root kinds). */
@@ -60,10 +64,31 @@ export function recipeModuleGraphPlugin(options: RecipeModuleGraphPluginOptions)
   return {
     name: 'open:recipe-module-graph',
     enforce: 'pre',
+    transform: {
+      // The compiler handles a module's own local components first. A normal
+      // barrel still has its authored re-exports, while compiled modules need
+      // the private forwarding exports added to their emitted phases.
+      order: 'post',
+      handler(code, id) {
+        const moduleId = stableModuleId(id, options.root, options.workspaceRoot);
+        const forwards = options.host.current?.reexports.get(moduleId);
+        if (forwards === undefined) return null;
+        const rewritten = rewriteRecipeReexports(code, id, forwards);
+        if (rewritten !== null) return rewritten;
+        if (
+          options.host.current?.modules.has(moduleId) ||
+          options.islandSeeds().some((seed) => seed.file === id)
+        ) {
+          return { code: appendRecipeReexports(code, forwards), map: null };
+        }
+        return null;
+      },
+    },
     async buildStart() {
       const scan = await scanRecipeModuleGraph({
         root: options.root,
         workspaceRoot: options.workspaceRoot,
+        project: options.project,
         resolve: {
           resolve: (specifier, importer) => this.resolve(specifier, importer),
         },

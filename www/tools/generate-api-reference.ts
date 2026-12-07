@@ -40,11 +40,15 @@ import {
   entryRecord,
   repoRoot,
   subpathLabel,
-  workspacePaths,
 } from './api-reference-surface.ts';
 import { readConfigOptions } from './api-reference-config-options.ts';
 import { renderApiReferenceModule } from './api-reference-render.ts';
-import { readPackages, releasePublishOrder } from '../../tools/lib/package-graph.ts';
+import { entryPrograms, isTypeScriptEntry } from '../../tools/lib/typescript-ast.ts';
+import {
+  workspacePaths,
+  readPackages,
+  releasePublishOrder,
+} from '../../tools/lib/package-graph.ts';
 
 // The split siblings own these declarations; re-export them so this entry keeps
 // the export surface it had before the Alpha18 wave-5 size pass.
@@ -68,7 +72,7 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
   }
 
   const packages = releasePublishOrder(await readPackages());
-  const paths = workspacePaths(packages);
+  const load = entryPrograms(workspacePaths(packages));
   const anchors = new Set<string>();
   const records: PackageRecord[] = [];
 
@@ -78,7 +82,7 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
         ? { '.': info.exports }
         : ((info.exports ?? {}) as Record<string, string>);
     const shortName = info.name.slice(info.name.lastIndexOf('/') + 1);
-    const subpaths: SubpathRecord[] = [];
+    const subpaths: PackageRecord['subpaths'] = [];
 
     for (const subpath of Object.keys(exportsMap).sort()) {
       const target = exportsMap[subpath];
@@ -94,17 +98,11 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
       // the rule, not a hand-maintained list, so a new internal subpath cannot
       // silently enter the author-facing reference either.
       if (/\/internal\//.test(subpath)) continue;
-      // Non-module targets (the CSS style assets the Tailwind entry and
-      // plain-CSS consumers import, #1505) declare no symbols: there is no
-      // export surface to enumerate, so they are skipped rather than failed.
-      // Ambient-declaration targets (#1558's `./css-modules` — a wildcard
-      // `declare module` carrier consumed through tsconfig `types`) are the
-      // same category: a global script has no module symbol to enumerate.
-      if (!/\.(?:[cm]?tsx?)$/.test(target) || /\.d\.ts$/.test(target)) continue;
+      if (!isTypeScriptEntry(target)) continue;
       const entryFile = `${info.dir}/${target.replace(/^\.\//, '')}`;
       let enumerated: ExportRecord[];
       try {
-        enumerated = enumerateExports(entryFile, repoRoot, paths);
+        enumerated = enumerateExports(entryFile, repoRoot, load);
         if (enumerated.length === 0 && typeof info.exports === 'string') {
           enumerated = [entryRecord(entryFile, repoRoot)];
         }
@@ -166,7 +164,7 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
   }
   elements.sort((a, b) => a.tag.localeCompare(b.tag));
 
-  const configOptions = readConfigOptions(paths);
+  const configOptions = readConfigOptions(load);
 
   return { packages: records, elements, configOptions, failures };
 }

@@ -25,7 +25,7 @@ import { browserEntryGraphPlugin } from '../vite/internal/browser-entry-graph.ts
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import type { ClientBuildState } from './build-client-setup.ts';
 export const VIRTUAL_CLIENT_ENTRY_ID = 'virtual:open-client-entry';
-export const RESOLVED_CLIENT_ENTRY_ID = '\0' + VIRTUAL_CLIENT_ENTRY_ID;
+export const RESOLVED_CLIENT_ENTRY_ID: string = '\0' + VIRTUAL_CLIENT_ENTRY_ID;
 
 export interface ClientBuildPluginsInput {
   readonly root: string;

@@ -113,8 +113,3 @@ export function ensureDeepFragmentNavigation(options: DeepFragmentOptions = {}):
     queueMicrotask(scrollCurrent);
   }
 }
-
-/** @internal */
-export function isDeepFragmentNavigationInstalled(): boolean {
-  return installed;
-}

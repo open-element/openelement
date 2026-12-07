@@ -17,13 +17,9 @@ import {
   reachableChunkFiles,
   sortedUnique,
 } from './browser-entry-graph-artifact-summary.ts';
-import {
-  type ParsedChunk,
-  nameIds,
-  parseArtifact,
-  unproven,
-} from './browser-entry-graph-artifact-parse.ts';
+import { type ParsedChunk, nameIds, unproven } from './browser-entry-graph-artifact-parse.ts';
 import type {
+  BrowserEntryGraphArtifact,
   BrowserEntryGraphEvaluation,
   BrowserEntryGraphSummary,
 } from './browser-entry-graph-artifact-schema.ts';
@@ -45,7 +41,7 @@ function summariesEqual(left: BrowserEntryGraphSummary, right: BrowserEntryGraph
 }
 
 /**
- * Evaluate one browser-entry-graph artifact (already-parsed JSON value).
+ * Evaluate one browser-entry-graph artifact after structural validation.
  *
  * Returns the P1 verdict for **this artifact alone**:
  * `MET` when no executor-entry module is actually loaded by the emitted
@@ -55,13 +51,11 @@ function summariesEqual(left: BrowserEntryGraphSummary, right: BrowserEntryGraph
  * list, or a self-inconsistent summary). Report-only categories never change
  * the verdict.
  *
- * The evaluator is read-only and never throws for bad input.
+ * The public entry validates the artifact before either predicate runs.
  */
-export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryGraphEvaluation {
-  const parsed = parseArtifact(value);
-  if (!parsed.ok) return parsed.evaluation;
-  const artifact = parsed.artifact;
-
+export function evaluateBrowserEntryGraphArtifact(
+  artifact: BrowserEntryGraphArtifact,
+): BrowserEntryGraphEvaluation {
   const chunksByFile = new Map<string, ParsedChunk>();
   for (const chunk of artifact.chunks) chunksByFile.set(chunk.file, chunk);
 
@@ -143,11 +137,7 @@ export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryG
     );
   }
 
-  const reachable = reachableChunkFiles(
-    artifact.chunks,
-    artifact.entry.chunkFile,
-    ...artifact.islands.flatMap(({ activationChunkFile }) => activationChunkFile ?? []),
-  );
+  const reachable = reachableChunkFiles(chunksByFile, artifact.entry.chunkFile, ...activationRoots);
   const unreachable = artifact.chunks.filter((chunk) => !reachable.has(chunk.file));
   if (unreachable.length > 0) {
     return unproven(
@@ -181,8 +171,8 @@ export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryG
   const unsureIslands: string[] = [];
   for (const island of artifact.islands) {
     const moduleChunk = moduleChunks.get(island.moduleId);
-    const rendered = artifact.chunks
-      .find((chunk) => chunk.file === moduleChunk)
+    const rendered = chunksByFile
+      .get(island.chunkFile)
       ?.modules.find((module) => module.id === island.moduleId)?.renderedLength;
     const activation = island.activationChunkFile;
     const activationChunk = activation === undefined ? undefined : chunksByFile.get(activation);
@@ -190,7 +180,7 @@ export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryG
       activation === undefined ||
       (activationChunk?.isEntry &&
         activationChunk.facadeModuleId?.startsWith('\0' + ISLAND_ACTIVATION_PREFIX) &&
-        reachableChunkFiles(artifact.chunks, activation).has(island.chunkFile));
+        reachableChunkFiles(chunksByFile, activation).has(island.chunkFile));
     if (
       !reachesIsland ||
       moduleChunk === undefined ||

@@ -12,9 +12,11 @@
  */
 
 import type { Plugin } from 'vite';
+import { compiledElementPlugin } from '@openelement/compiler';
 import type { FrameworkOptions } from './framework.ts';
 import { browserEntryBoundaryPlugin } from './internal/browser-entry-boundary.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
+import { compilerProjectOf } from './internal/compiler-project.ts';
 import { OpenElementBuildContext } from './build-context.ts';
 import { buildPlugin } from './build.ts';
 import { islandTransformPlugin, layoutAdmissionFromOptions } from './island-transform.ts';
@@ -60,6 +62,13 @@ export function createOpenPlugin(
   internal: CreateOpenPluginInternalOptions = {},
 ): Plugin[] {
   const state = createOpenPluginState(options, externalCtx, internal);
+  // Keep the Compiler's project and dependency watcher. open:core still owns
+  // the role ordering, re-exports, style registration and emitted shape in dev.
+  const { transform: _transform, ...compilerProjectPlugin } = compiledElementPlugin({
+    workspaceRoot: state.workspaceRoot,
+  });
+  const compilerProject = compilerProjectOf(compilerProjectPlugin);
+  state.compilerProject = compilerProject;
 
   const corePlugin: Plugin = {
     name: 'open:core',
@@ -87,6 +96,7 @@ export function createOpenPlugin(
   const plugins: Plugin[] = [
     { ...browserEntryBoundaryPlugin(), apply: 'serve' },
     mdxPlugin({ routesDir: state.resolvedOptions.routesDir }),
+    compilerProjectPlugin,
     corePlugin,
     // the dev half of the island style asset protocol — the
     // compiled-element transform above activates the protocol, and this plugin
@@ -141,7 +151,7 @@ export function createOpenPlugin(
       state.resolvedOptions.islandsDir!,
       layoutAdmissionFromOptions(state.resolvedOptions.layout),
     ),
-    buildPlugin(state.resolvedOptions, state.ctx),
+    buildPlugin(state.resolvedOptions, state.ctx, compilerProject),
     // #951: dev-only serving of the island client entry at the same public
     // URL the production build emits (<base>client/islands/client.js).
     devIslandClientPlugin(state.resolvedOptions, state.ctx),

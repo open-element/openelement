@@ -1,5 +1,5 @@
 /**
- * ADR-0187 — the authored CSS carrier of a component package.
+ * The authored CSS carrier of a component package.
  *
  * A component module declares its sheets with plain side-effect ESM imports:
  *
@@ -10,7 +10,7 @@
  * `./styles/<rel-to-src>` specifier, and the bytes that ship. Nothing here
  * compiles CSS, hashes it, or attributes it to a selector; the sheet is copied
  * byte-for-byte and the consumer's existing style pipeline stays the only asset
- * emitter (ADR-0186 D-5).
+ * emitter.
  *
  * The rule is deliberately narrow and fails closed: a binding/default/namespace
  * import from a `.css` specifier, a bare CSS specifier, an `export … from`

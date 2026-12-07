@@ -16,22 +16,35 @@
  * Internal generated-lane pipeline: not part of the public adapter API.
  */
 
-import type { Plugin } from 'vite';
+import type { Environment, Plugin } from 'vite';
+import { stableModuleId } from './vite-module-path.ts';
+import { createVitePropsTypeWatch } from './vite-props-types.ts';
+import { createCompilerProjectHandle, type ProjectTypeObservation } from './project-props-types.ts';
+import type { PrecomputedProjectFrontend } from './project-module-cache.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
+import { compileParsedFunctionModule } from './semantic-core/function-frontend.ts';
+import type { ModuleVocabularyDescriptor } from './semantic-core/module-analysis.ts';
 import {
-  compileServerComponentIfAdmitted,
+  compileServerComponentInProject,
+  type ServerComponentCompileOptions,
   prepareServerComponentImports,
   type ResolvedServerComponentSource,
 } from './semantic-core/server-component.ts';
-import { compileGeneratedElementCrossModuleIfAdmitted } from './semantic-ir/generated-element/compile.ts';
 import {
-  compileGeneratedRecipeModuleIfAdmitted,
+  compileGeneratedElementForVite,
+  type CompileGeneratedElementCrossModuleOptions,
+} from './semantic-ir/generated-element/compile.ts';
+import {
+  compileGeneratedRecipeModuleInProject,
+  type CompileGeneratedRecipeModuleOptions,
   IN_BUILD_RECIPE_MODULE_OPTIONS,
 } from './semantic-ir/generated-element/recipe-module.ts';
-import type {
-  GeneratedComponentModuleResolver,
-  GeneratedElementSite,
-  GeneratedRecipeModuleAdmission,
+import { analyzeGeneratedComponentModuleInProject } from './semantic-ir/generated-element/component-modules.ts';
+import {
+  GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+  type GeneratedComponentModuleResolver,
+  type GeneratedElementSite,
+  type GeneratedRecipeModuleAdmission,
 } from './semantic-ir/generated-element/contract.ts';
 import {
   diagnosticPluginError,
@@ -42,66 +55,7 @@ import { compiledArtifactClassCandidates } from './compiled-artifact-class-candi
 import { registerStyleRequest, styleRequestFile, styleRequestModuleId } from './style-requests.ts';
 import { type ClassCandidateRegistry } from './tailwind-candidates.ts';
 
-/** The POSIX spelling of a module path (`\` is a separator on win32 only). */
-function toPosixModulePath(value: string): string {
-  return value.replaceAll('\\', '/');
-}
-
-/**
- * True for the absolute spellings a bundler module id can carry: POSIX
- * (`/x`), win32 drive (`C:/x`), and UNC (`//server/share`, already
- * POSIX-leading). Vite normalizes ids to forward slashes but keeps the drive
- * letter, so `startsWith('/')` alone misses every Windows id.
- */
-function isAbsoluteModulePath(path: string): boolean {
-  return path.startsWith('/') || /^[A-Za-z]:\//u.test(path);
-}
-
-/**
- * Compile-time source identity for a module: absolute Vite ids are converted
- * to project-relative POSIX paths so Part Program `metadata.sourceFile` and
- * `sourceMap.file` never embed the build machine's path. Module resolution,
- * diagnostics, and HMR keys keep using the caller's own id.
- *
- * Anchors are explicit, never guessed from path substrings (a checkout living
- * under e.g. `/srv/www/` must not fool the cut): the Vite project root first,
- * then the workspace root when the caller knows it (a module outside the
- * project root is typically a linked workspace package). Callers that hand
- * the compiler a path outside every known root (synthetic ids, projects
- * without a Vite root) get the id back unchanged — there is no
- * correct relative form to invent, and the library boundary must not reject
- * paths it cannot anchor. This module stays runtime-neutral: resolving a
- * workspace root from disk is the caller's job.
- *
- * Windows is the reason the anchor comparison is not string equality: Vite
- * normalizes ids to `C:/...` while a caller-supplied root may still be the
- * native `C:\...`, and drive-letter casing is not significant on win32.
- * Comparing the POSIX, case-folded forms (win32 only; POSIX stays exact) is
- * what makes a Windows id anchor at all — without it every win32 id is
- * returned absolute, so hosts keyed by the documented project-relative
- * identity never admit the module (the Windows ABI gate's island never
- * reached the generated lane and the authored component import survived to
- * the bundler).
- */
-export function stableModuleId(
-  file: string,
-  root: string | undefined,
-  workspaceRoot?: string,
-): string {
-  const clean = file.split('?', 1)[0];
-  const posix = toPosixModulePath(clean);
-  if (!isAbsoluteModulePath(posix)) return clean;
-  const win32 = /^[A-Za-z]:\//u.test(posix);
-  const fold = win32 ? (value: string): string => value.toLowerCase() : (value: string) => value;
-  const id = fold(posix);
-  for (const base of [root, workspaceRoot]) {
-    if (!base) continue;
-    const anchor = fold(toPosixModulePath(base));
-    const prefix = anchor.endsWith('/') ? anchor : `${anchor}/`;
-    if (id.startsWith(prefix)) return posix.slice(prefix.length);
-  }
-  return clean;
-}
+export { stableModuleId } from './vite-module-path.ts';
 
 /**
  * The SCOPE of a generated element's class candidates: a shadow descriptor root
@@ -191,7 +145,7 @@ export interface CompiledElementPluginOptions {
    */
   generatedElementSite?: (moduleId: string) => GeneratedElementSite | null;
   /**
-   * Host fact marking one module as a component-recipe module (ADR-0185 D-2):
+   * Host fact marking one module as a component-recipe module:
    * answer the module's recipe admission (`{ components }`, or `{}` for every
    * exported named function component), and null for every other module.
    *
@@ -212,7 +166,7 @@ export interface CompiledElementPluginOptions {
   generatedRecipeModule?: (moduleId: string) => GeneratedRecipeModuleAdmission | null;
   /**
    * Host capability resolving an island's imported JSX tag to the recipe module
-   * this build compiled for it (ADR-0185 D-1), mirroring
+   * this build compiled for it, mirroring
    * {@link resolveServerComponentModule}: given the authored specifier and the
    * importing module's stable id, answer the resolved module's stable id plus the
    * named function-component exports its recipe lane admitted, or null.
@@ -225,6 +179,13 @@ export interface CompiledElementPluginOptions {
    * an import the child lane never produces.
    */
   generatedComponentModule?: GeneratedComponentModuleResolver;
+  /**
+   * Emit browser-only generated islands and component-recipe modules without
+   * server serialization code (`<Name>__ssr`, `ssrProducer`, `<Name>__ssrHost`,
+   * and `ssr:` recipe-entry fields). Off (`false`/omitted) by default so
+   * standalone, SSR, and package builds preserve their exact SSR exports.
+   */
+  clientBundle?: boolean;
 }
 
 /**
@@ -257,19 +218,186 @@ export function registerStyleEdges(
  * Every lane's admission is a host capability: hosts that resolve islands
  * before the compiler transform supply the generated-element site fact
  * (M09-1b); hosts that know this build's component-recipe modules supply the
- * recipe fact and the importing resolver (ADR-0185); hosts that do neither (a
+ * recipe fact and the importing resolver; hosts that do neither (a
  * plain standalone build) omit them and those lanes stay inert.
  */
 export function compiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {
   return createCompiledElementPlugin(options);
 }
 
+interface CompilerProjectScope {
+  readonly root: string;
+  readonly workspaceRoot?: string;
+  readonly environment?: Environment;
+  readonly addWatchFile?: (file: string) => void;
+}
+
 function createCompiledElementPlugin(options: CompiledElementPluginOptions = {}): Plugin {
   let viteRoot: string | undefined;
   const workspaceRoot = options.workspaceRoot;
+  const projectTypes = createCompilerProjectHandle();
+  const propsTypeWatch = createVitePropsTypeWatch(projectTypes.invalidate);
+
+  function moduleTypes(
+    source: string,
+    id: string,
+    file: string,
+    root: string | undefined,
+    workspace: string | undefined,
+    watch?: (file: string) => void,
+    observe?: ProjectTypeObservation,
+  ) {
+    const toModuleId = (path: string) => stableModuleId(path, root, workspace);
+    const project = projectTypes.get().forModule({
+      source,
+      id,
+      file,
+      root,
+      toModuleId,
+      watch,
+      observe,
+    });
+    function withDiagnostics<T>(compile: () => T): T {
+      try {
+        return compile();
+      } catch (error) {
+        if (!(error instanceof CompiledElementError)) throw error;
+        throw new CompiledElementError(
+          error.diagnostics.map((diagnostic) => ({
+            ...diagnostic,
+            file: toModuleId(diagnostic.file),
+          })),
+        );
+      }
+    }
+    const precomputed: PrecomputedProjectFrontend = {
+      parsed: project.parsed,
+      frontend: (admitDefault) =>
+        project.frontend(admitDefault, (parsed) =>
+          compileParsedFunctionModule(
+            parsed,
+            {
+              importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+              lifecycleAdmission: { admission: 'module' },
+              resolveTypeModule: project.resolve,
+            },
+            admitDefault,
+          ),
+        ),
+    };
+    return {
+      source: project.source,
+      compile(
+        compileOptions: CompileGeneratedElementCrossModuleOptions,
+        retainModulePreamble: boolean,
+      ) {
+        return withDiagnostics(() =>
+          compileGeneratedElementForVite(
+            source,
+            id,
+            compileOptions,
+            project.resolve,
+            retainModulePreamble,
+            precomputed,
+          ),
+        );
+      },
+      analyzeComponentModule() {
+        return project.componentAnalysis(() =>
+          analyzeGeneratedComponentModuleInProject(source, id, project.resolve, precomputed),
+        );
+      },
+      compileRecipe(compileOptions: CompileGeneratedRecipeModuleOptions) {
+        return withDiagnostics(() =>
+          compileGeneratedRecipeModuleInProject(
+            source,
+            id,
+            compileOptions,
+            project.resolve,
+            precomputed,
+          ),
+        );
+      },
+      compileServer(compileOptions: ServerComponentCompileOptions) {
+        return withDiagnostics(() =>
+          compileServerComponentInProject(
+            source,
+            id,
+            compileOptions,
+            project.resolve,
+            project.parsed,
+          ),
+        );
+      },
+    };
+  }
+
+  function hostedModule(source: string, id: string, file: string, scope?: CompilerProjectScope) {
+    return moduleTypes(
+      source,
+      id,
+      file,
+      scope?.root ?? viteRoot,
+      scope?.workspaceRoot ?? workspaceRoot,
+      scope?.addWatchFile,
+      propsTypeWatch.begin(scope?.environment, file),
+    );
+  }
+
   return {
     name: 'open:compiled-element',
+    api: {
+      analyzeModuleForGraph(
+        source: string,
+        fileName: string,
+        vocabulary: readonly ModuleVocabularyDescriptor[],
+      ) {
+        return projectTypes.get().analyzeModuleForGraph(source, fileName, vocabulary);
+      },
+      openElementProject: {
+        ...projectTypes.capability,
+        compileGeneratedElement(
+          source: string,
+          id: string,
+          file: string,
+          compileOptions: CompileGeneratedElementCrossModuleOptions,
+          scope?: CompilerProjectScope,
+        ) {
+          return hostedModule(source, id, file, scope).compile(compileOptions, false);
+        },
+        analyzeGeneratedComponentModule(
+          source: string,
+          id: string,
+          file: string,
+          scope?: CompilerProjectScope,
+        ) {
+          return hostedModule(source, id, file, scope).analyzeComponentModule();
+        },
+        compileGeneratedRecipeModule(
+          source: string,
+          id: string,
+          file: string,
+          compileOptions: CompileGeneratedRecipeModuleOptions,
+          scope?: CompilerProjectScope,
+        ) {
+          return hostedModule(source, id, file, scope).compileRecipe(compileOptions);
+        },
+        compileServerComponent(
+          source: string,
+          id: string,
+          file: string,
+          compileOptions: ServerComponentCompileOptions = {},
+          scope?: CompilerProjectScope,
+        ) {
+          return hostedModule(source, id, file, scope).compileServer(compileOptions);
+        },
+        invalidate: projectTypes.invalidate,
+        clearWatch: propsTypeWatch.clear,
+      },
+    },
+    ...propsTypeWatch.hooks,
     configResolved(config) {
+      if (viteRoot !== undefined) projectTypes.reset();
       viteRoot = config.root;
     },
     // The compiler owns the whole TSX module and must see the authored source:
@@ -278,21 +406,27 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
     enforce: 'pre',
 
     async transform(code, id) {
+      const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
+      const observeTypes = propsTypeWatch.begin(this.environment, id);
+      let typeModules: ReturnType<typeof moduleTypes> | undefined;
+      const projectModule = () =>
+        (typeModules ??= moduleTypes(
+          code,
+          moduleId,
+          id,
+          viteRoot,
+          workspaceRoot,
+          (file) => this.addWatchFile(file),
+          observeTypes,
+        ));
       try {
-        const moduleId = stableModuleId(id, viteRoot, workspaceRoot);
-        // The generated Native Custom Element site fact (M09-1b): a module the
-        // host resolved as an island is a generated component, never a recipe
-        // module (roles are exclusive) and never a server component. A host
-        // without the fact (a standalone build) keeps the lane inert.
+        const clientBundle = options.clientBundle === true;
+        // Host-resolved islands are generated components; recipe modules run before
+        // server components, and dual role admission fails closed.
         const site =
           options.generatedElementSite === undefined
             ? null
             : options.generatedElementSite(moduleId);
-        // ADR-0185 D-2: the RECIPE module lane is admitted BEFORE the server
-        // function lane. A host-marked component-recipe module is content an
-        // island imports, never a page. It is asked before the island lane too,
-        // so a module the host marked in BOTH roles fails closed with the coded
-        // role conflict instead of silently shipping as an island.
         const recipeModule =
           options.generatedRecipeModule === undefined
             ? null
@@ -300,36 +434,24 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         const recipe =
           recipeModule === null
             ? null
-            : compileGeneratedRecipeModuleIfAdmitted(code, moduleId, {
+            : projectModule().compileRecipe({
                 recipeModule,
                 site,
-                // Depth-2 (A18-06): a recipe child resolves ITS imported JSX
-                // tags through the same host capability the island lane uses, so
-                // the graph's transitive closure is composable without a second
-                // resolver or a second admission path.
                 componentModules: options.generatedComponentModule ?? null,
-                // A18-06: the in-build recipe lane carries the caller-owned
-                // children channel (props.children) across the emitted import
-                // and the child's OWN per-projection state
-                // (signal/computed/local/ref + the event/ref write channels).
-                // ONE policy shared with the client build's style discovery
-                // (BL-10): both hosts compile the same module, so they must
-                // admit the same shapes. The package producer does not pass
-                // this, so package ABI v1 bytes and refusals are unchanged.
                 ...IN_BUILD_RECIPE_MODULE_OPTIONS,
+                ...(clientBundle ? { clientBundle: true } : {}),
               });
-        // The generated island lane (M09-1) runs on the host's site fact. The
-        // cross-module entry is the same compile plus the host resolver that
-        // turns an imported JSX tag into a static import of the child entry; a
-        // host that supplies no resolver passes null and the lane keeps the
-        // pre-cross-module bytes exactly.
-        const generated =
-          recipe === null && site !== null
-            ? compileGeneratedElementCrossModuleIfAdmitted(code, moduleId, {
-                site,
-                componentModules: options.generatedComponentModule ?? null,
-              })
-            : null;
+        let generated: ReturnType<typeof compileGeneratedElementForVite> = null;
+        if (recipe === null && site !== null) {
+          generated = projectModule().compile(
+            {
+              site,
+              componentModules: options.generatedComponentModule ?? null,
+              ...(clientBundle ? { clientBundle: true } : {}),
+            },
+            true,
+          );
+        }
         const resolveServerModule = options.resolveServerComponentModule;
         const resolveModule =
           generated === null && recipe === null && resolveServerModule !== undefined
@@ -353,7 +475,7 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         // documents).
         const serverCompiled =
           generated === null && recipe === null
-            ? compileServerComponentIfAdmitted(code, moduleId, {
+            ? projectModule().compileServer({
                 ...(resolveModule === undefined ? {} : { resolveModule }),
                 ...(options.compiledTags === undefined
                   ? {}
@@ -464,7 +586,10 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           // envelopes are recorded at this boundary and the build exit drains
           // them — the machine-readable aggregate keeps every OEC code.
           recordCompilerDiagnostics(error.diagnostics);
-          this.error(diagnosticPluginError(error.diagnostics, code, id) ?? error.message);
+          const diagnostic = error.diagnostics[0];
+          const source =
+            diagnostic === undefined ? code : (typeModules?.source(diagnostic.file) ?? code);
+          this.error(diagnosticPluginError(error.diagnostics, source, id) ?? error.message);
         }
         throw error;
       }

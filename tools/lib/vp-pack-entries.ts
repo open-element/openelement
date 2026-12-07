@@ -1,5 +1,7 @@
 /**
- * Pack entries and the synthesized manifest: the pinned vp toolchain, the Router bin/client-runtime entry contract, the export-target classifiers, vpPackEntries/vpPackConfigFile and the packed raw manifest shape.
+ * Pack entries and the synthesized manifest: the Router bin/client-runtime entry
+ * contract, the export-target classifiers, `vpPackEntries`, and the raw packed
+ * manifest shape.
  */
 import type { PackageInfo } from './package-graph.ts';
 
@@ -7,38 +9,18 @@ import type { PackageInfo } from './package-graph.ts';
  * The Router `openelement` bin entry (#1633), package-relative. One source
  * for two consumers: the pack entry list below (the module graph has no
  * public import edge to a bin target, so it must be an explicit entry) and
- * the packed manifest's `bin` declaration (tools/release/npm-manifest.ts
+ * the packed manifest's `bin` declaration (`tools/release/npm-manifest.ts`
  * derives the emitted `./src/cli/cli.js` from this).
  */
 export const ROUTER_BIN_ENTRY = 'src/cli/cli.ts' as const;
-
-/** Pinned vp toolchain. Bump the core alias together with the CLI. */
-export const VP_TOOLCHAIN = {
-  vitePlus: '1.5.1',
-  vitePlusCore: '1.5.1',
-} as const;
-
-/** The `vite` dev-dependency alias vp pack requires (hard check inside vp). */
-export const VITE_ALIAS_SPEC = `npm:@voidzero-dev/vite-plus-core@${VP_TOOLCHAIN.vitePlusCore}`;
-
-/**
- * Names the staging manifests deliberately alias to the vp toolchain instead of
- * the registry: every staging manifest declares `vite` as
- * `npm:@voidzero-dev/vite-plus-core@...` in its devDependencies, so the
- * installed `node_modules/vite` is the pinned toolchain core, not the
- * lockfile's registry `vite`. #1715's direct pinning and installed-version
- * assertion therefore skip these names by construction; every other external
- * name is still pinned and verified.
- */
-export const STAGING_TOOLCHAIN_ALIAS_NAMES: ReadonlySet<string> = new Set(['vite', 'vite-plus']);
 
 /**
  * The #868 client runtime modules, delivered by file path. `build-client.ts`
  * resolves them by path when it generates the consumer's client entry, and
  * that entry imports their factories by name — no package-internal import
  * edge keeps them reachable, so they are explicit pack entries. The two roots
- * (`island-scheduler`, `form-enhancement-loader`) resolve directly. Their relative
- * value imports also need stable emitted paths (G0.5 §2).
+ * (`island-scheduler`, `form-enhancement-loader`) resolve directly. Their
+ * relative value imports also need stable emitted paths (G0.5 §2).
  */
 export const ROUTER_CLIENT_RUNTIME_ENTRIES = [
   'src/vite/internal/ssg/island-scheduler.ts',
@@ -61,13 +43,6 @@ export const ROUTER_CLIENT_RUNTIME_ENTRIES = [
   // text. Its resolver path has no import edge in the pack module graph.
   'src/vite/internal/ssg/element-document-services.ts',
 ] as const;
-
-/** Strip ANSI color escapes for stable log scans. */
-export function stripPackAnsi(text: string): string {
-  // Intentional ANSI color stripping for log scans.
-  // oxlint-disable-next-line no-control-regex
-  return text.replace(/\x1b\[[0-9;]*m/g, '');
-}
 
 /** Package exports as a subpath -> source-target record, or null when absent. */
 export function exportsMap(pkg: PackageInfo): Record<string, string> | null {
@@ -99,12 +74,10 @@ function requireSrcModule(pkg: PackageInfo, subpath: string, target: string): st
 
 /**
  * Non-TypeScript export targets the pack ships as verbatim assets (copied
- * through assembleVpPackageTree's publish-scoped payload pass, no compile
- * step). The first consumer is `@openelement/ui`'s `./theme.css` — the real
- * @theme role source the C2 handoff seated (imported by consumer Tailwind
- * builds; nothing to transpile).
+ * through `assembleVpPackageTree`'s publish-scoped payload pass, no compile
+ * step). The first consumer is `@openelement/ui`'s `./theme.css`.
  */
-function isAssetExportTarget(pkg: PackageInfo, subpath: string, target: string): boolean {
+export function isAssetExportTarget(pkg: PackageInfo, subpath: string, target: string): boolean {
   const relative = target.replace(/^\.\//, '');
   if (!/\.[^.]+$/.test(relative) || /\.(?:ts|tsx)$/.test(relative)) return false;
   if (!/^src\/.+/.test(relative)) {
@@ -122,7 +95,11 @@ function isAssetExportTarget(pkg: PackageInfo, subpath: string, target: string):
  * the entry list and the module triple must stay away from them — the packed
  * shape is the declaration itself, shipped verbatim.
  */
-function isAmbientDeclarationTarget(pkg: PackageInfo, subpath: string, target: string): boolean {
+export function isAmbientDeclarationTarget(
+  pkg: PackageInfo,
+  subpath: string,
+  target: string,
+): boolean {
   const relative = target.replace(/^\.\//, '');
   if (!relative.endsWith('.d.ts')) return false;
   if (!/^src\/.+/.test(relative)) {
@@ -166,25 +143,6 @@ export function vpPackEntries(pkg: PackageInfo): string[] {
   return entries;
 }
 
-/** The staged `vite.config.ts` content for one package. */
-export function vpPackConfigFile(entries: readonly string[]): string {
-  return `// Generated by tools/lib/vp-pack.ts — do not edit.
-// Verified recipe (G0.5): explicit client-runtime entries, unbundle, treeshake
-// off, fixedExtension false (.js/.d.ts under type: module), JSON and CSS
-// imports stay external and ship as verbatim assets.
-export default {
-  pack: {
-    entry: ${JSON.stringify(entries, null, 2)},
-    dts: true,
-    treeshake: false,
-    unbundle: true,
-    fixedExtension: false,
-    deps: { neverBundle: [/\\.json$/, /\\.css$/] },
-  },
-};
-`;
-}
-
 /**
  * The raw packed manifest: name/version/type/main/types and an exports map
  * whose every subpath carries types+import+default over
@@ -200,14 +158,10 @@ export function synthesizedPackedManifest(pkg: PackageInfo): Record<string, unkn
   const exports: Record<string, unknown> = {};
   for (const [subpath, target] of Object.entries(map)) {
     if (isAmbientDeclarationTarget(pkg, subpath, target)) {
-      // Ambient declaration (#1558's ./css-modules pattern): the payload is
-      // the .d.ts itself, shipped verbatim (assembleVpPackageTree) — no
-      // compile step, no js-module triple.
       exports[subpath] = { types: target, default: target };
       continue;
     }
     if (isAssetExportTarget(pkg, subpath, target)) {
-      // Verbatim asset: no types, no module shapes — one default condition.
       exports[subpath] = { default: target };
       continue;
     }

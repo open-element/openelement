@@ -9,26 +9,17 @@ import { DATA_OE_LIGHT } from '@openelement/protocol/part-program';
 import { THEME_ATTRIBUTE } from '../../../open-element-theme.ts';
 
 /**
- * The host attribute carrying the JSON seed for declared rows with NO attribute
- * wire: the non-primitive `array`/`object` rows (ADR-0182 D-18c / M11-3) and,
- * since the 2026-11-23 ADR-0181 A5 amendment, the property-only primitives
- * (`attribute: null`). A row in that family has no attribute name to carry it,
- * so before this channel the server rendered a value while the claim re-read the
- * declared default — the content a visitor saw and the state the component
- * upgraded into were different facts (for a page root, the claim silently wiped
- * the SSR content).
+ * The host attribute holding the JSON seed for arrays, objects and
+ * property-only primitives (`attribute: null`). Without this seed, claim
+ * would overwrite server-rendered values with the declared defaults.
  *
- * Shape: `{"<rowName>": <json value>, …}`. Only JSON-encodable rows are
- * carried; `trustedHtml` is excluded on purpose (a brand cannot be
- * reconstructed from JSON, and promoting a plain string back to it would be a
- * raw-markup channel — D-18c records that as a separate decision). An
- * ATTRIBUTE-BACKED primitive is excluded too: its declared attribute pair
- * already is the SSR→claim wire, and one row must not ride two wires.
+ * Each key is a declared property name and each value must be JSON-encodable.
+ * JSON cannot preserve a `trustedHtml` brand, so the seed excludes that type.
+ * Attribute-backed primitives already travel on their own attributes.
  *
- * The shell parses the payload, validates every name against the descriptor's
- * JSON-seedable rows, and writes the values BEFORE setup. An unparseable
- * payload or an unknown row fails closed with the shell's seed-mismatch
- * identity rather than silently keeping the default.
+ * Before setup, the shell validates each name against the descriptor's
+ * JSON-seedable rows and restores the values. An invalid payload or unknown
+ * name causes a seed-mismatch error.
  */
 export const GENERATED_PROP_SEED = 'data-oe-prop-seed';
 

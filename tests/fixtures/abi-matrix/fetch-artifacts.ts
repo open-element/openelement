@@ -4,21 +4,20 @@
  * Inputs (owner artifact policy, reports/r20-a18-05-artifact-policy.md — no
  * committed tarballs or binaries):
  *
- *  - `element-a17`: the published `@openelement/element@1.0.0-alpha.17` tarball
+ *  - `element-a18`: the published `@openelement/element@1.0.0-alpha.18` tarball
  *    from the npm registry, pinned by `dist.integrity` (sha512) AND a sha256 in
  *    the lock. The registry is the source of truth, not the repository.
- *  - `component-package-a17`: generated in CI from the pinned Alpha17 published
- *    tree `17a91d29f` (reachable on origin/main) using THAT tree's fixture
- *    staging — Alpha17 predates the `@openelement/compiler/package` producer
- *    entry, so the fixture staging is the generator. Output sha256 is pinned.
- *  - A18 artifacts (`element-a18`, `toolchain-a18`, `component-package-a18`):
+ *  - `component-package-a18`: generated in CI from the pinned Alpha18 published
+ *    tree `4c9d1c300072` (reachable on origin/main) using its
+ *    `@openelement/compiler/package` producer entry. Output sha256 is pinned.
+ *  - Candidate artifacts (`element-a19`, `toolchain-a19`, `component-package-a19`):
  *    built from the candidate tree. The tree is reconstructed in a DETACHED
  *    temporary worktree (HEAD plus every uncommitted tracked change and
  *    untracked, non-ignored file, so a developer's working tree is what is
- *    qualified) and, while the candidate is still `1.0.0-alpha.17`, stamped to
- *    the lock's A18 target with the release tooling (`version-bump --write`) in
+ *    qualified) and, when the candidate is still at a prior version, stamped to
+ *    the lock's candidate target with the release tooling (`version-bump --write`) in
  *    that temporary tree only — the repository version is never changed. Once
- *    the real `1.0.0-alpha.18` bump lands the same code path runs without the
+ *    the real candidate bump lands the same code path runs without the
  *    bump and the matrix must be re-run (the lock records that obligation).
  *
  * Everything is written under a git-ignored cache directory and hash-verified
@@ -204,7 +203,7 @@ export function describeCandidate(repoRoot: string, lock: MatrixLock): Candidate
       `the candidate tree is at ${version}, which the lock does not stage to ${target} ` +
         `(known staging sources: ${lock.candidate.versionBump.fromVersions.join(', ')}). Re-pin ` +
         'tests/fixtures/abi-matrix/abi-matrix.lock.json for this release train — the matrix refuses ' +
-        'to guess which version the A18 side should be.',
+        'to guess which version the candidate side should be.',
     );
   }
   const overlayParts = [
@@ -239,65 +238,84 @@ export function candidateKey(
   });
 }
 
-/** Download one npm artifact and verify its integrity + lock-pinned sha256. */
+/** Download one npm artifact (single tarball or multi-tarball toolchain) and verify integrity + version. */
 async function fetchNpmArtifact(
   artifactId: string,
   artifact: ArtifactEntry,
 ): Promise<Map<string, Buffer>> {
   if (artifact.source.type !== 'npm') throw new CacheError(`${artifactId} is not an npm artifact`);
-  const { tarballUrl, integrity } = artifact.source;
-  let response: Response;
-  try {
-    response = await fetch(tarballUrl, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
+  const targets =
+    'spec' in artifact.source
+      ? [
+          {
+            fileName: artifact.outputs[0]!.fileName,
+            tarballUrl: artifact.source.tarballUrl,
+            integrity: artifact.source.integrity,
+          },
+        ]
+      : artifact.outputs.map((output) => ({
+          fileName: output.fileName,
+          tarballUrl: output.tarballUrl!,
+          integrity: output.integrity!,
+        }));
+  const files = new Map<string, Buffer>();
+  for (const { fileName, tarballUrl, integrity } of targets) {
+    let response: Response;
+    try {
+      response = await fetch(tarballUrl, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new ArtifactUnavailableError(
+        artifactId,
+        `npm registry unreachable at ${tarballUrl} (${(error as Error).message})`,
+        {
+          cause: error,
+        },
+      );
+    }
+    if (!response.ok) {
+      throw new ArtifactUnavailableError(
+        artifactId,
+        `npm registry returned HTTP ${String(response.status)} for ${tarballUrl}; the pinned version ` +
+          'is not obtainable right now — the matrix does not pass on a missing artifact',
+      );
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const sri = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+    if (sri !== integrity) {
+      throw new CacheError(
+        `${artifactId} (${fileName}): registry sha512 integrity ${sri} does not match the lock's ${integrity}; fail closed.`,
+      );
+    }
+    // A tarball is a gzip stream; confirm the published package's version matches
+    // the lock without trusting the file name.
+    const versionCheck = spawnSync('tar', ['-xOzf', '-', 'package/package.json'], {
+      input: bytes,
+      encoding: 'utf8',
+      timeout: 60_000,
     });
-  } catch (error) {
-    throw new ArtifactUnavailableError(
-      artifactId,
-      `npm registry unreachable at ${tarballUrl} (${(error as Error).message})`,
-      {
-        cause: error,
-      },
-    );
+    if (versionCheck.status !== 0) {
+      throw new CacheError(
+        `${artifactId} (${fileName}): downloaded tarball is not a readable npm package tarball`,
+      );
+    }
+    const published = JSON.parse(versionCheck.stdout) as { name?: unknown; version?: unknown };
+    if (published.version !== artifact.version) {
+      throw new CacheError(
+        `${artifactId} (${fileName}): the registry tarball declares version ${String(published.version)}, the lock ` +
+          `pins ${artifact.version}; fail closed.`,
+      );
+    }
+    files.set(fileName, bytes);
   }
-  if (!response.ok) {
-    throw new ArtifactUnavailableError(
-      artifactId,
-      `npm registry returned HTTP ${String(response.status)} for ${tarballUrl}; the pinned version ` +
-        'is not obtainable right now — the matrix does not pass on a missing artifact',
-    );
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  const sri = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
-  if (sri !== integrity) {
-    throw new CacheError(
-      `${artifactId}: registry sha512 integrity ${sri} does not match the lock's ${integrity}; fail closed.`,
-    );
-  }
-  // A tarball is a gzip stream; confirm the published package's version matches
-  // the lock without trusting the file name.
-  const versionCheck = spawnSync('tar', ['-xOzf', '-', 'package/package.json'], {
-    input: bytes,
-    encoding: 'utf8',
-    timeout: 60_000,
-  });
-  if (versionCheck.status !== 0) {
-    throw new CacheError(`${artifactId}: downloaded tarball is not a readable npm package tarball`);
-  }
-  const published = JSON.parse(versionCheck.stdout) as { name?: unknown; version?: unknown };
-  if (published.version !== artifact.version) {
-    throw new CacheError(
-      `${artifactId}: the registry tarball declares version ${String(published.version)}, the lock ` +
-        `pins ${artifact.version}; fail closed.`,
-    );
-  }
-  return new Map([[artifact.outputs[0]!.fileName, bytes]]);
+  return files;
 }
 
 /** Create a detached temporary worktree at `commit` and reproduce the candidate overlay. */
 function createCandidateTree(repoRoot: string, candidate: CandidateState, scratch: string): string {
-  const tree = join(scratch, 'a18-tree');
+  const tree = join(scratch, 'candidate-tree');
   const added = git(repoRoot, ['worktree', 'add', '--detach', tree, candidate.commit], 120_000);
   if (added.code !== 0) {
     throw new ArtifactUnavailableError(
@@ -312,7 +330,7 @@ function createCandidateTree(repoRoot: string, candidate: CandidateState, scratc
     const applied = git(tree, ['apply', '--binary', '--whitespace=nowarn', patchFile]);
     if (applied.code !== 0) {
       throw new CacheError(
-        `cannot replay the uncommitted working-tree changes into the temporary A18 tree: ` +
+        `cannot replay the uncommitted working-tree changes into the temporary candidate tree: ` +
           `${applied.stderr.trim()}. Commit or stash them, or use --from-cache with a complete cache.`,
       );
     }
@@ -373,17 +391,17 @@ function collectTarball(tree: string, packageDir: string, name: string, version:
 }
 
 /**
- * Build the A18 artifacts (runtime tarballs + producer-built component package)
+ * Build the candidate artifacts (runtime tarballs + producer-built component package)
  * from one temporary candidate tree. Returns artifactId -> fileName -> bytes.
  */
-function buildA18Artifacts(
+function buildCandidateArtifacts(
   lock: MatrixLock,
   candidate: CandidateState,
   options: ResolveOptions,
   log: (message: string) => void,
 ): Map<string, Map<string, Buffer>> {
-  const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-matrix-a18-')));
-  log(`A18 build tree: ${scratch} (${candidate.mode})`);
+  const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-matrix-cand-')));
+  log(`candidate build tree: ${scratch} (${candidate.mode})`);
   try {
     const tree = createCandidateTree(REPO_ROOT, candidate, scratch);
     prepareCandidateTree(tree, candidate);
@@ -418,42 +436,46 @@ function buildA18Artifacts(
 
     const version = candidate.stagedVersion;
     const result = new Map<string, Map<string, Buffer>>();
-    result.set(
-      'element-a18',
-      new Map([
-        [
-          'openelement-element-' + version + '.tgz',
-          collectTarball(tree, 'element', 'element', version),
-        ],
-      ]),
-    );
-    result.set(
-      'toolchain-a18',
-      new Map([
-        [
-          'openelement-protocol-' + version + '.tgz',
-          collectTarball(tree, 'protocol', 'protocol', version),
-        ],
-        [
-          'openelement-compiler-' + version + '.tgz',
-          collectTarball(tree, 'compiler', 'compiler', version),
-        ],
-        [
-          'openelement-router-' + version + '.tgz',
-          collectTarball(tree, 'router', 'router', version),
-        ],
-      ]),
-    );
-    result.set(
-      'component-package-a18',
-      new Map([['acme-leaf-kit-1.0.0.tgz', readFileSync(packageFile)]]),
-    );
+    for (const [artifactId, artifact] of Object.entries(lock.artifacts)) {
+      if (artifact.source.type !== 'candidate-tree') continue;
+      if (artifact.kind === 'element-runtime') {
+        result.set(
+          artifactId,
+          new Map([
+            [
+              `openelement-element-${version}.tgz`,
+              collectTarball(tree, 'element', 'element', version),
+            ],
+          ]),
+        );
+      } else if (artifact.kind === 'runtime-toolchain') {
+        result.set(
+          artifactId,
+          new Map([
+            [
+              `openelement-protocol-${version}.tgz`,
+              collectTarball(tree, 'protocol', 'protocol', version),
+            ],
+            [
+              `openelement-compiler-${version}.tgz`,
+              collectTarball(tree, 'compiler', 'compiler', version),
+            ],
+            [
+              `openelement-router-${version}.tgz`,
+              collectTarball(tree, 'router', 'router', version),
+            ],
+          ]),
+        );
+      } else if (artifact.kind === 'component-package') {
+        result.set(artifactId, new Map([['acme-leaf-kit-1.0.0.tgz', readFileSync(packageFile)]]));
+      }
+    }
     return result;
   } finally {
-    if (options.keepTemp === true) log(`kept A18 build tree: ${scratch}`);
+    if (options.keepTemp === true) log(`kept candidate build tree: ${scratch}`);
     else {
       try {
-        git(REPO_ROOT, ['worktree', 'remove', '--force', join(scratch, 'a18-tree')], 120_000);
+        git(REPO_ROOT, ['worktree', 'remove', '--force', join(scratch, 'candidate-tree')], 120_000);
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }
@@ -462,12 +484,16 @@ function buildA18Artifacts(
 }
 
 /**
- * Prove the pinned Alpha17 commit is the published Alpha17 tree the lock names:
+ * Prove the pinned published commit is the published tree the lock names:
  * when the checkout carries `origin/main`, the commit must be an ancestor of it
  * (the lock's `reachableFrom` claim); a shallow checkout that cannot see the ref
  * falls back to the SHA itself, which is still pinned by the artifact hash.
  */
-function verifyPinnedTreeProvenance(commit: string, lock: MatrixLock): PinnedTreeProvenance {
+function verifyPinnedTreeProvenance(
+  artifactId: string,
+  commit: string,
+  lock: MatrixLock,
+): PinnedTreeProvenance {
   const hasOriginMain = git(REPO_ROOT, ['rev-parse', '--verify', '--quiet', 'origin/main']);
   if (hasOriginMain.code !== 0) {
     return {
@@ -479,9 +505,9 @@ function verifyPinnedTreeProvenance(commit: string, lock: MatrixLock): PinnedTre
   const ancestor = git(REPO_ROOT, ['merge-base', '--is-ancestor', commit, 'origin/main']);
   if (ancestor.code !== 0) {
     throw new CacheError(
-      `the pinned Alpha17 commit ${commit} is not reachable from origin/main, but the lock claims ` +
-        `it is (${String(lock.artifacts['component-package-a17']!.source.type === 'repo' ? 'reachableFrom' : '')}). ` +
-        'Fail closed: the A17 artifact would not be reproducible from the published line.',
+      `the pinned published commit ${commit} is not reachable from origin/main, but the lock claims ` +
+        `it is (${String(lock.artifacts[artifactId]?.source.type === 'repo' ? 'reachableFrom' : '')}). ` +
+        'Fail closed: the pinned artifact would not be reproducible from the published line.',
     );
   }
   return {
@@ -491,19 +517,20 @@ function verifyPinnedTreeProvenance(commit: string, lock: MatrixLock): PinnedTre
   };
 }
 
-/** Generate the Alpha17 component package from the pinned published tree. */
-function buildA17Package(
-  lock: MatrixLock,
+/** Generate the published component package from the pinned published tree. */
+function buildPinnedPackage(
+  artifactId: string,
   artifact: ArtifactEntry,
   options: ResolveOptions,
   log: (message: string) => void,
 ): Map<string, Buffer> {
-  if (artifact.source.type !== 'repo')
-    throw new CacheError('component-package-a17 is not a repo artifact');
+  if (artifact.source.type !== 'repo') {
+    throw new CacheError(`${artifactId} is not a repo artifact`);
+  }
   const commit = artifact.source.commit;
   let presence = git(REPO_ROOT, ['cat-file', '-e', `${commit}^{commit}`]);
   if (presence.code !== 0) {
-    log(`A17 tree ${commit.slice(0, 12)} is not in the local object store; fetching it`);
+    log(`pinned tree ${commit.slice(0, 12)} is not in the local object store; fetching it`);
     const fetched = git(
       REPO_ROOT,
       ['fetch', '--no-tags', '--depth=1', 'origin', commit],
@@ -513,14 +540,14 @@ function buildA17Package(
     if (fetched.code !== 0 || presence.code !== 0) {
       throw new ArtifactUnavailableError(
         artifact.outputs[0]!.fileName,
-        `the pinned Alpha17 tree ${commit} cannot be fetched from origin (${fetched.stderr.trim()}); ` +
+        `the pinned published tree ${commit} cannot be fetched from origin (${fetched.stderr.trim()}); ` +
           'the matrix does not pass without the pinned generator input',
       );
     }
   }
-  const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-matrix-a17-')));
-  const tree = join(scratch, 'a17-tree');
-  log(`A17 published tree: ${scratch} (detached ${commit.slice(0, 12)})`);
+  const scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-matrix-pinned-')));
+  const tree = join(scratch, 'pinned-tree');
+  log(`pinned published tree: ${scratch} (detached ${commit.slice(0, 12)})`);
   const added = git(REPO_ROOT, ['worktree', 'add', '--detach', tree, commit], 120_000);
   if (added.code !== 0) {
     rmSync(scratch, { recursive: true, force: true });
@@ -531,28 +558,27 @@ function buildA17Package(
   }
   try {
     try {
-      runStep('A17 tree pnpm install', 'pnpm', ['install', '--frozen-lockfile'], tree);
+      runStep('pinned tree pnpm install', 'pnpm', ['install', '--frozen-lockfile'], tree);
     } catch (error) {
       throw new ArtifactUnavailableError(
         artifact.outputs[0]!.fileName,
-        `cannot install the pinned Alpha17 tree: ${(error as Error).message}`,
+        `cannot install the pinned published tree: ${(error as Error).message}`,
         { cause: error },
       );
     }
     const out = join(scratch, 'package-out');
     mkdirSync(out, { recursive: true });
-    // Alpha17 predates the producer entry: its OWN fixture staging is the generator.
     runStep(
-      'A17 fixture staging',
+      'pinned package build',
       process.execPath,
       [join(tree, 'tests/fixtures/abi-package/build-fixture.ts'), out],
       tree,
     );
     const tarball = join(out, 'acme-leaf-kit-1.0.0.tgz');
-    if (!existsSync(tarball)) throw new CacheError(`Alpha17 staging did not emit ${tarball}`);
+    if (!existsSync(tarball)) throw new CacheError(`pinned build did not emit ${tarball}`);
     return new Map([[artifact.outputs[0]!.fileName, readFileSync(tarball)]]);
   } finally {
-    if (options.keepTemp === true) log(`kept A17 build tree: ${scratch}`);
+    if (options.keepTemp === true) log(`kept pinned build tree: ${scratch}`);
     else {
       try {
         git(REPO_ROOT, ['worktree', 'remove', '--force', tree], 120_000);
@@ -581,11 +607,13 @@ export async function resolveAllArtifacts(
   const candidate = describeCandidate(REPO_ROOT, lock);
   if (candidate.mode === 'temp-version-bump') {
     log(
-      `candidate tree is ${candidate.version}; the A18 side is staged to ` +
+      `candidate tree is ${candidate.version}; the candidate side is staged to ` +
         `${candidate.stagedVersion} in a temporary worktree (no repository version change)`,
     );
   } else {
-    log(`candidate tree is already ${candidate.version}; the A18 side is built directly from it`);
+    log(
+      `candidate tree is already ${candidate.version}; the candidate side is built directly from it`,
+    );
   }
 
   let pinnedTree: PinnedTreeProvenance = {
@@ -638,11 +666,11 @@ export async function resolveAllArtifacts(
       await resolveArtifact(artifactId, { fetch: () => fetchNpmArtifact(artifactId, artifact) });
     } else {
       if (artifact.source.type === 'repo') {
-        pinnedTree = verifyPinnedTreeProvenance(artifact.source.commit, lock);
-        log(`PASS Alpha17 tree provenance: ${pinnedTree.detail}`);
+        pinnedTree = verifyPinnedTreeProvenance(artifactId, artifact.source.commit, lock);
+        log(`PASS pinned tree provenance: ${pinnedTree.detail}`);
       }
       await resolveArtifact(artifactId, {
-        generate: () => Promise.resolve(buildA17Package(lock, artifact, options, log)),
+        generate: () => Promise.resolve(buildPinnedPackage(artifactId, artifact, options, log)),
       });
     }
   }
@@ -653,7 +681,7 @@ export async function resolveAllArtifacts(
   if (candidateIds.length > 0) {
     let built: Map<string, Map<string, Buffer>> | undefined;
     const buildOnce = (): Map<string, Map<string, Buffer>> => {
-      built ??= buildA18Artifacts(lock, candidate, options, log);
+      built ??= buildCandidateArtifacts(lock, candidate, options, log);
       return built;
     };
     for (const artifactId of candidateIds) {
@@ -661,7 +689,7 @@ export async function resolveAllArtifacts(
         generate: () => {
           const produced = buildOnce().get(artifactId);
           if (produced === undefined) {
-            throw new CacheError(`the A18 build tree produced no bytes for ${artifactId}`);
+            throw new CacheError(`the candidate build tree produced no bytes for ${artifactId}`);
           }
           return Promise.resolve(produced);
         },

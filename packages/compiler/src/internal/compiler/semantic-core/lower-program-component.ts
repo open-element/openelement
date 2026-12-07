@@ -11,9 +11,11 @@
  */
 
 import ts from 'typescript';
+import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
 import { conditionalClassReadsProp, literalValue, unwrapExpression } from './analyze-module.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
-import { serverAwaitRefusal } from './lower-program-support.ts';
+import { diagnosticAt } from './diagnostics/index.ts';
+import { serverAwaitRefusal, serverLocalRoot } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
 
 export const componentMethods = {
@@ -33,7 +35,7 @@ export const componentMethods = {
     path: number[],
   ): ProgramTreeNode {
     const name = tagNameNode.getText(this.sf);
-    const local = this.server.components.get(name);
+    const local = this.server.projectComponent?.(tagNameNode) ?? this.server.components.get(name);
     if (local === undefined) {
       this.fail(
         tagNameNode,
@@ -52,15 +54,22 @@ export const componentMethods = {
       );
     }
     const elementId = this.nextElementId();
-    const propsEntries: Array<[string, string]> = [];
+    const propsEntries: Array<[name: string | null, expression: string]> = [];
     for (const prop of attributes.properties) {
       if (ts.isJsxSpreadAttribute(prop)) {
-        this.fail(
-          prop,
-          'OEC9011',
-          'spread attributes are not supported by the compiler grammar — write each attribute ' +
-            'explicitly (a literal or a this.<property> sink)',
-        );
+        const operand = unwrapExpression(prop.expression);
+        const fromProps =
+          (ts.isIdentifier(operand) && operand.text === this.server.parameter) ||
+          this.fieldAccess(operand) !== null;
+        if (!fromProps && serverLocalRoot(operand, this.server.localBindings) === null) {
+          this.fail(
+            prop,
+            'OEC9011',
+            'a server component spread needs a scoped props or const record read',
+          );
+        }
+        propsEntries.push([null, operand.getText(this.sf)]);
+        continue;
       }
       if (!ts.isIdentifier(prop.name)) {
         this.fail(prop, 'OEC9032', 'component prop names must be plain identifiers');
@@ -81,7 +90,7 @@ export const componentMethods = {
         continue;
       }
       if (ts.isStringLiteral(initializer)) {
-        propsEntries.push([propName, JSON.stringify(initializer.text)]);
+        propsEntries.push([propName, quote(initializer.text)]);
         continue;
       }
       if (!ts.isJsxExpression(initializer) || !initializer.expression) {
@@ -104,7 +113,7 @@ export const componentMethods = {
       if (this.expressionContainsAwait(expr)) {
         this.fail(prop, 'OEC9032', serverAwaitRefusal('componentProp'));
       }
-      const literal = literalValue(expr, this.sf);
+      const literal = literalValue(expr);
       if (literal === undefined) {
         this.fail(
           prop,
@@ -113,10 +122,25 @@ export const componentMethods = {
             'expressions are outside the server function grammar',
         );
       }
-      propsEntries.push([propName, JSON.stringify(literal)]);
+      propsEntries.push([propName, quote(literal)]);
     }
     const childNodes = this.lowerChildren(children, false, path);
-    this.componentCalls.set(elementId, { component: local!, propsEntries, children: childNodes });
+    const call = { component: local!, propsEntries, children: childNodes };
+    if (childNodes.length === 0 && propsEntries.some(([propName]) => propName === null)) {
+      const rawChildren = diagnosticAt(
+        this.sf,
+        tagNameNode,
+        'OEIR_LEAF_UNSUPPORTED_CHILDREN',
+        `'<${name}>' requires authored JSX children`,
+      );
+      const { file, line, character, code, message } = rawChildren;
+      this.componentCalls.set(elementId, {
+        ...call,
+        rawChildrenError: `${file}:${line}:${character} - ${code}: ${message}`,
+      });
+    } else {
+      this.componentCalls.set(elementId, call);
+    }
     // The tree node is a placeholder: the code generator emits the recorded
     // call, never a tag.
     return this.addElement(elementId, local!, [], []);

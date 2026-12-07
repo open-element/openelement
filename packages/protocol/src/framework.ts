@@ -179,9 +179,9 @@ export type Middleware = (request: Request, next: () => Promise<Response>) => Pr
  */
 export interface FrameworkOptions {
   /**
-   * Page renderer selection. The compiled native renderer is the only one
-   * supported; omit this key. A retired `'lit'` value is rejected with an
-   * explicit migration error at the config boundary (ADR-0152, 2026-11-08).
+   * Omit this option to use the native renderer, the only supported renderer.
+   * The configuration validator reports a migration error for the retired
+   * `'lit'` value.
    */
   renderer?: 'native';
   /** Directory the route scanner walks, relative to the Vite root. Defaults to `app/routes`. */

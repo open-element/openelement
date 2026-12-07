@@ -13,12 +13,16 @@ import { createServer as createHttpServer, request as httpRequest, type Server }
 import type { AddressInfo } from 'node:net';
 import process from 'node:process';
 import { expect, test } from 'vitest';
+import { createRouteMiddleware } from '../src/http.ts';
 import { serveFetch, type FetchHandler } from '../src/internal/node-http.ts';
 import {
   runActionProtocol,
   ACTION_FETCH_HEADER,
 } from '../src/vite/internal/server-runtime/action-runtime.ts';
-import { createRequestScope } from '../src/vite/internal/server-runtime/wintercg.ts';
+import {
+  createRequestScope,
+  createWinterCgApp,
+} from '../src/vite/internal/server-runtime/wintercg.ts';
 
 async function boot(handler: FetchHandler): Promise<{ server: Server; port: number }> {
   const server = serveFetch({ hostname: '127.0.0.1', port: 0, handler });
@@ -65,6 +69,135 @@ test('node-http: a HEAD answer cancels an unconsumed response body', async () =>
     const response = await fetch(`http://127.0.0.1:${port}/`, { method: 'HEAD' });
     expect(response.status, 'answered status').toEqual(200);
     await withTimeout(cancelled.promise, 'the HEAD answer left the response body uncancelled');
+  } finally {
+    await close(server);
+  }
+});
+
+test.each([
+  { method: 'GET', cancellation: 'resolves' },
+  { method: 'HEAD', cancellation: 'rejects' },
+  { method: 'GET', cancellation: 'never settles' },
+] as const)(
+  'Router HEAD cancels the $method response body when cancellation $cancellation',
+  async ({ method, cancellation }) => {
+    const cancelled = Promise.withResolvers<void>();
+    const invoked: string[] = [];
+    const route = createRouteMiddleware([
+      {
+        path: '/stream',
+        handlers: {
+          GET() {
+            invoked.push('GET');
+            if (method === 'GET') return answer();
+            return new Response('GET is not the explicit HEAD handler');
+          },
+          ...(method === 'HEAD'
+            ? {
+                HEAD() {
+                  invoked.push('HEAD');
+                  return answer();
+                },
+              }
+            : {}),
+        },
+      },
+    ]);
+    function answer(): Response {
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          cancel() {
+            cancelled.resolve();
+            if (cancellation === 'rejects') throw new Error('producer cleanup failed');
+            if (cancellation === 'never settles') return new Promise<void>(() => {});
+          },
+        }),
+        { status: 202, statusText: 'Stream ready', headers: { 'X-Stream': 'producer' } },
+      );
+    }
+
+    let responseFromMiddleware: Response | undefined;
+    const { server, port } = await boot(async (request) => {
+      responseFromMiddleware = await route(request, () =>
+        Promise.resolve(new Response(null, { status: 404 })),
+      );
+      return responseFromMiddleware;
+    });
+
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/stream`, {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(2000),
+      });
+      expect(response.status).toBe(202);
+      expect(response.headers.get('x-stream')).toBe('producer');
+      expect(await response.text()).toBe('');
+      expect(invoked).toEqual([method]);
+      expect(responseFromMiddleware?.statusText).toBe('Stream ready');
+      expect(responseFromMiddleware?.body).toBeNull();
+      await withTimeout(
+        cancelled.promise,
+        'Router discarded the HEAD source stream without cancelling it',
+      );
+    } finally {
+      await close(server);
+    }
+  },
+);
+
+test('a direct all() mount still delegates HEAD cancellation to the Node bridge', async () => {
+  const cancelled = Promise.withResolvers<unknown>();
+  const app = createWinterCgApp();
+  app.all('/stream', () => new Response(pendingBody(cancelled.resolve), { status: 202 }));
+  const { server, port } = await boot((request) => app.fetch(request));
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/stream`, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(2000),
+    });
+    expect(response.status).toBe(202);
+    expect(await response.text()).toBe('');
+    await withTimeout(
+      cancelled.promise,
+      'the Node bridge left the direct mount stream uncancelled',
+    );
+  } finally {
+    await close(server);
+  }
+});
+
+test.each(['GET', 'HEAD'] as const)('Router %s handles a closing stream', async (method) => {
+  let cancellations = 0;
+  const route = createRouteMiddleware([
+    {
+      path: '/stream',
+      handlers: {
+        GET: () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                if (method === 'GET') controller.enqueue(new TextEncoder().encode('stream body'));
+                controller.close();
+              },
+              cancel() {
+                cancellations++;
+              },
+            }),
+          ),
+      },
+    },
+  ]);
+  const { server, port } = await boot((request) =>
+    route(request, () => Promise.resolve(new Response(null, { status: 404 }))),
+  );
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/stream`, {
+      method,
+      signal: AbortSignal.timeout(2000),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(method === 'GET' ? 'stream body' : '');
+    expect(cancellations).toBe(0);
   } finally {
     await close(server);
   }

@@ -1,5 +1,6 @@
 import { openElement } from '@openelement/router/vite';
 import { defineConfig, type Plugin } from 'vite';
+import { fileURLToPath } from 'node:url';
 import redirectsJson from './tools/site-redirects.json' with { type: 'json' };
 import { createSiteRedirectMiddleware, type SiteRedirect } from './lib/site-redirects.ts';
 
@@ -25,6 +26,19 @@ function siteRedirects(): Plugin {
 // imports-field resolution is not wired up.
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      // This document-only CSS must not enter the shared shadow Tailwind sheet.
+      // Vite compiles it alongside the framework's virtual build entry.
+      input: [fileURLToPath(new URL('./assets/site-chrome.css', import.meta.url))],
+      output: {
+        assetFileNames: (asset) =>
+          asset.names.includes('site-chrome.css')
+            ? 'assets/site-chrome.css'
+            : 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
   resolve: {
     alias: {
       '#site-ui': new URL('./app/site-ui', import.meta.url).pathname,

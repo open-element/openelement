@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
-import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
+import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import { assertPackedAppBoundaries } from './consumer-packaged-graphs.ts';
 import { BUILD_TIMEOUT_MS, TYPES_TIMEOUT_MS, runProcess } from './consumer-packaged-process.ts';
 import { withServer } from './consumer-packaged-server.ts';
@@ -67,7 +67,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
       // the dev-exercising consumer pins it explicitly (same contract the
       // create starter template declares).
       const dependencies: Record<string, string> = {
-        vite: VITE_DEV_PIN,
+        vite: ROOT_DEV_PINS.vite,
         hono: '4.13.16',
         '@hono/vite-dev-server': '^0.25.3',
         ...spec.externals,
@@ -92,7 +92,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
           // `check` script needs tsc.
           devDependencies: {
             '@playwright/test': '1.59.1',
-            typescript: '6.0.3',
+            typescript: ROOT_DEV_PINS.typescript,
           },
         }),
       );

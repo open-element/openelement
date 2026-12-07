@@ -17,6 +17,7 @@
 import process from 'node:process';
 import { formatError } from '@openelement/element';
 import { buildApp } from '../vite/index.ts';
+import { formatNativeRouteScanFailure } from '../vite/internal/build-diagnostics.ts';
 import { parseDiagnosticsChannels, writeDiagnosticsExit } from './diagnostics-exit.ts';
 import { enforceNodeFloor } from './node-version.ts';
 
@@ -32,12 +33,17 @@ export async function runBuildCli(argv: string[] = []): Promise<void> {
     writeDiagnosticsExit(channels, undefined);
     process.exit(0);
   } catch (error) {
-    console.error(
-      `Build failed: ${
-        error instanceof Error ? (error.stack ?? formatError(error)) : formatError(error)
-      }`,
-    );
-    if (error instanceof Error && error.cause) console.error('Caused by:', error.cause);
+    const routeScanFailure = formatNativeRouteScanFailure(error);
+    if (routeScanFailure) {
+      console.error(`Build failed: ${routeScanFailure}`);
+    } else {
+      console.error(
+        `Build failed: ${
+          error instanceof Error ? (error.stack ?? formatError(error)) : formatError(error)
+        }`,
+      );
+      if (error instanceof Error && error.cause) console.error('Caused by:', error.cause);
+    }
     writeDiagnosticsExit(channels, error);
     process.exit(1);
   }

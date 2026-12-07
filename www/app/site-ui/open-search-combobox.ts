@@ -169,6 +169,8 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
    * scheduled by a removed runtime can never act on a reconnected host.
    */
   let disposed = false;
+  let positioningEpoch = 0;
+  let readyPositioner: HTMLElement | null = null;
 
   const machine = new VanillaMachine(combobox.machine, () => ({
     id: MACHINE_SCOPE,
@@ -187,6 +189,34 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       strategy: 'fixed' as const,
       // Place the popover flush with the panel so the surface is continuous.
       offset: { mainAxis: 0 },
+      // Keep the visible SSR flow until popper has written this node's actual
+      // coordinates. A close invalidates any pending placement completion.
+      async updatePosition({ updatePosition, floatingElement }) {
+        const epoch = positioningEpoch;
+        await updatePosition();
+        if (
+          disposed ||
+          epoch !== positioningEpoch ||
+          !floatingElement ||
+          floatingElement !== host.querySelector(`#${IDS.positioner}`) ||
+          readyPositioner === floatingElement
+        )
+          return;
+        if (
+          !['--x', '--y', '--reference-width'].every((key) =>
+            floatingElement.style.getPropertyValue(key),
+          )
+        )
+          return;
+        readyPositioner = floatingElement;
+        scheduleSync();
+      },
+      onPositioned({ placed }) {
+        if (placed) return;
+        positioningEpoch++;
+        readyPositioner = null;
+        scheduleSync();
+      },
     },
     onInputValueChange(details) {
       // Only real typing drives Pagefind; machine-driven value writes
@@ -350,12 +380,14 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       }
       const shellKeys = positionerShell.keys;
       const written = new Set<string>();
-      for (const declaration of positionerStyle.split(';')) {
+      for (const declaration of (readyPositioner === positioner ? positionerStyle : '').split(
+        ';',
+      )) {
         const separator = declaration.indexOf(':');
         if (separator === -1) continue;
         const property = declaration.slice(0, separator).trim();
         positioner.style.setProperty(property, declaration.slice(separator + 1).trim());
-        written.add(property);
+        if (!property.startsWith('--')) written.add(property);
       }
       // The shell's ownership covers keys it stopped emitting: a standard
       // property absent from the current shell string was written by an
@@ -430,6 +462,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
       // document.documentElement.lang — the same source the copy above uses —
       // so a zh page searches the zh segment with no extra filtering here.
       await module.init?.();
+      await module.options?.({ ranking: { metaWeights: { title: 25 } } });
       // The load outlives dialog closes; it must still belong to THIS
       // runtime's pipeline. A teardown deleted the pipeline and a reconnect
       // created a fresh one — the stale module never writes into the new
@@ -488,8 +521,11 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
     const sequence = ++state.searchSequence;
     void state.pagefind
       .search(query)
-      .then((response) => Promise.all(response.results.slice(0, 10).map((result) => result.data())))
-      .then((hits) => {
+      .then(async (response) => ({
+        total: response.results.length,
+        hits: await Promise.all(response.results.slice(0, 10).map((result) => result.data())),
+      }))
+      .then(({ hits, total }) => {
         // Stale round (a newer query superseded it, or a close/reopen moved
         // the sequence) or a torn-down runtime: drop the result instead of
         // writing it.
@@ -510,7 +546,7 @@ export function connectSearchRuntime(host: SearchHost, callbacks: RuntimeCallbac
         const chrome = searchChromeStrings(searchLocale());
         nextHost.hits = hits.map((hit) => toHit(hit, query));
         nextHost.hasHits = true;
-        nextHost.resultCount = chrome.resultCount(nextHost.hits.length);
+        nextHost.resultCount = chrome.resultCount(nextHost.hits.length, total);
         announce(nextHost, nextHost.resultCount);
         runtime.syncHits(nextHost, nextHost.hits);
       })
