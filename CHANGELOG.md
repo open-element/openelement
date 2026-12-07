@@ -1,5 +1,119 @@
 # Changelog
 
+## 1.0.0-alpha.19
+
+Source version `1.0.0-alpha.19` (not yet published to npm; the registry serves
+`1.0.0-alpha.18`). Node.js 24.2 or newer.
+[Release state](./docs/release/release-state.json)
+
+Alpha19 is the **ordinary TSX and routing-convergence** release. The Router now
+has one matcher and one URL-to-route identity, the compiler accepts ordinary
+TSX composition that previously stayed mount-only, and the incremental compiler
+path was reworked. One public removal is breaking: `RouteTable` and
+`RouteTableOptions` are gone, with no compatibility aliases.
+
+### One routing core (#1854, #1856)
+
+- `URLPatternRouter` is the only matcher and the only route-table constructor,
+  shared by the client router, the WinterCG dispatcher and static serving.
+  `RouteTable` and `RouteTableOptions` are removed; the public `./router` entry
+  exports `URLPatternRouter` and `RouteOptions`.
+- URL identity is decided once: a string beginning with `/` is parsed in
+  pathname state, so `//a` stays a path and never becomes an authority; the
+  pathname of `https://shop.example//a` is `//a` and has its own route
+  identity, while `/` stays `root`.
+- Matching delegates to `@openelement/url-pattern-list` 0.6.6
+  (`matchPathname`); `fast-route-index.ts` is deleted in favour of a 134-line
+  `route-match.ts` holding the method policy and parameter helpers. A literal
+  exact map remains as the only duplicated lookup, guarded by registration
+  order; explicit Route Mode patterns and injected non-native constructors keep
+  the full `match(url)` path. Net source change: −291 lines.
+- HTTP method policy is unchanged: implicit `HEAD` for `GET`, RFC 9110
+  dispatch, and a sorted `Allow` list on 405.
+- The Alpha18 route-precedence advisory is corrected: when `api/new.ts` and
+  `api/[id].ts` overlap, the static route wins for `GET` and the dynamic route
+  answers 405 with `Allow` instead of 200.
+
+### Ordinary TSX authoring (#1854)
+
+- Nested lists, conditional rows and component prop spreads compile; mapper
+  locals run in authored order, and SSR and client adoption agree on sparse
+  arrays and reads before local initialization.
+- Guards keep their returns, including concatenated text and template text;
+  async event handlers and local async function listeners are admitted;
+  barrel and star re-exports, aliases and named default components resolve
+  through the same admission.
+- Typed props resolve through the project: relative type-only imports, named
+  export lists, preferred type files and `paths` aliases all participate, and
+  an unresolvable project type is refused rather than silently degraded.
+
+### SSR list adoption (#1854)
+
+- Entry templates can contain conditions, nested lists, component references
+  and children projections; SSR emits the anchor, one key marker per item and
+  the list end, evaluating the items expression once and each key once.
+- Mapper-local declarations run in a fresh lexical scope on SSR, mount, claim
+  and reuse; a failed initializer leaves the previous entry bindings available
+  to already active slots; matching consumes duplicate key tokens in occurrence
+  order.
+
+### Compiler correctness and incremental performance (#1855)
+
+- Module facts are frozen at the cache boundary. The old cache copied only
+  `dynamicImportSpecifiers`; the other six arrays were shared, so one scanner
+  could rewrite another scanner's analysis.
+- Parsed `SourceFile`s are cached by path and text, so a Program rebuild only
+  re-parses changed bytes. On a 20-island harness, “edit one file, invalidate,
+  rebuild the batch” drops from **120.9 ms to 26.4 ms**; a source-text edit
+  drops from **123 ms to 20.2 ms**.
+- Type invalidation is scoped: declaration files keep the conservative reset,
+  while a component edit drops only its own slot and the consumers whose
+  recorded type effects name the file.
+- The dev server now invalidates transformed owners when a declaration
+  contributes, falls back to every owner for an unrecorded `.d.ts`, and resets
+  the project after a compiler error so a reverted declaration recovers on the
+  next request.
+- The hand-written element-access expression fast path was removed; it had no
+  hits in the reviewed corpus and element-access expressions take the general
+  TypeScript path.
+
+### Build, packaging and evidence (#1854)
+
+- Declaration generation moved to Oxc; the build reuses parsed IR, compacts
+  island claims and shares one pack staging workspace across all six packages.
+  Independent no-emit checks run concurrently, and 23 generated article routes
+  were deduplicated.
+- Phase 1 declared bundle closures, including the site chrome stylesheet, are
+  sealed into `dist-public` and `publish-manifest.json`; unreferenced plugin
+  `emitFile` notes stay private.
+- Component ABI v1 is unchanged. The `Alpha18 × Alpha19` matrix pins published
+  `1.0.0-alpha.18` on the other side of four exact-version cells.
+- New examples: `examples/order-editor` (paired JSX and TSX consumers),
+  `examples/quote` and `examples/standalone-vite`. Property-based, differential
+  and bounded-exhaustive suites cover the router, the element runtime and the
+  compiler, alongside the three-engine browser qualification.
+
+### Measured performance
+
+- Keyed workload in the JFB `03_update10th1k_x16` shape, Apple M2 and Chromium
+  147: `1.0.0-alpha.18` **3.3 ms** versus this release **3.2 ms** — −3.03 %,
+  below the harness noise floor. This release makes **no keyed-runtime
+  improvement claim**.
+- The incremental compiler number above is the measured local harness, not a
+  whole-site build figure.
+
+### Known limits
+
+- The canonical e18e 12-key re-test is **UNRUN**: it requires the e18e
+  app/server measurement cell, which is not in this repository. No runtime
+  before/after claim is made.
+- Three JFB script targets remain Owner-withdrawn from Alpha18; they are not
+  re-claimed here.
+- `RouteTable` removal is the release's breaking change: importers that built a
+  table directly must construct `URLPatternRouter` and pass `RouteOptions`.
+- Alpha19 is a source candidate. npm continues to serve `1.0.0-alpha.18` until
+  the release train publishes.
+
 ## 1.0.0-alpha.18
 
 Source version `1.0.0-alpha.18` (not yet published to npm; the registry still
