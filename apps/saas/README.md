@@ -114,7 +114,7 @@ issuing response delivers the code once. The recipient pastes the code into
 ## Tasks
 
 ```sh
-vp run saas:verify   # local typecheck and stubbed unit tests
+vp run saas:verify   # local typecheck, migration-manifest integrity gate and stubbed unit tests
 vp run saas:workers  # local application and Workers builds + boundary check
 vp run --no-cache --fail-if-no-match --filter @openelement/saas test:workspace-rls
 vp run --no-cache --fail-if-no-match --filter @openelement/saas test:attachment-storage

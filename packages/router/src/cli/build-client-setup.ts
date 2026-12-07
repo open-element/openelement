@@ -419,6 +419,9 @@ export async function prepareClientBuild(
     selectedPackageDecls.map((island) => packageIslandIdentity(island, islandModuleIds));
 
   const packageSpecifiers = new Set(selectedPackageDecls.map((island) => island.modulePath));
+  // The workspace anchor for the generated entry's machine-independent error
+  // copy, derived from this build's ROOT — never from a module-load-time cwd.
+  const recipeModuleWorkspaceRoot = findBuildWorkspaceRootOrUndefined(root);
   const activationModules = createIslandActivationModules(islandEntries);
   const activationReferences = new Map<string, string>();
   const activationFiles = new Map<string, { file: string; css: string[] }>();
@@ -429,6 +432,9 @@ export async function prepareClientBuild(
       enhancedForms,
       specializeScheduler: true,
       responseCatalogue: true,
+      ...(recipeModuleWorkspaceRoot === undefined
+        ? {}
+        : { workspaceRoot: recipeModuleWorkspaceRoot }),
       ...(styleIntegration?.provider.documentDelivery === 'graph-entry'
         ? { styleEntry: styleIntegration.provider.documentSheetModule }
         : {}),
@@ -442,7 +448,6 @@ export async function prepareClientBuild(
   // module and resolves the parent's tag through the same graph — no guessed
   // predicate, no second resolution source.
   const recipeModuleGraph = createRecipeModuleGraphHost();
-  const recipeModuleWorkspaceRoot = findBuildWorkspaceRootOrUndefined(root);
   // A18-04 I2: the class-candidate view this build's transform and discovery
   // pass share. It answers PRECOMPILED package modules with the class tokens
   // their componentManifest declares (attributed to the composing roots' sheet
@@ -469,8 +474,10 @@ export async function prepareClientBuild(
     // islands-directory convention.
     ctx.phase1.declaredElementTags,
     // An .mdx route's tag derives from its route-relative path; the resolver is
-    // the only place that can answer its virtual module id.
+    // the only place that can answer its virtual module id. The route-relative
+    // derivation anchors at this client build's ROOT, never the process cwd.
     ctx.phase3.routesDir || 'app/routes',
+    root,
   );
   // The islands' scan seeds + (A18-04 I3) their package-sheet delivery
   // identities: one derivation, so scan and delivery cannot disagree.

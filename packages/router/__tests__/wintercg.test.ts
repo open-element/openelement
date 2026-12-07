@@ -4,7 +4,7 @@
  * scope matching, the fn-form API mounts (params, precedence, any-method),
  * the 404 terminal, and the never-rejecting dispatch.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import {
   boundRequestScope,
   createRequestScope,
@@ -218,6 +218,99 @@ test('request() resolves relative paths and threads env', async () => {
   const response = await app.request('/?probe=1', { method: 'GET' }, { A: '1' });
   expect(response.status).toEqual(200);
   expect(seenEnv).toEqual({ A: '1' });
+});
+
+test('an opaque answer passes the boundary channel merge unchanged (S3-01)', async () => {
+  // An opaque/error Response (status 0) cannot be rebuilt — the Response
+  // constructor rejects status 0 — so a non-empty channel used to turn the
+  // pass-through into a contained 500. The header list of an opaque answer is
+  // not observable: it must leave the boundary as the same object.
+  const app = getApp();
+  const opaque = Response.error();
+  app.use('*', (request, next) => {
+    boundRequestScope(request)!.header('X-Channel', 'from-middleware');
+    return next();
+  });
+  app.use('*', () => opaque);
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const response = await app.fetch(new Request('https://app.test/'));
+    expect(response, 'the opaque answer is not rebuilt').toBe(opaque);
+    expect(response.status).toEqual(0);
+    expect(response.type).toEqual('error');
+    expect(logged, 'no contained 500 was produced').not.toHaveBeenCalled();
+  } finally {
+    logged.mockRestore();
+  }
+});
+
+test('HEAD answers that are opaque pass through as the same Response (V3-M2)', async () => {
+  // disposeHeadResponse cannot rebuild an opaque response: `new Response(...,
+  // { status: 0 })` throws RangeError, and the dispatch guard used to turn
+  // that into a 500. Every HEAD owner must pass the opaque answer as is.
+  const routeApp = getApp();
+  const routeOpaque = Response.error();
+  routeApp.route([{ id: 'r', path: '/', handlers: { GET: () => routeOpaque } }]);
+
+  const mountApp = getApp();
+  const mountOpaque = Response.error();
+  mountApp.all('/', () => mountOpaque);
+
+  const middlewareApp = getApp();
+  const middlewareOpaque = Response.error();
+  middlewareApp.use('*', (request) => {
+    boundRequestScope(request)!.header('X-Channel', 'from-middleware');
+    return middlewareOpaque;
+  });
+
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    for (const [name, app, opaque] of [
+      ['route layer', routeApp, routeOpaque],
+      ['all() mount', mountApp, mountOpaque],
+      ['middleware answer', middlewareApp, middlewareOpaque],
+    ] as const) {
+      const response = await app.fetch(new Request('https://app.test/', { method: 'HEAD' }));
+      expect(response, `${name} keeps the opaque answer object`).toBe(opaque);
+      expect(response.status, name).toEqual(0);
+      expect(response.type, name).toEqual('error');
+      expect(response.body, name).toBeNull();
+    }
+    expect(logged, 'no RangeError 500 was contained').not.toHaveBeenCalled();
+  } finally {
+    logged.mockRestore();
+  }
+});
+
+test('the contained 500 keeps the request-scope channel headers (V3-M5)', async () => {
+  // The channel is per request (ADR-0129 §3): the contained 500 is still that
+  // request's answer, so the headers the chain already wrote ride it — the
+  // same merge every produced response gets.
+  const app = getApp();
+  app.use('*', (request, next) => {
+    boundRequestScope(request)!.header('X-Request-Id', 'req-1');
+    return next();
+  });
+  app.use('*', () => {
+    throw new Error('exploded');
+  });
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const response = await app.fetch(new Request('https://app.test/'));
+    expect(response.status).toEqual(500);
+    expect(response.headers.get('X-Request-Id')).toEqual('req-1');
+    expect(response.headers.get('Content-Type')).toEqual(TEXT_PLAIN);
+    expect(await response.text()).toEqual('Internal Server Error');
+
+    // A HEAD dispatch of the contained 500 keeps the channel headers and is
+    // still bodyless: the boundary disposes the rebuilt 500, not the channel.
+    const head = await app.fetch(new Request('https://app.test/', { method: 'HEAD' }));
+    expect(head.status).toEqual(500);
+    expect(head.headers.get('X-Request-Id')).toEqual('req-1');
+    expect(head.body).toBeNull();
+  } finally {
+    logged.mockRestore();
+  }
 });
 
 test('channel set-cookie accumulates over the response cookies (no replace)', async () => {

@@ -1,9 +1,7 @@
 /** Client island entry emission; browser runtime wiring only. */
-import process from 'node:process';
 import { ACTION_FETCH_HEADER, IDLE_FALLBACK_TIMEOUT_MS } from '@openelement/element';
 import { stableModuleId } from '@openelement/compiler';
 import { runtimeModulePath } from '../runtime-module-path.ts';
-import { findBuildWorkspaceRootOrUndefined } from '../../workspace-alias.ts';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import {
   type AdmittedClientIslandEntry,
@@ -15,16 +13,17 @@ import { VITE_PRELOAD_HELPER_ID } from '../vite-helper-chunk.ts';
 import { ISLAND_ACTIVATION_PREFIX } from './document-island-catalogue.ts';
 import type { ClientIslandDeliveryEntry, ClientIslandDeliveryInput } from './delivery.ts';
 
-// Machine-independent identity for the generated error copy: the workspace
-// anchor keeps absolute build paths out of the shipped client bundle.
-const WORKSPACE_ROOT = findBuildWorkspaceRootOrUndefined(process.cwd());
-
-/** Select only the declared constructor so unused module exports can be dropped. */
+/**
+ * Select only the declared constructor so unused exports can be dropped.
+ * `workspaceRoot` is the caller's resolved anchor, never a cwd capture; when
+ * `undefined` the id stays as given (single-package answer, not a fallback).
+ */
 function islandDefinition(
   modulePath: AdmittedIslandModuleSpecifier,
   tagName: string,
   exportName: string | undefined,
   attachDevLiveStyles: boolean,
+  workspaceRoot: string | undefined,
 ): string {
   const tag = quoteGeneratedJavaScriptValue(tagName);
   const constructor = exportName
@@ -34,7 +33,7 @@ function islandDefinition(
     `[openElement] Capability module ${stableModuleId(
       modulePath,
       undefined,
-      WORKSPACE_ROOT,
+      workspaceRoot,
     )} did not export a constructor for ${tagName}`,
   );
   const devStyles = attachDevLiveStyles ? ` __oeAttachDevLiveStyles(Ctor, ${tag});` : '';
@@ -45,10 +44,17 @@ function islandDefinition(
 function islandImportFactory(
   entry: AdmittedClientIslandEntry,
   attachDevLiveStyles: boolean,
+  workspaceRoot: string | undefined,
 ): string {
   return `function () {
     return import(${quoteGeneratedJavaScriptValue(entry.modulePath)}).then(function (mod) {
-      ${islandDefinition(entry.modulePath, entry.tagName, entry.exportName, attachDevLiveStyles)}
+      ${islandDefinition(
+        entry.modulePath,
+        entry.tagName,
+        entry.exportName,
+        attachDevLiveStyles,
+        workspaceRoot,
+      )}
     });
   }`;
 }
@@ -132,6 +138,7 @@ function sharedActivationFactory(
   group: ActivationGroup,
   index: number,
   devLiveTags: ReadonlySet<string>,
+  workspaceRoot: string | undefined,
 ): string {
   const promise = `__activation${index}Promise`;
   // The map can reference a grouped factory before its declaration.
@@ -141,6 +148,7 @@ function sharedActivationFactory(
       entry.tagName,
       entry.exportName,
       devLiveTags.has(entry.tagName),
+      workspaceRoot,
     ),
   );
   return [
@@ -267,6 +275,13 @@ export interface DevLiveStyleSheetGroup {
 }
 
 interface GenerateClientEntryOptions {
+  /**
+   * The caller's RESOLVED workspace anchor for the generated error copy (a
+   * build/dev root's `findBuildWorkspaceRoot(...)`, never a module-load-time
+   * cwd capture). Absent keeps the module id as given — the legal
+   * single-package answer, never a cwd fallback.
+   */
+  workspaceRoot?: string;
   /**
    * The app declares enhanced forms (#569). Include the capability even
    * without islands. Each document discovers forms before fetching the runtime.
@@ -437,9 +452,10 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
   const groups = [...groupsByKey.values()];
   const activationLines: string[] = [];
   const groupFactories = new Map<ActivationGroup, string>();
+  const workspaceRoot = options.workspaceRoot;
   groups.forEach((group, index) => {
     if (group.entries.length > 1) {
-      activationLines.push(sharedActivationFactory(group, index, devLiveTags));
+      activationLines.push(sharedActivationFactory(group, index, devLiveTags, workspaceRoot));
       groupFactories.set(group, `__activation${index}`);
     }
   });
@@ -448,7 +464,7 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
       const group = groupsByKey.get(activationGroupKey(entry));
       const factory = group && groupFactories.get(group);
       return `  ${quoteGeneratedJavaScriptValue(entry.tagName)}: ${
-        factory || islandImportFactory(entry, devLiveTags.has(entry.tagName))
+        factory || islandImportFactory(entry, devLiveTags.has(entry.tagName), workspaceRoot)
       }`;
     })
     .join(',\n');

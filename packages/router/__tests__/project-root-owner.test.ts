@@ -11,6 +11,7 @@
  * routes plus an added-route rescan — is `dev-project-root-owner.test.ts`.
  */
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -18,6 +19,8 @@ import type { ViteDevServer } from 'vite';
 import { createOpenPluginState, projectRoot } from '../src/vite/plugin-config.ts';
 import { createConfigureServerHook } from '../src/vite/plugin-watch.ts';
 import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
+import { attachPackageIslandHostIdentities } from '../src/vite/internal/ssg/package-island-decls.ts';
+import { readGeneratedElementHost } from '../src/vite/internal/ssg/generated-element-host-metadata.ts';
 import { realPathKey } from '../src/vite/internal/real-path-key.ts';
 import type { ForeignTagScanResult } from '../src/vite/internal/ssg/foreign-tag-scanner.ts';
 import {
@@ -129,4 +132,60 @@ test('dev watcher registers the PROJECT tree’s routes/islands dirs, not the cw
     realPathKey(join(process.cwd(), 'app/routes')),
     realPathKey(join(process.cwd(), 'app/islands')),
   ]);
+});
+
+test('package-island identity resolution anchors at the project root, not process.cwd()', async () => {
+  const root = await makeProject();
+  const moduleFile = join(root, 'components/card.tsx');
+  await mkdir(join(root, 'components'), { recursive: true });
+  await writeFile(
+    moduleFile,
+    `export const openElement = defineIslandConfig({ tag: 'fixture-card', root: 'shadow' });\n` +
+      `export function FixtureCard() { return <div>fixture</div>; }\n` +
+      `export default FixtureCard;\n`,
+  );
+  // The same relative specifier resolves from the PROJECT root's package.json …
+  expect(createRequire(join(root, 'package.json')).resolve('./components/card.tsx')).toEqual(
+    moduleFile,
+  );
+  // … and not from the process cwd's tree (the premise of the row).
+  expect(process.cwd()).not.toEqual(root);
+  expect(() =>
+    createRequire(join(process.cwd(), 'package.json')).resolve('./components/card.tsx'),
+  ).toThrow();
+
+  const declarations = [
+    {
+      tagName: 'fixture-card',
+      modulePath: './components/card.tsx',
+      source: 'package' as const,
+      hydrate: 'load' as const,
+      exportName: 'FixtureCard',
+    },
+  ];
+  const manifests = [
+    {
+      schemaVersion: '1.0.0',
+      packageName: 'fixture-package',
+      version: '0.0.0',
+      declarations: [
+        {
+          tagName: 'fixture-card',
+          className: 'FixtureCard',
+          openElement: { module: './components/card.tsx', hydrate: 'load' },
+        },
+      ],
+    },
+  ];
+  const attached = attachPackageIslandHostIdentities(
+    declarations as never,
+    manifests as never,
+    root,
+  );
+  expect(readGeneratedElementHost(attached[0])).toBeDefined();
+
+  // No resolved root supplied: no filesystem resolution is attempted — the
+  // manifest-published identity stays the only carrier, never a cwd guess.
+  const unanchored = attachPackageIslandHostIdentities(declarations as never, manifests as never);
+  expect(readGeneratedElementHost(unanchored[0])).toBeUndefined();
 });

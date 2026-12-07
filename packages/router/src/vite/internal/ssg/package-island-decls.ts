@@ -3,7 +3,6 @@
  * `source: 'package'` tagging, delivery aliases and the compiler-owned generated
  * host identity re-attached from each resolved module.
  */
-import process from 'node:process';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'pathe';
@@ -41,6 +40,18 @@ import { type IslandDecl } from '@openelement/protocol/ssg';
 export function attachPackageIslandHostIdentities(
   declarations: readonly IslandDecl[],
   packageManifests: readonly OpenElementPackageManifest[],
+  /**
+   * The RESOLVED project root the package specifiers resolve from (Vite's
+   * `configResolved` root, or the SSG build root). Node resolution is anchored
+   * at `<root>/package.json` — NEVER at `process.cwd()`: a host that keeps its
+   * cwd outside the project would resolve a different (or no) copy of the
+   * package and silently drop the compiler-owned host identity.
+   *
+   * Absent means the host supplied no resolved root (a hand-built descriptor in
+   * a unit harness): the declarations keep the identity their manifest already
+   * published and no filesystem resolution is attempted.
+   */
+  projectRoot?: string,
 ): IslandDecl[] {
   const declaredRoots = new Map<string, 'light' | 'shadow' | 'closed' | undefined>();
   for (const pkg of packageManifests) {
@@ -55,7 +66,8 @@ export function attachPackageIslandHostIdentities(
       );
     }
   }
-  const requireFromRoot = createRequire(join(process.cwd(), 'package.json'));
+  if (projectRoot === undefined) return [...declarations];
+  const requireFromRoot = createRequire(join(projectRoot, 'package.json'));
   return declarations.map((declaration) => {
     if (declaration.source !== 'package') return declaration;
     const specifier = declaration.modulePath;

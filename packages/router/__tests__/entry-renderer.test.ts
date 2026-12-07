@@ -26,6 +26,10 @@ test('renderEntry: CSP without nonce generates header middleware', () => {
 
   expect(code).toContain('Content-Security-Policy');
   expect(code).toContain("default-src 'self'; script-src 'self'");
+  // The header write after next() goes through the mutable-header helper: a
+  // header-guard-immutable answer (Response.redirect(), a proxied fetch()) is
+  // rebuilt instead of throwing into the dispatch guard's contained 500.
+  expect(code).toContain('__withMutableHeaders');
   // No nonce middleware when not configured - c.get('cspNonce') returns undefined
   expect(code.includes('crypto.randomUUID()')).toEqual(false);
   // cspNonce is always passed to wrapInDocument but will be undefined
@@ -57,7 +61,12 @@ test('renderEntry: CSP with nonce generates per-request nonce', () => {
     'const nonce = __ssgPrerenderPass(c.env) ? undefined : __cspCreateNonce()',
   );
   expect(code).toContain("if (nonce) c.set('cspNonce', nonce)");
-  expect(code).toContain("if (policy) response.headers.set('Content-Security-Policy', policy)");
+  expect(code).toContain(
+    "__withMutableHeaders(response, (headers) => headers.set('Content-Security-Policy', policy))",
+  );
+  expect(code).toContain(
+    "import { withMutableHeaders as __withMutableHeaders } from '@openelement/router/server-runtime'",
+  );
   // v0.3.1: NONCE_PLACEHOLDER template approach (fixes missing closing quote bug)
   expect(code).toContain('NONCE_PLACEHOLDER');
   expect(code).toContain(

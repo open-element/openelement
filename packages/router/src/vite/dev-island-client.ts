@@ -28,6 +28,7 @@ import type { OpenElementBuildContext } from './build-context.ts';
 import { generateClientEntry } from './internal/ssg/entry-client-codegen.ts';
 import { resolveElementDocumentServicesModule } from './internal/ssg/entry-client-codegen.ts';
 import type { DevLiveStyleSheetGroup } from './internal/ssg/entry-client-codegen.ts';
+import { findBuildWorkspaceRootOrUndefined } from './workspace-alias.ts';
 import { buildClientIslandEntries } from './internal/ssg/client-island-entries.ts';
 import { VIRTUAL_RUNTIME_SPECIFIERS } from './internal/ssg/entry-generators.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
@@ -145,6 +146,10 @@ export function devIslandClientPlugin(
 ): Plugin {
   let base = '/';
   let root = process.cwd();
+  // The dev entry's machine-independent error copy anchors at the WORKSPACE of
+  // the RESOLVED Vite root, computed once in `configResolved` — never at a
+  // module-load-time cwd (a host may keep its cwd outside the project).
+  let workspaceRoot: string | undefined;
 
   return {
     name: 'open:dev-island-client',
@@ -165,6 +170,7 @@ export function devIslandClientPlugin(
     configResolved(config) {
       base = config.base || '/';
       root = config.root;
+      workspaceRoot = findBuildWorkspaceRootOrUndefined(config.root);
     },
 
     resolveId(id) {
@@ -215,6 +221,8 @@ export function devIslandClientPlugin(
       const devLiveStyleSheets = devLiveStyleSheetGroups();
       return generateClientEntry(islandEntries, {
         enhancedForms,
+        // The resolved workspace anchor for the generated error copy.
+        ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
         specializeScheduler: true,
         // F16 dev live-sheet channel: emitted ONLY when an admitted generated
         // island declares sheets, and only in dev — the build entry never

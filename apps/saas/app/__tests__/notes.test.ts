@@ -14,9 +14,11 @@ const {
   createLogoutAction,
   createNoteAction,
   createNotesLoader,
+  isFailedSignOutRerender,
   MAX_NOTE_BODY_LENGTH,
   MAX_NOTE_TITLE_LENGTH,
   notesPageProps,
+  SIGN_OUT_FORM_ACTION,
 } = await import('../route-logic/notes.ts');
 type NotesSupabaseClient = import('../route-logic/notes.ts').NotesSupabaseClient;
 
@@ -246,14 +248,16 @@ test('create note returns database/RLS errors as 422 without redirecting', async
   expect(result.data?.error).toEqual('row level security');
 });
 
-test('failed sign-out renders a retry and keeps subsequent Notes requests protected', async () => {
+test('failed sign-out renders a retry from request context and keeps later requests protected', async () => {
   const logout = createLogoutAction((_env, _request, headers) => {
     headers.append('set-cookie', 'auth=; Max-Age=0');
     return {
       auth: { signOut: () => Promise.resolve({ error: { message: 'Private provider detail' } }) },
     };
   });
-  const request = new Request('http://localhost/notes?/logout', { method: 'POST' });
+  const request = new Request(new URL(SIGN_OUT_FORM_ACTION, 'http://localhost'), {
+    method: 'POST',
+  });
   const context = { ...ctx(), request };
   context.responseHeaders.set('x-request-id', 'id');
   context.responseHeaders.append('set-cookie', 'other=keep');
@@ -262,19 +266,64 @@ test('failed sign-out renders a retry and keeps subsequent Notes requests protec
   expect(result.status).toBe(409);
   expect(context.responseHeaders.getSetCookie()).toEqual(['other=keep']);
   expect(context.responseHeaders.get('x-request-id')).toBe('id');
-  const loadNotes = createNotesLoader(stubClient({ user: null }));
-  const data = await loadNotes(context);
-  expect(data).toEqual({ denied: true });
+  // The failure re-render is recognised from the request itself: the loader
+  // must not construct an Auth client at all.
+  const reRendered = await createNotesLoader(() => {
+    throw new Error('the failed sign-out re-render must not call Auth');
+  })(context);
+  expect(reRendered).toEqual({ denied: true });
   const html = await renderNotesPageFunction(
-    notesPageProps({ ...context, data, actionData: result.data, meta: {} }),
+    notesPageProps({ ...context, data: reRendered, actionData: result.data, meta: {} }),
   );
   expect(html).toContain('role="alert">Could not sign out. Try again.');
   expect(html).toContain('Sign out');
   expect(html).not.toContain('Private provider detail');
+  // A later fresh GET carries no POST re-render signal: normal authentication
+  // redirects an anonymous visitor to sign-in.
   const redirect = await assertRejectsIncludes(() =>
-    loadNotes({ ...ctx(), request: new Request(request.url) }),
+    createNotesLoader(stubClient({ user: null }))({
+      ...ctx(),
+      request: new Request(new URL(SIGN_OUT_FORM_ACTION, 'http://localhost')),
+    }),
   );
   expect(isOpenElementRedirect(redirect) && redirect.location).toBe('/login');
+});
+
+test('the sign-out failure re-render is scoped to the POST named-logout request', async () => {
+  const signOutUrl = new URL(SIGN_OUT_FORM_ACTION, 'http://localhost');
+  expect(isFailedSignOutRerender(new Request(signOutUrl, { method: 'POST' }))).toBe(true);
+  // A GET navigation, a different named action and a bare form action are not
+  // the sign-out failure re-render.
+  expect(isFailedSignOutRerender(new Request(signOutUrl))).toBe(false);
+  expect(
+    isFailedSignOutRerender(new Request('http://localhost/notes?/create', { method: 'POST' })),
+  ).toBe(false);
+  expect(isFailedSignOutRerender(new Request('http://localhost/notes', { method: 'POST' }))).toBe(
+    false,
+  );
+  // The loader only short-circuits the sign-out re-render; a failed create POST
+  // re-render still follows normal authentication.
+  const redirect = await assertRejectsIncludes(() =>
+    createNotesLoader(stubClient({ user: null }))({
+      ...ctx(),
+      request: new Request('http://localhost/notes?/create', { method: 'POST' }),
+    }),
+  );
+  expect(isOpenElementRedirect(redirect) && redirect.location).toBe('/login');
+});
+
+test('the compiled sign-out form target is exactly the request the loader recognises', async () => {
+  const html = await renderNotesPage({ denied: false, notes: [] });
+  const match = /<form method="post" action="([^"]*\/logout)"/.exec(html);
+  if (match === null) throw new Error('the compiled notes page renders no sign-out form');
+  const formAction = match[1] ?? '';
+  expect(formAction).toBe(SIGN_OUT_FORM_ACTION);
+  const request = new Request(new URL(formAction, 'http://localhost'), { method: 'POST' });
+  expect(isFailedSignOutRerender(request)).toBe(true);
+  const data = await createNotesLoader(() => {
+    throw new Error('the failed sign-out re-render must not call Auth');
+  })({ ...ctx(), request });
+  expect(data).toEqual({ denied: true });
 });
 
 test('successful sign-out forwards Auth cookie removals and redirects to sign-in', async () => {

@@ -16,7 +16,7 @@ import { buildEntryDescriptor } from './internal/ssg/entry-descriptor.ts';
 import { renderEntry } from './internal/ssg/entry-orchestrator.ts';
 import { phase1GeneratedHostFacts } from './internal/ssg/generated-host-facts.ts';
 import { routeDocumentStyleLinks } from './internal/ssg/route-style-links.ts';
-import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 
 function buildDescriptor(
   state: OpenPluginState,
@@ -28,6 +28,9 @@ function buildDescriptor(
   return buildEntryDescriptor(routes, {
     routesDir: state.resolvedOptions.routesDir,
     islandsDir: state.resolvedOptions.islandsDir,
+    // The descriptor's package-specifier resolution anchors at the ONE
+    // project-root owner (`state.viteRoot` after configResolved), never cwd.
+    projectRoot: projectRoot(state),
     middleware: state.resolvedOptions.middleware,
     renderer: state.resolvedOptions.renderer,
     islandTagNames,

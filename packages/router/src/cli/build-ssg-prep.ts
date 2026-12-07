@@ -300,6 +300,7 @@ export async function prepareSsgInputs(
     {
       routes,
       routeDocumentStyleLinks: routeStyleLinks,
+      root,
       routesDir,
       islandsDir,
       middleware: options.middleware,

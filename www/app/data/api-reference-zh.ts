@@ -402,6 +402,7 @@ export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/router/src/vite/internal/server-runtime/middleware.ts#createSecureHeadersMiddleware', '在响应生成后施加安全响应头并移除 `X-Powered-By`。默认禁用 `Cross-Origin-Embedder-Policy`。'],
   ['packages/router/src/vite/internal/server-runtime/middleware.ts#LoggerOptions', '`createLoggerMiddleware` 的日志配置。'],
   ['packages/router/src/vite/internal/server-runtime/middleware.ts#RequestIdOptions', '`createRequestIdMiddleware` 的请求标识配置。'],
+  ['packages/router/src/vite/internal/server-runtime/middleware.ts#withMutableHeaders', '把响应重建为可写副本后再修改头部：对 `Response.redirect()`、代理 `fetch()` 等头部受保护的响应返回新副本，避免直接改头抛错变成 500。'],
   ['packages/router/src/vite/internal/server-runtime/page-render.ts#createPagePropsRuntime', '将生成入口的危险键清单用于页面属性投影，提供默认、正常和错误三种属性投影函数。'],
   ['packages/router/src/vite/internal/server-runtime/page-render.ts#PageContext', '生成处理器为一次页面渲染建立的请求级上下文。'],
   ['packages/router/src/vite/internal/server-runtime/page-render.ts#PageDefinition', '`definePage` 路由模块通过默认导出提供的页面描述对象。'],

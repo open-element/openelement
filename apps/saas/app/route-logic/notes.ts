@@ -10,7 +10,10 @@
  * control-flow channel).
  *
  * The page also hosts the sign-out action (named action `logout` on POST
- * /notes), which clears the session cookies through the same channel.
+ * /notes), which clears the session cookies through the same channel. A failed
+ * sign-out re-runs the loader on the same POST request; the loader derives that
+ * retry branch from the request context alone (`isFailedSignOutRerender`), not
+ * from module-level request state.
  */
 import {
   type ActionContext,
@@ -95,13 +98,39 @@ export type NotesClientFactory = (
 export const MAX_NOTE_TITLE_LENGTH = 120;
 export const MAX_NOTE_BODY_LENGTH = 10_000;
 
-const failedLogoutRequests = new WeakSet<Request>();
+/**
+ * The named sign-out action. The route markup renders {@link SIGN_OUT_FORM_ACTION}
+ * and the loader derives its failure re-render from that ONE spelling, so the
+ * action name cannot drift between the form and the detector.
+ */
+export const LOGOUT_ACTION_NAME = 'logout';
+/** The Router reads a named action from the query key beginning with `/`. */
+export const LOGOUT_ACTION_QUERY = `/${LOGOUT_ACTION_NAME}`;
+/** The sign-out form target the route markup renders. */
+export const SIGN_OUT_FORM_ACTION = `/notes?${LOGOUT_ACTION_QUERY}`;
+
+/**
+ * Detect the Router's native-channel failure re-render of the named sign-out
+ * action from the request context alone: the framework re-runs the loader with
+ * the same POST request that submitted the action. Nothing is staged between
+ * the phases — a fresh GET, a POST for another action, the fetch channel and a
+ * successful redirect (which never reaches the loader) all fail this test.
+ */
+export function isFailedSignOutRerender(request: Request): boolean {
+  if (request.method !== 'POST') return false;
+  for (const key of new URL(request.url).searchParams.keys()) {
+    if (key.startsWith('/')) return key === LOGOUT_ACTION_QUERY;
+  }
+  return false;
+}
 
 export function createNotesLoader(createClient: NotesClientFactory = createServerSupabase) {
   return async function loader(ctx: LoaderContext<Record<string, string>>): Promise<NotesData> {
-    // A native action failure re-runs the loader with the same request. Render
-    // the retry form without another Auth call or any private Notes data.
-    if (failedLogoutRequests.delete(ctx.request)) return { denied: true };
+    // A native sign-out failure re-runs the loader with the same POST request
+    // (the framework's failure re-render). Derive that branch from the request
+    // alone; render the retry form without another Auth call or any private
+    // Notes data.
+    if (isFailedSignOutRerender(ctx.request)) return { denied: true };
     const supabase = createClient(ctx.env, ctx.request, ctx.responseHeaders);
     const {
       data: { user },
@@ -187,8 +216,9 @@ export function createLogoutAction(createClient: LogoutClientFactory = createSer
     const { error } = await createClient(ctx.env, ctx.request, authHeaders).auth.signOut();
     if (error) {
       // Auth can emit cookie deletions even when remote revocation fails.
-      // Keep the browser's existing cookies so the user can retry.
-      failedLogoutRequests.add(ctx.request);
+      // Keep the browser's existing cookies so the user can retry. The 409
+      // re-render is derived from this same POST request by
+      // isFailedSignOutRerender — there is no module-level request ledger.
       return fail(409, { error: 'Could not sign out. Try again.' });
     }
     for (const cookie of authHeaders.getSetCookie()) {
@@ -209,6 +239,7 @@ export function notesPageProps(context: PagePropsContext<NotesData>): Record<str
     whoText: data?.email ? `signed-in:${data.email}` : '',
     errorText: data?.error ?? '',
     actionErrorText: actionData?.error ?? '',
+    signOutFormAction: SIGN_OUT_FORM_ACTION,
     titleEcho: actionData?.title ?? '',
     bodyEcho: actionData?.body ?? '',
     noteRows: (data?.notes ?? []).map((note) => ({

@@ -38,6 +38,7 @@ export function NotesPage(props: {
   whoText: string;
   errorText: string;
   actionErrorText: string;
+  signOutFormAction: string;
   titleEcho: string;
   bodyEcho: string;
   noteRows: Array<{ id: string; line: string }>;
@@ -91,7 +92,7 @@ export function NotesPage(props: {
         livetoken={props.liveAccessToken}
         livetokenexpiresat={props.liveAccessTokenExpiresAt}
       ></notes-live>
-      <form method='post' action='/notes?/logout'>
+      <form method='post' action={props.signOutFormAction}>
         <button type='submit'>Sign out</button>
       </form>
       <p>

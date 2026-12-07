@@ -22,15 +22,21 @@ project references; every operator supplies those out of band.
 ## 1. Integrity check (before anything is applied)
 
 The reviewed bytes of every migration are recorded in
-`apps/saas/supabase/migration-manifest.json`. Recompute and compare:
+`apps/saas/supabase/migration-manifest.json`. The gate recomputes every SHA-256
+and diffs the migration file set in both directions:
 
 ```sh
-cd apps/saas
-shasum -a 256 supabase/migrations/*.sql   # Linux: sha256sum
+vp run --no-cache --fail-if-no-match --filter @openelement/saas check:migrations
 ```
 
+It runs as part of `@openelement/saas#check`, so `vp run saas:verify` covers it
+too. A digest mismatch, an undeclared migration, a declared migration with no
+file, or a malformed/unreadable manifest fails closed.
+
 Any mismatch means a tracked migration was modified after review: stop and
-investigate before applying. Never "fix" the manifest by hand.
+investigate before applying. Record a new migration's digest in the same
+reviewed change that adds the file; never edit an existing entry to match
+changed bytes.
 
 ## 2. Local emulator
 

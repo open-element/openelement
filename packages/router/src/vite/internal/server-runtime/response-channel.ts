@@ -23,6 +23,10 @@ export const PROTOCOL_HEADERS: ReadonlySet<string> = new Set([
  * the channel cannot override the protocol. An empty channel returns the
  * original `Response` object untouched, so responses that never touch the
  * channel keep their identity (and their streaming body is not rebuilt).
+ *
+ * An opaque/error answer (`status` 0) also keeps its identity: status 0 is
+ * outside the `Response` constructor's range, so a rebuild would throw and
+ * turn the answer into a 500, and an opaque header list is not observable.
  */
 export function mergeChannelHeaders(response: Response, channel: Headers): Response {
   let needsMerge = false;
@@ -30,6 +34,7 @@ export function mergeChannelHeaders(response: Response, channel: Headers): Respo
     needsMerge = true;
   });
   if (!needsMerge) return response;
+  if (response.status === 0) return response;
   const merged = new Headers(response.headers);
   channel.forEach((value, key) => {
     if (PROTOCOL_HEADERS.has(key.toLowerCase()) && merged.has(key)) return;

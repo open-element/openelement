@@ -33,6 +33,7 @@ import { createLogger } from '@openelement/element';
 import { expandDynamicRoutes, expandI18nLocales } from './ssg-dynamic.ts';
 import { renderRequestTimeServerModule } from './ssg-helpers.ts';
 import { pruneSsgOutput, writeSsgOutputManifest } from './output-manifest.ts';
+import { resetIslandManifests } from './island-manifest.ts';
 import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { SSG_PRERENDER_ENV_KEY } from '../server-runtime/response-channel.ts';
@@ -58,6 +59,15 @@ const PRERENDER_EXTENSION_MAP: Readonly<Record<string, string>> = {
   'application/rss+xml': 'xml',
   'application/yaml': 'yaml',
 };
+
+/**
+ * The `dist/server/server-manifest.json` format version this render pipeline
+ * writes. The build-evidence reader (`vite/build-plan.ts`) verifies the stamp
+ * and refuses any other version instead of carrying request-time route
+ * evidence from a shape it does not understand, so a format change fails the
+ * build closed rather than silently dropping evidence.
+ */
+export const SERVER_MANIFEST_VERSION = 1;
 
 /**
  * The output path for one prerendered route, byte-compatible with the
@@ -211,6 +221,13 @@ export async function ssgRender(
   if (pruned.length > 0) {
     log.info(`Pruned ${pruned.length} file(s) from the previous SSG build`);
   }
+  // The per-page island manifests are derived from the documents this pass
+  // rewrites; the island post-process runs after SSG and writes the current
+  // set. Invalidate the previous build's records here so a build whose island
+  // post-process never runs (a style-only client build ships no island
+  // manifest, and an incomplete Phase 2 skips that pass) cannot inherit a
+  // removed route's records — the page-prune asymmetry S5-07.
+  resetIslandManifests(outputDir);
   /** Absolute paths of every page document this run generates. */
   const generatedPages: string[] = [];
   /**
@@ -294,7 +311,7 @@ export async function ssgRender(
     const serverDir = join(outputDir, 'server');
     mkdirSync(serverDir, { recursive: true });
     const serverManifest = {
-      version: 1,
+      version: SERVER_MANIFEST_VERSION,
       requestTimeRoutes: requestTimeRoutes.map((r) => ({
         path: r.path,
         filePath: r.filePath,

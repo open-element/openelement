@@ -485,8 +485,47 @@ test('matrix — postProcessClientIslandBuild honors the manifest on a real temp
   }
 });
 
-// ─── Document-seam validation for the descriptor channel ──────────────
+test('matrix — postProcessClientIslandBuild removes a stale per-page manifest of a removed route', async () => {
+  // S5-07 (consumer form): the post-process pass is the production caller of
+  // the island manifest writer. A record the previous build left for a route
+  // this run no longer renders must not survive the pass.
+  const tmp = await mkdtemp(join(tmpdir(), 'open-island-prune-'));
+  try {
+    const dist = join(tmp, 'dist');
+    mkdirSync(join(dist, 'island-manifests'), { recursive: true });
+    const stale = `page-${'0'.repeat(64)}.json`;
+    writeFileSync(
+      join(dist, 'island-manifests', stale),
+      JSON.stringify({ route: '/retired', islands: [], builtAt: '1970-01-01T00:00:00.000Z' }),
+    );
+    writeFileSync(join(dist, 'index.html'), '<html><body>static</body></html>');
 
+    await postProcessClientIslandBuild({
+      phase3: { root: tmp, outDir: 'dist', base: '/', upgradeStrategy: 'idle' },
+      phase1: {
+        islandTagNames: [],
+        islandFiles: [],
+        packageIslandDecls: [],
+        compilerBehaviorDecls: [],
+        islandMeta: {},
+      },
+      clientAssetManifest: {
+        entry: '/client/islands/client.js',
+        islands: {},
+        shared: [],
+        styles: [],
+      },
+    });
+
+    const names = readdirSync(join(dist, 'island-manifests'));
+    expect(names).not.toContain(stale);
+    expect(names.length).toEqual(1);
+  } finally {
+    await rm(tmp, { recursive: true });
+  }
+});
+
+// ─── Document-seam validation for the descriptor channel ──────────────
 test('matrix — clientScripts validation: malformed wiring fails loudly, empty lists omit the field', () => {
   // Framework wiring bugs must fail the render, not silently drop scripts.
   for (const bad of [

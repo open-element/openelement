@@ -12,6 +12,7 @@ import {
   createLoggerMiddleware,
   createRequestIdMiddleware,
   createSecureHeadersMiddleware,
+  withMutableHeaders,
 } from '../src/vite/internal/server-runtime/middleware.ts';
 import {
   boundRequestScope,
@@ -188,4 +189,65 @@ test('cors/requestId headers land on the terminal response through the scope cha
   // replaced stack).
   expect(response.headers.get('X-Request-Id')).toMatch(/^[\w\-=]+$/);
   expect(response.headers.get('Access-Control-Allow-Origin')).toEqual('https://allowed.test');
+});
+
+test('withMutableHeaders edits a mutable answer in place, rebuilds an immutable one, passes an opaque one (V3-M1)', () => {
+  const mutable = new Response('ok', { headers: { 'x-keep': '1' } });
+  expect(withMutableHeaders(mutable, (headers) => headers.set('x-added', '1'))).toBe(mutable);
+  expect(mutable.headers.get('x-added')).toEqual('1');
+  expect(mutable.headers.get('x-keep')).toEqual('1');
+
+  // Response.redirect() carries an immutable header guard: the mutation must
+  // not throw, the answer is rebuilt as a mutable copy with the same status,
+  // status text and headers.
+  const redirect = Response.redirect('https://app.test/next', 307);
+  const rebuilt = withMutableHeaders(redirect, (headers) => headers.set('x-added', '1'));
+  expect(rebuilt).not.toBe(redirect);
+  expect(rebuilt.status).toEqual(307);
+  expect(rebuilt.headers.get('location')).toEqual('https://app.test/next');
+  expect(rebuilt.headers.get('x-added')).toEqual('1');
+
+  // An opaque answer (status 0) cannot be rebuilt: it passes as is.
+  const opaque = Response.error();
+  expect(withMutableHeaders(opaque, (headers) => headers.set('x-added', '1'))).toBe(opaque);
+});
+
+test('secureHeaders answer a redirect and a proxied fetch() response instead of a 500 (V3-M1)', async () => {
+  const redirecting = appWith(
+    (app) => void app.use('*', createSecureHeadersMiddleware()),
+    () => Response.redirect('https://app.test/next'),
+  );
+  const redirect = await redirecting.fetch(new Request('https://app.test/'));
+  expect(redirect.status, 'the redirect survives the security header set').toEqual(302);
+  expect(redirect.headers.get('location')).toEqual('https://app.test/next');
+  expect(redirect.headers.get('X-Content-Type-Options')).toEqual('nosniff');
+  expect(redirect.headers.get('X-Frame-Options')).toEqual('SAMEORIGIN');
+
+  // Undici's fetch() answers carry an immutable header guard and a real body
+  // stream; the rebuild must keep the body (a data: URL needs no upstream).
+  const proxying = appWith(
+    (app) => void app.use('*', createSecureHeadersMiddleware()),
+    () => fetch('data:text/plain,proxied'),
+  );
+  const proxied = await proxying.fetch(new Request('https://app.test/'));
+  expect(proxied.status).toEqual(200);
+  expect(proxied.headers.get('X-Content-Type-Options')).toEqual('nosniff');
+  await expect(proxied.text()).resolves.toEqual('proxied');
+});
+
+test('the emitted CSP header application rebuilds an immutable answer (V3-M1)', async () => {
+  const app = createWinterCgApp();
+  // The generated entry emits exactly this shape for middleware.csp: the
+  // policy is set after next(), through the shared mutable-header helper.
+  app.use('*', async (_request, next) => {
+    const response = await next();
+    return withMutableHeaders(response, (headers) =>
+      headers.set('Content-Security-Policy', "default-src 'self'"),
+    );
+  });
+  app.use('*', () => Response.redirect('https://app.test/next'));
+  const response = await app.fetch(new Request('https://app.test/'));
+  expect(response.status).toEqual(302);
+  expect(response.headers.get('Content-Security-Policy')).toEqual("default-src 'self'");
+  expect(response.headers.get('Location')).toEqual('https://app.test/next');
 });
