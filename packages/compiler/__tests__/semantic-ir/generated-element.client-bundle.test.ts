@@ -224,7 +224,10 @@ describe('cross-phase AST & component analysis cache', () => {
         { recipeModule: {}, ...IN_BUILD_RECIPE_MODULE_OPTIONS, clientBundle: true },
         { root },
       );
-      expect(parseSpy).toHaveBeenCalledTimes(2);
+      // A type-file edit drops the type-dependent analysis but keeps the module's
+      // own syntactic layers warm: the same row source is not parsed again, while
+      // the rebuilt analysis still observes the new props member.
+      expect(parseSpy).toHaveBeenCalledTimes(1);
       expect(r3?.code).toContain('props.extra');
     } finally {
       parseSpy.mockRestore();
