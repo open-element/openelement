@@ -10,6 +10,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
+
+// These cases boot real Vite dev servers and wait on file-watcher/transform
+// round-trips; the 5 s default times out under the coverage gate's load.
+vi.setConfig({ testTimeout: 30_000 });
 import { build, createServer, type DevEnvironment, type Plugin } from 'vite';
 import ts from 'typescript';
 import { compiledElementPlugin } from '../../src/compiler.ts';
