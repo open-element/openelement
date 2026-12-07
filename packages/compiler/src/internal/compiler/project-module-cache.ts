@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { anonymousDefaultFunction } from './semantic-core/function-frontend-support.ts';
 import type { FunctionFrontendResult } from './semantic-core/function-model.ts';
 import {
@@ -8,6 +9,12 @@ import {
 import { type ParsedModule, typescriptParser } from './semantic-core/parse-module.ts';
 import type { PropsTypeModuleResolver } from './semantic-core/props-type.ts';
 import type { GeneratedComponentModuleAnalysis } from './semantic-ir/generated-element/component-modules.ts';
+import { toPosixModulePath } from './vite-module-path.ts';
+
+function canonicalPath(file: string): string {
+  const path = toPosixModulePath(file);
+  return ts.sys.useCaseSensitiveFileNames ? path : path.toLowerCase();
+}
 
 export interface ProjectTypeObservation {
   file(filename: string, missing: boolean): void;
@@ -151,7 +158,7 @@ export interface ProjectModuleCache {
    * every module in the graph through parsing again. The frontend IR is
    * rebuilt because it embeds resolved props facts.
    */
-  invalidateTypeDependent(): void;
+  invalidateTypeDependent(changed: string): void;
   analyzeModuleForGraph(
     source: string,
     fileName: string,
@@ -282,6 +289,15 @@ function vocabularyCacheKey(vocabulary: readonly ModuleVocabularyDescriptor[]): 
  * Invalidated on `invalidate(...)` or `reset()`, and shared across build phases
  * via `adoptProjectFrom`. Recorded watch/type effects replay on every hit.
  */
+function referencesChanged(recorded: RecordedTypeEffects | undefined, key: string): boolean {
+  if (recorded === undefined) return false;
+  return (
+    recorded.files.some((file) => canonicalPath(file.file) === key) ||
+    recorded.declarations.some((declaration) => canonicalPath(declaration.fileName) === key) ||
+    (recorded.declarationScope?.(key) ?? false)
+  );
+}
+
 export function createProjectModuleCache(): ProjectModuleCache {
   const graphCache = new Map<string, CachedGraphEntry>();
   const moduleCache = new Map<string, CachedProjectModuleEntry>();
@@ -291,11 +307,25 @@ export function createProjectModuleCache(): ProjectModuleCache {
       graphCache.clear();
       moduleCache.clear();
     },
-    invalidateTypeDependent(): void {
-      for (const entry of moduleCache.values()) {
-        entry.componentAnalysis = undefined;
-        entry.frontendFalse = undefined;
-        entry.frontendTrue = undefined;
+    invalidateTypeDependent(changed: string): void {
+      const key = canonicalPath(changed);
+      // A declaration file can change any consumer's resolved types, so it keeps
+      // the conservative full reset. A component source edit only invalidates the
+      // modules that actually read its declarations (plus its own slot).
+      const declarationSurface = /\.(?:[cm]?ts|d\.ts)$/u.test(key) && !/\.tsx$/u.test(key);
+      for (const [slotKey, entry] of moduleCache) {
+        const owner = slotKey.slice(0, slotKey.indexOf('\0'));
+        if (declarationSurface || owner === key) {
+          entry.componentAnalysis = undefined;
+          entry.frontendFalse = undefined;
+          entry.frontendTrue = undefined;
+          continue;
+        }
+        if (referencesChanged(entry.frontendFalse?.recorded, key)) entry.frontendFalse = undefined;
+        if (referencesChanged(entry.frontendTrue?.recorded, key)) entry.frontendTrue = undefined;
+        if (referencesChanged(entry.componentAnalysis?.recorded, key)) {
+          entry.componentAnalysis = undefined;
+        }
       }
     },
     analyzeModuleForGraph(

@@ -252,10 +252,8 @@ function buildRevision(input: ProjectInput): ProjectRevision {
       return result;
     });
   };
-  // A one-file edit rebuilds the Program; handing TypeScript the previous one
-  // lets it reuse every unchanged SourceFile and its symbols instead of scanning
-  // and binding the whole graph again. Only sound while the configuration is
-  // the same one the previous Program was created from.
+  // Hand TypeScript the previous Program so it can reuse unchanged source files
+  // and symbols; only sound while the configuration is unchanged.
   const oldProgram =
     input.lastConfiguration === input.configuration ? input.lastProgram : undefined;
   const program = ts.createProgram({
@@ -480,7 +478,7 @@ export function createCompilerTypeProjects(): CompilerTypeProjects {
       // A single edited file invalidates the type-dependent layers, not the
       // parsed ASTs: the frontend IR embeds resolved props facts and must be
       // rebuilt, but re-parsing every module in the graph was pure waste.
-      moduleCache.invalidateTypeDependent();
+      moduleCache.invalidateTypeDependent(file);
       const key = canonicalPath(file);
       for (const [id, configuration] of configurations) {
         const membershipChanged =
