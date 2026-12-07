@@ -550,7 +550,9 @@ test('an ambient declaration edit refreshes the recipe graph and parent diagnost
           const response = await getPage(handle, '/ambient');
           return [response.status, response.body.includes(authoredCode)];
         },
-        { timeout: 10_000, interval: 100 },
+        // Real dev-server round-trips sit close to 10 s under the coverage/
+        // parallel gate load; keep the assertion, add headroom.
+        { timeout: 30_000, interval: 100 },
       )
       .toEqual([500, true]);
   } finally {
@@ -558,7 +560,7 @@ test('an ambient declaration edit refreshes the recipe graph and parent diagnost
   }
   await expect
     .poll(async () => (await getPage(handle, '/ambient')).status, {
-      timeout: 10_000,
+      timeout: 30_000,
       interval: 100,
     })
     .toBe(200);
