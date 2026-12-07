@@ -21,12 +21,10 @@ import { URLPatternList } from '@openelement/url-pattern-list';
 import {
   applyMethodPolicy,
   compileMethodPolicy,
-  type CompiledRouteEntry,
   extractRouteParams,
-  FastRouteIndex,
   isCleanAsciiPathname,
   type MethodPolicy,
-} from './fast-route-index.ts';
+} from './route-match.ts';
 import { normalizeRoutePatternForURLPattern } from './route-pattern.ts';
 
 /**
@@ -143,6 +141,74 @@ function staticPathKey(pathname: string): string {
 /** The synthetic origin the table parses its own string inputs against. */
 const SYNTHETIC_BASE = 'https://localhost';
 
+const PATHNAME_COMPONENTS = [
+  'protocol',
+  'username',
+  'password',
+  'hostname',
+  'port',
+  'search',
+  'hash',
+] as const;
+
+/** A pattern whose only constrained component is the pathname. */
+/** Literal pathnames the exact map may key; anything with pattern operators stays in the list. */
+const exactLiteralPath = (pathname: string): boolean => /^\/[A-Za-z0-9/_.~%-]*$/.test(pathname);
+
+interface ExactEntry<T extends RouteRecord> {
+  readonly route: T;
+  readonly id: string;
+  readonly policy: MethodPolicy;
+  readonly sequence: number;
+}
+
+function pathnameOnlyPattern(pattern: unknown): boolean {
+  const components = pattern as Record<string, unknown>;
+  return PATHNAME_COMPONENTS.every((component) => components[component] === '*');
+}
+
+function componentResult(value: string): RoutePatternComponentResult {
+  return { input: value, groups: { '0': value } };
+}
+
+function syntheticPatternResult(
+  href: string,
+  pathname: string,
+  groups: Record<string, string | undefined>,
+): RoutePatternResult {
+  return {
+    inputs: [href],
+    protocol: componentResult('https'),
+    username: componentResult(''),
+    password: componentResult(''),
+    hostname: componentResult('localhost'),
+    port: componentResult(''),
+    pathname: { input: pathname, groups },
+    search: componentResult(''),
+    hash: componentResult(''),
+  };
+}
+
+function urlPatternResultFromUrl(
+  url: URL,
+  href: string,
+  pathname: string,
+  groups: Record<string, string | undefined>,
+): RoutePatternResult {
+  const protocol = url.protocol.endsWith(':') ? url.protocol.slice(0, -1) : url.protocol;
+  return {
+    inputs: [href],
+    protocol: componentResult(protocol),
+    username: componentResult(url.username),
+    password: componentResult(url.password),
+    hostname: componentResult(url.hostname),
+    port: componentResult(url.port),
+    pathname: { input: pathname, groups },
+    search: componentResult(url.search.length > 0 ? url.search.slice(1) : ''),
+    hash: componentResult(url.hash.length > 0 ? url.hash.slice(1) : ''),
+  };
+}
+
 /**
  * Parse a string route input consistently across browser and server entry points.
  *
@@ -217,7 +283,9 @@ export class URLPatternRouter<T extends RouteRecord> {
   readonly #basePath: string;
   readonly #ignoreTrailingSlash: boolean;
   readonly #list: URLPatternList<{ route: T; id: string; policy: MethodPolicy }>;
-  readonly #fastIndex: FastRouteIndex<T> | null;
+  readonly #pathnameOnly: boolean;
+  readonly #exact = new Map<string, ExactEntry<T>>();
+  #minNonLiteralSequence = Infinity;
   readonly routes: readonly T[];
   readonly options: RouteOptions;
 
@@ -228,7 +296,6 @@ export class URLPatternRouter<T extends RouteRecord> {
     // applies on `undefined` only and `??` would additionally swallow an
     // explicit `null`.
     const patternCtor = Pattern === undefined ? runtimeURLPattern() : Pattern;
-    const isNativePattern = patternCtor === (globalThis.URLPattern as unknown);
     const routeOptions = options === undefined ? {} : options;
     this.options = Object.freeze({ ...routeOptions });
     this.#basePath = normalizeBasePath(this.options.basePath);
@@ -243,7 +310,7 @@ export class URLPatternRouter<T extends RouteRecord> {
       ),
     );
     const ids = new Set<string>();
-    const compiledEntries: CompiledRouteEntry<T>[] = [];
+    let pathnameOnly = true;
     const list = new URLPatternList<{ route: T; id: string; policy: MethodPolicy }>();
     for (let index = 0; index < this.routes.length; index++) {
       const route = this.routes[index];
@@ -262,9 +329,18 @@ export class URLPatternRouter<T extends RouteRecord> {
         pathname = pathname.slice(0, -1);
       }
       const pattern = new patternCtor({ ...route.pattern, pathname });
+      if (route.pattern !== undefined || !pathnameOnlyPattern(pattern)) {
+        pathnameOnly = false;
+      }
       const policy = compileMethodPolicy(route.methods);
       frozenMethodPolicies.set(route, policy);
-      compiledEntries.push({ sequence: index, route, id, policy, pattern });
+      if (exactLiteralPath(pathname)) {
+        if (!this.#exact.has(pathname)) {
+          this.#exact.set(pathname, { route, id, policy, sequence: index });
+        }
+      } else if (index < this.#minNonLiteralSequence) {
+        this.#minNonLiteralSequence = index;
+      }
       // The list only stores/execs patterns; Router's structural contract is
       // the public one, so adapt at this single internal boundary rather than
       // leaking the global URLPattern result type into declarations.
@@ -275,7 +351,7 @@ export class URLPatternRouter<T extends RouteRecord> {
       });
     }
     this.#list = list;
-    this.#fastIndex = isNativePattern ? new FastRouteIndex(compiledEntries) : null;
+    this.#pathnameOnly = pathnameOnly;
   }
 
   #normalizePathname(pathname: string): string | undefined {
@@ -322,15 +398,54 @@ export class URLPatternRouter<T extends RouteRecord> {
     };
   }
 
+  #matchPathname(
+    path: string,
+    url: URL | null,
+  ): { match: RouteMatch<T>; policy: MethodPolicy } | null {
+    const exact = this.#exact.get(path);
+    if (exact !== undefined && exact.sequence < this.#minNonLiteralSequence) {
+      const fullHref = url === null ? SYNTHETIC_BASE + path : url.href;
+      return {
+        match: {
+          route: exact.route,
+          id: exact.id,
+          params: Object.create(null),
+          searchParams: url === null ? new URLSearchParams() : new URLSearchParams(url.search),
+          patternResult:
+            url === null
+              ? syntheticPatternResult(fullHref, path, {})
+              : urlPatternResultFromUrl(url, fullHref, path, {}),
+        },
+        policy: exact.policy,
+      };
+    }
+    const winner = this.#list.matchPathname(path);
+    if (!winner) return null;
+    const { route, id, policy } = winner.value;
+    const fullHref = url === null ? SYNTHETIC_BASE + path : url.href;
+    return {
+      match: {
+        route,
+        id,
+        params: extractRouteParams(winner.params),
+        searchParams: url === null ? new URLSearchParams() : new URLSearchParams(url.search),
+        patternResult:
+          url === null
+            ? syntheticPatternResult(fullHref, path, winner.params)
+            : urlPatternResultFromUrl(url, fullHref, path, winner.params),
+      },
+      policy,
+    };
+  }
+
   #matchInternal(
     input: string | URL,
     search: string,
   ): { match: RouteMatch<T>; policy: MethodPolicy } | null {
-    const fast = this.#fastIndex;
-    if (fast !== null) {
+    if (this.#pathnameOnly) {
       if (typeof input === 'string' && search === '' && isCleanAsciiPathname(input)) {
         const path = this.#normalizePathname(input);
-        return path === undefined ? null : fast.matchCleanPathname(path);
+        return path === undefined ? null : this.#matchPathname(path, null);
       }
       if (
         input instanceof URL &&
@@ -339,17 +454,15 @@ export class URLPatternRouter<T extends RouteRecord> {
       ) {
         const path = this.#normalizePathname(input.pathname);
         if (path === undefined) return null;
-        if (path === input.pathname) {
-          return fast.matchHttpUrl(input, input.href, path);
-        }
+        if (path === input.pathname) return this.#matchPathname(path, input);
         const mutated = new URL(input.href);
         mutated.pathname = path;
-        return fast.matchHttpUrl(mutated, mutated.href, path);
+        return this.#matchPathname(path, mutated);
       }
       const url = this.#url(input, search);
       if (!url) return null;
       if (url.protocol === 'https:' || url.protocol === 'http:') {
-        return fast.matchHttpUrl(url, url.href, url.pathname);
+        return this.#matchPathname(url.pathname, url);
       }
       return this.#matchWithList(url);
     }
