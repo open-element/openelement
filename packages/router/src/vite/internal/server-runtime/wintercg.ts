@@ -294,9 +294,9 @@ export function createWinterCgApp(): WinterCgApp {
   // The boundary is the last HEAD owner to run: whatever produced the answer
   // — a handler, a mount, a 405, the 404 terminal, a middleware answer or
   // the contained 500 — a HEAD response carries no content (RFC 9110 §9.3.2).
-  // An opaque answer (status 0) cannot be rebuilt and passes as is.
+  // disposeHeadResponse owns the opaque (status 0) pass-through.
   const finish = (request: Request, response: Response): Response =>
-    request.method === 'HEAD' && response.status !== 0 ? disposeHeadResponse(response) : response;
+    request.method === 'HEAD' ? disposeHeadResponse(response) : response;
 
   const apiFnDispatch: WinterCgFetchMiddleware = (request, next) => {
     if (mounts.length === 0) return next();
@@ -366,17 +366,25 @@ export function createWinterCgApp(): WinterCgApp {
         .then((response) => finish(request, applyChannelHeaders(response, scope.headers)))
         .catch((error) => {
           // The host never sees a rejected fetch: an uncaught chain rejection
-          // answers plain-text 500 (the previous composition's default).
+          // answers plain-text 500 (the previous composition's default). The
+          // contained 500 is still this request's answer, so the channel
+          // headers the chain already wrote (request id, the CORS allow set)
+          // ride it through the same merge every produced response gets
+          // (ADR-0129 §3: the channel merges into every response of the
+          // request).
           console.error(
             '[openElement] Unhandled request failure for ' + scope.req.path + ':',
             error,
           );
           return finish(
             request,
-            new Response('Internal Server Error', {
-              status: 500,
-              headers: { 'Content-Type': TEXT_PLAIN },
-            }),
+            applyChannelHeaders(
+              new Response('Internal Server Error', {
+                status: 500,
+                headers: { 'Content-Type': TEXT_PLAIN },
+              }),
+              scope.headers,
+            ),
           );
         });
     },
@@ -423,6 +431,11 @@ function buildDispatch(
  * the replaced composition: the channel wins on every header except
  * content-type (the handler's media type stands), and multi-value
  * set-cookie accumulates.
+ *
+ * An opaque/error answer (`status` 0) cannot be rebuilt — status 0 is outside
+ * the `Response` constructor's range — and its header list is not observable:
+ * the answer passes as the same object instead of throwing into the
+ * dispatch guard's contained 500.
  */
 function applyChannelHeaders(response: Response, channel: Headers): Response {
   let needsMerge = false;
@@ -430,6 +443,7 @@ function applyChannelHeaders(response: Response, channel: Headers): Response {
     needsMerge = true;
   });
   if (!needsMerge) return response;
+  if (response.status === 0) return response;
   const merged = new Headers(response.headers);
   channel.forEach((value, key) => {
     const lower = key.toLowerCase();

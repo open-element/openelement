@@ -28,7 +28,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { transformIslandSource } from '@openelement/element/build-utils';
 import { createGeneratedElementSiteResolver } from '../src/vite/generated-element-site.ts';
+import { fileToTagName } from '../src/vite/internal/ssg/index.ts';
 import { createCompilerHooks } from '../src/vite/plugin-hmr.ts';
+import { mdxToCompiledPageSource } from '../src/vite/plugin-mdx-lower.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';
 
 const SIDECAR =
@@ -164,6 +166,116 @@ describe('M09-1b generated element site resolver', () => {
     expect(site('/srv/app/app/islands/profile-card.tsx')).toStrictEqual({
       tag: 'profile-card',
     });
+  });
+});
+
+/**
+ * RK-02-MDX: an `.mdx` route is remapped to a virtual module id before the
+ * transform sees it, so the site resolver answers its tag from the route path.
+ * That answer MUST equal the tag the lowering pins in the emitted sidecar (the
+ * generated entry registers it) and the route table's route-relative spelling
+ * (`fileToTagName(route.filePath)`, `entry-descriptor`'s fallback). Two
+ * derivations that disagreed registered one tag and rendered another — the
+ * request-time 500 this finding removes — so each case below pins all three.
+ *
+ * The anchor is the host's RESOLVED project root, never `process.cwd()`: a
+ * relative routesDir with no root fails closed on both sides.
+ */
+describe('RK-02-MDX .mdx route tag: resolved root, never process.cwd()', () => {
+  const ROOT = '/project';
+  const ROUTES_DIR_REL = 'app/routes';
+  const ROUTES_DIR_ABS = '/project/app/routes';
+  const PAGE = '/project/app/routes/docs/getting-started.mdx';
+  const EXPECTED_TAG = 'docs-getting-started';
+  /** The id open:mdx remaps the route to (see internal/component-declaration.ts). */
+  const virtualId = (filePath: string): string => `\0open-mdx:${filePath}.tsx`;
+
+  /** The tag the lowering pins in the sidecar it emits. */
+  function loweredTag(
+    filePath: string,
+    routesDir: string | undefined,
+    projectRoot?: string,
+  ): string {
+    const lowered = mdxToCompiledPageSource('# Nested page\n', filePath, routesDir, projectRoot);
+    const tag = /defineIslandConfig\(\{\s*tag:\s*'([^']+)'/.exec(lowered)?.[1];
+    expect(tag, `the lowering pinned no tag in:\n${lowered}`).toBeTruthy();
+    return tag!;
+  }
+
+  test('an absolute routesDir needs no root and still derives the route-relative tag', () => {
+    const site = createGeneratedElementSiteResolver(
+      'app/islands',
+      undefined,
+      undefined,
+      ROUTES_DIR_ABS,
+    );
+    // The defect: an undefined root used to fall back to the raw source path,
+    // deriving `tmp-...-docs-getting-started` while the lowering pinned
+    // `docs-getting-started`.
+    expect(site(virtualId(PAGE))).toStrictEqual({ tag: EXPECTED_TAG });
+    // A resolved root must not change the answer: the lowering ignores it for
+    // the same (absolute) routesDir.
+    const anchored = createGeneratedElementSiteResolver(
+      'app/islands',
+      undefined,
+      undefined,
+      ROUTES_DIR_ABS,
+      ROOT,
+    );
+    expect(anchored(virtualId(PAGE))).toStrictEqual({ tag: EXPECTED_TAG });
+    expect(loweredTag(PAGE, ROUTES_DIR_ABS)).toBe(EXPECTED_TAG);
+    expect(loweredTag(PAGE, ROUTES_DIR_ABS, ROOT)).toBe(EXPECTED_TAG);
+    // The route table registers the path-derived tag: `fileToTagName` of the
+    // routesDir-relative route file (`entry-descriptor`'s fallback).
+    expect(fileToTagName('docs/getting-started.mdx')).toBe(EXPECTED_TAG);
+  });
+
+  test('a relative routesDir anchors at the resolved project root', () => {
+    // Both accepted shapes: a plain string (build) and a provider read per call
+    // (dev, built before `configResolved`).
+    for (const projectRoot of [ROOT, () => ROOT]) {
+      const site = createGeneratedElementSiteResolver(
+        'app/islands',
+        undefined,
+        undefined,
+        ROUTES_DIR_REL,
+        projectRoot,
+      );
+      expect(site(virtualId(PAGE))).toStrictEqual({ tag: EXPECTED_TAG });
+    }
+    expect(loweredTag(PAGE, ROUTES_DIR_REL, ROOT)).toBe(EXPECTED_TAG);
+    expect(fileToTagName('docs/getting-started.mdx')).toBe(EXPECTED_TAG);
+  });
+
+  test('a relative routesDir with no resolved root fails closed on both sides', () => {
+    const site = createGeneratedElementSiteResolver(
+      'app/islands',
+      undefined,
+      undefined,
+      ROUTES_DIR_REL,
+    );
+    expect(() => site(virtualId(PAGE))).toThrow(/never falls back to process\.cwd\(\)/);
+    expect(() => mdxToCompiledPageSource('# Hi\n', PAGE, ROUTES_DIR_REL)).toThrow(
+      /never falls back to process\.cwd\(\)/,
+    );
+  });
+
+  test('a projectRoot provider is read per call, after configResolved', () => {
+    // Stand-in for `state.viteRoot`: undefined until `configResolved` assigns it.
+    const host: { root: string | undefined } = { root: undefined };
+    const site = createGeneratedElementSiteResolver(
+      'app/islands',
+      undefined,
+      undefined,
+      ROUTES_DIR_REL,
+      () => host.root,
+    );
+    // The dev host builds this closure at plugin-creation time, before Vite
+    // resolves its root: an undefined answer fails closed...
+    expect(() => site(virtualId(PAGE))).toThrow(/never falls back to process\.cwd\(\)/);
+    host.root = ROOT;
+    // ...and the SAME closure answers once `configResolved` assigned the root.
+    expect(site(virtualId(PAGE))).toStrictEqual({ tag: EXPECTED_TAG });
   });
 });
 

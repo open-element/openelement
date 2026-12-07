@@ -12,16 +12,32 @@
  * The record lives inside the output directory it describes, and every path it
  * carries is validated to resolve inside that directory before it is touched —
  * a truncated, stale, or hand-edited record cannot reach outside.
+ *
+ * A MISSING record is the first-build shape (nothing to prune). A record that
+ * is PRESENT but unusable — unreadable, not JSON, of a foreign version, or
+ * without its `pages` array — fails the build closed instead of reading as an
+ * empty record: the silent fallback disabled pruning without a trace, so pages
+ * a removed route generated survived in the output tree while the build
+ * reported success. The version stamp is what makes that distinction possible:
+ * an unknown format is refused, never guessed at.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'pathe';
 import { normalizeSeparators } from '@openelement/element/build-utils';
+import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { ssgViewTransitionStyleHash } from '../paths.ts';
 
 /** Framework-owned, inside the output directory it describes. */
 export const SSG_PAGE_MANIFEST = '.openelement/ssg-pages.json';
 
-const MANIFEST_VERSION = 1;
+/**
+ * The record format this build writes. {@linkcode readSsgOutputManifest}
+ * refuses a record stamped with any other version: an unknown format could
+ * carry page paths this reader would delete in the wrong place, and treating
+ * it as "nothing recorded" is the silent fail-open this repository forbids for
+ * build artifacts.
+ */
+export const SSG_OUTPUT_MANIFEST_VERSION = 1;
 
 interface SsgOutputManifest {
   pages: string[];
@@ -29,26 +45,76 @@ interface SsgOutputManifest {
 }
 
 /**
+ * One fail-closed refusal of a present-but-unusable record. `cause` keeps the
+ * underlying I/O or JSON error for diagnostics.
+ */
+function invalidOutputManifest(
+  manifestPath: string,
+  detail: string,
+  cause?: Error,
+): ReturnType<typeof buildError> {
+  return buildError(
+    SsgRenderErrorCode.OUTPUT_MANIFEST_INVALID,
+    `[openElement] SSG cannot use the previous output record at ${manifestPath}: ${detail}. ` +
+      'That record is the only inventory of the page documents the previous run generated, so ' +
+      'ignoring it would silently disable pruning (pages from routes this run no longer renders ' +
+      'would stay served) and publish a tree this run did not verify. Delete the record to ' +
+      'accept a clean rebuild, or rebuild with the openElement version that wrote it.',
+    cause ? { cause } : {},
+  );
+}
+
+/**
  * The previous run's output paths relative to the output directory. A missing
- * or unreadable record prevents pruning, as on a first build.
+ * record means a first build (or a wiped output directory) and prunes nothing;
+ * a record that exists but cannot be read as THIS version's shape throws
+ * `OE_SSG_OUTPUT_MANIFEST_INVALID` — never a silent empty record.
  */
 export function readSsgOutputManifest(outDir: string): SsgOutputManifest {
+  const manifestPath = join(outDir, SSG_PAGE_MANIFEST);
+  let raw: string;
   try {
-    const raw = readFileSync(join(outDir, SSG_PAGE_MANIFEST), 'utf8');
-    const parsed = JSON.parse(raw) as {
-      version?: unknown;
-      pages?: unknown;
-      viewTransitionStyle?: unknown;
-    };
-    if (parsed.version !== MANIFEST_VERSION || !Array.isArray(parsed.pages)) return { pages: [] };
-    const pages = parsed.pages.filter((page): page is string => typeof page === 'string');
-    const style = parsed.viewTransitionStyle;
-    return typeof style === 'string' && ssgViewTransitionStyleHash(style) !== undefined
-      ? { pages, viewTransitionStyle: style }
-      : { pages };
-  } catch {
-    return { pages: [] };
+    raw = readFileSync(manifestPath, 'utf8');
+  } catch (error) {
+    // ENOENT: no previous run recorded anything (first build, clean output
+    // dir, or a host that wiped the tree). Every other read failure is a
+    // record this build cannot trust, so the build stops instead of skipping
+    // the prune it can no longer derive.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { pages: [] };
+    throw invalidOutputManifest(
+      manifestPath,
+      'it exists but could not be read',
+      error instanceof Error ? error : undefined,
+    );
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw invalidOutputManifest(
+      manifestPath,
+      'it is not valid JSON',
+      error instanceof Error ? error : undefined,
+    );
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw invalidOutputManifest(manifestPath, 'it does not carry a record object');
+  }
+  const record = parsed as { version?: unknown; pages?: unknown; viewTransitionStyle?: unknown };
+  if (record.version !== SSG_OUTPUT_MANIFEST_VERSION) {
+    throw invalidOutputManifest(
+      manifestPath,
+      `its version is ${JSON.stringify(record.version)}, not the ${SSG_OUTPUT_MANIFEST_VERSION} this build writes`,
+    );
+  }
+  if (!Array.isArray(record.pages)) {
+    throw invalidOutputManifest(manifestPath, 'its `pages` field is not an array');
+  }
+  const pages = record.pages.filter((page): page is string => typeof page === 'string');
+  const style = record.viewTransitionStyle;
+  return typeof style === 'string' && ssgViewTransitionStyleHash(style) !== undefined
+    ? { pages, viewTransitionStyle: style }
+    : { pages };
 }
 
 /**
@@ -102,6 +168,10 @@ export function writeSsgOutputManifest(
   }
   const manifestPath = join(root, SSG_PAGE_MANIFEST);
   mkdirSync(dirname(manifestPath), { recursive: true });
-  const manifest = { version: MANIFEST_VERSION, pages: [...recorded].sort(), viewTransitionStyle };
+  const manifest = {
+    version: SSG_OUTPUT_MANIFEST_VERSION,
+    pages: [...recorded].sort(),
+    viewTransitionStyle,
+  };
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }

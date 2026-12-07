@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   checkPublishOutput,
+  PUBLISH_MANIFEST_VERSION,
   publicFileDigest,
   writePublishOutput,
 } from '../src/vite/internal/publish-manifest.ts';
@@ -78,6 +79,50 @@ test.each(['file', 'dir'] as const)(
     expect(readdirSync(scratch).some((name) => name.startsWith('dist-public-stage-'))).toBe(false);
   },
 );
+
+test('a manifest from another version fails closed and names the version', () => {
+  // S5-08: the writer stamped `version: 1` but no reader checked it — the byte
+  // comparison happened to reject other formats with the generic "differs"
+  // diagnostic. The reader now refuses the stamp explicitly (fail closed), so
+  // the version is load-bearing contract rather than inert metadata.
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html']);
+
+  const manifestPath = join(dist, 'publish-manifest.json');
+  const record = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    version: number;
+    files: unknown;
+  };
+  expect(record.version, 'the writer stamps the version the reader verifies').toEqual(
+    PUBLISH_MANIFEST_VERSION,
+  );
+
+  writeFileSync(manifestPath, JSON.stringify({ ...record, version: PUBLISH_MANIFEST_VERSION + 1 }));
+  expect(() => checkPublishOutput(dist)).toThrow(
+    expect.objectContaining({
+      message: expect.stringContaining('Run `oe build` first.'),
+      cause: expect.objectContaining({
+        message: expect.stringContaining(`version ${PUBLISH_MANIFEST_VERSION}`),
+      }),
+    }),
+  );
+});
+
+test('a non-JSON manifest fails closed instead of being read as an empty snapshot', () => {
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html']);
+  const manifestPath = join(dist, 'publish-manifest.json');
+  writeFileSync(manifestPath, 'not json');
+
+  expect(() => checkPublishOutput(dist)).toThrow(
+    expect.objectContaining({
+      message: expect.stringContaining('Run `oe build` first.'),
+      cause: expect.objectContaining({
+        message: expect.stringContaining('Expected a JSON record'),
+      }),
+    }),
+  );
+});
 
 test('a symlink cannot serve as the manifest even when its target contains the same bytes', () => {
   writeFileSync(join(dist, 'index.html'), 'public');

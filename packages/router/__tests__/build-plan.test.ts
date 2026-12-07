@@ -4,12 +4,16 @@ import process from 'node:process';
 import { expect, test } from 'vitest';
 import { join } from 'node:path';
 import { OpenElementBuildContext } from '../src/vite/build-context.ts';
+import { SERVER_MANIFEST_VERSION } from '../src/vite/internal/ssg/ssg-render.ts';
+import { ssgRender } from '../src/vite/internal/ssg/index.ts';
+import { createWinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
 import {
   BuildEvidenceErrorCode,
   collectBuildArtifacts,
   createProductionBuildPlan,
   writeBuildEvidence,
 } from '../src/vite/build-plan.ts';
+import { createMockBundle } from './ssg-render-testlib.ts';
 
 test('production BuildPlan reuses Phase 1 discoveries and collects emitted artifacts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-build-plan-'));
@@ -71,7 +75,10 @@ test('request-time evidence is carried from the emitted server manifest', async 
     await writeFile(join(root, 'dist', 'index.html'), '<html>ok</html>');
     await writeFile(
       join(root, 'dist', 'server', 'server-manifest.json'),
-      JSON.stringify({ requestTimeRoutes: [{ path: '/live' }, { path: 42 }] }),
+      JSON.stringify({
+        version: SERVER_MANIFEST_VERSION,
+        requestTimeRoutes: [{ path: '/live' }, { path: 42 }],
+      }),
     );
 
     const result = collectBuildArtifacts(plan);
@@ -120,12 +127,84 @@ test('a non-array requestTimeRoutes field fails the build with its code', async 
     await writeFile(join(root, 'dist', 'index.html'), '<html>ok</html>');
     await writeFile(
       join(root, 'dist', 'server', 'server-manifest.json'),
-      JSON.stringify({ requestTimeRoutes: '/live' }),
+      JSON.stringify({ version: SERVER_MANIFEST_VERSION, requestTimeRoutes: '/live' }),
     );
 
     const result = collectBuildArtifacts(plan);
     expect(result.success).toEqual(false);
     expect(result.errors[0]).toContain(BuildEvidenceErrorCode.REQUEST_TIME_MANIFEST_UNREADABLE);
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
+test('a server manifest from another version fails the build closed', async () => {
+  // S5-08: the version stamp used to be written and never verified. A foreign
+  // manifest carrying a plausible requestTimeRoutes array was accepted as this
+  // build's evidence; the consumer now refuses it by version instead of
+  // carrying routes from a format it does not understand.
+  const root = await mkdtemp(join(tmpdir(), 'oe-build-plan-request-time-version-'));
+  try {
+    const ctx = new OpenElementBuildContext({});
+    ctx.phase3.root = root;
+    ctx.phase3.outDir = 'dist';
+    const plan = createProductionBuildPlan(ctx);
+    await mkdir(join(root, 'dist', 'server'), { recursive: true });
+    await writeFile(join(root, 'dist', 'index.html'), '<html>ok</html>');
+    const manifestPath = join(root, 'dist', 'server', 'server-manifest.json');
+    await writeFile(
+      manifestPath,
+      JSON.stringify({
+        version: SERVER_MANIFEST_VERSION + 1,
+        requestTimeRoutes: [{ path: '/live' }],
+      }),
+    );
+
+    const result = collectBuildArtifacts(plan);
+    expect(result.success).toEqual(false);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain(BuildEvidenceErrorCode.REQUEST_TIME_MANIFEST_UNREADABLE);
+    expect(result.errors[0]).toContain(manifestPath);
+    expect(result.errors[0]).toContain('unsupported version');
+    expect(result.errors[0]).toContain(`version ${SERVER_MANIFEST_VERSION}`);
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
+test('the writer and the evidence reader agree on the server manifest version (round trip)', async () => {
+  // S5-08 consumer form: the real SSG render writes the manifest and the build
+  // evidence reader consumes it. The shared constant is what keeps a version
+  // bump from turning a current build's evidence into a silent foreign format.
+  const root = await mkdtemp(join(tmpdir(), 'oe-build-plan-server-manifest-'));
+  try {
+    const app = createWinterCgApp();
+    app.use(
+      '*',
+      () => new Response('home', { headers: { 'Content-Type': 'text/html; charset=UTF-8' } }),
+    );
+    const bundle = createMockBundle({
+      default: app,
+      routeInfo: [
+        { path: '/', tagName: 'home-page', isDynamic: false, paramNames: [] },
+        {
+          path: '/live',
+          tagName: 'live-page',
+          isDynamic: false,
+          paramNames: [],
+          rendering: 'dynamic',
+          hasAction: true,
+        },
+      ],
+    });
+    await ssgRender(bundle, { root, outDir: 'dist' });
+
+    const ctx = new OpenElementBuildContext({});
+    ctx.phase3.root = root;
+    ctx.phase3.outDir = 'dist';
+    const result = collectBuildArtifacts(createProductionBuildPlan(ctx));
+    expect(result.success).toEqual(true);
+    expect(result.manifest.requestTimeRoutes).toEqual(['/live']);
   } finally {
     await rm(root, { recursive: true });
   }

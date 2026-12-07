@@ -70,6 +70,22 @@ function loadLower(): Promise<LowerModule> {
 
 /** Vite plugin compiling `.mdx` route files into compiled page modules. */
 export function mdxPlugin(options: OpenMdxPluginOptions = {}): Plugin {
+  /**
+   * The project root Vite RESOLVED for this run (`configResolved`'s
+   * `config.root`), captured here so the route-relative tag derives from the
+   * project and never from `process.cwd()`. A host may legitimately keep its
+   * cwd outside the project (a child dev server, a tool that never chdirs);
+   * anchoring there lowered a nested route under its basename tag while the
+   * generated entry registered the path-derived one — a request-time 500.
+   *
+   * This is deliberately NOT a public option: the plugin runs inside Vite, so
+   * the lifecycle already owns the fact, and both real registrations
+   * (`vite/plugin.ts` and the SSG build's inline plugin list) resolve a config.
+   * A test or host that invokes the transform without config resolution still
+   * fails closed in the lowering when it needs the anchor.
+   */
+  let projectRoot: string | undefined;
+
   // The factory is the ONE publisher of the lowering slot: composing this
   // plugin is the build's statement that MDX routes exist, and the
   // declared-tag scan lowers its `.mdx` rows through this slot instead of a
@@ -79,11 +95,16 @@ export function mdxPlugin(options: OpenMdxPluginOptions = {}): Plugin {
   // scan reports its `.mdx` rows, never resolving `marked`.
   publishMdxScanLowering(async (source, file, routesDir) => {
     const { mdxToCompiledPageSource } = await loadLower();
-    return mdxToCompiledPageSource(source, file, routesDir ?? options.routesDir);
+    return mdxToCompiledPageSource(source, file, routesDir ?? options.routesDir, projectRoot);
   });
   return {
     name: 'open:mdx',
     enforce: 'pre',
+
+    configResolved(config) {
+      // The ONLY writer of this plugin's root: Vite's resolved config root.
+      projectRoot = config.root;
+    },
 
     async resolveId(id, importer) {
       if (!id.endsWith('.mdx')) return null;
@@ -111,7 +132,7 @@ export function mdxPlugin(options: OpenMdxPluginOptions = {}): Plugin {
       if (!id.startsWith(VIRTUAL_PREFIX) || !id.endsWith(VIRTUAL_SUFFIX)) return null;
       const filePath = id.slice(VIRTUAL_PREFIX.length, -VIRTUAL_SUFFIX.length);
       const { mdxToCompiledPageSource } = await loadLower();
-      const tsx = mdxToCompiledPageSource(code, filePath, options.routesDir);
+      const tsx = mdxToCompiledPageSource(code, filePath, options.routesDir, projectRoot);
       // Hand the compiled page module source to the standard pipeline: the
       // open:core transform hook compiles it (id ends in .tsx and carries a
       // real @element decorator application).

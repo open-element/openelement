@@ -90,6 +90,15 @@ export const SsgRenderErrorCode = {
   /** A prerender route path resolves outside the output directory. */
   PRERENDER_PATH_ESCAPED: 'OE_SSG_PRERENDER_PATH_ESCAPED',
   /**
+   * The previous run's SSG output record (`.openelement/ssg-pages.json`) is
+   * present but unusable: unreadable, not JSON, a foreign version, or without
+   * the `pages` array. Ignoring such a record used to silently disable page
+   * pruning (a removed route's documents stayed served) and publish an
+   * inventory this run did not verify — the record's version stamp exists so
+   * an unknown format fails the build closed instead.
+   */
+  OUTPUT_MANIFEST_INVALID: 'OE_SSG_OUTPUT_MANIFEST_INVALID',
+  /**
    * A CSP policy was asked to ride a `<meta http-equiv>` in a shape that
    * element cannot carry: the report-only variant (which has no `http-equiv`
    * pragma at all) or a directive the meta delivery ignores. The static

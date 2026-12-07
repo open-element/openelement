@@ -32,6 +32,18 @@ test('mergeChannelHeaders returns the identical Response when the channel is emp
   expect(mergeChannelHeaders(response, new Headers())).toBe(response);
 });
 
+test('mergeChannelHeaders passes an opaque/error answer through unchanged (S3-01)', () => {
+  // Status 0 is outside the Response constructor's range: rebuilding the
+  // answer to merge the channel would throw and the dispatch guard would turn
+  // the pass-through into a 500. An opaque answer's headers are not
+  // observable, so it keeps its identity.
+  const opaque = Response.error();
+  const channel = new Headers({ 'X-Channel': 'from-loader' });
+  expect(mergeChannelHeaders(opaque, channel)).toBe(opaque);
+  expect(opaque.status).toEqual(0);
+  expect(opaque.type).toEqual('error');
+});
+
 test('mergeChannelHeaders appends channel entries after the framework headers', async () => {
   const response = textResponse({ headers: { 'X-Framework': 'set' } });
   const channel = new Headers({ 'X-Channel': 'from-loader' });

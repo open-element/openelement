@@ -35,6 +35,9 @@ test('mdxToCompiledPageSource lowers static markdown to a compiled page module',
     '# MDX route page\n\nAuthored in **MDX** with a [link](/about) and `code`.\n',
     '/project/app/routes/mdx-page.mdx',
     'app/routes',
+    // A relative routesDir anchors at the project root the host resolved — the
+    // lowering has no cwd fallback (RK-02-MDX).
+    '/project',
   );
   // The canonical compiled page authoring shape: one default-exported
   // Generated-lane component whose function holds the static markup. The sidecar
@@ -46,6 +49,56 @@ test('mdxToCompiledPageSource lowers static markdown to a compiled page module',
   expect(tsx).toContain('<strong>{"MDX"}</strong>');
   expect(tsx).toContain('<a href="/about">{"link"}</a>');
   expect(tsx).toContain('<code>{"code"}</code>');
+});
+
+test('mdxToCompiledPageSource never anchors a relative routesDir at process.cwd()', () => {
+  // The host must pass the RESOLVED project root (Vite's configResolved root).
+  // Without it the lowering fails closed instead of deriving a tag from the
+  // cwd: under a dev server whose cwd is not the project, that derived a nested
+  // route's basename tag while the entry registered the path-derived one — a
+  // request-time 500.
+  assertThrowsIncludes(
+    () => mdxToCompiledPageSource('# Hi\n', '/project/app/routes/docs/x.mdx', 'app/routes'),
+    Error,
+    'never falls back to process.cwd()',
+  );
+  // An ABSOLUTE routesDir needs no anchor and is used as given.
+  expect(
+    mdxToCompiledPageSource('# Hi\n', '/project/app/routes/docs/x.mdx', '/project/app/routes'),
+  ).toContain("tag: 'docs-x'");
+});
+
+test('mdxPlugin takes the project root from Vite’s configResolved, never process.cwd()', async () => {
+  // The plugin runs inside Vite: `configResolved`'s `config.root` is the ONLY
+  // root source (there is no public option and no cwd fallback).
+  const plugin = mdxPlugin({ routesDir: 'app/routes' });
+  expect(typeof plugin.configResolved === 'function').toBeTruthy();
+  (plugin.configResolved as (config: { root: string }) => void)({ root: '/project' });
+  const transform = plugin.transform as (
+    this: unknown,
+    code: string,
+    id: string,
+  ) => Promise<{ code: string } | null>;
+  // `/project/app/routes` IS the resolved root's routes dir, so the nested tag
+  // is the route-relative one even though the process cwd is elsewhere.
+  const transformed = await transform.call(
+    {},
+    '# Nested\n',
+    '\0open-mdx:/project/app/routes/docs/getting-started.mdx.tsx',
+  );
+  expect(transformed?.code).toContain("tag: 'docs-getting-started'");
+
+  // No config resolution: the lowering fails closed instead of anchoring at
+  // the cwd (a host whose cwd is not the project would derive the wrong tag).
+  const unconfigured = mdxPlugin({ routesDir: 'app/routes' });
+  const unconfiguredTransform = unconfigured.transform as typeof transform;
+  await expect(
+    unconfiguredTransform.call(
+      {},
+      '# Nested\n',
+      '\0open-mdx:/project/app/routes/docs/getting-started.mdx.tsx',
+    ),
+  ).rejects.toThrow(/never falls back to process\.cwd\(\)/);
 });
 
 test('mdxToCompiledPageSource fails closed outside the static subset', () => {

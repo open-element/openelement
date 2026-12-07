@@ -131,6 +131,20 @@ describe('built-in middleware meets a header-guard-immutable response', () => {
     expect(response.headers.get('vary')).toBe('Origin');
   });
 
+  test('R3: cors with a fixed origin passes an opaque answer through unchanged', async () => {
+    // An opaque answer (status 0) cannot be rebuilt and its header list is not
+    // observable: the built-in header write must pass it as is instead of
+    // containing a 500 that replaces the answer.
+    const app = createWinterCgApp();
+    app.use('*', createCorsMiddleware({ origin: ORIGIN }));
+    const opaque = Response.error();
+    app.use('*', () => opaque);
+    const response = await app.fetch(withOrigin());
+    expect(response).toBe(opaque);
+    expect(response.status).toBe(0);
+    expect(response.type).toBe('error');
+  });
+
   test('P4: a post-next scope header rebuilds a redirect through the channel', async () => {
     const app = createWinterCgApp();
     app.use('*', async (request, next) => {

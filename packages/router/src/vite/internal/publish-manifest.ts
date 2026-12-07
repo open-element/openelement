@@ -23,6 +23,16 @@ const MANIFEST_FILE = 'publish-manifest.json';
 const READ_FILE_FLAGS =
   constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
+/**
+ * The public-snapshot record version this build writes AND verifies
+ * ({@linkcode checkPublishOutput}). A record carrying any other version is
+ * refused with the version named, before the byte comparison below can only
+ * report the generic "differs" message: the stamp must never be inert
+ * metadata that leaves a foreign format to fail for an unrelated-looking
+ * reason.
+ */
+export const PUBLISH_MANIFEST_VERSION = 1;
+
 interface PublishFile {
   path: string;
   size: number;
@@ -141,7 +151,33 @@ function inventory(root: string): PublishFile[] {
 }
 
 function serialize(files: readonly PublishFile[]): string {
-  return `${JSON.stringify({ version: 1, files }, null, 2)}\n`;
+  return `${JSON.stringify({ version: PUBLISH_MANIFEST_VERSION, files }, null, 2)}\n`;
+}
+
+/**
+ * Verify the record's version stamp before its bytes are trusted as this
+ * build's record. Throws on non-JSON and on every version but the one this
+ * build writes; the caller wraps the throw in its verification diagnostic.
+ */
+function assertPublishManifestVersion(text: string, manifestPath: string): void {
+  let record: unknown;
+  try {
+    record = JSON.parse(text);
+  } catch (cause) {
+    throw new Error(`Expected a JSON record at ${manifestPath}`, {
+      cause: cause instanceof Error ? cause : undefined,
+    });
+  }
+  const version =
+    typeof record === 'object' && record !== null
+      ? (record as { version?: unknown }).version
+      : undefined;
+  if (version !== PUBLISH_MANIFEST_VERSION) {
+    throw new Error(
+      `Expected the version ${PUBLISH_MANIFEST_VERSION} publish manifest this build writes, ` +
+        `got version ${JSON.stringify(version)} at ${manifestPath}; run \`oe build\` again`,
+    );
+  }
 }
 
 /** The build's sole writer of the isolated public directory and manifest. */
@@ -185,8 +221,13 @@ export function checkPublishOutput(outDir: string): { root: string; files: Publi
       canonicalManifest,
       'Expected a regular manifest file',
     );
+    const text = bytes.toString('utf8');
+    // The version stamp is verified before the inventory/bytes comparison so a
+    // record from another format is refused by name, not as an unexplained
+    // mismatch; both legs fail closed.
+    assertPublishManifestVersion(text, canonicalManifest);
     const files = inventory(root);
-    if (serialize(files) !== bytes.toString('utf8')) {
+    if (serialize(files) !== text) {
       throw new Error('Manifest differs from public output');
     }
     return { root, files: new Map(files.map((file) => [file.path, file])) };

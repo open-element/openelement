@@ -145,9 +145,10 @@ function inside(root: string, candidate: string): boolean {
  * The tag an MDX lowering pinned in its own sidecar.
  *
  * Read from the LOWERED text rather than re-derived: the lowering's derivation depends
- * on the routes dir and the process cwd, so a second copy here could disagree with the
- * module the transform actually compiles — and a page registered under one tag while
- * rendering under another is exactly the split this scan exists to prevent.
+ * on the routes dir and the host's RESOLVED project root (passed explicitly; never the
+ * process cwd), so a second copy here could disagree with the module the transform
+ * actually compiles — and a page registered under one tag while rendering under another
+ * is exactly the split this scan exists to prevent.
  */
 function mdxLoweredTag(lowered: string): string | undefined {
   return /defineIslandConfig\(\{\s*tag:\s*'([^']+)'/.exec(lowered)?.[1];

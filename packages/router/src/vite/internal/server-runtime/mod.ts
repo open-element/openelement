@@ -64,6 +64,7 @@ export {
   createLoggerMiddleware,
   createRequestIdMiddleware,
   createSecureHeadersMiddleware,
+  withMutableHeaders,
 } from './middleware.ts';
 export type { CorsOptions, LoggerOptions, RequestIdOptions } from './middleware.ts';
 export {

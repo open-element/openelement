@@ -2,16 +2,20 @@
  * @openelement/router - ssg-render.ts tests
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { ssgRender } from '../src/vite/internal/ssg/index.ts';
+import { SERVER_MANIFEST_VERSION } from '../src/vite/internal/ssg/ssg-render.ts';
 import { createWinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
 import { resolveDynamicRoutePath } from '../src/vite/internal/ssg/ssg-helpers.ts';
 import { tryStatic } from '../src/vite/internal/static-serve.ts';
-import { readSsgOutputManifest } from '../src/vite/internal/ssg/output-manifest.ts';
+import {
+  readSsgOutputManifest,
+  SSG_OUTPUT_MANIFEST_VERSION,
+} from '../src/vite/internal/ssg/output-manifest.ts';
 import { checkPublishOutput, writePublishOutput } from '../src/vite/internal/publish-manifest.ts';
 import type { SsgPageOutput, SsrBundle } from '../src/vite/internal/ssg/index.ts';
 import { createMockBundle, defaultOptions, pathExists } from './ssg-render-testlib.ts';
@@ -483,7 +487,8 @@ test('ssgRender - request-time routes skip prerender and emit server artifacts',
   // Server artifacts land next to the SSR bundle.
   const manifest = JSON.parse(await readFile(`${outDir}/server/server-manifest.json`, 'utf8'));
   expect(manifest).toEqual({
-    version: 1,
+    // The writer stamps the same constant the build-evidence reader verifies.
+    version: SERVER_MANIFEST_VERSION,
     requestTimeRoutes: [{ path: '/live', paramNames: [], hasAction: true }],
   });
   const serverEntry = await readFile(`${outDir}/server/index.js`, 'utf8');
@@ -639,7 +644,7 @@ test('ssgRender - pruning never reaches outside the output directory', async () 
   // not become a delete-anything instruction.
   await writeFile(
     join(outDir, '.openelement/ssg-pages.json'),
-    JSON.stringify({ version: 1, pages: [`${outside}/keep.html`] }),
+    JSON.stringify({ version: SSG_OUTPUT_MANIFEST_VERSION, pages: [`${outside}/keep.html`] }),
     'utf8',
   );
   await mkdir(outside, { recursive: true });
@@ -654,6 +659,113 @@ test('ssgRender - pruning never reaches outside the output directory', async () 
 
   await rm(outDir, { recursive: true }).catch(() => {});
   await rm(outside, { recursive: true }).catch(() => {});
+});
+
+test('ssgRender - an unusable previous output record fails the build closed', async () => {
+  // S5-07: a present-but-unusable record (foreign version, not JSON, truncated
+  // shape) used to read as "no pages recorded" — silently disabling the prune
+  // so pages from a removed route stayed in the output tree while the build
+  // reported success. The record's version stamp makes that distinction
+  // explicit; every unusable shape must fail closed instead of falling open.
+  const outDir = './dist-test-ssg-render-manifest-invalid';
+  await rm(outDir, { recursive: true }).catch(() => {});
+  const options = { ...defaultOptions, outDir };
+  const app = createWinterCgApp();
+  app.use('*', (request, next) => {
+    const path = new URL(request.url).pathname;
+    return path === '/' || path === '/about'
+      ? new Response('page', { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })
+      : next();
+  });
+  const bundle = createMockBundle({ default: app });
+  const recordPath = join(outDir, '.openelement/ssg-pages.json');
+  try {
+    await ssgRender(bundle, options);
+    const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+      version?: unknown;
+      pages?: unknown;
+    };
+    expect(record.version, 'the written record carries the version the reader verifies').toEqual(
+      SSG_OUTPUT_MANIFEST_VERSION,
+    );
+    expect(record.pages).toEqual(['about/index.html', 'index.html']);
+
+    const unusable: ReadonlyArray<[string, string]> = [
+      [
+        'a foreign version',
+        JSON.stringify({ version: SSG_OUTPUT_MANIFEST_VERSION + 1, pages: [] }),
+      ],
+      ['not JSON', '{ truncated'],
+      [
+        'a non-array pages field',
+        JSON.stringify({ version: SSG_OUTPUT_MANIFEST_VERSION, pages: 'x' }),
+      ],
+    ];
+    for (const [label, raw] of unusable) {
+      await writeFile(recordPath, raw, 'utf8');
+      const error = await assertRejectsIncludes(
+        () => ssgRender(bundle, options),
+        Error,
+        'previous output record',
+      );
+      expect((error as { code?: string }).code, label).toEqual('OE_SSG_OUTPUT_MANIFEST_INVALID');
+      expect(error.message, label).toContain(recordPath);
+    }
+  } finally {
+    await rm(outDir, { recursive: true }).catch(() => {});
+  }
+});
+
+test('ssgRender - the previous build island manifests are invalidated before the new set', async () => {
+  // S5-07: page documents are pruned by the record while island manifests used
+  // to survive a build forever. SSG owns the first half of a build's output
+  // tree; the island post-process (which runs later) writes the current set,
+  // and a build that never reaches that pass must not inherit the previous
+  // build's per-page records.
+  const outDir = './dist-test-ssg-render-island-manifest-reset';
+  await rm(outDir, { recursive: true }).catch(() => {});
+  const options = { ...defaultOptions, outDir };
+  const app = createWinterCgApp();
+  app.use('*', (request, next) => {
+    const path = new URL(request.url).pathname;
+    return path === '/' || path === '/about'
+      ? new Response('page', { headers: { 'Content-Type': 'text/html; charset=UTF-8' } })
+      : next();
+  });
+  const bundle = createMockBundle({ default: app });
+  const manifestDir = join(outDir, 'island-manifests');
+  const stale = `page-${'0'.repeat(64)}.json`;
+  const staleRecord = JSON.stringify({
+    route: '/retired',
+    islands: [],
+    builtAt: '1970-01-01T00:00:00.000Z',
+  });
+  try {
+    // Only the writer's own records: the namespace must disappear entirely, so
+    // a build that ships no island manifest cannot leave the directory behind.
+    await ssgRender(bundle, options);
+    await mkdir(manifestDir, { recursive: true });
+    await writeFile(join(manifestDir, stale), staleRecord);
+    await ssgRender(bundle, options);
+    expect(
+      await pathExists(manifestDir),
+      'an empty island-manifests namespace stays absent',
+    ).toEqual(false);
+
+    // A host file beside the records keeps its directory, and the stale record
+    // still goes.
+    await mkdir(manifestDir, { recursive: true });
+    await writeFile(join(manifestDir, stale), staleRecord);
+    await writeFile(join(manifestDir, 'host-note.json'), '{"keep":true}');
+    await ssgRender(bundle, options);
+    const remaining = (await readdir(manifestDir)).sort();
+    expect(remaining, 'a removed route keeps no per-page manifest').not.toContain(stale);
+    expect(remaining, 'a host file beside the manifests is never deleted').toContain(
+      'host-note.json',
+    );
+  } finally {
+    await rm(outDir, { recursive: true }).catch(() => {});
+  }
 });
 
 test('ssgRender - hybrid pages (static GET + action) prerender and emit server artifacts (ADR-0120 amendment)', async () => {
@@ -698,7 +810,7 @@ test('ssgRender - hybrid pages (static GET + action) prerender and emit server a
   // 404 in production; the manifest schema is unchanged and lists no
   // request-time routes (POST admission is method-based).
   const manifest = JSON.parse(await readFile(`${outDir}/server/server-manifest.json`, 'utf8'));
-  expect(manifest).toEqual({ version: 1, requestTimeRoutes: [] });
+  expect(manifest).toEqual({ version: SERVER_MANIFEST_VERSION, requestTimeRoutes: [] });
   expect(
     await pathExists(`${outDir}/server/index.js`),
     'server entry must be emitted',

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { IDLE_FALLBACK_TIMEOUT_MS } from '@openelement/element';
@@ -384,4 +385,19 @@ test('#597/#584 late-hydrate rescan only when enhancedForms', () => {
     { enhancedForms: false },
   );
   expect(!without.includes('__scanEnhancement')).toBeTruthy();
+});
+
+test('the error-copy workspace anchor is the caller’s resolved root, never a cwd capture', () => {
+  // RK-02-MDX: `entry-client-codegen.ts` used to capture a workspace root from
+  // `process.cwd()` at module load. The anchor now comes ONLY from the caller's
+  // resolved root: no option -> the id stays as given (no cwd fallback), option
+  // -> the id is project-relative.
+  const absoluteIsland = join(process.cwd(), 'app/islands/probe.ts');
+  const islands = [{ tagName: 'x-probe', modulePath: absoluteIsland, strategy: 'load' as const }];
+
+  const unanchored = generateClientEntry(islands);
+  expect(unanchored).toContain(`Capability module ${absoluteIsland} did not export`);
+
+  const anchored = generateClientEntry(islands, { workspaceRoot: process.cwd() });
+  expect(anchored).toContain('Capability module app/islands/probe.ts did not export');
 });

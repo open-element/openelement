@@ -5,6 +5,7 @@ import type { BuildArtifacts, BuildPlan } from '@openelement/protocol/ssg';
 import type { OpenElementBuildContext } from './build-context.ts';
 import { fsPathToModuleSpecifier } from './internal/ssg/module-specifier.ts';
 import { resolveIslandHydrate } from './internal/ssg/island-scanner.ts';
+import { SERVER_MANIFEST_VERSION } from './internal/ssg/ssg-render.ts';
 import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
 import { formatError } from '@openelement/element';
 import { buildError } from '../internal/error-codes.ts';
@@ -93,8 +94,8 @@ export const BuildEvidenceErrorCode = {
   /**
    * `dist/server/server-manifest.json` exists but cannot be turned into the
    * request-time route evidence the build manifest carries (unreadable,
-   * malformed JSON, or a `requestTimeRoutes` field outside the documented
-   * array shape).
+   * malformed JSON, a version this build does not write, or a
+   * `requestTimeRoutes` field outside the documented array shape).
    */
   REQUEST_TIME_MANIFEST_UNREADABLE: 'OE_BUILD_EVIDENCE_REQUEST_TIME_MANIFEST_UNREADABLE',
 } as const;
@@ -106,16 +107,20 @@ export const BuildEvidenceErrorCode = {
  *
  * The distinction is load-bearing: a MISSING manifest is the pure-static
  * shape (no request-time evidence to carry), while a manifest that exists and
- * cannot be read is a build failure. This used to be one bare `catch {}` over
- * both, which silently dropped the evidence and let the build report success
- * with a manifest indistinguishable from a pure-static one.
+ * cannot be read as THIS version's shape is a build failure. This used to be
+ * one bare `catch {}` over both, which silently dropped the evidence and let
+ * the build report success with a manifest indistinguishable from a
+ * pure-static one. The version stamp is verified against the one the SSG
+ * renderer writes (`SERVER_MANIFEST_VERSION`, the same constant the writer
+ * stamps) so a foreign format fails closed instead of having its route list
+ * read as if it were this build's.
  */
 function readRequestTimeRouteEvidence(outputDir: string): { requestTimeRoutes?: string[] } {
   const manifestPath = join(outputDir, 'server', 'server-manifest.json');
   if (!existsSync(manifestPath)) return {};
-  let manifest: { requestTimeRoutes?: Array<{ path?: unknown }> };
+  let parsed: unknown;
   try {
-    manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as typeof manifest;
+    parsed = JSON.parse(readFileSync(manifestPath, 'utf8'));
   } catch (error) {
     throw buildError(
       BuildEvidenceErrorCode.REQUEST_TIME_MANIFEST_UNREADABLE,
@@ -126,6 +131,27 @@ function readRequestTimeRouteEvidence(outputDir: string): { requestTimeRoutes?: 
       { cause: error instanceof Error ? error : new Error(String(error)) },
     );
   }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    const shape = parsed === null ? 'null' : Array.isArray(parsed) ? 'an array' : typeof parsed;
+    throw buildError(
+      BuildEvidenceErrorCode.REQUEST_TIME_MANIFEST_UNREADABLE,
+      `[${BuildEvidenceErrorCode.REQUEST_TIME_MANIFEST_UNREADABLE}] request-time build ` +
+        `evidence is malformed: ${manifestPath} carries ${shape}, ` +
+        'not the documented manifest object.',
+    );
+  }
+  const manifest = parsed as { version?: unknown; requestTimeRoutes?: unknown };
+  if (manifest.version !== SERVER_MANIFEST_VERSION) {
+    throw buildError(
+      BuildEvidenceErrorCode.REQUEST_TIME_MANIFEST_UNREADABLE,
+      `[${BuildEvidenceErrorCode.REQUEST_TIME_MANIFEST_UNREADABLE}] request-time build ` +
+        `evidence has an unsupported version: ${manifestPath} is ` +
+        `${JSON.stringify(manifest.version)}, but this build reads version ` +
+        `${SERVER_MANIFEST_VERSION}. Rebuild the project with the openElement version that ` +
+        'wrote this output instead of carrying route evidence from a format this build does ' +
+        'not understand.',
+    );
+  }
   if (manifest.requestTimeRoutes !== undefined && !Array.isArray(manifest.requestTimeRoutes)) {
     throw buildError(
       BuildEvidenceErrorCode.REQUEST_TIME_MANIFEST_UNREADABLE,
@@ -134,8 +160,8 @@ function readRequestTimeRouteEvidence(outputDir: string): { requestTimeRoutes?: 
         `${typeof manifest.requestTimeRoutes}, not the documented array.`,
     );
   }
-  const paths = (manifest.requestTimeRoutes ?? [])
-    .map((route) => route.path)
+  const paths = ((manifest.requestTimeRoutes ?? []) as Array<{ path?: unknown }>)
+    .map((route) => route?.path)
     .filter((path): path is string => typeof path === 'string');
   return paths.length > 0 ? { requestTimeRoutes: paths } : {};
 }

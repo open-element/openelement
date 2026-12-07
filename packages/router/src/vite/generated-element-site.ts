@@ -55,7 +55,7 @@ import {
   pathToTagName,
   transformIslandSource,
 } from '@openelement/element/build-utils';
-import { basename, relative, resolve } from 'pathe';
+import { basename, isAbsolute, relative, resolve } from 'pathe';
 import { mdxVirtualSourcePath } from './internal/component-declaration.ts';
 import { stableModuleId, type GeneratedElementSite } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
@@ -160,11 +160,52 @@ export type PackageIslandSiteFacts =
  * this tag in the sidecar it emits, and the compiler writes `site.tag` into the emitted
  * descriptor. Two derivations that disagreed would register the class under one tag and
  * render it under another.
+ *
+ * The anchor is the RESOLVED project root the host passes (`state.viteRoot` after
+ * `configResolved`, or the SSG build root) — NEVER `process.cwd()`. Anchoring at the
+ * cwd derived a nested route's basename tag (`getting-started`) while the generated
+ * entry registered the path-derived one (`docs-getting-started`), and the request then
+ * failed with no generated server renderer for the registered tag. An absolute
+ * routesDir needs no anchor; a relative one with no resolved root fails closed instead
+ * of guessing.
+ *
+ * Residual host limitation (unchanged, recorded in seams.md): the root and the source
+ * path must share the same absolute prefix. A root that Vite resolved through a path
+ * alias or a symlink while module ids arrive realpath'd makes the route-relative path
+ * escape, and both this resolver and the lowering fall back to the basename tag. The
+ * repository fixtures realpath their roots, so the tests do not exercise that shape;
+ * it is not a cwd regression and this parameter does not introduce it.
  */
-function mdxRouteTag(sourcePath: string, routesDir: string | undefined): string | undefined {
+function mdxRouteTag(
+  sourcePath: string,
+  routesDir: string | undefined,
+  projectRoot: string | undefined,
+): string | undefined {
   const posix = sourcePath.replaceAll('\\', '/');
-  const relativePath =
-    routesDir === undefined ? posix : relative(resolve(process.cwd(), routesDir), posix);
+  let relativePath = posix;
+  if (routesDir !== undefined) {
+    if (isAbsolute(routesDir)) {
+      // An absolute routesDir carries its own anchor: the project root is not
+      // consulted (the lowering's `routeRelativePath` does exactly the same).
+      // Falling back to the raw source path here would derive a tag from the
+      // WHOLE absolute path (`tmp-project-app-routes-docs-getting-started`)
+      // while the lowering pinned the route-relative one — the two-tags defect
+      // this resolver exists to prevent.
+      relativePath = relative(routesDir, posix);
+    } else if (projectRoot === undefined) {
+      // Host-invariant failure, never an authored one: the one owner of the
+      // project root did not reach this resolver. No cwd fallback — a wrong
+      // anchor silently compiles a different tag, which is the defect this
+      // parameter removes.
+      throw new Error(
+        '[openElement] the generated-element site resolver needs the resolved project root ' +
+          `to anchor the relative routesDir "${routesDir}"; it never falls back to ` +
+          'process.cwd(). Pass `state.viteRoot` (post-configResolved) or the build root.',
+      );
+    } else {
+      relativePath = relative(resolve(projectRoot, routesDir), posix);
+    }
+  }
   const derived = relativePath.startsWith('..')
     ? pathToTagName(basename(posix))
     : pathToTagName(normalizeSeparators(relativePath));
@@ -183,11 +224,22 @@ export function createGeneratedElementSiteResolver(
    * convention can anchor it.
    */
   routesDir?: string,
+  /**
+   * The RESOLVED project root a relative `routesDir` anchors at — `state.viteRoot`
+   * after `configResolved`, or the build root. NEVER `process.cwd()`. A provider is
+   * accepted because the dev host builds this closure at plugin-creation time, before
+   * Vite resolves its root; it is read only when an `.mdx` module id is resolved, which
+   * is always after `configResolved`. Neither source is an option: a relative
+   * routesDir with no resolved root fails closed inside `mdxRouteTag`.
+   */
+  projectRoot?: string | (() => string | undefined),
 ): GeneratedElementSiteResolver {
   const normalizedIslandsDir = normalizeSeparators(islandsDir);
   const readPackageSites = typeof packageSites === 'function' ? packageSites : () => packageSites;
   const readDeclaredSites =
     typeof declaredSites === 'function' ? declaredSites : () => declaredSites;
+  const readProjectRoot = (): string | undefined =>
+    typeof projectRoot === 'function' ? projectRoot() : projectRoot;
   return (moduleId: string) => {
     // An `.mdx` route is remapped to a virtual id before any transform sees it, so
     // none of the path sources below can answer for it: the islands convention needs
@@ -197,7 +249,7 @@ export function createGeneratedElementSiteResolver(
     // for `<Name>__ssrHost` that the module never exported.
     const mdxSource = mdxVirtualSourcePath(moduleId);
     if (mdxSource !== undefined) {
-      const mdxTag = mdxRouteTag(mdxSource, routesDir);
+      const mdxTag = mdxRouteTag(mdxSource, routesDir, readProjectRoot());
       return mdxTag === undefined ? null : { tag: mdxTag };
     }
     const packageTag = readPackageSites()?.get(moduleId);

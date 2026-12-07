@@ -60,6 +60,16 @@ test('static-only build: no dist/server, mdx route prerendered (#953, #954)', as
   // #954: the .mdx route is discovered and prerendered with real content.
   const mdxHtml = await readFile(join(distDir, 'mdx-page', 'index.html'), 'utf8');
   expect(mdxHtml).toContain('MDX route page');
+
+  // RK-02-MDX: a NESTED .mdx route pins the route-RELATIVE tag end-to-end. The
+  // route-relative derivation anchors at the build's resolved root on both the
+  // lowering and the generated-element site resolver; a basename/cwd derivation
+  // would emit a different tag than the entry registers and the SSG build could
+  // not render this page (`dist/docs/nested-page/index.html` would be missing or
+  // carry the wrong element).
+  const nestedHtml = await readFile(join(distDir, 'docs', 'nested-page', 'index.html'), 'utf8');
+  expect(nestedHtml).toContain('<docs-nested-page');
+  expect(nestedHtml).toContain('Nested MDX route page');
 });
 
 test('static-only build renders a guarded server page and escapes local text', async () => {

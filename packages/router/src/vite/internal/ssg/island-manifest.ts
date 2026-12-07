@@ -5,7 +5,7 @@
  * Each manifest lists the islands found on a page with their chunk URLs and strategies.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'pathe';
 import type { ComponentLayer } from '../../framework.ts';
 import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
@@ -118,8 +118,49 @@ export function generateIslandManifests(
 }
 
 /**
+ * The writer's own file-name namespace: `page-<sha256(route)>.json`. Pruning
+ * is scoped to it, so a file a host dropped beside the manifests is never
+ * deleted; only this writer's records are invalidated.
+ */
+const PAGE_MANIFEST_FILE = /^page-[0-9a-f]{64}\.json$/;
+
+/**
+ * Remove the per-page island manifests a previous build left, scoped to this
+ * writer's own `page-<hash>.json` shape (files a host placed beside them are
+ * left alone). The SSG render pass calls this at the start of every build:
+ * island manifests are derived from the documents that pass rewrites, so a
+ * build that ends without the island post-process running — a style-only
+ * client build ships no island manifest, and an incomplete Phase 2 skips the
+ * pass — must not inherit the previous build's records.
+ */
+export function resetIslandManifests(outputDir: string): void {
+  const manifestDir = join(outputDir, 'island-manifests');
+  if (!existsSync(manifestDir)) return;
+  let foreignEntries = 0;
+  for (const entry of readdirSync(manifestDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !PAGE_MANIFEST_FILE.test(entry.name)) {
+      foreignEntries++;
+      continue;
+    }
+    rmSync(join(manifestDir, entry.name), { force: true });
+  }
+  // A namespace this build did not write is not left behind as an empty
+  // directory: the zero-client output contract treats `island-manifests/`
+  // itself as a client-delivery artifact, and a host file beside the records
+  // keeps its directory.
+  if (foreignEntries === 0) rmSync(manifestDir, { recursive: true, force: true });
+}
+
+/**
  * Write island manifest files to disk.
  * Each page gets its own JSON file at {outDir}/island-manifests/{route-hash}.json
+ *
+ * Invalidation is symmetric with the page documents (see output-manifest.ts):
+ * a manifest for a route the current run no longer renders is stale, so this
+ * writer removes records of its own shape that the current set did not
+ * rewrite. Writing alone left one file per deleted route behind forever —
+ * release payload readers then attributed islands to pages that no longer
+ * exist. Files outside the `page-<hash>.json` shape are left untouched.
  */
 export async function writeIslandManifests(
   outputDir: string,
@@ -129,11 +170,27 @@ export async function writeIslandManifests(
   const manifestDir = join(outputDir, 'island-manifests');
   mkdirSync(manifestDir, { recursive: true });
 
+  const current = new Set<string>();
   for (const manifest of manifests) {
     const hash = await stableHash(manifest.route);
     const filename = `page-${hash}.json`;
     writeFileSync(join(manifestDir, filename), formatJson(manifest), 'utf8');
     written.push(`island-manifests/${filename}`);
+    current.add(filename);
+  }
+  let otherEntries = 0;
+  for (const entry of readdirSync(manifestDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !PAGE_MANIFEST_FILE.test(entry.name)) {
+      otherEntries++;
+      continue;
+    }
+    if (current.has(entry.name)) continue;
+    rmSync(join(manifestDir, entry.name), { force: true });
+  }
+  // The writer shipped no manifest and owns nothing here: leave no empty
+  // namespace behind (a host file beside the records keeps its directory).
+  if (current.size === 0 && otherEntries === 0) {
+    rmSync(manifestDir, { recursive: true, force: true });
   }
   return written;
 }

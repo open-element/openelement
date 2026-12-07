@@ -120,6 +120,80 @@ test('generateIslandManifests: nested routes use one POSIX slash', () => {
   cleanup();
 });
 
+test('writeIslandManifests: a route this run no longer renders loses its manifest', async () => {
+  // S5-07: page documents were pruned per build while island manifests were
+  // only ever written; a deleted route kept its page-<hash>.json forever and
+  // the release payload readers attributed islands to pages that no longer
+  // exist. The writer now invalidates its own stale records.
+  setup();
+  const page = (route: string): PageIslandManifest => ({
+    route,
+    islands: [],
+    builtAt: '1970-01-01T00:00:00.000Z',
+  });
+  const manifestDir = join(TMP_DIR, 'island-manifests');
+
+  const first = await writeIslandManifests(TMP_DIR, [page('/'), page('/retired')]);
+  expect(first.length).toEqual(2);
+  const fileForRoute = new Map<string, string>();
+  for (const name of readdirSync(manifestDir)) {
+    const record = JSON.parse(readFileSync(join(manifestDir, name), 'utf8')) as { route: string };
+    fileForRoute.set(record.route, name);
+  }
+  const retiredFile = fileForRoute.get('/retired');
+  const homeFile = fileForRoute.get('/');
+  expect(retiredFile).toBeDefined();
+  expect(homeFile).toBeDefined();
+
+  // A file this writer does not own (a host file in the same directory) must
+  // survive the invalidation.
+  writeFileSync(join(manifestDir, 'host-note.json'), '{"keep":true}');
+  writeFileSync(join(manifestDir, 'page-not-a-hash.json'), '{}');
+
+  const written = await writeIslandManifests(TMP_DIR, [page('/')]);
+  expect(written).toEqual([`island-manifests/${homeFile}`]);
+  const remaining = readdirSync(manifestDir).sort();
+  expect(remaining).toContain(homeFile);
+  expect(remaining).not.toContain(retiredFile);
+  expect(remaining).toContain('host-note.json');
+  expect(remaining).toContain('page-not-a-hash.json');
+  cleanup();
+});
+
+test('writeIslandManifests: re-writing the same page set is idempotent', async () => {
+  setup();
+  const page = (route: string): PageIslandManifest => ({
+    route,
+    islands: [],
+    builtAt: '1970-01-01T00:00:00.000Z',
+  });
+  const manifests = [page('/'), page('/about')];
+
+  const first = await writeIslandManifests(TMP_DIR, manifests);
+  const second = await writeIslandManifests(TMP_DIR, manifests);
+  expect(second).toEqual(first);
+  expect(readdirSync(join(TMP_DIR, 'island-manifests')).sort()).toEqual(
+    first.map((file) => file.replace('island-manifests/', '')).sort(),
+  );
+  cleanup();
+});
+
+test('writeIslandManifests: an empty manifest set leaves no namespace behind', async () => {
+  setup();
+  const page = (route: string): PageIslandManifest => ({
+    route,
+    islands: [],
+    builtAt: '1970-01-01T00:00:00.000Z',
+  });
+  const manifestDir = join(TMP_DIR, 'island-manifests');
+  await writeIslandManifests(TMP_DIR, [page('/')]);
+  expect(existsSync(manifestDir)).toEqual(true);
+
+  expect(await writeIslandManifests(TMP_DIR, [])).toEqual([]);
+  expect(existsSync(manifestDir)).toEqual(false);
+  cleanup();
+});
+
 test('writeIslandManifests: creates JSON files in island-manifests dir', async () => {
   setup();
   const manifests: PageIslandManifest[] = [

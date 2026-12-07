@@ -169,28 +169,11 @@ export function createCorsMiddleware(options: CorsOptions = {}): WinterCgFetchMi
 
 /**
  * Appends `Vary: Origin` to the answer, after any `Vary` it already carries.
- * A mutable response is edited in place — the same Response object is
- * returned. `Response.redirect()` and a proxied `fetch()` response carry an
- * immutable header list: the append throws there, and left alone the app's
- * dispatch guard turns the throw into a 500 that replaces the real answer —
- * so those are rebuilt as a mutable copy (same status, status text, headers
- * and body stream). An opaque response (`status` 0) cannot be rebuilt: the
- * throw stands.
+ * The guard rules (in-place edit, immutable rebuild, opaque pass-through) are
+ * {@linkcode withMutableHeaders}'s.
  */
 function appendVaryOrigin(response: Response): Response {
-  try {
-    response.headers.append('Vary', 'Origin');
-    return response;
-  } catch (error) {
-    if (!(error instanceof TypeError) || response.status === 0) throw error;
-    const headers = new Headers(response.headers);
-    headers.append('Vary', 'Origin');
-    return new Response(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers,
-    });
-  }
+  return withMutableHeaders(response, (headers) => headers.append('Vary', 'Origin'));
 }
 
 // ── secure-headers ────────────────────────────────────────────────────────
@@ -199,14 +182,18 @@ function appendVaryOrigin(response: Response): Response {
  * The security response headers, applied after the response exists so a
  * handler cannot skip them, plus `X-Powered-By` removal. Same names and
  * values (and the same disabled `Cross-Origin-Embedder-Policy` default)
- * as the built-in set they replace.
+ * as the built-in set they replace. Applied through
+ * {@linkcode withMutableHeaders}: a header-guard-immutable answer
+ * (`Response.redirect()`, a proxied `fetch()` response) is rebuilt as a
+ * mutable copy instead of throwing into the dispatch guard's 500.
  */
 export function createSecureHeadersMiddleware(): WinterCgFetchMiddleware {
-  return async (request, next) => {
+  return async (_request, next) => {
     const response = await next();
-    for (const [name, value] of SECURITY_HEADERS) response.headers.set(name, value);
-    response.headers.delete('X-Powered-By');
-    return response;
+    return withMutableHeaders(response, (headers) => {
+      for (const [name, value] of SECURITY_HEADERS) headers.set(name, value);
+      headers.delete('X-Powered-By');
+    });
   };
 }
 
@@ -226,6 +213,45 @@ const SECURITY_HEADERS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 // ── shared ────────────────────────────────────────────────────────────────
+
+/**
+ * Applies `mutate` to a response's header list after `next()`, without
+ * depending on the header guard the answer carries. A mutable answer is
+ * edited in place — the same `Response` object is returned. `Response.redirect()`
+ * and a proxied `fetch()` answer carry an **immutable** header list, where an
+ * in-place write throws `TypeError: immutable`; left alone the app's dispatch
+ * guard turns that throw into a 500 that replaces the real answer, so those
+ * are rebuilt as a mutable copy with the same status, status text, headers
+ * and body stream.
+ *
+ * An opaque answer (`status` 0 — `Response.error()`, an opaqueredirect) is the
+ * one answer that cannot be rebuilt: status 0 is outside the `Response`
+ * constructor's range, and its header list is not observable. It passes as
+ * the same object, so the built-in middleware can never turn a passthrough
+ * into a contained 500.
+ *
+ * The built-in middleware (cors `Vary`, the security header set) and the
+ * generated entry's CSP middleware all write through this one helper.
+ */
+export function withMutableHeaders(
+  response: Response,
+  mutate: (headers: Headers) => void,
+): Response {
+  try {
+    mutate(response.headers);
+    return response;
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    if (response.status === 0) return response;
+    const headers = new Headers(response.headers);
+    mutate(headers);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+}
 
 /**
  * The built-in middleware run inside the app's dispatch, where the scope

@@ -112,6 +112,9 @@ export function buildIslandDecls(
   const packageIslandDecls: IslandDecl[] = attachPackageIslandHostIdentities(
     buildPackageIslandDecls(packageManifests, options.upgradeStrategy),
     packageManifests,
+    // The resolved project root anchors Node's resolution of the package
+    // specifiers; absent on hand-built descriptors (no cwd fallback).
+    options.projectRoot,
   );
 
   // A generated PAGE ROOT must be SSR-admitted even with zero interaction events:

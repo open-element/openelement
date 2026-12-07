@@ -14,11 +14,10 @@
  * with a source-located build error.
  */
 
-import process from 'node:process';
 import { marked } from 'marked';
 import { normalizeSeparators, pathToTagName } from '@openelement/element/build-utils';
 import { buildError, MdxErrorCode } from '../internal/error-codes.ts';
-import { basename, relative, resolve } from 'pathe';
+import { basename, isAbsolute, relative, resolve } from 'pathe';
 import { validateSafeUrl } from './head-injection.ts';
 
 /** Quote one text run as a JSX expression container (`{"..."}`). */
@@ -164,14 +163,48 @@ function pascalCase(stem: string): string {
 }
 
 /**
+ * The routes dir a route-relative tag derives from, anchored explicitly.
+ *
+ * The anchor is the RESOLVED project root the host owns (Vite's
+ * `configResolved` root, OR the SSG build root) — never `process.cwd()`: a
+ * host may legitimately keep its cwd outside the project (a child dev server,
+ * a tool that never chdirs), and anchoring there reduced a nested route's
+ * `docs/getting-started.mdx` to its basename tag (`getting-started`) while the
+ * generated entry registered the path-derived tag (`docs-getting-started`) —
+ * a request-time 500 with no generated server renderer for the registered tag.
+ *
+ * An ABSOLUTE routesDir needs no anchor and is used as given. A RELATIVE one
+ * with no project root FAILS CLOSED: there is no cwd fallback, because a wrong
+ * anchor silently compiles a different tag instead of reporting the defect.
+ */
+function routeRelativePath(filePath: string, routesDir: string, projectRoot?: string): string {
+  if (isAbsolute(routesDir)) return relative(routesDir, filePath);
+  if (projectRoot === undefined) {
+    // Host-invariant failure, not an authored-content one: no coded MDX dialect
+    // applies, exactly like the scan's "requires the build resolver" refusal.
+    throw new Error(
+      `[openElement] MDX page ${filePath}: the relative routesDir "${routesDir}" needs the ` +
+        'resolved project root (Vite’s configResolved root) to derive its route-relative tag. ' +
+        'The MDX lowering never falls back to process.cwd(): a host whose cwd is not the ' +
+        'project would compile a different tag than the generated entry registers.',
+    );
+  }
+  return relative(resolve(projectRoot, routesDir), filePath);
+}
+
+/**
  * Lower one .mdx source to the canonical compiled page module source (TSX).
  * The result is compiled by the standard open:core transform — this function
  * never evaluates page code and never emits a runtime JSX path.
+ *
+ * `projectRoot` is the host's resolved project root (see `routeRelativePath`);
+ * it is required whenever `routesDir` is relative.
  */
 export function mdxToCompiledPageSource(
   source: string,
   filePath: string,
   routesDir?: string,
+  projectRoot?: string,
 ): string {
   // ESM statements are outside the static subset — a Markdown page never
   // starts a line with import/export; MDX component files do.
@@ -185,8 +218,7 @@ export function mdxToCompiledPageSource(
   // derive it from the route-file-relative path exactly like the scanner.
   let tag: string;
   if (routesDir) {
-    const absoluteRoutes = resolve(process.cwd(), routesDir);
-    const relativePath = relative(absoluteRoutes, filePath);
+    const relativePath = routeRelativePath(filePath, routesDir, projectRoot);
     tag = relativePath.startsWith('..')
       ? pathToTagName(basename(filePath.replaceAll('\\', '/')))
       : pathToTagName(normalizeSeparators(relativePath));

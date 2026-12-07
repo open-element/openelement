@@ -1123,7 +1123,7 @@
           ]
         },
         "./server-runtime": {
-          "publicShapeSha256": "d06b9d3b4d1aca5bbd21a03c089d104bb1bff851460882cf9c047e8b9f568dc9",
+          "publicShapeSha256": "87cd18777be20f72cfddca4a727904abf960480ba2883b9d9d812008ba5a5cab",
           "publicSymbols": [
             "ACTION_FETCH_HEADER=value:\"x-openelement-action\"",
             "ActionExecution=type:{actionResult?:union(undefined|{data:unknown;kind:\"failure\";status:number}|{data:unknown;kind:\"success\"});response?:union(Response|undefined)}",
@@ -1187,7 +1187,8 @@
             "renderFunctionPage=value:{call:(page:unknown,props:{index:string=>unknown})=>string}",
             "renderFunctionPageAwaited=value:{call:(page:unknown,props:{index:string=>unknown})=>Promise<string>}",
             "routeMeta=value:{call:(routeModule:unknown)=>Record<string, unknown>}",
-            "runActionProtocol=value:{call:(context:{body:{call:(data:union(ArrayBuffer|ArrayBufferView<ArrayBuffer>|Blob|FormData|ReadableStream<any>|URLSearchParams|null|string),status:union(number|undefined),headers:union(Record<string, string>|undefined))=>Response};executionCtx:unknown;get:{call:(key:string)=>unknown};header:{call:(name:string,value:string,options:union(undefined|{append?:union(false|true|undefined)}))=>void};html:{call:(html:string,status:union(number|undefined),headers:union(Record<string, string>|undefined))=>Response};json:{call:(object:unknown,status:union(number|undefined),headers:union(Record<string, string>|undefined))=>Response};readonly env:Record<string, unknown>;readonly headers:Headers;readonly req:{header:{call:(name:string)=>union(string|undefined)};param:{call:()=>Record<string, string>};raw:Request;readonly path:string;readonly url:string};redirect:{call:(location:string,status:union(number|undefined))=>Response};set:{call:(key:string,value:unknown)=>void};text:{call:(text:string,status:union(number|undefined),headers:union(Record<string, string>|undefined))=>Response}},routeModule:unknown,loadContext:intersection(Record<string, unknown>&{env?:unknown}),renderStatusPage:{call:(title:string,message:string,status:number)=>Response},state:{isFetch:union(false|true)})=>Promise<ActionExecution>}"
+            "runActionProtocol=value:{call:(context:{body:{call:(data:union(ArrayBuffer|ArrayBufferView<ArrayBuffer>|Blob|FormData|ReadableStream<any>|URLSearchParams|null|string),status:union(number|undefined),headers:union(Record<string, string>|undefined))=>Response};executionCtx:unknown;get:{call:(key:string)=>unknown};header:{call:(name:string,value:string,options:union(undefined|{append?:union(false|true|undefined)}))=>void};html:{call:(html:string,status:union(number|undefined),headers:union(Record<string, string>|undefined))=>Response};json:{call:(object:unknown,status:union(number|undefined),headers:union(Record<string, string>|undefined))=>Response};readonly env:Record<string, unknown>;readonly headers:Headers;readonly req:{header:{call:(name:string)=>union(string|undefined)};param:{call:()=>Record<string, string>};raw:Request;readonly path:string;readonly url:string};redirect:{call:(location:string,status:union(number|undefined))=>Response};set:{call:(key:string,value:unknown)=>void};text:{call:(text:string,status:union(number|undefined),headers:union(Record<string, string>|undefined))=>Response}},routeModule:unknown,loadContext:intersection(Record<string, unknown>&{env?:unknown}),renderStatusPage:{call:(title:string,message:string,status:number)=>Response},state:{isFetch:union(false|true)})=>Promise<ActionExecution>}",
+            "withMutableHeaders=value:{call:(response:Response,mutate:{call:(headers:Headers)=>void})=>Response}"
           ]
         },
         "./vite": {

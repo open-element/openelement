@@ -135,6 +135,17 @@ export function buildEntryImports(
       alias: '__secureHeaders',
     });
   }
+  // The CSP response header is applied after next() through the shared
+  // mutable-header helper: a header-guard-immutable answer (a redirect, a
+  // proxied fetch()) is rebuilt instead of throwing into the dispatch
+  // guard's contained 500. The policy itself stays generated data.
+  if (mw?.csp) {
+    imports.push({
+      from: '@openelement/router/server-runtime',
+      names: ['withMutableHeaders'],
+      alias: '__withMutableHeaders',
+    });
+  }
   // The CSP auto-nonce is the same imported-runtime seam: the middleware
   // emission below only references __ssgPrerenderPass/__cspCreateNonce/
   // __cspApplyNonce, and the policy template stays generated data derived
@@ -174,6 +185,15 @@ import type { RouteDocumentStyleLinks } from './entry-route-helpers.ts';
 export interface EntryDescriptorOptions {
   routesDir?: string;
   islandsDir?: string;
+  /**
+   * The RESOLVED project root (Vite's `configResolved` root, or the build
+   * root). The descriptor uses it for the ONE filesystem resolution it owns:
+   * anchoring a package island's module specifier so the compiler-owned host
+   * identity can be attached. Absent means "no resolved root supplied" — the
+   * declarations keep their manifest-published identity; this option is never
+   * defaulted from `process.cwd()`.
+   */
+  projectRoot?: string;
   middleware?: FrameworkOptions['middleware'];
   ssg?: boolean;
   islandTagNames?: string[];

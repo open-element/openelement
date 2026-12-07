@@ -31,8 +31,15 @@ export type HttpRouteMiddlewareOptions = RouteOptions & {
  * statusText and headers and carries no body. Both dispatch paths of the
  * server runtime (the `route()` record layer and the fn-form `all()` mount)
  * delegate here — there is no second owner.
+ *
+ * An opaque answer (`status` 0 — `Response.error()` or an opaqueredirect) is
+ * the one answer a HEAD dispatch cannot dispose: status 0 is outside the
+ * `Response` constructor's range, so the rebuild throws `RangeError` and the
+ * app's dispatch guard would turn the HEAD answer into a 500. It carries no
+ * observable body and passes as the same object.
  */
 export function disposeHeadResponse(response: Response): Response {
+  if (response.status === 0) return response;
   // Start producer cleanup while the original body is still available.
   // Cleanup may reject or remain pending, so it cannot gate the HEAD answer.
   void response.body?.cancel().catch(() => {});

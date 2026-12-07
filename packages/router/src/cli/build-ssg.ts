@@ -144,8 +144,10 @@ async function buildSSG(
       // tag-source slice): the SSR half must lower the very modules the client
       // half compiled, so the source order is shared.
       ctx.phase1.declaredElementTags,
-      // An .mdx route's tag derives from its route-relative path.
+      // An .mdx route's tag derives from its route-relative path, anchored at
+      // this build's RESOLVED root (never the process cwd).
       routesDir,
+      root,
     );
     const recipeIslandSeeds = (): readonly RecipeModuleIslandSeed[] =>
       ssgIslandTagNames.map((tagName, index) => {
@@ -269,6 +271,9 @@ async function buildSSG(
         // path-derived registration tag the entry uses. The MDX transform
         // emits the compiled page module source, so it must run BEFORE the
         // compiler (both are enforce:'pre'; array order decides).
+        // The relative routesDir anchors at the root this build's Vite config
+        // resolves (never the process cwd), so a nested `.mdx` route compiles
+        // under the same route-relative tag the generated entry registers.
         mdxPlugin({ routesDir }),
         // ADR-0185 D-1/D-2: the same authoritative recipe graph the client build
         // derives, scanned from the SSR build's own island entries and resolver.

@@ -58,6 +58,11 @@ export function createStateGeneratedElementSiteResolver(
     // An .mdx route's tag derives from its route-relative path, so the dev host
     // needs the same directory the lowering gets.
     state.resolvedOptions.routesDir,
+    // Anchored at the RESOLVED Vite root only: `state.viteRoot` is assigned by
+    // `configResolved`, and transforms/rescans run after it. No cwd fallback —
+    // a host whose cwd is not the project would otherwise derive a nested
+    // route's basename tag while the entry registered the path-derived one.
+    () => state.viteRoot,
   );
   // A18-04 I3: a client-only SHADOW island's composed package sheets ride the
   // site fact as the module-graph specifiers the compiler emits and the shell

@@ -112,18 +112,18 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
           );
           lines.push(`  if (nonce) c.set('cspNonce', nonce)`);
           lines.push(`  const response = await next()`);
-          lines.push(`  if (policy) response.headers.set('${headerName}', policy)`);
-          lines.push(`  return response`);
+          lines.push(
+            `  return policy ? __withMutableHeaders(response, (headers) => headers.set('${headerName}', policy)) : response`,
+          );
           lines.push(`})`);
         } else {
           lines.push(`app.use('*', async (request, next) => {`);
           lines.push(`  const response = await next()`);
           lines.push(
-            `  response.headers.set('${headerName}', ${quoteGeneratedJavaScriptValue(
+            `  return __withMutableHeaders(response, (headers) => headers.set('${headerName}', ${quoteGeneratedJavaScriptValue(
               cspConfig.policy ?? '',
-            )})`,
+            )}))`,
           );
-          lines.push(`  return response`);
           lines.push(`})`);
         }
       }

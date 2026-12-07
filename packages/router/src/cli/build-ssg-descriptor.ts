@@ -37,6 +37,8 @@ const log = createLogger('build-ssg');
 /** Resolved inputs for the SSG entry descriptor (Phase 1 discoveries + Phase 3 options). */
 interface SsgEntryDescriptorInputs {
   routes: RouteEntry[];
+  /** The resolved SSG build root (never the process cwd). */
+  root: string;
   routesDir: string;
   islandsDir: string;
   middleware?: FrameworkOptions['middleware'];
@@ -174,6 +176,9 @@ export function buildSsgEntryDescriptor(
   const descriptor = buildEntryDescriptor(inputs.routes, {
     routesDir: inputs.routesDir,
     islandsDir: inputs.islandsDir,
+    // Package-island specifiers resolve from the SSG build's ROOT; the
+    // descriptor has no cwd fallback.
+    projectRoot: inputs.root,
     middleware: inputs.middleware,
     ssg: true,
     islandTagNames: inputs.islandTagNames,
