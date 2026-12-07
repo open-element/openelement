@@ -236,10 +236,15 @@ function isIgnoredFile(fileName: string): boolean {
 interface ScanRoutesOptions {
   /** Capture source text for page routes so consumers can extract metadata. */
   includeSource?: boolean;
-  /** Same project identity root as the Vite compiled-element transform. */
+  /**
+   * The project root a RELATIVE `routesDir` resolves against. The ONE owner of
+   * that anchor is Vite's resolved config root (`state.viteRoot`); the scanner
+   * must never read the process cwd for it, because a dev server may run with
+   * a cwd that is not the project. An absolute `routesDir` is used as given; a
+   * relative one with no `root` keeps the legacy cwd-relative spelling for
+   * direct callers (tests, one-shot scripts).
+   */
   root?: string;
-  /** Secondary identity anchor for linked workspace page modules. */
-  workspaceRoot?: string;
 }
 
 /**
@@ -251,8 +256,13 @@ export async function scanRoutes(
   baseDir: string = '',
   options: ScanRoutesOptions = {},
 ): Promise<ScannedRouteEntry[]> {
+  // Consume `root`: a relative routesDir is anchored at the project root, the
+  // same anchor the admission scan and the dev watcher use. Resolving once here
+  // (recursion passes the absolute path down) keeps every fs read, diagnostic
+  // path and dedupe key on one spelling.
+  const scanDir = options.root === undefined ? routesDir : resolve(options.root, routesDir);
   const entries: ScannedRouteEntry[] = [];
-  const files = await safeReadDir(routesDir);
+  const files = await safeReadDir(scanDir);
 
   if (files === undefined) {
     // Tier-2, per the options contract: a site with no routes directory is a
@@ -262,8 +272,8 @@ export async function scanRoutes(
     noteScanDiagnostic(
       'warning',
       ScanSurfaceErrorCode.ROUTES_DIR_MISSING,
-      routesDir,
-      `The routes directory "${routesDir}" does not exist; the site scans as having no routes.`,
+      scanDir,
+      `The routes directory "${scanDir}" does not exist; the site scans as having no routes.`,
     );
     return entries;
   }
@@ -271,7 +281,7 @@ export async function scanRoutes(
   for (const file of files) {
     if (isIgnoredFile(file)) continue;
 
-    const fullPath = join(routesDir, file);
+    const fullPath = join(scanDir, file);
     const relativePath = baseDir ? join(baseDir, file) : file;
     const fileStat = await safeStat(fullPath);
     if (!fileStat) {

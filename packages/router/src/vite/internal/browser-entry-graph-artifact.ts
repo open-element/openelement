@@ -1,20 +1,24 @@
-// Module split (ADR-0189): the artifact contract's four concerns now live in sibling modules — schema vocabulary, id normalization + frozen predicate, summary recomputation, shape admission and the P1 evaluator — while this entry keeps the one import path and the export surface every writer, checker and test already consumes; the boundary and the contract are unchanged. This entry additionally owns the SECOND predicate the browser graph is judged by — Hono absence (see `isHonoBrowserEntryGraphModuleId` below) — because the predicate must be derivable at EVALUATION time from the artifact's own chunk facts and must never add a stored schema field.
+// Module split (ADR-0189): the artifact contract's four concerns now live in sibling modules — schema vocabulary, id normalization + the retired predicate's ids/digest, summary recomputation, shape admission and the structural evaluator — while this entry keeps the one import path and the export surface every writer, checker and test already consumes; the boundary and the contract are unchanged. This entry additionally owns the SECOND predicate the browser graph is judged by — Hono absence (see `isHonoBrowserEntryGraphModuleId` below) — because the predicate must be derivable at EVALUATION time from the artifact's own chunk facts and must never add a stored schema field.
 /**
  * browser-entry-graph-artifact.ts — the M10-P1 browser-entry module-graph
  * artifact contract and its ONE evaluator.
  *
  * This module owns three facts and nothing else:
  *
- * 1. **The frozen predicate.** The P1 claim under test is the plan §12a
- *    wording: no production browser entry LOADS the generic Part Program
- *    executor. Six executor **entry** modules name that load surface; they are
- *    matched by exact module identity (the resolved `@openelement/element`
- *    package root plus the package-relative path), never by suffix,
- *    substring, or implementation closure. Shared primitives, the retained
- *    server-private serializer/resources, and the class-authoring surface are
- *    REPORT-ONLY categories: they are listed so the evidence record shows what
- *    the old path still ships, but a loaded support module can never turn the
- *    verdict red or green.
+ * 1. **The retired executor-entry predicate.** The historical P1 claim under
+ *    test was the plan §12a wording: no production browser entry LOADS the
+ *    generic Part Program executor. Six entry modules used to name that load
+ *    surface (later four, after the class-lane retirement); all of them were
+ *    deleted with the executor in Alpha17. The table RETIRED empty on
+ *    2026-12-08 (audit RK-01): a denylist naming deleted modules can never
+ *    match, so its `MET` was vacuous. The artifact keeps the field and the
+ *    digest as a FAIL-CLOSED revision marker: a pre-retirement artifact is
+ *    `UNPROVEN` (`gate-list-drift`), never read as `MET`. The surviving
+ *    report-only categories (executor support, server-private, authoring,
+ *    generated-leaf surface) are listed so the evidence record shows what the
+ *    sanctioned paths still ship, but a loaded support module can never turn
+ *    the verdict red or green. The LIVE gating predicate is Hono absence
+ *    (below).
  *
  * 2. **The artifact schema** (`schemaVersion: 1`). The writer
  *    (`browser-entry-graph.ts`, mounted in the router client build) writes one
@@ -24,11 +28,13 @@
  *    the checker cannot drift.
  *
  * 3. **The evaluator** (`evaluateBrowserEntryGraphArtifact`). The checker
- *    recomputes the predicate from the artifact's emitted chunk/module facts
- *    instead of trusting the writer's summary. A missing, malformed,
- *    incomplete, self-inconsistent, or structurally untrustworthy artifact is
- *    `UNPROVEN` (exit 2) — never a silent MET. The same function feeds the
- *    writer's own summary so both sides agree byte for byte.
+ *    recomputes the report summary from the artifact's emitted chunk/module
+ *    facts instead of trusting the writer's summary, refuses a pre-retirement
+ *    executor-entry table/digest, and derives the Hono-absence verdict from the
+ *    same facts. A missing, malformed, incomplete, self-inconsistent, or
+ *    structurally untrustworthy artifact is `UNPROVEN` (exit 2) — never a
+ *    silent MET. The same function feeds the writer's own summary so both
+ *    sides agree byte for byte.
  *
  * Hard boundaries (deliberate):
  *
@@ -111,6 +117,7 @@ export {
   classifyBrowserEntryGraphModule,
   executorEntryModuleIds,
   isBrowserEntryGraphAppRoot,
+  isExecutorEntryGateListDead,
   isNormalizedBrowserEntryGraphModuleId,
   isNormalizedBrowserEntryGraphRelativePath,
   isNormalizedBrowserEntryGraphVirtualModuleId,
@@ -238,14 +245,17 @@ export interface BrowserEntryGraphHonoEvaluation extends BrowserEntryGraphEvalua
 }
 
 /**
- * The checker's ONE evaluator: the frozen P1 executor-entry predicate AND the
- * Hono-absence predicate, both recomputed from the artifact's own chunk facts.
+ * The checker's ONE evaluator: the structural evaluator (which also refuses a
+ * pre-retirement executor-entry table/digest) plus the LIVE Hono-absence
+ * predicate, both recomputed from the artifact's own chunk facts. The
+ * executor-entry predicate itself retired empty on 2026-12-08 (audit RK-01) —
+ * the generic executor it named was deleted in Alpha17, so a loaded
+ * executor-entry violation no longer exists as a possible state.
  *
  * A structurally untrustworthy artifact stays UNPROVEN (exit 2) and is never
  * judged by the Hono predicate; an artifact that carries the claim and loads a
- * Hono module into a browser-reachable chunk is VIOLATED (exit 1), the same
- * verdict class as a loaded executor entry. Nothing is silently hidden: a
- * parsed-only Hono module is reported by name.
+ * Hono module into a browser-reachable chunk is VIOLATED (exit 1). Nothing is
+ * silently hidden: a parsed-only Hono module is reported by name.
  */
 export function evaluateBrowserEntryGraphArtifact(value: unknown): BrowserEntryGraphHonoEvaluation {
   const parsed = parseArtifact(value);

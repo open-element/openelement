@@ -1,6 +1,7 @@
-// Module split (ADR-0189): this module owns the P1 ASSERTION — evaluating one admitted artifact to MET/VIOLATED/UNPROVEN by recomputing the predicate from the artifact's own chunk/module facts and cross-checking the writer's summary. It is the checker's whole judgement; the boundary is that it is read-only, never throws for bad input and never trusts the declared summary.
+// Module split (ADR-0189): this module owns the artifact's ASSERTION — evaluating one admitted artifact to MET/VIOLATED/UNPROVEN by recomputing the report summary from the artifact's own chunk/module facts and cross-checking the writer's summary. The executor-entry predicate itself RETIRED empty (RK-01, 2026-12-08); what remains here is the structural integrity chain plus the fail-closed drift guards that refuse pre-retirement artifacts. The boundary is that it is read-only, never throws for bad input and never trusts the declared summary.
 /**
- * browser-entry-graph-artifact — the P1 evaluator.
+ * browser-entry-graph-artifact — the structural evaluator (and the retired
+ * executor-entry predicate's fail-closed guards).
  *
  * Extracted from `browser-entry-graph-artifact.ts` (1424 lines) by the
  * Alpha18 size pass: the artifact/assertion contract is unchanged, only its
@@ -43,13 +44,18 @@ function summariesEqual(left: BrowserEntryGraphSummary, right: BrowserEntryGraph
 /**
  * Evaluate one browser-entry-graph artifact after structural validation.
  *
- * Returns the P1 verdict for **this artifact alone**:
- * `MET` when no executor-entry module is actually loaded by the emitted
- * entry graph; `VIOLATED` when at least one is; `UNPROVEN` when the artifact
- * cannot carry the claim (missing hook capture, malformed shape, dangling
- * chunk graph, unreachable chunk, ambiguous module identity, drifted gate
- * list, or a self-inconsistent summary). Report-only categories never change
- * the verdict.
+ * Returns the verdict for **this artifact alone**:
+ * `MET` when the artifact's chunk facts are structurally trustworthy and carry
+ * the current (retired-empty) executor-entry summary — the executor-entry
+ * predicate itself retired on 2026-12-08 (audit RK-01) because the generic
+ * executor it named was deleted in Alpha17, so no artifact can carry a
+ * VIOLATED executor-entry verdict any more; the entry evaluator adds the live
+ * Hono-absence predicate on top of this result;
+ * `UNPROVEN` when the artifact cannot carry the claim (missing hook capture,
+ * malformed shape, dangling chunk graph, unreachable chunk, ambiguous module
+ * identity, a pre-retirement executor-entry table/digest — `gate-list-drift` —
+ * or a self-inconsistent summary). Report-only categories never change the
+ * verdict.
  *
  * The public entry validates the artifact before either predicate runs.
  */
@@ -197,12 +203,17 @@ export function evaluateBrowserEntryGraphArtifact(
     );
   }
 
+  // The executor-entry table RETIRED empty (audit RK-01, 2026-12-08): the
+  // generic executor it named was deleted in Alpha17. The digest and the table
+  // check stay as FAIL-CLOSED DRIFT GUARDS, not as a gate: a pre-retirement
+  // artifact names four deleted ids, so it is refused here as UNPROVEN and can
+  // never be read as MET.
   const gateIds = executorEntryModuleIds(artifact.element.packageRoot);
   const digest = browserEntryGraphGateListDigest();
   if (artifact.predicate.gateListDigest !== digest) {
     return unproven(
       'gate-list-drift',
-      `the artifact was written against a different executor-entry table (digest mismatch: expected ${digest})`,
+      `the artifact was written against a different executor-entry table revision (digest mismatch: expected ${digest}); that predicate was retired empty on 2026-12-08`,
     );
   }
   if (
@@ -211,7 +222,7 @@ export function evaluateBrowserEntryGraphArtifact(
   ) {
     return unproven(
       'gate-list-drift',
-      "predicate.executorEntry does not name this revision's executor-entry table for the artifact's element package root",
+      'predicate.executorEntry must be empty: the executor-entry predicate was retired (2026-12-08) and names no modules',
     );
   }
 
@@ -234,8 +245,11 @@ export function evaluateBrowserEntryGraphArtifact(
     ),
   ).size;
 
+  // The retired predicate can no longer produce a loaded violation, so a
+  // structurally trustworthy artifact is MET here. The live VIOLATED direction
+  // is the Hono-absence predicate, applied by the entry evaluator.
   return {
-    verdict: summary.loadedViolations.length > 0 ? 'VIOLATED' : 'MET',
+    verdict: 'MET',
     reason: null,
     detail: null,
     violations: summary.loadedViolations,

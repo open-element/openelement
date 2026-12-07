@@ -8,11 +8,10 @@
  * through the build-diagnostics envelope.
  */
 
-import process from 'node:process';
-import { join } from 'pathe';
+import { join, resolve } from 'pathe';
 import type { RouteEntry } from './framework.ts';
 import type { IslandDecl } from '@openelement/protocol/ssg';
-import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import {
   detectAndClassifyCemPackages,
   type CemDetectionResult,
@@ -63,7 +62,11 @@ export async function scanCemClassificationsInto(
   state: OpenPluginState,
   detect: DetectCemPackages = detectAndClassifyCemPackages,
 ): Promise<void> {
-  const nodeModulesDir = join(process.cwd(), 'node_modules');
+  // The dependency tree this detection classifies is the PROJECT's: Vite's
+  // resolved root is the ONE owner, exactly as the scans that consume the
+  // classifications use it. Reading cwd here scanned another tree's packages
+  // whenever a host kept a cwd that is not the project root.
+  const nodeModulesDir = join(projectRoot(state), 'node_modules');
   let detection: CemDetectionResult;
   try {
     detection = await detect(nodeModulesDir);
@@ -221,7 +224,7 @@ export async function scanForeignTagsInto(
   let result: ForeignTagScanResult;
   try {
     result = await scan({
-      routesDir: join(process.cwd(), state.resolvedOptions.routesDir || DEFAULT_ROUTES_DIR),
+      routesDir: resolve(projectRoot(state), state.resolvedOptions.routesDir || DEFAULT_ROUTES_DIR),
       islandsDir: islandsRoot,
       routeFiles: pageRoutes.map((r) => r.filePath),
       islandFiles,

@@ -11,11 +11,15 @@
  *     mixed inputs, where a proven violation dominates);
  *   - fail-closed input handling: missing file, malformed JSON, incomplete
  *     capture, absolute id, unreachable chunk, dangling edge, unparsed entry,
- *     empty chunk list, drifted gate table, self-inconsistent summary,
- *     ambiguous module/chunk attribution → UNPROVEN with a stable reason;
+ *     empty chunk list, a pre-retirement executor-entry table/digest,
+ *     self-inconsistent summary, ambiguous module/chunk attribution →
+ *     UNPROVEN with a stable reason;
  *   - report-only categories never gate: executor support, server-private,
  *     authoring and generated-leaf modules are reported but leave the verdict
- *     at MET; parsed-only executor residues are diagnosed, not gated;
+ *     at MET; parsed-only Hono residues are diagnosed, not gated. The
+ *     executor-entry predicate itself RETIRED empty on 2026-12-08 (audit
+ *     RK-01): the generic executor it named was deleted in Alpha17, so its
+ *     stale artifacts are refused (`gate-list-drift`) instead of judged;
  *   - the CLI contract: `--json` document shape, the `--report <path>`
  *     artifact, the one-line stdout summary, relative-path resolution,
  *     usage errors, and one real process spawn.
@@ -87,14 +91,23 @@ const RUNTIME_CHUNK = 'islands/element-runtime-ABC.js';
 const ISLAND_CHUNK = 'islands/island-open-probe-ABC.js';
 const ISLAND_MODULE_ID = 'www/app/islands/open-probe.tsx';
 const LEAF_MODULE_ID = 'packages/element/src/internal/compiled/runtime/recipe.ts';
-// Two surviving gate entries, used as the synthetic roles this suite needs:
-// `PARSED_ONLY_ENTRY_MODULE_ID` is parsed but never loaded (MET with a residue),
-// `LOADED_ENTRY_MODULE_ID` is loaded (VIOLATED). They were the deleted
-// `facade-host.ts` / `runtime/kernel.ts`, which the F16 class-lane retirement
-// removed from the gate table — a fixture naming a module the table no longer
-// gates would assert nothing.
-const PARSED_ONLY_ENTRY_MODULE_ID = 'packages/element/src/internal/compiled/runtime-program.ts';
-const LOADED_ENTRY_MODULE_ID = 'packages/element/src/internal/compiled/runtime/program-kernel.ts';
+// The executor-entry predicate RETIRED empty on 2026-12-08 (audit RK-01): the
+// four ids it used to name are deleted source files, so a fixture loading one
+// asserts nothing. The LIVE VIOLATED direction is the Hono-absence predicate
+// (check-browser-entry-graph-hono.test.ts owns its full matrix); this suite
+// uses a Hono module as the synthetic "loaded" role and a parsed-only Hono
+// module as the synthetic "residue" role.
+const RETIRED_EXECUTOR_ENTRY_IDS = [
+  'packages/element/src/internal/compiled/runtime-program.ts',
+  'packages/element/src/internal/compiled/runtime/fresh-dom.ts',
+  'packages/element/src/internal/compiled/runtime/hydrate.ts',
+  'packages/element/src/internal/compiled/runtime/program-kernel.ts',
+] as const;
+/** The pre-retirement digest (four-id table) — a stale artifact must be refused. */
+const PRE_RETIREMENT_GATE_LIST_DIGEST =
+  'sha256:db632836f1e28bbfd8f4b5c876bb4d8c1eceffe4ccdd25a90bff44c8548631b2';
+const PARSED_ONLY_HONO_MODULE_ID = 'node_modules/hono/dist/helper/adapter/index.js';
+const LOADED_HONO_MODULE_ID = 'node_modules/hono/dist/index.js';
 const PARTS_MODULE_ID = 'packages/element/src/internal/compiled/runtime/parts.ts';
 const SERIALIZER_MODULE_ID =
   'packages/element/src/internal/compiled/serializer/serialize-program.ts';
@@ -158,7 +171,7 @@ function makeCore(): BrowserEntryGraphCore {
       ENTRY_MODULE_ID,
       LEAF_MODULE_ID,
       ISLAND_MODULE_ID,
-      PARSED_ONLY_ENTRY_MODULE_ID,
+      PARSED_ONLY_HONO_MODULE_ID,
     ],
   };
 }
@@ -178,15 +191,15 @@ function seal(core: BrowserEntryGraphCore): BrowserEntryGraphArtifact {
   };
 }
 
-/** MET: the gate is parsed (diagnostic) but not rendered/loaded. */
+/** MET: the retired executor-entry table is empty; a Hono module is parsed but not loaded. */
 function metArtifact(): BrowserEntryGraphArtifact {
   return seal(makeCore());
 }
 
-/** VIOLATED: the executor kernel is rendered in the runtime chunk the entry/island load. */
+/** VIOLATED: a Hono module is rendered in the runtime chunk the entry/island load. */
 function violatedArtifact(): BrowserEntryGraphArtifact {
   const core = makeCore();
-  core.chunks[1]!.modules.push({ id: LOADED_ENTRY_MODULE_ID, renderedLength: 900 });
+  core.chunks[1]!.modules.push({ id: LOADED_HONO_MODULE_ID, renderedLength: 900 });
   return seal(core);
 }
 
@@ -386,13 +399,13 @@ test('a canonical decoded style-asset id is accepted and does not gate', () => {
   expect(evaluation.violations).toEqual([]);
 });
 
-test('non-canonical gate spellings and unknown virtual schemes are malformed, never MET', () => {
-  // The exact-match gate is a string comparison; a spelling that renders the
-  // same module under a different string must fail the artifact closed.
+test('non-canonical spellings and unknown virtual schemes are malformed, never MET', () => {
+  // Canonical spelling is a string comparison; a spelling that renders the same
+  // module under a different string must fail the artifact closed.
   const nonCanonicalGate = metArtifact();
   nonCanonicalGate.chunks[1]!.modules.push({
-    // A real gate entry, misspelled: the double slash is what must fail closed.
-    id: 'packages//element/src/internal/compiled/runtime/program-kernel.ts',
+    // Double slash: the non-canonical spelling is what must fail closed.
+    id: 'packages//element/src/internal/compiled/runtime/recipe.ts',
     renderedLength: 900,
   });
   const nonCanonicalEvaluation = evaluateBrowserEntryGraphArtifact(nonCanonicalGate);
@@ -419,7 +432,10 @@ test('a MET artifact exits 0, prints one summary line, and reports the picture v
 
   const evaluation = evaluateBrowserEntryGraphArtifact(metArtifact());
   expect(evaluation.verdict).toBe('MET');
-  expect(evaluation.parsedOnlyExecutorResidues).toContain(PARSED_ONLY_ENTRY_MODULE_ID);
+  // The retired executor-entry predicate contributes no residue; the parsed-only
+  // Hono module is the report-only diagnostic this fixture carries.
+  expect(evaluation.parsedOnlyExecutorResidues).toEqual([]);
+  expect(evaluation.parsedOnlyHonoResidues).toContain(PARSED_ONLY_HONO_MODULE_ID);
 
   const reportPath = join(root, 'report.txt');
   const human = await runCheckerInProcess([artifactPath, '--report', reportPath]);
@@ -432,8 +448,9 @@ test('a MET artifact exits 0, prints one summary line, and reports the picture v
   // lives in the --report artifact, not on stdout.
   const reportText = await readFile(reportPath, 'utf8');
   expect(reportText).toContain('parsed-only executor residues');
-  expect(reportText).toContain(PARSED_ONLY_ENTRY_MODULE_ID);
-  expect(human.stdout).not.toContain('parsed-only executor residues');
+  expect(reportText).toContain('parsed-only hono residues');
+  expect(reportText).toContain(PARSED_ONLY_HONO_MODULE_ID);
+  expect(human.stdout).not.toContain('parsed-only hono residues');
 
   const json = await runCheckerInProcess(['--json', artifactPath]);
   expect(json.code).toBe(0);
@@ -455,9 +472,12 @@ test('a VIOLATED artifact exits 1 and names module, chunk and island attribution
 
   const evaluation = evaluateBrowserEntryGraphArtifact(violatedArtifact());
   expect(evaluation.verdict).toBe('VIOLATED');
-  expect(evaluation.violations).toHaveLength(1);
-  expect(evaluation.violations[0]).toMatchObject({
-    moduleId: LOADED_ENTRY_MODULE_ID,
+  // The retired executor-entry predicate contributes no violation; the live
+  // VIOLATED direction is the loaded Hono module.
+  expect(evaluation.violations).toEqual([]);
+  expect(evaluation.honoViolations).toHaveLength(1);
+  expect(evaluation.honoViolations[0]).toMatchObject({
+    moduleId: LOADED_HONO_MODULE_ID,
     chunkFile: RUNTIME_CHUNK,
     islands: ['open-probe'],
   });
@@ -467,7 +487,7 @@ test('a VIOLATED artifact exits 1 and names module, chunk and island attribution
   expect(human.code, human.stderr).toBe(1);
   // Failing artifacts name their modules on stderr; stdout stays a data channel.
   expect(human.stderr).toContain('VIOLATED');
-  expect(human.stderr).toContain(LOADED_ENTRY_MODULE_ID);
+  expect(human.stderr).toContain(LOADED_HONO_MODULE_ID);
   expect(human.stderr).toContain(RUNTIME_CHUNK);
   expect(human.stdout).toBe('');
 });
@@ -508,24 +528,58 @@ test('implicitly loaded chunk edges count as loaded — they are never ignored',
   loadedCore.chunks[0]!.imports = [];
   loadedCore.chunks[0]!.implicitlyLoadedBefore = [RUNTIME_CHUNK];
   loadedCore.chunks[2]!.imports = [];
-  loadedCore.chunks[1]!.modules.push({ id: LOADED_ENTRY_MODULE_ID, renderedLength: 800 });
+  loadedCore.chunks[1]!.modules.push({ id: LOADED_HONO_MODULE_ID, renderedLength: 800 });
   const violatedImplicit = seal(loadedCore);
   const evaluation = evaluateBrowserEntryGraphArtifact(violatedImplicit);
   expect(evaluation.verdict).toBe('VIOLATED');
-  expect(evaluation.violations[0]!.moduleId).toBe(LOADED_ENTRY_MODULE_ID);
+  expect(evaluation.honoViolations[0]!.moduleId).toBe(LOADED_HONO_MODULE_ID);
 });
 
-test('the executor-entry gate list stays frozen: a renamed table is drift, not a verdict', async () => {
-  // A moved clock: a checker from another revision must refuse to judge.
+test('the retired executor-entry table is pinned: a pre-retirement artifact is drift, not a verdict', async () => {
+  // The table RETIRED empty (audit RK-01, 2026-12-08). The digest is the claim's
+  // revision marker: a checker from another revision must refuse to judge.
   expect(browserEntryGraphGateListDigest()).toBe(
-    'sha256:db632836f1e28bbfd8f4b5c876bb4d8c1eceffe4ccdd25a90bff44c8548631b2',
+    'sha256:03dcdea31677715bfa8151a4a863c250ee03f66ce7977a2fa8f8c76406e12601',
   );
+  expect(browserEntryGraphGateListDigest()).not.toBe(PRE_RETIREMENT_GATE_LIST_DIGEST);
   const root = await makeTemporaryRoot();
   const artifact = metArtifact();
   artifact.predicate.gateListDigest = 'sha256:another-revision';
   const human = await runCheckerInProcess([await writeArtifact(root, 'drift.json', artifact)]);
   expect(human.code).toBe(2);
   expect(human.stderr).toContain('gate-list-drift');
+});
+
+test('an artifact written against the pre-retirement executor table is UNPROVEN, never MET', async () => {
+  // A stale build artifact still carries the four deleted ids and the old
+  // digest. The retired predicate cannot judge it (it named deleted modules, so
+  // its MET would be vacuous); the drift guard refuses it instead.
+  const root = await makeTemporaryRoot();
+  const stale = metArtifact();
+  stale.predicate.gateListDigest = PRE_RETIREMENT_GATE_LIST_DIGEST;
+  stale.predicate.executorEntry = [...RETIRED_EXECUTOR_ENTRY_IDS];
+  const stalePath = await writeArtifact(root, 'pre-retirement.json', stale);
+  const human = await runCheckerInProcess(['--json', stalePath]);
+  expect(human.code, human.stdout + human.stderr).toBe(2);
+  const report = JSON.parse(human.stdout) as {
+    artifacts: Array<{ verdict: string; reason: string | null }>;
+  };
+  expect(report.artifacts[0]).toMatchObject({
+    verdict: 'UNPROVEN',
+    reason: 'gate-list-drift',
+  });
+
+  // Even a forged artifact that keeps the NEW digest cannot smuggle the retired
+  // ids back in: the table itself must be empty.
+  const halfStale = metArtifact();
+  halfStale.predicate.executorEntry = [...RETIRED_EXECUTOR_ENTRY_IDS];
+  const halfStalePath = await writeArtifact(root, 'half-stale.json', halfStale);
+  const halfHuman = await runCheckerInProcess(['--json', halfStalePath]);
+  expect(halfHuman.code, halfHuman.stdout + halfHuman.stderr).toBe(2);
+  expect(JSON.parse(halfHuman.stdout).artifacts[0]).toMatchObject({
+    verdict: 'UNPROVEN',
+    reason: 'gate-list-drift',
+  });
 });
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -571,6 +625,27 @@ test('missing, malformed and incomplete artifacts are UNPROVEN (exit 2)', async 
   }
 });
 
+test('the writer dead-table canary is UNPROVEN exit 2, never a green claim', async () => {
+  // RK-01's writer canary: a NON-empty executor-entry table whose entries ALL
+  // fail to resolve makes the capture `incomplete` with this stable reason. The
+  // checker must surface it as UNPROVEN (exit 2) — a dead denylist can never
+  // produce a MET claim.
+  const root = await makeTemporaryRoot();
+  const deadGateTable = {
+    schemaVersion: BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
+    kind: BROWSER_ENTRY_GRAPH_KIND,
+    status: 'incomplete',
+    reason: 'executor-gate-list-dead',
+    diagnostics: ['unresolvable-entries:4'],
+  };
+  const path = await writeArtifact(root, 'dead-gate-table.json', deadGateTable);
+  const human = await runCheckerInProcess([path]);
+  expect(human.code, human.stderr).toBe(2);
+  expect(human.stderr).toContain('UNPROVEN');
+  expect(human.stderr).toContain('artifact-incomplete');
+  expect(human.stderr).toContain('executor-gate-list-dead');
+});
+
 test('structurally untrustworthy artifacts are UNPROVEN, never MET', async () => {
   const root = await makeTemporaryRoot();
 
@@ -597,8 +672,11 @@ test('structurally untrustworthy artifacts are UNPROVEN, never MET', async () =>
   const missingEntryChunk = metArtifact();
   missingEntryChunk.entry.chunkFile = 'islands/not-emitted.js';
 
-  const hiddenViolation = violatedArtifact();
-  hiddenViolation.predicate.loadedViolations = [];
+  const forgedSummary = metArtifact();
+  // Claim a report-only module the chunk facts do not actually load: the
+  // evaluator recomputes the summary and must catch the lie instead of
+  // reporting MET.
+  forgedSummary.predicate.diagnostics.authoring.push(AUTHORING_MODULE_ID);
 
   const facadeMissing = metArtifact();
   facadeMissing.chunks[2]!.facadeModuleId = 'www/app/islands/unrelated.tsx';
@@ -611,7 +689,7 @@ test('structurally untrustworthy artifacts are UNPROVEN, never MET', async () =>
     ['module in two chunks', ambiguousModule, 'module-chunk-ambiguous'],
     ['duplicate island tag', duplicatedIsland, 'malformed-artifact'],
     ['missing entry chunk', missingEntryChunk, 'entry-chunk-missing'],
-    ['forged green summary', hiddenViolation, 'predicate-summary-mismatch'],
+    ['forged green summary', forgedSummary, 'predicate-summary-mismatch'],
     ['chunk facade not parsed', facadeMissing, 'chunk-facade-not-parsed'],
     ['unreachable chunk', unreachableChunkArtifact(), 'chunk-unreachable'],
   ];

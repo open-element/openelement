@@ -1,7 +1,8 @@
-// Module split (ADR-0189): this module owns the ARTIFACT's frozen vocabulary — the schema constants, the P1 predicate's module tables and the artifact/evaluation types. Writer and checker both read this one vocabulary; the boundary is that it declares facts and shapes only, never an algorithm.
+// Module split (ADR-0189): this module owns the ARTIFACT's frozen vocabulary — the schema constants, the historical module-classification tables (the executor-entry table itself is RETIRED empty, RK-01) and the artifact/evaluation types. Writer and checker both read this one vocabulary; the boundary is that it declares facts and shapes only, never an algorithm.
 /**
  * browser-entry-graph-artifact — artifact vocabulary: schema constants, the
- * frozen executor-entry predicate tables and the artifact types.
+ * retired executor-entry table (empty since audit RK-01), the report-only
+ * classification tables and the artifact types.
  *
  * Extracted from `browser-entry-graph-artifact.ts` (1424 lines) by the
  * Alpha18 size pass: the artifact/assertion contract is unchanged, only its
@@ -55,39 +56,44 @@ export const VIRTUAL_HELPER_ROOTS: readonly string[] = ['\0vite/', '\0rolldown/'
 export const STYLE_SCOPE_TAG: RegExp = /^[a-z][a-z0-9._-]*$/u;
 
 /**
- * The P1 gate: the generic executor's **entry** modules, element-package
- * relative, in the reviewed order. These are the call-surface modules a
- * production browser entry must load to execute a Part Program in the browser
- * (the program normalizer every path starts at, fresh mount, hydration, and the
- * kernel that drives them). Matched by exact identity only — a same-named
- * module outside the resolved element package root is NOT an executor entry.
+ * RETIRED (2026-12-08, audit RK-01, P0): the P1 executor-entry predicate.
  *
- * FOUR, NOT SIX (F16 class-lane retirement). `facade-host.ts` and `runtime/kernel.ts`
- * were the class lane's own call surfaces — the facade that turned
- * `__compiledProperties`/`__partProgram` statics into live element behaviour,
- * and the claim/resume kernel that drove them — and both were deleted with the
- * lane (`5ff82e101`, `5275a66b2`). Naming them here kept the gate permanently
- * one-half decorative: two of its six ids could never appear in any graph, so
- * the digest pinned a claim the tree could no longer fail. The survivors are
- * the executor proper, and they cover every way a browser graph can reach it —
- * measured: a graph importing the element root entry loads all four, while the
- * sanctioned generated path (leaf runtime + shell) loads none.
+ * This table used to name the generic Part Program executor's **entry**
+ * modules, element-package relative, in the reviewed order: the call-surface
+ * modules a production browser entry would have to load to execute a Part
+ * Program in the browser. They were matched by exact identity only — a
+ * same-named module outside the resolved element package root was never an
+ * executor entry.
  *
- * Changing this table is a reviewed code change with the per-id rationale in
- * the M10-P1 design; the artifact records {@linkcode browserEntryGraphGateListDigest}
- * so a checker from another revision refuses to judge rather than judging a
- * different claim.
+ * The generic executor no longer exists. Alpha17 deleted the whole lane
+ * (`681b5e3ce` "Retire the generic Part Program executor"; the class-lane
+ * halves `facade-host.ts` / `runtime/kernel.ts` went earlier with the class
+ * lane). The four remaining ids (`runtime-program.ts`, `runtime/fresh-dom.ts`,
+ * `runtime/hydrate.ts`, `runtime/program-kernel.ts`) name deleted source files,
+ * so no artifact could ever match one: the predicate's `MET` was vacuous — it
+ * pinned a claim the tree can no longer fail, while a forged artifact could
+ * still turn it `VIOLATED`. That is the finding this retirement closes.
+ *
+ * The table is therefore **empty**, not silently re-pointed: there is no
+ * surviving denylist module to replace it with, and inventing entries would
+ * restore the same lie. The artifact schema is unchanged (`schemaVersion: 1`)
+ * so both sides of the retirement keep one shape; the evaluator's drift guards
+ * refuse an artifact written against the old table (`gate-list-drift`,
+ * `UNPROVEN`), so a pre-retirement artifact is never read as `MET`. What still
+ * gates is what is still live and observable: the structural integrity chain
+ * in the evaluator plus the Hono-absence predicate owned by the entry module.
+ *
+ * Re-adding an entry requires the same reviewed change as before, and the entry
+ * must name a module that exists in the audited element package: the router
+ * suite's liveness canary (`browser-entry-graph.test.ts`) fails for any table
+ * entry the element tree cannot resolve, and the digest below is pinned to the
+ * retirement table so a checker from another revision refuses to judge.
  */
-export const EXECUTOR_ENTRY_RELATIVE_MODULES = [
-  'src/internal/compiled/runtime-program.ts',
-  'src/internal/compiled/runtime/fresh-dom.ts',
-  'src/internal/compiled/runtime/hydrate.ts',
-  'src/internal/compiled/runtime/program-kernel.ts',
-] as const;
+export const EXECUTOR_ENTRY_RELATIVE_MODULES = [] as const;
 
 /**
- * Report executor support modules separately. Server consumers also use
- * these resources, so only executor entry paths affect the verdict.
+ * Report executor support modules separately (report-only: the executor-entry
+ * predicate retired empty in RK-01, so no category can affect the verdict).
  */
 export const EXECUTOR_SUPPORT_RELATIVE_MODULES = [
   'src/internal/compiled/runtime/parts.ts',
@@ -102,7 +108,7 @@ export const EXECUTOR_SUPPORT_RELATIVE_MODULES = [
 
 /**
  * Report browser loads of server serialization modules for investigation.
- * These modules do not affect the executor-entry verdict.
+ * Report-only: these modules never affect a verdict.
  */
 export const SERVER_PRIVATE_RELATIVE_MODULES = [
   'src/internal/compiled/serializer/serialize-program.ts',
@@ -149,7 +155,6 @@ export const GENERATED_ELEMENT_RELATIVE_PREFIX = 'src/internal/compiled/generate
 
 /** Report-only classification of one loaded module. */
 export type BrowserEntryGraphModuleCategory =
-  | 'executorEntry'
   | 'executorSupport'
   | 'serverPrivate'
   | 'authoring'
@@ -201,7 +206,13 @@ export interface BrowserEntryGraphDiagnostics {
   leafSurface: string[];
 }
 
-/** One loaded executor-entry module with its chunk and island attribution. */
+/**
+ * One loaded executor-entry module with its chunk and island attribution. The
+ * executor-entry predicate retired empty (RK-01, 2026-12-08), so no artifact
+ * written at/after the retirement can carry one; the type stays because the
+ * stored schema (and the pre-retirement artifacts the drift guard refuses)
+ * still spell the field.
+ */
 export interface BrowserEntryGraphViolation {
   moduleId: string;
   chunkFile: string;
@@ -213,12 +224,25 @@ export interface BrowserEntryGraphViolation {
  * The artifact's own summary of the predicate. The checker RECOMPUTES this
  * from `chunks`/`parsedModuleIds` and only compares the declared copy for
  * self-consistency; it never trusts it.
+ *
+ * The executor-entry sections are RETIRED (RK-01, 2026-12-08): the table names
+ * no modules, so `loadedViolations` and `parsedOnlyExecutorResidues` are always
+ * empty. They stay in the shape for schema compatibility and are still
+ * recomputed and compared, so a writer/checker disagreement is caught rather
+ * than trusted.
  */
 export interface BrowserEntryGraphPredicate {
   gateListDigest: string;
-  /** Normalized executor-entry module ids for this artifact's element package root. */
+  /**
+   * The executor-entry table for this artifact's element package root: empty in
+   * every artifact written at/after the retirement. A pre-retirement artifact
+   * (four deleted ids) is refused by the evaluator as `gate-list-drift`,
+   * `UNPROVEN`, never read as `MET`.
+   */
   executorEntry: string[];
+  /** Always empty since the predicate retired (recomputed, never trusted). */
   loadedViolations: BrowserEntryGraphViolation[];
+  /** Always empty since the predicate retired (recomputed, never trusted). */
   parsedOnlyExecutorResidues: string[];
   diagnostics: BrowserEntryGraphDiagnostics;
 }
@@ -296,8 +320,10 @@ export interface BrowserEntryGraphEvaluation {
   reason: string | null;
   /** Human sentence naming only normalized ids; null when not applicable. */
   detail: string | null;
+  /** Executor-entry violations: always empty since the predicate retired (RK-01). */
   violations: BrowserEntryGraphViolation[];
   diagnostics: BrowserEntryGraphDiagnostics;
+  /** Always empty since the executor-entry predicate retired (RK-01). */
   parsedOnlyExecutorResidues: string[];
   loadedModuleCount: number;
   chunkCount: number;
@@ -305,9 +331,11 @@ export interface BrowserEntryGraphEvaluation {
   gateListDigest: string | null;
 }
 
-/** The three recomputed report sections, shared by writer and evaluator. */
+/** The recomputed report sections, shared by writer and evaluator. */
 export interface BrowserEntryGraphSummary {
+  /** Always empty since the executor-entry predicate retired (RK-01). */
   loadedViolations: BrowserEntryGraphViolation[];
+  /** Always empty since the executor-entry predicate retired (RK-01). */
   parsedOnlyExecutorResidues: string[];
   diagnostics: BrowserEntryGraphDiagnostics;
 }

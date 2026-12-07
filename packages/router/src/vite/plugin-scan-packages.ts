@@ -8,11 +8,10 @@
  * externalization list additively.
  */
 
-import process from 'node:process';
 import { resolve as resolvePath } from 'pathe';
 import type { OpenElementPackageManifest, RouteEntry } from './framework.ts';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';
-import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import {
   buildPackageIslandDecls,
@@ -47,15 +46,14 @@ export async function scanStartupPackageIslands(
   sources?: ModuleScanSources,
 ): Promise<void> {
   const previousRoutes = state.ctx.phase1.cachedRoutes;
-  const root = state.viteRoot ?? process.cwd();
+  const root = projectRoot(state);
   const [routes, islandFiles] =
     state.resolvedOptions.packageIslands === 'manual'
       ? [[], []]
       : await Promise.all([
-          scanRoutes(resolvePath(root, state.resolvedOptions.routesDir!), '', {
-            root,
-            workspaceRoot: state.workspaceRoot,
-          }),
+          // `root` is the scan anchor for the RELATIVE routesDir, the same
+          // anchor `deriveAdmittedPackages` below and the phase-1 scan use.
+          scanRoutes(state.resolvedOptions.routesDir!, '', { root }),
           scanIslands(resolvePath(root, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR)),
         ]);
   const admission = await collectPackageAdmission(state, routes, {
@@ -94,7 +92,7 @@ export async function collectPackageAdmission(
   const declared = state.resolvedOptions.packageIslands;
   const mode: 'auto' | 'manual' = declared === 'manual' ? 'manual' : 'auto';
   const explicit = Array.isArray(declared) ? [...new Set(declared)] : [];
-  const root = state.viteRoot ?? process.cwd();
+  const root = projectRoot(state);
 
   // The explicit list keeps the manifest scan's fail-closed behavior verbatim
   // (a listed package claimed component-packageness: missing, absent or

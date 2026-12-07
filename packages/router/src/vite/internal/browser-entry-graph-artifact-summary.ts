@@ -1,4 +1,4 @@
-// Module split (ADR-0189): this module owns the artifact's SUMMARY contract — the deterministic recomputation of the three report sections from emitted chunk facts and the deterministic serializer. The writer stores exactly this summary and the checker recomputes exactly this summary, so the two sides cannot drift; the boundary is that it derives from a structurally valid core and never validates one.
+// Module split (ADR-0189): this module owns the artifact's SUMMARY contract — the deterministic recomputation of the report sections from emitted chunk facts and the deterministic serializer. The writer stores exactly this summary and the checker recomputes exactly this summary, so the two sides cannot drift; the boundary is that it derives from a structurally valid core and never validates one. The executor-entry sections retired empty (RK-01, 2026-12-08); the diagnostics remain live, report-only evidence.
 /**
  * browser-entry-graph-artifact — summary recomputation and serialization.
  *
@@ -6,10 +6,7 @@
  * Alpha18 size pass: the artifact/assertion contract is unchanged, only its
  * module boundary moved. See that entry module for the full contract.
  */
-import {
-  executorEntryModuleIds,
-  classifyBrowserEntryGraphModule,
-} from './browser-entry-graph-artifact-identity.ts';
+import { classifyBrowserEntryGraphModule } from './browser-entry-graph-artifact-identity.ts';
 import type {
   BrowserEntryGraphArtifact,
   BrowserEntryGraphChunk,
@@ -47,14 +44,15 @@ export function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-// Both predicates use the same definition of rendered, reachable and attributed.
-export function deriveModuleReport(
-  core: BrowserEntryGraphCore,
-  matches: (id: string) => boolean,
-): {
+/**
+ * The ONE definition of "rendered and browser-reachable": a module with
+ * `renderedLength > 0` inside a chunk reachable from the entry or an island
+ * activation root over static, dynamic or implicit edges. Both the retired
+ * executor-entry summary and the live Hono predicate use it.
+ */
+function renderedReachableModules(core: BrowserEntryGraphCore): {
+  chunksByFile: Map<string, BrowserEntryGraphChunk>;
   loadedByModule: Map<string, string>;
-  loadedViolations: BrowserEntryGraphViolation[];
-  parsedOnlyResidues: string[];
 } {
   const chunksByFile = new Map(core.chunks.map((chunk) => [chunk.file, chunk]));
   const reachable = reachableChunkFiles(
@@ -70,7 +68,19 @@ export function deriveModuleReport(
       loadedByModule.set(module.id, chunk.file);
     }
   }
+  return { chunksByFile, loadedByModule };
+}
 
+// Both predicates use the same definition of rendered, reachable and attributed.
+export function deriveModuleReport(
+  core: BrowserEntryGraphCore,
+  matches: (id: string) => boolean,
+): {
+  loadedByModule: Map<string, string>;
+  loadedViolations: BrowserEntryGraphViolation[];
+  parsedOnlyResidues: string[];
+} {
+  const { chunksByFile, loadedByModule } = renderedReachableModules(core);
   const loadedGateIds = [...loadedByModule.keys()].filter(matches).sort(compareStrings);
   const parsedOnlyResidues = sortedUnique(
     core.parsedModuleIds.filter((id) => !loadedByModule.has(id) && matches(id)),
@@ -98,19 +108,20 @@ export function deriveModuleReport(
 }
 
 /**
- * Recompute the three report sections from a structurally valid core. This is
- * the ONE implementation: the writer stores its result, the evaluator
- * recomputes and compares it, so a drifted summary is caught instead of being
- * trusted.
+ * Recompute the report sections from a structurally valid core. This is the
+ * ONE implementation: the writer stores its result, the evaluator recomputes
+ * and compares it, so a drifted summary is caught instead of being trusted.
+ *
+ * The executor-entry predicate RETIRED empty (audit RK-01, 2026-12-08): the
+ * generic executor it named was deleted in Alpha17, so there is no module that
+ * could ever be a loaded violation or a parsed-only residue. Those two fields
+ * stay in the schema and stay recomputed (always empty) so both sides of the
+ * retirement keep one shape; the live report-only diagnostics remain.
  */
 export function deriveBrowserEntryGraphSummary(
   core: BrowserEntryGraphCore,
 ): BrowserEntryGraphSummary {
-  const gateIds = new Set(executorEntryModuleIds(core.element.packageRoot));
-  const { loadedByModule, loadedViolations, parsedOnlyResidues } = deriveModuleReport(core, (id) =>
-    gateIds.has(id),
-  );
-
+  const { loadedByModule } = renderedReachableModules(core);
   const diagnostics: BrowserEntryGraphDiagnostics = {
     executorSupport: [],
     serverPrivate: [],
@@ -119,12 +130,12 @@ export function deriveBrowserEntryGraphSummary(
   };
   for (const moduleId of loadedByModule.keys()) {
     const category = classifyBrowserEntryGraphModule(moduleId, core.element.packageRoot);
-    if (category === null || category === 'executorEntry') continue;
+    if (category === null) continue;
     diagnostics[category].push(moduleId);
   }
   return {
-    loadedViolations,
-    parsedOnlyExecutorResidues: parsedOnlyResidues,
+    loadedViolations: [],
+    parsedOnlyExecutorResidues: [],
     diagnostics: {
       executorSupport: sortedUnique(diagnostics.executorSupport),
       serverPrivate: sortedUnique(diagnostics.serverPrivate),

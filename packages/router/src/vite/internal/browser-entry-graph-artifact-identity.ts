@@ -1,14 +1,17 @@
-// Module split (ADR-0189): this module owns the artifact's IDENTITY CONTRACT — the machine-independent module-id normalization rule and the frozen executor-entry predicate it is judged against. The writer publishes ids through it and the checker rejects non-canonical spellings through the same functions, so the identity rule stays one implementation; the boundary is that it reads paths/hashes only and never a bundle.
+// Module split (ADR-0189): this module owns the artifact's IDENTITY CONTRACT — the machine-independent module-id normalization rule, the retired executor-entry table's ids/digest and the report-only classification helpers. The writer publishes ids through it and the checker rejects non-canonical spellings through the same functions, so the identity rule stays one implementation; the boundary is that it reads paths/hashes only and never a bundle.
 /**
- * browser-entry-graph-artifact — id normalization and the frozen predicate.
+ * browser-entry-graph-artifact — id normalization and the retired predicate's
+ * ids/digest.
  *
  * Extracted from `browser-entry-graph-artifact.ts` (1424 lines) by the
  * Alpha18 size pass: the artifact/assertion contract is unchanged, only its
- * module boundary moved. See that entry module for the full contract.
+ * module boundary moved. The executor-entry table itself RETIRED empty on
+ * 2026-12-08 (audit RK-01); this module keeps the digest/spelling helpers so the
+ * chops the writer and checker share stay one implementation.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, isAbsolute, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import {
   AUTHORING_RELATIVE_MODULES,
   BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
@@ -321,13 +324,18 @@ function isCanonicalStyleAssetVirtualModuleId(value: string): boolean {
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
-/* The frozen predicate                                                      */
+/* The retired predicate's ids and digest                                     */
 /* ────────────────────────────────────────────────────────────────────────── */
 
 /**
- * The digest of the frozen executor-entry table. Recorded in every artifact;
- * a checker whose own table hashes differently refuses to judge (UNPROVEN)
- * rather than applying a different claim to the evidence.
+ * The digest of the executor-entry table. The table RETIRED empty on
+ * 2026-12-08 (audit RK-01): the generic executor it named was deleted in
+ * Alpha17, so a four-module denylist could never match and its `MET` was
+ * vacuous. The digest still rides every artifact — it is the claim's revision
+ * marker, not a gate — so a checker refuses to judge evidence written against
+ * another revision of the claim: every pre-retirement artifact (whose digest
+ * pins the four deleted ids) is `UNPROVEN` `gate-list-drift`, never read as
+ * `MET`.
  */
 export function browserEntryGraphGateListDigest(): string {
   const canonical = JSON.stringify({
@@ -337,9 +345,35 @@ export function browserEntryGraphGateListDigest(): string {
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
-/** The executor-entry module ids for a normalized element package root. */
+/**
+ * The executor-entry module ids for a normalized element package root. The
+ * table is retired empty (RK-01, 2026-12-08), so this answers `[]`; it stays as
+ * the one spelling the writer, evaluator and tests share, so the retirement is
+ * expressed once instead of in three places.
+ */
 export function executorEntryModuleIds(elementPackageRoot: string): string[] {
   return EXECUTOR_ENTRY_RELATIVE_MODULES.map((modulePath) => `${elementPackageRoot}/${modulePath}`);
+}
+
+/**
+ * LIVENESS REFUTATION for the executor-entry table (audit RK-01): answer `true`
+ * exactly when `table` is NON-empty and NONE of its entries resolves under the
+ * audited element package root — the all-dead shape whose `MET` is vacuous. The
+ * writer turns a positive answer into an `incomplete` capture, which the
+ * checker reports as `UNPROVEN` (exit 2), never as `MET`; the router suite also
+ * pins the same property as a test canary. With today's RETIRED EMPTY table the
+ * canary is inert by construction: there is no denylist left to be dead.
+ *
+ * `rawElementPackageRoot` is the build's absolute, resolver-anchored package
+ * root; `table` is injectable only so the canary's positive case is testable
+ * without changing the shipped table.
+ */
+export function isExecutorEntryGateListDead(
+  rawElementPackageRoot: string,
+  table: readonly string[] = EXECUTOR_ENTRY_RELATIVE_MODULES,
+): boolean {
+  if (table.length === 0) return false;
+  return table.every((modulePath) => !existsSync(join(rawElementPackageRoot, modulePath)));
 }
 
 /**
@@ -358,14 +392,13 @@ function siblingProtocolPackageRoot(elementPackageRoot: string): string | null {
 }
 
 /**
- * Classify one loaded module id (exact identity against the frozen tables).
- * Report-only categories never gate; `executorEntry` is the only one that can.
+ * Classify one loaded module id (exact identity against the report-only
+ * tables). Report-only categories never gate.
  */
 export function classifyBrowserEntryGraphModule(
   moduleId: string,
   elementPackageRoot: string,
 ): BrowserEntryGraphModuleCategory | null {
-  if (executorEntryModuleIds(elementPackageRoot).includes(moduleId)) return 'executorEntry';
   const inPackage = (modulePath: string) => moduleId === `${elementPackageRoot}/${modulePath}`;
   if (EXECUTOR_SUPPORT_RELATIVE_MODULES.some((modulePath) => inPackage(modulePath))) {
     return 'executorSupport';

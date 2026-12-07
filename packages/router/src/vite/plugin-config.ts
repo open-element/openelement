@@ -10,6 +10,7 @@
  */
 
 import process from 'node:process';
+import { resolve } from 'pathe';
 import {
   type Alias,
   type ConfigEnv,
@@ -52,6 +53,31 @@ import { findBuildWorkspaceRoot } from './workspace-alias.ts';
 import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
 
 const log = createLogger('router-vite');
+
+/**
+ * The ONE project-root resolver for hooks that run AFTER `configResolved`:
+ * Vite resolves the root once (`cfg.root`, mirrored into `state.viteRoot`) and
+ * every scan/watcher anchor must read THAT value. A dev server may legitimately
+ * keep a cwd that is not the project (a child dev server, a tool that never
+ * chdirs), so reading `process.cwd()` silently scanned the wrong tree — 0
+ * routes, no reload, a foreign CEM dir. The cwd fallback only serves hosts that
+ * invoke hooks without a Vite config.
+ */
+export function projectRoot(state: Pick<OpenPluginState, 'viteRoot'>): string {
+  return state.viteRoot ?? process.cwd();
+}
+
+/**
+ * The root Vite WILL resolve for this run, computed as Vite does
+ * (`resolve(config.root)` else cwd). The `config` hook runs BEFORE
+ * `configResolved`, so this is the only root available there;
+ * `configResolved` stays the authoritative writer of `state.viteRoot`.
+ */
+export function resolveProjectRoot(userConfigRoot: string | undefined): string {
+  return userConfigRoot === undefined || userConfigRoot === ''
+    ? process.cwd()
+    : resolve(userConfigRoot);
+}
 
 type AliasOptionsInput = Record<string, string> | Alias[] | null | undefined;
 
@@ -370,6 +396,10 @@ export function createOpenPluginState(
   // workspace packages resolve through the package manager's node_modules
   // layout, and a consumer that needs an alias declares it in its own vite
   // config.
+  //
+  // This is a WORKSPACE anchor, not the project root: the compiler plugin
+  // instance is built from it before any Vite config exists. The project root
+  // is Vite's resolved `root` (`configResolved`), read through `projectRoot`.
   let workspaceRoot: string | undefined;
   const workspaceLookup = findBuildWorkspaceRoot(process.cwd());
   if (workspaceLookup.status === 'found') {
@@ -437,8 +467,12 @@ export function createConfigHooks(
         );
       }
 
+      // The root this run WILL resolve to: `configResolved` is the ONE writer
+      // of `state.viteRoot` (not assigned yet), so these reads use the value
+      // Vite is about to resolve, never the process cwd.
+      const root = resolveProjectRoot(userConfig.root);
       const aliases = state.ctx.phase1.userResolveAlias as Alias[] | Record<string, string> | null;
-      const normalizedAliases = normalizeViteAliases(aliases, process.cwd());
+      const normalizedAliases = normalizeViteAliases(aliases, root);
       if (normalizedAliases) {
         state.ctx.phase1.userResolveAlias = normalizedAliases;
       }
@@ -446,10 +480,9 @@ export function createConfigHooks(
       // #1411: resolve `openelement.config.ts` + the file conventions before
       // the aliases are frozen into this hook's return value, so the resolved
       // options are visible to every later phase (SSG, client build) and to
-      // the plugin closure itself. The project root is the process cwd — the
-      // same anchor routesDir/islandsDir use.
+      // the plugin closure itself. The file lives at the PROJECT root.
       try {
-        await resolveAndApplyAppConfig(state, options, process.cwd(), {
+        await resolveAndApplyAppConfig(state, options, root, {
           command: env?.command === 'serve' ? 'serve' : 'build',
           mode: env?.mode ?? 'production',
         });
@@ -506,6 +539,8 @@ export function createConfigHooks(
     },
 
     configResolved(cfg) {
+      // The ONE project-root owner: post-resolution hooks read it through
+      // `projectRoot(state)`; the `config` hook only anticipates it.
       state.viteRoot = cfg.root;
       // Vite merges top-level resolve settings into each environment before
       // this hook. Use the top-level order if a host omits that environment.
