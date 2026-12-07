@@ -202,7 +202,7 @@ function compileServerModule(
         const position = sf.getLineAndCharacterOfPosition(start);
         return {
           code: 'OEC9000',
-          message: String(diagnostic.messageText),
+          message: ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
           file: fileName,
           line: position.line + 1,
           character: position.character + 1,
@@ -487,10 +487,11 @@ export function compileServerComponentInProject(
   id: string,
   options: ServerComponentCompileOptions = {},
   project?: PropsTypeModuleResolver,
+  preParsed?: () => ParsedModule,
 ): CompileServerComponentResult | null {
   if (!isJsxModuleId(id)) return null;
   if (!code.includes('export') || !code.includes('<')) return null;
-  const parsed = typescriptParser.parseModule(code, id);
+  const parsed = preParsed !== undefined ? preParsed() : typescriptParser.parseModule(code, id);
   if (hasClassElementDecorator(parsed.sourceFile)) return null;
   const candidates = parsed.sourceFile.statements.filter(isExportedServerComponentDeclaration);
   if (candidates.length === 0) {

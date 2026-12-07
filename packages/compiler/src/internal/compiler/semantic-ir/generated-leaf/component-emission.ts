@@ -99,6 +99,7 @@ export function emitComponent(
    * receive null.
    */
   ssrPropsSource: string | null = null,
+  omitSsr = false,
 ): EmittedComponent {
   const propsName = component.propsParam;
   const projectsChildren = componentProjectsChildren(component);
@@ -531,6 +532,7 @@ export function emitComponent(
     componentByName,
     propsName,
     ssrPropsSource,
+    omitSsr,
     rootDirectory,
     lightRoot,
     rootInstance,

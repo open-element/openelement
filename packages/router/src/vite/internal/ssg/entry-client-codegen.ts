@@ -167,8 +167,20 @@ export const registerIslandRuntime = `export function register(tag, getConstruct
   customElements.define(tag, Ctor);
 }`;
 
+export interface IslandActivationModule {
+  readonly modulePath: AdmittedIslandModuleSpecifier;
+  readonly strategy: AdmittedClientIslandEntry['strategy'];
+  readonly tags: string[];
+  readonly constructorExports: string[];
+  readonly media: string | undefined;
+  readonly direct: boolean;
+  readonly code: string;
+}
+
 /** Preserve each Vite-generated static import edge and its preload behavior. */
-export function createIslandActivationModules(islands: readonly ClientIslandDeliveryInput[]) {
+export function createIslandActivationModules(
+  islands: readonly ClientIslandDeliveryInput[],
+): Map<string, IslandActivationModule> {
   const generated = new Set(
     islands
       .filter((island) => 'generatedLane' in island && island.generatedLane)

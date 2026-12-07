@@ -46,6 +46,7 @@
 import { onConnect, onPropertyChange } from '@openelement/element/lifecycle';
 
 import { defineComponentConfig } from './component-config.ts';
+import type { JSX } from '@openelement/element/jsx-runtime';
 import {
   handleDialogCancel,
   handleDialogNativeClose,
@@ -58,7 +59,16 @@ import {
  * the authored package stylesheets, and the declared property rows. Only
  * `open` reflects property updates back to the attribute.
  */
-export const openElement = /* @__PURE__ */ defineComponentConfig({
+export const openElement: {
+  root: 'shadow';
+  delegatesFocus: true;
+  styles: string[];
+  properties: {
+    open: { default: false; reflect: true };
+    label: { default: string };
+    closeLabel: { default: string; attribute: string };
+  };
+} = /* @__PURE__ */ defineComponentConfig({
   root: 'shadow',
   delegatesFocus: true,
   styles: ['./overlay-recipe.css', './open-dialog.css'],
@@ -70,7 +80,7 @@ export const openElement = /* @__PURE__ */ defineComponentConfig({
 });
 
 /** Dialog component using native <dialog> element + popover API. */
-function OpenDialog(props: { open: boolean; label: string; closeLabel: string }) {
+function OpenDialog(props: { open: boolean; label: string; closeLabel: string }): JSX.Element {
   /** The host the inline handler's currentTarget belongs to. */
   const hostOf = (event: Event): DialogHost =>
     ((event.currentTarget as HTMLElement).getRootNode() as ShadowRoot).host as DialogHost;

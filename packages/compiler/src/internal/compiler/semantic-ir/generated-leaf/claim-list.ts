@@ -222,7 +222,7 @@ export function emitClaimList(
   push(state, `const ${anchorVar} = ${cursor}.node;`, node.span);
   push(
     state,
-    `${state.helpers.use('assertEachAnchor')}(${anchorVar}, ${JSON.stringify(`${here}/each/anchor`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertEachAnchor')}(${anchorVar}, ${JSON.stringify(`${here}/each/anchor`)}${originArgs(node.span, state)});`,
     node.span,
   );
   push(state, `${cursor}.node = ${anchorVar}.nextSibling;`);
@@ -310,7 +310,7 @@ export function emitClaimList(
   const tokenVar = nextName(state, 'entryToken');
   push(
     state,
-    `const ${tokenVar} = ${parsedVar}.token !== "u" ? ${parsedVar}.token : ${state.helpers.use('readEntryKeyMarker')}(${markerVar}, ${JSON.stringify(`${here}/each/entry`)}${originArgs(node.span)});`,
+    `const ${tokenVar} = ${parsedVar}.token !== "u" ? ${parsedVar}.token : ${state.helpers.use('readEntryKeyMarker')}(${markerVar}, ${JSON.stringify(`${here}/each/entry`)}${originArgs(node.span, state)});`,
   );
   push(state, `${cursor}.node = ${markerVar}.nextSibling;`);
   let itemArg = 'null';
@@ -357,7 +357,7 @@ export function emitClaimList(
   push(state, '}');
   push(
     state,
-    `${state.helpers.use('assertEachEndMarker')}(${cursor}.node, ${JSON.stringify(`${here}/each/end`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertEachEndMarker')}(${cursor}.node, ${JSON.stringify(`${here}/each/end`)}${originArgs(node.span, state)});`,
     node.span,
   );
   const endVar = nextName(state, 'eachEnd');

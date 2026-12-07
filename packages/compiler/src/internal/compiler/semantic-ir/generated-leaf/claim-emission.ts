@@ -80,7 +80,12 @@ import {
   emitClaimQueueInit,
   emitPhase2Steps,
 } from './claim-cursor.ts';
-import { emitClaimHtmlNamespace, emitClaimedDirectory } from './claim-node-write.ts';
+import {
+  compactClaimPrologueLines,
+  countClaimFootprint,
+  emitClaimHtmlNamespace,
+  emitClaimedDirectory,
+} from './claim-node-write.ts';
 import { emitClaimInto } from './claim-walk.ts';
 import { type ClaimNodeHandlers, type ClaimNodeWalk } from './claim-walk-contract.ts';
 
@@ -238,6 +243,18 @@ export function emitClaimFunction(
   // check, so they must append closures and let the owner drain after that
   // check. The non-shared path already validates its root before phase 2.
   state.claimActivationVar = useShared ? CLAIM_ACTIVATION : null;
+  const rootDirectory = staticElementDirectory(component.roots);
+  const footprint = countClaimFootprint(component, useShared, !useShared && rootDirectory !== null);
+  if (footprint.htmlElements >= 2) {
+    state.claimCompact = {
+      file,
+      enableClaimEl: true,
+      usedFile: false,
+      usedLoc: false,
+      usedEmpty: false,
+      usedClaimEl: false,
+    };
+  }
   const rootAdoptedVar = useShared ? null : nextName(state, 'adopted');
   if (!useShared) {
     // Local snapshots are setup work (B1). A non-root chunk evaluates them once
@@ -258,7 +275,6 @@ export function emitClaimFunction(
     emitJoinTransaction(state);
     push(state, `const ${rootAdoptedVar} = [];`);
   }
-  const rootDirectory = staticElementDirectory(component.roots);
   // M09-2e / #1803 + F16: a DSD template may PREFIX its claimed content with
   // canonical marked stylesheet links — this module's own declared sheets, or a
   // nested LIGHT child's sheets the runtime lifted into the template. Both claim
@@ -420,6 +436,7 @@ export function emitClaimFunction(
   if (connectEnvReplaySource !== null) {
     for (const line of emitLifecycleEnvReplay(connectEnvReplaySource)) prologue.push(line);
   }
+  for (const line of compactClaimPrologueLines(state)) prologue.push(line);
   if (state.requiredBindings.has('Math')) avoidShadowedListMinimum(state);
   const shift = fragmentLineCount(prologue);
   return {

@@ -56,7 +56,7 @@ export type IslandPropertyDefault =
   | { readonly kind: 'trustedHtml'; readonly html: string };
 
 /** The identifier spelling the generated props record / accessors can expose. */
-export const IDENTIFIER_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+export const IDENTIFIER_NAME: RegExp = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 const ISLAND_PROPERTY_FIELDS: ReadonlySet<string> = new Set(['reflect', 'attribute', 'default']);
 

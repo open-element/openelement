@@ -9,9 +9,9 @@
 
 export const INTERNAL_PREFIX = '__oe_';
 
-export const LIST_ENTRY_INDEX = `${INTERNAL_PREFIX}indexListEntries`;
+export const LIST_ENTRY_INDEX: string = `${INTERNAL_PREFIX}indexListEntries`;
 
-export const LIST_ENTRY_MATCHER = `${INTERNAL_PREFIX}matchListEntries`;
+export const LIST_ENTRY_MATCHER: string = `${INTERNAL_PREFIX}matchListEntries`;
 
 /**
  * 16b-LC depth >= 2 (2026-11-21): the transaction token local of a retaining
@@ -19,7 +19,7 @@ export const LIST_ENTRY_MATCHER = `${INTERNAL_PREFIX}matchListEntries`;
  * body reads the token from its compiler-private host literal and joins. The
  * `__oe_` prefix is refused for authored identifiers, so it cannot collide.
  */
-export const TRANSACTION_VAR = `${INTERNAL_PREFIX}txn`;
+export const TRANSACTION_VAR: string = `${INTERNAL_PREFIX}txn`;
 
 /** The namespace URI an `<svg>` subtree is created and claimed in. */
 export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -32,7 +32,7 @@ export const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
  * registration order cannot matter; generated code only reads it where a refresh
  * subscription is opened.
  */
-export const ERROR_REPORT_PROPERTY = `${INTERNAL_PREFIX}reportError`;
+export const ERROR_REPORT_PROPERTY: string = `${INTERNAL_PREFIX}reportError`;
 
 /**
  * The M02 marked-printer placeholder for a JSX value lowered inside an
@@ -52,11 +52,11 @@ export const RECIPE_REFERENCE_CALLEE = '__oe_recipe_ref';
 export const MOUNT_SUFFIX = '__mount';
 
 /** Fixed module-level mount parameters; they define the emitted host record shape. */
-export const MOUNT_SCOPE = `${INTERNAL_PREFIX}scope`;
+export const MOUNT_SCOPE: string = `${INTERNAL_PREFIX}scope`;
 
-export const MOUNT_PROPS = `${INTERNAL_PREFIX}props`;
+export const MOUNT_PROPS: string = `${INTERNAL_PREFIX}props`;
 
-export const MOUNT_HOST = `${INTERNAL_PREFIX}host`;
+export const MOUNT_HOST: string = `${INTERNAL_PREFIX}host`;
 
 /**
  * Module-level claim (M07a): `<Name>__claim(scope, props, host, parent)` adopts
@@ -74,15 +74,15 @@ export const SSR_SUFFIX = '__ssr';
  * The exported `<Name>__ssr(props, host)` wrapper passes null, so a root
  * instance of a children-projecting component still fails closed.
  */
-export const SSR_CHILDREN_RENDER = `${INTERNAL_PREFIX}renderChildren`;
+export const SSR_CHILDREN_RENDER: string = `${INTERNAL_PREFIX}renderChildren`;
 
 /** Module-local helper name prefix for a composition component (`__oe_ssrComponent_<Name>`). */
-export const SSR_HELPER_PREFIX = `${INTERNAL_PREFIX}ssrComponent_`;
+export const SSR_HELPER_PREFIX: string = `${INTERNAL_PREFIX}ssrComponent_`;
 
-export const CLAIM_PARENT = `${INTERNAL_PREFIX}parent`;
+export const CLAIM_PARENT: string = `${INTERNAL_PREFIX}parent`;
 
-export const IDENTIFIER_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+export const IDENTIFIER_PATTERN: RegExp = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
-export const TAG_PATTERN = /^[a-z][a-z0-9-]*$/;
+export const TAG_PATTERN: RegExp = /^[a-z][a-z0-9-]*$/;
 
-export const ATTRIBUTE_PATTERN = /^[A-Za-z_:][A-Za-z0-9_:.-]*$/;
+export const ATTRIBUTE_PATTERN: RegExp = /^[A-Za-z_:][A-Za-z0-9_:.-]*$/;

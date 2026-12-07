@@ -124,4 +124,10 @@ export interface GenerateElementModuleOptions {
    * emitter's own closure over the same fact.
    */
   readonly styles?: readonly string[];
+  /**
+   * Omit `<Name>__ssr`, `ssrProducer`, and `<Name>__ssrHost` when emitting a
+   * browser-only bundle (`clientBundle: true`). Omitted/false preserves all SSR
+   * exports byte-for-byte.
+   */
+  readonly clientBundle?: boolean;
 }

@@ -275,7 +275,10 @@ export function installSearch(host: SearchHost): void {
   const keydown = (event: KeyboardEvent): void => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      overlay(host)?.hidden ? openSearch(host) : closeSearch(host);
+      const el = overlay(host);
+      if (!el) return;
+      if (el.hidden) openSearch(host);
+      else closeSearch(host);
     } else if (event.key === 'Escape' && !overlay(host)?.hidden) {
       closeSearch(host);
     } else if (event.key === 'Tab' && !overlay(host)?.hidden) {

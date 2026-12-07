@@ -35,7 +35,7 @@ export const STREAM_FRAME_URL_CONTROL_MAX = 32;
 /**
  * Schemes refused on URL-carrying attributes.
  */
-export const STREAM_FRAME_UNSAFE_URL = /^(javascript|vbscript|data):/i;
+export const STREAM_FRAME_UNSAFE_URL: RegExp = /^(javascript|vbscript|data):/i;
 
 const urlAttributes: ReadonlySet<string> = new Set(STREAM_FRAME_URL_ATTRIBUTES);
 

@@ -2,6 +2,7 @@
  * Pack entries and the synthesized manifest: the pinned vp toolchain, the Router bin/client-runtime entry contract, the export-target classifiers, vpPackEntries/vpPackConfigFile and the packed raw manifest shape.
  */
 import type { PackageInfo } from './package-graph.ts';
+import { ROOT_DEV_PINS } from './root-dev-pins.ts';
 
 /**
  * The Router `openelement` bin entry (#1633), package-relative. One source
@@ -12,10 +13,10 @@ import type { PackageInfo } from './package-graph.ts';
  */
 export const ROUTER_BIN_ENTRY = 'src/cli/cli.ts' as const;
 
-/** Pinned vp toolchain. Bump the core alias together with the CLI. */
+/** Pinned vp toolchain derived from the workspace root manifest and lockfile. */
 export const VP_TOOLCHAIN = {
-  vitePlus: '1.5.1',
-  vitePlusCore: '1.5.1',
+  vitePlus: ROOT_DEV_PINS.vitePlus,
+  vitePlusCore: ROOT_DEV_PINS.vitePlusCore,
 } as const;
 
 /** The `vite` dev-dependency alias vp pack requires (hard check inside vp). */
@@ -175,7 +176,7 @@ export function vpPackConfigFile(entries: readonly string[]): string {
 export default {
   pack: {
     entry: ${JSON.stringify(entries, null, 2)},
-    dts: true,
+    dts: { generator: 'oxc' },
     treeshake: false,
     unbundle: true,
     fixedExtension: false,

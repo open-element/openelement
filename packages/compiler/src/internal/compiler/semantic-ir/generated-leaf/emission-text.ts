@@ -205,7 +205,13 @@ export function toIrSpan(ref: FunctionExpressionRef): IrSpan {
  * constants; the runtime never parses a source map. `line`/`column` are the
  * 1-based `SpanLike` values, used as-is.
  */
-export function originArgs(anchor: SpanLike | undefined): string {
+export function originArgs(anchor: SpanLike | undefined, state?: EmitState): string {
   if (anchor === undefined) return '';
+  const compact = state?.claimCompact;
+  if (compact !== undefined && anchor.file === compact.file) {
+    compact.usedFile = true;
+    compact.usedLoc = true;
+    return `, __oe_loc(${anchor.line}, ${anchor.column})`;
+  }
   return `, { file: ${JSON.stringify(anchor.file)}, line: ${anchor.line}, column: ${anchor.column} }`;
 }

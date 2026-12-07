@@ -110,7 +110,8 @@ test('positive control: importing URLPatternRouter from the public ./router entr
     [
       "import { URLPatternRouter } from '../src/router.ts';",
       '',
-      "export const router = new URLPatternRouter([{ path: '/about', id: 'about' }]);",
+      "const router = new URLPatternRouter([{ path: '/about', id: 'about' }]);",
+      'void router;',
       '',
     ].join('\n'),
   ).map(renderDiagnostic);
@@ -189,7 +190,8 @@ test('the published ./http createRouteMiddleware accepts a RouteOptions second a
       '',
       'const opts: RouteOptions = {};',
       '',
-      'export const middleware = createRouteMiddleware([], opts);',
+      'const middleware = createRouteMiddleware([], opts);',
+      'void middleware;',
       '',
     ].join('\n'),
   ).map(renderDiagnostic);

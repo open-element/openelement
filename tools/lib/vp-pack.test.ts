@@ -98,7 +98,7 @@ test('asset export targets ship verbatim: no compile entry, default-only export 
 
 test('vpPackConfigFile pins the verified recipe', () => {
   const file = vpPackConfigFile(['src/index.ts']);
-  expect(file).toContain('dts: true');
+  expect(file).toContain("dts: { generator: 'oxc' }");
   expect(file).toContain('treeshake: false');
   expect(file).toContain('unbundle: true');
   expect(file).toContain('fixedExtension: false');
@@ -294,10 +294,30 @@ test('assembleVpPackageTree maps dist to src, copies scoped payload, fails on un
 test('prepareVpStagingFiles stages manifests and config without network', async () => {
   const root = await mkdtemp(join(tmpdir(), 'vp-pack-prepare-'));
   try {
-    const pkgDir = join(root, 'element');
-    const depDir = join(root, 'router');
+    const baseTsConfig = join(root, 'tsconfig.base.json');
+    writeFileSync(
+      baseTsConfig,
+      JSON.stringify({
+        compilerOptions: {
+          target: 'ES2023',
+          module: 'ESNext',
+          strict: true,
+          noEmit: true,
+        },
+      }),
+    );
+    const pkgDir = join(root, 'packages', 'element');
+    const depDir = join(root, 'packages', 'router');
     mkdirSync(pkgDir, { recursive: true });
     mkdirSync(depDir, { recursive: true });
+    writeFileSync(
+      join(depDir, 'tsconfig.json'),
+      JSON.stringify({
+        extends: '../../tsconfig.base.json',
+        compilerOptions: { declaration: true, isolatedDeclarations: true },
+        include: ['src'],
+      }),
+    );
     const element = pkg('@openelement/element', ELEMENT_EXPORTS, pkgDir);
     const router = pkg('@openelement/router', { '.': './src/index.ts' }, depDir);
     mkdirSync(join(pkgDir, 'src'), { recursive: true });
@@ -328,8 +348,25 @@ test('prepareVpStagingFiles stages manifests and config without network', async 
         readFileSync(join(staged.stagingRoot, 'element', 'package.json'), 'utf8'),
       ) as { dependencies: Record<string, string> };
       expect(memberManifest.dependencies['@openelement/element']).toEqual('1.0.0-test');
-      // Pack config lands in the pack dir.
+      // Pack config lands in the pack dir, and extended tsconfig.json is flattened cleanly.
       expect(statSync(join(staged.packDir, 'vite.config.ts')).isFile()).toBeTruthy();
+      const stagedTsConfig = JSON.parse(
+        readFileSync(join(staged.packDir, 'tsconfig.json'), 'utf8'),
+      ) as {
+        extends?: string;
+        compilerOptions: Record<string, unknown>;
+        include: string[];
+      };
+      expect(stagedTsConfig.extends).toBeUndefined();
+      expect(stagedTsConfig.compilerOptions).toEqual({
+        target: 'ES2023',
+        module: 'ESNext',
+        strict: true,
+        noEmit: true,
+        declaration: true,
+        isolatedDeclarations: true,
+      });
+      expect(stagedTsConfig.include).toEqual(['src']);
       // The member copy must not drag package.json along.
       expect(readFileSync(join(staged.stagingRoot, 'element', 'src', 'index.ts'), 'utf8')).toEqual(
         'export {};\n',

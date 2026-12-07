@@ -12,6 +12,7 @@
  * the first gate. The router wiring that supplies a site is M09-1b.
  */
 
+import type { PrecomputedProjectFrontend } from '../../project-module-cache.ts';
 import {
   CompiledElementError,
   type ElementCompilerDiagnostic,
@@ -186,6 +187,8 @@ export interface CompileGeneratedElementCrossModuleOptions {
   readonly authoredSource?: string;
   /** The host's resolver for imported component modules. */
   readonly componentModules: GeneratedComponentModuleResolver | null;
+  /** Omit `<Name>__ssr`, `ssrProducer`, and `<Name>__ssrHost` in client-only bundles. */
+  readonly clientBundle?: boolean;
 }
 
 /** Cross-module entry; see {@link CompileGeneratedElementCrossModuleOptions}. */
@@ -194,7 +197,16 @@ export function compileGeneratedElementCrossModuleIfAdmitted(
   id: string,
   options: CompileGeneratedElementCrossModuleOptions,
 ): CompiledGeneratedElement | null {
-  return compileGeneratedElement(code, id, options, options.componentModules);
+  return compileGeneratedElement(
+    code,
+    id,
+    options,
+    options.componentModules,
+    'none',
+    undefined,
+    undefined,
+    options.clientBundle === true,
+  );
 }
 
 /** The Vite transform can leave ordinary authored TypeScript for Vite to lower. */
@@ -204,6 +216,7 @@ export function compileGeneratedElementForVite(
   options: CompileGeneratedElementCrossModuleOptions,
   resolveTypeModule: PropsTypeModuleResolver,
   retainModulePreamble = true,
+  precomputed?: PrecomputedProjectFrontend,
 ): CompiledGeneratedElement | null {
   return compileGeneratedElement(
     code,
@@ -212,6 +225,8 @@ export function compileGeneratedElementForVite(
     options.componentModules,
     retainModulePreamble ? 'vite-transform' : 'vite-analysis',
     resolveTypeModule,
+    precomputed,
+    options.clientBundle === true,
   );
 }
 
@@ -233,13 +248,16 @@ function compileGeneratedElement(
   componentModules: GeneratedComponentModuleResolver | null,
   preambleMode: 'none' | 'vite-analysis' | 'vite-transform' = 'none',
   resolveTypeModule?: PropsTypeModuleResolver,
+  precomputed?: PrecomputedProjectFrontend,
+  clientBundle = false,
 ): CompiledGeneratedElement | null {
   if (options.site === null) return null;
   // The site predicate is a host decision, but the lane never parses a
   // plain script id as JSX: the function grammar cannot appear in one.
   if (!isJsxModuleId(id)) return null;
 
-  const parsed = typescriptParser.parseModule(code, id);
+  const parsed =
+    precomputed !== undefined ? precomputed.parsed() : typescriptParser.parseModule(code, id);
   if (hasClassElementDecorator(parsed.sourceFile)) {
     // The class lane owns (or fails closed on) the module; never shadow it.
     return null;
@@ -260,17 +278,16 @@ function compileGeneratedElement(
   }
   const admission = siteAdmission.admission;
 
-  const frontend = compileParsedFunctionModule(parsed, {
-    importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-    resolveTypeModule,
-    // `16b-LC`: the generated-element lane is the ONLY host that admits the
-    // author lifecycle intrinsics, and it admits them module-wide here. The
-    // generator owns the placement verdict: a hook is carried only by the root
-    // setup or a depth-1 retained hostless child setup; every other placement
-    // fails closed with the authored span. Every other function-lane caller
-    // keeps today's statement grammar (the existing OEC9041 refusal).
-    lifecycleAdmission: { admission: 'module' },
-  });
+  const frontend =
+    precomputed !== undefined
+      ? precomputed.frontend(false)
+      : compileParsedFunctionModule(parsed, {
+          importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+          resolveTypeModule,
+          // `16b-LC`: the generated-element lane is the ONLY host that admits the
+          // author lifecycle intrinsics, and it admits them module-wide here.
+          lifecycleAdmission: { admission: 'module' },
+        });
   if (frontend.module === null) {
     // Authored diagnostics from the real frontend keep their OEC codes and
     // source locations; the lane must not re-label them.
@@ -361,6 +378,7 @@ function compileGeneratedElement(
       : {}),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
     ...(externalComponents === undefined ? {} : { externalComponents }),
+    ...(clientBundle ? { clientBundle: true } : {}),
   };
   let emitted = generateElementModule(frontend.module, options.site, emissionOptions);
   if (emitted.diagnostics.length > 0) {

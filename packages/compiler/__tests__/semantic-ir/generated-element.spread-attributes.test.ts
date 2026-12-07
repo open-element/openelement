@@ -142,7 +142,7 @@ describe('JSX spread <input {...props} /> — per-channel lowering', () => {
     const compiled = compileElement(source, 'page-spread-property');
     // `value` on <input> is the IDL property channel; the spread member access
     // is the assigned value and SSR renders it as the attribute form (F16).
-    expect(compiled.code).toMatch(/__oe_el\d+\[\"value\"\] = \(props\.value\)/);
+    expect(compiled.code).toMatch(/__oe_el\d+\["value"\] = \(props\.value\)/);
     expect(compiled.code).toMatch(/attributeValueOf\(\(props\.value\)\)/);
   });
 

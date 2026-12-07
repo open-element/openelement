@@ -38,6 +38,7 @@
  * <open-button href="/guide">Navigate</open-button>
  * ```
  */
+import type { JSX } from '@openelement/element/jsx-runtime';
 import { activateButton, type ButtonHost } from './button-machine.ts';
 import { defineComponentConfig } from './component-config.ts';
 
@@ -48,7 +49,20 @@ import { defineComponentConfig } from './component-config.ts';
  * authored stylesheet, and the six declared property rows — all reflected, the
  * class lane's exact attribute surface.
  */
-export const openElement = /* @__PURE__ */ defineComponentConfig({
+export const openElement: {
+  root: 'shadow';
+  delegatesFocus: true;
+  formAssociated: true;
+  styles: string[];
+  properties: {
+    variant: { default: string; reflect: true };
+    size: { default: string; reflect: true };
+    disabled: { default: false; reflect: true };
+    href: { default: string; reflect: true };
+    target: { default: string; reflect: true };
+    type: { default: string; reflect: true };
+  };
+} = /* @__PURE__ */ defineComponentConfig({
   root: 'shadow',
   delegatesFocus: true,
   formAssociated: true,
@@ -71,7 +85,7 @@ function OpenButton(props: {
   href: string;
   target: string;
   type: string;
-}) {
+}): JSX.Element {
   // The click choreography needs the HOST (the disabled row, the href/type
   // rows, `closest('form')`), and an event handler's `currentTarget` is the
   // wrapper span inside the shadow tree — its root node is the way out.

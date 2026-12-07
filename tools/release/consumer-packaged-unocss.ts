@@ -57,6 +57,7 @@ import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../repo/starter-pnpm-config.ts';
+import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
 import { join } from 'node:path';
 import {
   assertConsumerDoesNotResolveIntoRepository,
@@ -144,8 +145,8 @@ async function main(): Promise<void> {
             // leg exists to test.
             unocss: '66.10.0',
             'open-props': '1.7.23',
-            vite: '8.1.6',
-            typescript: '6.0.3',
+            vite: ROOT_DEV_PINS.vite,
+            typescript: ROOT_DEV_PINS.typescript,
           },
           devDependencies: {
             '@playwright/test': '1.59.1',

@@ -263,7 +263,7 @@ export function analyzeModuleForGraph(
   source: string,
   fileName: string,
   vocabulary: readonly ModuleVocabularyDescriptor[],
-) {
+): ModuleSemanticFacts & { dynamicImportSpecifiers: string[] } {
   const dynamicImportSpecifiers: string[] = [];
   return {
     ...analyzeSourceModule(

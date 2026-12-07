@@ -260,7 +260,13 @@ export function exportedServerComponents(source: string, fileName: string): Map<
 }
 
 /** Static value import bindings eligible for direct server JSX calls. */
-export function* serverComponentValueImports(sourceFile: ts.SourceFile) {
+export function* serverComponentValueImports(
+  sourceFile: ts.SourceFile,
+): Generator<
+  { specifier: string; bindings: Array<{ imported: string; local: string }> },
+  void,
+  unknown
+> {
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
       continue;

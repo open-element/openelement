@@ -31,7 +31,7 @@ function registerChildEntryRefresh(state: EmitState, refresh: string): void {
 }
 
 /** One emitted factory per module for every live spread site. */
-export const CREATE_SPREAD_PROPS_HELPER = [
+export const CREATE_SPREAD_PROPS_HELPER: readonly string[] = [
   `function ${CREATE_SPREAD_PROPS}(initial) {`,
   '  let current = initial;',
   '  const revision = signal(0);',

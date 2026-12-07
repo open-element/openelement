@@ -173,8 +173,12 @@ export function generateElementModule(
   // producer — so this producer is the ONLY place left that can apply the
   // element-declared defaults. Every other module keeps its caller-resolved
   // props, and therefore its exact bytes.
+  const omitSsr = options.clientBundle === true;
   const directPropsSource =
-    propertyEmission.usesPropsResolver && producerlessClientOnly && templateRoot !== null
+    !omitSsr &&
+    propertyEmission.usesPropsResolver &&
+    producerlessClientOnly &&
+    templateRoot !== null
       ? `${names.propsResolver}(${names.descriptor}, ${MOUNT_PROPS})`
       : null;
   const leaf = generateLeafModule(module, {
@@ -199,6 +203,7 @@ export function generateElementModule(
       ? {}
       : { externalComponents: options.externalComponents }),
     ...(directPropsSource === null ? {} : { ssrPropsSource: directPropsSource }),
+    ...(omitSsr ? { omitSsr: true } : {}),
     ...(site === null ? {} : { deferArtifactParseCheck: true }),
   });
   const leafText = leaf.module;
@@ -328,10 +333,10 @@ export function generateElementModule(
   // A client-only island that DOES declare sheets keeps the wrapper: its
   // `styleLinks` channel is the SSR/DSD half of "one asset, one delivery", and the
   // client row is additive on top of it.
-  const hasSsrContent = exportsSsrFunction(leafText, rootName);
-  const lightSsr = templateRoot === null && hasSsrContent;
+  const hasSsrContent = !omitSsr && exportsSsrFunction(leafText, rootName);
+  const lightSsr = !omitSsr && templateRoot === null && hasSsrContent;
   const hostWrapper =
-    !producerlessClientOnly && templateRoot !== null && hasSsrContent
+    !omitSsr && !producerlessClientOnly && templateRoot !== null && hasSsrContent
       ? { root: templateRoot, name: names.ssrHost }
       : null;
   const collisionNames = [
@@ -343,7 +348,9 @@ export function generateElementModule(
     ...hostFeatures.map(([, , local]) => local),
     ...clientStyles.map((_, index) => names.styleImport(index)),
     ...propertyEmission.identifiers,
-    ...(propertyEmission.usesPropsResolver && hostWrapper !== null ? [names.propsResolver] : []),
+    ...(propertyEmission.usesPropsResolver && (hostWrapper !== null || directPropsSource !== null)
+      ? [names.propsResolver]
+      : []),
     ...(hostWrapper === null
       ? []
       : [

@@ -1,4 +1,3 @@
-/** @jsxImportSource @openelement/element */
 /** A private WWW frame for inspectable product evidence, never a UI export. */
 
 import { defineIslandConfig } from '@openelement/router';

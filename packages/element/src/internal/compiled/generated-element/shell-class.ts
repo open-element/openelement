@@ -27,7 +27,7 @@ import {
 } from './driver-ownership.ts';
 import { descriptorError, normalizeRowlessDescriptor } from './descriptor.ts';
 import type { GeneratedElementDescriptor } from './descriptor.ts';
-import { createState, propertyRuntime } from './shell-properties.ts';
+import { createState, type PropertyRuntime } from './shell-properties.ts';
 import {
   ensureElementInternals,
   hostFor,
@@ -45,6 +45,10 @@ import type {
 } from './shell-state.ts';
 import { lightSsrProducerWithoutRows } from './shell-light-ssr.ts';
 
+// Router defines this only in its production document client build; SSR, tests,
+// and dev keep the light-root `__ssr` static attached.
+declare const OE_DOCUMENT_CLIENT_BUILD: boolean | undefined;
+
 function disposeGeneratedContext(state: ElementState): void {
   const context = state.context;
   state.context = null;
@@ -57,7 +61,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
   features: GeneratedElementFeatures,
 ): GeneratedElementConstructor {
   const Form = features.form;
-  const properties = features.properties as typeof propertyRuntime | undefined;
+  const properties = features.properties as PropertyRuntime | undefined;
   const normalize = properties?.normalize ?? normalizeRowlessDescriptor;
   const normalized = normalize(descriptor as GeneratedElementDescriptor);
   const formMapping = normalized.form;
@@ -502,29 +506,35 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
 
   properties?.install(GeneratedElementShell.prototype, normalized.properties);
 
-  if (normalized.ssrProducer !== undefined) {
-    // The light-root SSR producer rides the class the serializer already
-    // resolves (`customElements.get(tag)`), so `renderToString` needs no second
-    // lookup table and an unregistered light host still fails closed.
-    Object.defineProperty(GeneratedElementShell, '__ssr', {
-      configurable: true,
-      enumerable: false,
-      writable: false,
-      // The compiler-emitted producer takes `(props, host)` — a light root's
-      // content is a function of its declared rows, exactly like a shadow
-      // root's template. The SHADOW lane gets its props from the `<Name>__ssrHost`
-      // wrapper, which seeds them from the host attribute pairs. A light root has
-      // no wrapper (`ssrHostExport` is null by design), so the caller of the
-      // class static is the only place left to seed — and it used to call the
-      // producer with NO arguments, which meant EVERY light-root component with
-      // a declared row threw on `props.x` while a rowless one worked. Do the
-      // seeding HERE, inside the class static, so both light call sites (root and
-      // nested) get it without each having to know the mechanism.
-      value:
-        properties === undefined
-          ? lightSsrProducerWithoutRows(normalized.ssrProducer)
-          : properties.lightSsr(normalized, normalized.ssrProducer),
-    });
+  if (
+    !(typeof OE_DOCUMENT_CLIENT_BUILD !== 'undefined' && OE_DOCUMENT_CLIENT_BUILD === true) &&
+    normalized.ssrProducer !== undefined
+  ) {
+    const seededLightSsr =
+      properties === undefined
+        ? lightSsrProducerWithoutRows(normalized.ssrProducer)
+        : properties.lightSsr(normalized, normalized.ssrProducer);
+    if (seededLightSsr !== undefined) {
+      // The light-root SSR producer rides the class the serializer already
+      // resolves (`customElements.get(tag)`), so `renderToString` needs no second
+      // lookup table and an unregistered light host still fails closed.
+      Object.defineProperty(GeneratedElementShell, '__ssr', {
+        configurable: true,
+        enumerable: false,
+        writable: false,
+        // The compiler-emitted producer takes `(props, host)` — a light root's
+        // content is a function of its declared rows, exactly like a shadow
+        // root's template. The SHADOW lane gets its props from the `<Name>__ssrHost`
+        // wrapper, which seeds them from the host attribute pairs. A light root has
+        // no wrapper (`ssrHostExport` is null by design), so the caller of the
+        // class static is the only place left to seed — and it used to call the
+        // producer with NO arguments, which meant EVERY light-root component with
+        // a declared row threw on `props.x` while a rowless one worked. Do the
+        // seeding HERE, inside the class static, so both light call sites (root and
+        // nested) get it without each having to know the mechanism.
+        value: seededLightSsr,
+      });
+    }
   }
 
   return GeneratedElementShell as GeneratedElementConstructor;

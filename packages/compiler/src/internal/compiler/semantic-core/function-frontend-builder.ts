@@ -105,13 +105,13 @@ export class FunctionFrontendBuilder {
   readonly registry: ExpressionRegistry;
   readonly resolveTypeModule: PropsTypeModuleResolver | undefined;
   readonly moduleAsyncEvents: readonly ModuleAsyncEvent[];
-  readonly erasedRegistryDeclarations = new Set<number>();
+  readonly erasedRegistryDeclarations: Set<number> = new Set<number>();
   /** `16b-LC`: the compiler-private lifecycle admission mode for this module. */
   readonly lifecycleAdmission: FunctionLifecycleAdmission | undefined;
   readonly diagnostics: CompilerDiagnostic[] = [];
-  readonly recipeIds = new Map<ts.Node, string>();
-  readonly componentBindings = new Map<string, ts.Identifier>();
-  readonly componentChoices = new Map<number, ComponentChoice>();
+  readonly recipeIds: Map<ts.Node, string> = new Map<ts.Node, string>();
+  readonly componentBindings: Map<string, ts.Identifier> = new Map<string, ts.Identifier>();
+  readonly componentChoices: Map<number, ComponentChoice> = new Map<number, ComponentChoice>();
   registries: ComponentRegistries = {
     choices: new Map(),
     trackedChoices: new Map(),
@@ -123,7 +123,7 @@ export class FunctionFrontendBuilder {
    * rather than a dynamic text read. Reset per component so a name can never
    * leak a recipe across components.
    */
-  localRecipeNames = new Map<string, string>();
+  localRecipeNames: Map<string, string> = new Map<string, string>();
   /** List-mapper parameters enclosing the slot being built (shadowing guard). */
   readonly entryParameters: string[] = [];
   recipeCounter = 0;
@@ -163,7 +163,7 @@ export class FunctionFrontendBuilder {
    * the source of that refusal; it is rebuilt per component, like
    * `localRecipeNames`.
    */
-  refHandleNames = new Set<string>();
+  refHandleNames: Set<string> = new Set<string>();
 
   // ── diagnostics ────────────────────────────────────────────────────────
 

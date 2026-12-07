@@ -13,9 +13,9 @@ import { generateEntry } from './plugin-scanners.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 
 export const VIRTUAL_ENTRY_ID = 'virtual:open-hono-entry';
-export const RESOLVED_ENTRY_ID = '\0' + VIRTUAL_ENTRY_ID;
+export const RESOLVED_ENTRY_ID: string = '\0' + VIRTUAL_ENTRY_ID;
 export const VIRTUAL_BUILD_TRIGGER_ID = 'virtual:open-build-trigger';
-export const RESOLVED_BUILD_TRIGGER_ID = '\0' + VIRTUAL_BUILD_TRIGGER_ID;
+export const RESOLVED_BUILD_TRIGGER_ID: string = '\0' + VIRTUAL_BUILD_TRIGGER_ID;
 // Dev SSR polyfill: route modules call customElements.define()
 // at module top level, so the dev SSR entry imports the polyfill as its
 // first module — ESM evaluates it before every other import. The build

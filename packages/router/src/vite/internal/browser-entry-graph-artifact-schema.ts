@@ -46,13 +46,13 @@ export const VERBATIM_VIRTUAL_MODULES: ReadonlySet<string> = new Set([
 ]);
 
 /** `\0virtual:<name>`: plugin-namespaced virtuals carry no path segments. */
-export const VIRTUAL_PLAIN_ID = /^[A-Za-z0-9_.:-]+$/u;
+export const VIRTUAL_PLAIN_ID: RegExp = /^[A-Za-z0-9_.:-]+$/u;
 
 /** Bundler-owned helper roots whose tail must still be a clean relative path. */
 export const VIRTUAL_HELPER_ROOTS: readonly string[] = ['\0vite/', '\0rolldown/'];
 
 /** A canonical custom-element tag (the light-root scope record in a style key). */
-export const STYLE_SCOPE_TAG = /^[a-z][a-z0-9._-]*$/u;
+export const STYLE_SCOPE_TAG: RegExp = /^[a-z][a-z0-9._-]*$/u;
 
 /**
  * The P1 gate: the generic executor's **entry** modules, element-package

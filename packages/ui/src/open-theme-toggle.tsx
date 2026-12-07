@@ -36,12 +36,18 @@ import {
   THEME_STORAGE_KEY,
   type SiteTheme,
 } from './theme-contract.ts';
+import type { JSX } from '@openelement/element/jsx-runtime';
 
 /**
  * Platform facts for the generated element: shadow root with delegated focus,
  * the authored component stylesheet, and the declared `theme` property.
  */
-export const openElement = /* @__PURE__ */ defineComponentConfig({
+export const openElement: {
+  root: 'shadow';
+  delegatesFocus: true;
+  styles: string[];
+  properties: { theme: { default: string } };
+} = /* @__PURE__ */ defineComponentConfig({
   root: 'shadow',
   delegatesFocus: true,
   styles: ['./open-theme-toggle.css'],
@@ -53,7 +59,7 @@ export const openElement = /* @__PURE__ */ defineComponentConfig({
  * `data-theme` (with an initialization priority chain) and persists the
  * choice; icon visibility follows the current theme attribute.
  */
-function OpenThemeToggle(props: { theme: string }) {
+function OpenThemeToggle(props: { theme: string }): JSX.Element {
   /** Saved preference; a blocked storage read means "no preference". */
   const readSavedTheme = (): string | null => {
     try {

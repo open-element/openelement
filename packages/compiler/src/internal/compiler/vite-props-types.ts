@@ -7,10 +7,19 @@ interface OwnerWatches {
   declarationScope?: (file: string) => boolean;
 }
 
+export interface VitePropsTypeWatch {
+  readonly hooks: Pick<
+    Plugin,
+    'configureServer' | 'perEnvironmentWatchChangeDuringDev' | 'watchChange' | 'hotUpdate'
+  >;
+  clear(environment: Environment | undefined, id: string): void;
+  begin(environment: Environment | undefined, id: string): ProjectTypeObservation | undefined;
+}
+
 /** Connect file creation/removal to the existing Vite transform cache and HMR graph. */
 export function createVitePropsTypeWatch(
   invalidate: (file: string, event: 'create' | 'delete' | 'update') => void,
-) {
+): VitePropsTypeWatch {
   const states = new WeakMap<
     DevEnvironment,
     { server: ViteDevServer; owners: Map<string, OwnerWatches>; addedWatches: Set<string> }

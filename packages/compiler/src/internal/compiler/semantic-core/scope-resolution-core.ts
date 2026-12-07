@@ -83,10 +83,13 @@ export class ScopeResolver {
   readonly diagnostics: ScopeDiagnostic[] = [];
   readonly scopes: ScopeRecord[] = [];
   readonly authoredBindings: MutableBinding[] = [];
-  readonly bindingViews = new Map<MutableBinding, ResolvedBinding>();
-  readonly builtins = new Map<string, MutableBinding>();
-  readonly declarationBinding = new Map<ts.Node, MutableBinding>();
-  readonly propsParameters = new Set<ts.ParameterDeclaration>();
+  readonly bindingViews: Map<MutableBinding, ResolvedBinding> = new Map<
+    MutableBinding,
+    ResolvedBinding
+  >();
+  readonly builtins: Map<string, MutableBinding> = new Map<string, MutableBinding>();
+  readonly declarationBinding: Map<ts.Node, MutableBinding> = new Map<ts.Node, MutableBinding>();
+  readonly propsParameters: Set<ts.ParameterDeclaration> = new Set<ts.ParameterDeclaration>();
   readonly declaredGlobals: ReadonlySet<string>;
   readonly globalScope: ScopeNode;
   readonly moduleScope: ScopeNode;
@@ -195,7 +198,7 @@ export class ScopeResolver {
     return node;
   }
 
-  setStatementList(scope: ScopeNode, owner: ts.Node, statements: readonly ts.Statement[]) {
+  setStatementList(scope: ScopeNode, owner: ts.Node, statements: readonly ts.Statement[]): void {
     scope.statements = statements;
     scope.bodyOwner = owner;
     statements.forEach((statement, index) => scope.statementIndex.set(statement, index));

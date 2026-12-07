@@ -90,7 +90,7 @@ export function isNestedHostFallback(value: unknown): value is NestedHostFallbac
  * The literal lives in `@openelement/protocol` because the COMPILER emits the
  * host record that carries it (P-6): one spelling, two ends.
  */
-export const NESTED_HOST_PROPERTY = NESTED_HOST_EXPANDER;
+export const NESTED_HOST_PROPERTY: typeof NESTED_HOST_EXPANDER = NESTED_HOST_EXPANDER;
 
 /**
  * Ask the render's host to expand one nested custom-element host, or return the

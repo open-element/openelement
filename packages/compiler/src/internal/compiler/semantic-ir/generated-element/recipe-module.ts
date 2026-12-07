@@ -37,6 +37,7 @@ import {
   CompiledElementError,
   type ElementCompilerDiagnostic,
 } from '../../semantic-core/compiler-diagnostics.ts';
+import type { PrecomputedProjectFrontend } from '../../project-module-cache.ts';
 import {
   compileParsedFunctionModule,
   type FunctionModelComponent,
@@ -128,6 +129,8 @@ export interface CompileGeneratedRecipeModuleOptions {
    * scope (no SSR bytes, no second callback API).
    */
   readonly ownState?: boolean;
+  /** Omit `<Name>__ssr` and `ssr:` entry members when emitting a browser-only bundle. */
+  readonly clientBundle?: boolean;
 }
 
 /**
@@ -299,6 +302,7 @@ export function compileGeneratedRecipeModuleInProject(
   id: string,
   options: CompileGeneratedRecipeModuleOptions,
   resolveTypeModule?: PropsTypeModuleResolver,
+  precomputed?: PrecomputedProjectFrontend,
 ): CompiledGeneratedRecipeModule | null {
   if (options.recipeModule === null) return null;
   if (options.site !== null && options.site !== undefined) {
@@ -313,7 +317,8 @@ export function compileGeneratedRecipeModuleInProject(
     ]);
   }
   if (!isJsxModuleId(id)) return null;
-  const parsed = typescriptParser.parseModule(code, id);
+  const parsed =
+    precomputed !== undefined ? precomputed.parsed() : typescriptParser.parseModule(code, id);
   if (hasClassElementDecorator(parsed.sourceFile)) {
     throw new CompiledElementError([
       toCompilerDiagnostic(
@@ -334,20 +339,21 @@ export function compileGeneratedRecipeModuleInProject(
   if (cycle !== null) {
     throw new CompiledElementError([cycleAdmissionDiagnostic(id, parsed.sourceFile, cycle)]);
   }
-  const frontend = compileParsedFunctionModule(
-    parsed,
-    {
-      importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-      // `16b-LC`: admit lifecycle intrinsics into the model so `recipeShapeRefusal`
-      // can refuse a lifecycle child with THIS lane's coded diagnostic. Without
-      // this option the frontend keeps the generic `OEC9041` statement refusal at
-      // the hook statement and the lifecycle branch is dead code (verifier F3):
-      // the placement verdict never runs because the statement is rejected first.
-      lifecycleAdmission: { admission: 'module' },
-      resolveTypeModule,
-    },
-    options.recipeModule.components?.includes('default') === true,
-  );
+  const admitDefault = options.recipeModule.components?.includes('default') === true;
+  const frontend =
+    precomputed !== undefined
+      ? precomputed.frontend(admitDefault)
+      : compileParsedFunctionModule(
+          parsed,
+          {
+            importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+            // `16b-LC`: admit lifecycle intrinsics into the model so `recipeShapeRefusal`
+            // can refuse a lifecycle child with THIS lane's coded diagnostic.
+            lifecycleAdmission: { admission: 'module' },
+            resolveTypeModule,
+          },
+          admitDefault,
+        );
   if (frontend.module === null) {
     throw new CompiledElementError([...frontend.diagnostics]);
   }
@@ -461,12 +467,14 @@ export function compileGeneratedRecipeModuleInProject(
     crossModuleChildren: options.crossModuleChildren === true,
     projectionOwnState: options.ownState === true,
     deferArtifactParseCheck: true,
+    ...(options.clientBundle === true ? { omitSsr: true } : {}),
     ...(externalComponents === undefined ? {} : { externalComponents }),
     ...(options.authoredSource === undefined ? {} : { authoredSource: options.authoredSource }),
   });
   if (leaf.module === null) {
     throw new CompiledElementError(leaf.diagnostics.map(toCompilerDiagnostic));
   }
+  const omitSsr = options.clientBundle === true;
   const appended: string[] = [''];
   const components: CompiledRecipeComponent[] = [];
   for (const [component, aliases] of admitted) {
@@ -480,7 +488,7 @@ export function compileGeneratedRecipeModuleInProject(
     if (
       !leaf.module.includes(`function ${component.name}__mount(`) ||
       !leaf.module.includes(`function ${component.name}__claim(`) ||
-      !leaf.module.includes(`export function ${component.name}__ssr(`)
+      (!omitSsr && !leaf.module.includes(`export function ${component.name}__ssr(`))
     ) {
       throw new CompiledElementError([
         toCompilerDiagnostic(
@@ -498,7 +506,7 @@ export function compileGeneratedRecipeModuleInProject(
       `export const ${entryName} = Object.freeze({`,
       `  mount: ${component.name}__mount,`,
       `  claim: ${claimFunction},`,
-      `  ssr: ${component.name}__ssr,`,
+      ...(omitSsr ? [] : [`  ssr: ${component.name}__ssr,`]),
       `  source: ${JSON.stringify(`${id}#${component.name}`)},`,
       '});',
       '',

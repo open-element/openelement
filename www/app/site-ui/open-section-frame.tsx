@@ -1,4 +1,3 @@
-/** @jsxImportSource @openelement/element */
 /** Private WWW section frame for headings and evidence. */
 
 import { defineIslandConfig } from '@openelement/router';

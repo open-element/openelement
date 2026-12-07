@@ -380,7 +380,7 @@ async function loadOfficialCompiler(): Promise<{
   const { pathToFileURL } = await import('node:url');
   let peerEntry: string;
   try {
-    peerEntry = await import.meta.resolve('@tailwindcss/vite');
+    peerEntry = import.meta.resolve('@tailwindcss/vite');
   } catch (cause) {
     throw buildError(
       PresetErrorCode.TAILWIND_UNRESOLVABLE,

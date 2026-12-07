@@ -1,4 +1,3 @@
-/** @jsxImportSource @openelement/element */
 /**
  * www/app/site-ui - open-standards-visual
  *

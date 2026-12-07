@@ -66,12 +66,12 @@ export interface EmitState {
 
 /** The `__oe_` namespace is generated-code-owned; authored names may not enter it. */
 export const INTERNAL_IDENTIFIER_PREFIX = '__oe_';
-export const TAG_PATTERN = /^[a-z][a-z0-9-]*$/;
-export const ATTRIBUTE_PATTERN = /^[A-Za-z_:][A-Za-z0-9_:.-]*$/;
-export const IDENTIFIER_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+export const TAG_PATTERN: RegExp = /^[a-z][a-z0-9-]*$/;
+export const ATTRIBUTE_PATTERN: RegExp = /^[A-Za-z_:][A-Za-z0-9_:.-]*$/;
+export const IDENTIFIER_PATTERN: RegExp = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 /** Names valid as a `let` binding in strict mode but not in an ESM module. */
 export const MODULE_RESERVED_BINDINGS: ReadonlySet<string> = new Set(['await']);
 export const URL_ATTRIBUTES: ReadonlySet<string> = new Set(STREAM_FRAME_URL_ATTRIBUTES);
 export const FORBIDDEN_TAGS: ReadonlySet<string> = new Set(STREAM_FRAME_FORBIDDEN_TAGS);
 
-export const BINDING_PROBE_CACHE = new Map<string, boolean>();
+export const BINDING_PROBE_CACHE: Map<string, boolean> = new Map<string, boolean>();

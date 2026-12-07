@@ -20,11 +20,15 @@ export function analyzeRouterModule(source: string, file: string): ScanFacts {
   return analyzeModuleForGraph(source, file, ROUTER_MODULE_VOCABULARY);
 }
 
+export interface ModuleScanSources {
+  analyzeRouterModule(source: string, file: string): ScanFacts;
+}
+
 /** Discovery shares all facts for the same file and source bytes. */
-export function createModuleScanSources() {
+export function createModuleScanSources(): ModuleScanSources {
   const facts = new Map<string, { source: string; result: ScanFacts }>();
   return {
-    analyzeRouterModule(source: string, file: string) {
+    analyzeRouterModule(source: string, file: string): ScanFacts {
       const previous = facts.get(file);
       if (previous?.source === source) return previous.result;
       const result = analyzeRouterModule(source, file);
@@ -33,5 +37,3 @@ export function createModuleScanSources() {
     },
   };
 }
-
-export type ModuleScanSources = ReturnType<typeof createModuleScanSources>;

@@ -12,7 +12,7 @@ import type { GeneratedLeafModule } from '../generated-leaf/generate.ts';
 import type { IrDiagnostic } from '../types.ts';
 import type { GeneratedElementModule } from './emit-contract.ts';
 
-export const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+export const IDENTIFIER: RegExp = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 export function moduleDiagnostic(file: string, code: string, message: string): IrDiagnostic {
   return {

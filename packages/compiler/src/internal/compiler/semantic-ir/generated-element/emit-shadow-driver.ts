@@ -24,7 +24,7 @@ import type { GenerateElementModuleOptions } from './emit-contract.ts';
  * as bare tags. This is the record's spelling, kept in one place so the emitted
  * bytes and the runtime helper can never drift about the field name.
  */
-export const NESTED_HOST_RECORD_ARG = `nestedHost === undefined ? undefined : { "${NESTED_HOST_EXPANDER}": nestedHost }`;
+export const NESTED_HOST_RECORD_ARG: string = `nestedHost === undefined ? undefined : { "${NESTED_HOST_EXPANDER}": nestedHost }`;
 
 function isDirectShadowNode(node: FunctionModelNode): boolean {
   switch (node.kind) {

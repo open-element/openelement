@@ -1,10 +1,11 @@
 /**
  * The staged workspace tree: publish-scope walking, dist-to-src tree assembly and the per-package staging file copy that gives vp pack its temp workspace.
  */
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import ts from 'typescript';
 import { formatJson } from '@openelement/element/build-utils';
 import type { PackageInfo } from './package-graph.ts';
 import type { StagingLock } from './vp-pack-manifests.ts';
@@ -179,6 +180,13 @@ export async function prepareSharedVpStagingWorkspace(
       const base = member.dir.split('/').pop()!;
       const memberDir = `${stagingRoot}/${base}`;
       copyPackageDir(member.dir, memberDir);
+      const sourceTsConfig = `${member.dir}/tsconfig.json`;
+      if (existsSync(sourceTsConfig)) {
+        writeFileSync(
+          `${memberDir}/tsconfig.json`,
+          formatJson(flattenTsConfigForStaging(sourceTsConfig)),
+        );
+      }
       writeFileSync(
         `${memberDir}/package.json`,
         formatJson(stagingPackageJsonFor(member, dependencyMap.get(member.name) ?? {}, lock)),
@@ -228,7 +236,52 @@ export async function prepareVpStagingFiles(
   }
 }
 
-const STAGING_COPY_SKIP = new Set(['node_modules', 'dist', 'package.json']);
+const STAGING_COPY_SKIP = new Set(['node_modules', 'dist', 'package.json', 'tsconfig.json']);
+
+/**
+ * Resolve relative `extends` chains into a self-contained JSON tsconfig for the
+ * staged member directory (`${stagingRoot}/${base}` sits one level below the
+ * temp root, whereas `packages/<pkg>/tsconfig.json` extends `../../tsconfig.base.json`).
+ */
+export function flattenTsConfigForStaging(tsConfigPath: string): Record<string, unknown> {
+  const readResult = ts.readConfigFile(tsConfigPath, ts.sys.readFile);
+  if (readResult.error) {
+    throw new Error(
+      `[vp-pack] failed to read ${tsConfigPath}: ${ts.flattenDiagnosticMessageText(readResult.error.messageText, ' ')}`,
+    );
+  }
+  const raw = (readResult.config ?? {}) as Record<string, unknown>;
+  const extendsSpec = raw['extends'];
+  if (typeof extendsSpec !== 'string') {
+    return raw;
+  }
+  const candidate = resolve(dirname(tsConfigPath), extendsSpec);
+  const parentPath =
+    !existsSync(candidate) && existsSync(`${candidate}.json`) ? `${candidate}.json` : candidate;
+  if (!existsSync(parentPath)) {
+    throw new Error(
+      `[vp-pack] ${tsConfigPath} extends '${extendsSpec}', which could not be resolved at ${parentPath}`,
+    );
+  }
+  const parent = flattenTsConfigForStaging(parentPath);
+  const { extends: _omitted, ...childRest } = raw;
+  const parentCompilerOptions =
+    typeof parent['compilerOptions'] === 'object' && parent['compilerOptions'] !== null
+      ? (parent['compilerOptions'] as Record<string, unknown>)
+      : {};
+  const childCompilerOptions =
+    typeof raw['compilerOptions'] === 'object' && raw['compilerOptions'] !== null
+      ? (raw['compilerOptions'] as Record<string, unknown>)
+      : {};
+  return {
+    ...parent,
+    ...childRest,
+    compilerOptions: {
+      ...parentCompilerOptions,
+      ...childCompilerOptions,
+    },
+  };
+}
 
 function copyPackageDir(src: string, dest: string): void {
   mkdirSync(dest, { recursive: true });

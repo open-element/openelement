@@ -400,7 +400,7 @@ export function buildPlugin(
               ctx,
               clientOutput?.runtimePreloads,
             );
-            await writeRequestTimeClientAssets(ctx, manifest);
+            writeRequestTimeClientAssets(ctx, manifest);
             log.info(`Client scripts rendered from the asset manifest: ${manifest.entry}`);
           } else {
             log.info('No Phase 2 client asset manifest - island manifests skipped');

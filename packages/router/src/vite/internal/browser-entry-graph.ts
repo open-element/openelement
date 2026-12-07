@@ -88,7 +88,8 @@ export interface BrowserEntryGraphPluginOptions {
 }
 
 /** The artifact file name (clientOutDir-relative), shared with the checker. */
-export const BROWSER_ENTRY_GRAPH_FILE_NAME = BROWSER_ENTRY_GRAPH_ARTIFACT_FILE;
+export const BROWSER_ENTRY_GRAPH_FILE_NAME: typeof BROWSER_ENTRY_GRAPH_ARTIFACT_FILE =
+  BROWSER_ENTRY_GRAPH_ARTIFACT_FILE;
 
 /** The stable internal reason a capture could not be completed. */
 type CaptureReason =

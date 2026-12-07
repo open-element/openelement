@@ -42,6 +42,7 @@
  * </form>
  * ```
  */
+import type { JSX } from '@openelement/element/jsx-runtime';
 import { onConnect, onPropertyChange } from '@openelement/element/lifecycle';
 
 import { defineComponentConfig } from './component-config.ts';
@@ -55,7 +56,22 @@ import { syncInputDisabled, syncInputValue, type InputHost } from './input-machi
  * attribute wire — it is the live property the form contract and the compiled
  * sinks read.
  */
-export const openElement = /* @__PURE__ */ defineComponentConfig({
+export const openElement: {
+  root: 'shadow';
+  delegatesFocus: true;
+  formAssociated: true;
+  styles: string[];
+  properties: {
+    type: { default: string };
+    placeholder: { default: string };
+    label: { default: string };
+    name: { default: string };
+    value: { default: string };
+    disabled: { default: false };
+    required: { default: false };
+    error: { default: string };
+  };
+} = /* @__PURE__ */ defineComponentConfig({
   root: 'shadow',
   delegatesFocus: true,
   formAssociated: true,
@@ -82,7 +98,7 @@ function OpenInput(props: {
   disabled: boolean;
   required: boolean;
   error: string;
-}) {
+}): JSX.Element {
   // EVERY row-derived value below is spelled INLINE at its JSX position, on
   // purpose. The compiler derives a sink's dependency from the reads it can see
   // in the expression it emits: `hidden={noError}` sees a local, so it emits a

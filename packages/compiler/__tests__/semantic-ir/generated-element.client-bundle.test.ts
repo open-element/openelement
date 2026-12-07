@@ -1,0 +1,337 @@
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, test, vi } from 'vitest';
+import { compiledElementPlugin } from '../../src/compiler.ts';
+import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
+import { compileServerComponentInProject } from '../../src/internal/compiler/semantic-core/server-component.ts';
+import { compileGeneratedElementCrossModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
+import {
+  compileGeneratedRecipeModuleIfAdmitted,
+  IN_BUILD_RECIPE_MODULE_OPTIONS,
+} from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
+import { typescriptParser } from '../../src/internal/compiler/semantic-core/parse-module.ts';
+
+describe('clientBundle dead-branch (__ssr) elimination', () => {
+  const shadowSource = [
+    "import { defineIslandConfig } from '@openelement/router';",
+    'export const openElement = defineIslandConfig({',
+    "  tag: 'search-panel',",
+    "  root: 'shadow',",
+    "  styles: ['./panel.css'],",
+    "  properties: { query: { default: '' }, open: { default: false } },",
+    '});',
+    'export default function SearchPanel(props: { query: string; open: boolean }) {',
+    '  return (',
+    '    <section class="panel shell" data-open={props.open ? "yes" : "no"}>',
+    '      <a href="/docs">Docs</a>',
+    '      <span>{props.query}</span>',
+    '    </section>',
+    '  );',
+    '}',
+  ].join('\n');
+
+  const lightSource = [
+    "import { defineIslandConfig } from '@openelement/router';",
+    'export const openElement = defineIslandConfig({',
+    "  tag: 'light-banner',",
+    "  root: 'light',",
+    "  properties: { title: { default: 'Hello' } },",
+    '});',
+    'export default function LightBanner(props: { title: string }) {',
+    '  return <header class="banner"><h1>{props.title}</h1></header>;',
+    '}',
+  ].join('\n');
+
+  const recipeSource = [
+    'export function ResultRow(props: { label: string; href: string }) {',
+    '  return <li class="row"><a href={props.href}>{props.label}</a></li>;',
+    '}',
+  ].join('\n');
+
+  test('default (false/omitted) keeps 100% byte-identical output', () => {
+    const omitted = compileGeneratedElementCrossModuleIfAdmitted(
+      shadowSource,
+      'app/islands/search-panel.tsx',
+      { site: { tag: 'search-panel', root: 'shadow' }, componentModules: null },
+    );
+    const explicitFalse = compileGeneratedElementCrossModuleIfAdmitted(
+      shadowSource,
+      'app/islands/search-panel.tsx',
+      {
+        site: { tag: 'search-panel', root: 'shadow' },
+        componentModules: null,
+        clientBundle: false,
+      },
+    );
+    expect(omitted).not.toBeNull();
+    expect(explicitFalse?.code).toBe(omitted?.code);
+    expect(omitted!.code).toContain('export function SearchPanel__ssr(');
+    expect(omitted!.code).toContain('export function SearchPanel__ssrHost(');
+    expect(omitted!.ssrHostExport).toBe('SearchPanel__ssrHost');
+  });
+
+  test('clientBundle: true omits __ssr, __ssrHost, and SSR-only runtime imports on shadow islands', () => {
+    const client = compileGeneratedElementCrossModuleIfAdmitted(
+      shadowSource,
+      'app/islands/search-panel.tsx',
+      {
+        site: { tag: 'search-panel', root: 'shadow' },
+        componentModules: null,
+        clientBundle: true,
+      },
+    );
+    expect(client).not.toBeNull();
+    expect(client!.ssrHostExport).toBeNull();
+    expect(client!.lightSsr).toBe(false);
+    expect(client!.classCandidates).toEqual(['panel', 'shell']);
+    expect(client!.code).toContain('function SearchPanel__mount(');
+    expect(client!.code).toContain('function SearchPanel__claim(');
+    expect(client!.code).toContain('name: "query"');
+    expect(client!.code).toContain('name: "open"');
+    expect(client!.code).not.toContain('SearchPanel__ssr');
+    expect(client!.code).not.toContain('ssrProducer');
+    expect(client!.code).not.toContain('serializeGeneratedElementHtml');
+    expect(client!.code).not.toContain('seedGeneratedElementHostProperties');
+    expect(client!.code).not.toContain('escapeText');
+    expect(client!.code).not.toContain('escapeAttrValue');
+    expect(typescriptParser.parseModule(client!.code, 'out.js').syntaxDiagnostics).toEqual([]);
+  });
+
+  test('clientBundle: true omits ssrProducer and __ssr on light-root islands', () => {
+    const ssrEnabled = compileGeneratedElementCrossModuleIfAdmitted(
+      lightSource,
+      'app/islands/light-banner.tsx',
+      { site: { tag: 'light-banner', root: 'light' }, componentModules: null },
+    );
+    const client = compileGeneratedElementCrossModuleIfAdmitted(
+      lightSource,
+      'app/islands/light-banner.tsx',
+      {
+        site: { tag: 'light-banner', root: 'light' },
+        componentModules: null,
+        clientBundle: true,
+      },
+    );
+    expect(ssrEnabled!.lightSsr).toBe(true);
+    expect(ssrEnabled!.code).toContain('ssrProducer: LightBanner__ssr,');
+    expect(client!.lightSsr).toBe(false);
+    expect(client!.classCandidates).toEqual(['banner']);
+    expect(client!.code).not.toContain('ssrProducer');
+    expect(client!.code).not.toContain('LightBanner__ssr');
+    expect(client!.code).toContain('function LightBanner__mount(');
+    expect(client!.code).toContain('function LightBanner__claim(');
+  });
+
+  test('clientBundle: true omits <Name>__ssr and ssr: entry field in recipe modules', () => {
+    const defaultRecipe = compileGeneratedRecipeModuleIfAdmitted(
+      recipeSource,
+      'app/components/result-row.tsx',
+      { recipeModule: {}, ...IN_BUILD_RECIPE_MODULE_OPTIONS },
+    );
+    const clientRecipe = compileGeneratedRecipeModuleIfAdmitted(
+      recipeSource,
+      'app/components/result-row.tsx',
+      { recipeModule: {}, ...IN_BUILD_RECIPE_MODULE_OPTIONS, clientBundle: true },
+    );
+    expect(defaultRecipe!.code).toContain('export function ResultRow__ssr(');
+    expect(defaultRecipe!.code).toContain('  ssr: ResultRow__ssr,');
+    expect(clientRecipe!.code).not.toContain('ResultRow__ssr');
+    expect(clientRecipe!.code).not.toContain('ssr:');
+    expect(clientRecipe!.code).not.toContain('escapeText');
+    expect(clientRecipe!.code).not.toContain('escapeAttrValue');
+    expect(clientRecipe!.code).toContain('mount: ResultRow__mount,');
+    expect(clientRecipe!.code).toContain('claim: __oe_recipeClaim_ResultRow,');
+    expect(clientRecipe!.classCandidates).toEqual(['row']);
+    expect(typescriptParser.parseModule(clientRecipe!.code, 'recipe.js').syntaxDiagnostics).toEqual(
+      [],
+    );
+  });
+});
+
+describe('cross-phase AST & component analysis cache', () => {
+  test('reuses parsed AST, frontend IR, component analysis, and graph facts across adopted phases while replaying watch files', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-cross-phase-cache-')));
+    const typesFile = join(root, 'types.ts');
+    const rowFile = join(root, 'row.tsx');
+    writeFileSync(typesFile, 'export interface RowProps { label: string; id: string }\n');
+    const rowSource = [
+      "import type { RowProps } from './types';",
+      'export function Row(props: RowProps) {',
+      '  return <div {...props} class="item">{props.label}</div>;',
+      '}',
+    ].join('\n');
+    writeFileSync(rowFile, rowSource);
+
+    const parseSpy = vi.spyOn(typescriptParser, 'parseModule');
+    try {
+      const phase1 = compiledElementPlugin({ workspaceRoot: root });
+      const phase2 = compiledElementPlugin({ workspaceRoot: root, clientBundle: true });
+      const p1 = phase1.api!.openElementProject;
+      const p2 = phase2.api!.openElementProject;
+      expect(p2.adoptProjectFrom(p1)).toBe(true);
+
+      // Phase 1 discovery (no watch callback passed)
+      const a1 = p1.analyzeGeneratedComponentModule(rowSource, 'row.tsx', rowFile, { root });
+      expect(a1).toEqual({ components: ['Row'], children: [], imports: [] });
+      expect(parseSpy).toHaveBeenCalledTimes(1);
+
+      // Phase 2 discovery (hit: zero new parses, replays watch files!)
+      const watchedInPhase2: string[] = [];
+      const a2 = p2.analyzeGeneratedComponentModule(rowSource, 'row.tsx', rowFile, {
+        root,
+        addWatchFile: (f: string) => watchedInPhase2.push(f),
+      });
+      expect(a2).toEqual(a1);
+      expect(parseSpy).toHaveBeenCalledTimes(1);
+      expect(watchedInPhase2).toContain(typesFile);
+
+      // Phase 1 & Phase 2 recipe compiles reuse the exact same cached parsed + frontend IR!
+      const watchedInCompile: string[] = [];
+      const r1 = p1.compileGeneratedRecipeModule(
+        rowSource,
+        'row.tsx',
+        rowFile,
+        { recipeModule: {}, ...IN_BUILD_RECIPE_MODULE_OPTIONS },
+        { root, addWatchFile: (f: string) => watchedInCompile.push(f) },
+      );
+      const r2 = p2.compileGeneratedRecipeModule(
+        rowSource,
+        'row.tsx',
+        rowFile,
+        { recipeModule: {}, ...IN_BUILD_RECIPE_MODULE_OPTIONS, clientBundle: true },
+        { root },
+      );
+      expect(parseSpy).toHaveBeenCalledTimes(1);
+      expect(watchedInCompile).toContain(typesFile);
+      expect(r1?.code).toContain('export function Row__ssr(');
+      expect(r2?.code).not.toContain('Row__ssr');
+
+      // Graph analysis is also cached across adopted phases and returns isolated arrays
+      const g1 = phase1.api!.analyzeModuleForGraph(rowSource, 'row.tsx', []);
+      g1.dynamicImportSpecifiers.push('mutated');
+      const g2 = phase2.api!.analyzeModuleForGraph(rowSource, 'row.tsx', []);
+      expect(g2.dynamicImportSpecifiers).toEqual([]);
+
+      // Invalidation clears cached analyses so type updates take effect immediately
+      writeFileSync(typesFile, 'export interface RowProps { label: string; extra: number }\n');
+      p1.invalidate(typesFile, 'update');
+      const r3 = p2.compileGeneratedRecipeModule(
+        rowSource,
+        'row.tsx',
+        rowFile,
+        { recipeModule: {}, ...IN_BUILD_RECIPE_MODULE_OPTIONS, clientBundle: true },
+        { root },
+      );
+      expect(parseSpy).toHaveBeenCalledTimes(2);
+      expect(r3?.code).toContain('props.extra');
+    } finally {
+      parseSpy.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('compact leaf claim codegen', () => {
+  test('emits __oe_claimEl, __oe_loc, and __oe_empty once for multi-element components while keeping 1-element leaves direct', () => {
+    const multiSource = [
+      "import { defineIslandConfig } from '@openelement/router';",
+      "import { signal } from '@openelement/element';",
+      'export const openElement = defineIslandConfig({',
+      "  tag: 'open-search',",
+      "  root: 'shadow',",
+      "  properties: { placeholder: { default: 'Search docs...' } },",
+      '});',
+      'export default function OpenSearch(props: { placeholder: string }) {',
+      '  const query = signal("");',
+      '  const open = signal(false);',
+      '  const items = signal([{ id: "1", title: "Guide", section: "Docs", url: "/docs" }]);',
+      '  return (',
+      '    <div class="search-shell">',
+      '      <button type="button" class="trigger" onClick={() => { open.value = true; }}>',
+      '        <span>{props.placeholder}</span>',
+      '        <kbd>⌘K</kbd>',
+      '      </button>',
+      '      {open.value ? (',
+      '        <div class="backdrop">',
+      '          <div class="dialog" role="dialog">',
+      '            <header class="header">',
+      '              <input value={query.value} placeholder={props.placeholder} />',
+      '              <button type="button" onClick={() => { open.value = false; }}>Esc</button>',
+      '            </header>',
+      '            <ul>',
+      '              {items.value.map((item) => (',
+      '                <li key={item.id}>',
+      '                  <a href={item.url}>',
+      '                    <strong>{item.title}</strong>',
+      '                    <span>{item.section}</span>',
+      '                  </a>',
+      '                </li>',
+      '              ))}',
+      '            </ul>',
+      '          </div>',
+      '        </div>',
+      '      ) : null}',
+      '    </div>',
+      '  );',
+      '}',
+    ].join('\n');
+
+    const compiled = compileGeneratedElementCrossModuleIfAdmitted(
+      multiSource,
+      'app/islands/open-search.tsx',
+      { site: { tag: 'open-search', root: 'shadow' }, componentModules: null, clientBundle: true },
+    )!;
+    expect(compiled.code).toContain('const __oe_file = "app/islands/open-search.tsx";');
+    expect(compiled.code).toContain('const __oe_loc = (line, column) =>');
+    expect(compiled.code).toContain('const __oe_empty = [];');
+    expect(compiled.code).toContain(
+      'function __oe_claimEl(cursor, tag, where, attrs, skip, empty, line, column)',
+    );
+    expect(compiled.code.match(/__oe_claimEl\(/g)?.length).toBeGreaterThanOrEqual(13);
+    expect(compiled.code.match(/__oe_loc\(/g)?.length).toBeGreaterThanOrEqual(10);
+    // Only event-handler `leafRuntimeError` retains inline `{ file: ... }`; all
+    // claim structural/marker origins collapse to `__oe_claimEl` / `__oe_loc`.
+    const literalOrigins = compiled.code.match(/\{ file: "app\/islands\/open-search\.tsx"/g) ?? [];
+    expect(literalOrigins.length).toBe(5);
+  });
+
+  test('server-component OEC9000 flattens chained TypeScript DiagnosticMessageChain objects instead of [object Object]', () => {
+    const source = 'export function Page() { return <div>ok</div>; }\n';
+    const parsed = typescriptParser.parseModule(source, 'app/routes/broken.tsx');
+    const chained: ts.Diagnostic = {
+      file: parsed.sourceFile,
+      start: 0,
+      length: 6,
+      category: ts.DiagnosticCategory.Error,
+      code: 1005,
+      messageText: {
+        messageText: 'Outer syntax error.',
+        category: ts.DiagnosticCategory.Error,
+        code: 1005,
+        next: [
+          {
+            messageText: 'Inner nested detail.',
+            category: ts.DiagnosticCategory.Message,
+            code: 1006,
+          },
+        ],
+      },
+    };
+    let caught: unknown;
+    try {
+      compileServerComponentInProject(source, 'app/routes/broken.tsx', {}, undefined, () => ({
+        sourceFile: parsed.sourceFile,
+        syntaxDiagnostics: [chained],
+      }));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CompiledElementError);
+    const diag = (caught as CompiledElementError).diagnostics[0]!;
+    expect(diag.code).toBe('OEC9000');
+    expect(diag.message).not.toContain('[object Object]');
+    expect(diag.message).toBe('Outer syntax error.\n  Inner nested detail.');
+  });
+});

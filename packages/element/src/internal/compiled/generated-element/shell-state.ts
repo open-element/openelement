@@ -169,7 +169,7 @@ export interface ElementState {
   readonly features: GeneratedElementFeatures;
 }
 
-export const states = new WeakMap<HTMLElement, ElementState>();
+export const states: WeakMap<HTMLElement, ElementState> = new WeakMap<HTMLElement, ElementState>();
 
 /**
  * Internal shell identity for a declared property the page locked with a
@@ -248,11 +248,19 @@ export interface GeneratedElementPropertyFeature {
   readonly [propertyFeatureBrand]: true;
 }
 
+export interface GeneratedElementLedgerFeature {
+  readonly abortInstancePass: (owner: LifetimeScope) => void;
+  readonly releaseRetainedChildren: (owner: LifetimeScope) => void;
+}
+
 export interface GeneratedElementFeatures {
   readonly form?: typeof GeneratedElementForm;
   readonly context?: typeof createGeneratedElementContext;
-  readonly ledger?: typeof generatedElementLedger;
+  readonly ledger?: GeneratedElementLedgerFeature;
   readonly properties?: GeneratedElementPropertyFeature;
 }
 
-export const generatedElementLedger = { abortInstancePass, releaseRetainedChildren };
+export const generatedElementLedger: GeneratedElementLedgerFeature = {
+  abortInstancePass,
+  releaseRetainedChildren,
+};

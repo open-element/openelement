@@ -38,7 +38,7 @@ import { emitRuntimeSignalSlot, type RuntimeSignalTracking } from './runtime-sig
  * captured local after the whole enclosing structure validated. A verify throw
  * therefore leaves no module-level queue behind.
  */
-export const CLAIM_ACTIVATION = `${INTERNAL_PREFIX}claimPhase2`;
+export const CLAIM_ACTIVATION: string = `${INTERNAL_PREFIX}claimPhase2`;
 
 /**
  * The emitted mismatch expression. The message prefix, the code and the error
@@ -48,12 +48,12 @@ export const CLAIM_ACTIVATION = `${INTERNAL_PREFIX}claimPhase2`;
  * ` (authored file:line:column)` suffix.
  */
 export function claimError(state: EmitState, detail: string, anchor?: SpanLike): string {
-  return `${state.helpers.use('leafClaimMismatch')}(${JSON.stringify(detail)}${originArgs(anchor)})`;
+  return `${state.helpers.use('leafClaimMismatch')}(${JSON.stringify(detail)}${originArgs(anchor, state)})`;
 }
 
 /** Same, for a generated detail expression (the strict list seed mismatch). */
 export function claimErrorFrom(state: EmitState, detailExpr: string, anchor?: SpanLike): string {
-  return `${state.helpers.use('leafClaimMismatch')}(${detailExpr}${originArgs(anchor)})`;
+  return `${state.helpers.use('leafClaimMismatch')}(${detailExpr}${originArgs(anchor, state)})`;
 }
 
 /** Emit a conditional leaf-claim mismatch. */

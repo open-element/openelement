@@ -328,7 +328,7 @@ export type CallKindAnswer =
   /** Not a host-classified factory call (a local/global call, plain JS). */
   | { readonly kind: 'unclassified' };
 
-export const SCOPE_FUNCTION_KINDS = new Set<ts.SyntaxKind>([
+export const SCOPE_FUNCTION_KINDS: ReadonlySet<ts.SyntaxKind> = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.FunctionDeclaration,
   ts.SyntaxKind.FunctionExpression,
   ts.SyntaxKind.ArrowFunction,

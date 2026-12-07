@@ -213,6 +213,15 @@ export interface EmitState {
    * pre-existing bytes and fail-closed root guard.
    */
   crossModuleChildren: boolean;
+  /** Compact claim helper tracking for multi-element `<Name>__claim` bodies. */
+  claimCompact?: {
+    readonly file: string;
+    readonly enableClaimEl: boolean;
+    usedFile: boolean;
+    usedLoc: boolean;
+    usedEmpty: boolean;
+    usedClaimEl: boolean;
+  };
 }
 
 /**

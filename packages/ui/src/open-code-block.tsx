@@ -28,6 +28,7 @@ import { computed, signal } from '@openelement/element';
 import { onConnect, onDispose, onPropertyChange } from '@openelement/element/lifecycle';
 import { defineComponentConfig } from './component-config.ts';
 import { cancelCopyReset, scheduleCopyReset } from './copy-feedback.ts';
+import type { JSX } from '@openelement/element/jsx-runtime';
 import { log } from './component-recipes.ts';
 
 /**
@@ -35,7 +36,11 @@ import { log } from './component-recipes.ts';
  * component stylesheet, and the `copyLabel` property (property-only, no
  * attribute form).
  */
-export const openElement = /* @__PURE__ */ defineComponentConfig({
+export const openElement: {
+  root: 'shadow';
+  styles: string[];
+  properties: { copyLabel: { default: string; attribute: false } };
+} = /* @__PURE__ */ defineComponentConfig({
   root: 'shadow',
   styles: ['./open-code-block.css'],
   properties: { copyLabel: { default: 'Copy', attribute: false } },
@@ -45,7 +50,7 @@ export const openElement = /* @__PURE__ */ defineComponentConfig({
 type CopyHost = HTMLElement & { copyLabel: string };
 
 /** Code block with a copy button. */
-function OpenCodeBlock(props: { copyLabel: string }) {
+function OpenCodeBlock(props: { copyLabel: string }): JSX.Element {
   const chinese = signal(false);
   // Preserve the public property values while presenting one accessible label.
   const translatedLabel = computed(() =>

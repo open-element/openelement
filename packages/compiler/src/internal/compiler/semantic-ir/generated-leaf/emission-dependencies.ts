@@ -28,10 +28,10 @@ import { importContextOf } from './emission-context.ts';
 import { moduleUsesErrorBoundary } from './emission-features.ts';
 import { COMPONENT_PROP_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 
-export const PROP_WRITE_BINDING = `${INTERNAL_PREFIX}bindPropWrites`;
+export const PROP_WRITE_BINDING: string = `${INTERNAL_PREFIX}bindPropWrites`;
 
 /** Shared by client phases. The legacy branch keeps the original subscription order. */
-export const PROP_WRITE_BINDING_HELPER = [
+export const PROP_WRITE_BINDING_HELPER: readonly string[] = [
   `function ${PROP_WRITE_BINDING}(host, scope, fields, refresh, orderedSources) {`,
   '  const channel = host.propDepsFor;',
   '  if (channel !== undefined) {',

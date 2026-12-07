@@ -217,6 +217,8 @@ export function generateLeafModule(
     readonly ssrPropsSource?: string;
     /** Skip the leaf parse self-check when an outer emitter parses the assembled module. */
     readonly deferArtifactParseCheck?: boolean;
+    /** Omit `<Name>__ssr` (and SSR-only runtime imports) for client-only bundles. */
+    readonly omitSsr?: boolean;
   } = {},
 ): GeneratedLeafModule {
   const records = new Map(module.expressions.expressions.map((record) => [record.id, record]));
@@ -329,6 +331,7 @@ export function generateLeafModule(
       helpers,
       options.projectionOwnState === true,
       options.ssrPropsSource ?? null,
+      options.omitSsr === true,
     );
     diagnostics.push(...emitted.diagnostics);
     if (emitted.diagnostics.length > 0) continue;

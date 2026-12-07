@@ -155,17 +155,19 @@ async function main(): Promise<void> {
   });
   try {
     await installVpStagingWorkspace(sharedStaging, allPackages);
-    for (const pkg of packages) {
-      const tar = await packPackage(
-        pkg,
-        dependencyMap.get(pkg.name) ?? {},
-        dependencyMap,
-        allPackages,
-        stagingLock,
-        sharedStaging,
-      );
-      tarballs.push(tar);
-    }
+    const packed = await Promise.all(
+      packages.map((pkg) =>
+        packPackage(
+          pkg,
+          dependencyMap.get(pkg.name) ?? {},
+          dependencyMap,
+          allPackages,
+          stagingLock,
+          sharedStaging,
+        ),
+      ),
+    );
+    tarballs.push(...packed);
   } finally {
     await sharedStaging.cleanup();
   }

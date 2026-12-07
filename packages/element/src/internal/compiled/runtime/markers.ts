@@ -63,12 +63,17 @@ const EACH_OPEN = 'oe:each';
 const EACH_CLOSE = 'oe:/each';
 
 /** The private marker vocabulary. One table, one owner, branded values. */
-export const MARKERS = {
+export const MARKERS: {
+  readonly when: Marker;
+  readonly whenEnd: Marker;
+  readonly each: Marker;
+  readonly eachEnd: Marker;
+} = {
   when: /* @__PURE__ */ makeMarker(WHEN_OPEN),
   whenEnd: /* @__PURE__ */ makeMarker(WHEN_CLOSE),
   each: /* @__PURE__ */ makeMarker(EACH_OPEN),
   eachEnd: /* @__PURE__ */ makeMarker(EACH_CLOSE),
-} as const;
+};
 
 const ENTRY_KEY_PREFIX = 'oe:k:';
 

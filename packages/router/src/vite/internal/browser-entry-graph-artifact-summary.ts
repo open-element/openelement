@@ -48,7 +48,14 @@ export function compareStrings(left: string, right: string): number {
 }
 
 // Both predicates use the same definition of rendered, reachable and attributed.
-export function deriveModuleReport(core: BrowserEntryGraphCore, matches: (id: string) => boolean) {
+export function deriveModuleReport(
+  core: BrowserEntryGraphCore,
+  matches: (id: string) => boolean,
+): {
+  loadedByModule: Map<string, string>;
+  loadedViolations: BrowserEntryGraphViolation[];
+  parsedOnlyResidues: string[];
+} {
   const chunksByFile = new Map(core.chunks.map((chunk) => [chunk.file, chunk]));
   const reachable = reachableChunkFiles(
     chunksByFile,

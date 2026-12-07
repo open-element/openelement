@@ -340,23 +340,34 @@ export async function typeCheckExamples(examples: ContentExample[]): Promise<Exa
       files.push(`${dir}/${name}`);
     }
     const paths = workspacePaths(await readPackages());
+    const wwwTsConfigPath = join(repoRoot, 'www/tsconfig.json');
+    const configFile = ts.readConfigFile(wwwTsConfigPath, ts.sys.readFile);
+    if (configFile.error) {
+      throw new Error(
+        `Failed to read ${wwwTsConfigPath}: ${ts.flattenDiagnosticMessageText(configFile.error.messageText, ' ')}`,
+      );
+    }
+    const parsedConfig = ts.parseJsonConfigFileContent(
+      configFile.config,
+      ts.sys,
+      join(repoRoot, 'www'),
+    );
+    if (parsedConfig.errors.length > 0) {
+      throw new Error(
+        `Failed to parse ${wwwTsConfigPath}: ${parsedConfig.errors
+          .map((err) => ts.flattenDiagnosticMessageText(err.messageText, ' '))
+          .join('; ')}`,
+      );
+    }
     const options: ts.CompilerOptions = {
-      allowImportingTsExtensions: true,
-      experimentalDecorators: true,
-      jsx: ts.JsxEmit.ReactJSX,
-      jsxImportSource: '@openelement/element',
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      noEmit: true,
-      skipLibCheck: true,
-      strict: true,
-      target: ts.ScriptTarget.ESNext,
+      ...parsedConfig.options,
       baseUrl: repoRoot,
       paths,
       // Doc snippets are teaching material, not shippable modules: unused
       // locals and missing return-type annotations are not defects there.
       noUnusedLocals: false,
       noUnusedParameters: false,
+      noEmit: true,
     };
     const program = ts.createProgram(files, options);
     const failures: ExampleFailure[] = [];

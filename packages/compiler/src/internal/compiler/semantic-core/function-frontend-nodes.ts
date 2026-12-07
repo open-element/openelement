@@ -24,11 +24,14 @@ import { componentRefMethods } from './function-frontend-component-refs.ts';
 import { slotMethods } from './function-frontend-slots.ts';
 import { listMethods } from './function-frontend-lists.ts';
 
-export const nodeMethods = {
+export type NodeMethods = typeof nodeTreeMethods &
+  typeof componentRefMethods &
+  typeof slotMethods &
+  typeof listMethods;
+
+export const nodeMethods: NodeMethods = {
   ...nodeTreeMethods,
   ...componentRefMethods,
   ...slotMethods,
   ...listMethods,
 };
-
-export type NodeMethods = typeof nodeMethods;

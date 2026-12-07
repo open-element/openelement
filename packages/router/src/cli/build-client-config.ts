@@ -69,6 +69,9 @@ export function createClientBuildConfig(
   } = state;
 
   const compiler = compiledElementPlugin({
+    // Phase 2 builds browser-only island and recipe chunks; server SSR
+    // producers and host wrappers are dead code in the document bundle.
+    clientBundle: true,
     // Linked workspace packages sit outside the project root; without the
     // workspace anchor their absolute ids would land in the source maps.
     workspaceRoot: findBuildWorkspaceRootOrUndefined(root),

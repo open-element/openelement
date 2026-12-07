@@ -35,7 +35,7 @@ export interface CapturedPreUpgradeEvent extends PreUpgradeEvent {
   readonly seq: number;
 }
 
-export const SUPPORTED_PRE_UPGRADE_EVENTS = new Set([
+export const SUPPORTED_PRE_UPGRADE_EVENTS: ReadonlySet<string> = new Set([
   'change',
   'click',
   'input',

@@ -72,6 +72,7 @@ import { stripPackAnsi } from './vp-pack-entries.ts';
  */
 export const VP_STAGING_INSTALL_ARGS: readonly string[] = [
   'install',
+  '--prefer-offline',
   '--include=dev',
   '--ignore-scripts',
   '--no-audit',

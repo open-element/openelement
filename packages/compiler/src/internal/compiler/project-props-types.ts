@@ -1,5 +1,16 @@
 import ts from 'typescript';
 import {
+  createModuleEffectRecorder,
+  createProjectModuleCache,
+  type CompilerModuleProject,
+  type CompilerProjectHandle,
+  type CompilerTypeProjects,
+  type ModuleInput,
+  type ProjectModuleResolver,
+  type ProjectTypeObservation,
+  projectOwner,
+} from './project-module-cache.ts';
+import {
   authoredPropsField,
   type ProjectPropsMemberReader,
   type PropsTypeField,
@@ -48,20 +59,15 @@ interface ProjectRevision {
   readonly declarationCandidate: (file: string) => boolean;
 }
 
-export interface ProjectTypeObservation {
-  file(filename: string, missing: boolean): void;
-  declarationScope(includes: (filename: string) => boolean): void;
-}
-
-interface ModuleInput {
-  readonly source: string;
-  readonly id: string;
-  readonly file: string;
-  readonly root?: string;
-  readonly toModuleId: (file: string) => string;
-  readonly watch?: (file: string) => void;
-  readonly observe?: ProjectTypeObservation;
-}
+export type {
+  CompilerModuleProject,
+  CompilerProjectHandle,
+  CompilerTypeProjects,
+  ModuleInput,
+  ProjectModuleResolver,
+  ProjectTypeObservation,
+};
+export { projectOwner };
 
 function canonicalPath(file: string): string {
   const path = toPosixModulePath(file);
@@ -354,9 +360,10 @@ function checkerMembers(checker: ts.TypeChecker, annotation: ts.TypeNode): Props
 }
 
 /** A single owner retains immutable TypeScript revisions for its configured projects. */
-export function createCompilerTypeProjects() {
+export function createCompilerTypeProjects(): CompilerTypeProjects {
   const projects = new Map<string, ProjectInput>();
   const configurations = new Map<string, ProjectConfiguration>();
+  const moduleCache = createProjectModuleCache();
 
   function configurationFor(
     path: string,
@@ -455,7 +462,9 @@ export function createCompilerTypeProjects() {
   }
 
   return {
+    analyzeModuleForGraph: moduleCache.analyzeModuleForGraph,
     invalidate(file: string, event: 'create' | 'delete' | 'update' = 'update') {
+      moduleCache.clear();
       const key = canonicalPath(file);
       for (const [id, configuration] of configurations) {
         const membershipChanged =
@@ -474,6 +483,9 @@ export function createCompilerTypeProjects() {
     forModule(input: ModuleInput) {
       const file = toPosixModulePath(input.file.split('?', 1)[0]!);
       const sources = new Map<string, string>();
+      const slot = moduleCache.slot(canonicalPath(file), input.id, input.source);
+      const recorder = createModuleEffectRecorder(input, sources);
+      const recordedInput: ModuleInput = { ...input, observe: recorder.observe };
       let current: ProjectRevision | undefined;
       let prepared = false;
       function withProjectNode<T>(
@@ -482,10 +494,11 @@ export function createCompilerTypeProjects() {
       ): T | undefined {
         const source = authored.getSourceFile();
         if (source.fileName !== input.id || source.text !== input.source) return undefined;
+        recorder.markProjectUsed();
         if (!prepared) {
           prepared = true;
-          current = isAbsoluteModulePath(file) ? revision(input, file) : undefined;
-          if (current !== undefined) observe(input, current, file);
+          current = isAbsoluteModulePath(file) ? revision(recordedInput, file) : undefined;
+          if (current !== undefined) observe(recordedInput, current, file);
         }
         const program = current?.program;
         const actual = program?.getSourceFile(file);
@@ -508,7 +521,7 @@ export function createCompilerTypeProjects() {
           : [result.node]) {
           if (node === undefined) continue;
           const declaration = node.getSourceFile();
-          sources.set(input.toModuleId(declaration.fileName), declaration.text);
+          recorder.recordDeclaration(declaration.fileName, declaration.text);
         }
         return result;
       };
@@ -518,7 +531,10 @@ export function createCompilerTypeProjects() {
         const from = source.fileName === input.id ? file : source.fileName;
         const target = current?.resolved.get(canonicalPath(from))?.get(specifier.text);
         const result = target === undefined ? undefined : current?.program.getSourceFile(target);
-        if (result !== undefined) sources.set(input.toModuleId(result.fileName), result.text);
+        if (result !== undefined) {
+          recorder.markProjectUsed();
+          recorder.recordDeclaration(result.fileName, result.text);
+        }
         return result;
       };
       return {
@@ -528,16 +544,23 @@ export function createCompilerTypeProjects() {
           toModuleId: input.toModuleId,
         }),
         source: (id: string) => sources.get(id),
+        parsed: () => slot.parsed(),
+        frontend: (admitDefault, compile) =>
+          slot.frontend(
+            admitDefault,
+            (parsed) => recorder.run(() => compile(parsed)),
+            recorder.replay,
+          ),
+        componentAnalysis: (analyze) =>
+          slot.componentAnalysis(() => recorder.run(analyze), recorder.replay),
       };
     },
   };
 }
 
-const projectOwner = Symbol('openElement compiler project owner');
-
 /** Compiler plugin instances in the same host build can share a project owner. */
-export function createCompilerProjectHandle() {
-  let owner: ReturnType<typeof createCompilerTypeProjects> | undefined;
+export function createCompilerProjectHandle(): CompilerProjectHandle {
+  let owner: CompilerTypeProjects | undefined;
   const get = () => (owner ??= createCompilerTypeProjects());
   return {
     get,

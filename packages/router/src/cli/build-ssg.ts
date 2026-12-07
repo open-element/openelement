@@ -55,7 +55,7 @@ const RESOLVED_SSG_ENTRY_ID = '\0' + VIRTUAL_SSG_ENTRY_ID;
 const log = createLogger('build-ssg');
 
 async function buildSSG(
-  options: BuildSSGOptions = {},
+  options: BuildSSGOptions | undefined = {},
   ctx: OpenElementBuildContext,
   project?: CompilerProject,
 ): Promise<void> {

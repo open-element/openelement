@@ -229,7 +229,7 @@ export function runErrorHandlers(
  */
 const noLiveScopeController = new AbortController();
 noLiveScopeController.abort();
-export const NO_LIVE_SCOPE_SIGNAL = noLiveScopeController.signal;
+export const NO_LIVE_SCOPE_SIGNAL: AbortSignal = noLiveScopeController.signal;
 
 /**
  * Resolve handlers and the instance signal at dispatch. Late registrations
@@ -252,7 +252,7 @@ function errorReporterFor(element: HTMLElement, state: ElementState): (error: un
 export function hostFor(
   state: ElementState,
   element: HTMLElement,
-  props = state.props,
+  props: Readonly<Record<string, unknown>> = state.props,
 ): GeneratedElementHost<Record<string, unknown>> {
   return withContextChannel(
     withInternalsStates(

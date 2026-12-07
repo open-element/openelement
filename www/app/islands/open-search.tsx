@@ -1,4 +1,3 @@
-/** @jsxImportSource @openelement/element */
 /** Compiler-owned search view; browser behavior lives in open-search-controller.ts. */
 
 import { onConnect, onDispose } from '@openelement/element/lifecycle';

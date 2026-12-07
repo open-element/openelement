@@ -73,7 +73,7 @@ export function emitConditionClaim(
   push(state, `const ${anchorVar} = ${cursor}.node;`, node.span);
   push(
     state,
-    `${state.helpers.use('assertWhenAnchor')}(${anchorVar}, ${JSON.stringify(`${here}/anchor`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertWhenAnchor')}(${anchorVar}, ${JSON.stringify(`${here}/anchor`)}${originArgs(node.span, state)});`,
     node.span,
   );
   push(state, `${cursor}.node = ${anchorVar}.nextSibling;`);
@@ -233,7 +233,7 @@ export function emitConditionClaim(
 
   push(
     state,
-    `${state.helpers.use('assertWhenEndMarker')}(${cursor}.node, ${JSON.stringify(`${here}/end`)}${originArgs(node.span)});`,
+    `${state.helpers.use('assertWhenEndMarker')}(${cursor}.node, ${JSON.stringify(`${here}/end`)}${originArgs(node.span, state)});`,
     node.span,
   );
   const endVar = nextName(state, 'whenEnd');

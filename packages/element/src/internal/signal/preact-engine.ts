@@ -69,4 +69,4 @@ export function runUntracked<T>(fn: () => T): T {
 }
 
 /** Publish multiple writes as one reactive transaction. */
-export const runBatched = preactBatch;
+export const runBatched: <T>(fn: () => T) => T = preactBatch;

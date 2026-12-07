@@ -20,8 +20,10 @@ import type { Environment, Plugin } from 'vite';
 import { stableModuleId } from './vite-module-path.ts';
 import { createVitePropsTypeWatch } from './vite-props-types.ts';
 import { createCompilerProjectHandle, type ProjectTypeObservation } from './project-props-types.ts';
+import type { PrecomputedProjectFrontend } from './project-module-cache.ts';
 import { CompiledElementError } from './semantic-core/compiler-diagnostics.ts';
-import { analyzeModuleForGraph } from './semantic-core/module-analysis.ts';
+import { compileParsedFunctionModule } from './semantic-core/function-frontend.ts';
+import type { ModuleVocabularyDescriptor } from './semantic-core/module-analysis.ts';
 import {
   compileServerComponentInProject,
   type ServerComponentCompileOptions,
@@ -38,10 +40,11 @@ import {
   IN_BUILD_RECIPE_MODULE_OPTIONS,
 } from './semantic-ir/generated-element/recipe-module.ts';
 import { analyzeGeneratedComponentModuleInProject } from './semantic-ir/generated-element/component-modules.ts';
-import type {
-  GeneratedComponentModuleResolver,
-  GeneratedElementSite,
-  GeneratedRecipeModuleAdmission,
+import {
+  GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+  type GeneratedComponentModuleResolver,
+  type GeneratedElementSite,
+  type GeneratedRecipeModuleAdmission,
 } from './semantic-ir/generated-element/contract.ts';
 import {
   diagnosticPluginError,
@@ -176,6 +179,13 @@ export interface CompiledElementPluginOptions {
    * an import the child lane never produces.
    */
   generatedComponentModule?: GeneratedComponentModuleResolver;
+  /**
+   * Emit browser-only generated islands and component-recipe modules without
+   * server serialization code (`<Name>__ssr`, `ssrProducer`, `<Name>__ssrHost`,
+   * and `ssr:` recipe-entry fields). Off (`false`/omitted) by default so
+   * standalone, SSR, and package builds preserve their exact SSR exports.
+   */
+  clientBundle?: boolean;
 }
 
 /**
@@ -260,6 +270,21 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
         );
       }
     }
+    const precomputed: PrecomputedProjectFrontend = {
+      parsed: project.parsed,
+      frontend: (admitDefault) =>
+        project.frontend(admitDefault, (parsed) =>
+          compileParsedFunctionModule(
+            parsed,
+            {
+              importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+              lifecycleAdmission: { admission: 'module' },
+              resolveTypeModule: project.resolve,
+            },
+            admitDefault,
+          ),
+        ),
+    };
     return {
       source: project.source,
       compile(
@@ -273,20 +298,35 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
             compileOptions,
             project.resolve,
             retainModulePreamble,
+            precomputed,
           ),
         );
       },
       analyzeComponentModule() {
-        return analyzeGeneratedComponentModuleInProject(source, id, project.resolve);
+        return project.componentAnalysis(() =>
+          analyzeGeneratedComponentModuleInProject(source, id, project.resolve, precomputed),
+        );
       },
       compileRecipe(compileOptions: CompileGeneratedRecipeModuleOptions) {
         return withDiagnostics(() =>
-          compileGeneratedRecipeModuleInProject(source, id, compileOptions, project.resolve),
+          compileGeneratedRecipeModuleInProject(
+            source,
+            id,
+            compileOptions,
+            project.resolve,
+            precomputed,
+          ),
         );
       },
       compileServer(compileOptions: ServerComponentCompileOptions) {
         return withDiagnostics(() =>
-          compileServerComponentInProject(source, id, compileOptions, project.resolve),
+          compileServerComponentInProject(
+            source,
+            id,
+            compileOptions,
+            project.resolve,
+            project.parsed,
+          ),
         );
       },
     };
@@ -307,7 +347,13 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
   return {
     name: 'open:compiled-element',
     api: {
-      analyzeModuleForGraph,
+      analyzeModuleForGraph(
+        source: string,
+        fileName: string,
+        vocabulary: readonly ModuleVocabularyDescriptor[],
+      ) {
+        return projectTypes.get().analyzeModuleForGraph(source, fileName, vocabulary);
+      },
       openElementProject: {
         ...projectTypes.capability,
         compileGeneratedElement(
@@ -374,19 +420,13 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           observeTypes,
         ));
       try {
-        // The generated Native Custom Element site fact (M09-1b): a module the
-        // host resolved as an island is a generated component, never a recipe
-        // module (roles are exclusive) and never a server component. A host
-        // without the fact (a standalone build) keeps the lane inert.
+        const clientBundle = options.clientBundle === true;
+        // Host-resolved islands are generated components; recipe modules run before
+        // server components, and dual role admission fails closed.
         const site =
           options.generatedElementSite === undefined
             ? null
             : options.generatedElementSite(moduleId);
-        // ADR-0185 D-2: the RECIPE module lane is admitted BEFORE the server
-        // function lane. A host-marked component-recipe module is content an
-        // island imports, never a page. It is asked before the island lane too,
-        // so a module the host marked in BOTH roles fails closed with the coded
-        // role conflict instead of silently shipping as an island.
         const recipeModule =
           options.generatedRecipeModule === undefined
             ? null
@@ -397,30 +437,18 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
             : projectModule().compileRecipe({
                 recipeModule,
                 site,
-                // Depth-2 (A18-06): a recipe child resolves ITS imported JSX
-                // tags through the same host capability the island lane uses, so
-                // the graph's transitive closure is composable without a second
-                // resolver or a second admission path.
                 componentModules: options.generatedComponentModule ?? null,
-                // A18-06: the in-build recipe lane carries the caller-owned
-                // children channel (props.children) across the emitted import
-                // and the child's OWN per-projection state
-                // (signal/computed/local/ref + the event/ref write channels).
-                // ONE policy shared with the client build's style discovery
-                // (BL-10): both hosts compile the same module, so they must
-                // admit the same shapes. The package producer does not pass
-                // this, so package ABI v1 bytes and refusals are unchanged.
                 ...IN_BUILD_RECIPE_MODULE_OPTIONS,
+                ...(clientBundle ? { clientBundle: true } : {}),
               });
-        // The generated island lane (M09-1) runs on the host's site fact. The
-        // cross-module entry is the same compile plus the host resolver that
-        // turns an imported JSX tag into a static import of the child entry; a
-        // host that supplies no resolver passes null and the lane keeps the
-        // pre-cross-module bytes exactly.
         let generated: ReturnType<typeof compileGeneratedElementForVite> = null;
         if (recipe === null && site !== null) {
           generated = projectModule().compile(
-            { site, componentModules: options.generatedComponentModule ?? null },
+            {
+              site,
+              componentModules: options.generatedComponentModule ?? null,
+              ...(clientBundle ? { clientBundle: true } : {}),
+            },
             true,
           );
         }

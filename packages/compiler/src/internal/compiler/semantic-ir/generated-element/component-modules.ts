@@ -15,6 +15,7 @@
  */
 
 import ts from 'typescript';
+import type { PrecomputedProjectFrontend } from '../../project-module-cache.ts';
 import {
   compileParsedFunctionModule,
   type FunctionModelComponentRef,
@@ -214,8 +215,9 @@ export function analyzeGeneratedComponentModuleInProject(
   code: string,
   id: string,
   resolveTypeModule: PropsTypeModuleResolver,
+  precomputed?: PrecomputedProjectFrontend,
 ): GeneratedComponentModuleAnalysis | null {
-  return analyzeComponentExports(code, id, true, resolveTypeModule);
+  return analyzeComponentExports(code, id, true, resolveTypeModule, precomputed);
 }
 
 /** The package producer keeps the direct named function surface of ABI v1. */
@@ -231,19 +233,24 @@ function analyzeComponentExports(
   id: string,
   includeLocalAliases: boolean,
   resolveTypeModule?: PropsTypeModuleResolver,
+  precomputed?: PrecomputedProjectFrontend,
 ): GeneratedComponentModuleAnalysis | null {
   if (!isJsxModuleId(id)) return null;
-  const parsed = typescriptParser.parseModule(code, id);
+  const parsed =
+    precomputed !== undefined ? precomputed.parsed() : typescriptParser.parseModule(code, id);
   if (parsed.syntaxDiagnostics.length > 0) return null;
-  const frontend = compileParsedFunctionModule(
-    parsed,
-    {
-      importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-      lifecycleAdmission: { admission: 'module' },
-      resolveTypeModule,
-    },
-    includeLocalAliases,
-  );
+  const frontend =
+    precomputed !== undefined
+      ? precomputed.frontend(includeLocalAliases)
+      : compileParsedFunctionModule(
+          parsed,
+          {
+            importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+            lifecycleAdmission: { admission: 'module' },
+            resolveTypeModule,
+          },
+          includeLocalAliases,
+        );
   if (frontend.module === null) return null;
   const module = frontend.module;
   const localComponents = new Set(module.components.map((component) => component.name));

@@ -84,13 +84,13 @@ export const CONVENTION_LAYOUT_SUFFIX = 'layout.tsx';
 export const CONVENTION_HEAD_SUFFIX = 'head.tsx';
 
 /** Convention path for the design-token stylesheet. */
-export const CONVENTION_TOKENS_PATH = `${CONVENTION_BASE_DIR}/${CONVENTION_STYLES_SUFFIX}`;
+export const CONVENTION_TOKENS_PATH: 'app/styles/tokens.css' = `${CONVENTION_BASE_DIR}/${CONVENTION_STYLES_SUFFIX}`;
 
 /** Convention path for the auto-registered layout. */
-export const CONVENTION_LAYOUT_PATH = `${CONVENTION_BASE_DIR}/${CONVENTION_LAYOUT_SUFFIX}`;
+export const CONVENTION_LAYOUT_PATH: 'app/layout.tsx' = `${CONVENTION_BASE_DIR}/${CONVENTION_LAYOUT_SUFFIX}`;
 
 /** Convention path for the structural document-head module (`app/head.tsx`). */
-export const CONVENTION_HEAD_PATH = `${CONVENTION_BASE_DIR}/${CONVENTION_HEAD_SUFFIX}`;
+export const CONVENTION_HEAD_PATH: 'app/head.tsx' = `${CONVENTION_BASE_DIR}/${CONVENTION_HEAD_SUFFIX}`;
 
 /** The tag name the convention layout is registered under. */
 export const CONVENTION_LAYOUT_TAG = 'app-layout';

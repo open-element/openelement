@@ -16,7 +16,7 @@ function fail(code: string, message: string): never {
  * The single themeManager instance serves every OpenElement host; the base
  * class only forwards the public statics to it.
  */
-export const themeManager = new OpenElementThemeManager();
+export const themeManager: OpenElementThemeManager = new OpenElementThemeManager();
 
 export type CompiledStyleRoot = HTMLElement | ShadowRoot;
 
