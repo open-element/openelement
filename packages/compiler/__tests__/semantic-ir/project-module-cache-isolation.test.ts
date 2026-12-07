@@ -15,38 +15,39 @@ function snapshot(value: unknown): unknown {
 }
 
 /**
- * The graph facts cross a scanner boundary, so every array they carry is a
- * caller-visible value. The cache used to copy only `dynamicImportSpecifiers`;
- * a consumer that pushed onto `relativeImports` or `moduleSpecifiers` rewrote
- * the cached analysis for every later reader (Alpha19 review, reproduced
- * cross-scanner counterexample).
+ * The analyzer hands out one frozen object per (file, source, vocabulary), so
+ * the facts can be shared across scanners without a per-reader copy. The old
+ * cache copied only `dynamicImportSpecifiers`; a consumer that pushed onto
+ * `relativeImports` rewrote the analysis for every later reader (Alpha19
+ * review, reproduced cross-scanner counterexample). Freezing makes that
+ * mutation impossible instead of merely invisible to the cache.
  */
-describe('project module cache fact isolation', () => {
-  test('mutating one returned analysis cannot poison a later cache hit', () => {
+describe('project module cache fact ownership', () => {
+  test('the same source yields one frozen analysis that cannot be mutated', () => {
     const cache = createProjectModuleCache();
     const first = cache.analyzeModuleForGraph(SOURCE, '/app/view.tsx', []);
     const baseline = snapshot(first);
 
-    first.relativeImports.push('dirty-relative');
-    first.moduleSpecifiers?.push('dirty-specifier');
-    first.serverFunctionComponents.push('dirty-server');
-    first.definedCustomElementTags.push('dirty-defined');
-    first.referencedCustomElementTags.push('dirty-reference');
-    first.compilerInteractionEvents.push('dirty-event');
-    first.dynamicImportSpecifiers.push('dirty-dynamic');
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(first.relativeImports)).toBe(true);
+    expect(Object.isFrozen(first.dynamicImportSpecifiers)).toBe(true);
+    expect(() => (first.relativeImports as string[]).push('dirty')).toThrow();
+    expect(() => (first.dynamicImportSpecifiers as string[]).push('dirty')).toThrow();
 
     const second = cache.analyzeModuleForGraph(SOURCE, '/app/view.tsx', []);
+    expect(second).toBe(first);
     expect(snapshot(second)).toEqual(baseline);
-    expect(second).not.toBe(first);
-    expect(second.relativeImports).not.toBe(first.relativeImports);
-    expect(second.dynamicImportSpecifiers).not.toBe(first.dynamicImportSpecifiers);
   });
 
-  test('the first analyzed result does not share arrays with the stored entry', () => {
+  test('a changed source replaces the cached analysis', () => {
     const cache = createProjectModuleCache();
-    const first = cache.analyzeModuleForGraph(SOURCE, '/app/other.tsx', []);
-    first.relativeImports.push('dirty-before-hit');
-    const hit = cache.analyzeModuleForGraph(SOURCE, '/app/other.tsx', []);
-    expect(hit.relativeImports).not.toContain('dirty-before-hit');
+    const first = cache.analyzeModuleForGraph(SOURCE, '/app/view.tsx', []);
+    const edited = SOURCE.replace('function View', 'function ViewNext');
+    const second = cache.analyzeModuleForGraph(edited, '/app/view.tsx', []);
+
+    expect(second).not.toBe(first);
+    expect(second.relativeImports).toEqual(['./local.ts']);
+    expect(second.moduleSpecifiers).toEqual(['./local.ts', 'remote-pkg']);
+    expect(second.dynamicImportSpecifiers).toEqual([]);
   });
 });

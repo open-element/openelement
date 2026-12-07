@@ -208,10 +208,11 @@ describe('cross-phase AST & component analysis cache', () => {
       expect(r1?.code).toContain('export function Row__ssr(');
       expect(r2?.code).not.toContain('Row__ssr');
 
-      // Graph analysis is also cached across adopted phases and returns isolated arrays
+      // Graph analysis is cached across adopted phases as one frozen object
       const g1 = phase1.api!.analyzeModuleForGraph(rowSource, 'row.tsx', []);
-      g1.dynamicImportSpecifiers.push('mutated');
+      expect(Object.isFrozen(g1.dynamicImportSpecifiers)).toBe(true);
       const g2 = phase2.api!.analyzeModuleForGraph(rowSource, 'row.tsx', []);
+      expect(g2).toBe(g1);
       expect(g2.dynamicImportSpecifiers).toEqual([]);
 
       // Invalidation clears cached analyses so type updates take effect immediately

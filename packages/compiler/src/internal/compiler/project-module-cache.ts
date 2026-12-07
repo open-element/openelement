@@ -111,27 +111,29 @@ type ModuleGraphFacts = ModuleSemanticFacts & { dynamicImportSpecifiers: string[
 interface CachedGraphEntry {
   readonly source: string;
   readonly vocabularyKey: string;
-  readonly result: ModuleGraphFacts;
+  readonly result: StableModuleGraphFacts;
 }
 
 /**
- * Every array in the facts is caller-visible, so the cache must never hand out
- * (or keep) the array identities it owns: a consumer that sorts or pushes onto
- * `relativeImports` would otherwise rewrite the cached analysis for every later
- * reader. One scanner's mutation must not be observable through another.
+ * The facts are one frozen object per (file, source, vocabulary). Freezing is
+ * what makes sharing safe: a consumer that used to push onto `relativeImports`
+ * can no longer rewrite the cached analysis for every later reader, and the
+ * same object can be handed to every scanner instead of a per-reader copy.
  */
-function copyGraphFacts(facts: ModuleGraphFacts): ModuleGraphFacts {
-  const copy: ModuleGraphFacts = {
-    ...facts,
-    relativeImports: [...facts.relativeImports],
-    serverFunctionComponents: [...facts.serverFunctionComponents],
-    definedCustomElementTags: [...facts.definedCustomElementTags],
-    referencedCustomElementTags: [...facts.referencedCustomElementTags],
-    compilerInteractionEvents: [...facts.compilerInteractionEvents],
-    dynamicImportSpecifiers: [...facts.dynamicImportSpecifiers],
-  };
-  if (facts.moduleSpecifiers !== undefined) copy.moduleSpecifiers = [...facts.moduleSpecifiers];
-  return copy;
+export type StableModuleGraphFacts = ModuleSemanticFacts & {
+  readonly dynamicImportSpecifiers: readonly string[];
+};
+
+function freezeGraphFacts(facts: ModuleGraphFacts): StableModuleGraphFacts {
+  Object.freeze(facts.relativeImports);
+  if (facts.moduleSpecifiers !== undefined) Object.freeze(facts.moduleSpecifiers);
+  Object.freeze(facts.serverFunctionComponents);
+  Object.freeze(facts.definedCustomElementTags);
+  Object.freeze(facts.referencedCustomElementTags);
+  Object.freeze(facts.compilerInteractionEvents);
+  Object.freeze(facts.dynamicImportSpecifiers);
+  Object.freeze(facts);
+  return facts;
 }
 
 export interface ProjectModuleCacheSlot {
@@ -163,7 +165,7 @@ export interface ProjectModuleCache {
     source: string,
     fileName: string,
     vocabulary: readonly ModuleVocabularyDescriptor[],
-  ): ModuleSemanticFacts & { dynamicImportSpecifiers: string[] };
+  ): StableModuleGraphFacts;
   slot(fileKey: string, id: string, source: string): ProjectModuleCacheSlot;
 }
 
@@ -332,7 +334,7 @@ export function createProjectModuleCache(): ProjectModuleCache {
       source: string,
       fileName: string,
       vocabulary: readonly ModuleVocabularyDescriptor[],
-    ): ModuleSemanticFacts & { dynamicImportSpecifiers: string[] } {
+    ): StableModuleGraphFacts {
       const vocabularyKey = vocabularyCacheKey(vocabulary);
       const cached = graphCache.get(fileName);
       if (
@@ -340,15 +342,11 @@ export function createProjectModuleCache(): ProjectModuleCache {
         cached.source === source &&
         cached.vocabularyKey === vocabularyKey
       ) {
-        return copyGraphFacts(cached.result);
+        return cached.result;
       }
-      const computed = analyzeModuleForGraph(source, fileName, vocabulary);
-      graphCache.set(fileName, {
-        source,
-        vocabularyKey,
-        result: copyGraphFacts(computed),
-      });
-      return computed;
+      const frozen = freezeGraphFacts(analyzeModuleForGraph(source, fileName, vocabulary));
+      graphCache.set(fileName, { source, vocabularyKey, result: frozen });
+      return frozen;
     },
     slot(fileKey: string, id: string, source: string): ProjectModuleCacheSlot {
       const key = `${fileKey}\0${id}`;
