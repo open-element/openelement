@@ -6,13 +6,15 @@
  * the plain status page — the fallback itself never 500s.
  */
 import type { PageRouteDecl, RendererDecl } from '@openelement/protocol/ssg';
-import { isFunctionPage } from './page-classification.ts';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import {
   documentWrapOptionsLines,
   pageDefinitionExpr,
+  pageRenderLines,
+  pageRenderShapeOf,
   pageRouteTagExpr,
   rendererScopeMatches,
+  requestLoadContextLines,
   requestTimePageContextLines,
   routeMetaExpr,
   type RouteDocumentStyleLinks,
@@ -54,16 +56,7 @@ export function renderNotFoundRoute(
   );
   lines.push(`  c.header('Cache-Control', 'no-store');`);
   lines.push(`  try {`);
-  lines.push(`    const __loadContext = {`);
-  lines.push(`      params: __params,`);
-  lines.push(`      request: c.req.raw,`);
-  lines.push(`      responseHeaders: __responseHeaders,`);
-  lines.push(`      env: c.env || {},`);
-  lines.push(
-    `      platform: (() => { try { return c.executionCtx } catch { return undefined } })(),`,
-  );
-  lines.push(`      route: __routeContext,`);
-  lines.push(`    }`);
+  requestLoadContextLines(lines, '    ');
   lines.push(
     `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined`,
   );
@@ -75,19 +68,25 @@ export function renderNotFoundRoute(
     indent: '    ',
     ...(routeStyleLinksSeed ? { routePathExpr: quoteGeneratedJavaScriptValue(route.path) } : {}),
   });
-  if (isFunctionPage(route)) {
-    // alpha15 server lane: a server function /404 page renders through the
-    // typed renderFunctionPage seam — no host element exists to __ssr.
-    lines.push(
-      `    let __content = await __renderFunctionPageAwaited(__page, __pageProps(${route.varName}, __pageContext))`,
-    );
-  } else {
-    lines.push(
-      `    let __content = __ssr(__tag, __pageProps(${route.varName}, __pageContext), { route: ${quoteGeneratedJavaScriptValue(
-        route.path,
-      )}, documentStyles: __documentStyles })`,
-    );
-  }
+  // ONE shared render emission (S3-05): the styled 404 is a page pipeline like
+  // the page/action handlers, so the build-time render shape (server function
+  // arm + the generated-page-root channel) is read from the same mapping. The
+  // hand-written copy used to drop `generatedPageRoot`, so a generated-element
+  // /404 page rendered without the page-root marker.
+  const renderShape = pageRenderShapeOf(route);
+  lines.push(
+    ...pageRenderLines({
+      indent: '    ',
+      binding: 'let',
+      name: '__content',
+      pageExpr: '__page',
+      tagExpr: '__tag',
+      propsExpr: `__pageProps(${route.varName}, __pageContext)`,
+      routeExpr: quoteGeneratedJavaScriptValue(route.path),
+      shape: renderShape,
+      generatedElementPage: renderShape.generatedElementPage,
+    }),
+  );
   lines.push('');
   for (const renderer of renderers.filter((r) => rendererScopeMatches(route.path, r.scope))) {
     lines.push(`    __content = await ${renderer.varName}.default.wrap(__content, c)`);

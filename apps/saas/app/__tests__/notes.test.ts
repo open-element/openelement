@@ -178,6 +178,15 @@ test('Notes pagination is disabled when the loader supplies no next cursor', asy
   expect(next).toContain('name="cursor" value="next-note"');
 });
 
+test('Notes page renders the one shared size bound through its page props', async () => {
+  // S2-08: the markup's maxlength hints derive from lib/notes-limits.ts via the
+  // route props projector (the server function-component grammar admits
+  // `props.<field>`, not an imported constant).
+  const html = await renderNotesPage({ denied: false, notes: [] });
+  expect(html).toContain(`maxlength="${MAX_NOTE_TITLE_LENGTH}"`);
+  expect(html).toContain(`maxlength="${MAX_NOTE_BODY_LENGTH}"`);
+});
+
 test('bounded Notes page stays under its SSR budget at database maxima', async () => {
   const notes = Array.from({ length: NOTES_PAGE_SIZE }, (_, index) => ({
     id: `123e4567-e89b-42d3-a456-${String(426614174000 + index).padStart(12, '0')}`,
@@ -225,6 +234,30 @@ test('create note validates required and bounded input', async () => {
     form('title', 'x'.repeat(MAX_NOTE_BODY_LENGTH + 1)),
   ]) {
     const result = await action({ ...ctx(), formData: data });
+    expect(isActionFailure(result)).toBeTruthy();
+    expect(result.status).toEqual(422);
+  }
+});
+
+test('note bounds count characters, matching the SQL char_length contract', async () => {
+  // S2-08: the database counts code points. A 120-emoji title is 120
+  // characters (240 UTF-16 units) and must be accepted; 121 must be rejected.
+  const accept = createNoteAction(stubClient({}));
+  await assertRejectsIncludes(() =>
+    accept({
+      ...ctx(),
+      formData: form(
+        '\u{1F600}'.repeat(MAX_NOTE_TITLE_LENGTH),
+        '\u{1F600}'.repeat(MAX_NOTE_BODY_LENGTH),
+      ),
+    }),
+  );
+  const reject = createNoteAction(stubClient({}));
+  for (const data of [
+    form('\u{1F600}'.repeat(MAX_NOTE_TITLE_LENGTH + 1), 'body'),
+    form('title', '\u{1F600}'.repeat(MAX_NOTE_BODY_LENGTH + 1)),
+  ]) {
+    const result = await reject({ ...ctx(), formData: data });
     expect(isActionFailure(result)).toBeTruthy();
     expect(result.status).toEqual(422);
   }

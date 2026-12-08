@@ -25,6 +25,11 @@ import {
 } from '@openelement/router';
 import { createServerSupabase } from '../../lib/supabase-server.ts';
 import {
+  MAX_NOTE_BODY_LENGTH,
+  MAX_NOTE_TITLE_LENGTH,
+  noteCharLength,
+} from '../../lib/notes-limits.ts';
+import {
   decodeNotesCursor,
   encodeNotesCursor,
   NOTES_PAGE_SIZE,
@@ -95,8 +100,11 @@ export type NotesClientFactory = (
   responseHeaders: Headers,
 ) => NotesSupabaseClient;
 
-export const MAX_NOTE_TITLE_LENGTH = 120;
-export const MAX_NOTE_BODY_LENGTH = 10_000;
+// The bounds live in lib/notes-limits.ts (audit S2-08): the SQL constraint,
+// this action and the page's maxlength attributes are one invariant. Re-exported
+// here because the route logic's public surface (and its tests) already named
+// these constants.
+export { MAX_NOTE_BODY_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../../lib/notes-limits.ts';
 
 /**
  * The named sign-out action. The route markup renders {@link SIGN_OUT_FORM_ACTION}
@@ -184,11 +192,19 @@ export function createNoteAction(createClient: NotesClientFactory = createServer
     const title = String(ctx.formData.get('title') ?? '').trim();
     const body = String(ctx.formData.get('body') ?? '').trim();
     if (!title) return fail(422, { error: 'title is required', title, body });
-    if (title.length > MAX_NOTE_TITLE_LENGTH) {
-      return fail(422, { error: 'title exceeds 120 characters', title, body });
+    if (noteCharLength(title) > MAX_NOTE_TITLE_LENGTH) {
+      return fail(422, {
+        error: `title exceeds ${MAX_NOTE_TITLE_LENGTH} characters`,
+        title,
+        body,
+      });
     }
-    if (body.length > MAX_NOTE_BODY_LENGTH) {
-      return fail(422, { error: 'body exceeds 10000 characters', title, body });
+    if (noteCharLength(body) > MAX_NOTE_BODY_LENGTH) {
+      return fail(422, {
+        error: `body exceeds ${MAX_NOTE_BODY_LENGTH} characters`,
+        title,
+        body,
+      });
     }
     const supabase = createClient(ctx.env, ctx.request, ctx.responseHeaders);
     const {
@@ -242,6 +258,8 @@ export function notesPageProps(context: PagePropsContext<NotesData>): Record<str
     signOutFormAction: SIGN_OUT_FORM_ACTION,
     titleEcho: actionData?.title ?? '',
     bodyEcho: actionData?.body ?? '',
+    titleLimit: MAX_NOTE_TITLE_LENGTH,
+    bodyLimit: MAX_NOTE_BODY_LENGTH,
     noteRows: (data?.notes ?? []).map((note) => ({
       id: note.id,
       line: `${note.title} — ${note.body}`,

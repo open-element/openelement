@@ -6,11 +6,17 @@ import {
   type PagePropsContext,
   redirect,
 } from '@openelement/router';
+import { createServerSupabase } from '../../lib/supabase-server.ts';
+import {
+  validateWorkspaceName,
+  WORKSPACE_NAME_MAX_LENGTH,
+  WORKSPACE_NAME_RULE_TEXT,
+} from '../../lib/workspace-name.ts';
 import {
   WORKSPACE_INVITATION_CODE,
+  WORKSPACE_INVITATION_CODE_LENGTH,
   WORKSPACE_INVITATION_HEADER,
-} from '../components/workspace-invitation-shared.ts';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+} from '../../lib/workspace-invitation.ts';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -53,10 +59,11 @@ function field(formData: FormData, name: string) {
 
 export async function createWorkspaceAction(ctx: ActionContext) {
   const { client } = await authenticatedClient(ctx);
-  const name = field(ctx.formData, 'name');
-  if (!name || Array.from(name).length > 120) {
-    return fail(422, { error: 'Enter a workspace name of 1 to 120 characters.' });
-  }
+  // V2-M01: the bound and its counting rule are the ONE owner's
+  // (`lib/workspace-name.ts`); this action authors no length literal.
+  const checked = validateWorkspaceName(field(ctx.formData, 'name'));
+  if (!checked.ok) return fail(422, { error: WORKSPACE_NAME_RULE_TEXT });
+  const name = checked.name;
   const { data, error } = await client.rpc('create_workspace', { workspace_name: name });
   if (error || typeof data !== 'string' || !UUID.test(data)) {
     return fail(422, { error: 'Could not create the workspace.' });
@@ -106,6 +113,11 @@ export function workspacesPageProps(context: PagePropsContext<WorkspacesData>) {
   return {
     errorText: action?.error ?? context.data?.error ?? '',
     noAdminWorkspaces: adminRows.length === 0,
+    // The page markup's maxlength hints derive from their one owners; the
+    // server function-component grammar admits `props.<field>`, not an imported
+    // constant, so the projector carries both bounds.
+    invitationCodeLength: WORKSPACE_INVITATION_CODE_LENGTH,
+    workspaceNameMaxLength: WORKSPACE_NAME_MAX_LENGTH,
     membershipRows: memberships.map(({ role, workspaces }) => ({
       id: workspaces.id,
       label: `${workspaces.name} (${role})`,

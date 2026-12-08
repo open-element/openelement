@@ -21,9 +21,8 @@ import { BUILD_TIMEOUT_MS, TYPES_TIMEOUT_MS, runProcess } from './consumer-packa
 import { withServer } from './consumer-packaged-server.ts';
 import {
   PACKED_APP_CELL_NAMES,
-  cell,
   cellKey,
-  outcomes,
+  createPackedAppCellSession,
   type PackedAppOutcome,
 } from './consumer-packaged-cells.ts';
 import {
@@ -49,6 +48,7 @@ import {
 export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void> {
   const startedAt = Date.now();
   const leg = spec.renderer;
+  const cells = createPackedAppCellSession(leg);
   const tarballs = await resolvePackedAppTarballs();
   console.log(
     `Packed app consumer qualification (${leg} renderer) for ${PACKAGE_VERSION} (#1339 §11), tarballs:`,
@@ -59,7 +59,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
   const form422: { start?: PackedAppOutcome } = {};
   const form303: { start?: PackedAppOutcome } = {};
   try {
-    await cell(leg, 'install', [], async () => {
+    await cells.cell('install', [], async () => {
       // An explicit package.json with file: deps keeps npm from walking
       // ancestor directories and from pruning the externals on re-install.
       // @hono/vite-dev-server is an optional peer of @openelement/router that
@@ -145,7 +145,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
       return `${tarballs.length} tarballs + pinned externals installed hermetically`;
     });
 
-    await cell(leg, 'types', ['install'], async () => {
+    await cells.cell('types', ['install'], async () => {
       const check = await runProcess('pnpm', ['run', 'check'], tmp, {
         timeoutMs: TYPES_TIMEOUT_MS,
       });
@@ -159,11 +159,11 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
     // build cell so a developer workflow order (install → dev → build) is
     // also the verified order, and so a failed restore fails the leg before
     // any build-derived cell could read a mutated tree.
-    await cell(leg, 'dev', ['install'], async () => {
+    await cells.cell('dev', ['install'], async () => {
       return await devSession(spec, tmp);
     });
 
-    await cell(leg, 'build', ['install'], async () => {
+    await cells.cell('build', ['install'], async () => {
       const build = await runProcess('pnpm', ['run', 'build'], tmp, {
         timeoutMs: BUILD_TIMEOUT_MS,
       });
@@ -193,7 +193,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
       return 'dist/server/index.js + prerendered dist/index.html emitted';
     });
 
-    await cell(leg, 'start', ['build'], async () => {
+    await cells.cell('start', ['build'], async () => {
       const result = await serveSession(spec, tmp);
       form422['start'] = result.form422;
       form303['start'] = result.form303;
@@ -201,14 +201,14 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
       return `cli/start: ${result.gets.detail}`;
     });
 
-    await cell(leg, 'form-422', ['build'], () =>
+    await cells.cell('form-422', ['build'], () =>
       Promise.resolve(combineFormOutcomes('form-422', form422.start)),
     );
-    await cell(leg, 'form-303', ['build'], () =>
+    await cells.cell('form-303', ['build'], () =>
       Promise.resolve(combineFormOutcomes('form-303', form303.start)),
     );
 
-    await cell(leg, 'browser-continuation', ['build'], async () => {
+    await cells.cell('browser-continuation', ['build'], async () => {
       let summary = '';
       await withServer(
         `packed-app-${leg} browser host`,
@@ -222,21 +222,23 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
       return summary || 'chromium+firefox+webkit: island activates in place without a full reload';
     });
 
-    await cell(leg, 'boundary', ['install'], () => Promise.resolve(assertPackedAppBoundaries(tmp)));
+    await cells.cell('boundary', ['install'], () =>
+      Promise.resolve(assertPackedAppBoundaries(tmp)),
+    );
   } finally {
     await rm(tmp, { recursive: true }).catch(() => undefined);
   }
 
   console.log(`\nSupport matrix (#1339 §11 packed-consumer proof, ${leg} renderer):`);
   for (const name of PACKED_APP_CELL_NAMES) {
-    const outcome = outcomes.get(cellKey(leg, name));
+    const outcome = cells.outcomes.get(cellKey(leg, name));
     const status = outcome?.ok ? 'PASS' : 'FAIL';
     const detail = outcome && !outcome.ok ? ` — ${outcome.detail.split('\n')[0]}` : '';
     console.log(`  ${status} ${leg} ${name}${detail}`);
   }
   console.log(`Total wall time: ${((Date.now() - startedAt) / 1000).toFixed(1)}s`);
 
-  const failures = [...outcomes.entries()].filter(([, outcome]) => !outcome.ok);
+  const failures = cells.failures();
   if (failures.length > 0) {
     throw new Error(
       `Packed app consumer qualification FAILED (${failures.length} cells): ` +

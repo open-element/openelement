@@ -1,6 +1,7 @@
 /** Shared route-entry expressions and document option emission. */
 import type { ImportDecl, RendererDecl } from '@openelement/protocol/ssg';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
+import { pageKindOf } from './page-classification.ts';
 
 export function renderImport(imp: ImportDecl): string {
   const names = imp.alias ? `${imp.names[0]} as ${imp.alias}` : imp.names.join(', ');
@@ -186,6 +187,118 @@ export function requestTimePageContextLines(
       options.indent,
       options.routePathExpr,
     ),
+  );
+}
+
+/**
+ * The build-time render shape of one page route, read from the SAME carried
+ * page-kind fact every render channel uses (`pageKindOf`). Request-time page
+ * handlers, the styled 404 and the SSG renderRoute all emit their page render
+ * from this one mapping — a pipeline that reads `functionPage` only (the
+ * styled 404 did) silently dropped the generated-page-root channel.
+ */
+export interface PageRenderShape {
+  /** The server function page form: render through the function seam. */
+  readonly functionPage: boolean;
+  /** The generated Native Custom Element page form: emit the page-root marker. */
+  readonly generatedElementPage: boolean;
+}
+
+/** The render shape of a page route (the ONE build-time mapping). */
+export function pageRenderShapeOf(route: Parameters<typeof pageKindOf>[0]): PageRenderShape {
+  const pageKind = pageKindOf(route);
+  return {
+    functionPage: pageKind === 'function-page',
+    generatedElementPage: pageKind === 'generated-element-page',
+  };
+}
+
+/** One page render emission (see {@linkcode pageRenderLines}). */
+export interface PageRenderEmission {
+  /** Indent for the emitted declaration / assignment lines. */
+  readonly indent: string;
+  /** The declared variable the render result lands in. */
+  readonly name: string;
+  /** `let`/`const` declaration form, or a bare assignment to an existing binding. */
+  readonly binding: 'let' | 'const' | 'assign';
+  /** The page descriptor expression (`__page`, `info.module`). */
+  readonly pageExpr: string;
+  /** The host tag expression (`__tag`, `info.tagName`). */
+  readonly tagExpr: string;
+  /** The props expression the render receives. */
+  readonly propsExpr: string;
+  /** The route path expression handed to `__ssr`'s render info. */
+  readonly routeExpr: string;
+  /** The document stylesheet sink variable; defaults to `__documentStyles`. */
+  readonly documentStylesExpr?: string;
+  /** Build-time render shape (omit when {@linkcode runtimePageKindExpr} is set). */
+  readonly shape?: PageRenderShape;
+  /**
+   * The generated-page-root channel: `true` emits the literal, a string emits
+   * a runtime expression (the SSG routeInfo page-kind read), `false`/undefined
+   * omits the option entirely.
+   */
+  readonly generatedElementPage?: boolean | string;
+  /**
+   * Emit the SSG runtime fork over this page-kind expression instead of a
+   * build-time shape: the routeInfo `pageKind` fact is data at render time, so
+   * the function-page arm is selected at run time. Emits
+   * `let <name>;` + the if/else assignment pair.
+   */
+  readonly runtimePageKindExpr?: string;
+}
+
+/**
+ * Emit one page render from the ONE shape mapping ({@linkcode PageRenderShape})
+ * and the ONE render-fork spelling. Every request-time handler (page/action
+ * success and error boundary, styled 404) and the SSG renderRoute call this —
+ * a drifted copy of the fork is what let the styled 404 lose the
+ * generated-page-root channel (S3-05).
+ */
+export function pageRenderLines(options: PageRenderEmission): string[] {
+  const indent = options.indent;
+  const documentStyles = options.documentStylesExpr ?? '__documentStyles';
+  const rootChannel =
+    options.generatedElementPage === true
+      ? ', generatedPageRoot: true'
+      : typeof options.generatedElementPage === 'string'
+        ? `, generatedPageRoot: ${options.generatedElementPage}`
+        : '';
+  const ssr = `__ssr(${options.tagExpr}, ${options.propsExpr}, { route: ${options.routeExpr}, documentStyles: ${documentStyles}${rootChannel} })`;
+  const functionRender = `await __renderFunctionPageAwaited(${options.pageExpr}, ${options.propsExpr})`;
+  if (options.runtimePageKindExpr !== undefined) {
+    return [
+      `${indent}let ${options.name};`,
+      `${indent}if (${options.runtimePageKindExpr} === "function-page") {`,
+      `${indent}  ${options.name} = ${functionRender};`,
+      `${indent}} else {`,
+      `${indent}  ${options.name} = ${ssr};`,
+      `${indent}}`,
+    ];
+  }
+  const expression = options.shape?.functionPage === true ? functionRender : ssr;
+  if (options.binding === 'assign') return [`${indent}${options.name} = ${expression};`];
+  return [`${indent}${options.binding} ${options.name} = ${expression};`];
+}
+
+/**
+ * Emit the request-time page load context (the object every loader receives).
+ *
+ * ONE spelling for the page/action handler and the styled 404 handler; the SSG
+ * `renderRoute` builds the build-time flavour (its request source is the
+ * options bag, not a bound request scope), so it stays its own owner and the
+ * two cannot drift into a third copy.
+ */
+export function requestLoadContextLines(lines: string[], indent: string): void {
+  lines.push(
+    `${indent}const __loadContext = {`,
+    `${indent}  params: __params,`,
+    `${indent}  request: c.req.raw,`,
+    `${indent}  responseHeaders: __responseHeaders,`,
+    `${indent}  env: c.env || {},`,
+    `${indent}  platform: (() => { try { return c.executionCtx } catch { return undefined } })(),`,
+    `${indent}  route: __routeContext,`,
+    `${indent}}`,
   );
 }
 

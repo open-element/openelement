@@ -10,6 +10,7 @@
  * script-data escaped states, and the HTML child regions of foreign-content
  * integration points (see below).
  */
+import { VOID_TAGS } from '@openelement/protocol/void-tags';
 
 const RAW_TEXT_TAGS = new Set([
   'iframe',
@@ -43,26 +44,9 @@ const MATHML_TEXT_INTEGRATION_POINTS = new Set(['mi', 'mo', 'mn', 'ms', 'mtext']
  */
 const HTML_INTEGRATION_POINT_ENCODINGS = new Set(['text/html', 'application/xhtml+xml']);
 
-/**
- * HTML elements that never take children. They keep an integration point's
- * child region provable because the browser closes them at the start tag.
- */
-const HTML_VOID_ELEMENTS = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
-]);
+// HTML void elements (the canonical protocol vocabulary, imported above never
+// copied: V1-03) never take children, so they keep an integration point's child
+// region provable — the browser closes them at the start tag.
 
 type ForeignNamespace = 'svg' | 'math';
 
@@ -406,7 +390,7 @@ export function visitRenderedTags(
       // when the integration point's end tag arrives, so that close is not
       // provable. Void elements cannot be open and raw-text ones are skipped
       // below, so both keep the region provable.
-      if (htmlRules && htmlRegions.length > 0 && !HTML_VOID_ELEMENTS.has(name)) {
+      if (htmlRules && htmlRegions.length > 0 && !VOID_TAGS.has(name)) {
         htmlRegions[htmlRegions.length - 1]!.unprovable = true;
       }
       continue;

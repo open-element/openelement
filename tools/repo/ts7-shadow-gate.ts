@@ -55,6 +55,7 @@ import { tmpdir } from 'node:os';
 import process from 'node:process';
 import { readPackages } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
+import { createVerificationCells } from '../lib/verification-cells.ts';
 import { spawnCommand } from './node-command.ts';
 
 const repoRoot = resolve(import.meta.dirname!, '../..');
@@ -68,37 +69,10 @@ const PACK_TIMEOUT_MS = 15 * 60_000;
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const TSC_TIMEOUT_MS = 5 * 60_000;
 
-interface CellOutcome {
-  ok: boolean;
-  detail: string;
-}
-
-const outcomes = new Map<string, CellOutcome>();
+// The cell framework is shared with the packed-consumer harness (audit
+// S4-10); this gate owns only its own outcome map instance.
+const cells = createVerificationCells();
 const notes: string[] = [];
-
-function record(cell: string, outcome: CellOutcome): void {
-  outcomes.set(cell, outcome);
-  const short = outcome.detail.split('\n')[0].slice(0, 240);
-  console.log(`${outcome.ok ? 'PASS' : 'FAIL'} ${cell}${short ? ` — ${short}` : ''}`);
-  if (!outcome.ok && outcome.detail.includes('\n')) console.error(outcome.detail);
-}
-
-async function cell(
-  name: string,
-  prerequisites: string[],
-  fn: () => Promise<string | undefined> | string | undefined,
-): Promise<void> {
-  const blocker = prerequisites.find((p) => !outcomes.get(p)?.ok);
-  if (blocker) {
-    record(name, { ok: false, detail: `blocked: ${blocker} failed` });
-    return;
-  }
-  try {
-    record(name, { ok: true, detail: (await fn()) ?? '' });
-  } catch (error) {
-    record(name, { ok: false, detail: error instanceof Error ? error.message : String(error) });
-  }
-}
 
 async function run(
   command: string,
@@ -302,7 +276,7 @@ const tarballs = new Map(packages.map((pkg) => [pkg.name, join(repoRoot, tarball
 
 const tmp = await mkdtemp(join(tmpdir(), 'openelement-ts7-shadow-'));
 try {
-  await cell('pack', [], async () => {
+  await cells.run('pack', [], async () => {
     // Task invocations go through the pnpm run face, the repo's node-port
     // convention (gate.ts and candidate-steps.ts spawn `pnpm --dir <pkg>
     // run <task>` the same way).
@@ -321,7 +295,7 @@ try {
     return `${tarballs.size} fresh tarballs`;
   });
 
-  await cell('manifest', ['pack'], async () => {
+  await cells.run('manifest', ['pack'], async () => {
     // #1557: the classic TypeScript pin moved to @openelement/compiler (the
     // only TS-dependent package); element must NOT carry it anymore.
     const compilerTar = tarballs.get('@openelement/compiler');
@@ -373,7 +347,7 @@ try {
     return `@openelement/compiler tarball dependency: typescript@${TS6_VERSION}`;
   });
 
-  await cell('install', ['manifest'], async () => {
+  await cells.run('install', ['manifest'], async () => {
     const dependencies: Record<string, string> = {};
     for (const [name, tar] of tarballs) dependencies[name] = `file:${tar}`;
     await writeFile(
@@ -488,7 +462,7 @@ try {
       .join('\n');
 
   const ts7Check: TscRun = await tsc('tsc', ['-p', 'tsconfig.check.json']);
-  await cell('typecheck', ['install'], () => {
+  await cells.run('typecheck', ['install'], () => {
     if (!ts7Check.success) {
       throw new Error(`TS7 tsc --noEmit reported checker errors:\n${ts7Check.output}`);
     }
@@ -497,7 +471,7 @@ try {
 
   const emitOut = join(tmp, '.ts7-emit');
   const ts7Emit: TscRun = await tsc('tsc', ['-p', 'tsconfig.emit.json']);
-  await cell('declaration-emit', ['install'], () => {
+  await cells.run('declaration-emit', ['install'], () => {
     if (!ts7Emit.success) {
       throw new Error(`TS7 tsc --emitDeclarationOnly failed:\n${ts7Emit.output}`);
     }
@@ -507,13 +481,13 @@ try {
     return 'TS7 declaration emit clean against the packed .d.ts graph';
   });
 
-  await cell('build-mode', ['declaration-emit'], async () => {
+  await cells.run('build-mode', ['declaration-emit'], async () => {
     const built = await tsc('tsc', ['-b', 'tsconfig.emit.json', '--force']);
     if (!built.success) throw new Error(`TS7 tsc -b failed:\n${built.output}`);
     return 'TS7 tsc -b (composite) clean';
   });
 
-  await cell('baseline-compare', ['typecheck', 'declaration-emit'], async () => {
+  await cells.run('baseline-compare', ['typecheck', 'declaration-emit'], async () => {
     const ts6Check = await tsc('tsc6', ['-p', 'tsconfig.check.json']);
     const ts6Emit = await tsc('tsc6', ['-p', 'tsconfig.emit.json']);
     const legs: string[] = [];
@@ -544,9 +518,9 @@ try {
   });
 } finally {
   // Summary first, cleanup after: the matrix line is the evidence CI keeps.
-  const failed = [...outcomes.entries()].filter(([, outcome]) => !outcome.ok);
+  const failed = cells.failures();
   console.log('\nTS7 shadow gate summary:');
-  for (const [name, outcome] of outcomes) {
+  for (const [name, outcome] of cells.outcomes) {
     console.log(`  ${outcome.ok ? 'PASS' : 'FAIL'} ${name}`);
   }
   for (const note of notes) console.log(`  note: ${note}`);

@@ -6,6 +6,10 @@ import {
   redirect,
 } from '@openelement/router';
 import {
+  type AttachmentScanMessage,
+  attachmentScanMessage,
+} from '../../lib/attachment-scan-contract.ts';
+import {
   downloadAttachment,
   removeAttachment,
   uploadAttachment,
@@ -130,11 +134,11 @@ export function createUploadAction(
       return fail(422, { error: 'Could not complete the attachment upload. Cleanup is pending.' });
     }
     const queue = ctx.env.ATTACHMENT_SCAN_QUEUE as
-      | { send(message: Record<string, string>): Promise<void> }
+      | { send(message: AttachmentScanMessage): Promise<void> }
       | undefined;
     if (queue) {
       try {
-        await queue.send({ type: 'attachment.scan', reservationId, objectKey: key });
+        await queue.send(attachmentScanMessage(reservationId, key));
       } catch {
         // Scheduled reconciliation re-enqueues the pending scan.
       }

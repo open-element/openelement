@@ -4,7 +4,7 @@
  * attribute still participates in the static seed check.
  */
 
-import { DATA_OE_LIGHT } from '@openelement/protocol/part-program';
+import { DATA_OE_LIGHT, GENERATED_PROP_SEED } from '@openelement/protocol/part-program';
 // The broadcast attribute's single writer names it; this leaf only classifies.
 import { THEME_ATTRIBUTE } from '../../../open-element-theme.ts';
 
@@ -20,8 +20,12 @@ import { THEME_ATTRIBUTE } from '../../../open-element-theme.ts';
  * Before setup, the shell validates each name against the descriptor's
  * JSON-seedable rows and restores the values. An invalid payload or unknown
  * name causes a seed-mismatch error.
+ *
+ * The wire NAME is owned by `@openelement/protocol/part-program` because the
+ * Router morph client (a second runtime) must skip the same attribute; this
+ * module re-exports it for the Element-side writers/readers (S3-11).
  */
-export const GENERATED_PROP_SEED = 'data-oe-prop-seed';
+export { GENERATED_PROP_SEED };
 
 /**
  * SSR marker that caller-owned children were projected into a generated light

@@ -1,7 +1,14 @@
 import { ACTION_FETCH_HEADER } from '@openelement/element/authoring';
+import {
+  WORKSPACE_INVITATION_CODE,
+  WORKSPACE_INVITATION_HEADER,
+  workspaceInvitationMessage,
+} from '../../lib/workspace-invitation.ts';
 
-export const WORKSPACE_INVITATION_HEADER = 'x-workspace-invitation';
-export const WORKSPACE_INVITATION_CODE = /^[0-9a-f]{32}$/;
+export {
+  WORKSPACE_INVITATION_CODE,
+  WORKSPACE_INVITATION_HEADER,
+} from '../../lib/workspace-invitation.ts';
 
 export async function requestInvitation(event: Event) {
   const button = event.currentTarget as HTMLButtonElement;
@@ -24,7 +31,7 @@ export async function requestInvitation(event: Event) {
     const code = response.headers.get(WORKSPACE_INVITATION_HEADER);
     output.textContent =
       response.ok && result?.type === 'redirect' && code && WORKSPACE_INVITATION_CODE.test(code)
-        ? `Invitation code: ${code}. It expires in 24 hours and can be used once.`
+        ? workspaceInvitationMessage(code)
         : 'Could not generate an invitation code. Check your session and workspace role.';
   } catch {
     output.textContent = 'Could not generate an invitation code. Try again.';

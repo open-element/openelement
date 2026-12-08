@@ -109,6 +109,45 @@ test('mergeChannelHeaders compares protocol names case-insensitively', () => {
   expect(mergeChannelHeaders(response, channel).headers.get('location')).toEqual('/framework');
 });
 
+test('mergeChannelHeaders: the ONE merge carries the boundary conflict policy too (S3-02)', () => {
+  // The app.fetch boundary genuinely wants the opposite precedence to the
+  // page-handler boundary: middleware/request-id/security headers REPLACE the
+  // handler's answer. It calls the same merge with `channel-wins`; these rows
+  // pin the policy so the retired second implementation cannot come back.
+  const response = textResponse({
+    headers: {
+      Location: '/framework',
+      'Content-Type': 'text/html; charset=UTF-8',
+      'Cache-Control': 'private, no-cache',
+      'X-Framework': 'set',
+    },
+  });
+  const channel = new Headers();
+  channel.append('Location', '/channel');
+  channel.append('Content-Type', 'application/json');
+  channel.append('Cache-Control', 'no-store');
+  channel.append('X-Channel', 'middleware');
+  channel.append('Set-Cookie', 'session=1; Path=/');
+  const merged = mergeChannelHeaders(response, channel, 'channel-wins');
+  expect(merged.headers.get('Location')).toEqual('/channel');
+  expect(merged.headers.get('Content-Type')).toEqual('text/html; charset=UTF-8');
+  expect(merged.headers.get('Cache-Control')).toEqual('no-store');
+  expect(merged.headers.get('X-Framework')).toEqual('set');
+  expect(merged.headers.get('Set-Cookie')).toEqual('session=1; Path=/');
+});
+
+test('mergeChannelHeaders: both policies keep the empty-channel and opaque identity', () => {
+  const response = textResponse({ headers: { 'Cache-Control': 'no-store' } });
+  const empty = new Headers();
+  for (const policy of ['protocol-response-wins', 'channel-wins'] as const) {
+    expect(mergeChannelHeaders(response, empty, policy), policy).toBe(response);
+    const opaque = Response.error();
+    expect(mergeChannelHeaders(opaque, new Headers({ 'X-Channel': '1' }), policy), policy).toBe(
+      opaque,
+    );
+  }
+});
+
 test('createCspNonce emits 32 lowercase hex characters (a dash-free UUID)', () => {
   const nonce = createCspNonce();
   expect(nonce.length).toEqual(32);

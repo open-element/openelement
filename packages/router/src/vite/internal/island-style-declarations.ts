@@ -65,6 +65,7 @@
 
 import { realpathSync } from 'node:fs';
 import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeModuleId } from './module-id.ts';
 
 /**
  * One admitted generated-island style declaration, as the island scan resolved
@@ -228,11 +229,6 @@ export function islandStyleDeclarationFor(
     if (realPathOf(declaration.moduleId) === real) return declaration;
   }
   return undefined;
-}
-
-/** The one module-id spelling the registry keys on. */
-function normalizeModuleId(moduleId: string): string {
-  return normalizeSeparators(moduleId.split('?', 1)[0] ?? moduleId);
 }
 
 /** The real path of an absolute module id, or undefined when it cannot be read. */

@@ -8,6 +8,7 @@
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
+import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
 import { sha256HexSync } from '../lib/deterministic-tar.ts';
 import { ROUTER_BIN_ENTRY } from '../lib/vp-pack-entries.ts';
 
@@ -85,9 +86,14 @@ const SIDE_EFFECTS: Record<string, false | string[]> = {
 };
 
 /**
- * The single description source for published metadata (#1412): the packed
- * `description` is written from here and only here, so one artifact has one
- * description.
+ * The single description source for published metadata (#1412, audit M4-03):
+ * the packed `description` is written from here and only here, and the source
+ * `packages/<name>/package.json` manifests carry NO description at all. Before
+ * M4-03 the protocol/compiler manifests carried a second copy that had already
+ * drifted, while the pack-surface parity could only compare the packed tarball
+ * against this table (a self-referential "weak tuple"). Now the retained-name
+ * set is the table's key set and a source description cannot reappear without
+ * failing `tools/release/npm-manifest.test.ts`.
  */
 const PACKAGE_DESCRIPTIONS: Record<string, string> = {
   '@openelement/protocol':
@@ -117,7 +123,7 @@ const PACKAGE_CUSTOM_ELEMENTS: Record<string, string> = {
 
 /** The npm facade metadata the coordinator writes into a packed manifest. */
 export interface PackedMetadata {
-  description?: string;
+  description: string;
   keywords?: string[];
   homepage: string;
   engines?: Record<string, string>;
@@ -133,9 +139,24 @@ export interface PackedMetadata {
  * metadata.
  */
 export function packedMetadata(name: string): PackedMetadata {
+  // Fail closed for anything outside the retained line: an unknown name used to
+  // quietly produce a metadata tuple with an undefined description, which the
+  // pack-surface parity then skipped (the weak tuple M4-03 names).
+  if (!RETAINED_PACKAGE_NAMES.includes(name)) {
+    throw new Error(
+      `npm-manifest: '${name}' is not a retained package; packed metadata has no owner entry`,
+    );
+  }
+  const description = PACKAGE_DESCRIPTIONS[name];
+  if (description === undefined) {
+    throw new Error(
+      `npm-manifest: '${name}' has no PACKAGE_DESCRIPTIONS entry; its packed artifact would ` +
+        'carry no description',
+    );
+  }
   const customElements = PACKAGE_CUSTOM_ELEMENTS[name];
   return {
-    description: PACKAGE_DESCRIPTIONS[name],
+    description,
     keywords: PACKAGE_KEYWORDS[name],
     homepage: HOMEPAGE,
     engines: ENGINES[name],

@@ -19,6 +19,8 @@ export function WorkspacesPage(props: {
   noAdminWorkspaces: boolean;
   membershipRows: Array<{ id: string; label: string; recordsHref: string }>;
   adminRows: Array<{ id: string; name: string }>;
+  invitationCodeLength: number;
+  workspaceNameMaxLength: number;
 }) {
   return (
     <main>
@@ -27,14 +29,14 @@ export function WorkspacesPage(props: {
       <h2>Create a workspace</h2>
       <form method='post' action='/workspaces?/create'>
         <label>
-          Workspace name <input name='name' maxlength={120} required />
+          Workspace name <input name='name' maxlength={props.workspaceNameMaxLength} required />
         </label>
         <button type='submit'>Create workspace</button>
       </form>
       <h2>Join a workspace</h2>
       <form method='post' action='/workspaces?/join' autocomplete='off'>
         <label>
-          Invitation code <input name='code' maxlength={32} required />
+          Invitation code <input name='code' maxlength={props.invitationCodeLength} required />
         </label>
         <button type='submit'>Join workspace</button>
       </form>

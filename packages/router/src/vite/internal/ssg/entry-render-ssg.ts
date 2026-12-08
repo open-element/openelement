@@ -13,6 +13,7 @@ import { routeHeadExtrasStatements } from './entry-codegen.ts';
 import {
   documentResolutionSetupLines,
   documentWrapOptionsLines,
+  pageRenderLines,
   pageRouteTagExpr,
   readRouteDocumentStyleLinks,
   renderMatchingRenderersFn,
@@ -151,23 +152,42 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   // build-time `routeInfo.pageKind` fact (M11-1), not the page descriptor's
   // runtime `kind`.
   const hasFunctionPages = desc.pageRoutes.some((route) => pageKindOf(route) === 'function-page');
-  const generatedRootOption = desc.pageRoutes.some(
+  const generatedPageRootChannel = desc.pageRoutes.some(
     (route) => pageKindOf(route) === 'generated-element-page',
   )
-    ? ', generatedPageRoot: info.pageKind === "generated-element-page"'
-    : '';
-  lines.push('    let content;');
+    ? 'info.pageKind === "generated-element-page"'
+    : false;
+  // The ONE render emission (S3-05): the same helper the request-time page
+  // handler and the styled 404 use, with the SSG variant's runtime fork over
+  // the routeInfo page-kind fact (data at render time, not a build-time
+  // shape).
   if (hasFunctionPages) {
-    lines.push('    if (info.pageKind === "function-page") {');
-    lines.push('      content = await __renderFunctionPageAwaited(page, props);');
-    lines.push('    } else {');
     lines.push(
-      `      content = __ssr(info.tagName, props, { route: routePath, documentStyles: __documentStyles${generatedRootOption} });`,
+      ...pageRenderLines({
+        indent: '    ',
+        binding: 'assign',
+        name: 'content',
+        pageExpr: 'page',
+        tagExpr: 'info.tagName',
+        propsExpr: 'props',
+        routeExpr: 'routePath',
+        generatedElementPage: generatedPageRootChannel,
+        runtimePageKindExpr: 'info.pageKind',
+      }),
     );
-    lines.push('    }');
   } else {
+    lines.push('    let content;');
     lines.push(
-      `    content = __ssr(info.tagName, props, { route: routePath, documentStyles: __documentStyles${generatedRootOption} });`,
+      ...pageRenderLines({
+        indent: '    ',
+        binding: 'assign',
+        name: 'content',
+        pageExpr: 'page',
+        tagExpr: 'info.tagName',
+        propsExpr: 'props',
+        routeExpr: 'routePath',
+        generatedElementPage: generatedPageRootChannel,
+      }),
     );
   }
   lines.push('    for (const renderer of __matchingRenderers(routePath)) {');
@@ -273,19 +293,31 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   // success path is (hasFunctionPages above), so the seam import cannot be
   // referenced unbound.
   if (hasFunctionPages) {
-    lines.push('        let __errorPageHtml;');
-    lines.push('        if (info.pageKind === "function-page") {');
     lines.push(
-      '          __errorPageHtml = await __renderFunctionPageAwaited(page, __pageErrorProps(info.module, error, __errorPageContext));',
+      ...pageRenderLines({
+        indent: '        ',
+        binding: 'assign',
+        name: '__errorPageHtml',
+        pageExpr: 'page',
+        tagExpr: 'info.tagName',
+        propsExpr: '__pageErrorProps(info.module, error, __errorPageContext)',
+        routeExpr: 'routePath',
+        generatedElementPage: generatedPageRootChannel,
+        runtimePageKindExpr: 'info.pageKind',
+      }),
     );
-    lines.push('        } else {');
-    lines.push(
-      `          __errorPageHtml = __ssr(info.tagName, __pageErrorProps(info.module, error, __errorPageContext), { route: routePath, documentStyles: __documentStyles${generatedRootOption} });`,
-    );
-    lines.push('        }');
   } else {
     lines.push(
-      `        const __errorPageHtml = __ssr(info.tagName, __pageErrorProps(info.module, error, __errorPageContext), { route: routePath, documentStyles: __documentStyles${generatedRootOption} });`,
+      ...pageRenderLines({
+        indent: '        ',
+        binding: 'const',
+        name: '__errorPageHtml',
+        pageExpr: 'page',
+        tagExpr: 'info.tagName',
+        propsExpr: '__pageErrorProps(info.module, error, __errorPageContext)',
+        routeExpr: 'routePath',
+        generatedElementPage: generatedPageRootChannel,
+      }),
     );
   }
   lines.push(

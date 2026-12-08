@@ -589,3 +589,56 @@ test('build output: zh pages keep in-content links inside the zh tree (#1031)', 
     `zh pages must not contain unprefixed internal links:\n${failures.join('\n')}`,
   ).toEqual([]);
 });
+
+test('public asset integrity: committed asset manifest and built publish record agree (S5-06)', () => {
+  // Two integrity records cover the same vendored public bytes: the committed
+  // source lock (`www/public/assets/manifest.json`, provenance + budget +
+  // SHA-256, checked by tools/repo/check-assets-provenance.ts) and the build's
+  // output record (`dist/publish-manifest.json`, path/size/SHA-256/cache policy,
+  // checked by checkPublishOutput). They answer different questions, so both
+  // stay; this consumer-form test is the crossing: for every vendored asset the
+  // built copy's recorded digest must equal the committed source digest. A
+  // build step that transforms an asset, or either manifest updating alone,
+  // reds here instead of leaving a second truth.
+  const { files } = checkPublishOutput(DIST);
+  const manifest = JSON.parse(
+    readFileSync(new URL('../public/assets/manifest.json', import.meta.url), 'utf8'),
+  ) as {
+    assets: Array<{
+      path: string;
+      sha256?: string;
+      files?: Record<string, string>;
+      remote?: unknown;
+    }>;
+  };
+  const checked: string[] = [];
+  for (const entry of manifest.assets) {
+    if (entry.remote !== undefined) continue;
+    if (entry.files !== undefined) {
+      for (const [file, digest] of Object.entries(entry.files)) {
+        const path = `assets/${entry.path}${file}`;
+        const built = files.get(path);
+        expect(
+          built,
+          `${path}: vendored asset missing from the built public snapshot`,
+        ).toBeDefined();
+        expect(built!.sha256, `${path}: built bytes differ from the committed asset digest`).toBe(
+          digest,
+        );
+        checked.push(path);
+      }
+    } else {
+      const path = `assets/${entry.path}`;
+      const built = files.get(path);
+      expect(built, `${path}: vendored asset missing from the built public snapshot`).toBeDefined();
+      expect(built!.sha256, `${path}: built bytes differ from the committed asset digest`).toBe(
+        entry.sha256,
+      );
+      checked.push(path);
+    }
+  }
+  // Guard the guard: an empty manifest would make the loop vacuous.
+  expect(checked.length).toBeGreaterThan(0);
+  // The asset ledger itself is a published file with its own record.
+  expect(files.has('assets/manifest.json')).toBe(true);
+});

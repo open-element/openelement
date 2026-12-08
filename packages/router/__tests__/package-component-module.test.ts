@@ -19,7 +19,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test, vi } from 'vitest';
 import { createClassCandidateRegistry } from '@openelement/compiler';
 import {
   scanRecipeModuleGraph,
@@ -30,6 +30,35 @@ import {
   guardPackageComponentClassCandidates,
   registerPackageComponentCandidates,
 } from '../src/vite/internal/package-class-candidates.ts';
+
+// ─── consume-path document-read counter (S3-07) ─────────────────────────────
+
+/**
+ * The consume path used to read and validate the same `componentManifest`
+ * document twice: `readComponentManifest` (needed to select the artifact's
+ * rows) and then the one-call `validateComponentPackage`, which reads it
+ * again. The document is read ONCE now; the wrapped barrel proves the
+ * consumer-form contract against the REAL scan.
+ */
+const compilerCounters = vi.hoisted(() => ({
+  readComponentManifest: 0,
+  validateComponentPackage: 0,
+}));
+
+vi.mock('@openelement/compiler', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@openelement/compiler')>();
+  return {
+    ...actual,
+    readComponentManifest: (...args: Parameters<typeof actual.readComponentManifest>) => {
+      compilerCounters.readComponentManifest += 1;
+      return actual.readComponentManifest(...args);
+    },
+    validateComponentPackage: (...args: Parameters<typeof actual.validateComponentPackage>) => {
+      compilerCounters.validateComponentPackage += 1;
+      return actual.validateComponentPackage(...args);
+    },
+  };
+});
 
 // ─── fixture ───────────────────────────────────────────────────────────────
 
@@ -254,6 +283,15 @@ describe('package component discovery', () => {
     });
     // The authored spelling is not the identity: an unresolved importer answers null.
     expect(result.resolve(`${PACKAGE_NAME}/leaf`, 'app/other.tsx')).toBeNull();
+  });
+
+  test('the componentManifest document is read and validated exactly once (S3-07)', async () => {
+    compilerCounters.readComponentManifest = 0;
+    compilerCounters.validateComponentPackage = 0;
+    const fixture = createFixture();
+    await scan(fixture);
+    expect(compilerCounters.readComponentManifest).toEqual(1);
+    expect(compilerCounters.validateComponentPackage).toEqual(0);
   });
 
   test('the declared module specifier is canonical even through an authored alias', async () => {

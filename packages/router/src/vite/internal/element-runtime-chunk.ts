@@ -9,6 +9,7 @@ import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import type { ClientBuildChunk } from '../client-asset-manifest.ts';
 import { owningPackageRoot } from './package-identity.ts';
+import { normalizeModuleId } from './module-id.ts';
 
 /** The emitted shared chunk's name (chunkFileNames appends the hash). */
 export const ELEMENT_RUNTIME_CHUNK_NAME = 'element-runtime';
@@ -80,10 +81,6 @@ export function graphNativeModuleId(
   return undefined;
 }
 
-function normalizeModuleId(id: string): string {
-  return normalizeSeparators(id.split('?', 1)[0]);
-}
-
 /** Claim shared dependencies before the broader island-runtime group captures them. */
 export function isDocumentServiceModule(
   id: string,
@@ -139,11 +136,7 @@ export function elementPackageRootOf(
   // build's directory memo so the cost stays proportional to the graph's
   // distinct directories rather than its module count.
   return (
-    owningPackageRoot(
-      normalizeSeparators(moduleId.split('?', 1)[0]!),
-      ELEMENT_RUNTIME_ENTRY_SPECIFIER,
-      cache,
-    ) ?? null
+    owningPackageRoot(normalizeModuleId(moduleId), ELEMENT_RUNTIME_ENTRY_SPECIFIER, cache) ?? null
   );
 }
 

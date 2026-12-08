@@ -31,7 +31,7 @@
       },
       "declarations": {
         ".": {
-          "publicShapeSha256": "5707742c67c95f3e71c558a630fd9a1f17e3b0bfc9cb57e3188d897d717df53b",
+          "publicShapeSha256": "9b2a253000a356c4a6a5caaaa36226477f5336ed6c899a525ad80cbe749ade0a",
           "publicSymbols": [
             "ACTION_FETCH_HEADER=value:\"x-openelement-action\"",
             "Action=type:{call:(ctx:{env:Env;formData:FormData;params:Record<string, string>;platform:union(Platform|undefined);request:Request;responseHeaders:Headers;route:Route})=>union(Promise<T>|T)}",
@@ -92,6 +92,7 @@
             "FacadeErrorCode=value:{COMPOSITION_DEPTH:\"OE_SSR_COMPOSITION_DEPTH\";COMPUTED_FACTORY_MISSING:\"OE_COMPUTED_FACTORY_MISSING\";COMPUTED_READONLY:\"OE_COMPUTED_READONLY\";HANDLER_MISSING:\"OE_HANDLER_MISSING\";JSX_OUTSIDE_COMPILER:\"OE_JSX_OUTSIDE_COMPILER\";PROGRAM_MISSING:\"OE_PROGRAM_MISSING\";SSR_DOM_ACCESS_UNSUPPORTED:\"SSR_DOM_ACCESS_UNSUPPORTED\";STREAM_BUDGET_EXCEEDED:\"OE_STREAM_BUDGET_EXCEEDED\";STREAM_FIELD_INVALID:\"OE_STREAM_FIELD_INVALID\";STREAM_MANIFEST_MALFORMED:\"OE_STREAM_MANIFEST_MALFORMED\";STREAM_MANIFEST_MISMATCH:\"OE_STREAM_MANIFEST_MISMATCH\";STREAM_PENDING_READ:\"OE_STREAM_PENDING_READ\";STREAM_RESERVED_PROPERTY:\"OE_STREAM_RESERVED_PROPERTY\";STREAM_TYPE_MISMATCH:\"OE_STREAM_TYPE_MISMATCH\";STREAM_UNKNOWN_FIELD:\"OE_STREAM_UNKNOWN_FIELD\";STREAM_VALUE_NOT_SERIALIZABLE:\"OE_STREAM_VALUE_NOT_SERIALIZABLE\"}",
             "ForbiddenSinkKind=type:union(\"attr\"|\"bool\"|\"prop\"|\"tag\")",
             "FrameworkOptions=type:{build?:union(undefined|{manifestBudget?:union(undefined|{islandKB?:union(number|undefined);pageKB?:union(number|undefined);totalJsKB?:union(number|undefined)});outDir?:union(string|undefined)});headExtras?:union(string|undefined);html?:union(undefined|{lang?:union(string|undefined);title?:union(string|undefined)});inject?:union(undefined|{headFragments?:union(array(string)|undefined);scripts?:union(array(union(string|{async?:union(false|true|undefined);attrs?:union(Record<string, string | number | boolean>|undefined);crossorigin?:union(\"anonymous\"|\"use-credentials\"|undefined);defer?:union(false|true|undefined);integrity?:union(string|undefined);src:string;type?:union(string|undefined)}))|undefined);stylesheets?:union(array(union(string|{attrs?:union(Record<string, string | number | boolean>|undefined);crossorigin?:union(\"anonymous\"|\"use-credentials\"|undefined);href:string;integrity?:union(string|undefined)}))|undefined)});island?:union(undefined|{upgradeStrategy?:union(\"idle\"|\"load\"|\"none\"|\"only\"|\"visible\"|undefined)});islandsDir?:union(string|undefined);layout?:union(\"default\"|false|undefined|{import:string;props?:union(Record<string, unknown>|undefined);tagName:string});layouts?:union(undefined|{index:string=>union(\"default\"|false|undefined|{import:string;props?:union(Record<string, unknown>|undefined);tagName:string})});middleware?:union(undefined|{cors?:union(false|true|undefined);corsOrigin?:union(array(string)|string|undefined);corsOriginModule?:union(string|undefined);csp?:union(undefined|{nonce?:union(false|true|undefined);policy?:union(string|undefined);reportOnly?:union(false|true|undefined)});logger?:union(false|true|undefined);requestId?:union(false|true|undefined);securityHeaders?:union(false|true|undefined);use?:union(array(string)|undefined)});packageIslands?:union(\"auto\"|\"manual\"|array(string)|undefined);renderer?:union(\"native\"|undefined);routesDir?:union(string|undefined);speculation?:union(false|true|undefined|{eagerness?:union(\"conservative\"|\"immediate\"|\"moderate\"|undefined);exclude?:union(array(string)|undefined);prefetch?:union(array(string)|undefined);prerender?:union(array(string)|undefined)});ssr?:union(undefined|{noExternal?:union(array(union(RegExp|string))|undefined)});viewTransition?:union(false|true|undefined)}",
+            "GENERATED_PROP_SEED=value:\"data-oe-prop-seed\"",
             "HYDRATION_STRATEGIES=value:tuple(\"load\",\"idle\",\"visible\",\"only\",\"none\")",
             "HydrationHint=type:{hydrate?:union(\"idle\"|\"load\"|\"none\"|\"only\"|\"visible\"|undefined);layer:union(\"dsd-interactive\"|\"dsd-static\"|\"light-dom\"|\"pure-island\");tagName:string}",
             "HydrationStrategy=type:union(\"idle\"|\"load\"|\"none\"|\"only\"|\"visible\")",
@@ -220,6 +221,7 @@
             "WritableSignal=type:{readonly [SIGNAL_BRAND]:true;subscribe:{call:(fn:{call:(value:T)=>void})=>{call:()=>void}};value:T}",
             "camelToKebab=value:{call:(str:string)=>string}",
             "conditionLiteralAllowed=value:{call:(op:unknown,value:unknown)=>union(false|true)}",
+            "decodeUrlSchemeCharacterReferences=value:{call:(value:string)=>string}",
             "diagnosticReport=value:{call:(diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")}))=>{diagnostics:array({code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")});format:\"openelement.diagnostics/1\";ok:union(false|true)}}",
             "errorToEnvelope=value:{call:(error:{readonly code:string;readonly phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");readonly recoverable:union(false|true);readonly severity:union(\"error\"|\"warning\");readonly statusCode?:union(number|undefined);toJSON:{call:()=>Record<string, unknown>}},options:{hint?:union(string|undefined)})=>{code:string;column?:union(number|undefined);file?:union(string|undefined);hint?:union(string|undefined);line?:union(number|undefined);message:string;phase:union(\"build\"|\"csr\"|\"navigation\"|\"render\"|\"ssr\"|\"unknown\"|\"validation\");severity:union(\"error\"|\"info\"|\"warning\")}}",
             "forbiddenSinkReason=value:{call:(kind:union(\"attr\"|\"bool\"|\"prop\"|\"tag\"),name:string)=>union(null|string)}",
@@ -394,10 +396,11 @@
           ]
         },
         "./part-program": {
-          "publicShapeSha256": "6d09392bf055c8fac156d29c7da985f528e24ebc3933c5cd0fff73ef964430db",
+          "publicShapeSha256": "391564210b45404843309f2e1539be1395ea2cf6d4ae66f31bd0a9eb7dd8c5ad",
           "publicSymbols": [
             "ConditionOperator=type:union(\"equals\"|\"greater-or-equal\"|\"greater-than\"|\"less-or-equal\"|\"less-than\"|\"not-equals\"|\"truthy\")",
             "DATA_OE_LIGHT=value:\"data-oe-light\"",
+            "GENERATED_PROP_SEED=value:\"data-oe-prop-seed\"",
             "ItemEventBinding=type:{action:union({kind:\"assign\";signal:string;value:union(array(union(false|null|number|recursive(SerializableValue[])|string|true|{index:string=>union(false|null|number|recursive(SerializableValue[])|recursive({ [key: string]: SerializableValue; })|string|true)}))|false|null|number|string|true|{index:string=>union(array(union(false|null|number|recursive(SerializableValue[])|recursive({ [key: string]: SerializableValue; })|string|true))|false|null|number|recursive({ [key: string]: SerializableValue; })|string|true)})}|{kind:\"call\";name:string}|{kind:\"method\";name:string}|{kind:union(\"add\"|\"subtract\");signal:string;value:number}|{kind:union(\"decrement\"|\"increment\");signal:string});event:string;handler:string;selector?:union(string|undefined)}",
             "ProgramAttrPart=type:{index:number;k:\"attr\";location:{id:string;kind:union(\"anchor\"|\"sink\");node?:union(string|undefined);path:array(number)};name:string;path:array(number);signal:string}",
             "ProgramBoolPart=type:{index:number;k:\"bool\";location:{id:string;kind:union(\"anchor\"|\"sink\");node?:union(string|undefined);path:array(number)};name:string;path:array(number);signal:string}",
@@ -520,12 +523,13 @@
           ]
         },
         "./stream-frame-policy": {
-          "publicShapeSha256": "737d1ccadd43be5ced4ad3dc47a962074dde89ca1af1e150336e4ed7fad4b1a0",
+          "publicShapeSha256": "7d00d585988ec960ae416b3e6aee3eb200e5cdb9e0fc8bde66e13b3d1b949d43",
           "publicSymbols": [
             "STREAM_FRAME_FORBIDDEN_TAGS=value:tuple(\"script\",\"style\",\"template\",\"iframe\",\"object\",\"embed\",\"base\",\"meta\",\"link\")",
             "STREAM_FRAME_UNSAFE_URL=value:RegExp",
             "STREAM_FRAME_URL_ATTRIBUTES=value:tuple(\"href\",\"src\",\"action\",\"formaction\",\"xlink:href\")",
             "STREAM_FRAME_URL_CONTROL_MAX=value:32",
+            "decodeUrlSchemeCharacterReferences=value:{call:(value:string)=>string}",
             "unsafeStreamFrameAttribute=value:{call:(name:string,value:string)=>union(false|true)}"
           ]
         },
@@ -1123,7 +1127,7 @@
           ]
         },
         "./server-runtime": {
-          "publicShapeSha256": "87cd18777be20f72cfddca4a727904abf960480ba2883b9d9d812008ba5a5cab",
+          "publicShapeSha256": "f2754884526f5cd647d78d40b85c6db673e5f11e972cde8ba049033236fd7550",
           "publicSymbols": [
             "ACTION_FETCH_HEADER=value:\"x-openelement-action\"",
             "ActionExecution=type:{actionResult?:union(undefined|{data:unknown;kind:\"failure\";status:number}|{data:unknown;kind:\"success\"});response?:union(Response|undefined)}",
@@ -1182,7 +1186,7 @@
             "localeFromPath=value:{call:(locales:array(string),path:unknown,fallback:string)=>string}",
             "localizeLayoutHref=value:{call:(href:string,locale:string,defaultLocale:string)=>string}",
             "matchesMiddlewareScope=value:{call:(pattern:string,pathname:string)=>union(false|true)}",
-            "mergeChannelHeaders=value:{call:(response:Response,channel:Headers)=>Response}",
+            "mergeChannelHeaders=value:{call:(response:Response,channel:Headers,policy:union(\"channel-wins\"|\"protocol-response-wins\"))=>Response}",
             "pageDefinition=value:{call:(routeModule:unknown)=>{index:string=>unknown}}",
             "renderFunctionPage=value:{call:(page:unknown,props:{index:string=>unknown})=>string}",
             "renderFunctionPageAwaited=value:{call:(page:unknown,props:{index:string=>unknown})=>Promise<string>}",

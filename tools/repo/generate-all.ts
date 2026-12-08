@@ -4,7 +4,15 @@
  * Discovery is canonical (tools/repo/workspace-tasks.ts): the workspace list
  * comes from the root pnpm-workspace.yaml `packages` globs and the generator
  * set from each workspace's `generate:*` package.json scripts. Adding a
- * generator script enrolls it here automatically — there is no list to keep.
+ * generator script enrolls it here automatically — there is no list of
+ * generators to keep.
+ *
+ * Ordering is the one fact discovery cannot derive: a generator may READ
+ * another generator's output. Those edges are declared once in
+ * tools/repo/generator-waves.ts (with the artifact each edge exists for) and
+ * this module orders the discovered tasks into waves from that table,
+ * failing closed on a stale/cyclic declaration.
+ *
  * This module is only the discovery-to-dispatch bridge: each generator task
  * runs as one vp-dispatched task (tools/repo/vp-dispatch.ts), serially, and
  * the first failure stops the run. Classification (--check wiring, emitter
@@ -14,35 +22,13 @@
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { spawnCommand } from './node-command.ts';
-import { generatorEntries, readWorkspaces, type ScriptEntry } from './workspace-tasks.ts';
+import { generatorEntries, readWorkspaces } from './workspace-tasks.ts';
 import { vpExecutable, vpTaskArgv } from './vp-dispatch.ts';
+import { planGeneratorWaves, validateGeneratorDependencies } from './generator-waves.ts';
 
-/**
- * Generator tasks that read outputs written by Wave 1 generators:
- *   - `packages/ui#generate:ui-cem` reads `packages/ui/src/generated-manifest.json`
- *     (`packages/ui#generate:ui-manifest`);
- *   - `www#generate:api-reference` reads `packages/ui/src/generated-manifest.json`
- *     (`packages/ui#generate:ui-manifest`);
- *   - `www#generate:nav` scans `www/app/routes` (`www#generate:article-routes`).
- */
-const SECOND_WAVE_TASKS = new Set([
-  'packages/ui#generate:ui-cem',
-  'www#generate:api-reference',
-  'www#generate:nav',
-]);
-
-export function planGeneratorWaves(entries: readonly ScriptEntry[]): ScriptEntry[][] {
-  const wave1: ScriptEntry[] = [];
-  const wave2: ScriptEntry[] = [];
-  for (const entry of entries) {
-    if (SECOND_WAVE_TASKS.has(`${entry.workspace}#${entry.taskKey}`)) {
-      wave2.push(entry);
-    } else {
-      wave1.push(entry);
-    }
-  }
-  return [wave1, wave2].filter((wave) => wave.length > 0);
-}
+// The dependency declaration and its planner live in the one owner module; the
+// named export keeps the existing import surface for the discovery test.
+export { planGeneratorWaves };
 
 async function main(): Promise<void> {
   const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -54,6 +40,18 @@ async function main(): Promise<void> {
   if (entries.length === 0) {
     console.error('generate:all: no generate:* scripts found — refusing to vacuously pass.');
     process.exit(1);
+  }
+
+  // Fail closed BEFORE running anything: a declaration that names a retired
+  // generator, a non-generator prerequisite or a cycle would otherwise order
+  // the run by a stale truth.
+  const declarationFindings = validateGeneratorDependencies(entries);
+  if (declarationFindings.length > 0) {
+    throw new Error(
+      `generate:all: generator dependency declaration is invalid:\n  ${declarationFindings.join(
+        '\n  ',
+      )}`,
+    );
   }
 
   const executable = vpExecutable(repoRoot);

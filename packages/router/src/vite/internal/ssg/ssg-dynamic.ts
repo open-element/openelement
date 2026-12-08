@@ -8,8 +8,13 @@
  * redirect/notFound pages are skipped (never persisted as 200 pages), and
  * render failures (status >= 500, collected errors, or a renderRoute throw)
  * either abort the build ('fail', default) or are logged and skipped
- * ('warn'), per SsgRenderOptions.dynamicRouteFailure. The ISR manifest data
- * only registers pages that were actually written.
+ * ('warn'), per SsgRenderOptions.dynamicRouteFailure. The expansion returns TWO
+ * maps that must not be conflated (V3-M4): the RAW getStaticPaths() answer
+ * (every parameter set the author returned) and the subset whose default-locale
+ * page was actually written. The i18n expansion renders the raw page set per
+ * locale, so a parameter set the default locale skipped via its redirect/404
+ * policy still gets its locale copies — the pre-V3-M4 behavior; the written
+ * subset remains the output/ISR bookkeeping view.
  *
  * #672: getStaticPaths() throws follow the same dynamicRouteFailure policy in
  * both expansion paths (dynamic routes and i18n locale expansion). So do
@@ -141,12 +146,33 @@ async function writeRenderedPage(
 }
 
 /**
+ * One dynamic expansion's two read-outs (V3-M4). They are different facts and
+ * must never be collapsed into one map:
+ *
+ * - `paramsByRoute` is the RAW `getStaticPaths()` answer, registered for every
+ *   dynamic route whose call succeeded — including an empty array and a route
+ *   whose default-locale pages were all skipped by the redirect/not-found/
+ *   failure policy. This is the page set the locale copies render.
+ * - `writtenParamsByRoute` is only the subset whose default-locale page was
+ *   actually written (the output-manifest/ISR bookkeeping view).
+ */
+export interface DynamicRouteExpansion {
+  /** The raw `getStaticPaths()` answer per dynamic route (the page set). */
+  readonly paramsByRoute: Map<string, Array<Record<string, string>>>;
+  /** Only the params whose default-locale page was actually written. */
+  readonly writtenParamsByRoute: Map<string, Array<Record<string, string>>>;
+}
+
+/**
  * Expand dynamic routes by calling getStaticPaths() and renderRoute()
  * for each parameter set.
  *
- * Returns a map of static path params keyed by route path, which is
- * consumed later when building the ISR manifest. Only params whose page
- * was actually written are registered.
+ * The raw answer is returned alongside the written subset
+ * ({@linkcode DynamicRouteExpansion}) and handed to {@linkcode expandI18nLocales},
+ * so a dynamic route's getStaticPaths() answer is invoked once per build, not
+ * once more per locale (V3-M4). The locale copies render the RAW answer — the
+ * same page set the default-locale pass saw — while only the written subset
+ * feeds output bookkeeping.
  *
  * `written` collects the absolute path of every page document this call
  * writes, so the caller can record the run's output (output-manifest.ts).
@@ -159,8 +185,9 @@ export async function expandDynamicRoutes(
   root: string,
   outDir: string,
   written?: string[],
-): Promise<Map<string, Array<Record<string, string>>>> {
-  const staticPathParamsByRoute = new Map<string, Array<Record<string, string>>>();
+): Promise<DynamicRouteExpansion> {
+  const paramsByRoute = new Map<string, Array<Record<string, string>>>();
+  const writtenParamsByRoute = new Map<string, Array<Record<string, string>>>();
   const policy = failurePolicy(options);
 
   if (dynamicRoutes.length > 0 && renderRoute && getStaticPaths) {
@@ -172,6 +199,13 @@ export async function expandDynamicRoutes(
         handleRenderFailure(policy, `getStaticPaths for ${route.path} failed`, e);
         continue;
       }
+
+      // V3-M4: the answer is registered BEFORE rendering. A route whose pages
+      // are all skipped (redirect/not-found/failure) still has a known page
+      // set, and the locale copies render exactly that set. Only a failed
+      // getStaticPaths() call has no answer, so it falls through to a
+      // per-route call in the i18n expansion.
+      paramsByRoute.set(route.path, paramsList);
 
       if (paramsList.length === 0) {
         log.info(`Dynamic route ${route.path} has no static paths - skipping`);
@@ -216,15 +250,15 @@ export async function expandDynamicRoutes(
         if (outcome === 'written') writtenParams.push(params);
       }
 
-      // ISR manifest registration happens only after rendering, and only for
+      // Output/ISR bookkeeping happens only after rendering, and only for
       // pages that were actually written.
       if (writtenParams.length > 0) {
-        staticPathParamsByRoute.set(route.path, writtenParams);
+        writtenParamsByRoute.set(route.path, writtenParams);
       }
     }
   }
 
-  return staticPathParamsByRoute;
+  return { paramsByRoute, writtenParamsByRoute };
 }
 
 /**
@@ -245,6 +279,15 @@ export async function expandI18nLocales(
   root: string,
   outDir: string,
   written?: string[],
+  /**
+   * The dynamic expansion's RAW getStaticPaths() answer (the page set), keyed
+   * by route path (V3-M4): every locale renders exactly the parameter sets the
+   * default-locale pass saw — including a parameter set whose default-locale
+   * page was skipped by the redirect/not-found/failure policy, and including
+   * an empty answer. Absent (a direct unit call, or no dynamic expansion ran)
+   * keeps the per-route call.
+   */
+  paramsByRoute?: ReadonlyMap<string, Array<Record<string, string>>>,
 ): Promise<void> {
   const i18nOpts = evidence.i18nOptions || null;
   if (!i18nOpts || !renderRoute) return;
@@ -260,6 +303,13 @@ export async function expandI18nLocales(
       let paramsList: Array<Record<string, string>>;
       if (!route.isDynamic) {
         paramsList = [{}];
+      } else if (paramsByRoute?.has(route.path) === true) {
+        // V3-M4: the default-locale dynamic expansion already invoked this
+        // route's getStaticPaths() — reuse the raw answer, not only the subset
+        // whose default-locale page happened to be written. The render below
+        // applies the redirect/not-found/failure policy per locale exactly as
+        // the default-locale pass did.
+        paramsList = paramsByRoute.get(route.path)!;
       } else if (getStaticPaths) {
         try {
           paramsList = await getStaticPaths(route.path);

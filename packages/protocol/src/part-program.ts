@@ -283,3 +283,12 @@ export const STATIC_STYLES_MARKER = 'data-oe-static-styles';
 
 /** Marks a server-rendered light root whose child nodes the element can claim. */
 export const DATA_OE_LIGHT = 'data-oe-light';
+
+/**
+ * The host attribute carrying the JSON seed for array/object and
+ * property-only generated-element rows, written by the serializing SSR fold
+ * and consumed once by the shell claim. The name crosses two runtimes — the
+ * Element shell and the Router morph client — so the dependency-free protocol
+ * package is its ONE owner (S3-11); every writer and reader imports it.
+ */
+export const GENERATED_PROP_SEED = 'data-oe-prop-seed';

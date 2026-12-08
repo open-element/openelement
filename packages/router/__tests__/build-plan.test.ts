@@ -46,7 +46,34 @@ test('production BuildPlan reuses Phase 1 discoveries and collects emitted artif
     expect(result.manifest.routes[0].path).toEqual('/');
     expect(result.manifest.islands[0].tagName).toEqual('counter-island');
     expect(result.pages.length).toEqual(1);
+    // S5-09: the collected page path is the canonical route form ('/' for the
+    // root page), not the private '/index' the deleted local regex produced.
+    expect(result.pages[0]!.path).toEqual('/');
     expect(result.clientAssets[0].sizeBytes > 0).toEqual(true);
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
+test('collected page paths use the one output-path → route derivation (S5-09)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-build-plan-routes-'));
+  try {
+    const ctx = new OpenElementBuildContext({});
+    ctx.phase3.root = root;
+    ctx.phase3.outDir = 'dist';
+    const plan = createProductionBuildPlan(ctx);
+    await mkdir(join(root, 'dist', 'guide', 'intro'), { recursive: true });
+    await writeFile(join(root, 'dist', 'index.html'), '<html>home</html>');
+    await writeFile(join(root, 'dist', 'about.html'), '<html>about</html>');
+    await writeFile(join(root, 'dist', 'guide', 'intro', 'index.html'), '<html>intro</html>');
+
+    const result = collectBuildArtifacts(plan);
+    expect(result.success).toEqual(true);
+    // Root 'index.html' is '/', a flat page drops its '.html', and a nested
+    // index page drops its '/index.html': the same rule the island manifests
+    // and the preload projection use (routeFromRelativePath).
+    expect(result.pages.map((page) => page.path).sort()).toEqual(['/', '/about', '/guide/intro']);
+    expect(result.pages.map((page) => page.path)).not.toContain('/index');
   } finally {
     await rm(root, { recursive: true });
   }

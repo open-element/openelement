@@ -25,7 +25,8 @@
  * drift still fails the normal test gate.
  */
 
-import { readFile } from 'node:fs/promises';
+import type { Dirent } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import { escapeRegExp } from '../lib/text.ts';
@@ -239,8 +240,96 @@ export function checkToolchainPins(pins: ToolchainPins): string[] {
   return failures;
 }
 
+/**
+ * Read a file that may legitimately be absent.
+ *
+ * Only a genuinely missing path answers `null`. Every other read error
+ * (permission denied, a directory in place of the file, …) is rethrown: the
+ * audit must never mistake a present-but-unreadable pin source or CI surface
+ * for an absent one. A catch-all here would silently drop an unreadable
+ * workflow/action from the audit, which is the exact fail-open behavior this
+ * verifier exists to refuse.
+ */
 async function readIfPresent(path: string): Promise<string | null> {
-  return await readFile(path, 'utf8').catch(() => null);
+  try {
+    return await readFile(path, 'utf8');
+  } catch (error) {
+    if (isMissingPathError(error)) return null;
+    throw error;
+  }
+}
+
+/** The CI workflow directory every pin audit must cover. */
+export const WORKFLOW_DIR = '.github/workflows';
+
+/** The composite-action directory: actions are CI surfaces too. */
+export const ACTIONS_DIR = '.github/actions';
+
+function isMissingPathError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'ENOENT'
+  );
+}
+
+/**
+ * Discover every CI surface the toolchain audit must read.
+ *
+ * The previous implementation hard-coded four paths and silently skipped the
+ * workflows and composite actions added later (the repo has six `.yml`
+ * workflows plus two composite actions), so a pinned toolchain could appear in
+ * a CI surface the audit never opened. Discovery is the directory listing, not
+ * a second file list: every `*.yml` / `*.yaml` under `.github/workflows` and
+ * every `action.yml` / `action.yaml` under a `.github/actions/<name>/`
+ * directory is read.
+ * Missing/unreadable behavior: a missing or empty `.github/workflows` fails
+ * closed (an empty audit proves nothing); an absent `.github/actions` simply
+ * contributes no action, and an absent `action.yml` / `action.yaml` inside a
+ * present action directory is skipped; any other read error — a permission
+ * denial, a directory in place of the file — is rethrown instead of being
+ * skipped, so a present-but-unreadable CI surface can never fall out of the
+ * audit.
+ */
+export async function discoverWorkflowSources(
+  root: string,
+): Promise<{ path: string; text: string }[]> {
+  const workflows: { path: string; text: string }[] = [];
+  let workflowEntries;
+  try {
+    workflowEntries = await readdir(join(root, WORKFLOW_DIR), { withFileTypes: true });
+  } catch (error) {
+    if (isMissingPathError(error)) {
+      throw new Error(`${WORKFLOW_DIR} is missing — no CI workflow can be audited`);
+    }
+    throw error;
+  }
+  for (const entry of workflowEntries) {
+    if (!entry.isFile() || !/\.ya?ml$/u.test(entry.name)) continue;
+    const path = `${WORKFLOW_DIR}/${entry.name}`;
+    workflows.push({ path, text: await readFile(join(root, path), 'utf8') });
+  }
+  if (workflows.length === 0) {
+    throw new Error(`${WORKFLOW_DIR} contains no workflow file — refusing a vacuous pin audit`);
+  }
+
+  let actionEntries: Dirent[];
+  try {
+    actionEntries = await readdir(join(root, ACTIONS_DIR), { withFileTypes: true });
+  } catch (error) {
+    if (!isMissingPathError(error)) throw error;
+    actionEntries = [];
+  }
+  for (const entry of actionEntries) {
+    if (!entry.isDirectory()) continue;
+    for (const name of ['action.yml', 'action.yaml']) {
+      const path = `${ACTIONS_DIR}/${entry.name}/${name}`;
+      const text = await readIfPresent(join(root, path));
+      if (text !== null) workflows.push({ path, text });
+    }
+  }
+  return workflows.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Read the repository's pin sources and run the audit. */
@@ -257,18 +346,9 @@ export async function verifyRepositoryPins(
   if (dockerfile === null) throw new Error('tools/release/toolchain/Dockerfile is missing');
   const readme = await readIfPresent(join(root, 'tools/release/toolchain/README.md'));
   if (readme === null) throw new Error('tools/release/toolchain/README.md is missing');
-  const workflowPaths = [
-    '.github/workflows/autoflow-ci.yml',
-    '.github/workflows/autoflow-release.yml',
-    '.github/workflows/published-consumers.yml',
-    '.github/actions/setup-node-workspace/action.yml',
-  ];
-  const workflows: { path: string; text: string }[] = [];
-  for (const path of workflowPaths) {
-    const text = await readIfPresent(join(root, path));
-    if (text !== null) workflows.push({ path, text });
-  }
-  if (workflows.length === 0) throw new Error('no CI workflow or action was readable');
+  // Discovery, not a hard-coded path list: every workflow and composite action
+  // under .github is audited (S6-07).
+  const workflows = await discoverWorkflowSources(root);
   const pins = extractToolchainPins({
     nodeVersionFile,
     packageJson: JSON.parse(packageJsonRaw) as PackageJsonPins,

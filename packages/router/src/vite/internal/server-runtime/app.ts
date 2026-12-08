@@ -19,7 +19,8 @@
  * `openElementRuntimeAdapter`, `__setRequestTimeClientScript`).
  *
  * Imports stay on the kernel-free leaves: element/logger,
- * element/build-utils, element/authoring — the same leaves the generated
+ * element/build-utils, element/authoring and the zero-dependency
+ * protocol/stream-frame-policy contracts — the same leaves the generated
  * entries already carried — so the LIT entry's module graph never reaches the
  * Native runtime kernel (#1339). Hono is an optional peer behind the single
  * `@openelement/router/hono` adapter and never appears in this graph.
@@ -27,6 +28,7 @@
 
 import { MAX_ACTION_BODY_BYTES } from '@openelement/element/authoring';
 import { composeFetchMiddleware, createRuntimeAdapter } from '@openelement/element/build-utils';
+import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream-frame-policy';
 import type { LayoutPlan } from '@openelement/protocol/ssg';
 import type { ClientIslandAsset } from '@openelement/protocol/client-assets';
 import type { ClientScriptDescriptor } from '../../../loading/module/nonce.ts';
@@ -195,24 +197,17 @@ const FRAME_URL_ATTRIBUTES = new Map([
   ['embed', 'src'],
   ['frame', 'src'],
 ]);
-// The rendered-tag walker reads raw attribute text. Only the references that
-// can contribute to a URL scheme or its URL whitespace matter.
-const URL_SCHEME_CHARACTER = /&(?:#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?|colon;|Tab;|NewLine;)/g;
-
 /**
  * Read the protocol the browser sees: attribute character references are
- * decoded before a URL or a sandbox token set is parsed.
+ * decoded before a URL is parsed. V1-04: the decoder is the protocol's ONE
+ * URL-scheme character-reference owner (`@openelement/protocol/
+ * stream-frame-policy`), not a narrower private copy — the rendered-tag walker
+ * reads raw attribute text, so a second decoder would let this bootstrap and
+ * the frame-attribute admission disagree about the same obfuscated URL.
  */
 function readUrlProtocol(value: string | undefined): string | null {
   if (!value) return null;
-  const decoded = value.replace(URL_SCHEME_CHARACTER, (entity, hex, decimal) => {
-    if (entity === '&colon;') return ':';
-    if (entity === '&Tab;') return '\t';
-    if (entity === '&NewLine;') return '\n';
-    const code = hex === undefined ? Number.parseInt(decimal, 10) : Number.parseInt(hex, 16);
-    return code > 0 && code <= 0x7f ? String.fromCharCode(code) : entity;
-  });
-  return URL.parse(decoded)?.protocol ?? null;
+  return URL.parse(decodeUrlSchemeCharacterReferences(value))?.protocol ?? null;
 }
 
 function isJavaScriptUrl(value: string | undefined): boolean {

@@ -157,6 +157,12 @@ test('trusted JavaScript navigation carries late activations even before the fir
     '<a href="javascript:add()">Add</a>',
     '<a href="&#31;&#9;java&#115cript&colon;add()">Add</a>',
     '<a href="java&Tab;script&#58;add()">Add</a>',
+    // V1-04: the protocol decoder is the ONE reader of the entity-decoded
+    // form. A decimal reference must not swallow the following hex-letter
+    // character: the browser sees `j` + newline + `avascript:` here and trims
+    // it to a javascript URL.
+    '<a href="j&#10avascript:add()">Add</a>',
+    '<a href="java&#x0a;script:add()">Add</a>',
   ]) {
     expect(rows(link)).toHaveLength(2);
   }

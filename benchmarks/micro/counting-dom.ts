@@ -7,6 +7,7 @@
  * counter, so tests can assert exact DOM-op counts without layout/paint
  * noise.
  */
+import { VOID_TAGS } from '../../packages/protocol/src/void-tags.ts';
 
 export interface DomCounts {
   elements: number;
@@ -238,22 +239,6 @@ export class FDocument {
   }
 }
 
-const voidTags = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'source',
-  'track',
-  'wbr',
-]);
-
 function escapeText(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
@@ -277,7 +262,7 @@ export function toHtml(node: FNode): string {
   const attrs = Array.from(node.attributes.entries())
     .map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`)
     .join('');
-  if (voidTags.has(tag)) return `<${tag}${attrs}>`;
+  if (VOID_TAGS.has(tag)) return `<${tag}${attrs}>`;
   return `<${tag}${attrs}>${node.childNodes.map(toHtml).join('')}</${tag}>`;
 }
 
@@ -303,7 +288,7 @@ export function parseHtml(doc: FDocument, html: string): FElement {
         element.setAttribute(attr[1], unescapeText(attr[2] ?? ''));
       }
       parent.appendChild(element);
-      if (!voidTags.has(tag)) stack.push(element);
+      if (!VOID_TAGS.has(tag)) stack.push(element);
     } else {
       parent.appendChild(doc.createTextNode(unescapeText(token)));
     }

@@ -7,8 +7,29 @@
  * than none, because it will be promoted to a gate later.
  */
 import { expect, test } from 'vitest';
+import { readdir, readFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { evaluateSiteBudget, type SiteBudgetMetrics } from './check-site-budget.ts';
 import { SITE_BUDGET_REPORT_ONLY } from '../site-budget.ts';
+
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+
+/** Production TypeScript sources under a directory (guard paths, not test fixtures). */
+async function productionSources(directory: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...(await productionSources(path)));
+    } else if (entry.isFile() && (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx'))) {
+      if (!entry.name.endsWith('.test.ts') && !entry.name.endsWith('.spec.ts')) out.push(path);
+    }
+  }
+  return out;
+}
+
+const posix = (path: string): string => path.split('\\').join('/');
 
 const baseline: SiteBudgetMetrics = {
   htmlMedianBytes: SITE_BUDGET_REPORT_ONLY.htmlMedianKB * 1024,
@@ -92,6 +113,98 @@ test('site budget CLI reports its actual mode and strict exit status', async () 
     expect(strict.status).toBe(1);
     expect(strict.stdout).toContain('site budget (strict)');
     expect(strict.stdout).not.toContain('not a failure');
+  } finally {
+    await rm(dist, { recursive: true, force: true });
+  }
+});
+
+test('site budget: output-path → route uses the one shared derivation (S5-09)', async () => {
+  const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const dist = await mkdtemp(join(tmpdir(), 'oe-site-budget-route-'));
+  try {
+    await writeFile(join(dist, 'index.html'), '<p>home</p>');
+    await writeFile(join(dist, 'about.html'), '<p>about</p>');
+    await mkdir(join(dist, 'guide', 'intro'), { recursive: true });
+    // The largest page is a nested index page: the report route must drop the
+    // implementation detail (`index.html`) exactly as routeFromRelativePath
+    // does for the island manifests and the runtime preload projection.
+    await writeFile(join(dist, 'guide', 'intro', 'index.html'), `<h1>${'intro '.repeat(400)}</h1>`);
+    const { collectSiteBudget } = await import('./check-site-budget.ts');
+    const metrics = await collectSiteBudget(dist);
+    expect(metrics.htmlMaxRoute).toBe('/guide/intro');
+
+    const canonicalRel = 'packages/router/src/vite/internal/ssg/island-manifest.ts';
+    const canonical = await readFile(join(repoRoot, canonicalRel), 'utf8');
+    expect(canonical).toContain('export function routeFromRelativePath');
+
+    // Structural guard: the forward derivation (output-relative HTML path →
+    // '/route') is ONE rule. Round 1 deleted the copy in the Site budget tool;
+    // round 2 found a third in `router/vite/build-plan.ts` whose root page had
+    // already drifted to '/index'. Scan every production source under
+    // `packages/router/src` and `www/tools` for an HTML-suffix-stripping regex
+    // literal and allow only the canonical rule plus the documented non-route
+    // site (the flat-HTML → clean-URL FILE rename in ssg-render.ts, whose
+    // `baseName` feeds `renameSync`, never a route string).
+    const stripRule = /\/[^/\n]*\\\.html\$[^/\n]*\//g;
+    const allowlist = new Map<string, { reason: string; hits: number }>([
+      [canonicalRel, { reason: 'canonical output-path → route rule', hits: 1 }],
+      [
+        'packages/router/src/vite/internal/ssg/ssg-render.ts',
+        {
+          reason: 'flat-HTML → clean-URL FILE rename (baseName feeds renameSync, not a route)',
+          hits: 1,
+        },
+      ],
+    ]);
+    const scanned = [
+      ...(await productionSources(join(repoRoot, 'packages/router/src'))),
+      ...(await productionSources(join(repoRoot, 'www/tools'))),
+    ];
+    expect(scanned.length, 'the structural scan must not be vacuous').toBeGreaterThan(0);
+    const seen = new Map<string, number>();
+    const offenders: string[] = [];
+    for (const file of scanned) {
+      const rel = posix(relative(repoRoot, file));
+      const source = await readFile(file, 'utf8');
+      const matches = [...source.matchAll(stripRule)];
+      if (matches.length === 0) continue;
+      seen.set(rel, matches.length);
+      if (rel === canonicalRel) continue;
+      if (!allowlist.has(rel)) {
+        offenders.push(`${rel}: private output-path → route derivation (${matches.length})`);
+        continue;
+      }
+      // Even an allow-listed file may not carry the ROUTE rule: stripping
+      // `/index` together with `.html` is exactly the drifted copy the audit
+      // found ('index.html' → '/index' instead of '/').
+      if (matches.some((match) => /index/i.test(match[0]))) {
+        offenders.push(`${rel}: route-shaped index.html derivation outside ${canonicalRel}`);
+      }
+    }
+    for (const [rel, expected] of allowlist) {
+      expect(
+        seen.get(rel) ?? 0,
+        `allow-listed site ${rel} (${expected.reason}) must keep exactly ${expected.hits} ` +
+          'html-suffix strip(s)',
+      ).toBe(expected.hits);
+    }
+    expect(offenders).toEqual([]);
+
+    // The consumers import the canonical rule instead of re-spelling it.
+    const buildPlan = await readFile(
+      join(repoRoot, 'packages/router/src/vite/build-plan.ts'),
+      'utf8',
+    );
+    expect(buildPlan).toContain("from './internal/ssg/island-manifest.ts'");
+    expect(buildPlan).toContain('routeFromRelativePath(relative(outputDir, path))');
+    const siteBudget = await readFile(new URL('./check-site-budget.ts', import.meta.url), 'utf8');
+    expect(siteBudget).toContain(
+      "from '../../packages/router/src/vite/internal/ssg/island-manifest.ts'",
+    );
+    expect(siteBudget).toContain('routeFromRelativePath(largest.rel)');
+    // No private regex derivation may reappear.
+    expect(siteBudget).not.toMatch(/replace\(\/index\\\.html\$\//);
   } finally {
     await rm(dist, { recursive: true, force: true });
   }

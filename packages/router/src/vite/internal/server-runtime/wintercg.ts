@@ -43,6 +43,7 @@ import {
   type ServerRouteRecord,
 } from '../../../internal/router/http-middleware.ts';
 import { URLPatternRouter } from '../../../router.ts';
+import { mergeChannelHeaders } from './response-channel.ts';
 
 /** The dialect-free fetch middleware the whole composition speaks. */
 export type WinterCgFetchMiddleware = (
@@ -427,41 +428,12 @@ function buildDispatch(
 }
 
 /**
- * The response-boundary channel merge — the prepared-headers semantics of
- * the replaced composition: the channel wins on every header except
- * content-type (the handler's media type stands), and multi-value
- * set-cookie accumulates.
- *
- * An opaque/error answer (`status` 0) cannot be rebuilt — status 0 is outside
- * the `Response` constructor's range — and its header list is not observable:
- * the answer passes as the same object instead of throwing into the
- * dispatch guard's contained 500.
+ * The response-boundary channel merge — the prepared-headers semantics of the
+ * replaced composition: the channel wins on every header except content-type
+ * (the handler's media type stands), and multi-value set-cookie accumulates.
+ * It is the ONE shared merge (`mergeChannelHeaders`) with the boundary's
+ * conflict policy, so the two merge sites cannot drift apart again (S3-02).
  */
 function applyChannelHeaders(response: Response, channel: Headers): Response {
-  let needsMerge = false;
-  channel.forEach(() => {
-    needsMerge = true;
-  });
-  if (!needsMerge) return response;
-  if (response.status === 0) return response;
-  const merged = new Headers(response.headers);
-  channel.forEach((value, key) => {
-    const lower = key.toLowerCase();
-    if (lower === 'content-type') return;
-    if (lower === 'set-cookie') {
-      // Multi-value accumulation, no replacement: a channel cookie appends
-      // alongside the response's own Set-Cookie entries and every earlier
-      // channel cookie. The former delete-then-append dropped both with
-      // each channel cookie (a route's session cookie and all but the last
-      // middleware cookie vanished whenever any channel carried cookies).
-      merged.append('set-cookie', value);
-      return;
-    }
-    merged.set(key, value);
-  });
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: merged,
-  });
+  return mergeChannelHeaders(response, channel, 'channel-wins');
 }

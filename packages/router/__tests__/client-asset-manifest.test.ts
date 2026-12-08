@@ -52,22 +52,40 @@ test('findClientEntryFile reads the virtual client entry from the build manifest
   expect(findClientEntryFile({ 'app/islands/counter.ts': { file: 'islands/x.js' } })).toEqual(null);
 });
 
+test('findClientEntryFile ignores a lookalike path that merely contains the virtual id (S3-08)', () => {
+  // The retired identity rule was a substring match (`includes('open-client-entry')`),
+  // so an ordinary project module whose path spells the virtual id claimed the
+  // entry. Identity is exact now: the lookalike is an ordinary record.
+  expect(
+    findClientEntryFile({
+      'app/_client/open-client-entry.ts': { file: 'islands/not-the-entry.js' },
+    }),
+  ).toEqual(null);
+  expect(
+    findClientEntryFile({
+      'app/_client/open-client-entry.ts': { file: 'islands/not-the-entry.js' },
+      'virtual:open-client-entry': { file: 'islands/client.js', isEntry: true },
+    }),
+  ).toEqual('islands/client.js');
+});
+
 test('findClientEntryFile fails closed when several records claim the client entry', () => {
   // Object.entries follows JSON insertion order, which the manifest writer
   // is free to change between builds — a first-hit pick would make the
   // shipped entry depend on that order. Two claiming records are ambiguous
-  // in EITHER order, and the failure names every candidate.
-  const records = (order: 'virtual-first' | 'copy-first') =>
+  // in EITHER order, and the failure names every candidate. The two
+  // legitimate spellings are the virtual id and its resolved `\0` form.
+  const records = (order: 'virtual-first' | 'resolved-first') =>
     order === 'virtual-first'
       ? {
           'virtual:open-client-entry': { file: 'islands/client.js', isEntry: true },
-          'app/_client/open-client-entry.ts': { file: 'islands/client-2.js' },
+          '\0virtual:open-client-entry': { file: 'islands/client-2.js' },
         }
       : {
-          'app/_client/open-client-entry.ts': { file: 'islands/client-2.js' },
+          '\0virtual:open-client-entry': { file: 'islands/client-2.js' },
           'virtual:open-client-entry': { file: 'islands/client.js', isEntry: true },
         };
-  for (const order of ['virtual-first', 'copy-first'] as const) {
+  for (const order of ['virtual-first', 'resolved-first'] as const) {
     const error = assertThrowsIncludes(
       () => findClientEntryFile(records(order), MANIFEST_PATH),
       OpenElementError,
@@ -95,7 +113,7 @@ test('buildClientAssetManifest fails when the manifest records several client en
         islands: [{ entry: island(), sourceFile: join(ROOT, 'app/islands/counter.ts') }],
         viteManifest: {
           'virtual:open-client-entry': { file: 'islands/client.js', isEntry: true },
-          'app/_client/open-client-entry.ts': { file: 'islands/client-2.js', isEntry: true },
+          '\0virtual:open-client-entry': { file: 'islands/client-2.js', isEntry: true },
         },
         chunks: [],
         manifestPath: MANIFEST_PATH,

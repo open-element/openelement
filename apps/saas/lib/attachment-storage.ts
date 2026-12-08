@@ -1,23 +1,17 @@
-import { ATTACHMENT_BUCKET } from './cloudflare-queues.ts';
+import {
+  attachmentDeleteUrl,
+  attachmentDownloadUrl,
+  attachmentUploadUrl,
+  validateAttachmentObjectKey,
+} from './attachment-object-key.ts';
 import { serviceRoleConnection, type ServiceRoleEnv } from './service-role.ts';
-
-function objectPath(key: string): string {
-  const segments = key.split('/');
-  if (
-    segments.length !== 2 ||
-    segments.some((segment) => !segment || segment === '.' || segment === '..')
-  ) {
-    throw new Error('Invalid attachment object key');
-  }
-  return segments.map(encodeURIComponent).join('/');
-}
 
 export async function uploadAttachment(env: ServiceRoleEnv, key: string, file: File) {
   const { url, headers } = serviceRoleConnection(env);
   const body = new FormData();
   body.append('cacheControl', '0');
   body.append('', file);
-  const response = await fetch(`${url}/storage/v1/object/${ATTACHMENT_BUCKET}/${objectPath(key)}`, {
+  const response = await fetch(attachmentUploadUrl(url, key), {
     method: 'POST',
     headers: { ...headers, 'x-upsert': 'false' },
     body,
@@ -29,8 +23,11 @@ export async function uploadAttachment(env: ServiceRoleEnv, key: string, file: F
 }
 
 export async function removeAttachment(env: ServiceRoleEnv, key: string) {
+  // The delete API takes object names, not URL path segments; validate with the
+  // same rule the upload/download path uses, then send the raw key.
+  validateAttachmentObjectKey(key);
   const { url, headers } = serviceRoleConnection(env);
-  const response = await fetch(`${url}/storage/v1/object/${ATTACHMENT_BUCKET}`, {
+  const response = await fetch(attachmentDeleteUrl(url), {
     method: 'DELETE',
     headers: { ...headers, 'content-type': 'application/json' },
     body: JSON.stringify({ prefixes: [key] }),
@@ -42,7 +39,7 @@ export async function removeAttachment(env: ServiceRoleEnv, key: string) {
 
 export function downloadAttachment(env: ServiceRoleEnv, key: string) {
   const { url, headers } = serviceRoleConnection(env);
-  return fetch(`${url}/storage/v1/object/authenticated/${ATTACHMENT_BUCKET}/${objectPath(key)}`, {
+  return fetch(attachmentDownloadUrl(url, key), {
     headers,
     redirect: 'error',
     cache: 'no-store',

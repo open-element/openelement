@@ -59,7 +59,13 @@ export function extractCustomElementTags(html: string): string[] {
  * Output-relative HTML path → site route: 'index.html' → '/',
  * 'about/index.html' → '/about', 'about.html' → '/about'.
  * The single route derivation for every consumer that keys output files by
- * route (island manifests and the Element runtime preload projection).
+ * route: the island manifests and the Element runtime preload projection here,
+ * the Site budget report (`www/tools/check-site-budget.ts`) and the build
+ * evidence (`router/vite/build-plan.ts` collects `pages[].path` from emitted
+ * documents) — audit S5-09 removed both private copies (Site budget round 1;
+ * build-plan round 2, where the root page had already drifted to '/index'); a
+ * new output-path consumer imports this function instead of re-spelling the
+ * rule.
  */
 export function routeFromRelativePath(relativePath: string): string {
   const rel = normalizeSeparators(relativePath).replace(/\.html$/, '');

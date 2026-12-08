@@ -16,19 +16,39 @@ export const PROTOCOL_HEADERS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Merges the loader/action response-header channel into a response.
- * Channel entries are appended after the framework-set
- * headers, so multi-value `Set-Cookie` accumulates; a protocol header
- * ({@linkcode PROTOCOL_HEADERS}) the response already carries is skipped —
- * the channel cannot override the protocol. An empty channel returns the
- * original `Response` object untouched, so responses that never touch the
- * channel keep their identity (and their streaming body is not rebuilt).
+ * Which side wins when the response and the channel carry the same header
+ * name — the ONE policy switch of the merge implementation. The two boundaries
+ * of the request pipeline genuinely need opposite policies, so the switch is
+ * explicit data instead of a second hand-written merge:
  *
- * An opaque/error answer (`status` 0) also keeps its identity: status 0 is
- * outside the `Response` constructor's range, so a rebuild would throw and
- * turn the answer into a 500, and an opaque header list is not observable.
+ * - `'protocol-response-wins'` — the generated page/action handler boundary:
+ *   an ordinary channel entry is APPENDED after the framework-set headers
+ *   (multi-value `Set-Cookie` accumulates), while a protocol header
+ *   ({@linkcode PROTOCOL_HEADERS}) the response already carries is skipped:
+ *   the channel cannot override the protocol.
+ * - `'channel-wins'` — the `app.fetch` boundary: the per-request channel
+ *   (built-in middleware headers, the request id, the security set) REPLACES
+ *   the header the handler built, except `content-type`, which keeps the
+ *   handler's media type, and `Set-Cookie`, which accumulates.
  */
-export function mergeChannelHeaders(response: Response, channel: Headers): Response {
+export type ChannelConflictPolicy = 'protocol-response-wins' | 'channel-wins';
+
+/**
+ * Merges a response-header channel into a response under the given conflict
+ * policy (see {@linkcode ChannelConflictPolicy}).
+ *
+ * Both policies keep the same envelope: an empty channel returns the original
+ * `Response` object untouched, so responses that never touch the channel keep
+ * their identity (and their streaming body is not rebuilt), and so does an
+ * opaque/error answer (`status` 0) — status 0 is outside the `Response`
+ * constructor's range, so a rebuild would throw and turn the answer into a 500,
+ * and an opaque header list is not observable.
+ */
+export function mergeChannelHeaders(
+  response: Response,
+  channel: Headers,
+  policy: ChannelConflictPolicy = 'protocol-response-wins',
+): Response {
   let needsMerge = false;
   channel.forEach(() => {
     needsMerge = true;
@@ -37,7 +57,17 @@ export function mergeChannelHeaders(response: Response, channel: Headers): Respo
   if (response.status === 0) return response;
   const merged = new Headers(response.headers);
   channel.forEach((value, key) => {
-    if (PROTOCOL_HEADERS.has(key.toLowerCase()) && merged.has(key)) return;
+    const lower = key.toLowerCase();
+    if (policy === 'channel-wins') {
+      if (lower === 'content-type') return;
+      if (lower === 'set-cookie') {
+        merged.append('set-cookie', value);
+        return;
+      }
+      merged.set(key, value);
+      return;
+    }
+    if (PROTOCOL_HEADERS.has(lower) && merged.has(lower)) return;
     merged.append(key, value);
   });
   return new Response(response.body, {

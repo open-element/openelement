@@ -133,7 +133,7 @@ test('expandDynamicRoutes - defined 500 output fails the build by default and wr
 test('expandDynamicRoutes - defined 500 output in warn mode skips the page and keeps it out of the ISR map', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-'));
   try {
-    const map = await expandDynamicRoutes(
+    const expansion = await expandDynamicRoutes(
       [blogRoute],
       () => Promise.resolve(failingOutput()),
       () => Promise.resolve([{ slug: 'a' }]),
@@ -142,7 +142,10 @@ test('expandDynamicRoutes - defined 500 output in warn mode skips the page and k
       'dist',
     );
     expect(await exists(join(root, 'dist', 'blog', 'a', 'index.html'))).toEqual(false);
-    expect(map.get('/blog/:slug') ?? []).toEqual([]);
+    expect(expansion.writtenParamsByRoute.get('/blog/:slug') ?? []).toEqual([]);
+    // V3-M4: an all-skipped route still has a known page set; the locale
+    // copies render it (the written map is the output bookkeeping view only).
+    expect(expansion.paramsByRoute.get('/blog/:slug')).toEqual([{ slug: 'a' }]);
   } finally {
     await rm(root, { recursive: true });
   }
@@ -151,7 +154,7 @@ test('expandDynamicRoutes - defined 500 output in warn mode skips the page and k
 test('expandDynamicRoutes - mixed params register only successful renders in the ISR map (warn mode)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-'));
   try {
-    const map = await expandDynamicRoutes(
+    const expansion = await expandDynamicRoutes(
       [blogRoute],
       (_path, opts) => {
         const slug = (opts?.params as Record<string, string>).slug;
@@ -162,7 +165,10 @@ test('expandDynamicRoutes - mixed params register only successful renders in the
       root,
       'dist',
     );
-    expect(map.get('/blog/:slug')).toEqual([{ slug: 'a' }]);
+    expect(expansion.writtenParamsByRoute.get('/blog/:slug')).toEqual([{ slug: 'a' }]);
+    // V3-M4: the RAW getStaticPaths() answer keeps BOTH parameter sets — the
+    // locale copies render the page set, not only the written subset.
+    expect(expansion.paramsByRoute.get('/blog/:slug')).toEqual([{ slug: 'a' }, { slug: 'b' }]);
     expect(await exists(join(root, 'dist', 'blog', 'a', 'index.html'))).toEqual(true);
     expect(await exists(join(root, 'dist', 'blog', 'b', 'index.html'))).toEqual(false);
   } finally {
@@ -178,7 +184,7 @@ test('expandDynamicRoutes - redirect result is not written as a 200 page', async
       status: 302,
       redirect: { location: '/login', status: 302 },
     };
-    const map = await expandDynamicRoutes(
+    const expansion = await expandDynamicRoutes(
       [blogRoute],
       () => Promise.resolve(redirectOutput),
       () => Promise.resolve([{ slug: 'a' }]),
@@ -187,7 +193,10 @@ test('expandDynamicRoutes - redirect result is not written as a 200 page', async
       'dist',
     );
     expect(await exists(join(root, 'dist', 'blog', 'a', 'index.html'))).toEqual(false);
-    expect(map.get('/blog/:slug') ?? []).toEqual([]);
+    expect(expansion.writtenParamsByRoute.get('/blog/:slug') ?? []).toEqual([]);
+    // V3-M4: a redirect is a default-locale outcome, not evidence that the
+    // parameter set does not exist — the raw answer stays the page set.
+    expect(expansion.paramsByRoute.get('/blog/:slug')).toEqual([{ slug: 'a' }]);
   } finally {
     await rm(root, { recursive: true });
   }
@@ -201,7 +210,7 @@ test('expandDynamicRoutes - notFound result is not written as a 200 page', async
       status: 404,
       notFound: true,
     };
-    const map = await expandDynamicRoutes(
+    const expansion = await expandDynamicRoutes(
       [blogRoute],
       () => Promise.resolve(notFoundOutput),
       () => Promise.resolve([{ slug: 'a' }]),
@@ -210,7 +219,9 @@ test('expandDynamicRoutes - notFound result is not written as a 200 page', async
       'dist',
     );
     expect(await exists(join(root, 'dist', 'blog', 'a', 'index.html'))).toEqual(false);
-    expect(map.get('/blog/:slug') ?? []).toEqual([]);
+    expect(expansion.writtenParamsByRoute.get('/blog/:slug') ?? []).toEqual([]);
+    // V3-M4: same rule as redirect — 404 is a default-locale outcome only.
+    expect(expansion.paramsByRoute.get('/blog/:slug')).toEqual([{ slug: 'a' }]);
   } finally {
     await rm(root, { recursive: true });
   }
@@ -241,7 +252,7 @@ test('expandDynamicRoutes - renderRoute throw fails the build by default', async
 test('expandDynamicRoutes - renderRoute throw in warn mode skips the page', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-'));
   try {
-    const map = await expandDynamicRoutes(
+    const expansion = await expandDynamicRoutes(
       [blogRoute],
       () => Promise.reject(new Error('render exploded')),
       () => Promise.resolve([{ slug: 'a' }]),
@@ -250,7 +261,10 @@ test('expandDynamicRoutes - renderRoute throw in warn mode skips the page', asyn
       'dist',
     );
     expect(await exists(join(root, 'dist', 'blog', 'a', 'index.html'))).toEqual(false);
-    expect(map.get('/blog/:slug') ?? []).toEqual([]);
+    expect(expansion.writtenParamsByRoute.get('/blog/:slug') ?? []).toEqual([]);
+    // V3-M4: a render failure is a default-locale outcome; the page set is
+    // still known, so the locale copies get the same chance to render it.
+    expect(expansion.paramsByRoute.get('/blog/:slug')).toEqual([{ slug: 'a' }]);
   } finally {
     await rm(root, { recursive: true });
   }
@@ -282,7 +296,7 @@ test('expandDynamicRoutes - getStaticPaths throw fails the build by default', as
 test('expandDynamicRoutes - getStaticPaths throw in warn mode skips the route', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-'));
   try {
-    const map = await expandDynamicRoutes(
+    const expansion = await expandDynamicRoutes(
       [blogRoute],
       () => Promise.resolve(okOutput()),
       () => Promise.reject(new Error('paths exploded')),
@@ -290,7 +304,11 @@ test('expandDynamicRoutes - getStaticPaths throw in warn mode skips the route', 
       root,
       'dist',
     );
-    expect(map.get('/blog/:slug') ?? []).toEqual([]);
+    expect(expansion.writtenParamsByRoute.get('/blog/:slug') ?? []).toEqual([]);
+    // V3-M4: a failed getStaticPaths() has NO answer — the raw map stays empty
+    // so the i18n expansion falls back to its own per-route call (the #672
+    // policy applies there too).
+    expect(expansion.paramsByRoute.has('/blog/:slug')).toEqual(false);
   } finally {
     await rm(root, { recursive: true });
   }
@@ -396,7 +414,7 @@ test('expandDynamicRoutes - unsafe static-path params in warn mode skip the page
     lines.push(args.map((argument) => String(argument)).join(' '));
   });
   try {
-    const map = await expandDynamicRoutes(
+    const expansion = await expandDynamicRoutes(
       [blogRoute],
       () => Promise.resolve(okOutput()),
       () => Promise.resolve([{ slug: '../etc' }]),
@@ -405,7 +423,11 @@ test('expandDynamicRoutes - unsafe static-path params in warn mode skip the page
       'dist',
     );
     expect(await exists(join(root, 'dist', 'blog'))).toEqual(false);
-    expect(map.get('/blog/:slug') ?? []).toEqual([]);
+    expect(expansion.writtenParamsByRoute.get('/blog/:slug') ?? []).toEqual([]);
+    // V3-M4: the unresolvable parameter set is part of the raw page set — the
+    // i18n expansion re-applies the same TA-02 policy per locale instead of
+    // silently dropping the parameter set.
+    expect(expansion.paramsByRoute.get('/blog/:slug')).toEqual([{ slug: '../etc' }]);
     // The warn-mode diagnostic line exists: the skip names the route and the
     // unsafe-parameter refusal, never a silent drop.
     expect(

@@ -69,8 +69,42 @@ export function openPipeline(config: OpenPipelineConfig = {}): Plugin[] {
  * process. `mode` is made explicit for the same reason: the generated
  * `import.meta.env.MODE` should say production even when a caller's ambient
  * environment disagrees.
+ *
+ * DES-04 CONCURRENT-BUILD CONTRACT. Both the NODE_ENV pin and the exit-record
+ * reset above are PROCESS-GLOBAL facts: a second `buildApp` interleaved with
+ * the first would capture the first build's pinned `NODE_ENV` as its own
+ * "ambient" value, restore it while the first is still bundling (so the first
+ * build's later phases read a non-production NODE_ENV), leak production into
+ * the process for good, and let the two runs drain each other's recorded
+ * diagnostics. The bundler is one process-wide engine with process-wide
+ * configuration anyway, so invocations are SERIALIZED here: each build starts
+ * only after the previous one settled (success or failure), and the ambient
+ * value captured at the start of a run is the caller's value, never a
+ * sibling's pin.
  */
 export async function buildApp(config: InlineConfig = {}): Promise<unknown> {
+  return await enqueueBuild(() => runBuild(config));
+}
+
+/** The tail of the process-wide build queue; resolved at rest. */
+let buildQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Run one task after every previously enqueued task settled. A failed build
+ * must not wedge the queue, so the tail swallows the previous task's
+ * rejection for ordering purposes while the caller still observes it.
+ */
+function enqueueBuild<T>(task: () => Promise<T>): Promise<T> {
+  const run = buildQueue.then(task, task);
+  buildQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+/** One exclusive build run: reset the exit records, pin NODE_ENV, restore it. */
+async function runBuild(config: InlineConfig): Promise<unknown> {
   // One build, one process, one set of exit records: the diagnostics envelope
   // exit (#1612) reads only THIS invocation's recorded diagnostics, never a
   // previous run's.

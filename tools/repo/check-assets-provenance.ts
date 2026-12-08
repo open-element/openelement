@@ -1,5 +1,6 @@
 /**
- * Site asset provenance and size-budget gate.
+ * Site asset provenance and size-budget gate: the COMMITTED source lock for
+ * vendored public assets (audit S5-06).
  *
  * Every file under `www/public/assets` (except the manifest itself) must
  * be declared in `www/public/assets/manifest.json` with a matching
@@ -9,6 +10,15 @@
  * third-party entries additionally need a name/version and must appear in
  * `THIRD_PARTY_NOTICES.md`. The manifest's byte budgets cap the vendored asset
  * weight and any single media file, so large media cannot return silently.
+ *
+ * This is one layer of a two-record integrity story, not a duplicate of the
+ * build record: this committed manifest locks the SOURCE bytes (a vendored
+ * asset edited without updating its digest fails here), while
+ * `dist/publish-manifest.json` locks the BUILT public snapshot (completeness,
+ * cache policy and the bytes a host will serve). The two are cross-checked as
+ * a consumer form in `www/__tests__/build-output.test.ts` (S5-06), so a build
+ * step that transforms an asset — or either record updating on its own —
+ * reds there instead of leaving a second truth.
  *
  * Group entries (`"path": "dragon-frames/"`) exist so first-party frame sets
  * are one manifest record while still hashing every file individually.

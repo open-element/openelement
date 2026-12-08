@@ -40,6 +40,8 @@ export function NotesPage(props: {
   actionErrorText: string;
   signOutFormAction: string;
   titleEcho: string;
+  titleLimit: number;
+  bodyLimit: number;
   bodyEcho: string;
   noteRows: Array<{ id: string; line: string }>;
   nextCursor: string;
@@ -61,13 +63,14 @@ export function NotesPage(props: {
       <form method='post' action='/notes?/create' data-open-enhance>
         <p>
           <label>
-            Title <input name='title' maxlength={120} value={props.titleEcho} required />
+            Title{' '}
+            <input name='title' maxlength={props.titleLimit} value={props.titleEcho} required />
           </label>
         </p>
         <p>
           <label>
             Body{' '}
-            <textarea name='body' maxlength={10000}>
+            <textarea name='body' maxlength={props.bodyLimit}>
               {props.bodyEcho}
             </textarea>
           </label>
