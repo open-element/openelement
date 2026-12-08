@@ -11,11 +11,16 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'pathe';
+import { resolve } from 'pathe';
 import { extractCustomElementTags } from '../vite/internal/ssg/index.ts';
-import { analyzeModuleSemantics } from '@openelement/compiler';
-import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
 import { walkHtmlFileEntries } from '../vite/internal/html-files.ts';
+import {
+  walkModuleGraph,
+  type ModuleGraphFacts,
+  type ModuleWalkResolver,
+} from '../vite/internal/module-graph-walk.ts';
+import type { ModuleScanSources } from '../vite/internal/scan-module-sources.ts';
+import { createLogger } from '@openelement/element';
 import { resolveIslandDeliveryTags } from '../vite/internal/ssg/delivery.ts';
 import type { IslandDeliveryMeta } from '../vite/internal/ssg/delivery.ts';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
@@ -29,6 +34,8 @@ import { realPathKey } from '../vite/internal/real-path-key.ts';
 import { DEFAULT_ISLANDS_DIR } from '../vite/internal/paths.ts';
 import type { ServerRenderedSeeds } from '../vite/internal/style-assets.ts';
 import { buildError, ClientBuildErrorCode } from '../internal/error-codes.ts';
+
+const log = createLogger('build-client');
 
 export type DeliveryIslandRecord = IslandDeliveryMeta & { tagName?: string };
 
@@ -73,64 +80,6 @@ export function packageIslandIdentity(
   return { tagName: island.tagName, identity };
 }
 
-const SOURCE_EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'];
-
-function sourceCandidates(base: string): string[] {
-  const withoutExtension = /\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(base)
-    ? base.replace(/\.(?:ts|tsx|js|jsx|mjs|cjs)$/, '')
-    : base;
-  const stems = withoutExtension === base ? [base] : [base, withoutExtension];
-  return [
-    ...new Set(
-      stems.flatMap((stem) => [
-        stem,
-        ...SOURCE_EXTENSIONS.slice(1).map((extension) => `${stem}${extension}`),
-        ...SOURCE_EXTENSIONS.slice(1).map((extension) => join(stem, `index${extension}`)),
-      ]),
-    ),
-  ];
-}
-
-function isWithinRoot(candidate: string, root: string): boolean {
-  const fromRoot = relative(resolve(root), resolve(candidate));
-  return fromRoot === '' || (!fromRoot.startsWith('..') && !isAbsolute(fromRoot));
-}
-
-function existingSourceFile(candidates: readonly string[]): string | null {
-  for (const candidate of candidates) {
-    if (!existsSync(candidate)) continue;
-    try {
-      readFileSync(candidate, 'utf8');
-      return candidate;
-    } catch {
-      // A directory or unreadable path is not a source graph node.
-    }
-  }
-  return null;
-}
-
-function resolveSourceImport(fromFile: string, specifier: string, root: string): string | null {
-  if (!specifier.startsWith('.')) return null;
-  const cleanSpecifier = specifier.split(/[?#]/, 1)[0];
-  const base = resolve(dirname(fromFile), cleanSpecifier);
-  if (!isWithinRoot(base, root)) return null;
-  if (base.replaceAll('\\', '/').includes('/node_modules/')) return null;
-  return existingSourceFile(sourceCandidates(base));
-}
-
-function resolveConfiguredSource(root: string, importPath: string): string | null {
-  const candidate = importPath.startsWith('/')
-    ? resolve(root, importPath.slice(1))
-    : resolve(root, importPath);
-  if (!isWithinRoot(candidate, root)) return null;
-  return existingSourceFile(sourceCandidates(candidate));
-}
-
-/**
- * Select only admitted island tags that are observable in the rendered site
- * or in a request-time page source. This keeps a declaration from becoming a
- * client-bundle tax merely because it exists in app/islands/.
- */
 /**
  * The server-renderable module roots the CSS discovery pass walks (S-C1.4).
  *
@@ -219,12 +168,47 @@ export interface ReachableSourceScan {
   readonly sourceFiles: Set<string>;
 }
 
-export function findReachableIslandTags(
+/** The resolver and pass a reachability scan reads through. */
+export interface ReachableIslandScanOptions {
+  /**
+   * The BUNDLER's resolver (the build hook's own `this.resolve`, handed down by
+   * the client build entry). Required as soon as the app has a traversal root —
+   * a page route or a layout shell — because the reachability contract is
+   * SPECIFIER-COMPLETE: relative, `#imports`, alias and package export paths
+   * are the bundler's answers, and no hand-written path convention can
+   * reproduce them (RK-11). A caller with no route/layout metadata needs no
+   * resolver: its admitted set is the declaration list itself.
+   */
+  readonly resolve?: ModuleWalkResolver;
+  /**
+   * The pass-scoped scan sources (DUP-02): the reachability walk and the
+   * client build's style-discovery walk share ONE read and ONE analysis per
+   * module per build pass instead of each reading the server-rendered graph
+   * again.
+   */
+  readonly sources?: ModuleScanSources;
+}
+
+/**
+ * Select only admitted island tags that are observable in the rendered site
+ * or in a request-time page source. This keeps a declaration from becoming a
+ * client-bundle tax merely because it exists in app/islands/.
+ *
+ * The traversal is the resolver-driven `walkModuleGraph` (S-C1.4, #1609): the
+ * previous hand walk followed `.`-relative specifiers only and probed
+ * extensions on disk, so a Page/Layout that reached an island through a
+ * configured alias, a `package.json` `imports` subpath, a package export path
+ * or a tsconfig path lost the island's chunk and its stylesheet — the silent
+ * deliverable gap RK-11 names. Resolution is the bundler's; this stage owns
+ * only the reachability POLICY (which observed tag is admitted).
+ */
+export async function findReachableIslandTags(
   ctx: OpenElementBuildContext,
   root: string,
   outDir: string,
   candidates: string[],
-): ReachableSourceScan {
+  options: ReachableIslandScanOptions = {},
+): Promise<ReachableSourceScan> {
   const plan = ctx.phase1.ssrAdmissionPlan;
   const admitted = plan
     ? new Set([...plan.renderableTags, ...plan.clientOnlyTags])
@@ -252,37 +236,83 @@ export function findReachableIslandTags(
     ]);
   });
 
-  const visitedSourceFiles = new Set<string>();
-  const recordSourceFile = (filePath: string): void => {
-    const normalizedPath = resolve(filePath);
-    if (visitedSourceFiles.has(normalizedPath)) return;
-    visitedSourceFiles.add(normalizedPath);
-    let source: string;
-    try {
-      source = readFileSync(normalizedPath, 'utf8');
-    } catch {
-      return;
-    }
-    const semantics = analyzeModuleSemantics(source, normalizedPath, {
-      vocabulary: ROUTER_MODULE_VOCABULARY,
-    });
-    recordTags(semantics.referencedCustomElementTags);
-    // Importing a local island module is an explicit registration-capability
-    // edge even when its tag is created later by opaque third-party code.
-    // The declaration itself is therefore observable reachability evidence.
-    recordTags(semantics.definedCustomElementTags);
-    recordTags(deliveryByFile.get(realPathKey(normalizedPath)) ?? []);
-    for (const specifier of semantics.relativeImports) {
-      const imported = resolveSourceImport(normalizedPath, specifier, root);
-      if (imported) recordSourceFile(imported);
-    }
-  };
-
+  // A rendered HTML file is delivery evidence with no module graph involved
+  // (the SSG output of a previous pass in the same project tree).
   for (const entry of walkHtmlFileEntries(resolve(root, outDir))) {
     recordTags(extractCustomElementTags(readFileSync(entry.absolutePath, 'utf8')));
   }
 
+  // The traversal roots: the page route modules the server renders plus the
+  // configured layout shells. Both are resolved by the BUNDLER when they are
+  // specifiers; a route module is known as an absolute file already.
   const routesDir = ctx.phase3.routesDir || 'app/routes';
+  const pageRoutes = (ctx.phase1.cachedRoutes ?? []).filter(
+    (route) => route.type === 'page' && !route.special,
+  );
+  const roots = new Set<string>();
+  for (const route of pageRoutes) {
+    roots.add(resolve(root, routesDir, route.filePath));
+  }
+  const shellSpecifiers: string[] = [];
+  for (const shell of [ctx.phase3.layout, ...Object.values(ctx.phase3.layouts ?? {})]) {
+    const source = (shell as { import?: unknown } | null | undefined)?.import;
+    if (typeof source === 'string') shellSpecifiers.push(source);
+  }
+
+  const resolver = options.resolve;
+  if (roots.size + shellSpecifiers.length > 0 && resolver === undefined) {
+    // Fail closed: falling back to a relative-only traversal here is exactly
+    // the silent narrowing RK-11 removed — an aliased/`#imports` island would
+    // drop out of the client bundle with a green build.
+    throw buildError(
+      ClientBuildErrorCode.REACHABILITY_RESOLVER_MISSING,
+      '[openElement] client island reachability requires the bundler resolver ' +
+        "(the build hook's own resolve). Refusing to narrow the traversal to " +
+        'relative imports: an island reached through an alias, a package.json ' +
+        'imports subpath or a package export path would silently lose its ' +
+        'client chunk and stylesheet.',
+    );
+  }
+  if (resolver !== undefined) {
+    // A layout shell may be spelled as a specifier (alias/`#imports`/package
+    // export) or root-relative (`/app/layout.tsx`); both are the bundler's to
+    // answer, exactly as the generated SSR entry resolves them.
+    for (const specifier of shellSpecifiers) {
+      try {
+        const resolved = await resolver.resolve(specifier);
+        if (resolved === null || resolved.external) continue;
+        roots.add(resolved.id.split('?', 1)[0]!);
+      } catch {
+        // The SSR build owns the failure for a shell it cannot import: this
+        // traversal simply carries no root for it (reported by that build).
+      }
+    }
+  }
+
+  const visitedSourceFiles = new Set<string>();
+  if (roots.size > 0 && resolver !== undefined) {
+    const walk = await walkModuleGraph(resolver, roots, {
+      recordGraph: true,
+      ...(options.sources === undefined ? {} : { sources: options.sources }),
+    });
+    if (walk.truncated) {
+      log.warn(
+        'Client island reachability stopped at its module bound; an island only reachable ' +
+          'beyond it is not admitted (reported, never silent).',
+      );
+    }
+    const graph: ModuleGraphFacts = walk.graph!;
+    for (const file of walk.files) {
+      visitedSourceFiles.add(file);
+      recordTags(graph.referencedTags.get(file) ?? []);
+      // Importing a local island module is an explicit registration-capability
+      // edge even when its tag is created later by opaque third-party code.
+      // The declaration itself is therefore observable reachability evidence.
+      recordTags(graph.definedTags.get(file) ?? []);
+      recordTags(deliveryByFile.get(realPathKey(file)) ?? []);
+    }
+  }
+
   // A generated page route imports its island component as a VALUE
   // (`definePage(ImportedCard)`): the route source carries no tag string and the
   // island module registers no element, so the source walk above cannot see the
@@ -306,20 +336,11 @@ export function findReachableIslandTags(
       : { declaredHostExports: ctx.phase1.declaredElementHostExports }),
     declaredHostIdentities: phase1GeneratedHostFacts(ctx.phase1).declaredHostIdentities,
   });
-  for (const route of ctx.phase1.cachedRoutes ?? []) {
-    if (route.type !== 'page' || route.special) continue;
-    recordSourceFile(resolve(root, routesDir, route.filePath));
+  for (const route of pageRoutes) {
     const pageIsland = resolvePageComponentIsland(route, pageClassificationContext);
     if (pageIsland !== undefined && candidateSet.has(pageIsland.tagName)) {
       reachable.add(pageIsland.tagName);
     }
-  }
-
-  const layoutConfigs = [ctx.phase3.layout, ...Object.values(ctx.phase3.layouts ?? {})];
-  for (const shell of layoutConfigs) {
-    if (!shell || typeof shell !== 'object') continue;
-    const shellFile = resolveConfiguredSource(root, shell.import);
-    if (shellFile) recordSourceFile(shellFile);
   }
 
   // A project without route metadata can still call buildClient() directly

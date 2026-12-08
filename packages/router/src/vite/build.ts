@@ -17,6 +17,7 @@ import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { serializeClientAssetsModule } from '@openelement/protocol/client-assets';
 import type { OpenElementBuildContext } from './build-context.ts';
 import type { CompilerProject } from './internal/compiler-project.ts';
+import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import { basename, dirname, join, normalize, resolve } from 'pathe';
 import { createLogger } from '@openelement/element';
 import { stylePlanForApp } from './internal/style-plan.ts';
@@ -147,11 +148,15 @@ function collectDeclaredBundleClosure(
 }
 
 /** Phase 2: client island bundle. Shared by the SPA and SSG closeBundle paths. */
-async function runClientIslandBuild(ctx: OpenElementBuildContext, project?: CompilerProject) {
+async function runClientIslandBuild(
+  ctx: OpenElementBuildContext,
+  resolve: ModuleWalkResolver,
+  project?: CompilerProject,
+) {
   log.info('[2/3] Client island build...');
   try {
     const { buildClient } = await import('../cli/build-client.ts');
-    const result = await buildClient(ctx, project);
+    const result = await buildClient(ctx, project, { resolve });
     ctx.clientAssetManifest = result.manifest;
     ctx.markComplete(2);
     log.info('[2/3] Client island build - complete');
@@ -335,9 +340,19 @@ export function buildPlugin(
       const hasServerRenderedPages = (ctx.phase1.cachedRoutes ?? []).some(
         (route) => route.type === 'page',
       );
+      // The reachability stage resolves every authored specifier through THIS
+      // hook's bundler resolver — the same resolution the SSR build gave the
+      // route/layout modules it is about to render (RK-11).
       const clientOutput =
         totalIslands > 0 || hasEnhancedForms || stylePlan || hasServerRenderedPages
-          ? await runClientIslandBuild(ctx, compilerProject)
+          ? await runClientIslandBuild(
+              ctx,
+              {
+                resolve: (specifier, importer) =>
+                  this.resolve(specifier, importer) as ReturnType<ModuleWalkResolver['resolve']>,
+              },
+              compilerProject,
+            )
           : undefined;
 
       // The document stylesheet: Phase 2 emitted it (content-hashed, in

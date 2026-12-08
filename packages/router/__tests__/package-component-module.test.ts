@@ -179,12 +179,11 @@ function createFixture(options: FixtureOptions = {}): Fixture {
   return { root, islandFile, leafModuleFile, resolve };
 }
 
-function scan(fixture: Fixture, cacheBusting?: string): Promise<RecipeModuleGraphScan> {
+function scan(fixture: Fixture): Promise<RecipeModuleGraphScan> {
   return scanRecipeModuleGraph({
     root: fixture.root,
     resolve: fixture.resolve,
     islandSeeds: [{ file: fixture.islandFile, rootKind: 'light' }],
-    ...(cacheBusting === undefined ? {} : { cacheBusting }),
   });
 }
 
@@ -492,11 +491,12 @@ export const __oe_component_Leaf = {
 describe('package facts in the dev invalidation key', () => {
   test('a changed declared entry changes factsKey; identical facts do not', async () => {
     const fixture = createFixture();
-    // A dev re-derivation always re-reads the manifest (the ESM loader would
-    // otherwise answer the first URL forever): the cache token is what makes a
-    // manifest edit observable. Identical bytes must still produce one key.
-    const first = await scan(fixture, 'scan-1');
-    const second = await scan(fixture, 'scan-2');
+    // A dev re-derivation re-reads the manifest's CURRENT bytes through the
+    // shared content-versioned reader (audit RK-08): identical bytes answer
+    // from the cache, an edit imports the new content version. Identical bytes
+    // must still produce one key.
+    const first = await scan(fixture);
+    const second = await scan(fixture);
     expect(second.factsKey).toEqual(first.factsKey);
 
     const row = (manifest().components as Record<string, unknown>[])[0]!;
@@ -506,7 +506,7 @@ describe('package facts in the dev invalidation key', () => {
         manifest({ components: [{ ...row, classCandidates: ['leaf', 'leaf-extra'] }] }),
       )};\n`,
     );
-    const third = await scan(fixture, 'scan-3');
+    const third = await scan(fixture);
     expect(third.factsKey).not.toEqual(first.factsKey);
     expect([...third.packageComponents.values()][0]!.classCandidates).toEqual([
       'leaf',
@@ -616,8 +616,8 @@ export function Card() { return <Leaf label="x" />; }
 
   test('the attribution is part of the scan identity the dev watcher compares', async () => {
     const fixture = createFixture();
-    const first = await scan(fixture, 'scan-a');
-    const second = await scan(fixture, 'scan-b');
+    const first = await scan(fixture);
+    const second = await scan(fixture);
     expect(second.factsKey).toEqual(first.factsKey);
     // Removing the composing island from the scan drops the attribution.
     const empty = await scanRecipeModuleGraph({

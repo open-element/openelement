@@ -123,6 +123,15 @@ export const ClientBuildErrorCode = {
    */
   PACKAGE_IDENTITY_UNRESOLVED: 'OE_CLIENT_BUILD_PACKAGE_IDENTITY_UNRESOLVED',
   /**
+   * The client island reachability walk was asked to traverse page/layout
+   * sources without the bundler resolver. The traversal is specifier-complete
+   * only through the bundler (relative, `#imports`, alias, package export and
+   * tsconfig paths); a narrower fallback would silently drop an island reached
+   * through any non-relative form from the client bundle (RK-11), so the build
+   * fails instead.
+   */
+  REACHABILITY_RESOLVER_MISSING: 'OE_CLIENT_BUILD_REACHABILITY_RESOLVER_MISSING',
+  /**
    * The client build resolved the element runtime entry, but no ancestor of
    * the resolved module id carries a package.json naming the package
    * (#1544) — the shared runtime chunk would have to group by guessing, so

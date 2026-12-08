@@ -5,11 +5,15 @@
 import { createLogger } from '@openelement/element';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { join, resolve } from 'pathe';
 import { formatError } from '@openelement/element';
 import { buildError, PackageIslandErrorCode } from '../../../internal/error-codes.ts';
 import { type OpenElementPackageManifest } from '../../framework.ts';
+import {
+  importManifestModule,
+  manifestValueVersion,
+  type ManifestModuleLoad,
+} from './manifest-module-source.ts';
 
 const log = createLogger('island-scan');
 
@@ -35,6 +39,13 @@ export type PackageManifestLoad =
       manifest: OpenElementPackageManifest;
       /** The same channel's precompiled-component declaration, when shipped. */
       componentManifest?: unknown;
+      /**
+       * Content version of the manifest module this load read (audit RK-08).
+       * The admission publishes a digest built from it, so the dev restart
+       * gate decides "the manifest bytes moved" on content, not on object
+       * identity — an edited workspace-linked manifest restarts the server.
+       */
+      version: string;
     }
   /**
    * The package ships a `componentManifest` on its `./manifest` channel but no
@@ -42,7 +53,7 @@ export type PackageManifestLoad =
    * manifest-less failure for the CE admission policy (it declares no CE
    * declarations to admit), but the component consumer must read it.
    */
-  | { status: 'component-manifest'; componentManifest: unknown }
+  | { status: 'component-manifest'; componentManifest: unknown; version: string }
   /** The import missed the package itself: it is not installed under that name. */
   | { status: 'missing-package' }
   /**
@@ -60,16 +71,21 @@ export type PackageManifestLoad =
  * Classify one loaded `./manifest` module namespace. ONE classification for
  * every load path (anchored module file, anchored subpath import, plain
  * package-root import), so the CE and component documents cannot be read with
- * two different rule sets.
+ * two different rule sets. `version` is the content version the module was
+ * read at (the manifest file's content hash, or the imported value's digest
+ * for the legacy bare-specifier path) and rides both admitted variants.
  */
-function classifyManifestModule(loaded: Record<string, unknown>): PackageManifestLoad {
+function classifyManifestModule(
+  loaded: Record<string, unknown>,
+  version: string,
+): PackageManifestLoad {
   const componentManifest = loaded.componentManifest;
   if (loaded.manifest && typeof loaded.manifest === 'object') {
     const manifest = loaded.manifest as OpenElementPackageManifest;
     if (manifest.packageName && manifest.declarations) {
       return componentManifest === undefined
-        ? { status: 'ok', manifest }
-        : { status: 'ok', manifest, componentManifest };
+        ? { status: 'ok', manifest, version }
+        : { status: 'ok', manifest, componentManifest, version };
     }
     return { status: 'invalid', reason: 'missing packageName or declarations' };
   }
@@ -79,16 +95,10 @@ function classifyManifestModule(loaded: Record<string, unknown>): PackageManifes
   // non-object value is NOT dropped here: the compiler validator owns the
   // document-shape refusal (`OEIR_COMPONENT_PACKAGE_MANIFEST_INVALID`), so the
   // value must reach it.
-  if (componentManifest !== undefined) return { status: 'component-manifest', componentManifest };
+  if (componentManifest !== undefined) {
+    return { status: 'component-manifest', componentManifest, version };
+  }
   return { status: 'no-manifest', reason: 'does not export a manifest' };
-}
-
-/** The `file:` URL one manifest entry loads through, cache-busted when asked. */
-function manifestImportUrl(file: string, cacheBusting: string | undefined): string {
-  const url = pathToFileURL(file).href;
-  return cacheBusting === undefined
-    ? url
-    : `${url}?open-element-scan=${encodeURIComponent(cacheBusting)}`;
 }
 
 /**
@@ -110,30 +120,30 @@ function manifestImportUrl(file: string, cacheBusting: string | undefined): stri
  *   historical contract; an installed-router app resolves its own
  *   node_modules this way).
  *
- * `cacheBusting` is a per-scan token (the dev scan refresh path passes one):
- * Node's ESM loader caches a module by URL forever, so a RE-SCAN of an
- * installed package would otherwise keep validating the first manifest it
- * imported. Builds scan once and omit it.
+ * Every ANCHORED read goes through the shared content-versioned reader
+ * (`manifest-module-source.ts`): the recipe channel and the admission channel
+ * import the same file URL for the same bytes, so one cannot cache-bust while
+ * the other keeps the bytes it first imported (audit RK-08). There is no
+ * per-caller token to forget. The legacy bare-specifier fallback below is the
+ * ONE manifest read outside that reader — it has no readable file to hash, so
+ * it versions by the imported value's own digest (`manifestValueVersion`).
  */
 export async function loadPackageManifest(
   pkg: string,
-  anchor?: { from?: string; packageRoot?: string; cacheBusting?: string },
+  anchor?: { from?: string; packageRoot?: string },
 ): Promise<PackageManifestLoad> {
   const packageRoot = anchor?.packageRoot;
   if (packageRoot !== undefined) {
-    const anchored = await importAnchoredManifestModule(pkg, packageRoot, anchor?.cacheBusting);
+    const anchored = await importAnchoredManifestModule(pkg, packageRoot);
     if (anchored !== undefined) return anchored;
   }
   const from = anchor?.from;
-  let anchored: Record<string, unknown> | undefined;
+  let anchored: ManifestModuleLoad | undefined;
   if (from !== undefined) {
     try {
       const requireFromApp = createRequire(join(from, 'package.json'));
       const manifestEntry = requireFromApp.resolve(`${pkg}/manifest`);
-      anchored = (await import(manifestImportUrl(manifestEntry, anchor?.cacheBusting))) as Record<
-        string,
-        unknown
-      >;
+      anchored = await importManifestModule(manifestEntry);
     } catch (anchorError) {
       const code = (anchorError as NodeJS.ErrnoException)?.code;
       const message = (anchorError as Error)?.message ?? '';
@@ -162,7 +172,7 @@ export async function loadPackageManifest(
       anchored = undefined;
     }
   }
-  if (anchored !== undefined) return classifyManifestModule(anchored);
+  if (anchored !== undefined) return classifyManifestModule(anchored.module, anchored.version);
   let mod: Record<string, unknown>;
   try {
     // @vite-ignore suppresses Vite's unanalyzable-dynamic-import warning.
@@ -204,7 +214,11 @@ export async function loadPackageManifest(
       return { status: 'transport', error: e };
     }
   }
-  return classifyManifestModule(mod);
+  // The legacy bare-specifier path reaches no readable file before its import:
+  // its version is the imported value's own digest. Anchored reads (every
+  // workspace-linked package) carry the manifest FILE's content version, which
+  // is the form the dev restart gate compares.
+  return classifyManifestModule(mod, manifestValueVersion(mod));
 }
 
 /**
@@ -225,7 +239,6 @@ export async function loadPackageManifest(
 async function importAnchoredManifestModule(
   pkg: string,
   packageRoot: string,
-  cacheBusting?: string,
 ): Promise<PackageManifestLoad | undefined> {
   const manifestPackageJsonPath = join(packageRoot, 'package.json');
   const targets: string[] = [];
@@ -261,16 +274,16 @@ async function importAnchoredManifestModule(
       );
       continue;
     }
-    let loaded: Record<string, unknown>;
+    let loaded: ManifestModuleLoad;
     try {
-      loaded = (await import(manifestImportUrl(target, cacheBusting))) as Record<string, unknown>;
+      loaded = await importManifestModule(target);
     } catch (cause) {
       if (isBrowserOnlyPackageImportError(cause)) {
         return { status: 'no-manifest', reason: 'browser-only' };
       }
       return { status: 'transport', error: cause };
     }
-    return classifyManifestModule(loaded);
+    return classifyManifestModule(loaded.module, loaded.version);
   }
   if (skippedTypesUnderNodeModules) {
     return {
@@ -280,6 +293,13 @@ async function importAnchoredManifestModule(
     };
   }
   return undefined;
+}
+
+/** One admitted manifest plus the content version it was read at (RK-08). */
+export interface ScannedPackageManifest {
+  readonly manifest: OpenElementPackageManifest;
+  /** Content version of the manifest module — the admission digest's input. */
+  readonly version: string;
 }
 
 /**
@@ -292,19 +312,24 @@ async function importAnchoredManifestModule(
  * export { manifest } from './manifest.ts';
  * ```
  *
+ * Every non-ok load keeps its pre-existing coded failure (the severity policy
+ * is unchanged); an ok load is answered WITH its content version so the
+ * admission can publish a content digest the dev restart gate compares.
+ *
  * @param packageNames - List of package names to scan (e.g., ['@acme/components'])
- * @returns Array of OpenElementPackageManifest
+ * @param from - The app root the package is resolved from (the explicit list's anchor).
+ * @returns The admitted manifests, each with the version it was read at.
  */
 export async function scanPackageManifests(
   packageNames: string[],
   from?: string,
-): Promise<OpenElementPackageManifest[]> {
-  const allManifests: OpenElementPackageManifest[] = [];
+): Promise<ScannedPackageManifest[]> {
+  const allManifests: ScannedPackageManifest[] = [];
 
   for (const pkg of packageNames) {
     const load = await loadPackageManifest(pkg, { from });
     if (load.status === 'ok') {
-      allManifests.push(load.manifest);
+      allManifests.push({ manifest: load.manifest, version: load.version });
       continue;
     }
     if (load.status === 'missing-package') {

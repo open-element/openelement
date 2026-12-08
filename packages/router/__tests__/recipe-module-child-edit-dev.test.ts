@@ -236,17 +236,42 @@ async function waitForPage(
   predicate: (response: PageResponse) => boolean,
   what: string,
   timeoutMs = 20_000,
+  path = '/',
 ): Promise<PageResponse> {
   const deadline = Date.now() + timeoutMs;
   let last: PageResponse = { status: 0, body: '' };
   while (Date.now() < deadline) {
-    last = await getPage(handle);
+    last = await getPage(handle, path);
     if (predicate(last)) return last;
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
   }
   throw new Error(
     `timed out waiting for ${what} ` +
       `(last: status=${last.status}, body=${last.body.slice(0, 400)})`,
+  );
+}
+
+/**
+ * Wait for the watcher's observable refresh signal: one `full-reload` after
+ * `from`. The dev watcher sends it at the END of the pass that publishes the
+ * re-derived recipe graph and invalidates the fact-consuming modules and the
+ * virtual entries — a request issued after this signal is served by the
+ * refreshed graph (FLAKE-01: the refresh is asynchronous, so a request issued
+ * inside the window can legitimately be answered by the stale mixed graph).
+ */
+async function waitForFullReload(
+  handle: DevHandle,
+  from: number,
+  timeoutMs = 30_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (RELOAD_COUNT(handle, from) > 0) return;
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 25));
+  }
+  throw new Error(
+    `timed out waiting for the recipe-refresh reload ` +
+      `(${handle.hotPayloads.length - from} payload(s) seen since the edit)`,
   );
 }
 
@@ -533,43 +558,52 @@ test('a nested star arm becoming a competing export invalidates the dev recipe g
   expect(recovered.body).toMatch(CHILD_SSR_TEXT);
 }, 120_000);
 
-// FLAKE-01 (audit registry): the ambient-edit round-trip has failed twice
-// under CI load with a status-only success (500 + stale body) and passes
-// locally 3/3; retry keeps the assertion while the refresh race is fixed.
-test(
-  'an ambient declaration edit refreshes the recipe graph and parent diagnostic',
-  { retry: 2 },
-  async () => {
-    const authoredCode = 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED';
-    async function servingRecipe() {
-      const response = await getPage(handle, '/ambient');
-      expect(response.status).toBe(200);
-      expect(response.body).toContain('<span title="recipe-title">ambient</span>');
-    }
-    await servingRecipe();
+// FLAKE-01 (audit registry): the ambient edit invalidates the compiler's typed
+// modules SYNCHRONOUSLY from the watcher event, while the recipe-graph refresh
+// (25 ms debounce + full re-derive) is ASYNCHRONOUS. A request issued inside
+// that window can be answered by the stale mixed graph: the parent island
+// compiles against the OLD recipe facts, the child against the NEW TypeScript
+// facts, and the child-side OEC9042 500 (a body WITHOUT the parent-side coded
+// diagnostic) is the CI failure signature. The refresh completion is observable
+// — the watcher publishes the re-derived facts, invalidates the consumers and
+// sends one `full-reload` — so this case waits for that signal before asserting
+// the served 500 instead of polling across the window (deterministic wait, no
+// retry). Cached SSR failures from a request that straddled the window are also
+// re-proven at the next request by `internal/dev-ssr-error-recovery.ts`; the
+// window itself is registered in docs/architecture/seams.md.
+test('an ambient declaration edit refreshes the recipe graph and parent diagnostic', async () => {
+  const authoredCode = 'OEIR_GENERATED_ELEMENT_COMPONENT_MODULE_UNRESOLVED';
+  async function servingRecipe() {
+    const response = await getPage(handle, '/ambient');
+    expect(response.status).toBe(200);
+    expect(response.body).toContain('<span title="recipe-title">ambient</span>');
+  }
+  await servingRecipe();
 
-    try {
-      writeFileSync(AMBIENT_PATH, 'type AmbientRecipeProps = { title: string } | undefined;');
-      await expect
-        .poll(
-          async () => {
-            const response = await getPage(handle, '/ambient');
-            return [response.status, response.body.includes(authoredCode)];
-          },
-          // Real dev-server round-trips sit close to 10 s under the coverage/
-          // parallel gate load; keep the assertion, add headroom.
-          { timeout: 30_000, interval: 100 },
-        )
-        .toEqual([500, true]);
-    } finally {
-      writeFileSync(AMBIENT_PATH, AMBIENT_PROPS);
-    }
-    await expect
-      .poll(async () => (await getPage(handle, '/ambient')).status, {
-        timeout: 30_000,
-        interval: 100,
-      })
-      .toBe(200);
-    await servingRecipe();
-  },
-);
+  const editPayloads = handle.hotPayloads.length;
+  try {
+    writeFileSync(AMBIENT_PATH, 'type AmbientRecipeProps = { title: string } | undefined;');
+    await waitForFullReload(handle, editPayloads);
+    const failed = await waitForPage(
+      handle,
+      (response) => response.status === 500 && response.body.includes(authoredCode),
+      'the parent-side coded refusal after the recipe refresh',
+      20_000,
+      '/ambient',
+    );
+    expect(failed.body).toContain(authoredCode);
+  } finally {
+    const restorePayloads = handle.hotPayloads.length;
+    writeFileSync(AMBIENT_PATH, AMBIENT_PROPS);
+    await waitForFullReload(handle, restorePayloads);
+  }
+  const recovered = await waitForPage(
+    handle,
+    (response) => response.status === 200,
+    'the composed page to recover after the ambient declaration is restored',
+    20_000,
+    '/ambient',
+  );
+  expect(recovered.body).toContain('<span title="recipe-title">ambient</span>');
+  await servingRecipe();
+});

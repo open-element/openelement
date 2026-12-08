@@ -15,6 +15,7 @@
 import type { Plugin } from 'vite';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import { scanSourcesOf } from './internal/scan-module-sources.ts';
+import { createScanPass } from './internal/scan-pass.ts';
 import { claimStyleRegistriesForBuildPass } from './internal/style-registry-lifecycle.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import { createLogger, formatError, OpenElementError } from '@openelement/element';
@@ -32,6 +33,7 @@ import { deriveDevRouteDocumentStyleLinks } from './plugin-rescans.ts';
 import { collectPackageAdmission, publishPackageAdmission } from './plugin-scan-packages.ts';
 import { scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';
 import { scanCemClassificationsInto, scanForeignTagsInto } from './plugin-scan-surface.ts';
+import { scanForeignTags } from './internal/ssg/foreign-tag-scanner.ts';
 
 export { generateEntry } from './plugin-entry.ts';
 export type { DetectCemPackages, ForeignTagScanner } from './plugin-scan-surface.ts';
@@ -73,10 +75,21 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
       // dev server's configureServer startup package scan shares the same
       // sources, so a concurrent buildStart can use those facts without asking
       // for a second project.
-      const sources = scanSourcesOf(state);
+      //
+      // DUP-02: this buildStart is ONE scan pass. A pass-scoped memo sits on
+      // top of those sources for the lifetime of this hook, so the route scan
+      // and the four discovery walks below read and analyze each authored
+      // module once instead of once per walker. The memo is dropped when the
+      // pass returns: a later pass (build --watch rebuild, dev rescan) must
+      // observe edited bytes.
+      const sources = createScanPass(scanSourcesOf(state));
       try {
         const routes = await scanRoutesAndStaticComponents(state, sources);
-        const islandsRoot = await scanIslandsIntoCtx(state);
+        // The island metadata read and the foreign-tag scan run in the SAME
+        // pass: both read route/island modules the route scan and the walks
+        // above already touched, so they are served from the pass's memo rather
+        // than adding a second read per module (DUP-02).
+        const islandsRoot = await scanIslandsIntoCtx(state, sources);
         const islandFiles = state.ctx.phase1.islandFiles;
 
         // The declared-tag provider (the site resolver's second source). Runs
@@ -120,6 +133,9 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
             componentModules: state.recipeModuleGraph?.resolve,
             viteResolver: state.resolveModule,
             candidates: state.classCandidates,
+            // The modules below were read by the scans above; take their text
+            // from this buildStart pass's memo (DUP-02).
+            sources,
             modules: [
               ...(state.ctx.phase1.staticComponents ?? []).map((decl) => ({
                 path: decl.modulePath.replace(/^\/+/, ''),
@@ -144,7 +160,14 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
 
         await scanCemClassificationsInto(state);
 
-        await scanForeignTagsInto(state, routes, islandsRoot, islandFiles);
+        await scanForeignTagsInto(
+          state,
+          routes,
+          islandsRoot,
+          islandFiles,
+          scanForeignTags,
+          sources,
+        );
 
         // Single descriptor instantiation: the emitted entry code and the
         // admission plan come from the same object. The returned code string

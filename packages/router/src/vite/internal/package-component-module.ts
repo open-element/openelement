@@ -116,12 +116,6 @@ export interface LoadPackageComponentModuleInput {
   readonly resolve: ModuleWalkResolver;
   /** The reached import whose target is the package module. */
   readonly reach: PackageComponentModuleImport;
-  /**
-   * Per-scan token appended to the manifest module import: Node's ESM loader
-   * caches by URL, so a dev scan REFRESH would otherwise re-validate the first
-   * manifest it ever read. Builds scan once and omit it.
-   */
-  readonly cacheBusting?: string;
   /** The scan-scoped fact cache, keyed by resolved module file. */
   readonly cache: Map<string, Promise<PackageComponentModuleFact | null>>;
 }
@@ -291,10 +285,7 @@ async function loadUncached(
   if (installedName === undefined || installedVersion === undefined) return null;
 
   const moduleText = readFileSync(cleanTarget, 'utf8');
-  const load = await loadPackageManifest(installedName, {
-    packageRoot,
-    ...(input.cacheBusting === undefined ? {} : { cacheBusting: input.cacheBusting }),
-  });
+  const load = await loadPackageManifest(installedName, { packageRoot });
   const componentManifest =
     load.status === 'component-manifest'
       ? load.componentManifest

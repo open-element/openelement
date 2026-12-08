@@ -22,6 +22,9 @@ import { join } from 'pathe';
 import { stableModuleId } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import { normalizeSeparators, pathToTagName } from '@openelement/element/build-utils';
+import { isSourceModulePath } from '../source-extensions.ts';
+import type { ModuleScanSources } from '../scan-module-sources.ts';
+import { readScannedSource } from '../scan-pass.ts';
 import { resetIslandStyleDeclarations } from '../island-style-declarations.ts';
 import {
   buildError,
@@ -33,7 +36,7 @@ import {
   type GeneratedElementHostIdentity,
   resolveGeneratedElementHost,
 } from './generated-element-host-metadata.ts';
-import { safeReadDir, safeReadFile, safeStat } from './route-scanner-fs.ts';
+import { safeReadDir, safeStat } from './route-scanner-fs.ts';
 import { resolveIslandSsrDsd, type IslandDeliveryStrategy } from './delivery.ts';
 import { readIslandConfig } from './island-sidecar-config.ts';
 import { admitIslandStyles } from './island-style-admission.ts';
@@ -199,7 +202,7 @@ export async function scanIslands(islandsDir: string, relativeDir: string = ''):
     if (fileStat.isDirectory()) {
       const subFiles = await scanIslands(fullPath, relativePath);
       files.push(...subFiles);
-    } else if (/\.(ts|tsx|js|jsx)$/.test(entry)) {
+    } else if (isSourceModulePath(entry)) {
       files.push(normalizeSeparators(relativePath));
     }
   }
@@ -269,6 +272,15 @@ export async function scanIslandMeta(
   islandFiles: string[],
   projectRoot: string = process.cwd(),
   projectCompiler?: CompileGeneratedInProject,
+  /**
+   * The pass-scoped scan sources of the pass that owns this island scan
+   * (DUP-02). The route scan / declared-tag scan / walks that run in the SAME
+   * pass have already read an island module through the memo when they reached
+   * it, so the metadata read is served from the pass instead of hitting the
+   * disk again; absent means "read for yourself" (a direct scan, the SSG
+   * phase), exactly the pre-DUP-02 behavior.
+   */
+  sources?: ModuleScanSources,
 ): Promise<Record<string, StoredIslandMeta>> {
   const meta: Record<string, LocalIslandMeta> = {};
   /** tag -> the island file that first wrote it (islandsDir-relative). */
@@ -287,7 +299,7 @@ export async function scanIslandMeta(
     const tagName = pathToTagName(filePath);
     const fullPath = join(islandsDir, filePath);
 
-    const source = await safeReadFile(fullPath);
+    const source = await readScannedSource(sources, fullPath);
     if (source === undefined) {
       log.debug(`Unable to read island module for metadata: ${fullPath}`);
       continue;

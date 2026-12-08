@@ -40,6 +40,7 @@
 import { readFile } from 'node:fs/promises';
 import { createDirectScanSources, type ModuleScanSources } from './scan-module-sources.ts';
 import { createLogger } from '@openelement/element';
+import { isSourceModulePath } from './source-extensions.ts';
 
 const log = createLogger('module-graph-walk');
 
@@ -150,6 +151,14 @@ export interface ModuleGraphFacts {
   readonly edges: ReadonlyMap<string, readonly string[]>;
   readonly referencedTags: ReadonlyMap<string, readonly string[]>;
   /**
+   * Per-module `definedCustomElementTags`: the element tags the module
+   * REGISTERS (its compiler-proven `customElements.define` facts). Recorded
+   * from the same analysis as {@link referencedTags}; a reachability consumer
+   * that treats "importing an island module" as registration-capability
+   * evidence reads this map instead of re-analyzing the module.
+   */
+  readonly definedTags: ReadonlyMap<string, readonly string[]>;
+  /**
    * Static specifiers the walk could not resolve, with the importing module
    * (resolution throw or a `null` answer). A `null` is NOT proof of an external
    * dependency: an external module is the resolver's explicit `external` verdict
@@ -171,7 +180,6 @@ export interface ModuleGraphFacts {
   readonly resolvedEdges: ReadonlyMap<string, readonly ResolvedModuleEdge[]>;
 }
 
-const SOURCE_FILE_RE = /\.(ts|tsx|js|jsx|mts|mjs|cts|cjs)$/;
 const DEFAULT_MAX_MODULES = 4000;
 
 /**
@@ -199,12 +207,18 @@ export async function walkModuleGraph(
   // own. There is deliberately NO module-level analyzer here (DUP-01).
   const analyze =
     options.sources?.analyzeRouterModule ?? createDirectScanSources().analyzeRouterModule;
+  // DUP-02: when the caller owns a scan pass, every module is read ONCE for the
+  // whole pass instead of once per walk. The analyzer above is still the
+  // project's frozen-fact cache (one owner, DUP-01); the pass only shares the
+  // bytes. A walk without pass sources keeps the direct read.
+  const readThroughPass = options.sources?.readSource;
   const maxModules = options.maxModules ?? DEFAULT_MAX_MODULES;
   const files: string[] = [];
   const visited = new Set<string>();
   const queue: string[] = [];
   const edges = options.recordGraph === true ? new Map<string, string[]>() : undefined;
   const referencedTags = options.recordGraph === true ? new Map<string, string[]>() : undefined;
+  const definedTags = options.recordGraph === true ? new Map<string, string[]>() : undefined;
   const resolvedEdges =
     options.recordGraph === true ? new Map<string, ResolvedModuleEdge[]>() : undefined;
   const unresolvedEdges =
@@ -237,10 +251,18 @@ export async function walkModuleGraph(
       break;
     }
     const file = queue.shift()!;
-    if (!SOURCE_FILE_RE.test(file)) continue;
+    if (!isSourceModulePath(file)) continue;
     let source: string;
     try {
-      source = await readFile(file, 'utf8');
+      if (readThroughPass === undefined) {
+        source = await readFile(file, 'utf8');
+      } else {
+        const memoized = await readThroughPass(file);
+        if (memoized === undefined) {
+          throw new Error('the file does not exist or is not a readable file');
+        }
+        source = memoized;
+      }
     } catch (error) {
       // A source the resolver admitted but this walk could not read leaves its
       // edges unknown. Reported (never a silent hole): a graph-derived consumer
@@ -273,6 +295,7 @@ export async function walkModuleGraph(
       }
     }
     referencedTags?.set(file, [...(facts?.referencedCustomElementTags ?? [])]);
+    definedTags?.set(file, [...(facts?.definedCustomElementTags ?? [])]);
     const edgeTargets: string[] | undefined = edges === undefined ? undefined : [];
     const specifierTargets: ResolvedModuleEdge[] | undefined =
       resolvedEdges === undefined ? undefined : [];
@@ -299,7 +322,7 @@ export async function walkModuleGraph(
         skipped.virtual += 1;
         continue;
       }
-      if (!SOURCE_FILE_RE.test(id)) {
+      if (!isSourceModulePath(id)) {
         // `.css` lands here too: the compiler's style-edge registration owns
         // that edge, not this walk.
         skipped.nonSource += 1;
@@ -341,6 +364,7 @@ export async function walkModuleGraph(
           graph: {
             edges: edges!,
             referencedTags: referencedTags!,
+            definedTags: definedTags!,
             unresolvedEdges: unresolvedEdges!,
             resolvedEdges: resolvedEdges!,
           },

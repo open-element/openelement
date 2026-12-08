@@ -6,7 +6,6 @@
  * the style-edge protocol is unchanged, only its module boundary moved. See
  * that entry module for the full contract.
  */
-import { readFile } from 'node:fs/promises';
 import { BuildEnvironment, createIdResolver, type Plugin } from 'vite';
 import {
   analyzeModuleSemantics,
@@ -32,7 +31,8 @@ import { readComponentDeclaration } from './component-declaration.ts';
 import { owningPackageName, packageNameAt } from './package-identity.ts';
 import type { StyleAssetEmission, StyleAssetEmitContext } from './style-assets-edge.ts';
 import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
-import { scanSourcesForProject } from './scan-module-sources.ts';
+import { scanSourcesForProject, type ModuleScanSources } from './scan-module-sources.ts';
+import { readScannedSource } from './scan-pass.ts';
 
 /**
  * The server-rendered graph's roots (S-C1.4): the module FILES the discovery
@@ -123,6 +123,13 @@ export function serverRenderedStyleEdgesPlugin(
    */
   recipeModules: () => ReadonlyMap<string, GeneratedRecipeModuleAdmission> | null = () => null,
   project?: CompilerProject,
+  /**
+   * The pass-scoped scan sources of the client build that mounts this plugin
+   * (DUP-02): the discovery walk shares the build's ONE read/analysis memo with
+   * the reachability and recipe walks instead of reading the server-rendered
+   * graph again. Absent: direct sources over the same project.
+   */
+  scanSources?: ModuleScanSources,
 ): Plugin {
   let admitted = false;
   let edges: Map<string, RegisteredStyleRequest> | undefined;
@@ -184,6 +191,7 @@ export function serverRenderedStyleEdgesPlugin(
           componentModules,
           recipeModules,
           project,
+          scanSources,
         )
         .catch((error: unknown) => {
           // Preserve the same source diagnostics as the Compiler's transform
@@ -250,6 +258,8 @@ async function discoverServerRenderedModules(
    */
   recipeModules: () => ReadonlyMap<string, GeneratedRecipeModuleAdmission> | null = () => null,
   project?: CompilerProject,
+  /** The client build's pass-scoped scan sources (DUP-02); absent = direct sources. */
+  passSources?: ModuleScanSources,
 ): Promise<Map<string, RegisteredStyleRequest>> {
   // The generated-island style declarations (GH issue #1800): the island scan
   // is their ONE producer, and this pass is the ONE consumer that turns a
@@ -304,7 +314,7 @@ async function discoverServerRenderedModules(
   // same one its transform compiles these modules with, DUP-01); a host with no
   // project (a direct scan) owns an explicit one.
   const walk = await walkModuleGraph(resolver, roots, {
-    sources: scanSourcesForProject(project),
+    sources: passSources ?? scanSourcesForProject(project),
   });
   if (walk.truncated) {
     this.warn(
@@ -316,12 +326,19 @@ async function discoverServerRenderedModules(
   const compiler = project ?? sourceCompiler;
   const elementFiles: string[] = [];
   for (const file of walk.files) {
-    let source: string;
+    // DUP-02: the walk above already read this module through the pass (when the
+    // build owns one), and the pass holds the exact bytes the walk analyzed.
+    // Take them from the pass instead of reading the file from disk a second
+    // time; the map published below is then the SAME text every other stage of
+    // this pass saw. Absent pass / vanished file: skip, exactly as the old
+    // direct read's catch did.
+    let source: string | undefined;
     try {
-      source = await readFile(file, 'utf8');
+      source = await readScannedSource(passSources, file);
     } catch {
       continue;
     }
+    if (source === undefined) continue;
     // The text this walk just read is published for a provider that extracts
     // candidates from source. Absence stays authoritative: a module that left
     // the graph drops its entry, so an edited or deleted file cannot leave

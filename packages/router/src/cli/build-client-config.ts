@@ -49,6 +49,7 @@ export function createClientBuildConfig(
     islandsDir,
     serializedAlias,
     seeds,
+    scanSources,
     styleAssetEmission,
     candidateRegistry,
     isSourceExtractingProvider,
@@ -295,6 +296,9 @@ export function createClientBuildConfig(
           : { workspaceRoot: recipeModuleWorkspaceRoot }),
         host: recipeModuleGraph,
         project: mountedProject,
+        // DUP-02: the recipe walk shares this build pass's ONE source/parse
+        // memo with the reachability and style-discovery walks.
+        ...(scanSources === undefined ? {} : { sources: scanSources }),
         islandSeeds: recipePlan.seeds,
         onScan: recipePlan.join,
       }),
@@ -340,6 +344,7 @@ export function createClientBuildConfig(
         () => recipeModuleGraph.current?.resolve ?? null,
         () => recipeModuleGraph.current?.modules ?? null,
         mountedProject,
+        scanSources,
       ),
       // The engine's sheet half: it sits AFTER the discovery pass, so its
       // `buildStart` compile reads the candidates that pass registered — never

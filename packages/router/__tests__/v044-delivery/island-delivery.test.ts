@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../../tests/lib/vitest-asserts.ts';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { buildCriticalHeadExtras } from '../../src/vite/internal/ssg/critical-assets.ts';
 import { generateClientEntry } from '../../src/vite/internal/ssg/entry-client-codegen.ts';
 import { createIslandScheduler } from '../../src/vite/internal/ssg/island-scheduler.ts';
@@ -12,6 +12,35 @@ import { OpenElementBuildContext } from '../../src/vite/build-context.ts';
 import { findReachableIslandTags } from '../../src/cli/build-client.ts';
 import { compilerBehaviorDeclarations } from '../../src/vite/internal/ssg/client-admission.ts';
 import { buildClientIslandEntries } from '../../src/vite/internal/ssg/client-island-entries.ts';
+
+/**
+ * The reachability walk resolves specifiers through the BUNDLER (RK-11), so a
+ * direct-call test supplies the same relative-resolution behavior a bundler
+ * gives: extension probing plus a preserved query (the capability-import case).
+ * Alias/#imports/package-export forms are covered by the real-Vite build in
+ * `client-reachability-resolution.test.ts`.
+ */
+function relativeResolver() {
+  const extensions = ['', '.tsx', '.ts', '.jsx', '.js', '/index.tsx', '/index.ts'];
+  return {
+    async resolve(specifier: string, importer?: string) {
+      if (importer === undefined) return null;
+      const [pathPart, ...rest] = specifier.split(/(?=[?#])/);
+      const suffix = rest.join('');
+      const base = resolve(dirname(importer), pathPart);
+      for (const extension of extensions) {
+        const candidate = `${base}${extension}`;
+        try {
+          if (!(await stat(candidate)).isFile()) continue;
+          return { id: `${candidate}${suffix}` };
+        } catch {
+          // not a file: probe the next spelling
+        }
+      }
+      return null;
+    },
+  };
+}
 
 test('v0.44 island delivery emits one scheduler for multi-element media islands', () => {
   const entries = [
@@ -336,7 +365,11 @@ test('v0.44 client delivery follows islands imported through a route component',
       },
     ];
 
-    const reachable = findReachableIslandTags(ctx, root, 'dist', ['oe-used', 'oe-unused']).tags;
+    const reachable = (
+      await findReachableIslandTags(ctx, root, 'dist', ['oe-used', 'oe-unused'], {
+        resolve: relativeResolver(),
+      })
+    ).tags;
     expect([...reachable]).toEqual(['oe-used']);
   } finally {
     await rm(root, { recursive: true });
@@ -379,10 +412,20 @@ test('client delivery keeps an explicitly imported generated island capability',
     ];
 
     const candidates = ['oe-late-child', 'oe-unreferenced', 'linked-child', 'late-child'];
-    expect([...findReachableIslandTags(ctx, root, 'dist', candidates).tags]).toEqual([
-      'oe-late-child',
-    ]);
-    expect([...findReachableIslandTags(ctx, root, 'dist', ['oe-unreferenced']).tags]).toEqual([]);
+    expect([
+      ...(
+        await findReachableIslandTags(ctx, root, 'dist', candidates, {
+          resolve: relativeResolver(),
+        })
+      ).tags,
+    ]).toEqual(['oe-late-child']);
+    expect([
+      ...(
+        await findReachableIslandTags(ctx, root, 'dist', ['oe-unreferenced'], {
+          resolve: relativeResolver(),
+        })
+      ).tags,
+    ]).toEqual([]);
   } finally {
     await rm(root, { recursive: true });
   }

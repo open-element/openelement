@@ -18,7 +18,8 @@
  */
 import { join } from 'pathe';
 import { describeError } from '../../../internal/error-codes.ts';
-import { safeReadFile } from './route-scanner-fs.ts';
+import type { ModuleScanSources } from '../scan-module-sources.ts';
+import { readScannedSource } from '../scan-pass.ts';
 import { analyzeModuleSemantics } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
 
@@ -69,6 +70,14 @@ export interface ScanForeignTagsOptions {
   islandFiles: string[];
   /** Tags the scan must never report: islands, package declarations, route tags. */
   knownTags: ReadonlySet<string>;
+  /**
+   * The pass-scoped scan sources of the pass that owns this foreign-tag scan
+   * (DUP-02). The route/island scans and the module walks of the SAME pass have
+   * already read these exact modules through the memo, so the text read here is
+   * served from the pass instead of adding a second disk read per module;
+   * absent means "read for yourself" (a direct caller with no pass).
+   */
+  sources?: ModuleScanSources;
 }
 
 /**
@@ -107,7 +116,7 @@ export async function scanForeignTags(
       const fullPath = join(dir, file);
       let source: string | undefined;
       try {
-        source = await safeReadFile(fullPath);
+        source = await readScannedSource(options.sources, fullPath);
       } catch (err) {
         // A single unreadable module is a per-item degradation (Tier-2): the
         // reason is carried on the result, never swallowed — and never

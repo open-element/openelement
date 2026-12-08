@@ -25,7 +25,6 @@
  *   (coded warning) instead of silently undelivered.
  */
 
-import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve } from 'pathe';
 import type { OpenElementPackageManifest, RouteEntry } from '../../framework.ts';
@@ -38,6 +37,7 @@ import {
 } from '../../../internal/error-codes.ts';
 import { owningPackageName, owningPackageRoot, packageNameAt } from '../package-identity.ts';
 import { walkModuleGraph, type ModuleWalkResolver } from '../module-graph-walk.ts';
+import { readScannedSource } from '../scan-pass.ts';
 import { loadPackageManifest } from './island-scanner.ts';
 import { resolveIslandDeliveryTags } from './delivery.ts';
 
@@ -87,6 +87,13 @@ export interface DerivedAdmission {
   readonly files: readonly string[];
   /** Valid manifests of the derived packages, sorted by package name. */
   readonly manifests: OpenElementPackageManifest[];
+  /**
+   * Content version per admitted package (`packageName` → manifest version,
+   * audit RK-08). The admission publishes a digest of these; the dev restart
+   * gate compares THAT digest, so an edited manifest restarts the server even
+   * though the previous admission's manifest object is still reachable.
+   */
+  readonly manifestVersions: ReadonlyMap<string, string>;
   /** Package-owned element modules whose owner has no valid manifest. */
   readonly manifestLess: ReadonlyArray<{
     readonly packageName: string;
@@ -152,9 +159,12 @@ export async function deriveAdmittedPackages(
     // derive or report.
     const packageName = owningPackageName(file);
     if (packageName === undefined || packageName === appPackageName) continue;
-    let source: string;
+    let source: string | undefined;
     try {
-      source = await readFile(file, 'utf8');
+      // DUP-02: the walk already read this module through the pass; read the
+      // SAME bytes again only when no pass owns the scan.
+      source = await readScannedSource(input.sources, file);
+      if (source === undefined) throw new Error('the file does not exist');
     } catch (e) {
       notes.push({
         code: PackageAdmissionErrorCode.MODULE_UNREADABLE,
@@ -203,6 +213,7 @@ export async function deriveAdmittedPackages(
   // manifest-less warning class; an INVALID manifest (present, broken shape)
   // and a real transport failure fail closed.
   const manifests: OpenElementPackageManifest[] = [];
+  const manifestVersions = new Map<string, string>();
   for (const packageName of [...staticOwners].sort()) {
     const load = await loadPackageManifest(packageName, {
       from: root,
@@ -210,6 +221,7 @@ export async function deriveAdmittedPackages(
     });
     if (load.status === 'ok') {
       manifests.push(load.manifest);
+      manifestVersions.set(load.manifest.packageName, load.version);
       continue;
     }
     if (load.status === 'missing-package') {
@@ -291,9 +303,13 @@ export async function deriveAdmittedPackages(
     const packageName = owningPackageName(id);
     if (packageName === undefined || packageName === appPackageName) continue;
     if (admitted.has(packageName)) continue;
-    let source: string;
+    let source: string | undefined;
     try {
-      source = await readFile(id, 'utf8');
+      // DUP-02: a dynamically-imported module the pass's walks already read is
+      // served from the same memo; a module only this derivation reaches is one
+      // direct read either way.
+      source = await readScannedSource(input.sources, id);
+      if (source === undefined) throw new Error('the file does not exist');
     } catch (e) {
       notes.push({
         code: PackageAdmissionErrorCode.MODULE_UNREADABLE,
@@ -324,6 +340,7 @@ export async function deriveAdmittedPackages(
   return {
     files: walk.files,
     manifests,
+    manifestVersions,
     manifestLess,
     dynamicUnproven: dynamicUnproven.sort(
       (a, b) =>

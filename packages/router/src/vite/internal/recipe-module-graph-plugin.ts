@@ -12,7 +12,7 @@
 
 import type { Plugin } from 'vite';
 import type { CompilerProject } from './compiler-project.ts';
-import { scanSourcesForProject } from './scan-module-sources.ts';
+import { scanSourcesForProject, type ModuleScanSources } from './scan-module-sources.ts';
 import { stableModuleId } from '@openelement/compiler';
 import { appendRecipeReexports, rewriteRecipeReexports } from './recipe-component-edges.ts';
 import { scanRecipeModuleGraph } from './recipe-module-graph.ts';
@@ -39,6 +39,13 @@ export interface RecipeModuleGraphPluginOptions {
   readonly root: string;
   readonly workspaceRoot?: string;
   readonly project?: CompilerProject | undefined;
+  /**
+   * The pass-scoped scan sources of the host that owns this build (DUP-02).
+   * The client build creates ONE pass for its whole lifecycle, so this scan's
+   * reads/analyses are shared with the reachability and style walks instead of
+   * reading the island closure a fourth time. Absent: direct sources.
+   */
+  readonly sources?: ModuleScanSources | undefined;
   /** The host's holder; its `current` is replaced by the finished scan. */
   readonly host: RecipeModuleGraphHost;
   /** The island entries as the same host admits them (files + root kinds). */
@@ -91,8 +98,10 @@ export function recipeModuleGraphPlugin(options: RecipeModuleGraphPluginOptions)
         workspaceRoot: options.workspaceRoot,
         project: options.project,
         // The walk's module-graph facts ride the SAME compiler project this
-        // inline build's transform compiles with (DUP-01).
-        sources: scanSourcesForProject(options.project),
+        // inline build's transform compiles with (DUP-01); when the host owns a
+        // scan pass (DUP-02) the pass's shared reads are used instead of a
+        // fresh direct read per walk.
+        sources: options.sources ?? scanSourcesForProject(options.project),
         resolve: {
           resolve: (specifier, importer) => this.resolve(specifier, importer),
         },

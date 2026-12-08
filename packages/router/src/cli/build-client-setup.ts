@@ -26,6 +26,8 @@ import type { ClientIslandDeliveryEntry } from '../vite/internal/ssg/delivery.ts
 import type { ClientAssetIslandInput } from '../vite/client-asset-manifest.ts';
 import type { ElementRuntimeIdentity } from '../vite/internal/element-runtime-chunk.ts';
 import { DEFAULT_ISLANDS_DIR, DEFAULT_OUT_DIR } from '../vite/internal/paths.ts';
+import type { ModuleWalkResolver } from '../vite/internal/module-graph-walk.ts';
+import type { ModuleScanSources } from '../vite/internal/scan-module-sources.ts';
 import { stylePlanForApp } from '../vite/internal/style-plan.ts';
 import { createStyleBuildIntegration } from '../vite/internal/style-provider.ts';
 import { guardPackageComponentClassCandidates } from '../vite/internal/package-class-candidates.ts';
@@ -88,6 +90,8 @@ export interface ClientBuildState {
   readonly styleIntegration: Awaited<ReturnType<typeof createStyleBuildIntegration>> | undefined;
   readonly isSourceExtractingProvider: boolean | undefined;
   readonly reachableScan: ReachableSourceScan;
+  /** Pass-scoped scan sources shared by this build's discovery walks (DUP-02). */
+  readonly scanSources: ModuleScanSources | undefined;
   readonly seeds: ReturnType<typeof serverRenderedSeeds>;
   readonly hasServerRenderedRoots: boolean;
   readonly selectedLocalTags: string[];
@@ -132,6 +136,13 @@ export type ClientBuildPreparation =
   | { readonly kind: 'skip'; readonly result: ClientBuildResult }
   | { readonly kind: 'build'; readonly state: ClientBuildState };
 
+/** The build-side facts `prepareClientBuild` reads from its caller. */
+export interface ClientBuildPreparationOptions {
+  /** RK-11 bundler resolver (required for route/layout roots) + DUP-02 pass sources. */
+  readonly resolve?: ModuleWalkResolver;
+  readonly sources?: ModuleScanSources;
+}
+
 /**
  * Read the build context and decide whether this app has any client deliverable.
  * The stage is the original `buildClient()` preamble; its two shortcut paths
@@ -139,6 +150,7 @@ export type ClientBuildPreparation =
  */
 export async function prepareClientBuild(
   ctx: OpenElementBuildContext,
+  options: ClientBuildPreparationOptions = {},
 ): Promise<ClientBuildPreparation> {
   // the style-request registry's bookkeeping is this build's
   // lifetime — the SSR build clears and re-registers through its own
@@ -247,7 +259,10 @@ export async function prepareClientBuild(
   const candidateTags = [
     ...new Set([...localDeliveryTags, ...compilerDeliveryTags, ...packageDeliveryTags]),
   ];
-  const reachableScan = findReachableIslandTags(ctx, root, outDir, candidateTags);
+  const reachableScan = await findReachableIslandTags(ctx, root, outDir, candidateTags, {
+    ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
+    ...(options.sources === undefined ? {} : { sources: options.sources }),
+  });
 
   // The server-rendered roots this build must serve (S-C1.4). They are the
   // reason the emission stage runs even when the app has nothing to deliver to
@@ -545,6 +560,7 @@ export async function prepareClientBuild(
       styleIntegration,
       isSourceExtractingProvider,
       reachableScan,
+      scanSources: options.sources,
       seeds,
       hasServerRenderedRoots,
       selectedLocalTags,

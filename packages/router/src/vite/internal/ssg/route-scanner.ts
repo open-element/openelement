@@ -43,6 +43,7 @@
  * core. This scanner owns only file discovery, route paths, and delivery data.
  */
 
+import ts from 'typescript';
 import type { RouteEntry, SpecialFileType } from '../../framework.ts';
 import { createLogger } from '@openelement/element';
 import { normalizeSeparators, pathToTagName } from '@openelement/element/build-utils';
@@ -53,14 +54,15 @@ import {
   ScanSurfaceErrorCode,
 } from '../../../internal/error-codes.ts';
 import { safeReadDir, safeReadFile, safeStat } from './route-scanner-fs.ts';
+import { readScannedSource } from '../scan-pass.ts';
+import type { ModuleScanSources } from '../scan-module-sources.ts';
+import { isSourceModulePath, SOURCE_MODULE_EXTENSIONS } from '../source-extensions.ts';
 import { analyzeModuleSemantics } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
 import type { PageModuleCarrier, PageModuleFacts } from './page-classification.ts';
 import { buildPageModuleFacts } from './page-module-source.ts';
 
 export type ScannedRouteEntry = RouteEntry & PageModuleCarrier;
-
-const IMPORT_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js'];
 
 /**
  * One Tier-2 degradation note the route scan collected: a structured,
@@ -117,21 +119,31 @@ async function sourceTreeHasEnhancedForms(
   source: string,
   depth = 0,
   seen: Set<string> = new Set(),
+  sources?: ModuleScanSources,
 ): Promise<boolean> {
-  const semantics = analyzeModuleSemantics(source, filePath, {
-    vocabulary: ROUTER_MODULE_VOCABULARY,
-  });
+  const semantics =
+    sources === undefined
+      ? analyzeModuleSemantics(source, filePath, { vocabulary: ROUTER_MODULE_VOCABULARY })
+      : sources.analyzeRouterModule(source, filePath);
   if (semantics.enhancedForm) return true;
   if (depth >= 3 || seen.has(filePath)) return false;
   seen.add(filePath);
   const dir = dirname(filePath);
   for (const specifier of semantics.relativeImports) {
-    const candidates = [specifier, ...IMPORT_EXTENSIONS.map((ext) => specifier + ext)];
+    const candidates = [
+      specifier,
+      ...SOURCE_MODULE_EXTENSIONS.map((extension) => specifier + extension),
+    ];
     for (const rel of candidates) {
       const candidate = join(dir, rel);
-      const imported = await safeReadFile(candidate);
+      const imported =
+        sources === undefined
+          ? await safeReadFile(candidate)
+          : await readScannedSource(sources, candidate);
       if (imported === undefined) continue;
-      if (await sourceTreeHasEnhancedForms(candidate, imported, depth + 1, seen)) return true;
+      if (await sourceTreeHasEnhancedForms(candidate, imported, depth + 1, seen, sources)) {
+        return true;
+      }
       break;
     }
   }
@@ -245,6 +257,14 @@ interface ScanRoutesOptions {
    * direct callers (tests, one-shot scripts).
    */
   root?: string;
+  /**
+   * The scan sources of the pass that owns this route scan (DUP-02). When
+   * present, the route source is read and analyzed through the SAME per-pass
+   * memo every later walker uses — so one route module costs one read and one
+   * compiler analysis per scan pass, not one per stage. Absent keeps the direct
+   * `analyzeModuleSemantics` path used by one-shot callers and tests.
+   */
+  sources?: ModuleScanSources;
 }
 
 /**
@@ -300,7 +320,7 @@ export async function scanRoutes(
       // Recurse into subdirectories
       const subEntries = await scanRoutes(fullPath, relativePath, options);
       entries.push(...subEntries);
-    } else if (/\.(ts|tsx|js|jsx|mdx)$/.test(file)) {
+    } else if (isSourceModulePath(file) || file.endsWith('.mdx')) {
       // #954: .mdx pages are routes too — the dev entry and the Phase 3 SSR
       // build both carry mdxPlugin, and the generated importPath keeps the
       // real extension, so a discovered .mdx file imports cleanly.
@@ -342,7 +362,10 @@ export async function scanRoutes(
         let pageModule: PageModuleFacts | undefined;
         if (routeType === 'page') {
           // The compiler semantic core reads route meaning without executing the module.
-          source = await safeReadFile(fullPath);
+          source =
+            options.sources === undefined
+              ? await safeReadFile(fullPath)
+              : await readScannedSource(options.sources, fullPath);
           if (source === undefined) {
             // ENOENT between listing and read: race-tolerant, but reported.
             noteScanDiagnostic(
@@ -352,9 +375,12 @@ export async function scanRoutes(
               `Unable to read route module; the route is not part of this scan's route tree.`,
             );
           } else {
-            const semantics = analyzeModuleSemantics(source, fullPath, {
-              vocabulary: ROUTER_MODULE_VOCABULARY,
-            });
+            const semantics =
+              options.sources === undefined
+                ? analyzeModuleSemantics(source, fullPath, {
+                    vocabulary: ROUTER_MODULE_VOCABULARY,
+                  })
+                : options.sources.analyzeRouterModule(source, fullPath);
             tagName = semantics.exportedTagName;
             isDefinePage = semantics.definePage;
             functionPageName = semantics.pageComponentName;
@@ -363,6 +389,14 @@ export async function scanRoutes(
             // generated-element lane's owner evidence) are already scanned.
             pageModule = buildPageModuleFacts({
               source,
+              // DUP-02: the pass already parsed this route once (page facts are
+              // a syntax-only read; the compiler analysis above does not expose
+              // its AST), so the page-facts read reuses that ONE parse per pass.
+              ...(options.sources?.sourceFile === undefined
+                ? {}
+                : {
+                    sourceFile: options.sources.sourceFile(fullPath, source, ts.ScriptKind.TSX),
+                  }),
               filePath: normalizeSeparators(relativePath),
               definePage: semantics.definePage,
               compiledElement: semantics.compiledElementDecorator,
@@ -445,7 +479,8 @@ export async function scanRoutes(
           // requires attribute shape (= or >) so prose mentioning the
           // attribute (e.g. guide pages) does not pull the layer in. #577:
           // follow relative imports so forms inside shared components count.
-          ...(source !== undefined && (await sourceTreeHasEnhancedForms(fullPath, source))
+          ...(source !== undefined &&
+          (await sourceTreeHasEnhancedForms(fullPath, source, 0, new Set(), options.sources))
             ? { hasEnhancedForms: true }
             : {}),
           ...(options.includeSource && source !== undefined ? { source } : {}),

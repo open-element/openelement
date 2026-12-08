@@ -31,9 +31,9 @@
  *   contributes no edge (never a guessed one).
  */
 
-import { readFile } from 'node:fs/promises';
 import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
 import { scanSourcesForProject, type ModuleScanSources } from './scan-module-sources.ts';
+import { readScannedSource } from './scan-pass.ts';
 import {
   isJsxModuleId,
   stableModuleId,
@@ -86,8 +86,6 @@ export interface ScanRecipeModuleGraphInput {
   readonly islandSeeds: readonly RecipeModuleIslandSeed[];
   /** The walk's module bound, forwarded to `walkModuleGraph` (tests only). */
   readonly maxModules?: number;
-  /** Dev rescans pass a fresh URL token to bypass Node's package-manifest cache. */
-  readonly cacheBusting?: string;
 }
 
 /** One admitted dependency edge (island or recipe module → recipe module export). */
@@ -239,11 +237,12 @@ export async function scanRecipeModuleGraph(
     islandKindsByFile.set(seed.file, kinds);
   }
 
+  // DUP-02: ONE pass source for walk, facts and parse (same project, DUP-01).
+  const scanSources = input.sources ?? scanSourcesForProject(input.project);
   const walk = await walkModuleGraph(input.resolve, [...islandKindsByFile.keys()], {
     ...(input.maxModules === undefined ? {} : { maxModules: input.maxModules }),
     recordGraph: true,
-    // The same compiler project the caller's transform compiles in (DUP-01).
-    sources: input.sources ?? scanSourcesForProject(input.project),
+    sources: scanSources,
   });
   const graph = walk.graph;
   if (graph === undefined) {
@@ -285,9 +284,10 @@ export async function scanRecipeModuleGraph(
     if (!isJsxModuleId(file)) continue;
     let source: string;
     try {
-      source = await readFile(file, 'utf8');
+      // DUP-02: reuse the pass's read; the walk already reported unreadable sources.
+      source = (await readScannedSource(scanSources, file)) ?? '';
     } catch {
-      continue; // The walk already reported the unreadable source.
+      continue;
     }
     const moduleId = stableIdOf(file);
     const analysis = compiler.analyzeGeneratedComponentModule(source, moduleId, file, observation);
@@ -305,6 +305,7 @@ export async function scanRecipeModuleGraph(
       return edge?.hasQuery || specifier.includes('?') ? undefined : edge?.id;
     },
     (file, specifier) => queriedPaths.add(`${stableIdOf(file)}\u0000${specifier}`),
+    scanSources,
   );
   const edgesByImporter = new Map<string, RecipeComponentEdge[]>();
   for (const edge of allEdges) {
@@ -379,7 +380,6 @@ export async function scanRecipeModuleGraph(
     root: input.root,
     ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
     resolve: input.resolve,
-    ...(input.cacheBusting === undefined ? {} : { cacheBusting: input.cacheBusting }),
     islandFiles: [...islandKindsByFile.keys()],
     recipeFiles,
     analyses,

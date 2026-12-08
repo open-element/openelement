@@ -54,6 +54,9 @@ export async function scanRoutesAndStaticComponents(
   // the process cwd is elsewhere.
   const routes = await scanRoutes(state.resolvedOptions.routesDir!, '', {
     root: projectRoot(state),
+    // DUP-02: one pass owns the route bytes; every later walk reads them
+    // through the same memo instead of re-reading the same page modules.
+    sources,
   });
   // The route scan's Tier-2 degradation notes surface through the envelope
   // channel (#1612): reported, never silent, never fatal. Warnings print on
@@ -331,8 +334,18 @@ function unreadableModuleIds(
   return ids;
 }
 
-/** Rescan the islands dir into ctx; returns the islands root for later reuse. */
-export async function scanIslandsIntoCtx(state: OpenPluginState): Promise<string> {
+/**
+ * Rescan the islands dir into ctx; returns the islands root for later reuse.
+ *
+ * `sources` is the pass that owns this scan (DUP-02) when the caller has one:
+ * the island metadata read is memoized per module per pass, so a module another
+ * stage of the same pass already read costs no second disk read. Absent means
+ * "read for yourself" (a direct caller with no pass).
+ */
+export async function scanIslandsIntoCtx(
+  state: OpenPluginState,
+  sources: ModuleScanSources = scanSourcesOf(state),
+): Promise<string> {
   // The islands dir is a convention of the PROJECT root, and the project root is
   // the RESOLVED Vite config's `root` — not a process cwd that a dev server may
   // legitimately leave behind (a host that boots a child dev server, a watcher
@@ -358,6 +371,7 @@ export async function scanIslandsIntoCtx(state: OpenPluginState): Promise<string
     islandFiles,
     projectRoot(state),
     state.compilerProject?.compileGeneratedElement,
+    sources,
   );
   // The island scan reset the style declaration carrier; re-register the
   // PAGE-LOCAL generated components' declared sheets (P-2) here: they have no

@@ -97,6 +97,15 @@ class Phase1Meta {
   /** Package manifests discovered from npm packages (explicit and scan-derived alike) */
   packageManifests: OpenElementPackageManifest[] = [];
 
+  /**
+   * Content version of the admitted manifest set (audit RK-08): the sorted
+   * `packageName` + manifest content version rows of every admitted manifest.
+   * The dev restart gate compares this string, so a manifest whose BYTES moved
+   * restarts the server regardless of which object the previous admission
+   * still holds. Empty until the first admission publishes.
+   */
+  packageManifestVersion = '';
+
   /** Package island declarations extracted from manifests */
   packageIslandDecls: IslandDecl[] = [];
 

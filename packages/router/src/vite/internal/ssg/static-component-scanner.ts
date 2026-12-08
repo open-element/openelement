@@ -1,7 +1,7 @@
 /** Discover compiled static components reachable from local route imports. */
 import { readFileSync } from 'node:fs';
 import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
-import { readFile } from 'node:fs/promises';
+import { readScannedSource } from '../scan-pass.ts';
 import { isAbsolute, relative, resolve } from 'pathe';
 import type { RouteEntry } from '../../framework.ts';
 import type { StaticComponentDecl } from '@openelement/protocol/ssg';
@@ -331,7 +331,11 @@ export async function scanStaticComponents(
     }
     let source: string;
     try {
-      source = await readFile(file, 'utf8');
+      // DUP-02: the walk already read this module through the pass; read the
+      // SAME bytes again only when no pass owns the scan.
+      const scanned = await readScannedSource(options.sources, file);
+      if (scanned === undefined) continue;
+      source = scanned;
     } catch {
       continue;
     }

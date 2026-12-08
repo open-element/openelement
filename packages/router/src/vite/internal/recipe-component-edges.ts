@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import type { GeneratedComponentModuleAnalysis } from '@openelement/compiler';
 import ts from 'typescript';
 import { COMPILED_ENTRY_MARKER } from './package-component-module.ts';
+import { createRecipeForwardedValueChecker, localValueImports } from './recipe-forwarded-value.ts';
+import type { ModuleScanSources } from './scan-module-sources.ts';
 
 /** A static export through an ESM barrel, in the walk's real source graph. */
 interface Reexport {
@@ -42,6 +44,14 @@ export async function collectRecipeComponentEdges(
   resolved: ReadonlyMap<string, ReadonlyMap<string, string>>,
   staticSourceTarget: (file: string, specifier: string) => string | undefined,
   refuseQueriedPath: (file: string, specifier: string) => void,
+  /**
+   * The pass-scoped scan sources of the host that owns this scan (DUP-02). The
+   * recipe walk already read and analyzed every module it reached; the barrel
+   * /re-export resolution below reads the SAME bytes through that pass and
+   * parses each module at most once per pass. Absent: direct reads and parses
+   * (the pre-DUP-02 behavior).
+   */
+  scanSources?: ModuleScanSources,
 ): Promise<RecipeComponentEdge[]> {
   const sources = new Map<string, ts.SourceFile | null>();
   const readSource = async (
@@ -54,12 +64,16 @@ export async function collectRecipeComponentEdges(
     if (known !== undefined) return known;
     let source: ts.SourceFile | null = null;
     try {
-      source = ts.createSourceFile(
-        file,
-        await readFile(file, 'utf8'),
-        ts.ScriptTarget.Latest,
-        true,
-      );
+      const text =
+        scanSources?.readSource === undefined
+          ? await readFile(file, 'utf8')
+          : await scanSources.readSource(file);
+      if (text !== undefined) {
+        source =
+          scanSources?.sourceFile === undefined
+            ? ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+            : scanSources.sourceFile(file, text);
+      }
     } catch {
       // The graph walk has already reported unreadable source files.
     }
@@ -206,9 +220,21 @@ export async function collectRecipeComponentEdges(
       localExports.set(file, locals);
     }
   }
+  // DUP-04: the forwarded-value identity proof needs TypeScript's binder, but
+  // one scan has ONE answer for all of its barrels — build the checker once
+  // and assert each barrel's uses against it. The retired per-barrel checker
+  // built a single-file Program + host per file; this one serves every barrel
+  // source to a single lazy Program (see recipe-forwarded-value.ts).
+  const forwardedSources: Array<[ts.SourceFile, ReadonlyMap<string, boolean>]> = [];
   for (const [file, locals] of localExports) {
     const source = await readSource(file);
-    if (source !== null) assertRecipeOnlyUses(source, locals);
+    if (source !== null) forwardedSources.push([source, locals]);
+  }
+  const forwardedValue = createRecipeForwardedValueChecker(
+    forwardedSources.map(([source]) => source),
+  );
+  for (const [source, locals] of forwardedSources) {
+    forwardedValue.assertOnlyJsxOrReexport(source, locals);
   }
   return edges;
 }
@@ -234,91 +260,6 @@ export function forwardedRecipeExports(
     }
   }
   return modules;
-}
-
-interface LocalValueImport {
-  readonly specifier: string;
-  readonly imported: string;
-  readonly node: ts.ImportSpecifier | ts.Identifier;
-}
-
-/** A local export can forward a named or default ESM value import. */
-function localValueImports(source: ts.SourceFile): Map<string, LocalValueImport | null> {
-  const imports = new Map<string, LocalValueImport | null>();
-  const remember = (local: string, entry: LocalValueImport): void => {
-    imports.set(local, imports.has(local) ? null : entry);
-  };
-  for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
-      continue;
-    const clause = statement.importClause;
-    if (clause === undefined || clause.isTypeOnly) continue;
-    const specifier = statement.moduleSpecifier.text;
-    const bindings = clause.namedBindings;
-    if (bindings !== undefined && !ts.isNamedImports(bindings)) continue;
-    if (clause.name !== undefined) {
-      remember(clause.name.text, { specifier, imported: 'default', node: clause.name });
-    }
-    for (const node of bindings?.elements ?? []) {
-      if (node.isTypeOnly) continue;
-      remember(node.name.text, {
-        specifier,
-        imported: (node.propertyName ?? node.name).text,
-        node,
-      });
-    }
-  }
-  return imports;
-}
-
-/** A private recipe entry cannot stand in for the author's function value. */
-function assertRecipeOnlyUses(source: ts.SourceFile, locals: ReadonlyMap<string, boolean>): void {
-  const candidates = new Map<string, ts.Identifier[]>();
-  const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
-    if (ts.isIdentifier(node) && locals.has(node.text)) {
-      const parent = node.parent;
-      const isTag =
-        (ts.isJsxOpeningLikeElement(parent) || ts.isJsxClosingElement(parent)) &&
-        parent.tagName === node;
-      const isForwardedAssignment =
-        locals.get(node.text) && ts.isExportAssignment(parent) && !parent.isExportEquals;
-      if (!isTag && !isForwardedAssignment) {
-        const uses = candidates.get(node.text) ?? [];
-        uses.push(node);
-        candidates.set(node.text, uses);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  if (candidates.size === 0) return;
-  const options = { noLib: true, noResolve: true, allowJs: true };
-  const host = ts.createCompilerHost(options);
-  host.getSourceFile = (file) => (file === source.fileName ? source : undefined);
-  const checker = ts.createProgram([source.fileName], options, host).getTypeChecker();
-  const imports = localValueImports(source);
-  // Keep the first diagnostic in forwarded binding order, then source order.
-  for (const local of locals.keys()) {
-    const uses = candidates.get(local);
-    const imported = imports.get(local)?.node;
-    if (uses === undefined || imported === undefined) continue;
-    const binding = checker.getSymbolAtLocation(
-      ts.isImportSpecifier(imported) ? imported.name : imported,
-    );
-    if (binding === undefined) continue;
-    for (const use of uses) {
-      const symbol = ts.isShorthandPropertyAssignment(use.parent)
-        ? checker.getShorthandAssignmentValueSymbol(use.parent)
-        : checker.getSymbolAtLocation(use);
-      if (symbol !== binding) continue;
-      const { line, character } = source.getLineAndCharacterOfPosition(use.getStart(source));
-      throw new Error(
-        `${source.fileName}:${line + 1}:${character + 1} - OEIR_LEAF_UNSUPPORTED_COMPONENT: ` +
-          `forwarded component '${local}' can be used in JSX or re-exported, but cannot be read as a JavaScript value`,
-      );
-    }
-  }
 }
 
 function explicitReexports(source: ts.SourceFile): Array<{

@@ -12,6 +12,7 @@ import { join, resolve } from 'pathe';
 import type { RouteEntry } from './framework.ts';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
+import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import {
   detectAndClassifyCemPackages,
   type CemDetectionResult,
@@ -172,6 +173,12 @@ export async function scanForeignTagsInto(
   islandsRoot: string,
   islandFiles: string[],
   scan: ForeignTagScanner = scanForeignTags,
+  /**
+   * The pass that owns this scan (DUP-02): route and island modules another
+   * stage of the same pass already read are served from its memo, so the
+   * foreign-tag scan adds no second disk read per module. Absent: direct reads.
+   */
+  sources?: ModuleScanSources,
 ): Promise<void> {
   const knownTags = new Set<string>(state.ctx.phase1.islandTagNames);
   for (const [tagName, meta] of Object.entries(state.ctx.phase1.islandMeta)) {
@@ -229,6 +236,7 @@ export async function scanForeignTagsInto(
       routeFiles: pageRoutes.map((r) => r.filePath),
       islandFiles,
       knownTags,
+      ...(sources === undefined ? {} : { sources }),
     });
   } catch (err) {
     throw buildError(
