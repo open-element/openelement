@@ -46,6 +46,21 @@
  * the generated shell adopts the resulting sheet object. That is why a
  * `missing-producer` shadow island is admitted when it is client-only — the
  * producer only matters to a server-rendered template.
+ *
+ * LIFETIME OWNER (audit RK-03/RK-04). The carrier is process-level because a
+ * build's later phases and every dev rescan read the records the scan wrote,
+ * but it is not ownerless: every session that writes or reads it claims it
+ * through `style-registry-lifecycle.ts` at its REAL entry point (the build's
+ * `buildStart`, the dev server's `configureServer`) and the dev half releases
+ * it in `closeBundle`. A claim drops every record a previous session left
+ * behind, so a new build/server can never read a closed session's facts; a
+ * scan's own {@linkcode resetIslandStyleDeclarations} stays authoritative for
+ * the scan it is about to run. The carrier also never keeps bookkeeping that
+ * outlives its records: a writer that needs per-record state (the package-sheet
+ * delivery join, `ssg/package-component-styles.ts`) stores it ON the record
+ * ({@linkcode StoredIslandStyleDeclaration.packageJoin}), so the reset destroys
+ * the writer's state together with the records it describes — never a second
+ * process-global layer keyed by a reset generation.
  */
 
 import { realpathSync } from 'node:fs';
@@ -93,6 +108,33 @@ export interface IslandStyleDeclaration {
 }
 
 /**
+ * The carrier's STORED record: the declaration shape consumers see, plus the
+ * package-sheet delivery join's private payload (audit RK-03).
+ *
+ * The payload is NOT part of the public declaration shape (`IslandStyleDeclaration`
+ * is what the public build context's page-local records are typed as): it exists
+ * only inside this internal carrier, is copied with the record and is destroyed
+ * by the next reset. That is what lets the join keep its whole re-derivation
+ * state here — no process-global `applied` map, and no reset generation to
+ * invalidate one. It is written/read ONLY by `ssg/package-component-styles.ts`
+ * and must never be projected onto a consumer-facing record.
+ */
+export interface StoredIslandStyleDeclaration extends IslandStyleDeclaration {
+  /**
+   * - `authoredSpecifiers`: the scan-authored list the join merged its sheets
+   *   onto. Absent on a record the join has not touched; a re-derivation strips
+   *   exactly the package half by restoring this list.
+   * - `created`: the record exists only because the join created it (no scan
+   *   record existed when the join first ran), so a later stop-composing
+   *   derivation removes the record instead of leaving an empty declaration.
+   */
+  readonly packageJoin?: {
+    readonly authoredSpecifiers: readonly string[];
+    readonly created: boolean;
+  };
+}
+
+/**
  * The canonical style scope for a generated island declaration.
  *
  * Light-root components use their tag as an `@scope` boundary. Pages opt out
@@ -110,43 +152,35 @@ export function islandStyleScopeTag(declaration: IslandStyleDeclaration): string
   return declaration.scopeTag ?? declaration.tagName;
 }
 
-/** moduleId → declaration. Module ids are unique per island module. */
-const declarations = new Map<string, IslandStyleDeclaration>();
-
-/**
- * How many authoritative resets this process has performed. Writers that keep
- * bookkeeping about records they previously saw (the package-sheet delivery
- * join, `ssg/package-component-styles.ts`) compare the value they recorded with
- * the current one: a reset means every record those writers described is gone,
- * so their bookkeeping is stale and must be dropped instead of applied to the
- * records the scan re-registered.
- */
-let resetGeneration = 0;
+/** moduleId → stored record. Module ids are unique per island module. */
+const declarations = new Map<string, StoredIslandStyleDeclaration>();
 
 /**
  * Drop every record. The scan calls it first so the carrier is AUTHORITATIVE
  * for the scan that just ran: an island whose `styles` declaration was removed
  * cannot leave a stale record behind (the same rule the class-candidate
- * registry applies to its own facts).
+ * registry applies to its own facts). The session lifecycle
+ * (`style-registry-lifecycle.ts`) calls it too, on claim and on release, so a
+ * new build/dev server never reads a closed session's facts.
+ *
+ * There is deliberately no reset generation: a writer that must know which
+ * records its previous pass described stores that state ON the record
+ * ({@linkcode StoredIslandStyleDeclaration.packageJoin}), so a reset destroys it
+ * with the record instead of leaving a second process-global layer behind.
  */
 export function resetIslandStyleDeclarations(): void {
   declarations.clear();
-  resetGeneration += 1;
 }
 
 /**
- * The carrier's authoritative-reset generation (see {@linkcode resetGeneration}).
+ * Record one accepted declaration (idempotent per module id — rescans replace).
  *
- * A writer whose state describes the CURRENT carrier records reads this after a
- * re-derivation and re-derives when it changed; a writer with no cross-run state
- * never needs it.
+ * The parameter accepts the stored shape too: the package-sheet join updates a
+ * record in place and its payload must travel (and die) with that record.
  */
-export function islandStyleDeclarationGeneration(): number {
-  return resetGeneration;
-}
-
-/** Record one accepted declaration (idempotent per module id — rescans replace). */
-export function registerIslandStyleDeclaration(declaration: IslandStyleDeclaration): void {
+export function registerIslandStyleDeclaration(
+  declaration: IslandStyleDeclaration | StoredIslandStyleDeclaration,
+): void {
   const moduleId = normalizeModuleId(declaration.moduleId);
   declarations.set(moduleId, { ...declaration, moduleId });
 }
@@ -166,7 +200,7 @@ export function unregisterIslandStyleDeclaration(moduleId: string): void {
 }
 
 /** Every record, in registration order (the build consumer's iteration source). */
-export function islandStyleDeclarations(): readonly IslandStyleDeclaration[] {
+export function islandStyleDeclarations(): readonly StoredIslandStyleDeclaration[] {
   return [...declarations.values()];
 }
 
@@ -180,7 +214,9 @@ export function islandStyleDeclarations(): readonly IslandStyleDeclaration[] {
  * path, so a build with declarations pays no filesystem probe per ordinary
  * module.
  */
-export function islandStyleDeclarationFor(moduleId: string): IslandStyleDeclaration | undefined {
+export function islandStyleDeclarationFor(
+  moduleId: string,
+): StoredIslandStyleDeclaration | undefined {
   if (declarations.size === 0) return undefined;
   const normalized = normalizeModuleId(moduleId);
   const direct = declarations.get(normalized);

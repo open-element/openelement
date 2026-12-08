@@ -271,7 +271,12 @@ export function createCompilerHooks(
         if (error instanceof CompiledElementError) {
           // #1612: the same boundary record the standalone plugin keeps — the
           // build exit drains it when the bundler flattens the thrown error.
-          recordCompilerDiagnostics(error.diagnostics);
+          // Dev is the exception (RK-10): a dev session has no exit consumer
+          // (the overlay and the log are its surface) and lives for the whole
+          // process, so recording there only grows a record nobody reads. The
+          // serve session also clears it at both ends; this keeps it empty
+          // between transforms.
+          if (state.produceMode !== 'serve') recordCompilerDiagnostics(error.diagnostics);
           this.error(diagnosticPluginError(error.diagnostics, code, id) ?? error.message);
         }
         throw error;

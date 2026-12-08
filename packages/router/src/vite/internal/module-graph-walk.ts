@@ -38,7 +38,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { analyzeRouterModule, type ModuleScanSources } from './scan-module-sources.ts';
+import { createDirectScanSources, type ModuleScanSources } from './scan-module-sources.ts';
 import { createLogger } from '@openelement/element';
 
 const log = createLogger('module-graph-walk');
@@ -194,7 +194,11 @@ export async function walkModuleGraph(
     recordGraph?: boolean;
   } = {},
 ): Promise<ModuleWalkResult> {
-  const analyze = options.sources?.analyzeRouterModule ?? analyzeRouterModule;
+  // A caller that owns the build's compiler project passes its scan sources; a
+  // direct walk (unit harness, CLI pre-flight) gets an explicit project of its
+  // own. There is deliberately NO module-level analyzer here (DUP-01).
+  const analyze =
+    options.sources?.analyzeRouterModule ?? createDirectScanSources().analyzeRouterModule;
   const maxModules = options.maxModules ?? DEFAULT_MAX_MODULES;
   const files: string[] = [];
   const visited = new Set<string>();
@@ -249,7 +253,7 @@ export async function walkModuleGraph(
       );
       continue;
     }
-    let facts: ReturnType<typeof analyzeRouterModule> | undefined;
+    let facts: ReturnType<ModuleScanSources['analyzeRouterModule']> | undefined;
     try {
       facts = analyze(source, file);
     } catch (failure) {

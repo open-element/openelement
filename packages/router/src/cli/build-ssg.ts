@@ -73,7 +73,7 @@ async function buildSSG(
     ssrRenderableTags,
     ssgEntryCode,
     metadataResolveAlias,
-  } = await prepareSsgInputs(options, ctx);
+  } = await prepareSsgInputs(options, ctx, project);
 
   try {
     const { build: viteBuild } = await import('vite');

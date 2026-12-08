@@ -9,15 +9,23 @@
  */
 
 import { resolve } from 'pathe';
-import type { ModuleScanSources } from './internal/scan-module-sources.ts';
+import { stableModuleId } from '@openelement/compiler';
+import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
-import { islandStyleDeclarations } from './internal/island-style-declarations.ts';
+import {
+  islandStyleDeclarations,
+  unregisterIslandStyleDeclaration,
+  type IslandStyleDeclaration,
+} from './internal/island-style-declarations.ts';
 import {
   buildRouteDocumentStyleLinks,
   deliveredIslandStyleTags,
+  routeDocumentStyleLinks,
   setRouteDocumentStyleLinks,
+  type RouteDocumentStyleLinks,
 } from './internal/ssg/route-style-links.ts';
+import { setEntryDescriptorRouteDocumentStyleLinks } from './internal/ssg/entry-descriptor.ts';
 import { devAuthoredIslandStyleUrls } from './internal/style-assets-dev.ts';
 import {
   registerPageLocalStyleDeclarations,
@@ -34,15 +42,100 @@ import { scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';
  * cached entryDescriptor and 404'd until restart. Re-scan, rebuild the
  * descriptor (virtualEntryPlugin.load() renders from it), and invalidate the
  * virtual entry module so the dev server re-evaluates it on the next pass.
+ *
+ * A route edit is a change to the ROUTE-REACHABLE module graph, so every fact
+ * derived from that graph is re-derived in this one pass (RK-06) — not only the
+ * route table and the entry descriptor it feeds:
+ *
+ * 1. the declared-tag provider (a route that newly imports a page-local
+ *    generated component must make its sidecar `tag` visible to page
+ *    classification and the generated-element site resolver);
+ * 2. the page-local style declarations the scan just re-read (the previous
+ *    route pass's records are REPLACED, never merely added to — the carrier is
+ *    authoritative per pass, exactly like the island scan's own reset);
+ * 3. the generated-host identities (this instance's recipe facts re-resolve
+ *    the conservative refusals the declared-tag scan recorded);
+ * 4. the dev route -> document stylesheet links (`route-style-links.ts`),
+ *    derived AFTER 2 because it reads the carrier and BEFORE the descriptor,
+ *    which embeds the fact.
+ *
+ * Without 2 + 4, a route added during dev that references a light-root styled
+ * island rendered UNSTYLED until a restart: the document head carried no
+ * authored-CSS link because the route fact map was still the buildStart map —
+ * while the build linked the same page from Phase 2's emitted assets. Without
+ * 1, a route that newly imported a page-local generated component stayed
+ * invisible to classification until a restart.
  */
 export async function rescanRoutes(state: OpenPluginState): Promise<void> {
+  // The records the PREVIOUS route pass put in the shared carrier. Captured
+  // before the scan replaces `pageLocalStyleDeclarations`: the rescan must be
+  // able to drop a declaration whose importing route is gone.
+  const previousPageLocalDeclarations = state.ctx.phase1.pageLocalStyleDeclarations;
   const routes = await scanRoutesAndStaticComponents(state);
   state.ctx.phase1.cachedRoutes = routes;
-  // The descriptor below is regenerated from `ctx.phase1`; the recipe facts
-  // (already published in this instance) re-resolve any conservative host
-  // refusal before classification reads the carriers.
+  // The route scan re-read the page modules and static components, so the
+  // declared-tag provider follows the new reachability. The returned set names
+  // the modules the pass could not read/compile and whose last-known
+  // declaration it carried — the SAME read also owns the page-local sheet
+  // facts, so the next step carries those too.
+  const transientModules = await scanDeclaredTagsInto(state, routes);
+  // The page-local sheet records follow it: drop the ones this route pass no
+  // longer reaches (an unchanged record keeps its place — registration is
+  // idempotent per module id), then register the current set.
+  replacePageLocalStyleDeclarations(state, previousPageLocalDeclarations, transientModules);
+  // The recipe facts (already published in this instance) re-resolve any
+  // conservative host refusal before classification reads the carriers.
   await refreshGeneratedElementHostIdentities(state);
+  // The route -> document stylesheet fact is derived from the refreshed route
+  // set AND the refreshed carrier; the descriptor embeds the result.
+  await deriveDevRouteDocumentStyleLinks(state);
   syncEntryDescriptor(state, routes);
+}
+
+/**
+ * Replace (not append) the page-local style declarations the route pass owns.
+ *
+ * The route scan is the ONE writer of `ctx.phase1.pageLocalStyleDeclarations`;
+ * the shared carrier is process-level and reset only by the island scan, so a
+ * route-only rescan has to remove the records ITS previous pass registered
+ * before registering the current ones — a rescan is authoritative, never
+ * additive.
+ *
+ * The exception is the SAME graceful-degradation rule the declared-tag scan
+ * applies: a module this pass could not read/compile (`transientModules`) keeps
+ * its last-known sheet record, because "cannot read it right now" is not "the
+ * declaration is gone". Keeping it means leaving the carrier record untouched
+ * (this pass never reset the carrier); the next readable pass replaces it.
+ */
+function replacePageLocalStyleDeclarations(
+  state: OpenPluginState,
+  previous: readonly IslandStyleDeclaration[],
+  transientModules: ReadonlySet<string>,
+): void {
+  const current = state.ctx.phase1.pageLocalStyleDeclarations ?? [];
+  const nextModuleIds = new Set(current.map((declaration) => declaration.moduleId));
+  // The declared-tag scan keys its transient set by the compiler's stable module
+  // id (project-relative); a declaration record carries the bundler's absolute
+  // module id. One normalization, the same one the transform/classification
+  // path uses, makes the two the same key.
+  const root = projectRoot(state);
+  const carried: IslandStyleDeclaration[] = [];
+  for (const declaration of previous) {
+    if (nextModuleIds.has(declaration.moduleId)) continue;
+    const stableId = stableModuleId(declaration.moduleId, root, state.workspaceRoot);
+    if (transientModules.has(stableId)) {
+      carried.push(declaration);
+      continue;
+    }
+    unregisterIslandStyleDeclaration(declaration.moduleId);
+  }
+  if (carried.length > 0) {
+    // Keep the carried record in the authoritative list too, so the NEXT pass
+    // replaces or removes it through the normal path instead of leaving a
+    // carrier record no declaration list owns.
+    state.ctx.phase1.pageLocalStyleDeclarations = [...current, ...carried];
+  }
+  registerPageLocalStyleDeclarations(state);
 }
 
 /**
@@ -90,16 +183,59 @@ export async function rescanIslands(state: OpenPluginState): Promise<void> {
  */
 export async function deriveDevRouteDocumentStyleLinks(
   state: OpenPluginState,
-  sources?: ModuleScanSources,
+  sources: ModuleScanSources = scanSourcesOf(state),
 ): Promise<void> {
+  // This derivation is AUTHORITATIVE for the context's route style fact on every
+  // pass: it writes its result even when that result is EMPTY. A dev pass whose
+  // islands/routes no longer declare a light-root sheet must DROP the previous
+  // pass's links, or the entry descriptor keeps baking them into the document
+  // head after the last `styles` declaration was deleted (audit RK-05). The
+  // early exits therefore return an empty fact through the SAME write below.
+  setRouteDocumentStyleLinks(state.ctx, await deriveRouteDocumentStyleLinks(state, sources));
+}
+
+/**
+ * Refresh the dev route→document style fact after a RECIPE-ONLY graph refresh
+ * (audit RK-05).
+ *
+ * The recipe-graph re-derivation runs the A18-04 I3 package-sheet delivery join
+ * (`deriveRecipeModuleGraphScan`), so a local recipe source that adds/removes a
+ * composing precompiled package component changes a light-root island's
+ * COMPOSED sheets with no route/island file changing. This fact and the entry
+ * descriptor that embeds it must follow in the SAME watcher pass; otherwise the
+ * document head keeps the previous authored-css link (or never gains the new
+ * one) until an unrelated route/island change.
+ *
+ * The descriptor is NOT regenerated here: only its one derived field is
+ * replaced in place (`setEntryDescriptorRouteDocumentStyleLinks`), because a
+ * full regeneration re-runs admission/compiler diagnostics while a recipe
+ * source may be mid-edit (a deliberately broken ambient declaration) and would
+ * abort the recovery pass instead of letting the page transform report the
+ * coded 500 — the ambient round-trip dev row pins that behavior.
+ */
+export async function refreshDevRouteDocumentStyleLinks(state: OpenPluginState): Promise<void> {
+  await deriveDevRouteDocumentStyleLinks(state);
+  if (state.entryDescriptor !== null) {
+    setEntryDescriptorRouteDocumentStyleLinks(
+      state.entryDescriptor,
+      routeDocumentStyleLinks(state.ctx),
+    );
+  }
+}
+
+/** The derivation half: `{}` on every "nothing to seed" exit (never a stale map). */
+async function deriveRouteDocumentStyleLinks(
+  state: OpenPluginState,
+  sources: ModuleScanSources,
+): Promise<RouteDocumentStyleLinks> {
   const declarations = islandStyleDeclarations();
-  if (declarations.length === 0) return;
+  if (declarations.length === 0) return {};
   const islandMeta = state.ctx.phase1.islandMeta as Record<
     string,
     { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
   >;
   const tags = deliveredIslandStyleTags(declarations, islandMeta);
-  if (tags.light.size === 0) return;
+  if (tags.light.size === 0) return {};
   // The base the DEV document's links must carry. Dev never populates
   // `ctx.phase3` (that carrier is the BUILD's emitted-asset phase), so reading
   // it first meant `?? '/'` won under a configured non-root base and every
@@ -116,7 +252,7 @@ export async function deriveDevRouteDocumentStyleLinks(
     if (urls.length === 0) continue;
     islandStyleUrls.set(declaration.tagName, urls);
   }
-  if (islandStyleUrls.size === 0) return;
+  if (islandStyleUrls.size === 0) return {};
   // A PAGE MODULE's OWN declared sheets (P-2b): the build joins them to the
   // route path from Phase 2's emitted assets (`build-ssg.ts`'s
   // `pageModuleStyleUrls`), and the dev document needs the same join or a
@@ -158,5 +294,5 @@ export async function deriveDevRouteDocumentStyleLinks(
     // previous route facts.
     ...(pageModuleStyleUrls.size === 0 ? {} : { pageModuleStyleUrls }),
   });
-  setRouteDocumentStyleLinks(state.ctx, result.links);
+  return result.links;
 }

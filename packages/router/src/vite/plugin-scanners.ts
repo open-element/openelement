@@ -14,7 +14,8 @@
 
 import type { Plugin } from 'vite';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
-import { createModuleScanSources } from './internal/scan-module-sources.ts';
+import { scanSourcesOf } from './internal/scan-module-sources.ts';
+import { claimStyleRegistriesForBuildPass } from './internal/style-registry-lifecycle.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import { createLogger, formatError, OpenElementError } from '@openelement/element';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
@@ -36,7 +37,11 @@ export { generateEntry } from './plugin-entry.ts';
 export type { DetectCemPackages, ForeignTagScanner } from './plugin-scan-surface.ts';
 export { scanCemClassificationsInto, scanForeignTagsInto } from './plugin-scan-surface.ts';
 export { refreshRecipeModuleGraph, scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';
-export { rescanIslands, rescanRoutes } from './plugin-rescans.ts';
+export {
+  refreshDevRouteDocumentStyleLinks,
+  rescanIslands,
+  rescanRoutes,
+} from './plugin-rescans.ts';
 export { registerPageLocalStyleDeclarations } from './plugin-scan-phase1.ts';
 
 const log = createLogger('router-vite');
@@ -46,6 +51,15 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
   return {
     async buildStart() {
       state.ctx.reset();
+      // The process-level style registries (island style declarations, compiler
+      // style edges, route→document style links) have ONE lifetime owner per
+      // session (audit RK-03/RK-04; internal/style-registry-lifecycle.ts). This
+      // build pass claims them here — after `ctx.reset()` dropped the build
+      // context and before the scan/transform writes — so a previous session in
+      // the same process can never leak a declaration or a style edge into this
+      // build. The claim is a no-op when a dev server session already owns this
+      // context (buildStart is then that session's own scan pass).
+      claimStyleRegistriesForBuildPass(state, state.ctx);
       // Dev reuses the resolver captured by configureServer, including on
       // rescans. Builds use their own plugin context so both paths follow the
       // bundler's relative paths, package imports, and aliases.
@@ -54,9 +68,12 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
           this.resolve(specifier, importer) as ReturnType<ModuleWalkResolver['resolve']>,
       };
 
-      // Vite can enter buildStart while its earlier package scan resolves an
-      // import. Both scans can use those source facts until configureServer exits.
-      const sources = state.devStartupSources ?? createModuleScanSources();
+      // The scans read the compiler project THIS plugin instance's transform
+      // compiles in (DUP-01): one lifecycle owner, one module-graph cache. A
+      // dev server's configureServer startup package scan shares the same
+      // sources, so a concurrent buildStart can use those facts without asking
+      // for a second project.
+      const sources = scanSourcesOf(state);
       try {
         const routes = await scanRoutesAndStaticComponents(state, sources);
         const islandsRoot = await scanIslandsIntoCtx(state);

@@ -12,6 +12,7 @@
 
 import type { Plugin } from 'vite';
 import type { CompilerProject } from './compiler-project.ts';
+import { scanSourcesForProject } from './scan-module-sources.ts';
 import { stableModuleId } from '@openelement/compiler';
 import { appendRecipeReexports, rewriteRecipeReexports } from './recipe-component-edges.ts';
 import { scanRecipeModuleGraph } from './recipe-module-graph.ts';
@@ -89,6 +90,9 @@ export function recipeModuleGraphPlugin(options: RecipeModuleGraphPluginOptions)
         root: options.root,
         workspaceRoot: options.workspaceRoot,
         project: options.project,
+        // The walk's module-graph facts ride the SAME compiler project this
+        // inline build's transform compiles with (DUP-01).
+        sources: scanSourcesForProject(options.project),
         resolve: {
           resolve: (specifier, importer) => this.resolve(specifier, importer),
         },

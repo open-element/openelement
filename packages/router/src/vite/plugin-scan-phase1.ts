@@ -10,7 +10,7 @@
 
 import { join } from 'pathe';
 import type { RouteEntry } from './framework.ts';
-import type { ModuleScanSources } from './internal/scan-module-sources.ts';
+import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import {
   fileToTagName,
@@ -19,8 +19,17 @@ import {
 } from './internal/ssg/route-scanner.ts';
 import { scanStaticComponents } from './internal/ssg/static-component-scanner.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
-import { scanDeclaredElementTags } from './internal/ssg/declared-element-tags.ts';
-import { setPhase1GeneratedHostFacts } from './internal/ssg/generated-host-facts.ts';
+import {
+  DeclaredElementTagScanCode,
+  scanDeclaredElementTags,
+  type ScanDeclaredElementTagsResult,
+} from './internal/ssg/declared-element-tags.ts';
+import {
+  phase1GeneratedHostFacts,
+  setPhase1GeneratedHostFacts,
+  type Phase1GeneratedHostFacts,
+} from './internal/ssg/generated-host-facts.ts';
+import { ownsGeneratedLaneKind } from './internal/ssg/generated-element-host-metadata.ts';
 import { registerIslandStyleDeclaration } from './internal/island-style-declarations.ts';
 import {
   registerPackageIslandStyleDeclarations,
@@ -29,6 +38,7 @@ import {
 } from './internal/ssg/island-scanner.ts';
 import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
 import { createLogger } from '@openelement/element';
+import { stableModuleId } from '@openelement/compiler';
 import { generateEntry } from './plugin-entry.ts';
 
 const log = createLogger('router-vite');
@@ -36,7 +46,7 @@ const log = createLogger('router-vite');
 /** Scan routes + static components into ctx; returns the route entries. */
 export async function scanRoutesAndStaticComponents(
   state: OpenPluginState,
-  sources?: ModuleScanSources,
+  sources: ModuleScanSources = scanSourcesOf(state),
 ): Promise<RouteEntry[]> {
   // The routes dir is a convention of the PROJECT root: the resolved Vite
   // config's `root` is the ONE owner (`projectRoot`), so the scan, the package
@@ -113,12 +123,18 @@ export async function scanRoutesAndStaticComponents(
  * reached through its importing route, which is exactly the module the scan
  * needs to see. The walk's own boundaries ride the build-diagnostics envelope:
  * a partial map is a reported fact, never a silent one.
+ *
+ * @returns the modules this pass could not read or compile and whose last-known
+ *   declaration it carried forward (empty at buildStart). The dev rescan uses
+ *   the set for the OTHER per-module facts of the same read (the page-local
+ *   style declarations), so one transient degradation is carried consistently
+ *   across every carrier the route scan owns.
  */
 export async function scanDeclaredTagsInto(
   state: OpenPluginState,
   routes: readonly RouteEntry[],
-  sources?: ModuleScanSources,
-): Promise<void> {
+  sources: ModuleScanSources = scanSourcesOf(state),
+): Promise<ReadonlySet<string>> {
   const resolve = state.resolveModule;
   const root = projectRoot(state);
   const routesDir = state.resolvedOptions.routesDir!;
@@ -149,7 +165,7 @@ export async function scanDeclaredTagsInto(
       declaredHostIdentities: new Map(),
       declaredHostRefusals: [],
     });
-    return;
+    return EMPTY_TRANSIENT_MODULES;
   }
   const scanned = await scanDeclaredElementTags({
     root,
@@ -173,15 +189,146 @@ export async function scanDeclaredTagsInto(
     recordBuildDiagnostic(envelope);
     log.warn(formatDiagnosticLine(envelope));
   }
-  state.ctx.phase1.declaredElementTags = scanned.tags;
-  state.ctx.phase1.declaredElementHostExports = scanned.hostExports;
+  // A DEV RESCAN may run while the author is mid-edit and a module cannot be
+  // read or compiled; the last known declaration of exactly those modules is
+  // carried forward instead of being erased (see the helper). Every usable
+  // module's fresh answer still replaces its old fact.
+  const merged = carryForwardLastKnownDeclarations(state, scanned, root);
+  state.ctx.phase1.declaredElementTags = merged.tags;
+  state.ctx.phase1.declaredElementHostExports = merged.hostExports;
   setPhase1GeneratedHostFacts(state.ctx.phase1, {
-    declaredHostIdentities: scanned.hostIdentities,
-    declaredHostRefusals: scanned.refusedHosts,
+    declaredHostIdentities: merged.hostIdentities,
+    declaredHostRefusals: merged.hostRefusals,
   });
-  if (scanned.tags.size > 0) {
-    log.info(`Declared element tags: ${[...scanned.tags.values()].sort().join(', ')}`);
+  if (merged.tags.size > 0) {
+    log.info(`Declared element tags: ${[...merged.tags.values()].sort().join(', ')}`);
   }
+  return merged.transientModuleIds;
+}
+
+/** No transient module: the shared empty answer (never a fresh mutable set). */
+const EMPTY_TRANSIENT_MODULES: ReadonlySet<string> = new Set();
+
+/** The previous declared facts a scan kept (see {@linkcode carryForwardLastKnownDeclarations}). */
+interface CarriedDeclaredFacts {
+  readonly tags: ReadonlyMap<string, string>;
+  readonly hostExports: ReadonlyMap<string, string>;
+  readonly hostIdentities: Phase1GeneratedHostFacts['declaredHostIdentities'];
+  readonly hostRefusals: Phase1GeneratedHostFacts['declaredHostRefusals'];
+  /** The modules whose last-known declaration this pass had to keep. */
+  readonly transientModuleIds: ReadonlySet<string>;
+}
+
+/**
+ * Take this scan's declared facts, carrying the LAST KNOWN fact forward for the
+ * modules this pass could not read or compile.
+ *
+ * The scan's own contract is "a module whose sidecar cannot be read or parsed
+ * contributes nothing and is REPORTED" — right for a BUILD, where a broken
+ * module cannot ship. A DEV RESCAN at the same moment is a different situation:
+ * the author is mid-edit (the write -> break -> revert sequence #1827 records),
+ * and the previous pass's facts are the last HEALTHY answer. Dropping them made
+ * the degradation permanent — the generated entry's host pairing is emitted
+ * from these maps, so the reverted component could never render again without a
+ * restart (the `#1827` dev recovery row).
+ *
+ * Two transient shapes are carried:
+ *
+ * 1. the sidecar could not be read/parsed this pass (`SIDECAR_UNREADABLE`
+ *    notes, already logged as warning diagnostics by the caller);
+ * 2. the sidecar parsed and recorded its tag, but the generated-element lane
+ *    DECLINED the module this pass (`lane-declined` / `compiler-declined`)
+ *    while the previous pass OWNED it. A syntactically broken edit produces
+ *    exactly this shape: the tolerant sidecar reader still finds
+ *    `defineIslandConfig`, while the project compile declines the module — the
+ *    previous admitted identity is the last good host pairing.
+ *
+ * A module the walk no longer reaches, and every module whose sidecar parsed
+ * and compiled, still replaces/removes its old fact: the scan stays
+ * authoritative, it only refuses to interpret "cannot use it right now" as "the
+ * declaration is gone". Each carried fact is surfaced by a warning, never
+ * silent.
+ */
+function carryForwardLastKnownDeclarations(
+  state: OpenPluginState,
+  scanned: ScanDeclaredElementTagsResult,
+  root: string,
+): CarriedDeclaredFacts {
+  const previousTags = state.ctx.phase1.declaredElementTags;
+  const previousHostExports = state.ctx.phase1.declaredElementHostExports;
+  const previousFacts = phase1GeneratedHostFacts(state.ctx.phase1);
+  const tags = new Map(scanned.tags);
+  const hostExports = new Map(scanned.hostExports);
+  const hostIdentities = new Map(scanned.hostIdentities);
+  const hostRefusals = [...scanned.refusedHosts];
+  if (previousTags.size === 0) {
+    return {
+      tags,
+      hostExports,
+      hostIdentities,
+      hostRefusals,
+      transientModuleIds: EMPTY_TRANSIENT_MODULES,
+    };
+  }
+  const carriedIds = new Set<string>();
+  for (const note of scanned.notes) {
+    if (note.code !== DeclaredElementTagScanCode.SIDECAR_UNREADABLE) continue;
+    if (note.file === undefined) continue;
+    for (const moduleId of unreadableModuleIds(note.file, root, state.workspaceRoot)) {
+      if (tags.has(moduleId)) continue;
+      const tag = previousTags.get(moduleId);
+      if (tag === undefined) continue;
+      tags.set(moduleId, tag);
+      carriedIds.add(moduleId);
+      const hostExport = previousHostExports.get(moduleId);
+      if (hostExport !== undefined && !hostExports.has(moduleId)) {
+        hostExports.set(moduleId, hostExport);
+      }
+      const identity = previousFacts.declaredHostIdentities.get(moduleId);
+      if (identity !== undefined && !hostIdentities.has(moduleId)) {
+        hostIdentities.set(moduleId, identity);
+      }
+      const refusal = previousFacts.declaredHostRefusals.find((row) => row.moduleId === moduleId);
+      if (refusal !== undefined && !hostRefusals.some((row) => row.moduleId === moduleId)) {
+        hostRefusals.push(refusal);
+      }
+    }
+  }
+  for (const moduleId of scanned.tags.keys()) {
+    if (carriedIds.has(moduleId)) continue;
+    const identity = hostIdentities.get(moduleId);
+    if (identity?.kind !== 'lane-declined' || identity.reason !== 'compiler-declined') continue;
+    const previousIdentity = previousFacts.declaredHostIdentities.get(moduleId);
+    if (previousIdentity === undefined || !ownsGeneratedLaneKind(previousIdentity.kind)) continue;
+    hostIdentities.set(moduleId, previousIdentity);
+    const hostExport = previousHostExports.get(moduleId);
+    if (hostExport !== undefined) hostExports.set(moduleId, hostExport);
+    carriedIds.add(moduleId);
+  }
+  if (carriedIds.size > 0) {
+    log.warn(
+      `Declared element tags: kept the last-known host identity of ${carriedIds.size} ` +
+        'declaration(s) across a transient scan degradation (reported above); the next ' +
+        'complete scan replaces them.',
+    );
+  }
+  return { tags, hostExports, hostIdentities, hostRefusals, transientModuleIds: carriedIds };
+}
+
+/**
+ * The stable module ids a reported file may be keyed by.
+ *
+ * An `.mdx` route's declaration is keyed by its VIRTUAL `.tsx` module id (the id
+ * the transform compiles); its note names the authored markdown file.
+ */
+function unreadableModuleIds(
+  file: string,
+  root: string,
+  workspaceRoot: string | undefined,
+): string[] {
+  const ids = [stableModuleId(file, root, workspaceRoot)];
+  if (file.endsWith('.mdx')) ids.push(stableModuleId(`${file}.tsx`, root, workspaceRoot));
+  return ids;
 }
 
 /** Rescan the islands dir into ctx; returns the islands root for later reuse. */

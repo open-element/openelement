@@ -38,7 +38,6 @@ import {
 } from '../src/vite/internal/island-style-declarations.ts';
 import {
   applyPackageComponentStyleDeclarations,
-  resetPackageComponentStyleDeclarations,
   type PackageComponentStyleTarget,
 } from '../src/vite/internal/ssg/package-component-styles.ts';
 import { recipeIslandPlan } from '../src/vite/internal/recipe-island-plan.ts';
@@ -74,8 +73,9 @@ function target(overrides: Partial<PackageComponentStyleTarget> = {}): PackageCo
 const SHEET = { specifier: './styles/leaf.css', file: SHEET_FILE };
 
 beforeEach(() => {
+  // The join keeps no global state: the carrier reset destroys its per-record
+  // payload (`packageJoin`) together with the records it describes.
   resetIslandStyleDeclarations();
-  resetPackageComponentStyleDeclarations();
   clearStyleRequests();
 });
 
@@ -146,6 +146,35 @@ describe('package component sheet delivery join', () => {
       islandsDir: ISLANDS_DIR,
     });
     expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual(['./card.css']);
+  });
+
+  test('a specifier the authored list and the package join SHARE survives the join stopping', () => {
+    // The island authors the same relative path a composed package declares
+    // (e.g. a sheet re-exported through the island directory). The join stores
+    // the authored list verbatim on the record, so a stop-composing derivation
+    // restores it instead of subtracting the shared specifier from both lists.
+    const shared = '../../node_modules/@acme/leaf-kit/styles/leaf.css';
+    registerIslandStyleDeclaration({
+      tagName: 'stock-card',
+      root: 'light',
+      moduleId: ISLAND_FILE,
+      filePath: 'stock-card.tsx',
+      islandsDir: ISLANDS_DIR,
+      specifiers: ['./card.css', shared],
+    });
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([SHEET]),
+      islands: [target()],
+      islandsDir: ISLANDS_DIR,
+    });
+    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual(['./card.css', shared]);
+
+    applyPackageComponentStyleDeclarations({
+      scan: scanWith([]),
+      islands: [target()],
+      islandsDir: ISLANDS_DIR,
+    });
+    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual(['./card.css', shared]);
   });
 
   test('a record the join created leaves the carrier with the composition', () => {

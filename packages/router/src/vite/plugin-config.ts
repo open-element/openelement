@@ -213,10 +213,14 @@ export interface OpenPluginState {
   resolveModule?: ModuleWalkResolver;
   /** Compiler-owned project facts for the production preflight. */
   compilerProject?: CompilerProject | undefined;
+  /**
+   * Scan-side view of the SAME compiler project the transform compiles in
+   * (DUP-01): assigned by `createOpenPlugin`, read by every discovery pass so
+   * they share one module-graph cache instead of a second compiler instance.
+   */
+  moduleScanSources?: ModuleScanSources;
   /** Dev client resolver with optimized IDs mapped to the source IDs Vite selected. */
   devScanResolver?: ModuleWalkResolver;
-  /** Present only while configureServer is running its initial package scan. */
-  devStartupSources?: ModuleScanSources;
   /** Current package-admission source closure for dev edits to local dependencies. */
   packageAdmissionFiles?: readonly string[];
   /** Package names added to the options' SSR externalization override by discovery. */

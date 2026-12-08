@@ -33,7 +33,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
-import type { ModuleScanSources } from './scan-module-sources.ts';
+import { scanSourcesForProject, type ModuleScanSources } from './scan-module-sources.ts';
 import {
   isJsxModuleId,
   stableModuleId,
@@ -242,7 +242,8 @@ export async function scanRecipeModuleGraph(
   const walk = await walkModuleGraph(input.resolve, [...islandKindsByFile.keys()], {
     ...(input.maxModules === undefined ? {} : { maxModules: input.maxModules }),
     recordGraph: true,
-    sources: input.sources,
+    // The same compiler project the caller's transform compiles in (DUP-01).
+    sources: input.sources ?? scanSourcesForProject(input.project),
   });
   const graph = walk.graph;
   if (graph === undefined) {
