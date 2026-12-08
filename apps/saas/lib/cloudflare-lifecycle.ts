@@ -1,12 +1,18 @@
+import {
+  ATTACHMENT_SCAN_PATH,
+  ATTACHMENT_SCANNER_ORIGIN,
+  type AttachmentScanMessage,
+  attachmentScanMessage,
+  parseAttachmentScanRequest,
+  parseAttachmentScanResponse,
+} from './attachment-scan-contract.ts';
 import { ATTACHMENT_SCAN_POLICY } from './cloudflare-queues.ts';
 import { removeAttachment } from './attachment-storage.ts';
 import { logPayment, serviceRoleRpc as rpc } from './service-role.ts';
 
-export interface AttachmentScanMessage {
-  type: 'attachment.scan';
-  reservationId: string;
-  objectKey: string;
-}
+// The queue message type has ONE declaration (lib/attachment-scan-contract.ts);
+// re-exported here because this module has always surfaced the queue types.
+export type { AttachmentScanMessage } from './attachment-scan-contract.ts';
 
 export interface PaymentEventMessage {
   type: 'payment.process';
@@ -37,40 +43,34 @@ export async function consumeAttachmentScans(
   env: WorkerEnv,
 ): Promise<void> {
   for (const message of batch.messages) {
-    if (message.body?.type !== 'attachment.scan') {
+    const scan = parseAttachmentScanRequest(message.body);
+    if (scan === null) {
+      // Not the contract: ack instead of retrying a message the worker would
+      // keep rejecting with 400 forever.
       message.ack();
       continue;
     }
     try {
       const response = await env.ATTACHMENT_SCANNER.fetch(
-        new Request('https://scanner/scan', {
+        new Request(`${ATTACHMENT_SCANNER_ORIGIN}${ATTACHMENT_SCAN_PATH}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(message.body),
+          body: JSON.stringify(scan),
         }),
       );
       if (!response.ok) throw new Error(`scanner failed (${response.status})`);
-      const result = (await response.json()) as {
-        status?: string;
-        verdict?: string;
-        scanPolicy?: string;
-      };
+      const result = parseAttachmentScanResponse(await response.json());
+      if (result === null) throw new Error('scanner returned an invalid response');
       if (result.scanPolicy !== ATTACHMENT_SCAN_POLICY) {
         throw new Error('scanner returned an invalid scan policy');
       }
-      if (result.status === 'terminal' && result.verdict === undefined) {
+      if ('status' in result) {
         message.ack();
         continue;
       }
-      if (
-        result.status !== undefined ||
-        (result.verdict !== 'clean' && result.verdict !== 'quarantined')
-      ) {
-        throw new Error('scanner returned an invalid verdict');
-      }
       await rpc(env, 'complete_brokered_attachment_scan', {
-        reservation_id: message.body.reservationId,
-        target_key: message.body.objectKey,
+        reservation_id: scan.reservationId,
+        target_key: scan.objectKey,
         verdict: result.verdict,
       });
       message.ack();
@@ -85,14 +85,15 @@ export async function consumeAttachmentScanDeadLetters(
   env: WorkerEnv,
 ): Promise<void> {
   for (const message of batch.messages) {
-    if (message.body?.type !== 'attachment.scan') {
+    const scan = parseAttachmentScanRequest(message.body);
+    if (scan === null) {
       message.ack();
       continue;
     }
     try {
       await rpc(env, 'record_attachment_scan_dead_letter', {
-        reservation_id: message.body.reservationId,
-        target_key: message.body.objectKey,
+        reservation_id: scan.reservationId,
+        target_key: scan.objectKey,
       });
       message.ack();
     } catch {
@@ -179,11 +180,9 @@ export async function reconcileAttachments(env: WorkerEnv): Promise<void> {
   );
   for (const reservation of pending) {
     try {
-      await env.ATTACHMENT_SCAN_QUEUE.send({
-        type: 'attachment.scan',
-        reservationId: reservation.id,
-        objectKey: reservation.object_key,
-      });
+      await env.ATTACHMENT_SCAN_QUEUE.send(
+        attachmentScanMessage(reservation.id, reservation.object_key),
+      );
     } catch {
       // Continue the page; the failed row remains pending for the next run.
     }
@@ -196,11 +195,9 @@ export async function reconcileAttachments(env: WorkerEnv): Promise<void> {
   );
   for (const replay of replays) {
     try {
-      await env.ATTACHMENT_SCAN_QUEUE.send({
-        type: 'attachment.scan',
-        reservationId: replay.reservation_id,
-        objectKey: replay.object_key,
-      });
+      await env.ATTACHMENT_SCAN_QUEUE.send(
+        attachmentScanMessage(replay.reservation_id, replay.object_key),
+      );
       await rpc(env, 'mark_attachment_scan_replayed', { dead_letter_id: replay.id });
       // The RPC commits replay state, storage audit, and admin audit together.
     } catch {

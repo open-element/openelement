@@ -19,6 +19,7 @@ import {
 } from './pack-surface-scan.ts';
 import { type PackSurfaceViolation } from './pack-surface-patterns.ts';
 import { packedMetadata } from './npm-manifest.ts';
+import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
 
 const ELEMENT_METADATA = packedMetadata('@openelement/element');
 
@@ -71,18 +72,12 @@ test('pack surface: a missing or divergent facade field fails', () => {
   }
 });
 
-test('pack surface: every retained package declares a description (H6)', () => {
+test('pack surface: every retained package declares a description (H6/M4-03)', () => {
   // The compiler packed without one: PACKAGE_DESCRIPTIONS had five keys and
   // JSON.stringify drops the undefined, so the tarball carried no
-  // description and nothing asserted it.
-  for (const name of [
-    '@openelement/protocol',
-    '@openelement/element',
-    '@openelement/compiler',
-    '@openelement/router',
-    '@openelement/create',
-    '@openelement/ui',
-  ]) {
+  // description and nothing asserted it. The set iterated is the retained
+  // package line itself (M4-03), never a hand-maintained copy of it.
+  for (const name of RETAINED_PACKAGE_NAMES) {
     const metadata = packedMetadata(name);
     expect(typeof metadata.description, name).toEqual('string');
     expect(

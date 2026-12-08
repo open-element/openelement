@@ -5,6 +5,7 @@ import type { BuildArtifacts, BuildPlan } from '@openelement/protocol/ssg';
 import type { OpenElementBuildContext } from './build-context.ts';
 import { fsPathToModuleSpecifier } from './internal/ssg/module-specifier.ts';
 import { resolveIslandHydrate } from './internal/ssg/island-scanner.ts';
+import { routeFromRelativePath } from './internal/ssg/island-manifest.ts';
 import { SERVER_MANIFEST_VERSION } from './internal/ssg/ssg-render.ts';
 import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
 import { formatError } from '@openelement/element';
@@ -174,8 +175,12 @@ export function collectBuildArtifacts(plan: BuildPlan): BuildArtifacts {
     const pages = emitted
       .filter((path) => path.endsWith('.html'))
       .map((path) => ({
-        path:
-          '/' + normalizeSeparators(relative(outputDir, path)).replace(/(?:\/index)?\.html$/, ''),
+        // One output-path → route derivation for the whole repo: the same
+        // `routeFromRelativePath` the island manifests, the runtime preload
+        // projection and the Site budget report use (audit S5-09 round 2 — this
+        // module kept a private index.html-stripping regex that already drifted
+        // on the root page: '/index' instead of '/').
+        path: routeFromRelativePath(relative(outputDir, path)),
         html: readFileSync(path, 'utf8'),
         errors: [],
       }));

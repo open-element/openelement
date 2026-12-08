@@ -9,6 +9,10 @@ import {
   type WorkerEnv,
 } from '../../lib/cloudflare-lifecycle.ts';
 
+// The scanner contract validates the reservation id (V6-M2: the message shape
+// has ONE declaration), so fixtures carry the real UUID shape.
+const RESERVATION_ID = '123e4567-e89b-42d3-a456-426614174000';
+
 function env(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
   return {
     SUPABASE_URL: 'https://project.supabase.co',
@@ -38,7 +42,7 @@ test('queue scan acknowledges only after scanner verdict and atomic RPC', async 
         queue: 'openelement-attachment-scan',
         messages: [
           {
-            body: { type: 'attachment.scan', reservationId: 'r1', objectKey: 'u/o' },
+            body: { type: 'attachment.scan', reservationId: RESERVATION_ID, objectKey: 'u/o' },
             ack: () => acked++,
             retry: () => retried++,
           },
@@ -51,7 +55,9 @@ test('queue scan acknowledges only after scanner verdict and atomic RPC', async 
   }
   expect(acked).toEqual(1);
   expect(retried).toEqual(0);
-  expect(rpcBodies).toEqual([{ reservation_id: 'r1', target_key: 'u/o', verdict: 'clean' }]);
+  expect(rpcBodies).toEqual([
+    { reservation_id: RESERVATION_ID, target_key: 'u/o', verdict: 'clean' },
+  ]);
 });
 
 test('queue acknowledges duplicate deliveries after scan completion and deletion', async () => {
@@ -65,7 +71,7 @@ test('queue acknowledges duplicate deliveries after scan completion and deletion
   const ack = vi.fn();
   const retry = vi.fn();
   const message = {
-    body: { type: 'attachment.scan', reservationId: 'r1', objectKey: 'u/o' } as const,
+    body: { type: 'attachment.scan', reservationId: RESERVATION_ID, objectKey: 'u/o' } as const,
     ack,
     retry,
   };
@@ -89,7 +95,7 @@ test('queue acknowledges duplicate deliveries after scan completion and deletion
   }
   expect(ack).toHaveBeenCalledTimes(3);
   expect(retry).not.toHaveBeenCalled();
-  expect(calls).toEqual([{ reservation_id: 'r1', target_key: 'u/o', verdict: 'clean' }]);
+  expect(calls).toEqual([{ reservation_id: RESERVATION_ID, target_key: 'u/o', verdict: 'clean' }]);
 });
 
 test.each([
@@ -106,7 +112,7 @@ test.each([
         queue: 'openelement-attachment-scan',
         messages: [
           {
-            body: { type: 'attachment.scan', reservationId: 'r1', objectKey: 'u/o' },
+            body: { type: 'attachment.scan', reservationId: RESERVATION_ID, objectKey: 'u/o' },
             ack: () => acked++,
             retry: () => retried++,
           },
@@ -136,7 +142,7 @@ test('DLQ acknowledges only after durable dead-letter persistence', async () => 
         queue: 'openelement-attachment-scan-dlq',
         messages: [
           {
-            body: { type: 'attachment.scan', reservationId: 'r1', objectKey: 'u/o' },
+            body: { type: 'attachment.scan', reservationId: RESERVATION_ID, objectKey: 'u/o' },
             ack: () => acked++,
             retry: () => retried++,
           },
@@ -149,7 +155,7 @@ test('DLQ acknowledges only after durable dead-letter persistence', async () => 
   }
   expect(acked).toEqual(1);
   expect(retried).toEqual(0);
-  expect(calls).toEqual([{ reservation_id: 'r1', target_key: 'u/o' }]);
+  expect(calls).toEqual([{ reservation_id: RESERVATION_ID, target_key: 'u/o' }]);
 });
 
 test('DLQ retries when durable persistence is unavailable', async () => {
@@ -163,7 +169,7 @@ test('DLQ retries when durable persistence is unavailable', async () => {
         queue: 'openelement-attachment-scan-dlq',
         messages: [
           {
-            body: { type: 'attachment.scan', reservationId: 'r1', objectKey: 'u/o' },
+            body: { type: 'attachment.scan', reservationId: RESERVATION_ID, objectKey: 'u/o' },
             ack: () => acked++,
             retry: () => retried++,
           },

@@ -40,46 +40,74 @@ export const STREAM_FRAME_UNSAFE_URL: RegExp = /^(javascript|vbscript|data):/i;
 const urlAttributes: ReadonlySet<string> = new Set(STREAM_FRAME_URL_ATTRIBUTES);
 
 /**
- * Entity obfuscation, verified against the compiler on 2026-09-25: the
- * TSX→Part Program compiler keeps static attribute strings verbatim —
- * `href="javascript&#58;alert(1)"` compiles to the raw entity text
- * `javascript&#58;alert(1)` in the AST, with no HTML-entity decoding.
- * The serializer's escapeAttr re-escapes every `&`, so program data cannot
- * reach the browser as a live entity today: the browser parser sees exactly
- * the AST string and its own URL check runs on that. The decode below is
- * defense in depth, not a currently exploitable gap: it makes admission
- * judge the entity-decoded form, so the deny decision no longer depends on
- * the serializer's escaping invariant.
+ * The HTML character references that can change a URL scheme or its ASCII
+ * whitespace, decoded with the HTML Standard's character-reference state
+ * machine. Entity obfuscation context (verified against the compiler on
+ * 2026-09-25): the TSX→Part Program compiler keeps static attribute strings
+ * verbatim — `href="javascript&#58;alert(1)"` compiles to the raw entity text
+ * `javascript&#58;alert(1)` in the AST, with no HTML-entity decoding — and the
+ * browser parser decodes references before its URL check runs. This decoder
+ * exists so admission judges the same decoded form the parser does.
  *
- * What an HTML parser actually decodes, and therefore what this decode
- * covers: numeric character references with an `x`/`X` hex marker, with or
- * without the trailing semicolon (both `&#58;`/`&#X3A;` and the
- * semicolon-less `&#58`/`&#X3A` decode); the named colon/Tab/NewLine
- * obfuscation set, which requires the semicolon — HTML parsers do not decode
- * non-legacy named references without one. Digit runs are consumed greedily
- * and the outcome stays parser-faithful: the decoded code point equals the
- * parser's, and the scheme-anchored deny regex matches or not exactly as it
- * would on the parser's output. One greedy-hex consequence the corpus pins
- * as a non-match: `&#X3Aalert` decodes to U+03AA ('ʒ') because the trailing
- * 'a' is itself a hex digit — that form never lands a colon.
+ * V1-04: this is the ONE decoder — the Router server-runtime's document
+ * bootstrap reads its navigation URLs through it instead of carrying a
+ * narrower private copy. The coverage is the standard's, scoped to what a
+ * scheme decision can read:
+ *
+ *   - numeric references: decimal (`&#58` / `&#58;`) and hex (`&#x3a` /
+ *     `&#X3A` / `&#x3a;`), digits consumed greedily per branch — a decimal
+ *     run never swallows a following `a`-`f` character the way a shared
+ *     greedy character class did (the fixed case: `j&#10avascript:` is
+ *     `j` + newline + `avascript:`, which trims to `javascript:`); code point
+ *     0, a surrogate, and anything above U+10FFFF decode to U+FFFD exactly as
+ *     the standard's numeric state says. The standard's C1 Windows-1252
+ *     remap is not applied: no remapped code point is a URL delimiter or
+ *     trimming whitespace, so it cannot move this decision.
+ *   - the named references that decode to a URL delimiter or URL-trimming
+ *     whitespace: `&colon;`, `&Tab;`, `&NewLine;`. Named references are
+ *     case-sensitive and require the semicolon, per the standard — a
+ *     semicolon-less `&colon` is literal text and is NOT decoded.
+ *
+ * Other named references (the full HTML named table) are deliberately out of
+ * scope: none of them decodes to `:` or to ASCII tab/LF, the only characters
+ * that can move a scheme-anchored decision.
  */
-const STREAM_FRAME_ENTITY = /&(?:#[xX]?[0-9a-fA-F]+;?|colon;|Tab;|NewLine;)/g;
+const URL_SCHEME_CHARACTER_REFERENCE =
+  /&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|colon;|Tab;|NewLine;)/g;
 
-function decodeStreamFrameEntities(value: string): string {
-  return value.replace(STREAM_FRAME_ENTITY, (entity) => {
-    if (entity.charCodeAt(1) !== 0x23) {
-      // named form: &colon; &Tab; &NewLine;
+/** A numeric character reference's code point → the standard's replacement string. */
+function numericCharacterReference(
+  hexDigits: string | undefined,
+  decimalDigits: string | undefined,
+): string {
+  const code =
+    hexDigits !== undefined
+      ? Number.parseInt(hexDigits, 16)
+      : Number.parseInt(decimalDigits ?? '', 10);
+  if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+    return '\uFFFD';
+  }
+  return String.fromCodePoint(code);
+}
+
+/**
+ * Decode the URL-scheme-relevant HTML character references in one attribute
+ * value (the standard's numeric references plus `&colon;` / `&Tab;` /
+ * `&NewLine;`). Shared by the frame-attribute predicate here and the Router
+ * server-runtime's document bootstrap; both read a URL the browser will parse
+ * from raw attribute text.
+ */
+export function decodeUrlSchemeCharacterReferences(value: string): string {
+  return value.replace(
+    URL_SCHEME_CHARACTER_REFERENCE,
+    (entity: string, hexDigits: string | undefined, decimalDigits: string | undefined) => {
+      if (hexDigits !== undefined || decimalDigits !== undefined) {
+        return numericCharacterReference(hexDigits, decimalDigits);
+      }
       if (entity === '&colon;') return ':';
       return entity === '&Tab;' ? '\t' : '\n';
-    }
-    const body = entity.slice(2);
-    const hex = body.charCodeAt(0) === 0x78 || body.charCodeAt(0) === 0x58;
-    const digits = body.slice(hex ? 1 : 0, body.endsWith(';') ? -1 : undefined);
-    const code = hex ? parseInt(digits, 16) : parseInt(digits, 10);
-    return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-      ? String.fromCodePoint(code)
-      : entity;
-  });
+    },
+  );
 }
 
 function stripAsciiControls(value: string): string {
@@ -96,7 +124,7 @@ function stripAsciiControls(value: string): string {
 }
 
 function hasUnsafeUrlScheme(value: string): boolean {
-  const decoded = value.includes('&') ? decodeStreamFrameEntities(value) : value;
+  const decoded = value.includes('&') ? decodeUrlSchemeCharacterReferences(value) : value;
   if (!decoded.includes(':')) return false;
   return STREAM_FRAME_UNSAFE_URL.test(stripAsciiControls(decoded));
 }

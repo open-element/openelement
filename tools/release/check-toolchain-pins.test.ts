@@ -1,10 +1,17 @@
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import {
+  ACTIONS_DIR,
   checkToolchainPins,
+  discoverWorkflowSources,
   extractToolchainPins,
   satisfiesEngineFloor,
   verifyRepositoryPins,
+  WORKFLOW_DIR,
   type ToolchainPinSources,
 } from './check-toolchain-pins.ts';
 
@@ -60,7 +67,146 @@ test('toolchain pins: the checked-out repository itself carries no drift', async
   expect(pins.nodeVersion).toMatch(/^\d+\.\d+\.\d+$/u);
   expect(pins.workflows.length).toBeGreaterThan(0);
   expect(pins.workflows.some((workflow) => workflow.usesNodeVersionFile)).toEqual(true);
+
+  // S6-07 consumer form: the audit reads EVERY CI workflow, not a hard-coded
+  // subset. These three workflows were added after the original four-path list
+  // and used to be audited by nobody.
+  const auditedPaths = pins.workflows.map((workflow) => workflow.path);
+  for (const path of [
+    '.github/workflows/alpha18-windows-gate.yml',
+    '.github/workflows/cloudflare-pages-discovery.yml',
+    '.github/workflows/codeql.yml',
+  ]) {
+    expect(auditedPaths, `${path} must be audited`).toContain(path);
+  }
+  // The discovered set is the directory listing: same file count, no extras.
+  const discovered = (await readdir(join(repoRoot, WORKFLOW_DIR), { withFileTypes: true }))
+    .filter((entry) => entry.isFile() && /\.ya?ml$/u.test(entry.name))
+    .map((entry) => `${WORKFLOW_DIR}/${entry.name}`)
+    .sort();
+  const auditedWorkflows = auditedPaths
+    .filter((path) => path.startsWith(`${WORKFLOW_DIR}/`))
+    .sort();
+  expect(auditedWorkflows).toEqual(discovered);
+
+  // Composite actions are CI surfaces too. `install-browsers` was added after
+  // the original four-path list, and the audited action set must be the whole
+  // directory listing — not merely at least one action — or discovery can
+  // regress to skipping an action while every assertion stays green.
+  expect(auditedPaths).toContain('.github/actions/install-browsers/action.yml');
+  const discoveredActions: string[] = [];
+  for (const entry of await readdir(join(repoRoot, ACTIONS_DIR), { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const files = await readdir(join(repoRoot, ACTIONS_DIR, entry.name), { withFileTypes: true });
+    for (const file of files) {
+      if (file.isFile() && (file.name === 'action.yml' || file.name === 'action.yaml')) {
+        discoveredActions.push(`${ACTIONS_DIR}/${entry.name}/${file.name}`);
+      }
+    }
+  }
+  const auditedActions = auditedPaths.filter((path) => path.startsWith(`${ACTIONS_DIR}/`)).sort();
+  expect(auditedActions).toEqual(discoveredActions.sort());
 });
+
+test('toolchain pins: workflow discovery reads the whole .github tree', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-toolchain-pins-'));
+  try {
+    await mkdir(join(root, WORKFLOW_DIR), { recursive: true });
+    await mkdir(join(root, ACTIONS_DIR, 'setup-node-workspace'), { recursive: true });
+    await mkdir(join(root, ACTIONS_DIR, 'install-browsers'), { recursive: true });
+    await writeFile(join(root, WORKFLOW_DIR, 'ci.yml'), "node-version: '24'\n");
+    await writeFile(join(root, WORKFLOW_DIR, 'release.yaml'), 'pnpm@12.8.1\n');
+    await writeFile(join(root, WORKFLOW_DIR, 'notes.txt'), 'not a workflow\n');
+    await writeFile(
+      join(root, ACTIONS_DIR, 'setup-node-workspace', 'action.yml'),
+      'node-version-file: .node-version\n',
+    );
+    // Both composite-action spellings are audited; a helper file beside the
+    // action and a stray file in the actions root are not.
+    await writeFile(
+      join(root, ACTIONS_DIR, 'install-browsers', 'action.yaml'),
+      'npx --yes playwright@1.59.1 install chromium\n',
+    );
+    await writeFile(join(root, ACTIONS_DIR, 'install-browsers', 'run-attempt.js'), '// helper\n');
+    await writeFile(join(root, ACTIONS_DIR, 'README.md'), 'not an action\n');
+    const sources = await discoverWorkflowSources(root);
+    expect(sources.map(({ path }) => path)).toEqual([
+      '.github/actions/install-browsers/action.yaml',
+      '.github/actions/setup-node-workspace/action.yml',
+      '.github/workflows/ci.yml',
+      '.github/workflows/release.yaml',
+    ]);
+    expect(sources.find(({ path }) => path.endsWith('release.yaml'))?.text).toContain(
+      'pnpm@12.8.1',
+    );
+    expect(
+      sources.find(({ path }) => path.endsWith('install-browsers/action.yaml'))?.text,
+    ).toContain('playwright@1.59.1');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('toolchain pins: discovery refuses a vacuous or missing workspace CI tree', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-toolchain-pins-empty-'));
+  try {
+    await expect(discoverWorkflowSources(root)).rejects.toThrow('is missing');
+    await mkdir(join(root, WORKFLOW_DIR), { recursive: true });
+    await expect(discoverWorkflowSources(root)).rejects.toThrow('refusing a vacuous pin audit');
+    // A composite action alone must not satisfy the workflow requirement.
+    await mkdir(join(root, ACTIONS_DIR, 'setup'), { recursive: true });
+    await writeFile(
+      join(root, ACTIONS_DIR, 'setup', 'action.yml'),
+      'node-version-file: .node-version\n',
+    );
+    await expect(discoverWorkflowSources(root)).rejects.toThrow('refusing a vacuous pin audit');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('toolchain pins: an unreadable composite action file fails closed', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-toolchain-pins-unreadable-action-'));
+  try {
+    await mkdir(join(root, WORKFLOW_DIR), { recursive: true });
+    await writeFile(join(root, WORKFLOW_DIR, 'ci.yml'), "node-version: '24'\n");
+    // A directory in place of the action file is a non-ENOENT read error on
+    // every platform — including root and Windows, where a chmod probe cannot
+    // produce EACCES. Discovery must rethrow it, never skip the action.
+    await mkdir(join(root, ACTIONS_DIR, 'broken', 'action.yml'), { recursive: true });
+    await expect(discoverWorkflowSources(root)).rejects.toThrow(
+      /EISDIR|illegal operation on a directory|is a directory/u,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+  'toolchain pins: a permission-denied composite action file fails closed',
+  async () => {
+    // chmod 0 is meaningless to root and to Windows; the guard is skipped there
+    // rather than asserting a failure mode the platform cannot produce.
+    const root = await mkdtemp(join(tmpdir(), 'oe-toolchain-pins-denied-action-'));
+    try {
+      await mkdir(join(root, WORKFLOW_DIR), { recursive: true });
+      await writeFile(join(root, WORKFLOW_DIR, 'ci.yml'), "node-version: '24'\n");
+      const actionDir = join(root, ACTIONS_DIR, 'blocked');
+      await mkdir(actionDir, { recursive: true });
+      const actionFile = join(actionDir, 'action.yml');
+      await writeFile(actionFile, 'node-version-file: .node-version\n');
+      await chmod(actionFile, 0o000);
+      try {
+        await expect(discoverWorkflowSources(root)).rejects.toThrow(/EACCES|permission denied/u);
+      } finally {
+        // Restore the mode so the temporary directory can be cleaned up.
+        await chmod(actionFile, 0o644);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test('toolchain pins: the Dockerfile must carry the repository pins', () => {
   const drifted = failures({

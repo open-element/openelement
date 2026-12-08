@@ -229,7 +229,7 @@ export async function ssgRender(
     else generatedPages[index] = to;
   };
 
-  await expandDynamicRoutes(
+  const dynamicExpansion = await expandDynamicRoutes(
     dynamicRoutes,
     renderRoute,
     getStaticPaths,
@@ -409,6 +409,12 @@ export async function ssgRender(
     root,
     outDir,
     generatedPages,
+    // V3-M4: the locale copies render the SAME raw getStaticPaths() page set
+    // instead of re-invoking the author function per locale — including params
+    // whose default-locale page was skipped by its redirect/404 policy. Only
+    // `writtenParamsByRoute` is the output/ISR subset, and that fact is
+    // already recorded through `generatedPages`.
+    dynamicExpansion.paramsByRoute,
   );
 
   // Rename 404/index.html -> 404.html for GitHub Pages — at the root and for

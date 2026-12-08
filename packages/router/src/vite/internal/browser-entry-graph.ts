@@ -280,7 +280,7 @@ function captureBrowserEntryGraph(
   // of silently merging two modules.
   const normalizedById = new Map<string, string>();
   const ownersByNormalized = new Map<string, Set<string>>();
-  const normalizeModuleId = (rawId: string): string => {
+  const normalizeCaptureModuleId = (rawId: string): string => {
     const cached = normalizedById.get(rawId);
     if (cached !== undefined) return cached;
     const normalized = normalizeBrowserEntryGraphModuleId(rawId, options.workspaceRoot);
@@ -325,7 +325,7 @@ function captureBrowserEntryGraph(
   const chunks: BrowserEntryGraphChunk[] = rawChunks.map((rawChunk) => {
     const modules: BrowserEntryGraphModule[] = rawChunk.modules
       .map((module) => {
-        const id = normalizeModuleId(module.rawId);
+        const id = normalizeCaptureModuleId(module.rawId);
         emittedModuleIds.add(module.rawId);
         return { id, renderedLength: module.renderedLength };
       })
@@ -335,7 +335,7 @@ function captureBrowserEntryGraph(
       isEntry: rawChunk.isEntry,
       isDynamicEntry: rawChunk.isDynamicEntry,
       facadeModuleId:
-        rawChunk.facadeModuleId === null ? null : normalizeModuleId(rawChunk.facadeModuleId),
+        rawChunk.facadeModuleId === null ? null : normalizeCaptureModuleId(rawChunk.facadeModuleId),
       imports: sortedUnique(rawChunk.imports.map(requireChunkFileName)),
       dynamicImports: sortedUnique(rawChunk.dynamicImports.map(requireChunkFileName)),
       implicitlyLoadedBefore: sortedUnique(
@@ -383,7 +383,9 @@ function captureBrowserEntryGraph(
   if (parsedRaw.size === 0) {
     throw new CaptureIncomplete('module-parsed-empty', ['module-parsed-empty']);
   }
-  const parsedModuleIds = sortedUnique([...parsedRaw].map((rawId) => normalizeModuleId(rawId)));
+  const parsedModuleIds = sortedUnique(
+    [...parsedRaw].map((rawId) => normalizeCaptureModuleId(rawId)),
+  );
 
   // Element identity: the gate ids are anchored on the build's own resolved
   // element package root. No anchor means the predicate cannot be evaluated.
@@ -393,7 +395,7 @@ function captureBrowserEntryGraph(
       'element-runtime-identity-missing',
     ]);
   }
-  const elementPackageRoot = normalizeModuleId(rawElementPackageRoot);
+  const elementPackageRoot = normalizeCaptureModuleId(rawElementPackageRoot);
   const elementManifest = `${rawElementPackageRoot}/package.json`;
   const elementName = readPackageName(elementManifest);
   if (elementName !== null && elementName !== ELEMENT_PACKAGE_NAME) {
@@ -444,7 +446,7 @@ function captureBrowserEntryGraph(
       if (rawModuleId === undefined) {
         throw new CaptureIncomplete('island-module-unresolved', ['island-identity-missing']);
       }
-      const moduleId = normalizeModuleId(rawModuleId);
+      const moduleId = normalizeCaptureModuleId(rawModuleId);
       const containingChunks = chunks.filter((chunk) =>
         chunk.modules.some((module) => module.id === moduleId),
       );
@@ -457,7 +459,8 @@ function captureBrowserEntryGraph(
         island.activationModuleId === undefined
           ? undefined
           : chunks.find(
-              (chunk) => chunk.facadeModuleId === normalizeModuleId(island.activationModuleId!),
+              (chunk) =>
+                chunk.facadeModuleId === normalizeCaptureModuleId(island.activationModuleId!),
             );
       if (island.activationModuleId !== undefined && activationChunk === undefined) {
         throw new CaptureIncomplete('activation-chunk-unresolved', ['activation-facade-missing']);
@@ -485,7 +488,7 @@ function captureBrowserEntryGraph(
     app: { root: rootRelative, outDir: outDirRelative, base: options.base },
     element: { packageRoot: elementPackageRoot, version: readPackageVersion(elementManifest) },
     entry: {
-      moduleId: normalizeModuleId(entryRaw.facadeModuleId),
+      moduleId: normalizeCaptureModuleId(entryRaw.facadeModuleId),
       chunkFile: requireChunkFileName(entryRaw.file),
     },
     islands,

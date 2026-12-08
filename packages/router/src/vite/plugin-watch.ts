@@ -16,7 +16,7 @@ import { isAbsolute, relative, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { beginServeDiagnosticsScope, reportRecoveryFailure } from './internal/build-diagnostics.ts';
 import { DEV_STYLE_LINKS_MODULE_ID } from './dev-style-components.ts';
-import { RESOLVED_CLIENT_ENTRY_ID } from './dev-island-client.ts';
+import { RESOLVED_CLIENT_ENTRY_ID } from './internal/ssg/client-entry-virtual-id.ts';
 import {
   refreshDevRouteDocumentStyleLinks,
   refreshRecipeModuleGraph,

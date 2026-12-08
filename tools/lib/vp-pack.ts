@@ -20,6 +20,7 @@
 import { realpathSync } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
 import type { PackageInfo } from './package-graph.ts';
+import { createPromiseCache } from './promise-cache.ts';
 import {
   ROUTER_BIN_ENTRY,
   ROUTER_CLIENT_RUNTIME_ENTRIES,
@@ -51,16 +52,16 @@ interface TsdownLogger {
 
 type TsdownBuild = (options: Record<string, unknown>) => Promise<unknown>;
 
-let cachedTsdownBuild: Promise<TsdownBuild> | undefined;
-
-function loadTsdownBuild(): Promise<TsdownBuild> {
-  if (!cachedTsdownBuild) {
-    const req = createRequire(import.meta.resolve('vite-plus/package.json'));
-    const entry = req.resolve('vite/pack');
-    cachedTsdownBuild = import(entry).then((mod: { build: TsdownBuild }) => mod.build);
-  }
-  return cachedTsdownBuild;
-}
+/**
+ * The one process-wide load of the pinned `vite/pack` build function. The
+ * cache primitive drops a REJECTED attempt (S4-11): a transient import error
+ * fails the current pack but does not brick every later pack in the process.
+ */
+const loadTsdownBuild = createPromiseCache<TsdownBuild>(() => {
+  const req = createRequire(import.meta.resolve('vite-plus/package.json'));
+  const entry = req.resolve('vite/pack');
+  return import(entry).then((mod: { build: TsdownBuild }) => mod.build);
+});
 
 /** Extract `<scope>/<pkg>` or `<pkg>` from a bare module specifier. */
 export function barePackageName(specifier: string): string {

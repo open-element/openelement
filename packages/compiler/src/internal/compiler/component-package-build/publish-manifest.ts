@@ -34,6 +34,7 @@ import {
   witnessComponentEntry,
 } from '../semantic-ir/generated-element/component-package.ts';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
+import { managedPeerDependencies } from './managed-peers.ts';
 
 /** ABI v1 freezes exactly these phases, in this order. */
 export const COMPONENT_PACKAGE_PHASES: readonly ComponentManifestPhase[] = [
@@ -194,10 +195,10 @@ export function assemblePublishedPackageJson(input: {
   pkg['exports'] = exports;
   pkg['files'] = input.sheets.length === 0 ? ['dist'] : ['dist', 'styles'];
   pkg['sideEffects'] = ['**/*.css'];
-  pkg['peerDependencies'] = {
+  pkg['peerDependencies'] = managedPeerDependencies({
     '@openelement/element': input.runtimeVersion,
     '@openelement/protocol': input.protocolVersion,
-  };
+  });
   const dependencies: Record<string, string> = {};
   for (const name of Object.keys(input.dependencies).sort()) {
     dependencies[name] = input.dependencies[name]!;

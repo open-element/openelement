@@ -26,6 +26,7 @@ import {
   type CompiledGeneratedRecipeModule,
 } from '../semantic-ir/generated-element/recipe-module.ts';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
+import { MANAGED_PEER_PACKAGES } from './managed-peers.ts';
 import { COMPONENT_PACKAGE_PHASES } from './publish-manifest.ts';
 import { scanModuleStyles, type ModuleSheet } from './styles.ts';
 import type { DiscoveredModule } from './source-manifest.ts';
@@ -82,9 +83,6 @@ function precomputedFrontend(parsed: ParsedModule): PrecomputedProjectFrontend {
   };
 }
 
-/** The managed `@openelement/*` peers the generated package declares exactly. */
-const MANAGED_PEER_PACKAGES: readonly string[] = ['@openelement/element', '@openelement/protocol'];
-
 /** `@scope/name/sub` → `@scope/name`; `name/sub` → `name`; null when malformed. */
 function barePackageNameOf(specifier: string): string | null {
   const segments = specifier.split('/');
@@ -135,7 +133,7 @@ export function validateModuleImports(input: {
         { file: input.sourceFile },
       );
     }
-    if (MANAGED_PEER_PACKAGES.includes(packageName)) return;
+    if ((MANAGED_PEER_PACKAGES as readonly string[]).includes(packageName)) return;
     if (Object.prototype.hasOwnProperty.call(input.dependencies, packageName)) return;
     buildFail(
       COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.DEPENDENCY_UNDECLARED,

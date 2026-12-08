@@ -27,8 +27,8 @@ import {
   evaluateBrowserEntryGraphArtifact,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import { clientImportGraph, payloadClosure } from '../../tools/release/payload-closure.ts';
-import { spawnCommand } from '../../tools/repo/node-command.ts';
-import { DOC_FIGURE_GZIP_ARGS, HOME_COUNTER_FIGURE } from '../app/data/home-measurements.ts';
+import { HOME_COUNTER_FIGURE } from '../app/data/home-measurements.ts';
+import { gzip9FileBytes } from './lib/gzip-measure.ts';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const dist = join(repoRoot, 'www/dist');
@@ -37,290 +37,297 @@ const docs = [
   join(repoRoot, 'www/content/docs/architecture/architecture.zh.md'),
 ];
 
-const failures: string[] = [];
-function check(name: string, expected: number, actual: number, tolerance = 0): void {
-  // gzip bytes vary across platforms (header OS byte, mtime) for identical
-  // input, so gzip rows carry a ±3% tolerance. Raw chunk bytes have the
-  // same class of variance across runner images (2026-09-20: identical
-  // tree recorded at 78176, measured 78243 and 78412 on two CI runners),
-  // so chunk-raw rows carry the ±1% tolerance the summed payload rows
-  // below already use. Content changes still move the exact html-count,
-  // locs, and manifest rows. Retirement condition: when the island build
-  // is deterministic across runner images again, restore the exact compare.
-  const ok =
-    tolerance > 0
-      ? Math.abs(expected - actual) <= Math.ceil(expected * tolerance)
-      : expected === actual;
-  if (!ok) failures.push(`${name}: doc says ${expected}, dist measures ${actual}`);
-}
-
-async function gzipSize(file: string): Promise<number> {
-  // Must be gzip -9: the doc figures are measured that way and
-  // CompressionStream would produce different bytes.
-  const child = await spawnCommand('gzip', {
-    args: [...DOC_FIGURE_GZIP_ARGS, file],
-    stdin: 'null',
-    stdout: 'piped',
-    stderr: 'null',
-  });
-  const { code, stdout } = child;
-  if (code !== 0) throw new Error(`gzip -9 failed for ${file}`);
-  return stdout.length;
-}
-
-const distFiles = new Map<string, string>();
-for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
-  if (entry.isDirectory()) continue;
-  distFiles.set(
-    `${entry.parentPath}/${entry.name}`.slice(dist.length + 1),
-    `${entry.parentPath}/${entry.name}`,
-  );
-}
-const distHtml = [...distFiles.keys()].filter((path) => path.endsWith('.html'));
-// The doc's total row is the byte sum of every regular file under www/dist
-// (hidden build metadata such as .openelement/ssg-pages.json included), stated
-// in the doc as a `find … -exec wc -c` command. `du` accounting is deliberately
-// not used: it differs between macOS and Linux runners, while the byte sum of
-// an identical tree does not.
-let distTotalBytes = 0;
-for (const absolute of distFiles.values()) distTotalBytes += (await stat(absolute)).size;
-const sitemap = await readFile(join(dist, 'sitemap.xml'), 'utf8');
-const sitemapLocs = (sitemap.match(/<loc>/g) ?? []).length;
-const manifestPaths = [...distFiles.keys()].filter(
-  (path) => path.startsWith('island-manifests/') && path.endsWith('.json'),
-);
-const manifests = await Promise.all(
-  manifestPaths.map(async (path) => JSON.parse(await readFile(join(dist, path), 'utf8'))),
-);
-const tagCounts = new Map<string, number>();
-let manifestEntries = 0;
-for (const manifest of manifests) {
-  for (const island of manifest.islands as Array<{ tagName: string }>) {
-    tagCounts.set(island.tagName, (tagCounts.get(island.tagName) ?? 0) + 1);
-    manifestEntries++;
+/**
+ * Measure the built tree and compare it with the documented figures. Returns
+ * the failure list (empty = pass). A unit, not a module side effect: importing
+ * this file measures nothing (audit S5-10 — the checker used to own a
+ * module-level `failures` array and execute the whole scan at import time).
+ */
+export async function checkDocFigures(): Promise<string[]> {
+  const failures: string[] = [];
+  function check(name: string, expected: number, actual: number, tolerance = 0): void {
+    // gzip rows carry a ±3% tolerance because the COMPRESSED PAYLOAD can differ
+    // across runner images for the same source (2026-09-20: identical tree
+    // recorded at 78176, measured 78243 and 78412 on two CI runners); the gzip
+    // header itself is a fixed length under the one measurement rule
+    // (./lib/gzip-measure.ts, `gzip -9 -c <file>`). Raw chunk bytes have the
+    // same cross-runner variance, so chunk-raw rows carry the ±1% tolerance the
+    // summed payload rows below already use. Content changes still move the
+    // exact html-count, locs, and manifest rows. Retirement condition: when the
+    // island build is deterministic across runner images again, restore the
+    // exact compare.
+    const ok =
+      tolerance > 0
+        ? Math.abs(expected - actual) <= Math.ceil(expected * tolerance)
+        : expected === actual;
+    if (!ok) failures.push(`${name}: doc says ${expected}, dist measures ${actual}`);
   }
-}
-const entryJson = JSON.parse(await readFile(join(dist, 'pagefind/pagefind-entry.json'), 'utf8'));
-const fragmentFiles = [...distFiles.keys()].filter((path) => path.startsWith('pagefind/fragment/'));
 
-const chunkSize = new Map<string, { raw: number; gzip: number }>();
-for (const [rel, abs] of distFiles) {
-  const match = /^client\/islands\/(.+)$/.exec(rel);
-  if (match?.[0].endsWith('.js')) {
-    chunkSize.set(match[1]!, {
-      raw: (await stat(abs)).size,
-      gzip: await gzipSize(abs),
-    });
+  const distFiles = new Map<string, string>();
+  for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    distFiles.set(
+      `${entry.parentPath}/${entry.name}`.slice(dist.length + 1),
+      `${entry.parentPath}/${entry.name}`,
+    );
   }
-}
-
-const graph: BrowserEntryGraphArtifact = JSON.parse(
-  await readFile(join(dist, 'client', BROWSER_ENTRY_GRAPH_ARTIFACT_FILE), 'utf8'),
-);
-const graphEvaluation = evaluateBrowserEntryGraphArtifact(graph);
-if (graph.status !== 'complete' || graphEvaluation.verdict === 'UNPROVEN') {
-  throw new Error(`Cannot measure emitted Element-bearing files: ${graphEvaluation.detail}`);
-}
-const elementPrefix = `${graph.element.packageRoot}/`;
-const elementChunks = graph.chunks.filter(({ modules }) =>
-  modules.some(({ id, renderedLength }) => renderedLength > 0 && id.startsWith(elementPrefix)),
-);
-const elementBytes = { raw: 0, gzip: 0 };
-for (const { file } of elementChunks) {
-  const absolute = distFiles.get(`client/${file}`);
-  if (!absolute) throw new Error(`Missing emitted Element-bearing file: ${file}`);
-  elementBytes.raw += (await stat(absolute)).size;
-  elementBytes.gzip += await gzipSize(absolute);
-}
-
-function chunkStem(docName: string): string {
-  // Doc names are either the full filename (`client.js`) or the emitted
-  // chunk stem without its content hash (`island-open-layout`).
-  const hits = [...chunkSize.keys()].filter(
-    (file) =>
-      file === docName ||
-      (!docName.endsWith('.js') && file.startsWith(`${docName}-`) && file.endsWith('.js')),
+  const distHtml = [...distFiles.keys()].filter((path) => path.endsWith('.html'));
+  // The doc's total row is the byte sum of every regular file under www/dist
+  // (hidden build metadata such as .openelement/ssg-pages.json included), stated
+  // in the doc as a `find … -exec wc -c` command. `du` accounting is deliberately
+  // not used: it differs between macOS and Linux runners, while the byte sum of
+  // an identical tree does not.
+  let distTotalBytes = 0;
+  for (const absolute of distFiles.values()) distTotalBytes += (await stat(absolute)).size;
+  const sitemap = await readFile(join(dist, 'sitemap.xml'), 'utf8');
+  const sitemapLocs = (sitemap.match(/<loc>/g) ?? []).length;
+  const manifestPaths = [...distFiles.keys()].filter(
+    (path) => path.startsWith('island-manifests/') && path.endsWith('.json'),
   );
-  if (hits.length !== 1) {
-    failures.push(`chunk ${docName}: want exactly one dist file, found ${hits.length}`);
-  }
-  return hits[0] ?? docName;
-}
-
-const counterSizes = chunkSize.get(chunkStem(HOME_COUNTER_FIGURE.chunk));
-if (counterSizes) {
-  check(
-    'shared home/architecture counter raw',
-    HOME_COUNTER_FIGURE.rawBytes,
-    counterSizes.raw,
-    0.01,
+  const manifests = await Promise.all(
+    manifestPaths.map(async (path) => JSON.parse(await readFile(join(dist, path), 'utf8'))),
   );
-  check(
-    'shared home/architecture counter gzip',
-    HOME_COUNTER_FIGURE.gzipBytes,
-    counterSizes.gzip,
-    0.03,
-  );
-}
-
-const eagerImports = clientImportGraph(
-  JSON.parse(await readFile(join(dist, 'client/.vite/manifest.json'), 'utf8')) as Manifest,
-);
-
-async function routePayload(route: string): Promise<{ bytes: number; chunks: number }> {
-  const manifest = manifests.find((item) => item.route === route);
-  if (!manifest) {
-    failures.push(`no island manifest for route ${route}`);
-    return { bytes: -1, chunks: -1 };
-  }
-  const urls = payloadClosure(eagerImports, [
-    ...(manifest.islands as Array<{ chunkUrl: string }>).map((island) => island.chunkUrl),
-    '/client/islands/client.js',
-  ]);
-  let bytes = 0;
-  for (const url of urls) {
-    const abs = distFiles.get(url.replace(/^\//, ''));
-    if (!abs) {
-      failures.push(`chunk file missing for ${url}`);
-      continue;
+  const tagCounts = new Map<string, number>();
+  let manifestEntries = 0;
+  for (const manifest of manifests) {
+    for (const island of manifest.islands as Array<{ tagName: string }>) {
+      tagCounts.set(island.tagName, (tagCounts.get(island.tagName) ?? 0) + 1);
+      manifestEntries++;
     }
-    bytes += (await stat(abs)).size;
   }
-  return { bytes, chunks: urls.size };
-}
+  const entryJson = JSON.parse(await readFile(join(dist, 'pagefind/pagefind-entry.json'), 'utf8'));
+  const fragmentFiles = [...distFiles.keys()].filter((path) =>
+    path.startsWith('pagefind/fragment/'),
+  );
 
-for (const docPath of docs) {
-  const text = await readFile(docPath, 'utf8');
-  const short = docPath.slice(repoRoot.length).replace(/^\//, '');
-  const scope = `${short}: `;
-  const counterPrefix = `| \`${HOME_COUNTER_FIGURE.chunk}\` |`;
-  const counterRows = text.split('\n').filter((line) => line.startsWith(counterPrefix));
-  if (
-    counterRows.length !== 1 ||
-    counterRows[0] !== `${counterPrefix} {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |`
-  ) {
-    failures.push(`${scope}expected one counter row using the shared home counter figures`);
-  }
-  const zh = docPath.endsWith('.zh.md');
-  const num = (pattern: RegExp): number => {
-    const match = pattern.exec(text);
-    if (!match) {
-      failures.push(`figure missing in doc ${short}: ${pattern}`);
-      return -1;
+  const chunkSize = new Map<string, { raw: number; gzip: number }>();
+  for (const [rel, abs] of distFiles) {
+    const match = /^client\/islands\/(.+)$/.exec(rel);
+    if (match?.[0].endsWith('.js')) {
+      chunkSize.set(match[1]!, {
+        raw: (await stat(abs)).size,
+        gzip: await gzip9FileBytes(abs),
+      });
     }
-    return Number(match[1].replaceAll(',', ''));
-  };
-  check(
-    scope + 'html files',
-    num(zh ? /\|\s*预渲染文档\s*\|\s*(\d+)/ : /\|\s*Pre-rendered documents\s*\|\s*(\d+)/),
-    distHtml.length,
-  );
-  check(
-    scope + 'sitemap locs',
-    num(
-      zh ? /\|\s*`sitemap\.xml` URL 数\s*\|\s*(\d+)/ : /\|\s*URLs in `sitemap\.xml`\s*\|\s*(\d+)/,
-    ),
-    sitemapLocs,
-  );
-  check(
-    scope + 'manifests',
-    num(zh ? /\|\s*island manifest\s*\|\s*(\d+)/ : /\|\s*Island manifests\s*\|\s*(\d+)/),
-    manifestPaths.length,
-  );
-  check(
-    scope + 'per-locale pages',
-    num(zh ? /每个语言 (\d+) 页/ : /(\d+) pages per locale/),
-    entryJson.languages.en.page_count,
-  );
-  check(
-    scope + 'fragments',
-    num(zh ? /，(\d+) 个 fragment/ : /, (\d+) fragments/),
-    fragmentFiles.length,
-  );
-  const pair = zh
-    ? /(\d+) 个 island 标签、(\d+) 条记录/.exec(text)
-    : /(\d+) island tags in (\d+) entries/.exec(text);
-  if (!pair) failures.push(`tag/entry figure missing in doc ${short}`);
-  else {
-    check(scope + 'island tags', Number(pair[1]), tagCounts.size);
-    check(scope + 'manifest entries', Number(pair[2]), manifestEntries);
   }
-  // Total static output: the byte sum of every regular file under www/dist —
-  // the口径 the doc row declares, measured with
-  // `find www/dist -type f -exec wc -c {} + | tail -1`. It used to be an ungated
-  // "byte sum" with no stated rule, and it silently drifted: the alpha.15
-  // re-baseline recorded 13,561,543 B while a clean build of the same commit
-  // measures 13,563,411 B, and an independent run read 13,562,524 B — three
-  // numbers, no reproducible command, no gate. The row now carries the same
-  // ±1% cross-runner band the summed payload rows use (chunk bytes vary across
-  // runner images, and those bytes are inside this total), which still catches
-  // the class of drift that produced the three numbers.
-  check(
-    scope + 'total static output',
-    num(
-      zh
-        ? /\|\s*静态产物总量\s*\|\s*[\d.]+ MiB（([\d,]+) B）/u
-        : /\|\s*Total static output\s*\|\s*[\d.]+ MiB \(([\d,]+) B\)/u,
-    ),
-    distTotalBytes,
-    0.01,
+
+  const graph: BrowserEntryGraphArtifact = JSON.parse(
+    await readFile(join(dist, 'client', BROWSER_ENTRY_GRAPH_ARTIFACT_FILE), 'utf8'),
   );
-  const railOrder = [...text.matchAll(/open-page-rail[`\s]+(?:on|出现在)\s*(\d+)/g)].map((m) =>
-    Number(m[1]),
-  );
-  const codeOrder = [...text.matchAll(/open-code-block[`\s]+(?:on|出现在)\s*(\d+)/g)].map((m) =>
-    Number(m[1]),
-  );
-  if (railOrder.length > 0) {
-    check(scope + 'rail pages', railOrder[0], tagCounts.get('open-page-rail') ?? -2);
+  const graphEvaluation = evaluateBrowserEntryGraphArtifact(graph);
+  if (graph.status !== 'complete' || graphEvaluation.verdict === 'UNPROVEN') {
+    throw new Error(`Cannot measure emitted Element-bearing files: ${graphEvaluation.detail}`);
   }
-  if (codeOrder.length > 0) {
-    check(scope + 'code-block pages', codeOrder[0], tagCounts.get('open-code-block') ?? -2);
+  const elementPrefix = `${graph.element.packageRoot}/`;
+  const elementChunks = graph.chunks.filter(({ modules }) =>
+    modules.some(({ id, renderedLength }) => renderedLength > 0 && id.startsWith(elementPrefix)),
+  );
+  const elementBytes = { raw: 0, gzip: 0 };
+  for (const { file } of elementChunks) {
+    const absolute = distFiles.get(`client/${file}`);
+    if (!absolute) throw new Error(`Missing emitted Element-bearing file: ${file}`);
+    elementBytes.raw += (await stat(absolute)).size;
+    elementBytes.gzip += await gzip9FileBytes(absolute);
   }
-  const elementRow = zh
-    ? /\|\s*包含 Element 模块的 JavaScript（(\d+) 个文件）\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|/u.exec(
-        text,
-      )
-    : /\|\s*Element-bearing JavaScript \((\d+) files\)\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|/.exec(
-        text,
-      );
-  if (elementRow) {
-    check(scope + 'Element-bearing JavaScript files', Number(elementRow[1]), elementChunks.length);
+
+  function chunkStem(docName: string): string {
+    // Doc names are either the full filename (`client.js`) or the emitted
+    // chunk stem without its content hash (`island-open-layout`).
+    const hits = [...chunkSize.keys()].filter(
+      (file) =>
+        file === docName ||
+        (!docName.endsWith('.js') && file.startsWith(`${docName}-`) && file.endsWith('.js')),
+    );
+    if (hits.length !== 1) {
+      failures.push(`chunk ${docName}: want exactly one dist file, found ${hits.length}`);
+    }
+    return hits[0] ?? docName;
+  }
+
+  const counterSizes = chunkSize.get(chunkStem(HOME_COUNTER_FIGURE.chunk));
+  if (counterSizes) {
     check(
-      scope + 'Element-bearing JavaScript raw',
-      Number(elementRow[2].replaceAll(',', '')),
-      elementBytes.raw,
+      'shared home/architecture counter raw',
+      HOME_COUNTER_FIGURE.rawBytes,
+      counterSizes.raw,
       0.01,
     );
     check(
-      scope + 'Element-bearing JavaScript gzip',
-      Number(elementRow[3].replaceAll(',', '')),
-      elementBytes.gzip,
+      'shared home/architecture counter gzip',
+      HOME_COUNTER_FIGURE.gzipBytes,
+      counterSizes.gzip,
       0.03,
     );
-  } else {
-    failures.push(`${scope}Element-bearing JavaScript figure missing`);
   }
-  for (const row of text.matchAll(
-    /\|\s*`([^`(|]+?)`(?:\([^)]*\))?\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|/g,
-  )) {
-    const name = row[1].trim();
-    if (!/^(client\.js|element-runtime|island-|open-)/.test(name)) continue;
-    const sizes = chunkSize.get(chunkStem(name));
-    if (!sizes) continue;
-    check(scope + `chunk ${name} raw`, Number(row[2].replaceAll(',', '')), sizes.raw, 0.01);
-    check(scope + `chunk ${name} gzip`, Number(row[3].replaceAll(',', '')), sizes.gzip, 0.03);
+
+  const eagerImports = clientImportGraph(
+    JSON.parse(await readFile(join(dist, 'client/.vite/manifest.json'), 'utf8')) as Manifest,
+  );
+
+  async function routePayload(route: string): Promise<{ bytes: number; chunks: number }> {
+    const manifest = manifests.find((item) => item.route === route);
+    if (!manifest) {
+      failures.push(`no island manifest for route ${route}`);
+      return { bytes: -1, chunks: -1 };
+    }
+    const urls = payloadClosure(eagerImports, [
+      ...(manifest.islands as Array<{ chunkUrl: string }>).map((island) => island.chunkUrl),
+      '/client/islands/client.js',
+    ]);
+    let bytes = 0;
+    for (const url of urls) {
+      const abs = distFiles.get(url.replace(/^\//, ''));
+      if (!abs) {
+        failures.push(`chunk file missing for ${url}`);
+        continue;
+      }
+      bytes += (await stat(abs)).size;
+    }
+    return { bytes, chunks: urls.size };
   }
-  for (const row of text.matchAll(/\|\s*`([^`]+)`\s*\|\s*([\d,]+) B\s*\|\s*(\d+)\s*\|/g)) {
-    const payload = await routePayload(row[1]);
-    check(scope + `payload ${row[1]}`, Number(row[2].replaceAll(',', '')), payload.bytes, 0.01);
-    check(scope + `chunks ${row[1]}`, Number(row[3]), payload.chunks);
+
+  for (const docPath of docs) {
+    const text = await readFile(docPath, 'utf8');
+    const short = docPath.slice(repoRoot.length).replace(/^\//, '');
+    const scope = `${short}: `;
+    const counterPrefix = `| \`${HOME_COUNTER_FIGURE.chunk}\` |`;
+    const counterRows = text.split('\n').filter((line) => line.startsWith(counterPrefix));
+    if (
+      counterRows.length !== 1 ||
+      counterRows[0] !== `${counterPrefix} {{HOME_COUNTER_RAW}} | {{HOME_COUNTER_GZIP}} |`
+    ) {
+      failures.push(`${scope}expected one counter row using the shared home counter figures`);
+    }
+    const zh = docPath.endsWith('.zh.md');
+    const num = (pattern: RegExp): number => {
+      const match = pattern.exec(text);
+      if (!match) {
+        failures.push(`figure missing in doc ${short}: ${pattern}`);
+        return -1;
+      }
+      return Number(match[1].replaceAll(',', ''));
+    };
+    check(
+      scope + 'html files',
+      num(zh ? /\|\s*预渲染文档\s*\|\s*(\d+)/ : /\|\s*Pre-rendered documents\s*\|\s*(\d+)/),
+      distHtml.length,
+    );
+    check(
+      scope + 'sitemap locs',
+      num(
+        zh ? /\|\s*`sitemap\.xml` URL 数\s*\|\s*(\d+)/ : /\|\s*URLs in `sitemap\.xml`\s*\|\s*(\d+)/,
+      ),
+      sitemapLocs,
+    );
+    check(
+      scope + 'manifests',
+      num(zh ? /\|\s*island manifest\s*\|\s*(\d+)/ : /\|\s*Island manifests\s*\|\s*(\d+)/),
+      manifestPaths.length,
+    );
+    check(
+      scope + 'per-locale pages',
+      num(zh ? /每个语言 (\d+) 页/ : /(\d+) pages per locale/),
+      entryJson.languages.en.page_count,
+    );
+    check(
+      scope + 'fragments',
+      num(zh ? /，(\d+) 个 fragment/ : /, (\d+) fragments/),
+      fragmentFiles.length,
+    );
+    const pair = zh
+      ? /(\d+) 个 island 标签、(\d+) 条记录/.exec(text)
+      : /(\d+) island tags in (\d+) entries/.exec(text);
+    if (!pair) failures.push(`tag/entry figure missing in doc ${short}`);
+    else {
+      check(scope + 'island tags', Number(pair[1]), tagCounts.size);
+      check(scope + 'manifest entries', Number(pair[2]), manifestEntries);
+    }
+    // Total static output: the byte sum of every regular file under www/dist —
+    // the口径 the doc row declares, measured with
+    // `find www/dist -type f -exec wc -c {} + | tail -1`. It used to be an ungated
+    // "byte sum" with no stated rule, and it silently drifted: the alpha.15
+    // re-baseline recorded 13,561,543 B while a clean build of the same commit
+    // measures 13,563,411 B, and an independent run read 13,562,524 B — three
+    // numbers, no reproducible command, no gate. The row now carries the same
+    // ±1% cross-runner band the summed payload rows use (chunk bytes vary across
+    // runner images, and those bytes are inside this total), which still catches
+    // the class of drift that produced the three numbers.
+    check(
+      scope + 'total static output',
+      num(
+        zh
+          ? /\|\s*静态产物总量\s*\|\s*[\d.]+ MiB（([\d,]+) B）/u
+          : /\|\s*Total static output\s*\|\s*[\d.]+ MiB \(([\d,]+) B\)/u,
+      ),
+      distTotalBytes,
+      0.01,
+    );
+    const railOrder = [...text.matchAll(/open-page-rail[`\s]+(?:on|出现在)\s*(\d+)/g)].map((m) =>
+      Number(m[1]),
+    );
+    const codeOrder = [...text.matchAll(/open-code-block[`\s]+(?:on|出现在)\s*(\d+)/g)].map((m) =>
+      Number(m[1]),
+    );
+    if (railOrder.length > 0) {
+      check(scope + 'rail pages', railOrder[0], tagCounts.get('open-page-rail') ?? -2);
+    }
+    if (codeOrder.length > 0) {
+      check(scope + 'code-block pages', codeOrder[0], tagCounts.get('open-code-block') ?? -2);
+    }
+    const elementRow = zh
+      ? /\|\s*包含 Element 模块的 JavaScript（(\d+) 个文件）\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|/u.exec(
+          text,
+        )
+      : /\|\s*Element-bearing JavaScript \((\d+) files\)\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|/.exec(
+          text,
+        );
+    if (elementRow) {
+      check(
+        scope + 'Element-bearing JavaScript files',
+        Number(elementRow[1]),
+        elementChunks.length,
+      );
+      check(
+        scope + 'Element-bearing JavaScript raw',
+        Number(elementRow[2].replaceAll(',', '')),
+        elementBytes.raw,
+        0.01,
+      );
+      check(
+        scope + 'Element-bearing JavaScript gzip',
+        Number(elementRow[3].replaceAll(',', '')),
+        elementBytes.gzip,
+        0.03,
+      );
+    } else {
+      failures.push(`${scope}Element-bearing JavaScript figure missing`);
+    }
+    for (const row of text.matchAll(
+      /\|\s*`([^`(|]+?)`(?:\([^)]*\))?\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|/g,
+    )) {
+      const name = row[1].trim();
+      if (!/^(client\.js|element-runtime|island-|open-)/.test(name)) continue;
+      const sizes = chunkSize.get(chunkStem(name));
+      if (!sizes) continue;
+      check(scope + `chunk ${name} raw`, Number(row[2].replaceAll(',', '')), sizes.raw, 0.01);
+      check(scope + `chunk ${name} gzip`, Number(row[3].replaceAll(',', '')), sizes.gzip, 0.03);
+    }
+    for (const row of text.matchAll(/\|\s*`([^`]+)`\s*\|\s*([\d,]+) B\s*\|\s*(\d+)\s*\|/g)) {
+      const payload = await routePayload(row[1]);
+      check(scope + `payload ${row[1]}`, Number(row[2].replaceAll(',', '')), payload.bytes, 0.01);
+      check(scope + `chunks ${row[1]}`, Number(row[3]), payload.chunks);
+    }
   }
+
+  return failures;
 }
 
-if (failures.length > 0) {
-  console.error('doc figures check failed:');
-  for (const failure of failures) console.error(`- ${failure}`);
-  process.exit(1);
+if (import.meta.main) {
+  const failures = await checkDocFigures();
+  if (failures.length > 0) {
+    console.error('doc figures check failed:');
+    for (const failure of failures) console.error(`- ${failure}`);
+    process.exit(1);
+  }
+  console.log('doc figures check passed.');
 }
-console.log('doc figures check passed.');

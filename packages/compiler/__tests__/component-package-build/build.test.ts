@@ -14,6 +14,10 @@ import {
   type PublishedModule,
 } from '../../src/internal/compiler/component-package-build/publish-manifest.ts';
 import {
+  MANAGED_PEER_PACKAGES,
+  managedPeerDependencies,
+} from '../../src/internal/compiler/component-package-build/managed-peers.ts';
+import {
   cleanupLibraries,
   createLibrary,
   defaultLibraryFiles,
@@ -234,6 +238,73 @@ export default A;
         expect(stagedExists(built.packageRoot, (target as string).replace(/^\.\//, ''))).toBe(true);
       }
     }
+  });
+
+  test('T7b the generated peerDependencies block derives its keys from the ONE managed-peer set (S3-10)', () => {
+    // peerDependencies side of the ONE-set contract. A hand-written second list
+    // drifted: the import rule admitted a peer the generated manifest did not
+    // pin (or the reverse). The generated block derives its KEYS from the
+    // constant — the import-rule side is pinned behaviourally by T7c and
+    // structurally by managed-peers-owner.test.ts.
+    expect([...MANAGED_PEER_PACKAGES].sort()).toEqual([
+      '@openelement/element',
+      '@openelement/protocol',
+    ]);
+    expect(
+      managedPeerDependencies({
+        '@openelement/element': '1.2.3',
+        '@openelement/protocol': '4.5.6',
+      }),
+    ).toEqual({ '@openelement/element': '1.2.3', '@openelement/protocol': '4.5.6' });
+    const library = createLibrary(defaultLibraryFiles());
+    const built = buildComponentPackage({ root: library.root, outDir: library.outDir() });
+    const peers = built.packageJson['peerDependencies'] as Record<string, string>;
+    expect(Object.keys(peers).sort()).toEqual([...MANAGED_PEER_PACKAGES].sort());
+  });
+
+  test('T7c the import rule admits a managed peer without a source dependency declaration (S3-10)', () => {
+    // import-rule side of the ONE-set contract: validateModuleImports consults
+    // MANAGED_PEER_PACKAGES, so a bare import of a managed peer is legal even
+    // though the authored package.json never declares it (the generated
+    // package pins it exactly). The type-only form is the shape the recipe
+    // lane can compile (value imports of non-component helpers are outside the
+    // B2 slice), and it exercises the same bare-specifier admission branch.
+    const managed = withFile(
+      defaultLibraryFiles(),
+      'src/leaf.tsx',
+      "import './leaf.css';\nimport type { TrustedHtml } from '@openelement/element';\n\n" +
+        'export interface LeafProps {\n  readonly label: string;\n}\n\n' +
+        'export function Leaf(props: LeafProps) {\n' +
+        "  return <p class='leaf'>{props.label}{null as unknown as TrustedHtml}</p>;\n}\n",
+    );
+    const managedLibrary = createLibrary(managed);
+    const built = buildComponentPackage({
+      root: managedLibrary.root,
+      outDir: managedLibrary.outDir(),
+    });
+    expect(
+      (built.packageJson['dependencies'] as Record<string, string> | undefined) ?? {},
+    ).not.toHaveProperty('@openelement/element');
+    expect(
+      Object.keys(built.packageJson['peerDependencies'] as Record<string, string>).sort(),
+    ).toEqual([...MANAGED_PEER_PACKAGES].sort());
+
+    // Control: the SAME bare-import shape with a non-managed package is still
+    // refused — the exemption is the managed set, not bare imports in general.
+    const unmanaged = withFile(
+      defaultLibraryFiles(),
+      'src/leaf.tsx',
+      "import './leaf.css';\nimport type { Helper } from 'unknown-pkg';\n\n" +
+        'export interface LeafProps {\n  readonly label: string;\n}\n\n' +
+        'export function Leaf(props: LeafProps) {\n' +
+        "  return <p class='leaf'>{props.label as unknown as Helper as string}</p>;\n}\n",
+    );
+    const unmanagedLibrary = createLibrary(unmanaged);
+    const unmanagedOutDir = unmanagedLibrary.outDir();
+    expectBuildError(
+      () => buildComponentPackage({ root: unmanagedLibrary.root, outDir: unmanagedOutDir }),
+      CODES.DEPENDENCY_UNDECLARED,
+    );
   });
 
   test('T8 staged-tree guards refuse machine paths, stale entries and raw TypeScript', () => {

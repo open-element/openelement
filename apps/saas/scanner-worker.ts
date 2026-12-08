@@ -1,18 +1,20 @@
-import { ATTACHMENT_BUCKET, ATTACHMENT_SCAN_POLICY } from './lib/cloudflare-queues.ts';
+import { attachmentDownloadUrl } from './lib/attachment-object-key.ts';
+import {
+  ATTACHMENT_SCAN_PATH,
+  attachmentScanErrorResponse,
+  attachmentScanTerminalResponse,
+  attachmentScanVerdictResponse,
+  parseAttachmentScanRequest,
+} from './lib/attachment-scan-contract.ts';
+import { ATTACHMENT_SCAN_POLICY } from './lib/cloudflare-queues.ts';
 import { createMetaDefenderProvider, type MalwareScannerProvider } from './lib/malware-scanner.ts';
-import { serviceRoleRpc, UUID_PATTERN } from './lib/service-role.ts';
+import { serviceRoleRpc } from './lib/service-role.ts';
 
 interface ScannerEnv {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   METADEFENDER_CORE_URL: string;
   METADEFENDER_API_KEY: string;
-}
-
-interface ScanRequest {
-  type: 'attachment.scan';
-  reservationId: string;
-  objectKey: string;
 }
 
 type ScanAuthorization = { object_key: string; scan_policy: string } & (
@@ -62,11 +64,6 @@ async function boundedBytes(response: Response, expected: number): Promise<Uint8
   return bytes;
 }
 
-function storagePath(origin: URL, objectKey: string): string {
-  const encoded = objectKey.split('/').map(encodeURIComponent).join('/');
-  return new URL(`/storage/v1/object/authenticated/${ATTACHMENT_BUCKET}/${encoded}`, origin).href;
-}
-
 async function scanWithTimeout(
   provider: MalwareScannerProvider,
   input: Parameters<MalwareScannerProvider['scan']>[0],
@@ -101,18 +98,15 @@ export function createScannerWorker(
     async fetch(request: Request, env: ScannerEnv): Promise<Response> {
       const correlationId = crypto.randomUUID();
       try {
-        if (request.method !== 'POST' || new URL(request.url).pathname !== '/scan') {
+        if (request.method !== 'POST' || new URL(request.url).pathname !== ATTACHMENT_SCAN_PATH) {
           return new Response('Not Found', { status: 404 });
         }
         const config = configuration(env);
-        const body = (await request.json()) as Partial<ScanRequest>;
-        if (
-          body.type !== 'attachment.scan' ||
-          !UUID_PATTERN.test(body.reservationId ?? '') ||
-          typeof body.objectKey !== 'string' ||
-          body.objectKey.length > 512
-        )
-          return Response.json({ error: 'invalid scan request' }, { status: 400 });
+        // The request body is the queue message (ONE declaration in
+        // lib/attachment-scan-contract.ts); a malformed body is a 400, never a
+        // partial authorization attempt.
+        const body = parseAttachmentScanRequest(await request.json());
+        if (body === null) return attachmentScanErrorResponse(400, 'invalid scan request');
 
         const attachment = await serviceRoleRpc<ScanAuthorization>(
           env,
@@ -133,7 +127,7 @@ export function createScannerWorker(
         }
 
         if (attachment.status === 'terminal') {
-          return Response.json({ status: 'terminal', scanPolicy: attachment.scan_policy });
+          return attachmentScanTerminalResponse(attachment.scan_policy);
         }
         if (attachment.status !== 'scan') {
           throw new Error('attachment scan authorization unavailable');
@@ -143,13 +137,19 @@ export function createScannerWorker(
           options.providerFactory?.(env) ??
           createMetaDefenderProvider(env, fetchImpl, timeoutMs);
 
-        const object = await fetchImpl(storagePath(config.supabase, attachment.object_key), {
-          headers: {
-            apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-            authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        // The scanner reads the object through the same encoding/validation
+        // owner the upload and download paths use (audit S2-11): a malformed
+        // queue key fails before any Storage request is issued.
+        const object = await fetchImpl(
+          attachmentDownloadUrl(config.supabase.href, attachment.object_key),
+          {
+            headers: {
+              apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+              authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+            },
+            signal: AbortSignal.timeout(timeoutMs),
           },
-          signal: AbortSignal.timeout(timeoutMs),
-        });
+        );
         if (!object.ok) throw new Error(`object download failed (${object.status})`);
         const bytes = await boundedBytes(object, Number(attachment.byte_size));
 
@@ -165,7 +165,7 @@ export function createScannerWorker(
         if (verdict !== 'clean' && verdict !== 'quarantined') {
           throw new Error('provider returned an invalid verdict');
         }
-        return Response.json({ verdict, scanPolicy: attachment.scan_policy });
+        return attachmentScanVerdictResponse(verdict, attachment.scan_policy);
       } catch (error) {
         console.error(
           JSON.stringify({
@@ -174,7 +174,7 @@ export function createScannerWorker(
             reason: error instanceof Error ? error.message : 'unknown failure',
           }),
         );
-        return Response.json({ error: 'scan unavailable', correlationId }, { status: 503 });
+        return attachmentScanErrorResponse(503, 'scan unavailable', correlationId);
       }
     },
   };

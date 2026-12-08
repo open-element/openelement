@@ -27,7 +27,12 @@
 import { readFile } from 'node:fs/promises';
 import { join, relative } from 'pathe';
 import { normalizeSeparators } from '@openelement/element/build-utils';
+import { normalizeModuleId } from './internal/module-id.ts';
 import { buildError, ClientAssetErrorCode } from '../internal/error-codes.ts';
+import {
+  RESOLVED_CLIENT_ENTRY_ID,
+  VIRTUAL_CLIENT_ENTRY_ID,
+} from './internal/ssg/client-entry-virtual-id.ts';
 import type { ClientAssetManifest, ClientIslandAsset } from '@openelement/protocol/client-assets';
 import {
   type ClientIslandDeliveryEntry,
@@ -140,9 +145,16 @@ export function collectClientBuildChunks(buildResult: unknown): ClientBuildChunk
   return chunks;
 }
 
-/** The virtual client entry's manifest key, shared with the entry lookup. */
+/**
+ * Is this Vite build-manifest key the client entry? Identity is EXACT: the
+ * virtual id or its `\0`-resolved form — never a substring match (S3-08). A
+ * project module whose path merely contains the virtual id's spelling
+ * (`app/_client/open-client-entry.ts`) is an ordinary module and must not
+ * claim the entry, while both legitimate spellings still do (a manifest may
+ * key the virtual input or the resolved module id).
+ */
 function isClientEntrySourceKey(src: string): boolean {
-  return src.includes('open-client-entry') || src.includes('virtual:open-client');
+  return src === VIRTUAL_CLIENT_ENTRY_ID || src === RESOLVED_CLIENT_ENTRY_ID;
 }
 
 /**
@@ -175,7 +187,7 @@ function findClientEntryRecord(
       ClientAssetErrorCode.ENTRY_AMBIGUOUS,
       `Client asset manifest is ambiguous${where}: ${candidates.length} records claim the ` +
         `client entry (${candidates.map(([src, file]) => `${src} -> ${file.file}`).join(', ')}) — ` +
-        `exactly one "virtual:open-client-entry" record must carry the emitted entry file`,
+        `exactly one "${VIRTUAL_CLIENT_ENTRY_ID}" record must carry the emitted entry file`,
     );
   }
   return candidates[0]?.[1] ?? null;
@@ -194,11 +206,6 @@ export function findClientEntryStyles(
   manifestPath?: string,
 ): string[] {
   return findClientEntryRecord(viteManifest, manifestPath)?.css ?? [];
-}
-
-/** Strip query suffixes and normalize separators so module ids compare exactly. */
-function normalizeModuleId(id: string): string {
-  return normalizeSeparators(id.split('?', 1)[0]);
 }
 
 const MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
@@ -373,7 +380,7 @@ export function buildClientAssetManifest(options: {
     throw buildError(
       ClientAssetErrorCode.ENTRY_MISSING,
       `Client asset manifest is incomplete: ${manifestPath} records no client entry — ` +
-        `the "virtual:open-client-entry" record must carry the emitted entry file`,
+        `the "${VIRTUAL_CLIENT_ENTRY_ID}" record must carry the emitted entry file`,
     );
   }
 

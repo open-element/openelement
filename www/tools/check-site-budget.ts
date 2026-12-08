@@ -14,8 +14,10 @@
  * promoting the check later is one gate line, not a rewrite.
  *
  * Measurement rules (documented because the numbers are the point):
- *   - HTML bytes are gzip -9 via node:zlib (in-process; same level the doc
- *     figures use through the gzip CLI);
+ *   - HTML/CSS bytes are gzip -9 with the ONE documented Site rule
+ *     (`gzip -9 -c <file>`, filename in the header; ./lib/gzip-measure.ts,
+ *     audit S5-M03) — the same rule the architecture-doc figures use, so a
+ *     report row and a doc figure are the same measurement;
  *   - a page's CSS is every `rel=stylesheet` it links, gzipped and summed;
  *   - fonts are every font binary the artifact ships, raw (woff2 is already
  *     compressed, so gzip would only report container overhead);
@@ -27,9 +29,10 @@
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
 import process from 'node:process';
+import { routeFromRelativePath } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
 import { SITE_BUDGET_REPORT_ONLY } from '../site-budget.ts';
+import { gzip9FileBytes } from './lib/gzip-measure.ts';
 
 export interface SiteBudgetMetrics {
   /** Gzipped HTML bytes of the median page (the generated mega-page excluded). */
@@ -106,7 +109,7 @@ export async function collectSiteBudget(dist: string): Promise<SiteBudgetMetrics
     if (cached !== undefined) return cached;
     let value = 0;
     try {
-      value = gzipSync(await readFile(join(dist, rel)), { level: 9 }).length;
+      value = await gzip9FileBytes(join(dist, rel));
     } catch {
       value = 0;
     }
@@ -153,10 +156,10 @@ export async function collectSiteBudget(dist: string): Promise<SiteBudgetMetrics
   return {
     htmlMedianBytes: median(contentPages.map((page) => page.gzip)),
     htmlMaxBytes: largest.gzip,
-    htmlMaxRoute: `/${largest.rel
-      .replace(/index\.html$/, '')
-      .replace(/\.html$/, '')
-      .replace(/\/$/, '')}`,
+    // One output-path → route derivation for the whole repo: the router's
+    // routeFromRelativePath (also used by the island manifests and the runtime
+    // preload projection), never a private regex here (audit S5-09).
+    htmlMaxRoute: routeFromRelativePath(largest.rel),
     cssBytes: median(contentPages.map((page) => page.css)),
     fontBytes,
     mediaBytes,

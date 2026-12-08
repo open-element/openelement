@@ -13,6 +13,11 @@ import {
   registerIslandRuntime,
   resolveElementDocumentServicesModule,
 } from '../vite/internal/ssg/entry-client-codegen.ts';
+import {
+  RESOLVED_CLIENT_ENTRY_ID,
+  VIRTUAL_CLIENT_ENTRY_ID,
+} from '../vite/internal/ssg/client-entry-virtual-id.ts';
+export { RESOLVED_CLIENT_ENTRY_ID, VIRTUAL_CLIENT_ENTRY_ID };
 import { ISLAND_ACTIVATION_PREFIX } from '../vite/internal/ssg/document-island-catalogue.ts';
 import { VIRTUAL_RUNTIME_SPECIFIERS } from '../vite/internal/ssg/entry-generators.ts';
 import {
@@ -24,8 +29,6 @@ import { resolvePackageIslandProvider } from '../vite/internal/package-island-pr
 import { browserEntryGraphPlugin } from '../vite/internal/browser-entry-graph.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import type { ClientBuildState } from './build-client-setup.ts';
-export const VIRTUAL_CLIENT_ENTRY_ID = 'virtual:open-client-entry';
-export const RESOLVED_CLIENT_ENTRY_ID: string = '\0' + VIRTUAL_CLIENT_ENTRY_ID;
 
 export interface ClientBuildPluginsInput {
   readonly root: string;

@@ -13,13 +13,15 @@
  */
 
 import type { PageRouteDecl, RendererDecl } from '@openelement/protocol/ssg';
-import { isFunctionPage, pageKindOf } from './page-classification.ts';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
 import {
   documentWrapOptionsLines,
   pageDefinitionExpr,
+  pageRenderLines,
+  pageRenderShapeOf,
   pageRouteTagExpr,
   rendererScopeMatches,
+  requestLoadContextLines,
   requestTimePageContextLines,
   routeMetaExpr,
   type RouteDocumentStyleLinks,
@@ -139,16 +141,7 @@ function renderRouteHandlerPreamble(lines: string[], ctx: RouteHandlerEmitContex
   // The WinterCG route middleware resolved the winner; the bound request
   // scope owns request/response mechanics inside the handler body.
   lines.push(`    __params = __route.params`);
-  lines.push(`    const __loadContext = {`);
-  lines.push(`      params: __params,`);
-  lines.push(`      request: c.req.raw,`);
-  lines.push(`      responseHeaders: __responseHeaders,`);
-  lines.push(`      env: c.env || {},`);
-  lines.push(
-    `      platform: (() => { try { return c.executionCtx } catch { return undefined } })(),`,
-  );
-  lines.push(`      route: __routeContext,`);
-  lines.push(`    }`);
+  requestLoadContextLines(lines, '    ');
   if (!isAction) {
     lines.push(
       `    const __data = typeof ${route.varName}.loader === "function" ? await ${route.varName}.loader(__loadContext) : undefined`,
@@ -157,27 +150,31 @@ function renderRouteHandlerPreamble(lines: string[], ctx: RouteHandlerEmitContex
 }
 
 /**
- * Emit the content expression for one route render: a server function page
- * (alpha15) renders through the typed renderFunctionPage seam — the compiled
- * constructor function IS the render, and the seam fails closed on a
- * malformed descriptor and on props carrying the compiler-owned `children`
- * channel; a compiled page renders its registered host element through
- * __ssr. Both feed the same renderer/layout/document wraps.
+ * The content declaration of one route render, emitted by the ONE shared page
+ * render helper: a server function page (alpha15) renders through the typed
+ * renderFunctionPage seam — the compiled constructor function IS the render,
+ * and the seam fails closed on a malformed descriptor and on props carrying
+ * the compiler-owned `children` channel; a compiled page renders its
+ * registered host element through __ssr. Both feed the same
+ * renderer/layout/document wraps.
  */
-function routeRenderStatement(
+function routeRenderStatementLines(
   ctx: RouteHandlerEmitContext,
   propsExpr: string,
   indent: string,
-): string {
-  if (isFunctionPage(ctx.route)) {
-    // The handler preamble binds __page to the page descriptor; the server
-    // function descriptor carries the compiled component function as its
-    // render (alpha15 server lane). The branch reads the build-time page-kind
-    // fact (M11-1), never a runtime module-shape check.
-    return `${indent}let __content = await __renderFunctionPageAwaited(__page, ${propsExpr})`;
-  }
-  const pageRoot = pageKindOf(ctx.route) === 'generated-element-page';
-  return `${indent}let __content = __ssr(__tag, ${propsExpr}, { route: ${ctx.pathLiteral}, documentStyles: __documentStyles${pageRoot ? ', generatedPageRoot: true' : ''} })`;
+): string[] {
+  const shape = pageRenderShapeOf(ctx.route);
+  return pageRenderLines({
+    indent,
+    binding: 'let',
+    name: '__content',
+    pageExpr: '__page',
+    tagExpr: '__tag',
+    propsExpr,
+    routeExpr: ctx.pathLiteral,
+    shape,
+    generatedElementPage: shape.generatedElementPage,
+  });
 }
 
 /** Emissions shared by the success path and the error-boundary channel. */
@@ -191,7 +188,7 @@ function renderRouteContentLines(
   // The page renders as its own compiled host element via __ssr; the page
   // descriptor's props projector maps request-scoped data onto the compiled
   // properties. Renderer modules (_renderer.ts) wrap the rendered HTML string.
-  lines.push(routeRenderStatement(ctx, propsExpr, indent));
+  lines.push(...routeRenderStatementLines(ctx, propsExpr, indent));
   if (matchingRenderers.length > 0) {
     lines.push(`${indent}// Renderer tree wrapping (outer -> inner)`);
     for (const renderer of matchingRenderers) {
@@ -303,19 +300,20 @@ function renderRouteResponseAndCatch(lines: string[], ctx: RouteHandlerEmitConte
     // Per-property og dedup on the boundary re-render too: the fresh __doc
     // above re-resolves the route's meta, and the wrap below serializes it.
     lines.push(...routeHeadExtrasStatements(headExtrasExpr, '        '));
-    if (isFunctionPage(ctx.route)) {
-      // alpha15 server lane: the error channel re-renders through the same
-      // compiled component function — the error projector maps the failure
-      // onto props and the function's own compiled markup decides the 500
-      // body. No host element exists to __ssr.
-      lines.push(
-        `        let __errorHtml = await __renderFunctionPageAwaited(__page, __pageErrorProps(${ctx.route.varName}, err, __pageContext))`,
-      );
-    } else {
-      lines.push(
-        `        let __errorHtml = __ssr(__tag, __pageErrorProps(${ctx.route.varName}, err, __pageContext), { route: ${pathLiteral}, documentStyles: __documentStyles${pageKindOf(ctx.route) === 'generated-element-page' ? ', generatedPageRoot: true' : ''} })`,
-      );
-    }
+    const errorShape = pageRenderShapeOf(ctx.route);
+    lines.push(
+      ...pageRenderLines({
+        indent: '        ',
+        binding: 'let',
+        name: '__errorHtml',
+        pageExpr: '__page',
+        tagExpr: '__tag',
+        propsExpr: `__pageErrorProps(${ctx.route.varName}, err, __pageContext)`,
+        routeExpr: pathLiteral,
+        shape: errorShape,
+        generatedElementPage: errorShape.generatedElementPage,
+      }),
+    );
     if (matchingRenderers.length > 0) {
       for (const renderer of matchingRenderers) {
         lines.push(`        __errorHtml = await ${renderer.varName}.default.wrap(__errorHtml, c)`);

@@ -25,8 +25,11 @@ import type { Plugin } from 'vite';
 import type { FrameworkOptions } from './framework.ts';
 import type { OpenElementBuildContext } from './build-context.ts';
 
-import { generateClientEntry } from './internal/ssg/entry-client-codegen.ts';
-import { resolveElementDocumentServicesModule } from './internal/ssg/entry-client-codegen.ts';
+import {
+  generateClientEntry,
+  resolveElementDocumentServicesModule,
+} from './internal/ssg/entry-client-codegen.ts';
+import { RESOLVED_CLIENT_ENTRY_ID } from './internal/ssg/client-entry-virtual-id.ts';
 import type { DevLiveStyleSheetGroup } from './internal/ssg/entry-client-codegen.ts';
 import { findBuildWorkspaceRootOrUndefined } from './workspace-alias.ts';
 import { buildClientIslandEntries } from './internal/ssg/client-island-entries.ts';
@@ -38,10 +41,6 @@ import { runtimeModulePath } from './internal/runtime-module-path.ts';
 import { islandStyleDeclarations } from './internal/island-style-declarations.ts';
 import { devAuthoredIslandStyleGraphIds } from './internal/style-assets-dev.ts';
 
-const VIRTUAL_CLIENT_ENTRY_ID = 'virtual:open-client-entry';
-// Exported for plugin.ts: the dev watcher invalidates this module when the
-// island set changes so the client entry re-renders from the rescan (#1062).
-export const RESOLVED_CLIENT_ENTRY_ID: string = '\0' + VIRTUAL_CLIENT_ENTRY_ID;
 const CLIENT_ENTRY_PUBLIC_PATH = 'client/islands/client.js';
 
 /**

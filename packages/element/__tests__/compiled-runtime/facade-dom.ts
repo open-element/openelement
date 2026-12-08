@@ -14,6 +14,7 @@
  * call installFacadeDom() at module top level and then dynamically import the
  * package (the same pattern open-element.test.ts used).
  */
+import { VOID_TAGS } from '@openelement/protocol/void-tags';
 
 export interface FacadeDom {
   document: FacadeDocument;
@@ -638,22 +639,6 @@ export function installFacadeDom(): FacadeDom {
 }
 
 // ─── Serialization helpers (test-side) ─────────────────────────────
-
-const VOID_TAGS = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'source',
-  'track',
-  'wbr',
-]);
 
 function escapeText(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');

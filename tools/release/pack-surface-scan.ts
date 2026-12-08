@@ -97,11 +97,11 @@ export function findMetadataViolations(
     });
   };
   if (packageJson.homepage !== metadata.homepage) fail('homepage', metadata.homepage);
-  // H6: description rides the same parity — a package missing from
-  // PACKAGE_DESCRIPTIONS packed with the key dropped (JSON.stringify omits
-  // undefined), which this assertion catches. Guarded: a future package with
-  // no declared description stays exempt rather than failing closed here.
-  if (metadata.description !== undefined && packageJson.description !== metadata.description) {
+  // H6/M4-03: description rides the same parity, and it is NOT optional:
+  // packedMetadata() fails closed when a retained package has no description
+  // owner, so a packed manifest that drops the key (JSON.stringify omits
+  // undefined) can never pass here.
+  if (packageJson.description !== metadata.description) {
     fail('description', metadata.description);
   }
   if (JSON.stringify(packageJson.keywords) !== JSON.stringify(metadata.keywords)) {

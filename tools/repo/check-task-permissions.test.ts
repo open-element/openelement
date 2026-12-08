@@ -152,7 +152,14 @@ test('task permissions: unit suites run on vitest', () => {
     ['package.json', 'test'],
   ] as const) {
     const command = taskMap(path)[name];
-    expect(command.includes('vitest'), `${path}#${name} must run under vitest`).toBeTruthy();
+    // S6-06: the root suite derives its vitest project axis from
+    // vitest.config.ts instead of repeating the list, so the root command
+    // delegates to the runner script; that script's own guard
+    // (tools/repo/run-root-tests.test.ts) pins that it spawns vitest.
+    const runsVitest =
+      command.includes('vitest') ||
+      (path === 'package.json' && command.includes('node tools/repo/run-root-tests.ts'));
+    expect(runsVitest, `${path}#${name} must run under vitest`).toBeTruthy();
   }
 });
 

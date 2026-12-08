@@ -1,3 +1,15 @@
+/**
+ * workspace-pagination.ts — the /workspace-records keyset page size, HTML
+ * budget, CURSOR SCHEMA and list-input parser.
+ *
+ * The cursor envelope (base64url tuple) is the shared codec's
+ * (`./keyset-cursor.ts`, V2-M02); this module owns only the Workspace-records
+ * payload schema: an ISO `createdAt` plus a numeric row id. Notes carries the
+ * same envelope with a UUID id and the same URL-safe spelling, so one codec
+ * decides how every list's cursor rides a URL.
+ */
+import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts';
+
 export const WORKSPACE_PAGE_SIZE = 50;
 export const WORKSPACE_HTML_BUDGET_BYTES = 96 * 1024;
 
@@ -7,26 +19,22 @@ export interface WorkspaceCursor {
 }
 
 export function encodeWorkspaceCursor(cursor: WorkspaceCursor): string {
-  return btoa(JSON.stringify([cursor.createdAt, cursor.id]));
+  return encodeKeysetCursor(cursor.createdAt, cursor.id);
 }
 
 export function decodeWorkspaceCursor(value: string | null): WorkspaceCursor | null {
-  if (!value) return null;
-  try {
-    const parsed: unknown = JSON.parse(atob(value));
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length !== 2 ||
-      typeof parsed[0] !== 'string' ||
-      typeof parsed[1] !== 'number' ||
-      !Number.isSafeInteger(parsed[1]) ||
-      Number.isNaN(Date.parse(parsed[0]))
-    )
-      return null;
-    return { createdAt: parsed[0], id: parsed[1] };
-  } catch {
+  const members = decodeKeysetCursor(value);
+  if (members === null) return null;
+  const [createdAt, id] = members;
+  if (
+    typeof createdAt !== 'string' ||
+    Number.isNaN(Date.parse(createdAt)) ||
+    typeof id !== 'number' ||
+    !Number.isSafeInteger(id)
+  ) {
     return null;
   }
+  return { createdAt, id };
 }
 
 export interface WorkspaceListInput {

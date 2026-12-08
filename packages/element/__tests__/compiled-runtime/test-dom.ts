@@ -1,3 +1,5 @@
+import { VOID_TAGS } from '@openelement/protocol/void-tags';
+
 export interface TestDomCounts {
   elements: number;
   texts: number;
@@ -294,22 +296,6 @@ export class TestDocument {
     for (const key of Object.keys(this.counts) as Array<keyof TestDomCounts>) this.counts[key] = 0;
   }
 }
-
-const VOID_TAGS = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'source',
-  'track',
-  'wbr',
-]);
 
 function escapeText(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');

@@ -145,6 +145,150 @@ test('ssgRender - handles empty getStaticPaths gracefully', async () => {
   await ssgRender(bundle, defaultOptions);
 });
 
+test('ssgRender - getStaticPaths runs once per dynamic route across dynamic and i18n expansion (V3-M4)', async () => {
+  // Before this row the dynamic expansion discarded its getStaticPaths()
+  // answer and the i18n expansion invoked the author function again per
+  // locale. The ONE answer reaches both owners now.
+  const root = await mkdtemp(join(tmpdir(), 'oe-ssg-static-paths-'));
+  try {
+    const calls: string[] = [];
+    const bundle = createMockBundle({
+      routeInfo: [
+        { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
+      ],
+      renderRoute: (() =>
+        Promise.resolve({
+          html: '<html><body>dynamic</body></html>',
+          errors: [],
+          componentCount: 0,
+          renderTimeMs: 0,
+        } as SsgPageOutput)) as SsrBundle['renderRoute'],
+      getStaticPaths: ((path: string) => {
+        calls.push(path);
+        return Promise.resolve([{ slug: 'a' }]);
+      }) as SsrBundle['getStaticPaths'],
+    });
+    await ssgRender(
+      bundle,
+      { ...defaultOptions, root, outDir: 'dist', viewTransition: false },
+      { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
+    );
+    expect(calls).toEqual(['/blog/:slug']);
+    expect(await pathExists(join(root, 'dist', 'blog/a/index.html'))).toEqual(true);
+    expect(await pathExists(join(root, 'dist', 'zh/blog/a/index.html'))).toEqual(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('ssgRender - a redirect-only dynamic route still renders locale copies from the ONE answer (V3-M4)', async () => {
+  // A default-locale redirect is a route outcome, not evidence the parameter
+  // set does not exist: the locale copies must still be attempted, reusing the
+  // SAME getStaticPaths() answer. The written-only map cannot drive that.
+  const root = await mkdtemp(join(tmpdir(), 'oe-ssg-redirect-locale-'));
+  try {
+    const calls: string[] = [];
+    const redirectOutput = {
+      html: '<html><body>Redirecting</body></html>',
+      errors: [],
+      componentCount: 0,
+      renderTimeMs: 0,
+      status: 302,
+      redirect: { location: '/login', status: 302 },
+    } as SsgPageOutput;
+    const bundle = createMockBundle({
+      routeInfo: [
+        { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
+      ],
+      renderRoute: ((_path, opts) => {
+        const slug = (opts?.params as Record<string, string>).slug;
+        if (opts?.locale === 'zh') {
+          return Promise.resolve({
+            html: `<html><body>zh ${slug}</body></html>`,
+            errors: [],
+            componentCount: 0,
+            renderTimeMs: 0,
+          } as SsgPageOutput);
+        }
+        return Promise.resolve(redirectOutput);
+      }) as SsrBundle['renderRoute'],
+      getStaticPaths: ((path: string) => {
+        calls.push(path);
+        return Promise.resolve([{ slug: 'a' }]);
+      }) as SsrBundle['getStaticPaths'],
+    });
+    await ssgRender(
+      bundle,
+      { ...defaultOptions, root, outDir: 'dist', viewTransition: false },
+      { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
+    );
+    expect(calls).toEqual(['/blog/:slug']);
+    expect(await pathExists(join(root, 'dist', 'blog/a/index.html'))).toEqual(false);
+    expect(await pathExists(join(root, 'dist', 'zh/blog/a/index.html'))).toEqual(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('ssgRender - a redirect-only param keeps its locale copy from the mixed answer (V3-M4)', async () => {
+  // Mixed default-locale outcomes: `a` is written, `b` redirects. The locale
+  // pass renders the RAW answer [a, b], so b's zh copy is written exactly as
+  // the pre-V3-M4 expansion did; `a` is not rendered twice.
+  const root = await mkdtemp(join(tmpdir(), 'oe-ssg-mixed-locale-'));
+  try {
+    const calls: string[] = [];
+    const bundle = createMockBundle({
+      routeInfo: [
+        { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
+      ],
+      renderRoute: ((_path, opts) => {
+        const params = opts?.params as Record<string, string>;
+        const locale = opts?.locale;
+        if (locale === 'zh') {
+          return Promise.resolve({
+            html: `<html><body>zh ${params.slug}</body></html>`,
+            errors: [],
+            componentCount: 0,
+            renderTimeMs: 0,
+          } as SsgPageOutput);
+        }
+        if (params.slug === 'b') {
+          return Promise.resolve({
+            html: '<html><body>Redirecting</body></html>',
+            errors: [],
+            componentCount: 0,
+            renderTimeMs: 0,
+            status: 302,
+            redirect: { location: '/login', status: 302 },
+          } as SsgPageOutput);
+        }
+        return Promise.resolve({
+          html: '<html><body>default a</body></html>',
+          errors: [],
+          componentCount: 0,
+          renderTimeMs: 0,
+        } as SsgPageOutput);
+      }) as SsrBundle['renderRoute'],
+      getStaticPaths: ((path: string) => {
+        calls.push(path);
+        return Promise.resolve([{ slug: 'a' }, { slug: 'b' }]);
+      }) as SsrBundle['getStaticPaths'],
+    });
+    await ssgRender(
+      bundle,
+      { ...defaultOptions, root, outDir: 'dist', viewTransition: false },
+      { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
+    );
+    expect(calls).toEqual(['/blog/:slug']);
+    expect(await pathExists(join(root, 'dist', 'blog/a/index.html'))).toEqual(true);
+    expect(await pathExists(join(root, 'dist', 'blog/b/index.html'))).toEqual(false);
+    expect(await pathExists(join(root, 'dist', 'zh/blog/a/index.html'))).toEqual(true);
+    expect(await pathExists(join(root, 'dist', 'zh/blog/b/index.html'))).toEqual(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('ssgRender publishes the same-origin transition stylesheet only while enabled', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-view-transition-'));
   const app = createWinterCgApp();

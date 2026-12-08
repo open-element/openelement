@@ -1,16 +1,21 @@
 /**
- * consumer-packaged-cells.ts — the verification-cell framework of the
- * packed-artifact consumer harness (tools/release/consumer-packaged-shared.ts).
+ * consumer-packaged-cells.ts — the packed-artifact consumer harness's
+ * verification-cell namespace.
  *
- * One named cell per verification step, each printing its PASS/FAIL line so the
- * support matrix can be filled from the log; a failed prerequisite blocks its
- * dependents, and a probe attempt captures its own failure without aborting the
- * surrounding session.
+ * The cell semantics (named cell, prerequisite blocking, PASS/FAIL line,
+ * capture-not-abort) live in the shared framework
+ * (tools/lib/verification-cells.ts, audit S4-10). This module only binds the
+ * framework to the packed-consumer vocabulary: one session per renderer leg,
+ * cell names from PACKED_APP_CELL_NAMES, and the human-readable
+ * `<renderer> <cell>` key the support matrix prints.
  */
 
 import { formatError } from '@openelement/element';
-
-// ─── Cell framework ─────────────────────────────────────────────────────────
+import {
+  attemptCell,
+  createVerificationCells,
+  type VerificationCellOutcome,
+} from '../lib/verification-cells.ts';
 
 export const PACKED_APP_CELL_NAMES = [
   'install',
@@ -26,51 +31,46 @@ export const PACKED_APP_CELL_NAMES = [
 export type PackedAppCellName = (typeof PACKED_APP_CELL_NAMES)[number];
 export type PackedAppRenderer = 'native';
 
-export interface PackedAppOutcome {
-  ok: boolean;
-  detail: string;
-}
+export type PackedAppOutcome = VerificationCellOutcome;
 
-export const outcomes = new Map<string, PackedAppOutcome>();
 // Human-readable key from fixed literal sets (PackedAppRenderer ×
 // PackedAppCellName), so failure reporting prints it verbatim — no
 // join-then-sanitize round trip.
 export const cellKey = (leg: PackedAppRenderer, cell: PackedAppCellName): string =>
   `${leg} ${cell}`;
 
-function record(leg: PackedAppRenderer, cell: PackedAppCellName, outcome: PackedAppOutcome): void {
-  outcomes.set(cellKey(leg, cell), outcome);
-  const short = outcome.detail.split('\n')[0].slice(0, 240);
-  console.log(`${outcome.ok ? 'PASS' : 'FAIL'} ${leg} ${cell}${short ? ` — ${short}` : ''}`);
-  if (!outcome.ok && outcome.detail.includes('\n')) {
-    console.error(outcome.detail);
-  }
+export interface PackedAppCellSession {
+  /** Every recorded cell of THIS leg, keyed by {@linkcode cellKey}. */
+  readonly outcomes: ReadonlyMap<string, PackedAppOutcome>;
+  /** Run one cell, honoring prerequisites recorded in this leg's session. */
+  cell(
+    name: PackedAppCellName,
+    prerequisites: readonly PackedAppCellName[],
+    fn: () => Promise<string | undefined>,
+  ): Promise<void>;
+  /** The failed cells of this leg, in insertion order. */
+  failures(): Array<readonly [string, PackedAppOutcome]>;
 }
 
-/** Run one verification cell, honoring prerequisites (a failed prereq blocks). */
-export async function cell(
-  leg: PackedAppRenderer,
-  name: PackedAppCellName,
-  prerequisites: PackedAppCellName[],
-  fn: () => Promise<string | undefined>,
-): Promise<void> {
-  const blocker = prerequisites.find((p) => !outcomes.get(cellKey(leg, p))?.ok);
-  if (blocker) {
-    record(leg, name, { ok: false, detail: `blocked: ${blocker} failed` });
-    return;
-  }
-  try {
-    record(leg, name, { ok: true, detail: (await fn()) ?? '' });
-  } catch (error) {
-    record(leg, name, { ok: false, detail: formatError(error) });
-  }
+/**
+ * Create the cell session for one packed-app renderer leg. Scoped instead of a
+ * module-level outcome map: the support matrix belongs to one qualification
+ * run, and two runs in the same process must not share outcomes (S4-10).
+ */
+export function createPackedAppCellSession(leg: PackedAppRenderer): PackedAppCellSession {
+  const cells = createVerificationCells({ formatError });
+  return {
+    outcomes: cells.outcomes,
+    async cell(name, prerequisites, fn) {
+      await cells.run(
+        cellKey(leg, name),
+        prerequisites.map((prerequisite) => cellKey(leg, prerequisite)),
+        fn,
+      );
+    },
+    failures: () => cells.failures(),
+  };
 }
 
 /** Attempt a probe without aborting the surrounding server session. */
-export async function attempt(fn: () => Promise<string | undefined>): Promise<PackedAppOutcome> {
-  try {
-    return { ok: true, detail: (await fn()) ?? '' };
-  } catch (error) {
-    return { ok: false, detail: formatError(error) };
-  }
-}
+export const attempt = attemptCell;

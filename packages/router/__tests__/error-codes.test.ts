@@ -265,7 +265,7 @@ test('error codes: manifest entry cardinality and tag ownership report build-pha
     () =>
       findClientEntryFile({
         'virtual:open-client-entry': { file: 'islands/client.js' },
-        'app/_client/open-client-entry.ts': { file: 'islands/client-2.js' },
+        '\0virtual:open-client-entry': { file: 'islands/client-2.js' },
       }),
     OpenElementError,
   );

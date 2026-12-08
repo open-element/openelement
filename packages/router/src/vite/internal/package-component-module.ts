@@ -18,9 +18,12 @@
  *    resolved module identity, never by specifier spelling, so an aliased or
  *    rewritten import still matches its declared row;
  * 4. hand the document + installed identity + the runtime pin this build
- *    resolves to the ONE shared compiler validator (`validateComponentPackage`),
- *    which reads the document, selects the rows for the resolved module and
- *    witnesses every declared entry in the module's static text;
+ *    resolves to the ONE shared compiler reader (`readComponentManifest`), then
+ *    select the rows for the resolved module (`componentManifestRows`) and
+ *    witness every declared entry in the module's static text
+ *    (`witnessComponentEntry`) — the same two primitives
+ *    `validateComponentPackage` composes, called once so the document is not
+ *    read twice;
  * 5. resolve every declared sheet inside the installed package and fail closed
  *    with the host-owned `STYLES_MISSING` code when one does not ship (the
  *    declaration must be true even though style DELIVERY is I3's increment);
@@ -42,9 +45,10 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
 import {
+  componentManifestRows,
   readComponentManifest,
   stableModuleId,
-  validateComponentPackage,
+  witnessComponentEntry,
 } from '@openelement/compiler';
 import type { ComponentManifest, ComponentManifestComponent } from '@openelement/protocol/manifest';
 import { buildError, PackageComponentErrorCode } from '../../internal/error-codes.ts';
@@ -329,14 +333,12 @@ async function loadUncached(
   }
   const moduleSpecifier = declared[0]!.module;
 
-  // 3) Witness the declared entries in the resolved compiled text (the compiler
-  //    validator's own static check) and re-select the canonical rows.
-  const rows = validateComponentPackage({
-    manifest: componentManifest,
-    moduleSpecifier,
-    moduleText,
-    ...facts,
-  });
+  // 3) Select the canonical rows for the resolved module and witness the
+  //    declared entries in the resolved compiled text (the compiler's own
+  //    static check). The document was validated once above; the one-call
+  //    validator would read it a second time.
+  const rows = componentManifestRows(manifest, moduleSpecifier);
+  for (const row of rows) witnessComponentEntry(moduleText, moduleSpecifier, row);
   if (rows.length === 0) {
     // Unreachable: the matched rows filtered on this exact module specifier.
     packageIoError(

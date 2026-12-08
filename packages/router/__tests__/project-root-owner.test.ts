@@ -20,6 +20,7 @@ import { createOpenPluginState, projectRoot } from '../src/vite/plugin-config.ts
 import { createConfigureServerHook } from '../src/vite/plugin-watch.ts';
 import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
 import { attachPackageIslandHostIdentities } from '../src/vite/internal/ssg/package-island-decls.ts';
+import { buildPackageIslandDecls } from '../src/vite/internal/ssg/island-scanner.ts';
 import { readGeneratedElementHost } from '../src/vite/internal/ssg/generated-element-host-metadata.ts';
 import { realPathKey } from '../src/vite/internal/real-path-key.ts';
 import type { ForeignTagScanResult } from '../src/vite/internal/ssg/foreign-tag-scanner.ts';
@@ -188,4 +189,71 @@ test('package-island identity resolution anchors at the project root, not proces
   // manifest-published identity stays the only carrier, never a cwd guess.
   const unanchored = attachPackageIslandHostIdentities(declarations as never, manifests as never);
   expect(readGeneratedElementHost(unanchored[0])).toBeUndefined();
+});
+
+test('a package island has ONE generated-host resolver: the manifest fact owns, source is the fallback (V3-M3)', async () => {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), 'oe-package-island-host-')).then(async (dir) => {
+      created.push(dir);
+      await mkdir(join(dir, 'components'), { recursive: true });
+      // A class-owned module: the source compile can only answer
+      // `lane-declined`, so it must never overwrite a published fact.
+      await writeFile(join(dir, 'components/card.tsx'), 'export default class Card {}\n');
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'fixture-package' }));
+      return dir;
+    }),
+  );
+  const manifest = (openElement: Record<string, unknown>) => ({
+    schemaVersion: '1.0.0',
+    packageName: 'fixture-package',
+    version: '0.0.0',
+    declarations: [{ tagName: 'fixture-card', className: 'FixtureCard', openElement }],
+  });
+
+  // Precedence 1: the manifest-published compiler return value owns the
+  // identity even though the resolved source compiles to a different verdict.
+  const published = buildPackageIslandDecls([
+    manifest({
+      module: './components/card.tsx',
+      hydrate: 'load',
+      root: 'shadow',
+      ssrHostExport: 'FixtureCard__ssrHost',
+    }) as never,
+  ]);
+  expect(readGeneratedElementHost(published[0])).toEqual({
+    kind: 'producer',
+    component: 'FixtureCard',
+    ssrHostExport: 'FixtureCard__ssrHost',
+  });
+  const attached = attachPackageIslandHostIdentities(
+    published,
+    [
+      manifest({
+        module: './components/card.tsx',
+        hydrate: 'load',
+        root: 'shadow',
+        ssrHostExport: 'FixtureCard__ssrHost',
+      }) as never,
+    ],
+    root,
+  );
+  expect(readGeneratedElementHost(attached[0])).toEqual({
+    kind: 'producer',
+    component: 'FixtureCard',
+    ssrHostExport: 'FixtureCard__ssrHost',
+  });
+
+  // Precedence 2: with no published fact the SAME resolver reads the module
+  // source (the workspace/source-package fallback), here the class-lane
+  // verdict — one function, one precedence, never two owners.
+  const unpublished = buildPackageIslandDecls([
+    manifest({ module: './components/card.tsx', hydrate: 'load', root: 'shadow' }) as never,
+  ]);
+  expect(readGeneratedElementHost(unpublished[0])).toBeUndefined();
+  const fallback = attachPackageIslandHostIdentities(
+    unpublished,
+    [manifest({ module: './components/card.tsx', hydrate: 'load', root: 'shadow' }) as never],
+    root,
+  );
+  expect(readGeneratedElementHost(fallback[0])?.kind).toEqual('lane-declined');
 });

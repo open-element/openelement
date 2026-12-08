@@ -249,16 +249,28 @@ test('generate-all and generator-gates share the canonical discovery', async () 
     await readWorkspaces(new URL('../../', import.meta.url).pathname),
   );
   const waves = planGeneratorWaves(realEntries);
-  expect(waves).toHaveLength(2);
-  const wave1Ids = waves[0]!.map((e) => `${e.workspace}#${e.taskKey}`);
-  const wave2Ids = waves[1]!.map((e) => `${e.workspace}#${e.taskKey}`);
-  expect(wave1Ids).toContain('packages/ui#generate:ui-manifest');
-  expect(wave1Ids).toContain('www#generate:article-routes');
-  expect(wave2Ids.sort()).toEqual([
+  const idOf = (e: { workspace: string; taskKey: string }) => `${e.workspace}#${e.taskKey}`;
+  const waveOf = (task: string): number => {
+    const wave = waves.findIndex((entries) => entries.some((entry) => idOf(entry) === task));
+    expect(wave, `${task} must be planned`).toBeGreaterThanOrEqual(0);
+    return wave;
+  };
+  // S4-12 round 2: the graph is deeper than the old two-wave shape. The ui
+  // manifest provider runs strictly before the Site readers that resolve a
+  // content placeholder from it (through www/lib/content.ts), and nav runs
+  // strictly after the article-route modules it scans.
+  for (const reader of [
     'packages/ui#generate:ui-cem',
     'www#generate:api-reference',
+    'www#generate:content',
+    'www#generate:article-routes',
     'www#generate:nav',
-  ]);
+  ]) {
+    expect(waveOf(reader), `${reader} must run after the ui manifest`).toBeGreaterThan(
+      waveOf('packages/ui#generate:ui-manifest'),
+    );
+  }
+  expect(waveOf('www#generate:nav')).toBeGreaterThan(waveOf('www#generate:article-routes'));
 });
 
 test('readWorkspaces: symlinked members resolving to one directory are duplicates', async () => {

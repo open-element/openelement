@@ -1,5 +1,6 @@
 /** Quick summaries where the upstream note has no complete short opening, plus the documented definePage overload. */
 export const englishExportOverrides: ReadonlyMap<string, string> = new Map([
+  ['packages/protocol/src/part-program.ts#GENERATED_PROP_SEED', 'The host attribute carrying a generated element JSON prop seed written by server serialization and consumed once by the client declaration.'],
   ['packages/compiler/src/internal/compiler/semantic-core/jsx-module-id.ts#isJsxModuleId', 'Check whether a module ID names a .jsx or .tsx file, ignoring the query suffix.'],
   ['packages/compiler/src/internal/compiler/semantic-core/server-component.ts#prepareServerComponentImports', 'Resolve named imports used as server component tags and return a synchronous lookup for the compiler.'],
   ['packages/compiler/src/internal/compiler/semantic-core/server-component.ts#ResolvedServerComponentSource', 'Carry the source text and resolved filename of an imported server component. The filename selects the parser syntax.'],
