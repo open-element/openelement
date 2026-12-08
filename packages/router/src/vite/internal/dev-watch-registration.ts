@@ -9,7 +9,7 @@
  * (configureServer / closeBundle) stays in `plugin-watch.ts`.
  */
 
-import type { EnvironmentModuleGraph, ViteDevServer } from 'vite';
+import type { ViteDevServer } from 'vite';
 import { realPathKey } from './real-path-key.ts';
 
 /** POSIX spelling of a path for segment tests (Windows separators are not `/`). */
@@ -33,44 +33,6 @@ export function localSourceKeys(
     }
     return keys;
   };
-}
-
-/** Use every Vite environment graph, including the SSR runner's separate cache. */
-export function environmentModuleGraphs(server: ViteDevServer): EnvironmentModuleGraph[] {
-  return Object.values(server.environments).map(({ moduleGraph }) => moduleGraph);
-}
-
-/**
- * Invalidate one module file in one environment graph.
- *
- * The scan's files are the resolver's ids, which is the form the parsed graph
- * keys by on every platform (Vite/Rollup normalize module ids to POSIX). When a
- * host stores a different spelling for the same file, fall back to an exact
- * real-path identity match over the graph's own ids — never a case fold, never a
- * path-suffix guess.
- */
-export function invalidateModuleFile(
-  graph: EnvironmentModuleGraph,
-  file: string,
-  invalidated: string[],
-): void {
-  const direct = graph.getModulesByFile(file);
-  if (direct !== undefined && direct.size > 0) {
-    for (const mod of direct) {
-      graph.invalidateModule(mod);
-      invalidated.push(mod.id ?? file);
-    }
-    return;
-  }
-  const wanted = realPathKey(file);
-  for (const [id, mod] of graph.idToModuleMap) {
-    const cleanId = id.split('?', 1)[0]!;
-    if (cleanId.startsWith('\0')) continue;
-    if (realPathKey(cleanId) === wanted) {
-      graph.invalidateModule(mod);
-      invalidated.push(id);
-    }
-  }
 }
 
 /** One dev server's live watcher hook set, keyed by the `ViteDevServer` identity. */

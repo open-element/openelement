@@ -26,7 +26,11 @@ import process from 'node:process';
 import { formatError } from '@openelement/element';
 import { errorToEnvelope } from '@openelement/protocol/diagnostics';
 import { OpenElementError } from '@openelement/protocol/errors';
-import { formatDiagnosticLine } from '../vite/internal/build-diagnostics.ts';
+import {
+  buildFailureEnvelopes,
+  formatDiagnosticLine,
+  formatNativeRouteScanFailure,
+} from '../vite/internal/build-diagnostics.ts';
 import { enforceNodeFloor } from './node-version.ts';
 
 const USAGE = [
@@ -130,11 +134,32 @@ export function parseDevArgs(argv: string[]): DevListenOptions {
  * framework's own `formatError`, never a raw stack unless `--debug` asked for
  * it.
  */
+/**
+ * The wrap `open:core` puts around a route-scan producer error hides the CODE
+ * the producer raised: `ROUTE_SCAN_ERROR` is the boundary, while the actionable
+ * code (`OE_ROUTE_SCAN_EQUIVALENT_FILES`, ...) rides the cause. The cold-start
+ * package scan (DUP-10) can surface this wrapper directly from
+ * `configureServer`, before Vite's buildStart re-wraps it, so project the
+ * deepest coded envelope the chain carries instead of the boundary code.
+ */
+function routeScanCauseLine(error: unknown): string | undefined {
+  if (!(error instanceof OpenElementError) || error.code !== 'ROUTE_SCAN_ERROR') return undefined;
+  // Any member code is more actionable than the boundary wrapper: the route
+  // scan also re-raises package-admission failures (`PACKAGE_MANIFEST_ERROR`),
+  // and both families ride the cause.
+  const specific = buildFailureEnvelopes(error).find(
+    (envelope) => envelope.code !== 'ROUTE_SCAN_ERROR' && envelope.code !== 'UNKNOWN',
+  );
+  return specific === undefined ? undefined : formatDiagnosticLine(specific);
+}
+
 function renderDevFailure(error: unknown, debug: boolean): string {
   const message =
-    error instanceof OpenElementError && error.phase === 'build'
+    formatNativeRouteScanFailure(error) ??
+    routeScanCauseLine(error) ??
+    (error instanceof OpenElementError && error.phase === 'build'
       ? formatDiagnosticLine(errorToEnvelope(error))
-      : formatError(error);
+      : formatError(error));
   if (!debug) return `Dev failed: ${message}`;
   const stack = error instanceof Error ? error.stack : undefined;
   return `Dev failed: ${message}\n${stack ?? '(no stack captured)'}`;

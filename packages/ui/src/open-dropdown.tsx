@@ -20,10 +20,13 @@
  * @slot - Dropdown content
  * @csspart trigger - Trigger wrapper
  * @csspart content - Popover content
+ *
+ * @status experimental
  */
 import { onConnect, onDispose, onPropertyChange } from '@openelement/element/lifecycle';
 
 import { defineComponentConfig } from './component-config.ts';
+import { resetHostState } from './host-state.ts';
 import {
   activateDropdown,
   clearDropdownPositionAnchor,
@@ -84,6 +87,9 @@ function OpenDropdown(props: { anchorName: string }): JSX.Element {
     const host = env.host as DropdownHost;
     clearDropdownPositionAnchor(host);
     disposeDropdownFocusWiring(host);
+    // Element-lifetime teardown releases the whole per-host record (S2-09):
+    // no anchor, focus or generation slot survives the instance.
+    resetHostState(host);
   });
   onPropertyChange((event) => {
     if (event.name !== 'anchorName') return;

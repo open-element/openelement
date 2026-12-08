@@ -150,23 +150,6 @@ export interface GeneratedElementDescriptor<P extends object = Record<string, un
    */
   readonly styles?: readonly StyleSheetLike[];
   /**
-   * DEV-ONLY live sheets for an SSR/DSD island (owner decision, 2026-11-22).
-   *
-   * `styles` above is deliberately absent for an SSR island: its sheet IS the
-   * marked `<link>` in its template, and `sheetDeliveredByLink()` keeps that one
-   * delivery. But dev needs something a `<link>` cannot give it — HMR. A live
-   * `CSSStyleSheet` held on `globalThis` is re-filled IN PLACE when the sheet
-   * re-evaluates, so a CSS-only edit updates computed styles with no reload and no
-   * flicker, and every root already holding that object re-renders. Replacing a
-   * `<link>` href would re-parse and rebuild instead.
-   *
-   * So the two deliveries differ ON PURPOSE: build is one asset, one delivery; dev
-   * is one live object, updated in place. A field rather than a mode flag keeps the
-   * difference visible at the adoption site, and it is never emitted by the
-   * compiler — the dev client entry injects it at runtime.
-   */
-  devLiveStyles?: readonly StyleSheetLike[];
-  /**
    * The light-root SSR producer the compiler emits as `<Name>__ssr()`: a
    * parameterless function returning the content HTML the mount would build.
    *
@@ -259,12 +242,6 @@ export interface NormalizedDescriptor {
    * SSR/DSD descriptor.
    */
   readonly styles: readonly StyleSheetLike[];
-  /**
-   * DEV-ONLY live sheets, carried through normalization untouched (see
-   * {@link GeneratedElementDescriptor.devLiveStyles}). Never emitted by the
-   * compiler; the dev client entry injects it.
-   */
-  readonly devLiveStyles?: readonly StyleSheetLike[];
   readonly createRecipe: (
     owner: LifetimeScope,
     host: GeneratedElementHost<Record<string, unknown>>,

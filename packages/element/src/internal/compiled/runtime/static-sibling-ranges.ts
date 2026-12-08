@@ -15,10 +15,15 @@
  * node identity.
  *
  * Validation reads `nodeType`, `nodeValue`, `localName`, `namespaceURI`, and
- * attributes only. An exclusive reservation is taken before those reads and
- * before `activate`. The reservation, the cursor, and the committed markers
- * belong to the parent element, so a second `openStaticSiblingDirectory` on
- * that parent is another view of the same pair identity, not a second owner.
+ * attributes only. The open validates the WHOLE marker skeleton once and
+ * indexes it; a claim reads its own range only (O(1) lookup plus its live
+ * re-validation: the pair's marker text and parent, its live sibling chain and
+ * its interior content), so an N-range directory costs one skeleton pass, not
+ * one parse per claim. An exclusive reservation is
+ * taken before those reads and before `activate`. The reservation, the cursor,
+ * and the committed markers belong to the parent element, so a second
+ * `openStaticSiblingDirectory` on that parent is another view of the same pair
+ * identity, not a second owner.
  * A different parent is a different identity. Moving a committed marker onto
  * another parent is outside this slice; there is no global marker lock.
  * The directory parent, its element ancestors, and every element inside a
@@ -66,8 +71,10 @@ import {
 } from './static-sibling-ranges-dom.ts';
 import {
   matchInterior,
+  matchLiveRange,
   parseDirectory,
   type DeclaredStaticNode,
+  type ParsedRange,
 } from './static-sibling-ranges-parse.ts';
 
 export type { DeclaredStaticNode } from './static-sibling-ranges-parse.ts';
@@ -148,6 +155,23 @@ const pairIdentities = new WeakMap<StaticSiblingDirectoryParent, PairIdentity>()
 
 interface DirectoryState extends StaticSiblingDirectory {
   readonly identity: PairIdentity;
+  /**
+   * The open's ONE full validation of the marker skeleton, indexed for the
+   * claims of this pass. Claims reuse it instead of re-parsing the directory
+   * per claim (the former O(N) parse per claim made an N-range directory
+   * O(N^2) in DOM reads). The skeleton is validated on the caller's declared
+   * boundary — `open` — and is a claim-parent structural fact from then on;
+   * the index is per open, never global, so a failed attempt's rollback and a
+   * retained-DOM dispose leave it intact for a retry.
+   *
+   * The index is an open-time observation, not a claim-time one: every claim
+   * still re-validates ITS range against the live DOM through `matchLiveRange`
+   * (marker text, pair parent, live sibling chain) and `matchInterior` (the
+   * cached interior nodes' own content). Constant work per range — the claim
+   * cost stays O(k) in this range's interior, never O(N) in the directory.
+   */
+  readonly byOrdinal: ReadonlyMap<number, ParsedRange>;
+  readonly byStart: ReadonlyMap<Node, ParsedRange>;
 }
 
 function pairIdentity(parent: StaticSiblingDirectoryParent): PairIdentity {
@@ -199,12 +223,20 @@ export function openStaticSiblingDirectory(
   }
   const identity = pairIdentity(directoryParent);
   if (identity.reservation) fail(source, 'busy: directory reservation is held');
-  parseDirectory(directoryParent, declaration.length, source, identity.next);
+  const parsed = parseDirectory(directoryParent, declaration.length, source, identity.next);
+  const byOrdinal = new Map<number, ParsedRange>();
+  const byStart = new Map<Node, ParsedRange>();
+  for (const range of parsed) {
+    byOrdinal.set(range.ordinal, range);
+    byStart.set(range.start, range);
+  }
   const state: DirectoryState = {
     parent: directoryParent,
     declaration,
     source,
     identity,
+    byOrdinal,
+    byStart,
   };
   return state;
 }
@@ -307,16 +339,13 @@ export function claimStaticSiblingRange(
   const token = ++identity.serial;
   identity.reservation = { token, ordinal: identity.next };
   try {
-    const parsed = parseDirectory(
-      state.parent,
-      state.declaration.length,
-      state.source,
-      identity.next,
-    );
+    // The open validated the whole skeleton once and indexed it. A claim reads
+    // its own range only: the lookup is O(1) and, unlike the former per-claim
+    // parse, does not re-read every other range's marker comments.
     const range =
       typeof expected === 'number'
-        ? parsed.find((item) => item.ordinal === expected)
-        : parsed.find((item) => item.start === expected.start);
+        ? state.byOrdinal.get(expected)
+        : state.byStart.get(expected.start);
     const ordinal = range?.ordinal;
     if (ordinal === undefined || !Number.isSafeInteger(ordinal) || !range) {
       fail(
@@ -326,6 +355,15 @@ export function claimStaticSiblingRange(
           : 'order: handle is not the start comment of a declared range',
       );
     }
+    // Cheap per-claim re-validation of THIS range against the live DOM: the
+    // start/end marker texts must still parse to this ordinal, the pair must
+    // still be a child of the directory parent, and the live sibling chain
+    // between the markers must still be the open-time interior list by object
+    // identity. `matchInterior` below then compares those cached nodes' own
+    // content against the declaration. Both are O(k) in this range's interior:
+    // no claim re-reads the other ranges' markers, so the directory stays one
+    // skeleton pass plus per-claim constant work.
+    matchLiveRange(range, state.parent, state.source);
     if (
       identity.consumedOrdinals.has(ordinal) ||
       ordinal < identity.next ||
@@ -340,7 +378,7 @@ export function claimStaticSiblingRange(
       );
     }
     const declared = state.declaration[ordinal];
-    if (!declared || !range) fail(state.source, `order: ordinal ${ordinal} has no declaration`);
+    if (!declared) fail(state.source, `order: ordinal ${ordinal} has no declaration`);
     matchInterior(range.interior, declared, state.source);
     const owner = insertingOwner.child();
     recordOwnerCreated();

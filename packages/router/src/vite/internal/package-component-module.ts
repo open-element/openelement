@@ -40,7 +40,7 @@
  */
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
 import {
   readComponentManifest,
   stableModuleId,
@@ -49,7 +49,11 @@ import {
 import type { ComponentManifest, ComponentManifestComponent } from '@openelement/protocol/manifest';
 import { buildError, PackageComponentErrorCode } from '../../internal/error-codes.ts';
 import type { ModuleWalkResolver } from './module-graph-walk.ts';
-import { owningPackageName, owningPackageRoot } from './package-identity.ts';
+import {
+  installedPackageManifest,
+  owningPackageName,
+  owningPackageRoot,
+} from './package-identity.ts';
 import { loadPackageManifest } from './ssg/island-scanner.ts';
 
 /** The compiler-private frozen entry prefix a compiled recipe module carries. */
@@ -134,24 +138,6 @@ function realPathOf(target: string): string | undefined {
   }
 }
 
-/**
- * Walk up from `start` looking for an installed package by name — the same
- * install-tree anchor the fixture adapter used, shared by the runtime pin
- * resolution and nothing else (package identity itself comes from the walked
- * module's own `package.json`, see `package-identity.ts`).
- */
-function findInstalledPackage(startDir: string, packageName: string): string | undefined {
-  let dir = startDir;
-  for (let depth = 0; depth < 12; depth += 1) {
-    const candidate = join(dir, 'node_modules', ...packageName.split('/'));
-    if (existsSync(join(candidate, 'package.json'))) return candidate;
-    const parent = dirname(dir);
-    if (parent === dir) return undefined;
-    dir = parent;
-  }
-  return undefined;
-}
-
 /** The installed `@openelement/element` an installed package's bytes bind to. */
 interface ElementRuntimeIdentity {
   readonly root: string;
@@ -163,25 +149,16 @@ interface ElementRuntimeIdentity {
  * to, anchored at the package root (the recommendation lane A recorded): walk
  * the package's own directory chain. Falls back to the application root, which
  * is where a flat install answers anyway; undefined means this consumer build
- * cannot prove the runtime pin at all (fail closed upstream).
+ * cannot prove the runtime pin at all (fail closed upstream). The walk itself
+ * is the ONE package.json ancestry walker (`package-identity.ts`, DUP-09).
  */
 function resolveElementRuntime(
   packageRoot: string,
   root: string,
 ): ElementRuntimeIdentity | undefined {
   for (const start of [packageRoot, root]) {
-    const elementRoot = findInstalledPackage(start, '@openelement/element');
-    if (elementRoot === undefined) continue;
-    try {
-      const parsed = JSON.parse(readFileSync(join(elementRoot, 'package.json'), 'utf8')) as {
-        version?: unknown;
-      };
-      if (typeof parsed.version === 'string' && parsed.version.length > 0) {
-        return { root: elementRoot, version: parsed.version };
-      }
-    } catch {
-      // An unreadable runtime package.json is not an anchor; keep walking.
-    }
+    const installed = installedPackageManifest(start, '@openelement/element');
+    if (installed !== undefined) return { root: installed.root, version: installed.version };
   }
   return undefined;
 }

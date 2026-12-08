@@ -1,54 +1,197 @@
+/**
+ * The process-level theme manager's lifetime contract (audit RK-13).
+ *
+ * `themeManager` is a module singleton shared by every compiled host, so a
+ * test/HMR harness needs a reset that releases ALL of its state — not just the
+ * registered styles. `reset()` is that boundary; `resetStyles()` stays the
+ * styles-only reset because live hosts keep calling connect/disconnect.
+ */
 import { expect, test } from 'vitest';
-import { OpenElementThemeManager } from '../src/open-element-theme.ts';
+import { OpenElementThemeManager, THEME_ATTRIBUTE } from '../src/open-element-theme.ts';
 
-test('theme manager disconnects its observer with the last host (#1099)', () => {
+interface ThemeDomHarness {
+  /** Mutable document stub the observer callback reads the theme from. */
+  dataset: { theme?: string };
+  /** How many observers were constructed. */
+  created: () => number;
+  /** How many observers were disconnected. */
+  disconnected: () => number;
+  /** Fire the CURRENT observer's callback with one theme-attribute mutation. */
+  fireThemeMutation: () => void;
+  restore: () => void;
+}
+
+/** Install the document + MutationObserver doubles the manager needs. */
+function installThemeDom(): ThemeDomHarness {
   const previousDocument = globalThis.document;
   const previousObserver = globalThis.MutationObserver;
   let created = 0;
   let disconnected = 0;
+  let callback: MutationCallback | undefined;
   class Observer {
-    constructor(_callback: MutationCallback) {
+    constructor(observerCallback: MutationCallback) {
       created++;
+      callback = observerCallback;
     }
     observe(): void {}
     disconnect(): void {
       disconnected++;
     }
   }
-  const documentStub = { documentElement: { dataset: {} } };
+  const dataset: { theme?: string } = {};
+  const documentStub = { documentElement: { dataset } };
   Object.defineProperty(globalThis, 'document', { configurable: true, value: documentStub });
   Object.defineProperty(globalThis, 'MutationObserver', { configurable: true, value: Observer });
+  return {
+    dataset,
+    created: () => created,
+    disconnected: () => disconnected,
+    fireThemeMutation: () =>
+      callback?.(
+        [{ type: 'attributes', attributeName: THEME_ATTRIBUTE } as unknown as MutationRecord],
+        {} as MutationObserver,
+      ),
+    restore: () => {
+      if (previousDocument === undefined) delete (globalThis as { document?: unknown }).document;
+      else {
+        Object.defineProperty(globalThis, 'document', {
+          configurable: true,
+          value: previousDocument,
+        });
+      }
+      if (previousObserver === undefined) {
+        delete (globalThis as { MutationObserver?: unknown }).MutationObserver;
+      } else {
+        Object.defineProperty(globalThis, 'MutationObserver', {
+          configurable: true,
+          value: previousObserver,
+        });
+      }
+    },
+  };
+}
+
+/** A connected-host double that records the attributes written to it. */
+function themeHost(name: string): { host: HTMLElement; writes: string[] } {
+  const writes: string[] = [];
+  const attributes = new Map<string, string>();
+  const host = {
+    isConnected: true,
+    hasAttribute: (attribute: string) => attributes.has(attribute),
+    getAttribute: (attribute: string) => attributes.get(attribute) ?? null,
+    setAttribute: (attribute: string, value: string) => {
+      attributes.set(attribute, value);
+      writes.push(`${name}:${attribute}=${value}`);
+    },
+    removeAttribute: (attribute: string) => {
+      attributes.delete(attribute);
+      writes.push(`${name}:remove`);
+    },
+  } as unknown as HTMLElement;
+  return { host, writes };
+}
+
+test('theme manager disconnects its observer with the last host (#1099)', () => {
+  const harness = installThemeDom();
   try {
     const manager = new OpenElementThemeManager();
-    const host = {
-      isConnected: true,
-      hasAttribute: () => false,
-      setAttribute: () => {},
-      removeAttribute: () => {},
-    } as unknown as HTMLElement;
+    const { host } = themeHost('a');
     manager.connect(host);
-    expect(created).toEqual(1);
+    expect(harness.created()).toEqual(1);
     manager.disconnect(host);
-    expect(disconnected).toEqual(1);
+    expect(harness.disconnected()).toEqual(1);
     manager.connect(host);
-    expect(created).toEqual(2);
+    expect(harness.created()).toEqual(2);
     manager.disconnect(host);
-    expect(disconnected).toEqual(2);
+    expect(harness.disconnected()).toEqual(2);
   } finally {
-    if (previousDocument === undefined) delete (globalThis as { document?: unknown }).document;
-    else {
-      Object.defineProperty(globalThis, 'document', {
-        configurable: true,
-        value: previousDocument,
-      });
-    }
-    if (previousObserver === undefined) {
-      delete (globalThis as { MutationObserver?: unknown }).MutationObserver;
-    } else {
-      Object.defineProperty(globalThis, 'MutationObserver', {
-        configurable: true,
-        value: previousObserver,
-      });
-    }
+    harness.restore();
+  }
+});
+
+test('reset() releases the connected set, theme bookkeeping and the observer (RK-13)', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const stale = themeHost('stale');
+    manager.connect(stale.host);
+    manager.reset();
+    // The observer that watched the stale host is gone.
+    expect(harness.disconnected()).toEqual(1);
+    // A stale connected record would have been broadcast to by the next
+    // observer; the reset must have forgotten this host entirely.
+    const fresh = themeHost('fresh');
+    manager.connect(fresh.host);
+    expect(harness.created()).toEqual(2);
+    harness.dataset.theme = 'dark';
+    harness.fireThemeMutation();
+    expect(fresh.writes, 'the live host receives the broadcast').toEqual([
+      `fresh:${THEME_ATTRIBUTE}=dark`,
+    ]);
+    expect(stale.writes, 'no broadcast reaches a host from before the reset').toEqual([]);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a manager-themed host keeps broadcast tracking across reset() and reconnect (RK-13)', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    harness.dataset.theme = 'dark';
+    const { host, writes } = themeHost('live');
+    manager.connect(host);
+    expect(writes, 'the manager applies the document theme at connect').toEqual([
+      `live:${THEME_ATTRIBUTE}=dark`,
+    ]);
+
+    manager.reset();
+
+    // The manager-written attribute is still on the live host when it connects
+    // again. That attribute is manager state, not host state: the reconnect
+    // must keep broadcasting later document-theme changes to this host instead
+    // of reclassifying it as self-themed and going silent.
+    manager.connect(host);
+    harness.dataset.theme = 'light';
+    harness.fireThemeMutation();
+    expect(writes, 'the reconnected host receives the next broadcast').toEqual([
+      `live:${THEME_ATTRIBUTE}=dark`,
+      `live:${THEME_ATTRIBUTE}=light`,
+    ]);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('reset() drops registered global styles; resetStyles() stays styles-only', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    const sheet = { cssRules: [], replaceSync: () => {} };
+    manager.registerStyles(sheet);
+    const shadowRoot = (): ShadowRoot =>
+      ({ adoptedStyleSheets: [], querySelectorAll: () => [] }) as unknown as ShadowRoot;
+    const before = shadowRoot();
+    manager.applyStyles(before);
+    expect(before.adoptedStyleSheets).toEqual([sheet]);
+
+    manager.reset();
+    expect(manager.getStyles()).toEqual([]);
+    const afterReset = shadowRoot();
+    manager.applyStyles(afterReset);
+    expect(afterReset.adoptedStyleSheets, 'reset() forgets the global sheets').toEqual([]);
+
+    // resetStyles() is the narrower contract: connected hosts keep their
+    // broadcast tracking, because they are still live.
+    const { host, writes } = themeHost('kept');
+    manager.connect(host);
+    manager.resetStyles();
+    harness.dataset.theme = 'light';
+    harness.fireThemeMutation();
+    expect(writes, 'resetStyles() does not drop the connected host').toEqual([
+      `kept:${THEME_ATTRIBUTE}=light`,
+    ]);
+  } finally {
+    harness.restore();
   }
 });

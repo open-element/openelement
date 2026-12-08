@@ -34,9 +34,10 @@
  * exists, which engine runs it, or which sources it compiles.
  */
 
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'pathe';
+import { owningPackageRoot } from './package-identity.ts';
 import type { TailwindOptions, UnocssOptions } from '../../config.ts';
 import { PresetErrorCode, buildError } from '../../internal/error-codes.ts';
 import { admittedTailwindDeclarations } from './ssg/island-style-admission.ts';
@@ -357,22 +358,9 @@ function packageRootFor(root: string, packageName: string): string {
         'sources (neither its ./manifest subpath nor its root entry resolves from the app root).',
     );
   }
-  let dir = dirname(entry);
-  for (let depth = 0; depth < 12; depth++) {
-    const manifest = join(dir, 'package.json');
-    if (existsSync(manifest)) {
-      try {
-        const parsed = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: string };
-        if (parsed.name === packageName) return dir;
-      } catch {
-        // An unreadable package.json is not a package root; keep walking.
-      }
-    }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  // The walk failed (an unusual layout): the entry's own directory is still
-  // inside the installed package, so resolve there.
-  return dirname(entry);
+  // The walk is the ONE package.json ancestry rule (`package-identity.ts`,
+  // DUP-09): the nearest manifest NAMING the package, bounded, never a path
+  // guess. The walk failing (an unusual layout) falls back to the entry's own
+  // directory, which is still inside the installed package.
+  return owningPackageRoot(entry, packageName) ?? dirname(entry);
 }

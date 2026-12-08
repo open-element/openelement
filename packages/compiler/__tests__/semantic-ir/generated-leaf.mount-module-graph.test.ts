@@ -23,7 +23,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 const LEAF_DIR = fileURLToPath(
   new URL('../../src/internal/compiler/semantic-ir/generated-leaf/', import.meta.url),
@@ -130,4 +130,53 @@ test('the recursive entry point is the only core edge the families use', () => {
     expect(GRAPH.get(family)).toContain('mount-dispatch');
     expect(GRAPH.get(family)).not.toContain('mount-emission');
   }
+});
+
+// ─── The module-evaluation registration seam (audit RK-12) ───────────────────
+// The dispatch module is a module-level singleton: the core binds the one
+// implementation as a side effect of its module evaluation, and the emitter
+// families reach it through the already-evaluated module binding. There is no
+// dispose: a compiler process's module graph lives for the process, the
+// dispatcher holds no per-build state beyond that one function reference, and a
+// second implementation does not exist to switch back to. These rows pin the
+// seam's two observable halves instead: the missing-registration failure mode
+// and the fact that registration happens at evaluation (not lazily), so a
+// family emitter can never run against an unbound dispatcher.
+
+const DISPATCH_PATH = '../../src/internal/compiler/semantic-ir/generated-leaf/mount-dispatch.ts';
+const CORE_PATH = '../../src/internal/compiler/semantic-ir/generated-leaf/mount-emission.ts';
+
+test('the dispatch module fails loudly before the mount core is evaluated (RK-12)', async () => {
+  vi.resetModules();
+  const dispatch = await import(DISPATCH_PATH);
+  const emitNode = dispatch.emitNode as (...args: unknown[]) => void;
+  expect(() => emitNode({}, { kind: 'text' }, [], new Map())).toThrowError(
+    /nested mount emission was requested before the mount core was initialised/,
+  );
+});
+
+test('evaluating the core binds the one dispatcher implementation (RK-12)', async () => {
+  vi.resetModules();
+  const dispatch = await import(DISPATCH_PATH);
+  await import(CORE_PATH);
+  // The dispatch module instance the core imported is the one we hold; the
+  // core's `emitNode` implementation now runs (it dereferences the node, which
+  // a null throws on) instead of the unbound-dispatcher error.
+  const emitNode = dispatch.emitNode as (...args: unknown[]) => void;
+  let caught: unknown;
+  try {
+    emitNode(null, null, null, null);
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught, 'the dispatched implementation was entered').toBeInstanceOf(TypeError);
+  expect((caught as Error).message).not.toMatch(/before the mount core was initialised/);
+});
+
+test('the core binds the dispatcher at module evaluation, not lazily (RK-12)', () => {
+  const core = readFileSync(join(LEAF_DIR, 'mount-emission.ts'), 'utf8');
+  // A top-level call after the emitNode declaration is the seam's timing
+  // contract: every family emitter may assume the binding exists as soon as
+  // the core module (transitively) evaluated.
+  expect(core).toMatch(/^registerMountDispatcher\(emitNode\);$/m);
 });

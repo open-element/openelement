@@ -160,6 +160,17 @@ const log = createLogger('scanner');
 const notedIgnoredTagName = new Set<string>();
 
 /**
+ * @internal Test isolation only. The dedupe keys above are process-lifetime by
+ * design (a multi-pass scan must not repeat a note); a test that reuses the
+ * same fixture paths calls this so one case cannot silence the next.
+ */
+export function resetRouteScanDiagnosticsForTests(): void {
+  routeScanDiagnostics.length = 0;
+  notedScanDiagnostic.clear();
+  notedIgnoredTagName.clear();
+}
+
+/**
  * Convert a route file path to a URL path pattern.
  * e.g., 'index.ts' -> '/', 'about.ts' -> '/about', 'posts/[id].ts' -> '/posts/:id'
  *

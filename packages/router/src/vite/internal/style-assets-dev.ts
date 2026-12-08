@@ -23,6 +23,7 @@ import {
 } from './style-assets-identity.ts';
 import { processedEdgeCss, styleEdgeResolveId } from './style-assets-edge.ts';
 import { islandStyleScopeTag, type IslandStyleDeclaration } from './island-style-declarations.ts';
+import { devStyleResourceEdgeKey, setDevStyleResourceEdge } from './dev-style-resource-index.ts';
 
 /**
  * The dev resource URL of one authored style edge (alpha15 S lane, S-C1.3).
@@ -114,18 +115,6 @@ export function devSheetAdapterModule(options: { url: string; identity: string }
 }
 
 /**
- * Dev-only index: resource digest → the style edge's registry key.
- *
- * The endpoint needs the mapping the URL cannot carry. It is filled by the
- * adapter module's own `load()` AND by the generated-island declarations
- * (`devAuthoredIslandStyleUrls`), because a declared shadow sheet has no
- * authored `.css` import whose adapter would register it — the DSD template
- * declares the URL directly. Module-scoped on purpose: the server half and the
- * entry's virtual module are different plugin instances of the same dev server.
- */
-const devAuthoredResourceEdges = new Map<string, string>();
-
-/**
  * The registry KEYS of one generated island's declared sheets — the ONE
  * derivation of a declared edge's identity on the dev channel (F16).
  *
@@ -162,7 +151,7 @@ export function devAuthoredIslandStyleUrls(
   declaration: IslandStyleDeclaration,
 ): readonly string[] {
   return devAuthoredIslandStyleKeys(declaration).map((key) => {
-    devAuthoredResourceEdges.set(devStyleDigest(key), key);
+    setDevStyleResourceEdge(devStyleDigest(key), key);
     return devAuthoredStyleUrl(base, key);
   });
 }
@@ -181,8 +170,6 @@ export function devAuthoredIslandStyleGraphIds(
 }
 
 export function devStyleAssetPlugin(): Plugin {
-  /** Resource digest → the edge's registry key (the middleware's index). */
-  const resourceEdges = devAuthoredResourceEdges;
   let base = '/';
   return {
     name: 'open:style-assets-dev',
@@ -219,7 +206,7 @@ export function devStyleAssetPlugin(): Plugin {
       // The index is written by both halves: the server half registers it
       // while rendering (before any client can request the URL the markup
       // declares), the client half on the adapter's own load.
-      resourceEdges.set(digest, registryKey);
+      setDevStyleResourceEdge(digest, registryKey);
       const environmentName = (this as { environment?: { name?: string } }).environment?.name;
       if (environmentName !== 'client') {
         return urlOnlySheetAdapterModule(url, [
@@ -246,7 +233,7 @@ export function devStyleAssetPlugin(): Plugin {
           next();
           return;
         }
-        const registryKey = resourceEdges.get(digest);
+        const registryKey = devStyleResourceEdgeKey(digest);
         const edge = registryKey === undefined ? undefined : getStyleRequest(registryKey);
         if (edge === undefined) {
           response.statusCode = 404;

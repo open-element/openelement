@@ -42,17 +42,21 @@
  * - `label` - Title text and aria-label of the dialog
  * - `close-label` - Accessible name of the close button (defaults to `Close`)
  * - `mode` - `modal` (default, showModal()) or `non-modal` (show()); read at open time
+ *
+ * @status experimental
  */
-import { onConnect, onPropertyChange } from '@openelement/element/lifecycle';
+import { onConnect, onDispose, onPropertyChange } from '@openelement/element/lifecycle';
 
 import { defineComponentConfig } from './component-config.ts';
 import type { JSX } from '@openelement/element/jsx-runtime';
 import {
   handleDialogCancel,
+  handleDialogClose,
   handleDialogNativeClose,
   syncOpenDialog,
   type DialogHost,
 } from './dialog-machine.ts';
+import { resetHostState } from './host-state.ts';
 
 /**
  * Platform facts for the generated element: shadow root with delegated focus,
@@ -101,6 +105,10 @@ function OpenDialog(props: { open: boolean; label: string; closeLabel: string })
     if (event.name !== 'open') return;
     syncOpenDialog(event.host as DialogHost, event.states);
   });
+  // Element-lifetime teardown releases the hidden modal-session slot (S2-09).
+  onDispose((env) => {
+    resetHostState(env.host);
+  });
 
   return (
     <div style='display:contents'>
@@ -129,14 +137,11 @@ function OpenDialog(props: { open: boolean; label: string; closeLabel: string })
             onClick={(event: Event) => {
               // The user-facing close path: the change channel applies the
               // states and the top-layer exit, then the component's event
-              // fires. The dispatch is authored inline because the manifest's
-              // event recognizer is module-local (the cancel and native-close
-              // paths share the same two lines through dialog-machine).
-              const host = hostOf(event);
-              host.open = false;
-              host.dispatchEvent(
-                new globalThis.CustomEvent('open-dialog-close', { bubbles: true, composed: true }),
-              );
+              // fires. The dispatch is the helper's ONE authored site (the
+              // cancel and native-close paths share it); the manifest's event
+              // recognizer follows this module's local imports, so the
+              // component does not restate it (S2-02).
+              handleDialogClose(hostOf(event));
             }}
           >
             ×

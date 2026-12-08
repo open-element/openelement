@@ -363,12 +363,17 @@ test('the REAL buildStart stage order reads each module exactly once', async () 
   // no stage read outside the pass.
   expect(pass.stats.reads).toBe(3);
   expect(totalDiskReads()).toBe(pass.stats.reads);
-  // The analyzer memo was used too: the route module is analyzed by the route
-  // scan and again by the walk, the component by the enhanced-form probe and the
-  // walk — two distinct modules, one analysis each.
-  expect(pass.stats.analyses).toBe(2);
-  // The page-facts syntax read is the pass's ONE parse.
-  expect(pass.stats.parses).toBe(1);
+  // The analyzer memo was used too, and it now covers EVERY stage: the route
+  // module is analyzed by the route scan and again by the walk, the component by
+  // the enhanced-form probe and the walk, and the island by the foreign-tag scan
+  // — three distinct modules, one analysis each (DUP-06: the foreign-tag scan
+  // reads the pass's facts under the module's real path instead of running its
+  // own analyzer twice with a fake file name).
+  expect(pass.stats.analyses).toBe(3);
+  // The syntax-only parses are the page-facts read AND the island sidecar read
+  // (DUP-06: the sidecar AST is served by the pass's parse memo, one per
+  // module), never one per calling stage.
+  expect(pass.stats.parses).toBe(2);
 });
 
 test('without a pass the REAL buildStart stage order multiplies the reads', async () => {

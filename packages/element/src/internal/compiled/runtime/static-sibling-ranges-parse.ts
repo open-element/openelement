@@ -29,7 +29,8 @@ export interface DeclaredStaticNode {
   readonly children?: readonly DeclaredStaticNode[];
 }
 
-interface ParsedRange {
+/** One parsed range: the paired markers, their ordinal and the between nodes. */
+export interface ParsedRange {
   readonly ordinal: number;
   readonly start: Node;
   readonly end: Node;
@@ -161,10 +162,18 @@ export function parseDirectory(
     ranges.push({ ordinal, start, end, interior });
     index += 1;
   }
-  for (let ordinal = requiredFrom; ordinal < count; ordinal += 1) {
-    if (!ranges.some((range) => range.ordinal === ordinal)) {
-      fail(source, `order: unconsumed ordinal ${ordinal} is missing`);
-    }
+  // The committed ordinals are strictly increasing (checked above), so the
+  // unconsumed suffix is present exactly when it is gapless: walk the parsed
+  // ranges once. The former `.some` loop rescanned `ranges` per ordinal, which
+  // made one directory open O(N^2) in the declared range count.
+  let expected = requiredFrom;
+  for (const range of ranges) {
+    if (range.ordinal < expected) continue;
+    if (range.ordinal !== expected) break;
+    expected += 1;
+  }
+  if (expected < count) {
+    fail(source, `order: unconsumed ordinal ${expected} is missing`);
   }
   return ranges;
 }
@@ -203,6 +212,54 @@ function matches(node: Node, declared: DeclaredStaticNode, source: string): bool
     if (!child || !expected || !matches(child, expected, source)) return false;
   }
   return true;
+}
+
+/**
+ * Re-validate ONE already-indexed range against the live DOM immediately before
+ * its claim activates it.
+ *
+ * The open validated the WHOLE marker skeleton once, so a claim must not parse
+ * the directory again (that was the O(N^2) read pattern). It must still refuse
+ * its OWN range when the retained DOM changed between the open and the claim —
+ * the open-time `ParsedRange` is an index into the open's declaration pass, not
+ * a claim-time observation. This reads only this range: the live spelling of
+ * its start/end markers, the pair's parent, and the live sibling chain from the
+ * start marker to the end marker, compared by OBJECT IDENTITY against the
+ * open-time `interior` list. Cost is O(k) in the range's declared interior
+ * size, never O(N) in the directory's range count.
+ *
+ * `matchInterior` (called next) still compares the cached `interior` nodes' own
+ * content (text values, element names, attributes and their subtrees); this
+ * function adds what that comparison cannot see: a marker whose comment text
+ * was edited in place, an interior node detached or replaced, and siblings
+ * inserted between/around the cached interior nodes.
+ */
+export function matchLiveRange(
+  range: ParsedRange,
+  parent: StaticSiblingDirectoryParent,
+  source: string,
+): void {
+  const startMarker = parseRangeMarker(range.start.nodeValue);
+  if (startMarker === null || startMarker.end || startMarker.ordinal !== range.ordinal) {
+    fail(source, `boundary: ordinal ${range.ordinal} start marker changed after the open`);
+  }
+  const endMarker = parseRangeMarker(range.end.nodeValue);
+  if (endMarker === null || !endMarker.end || endMarker.ordinal !== range.ordinal) {
+    fail(source, `boundary: ordinal ${range.ordinal} end marker changed after the open`);
+  }
+  if (range.start.parentNode !== parent || range.end.parentNode !== parent) {
+    fail(source, `boundary: ordinal ${range.ordinal} marker pair left the directory parent`);
+  }
+  let cursor: Node | null = range.start.nextSibling;
+  for (const node of range.interior) {
+    if (cursor !== node) {
+      fail(source, `static-seed: ordinal ${range.ordinal} interior is not the live sibling chain`);
+    }
+    cursor = node.nextSibling;
+  }
+  if (cursor !== range.end) {
+    fail(source, `static-seed: ordinal ${range.ordinal} interior is not the live sibling chain`);
+  }
 }
 
 export function matchInterior(

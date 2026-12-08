@@ -9,6 +9,7 @@ import type { SignalLike } from '@openelement/protocol/signal';
 import { raiseFrameworkError, RuntimeErrorCode } from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { runUntracked } from '../../signal/preact-engine.ts';
+import { subscribeSkippingInitialEmission } from '../../core/subscribe.ts';
 import { recordSubscriptionOpened, recordSubscriptionClosed } from './observability.ts';
 
 /**
@@ -29,13 +30,9 @@ export function bindSignalWrites(
   name: string,
   fn: (value: unknown) => void,
 ): void {
-  const snapshot = signal.value;
-  let subscribeReturned = false;
-  const unsub = signal.subscribe((value) => {
-    if (!subscribeReturned && Object.is(value, snapshot)) return;
+  const unsub = subscribeSkippingInitialEmission(signal, (value) => {
     if (!scope.disposed) fn(value);
   });
-  subscribeReturned = true;
   if (typeof unsub !== 'function') {
     raiseFrameworkError(
       'render',

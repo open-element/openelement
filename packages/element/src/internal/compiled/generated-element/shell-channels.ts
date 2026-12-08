@@ -11,6 +11,7 @@
  * never the other way around.
  */
 import { propDependencyChannel } from '../runtime/props.ts';
+import { FirstErrorSink } from '../first-error.ts';
 import { frameworkError } from '@openelement/protocol/errors';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { retainGeneratedInstance } from './driver-ownership.ts';
@@ -206,19 +207,9 @@ export function runErrorHandlers(
   };
   // Snapshot: a handler that registers another handler must not run it for the
   // error that was raised before its registration.
-  let firstError: unknown;
-  let failed = false;
-  for (const handler of [...handlers]) {
-    try {
-      handler(env);
-    } catch (handlerError) {
-      if (!failed) {
-        firstError = handlerError;
-        failed = true;
-      }
-    }
-  }
-  if (failed) throw firstError;
+  const failures = new FirstErrorSink();
+  for (const handler of [...handlers]) failures.run(() => handler(env));
+  failures.throwIfFailed();
 }
 
 /**

@@ -50,7 +50,12 @@ import type { ComponentManifest } from '@openelement/protocol/manifest';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
 import { emitPackageDeclarations } from './declarations.ts';
 import { resolveProtocolVersion, resolveRuntimeFromLibrary } from './installed-package.ts';
-import { compileModule, validateModuleImports, type CompiledModule } from './module-compilation.ts';
+import {
+  compileModule,
+  parseAuthoredModule,
+  validateModuleImports,
+  type CompiledModule,
+} from './module-compilation.ts';
 import {
   assembleComponentManifest,
   assemblePublishedPackageJson,
@@ -252,12 +257,17 @@ export function buildComponentPackage(
         { file: module.sourceFile, cause },
       );
     }
+    // DUP-05: ONE parse per authored module, shared by the import validation,
+    // the authored-CSS scan, the component-project analysis and the recipe
+    // lane. The declaration program below is the type checker's own single
+    // Program for the package (the one remaining parse it requires).
+    const parsed = parseAuthoredModule(module.sourceFile, sourceText);
     validateModuleImports({
       sourceFile: module.sourceFile,
-      sourceText,
+      parsed,
       dependencies: source.dependencies,
     });
-    compiled.push(compileModule({ root, discovered: module, sourceText }));
+    compiled.push(compileModule({ root, discovered: module, sourceText, parsed }));
   }
   // Sheet register: one copy per published path, every row of a module that
   // imports a sheet declares it (multiple components in one module share it).

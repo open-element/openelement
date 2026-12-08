@@ -16,8 +16,15 @@
 import type { ComponentManifestComponent } from '@openelement/protocol/manifest';
 import ts from 'typescript';
 import { CompiledElementError } from '../semantic-core/compiler-diagnostics.ts';
+import { compileParsedFunctionModule } from '../semantic-core/function-frontend.ts';
+import { typescriptParser, type ParsedModule } from '../semantic-core/parse-module.ts';
+import type { PrecomputedProjectFrontend } from '../project-module-cache.ts';
 import { analyzePackagedComponentModule } from '../semantic-ir/generated-element/component-modules.ts';
-import { compileGeneratedRecipeModuleIfAdmitted } from '../semantic-ir/generated-element/recipe-module.ts';
+import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../semantic-ir/generated-element/contract.ts';
+import {
+  compileGeneratedRecipeModuleWithPrecomputed,
+  type CompiledGeneratedRecipeModule,
+} from '../semantic-ir/generated-element/recipe-module.ts';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
 import { COMPONENT_PACKAGE_PHASES } from './publish-manifest.ts';
 import { scanModuleStyles, type ModuleSheet } from './styles.ts';
@@ -29,6 +36,50 @@ export interface CompiledModule {
   readonly moduleText: string;
   readonly rows: readonly ComponentManifestComponent[];
   readonly sheets: readonly ModuleSheet[];
+}
+
+/**
+ * Parse one authored module ONCE for the whole producer build (DUP-05).
+ *
+ * The producer reads each authored module's bytes once and four pre-emit stages
+ * want the same AST: the runtime-import validation, the authored-CSS scan, the
+ * component-project analysis and the recipe-lane compile. Before this helper each
+ * stage called `ts.createSourceFile`/`typescriptParser.parseModule` for itself —
+ * the same module was parsed 4-5 times per build (the fifth being the declaration
+ * program's own parse, which the type checker requires and is ONE program for the
+ * package). This function is the one parse the four stages share.
+ */
+export function parseAuthoredModule(sourceFile: string, sourceText: string): ParsedModule {
+  return typescriptParser.parseModule(sourceText, sourceFile);
+}
+
+/**
+ * The recipe lane's frontend over ONE parsed module: the shape
+ * `PrecomputedProjectFrontend` expects, so both the component-project analysis
+ * and the recipe compile read the producer's shared parse instead of reparsing.
+ * The frontend itself is computed at most once per `admitAnonymousDefault` flag
+ * (the producer only uses `false`), mirroring the compiler project cache.
+ */
+function precomputedFrontend(parsed: ParsedModule): PrecomputedProjectFrontend {
+  const frontends = new Map<boolean, ReturnType<typeof compileParsedFunctionModule>>();
+  return {
+    parsed: () => parsed,
+    frontend(admitAnonymousDefault) {
+      let cached = frontends.get(admitAnonymousDefault);
+      if (cached === undefined) {
+        cached = compileParsedFunctionModule(
+          parsed,
+          {
+            importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+            lifecycleAdmission: { admission: 'module' },
+          },
+          admitAnonymousDefault,
+        );
+        frontends.set(admitAnonymousDefault, cached);
+      }
+      return cached;
+    },
+  };
 }
 
 /** The managed `@openelement/*` peers the generated package declares exactly. */
@@ -58,15 +109,11 @@ function isRelativeSpecifier(specifier: string): boolean {
  */
 export function validateModuleImports(input: {
   readonly sourceFile: string;
-  readonly sourceText: string;
+  /** The producer's ONE parse of this module (DUP-05). */
+  readonly parsed: ParsedModule;
   readonly dependencies: Readonly<Record<string, string>>;
 }): void {
-  const parsed = ts.createSourceFile(
-    input.sourceFile,
-    input.sourceText,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  const parsed = input.parsed.sourceFile;
   const check = (specifier: string, typeOnly: boolean): void => {
     if (isRelativeSpecifier(specifier)) {
       if (typeOnly) return;
@@ -139,17 +186,22 @@ export function compileModule(input: {
   readonly root: string;
   readonly discovered: DiscoveredModule;
   readonly sourceText: string;
+  /** The producer's ONE parse of this module (DUP-05). */
+  readonly parsed: ParsedModule;
 }): CompiledModule {
   const { discovered, sourceText } = input;
+  // The shared parse backs every stage below: the CSS scan, the analysis and
+  // the recipe compile, so this module is parsed once per build.
+  const precomputed = precomputedFrontend(input.parsed);
   // The authored CSS carrier is producer-owned syntax: read it before the
   // compiler lane so a binding CSS import is the producer's coded style
   // failure, not a downstream "unclassified binding" compiler refusal.
   const styles = scanModuleStyles({
     root: input.root,
     sourceFile: discovered.sourceFile,
-    sourceText,
+    parsed: input.parsed,
   });
-  const analysis = analyzePackagedComponentModule(sourceText, discovered.sourceFile);
+  const analysis = analyzePackagedComponentModule(sourceText, discovered.sourceFile, precomputed);
   if (analysis === null || analysis.components.length === 0) {
     // The analysis projection is deliberately lossy for a module the frontend
     // refuses; ask the recipe lane itself (the same entry the plugin calls) so
@@ -157,9 +209,12 @@ export function compileModule(input: {
     // the producer flattening it. A null lane result is a module the lane does
     // not own at all, which is the producer's `MODULE_REFUSED`.
     try {
-      const refusal = compileGeneratedRecipeModuleIfAdmitted(sourceText, discovered.sourceFile, {
-        recipeModule: {},
-      });
+      const refusal = compileGeneratedRecipeModuleWithPrecomputed(
+        sourceText,
+        discovered.sourceFile,
+        { recipeModule: {} },
+        precomputed,
+      );
       if (refusal !== null) {
         buildFail(
           COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.MODULE_REFUSED,
@@ -184,11 +239,14 @@ export function compileModule(input: {
       { file: discovered.sourceFile },
     );
   }
-  let compiled: ReturnType<typeof compileGeneratedRecipeModuleIfAdmitted>;
+  let compiled: CompiledGeneratedRecipeModule | null;
   try {
-    compiled = compileGeneratedRecipeModuleIfAdmitted(sourceText, discovered.sourceFile, {
-      recipeModule: { components: [...analysis.components] },
-    });
+    compiled = compileGeneratedRecipeModuleWithPrecomputed(
+      sourceText,
+      discovered.sourceFile,
+      { recipeModule: { components: [...analysis.components] } },
+      precomputed,
+    );
   } catch (cause) {
     if (cause instanceof CompiledElementError) throw cause;
     buildFail(

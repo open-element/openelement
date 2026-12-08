@@ -27,7 +27,7 @@
  * provides — so the unit harness drives them without connecting an element.
  */
 import { deepActiveElement, nextInstanceId } from './component-recipes.ts';
-import { readInstanceState, writeInstanceState } from './instance-state.ts';
+import { createHostStateScope } from './host-state.ts';
 
 /** The generated element's declared `anchorName` property, as authored. */
 export type DropdownHost = HTMLElement & { anchorName: string };
@@ -42,8 +42,25 @@ type TriggerAria = {
   readonly generatedIds: Map<Element, string>;
 };
 
+/**
+ * The scoped slots this module owns, typed once. The listener tuple type is
+ * declared below (type aliases hoist); the schema is the single place the slot
+ * names exist, so a typo is a compile error instead of a silent second slot.
+ */
+type DropdownState = {
+  triggerAria: TriggerAria;
+  focusWired: boolean;
+  connectionGeneration: number;
+  popoverHadFocus: boolean;
+  previouslyFocused: HTMLElement | null;
+  focusListeners: DropdownFocusListener[] | undefined;
+  openAtPointerDown: boolean;
+};
+
+const state = createHostStateScope<DropdownState>('dropdown');
+
 function dropdownTriggerAria(host: DropdownHost): TriggerAria {
-  return readInstanceState(host, 'triggerAria', () => ({
+  return state.read(host, 'triggerAria', () => ({
     triggers: new Map(),
     generatedIds: new Map(),
   }));
@@ -190,7 +207,7 @@ function focusTargetsPopover(host: DropdownHost, event: FocusEvent): boolean {
  * `disposeDropdownFocusWiring` at activation and at teardown.
  */
 function watchDropdownFocusReturn(host: DropdownHost): void {
-  if (readInstanceState(host, 'focusWired', () => false)) return;
+  if (state.read(host, 'focusWired', () => false)) return;
   const root = host.shadowRoot;
   // The shell attaches the retained root before mounting, so the root exists
   // at hook time; a null root means the element never connected a shadow and
@@ -198,12 +215,11 @@ function watchDropdownFocusReturn(host: DropdownHost): void {
   if (root === null) return;
   // The generation this wiring belongs to: bumped on every activation, read by
   // the queued-task handlers below to reject work from a dead connection.
-  const generation = readInstanceState(host, 'connectionGeneration', () => 0);
+  const generation = state.read(host, 'connectionGeneration', () => 0);
   const onFocusIn = (event: Event) => {
     // ShadowRoot's event map carries no focusin row (slotchange only), so the
     // generic overload applies and the narrowing happens here.
-    if (focusTargetsPopover(host, event as FocusEvent))
-      writeInstanceState(host, 'popoverHadFocus', true);
+    if (focusTargetsPopover(host, event as FocusEvent)) state.write(host, 'popoverHadFocus', true);
   };
   const onBeforeToggle = (event: Event) => {
     const toggle = event as ToggleEvent;
@@ -222,8 +238,8 @@ function watchDropdownFocusReturn(host: DropdownHost): void {
     if (toggle.newState !== 'open') return;
     // The anchor identity already lives on the host's custom property, so an
     // open needs no write on this compiled leaf.
-    writeInstanceState(host, 'popoverHadFocus', false);
-    writeInstanceState(host, 'previouslyFocused', deepActiveElement());
+    state.write(host, 'popoverHadFocus', false);
+    state.write(host, 'previouslyFocused', deepActiveElement());
   };
   const onToggle = (event: Event) => {
     const toggle = event as ToggleEvent;
@@ -235,13 +251,13 @@ function watchDropdownFocusReturn(host: DropdownHost): void {
     // residue and this stale task wrote `style=""` back). The drop is therefore
     // gated on the connection generation the listener was wired for, so a task
     // from a dead connection is a no-op.
-    if (readInstanceState(host, 'connectionGeneration', () => 0) !== generation) return;
+    if (state.read(host, 'connectionGeneration', () => 0) !== generation) return;
     if (host.isConnected) syncDropdownTriggerAria(host);
     if (toggle.newState !== 'closed') return;
     dropContentPositionAnchor(content);
-    const hadFocus = readInstanceState(host, 'popoverHadFocus', () => false);
-    const previous = readInstanceState(host, 'previouslyFocused', () => null as HTMLElement | null);
-    writeInstanceState(host, 'previouslyFocused', null);
+    const hadFocus = state.read(host, 'popoverHadFocus', () => false);
+    const previous = state.read(host, 'previouslyFocused', () => null as HTMLElement | null);
+    state.write(host, 'previouslyFocused', null);
     if (!hadFocus || !previous?.isConnected) return;
     // The platform settles focus around the toggle event, not before it:
     // the same-tree native restore lands by itself (active === previous),
@@ -263,7 +279,7 @@ function watchDropdownFocusReturn(host: DropdownHost): void {
       previous.focus();
     });
   };
-  writeInstanceState(host, 'focusWired', true);
+  state.write(host, 'focusWired', true);
   // Capture phase on the ROOT: the popover's beforetoggle/toggle events are
   // composed:false (their propagation truncates at this boundary) and
   // focus events are filtered by their composed path (a slotted light-DOM
@@ -281,7 +297,7 @@ function watchDropdownFocusReturn(host: DropdownHost): void {
     ],
   ];
   for (const [type, listener] of listeners) root.addEventListener(type, listener, true);
-  writeInstanceState(host, 'focusListeners', listeners);
+  state.write(host, 'focusListeners', listeners);
 }
 
 /**
@@ -294,19 +310,15 @@ function watchDropdownFocusReturn(host: DropdownHost): void {
 type DropdownFocusListener = [type: string, listener: EventListener];
 
 export function disposeDropdownFocusWiring(host: DropdownHost): void {
-  const listeners = readInstanceState<DropdownFocusListener[] | undefined>(
-    host,
-    'focusListeners',
-    () => undefined,
-  );
+  const listeners = state.read(host, 'focusListeners', () => undefined);
   const root = host.shadowRoot;
   if (listeners !== undefined && root !== null) {
     for (const [type, listener] of listeners) root.removeEventListener(type, listener, true);
   }
-  writeInstanceState(host, 'focusListeners', undefined);
-  writeInstanceState(host, 'focusWired', false);
-  writeInstanceState(host, 'popoverHadFocus', false);
-  writeInstanceState(host, 'previouslyFocused', null);
+  state.write(host, 'focusListeners', undefined);
+  state.write(host, 'focusWired', false);
+  state.write(host, 'popoverHadFocus', false);
+  state.write(host, 'previouslyFocused', null);
 }
 
 /**
@@ -318,11 +330,7 @@ export function activateDropdown(host: DropdownHost): void {
   // wired by the previous generation is torn down first, so a queued task that
   // outlived its connection cannot mutate the fresh claim.
   disposeDropdownFocusWiring(host);
-  writeInstanceState(
-    host,
-    'connectionGeneration',
-    readInstanceState(host, 'connectionGeneration', () => 0) + 1,
-  );
+  state.write(host, 'connectionGeneration', state.read(host, 'connectionGeneration', () => 0) + 1);
   // A reconnect re-claims the retained nodes against the compiled static
   // seeds, and a disconnect can leave the runtime content half behind (no
   // closed beforetoggle fires on a detached root). Activation therefore
@@ -342,7 +350,7 @@ export function activateDropdown(host: DropdownHost): void {
  */
 export function recordDropdownPointerDown(host: DropdownHost): void {
   const content = dropdownContent(host);
-  writeInstanceState(host, 'openAtPointerDown', content?.matches(':popover-open') ?? false);
+  state.write(host, 'openAtPointerDown', content?.matches(':popover-open') ?? false);
 }
 
 /**
@@ -353,8 +361,8 @@ export function recordDropdownPointerDown(host: DropdownHost): void {
  * capture.
  */
 export function toggleDropdown(host: DropdownHost): void {
-  const wasOpen = readInstanceState(host, 'openAtPointerDown', () => false);
-  writeInstanceState(host, 'openAtPointerDown', false);
+  const wasOpen = state.read(host, 'openAtPointerDown', () => false);
+  state.write(host, 'openAtPointerDown', false);
   if (wasOpen) return;
   const content = dropdownContent(host);
   if (!content) return;

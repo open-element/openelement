@@ -41,6 +41,8 @@
  *   <button type="submit">Submit</button>
  * </form>
  * ```
+ *
+ * @status experimental
  */
 import type { JSX } from '@openelement/element/jsx-runtime';
 import { onConnect, onPropertyChange } from '@openelement/element/lifecycle';

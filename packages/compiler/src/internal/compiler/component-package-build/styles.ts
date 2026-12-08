@@ -21,6 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
+import type { ParsedModule } from '../semantic-core/parse-module.ts';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
 import { validateStylesheetReferences } from './stylesheet-references.ts';
 
@@ -123,15 +124,18 @@ function collectDynamicCssImports(sourceFile: ts.SourceFile): string[] {
  * Scan one authored module's CSS imports and return the module's declared
  * sheets plus its row `styles` list. `sourceFile` is package-relative
  * (`src/leaf.tsx`), which keeps every diagnostic and published identity
- * machine-independent.
+ * machine-independent. The AST is the caller's ONE parse (DUP-05): the
+ * producer parses each authored module once and hands the same tree to the
+ * import validation, this style scan and the recipe lane.
  */
 export function scanModuleStyles(input: {
   readonly root: string;
   readonly sourceFile: string;
-  readonly sourceText: string;
+  /** The producer's ONE parse of this module (DUP-05), shared by every stage. */
+  readonly parsed: ParsedModule;
 }): ModuleStyles {
-  const { root, sourceFile, sourceText } = input;
-  const parsed = ts.createSourceFile(sourceFile, sourceText, ts.ScriptTarget.Latest, true);
+  const { root, sourceFile } = input;
+  const parsed = input.parsed.sourceFile;
   const sheets = new Map<string, ModuleSheet>();
   for (const statement of parsed.statements) {
     if (ts.isImportDeclaration(statement)) {

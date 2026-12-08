@@ -5,16 +5,17 @@
  * `data-theme` (with an initialization priority chain) and persists the
  * choice; icon visibility follows the current theme attribute.
  *
- * Experimental (owner ruling C1, #1468): internal implementation may change
- * or be removed before 1.0; the declared `::part` names follow the
- * CUSTOMIZATION.md contract (`::part` names never shrink).
+ * Stable component (owner ruling C1, #1468): the component carries the
+ * stability promise recorded in the package manifest; the declared `::part`
+ * names follow the CUSTOMIZATION.md contract (`::part` names never shrink).
  *
  * Generated authoring. The `theme` property drives the compiled `data-theme`
  * attribute sink on the toggle button; CSS selectors ([data-theme='light'])
  * own icon visibility. The initialization priority chain and the user-toggle
- * trigger stay imperative; the one-time init guard lives in the shared
- * instance-state module, and the document write plus the preference
- * read/write are delegated to the theme contract's single owner.
+ * trigger stay imperative; the one-time init guard and the propagation echo
+ * live in the theme toggle's scoped `theme-toggle` slots (`theme-state.ts`
+ * over the shared per-host store, S2-09), and the document write plus the
+ * preference read/write are delegated to the theme contract's single owner.
  *
  * @csspart toggle -The button element
  * @csspart icon-sun -The sun SVG icon
@@ -24,11 +25,14 @@
  * ```html
  * <open-theme-toggle theme="light"></open-theme-toggle>
  * ```
+ *
+ * @status stable
  */
-import { onConnect, onPropertyChange } from '@openelement/element/lifecycle';
+import { onConnect, onDispose, onPropertyChange } from '@openelement/element/lifecycle';
 import { defineComponentConfig } from './component-config.ts';
 import { log } from './component-recipes.ts';
-import { readInstanceState, writeInstanceState } from './instance-state.ts';
+import { resetHostState } from './host-state.ts';
+import { themeState } from './theme-state.ts';
 import {
   applyDocumentTheme,
   isSiteTheme,
@@ -91,9 +95,9 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
    * single owner, and the event fires only on a real transition.
    */
   const applyTheme = (host: HTMLElement, theme: SiteTheme): void => {
-    const last = readInstanceState(host, 'lastPropagated', () => undefined);
+    const last = themeState.read(host, 'lastPropagated', () => undefined);
     if (last === theme) return;
-    writeInstanceState(host, 'lastPropagated', theme);
+    themeState.write(host, 'lastPropagated', theme);
     // The attribute write re-enters this function through the change channel;
     // the recorded state above makes that re-entry a no-op.
     host.setAttribute('theme', theme);
@@ -118,8 +122,8 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
    * the contract's, not this component's.
    */
   const initTheme = (host: HTMLElement): void => {
-    if (readInstanceState(host, 'initDone', () => false)) return;
-    writeInstanceState(host, 'initDone', true);
+    if (themeState.read(host, 'initDone', () => false)) return;
+    themeState.write(host, 'initDone', true);
     const themeAttr = host.getAttribute('theme');
     if (isSiteTheme(themeAttr)) {
       applyTheme(host, themeAttr);
@@ -151,6 +155,11 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
     if (event.name !== 'theme') return;
     // A non-theme attribute value resolves to dark, exactly like the class.
     applyTheme(event.host, event.value === 'light' ? 'light' : 'dark');
+  });
+  // Element-lifetime teardown releases the hidden per-host slots (S2-09): the
+  // propagation echo and the one-time init flag must not survive the instance.
+  onDispose((env) => {
+    resetHostState(env.host);
   });
 
   return (

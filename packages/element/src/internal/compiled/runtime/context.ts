@@ -59,6 +59,7 @@ import {
   releaseConsumedContext,
 } from '../../core/signal-context.ts';
 import { signal } from '../../signal/framework.ts';
+import { subscribeSkippingInitialEmission } from '../../core/subscribe.ts';
 import { captureCleanupFailures } from '../cleanup.ts';
 import type { Unsubscribe, WritableSignal } from '@openelement/protocol/signal';
 // Single error dialect (#1386 item 3): context lifecycle failures carry codes.
@@ -561,11 +562,9 @@ export class CompiledContextService {
     source: WritableSignal<unknown>,
     releaseSource?: Unsubscribe,
   ): void {
-    let subscribing = true;
-    const unsubscribe = source.subscribe((value) => {
-      if (!subscribing && this.#subscriptions.get(consumer) === release) consumer.notify(value);
+    const unsubscribe = subscribeSkippingInitialEmission(source, (value) => {
+      if (this.#subscriptions.get(consumer) === release) consumer.notify(value);
     });
-    subscribing = false;
     const release = releaseSource
       ? () => {
           unsubscribe();

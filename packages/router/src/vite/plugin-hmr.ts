@@ -29,6 +29,7 @@ import {
 import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
 import { styleAssetGraphId } from './internal/style-assets-identity.ts';
 import { devClientModulePath } from './internal/dev-client-path.ts';
+import { invalidateModuleNode } from './internal/module-graph-invalidation.ts';
 import {
   resolveViteServerComponentSource,
   serverComponentAdmissionTags,
@@ -317,7 +318,7 @@ export function createCompilerHooks(
             const loaded = environment.moduleGraph.idToModuleMap.get(graphId);
             if (loaded === undefined) continue;
             const url = devClientModulePath(loaded);
-            environment.moduleGraph.invalidateModule(loaded);
+            invalidateModuleNode(environment.moduleGraph, loaded);
             // The client module is the one a browser holds: hand it the update
             // so its hot-accept refetches. Sending an update for a module the
             // client never loaded would make Vite fall back to a full reload,
@@ -397,7 +398,10 @@ export function createCompilerHooks(
           if (recipeResult !== null) {
             for (const { moduleGraph } of Object.values(hmr.server.environments ?? {})) {
               for (const module of moduleGraph.getModulesByFile(hmr.file) ?? []) {
-                moduleGraph.invalidateModule(module, new Set(), hmr.timestamp, true);
+                invalidateModuleNode(moduleGraph, module, {
+                  timestamp: hmr.timestamp,
+                  isHmr: true,
+                });
               }
             }
           }

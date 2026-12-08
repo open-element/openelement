@@ -31,8 +31,13 @@ import {
   clearStyleRequests,
   hasStyleImporter,
   registerStyleEdges,
+  styleRequestModuleId,
   styleRequestsForImporter,
 } from '@openelement/compiler';
+import {
+  devStyleResourceEdgeKey,
+  setDevStyleResourceEdge,
+} from '../src/vite/internal/dev-style-resource-index.ts';
 import {
   islandStyleDeclarations,
   registerIslandStyleDeclaration,
@@ -61,10 +66,22 @@ const DECLARATION = {
   specifiers: ['./open-styled.css'],
 };
 
-/** Register one island declaration, one style edge and one route link fact. */
+/** The dev resource digest of the seeded edge (the endpoint's opaque URL segment). */
+const DEV_DIGEST = '0123456789abcdef';
+/** The compiler style-edge registry key the digest maps to. */
+const DEV_REGISTRY_KEY = styleRequestModuleId(
+  ISLAND_MODULE,
+  './open-styled.css',
+  DECLARATION.tagName,
+);
+
+/** Register one island declaration, one style edge, one dev resource index entry and one route link fact. */
 function seedSession(context: object): void {
   registerIslandStyleDeclaration(DECLARATION);
   registerStyleEdges(ISLAND_MODULE, DECLARATION.specifiers, DECLARATION.tagName);
+  // DES-03: the dev digest index points into the compiler edge registry, so it
+  // is seeded with the same session and must die with it.
+  setDevStyleResourceEdge(DEV_DIGEST, DEV_REGISTRY_KEY);
   setRouteDocumentStyleLinks(context, { '/': ['/client/assets/open-styled.css'] });
 }
 
@@ -73,6 +90,10 @@ function expectSessionEmpty(context: object): void {
   expect(hasStyleImporter(ISLAND_MODULE), 'no style edge survives').toBe(false);
   expect(styleRequestsForImporter(ISLAND_MODULE), 'no edge request survives').toHaveLength(0);
   expect(routeDocumentStyleLinks(context), 'no route style fact survives').toEqual({});
+  expect(
+    devStyleResourceEdgeKey(DEV_DIGEST),
+    'no dev resource index entry survives',
+  ).toBeUndefined();
 }
 
 beforeEach(() => {
@@ -114,6 +135,8 @@ describe('style registry lifecycle owner', () => {
     expect(routeDocumentStyleLinks(context)).toEqual({
       '/': ['/client/assets/open-styled.css'],
     });
+    // DES-03: the dev digest index shares this session's lifetime.
+    expect(devStyleResourceEdgeKey(DEV_DIGEST)).toEqual(DEV_REGISTRY_KEY);
   });
 
   test('a build pass claims its context and drops another context’s facts', () => {
@@ -145,6 +168,8 @@ describe('style registry lifecycle owner', () => {
     expect(islandStyleDeclarations(), 'the carrier records are kept').toHaveLength(1);
     expect(hasStyleImporter(ISLAND_MODULE), 'stale compiler edges are dropped').toBe(false);
     expect(routeDocumentStyleLinks(context), 'stale route facts are dropped').toEqual({});
+    // DES-03: the dev digest index points into the dropped compiler edges.
+    expect(devStyleResourceEdgeKey(DEV_DIGEST), 'stale dev digests are dropped').toBeUndefined();
     expect(ownsStyleRegistries(server)).toBe(true);
     expect(ownsStyleRegistries(buildState)).toBe(false);
 

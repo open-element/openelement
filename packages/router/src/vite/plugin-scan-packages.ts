@@ -26,13 +26,20 @@ import {
   type DerivedAdmission,
 } from './internal/ssg/derived-admission.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
+import {
+  clearStartupScanHandoff,
+  peekStartupScanHandoff,
+  setStartupScanHandoff,
+  type StartupPackageScan,
+} from './internal/startup-scan-handoff.ts';
 import { PackageAdmissionErrorCode } from '../internal/error-codes.ts';
 import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
 import { createLogger } from '@openelement/element';
 
 const log = createLogger('router-vite');
 
-interface PackageAdmission {
+/** The complete package admission one derivation produced (the dev restart gate's input). */
+export interface PackageAdmission {
   root: string;
   mode: 'auto' | 'manual';
   manifests: OpenElementPackageManifest[];
@@ -85,16 +92,46 @@ export async function scanStartupPackageIslands(
           scanRoutes(state.resolvedOptions.routesDir!, '', { root, sources }),
           scanIslands(resolvePath(root, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR)),
         ]);
-  const admission = await collectPackageAdmission(state, routes, {
-    resolve: resolver,
+  // DUP-10: publish the scanned half BEFORE the admission derivation, so a
+  // re-entrant `buildStart` (triggered by the derivation's resolver call) can
+  // adopt the route/island results instead of scanning them again. The record
+  // is honestly INCOMPLETE at this point: `admission` is unset, and a pass that
+  // takes the record in this window derives its own admission (that is what
+  // `consumedByBuildStart` reports back).
+  const startup: StartupPackageScan = {
+    routes,
     islandFiles,
-    sources,
-  });
-  // Vite may run buildStart on the first resolveId. Its full admission
-  // already owns the current routes when this startup pass returns.
-  if (state.devScanResolver === resolver && state.ctx.phase1.cachedRoutes === previousRoutes) {
-    publishPackageAdmission(state, admission);
+    consumedByBuildStart: false,
+  };
+  if (state.produceMode === 'serve') setStartupScanHandoff(state, startup);
+  let admission: PackageAdmission;
+  try {
+    admission = await collectPackageAdmission(state, routes, {
+      resolve: resolver,
+      islandFiles,
+      sources,
+    });
+  } catch (error) {
+    // DUP-10: a failed derivation must not leave a partial routes/islands
+    // snapshot for a later `buildStart` to adopt — the pass would then never
+    // scan the real tree. Drop only THIS scan's record: a replacement server
+    // (Vite restart) may already own the slot.
+    if (peekStartupScanHandoff(state) === startup) clearStartupScanHandoff(state);
+    throw error;
   }
+  // Vite may run buildStart on the first resolveId. Its full admission already
+  // owns the current routes when this startup pass returns; the pass is
+  // authoritative then and this scan has nothing left to publish or hand over.
+  if (
+    state.devScanResolver !== resolver ||
+    state.ctx.phase1.cachedRoutes !== previousRoutes ||
+    startup.consumedByBuildStart
+  ) {
+    if (peekStartupScanHandoff(state) === startup) clearStartupScanHandoff(state);
+    return;
+  }
+  startup.admission = admission;
+  publishPackageAdmission(state, admission);
 }
 
 /**

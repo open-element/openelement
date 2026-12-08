@@ -4,12 +4,11 @@
  * groups the remaining modules by the dynamic entries that need them.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'pathe';
 import type { Plugin } from 'vite';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import type { ClientBuildChunk } from '../client-asset-manifest.ts';
+import { owningPackageRoot } from './package-identity.ts';
 
 /** The emitted shared chunk's name (chunkFileNames appends the hash). */
 export const ELEMENT_RUNTIME_CHUNK_NAME = 'element-runtime';
@@ -135,32 +134,17 @@ export function elementPackageRootOf(
   // A virtual (\0-prefixed) id is not a file and can never sit under an
   // installed package root; skip it before any filesystem walk.
   if (moduleId.startsWith('\0')) return null;
-  let dir = dirname(normalizeSeparators(moduleId.split('?', 1)[0]));
-  const visited: string[] = [];
-  const found = (root: string | null): string | null => {
-    if (cache !== undefined) for (const visitedDir of visited) cache.set(visitedDir, root);
-    return root;
-  };
-  for (;;) {
-    if (cache !== undefined) {
-      const cached = cache.get(dir);
-      if (cached !== undefined) return found(cached);
-    }
-    visited.push(dir);
-    const manifestPath = join(dir, 'package.json');
-    if (existsSync(manifestPath)) {
-      let name: unknown;
-      try {
-        name = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { name?: unknown }).name;
-      } catch {
-        // A malformed manifest is not the anchor; keep walking.
-      }
-      if (name === ELEMENT_RUNTIME_ENTRY_SPECIFIER) return found(dir);
-    }
-    const parent = dirname(dir);
-    if (parent === dir) return found(null);
-    dir = parent;
-  }
+  // The walk is the ONE package.json ancestry rule (`package-identity.ts`,
+  // DUP-09): nearest manifest NAMING the element package, bounded, with this
+  // build's directory memo so the cost stays proportional to the graph's
+  // distinct directories rather than its module count.
+  return (
+    owningPackageRoot(
+      normalizeSeparators(moduleId.split('?', 1)[0]!),
+      ELEMENT_RUNTIME_ENTRY_SPECIFIER,
+      cache,
+    ) ?? null
+  );
 }
 
 /**

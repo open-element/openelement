@@ -10,14 +10,6 @@
     "lint": "oxlint src __tests__",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "publish": {
-    "include": [
-      "src/**",
-      "README.md",
-      "LICENSE"
-    ],
-    "access": "public"
-  },
   "dependencies": {
     "@csstools/css-tokenizer": "4.0.3",
     "@jridgewell/sourcemap-codec": "1.6.0",

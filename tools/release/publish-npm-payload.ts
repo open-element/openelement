@@ -43,11 +43,12 @@ export function cleanStaleTarballs(packages: PackageInfo[]): void {
 /**
  * Fail-closed raw-TypeScript guard: npm consumers must receive emitted
  * JavaScript and declarations only. Every known unimported source (element
- * provenance markers) was excluded from the pack input via the package's
- * own `publish.exclude`, so any `.ts`/`.tsx` surviving in the extracted
- * tarball is a pack-input regression — packPackage throws instead of
- * silently deleting it. Create templates use the `.tmpl` suffix so they
- * remain payload data.
+ * provenance markers) is excluded from the pack input by the `!` entries of
+ * the package's `files` allowlist — `readPackageSourceManifest` derives the
+ * pack include/exclude pair from `files`, and package.json `publish` has no
+ * consumer (M4-02) — so any `.ts`/`.tsx` surviving in the extracted tarball is
+ * a pack-input regression: packPackage throws instead of silently deleting it.
+ * Create templates use the `.tmpl` suffix so they remain payload data.
  */
 export function findRawTypeScriptPayload(packageRoot: string): string[] {
   const found: string[] = [];

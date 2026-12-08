@@ -56,7 +56,7 @@ import {
   transformIslandSource,
 } from '@openelement/element/build-utils';
 import { basename, isAbsolute, relative, resolve } from 'pathe';
-import { mdxVirtualSourcePath } from './internal/component-declaration.ts';
+import { mdxVirtualSourcePath } from './internal/mdx-virtual-module.ts';
 import { stableModuleId, type GeneratedElementSite } from '@openelement/compiler';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import { islandStyleDeclarationFor } from './internal/island-style-declarations.ts';

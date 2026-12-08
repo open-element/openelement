@@ -1,6 +1,12 @@
 /** Middleware and API route server-entry emission. */
 import type { ApiRouteDecl, CorsOriginConfig, MiddlewareDecl } from '@openelement/protocol/ssg';
+// audit DES-02: the default-CORS advisory dedupes through the shared
+// process-wide warn-once helper (the same one the element runtime uses), so
+// tests have ONE reset boundary (`resetWarnOnceForTests`) for this family.
+import { createLogger, warnOnce } from '@openelement/element/logger';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
+
+const log = createLogger('openElement');
 
 function renderCorsOrigin(origin: CorsOriginConfig): string {
   if (Array.isArray(origin)) {
@@ -13,14 +19,8 @@ const CORS_ALLOW =
   "allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'], allowHeaders: ['Content-Type', 'Authorization'], credentials: true, maxAge: 86400";
 
 // The entry is generated twice per process (configResolved placeholder pass
-// with empty routes, then buildStart with real routes). Warn once (#925).
-let corsOriginWarningShown = false;
-
-// Test-only reset: the flag is process-global by design, tests restore it
-// between cases (see entry-renderer.test.ts).
-export function resetCorsOriginWarningForTests(): void {
-  corsOriginWarningShown = false;
-}
+// with empty routes, then buildStart with real routes). Warn once (#925): the
+// shared warn-once helper's process-lifetime key set owns the dedupe.
 
 export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
   if (mw.comment) {
@@ -60,10 +60,11 @@ export function renderMiddleware(lines: string[], mw: MiddlewareDecl): void {
       } else {
         // #1411: the advisory is a production concern, so the dev server
         // (warnOnDefaultCors: false) generates the same handler silently.
-        if (mw.config?.warnOnDefaultCors !== false && !corsOriginWarningShown) {
-          corsOriginWarningShown = true;
-          console.warn(
-            '[openElement] middleware.corsOrigin is not configured. The generated server only ' +
+        if (mw.config?.warnOnDefaultCors !== false) {
+          warnOnce(
+            'router-vite:entry-server:default-cors',
+            log,
+            'middleware.corsOrigin is not configured. The generated server only ' +
               'reflects localhost origins; configure middleware.corsOrigin in ' +
               'openelement.config.ts before production deployment to avoid unintended ' +
               'cross-origin access.',

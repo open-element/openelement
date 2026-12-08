@@ -36,7 +36,11 @@ import {
   stableModuleId,
 } from '@openelement/compiler';
 import { join, resolve } from 'pathe';
-import { readComponentDeclaration, type ComponentDeclaration } from './component-declaration.ts';
+import {
+  readComponentDeclaration,
+  sidecarSourceFile,
+  type ComponentDeclaration,
+} from './component-declaration.ts';
 import { islandStyleDeclarationFor } from './island-style-declarations.ts';
 import {
   createServerComponentSourceResolver,
@@ -120,10 +124,15 @@ function generatedCandidateSite(
   file: string,
   source: string,
   fallbackTag: string | undefined,
+  sources: ModuleScanSources | undefined,
 ): Pick<ComponentDeclaration, 'tag' | 'root'> | undefined {
   const scanned = islandStyleDeclarationFor(file);
   if (scanned !== undefined) return { tag: scanned.tagName, root: scanned.root };
-  const reading = readComponentDeclaration(source, fallbackTag);
+  const reading = readComponentDeclaration(
+    source,
+    fallbackTag,
+    sidecarSourceFile(source, file, sources),
+  );
   return reading.kind === 'declared' ? reading.declaration : undefined;
 }
 
@@ -171,7 +180,7 @@ export async function collectShadowClassCandidates(
     // register a shadow island's tokens in the light sheet (P-1, F16).
     const moduleId =
       project === undefined ? file : stableModuleId(file, options.root, options.workspaceRoot);
-    const site = generatedCandidateSite(file, source, entry.tag);
+    const site = generatedCandidateSite(file, source, entry.tag, options.sources);
     if (site?.tag !== undefined) {
       let generated: ReturnType<typeof compiler.compileGeneratedElement>;
       try {

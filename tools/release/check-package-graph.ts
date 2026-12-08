@@ -24,7 +24,11 @@
  *   PACKAGE_VERSION, declares exports and a files allowlist (with
  *   README.md/LICENSE present on disk), uses the @openelement
  *   scope, and the create CLI's embedded CREATE_VERSION and the packed
- *   consumer's browser-probe Playwright pin track the release line
+ *   consumer's browser-probe Playwright pin track the release line. A
+ *   package.json `publish` block is rejected: the publish include/exclude
+ *   pair is DERIVED from `files` by `readPackageSourceManifest`, and the
+ *   publisher passes `--access public`, so a declared `publish` block is a
+ *   second, unconsumed truth (M4-02)
  */
 
 import { readdirSync } from 'node:fs';
@@ -358,6 +362,23 @@ export function probePlaywrightPinFailures(
   return [];
 }
 
+/**
+ * The npm publish allowlist is `files` and nothing else. The pack path derives
+ * its include/exclude pair from that allowlist (`readPackageSourceManifest`)
+ * and the publisher hardcodes `--access public`, so a top-level `publish`
+ * object is a second, unconsumed declaration that can silently drift from the
+ * bytes that actually ship (M4-02). Reject it instead of claiming to validate
+ * it.
+ */
+export function publishFieldFailures(config: { publish?: unknown }, configPath: string): string[] {
+  if (config.publish === undefined) return [];
+  return [
+    `${configPath}: package.json publish is not a consumed field — the npm publish ` +
+      'include/exclude pair is derived from `files` (readPackageSourceManifest) and the ' +
+      'publisher passes --access public; move the scope into `files` and delete `publish`',
+  ];
+}
+
 async function validatePackageConfigs(packages: PackageInfo[], failures: string[]): Promise<void> {
   failures.push(...createVersionFailures(await readFile('packages/create/src/version.ts', 'utf8')));
   failures.push(
@@ -377,6 +398,7 @@ async function validatePackageConfigs(packages: PackageInfo[], failures: string[
       version?: unknown;
       exports?: unknown;
       files?: unknown;
+      publish?: unknown;
     };
 
     if (config.version !== PACKAGE_VERSION) {
@@ -387,6 +409,7 @@ async function validatePackageConfigs(packages: PackageInfo[], failures: string[
       );
     }
     if (!config.exports) failures.push(`${configPath}: missing public exports`);
+    failures.push(...publishFieldFailures(config, configPath));
 
     const files = config.files;
     if (!Array.isArray(files)) {
@@ -529,7 +552,8 @@ async function main(): Promise<void> {
   if (failures.length === configFailuresBefore) {
     console.log(
       `  PASS: All ${packages.length} packages carry release-critical configuration ` +
-        `(version ${PACKAGE_VERSION}, exports, publish.include, required files, @openelement scope).`,
+        `(version ${PACKAGE_VERSION}, exports, files allowlist, required files, @openelement ` +
+        'scope, no unconsumed publish block).',
     );
   }
 

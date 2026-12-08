@@ -17,8 +17,8 @@
  * __clientScriptDescriptors).
  */
 
-import { existsSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import process from 'node:process';
 import type { Plugin } from 'vite';
 
@@ -33,6 +33,7 @@ import { buildClientIslandEntries } from './internal/ssg/client-island-entries.t
 import { VIRTUAL_RUNTIME_SPECIFIERS } from './internal/ssg/entry-generators.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { compilerBehaviorDeclarations } from './internal/ssg/client-admission.ts';
+import { installedPackageRoot } from './internal/package-identity.ts';
 import { runtimeModulePath } from './internal/runtime-module-path.ts';
 import { islandStyleDeclarations } from './internal/island-style-declarations.ts';
 import { devAuthoredIslandStyleGraphIds } from './internal/style-assets-dev.ts';
@@ -54,20 +55,17 @@ export const DEV_RUNTIME_PREBUNDLE_PACKAGES = [
 ] as const;
 
 /**
- * The `node_modules/<name>/package.json` that resolves from `root`, or
- * undefined when the package is not reachable from the project at all.
- * Resolution walks parents like Node does, so a workspace root's link is
- * found from a nested fixture too.
+ * The `node_modules/<name>/package.json` reachable from `root`, or undefined
+ * when the package is not installed above the project root at all.
+ *
+ * The search is the Router's ONE package-identity walker
+ * (`internal/package-identity.ts`, DUP-09): the same bounded Node-style
+ * `node_modules` search every other package-identity question uses, so this
+ * pre-bundle decision cannot drift to a private unbounded ancestry loop.
  */
 function packageManifestFor(root: string, name: string): string | undefined {
-  let dir = resolve(root);
-  for (;;) {
-    const candidate = join(dir, 'node_modules', name, 'package.json');
-    if (existsSync(candidate)) return candidate;
-    const parent = dirname(dir);
-    if (parent === dir) return undefined;
-    dir = parent;
-  }
+  const packageRoot = installedPackageRoot(resolve(root), name);
+  return packageRoot === undefined ? undefined : join(packageRoot, 'package.json');
 }
 
 /**

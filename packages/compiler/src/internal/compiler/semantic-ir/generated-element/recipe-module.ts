@@ -297,6 +297,23 @@ export function compileGeneratedRecipeModuleIfAdmitted(
   return compileGeneratedRecipeModuleInProject(code, id, options);
 }
 
+/**
+ * Compile one host-admitted recipe module from an AST the caller already
+ * parsed — the component-package producer's ONE-parse rule (DUP-05).
+ *
+ * INTERNAL consumer only (the producer lives inside this package). Not a
+ * facade export: the public lane entry above keeps its snapshot shape, and a
+ * host that needs a shared parse supplies its own project precomputed object.
+ */
+export function compileGeneratedRecipeModuleWithPrecomputed(
+  code: string,
+  id: string,
+  options: CompileGeneratedRecipeModuleOptions,
+  precomputed: PrecomputedProjectFrontend,
+): CompiledGeneratedRecipeModule | null {
+  return compileGeneratedRecipeModuleInProject(code, id, options, undefined, precomputed);
+}
+
 export function compileGeneratedRecipeModuleInProject(
   code: string,
   id: string,

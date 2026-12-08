@@ -8,13 +8,19 @@
  * host explicitly — the same host the lifecycle `env` provides — so the unit
  * harness drives them without connecting an element.
  *
- * Modal-session bookkeeping lives in the shared instance-state module (the
- * generated class carries only the declared property fields).
+ * Modal-session bookkeeping lives in this module's scoped `dialog` namespace
+ * of the shared per-host store (`host-state.ts`, S2-09) — the generated class
+ * carries only the declared property fields.
  */
-import { readInstanceState, writeInstanceState } from './instance-state.ts';
+import { createHostStateScope } from './host-state.ts';
 
 /** The generated element's declared `open` property, as the component sees it. */
 export type DialogHost = HTMLElement & { open: boolean };
+
+/** The scoped slots this module owns: the modal session flag. */
+type DialogState = { modalActive: boolean };
+
+const state = createHostStateScope<DialogState>('dialog');
 
 /** The subset of the element's `CustomStateSet` the dialog feedback needs. */
 export type DialogStates = Pick<CustomStateSet, 'add' | 'delete'>;
@@ -50,7 +56,7 @@ function syncDialogElement(host: DialogHost): void {
   if (!dialog) return;
 
   // True once showModal() has run for the current open session (#1030).
-  const modalActive = readInstanceState(host, 'modalActive', () => false);
+  const modalActive = state.read(host, 'modalActive', () => false);
   if (host.open) {
     if ((host.getAttribute('mode') || 'modal') === 'modal') {
       // Modal: showModal() puts the rest of the page on the inert top layer
@@ -64,7 +70,7 @@ function syncDialogElement(host: DialogHost): void {
         // detect the lost session and re-enter instead of presenting a
         // zombie "open" dialog with no backdrop, focus containment or inert.
         if (dialog.matches(':modal')) return;
-        writeInstanceState(host, 'modalActive', false);
+        state.write(host, 'modalActive', false);
       }
       // #1030: the compiled bool sink writes `open` onto the inner <dialog>
       // (SSR DSD / CSR first render), so dialog.open may already be true
@@ -74,7 +80,7 @@ function syncDialogElement(host: DialogHost): void {
       // on an already-open dialog throws InvalidStateError.
       if (dialog.open) dialog.close();
       dialog.showModal();
-      writeInstanceState(host, 'modalActive', true);
+      state.write(host, 'modalActive', true);
     } else if (!dialog.open) {
       // Non-modal: show() leaves the page interactive by design.
       dialog.show();
@@ -87,7 +93,7 @@ function syncDialogElement(host: DialogHost): void {
     // attribute must be restored before close() (#1226).
     if (modalActive && !dialog.open) dialog.setAttribute('open', '');
     if (dialog.open) dialog.close();
-    writeInstanceState(host, 'modalActive', false);
+    state.write(host, 'modalActive', false);
   }
 }
 
@@ -102,11 +108,15 @@ export function syncOpenDialog(host: DialogHost, states: DialogStates | undefine
 }
 
 /**
- * The user-facing close path (close button, cancel): clear the declared
- * `open` property (the change channel applies the states and the top-layer
- * exit) and dispatch the component's event.
+ * The user-facing close path (close button, cancel, native close): clear the
+ * declared `open` property (the change channel applies the states and the
+ * top-layer exit) and dispatch the component's event.
+ *
+ * The dispatch lives HERE, once, for every close path: the manifest's event
+ * recognizer follows the component's local module closure, so the component
+ * module does not repeat it (S2-02).
  */
-function handleDialogClose(host: DialogHost): void {
+export function handleDialogClose(host: DialogHost): void {
   host.open = false;
   host.dispatchEvent(new CustomEvent('open-dialog-close', { bubbles: true, composed: true }));
 }

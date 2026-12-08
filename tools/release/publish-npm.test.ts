@@ -15,6 +15,7 @@ import {
 import {
   findAbsoluteFileUrlPayload,
   findRawTypeScriptPayload,
+  readPackageSourceManifest,
   selectPackages,
 } from './publish-npm-payload.ts';
 import {
@@ -293,6 +294,47 @@ test('findRawTypeScriptPayload flags sources but keeps declarations and template
     for (const retained of ['entry.js', 'entry.d.ts', 'nested/template.tsx.tmpl']) {
       await stat(`${root}/${retained}`);
     }
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
+test('readPackageSourceManifest derives the pack include/exclude pair from files (M4-02)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pack-source-manifest-'));
+  try {
+    await writeFile(
+      `${root}/package.json`,
+      JSON.stringify({
+        peerDependencies: { '@openelement/element': 'workspace:*' },
+        peerDependenciesMeta: { '@openelement/element': { optional: true } },
+        files: ['src/**', '!src/**/*.test.ts', 'README.md', 'LICENSE'],
+        // `publish` is not a consumer: the pair comes from `files` only, so a
+        // stale block must not leak into the derivation (M4-02).
+        publish: { include: ['stale/**'], exclude: ['stale/**/*.test.ts'] },
+      }),
+    );
+    expect(readPackageSourceManifest(root)).toEqual({
+      peerDependencies: { '@openelement/element': 'workspace:*' },
+      peerDependenciesMeta: { '@openelement/element': { optional: true } },
+      publish: {
+        include: ['src/**', 'README.md', 'LICENSE'],
+        exclude: ['src/**/*.test.ts'],
+      },
+    });
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
+
+test('readPackageSourceManifest derives an empty pair when files is missing (M4-02)', async () => {
+  // check-package-graph rejects a missing/non-array `files`; the reader itself
+  // stays total and derives nothing instead of inventing an allowlist.
+  const root = await mkdtemp(join(tmpdir(), 'pack-source-manifest-empty-'));
+  try {
+    await writeFile(`${root}/package.json`, JSON.stringify({ name: '@openelement/x' }));
+    expect(readPackageSourceManifest(root)).toEqual({
+      publish: { include: [], exclude: [] },
+    });
   } finally {
     await rm(root, { recursive: true });
   }

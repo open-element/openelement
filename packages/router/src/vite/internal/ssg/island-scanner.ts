@@ -39,6 +39,7 @@ import {
 import { safeReadDir, safeStat } from './route-scanner-fs.ts';
 import { resolveIslandSsrDsd, type IslandDeliveryStrategy } from './delivery.ts';
 import { readIslandConfig } from './island-sidecar-config.ts';
+import { sidecarSourceFile } from '../component-declaration.ts';
 import { admitIslandStyles } from './island-style-admission.ts';
 
 const log = createLogger('island-scan');
@@ -305,7 +306,10 @@ export async function scanIslandMeta(
       continue;
     }
 
-    const islandConfig = readIslandConfig(source);
+    // DUP-06: the scan pass's ONE parse of this module backs the sidecar read;
+    // the declared-tag scan and the walks that parse the same module later in
+    // this pass hit the same AST memo.
+    const islandConfig = readIslandConfig(source, sidecarSourceFile(source, fullPath, sources));
     if (!islandConfig) continue;
 
     // A declared tag must agree with the tag the path derives. The resolver

@@ -27,6 +27,8 @@
  * island scan owns. This module adds no second grammar; it adds one answer.
  */
 
+import ts from 'typescript';
+import type { ModuleScanSources } from './scan-module-sources.ts';
 import { readIslandConfig, type StaticIslandConfig } from './ssg/island-sidecar-config.ts';
 
 /** The descriptor root a component declares, as the site fact spells it. */
@@ -79,29 +81,32 @@ export type ComponentDeclarationReading =
  * same rule, or an aliased sidecar is skipped here while the transform admits it
  * and the module silently loses its identity.
  */
-/**
- * The real `.mdx` path behind one MDX virtual module id, or undefined for anything else.
- *
- * `plugin-mdx` remaps every `.mdx` route to `\0open-mdx:<abs>.mdx.tsx` so the
- * generated-element transform and oxc's TS stripping apply. That id is not a path any
- * filesystem convention can anchor, so every consumer that needs the route's tag must
- * recognise it explicitly. The prefix/suffix live HERE, next to the one declaration
- * reader, because the resolver and the lowering must agree on the spelling and neither
- * may own a second copy — keep in sync with `plugin-mdx.ts`.
- */
-const MDX_VIRTUAL_PREFIX = '\0open-mdx:';
-const MDX_VIRTUAL_SUFFIX = '.tsx';
-
-/** The real `.mdx` file path behind one MDX virtual module id, or undefined. */
-export function mdxVirtualSourcePath(moduleId: string): string | undefined {
-  if (!moduleId.startsWith(MDX_VIRTUAL_PREFIX) || !moduleId.endsWith(MDX_VIRTUAL_SUFFIX)) {
-    return undefined;
-  }
-  return moduleId.slice(MDX_VIRTUAL_PREFIX.length, -MDX_VIRTUAL_SUFFIX.length);
-}
-
 export function mayDeclareComponent(source: string): boolean {
   return source.includes('defineIslandConfig');
+}
+
+/**
+ * The TSX AST of one module for the sidecar reader: the scan pass's ONE parse
+ * when the caller owns a pass (DUP-06 — the island scan, the declared-tag scan,
+ * the static-component scan and the style walk read the same module's sidecar),
+ * else a local parse. The AST is only a parse cache: the sidecar grammar and
+ * the answer stay `readIslandConfig`'s.
+ */
+export function sidecarSourceFile(
+  source: string,
+  file: string | undefined,
+  sources: ModuleScanSources | undefined,
+): ts.SourceFile {
+  if (file !== undefined && sources?.sourceFile !== undefined) {
+    return sources.sourceFile(file, source, ts.ScriptKind.TSX);
+  }
+  return ts.createSourceFile(
+    file ?? 'island-module.tsx',
+    source,
+    ts.ScriptTarget.Latest,
+    /* setParentNodes */ true,
+    ts.ScriptKind.TSX,
+  );
 }
 
 /**
@@ -110,15 +115,19 @@ export function mayDeclareComponent(source: string): boolean {
  * `fallbackTag` is the caller's convention-derived tag (an island's path tag).
  * It is only a FALLBACK: a sidecar that pins `tag` wins, and a module with no
  * fallback and no pinned tag is `absent` — it has no identity to admit.
+ *
+ * `sourceFile` is the shared AST from {@linkcode sidecarSourceFile} (DUP-06);
+ * absent means the reader parses the source itself.
  */
 export function readComponentDeclaration(
   source: string,
   fallbackTag?: string,
+  sourceFile?: ts.SourceFile,
 ): ComponentDeclarationReading {
   if (!mayDeclareComponent(source)) return { kind: 'absent' };
   let config: StaticIslandConfig;
   try {
-    const parsed = readIslandConfig(source);
+    const parsed = readIslandConfig(source, sourceFile);
     if (parsed === null) return { kind: 'absent' };
     config = parsed;
   } catch (error) {
@@ -145,4 +154,34 @@ export function readComponentDeclaration(
       config,
     },
   };
+}
+
+/** The site fact a PAGE-LOCAL generated component declares (its sidecar identity). */
+export interface PageLocalGeneratedSite {
+  readonly tagName: string;
+  readonly root: 'light' | 'shadow' | 'closed';
+}
+
+/**
+ * The site fact a page-local generated component declares, or undefined when the
+ * module is not one.
+ *
+ * A page-local component is neither an island (no islands-dir path) nor a route
+ * (its host is a nested tag), so its sidecar is its whole identity. It is read
+ * here — the ONE declaration reader — so the style walk cannot disagree with the
+ * scans that admit the same module, and the AST comes from the scan pass's parse
+ * memo (DUP-06) like every other sidecar reader.
+ */
+export function readPageLocalGeneratedSite(
+  source: string,
+  file: string,
+  sources: ModuleScanSources | undefined,
+): PageLocalGeneratedSite | undefined {
+  const reading = readComponentDeclaration(
+    source,
+    undefined,
+    sidecarSourceFile(source, file, sources),
+  );
+  if (reading.kind !== 'declared' || reading.declaration.tag === undefined) return undefined;
+  return { tagName: reading.declaration.tag, root: reading.declaration.root ?? 'light' };
 }

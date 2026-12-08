@@ -46,6 +46,7 @@ import { isJsxModuleId } from '@openelement/compiler';
 import type { DevStyleSession } from './internal/dev-style-session.ts';
 import { reportRecoveryFailure } from './internal/build-diagnostics.ts';
 import { devClientModulePath } from './internal/dev-client-path.ts';
+import { invalidateModuleNode } from './internal/module-graph-invalidation.ts';
 import { serverComponentAdmissionTags } from './internal/server-component-host.ts';
 import {
   devIslandStyleFacts,
@@ -238,7 +239,7 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
         const adapter = clientGraph.idToModuleMap.get(adapterId);
         if (adapter !== undefined) {
           const url = devClientModulePath(adapter);
-          clientGraph.invalidateModule(adapter);
+          invalidateModuleNode(clientGraph, adapter);
           if (url !== undefined) {
             server.environments.client.hot.send({
               type: 'update',

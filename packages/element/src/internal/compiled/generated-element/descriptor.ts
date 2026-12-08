@@ -159,7 +159,6 @@ function normalizeDescriptorWithRows(
     formAssociated,
     ...normalizeRows(descriptor.properties, formAssociated),
     styles,
-    ...(descriptor.devLiveStyles === undefined ? {} : { devLiveStyles: descriptor.devLiveStyles }),
     createRecipe: descriptor.createRecipe as NormalizedDescriptor['createRecipe'],
     ...(descriptor.ssrProducer === undefined ? {} : { ssrProducer: descriptor.ssrProducer }),
     ...(descriptor.createInstance === undefined

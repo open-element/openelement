@@ -14,6 +14,7 @@
 import { CompiledStyleScope } from '../../../open-element-styles.ts';
 import { frameworkError } from '@openelement/protocol/errors';
 import { convertFromAttribute, convertToAttribute } from '../../core/property-conversion.ts';
+import { FirstErrorSink } from '../first-error.ts';
 import { createTrackedProps } from '../runtime/props.ts';
 import { GENERATED_PROP_SEED } from './runtime-only-host-attributes.ts';
 import {
@@ -170,19 +171,9 @@ function notifyPropertyChange(element: HTMLElement, state: ElementState, name: s
       return ensureElementInternals(element, state).states;
     },
   };
-  let firstError: unknown;
-  let failed = false;
-  for (const listener of [...listeners]) {
-    try {
-      listener(event);
-    } catch (error) {
-      if (!failed) {
-        firstError = error;
-        failed = true;
-      }
-    }
-  }
-  if (failed) throw firstError;
+  const failures = new FirstErrorSink();
+  for (const listener of [...listeners]) failures.run(() => listener(event));
+  failures.throwIfFailed();
 }
 
 /**
