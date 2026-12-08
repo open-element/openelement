@@ -12,9 +12,14 @@
  *     syntax error, or that stopped EXPORTING the functions the shell calls,
  *     must throw instead of emitting a boot script that cannot work. The three
  *     negative cases are the holes a top-level scan, a diagnostic-free
- *     transpile and a substring `includes()` used to leave open; the last test
- *     runs the generator's output, so the positive path proves the artifact
- *     actually boots a document instead of merely being text.
+ *     transpile and a substring `includes()` used to leave open; the last tests
+ *     run the generator's output, so the positive path proves the artifact
+ *     actually boots a document instead of merely being text — including the
+ *     `data-theme-mode` marker the shell used to normalize with its OWN copy of
+ *     the saved-value comparison. The artifact is now driven against the
+ *     contract's `readThemePreference` / `resolveThemePreference` over the
+ *     whole stored-value × device-preference × storage-failure matrix, so the
+ *     pre-paint consumer cannot silently diverge from the runtime owners.
  */
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,6 +28,13 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import { expect, test } from 'vitest';
 import { renderThemeInit } from './generate-theme-init.ts';
+import {
+  readThemePreference,
+  resolveThemePreference,
+  themePreferenceOf,
+  THEME_STORAGE_KEY,
+  type ThemePreference,
+} from '../../packages/ui/src/theme-contract.ts';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -60,14 +72,65 @@ function makeFakeDocument(): FakeDocument {
   };
 }
 
+/** How the boot shell's storage host is presented to the artifact. */
+type StorageMode = 'host' | 'missing' | 'blocked-getter' | 'throwing-getItem';
+
+interface BootOptions {
+  saved?: string | null;
+  storage?: StorageMode;
+  /** A device preference, or the unavailable/throwing media-query shapes. */
+  prefersLight?: boolean | 'missing' | 'throwing';
+}
+
 /** Parse the artifact exactly as a classic <script> (a module construct would
  * throw here), then execute it against a fake document. */
-function bootArtifact(artifact: string, document: FakeDocument, saved: string | null): void {
-  new Script(artifact).runInNewContext({
-    document,
-    localStorage: { getItem: (key: string) => (key === 'open-theme' ? saved : null) },
-    matchMedia: () => ({ matches: false }),
-  });
+function bootArtifact(artifact: string, document: FakeDocument, options: BootOptions = {}): void {
+  const { saved = null, storage = 'host', prefersLight = false } = options;
+  const sandbox: Record<string, unknown> = { document };
+  if (storage === 'host') {
+    sandbox.localStorage = {
+      getItem: (key: string) => (key === THEME_STORAGE_KEY ? saved : null),
+    };
+  } else if (storage === 'throwing-getItem') {
+    sandbox.localStorage = {
+      getItem: () => {
+        throw new Error('storage blocked');
+      },
+    };
+  } else if (storage === 'blocked-getter') {
+    Object.defineProperty(sandbox, 'localStorage', {
+      get: () => {
+        throw new Error('storage blocked');
+      },
+    });
+  }
+  // 'missing' leaves `localStorage` undefined on the sandbox global.
+  if (prefersLight === 'missing') {
+    // Leave `matchMedia` undefined (old/embedded WebViews).
+  } else if (prefersLight === 'throwing') {
+    sandbox.matchMedia = () => {
+      throw new Error('matchMedia blocked');
+    };
+  } else {
+    sandbox.matchMedia = () => ({ matches: prefersLight });
+  }
+  new Script(artifact).runInNewContext(sandbox);
+}
+
+/** Assert the three first-paint facts against the CONTRACT's own result, so a
+ * second normalization copy in the shell shows up as a mismatch. */
+function expectContractFacts(
+  document: FakeDocument,
+  preference: ThemePreference,
+  prefersLight: boolean,
+): void {
+  const theme = resolveThemePreference(preference, prefersLight);
+  expect(document.attributes.get('data-theme'), 'data-theme').toBe(theme);
+  expect(document.documentElement.style.colorScheme, 'colorScheme').toBe(theme);
+  // The control's three-state marker is the preference alphabet, normalized by
+  // the contract accessor — not a shell-local `saved === 'light'`/`'dark'` copy.
+  expect(document.documentElement.dataset.themeMode, 'data-theme-mode').toBe(preference);
+  expect(document.documentElement.dataset.themeInit, 'theme-init marker').toBe('1');
 }
 
 test('renders byte-identical output on every run', async () => {
@@ -85,16 +148,64 @@ test('runs as a classic script: the generated artifact boots the document theme'
   const artifact = await renderThemeInit(repoRoot);
 
   const savedLight = makeFakeDocument();
-  bootArtifact(artifact, savedLight, 'light');
-  expect(savedLight.attributes.get('data-theme')).toBe('light');
-  expect(savedLight.documentElement.style.colorScheme).toBe('light');
-  expect(savedLight.documentElement.dataset.themeInit).toBe('1');
+  bootArtifact(artifact, savedLight, { saved: 'light' });
+  expectContractFacts(savedLight, 'light', false);
 
   // An unrecognised saved value falls back to the documented dark default.
   const garbage = makeFakeDocument();
-  bootArtifact(artifact, garbage, 'legacy-truthy-garbage');
-  expect(garbage.attributes.get('data-theme')).toBe('dark');
-  expect(garbage.documentElement.style.colorScheme).toBe('dark');
+  bootArtifact(artifact, garbage, { saved: 'legacy-truthy-garbage' });
+  expectContractFacts(garbage, 'system', false);
+});
+
+test('the boot shell reads the persisted preference only through the contract accessor', async () => {
+  const artifact = await renderThemeInit(repoRoot);
+  // The compiled contract body precedes this marker; the shell follows it.
+  const shell = artifact.slice(artifact.indexOf('const contract = module.exports;'));
+  expect(shell).toContain('contract.readThemePreference(globalThis)');
+  expect(shell).toContain('contract.resolveThemePreference(preference, prefersLight)');
+  expect(shell).toContain('dataset.themeMode = preference');
+  // No second storage read and no second normalization copy in the shell: the
+  // only `localStorage`/`saved === 'light'` spellings live in the contract body.
+  expect(shell).not.toMatch(/localStorage/);
+  expect(shell).not.toMatch(/===\s*'light'|===\s*'dark'/);
+});
+
+test('the artifact mirrors the contract over the whole first-paint input matrix', async () => {
+  const artifact = await renderThemeInit(repoRoot);
+  const SAVED_VALUES = ['light', 'dark', 'system', 'garbage', '', 'Light', null];
+
+  for (const saved of SAVED_VALUES) {
+    for (const prefersLight of [true, false]) {
+      for (const storage of ['host', 'blocked-getter', 'throwing-getItem', 'missing'] as const) {
+        const document = makeFakeDocument();
+        bootArtifact(artifact, document, { saved, storage, prefersLight });
+        const preference: ThemePreference =
+          storage === 'host' ? themePreferenceOf(saved) : themePreferenceOf(null);
+        expectContractFacts(document, preference, prefersLight);
+      }
+    }
+  }
+
+  // An unavailable or throwing media query means "no light preference" — the
+  // same input the runtime owners feed the contract.
+  for (const prefersLight of ['missing', 'throwing'] as const) {
+    const document = makeFakeDocument();
+    bootArtifact(artifact, document, { saved: 'system', prefersLight });
+    expectContractFacts(document, themePreferenceOf('system'), false);
+  }
+});
+
+test('a stored explicit choice survives a blocked getItem and still paints one theme', async () => {
+  const artifact = await renderThemeInit(repoRoot);
+  // The block throws on read, so the contract normalizes to `system`; the shell
+  // must not fall back to the raw key or paint with a half-read preference.
+  const document = makeFakeDocument();
+  bootArtifact(artifact, document, {
+    saved: 'light',
+    storage: 'throwing-getItem',
+    prefersLight: false,
+  });
+  expectContractFacts(document, readThemePreference(undefined), false);
 });
 
 test('refuses a contract that stopped being import-free', async () => {
@@ -131,6 +242,10 @@ test('ignores loader-looking text in comments (AST scan, not a string search)', 
   const root = await tempRoot(
     "// require('./helper') and import('./helper') appear here as prose only.\n" +
       "export const THEME_STORAGE_KEY = 'open-theme';\n" +
+      "export function readThemePreference() { return 'system'; }\n" +
+      'export function resolveThemePreference(preference: string, prefersLight: boolean) {\n' +
+      "  return preference === 'system' ? (prefersLight ? 'light' : 'dark') : preference;\n" +
+      '}\n' +
       'export function resolveSiteTheme(saved: string | null, prefersLight: boolean) {\n' +
       "  return prefersLight ? 'light' : 'dark';\n" +
       '}\n' +
@@ -142,12 +257,13 @@ test('ignores loader-looking text in comments (AST scan, not a string search)', 
 test('refuses symbols that are declared but not exported (includes() is not an export check)', async () => {
   const root = await tempRoot(
     "export const THEME_STORAGE_KEY = 'open-theme';\n" +
-      'function resolveSiteTheme(saved: string | null, prefersLight: boolean) {\n' +
-      "  return prefersLight ? 'light' : 'dark';\n" +
+      "export function readThemePreference() { return 'system'; }\n" +
+      'export function resolveThemePreference(preference: string, prefersLight: boolean) {\n' +
+      "  return preference === 'system' ? (prefersLight ? 'light' : 'dark') : preference;\n" +
       '}\n' +
       'function applyDocumentTheme(root: unknown, theme: string) { return true; }\n',
   );
-  await expect(renderThemeInit(root)).rejects.toThrow(/vacuous.*resolveSiteTheme/);
+  await expect(renderThemeInit(root)).rejects.toThrow(/vacuous.*applyDocumentTheme/);
 });
 
 test('refuses a contract that no longer exports the shell symbols (anti-vacuity)', async () => {

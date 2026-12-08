@@ -37,3 +37,12 @@ npm run test:browser -- http://127.0.0.1:4211 --dev
 To run in the checkout itself, use `cd examples/quote` and set `QUOTE_REPO` to the checkout root before the same install command. An ordinary Alpha18 registry install does not supply the necessary candidate changes.
 
 The browser test checks the built client assets omit the terms, records the server nodes before the client entry loads, checks claim identity and signal updates, and submits with and without JavaScript. The dev flag permits Vite's development client on the otherwise static route; the zero-script assertion applies to production.
+
+## Release status
+
+This example is a manual acceptance input: it is **not part of the release gate**.
+It is exercised by hand against candidate tarballs as described above. The six
+candidate tarball names carry the current source version and are checked by
+`tools/repo/check-examples.ts` (`vp run check`), so a version bump must update
+them in the same commit. The gate status of every example is listed in
+[`../README.md`](../README.md).

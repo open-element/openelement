@@ -249,3 +249,38 @@ policy for each public file. `oe publish --check` verifies its equality to the
 directory before packaging. `oe start` and static preview also apply the
 manifest to every static read, including the error document. Nitro and
 Workers receive the already verified payload from the build host.
+
+### Amendment (2026-12-08, audit S5-01): the record has a lifecycle, and one publishable writer
+
+The record was a single `version` + file list written by the Router build and
+re-sealed by the Site's sitemap emitter. That left two holes: the previous
+record stayed verifiable while a rebuild was rewriting the output it described,
+and the Site's intermediate re-seal points (Pagefind, redirects, `_headers`,
+sitemap) were each reachable as a publishable snapshot.
+
+The record now carries a boolean `complete` stamp (format version 2):
+
+- `invalidatePublishOutput()` drops the previous record at the start of every
+  production build, BEFORE Phase 1 rewrites `dist`. A failed or in-flight
+  rebuild therefore has no admission record — `oe start`,
+  `oe publish --check` and host packaging answer ``Run `oe build` first.``
+  rather than verifying the previous build's tree.
+- There is ONE final writer per pipeline. `writePublishOutput()` stays the only
+  writer; a pipeline whose build is followed by further public producers
+  invokes it with `complete: false` and every consumer refuses that
+  intermediate snapshot. The Site build does this explicitly
+  (`oe build --publish-partial` in `www#build:router:framework`);
+  `www/tools/emit-site-sitemap.ts` is the Site pipeline's final producer and
+  re-seals the complete record after Pagefind, redirects, `_headers` and the
+  sitemap/robots files have landed. `allowIncomplete` exists only for producers
+  inside the owning pipeline (the Site's cache-header and sitemap emitters),
+  and even they verify the staged record against the staged tree first.
+- A plain `oe build` is a whole pipeline: it writes the complete record, as
+  before.
+
+Evidence: the real-CLI suite (`packages/router/__tests__/build-publish-record.test.ts`)
+builds a scratch application, fails a rebuild mid-way and asserts no record
+remains, then stages a `--publish-partial` build and asserts consumers refuse
+it until the final producer seals it; `packages/router/__tests__/publish-manifest.test.ts`
+pins the record contract (incomplete refused, invalidation drops the admission
+record, a v2 record without the boolean stamp refused).

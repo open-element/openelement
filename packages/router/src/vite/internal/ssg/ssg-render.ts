@@ -6,7 +6,22 @@
  *
  * This module has zero Vite dependency - it only needs the SSR bundle module.
  *
+ * Two page-render owners (registered seam: docs/architecture/seams.md, "SSG
+ * page render ownership split"):
+ *   - STATIC pages render through the generated WinterCG app (`app.fetch`) —
+ *     the same dispatcher every runtime serves, so the prerendered bytes keep
+ *     the request-time middleware/status/response contract.
+ *   - DYNAMIC route instances and i18n locale copies render through the
+ *     generated `renderRoute()` — a build-only structured render that carries
+ *     params/locale/error-boundary semantics the request dispatch cannot
+ *     express at build time and reports outcomes (redirect/not-found/failure)
+ *     instead of a Response.
+ * Neither owner can absorb the other without changing request-time semantics;
+ * what the pipeline decides from their results is ONE contract, applied to both
+ * by page-artifact.ts.
+ *
  * Thin orchestrator that imports focused sub-modules for:
+ *   - Page artifact contract (page-artifact.ts)
  *   - Dynamic route expansion (ssg-dynamic.ts)
  *   - i18n locale expansion (ssg-dynamic.ts)
  *   - Utility helpers (ssg-helpers.ts)
@@ -33,6 +48,7 @@ import { createLogger } from '@openelement/element';
 import { expandDynamicRoutes, expandI18nLocales } from './ssg-dynamic.ts';
 import { renderRequestTimeServerModule } from './ssg-helpers.ts';
 import { pruneSsgOutput, writeSsgOutputManifest } from './output-manifest.ts';
+import { classifyPageArtifact, dispatchPageRender, pageArtifactPath } from './page-artifact.ts';
 import { resetIslandManifests } from './island-manifest.ts';
 import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
@@ -50,16 +66,6 @@ interface SsgDispatchApp {
   fetch: (request: Request, env?: Record<string, unknown>) => Promise<Response>;
 }
 
-/** File-name extension mapping for prerendered content types (toSSG parity). */
-const PRERENDER_EXTENSION_MAP: Readonly<Record<string, string>> = {
-  'text/html': 'html',
-  'text/xml': 'xml',
-  'application/xml': 'xml',
-  'application/atom+xml': 'xml',
-  'application/rss+xml': 'xml',
-  'application/yaml': 'yaml',
-};
-
 /**
  * The `dist/server/server-manifest.json` format version this render pipeline
  * writes. The build-evidence reader (`vite/build-plan.ts`) verifies the stamp
@@ -68,33 +74,6 @@ const PRERENDER_EXTENSION_MAP: Readonly<Record<string, string>> = {
  * build closed rather than silently dropping evidence.
  */
 export const SERVER_MANIFEST_VERSION = 1;
-
-/**
- * The output path for one prerendered route, byte-compatible with the
- * naming the toSSG pass produced (the clean-URL postprocess below still
- * converts flat `about.html` outputs to `about/index.html`):
- * `/` -> `index.<ext>`, `/p/` -> `p/index.<ext>`, `/p` -> `p.<ext>`,
- * `/p.<ext>` stays flat.
- */
-function prerenderFilePath(routePath: string, outDir: string, mimeType: string): string {
-  const baseType = mimeType.split(';', 1)[0].trim();
-  const extension =
-    PRERENDER_EXTENSION_MAP[baseType] ?? (baseType === 'text/plain' ? 'txt' : 'html');
-  let filePath: string;
-  if (routePath.endsWith(`.${extension}`)) filePath = join(outDir, routePath);
-  else if (routePath === '/') filePath = join(outDir, `index.${extension}`);
-  else if (routePath.endsWith('/')) filePath = join(outDir, routePath, `index.${extension}`);
-  else filePath = join(outDir, `${routePath}.${extension}`);
-  // Traversal guard: the resolved file must stay inside the output dir.
-  const resolved = join(outDir, relative(outDir, filePath));
-  if (relative(outDir, resolved).startsWith('..')) {
-    throw buildError(
-      SsgRenderErrorCode.PRERENDER_PATH_ESCAPED,
-      `Prerender path escapes the output directory: ${routePath}`,
-    );
-  }
-  return filePath;
-}
 
 /**
  * Drives one prerender request per target path through the app's WinterCG
@@ -122,22 +101,31 @@ async function prerenderStaticPages(
       new Request('http://localhost' + path, { method: 'GET' }),
       ssgEnv,
     );
-    if (response.status !== 200) {
-      hooks.onNon200(path, response.status);
+    // The ONE artifact contract (page-artifact.ts): a declared static page must
+    // answer a plain 200 page. Every other outcome is recorded exactly like the
+    // toSSG pass dropped it, and the build fails on a page-route non-200 below.
+    const artifact = dispatchPageRender({ kind: 'runtime', response });
+    if (classifyPageArtifact(artifact).kind !== 'page') {
+      hooks.onNon200(path, artifact.status);
       continue;
     }
-    const mimeType = response.headers.get('Content-Type')?.split(';')[0] || 'text/plain';
-    const filePath = prerenderFilePath(path, outputDir, mimeType);
+    // The response's content type selects the artifact extension (a build-time
+    // header policy question); runtime-only response headers never reach the
+    // written file — the static host serves it with its own header policy.
+    const filePath = pageArtifactPath(
+      path,
+      outputDir,
+      artifact.contentType.split(';', 1)[0]!.trim() || 'text/plain',
+    );
     const dirPath = dirname(filePath);
     if (dirPath && !madeDirs.has(dirPath)) {
       await mkdir(dirPath, { recursive: true });
       madeDirs.add(dirPath);
     }
-    const contentType = response.headers.get('Content-Type') ?? '';
     let content: string | Uint8Array;
     try {
       content =
-        contentType.includes('text') || contentType.includes('json')
+        artifact.contentType.includes('text') || artifact.contentType.includes('json')
           ? await response.text()
           : new Uint8Array(await response.arrayBuffer());
     } catch (error) {
@@ -251,10 +239,13 @@ export async function ssgRender(
     generatedPages,
   );
 
-  // ── Main SSG through the internal static generator (#1560) ──────
+  // ── Static pages through the runtime dispatch (#1560) ──────
   // The entry's default export is the WinterCG app; the generator drives
   // app.fetch per eligible static path — the same dispatch every runtime
   // serves, so the prerendered bytes carry the same middleware semantics.
+  // This owner covers STATIC pages only: dynamic route instances and i18n
+  // locale copies render through the generated renderRoute() build-only owner
+  // above/below (page-artifact.ts is the one contract both feed).
 
   const app = module.default as SsgDispatchApp | undefined;
   if (!app || typeof app.fetch !== 'function') {
@@ -272,7 +263,10 @@ export async function ssgRender(
   // #1325: the unified entry serves pages behind a single wildcard route
   // middleware, so the app's own route list no longer enumerates pages.
   // Project eligible static pages from canonical routeInfo — matching and
-  // rendering still run through the real app.fetch (unified dispatcher).
+  // rendering run through the real app.fetch (the runtime dispatcher). The
+  // "unified" claim covers the runtime channels only: dynamic/i18n prerendering
+  // is the structured renderRoute() owner, NOT app.fetch (see page-artifact.ts
+  // and the seam row "SSG page render ownership split").
   const eligibleStaticPaths = routeInfo
     .filter((r) => r.rendering !== 'dynamic' && !r.isDynamic)
     .map((r) => r.path);

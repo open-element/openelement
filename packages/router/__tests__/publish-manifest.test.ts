@@ -1,5 +1,6 @@
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -15,6 +16,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   checkPublishOutput,
+  invalidatePublishOutput,
   PUBLISH_MANIFEST_VERSION,
   publicFileDigest,
   writePublishOutput,
@@ -148,4 +150,112 @@ test('a symlink at the build root leaves its target manifest intact', async () =
 
   expect(() => writePublishOutput(alias, [])).toThrow(`Expected a directory at ${alias}`);
   expect(await readFile(manifest, 'utf8')).toBe('existing target manifest');
+});
+
+test('the record carries the completeness stamp the consumer requires', () => {
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html']);
+
+  const record = JSON.parse(readFileSync(join(dist, 'publish-manifest.json'), 'utf8')) as {
+    version: number;
+    complete: unknown;
+  };
+  // The writer's complete form is the only publishable state, and the version
+  // is the format stamp the reader verifies before it trusts the stamp itself.
+  expect(record.version).toEqual(PUBLISH_MANIFEST_VERSION);
+  expect(record.complete).toEqual(true);
+  expect(() => checkPublishOutput(dist)).not.toThrow();
+});
+
+test('S5-01: an intermediate record is refused by consumers and readable only by its extending producer', () => {
+  // The Site pipeline's Router step stages the framework subset: the record
+  // attests real staged bytes but the pipeline still has public producers to
+  // run, so the snapshot must not be publishable.
+  writeFileSync(join(dist, 'index.html'), 'framework snapshot');
+  writePublishOutput(dist, ['index.html'], { complete: false });
+
+  const rejected = expect(() => checkPublishOutput(dist)).toThrow(
+    expect.objectContaining({
+      message: expect.stringContaining('Run `oe build` first.'),
+      cause: expect.objectContaining({
+        message: expect.stringContaining('INTERMEDIATE snapshot'),
+      }),
+    }),
+  );
+  void rejected;
+  // `oe publish --check` / `oe start` / host packaging all take the strict
+  // form, so the intermediate snapshot is unpublished by contract, not by
+  // convention.
+
+  // The final producer is the one caller allowed to read the staged subset,
+  // and even it verifies the record against the staged tree first.
+  const staged = checkPublishOutput(dist, { allowIncomplete: true });
+  expect([...staged.files.keys()]).toEqual(['index.html']);
+  expect(() => checkPublishOutput(dist)).toThrow('Run `oe build` first.');
+
+  // Tampering after staging is still refused for the extending producer.
+  writeFileSync(join(staged.root, 'index.html'), 'tampered');
+  expect(() => checkPublishOutput(dist, { allowIncomplete: true })).toThrow(
+    expect.objectContaining({
+      message: expect.stringContaining('Run `oe build` first.'),
+      cause: expect.objectContaining({ message: 'Manifest differs from public output' }),
+    }),
+  );
+});
+
+test('S5-01: the final producer seals the complete record after extending the staged subset', () => {
+  writeFileSync(join(dist, 'index.html'), 'framework snapshot');
+  writeFileSync(join(dist, 'sitemap.xml'), '<urlset/>');
+  writePublishOutput(dist, ['index.html'], { complete: false });
+
+  const staged = checkPublishOutput(dist, { allowIncomplete: true });
+  // The Site's final producer extends the verified framework subset with the
+  // files its own phases emitted, then writes the ONE complete record.
+  writePublishOutput(dist, [...staged.files.keys(), 'sitemap.xml']);
+
+  const { files } = checkPublishOutput(dist);
+  expect([...files.keys()]).toEqual(['index.html', 'sitemap.xml']);
+});
+
+test('S5-01: invalidation drops the admission record so a replaced snapshot cannot be published', () => {
+  writeFileSync(join(dist, 'index.html'), 'previous build');
+  writePublishOutput(dist, ['index.html']);
+  expect(() => checkPublishOutput(dist)).not.toThrow();
+
+  // What every production build does before Phase 1 rewrites dist: the
+  // previous record stops verifying, so `oe publish --check` refuses a
+  // snapshot the running (or failed) build is replacing.
+  expect(invalidatePublishOutput(dist)).toEqual(true);
+  expect(() => checkPublishOutput(dist)).toThrow('Run `oe build` first.');
+  expect(existsSync(join(dist, 'publish-manifest.json'))).toEqual(false);
+
+  // Invalidation does not remove the staged tree itself; it removes the
+  // admission record that makes it publishable.
+  expect(existsSync(join(scratch, 'dist-public', 'index.html'))).toEqual(true);
+
+  // A first build (or a build whose output dir was wiped) has nothing to
+  // invalidate and must not fail.
+  expect(invalidatePublishOutput(join(scratch, 'never-built'))).toEqual(false);
+
+  // The next finalize re-establishes exactly one publishable record.
+  writePublishOutput(dist, ['index.html']);
+  expect(() => checkPublishOutput(dist)).not.toThrow();
+});
+
+test('a version-2 record without the boolean completeness stamp fails closed', () => {
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html']);
+  const manifestPath = join(dist, 'publish-manifest.json');
+  const record = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+  delete record['complete'];
+  writeFileSync(manifestPath, JSON.stringify(record));
+
+  expect(() => checkPublishOutput(dist)).toThrow(
+    expect.objectContaining({
+      message: expect.stringContaining('Run `oe build` first.'),
+      cause: expect.objectContaining({
+        message: expect.stringContaining('boolean `complete` stamp'),
+      }),
+    }),
+  );
 });

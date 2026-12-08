@@ -7,9 +7,9 @@
     "#site-ui/*": "./app/site-ui/*"
   },
   "scripts": {
-    "build": "node ../tools/repo/gate.ts @openelement/tools-repo#generate:all @openelement/www#build:router @openelement/www#pagefind @openelement/www#emit:redirects @openelement/www#emit:sitemap",
+    "build": "node ../tools/repo/gate.ts @openelement/tools-repo#generate:all @openelement/www#build:router @openelement/www#pagefind @openelement/www#emit:redirects @openelement/www#emit:headers @openelement/www#emit:sitemap",
     "build:router": "node ../tools/repo/gate.ts @openelement/www#build:router:framework @openelement/www#emit:reading-font-preloads",
-    "build:router:framework": "node ../packages/router/src/cli/build.ts",
+    "build:router:framework": "node ../packages/router/src/cli/build.ts --publish-partial",
     "emit:reading-font-preloads": "node tools/emit-reading-font-preloads.ts",
     "test": "vitest run --root .. --project www",
     "pagefind": "node build-pagefind.ts",
@@ -29,6 +29,7 @@
     "generate:install-command": "node ../tools/repo/run-in.ts --root .. -- node www/tools/generate-install-command.ts",
     "check:install-command": "node ../tools/repo/run-in.ts --root .. -- node www/tools/generate-install-command.ts --check",
     "emit:redirects": "node ../tools/repo/run-in.ts --root .. -- node www/tools/emit-site-redirects.ts",
+    "emit:headers": "node ../tools/repo/run-in.ts --root .. -- node www/tools/emit-site-headers.ts",
     "emit:sitemap": "node ../tools/repo/run-in.ts --root .. -- node www/tools/emit-site-sitemap.ts",
     "check:content": "node ../tools/repo/run-in.ts --root .. -- node www/tools/check-content-examples.ts",
     "check:content-dates": "node ../tools/repo/run-in.ts --root .. -- node www/tools/check-content-dates.ts",

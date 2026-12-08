@@ -11,16 +11,45 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.THEME_STORAGE_KEY = void 0;
 exports.isSiteTheme = isSiteTheme;
+exports.themePreferenceOf = themePreferenceOf;
+exports.readThemePreference = readThemePreference;
+exports.persistThemePreference = persistThemePreference;
+exports.resolveThemePreference = resolveThemePreference;
 exports.resolveSiteTheme = resolveSiteTheme;
 exports.applyDocumentTheme = applyDocumentTheme;
 exports.THEME_STORAGE_KEY = 'open-theme';
 function isSiteTheme(value) {
     return value === 'light' || value === 'dark';
 }
+function themePreferenceOf(saved) {
+    return isSiteTheme(saved) ? saved : 'system';
+}
+function readThemePreference(host) {
+    try {
+        const storage = host?.localStorage;
+        return themePreferenceOf(storage ? storage.getItem(exports.THEME_STORAGE_KEY) : null);
+    }
+    catch {
+        return 'system';
+    }
+}
+function persistThemePreference(host, preference) {
+    try {
+        const storage = host?.localStorage;
+        if (!storage)
+            return false;
+        storage.setItem(exports.THEME_STORAGE_KEY, preference);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+function resolveThemePreference(preference, prefersLight) {
+    return preference === 'system' ? (prefersLight ? 'light' : 'dark') : preference;
+}
 function resolveSiteTheme(saved, prefersLight) {
-    if (isSiteTheme(saved))
-        return saved;
-    return prefersLight ? 'light' : 'dark';
+    return resolveThemePreference(themePreferenceOf(saved), prefersLight);
 }
 function applyDocumentTheme(root, theme) {
     let changed = false;
@@ -36,12 +65,11 @@ function applyDocumentTheme(root, theme) {
 }
   const contract = module.exports;
 
-  let saved = null;
-  try {
-    saved = localStorage.getItem(contract.THEME_STORAGE_KEY);
-  } catch {
-    // localStorage may be blocked in private browsing or restricted contexts.
-  }
+  // The storage read, its normalization (missing/blocked/garbage -> system)
+  // and the acceptance rule are the theme contract's. The boot shell is a
+  // separate runtime, so it still owns acquiring the storage host (here the
+  // global object); it never re-implements the representation itself.
+  const preference = contract.readThemePreference(globalThis);
 
   let prefersLight = false;
   try {
@@ -53,17 +81,16 @@ function applyDocumentTheme(root, theme) {
     // matchMedia may be unavailable or throw in old/embedded WebViews.
   }
 
-  const theme = contract.resolveSiteTheme(saved, prefersLight);
+  const theme = contract.resolveThemePreference(preference, prefersLight);
   contract.applyDocumentTheme(document.documentElement, theme);
 
   // The theme control's three-state surface (H3) and the search shortcut's
   // per-platform label (H4) are both first-paint facts: record them here, next
   // to the theme write, so CSS can paint the right state without a post-
-  // hydration swap. A saved explicit choice is a mode; anything else follows
-  // the OS, exactly as resolveSiteTheme treats it.
+  // hydration swap. The mode is the contract's normalized preference, the
+  // same value the controller reads back through the same accessor.
   try {
-    document.documentElement.dataset.themeMode =
-      saved === 'light' || saved === 'dark' ? saved : 'system';
+    document.documentElement.dataset.themeMode = preference;
   } catch {
     // The mode marker is presentation only.
   }

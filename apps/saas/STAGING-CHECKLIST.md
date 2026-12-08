@@ -16,9 +16,12 @@ recovery and rollback. Do not use production customer data.
 - [ ] Configure the deployed application origin, Auth redirect allowlist,
       confirmation and recovery URLs, and verified SMTP sender. Verify delivery
       to a controlled mailbox and record provider and delivery result.
-- [ ] Configure server-only bindings from `.env.example`, the scanner's
-      provider bindings, Queue/DLQ/Cron bindings and the Cloudflare auth rate
-      limiter. Record binding names and deployment revision, never values.
+- [ ] Render the bounded Queue/DLQ/Cron overlay
+      (`vp run --no-cache --fail-if-no-match --filter @openelement/saas render:workers-config`,
+      see the README), create the provider queues it lists, and deploy it as
+      the Worker config. Configure server-only bindings from `.env.example`,
+      the scanner's provider bindings and the Cloudflare auth rate limiter.
+      Record binding names and deployment revision, never values.
 - [ ] Prepare distinct test accounts for two workspace admins and at least
       two invitees, including a member who will own an A record.
 

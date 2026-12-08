@@ -36,9 +36,12 @@ qualification is external pending; see
 - [x] application-owned Cloudflare module entry composes Nitro `fetch` with
       Queue scan and Cron reconciliation handlers; unscanned objects stay
       hidden, duplicate verdicts are idempotent, and lifecycle events are audited
-- [x] deployment renders a generated bounded Queue/DLQ/Cron overlay from the
-      one safe Wrangler source; DLQ rows persist before ack and admin replay
-      is durable; no duplicate provider config is maintained
+- [x] the deployment binding list has one source: the provider-safe
+      `wrangler.jsonc` and the scanner Worker config render a bounded
+      Queue/DLQ/Cron overlay (see
+      [Workers deployment config](#workers-deployment-config)); DLQ rows
+      persist before ack and admin replay is durable; no duplicate provider
+      config is maintained
 - [x] notes-live island: Supabase Realtime INSERT subscription in the browser,
       RLS-scoped via the user's short-lived access token + a hard `user_id`
       filter, with bounded/deduplicated state and a periodic RLS Data API
@@ -182,6 +185,43 @@ for the realtime island — it is a public key by design; row visibility stays
 enforced by RLS and the island's `user_id` filter. The service-role and Stripe
 webhook secrets are server-only Worker bindings used by lifecycle/webhook
 handlers and must never be rendered or prefixed with `VITE_`.
+
+## Workers deployment config
+
+[`wrangler.jsonc`](wrangler.jsonc) stays provider-safe: it carries no Queue,
+Cron or service binding, so a base deployment never depends on async resources
+that have not been provisioned. The deployment binding list is generated from
+that one base plus the scanner Worker's own config
+([`scanner-wrangler.jsonc`](scanner-wrangler.jsonc), the service-binding
+target) and from the queue names the application code exports in
+[`lib/cloudflare-queues.ts`](lib/cloudflare-queues.ts):
+
+```sh
+vp run --no-cache --fail-if-no-match --filter @openelement/saas render:workers-config
+```
+
+The task writes the bounded Queue/DLQ/Cron overlay to
+`apps/saas/.wrangler-async.generated.json`. That path is Git-ignored: it is
+deployment input, never a tracked second configuration. The task prints the
+provider queues the overlay references, and the guard test binds the list below
+to the render task's provisioning list as an unordered set (adding, renaming or
+dropping a queue here without the generator fails the test). Run these from
+`apps/saas`, create the queues before deploying, then deploy the overlay (after
+`nitro:build-workers` emits the entry it imports):
+
+```sh
+npx wrangler queues create openelement-attachment-scan
+npx wrangler queues create openelement-attachment-scan-dlq
+npx wrangler queues create openelement-attachment-scan-persistence-failures
+npx wrangler queues create openelement-payment-events
+npx wrangler queues create openelement-payment-events-dlq
+npx wrangler queues create openelement-payment-events-persistence-failures
+npx wrangler deploy --config .wrangler-async.generated.json
+```
+
+The render task and its guard test fail closed when either tracked config
+grows its own Queue/Cron/service binding: the generated overlay is the single
+async provisioning surface.
 
 ## Qualification status
 

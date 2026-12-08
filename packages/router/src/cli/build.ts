@@ -12,14 +12,29 @@
  * diagnostics report line on stderr, and `--diagnostics-file=<path>` writes
  * the same document to a file — alongside the unchanged human output, only
  * when the build actually produced diagnostics.
+ *
+ * `--publish-partial` is a PIPELINE-INTERNAL flag (the Site build's Router
+ * step): this build is not its pipeline's final public producer, so the
+ * publish record it writes is stamped incomplete and every consumer refuses it
+ * until that pipeline's final producer re-seals the complete record. A plain
+ * `oe build` is a whole pipeline and writes the complete record.
  */
 
 import process from 'node:process';
+import { join } from 'node:path';
 import { formatError } from '@openelement/element';
 import { buildApp } from '../vite/index.ts';
 import { formatNativeRouteScanFailure } from '../vite/internal/build-diagnostics.ts';
+import { DEFAULT_OUT_DIR } from '../vite/internal/paths.ts';
+import {
+  invalidatePublishOutput,
+  PUBLISH_PARTIAL_ENV_KEY,
+} from '../vite/internal/publish-manifest.ts';
 import { parseDiagnosticsChannels, writeDiagnosticsExit } from './diagnostics-exit.ts';
 import { enforceNodeFloor } from './node-version.ts';
+
+/** The pipeline-internal flag that asks this build to stage a partial record. */
+const PUBLISH_PARTIAL_FLAG = '--publish-partial';
 
 /**
  * Run the production build and exit with the build's verdict. Shared by the
@@ -28,11 +43,29 @@ import { enforceNodeFloor } from './node-version.ts';
  */
 export async function runBuildCli(argv: string[] = []): Promise<void> {
   const channels = parseDiagnosticsChannels(argv);
+  // The pipeline signal rides the process environment so it reaches the Vite
+  // plugin the same way the production NODE_ENV pin does; the ambient value is
+  // restored so a programmatic caller cannot leak pipeline state into a build
+  // it did not ask to stage.
+  const ambientPartial = process.env[PUBLISH_PARTIAL_ENV_KEY];
+  const restorePartial = (): void => {
+    if (ambientPartial === undefined) delete process.env[PUBLISH_PARTIAL_ENV_KEY];
+    else process.env[PUBLISH_PARTIAL_ENV_KEY] = ambientPartial;
+  };
+  if (argv.includes(PUBLISH_PARTIAL_FLAG)) process.env[PUBLISH_PARTIAL_ENV_KEY] = '1';
+  // `open:build` invalidates the publish record at buildStart — a point a
+  // config-load or plugin `config` hook failure never reaches. Drop the
+  // previous record at the CLI boundary too: a failed rebuild must never leave
+  // the last complete snapshot publishable. buildStart re-invalidates the
+  // resolved root/outDir once the config is known.
+  invalidatePublishOutput(join(process.cwd(), DEFAULT_OUT_DIR));
   try {
     await buildApp();
+    restorePartial();
     writeDiagnosticsExit(channels, undefined);
     process.exit(0);
   } catch (error) {
+    restorePartial();
     const routeScanFailure = formatNativeRouteScanFailure(error);
     if (routeScanFailure) {
       console.error(`Build failed: ${routeScanFailure}`);

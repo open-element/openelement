@@ -13,9 +13,11 @@
 import {
   applyDocumentTheme,
   isSiteTheme,
-  resolveSiteTheme,
-  THEME_STORAGE_KEY,
+  persistThemePreference,
+  readThemePreference,
+  resolveThemePreference,
   type SiteTheme,
+  type ThemePreference,
 } from '../../../packages/ui/src/theme-contract.ts';
 
 export interface SiteMenuOptions {
@@ -41,38 +43,24 @@ const states = new WeakMap<HTMLElement, MenuState>();
  * button is rendered in both locales, so this function runs on every page even
  * when one of the other two is hidden.
  *
- * Storage keeps today's key: `light` / `dark` are explicit choices, `system`
- * (or a missing value, which is how the pre-paint script already behaves)
- * follows `prefers-color-scheme`. The pre-paint script mirrors that mode onto
+ * Storage keeps today's representation via the theme contract: `light` /
+ * `dark` are explicit choices, `system` (or a missing/unreadable value, which
+ * is how the pre-paint script already behaves) follows
+ * `prefers-color-scheme`. The pre-paint script mirrors that mode onto
  * `html[data-theme-mode]`, so the system button's pressed paint is correct
  * before hydration; this controller only keeps it true after a click and
  * follows OS changes while the mode is `system`.
  */
 const wiredThemeDocs = new WeakSet<Document>();
 
-type ThemeMode = 'system' | SiteTheme;
-
-function readStoredTheme(doc: Document): string | null {
-  try {
-    return doc.defaultView?.localStorage?.getItem(THEME_STORAGE_KEY) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function storedMode(doc: Document): ThemeMode {
-  const saved = readStoredTheme(doc);
-  return isSiteTheme(saved) ? saved : 'system';
-}
-
 function systemTheme(doc: Document): SiteTheme {
   try {
-    return resolveSiteTheme(
-      null,
+    return resolveThemePreference(
+      'system',
       !!doc.defaultView?.matchMedia?.('(prefers-color-scheme: light)')?.matches,
     );
   } catch {
-    return resolveSiteTheme(null, false);
+    return resolveThemePreference('system', false);
   }
 }
 
@@ -99,7 +87,7 @@ function wireThemeControls(doc: Document): void {
   let painting = false;
   let toggleClicked = false;
 
-  const paintMode = (mode: ThemeMode): void => {
+  const paintMode = (mode: ThemePreference): void => {
     doc.documentElement.dataset.themeMode = mode;
     const followsSystem = mode === 'system' ? 'true' : 'false';
     systemButton?.setAttribute('aria-pressed', followsSystem);
@@ -118,7 +106,7 @@ function wireThemeControls(doc: Document): void {
     }
   };
 
-  const paintTheme = (theme: SiteTheme, mode: ThemeMode): void => {
+  const paintTheme = (theme: SiteTheme, mode: ThemePreference): void => {
     painting = true;
     applyDocumentTheme(doc.documentElement, theme);
     // The package host reflects its icon from `theme`; the zh button from
@@ -132,7 +120,7 @@ function wireThemeControls(doc: Document): void {
   };
 
   const paintStoredMode = (): void => {
-    const mode = storedMode(doc);
+    const mode = readThemePreference(doc.defaultView);
     paintMode(mode);
     if (zhButton)
       zhButton.dataset.theme = doc.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
@@ -140,20 +128,14 @@ function wireThemeControls(doc: Document): void {
 
   const toggleTheme = (): void => {
     const next: SiteTheme = doc.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-    try {
-      globalThis.localStorage?.setItem(THEME_STORAGE_KEY, next);
-    } catch {
-      // Storage can be blocked; the in-page theme still changes.
-    }
+    // A blocked storage still keeps the in-page theme; the contract owns the
+    // persistence representation and its failure policy.
+    persistThemePreference(doc.defaultView, next);
     paintTheme(next, next);
     dispatchThemeChange(next);
   };
   const followSystem = (): void => {
-    try {
-      globalThis.localStorage?.setItem(THEME_STORAGE_KEY, 'system');
-    } catch {
-      // A blocked store still follows the OS for this page.
-    }
+    persistThemePreference(doc.defaultView, 'system');
     const theme = systemTheme(doc);
     paintTheme(theme, 'system');
     dispatchThemeChange(theme);
@@ -189,18 +171,16 @@ function wireThemeControls(doc: Document): void {
     const detail = (event as CustomEvent<{ theme?: unknown }>).detail;
     const theme = isSiteTheme(detail?.theme) ? detail.theme : 'dark';
     paintMode(theme);
-    try {
-      globalThis.localStorage?.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // Keep the in-page explicit mode even when persistence is unavailable.
-    }
+    // Keep the in-page explicit mode even when persistence is unavailable;
+    // the write representation belongs to the theme contract.
+    persistThemePreference(doc.defaultView, theme);
     if (zhButton) zhButton.dataset.theme = theme;
     toggleClicked = false;
   };
 
   const media = doc.defaultView?.matchMedia?.('(prefers-color-scheme: light)');
   const onSystemChange = (): void => {
-    if (storedMode(doc) !== 'system') return;
+    if (readThemePreference(doc.defaultView) !== 'system') return;
     const theme = systemTheme(doc);
     paintTheme(theme, 'system');
     dispatchThemeChange(theme);

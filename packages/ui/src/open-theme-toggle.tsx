@@ -11,10 +11,10 @@
  *
  * Generated authoring. The `theme` property drives the compiled `data-theme`
  * attribute sink on the toggle button; CSS selectors ([data-theme='light'])
- * own icon visibility. The initialization priority chain and persistence stay
- * imperative; the one-time init guard lives in the shared instance-state
- * module, and the document write is delegated to the theme contract's single
- * owner.
+ * own icon visibility. The initialization priority chain and the user-toggle
+ * trigger stay imperative; the one-time init guard lives in the shared
+ * instance-state module, and the document write plus the preference
+ * read/write are delegated to the theme contract's single owner.
  *
  * @csspart toggle -The button element
  * @csspart icon-sun -The sun SVG icon
@@ -32,8 +32,9 @@ import { readInstanceState, writeInstanceState } from './instance-state.ts';
 import {
   applyDocumentTheme,
   isSiteTheme,
-  resolveSiteTheme,
-  THEME_STORAGE_KEY,
+  persistThemePreference,
+  readThemePreference,
+  resolveThemePreference,
   type SiteTheme,
 } from './theme-contract.ts';
 import type { JSX } from '@openelement/element/jsx-runtime';
@@ -60,16 +61,6 @@ export const openElement: {
  * choice; icon visibility follows the current theme attribute.
  */
 function OpenThemeToggle(props: { theme: string }): JSX.Element {
-  /** Saved preference; a blocked storage read means "no preference". */
-  const readSavedTheme = (): string | null => {
-    try {
-      return globalThis.localStorage.getItem(THEME_STORAGE_KEY);
-    } catch (error) {
-      log.debug('localStorage read unavailable:', error);
-      return null;
-    }
-  };
-
   /** System light preference; missing or throwing matchMedia means no light preference. */
   const prefersLight = (): boolean => {
     try {
@@ -122,8 +113,9 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
   /**
    * Resolve the theme once per instance: explicit `theme` attribute > the
    * document's live `data-theme` (the owner's value, so multiple instances
-   * converge) > the contract's acceptance rule over the saved preference and
-   * the system light preference.
+   * converge) > the contract's preference rule over the stored preference and
+   * the system light preference. The storage read and its normalization are
+   * the contract's, not this component's.
    */
   const initTheme = (host: HTMLElement): void => {
     if (readInstanceState(host, 'initDone', () => false)) return;
@@ -138,17 +130,17 @@ function OpenThemeToggle(props: { theme: string }): JSX.Element {
       applyTheme(host, docTheme);
       return;
     }
-    applyTheme(host, resolveSiteTheme(readSavedTheme(), prefersLight()));
+    applyTheme(host, resolveThemePreference(readThemePreference(globalThis), prefersLight()));
   };
 
   /** Only an explicit user toggle persists the choice (#804). */
   const toggle = (host: HTMLElement): void => {
     const theme: SiteTheme = host.getAttribute('theme') === 'light' ? 'dark' : 'light';
     host.setAttribute('theme', theme);
-    try {
-      globalThis.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch (error) {
-      log.debug('theme persistence unavailable:', error);
+    // The persistence representation and its blocked-storage policy are the
+    // contract's; only the debug trace stays local.
+    if (!persistThemePreference(globalThis, theme)) {
+      log.debug('theme persistence unavailable');
     }
   };
 

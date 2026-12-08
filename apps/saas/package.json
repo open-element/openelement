@@ -10,6 +10,7 @@
     "start:local": "node --env-file=.env ../../packages/router/src/cli/start.ts",
     "check": "tsc --noEmit -p tsconfig.json && node ../../tools/repo/check-migration-manifest.ts",
     "check:migrations": "node ../../tools/repo/check-migration-manifest.ts",
+    "render:workers-config": "node ../../tools/repo/render-cloudflare-async-config.ts",
     "test": "vitest run --root ../.. --project saas",
     "test:notes-live:browser": "node scripts/notes-live-browser.ts",
     "nitro:build-workers": "node ../../tools/release/nitro-build.ts --root . --preset cloudflare_module --out .output-workers",

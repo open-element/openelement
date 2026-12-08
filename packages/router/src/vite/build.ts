@@ -205,8 +205,18 @@ export function buildPlugin(
       phase1Files = new Set();
     },
 
-    buildStart() {
+    async buildStart() {
       failed = false;
+      // A production build replaces the public output a previous record
+      // describes. Drop that record NOW, before any phase rewrites dist: while
+      // the build runs — and if it fails half-way — no consumer may verify
+      // (and publish) the previous snapshot. The pipeline's final producer
+      // writes the one new record at the end (closeBundle).
+      if (!config || config.command !== 'build') return;
+      const { invalidatePublishOutput } = await import('./internal/publish-manifest.ts');
+      const root = config.root || process.cwd();
+      const outDir = options.build?.outDir || DEFAULT_OUT_DIR;
+      invalidatePublishOutput(join(root, outDir));
     },
 
     generateBundle: {
@@ -255,7 +265,7 @@ export function buildPlugin(
         { collectBuildArtifacts, createProductionBuildPlan, writeBuildEvidence },
         { postProcessClientIslandBuild },
         { readSsgOutputManifest },
-        { authoredPublicPaths, isReservedPublicPath, writePublishOutput },
+        { authoredPublicPaths, isReservedPublicPath, publishesPartialRecord, writePublishOutput },
       ] = await Promise.all([
         import('./build-plan.ts'),
         import('./internal/ssg/build-postprocess.ts'),
@@ -428,14 +438,23 @@ export function buildPlugin(
           ? authoredPublicPaths(config.publicDir)
           : [];
       const { pages, viewTransitionStyle } = readSsgOutputManifest(outputDir);
-      writePublishOutput(outputDir, [
-        ...authored,
-        ...[...emittedPhase1Files].filter((name) => !isReservedPublicPath(name)),
-        ...(clientOutput?.files ?? []),
-        ...islandManifestFiles,
-        ...pages,
-        ...(viewTransitionStyle ? [viewTransitionStyle] : []),
-      ]);
+      // The one writer. This build is the pipeline's final producer for an
+      // application build and seals a complete record; a pipeline that runs
+      // further public producers after it (the Site build's Router step, via
+      // --publish-partial) stages an INCOMPLETE record that every consumer
+      // refuses until that pipeline's final producer re-seals it.
+      writePublishOutput(
+        outputDir,
+        [
+          ...authored,
+          ...[...emittedPhase1Files].filter((name) => !isReservedPublicPath(name)),
+          ...(clientOutput?.files ?? []),
+          ...islandManifestFiles,
+          ...pages,
+          ...(viewTransitionStyle ? [viewTransitionStyle] : []),
+        ],
+        { complete: !publishesPartialRecord() },
+      );
     },
   };
 }
