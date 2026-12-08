@@ -9,7 +9,8 @@
 import ts from 'typescript';
 import { CODES, unwrap } from './component-body-grammar.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
-import type { ComponentFunction, ScopeDiagnostic } from './scope-resolution.ts';
+import type { FunctionModelResource } from './function-model.ts';
+import type { ComponentFunction, ResolvedModule, ScopeDiagnostic } from './scope-resolution.ts';
 
 /**
  * The module specifiers the compiler-erased intrinsics may be imported from
@@ -39,6 +40,45 @@ export function isLifecycleIntrinsicSpecifier(specifier: string): boolean {
   return LIFECYCLE_INTRINSIC_SPECIFIERS.has(specifier);
 }
 
+/**
+ * The builder surface the intrinsic-provenance rule reads. Structural on
+ * purpose: the helper lives below the pass modules, and a named import of the
+ * builder *class* here would close an import cycle the pass tables exist to
+ * avoid.
+ */
+export interface LifecycleIntrinsicHost {
+  readonly resolved: Pick<ResolvedModule, 'resolveIdentifier'>;
+}
+
+/**
+ * The ONE binding-provenance rule for the compiler-erased intrinsics: the
+ * imported name when `call` invokes a canonical lifecycle intrinsic, or `null`
+ * when it invokes anything else.
+ *
+ * A call is an intrinsic by BINDING PROVENANCE only: the callee must be a
+ * value-position identifier whose resolved binding is an import of one of the
+ * {@link LIFECYCLE_INTRINSIC_SPECIFIERS} — aliases followed, the two spellings
+ * treated identically. A local shadow, a namespace member, a third subpath or
+ * a foreign module's same-named factory is NOT an intrinsic and keeps every
+ * pre-existing refusal.
+ *
+ * The four intrinsic families (ref / useHost / lifecycle hooks / context)
+ * differ only in WHICH imported name they admit, so the rule returns the name
+ * and each consumer compares; the provenance preamble used to be re-spelled in
+ * every family.
+ */
+export function lifecycleIntrinsicImport(
+  host: LifecycleIntrinsicHost,
+  call: ts.CallExpression,
+): string | null {
+  const callee = unwrap(call.expression);
+  if (!ts.isIdentifier(callee)) return null;
+  const binding = host.resolved.resolveIdentifier(callee);
+  if (binding === undefined || binding.origin.form !== 'import') return null;
+  if (!isLifecycleIntrinsicSpecifier(binding.origin.specifier)) return null;
+  return binding.origin.importedName;
+}
+
 // ─── Internal helpers ──────────────────────────────────────────────────────
 
 export function fromRefusal(diagnostic: ScopeDiagnostic): CompilerDiagnostic {
@@ -55,6 +95,22 @@ export function fromRefusal(diagnostic: ScopeDiagnostic): CompilerDiagnostic {
 
 /** The ESM slot also supplies a collision-free phase name for anonymous recipes. */
 export const ANONYMOUS_RECIPE_DEFAULT = 'default';
+
+/**
+ * The ONE refusal for a guarded branch local that is not a plain value:
+ * component resources (`signal`/`computed`/`ref`/`useHost`/`useContext`
+ * declarations and reusable-JSX recipes) belong in setup before the first
+ * guard. Both the plain guarded-local pass and the mutable guarded-local pass
+ * hand a declaration to the resource builder first, so they share this check
+ * and sentence instead of carrying a second copy each.
+ */
+export const GUARDED_LOCAL_NOT_PLAIN_REFUSAL =
+  'a guarded local must be a plain value; component resources belong in setup before the first guard';
+
+/** True when an admitted resource is a plain value the guard arm can snapshot. */
+export function isPlainGuardedLocal(resource: FunctionModelResource): boolean {
+  return resource.kind === 'local' && resource.recipeId === null;
+}
 
 export function anonymousDefaultFunction(statement: ts.Statement): ComponentFunction | undefined {
   if (

@@ -67,6 +67,48 @@ interface SpreadExpansion {
   readonly node: ts.Node;
 }
 
+/** Which class value channel the element has already taken. */
+interface ClassChannels {
+  literal: boolean;
+  dynamic: boolean;
+}
+
+/**
+ * Enforce the one-class-value rule for one built class attribute (#1820
+ * verifier G1): an element carries exactly one literal class or one dynamic
+ * class channel, never both, and a spread-carried class may not override an
+ * earlier literal one. Returns false when the authored value was refused.
+ */
+function noteClassAttribute(
+  host: JsxAttributeHost,
+  channels: ClassChannels,
+  kind: 'literal' | 'dynamic' | 'spread',
+  node: ts.Node,
+): boolean {
+  const conflict =
+    kind === 'spread'
+      ? channels.literal
+        ? 'the element already carries a literal class: the class attribute has one value, so a ' +
+          'literal class and a spread-carried class are mutually exclusive'
+        : null
+      : kind === 'literal'
+        ? channels.dynamic
+          ? 'the element already carries a dynamic class channel: the class attribute has one ' +
+            'value, so a literal class and a dynamic class are mutually exclusive'
+          : null
+        : channels.literal
+          ? 'the element already carries a literal class: the class attribute has one value, so a ' +
+            'literal class and a dynamic class are mutually exclusive'
+          : null;
+  if (conflict !== null) {
+    host.fail(node, CODES.form, conflict);
+    return false;
+  }
+  if (kind === 'literal') channels.literal = true;
+  else channels.dynamic = true;
+  return true;
+}
+
 /**
  * Build one JSX element's model attributes. Explicit attributes keep the
  * pre-spread lowering exactly (including its byte paths); a spread switches the
@@ -84,8 +126,7 @@ export function buildJsxAttributes(
   }
 
   const ordered = new Map<string, FunctionModelAttribute>();
-  let literalClass = false;
-  let dynamicClass = false;
+  const classChannels: ClassChannels = { literal: false, dynamic: false };
   const add = (attribute: FunctionModelAttribute): void => {
     // A later entry with the same DOM name replaces the earlier one (TSX-11
     // left-to-right override). Insertion order is preserved for the surviving
@@ -128,16 +169,7 @@ export function buildJsxAttributes(
           // spread-carried class too, otherwise an earlier literal class is
           // silently overridden (the explicit-attribute path already refuses
           // this mix). Refuse instead of leaving a dead authored value.
-          if (literalClass) {
-            host.fail(
-              expansion.node,
-              CODES.form,
-              'the element already carries a literal class: the class attribute has one value, so a ' +
-                'literal class and a spread-carried class are mutually exclusive',
-            );
-            continue;
-          }
-          dynamicClass = true;
+          if (!noteClassAttribute(host, classChannels, 'spread', expansion.node)) continue;
         }
         add({
           kind: 'dynamic',
@@ -153,29 +185,9 @@ export function buildJsxAttributes(
     const built = buildExplicitAttribute(host, property, tag, intrinsic);
     if (built === null) continue;
     if (built.name === 'class') {
-      if (built.kind === 'static') {
-        if (dynamicClass) {
-          host.fail(
-            property,
-            CODES.form,
-            'the element already carries a dynamic class channel: the class attribute has one ' +
-              'value, so a literal class and a dynamic class are mutually exclusive',
-          );
-          continue;
-        }
-        literalClass = true;
-      } else if (built.channel === 'class') {
-        if (literalClass) {
-          host.fail(
-            property,
-            CODES.form,
-            'the element already carries a literal class: the class attribute has one value, so a ' +
-              'literal class and a dynamic class are mutually exclusive',
-          );
-          continue;
-        }
-        dynamicClass = true;
-      }
+      const kind =
+        built.kind === 'static' ? 'literal' : built.channel === 'class' ? 'dynamic' : null;
+      if (kind !== null && !noteClassAttribute(host, classChannels, kind, property)) continue;
     }
     add(built);
   }
@@ -324,36 +336,15 @@ function buildExplicitAttributes(
   componentSpread: boolean,
 ): readonly FunctionModelAttribute[] {
   const built: FunctionModelAttribute[] = [];
-  let literalClass = false;
-  let dynamicClass = false;
+  const classChannels: ClassChannels = { literal: false, dynamic: false };
   for (const property of attributes.properties) {
     if (ts.isJsxSpreadAttribute(property)) continue;
     const attribute = buildExplicitAttribute(host, property, tag, intrinsic, componentSpread);
     if (attribute === null) continue;
     if (intrinsic && attribute.name === 'class') {
-      if (attribute.kind === 'static') {
-        if (dynamicClass) {
-          host.fail(
-            property,
-            CODES.form,
-            'the element already carries a dynamic class channel: the class attribute has one ' +
-              'value, so a literal class and a dynamic class are mutually exclusive',
-          );
-          continue;
-        }
-        literalClass = true;
-      } else if (attribute.channel === 'class') {
-        if (literalClass) {
-          host.fail(
-            property,
-            CODES.form,
-            'the element already carries a literal class: the class attribute has one value, so a ' +
-              'literal class and a dynamic class are mutually exclusive',
-          );
-          continue;
-        }
-        dynamicClass = true;
-      }
+      const kind =
+        attribute.kind === 'static' ? 'literal' : attribute.channel === 'class' ? 'dynamic' : null;
+      if (kind !== null && !noteClassAttribute(host, classChannels, kind, property)) continue;
     }
     built.push(attribute);
   }

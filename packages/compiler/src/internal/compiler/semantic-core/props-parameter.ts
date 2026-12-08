@@ -57,6 +57,16 @@ import { resolvePropsTypeMembers, type PropsTypeModuleResolver } from './props-t
  */
 export const PROPS_RECORD_NAME = 'props';
 
+/** The reserved generated-code prefix, and the ONE refusal that names it. */
+const RESERVED_BINDING_PREFIX = '__oe_';
+const RESERVED_BINDING_REFUSAL =
+  'props bindings beginning with "__oe_" are reserved for generated code';
+
+/** The ONE refusal for a computed member name in the props parameter. */
+const COMPUTED_PROPS_MEMBER_REFUSAL =
+  'a computed property name in the props parameter is outside the admitted grammar: ' +
+  'the props record members are static names';
+
 /**
  * One identifier a destructured props parameter binds, and the props-record
  * access path its reads lower to (outermost member first).
@@ -189,11 +199,8 @@ function walkPattern(
     if (element.dotDotDotToken !== undefined) {
       walk.snapshot = true;
       walk.defaulted = true;
-      if (ts.isIdentifier(element.name) && element.name.text.startsWith('__oe_')) {
-        return {
-          node: element.name,
-          message: 'props bindings beginning with "__oe_" are reserved for generated code',
-        };
+      if (ts.isIdentifier(element.name) && element.name.text.startsWith(RESERVED_BINDING_PREFIX)) {
+        return { node: element.name, message: RESERVED_BINDING_REFUSAL };
       }
       // A rest element binds a REAL identifier the native destructure creates, so
       // it is a pattern leaf like any other and the model must carry it. Its
@@ -208,18 +215,14 @@ function walkPattern(
     if (element.propertyName !== undefined && !isStaticPropertyName(element.propertyName)) {
       return {
         node: element.propertyName,
-        message:
-          'a computed property name in the props parameter is outside the admitted grammar: ' +
-          'the props record members are static names',
+        message: COMPUTED_PROPS_MEMBER_REFUSAL,
       };
     }
     const member = propsBindingPropertyName(element);
     if (member === null) {
       return {
         node: element.propertyName ?? element.name,
-        message:
-          'a computed property name in the props parameter is outside the admitted grammar: ' +
-          'the props record members are static names',
+        message: COMPUTED_PROPS_MEMBER_REFUSAL,
       };
     }
     if (element.initializer !== undefined) {
@@ -259,11 +262,8 @@ function walkBindingName(
   defaultLiteral?: ts.Expression,
 ): PatternRefusal | null {
   if (ts.isIdentifier(name)) {
-    if (name.text.startsWith('__oe_')) {
-      return {
-        node: name,
-        message: 'props bindings beginning with "__oe_" are reserved for generated code',
-      };
+    if (name.text.startsWith(RESERVED_BINDING_PREFIX)) {
+      return { node: name, message: RESERVED_BINDING_REFUSAL };
     }
     walk.bindings.push({
       name: name.text,
@@ -297,7 +297,7 @@ export function classifyPropsParameter(
     // spellings below, at the AUTHORED identifier. Refusing in the grammar
     // (rather than downstream) is what makes the diagnostic land on the
     // parameter instead of a synthesized file-start span (ADR-0185 D-6).
-    if (parameter.name.text.startsWith('__oe_')) {
+    if (parameter.name.text.startsWith(RESERVED_BINDING_PREFIX)) {
       return {
         kind: 'refused',
         node: parameter.name,

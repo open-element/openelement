@@ -327,3 +327,38 @@ test('buildSidebarRows projects zh item labels and section headings', () => {
   expect(enRows[0].heading).toEqual('Guide');
   expect(enRows[1].label).toEqual('Getting Started');
 });
+
+test('the default locale is explicit, never the locale array order', () => {
+  // www/tools/lib/site-sitemap.test.ts:111 states the rule for the sitemap;
+  // the chrome builders must obey the same contract. A reordered built list
+  // must not move which tree is unprefixed or which link is the current page.
+  const reordered = ['zh', 'en'];
+  const links = [
+    { href: '/', label: 'Home' },
+    { href: '/docs', label: 'Docs' },
+  ];
+  const header = decorateHeaderNav(links, '/', 'en', reordered);
+  expect(header.map((link) => link.current)).toEqual(['page', undefined]);
+  expect(header.map((link) => link.href)).toEqual(['/', '/docs/']);
+  // zh chrome keeps its prefix even though 'zh' is first in the list.
+  const zhHeader = decorateHeaderNav(links, '/zh/docs', 'zh', reordered);
+  expect(zhHeader.map((link) => link.current)).toEqual(['location', 'page']);
+  expect(zhHeader.map((link) => link.href)).toEqual(['/zh/', '/zh/docs/']);
+  expect(footerColumn('en', reordered, 'docs').links[0]!.href).toBe('/docs/');
+  expect(footerColumn('zh', reordered, 'docs').links[0]!.href).toBe('/zh/docs/');
+  const rows = buildSidebarRows(
+    [
+      {
+        section: 'Guide',
+        items: [
+          { path: '/docs', label: 'Docs' },
+          { path: '/guide/api', label: 'API' },
+        ],
+      },
+    ],
+    '/guide/api',
+    'en',
+    reordered,
+  );
+  expect(rows.find((row) => row.current === 'page')?.href).toBe('/guide/api/');
+});

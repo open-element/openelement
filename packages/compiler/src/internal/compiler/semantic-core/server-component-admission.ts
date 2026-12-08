@@ -29,6 +29,22 @@ import type { PropertyValueType } from '@openelement/protocol/part-program';
 /** The helper module the generated constructor module imports from. */
 export const SERVER_HELPER_SPECIFIER = '@openelement/element/server';
 
+/**
+ * The helper names the generated module binds from
+ * {@link SERVER_HELPER_SPECIFIER}. The compile pass imports exactly the subset
+ * it emitted, and the body grammar refuses a local shadowing one of them, so
+ * the list has ONE owner here.
+ */
+export const SERVER_HELPERS = ['__h', '__t', '__ssr'] as const;
+
+/**
+ * The fixed props parameter/alias of the generated constructor module. The
+ * server function component's authored parameter is emitted verbatim, and the
+ * generated code addresses the record as this name, so a body local may not
+ * shadow it.
+ */
+export const SERVER_PROPS_PARAMETER = 'props';
+
 interface AdmittedComponent {
   readonly statement: ts.Statement;
   readonly declaration: ts.FunctionDeclaration | ts.ArrowFunction;

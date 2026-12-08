@@ -189,6 +189,45 @@ test('fallback path: the startup scan hands its facts to the first pass', async 
   expect(state.ctx.phase1.islandFiles).toEqual(['my-island.tsx']);
 });
 
+test('fallback path: manual admission never hands over an UNSCANNED route/island half', async () => {
+  resetCalls();
+  // `packageIslands: 'manual'` skips the route scan and the islands listing by
+  // design (the explicit admission list needs no derived graph). The handoff
+  // must then carry NO route/island half: an empty array would be a
+  // CLASSIFICATION the scan never made, and the first pass would adopt it as
+  // "this app has no routes/islands" — losing every page and island of a manual
+  // app whose host cannot force the pass.
+  const state = createOpenPluginState({
+    routesDir: 'app/routes',
+    islandsDir: 'app/islands',
+    packageIslands: 'manual',
+  });
+  state.viteRoot = root;
+  state.produceMode = 'serve';
+  state.devScanResolver = { resolve: () => Promise.resolve(null) };
+  const hook = createConfigureServerHook(state);
+  const server = fallbackServer();
+  await hook.configureServer!(server as never);
+  const startup = peekStartupScanHandoff(state);
+  expect(startup).toBeDefined();
+  expect(startup!.routes, 'the route half is absent, not empty').toBeUndefined();
+  expect(startup!.islandFiles, 'the island half is absent, not empty').toBeUndefined();
+  expect(startup!.admission?.mode).toBe('manual');
+  expect(counts()).toEqual({ scanRoutes: 0, scanIslands: 0, deriveAdmittedPackages: 0 });
+
+  // The first pass scans the REAL tree itself (the fixture has a page and an
+  // island) and adopts the admission the startup scan published.
+  const buildStart = createBuildStartHook(state).buildStart!;
+  await buildStart.call({ resolve: () => Promise.resolve(null) });
+  expect(counts()).toEqual({ scanRoutes: 1, scanIslands: 1, deriveAdmittedPackages: 0 });
+  expect(state.ctx.phase1.cachedRoutes?.length, 'the page survives manual mode').toBe(1);
+  expect(state.ctx.phase1.islandFiles, 'the island survives manual mode').toEqual([
+    'my-island.tsx',
+  ]);
+  expect(state.ctx.phase1.packageAdmissionMode).toBe('manual');
+  closeServer(hook);
+});
+
 test('control: a pass without the handoff performs the scans itself', async () => {
   calls.scanRoutes = 0;
   calls.scanIslands = 0;

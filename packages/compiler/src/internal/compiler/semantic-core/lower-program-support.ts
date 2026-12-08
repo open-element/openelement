@@ -13,7 +13,7 @@ import type {
   ProgramCondition,
   ProgramTreeNode,
 } from '@openelement/protocol/part-program';
-import { literalValue, primitiveText, unwrapExpression } from './analyze-module.ts';
+import { literalValue, primitiveText, unwrapServerExpression } from './analyze-module.ts';
 
 /** Props and composition facts for one server function component. */
 export interface ServerComponentBindings {
@@ -55,8 +55,8 @@ export function serverLocalRoot(
   locals: ReadonlySet<string> | undefined,
 ): string | null {
   if (locals === undefined || locals.size === 0) return null;
-  let root = unwrapExpression(expression);
-  while (ts.isPropertyAccessExpression(root)) root = unwrapExpression(root.expression);
+  let root = unwrapServerExpression(expression);
+  while (ts.isPropertyAccessExpression(root)) root = unwrapServerExpression(root.expression);
   return ts.isIdentifier(root) && locals.has(root.text) ? root.text : null;
 }
 
@@ -147,6 +147,20 @@ export function promiseSinkRefusal(read: string, position: 'child' | 'attribute'
     `a Promise is not a normal ${position === 'child' ? 'child' : 'attribute value'} — ${read} is ` +
     'annotated Promise<...>, so this read would stringify the pending value ("[object Promise]"); ' +
     spelling
+  );
+}
+
+/**
+ * The ONE server-lane refusal for a client-only event-handler attribute. The
+ * intrinsic-element, component-prop and list-item positions all carry the
+ * identical sentence (only the authored name changes), so it is spelled once
+ * here — the shared leaves of the lowering own the refusal vocabulary.
+ */
+export function serverEventHandlerRefusal(name: string): string {
+  return (
+    'event handlers are a client-only construct — a server function component renders ' +
+    `static HTML and may not carry ${name}; interactivity belongs to an @element island ` +
+    '(a compiled component), not to server markup'
   );
 }
 

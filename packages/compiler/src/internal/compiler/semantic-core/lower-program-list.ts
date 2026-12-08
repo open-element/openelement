@@ -17,14 +17,17 @@ import {
   isSafeAttributeName,
   literalValue,
   primitiveText,
-  unwrapExpression,
+  unsafeAttributeNameRefusal,
+  unwrapServerExpression,
 } from './analyze-module.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
+import { isCustomElementTag, isIntrinsicElementTag } from './module-analysis.ts';
 import {
   cleanJsxText,
   hasMeaningfulJsxChild,
   isIdentifier,
   serverAwaitRefusal,
+  serverEventHandlerRefusal,
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
 
@@ -56,7 +59,7 @@ export const listMethods = {
     if (ts.isBlock(arrow.body)) {
       this.fail(near, 'OEC9013', 'list Block mapper must return one JSX element');
     }
-    const body = unwrapExpression(arrow.body);
+    const body = unwrapServerExpression(arrow.body);
     if (!ts.isJsxElement(body) && !ts.isJsxSelfClosingElement(body)) {
       this.fail(near, 'OEC9013', 'list Block mapper must return one JSX element');
     }
@@ -81,7 +84,7 @@ export const listMethods = {
       ) {
         this.fail(prop, 'OEC9014', 'key must be key={<item>.<field>}');
       }
-      const keyExpr = unwrapExpression(prop.initializer.expression);
+      const keyExpr = unwrapServerExpression(prop.initializer.expression);
       if (
         ts.isPropertyAccessExpression(keyExpr) &&
         ts.isIdentifier(keyExpr.expression) &&
@@ -136,8 +139,8 @@ export const listMethods = {
     // per row) as empty static shells — static literal attributes only, no
     // children (slots are outside grammar v1). The server serializer emits
     // them verbatim and the client instantiates them per item.
-    const isCustomHost = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(tag);
-    if (!/^[a-z][a-z0-9]*$/.test(tag) && !isCustomHost) {
+    const isCustomHost = isCustomElementTag(tag);
+    if (!isIntrinsicElementTag(tag) && !isCustomHost) {
       this.fail(
         tagName,
         'OEC9010',
@@ -177,12 +180,7 @@ export const listMethods = {
         ts.isJsxExpression(prop.initializer) &&
         prop.initializer.expression !== undefined;
       if (!isSafeAttributeName(name) && !isItemEvent) {
-        this.fail(
-          prop,
-          'OEC9011',
-          `attribute name "${name}" is unsafe — names must be valid HTML attribute names, not ` +
-            'event handlers (on*) or forbidden sinks; use an admitted attribute name',
-        );
+        this.fail(prop, 'OEC9011', unsafeAttributeNameRefusal(name));
       }
       const attributeKey = name.toLowerCase();
       if (attributeNames.has(attributeKey)) {
@@ -211,18 +209,12 @@ export const listMethods = {
         );
       }
       if (/^on[A-Z]/.test(name)) {
-        this.fail(
-          prop,
-          'OEC9031',
-          `event handlers are a client-only construct — a server function component renders ` +
-            `static HTML and may not carry ${name}; interactivity belongs to an @element island ` +
-            '(a compiled component), not to server markup',
-        );
+        this.fail(prop, 'OEC9031', serverEventHandlerRefusal(name));
       }
       // alpha.8: per-item attribute slots — `name={item.<field>}` resolves from
       // the current item at mount/claim (true emits a bare attribute, falsy
       // omits it, anything else serializes with String()).
-      const attrExpr = unwrapExpression(prop.initializer.expression);
+      const attrExpr = unwrapServerExpression(prop.initializer.expression);
       if (
         ts.isPropertyAccessExpression(attrExpr) &&
         ts.isIdentifier(attrExpr.expression) &&
@@ -274,7 +266,7 @@ export const listMethods = {
         continue;
       }
       if (ts.isJsxExpression(child) && child.expression) {
-        const expr = unwrapExpression(child.expression);
+        const expr = unwrapServerExpression(child.expression);
         if (this.expressionContainsAwait(expr)) {
           this.fail(child, 'OEC9032', serverAwaitRefusal('listItem'));
         }

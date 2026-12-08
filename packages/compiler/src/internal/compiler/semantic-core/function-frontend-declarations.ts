@@ -14,7 +14,7 @@
 import ts from 'typescript';
 import { localComponentChoice } from './component-choice.ts';
 import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
-import { isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
+import { lifecycleIntrinsicImport } from './function-frontend-support.ts';
 import type { FunctionModelResource } from './function-model.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 
@@ -135,12 +135,7 @@ export const declarationMethods = {
    * function is not the intrinsic.
    */
   useHostIntrinsicImport(this: FunctionFrontendBuilder, call: ts.CallExpression): string | null {
-    const callee = unwrap(call.expression);
-    if (!ts.isIdentifier(callee)) return null;
-    const binding = this.resolved.resolveIdentifier(callee);
-    if (binding === undefined || binding.origin.form !== 'import') return null;
-    if (!isLifecycleIntrinsicSpecifier(binding.origin.specifier)) return null;
-    return binding.origin.importedName === 'useHost' ? 'useHost' : null;
+    return lifecycleIntrinsicImport(this, call) === 'useHost' ? 'useHost' : null;
   },
 
   /**

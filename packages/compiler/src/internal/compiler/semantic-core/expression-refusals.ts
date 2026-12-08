@@ -9,8 +9,9 @@
  */
 
 import ts from 'typescript';
+import { isComponentTag } from './attribute-classification.ts';
 import type { ScopeDiagnostic } from './scope-resolution.ts';
-import { isNewTarget, sourceSpan } from './scope-resolution-contract.ts';
+import { CONTEXT_REFUSAL_FACTS, isNewTarget, sourceSpan } from './scope-resolution-contract.ts';
 
 /** `true` for the JSX nodes M03 replaces with recipe references. */
 export function isJsxNode(node: ts.Node): boolean {
@@ -47,7 +48,7 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
   if (ts.isVariableDeclaration(parent) || ts.isParameter(parent)) {
     return parent.initializer === node;
   }
-  if (ts.isPropertyDeclaration(parent) || ts.isPropertyAssignment(parent)) {
+  if (ts.isPropertyDeclaration(parent)) {
     return parent.initializer === node;
   }
   if (
@@ -75,6 +76,21 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
   if (ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) return false;
   if (ts.isJsxAttribute(parent) || ts.isJsxNamespacedName(parent) || ts.isMetaProperty(parent)) {
     return false;
+  }
+  // A JSX tag position: `<Row/>` references a binding (a value read), while an
+  // intrinsic `<div>` is a literal tag name, not a read. This mirrors the
+  // resolver's `isValueReference` so the function frontend's predicate and the
+  // scope resolver's predicate answer the tag position identically; both ask
+  // the ONE component-tag predicate (+ identity) instead of re-spelling the
+  // case rule. Before, an intrinsic tag identifier was classified as a value
+  // and a guarded local that happened to share an HTML tag's name could be
+  // refused as an escaped capture.
+  if (
+    ts.isJsxOpeningElement(parent) ||
+    ts.isJsxSelfClosingElement(parent) ||
+    ts.isJsxClosingElement(parent)
+  ) {
+    return parent.tagName === node && isComponentTag(node.text);
   }
   return true;
 }
@@ -108,15 +124,20 @@ export function collectContextRefusals(
         refusal(
           sourceFile,
           node,
-          'OEIR_UNSUPPORTED_THIS',
-          'a function component has no `this`; use the props parameter',
+          CONTEXT_REFUSAL_FACTS.thisRead.code,
+          CONTEXT_REFUSAL_FACTS.thisRead.message,
         ),
       );
       return;
     }
     if (node.kind === ts.SyntaxKind.SuperKeyword) {
       diagnostics.push(
-        refusal(sourceFile, node, 'OEIR_UNSUPPORTED_SUPER', '`super` is not part of the model'),
+        refusal(
+          sourceFile,
+          node,
+          CONTEXT_REFUSAL_FACTS.superRead.code,
+          '`super` is not part of the model',
+        ),
       );
       return;
     }
@@ -125,8 +146,8 @@ export function collectContextRefusals(
         refusal(
           sourceFile,
           node,
-          'OEIR_UNSUPPORTED_NEW_TARGET',
-          '`new.target` is not part of the function-component model',
+          CONTEXT_REFUSAL_FACTS.newTarget.code,
+          CONTEXT_REFUSAL_FACTS.newTarget.message,
         ),
       );
       return;
@@ -158,8 +179,8 @@ export function collectContextRefusals(
         refusal(
           sourceFile,
           node,
-          'OEIR_UNSUPPORTED_ARGUMENTS',
-          '`arguments` is not part of the function-component model',
+          CONTEXT_REFUSAL_FACTS.argumentsRead.code,
+          CONTEXT_REFUSAL_FACTS.argumentsRead.message,
         ),
       );
       return;
@@ -169,8 +190,8 @@ export function collectContextRefusals(
         refusal(
           sourceFile,
           node,
-          'OEIR_DYNAMIC_SCOPE',
-          'eval introduces dynamic scope; forbidden by the static resolution model',
+          CONTEXT_REFUSAL_FACTS.dynamicScope.code,
+          CONTEXT_REFUSAL_FACTS.dynamicScope.message,
         ),
       );
       return;

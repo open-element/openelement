@@ -3,6 +3,10 @@ import { CODES, unwrap } from './component-body-grammar.ts';
 import { isValueIdentifier } from './expression-refusals.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 import { isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
+import {
+  GUARDED_LOCAL_NOT_PLAIN_REFUSAL,
+  isPlainGuardedLocal,
+} from './function-frontend-support.ts';
 import type { FunctionExpressionRef, FunctionModelBranchLocal } from './function-model.ts';
 import { REACTIVE_KINDS } from './scope-resolution-contract.ts';
 
@@ -131,12 +135,8 @@ export function buildMutableGuardLocal(
     return null;
   const resource = host.buildDeclaration(declaration);
   if (resource === null) return null;
-  if (resource.kind !== 'local' || resource.recipeId !== null || resource.expression === null) {
-    host.fail(
-      declaration,
-      CODES.statement,
-      'a guarded local must be a plain value; component resources belong in setup before the first guard',
-    );
+  if (!isPlainGuardedLocal(resource) || resource.expression === null) {
+    host.fail(declaration, CODES.statement, GUARDED_LOCAL_NOT_PLAIN_REFUSAL);
     return null;
   }
   const updates: FunctionExpressionRef[] = [];

@@ -45,7 +45,12 @@ import { declarationMethods } from './function-frontend-declarations.ts';
 import type { DeclarationMethods } from './function-frontend-declarations.ts';
 import { nodeMethods } from './function-frontend-nodes.ts';
 import type { NodeMethods } from './function-frontend-nodes.ts';
-import type { ComponentCandidate } from './function-frontend-support.ts';
+import { installMethods } from './method-tables.ts';
+import {
+  GUARDED_LOCAL_NOT_PLAIN_REFUSAL,
+  isPlainGuardedLocal,
+  type ComponentCandidate,
+} from './function-frontend-support.ts';
 import type {
   FunctionExpressionRef,
   FunctionLifecycleAdmission,
@@ -135,6 +140,9 @@ export class FunctionFrontendBuilder {
     lifecycleAdmission: FunctionLifecycleAdmission | undefined,
     resolveTypeModule?: PropsTypeModuleResolver,
   ) {
+    // Deferred seam install: the prototype tables are installed once, before
+    // the first pass can run (see ensureMethodTablesInstalled).
+    ensureMethodTablesInstalled();
     this.sourceFile = sourceFile;
     this.resolved = resolved;
     this.lifecycleAdmission = lifecycleAdmission;
@@ -471,12 +479,8 @@ export class FunctionFrontendBuilder {
     for (const declaration of statement.declarationList.declarations) {
       const resource = this.buildDeclaration(declaration);
       if (resource === null) continue;
-      if (resource.kind !== 'local' || resource.recipeId !== null) {
-        this.fail(
-          declaration,
-          CODES.statement,
-          'a guarded local must be a plain value; component resources belong in setup before the first guard',
-        );
+      if (!isPlainGuardedLocal(resource)) {
+        this.fail(declaration, CODES.statement, GUARDED_LOCAL_NOT_PLAIN_REFUSAL);
         continue;
       }
       if (!ts.isIdentifier(declaration.name) || resource.expression === null) continue;
@@ -557,31 +561,22 @@ export class FunctionFrontendBuilder {
   }
 }
 
-/**
- * Install one pass's method table on the shared builder prototype.
- *
- * A collision is a programming error (one pass shadowing another) and fails
- * loudly at module evaluation instead of silently choosing a winner. The
- * property descriptor matches a class method's: non-enumerable, writable,
- * configurable.
- */
-function installMethods(target: object, table: object): void {
-  for (const [name, method] of Object.entries(table)) {
-    if (Object.prototype.hasOwnProperty.call(target, name)) {
-      throw new Error(
-        `function-frontend: duplicate builder method '${name}' (two passes define it)`,
-      );
-    }
-    Object.defineProperty(target, name, {
-      value: method,
-      writable: true,
-      configurable: true,
-      enumerable: false,
-    });
-  }
-}
+const INSTALL_LABEL = 'function-frontend: duplicate builder method';
 
-installMethods(FunctionFrontendBuilder.prototype, expressionMethods);
-installMethods(FunctionFrontendBuilder.prototype, lifecycleMethods);
-installMethods(FunctionFrontendBuilder.prototype, declarationMethods);
-installMethods(FunctionFrontendBuilder.prototype, nodeMethods);
+/**
+ * One-time, DEFERRED installation of the pass method tables on the prototype.
+ *
+ * Module-scope installation is a side effect the package's side-effect-free
+ * module contract lets a bundler tree-shake away (the pack-surface gate rejects
+ * it); the first builder construction installs the tables instead, so the loud
+ * duplicate-method check still runs on every entry before any pass executes.
+ */
+let methodTablesInstalled = false;
+export function ensureMethodTablesInstalled(): void {
+  if (methodTablesInstalled) return;
+  methodTablesInstalled = true;
+  installMethods(FunctionFrontendBuilder.prototype, expressionMethods, INSTALL_LABEL);
+  installMethods(FunctionFrontendBuilder.prototype, lifecycleMethods, INSTALL_LABEL);
+  installMethods(FunctionFrontendBuilder.prototype, declarationMethods, INSTALL_LABEL);
+  installMethods(FunctionFrontendBuilder.prototype, nodeMethods, INSTALL_LABEL);
+}

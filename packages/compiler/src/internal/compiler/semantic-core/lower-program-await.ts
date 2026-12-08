@@ -11,8 +11,9 @@
  */
 
 import ts from 'typescript';
-import { unwrapExpression } from './analyze-module.ts';
+import { unwrapServerExpression } from './analyze-module.ts';
 import { isIdentifier, serverAwaitRefusal } from './lower-program-support.ts';
+import { SERVER_HELPERS } from './server-component-admission.ts';
 import type { Lowering } from './lower-program-core.ts';
 
 export const awaitMethods = {
@@ -29,7 +30,7 @@ export const awaitMethods = {
         'await is admitted only inside an async server function component',
       );
     }
-    return `await ${this.serverAwaitOperand(unwrapExpression(node.expression))}`;
+    return `await ${this.serverAwaitOperand(unwrapServerExpression(node.expression))}`;
   },
 
   serverAwaitOperand(this: Lowering, expr: ts.Expression): string {
@@ -52,10 +53,8 @@ export const awaitMethods = {
     ) {
       const callee = expr.expression.text;
       if (
-        callee === '__h' ||
-        callee === '__t' ||
-        callee === '__ssr' ||
         callee === 'eval' ||
+        (SERVER_HELPERS as readonly string[]).includes(callee) ||
         this.server.components.has(callee)
       ) {
         this.fail(expr, 'OEC9032', serverAwaitRefusal('reservedCallee'));
@@ -72,7 +71,7 @@ export const awaitMethods = {
   },
 
   serverAwaitArgument(this: Lowering, expr: ts.Expression): string {
-    const value = unwrapExpression(expr);
+    const value = unwrapServerExpression(expr);
     if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
       return JSON.stringify(value.text);
     }

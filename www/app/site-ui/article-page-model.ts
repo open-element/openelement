@@ -1,5 +1,6 @@
 import { trustedHtml, type TrustedHtml } from '@openelement/element';
 import type { PageHead } from '@openelement/router';
+import { ARTICLE_COLLECTION_ROUTES } from '../../lib/article-collection-routes.ts';
 import { prepareArticle } from './article-body.ts';
 import { siteHead } from './head.ts';
 import { contentLocale } from './locale.ts';
@@ -13,7 +14,7 @@ import {
 import { contentMeta } from '../data/_generated-content-meta.ts';
 import { sourceLineAppliesLabel, sourceLineNote, sourceLineStamp } from '../data/version.ts';
 
-export type ArticleCollection = 'guide' | 'architecture';
+export type ArticleCollection = keyof typeof ARTICLE_COLLECTION_ROUTES;
 
 export interface ArticlePageModel {
   notFoundClass: string;
@@ -32,13 +33,14 @@ export interface ArticlePageModel {
 }
 
 const collectionShell = {
-  // The guide breadcrumb names its landing page (/docs, the Docs hub —
-  // headerNav agrees), not the /guide URL prefix.
-  guide: { breadcrumb: { en: 'Docs', zh: '文档' }, basePath: '/guide', root: '/docs' },
+  // URL facts (basePath/root) come from the ONE declaration in
+  // www/lib/article-collection-routes.ts; this module owns only the copy. The
+  // guide breadcrumb names its landing page (/docs, the Docs hub — headerNav
+  // agrees), not the /guide URL prefix.
+  guide: { breadcrumb: { en: 'Docs', zh: '文档' }, ...ARTICLE_COLLECTION_ROUTES.guide },
   architecture: {
     breadcrumb: { en: 'Architecture', zh: '架构' },
-    basePath: '/architecture',
-    root: '/architecture',
+    ...ARTICLE_COLLECTION_ROUTES.architecture,
   },
 } as const;
 
@@ -52,8 +54,8 @@ const collectionData = {
  * the collection root (`/architecture`, `/docs` — the shell root, not the
  * article basePath, so a future guide overview can never canonicalize to the
  * 404ing `/guide`), every other article at `basePath/slug`. One home for the
- * mapping so head canonicals and the pager can never point at a renamed-away
- * URL.
+ * mapping (www/lib/article-collection-routes.ts) so head canonicals, the pager
+ * and the generated sidebar can never point at a renamed-away URL.
  */
 export function articleRoutePath(collection: ArticleCollection, slug: string): string {
   const shell = collectionShell[collection];

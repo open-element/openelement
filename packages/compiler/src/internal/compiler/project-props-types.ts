@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import {
+  canonicalPath,
   createModuleEffectRecorder,
   createProjectModuleCache,
   type CompilerModuleProject,
@@ -70,11 +71,6 @@ export type {
   ProjectTypeObservation,
 };
 export { projectOwner };
-
-function canonicalPath(file: string): string {
-  const path = toPosixModulePath(file);
-  return ts.sys.useCaseSensitiveFileNames ? path : path.toLowerCase();
-}
 
 /** Vite observes mutable workspace links at their physical target, outside node_modules. */
 function linkedWorkspacePath(path: string): string | undefined {

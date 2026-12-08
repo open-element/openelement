@@ -12,10 +12,18 @@
 
 import ts from 'typescript';
 import { quoteGeneratedJavaScriptValue as quote } from './codegen-literals.ts';
-import { conditionalClassReadsProp, literalValue, unwrapExpression } from './analyze-module.ts';
+import {
+  conditionalClassReadsProp,
+  literalValue,
+  unwrapServerExpression,
+} from './analyze-module.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
 import { diagnosticAt } from './diagnostics/index.ts';
-import { serverAwaitRefusal, serverLocalRoot } from './lower-program-support.ts';
+import {
+  serverAwaitRefusal,
+  serverEventHandlerRefusal,
+  serverLocalRoot,
+} from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
 
 export const componentMethods = {
@@ -57,7 +65,7 @@ export const componentMethods = {
     const propsEntries: Array<[name: string | null, expression: string]> = [];
     for (const prop of attributes.properties) {
       if (ts.isJsxSpreadAttribute(prop)) {
-        const operand = unwrapExpression(prop.expression);
+        const operand = unwrapServerExpression(prop.expression);
         const fromProps =
           (ts.isIdentifier(operand) && operand.text === this.server.parameter) ||
           this.fieldAccess(operand) !== null;
@@ -76,13 +84,7 @@ export const componentMethods = {
       }
       const propName = prop.name.text;
       if (/^on[A-Z]/.test(propName)) {
-        this.fail(
-          prop,
-          'OEC9031',
-          `event handlers are a client-only construct — a server function component renders ` +
-            `static HTML and may not carry ${propName}; interactivity belongs to an @element ` +
-            'island (a compiled component), not to server markup',
-        );
+        this.fail(prop, 'OEC9031', serverEventHandlerRefusal(propName));
       }
       const initializer = prop.initializer;
       if (initializer === undefined) {
@@ -100,7 +102,7 @@ export const componentMethods = {
           `component prop "${propName}" must be a literal or a props.<field> read`,
         );
       }
-      const expr = unwrapExpression(initializer.expression!);
+      const expr = unwrapServerExpression(initializer.expression!);
       const field = this.fieldAccess(expr);
       if (field !== null) {
         propsEntries.push([propName, `${this.server.parameter}.${field}`]);
@@ -155,7 +157,7 @@ export const componentMethods = {
     elementId: string,
   ): void {
     for (const branch of [expr.whenTrue, expr.whenFalse]) {
-      const value = unwrapExpression(branch);
+      const value = unwrapServerExpression(branch);
       if (!ts.isStringLiteral(value) && !ts.isNoSubstitutionTemplateLiteral(value)) {
         this.fail(
           sourceNode,

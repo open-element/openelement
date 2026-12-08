@@ -6,18 +6,20 @@ import {
   parseAttachmentScanRequest,
   parseAttachmentScanResponse,
 } from './attachment-scan-contract.ts';
+import {
+  type PaymentEventMessage,
+  parsePaymentEventMessage,
+  paymentEventMessage,
+} from './payment-event-contract.ts';
 import { ATTACHMENT_SCAN_POLICY } from './cloudflare-queues.ts';
 import { removeAttachment } from './attachment-storage.ts';
 import { logPayment, serviceRoleRpc as rpc } from './service-role.ts';
 
-// The queue message type has ONE declaration (lib/attachment-scan-contract.ts);
-// re-exported here because this module has always surfaced the queue types.
+// The queue message types have ONE declaration each
+// (lib/attachment-scan-contract.ts, lib/payment-event-contract.ts); re-exported
+// here because this module has always surfaced the queue types.
 export type { AttachmentScanMessage } from './attachment-scan-contract.ts';
-
-export interface PaymentEventMessage {
-  type: 'payment.process';
-  eventId: string;
-}
+export type { PaymentEventMessage } from './payment-event-contract.ts';
 
 export interface QueueMessage<T> {
   body: T;
@@ -107,21 +109,23 @@ export async function consumePaymentEvents(
   env: WorkerEnv,
 ): Promise<void> {
   for (const message of batch.messages) {
-    if (message.body?.type !== 'payment.process' || !message.body.eventId?.startsWith('evt_')) {
+    const event = parsePaymentEventMessage(message.body);
+    if (event === null) {
+      // Not the contract: ack instead of retrying a message no producer mints.
       message.ack();
       continue;
     }
     try {
-      await rpc(env, 'process_stripe_event', { target_event_id: message.body.eventId });
+      await rpc(env, 'process_stripe_event', { target_event_id: event.eventId });
       logPayment('info', {
         event: 'payment_event_processed',
-        provider_event_id: message.body.eventId,
+        provider_event_id: event.eventId,
       });
       message.ack();
     } catch {
       logPayment('error', {
         event: 'payment_event_process_failed',
-        provider_event_id: message.body.eventId,
+        provider_event_id: event.eventId,
       });
       message.retry();
     }
@@ -133,23 +137,24 @@ export async function consumePaymentEventDeadLetters(
   env: WorkerEnv,
 ): Promise<void> {
   for (const message of batch.messages) {
-    if (message.body?.type !== 'payment.process' || !message.body.eventId?.startsWith('evt_')) {
+    const event = parsePaymentEventMessage(message.body);
+    if (event === null) {
       message.ack();
       continue;
     }
     try {
       await rpc(env, 'record_payment_event_dead_letter', {
-        target_event_id: message.body.eventId,
+        target_event_id: event.eventId,
       });
       logPayment('info', {
         event: 'payment_event_dead_letter_recorded',
-        provider_event_id: message.body.eventId,
+        provider_event_id: event.eventId,
       });
       message.ack();
     } catch {
       logPayment('error', {
         event: 'payment_event_dead_letter_failed',
-        provider_event_id: message.body.eventId,
+        provider_event_id: event.eventId,
       });
       message.retry();
     }
@@ -216,10 +221,7 @@ export async function reconcilePayments(env: WorkerEnv): Promise<void> {
   let replays = 0;
   for (const event of pending) {
     try {
-      await env.PAYMENT_EVENT_QUEUE.send({
-        type: 'payment.process',
-        eventId: event.provider_event_id,
-      });
+      await env.PAYMENT_EVENT_QUEUE.send(paymentEventMessage(event.provider_event_id));
       enqueued += 1;
       if (event.processing_state === 'replay_requested') {
         await rpc(env, 'mark_payment_event_replay_enqueued', {

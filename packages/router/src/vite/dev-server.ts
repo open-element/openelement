@@ -18,6 +18,13 @@
  * dev-server.mjs), so plugin ordering, vite's plugin log and the plugin-list
  * contract the router tests assert are unchanged. `apply: 'serve'` keeps the
  * peer out of `vite build` entirely.
+ *
+ * RETRY (audit AUDIT-02 residual, same rule as the open:mdx lowering slot's
+ * RK-07 fix): a rejected load is a fact about ONE attempt — the peer is not
+ * installed yet, or its loader failed transiently — not about this plugin
+ * instance. The cached promise is cleared on rejection, so a host that fixes
+ * the environment and reuses the instance (a Vite restart keeps inline plugin
+ * instances; `configureServer` runs again) recovers without a process restart.
  */
 
 import type { HookHandler, Plugin, ServerHook, ViteDevServer } from 'vite';
@@ -133,7 +140,18 @@ export function lazyHonoDevServer(options: (mod: HonoDevServerModule) => DevServ
       const peer = mod.default(options(mod)) as Plugin;
       adoptPeerHookMeta(peer);
       return peer;
-    })();
+    })().catch((error: unknown) => {
+      // A REJECTED load is a fact about ONE attempt, never about this plugin
+      // instance (the same rule the open:mdx lowering slot follows, audit
+      // RK-07): the peer may not be installed yet, or its loader failed
+      // transiently, and a later attempt in the SAME process can resolve it —
+      // a host that installs the missing optional peer and reuses this plugin
+      // instance (a Vite restart keeps inline plugin instances) must recover
+      // without a process restart. Caching the rejection poisoned every later
+      // dev hook forever.
+      pending = undefined;
+      throw error;
+    });
     return pending;
   };
 

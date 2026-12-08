@@ -11,7 +11,13 @@ import type { PropsTypeModuleResolver } from './semantic-core/props-type.ts';
 import type { GeneratedComponentModuleAnalysis } from './semantic-ir/generated-element/component-modules.ts';
 import { toPosixModulePath } from './vite-module-path.ts';
 
-function canonicalPath(file: string): string {
+/**
+ * The ONE project-path canonical form: Vite's forward-slash spelling, and
+ * case-folded on a case-insensitive file system. The cache keys and the
+ * project resolver both compare paths in this form, so the rule lives here
+ * with the cache that needs it instead of in each caller.
+ */
+export function canonicalPath(file: string): string {
   const path = toPosixModulePath(file);
   return ts.sys.useCaseSensitiveFileNames ? path : path.toLowerCase();
 }

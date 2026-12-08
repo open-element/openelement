@@ -305,6 +305,31 @@ test("a theme source's relative url() target resolves from the sheet's compile b
   expect(finalCss, 'the unownable targets are untouched').toContain('data:image/gif;base64,R0lGOD');
 });
 
+test('a percent-encoded relative url() target names its file and is rebased too', async () => {
+  // A CSS url() target is a URL: a file name with a space is spelled
+  // `probe%20swatch.svg`. The rebase's rule is "a relative target that names a
+  // file on disk is moved onto the compile base" — the encoded spelling names
+  // that file, so leaving it as written pointed the generated sheet at the
+  // sheet's own directory (a request nothing answers).
+  await mkdir(SCRATCH, { recursive: true });
+  await writeFile(
+    join(SCRATCH, 'probe swatch.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>\n',
+    'utf8',
+  );
+  await writeFile(
+    join(SCRATCH, 'encoded.css'),
+    ".probe-encoded { background-image: url('./probe%20swatch.svg'); }\n",
+    'utf8',
+  );
+  const { document } = await withTheme([`.probe-${process.pid}/encoded.css`]);
+  const css = await document();
+  expect(css, 'the encoded target was rebased onto its real file').toContain(
+    `url('../.probe-${process.pid}/probe swatch.svg')`,
+  );
+  expect(css, 'the unrebased source spelling is gone').not.toContain('probe%20swatch.svg');
+});
+
 test('a string is data, not syntax: at-rule spelling inside one is inert', async () => {
   // Both reproduction shapes: a `content:` string that SPELLS `@theme` is a
   // value of a declaration — not an at-rule, so the Tailwind refusal must not
@@ -408,6 +433,36 @@ test('the same file imported into two layers lands in both (CSS Cascade 5)', asy
     second,
     'the second occurrence is inside layer(b) — not deduplicated away',
   ).toBeGreaterThan(layerB);
+});
+
+test('a plain CSS-relative @import resolves against its importer, not only "./"', async () => {
+  // CSS's default for a string URL is RELATIVE to the importing stylesheet:
+  // `@import 'colors.css'` names the sibling file exactly like
+  // `@import './colors.css'` does. Treating the dot-less form as a package
+  // specifier only made a legal CSS file fail the whole compile.
+  await mkdir(SCRATCH, { recursive: true });
+  await writeFile(join(SCRATCH, 'plain-child.css'), ':root { --probe-plain-child: 1; }\n', 'utf8');
+  await writeFile(
+    join(SCRATCH, 'plain-parent.css'),
+    "@import 'plain-child.css';\n:root { --probe-plain-parent: 1; }\n",
+    'utf8',
+  );
+  const { document } = await withTheme([`.probe-${process.pid}/plain-parent.css`]);
+  const css = await document();
+  expect(css, 'the CSS-relative import was inlined').toContain('--probe-plain-child: 1');
+  expect(css, 'the importing source compiled too').toContain('--probe-plain-parent: 1');
+});
+
+test('the modular Open Props sources inline their plain-relative import chain', async () => {
+  // The package's own modular sources spell `@import 'props.media.css'` — the
+  // CSS-default relative form — from a file inside the package. Only the
+  // BUNDLED `open-props/style` (no imports) ever worked; the modular tree the
+  // package also ships is the consumer-form proof of the CSS rule above.
+  const modularIndex = join(app.root, 'node_modules', 'open-props', 'src', 'index.css');
+  const { document } = await withTheme([modularIndex]);
+  const css = await document();
+  expect(css, 'the deep import chain was inlined').toContain('--font-system-ui:');
+  expect(css, 'no @import statement survives the inlining').not.toMatch(/^@import/m);
 });
 
 test('a local @import that cannot be resolved fails closed', async () => {

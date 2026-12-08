@@ -288,7 +288,7 @@ if (isScenario(process.argv[2]) && process.env.OE_I5_CONTROL_EVENTS !== undefine
         ['/app%20bundle.js', 'script', 'text/javascript; charset=utf-8'],
       ] as const;
       for (const [pathname, body, contentType] of assets) {
-        const response = await fetch(server.url + pathname);
+        const response: Response = await fetch(server.url + pathname);
         assert.equal(response.status, 200, pathname);
         assert.equal(response.headers.get('content-type'), contentType, pathname);
         assert.equal(await response.text(), body, pathname);

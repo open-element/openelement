@@ -12,7 +12,7 @@
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import {
   PACKAGE_ANCESTRY_DEPTH_LIMIT,
@@ -160,6 +160,9 @@ function carriesPackageAncestryWalk(body: string): boolean {
   return /\bdirname\s*\(/u.test(body) && /['"](?:node_modules|package\.json)['"]/u.test(body);
 }
 
+/** Diagnostic spelling: repo-relative with forward slashes on every platform. */
+const posix = (value: string): string => value.split(sep).join('/');
+
 test('guard: the detector rejects a retired private walk (negative control)', () => {
   // The producer carried this shape twice before DUP-09: an ancestry loop that
   // joins node_modules and climbs with dirname. The structural guard below is
@@ -179,12 +182,19 @@ test('guard: the detector rejects a retired private walk (negative control)', ()
 
 test('guard: the producer’s package ancestry walks ONLY through the ONE module', () => {
   const compilerSrc = join(REPO_ROOT, 'packages/compiler/src');
+  // Absolute-path equality, not a repo-relative string suffix: on win32
+  // `relative()` spells the walked file `packages\compiler\…`, so a POSIX-literal
+  // exclusion would silently stop firing (benign today only because the owner
+  // carries no detector-matching loop body — the detector must not depend on
+  // that accident).
+  const owner = join(compilerSrc, 'internal/compiler/component-package-build/installed-package.ts');
   const privateWalks: string[] = [];
   for (const file of sourceFiles(compilerSrc)) {
-    const relativePath = relative(REPO_ROOT, file);
-    if (relativePath.endsWith('component-package-build/installed-package.ts')) continue;
+    if (file === owner) continue;
     const source = readFileSync(file, 'utf8');
-    if (loopBodies(source).some(carriesPackageAncestryWalk)) privateWalks.push(relativePath);
+    if (loopBodies(source).some(carriesPackageAncestryWalk)) {
+      privateWalks.push(posix(relative(REPO_ROOT, file)));
+    }
   }
   expect(privateWalks).toEqual([]);
 });

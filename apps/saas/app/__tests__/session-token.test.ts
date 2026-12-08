@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
 import {
+  requestNotesAccessToken,
+  shouldRefreshAccessToken,
+} from '../components/notes-live-shared.ts';
+import {
   createSessionTokenHandler,
   type SessionTokenSupabaseClient,
 } from '../routes/api/session-token.ts';
@@ -78,4 +82,27 @@ test('session-token fails closed when refresh or user verification has no sessio
   expect((await missingSession({ request: request(), env: {} })).status).toEqual(401);
   const missingUser = createSessionTokenHandler(client({ user: null }));
   expect((await missingUser({ request: request(), env: {} })).status).toEqual(401);
+});
+
+test('the island consumer accepts exactly the response the endpoint returns', async () => {
+  const handler = createSessionTokenHandler(client());
+  // The real renewal endpoint feeds the real browser consumer: a renamed field
+  // on either side breaks this crossing, which the per-side literal
+  // assertions cannot see.
+  const token = await requestNotesAccessToken((input, init) =>
+    handler({
+      request: new Request(new URL(String(input), 'https://app.test'), {
+        ...init,
+        headers: { origin: 'https://app.test' },
+      }),
+      env: {},
+    }),
+  );
+  expect(typeof token.accessToken).toEqual('string');
+  // The endpoint passes the session's values through; a unit or field drift on
+  // either side lands here even if the route's own literal test was updated.
+  expect(token).toEqual({ accessToken: 'short-lived-jwt', expiresAt: 2_000_000_000 });
+  const expiresAt = 2_000_000_000; // epoch seconds, the freshness window's unit
+  expect(shouldRefreshAccessToken(token.expiresAt, (expiresAt - 120) * 1_000)).toEqual(false);
+  expect(shouldRefreshAccessToken(token.expiresAt, (expiresAt - 30) * 1_000)).toEqual(true);
 });

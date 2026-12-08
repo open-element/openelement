@@ -207,3 +207,58 @@ test('retention: outer shadow claim leaves a nested declared island pending', ()
     cleanup(outer.host, inner.host);
   }
 });
+
+// ---- the single-slot replay hook contract --------------------------------
+test('the replay hook slot replaces its pair, last-install-wins, and settles before delegating', async () => {
+  const hook = await import('../../src/internal/compiled/runtime/pre-upgrade-replay-hook.ts');
+  const a = pendingHost(dom, 'oe-hook-slot');
+  const b = pendingHost(dom, 'oe-hook-slot-other');
+  const host = asNode(a.host);
+  const other = asNode(b.host);
+  const calls: string[] = [];
+  try {
+    hook.installPreUpgradeReplayHook({
+      replay: (root) => calls.push(`first:replay:settled=${hook.isPreUpgradeIslandSettled(root)}`),
+      release: (root) =>
+        calls.push(`first:release:settled=${hook.isPreUpgradeIslandSettled(root)}`),
+    });
+    hook.replayPreUpgradeCaptures(host);
+    hook.releasePreUpgradeCapturesFor(host);
+    expect(calls).toEqual(['first:replay:settled=true', 'first:release:settled=true']);
+
+    // One slot: a later capture install REPLACES the live pair instead of
+    // stacking a second implementation, and the replacement sees the host as
+    // settled because the decision is recorded before delegation.
+    hook.installPreUpgradeReplayHook({
+      replay: (root) => calls.push(`second:replay:settled=${hook.isPreUpgradeIslandSettled(root)}`),
+      release: (root) =>
+        calls.push(`second:release:settled=${hook.isPreUpgradeIslandSettled(root)}`),
+    });
+    hook.replayPreUpgradeCaptures(host);
+    hook.releasePreUpgradeCapturesFor(host);
+    expect(calls).toEqual([
+      'first:replay:settled=true',
+      'first:release:settled=true',
+      'second:replay:settled=true',
+      'second:release:settled=true',
+    ]);
+
+    // Clearing the slot is the capture-uninstalled state: replay/release stop
+    // delegating, but the activation decision is still recorded so a later
+    // install filters this host's live traffic instead of capturing it.
+    hook.installPreUpgradeReplayHook(null);
+    expect(hook.preUpgradeReplayHookInstalled()).toBe(false);
+    hook.replayPreUpgradeCaptures(other);
+    hook.releasePreUpgradeCapturesFor(host);
+    expect(calls).toHaveLength(4);
+    expect(hook.isPreUpgradeIslandSettled(other), 'a null slot still settles').toBe(true);
+  } finally {
+    // Re-publish the capture's real pair for any later test in this file: the
+    // per-target install is idempotent, so use a target the ledger has not seen.
+    ensurePreHydrationClickCapture(
+      new FacadeElement('oe-hook-slot-restore', dom.document) as unknown as EventTarget,
+    );
+    cleanup(a.host, b.host);
+  }
+  expect(hook.preUpgradeReplayHookInstalled(), 'the capture install re-publishes').toBe(true);
+});

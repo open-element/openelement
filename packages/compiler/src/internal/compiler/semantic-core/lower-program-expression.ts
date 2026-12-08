@@ -11,7 +11,7 @@
  */
 
 import ts from 'typescript';
-import { literalValue, primitiveText, unwrapExpression } from './analyze-module.ts';
+import { literalValue, primitiveText, unwrapServerExpression } from './analyze-module.ts';
 import {
   conditionLiteralAllowed,
   type ProgramCondition,
@@ -55,7 +55,7 @@ export const expressionMethods = {
     path: number[],
   ): ProgramTreeNode | null {
     if (!child.expression) return null;
-    const expr = unwrapExpression(child.expression);
+    const expr = unwrapServerExpression(child.expression);
     // Server function components: the composition channel is the `children`
     // prop — an UNDECLARED read gets its own fix instead of the generic
     // unsupported-expression rejection; a declared read lowers through the
@@ -147,7 +147,7 @@ export const expressionMethods = {
   },
 
   parseCondition(this: Lowering, expr: ts.Expression, near: ts.Node): ProgramCondition {
-    const condition = unwrapExpression(expr);
+    const condition = unwrapServerExpression(expr);
     // Bare `this.<property>` truthiness and its negation (#1372): the only
     // nullary forms. Everything else must be `this.<prop> <op> <literal>`.
     const bareSignal = this.fieldAccess(condition);
@@ -156,7 +156,7 @@ export const expressionMethods = {
       ts.isPrefixUnaryExpression(condition) &&
       condition.operator === ts.SyntaxKind.ExclamationToken
     ) {
-      const negatedSignal = this.fieldAccess(unwrapExpression(condition.operand));
+      const negatedSignal = this.fieldAccess(unwrapServerExpression(condition.operand));
       if (negatedSignal) return { signal: negatedSignal, op: 'truthy', value: false };
     }
     if (ts.isBinaryExpression(condition)) {
@@ -182,7 +182,7 @@ export const expressionMethods = {
   },
 
   lowerStaticBranch(this: Lowering, expr: ts.Expression, near: ts.Node): ProgramTreeNode {
-    const branch = unwrapExpression(expr);
+    const branch = unwrapServerExpression(expr);
     if (ts.isJsxElement(branch)) {
       return this.lowerElement(
         branch.openingElement.tagName,

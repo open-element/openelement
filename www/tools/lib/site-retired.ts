@@ -27,7 +27,11 @@ import { fileURLToPath } from 'node:url';
 import { scanRoutes } from '../../../packages/router/src/vite/internal/ssg/route-scanner.ts';
 import { fileToRoutePath } from '../../lib/route-path.ts';
 import { slugifyHeadingId, stripHtmlToText } from '../../app/site-ui/article-body.ts';
-import { SITE_LOCALES, type SiteLocale } from '../../site-config.ts';
+import { SITE_DEFAULT_LOCALE, SITE_LOCALES, type SiteLocale } from '../../site-config.ts';
+import {
+  ARTICLE_COLLECTION_ROUTES,
+  articleBehindRoute,
+} from '../../lib/article-collection-routes.ts';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { spawnCommand } from '../../../tools/repo/node-command.ts';
@@ -162,38 +166,47 @@ function stripFragment(path: string): { route: string; fragment: string } {
     : { route: path.slice(0, hash), fragment: path.slice(hash + 1) };
 }
 
-/** Content file backing a collection route, for fragment verification. */
-function contentFileFor(route: string, locale: SiteLocale): string | null {
-  const suffix = locale === 'zh' ? '.zh.md' : '.md';
-  if (route === '/architecture') {
-    return join(repoRoot, `www/content/docs/architecture/architecture${suffix}`);
-  }
-  const guide = /^\/guide\/([a-z0-9-]+)$/.exec(route);
-  if (guide) return join(repoRoot, `www/content/docs/guide/${guide[1]}${suffix}`);
-  const arch = /^\/architecture\/([a-z0-9-]+)$/.exec(route);
-  if (arch) return join(repoRoot, `www/content/docs/architecture/${arch[1]}${suffix}`);
-  return null;
+/**
+ * The content-file locale suffix: the default locale is the unsuffixed file,
+ * every other built locale carries its tag (`api.md`, `api.zh.md`). Derived
+ * from SITE_DEFAULT_LOCALE so a third built locale keeps working instead of
+ * silently reading the English file.
+ */
+function contentLocaleSuffix(locale: SiteLocale): string {
+  return locale === SITE_DEFAULT_LOCALE ? '' : `.${locale}`;
+}
+
+/** The layouts this repository has used for article content, docs/ first. */
+const CONTENT_LAYOUT_ROOTS = ['www/content/docs', 'www/content'] as const;
+
+/** Content file behind a collection route in one layout root, or null. */
+function contentFileIn(root: string, route: string, locale: SiteLocale): string | null {
+  const match = articleBehindRoute(route);
+  if (match === null) return null;
+  return `${root}/${match.collection}/${match.slug}${contentLocaleSuffix(locale)}.md`;
 }
 
 /**
- * Content-file candidates for a route across the layouts this repository has
- * used. The baseline snapshot is old by definition, so it must read files
- * from the layout that existed then (`www/content/...`), while current-tree
- * fragment checks read today's layout (`www/content/docs/...`). The refresh
- * path probes both; the ordered `docs/` first keeps today's layout
- * authoritative when both exist.
+ * Content-file candidates for a locale-stripped route across the layouts this
+ * repository has used, repo-relative and `docs/` first.
+ *
+ * The baseline snapshot is old by definition, so the refresh path must read
+ * files from the layout that existed then (`www/content/...`), while
+ * current-tree fragment checks read today's layout (`www/content/docs/...`).
+ * The ordered `docs/` first keeps today's layout authoritative when both
+ * exist. A route that is not an article page yields no candidate, so callers
+ * can say "cannot verify" instead of probing an invented path.
  */
-function contentFileCandidates(route: string, locale: SiteLocale): string[] {
-  const suffix = locale === 'zh' ? '.zh.md' : '.md';
-  const roots = ['www/content/docs', 'www/content'];
-  if (route === '/architecture') {
-    return roots.map((root) => `${root}/architecture/architecture${suffix}`);
-  }
-  const guide = /^\/guide\/([a-z0-9-]+)$/.exec(route);
-  if (guide) return roots.map((root) => `${root}/guide/${guide[1]}${suffix}`);
-  const arch = /^\/architecture\/([a-z0-9-]+)$/.exec(route);
-  if (arch) return roots.map((root) => `${root}/architecture/${arch[1]}${suffix}`);
-  return [];
+export function articleContentFileCandidates(route: string, locale: SiteLocale): string[] {
+  return CONTENT_LAYOUT_ROOTS.map((root) => contentFileIn(root, route, locale)).filter(
+    (rel): rel is string => rel !== null,
+  );
+}
+
+/** Content file backing a collection route, for fragment verification. */
+function contentFileFor(route: string, locale: SiteLocale): string | null {
+  const [rel] = articleContentFileCandidates(route, locale);
+  return rel === undefined ? null : join(repoRoot, rel);
 }
 
 function stripMarkdownInline(text: string): string {
@@ -235,7 +248,7 @@ export async function retiredContentTitles(): Promise<Set<string>> {
  */
 export async function currentContentTitles(): Promise<Set<string>> {
   const titles = new Set<string>();
-  for (const collection of ['guide', 'architecture']) {
+  for (const collection of Object.keys(ARTICLE_COLLECTION_ROUTES)) {
     for (const entry of await readdir(join(repoRoot, `www/content/docs/${collection}`), {
       withFileTypes: true,
     })) {
@@ -416,7 +429,7 @@ export async function refreshBaseline(ref: string): Promise<void> {
       // content/docs/ move, so a single hardcoded path would silently
       // contribute zero titles (a dead label gate).
       let shown: { code: number; out: string } = { code: 1, out: '' };
-      for (const rel of contentFileCandidates(route, locale)) {
+      for (const rel of articleContentFileCandidates(route, locale)) {
         shown = await git(['show', `${sha}:${rel}`]);
         if (shown.code === 0) break;
       }

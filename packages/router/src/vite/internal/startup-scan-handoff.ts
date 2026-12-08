@@ -34,12 +34,30 @@ import type { RouteEntry } from '../framework.ts';
  * admission; it does not adopt the startup scan's read/parse memo (a pass memo
  * must never serve bytes to a later pass), so `buildStart` builds a fresh memo
  * over the real files.
+ *
+ * The route/island half is OPTIONAL because a `packageIslands: 'manual'`
+ * startup scan never produces one: manual admission is the explicit list and
+ * needs no derived module graph, so the scan deliberately skips the route scan
+ * and the islands listing. An EMPTY array there would be a classification the
+ * scan never made — the first pass would adopt "this app has no routes and no
+ * islands" and a manual-mode app would lose every page and island. The absent
+ * half is therefore the same "scan it yourself" signal the absent record is.
  */
 export interface StartupPackageScan {
-  /** The routes the startup scan classified. */
-  readonly routes: readonly RouteEntry[];
-  /** The islands-directory listing the startup scan produced. */
-  readonly islandFiles: readonly string[];
+  /**
+   * The routes the startup scan classified.
+   *
+   * ABSENT when this scan did not classify any (manual package admission —
+   * see the interface note): the consumer scans the routes dir itself.
+   */
+  readonly routes?: readonly RouteEntry[];
+  /**
+   * The islands-directory listing the startup scan produced.
+   *
+   * ABSENT for the same reason as {@linkcode StartupPackageScan.routes}: the
+   * consumer lists the islands dir itself.
+   */
+  readonly islandFiles?: readonly string[];
   /**
    * The admission derivation the startup scan published.
    *

@@ -1,4 +1,8 @@
 import {
+  type PaymentEventMessage,
+  paymentEventMessage,
+} from '../../../lib/payment-event-contract.ts';
+import {
   parseStripeEvent,
   stripeEventData,
   stripeOrderReference,
@@ -12,7 +16,7 @@ interface ApiContext {
 }
 
 interface PaymentQueue {
-  send(message: { type: 'payment.process'; eventId: string }): Promise<void>;
+  send(message: PaymentEventMessage): Promise<void>;
 }
 
 export const MAX_WEBHOOK_BYTES = 1024 * 1024;
@@ -194,7 +198,7 @@ export function createStripeWebhook(fetchImpl: typeof fetch = fetch) {
         });
         return Response.json({ received: true });
       }
-      await queue.send({ type: 'payment.process', eventId: event.id });
+      await queue.send(paymentEventMessage(event.id));
       logPayment('info', {
         event: 'stripe_webhook_accepted',
         provider_event_id: event.id,

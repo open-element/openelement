@@ -10,7 +10,7 @@
  */
 
 import ts from 'typescript';
-import { isSafeAttributeName } from './analyze-module.ts';
+import { isSafeAttributeName, unsafeAttributeNameRefusal } from './analyze-module.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { CODES } from './component-body-grammar.ts';
 
@@ -33,11 +33,7 @@ export function screenStaticAttribute(fail: AttributeFail, name: string, node: t
     return true;
   }
   if (!isSafeAttributeName(name)) {
-    fail(
-      node,
-      'OEC9011',
-      `attribute name "${name}" is unsafe — names must be valid HTML attribute names, not event handlers (on*) or forbidden sinks; use an admitted attribute name`,
-    );
+    fail(node, 'OEC9011', unsafeAttributeNameRefusal(name));
     return true;
   }
   return screenForbiddenName(fail, name, node);
@@ -60,11 +56,7 @@ export function screenDynamicAttribute(
   }
   if (channel === 'event') return false;
   if (!isSafeAttributeName(name)) {
-    fail(
-      property,
-      'OEC9011',
-      `attribute name "${name}" is unsafe — names must be valid HTML attribute names, not event handlers (on*) or forbidden sinks; use an admitted attribute name`,
-    );
+    fail(property, 'OEC9011', unsafeAttributeNameRefusal(name));
     return true;
   }
   return screenForbiddenName(fail, name, property);

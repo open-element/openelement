@@ -1,7 +1,9 @@
 /** Redirect-table and baseline-manifest contract tests (pure parsers). */
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
+import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../../site-config.ts';
 import {
+  articleContentFileCandidates,
   parseBaselineManifest,
   parseRedirectTable,
   redirectLedgerFailures,
@@ -112,4 +114,26 @@ test('redirectLedgerFailures: rejects live sources and never-shipped sources', (
     mappings: [{ from: '/apilistt', to: '/reference', status: 301 }],
   });
   expect(typo).toEqual(['mapping source was never a public route: /apilistt']);
+});
+
+test('articleContentFileCandidates: resolves collection routes through the shared URL map', () => {
+  // Every built locale's suffix derives from SITE_DEFAULT_LOCALE (the default
+  // locale is the unsuffixed file), so a third locale needs no edit here.
+  for (const locale of SITE_LOCALES) {
+    const suffix = locale === SITE_DEFAULT_LOCALE ? '' : `.${locale}`;
+    expect(articleContentFileCandidates('/guide/getting-started', locale)).toEqual([
+      `www/content/docs/guide/getting-started${suffix}.md`,
+      `www/content/guide/getting-started${suffix}.md`,
+    ]);
+    // The architecture overview article's slug is the collection name.
+    expect(articleContentFileCandidates('/architecture', locale)).toEqual([
+      `www/content/docs/architecture/architecture${suffix}.md`,
+      `www/content/architecture/architecture${suffix}.md`,
+    ]);
+  }
+  // Non-article routes yield no candidate: the caller says "cannot verify"
+  // instead of probing an invented path.
+  for (const route of ['/', '/docs', '/changelog', '/guide/foo/bar']) {
+    expect(articleContentFileCandidates(route, SITE_DEFAULT_LOCALE), route).toEqual([]);
+  }
 });

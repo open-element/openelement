@@ -83,26 +83,32 @@ export async function scanStartupPackageIslands(
 ): Promise<void> {
   const previousRoutes = state.ctx.phase1.cachedRoutes;
   const root = projectRoot(state);
-  const [routes, islandFiles] =
-    state.resolvedOptions.packageIslands === 'manual'
-      ? [[], []]
-      : await Promise.all([
-          // `root` is the scan anchor for the RELATIVE routesDir, the same
-          // anchor `deriveAdmittedPackages` below and the phase-1 scan use.
-          scanRoutes(state.resolvedOptions.routesDir!, '', { root, sources }),
-          scanIslands(resolvePath(root, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR)),
-        ]);
+  // Manual admission is the EXPLICIT list: it needs no derived module graph, so
+  // this scan skips the route scan and the islands listing. That half then does
+  // not exist for the handoff below — see the record construction.
+  const manual = state.resolvedOptions.packageIslands === 'manual';
+  const [routes, islandFiles] = manual
+    ? [[], []]
+    : await Promise.all([
+        // `root` is the scan anchor for the RELATIVE routesDir, the same
+        // anchor `deriveAdmittedPackages` below and the phase-1 scan use.
+        scanRoutes(state.resolvedOptions.routesDir!, '', { root, sources }),
+        scanIslands(resolvePath(root, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR)),
+      ]);
   // DUP-10: publish the scanned half BEFORE the admission derivation, so a
   // re-entrant `buildStart` (triggered by the derivation's resolver call) can
   // adopt the route/island results instead of scanning them again. The record
   // is honestly INCOMPLETE at this point: `admission` is unset, and a pass that
   // takes the record in this window derives its own admission (that is what
-  // `consumedByBuildStart` reports back).
-  const startup: StartupPackageScan = {
-    routes,
-    islandFiles,
-    consumedByBuildStart: false,
-  };
+  // `consumedByBuildStart` reports back). MANUAL mode has no scanned half to
+  // publish (above): recording the placeholder `[]` there would tell the first
+  // pass "this app has no routes/islands" and it would adopt that as a
+  // classification — the manual-mode app lost every page and island. The absent
+  // fields are the consumer's "scan it yourself" signal; the admission is still
+  // handed over once derived.
+  const startup: StartupPackageScan = manual
+    ? { consumedByBuildStart: false }
+    : { routes, islandFiles, consumedByBuildStart: false };
   if (state.produceMode === 'serve') setStartupScanHandoff(state, startup);
   let admission: PackageAdmission;
   try {

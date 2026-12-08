@@ -27,7 +27,7 @@
 import { computed } from '@openelement/element';
 import { defineIslandConfig } from '@openelement/router';
 import '@openelement/ui/open-theme-toggle';
-import { SITE_DEFAULT_LOCALE } from '../site-config.ts';
+import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../site-config.ts';
 import { headerNav, navSections } from './data/_generated-nav-data.ts';
 import {
   buildSidebarRows,
@@ -75,8 +75,14 @@ export const openElement = defineIslandConfig({
     currentPath: { default: '' },
     siteName: { default: 'openElement' },
     homeHref: { reflect: true, default: '/' },
-    locale: { default: 'en' },
-    locales: { attribute: false, default: ['en'] },
+    // Locale facts have ONE owner, www/site-config.ts, and this module reads
+    // them directly: the body falls back to SITE_DEFAULT_LOCALE and passes
+    // SITE_LOCALES to the chrome builders, so the sidecar declares no locale
+    // default and no locale list (a sidecar default MUST be a static literal —
+    // compiler semantic-ir/generated-element/island-property-table.ts — so a
+    // second spelling here could only drift silently). The router still passes
+    // `locale` per render; the row just has no invented default.
+    locale: {},
     home: { reflect: true, default: false },
   },
 });
@@ -86,19 +92,21 @@ function Layout(props: {
   siteName: string;
   homeHref: string;
   locale: string;
-  locales: string[];
   home: boolean;
 }) {
-  // Chrome copy depends only on the `locale` row: resolved once in setup scope and
-  // captured by the derived nodes below.
-  const chrome = layoutChromeStrings(props.locale);
-  const searchChrome = searchChromeStrings(props.locale);
-  const docs = footerColumn(props.locale, props.locales, 'docs');
-  const project = footerColumn(props.locale, props.locales, 'project');
+  // Chrome copy depends only on the active locale: resolved once in setup scope
+  // and captured by the derived nodes below. The site-config default is the
+  // fallback for a standalone render; the router always passes the resolved
+  // locale (document-runtime.ts renderLayout).
+  const locale = props.locale || SITE_DEFAULT_LOCALE;
+  const chrome = layoutChromeStrings(locale);
+  const searchChrome = searchChromeStrings(locale);
+  const docs = footerColumn(locale, SITE_LOCALES, 'docs');
+  const project = footerColumn(locale, SITE_LOCALES, 'project');
   const sidebar =
-    props.home || !showsDocumentationSidebar(props.currentPath, props.locales)
+    props.home || !showsDocumentationSidebar(props.currentPath, SITE_LOCALES)
       ? []
-      : buildSidebarRows(navSections, props.currentPath, props.locale, props.locales);
+      : buildSidebarRows(navSections, props.currentPath, locale, SITE_LOCALES);
 
   const repositoryHref = computed(() => REPOSITORY_URL);
 
@@ -107,7 +115,7 @@ function Layout(props: {
   const homeHrefCanonical = computed(() => normalizeSiteHref(props.homeHref));
 
   const headerNavItems = computed((): DecoratedHeaderNavLink[] =>
-    decorateHeaderNav(headerNav, props.currentPath, props.locale, props.locales),
+    decorateHeaderNav(headerNav, props.currentPath, locale, SITE_LOCALES),
   );
   const sidebarLabel = computed(() => chrome.sidebarLabel);
   const sidebarToggle = computed(() => chrome.sidebarToggle);
@@ -131,11 +139,11 @@ function Layout(props: {
   const menuAppearanceLabel = computed(() => chrome.menuAppearanceLabel);
   const repositoryLabel = computed(() => chrome.repositoryLabel);
   const switchLocaleHref = computed(() =>
-    localeSwitchPath(props.currentPath || '/', props.locale, props.locales, SITE_DEFAULT_LOCALE),
+    localeSwitchPath(props.currentPath || '/', locale, SITE_LOCALES, SITE_DEFAULT_LOCALE),
   );
-  const switchLocaleLabel = computed(() => localeSwitchLabel(props.locale));
-  const switchLocaleShort = computed(() => (props.locale === 'zh' ? 'EN' : '中文'));
-  const switchLocaleNote = computed(() => localeSwitchScopeNote(props.locale));
+  const switchLocaleLabel = computed(() => localeSwitchLabel(locale));
+  const switchLocaleShort = computed(() => (locale === 'zh' ? 'EN' : '中文'));
+  const switchLocaleNote = computed(() => localeSwitchScopeNote(locale));
   const sidebarRows = computed((): SidebarRow[] => sidebar);
   const sidebarHidden = computed(() => sidebar.length === 0);
   const footerCopyright = computed(() => chrome.footerCopyright);
@@ -149,7 +157,7 @@ function Layout(props: {
   const searchCloseLabel = computed(() => searchChrome.closeLabel);
   const searchSuggestionsLabel = computed(() => searchChrome.suggestionsLabel);
   const searchDocsLabel = computed(() => searchChrome.docsLabel);
-  const searchDocsHref = computed(() => siteHref('/docs', props.locale));
+  const searchDocsHref = computed(() => siteHref('/docs', locale));
   const searchTerm1 = computed(() => searchChrome.suggestions[0]);
   const searchTerm2 = computed(() => searchChrome.suggestions[1]);
   const searchTerm3 = computed(() => searchChrome.suggestions[2]);
@@ -231,7 +239,7 @@ function Layout(props: {
             </a>
             <open-search
               class='print:hidden!'
-              locale={props.locale}
+              locale={locale}
               trigger={searchTriggerLabel.value}
               dialog={searchDialogLabel.value}
               input={searchInputLabel.value}
@@ -259,7 +267,7 @@ function Layout(props: {
               <button
                 type='button'
                 class='oe-theme-control'
-                hidden={props.locale !== 'zh'}
+                hidden={locale !== 'zh'}
                 aria-label={themeToggleLabel.value}
                 title={themeToggleLabel.value}
                 data-theme='dark'
@@ -298,7 +306,7 @@ function Layout(props: {
                 </svg>
               </button>
               <open-theme-toggle
-                hidden={props.locale === 'zh'}
+                hidden={locale === 'zh'}
                 title={themeToggleLabel.value}
               ></open-theme-toggle>
               <button

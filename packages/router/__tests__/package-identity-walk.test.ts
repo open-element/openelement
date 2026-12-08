@@ -11,12 +11,15 @@
  *
  * The rule table below pins every rule once: nearest named manifest, nearest
  * package root, name-matching root with a directory memo, the Node-style
- * `node_modules` search, the documented depth bound, and the "an unreadable
- * manifest is not an anchor" rule.
+ * `node_modules` search, the documented depth bound, the "an unreadable
+ * manifest is not an anchor" rule, and the separator rule (every walk
+ * normalizes the caller's spelling before it reads, so a Windows `\` id and a
+ * POSIX `/` id name the same package on every platform).
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, expect, test } from 'vitest';
 import {
   PACKAGE_ANCESTRY_DEPTH_LIMIT,
@@ -56,6 +59,16 @@ function packageDir(root: string, relativePath: string, manifest: unknown): stri
   return dir;
 }
 
+/**
+ * The walkers' documented answer spelling: forward slashes on every platform
+ * (`pathe` normalizes the caller's spelling before it reads). Expectations
+ * built with native `node:path` are converted through this helper, so the
+ * suite compares the RULE (one normalized spelling) rather than the host's
+ * separator — a win32 `join()` answer (`C:\…`) must equal a pathe answer
+ * (`C:/…`).
+ */
+const posix = (value: string): string => value.split(sep).join('/');
+
 test('rule: readPackageManifestAt answers leniently (absent, unreadable, malformed -> undefined)', () => {
   const root = scratch();
   const valid = packageDir(root, 'valid', { name: 'acme-valid', version: '1.0.0' });
@@ -80,7 +93,7 @@ test('rule: the nearest manifest that NAMES a package wins; a malformed one is n
   expect(packageNameAt(join(root, 'malformed-dir/deep'))).toBe('app-root');
   // Nearest package ROOT is a directory question, not a name question: the
   // malformed manifest still marks its directory as a package root.
-  expect(nearestPackageRoot(deepFile)).toBe(join(root, 'malformed-dir'));
+  expect(nearestPackageRoot(deepFile)).toBe(posix(join(root, 'malformed-dir')));
 });
 
 test('rule: owningPackageRoot matches the manifest NAMING the package and memoizes the walk', () => {
@@ -97,14 +110,14 @@ test('rule: owningPackageRoot matches the manifest NAMING the package and memoiz
   // a node_modules path guess, not by the file's nearest manifest).
   const cache = new Map<string, string | null>();
   expect(owningPackageRoot(moduleFile, '@acme/leaf-kit', cache)).toBe(
-    join(root, 'app/node_modules/@acme/leaf-kit'),
+    posix(join(root, 'app/node_modules/@acme/leaf-kit')),
   );
   expect(cache.size).toBeGreaterThan(0);
   // A cached answer is served without touching the disk (the cache is the
   // walker's only state); the same root comes back.
   const warm = new Map(cache);
   expect(owningPackageRoot(moduleFile, '@acme/leaf-kit', warm)).toBe(
-    join(root, 'app/node_modules/@acme/leaf-kit'),
+    posix(join(root, 'app/node_modules/@acme/leaf-kit')),
   );
   // A different package name misses and does not throw.
   expect(owningPackageRoot(moduleFile, '@acme/other')).toBeUndefined();
@@ -119,7 +132,7 @@ test('rule: installedPackageRoot walks the Node node_modules search path (scoped
   const nested = join(root, 'app/routes/docs');
   mkdirSync(nested, { recursive: true });
   expect(installedPackageRoot(nested, '@openelement/element')).toBe(
-    join(root, 'node_modules/@openelement/element'),
+    posix(join(root, 'node_modules/@openelement/element')),
   );
   expect(installedPackageRoot(nested, '@openelement/missing')).toBeUndefined();
 });
@@ -131,7 +144,7 @@ test('rule: installedPackageManifest validates the version it answers', () => {
     version: '1.2.3',
   });
   expect(installedPackageManifest(root, '@openelement/element')).toEqual({
-    root: join(root, 'node_modules/@openelement/element'),
+    root: posix(join(root, 'node_modules/@openelement/element')),
     name: '@openelement/element',
     version: '1.2.3',
   });
@@ -175,15 +188,54 @@ test('rule: every walk is bounded at the documented depth (literal 13 beyond, 1 
   mkdirSync(shallow, { recursive: true });
   const shallowFile = join(shallow, 'module.ts');
   expect(installedPackageRoot(shallow, '@openelement/element')).toBe(
-    join(root, 'node_modules/@openelement/element'),
+    posix(join(root, 'node_modules/@openelement/element')),
   );
   expect(packageNameAt(shallow)).toBe('app-root');
   expect(owningPackageName(shallowFile)).toBe('app-root');
-  expect(nearestPackageRoot(shallowFile)).toBe(root);
-  expect(owningPackageRoot(shallowFile, 'app-root')).toBe(root);
+  expect(nearestPackageRoot(shallowFile)).toBe(posix(root));
+  expect(owningPackageRoot(shallowFile, 'app-root')).toBe(posix(root));
 });
 
-const REPO_ROOT = new URL('../../../', import.meta.url).pathname;
+test('rule: an opposite-platform separator spelling names the same package (every walk normalizes)', () => {
+  const root = scratch();
+  packageDir(root, '', { name: 'windows-app' });
+  const installed = packageDir(root, 'node_modules/@openelement/element', {
+    name: '@openelement/element',
+    version: '4.5.6',
+  });
+  const nativeFile = write(join(root, 'app/deep/file.ts'), 'export const x = 1;\n');
+  // The OTHER platform's separator is the only variable: on win32 the build
+  // hands Vite POSIX ids (`C:/…`), while on POSIX this string form is how the
+  // same normalization rule is exercised on this host. `pathe` owns the rule,
+  // so both spellings must answer the identical, POSIX-spelled package facts.
+  const other = sep === '/' ? '\\' : '/';
+  const windows = (value: string): string => value.split(sep).join(other);
+
+  expect(packageNameAt(windows(dirname(nativeFile)))).toBe('windows-app');
+  expect(owningPackageName(windows(nativeFile))).toBe('windows-app');
+  expect(nearestPackageRoot(windows(nativeFile))).toBe(posix(root));
+  expect(owningPackageRoot(windows(nativeFile), 'windows-app')).toBe(posix(root));
+  expect(installedPackageRoot(windows(dirname(nativeFile)), '@openelement/element')).toBe(
+    posix(installed),
+  );
+  expect(installedPackageManifest(windows(dirname(nativeFile)), '@openelement/element')).toEqual({
+    root: posix(installed),
+    name: '@openelement/element',
+    version: '4.5.6',
+  });
+
+  // The per-build directory memo is keyed in the same normalized form: a
+  // consumer that mixes the two spellings over one build must not fragment the
+  // cache into two walks, and the cache keys never carry a backslash.
+  const cache = new Map<string, string | null>();
+  expect(owningPackageRoot(nativeFile, 'windows-app', cache)).toBe(posix(root));
+  expect([...cache.keys()].every((key) => !key.includes('\\'))).toBe(true);
+  const sizeAfterNative = cache.size;
+  expect(owningPackageRoot(windows(nativeFile), 'windows-app', cache)).toBe(posix(root));
+  expect(cache.size).toBe(sizeAfterNative);
+});
+
+const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** Every source file under a directory (recursive). */
 function sourceFiles(directory: string): string[] {
@@ -253,12 +305,18 @@ test('guard: the detector rejects the retired private walk (negative control)', 
 
 test('guard: package identity walks ONLY through the ONE module in Router sources', () => {
   const routerSrc = join(REPO_ROOT, 'packages/router/src');
+  // Absolute-path equality, not a repo-relative string suffix: on win32
+  // `relative()` spells the walked file `packages\router\…`, so a POSIX-literal
+  // exclusion would silently stop firing and flag the ONE owner itself (its two
+  // package-ancestry loops are exactly what the detector matches).
+  const owner = join(routerSrc, 'vite', 'internal', 'package-identity.ts');
   const privateWalks: string[] = [];
   for (const file of sourceFiles(routerSrc)) {
-    const relativePath = relative(REPO_ROOT, file);
-    if (relativePath.endsWith('internal/package-identity.ts')) continue;
+    if (file === owner) continue;
     const source = readFileSync(file, 'utf8');
-    if (loopBodies(source).some(carriesPackageAncestryWalk)) privateWalks.push(relativePath);
+    if (loopBodies(source).some(carriesPackageAncestryWalk)) {
+      privateWalks.push(posix(relative(REPO_ROOT, file)));
+    }
   }
   expect(privateWalks).toEqual([]);
 });

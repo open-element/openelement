@@ -13,6 +13,7 @@ import {
   PAYMENT_EVENT_DLQ_NAME,
   PAYMENT_EVENT_QUEUE_NAME,
 } from './cloudflare-queues.ts';
+import type { PaymentEventMessage } from './payment-event-contract.ts';
 
 interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
@@ -41,8 +42,7 @@ export function createCloudflareHandlers(
     },
     queue(
       batch: QueueBatch<
-        | import('./cloudflare-lifecycle.ts').AttachmentScanMessage
-        | import('./cloudflare-lifecycle.ts').PaymentEventMessage
+        import('./cloudflare-lifecycle.ts').AttachmentScanMessage | PaymentEventMessage
       >,
       env: WorkerEnv,
     ) {

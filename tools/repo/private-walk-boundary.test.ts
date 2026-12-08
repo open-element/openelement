@@ -12,10 +12,18 @@
  * walk cannot appear in apps/, tools/ or www/ either.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { expect, test } from 'vitest';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..');
+
+/**
+ * The guard's key form: repo-relative with forward slashes. `ALLOWED` keys and
+ * the self-exclusion literal are POSIX-spelled, so the walked path must be
+ * normalized before comparison — on win32 `relative()` answers
+ * `tools\repo\…` and every literal comparison below would silently miss.
+ */
+const posix = (value: string): string => value.split(sep).join('/');
 
 /** Source roots the rule covers; tests/fixtures are separate surfaces. */
 const ROOTS = ['packages', 'apps', 'tools', 'www'] as const;
@@ -130,7 +138,7 @@ test('package.json ancestry walks exist ONLY in the sanctioned owner modules', (
   const seen = new Set<string>();
   for (const root of ROOTS) {
     for (const file of sourceFiles(join(REPO_ROOT, root))) {
-      const relativePath = relative(REPO_ROOT, file);
+      const relativePath = posix(relative(REPO_ROOT, file));
       // This guard's own negative-control literal spells the retired walk.
       if (relativePath === 'tools/repo/private-walk-boundary.test.ts') continue;
       const source = readFileSync(file, 'utf8');

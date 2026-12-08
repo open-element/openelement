@@ -43,7 +43,7 @@ import type { PropsMemberDefault } from './props-parameter.ts';
 import type { EmissionSegment } from './source-map.ts';
 import { collectRuntimeSignalReads, type RuntimeSignalReads } from './runtime-signal-reads.ts';
 import { bindingKey } from './scope-resolution.ts';
-import { sourceSpan } from './scope-resolution-contract.ts';
+import { emptySpan, sourceSpan } from './scope-resolution-contract.ts';
 import type {
   BindingId,
   EvaluationMode,
@@ -302,13 +302,7 @@ export function createExpressionRegistry(options: ExpressionRegistryOptions): Ex
     severity: 'error',
     code: 'OEIR_EXPRESSION_FOREIGN',
     message: 'the expression node does not belong to this registry module',
-    span: {
-      file: sourceFile.fileName,
-      start: 0,
-      end: 0,
-      line: 1,
-      column: 1,
-    },
+    span: emptySpan(sourceFile.fileName),
     origin: 'module',
   });
 

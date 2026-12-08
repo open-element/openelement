@@ -41,7 +41,9 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '#site-ui': new URL('./app/site-ui', import.meta.url).pathname,
+      // fileURLToPath, not URL.pathname: the pathname keeps the URL spelling
+      // (`/C:/…` on Windows), which Vite would alias as a non-filesystem path.
+      '#site-ui': fileURLToPath(new URL('./app/site-ui', import.meta.url)),
     },
   },
   base: '/',

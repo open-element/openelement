@@ -16,7 +16,34 @@ export function isSafeAttributeName(value: string): boolean {
   return canonicalIsSafeAttributeName(value);
 }
 
-export function unwrapExpression(expr: ts.Expression): ts.Expression {
+/**
+ * The ONE authored-refusal sentence for an unsafe attribute name. Both lanes
+ * screen authored names through {@link isSafeAttributeName} (the server
+ * lowering's intrinsic/list positions and the function frontend's static and
+ * dynamic attribute screens), so the wording lives with the predicate instead
+ * of once per refusal site.
+ */
+export function unsafeAttributeNameRefusal(name: string): string {
+  return (
+    `attribute name "${name}" is unsafe — names must be valid HTML attribute names, not ` +
+    'event handlers (on*) or forbidden sinks; use an admitted attribute name'
+  );
+}
+
+/**
+ * The server-lane runtime-identity unwrap: parentheses, `as T` and the
+ * angle-bracket `<T>x` assertion only.
+ *
+ * This is deliberately NOT the canonical `unwrapExpression` the function
+ * frontend and the router's island readers use
+ * (`scope-resolution-contract.ts`, which also strips `satisfies T` and the
+ * non-null `!`): the server function lane's closed grammar admits only the
+ * wrappers its own lowering can prove, and its refusals for the other two are
+ * pinned by `semantic-core-single-ownership.test.ts`. The two policies are
+ * separately named so a future unification has to choose one on purpose
+ * instead of editing whichever copy a grep found first.
+ */
+export function unwrapServerExpression(expr: ts.Expression): ts.Expression {
   let current = expr;
   while (
     ts.isParenthesizedExpression(current) ||
@@ -30,7 +57,7 @@ export function unwrapExpression(expr: ts.Expression): ts.Expression {
 
 /** Return a JSON-safe literal, or undefined when the expression is not literal. */
 export function literalValue(expr: ts.Expression): SerializableValue | undefined {
-  const value = unwrapExpression(expr);
+  const value = unwrapServerExpression(expr);
   if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) return value.text;
   if (ts.isNumericLiteral(value)) {
     const number = Number(value.text);
