@@ -133,7 +133,10 @@ test('S5-03: every migrated built-HTML gate reads through the one parser', async
   // A regex literal that extracts links/scripts or an href/src attribute is
   // exactly the second parser this module replaced. Comments are stripped so
   // a historical note cannot trip the scan.
-  const REGEX_LITERAL = /\/(?![/*])(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\n\\])+\/[dgimsuvy]*/gu;
+  // No nested quantifier over an ambiguous alternative (CodeQL js/redos): a
+  // bracket is an ordinary body character here, which is enough to spot a
+  // regex literal that extracts links/attributes.
+  const REGEX_LITERAL = /\/(?![/*])(?:\\.|[^/\\\n])+\/[dgimsuvy]*/gu;
   const TAG_EXTRACTION = /<\\?\/?(?:a|audio|img|link|script|source|video)\b/u;
   const ATTRIBUTE_EXTRACTION = /\b(?:href|src)\s*\\?=\s*/u;
   for (const path of consumers) {

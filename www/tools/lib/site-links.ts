@@ -62,7 +62,7 @@ export function findSeoFailures(html: string, file: string): LinkFailure[] {
     const canonical = links.some(
       (tag) =>
         attributeValue(tag, 'rel') === 'canonical' &&
-        /^https:\/\/openelement\.org/u.test(attributeValue(tag, 'href') ?? ''),
+        /^https:\/\/openelement\.org(?:\/|$)/u.test(attributeValue(tag, 'href') ?? ''),
     );
     if (!canonical) {
       failures.push({ file, message: 'missing canonical link' });
