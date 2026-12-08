@@ -17,7 +17,10 @@ import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
 import { compileServerComponentModule } from '../../src/internal/compiler/semantic-core/server-component.ts';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
-import { FunctionFrontendBuilder } from '../../src/internal/compiler/semantic-core/function-frontend-builder.ts';
+import {
+  ensureMethodTablesInstalled,
+  FunctionFrontendBuilder,
+} from '../../src/internal/compiler/semantic-core/function-frontend-builder.ts';
 import { Lowering } from '../../src/internal/compiler/semantic-core/lower-program.ts';
 import { ScopeResolver } from '../../src/internal/compiler/semantic-core/scope-resolution-core.ts';
 import { installMethods } from '../../src/internal/compiler/semantic-core/method-tables.ts';
@@ -109,6 +112,9 @@ describe('AUDIT-03: prototype method-table installer has ONE owner', () => {
       'internal/compiler/semantic-core/method-tables.ts',
     ]);
 
+    // The prototype tables are installed at first construction (deferred for
+    // the side-effect-free module contract); trigger it before inspecting.
+    ensureMethodTablesInstalled();
     // Each of the three state machines still owns its complete merged table.
     const ownMethod = (prototype: object, name: string): void => {
       const descriptor = Object.getOwnPropertyDescriptor(prototype, name);

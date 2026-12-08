@@ -140,6 +140,9 @@ export class FunctionFrontendBuilder {
     lifecycleAdmission: FunctionLifecycleAdmission | undefined,
     resolveTypeModule?: PropsTypeModuleResolver,
   ) {
+    // Deferred seam install: the prototype tables are installed once, before
+    // the first pass can run (see ensureMethodTablesInstalled).
+    ensureMethodTablesInstalled();
     this.sourceFile = sourceFile;
     this.resolved = resolved;
     this.lifecycleAdmission = lifecycleAdmission;
@@ -559,7 +562,21 @@ export class FunctionFrontendBuilder {
 }
 
 const INSTALL_LABEL = 'function-frontend: duplicate builder method';
-installMethods(FunctionFrontendBuilder.prototype, expressionMethods, INSTALL_LABEL);
-installMethods(FunctionFrontendBuilder.prototype, lifecycleMethods, INSTALL_LABEL);
-installMethods(FunctionFrontendBuilder.prototype, declarationMethods, INSTALL_LABEL);
-installMethods(FunctionFrontendBuilder.prototype, nodeMethods, INSTALL_LABEL);
+
+/**
+ * One-time, DEFERRED installation of the pass method tables on the prototype.
+ *
+ * Module-scope installation is a side effect the package's side-effect-free
+ * module contract lets a bundler tree-shake away (the pack-surface gate rejects
+ * it); the first builder construction installs the tables instead, so the loud
+ * duplicate-method check still runs on every entry before any pass executes.
+ */
+let methodTablesInstalled = false;
+export function ensureMethodTablesInstalled(): void {
+  if (methodTablesInstalled) return;
+  methodTablesInstalled = true;
+  installMethods(FunctionFrontendBuilder.prototype, expressionMethods, INSTALL_LABEL);
+  installMethods(FunctionFrontendBuilder.prototype, lifecycleMethods, INSTALL_LABEL);
+  installMethods(FunctionFrontendBuilder.prototype, declarationMethods, INSTALL_LABEL);
+  installMethods(FunctionFrontendBuilder.prototype, nodeMethods, INSTALL_LABEL);
+}
