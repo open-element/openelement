@@ -6,9 +6,30 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { expect, test, vi } from 'vitest';
+import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { printBuildManifest, scanClientBuild, scanSSGOutput } from '../src/vite/build-manifest.ts';
 
 import { join } from 'node:path';
+
+/**
+ * The Phase 2 identity record (client asset manifest, #1471) naming the
+ * emitted chunk each admitted island resolves to. Island chunk classification
+ * consumes THIS record; the file names below deliberately carry the same
+ * `island-<tag>-<hash>` shape the old file-name regex matched so a
+ * regex-to-manifest regression is visible in the expectations.
+ */
+function identityFor(islandChunkFiles: readonly string[]): ClientAssetManifest {
+  const islands: ClientAssetManifest['islands'] = {};
+  islandChunkFiles.forEach((file, index) => {
+    islands[`open-test-island-${index}`] = { file: `/client/islands/${file}`, strategy: 'load' };
+  });
+  return {
+    entry: '/client/islands/client.js',
+    islands,
+    shared: [],
+    styles: [],
+  };
+}
 
 function makeTempDir(): string {
   return mkdtempSync(join(tmpdir(), 'open-test-'));
@@ -47,9 +68,13 @@ test('scanClientBuild finds island chunks', () => {
     );
     writeFileSync(join(islandsDir, 'client.js'), '// client entry'.padEnd(100, ' '));
 
-    const result = scanClientBuild(tmp);
+    const result = scanClientBuild(
+      tmp,
+      undefined,
+      identityFor(['island-counter-abc123.js', 'island-theme-def456.js']),
+    );
 
-    expect(result.islands.length >= 2).toEqual(true);
+    expect(result.islands.length).toEqual(2);
     expect(result.islands.find((i) => i.name === 'island-counter-abc123.js')).toEqual(
       expect.anything(),
     );
@@ -74,7 +99,7 @@ test('scanClientBuild skips non-js files', () => {
     writeFileSync(join(islandsDir, 'counter.css'), '.css { }');
     writeFileSync(join(islandsDir, 'README.md'), '# readme');
 
-    const result = scanClientBuild(tmp);
+    const result = scanClientBuild(tmp, undefined, identityFor(['island-counter-a1b2.js']));
     expect(result.islands.length).toEqual(1);
   } finally {
     cleanup(tmp);
@@ -168,7 +193,12 @@ test('printBuildManifest: island budget warning', () => {
     mkdirSync(islandsDir, { recursive: true });
     writeFileSync(join(islandsDir, 'island-big-a1b2.js'), 'x'.repeat(51 * 1024));
 
-    const manifest = printBuildManifest({ root: tmp, outDir: 'dist', phase: 2 });
+    const manifest = printBuildManifest({
+      root: tmp,
+      outDir: 'dist',
+      phase: 2,
+      clientAssets: identityFor(['island-big-a1b2.js']),
+    });
     expect(
       manifest.warnings.find((w) => w.includes('exceeds') && w.includes('island-big')),
     ).toEqual(expect.anything());
@@ -270,7 +300,12 @@ test('printBuildManifest: Phase 2 with islands and client entry', () => {
     writeFileSync(join(islandsDir, 'island-counter-abc.js'), 'x'.repeat(2048));
     writeFileSync(join(islandsDir, 'client.js'), '// entry'.padEnd(256, ' '));
 
-    const manifest = printBuildManifest({ root: tmp, outDir: 'dist', phase: 2 });
+    const manifest = printBuildManifest({
+      root: tmp,
+      outDir: 'dist',
+      phase: 2,
+      clientAssets: identityFor(['island-counter-abc.js']),
+    });
     expect(manifest.islands.length).toEqual(1);
     expect(manifest.clientEntry).toEqual(expect.anything());
     expect(manifest.phase).toEqual(2);
@@ -291,7 +326,7 @@ test('scanClientBuild: shared chunks counted in totalJsBytes', () => {
     // A shared chunk (not an island prefix, not client.js)
     writeFileSync(join(islandsDir, 'vendor-abc.js'), 'x'.repeat(2048));
 
-    const result = scanClientBuild(tmp);
+    const result = scanClientBuild(tmp, undefined, identityFor(['island-counter-a1b2.js']));
     expect(result.islands.length).toEqual(1);
     expect(result.clientEntry).toEqual(expect.anything());
     // Total should include both islands + client.js + shared chunk
@@ -327,7 +362,12 @@ test('formatSize: large file displays in MB range', () => {
     // 2MB file to trigger MB display format
     writeFileSync(join(islandsDir, 'island-huge-a1b2.js'), 'x'.repeat(2 * 1024 * 1024));
 
-    const manifest = printBuildManifest({ root: tmp, outDir: 'dist', phase: 2 });
+    const manifest = printBuildManifest({
+      root: tmp,
+      outDir: 'dist',
+      phase: 2,
+      clientAssets: identityFor(['island-huge-a1b2.js']),
+    });
     expect(manifest.islands.length).toEqual(1);
     // sizeKB should contain "MB"
     expect(manifest.islands[0].sizeKB.includes('MB')).toBeTruthy();
@@ -381,6 +421,95 @@ test('the JSON mode writes exactly one machine payload to stdout and no human li
       logSpy.mockRestore();
       infoSpy.mockRestore();
     }
+  } finally {
+    cleanup(tmp);
+  }
+});
+
+// ─── S5-05: island chunk identity is the client asset manifest, not a file name ──
+//
+// The audit row: island chunks used to be classified by the `island-<tag>-<hash>`
+// file-name shape (a stale regex borrowed from a deleted postprocess constant).
+// Identity is owned by the Phase 2 client asset manifest join (#1471), so the
+// classification must follow that record in BOTH directions: an attributed
+// chunk is an island chunk whatever it is called, and a name that merely looks
+// like an island chunk is not one.
+
+test('S5-05 guard: island chunks follow the identity record, not the file-name shape', () => {
+  const tmp = makeTempDir();
+  try {
+    const islandsDir = join(tmp, 'dist', 'client', 'islands');
+    mkdirSync(islandsDir, { recursive: true });
+    // Island-shaped name the identity record does NOT attribute to an island.
+    writeFileSync(join(islandsDir, 'island-not-admitted-abc123.js'), 'x'.repeat(64));
+    // Identity-attributed chunk whose file name matches no island regex.
+    writeFileSync(join(islandsDir, 'shared-code.js'), 'x'.repeat(128));
+    writeFileSync(join(islandsDir, 'client.js'), '// entry');
+
+    const manifest = printBuildManifest({
+      root: tmp,
+      outDir: 'dist',
+      phase: 2,
+      clientAssets: identityFor(['shared-code.js']),
+    });
+
+    expect(manifest.islands.map(({ name }) => name)).toEqual(['shared-code.js']);
+    expect(manifest.sharedChunks.map(({ name }) => name)).toEqual([
+      'island-not-admitted-abc123.js',
+    ]);
+    expect(manifest.clientEntry?.name).toEqual('client.js');
+  } finally {
+    cleanup(tmp);
+  }
+});
+
+test('S5-05 guard: an activation facade chunk is an island chunk too', () => {
+  const tmp = makeTempDir();
+  try {
+    const islandsDir = join(tmp, 'dist', 'client', 'islands');
+    mkdirSync(islandsDir, { recursive: true });
+    writeFileSync(join(islandsDir, 'island-open-probe-abc123.js'), 'x'.repeat(64));
+    writeFileSync(join(islandsDir, 'open-probe-activation-def456.js'), 'x'.repeat(64));
+
+    const identity: ClientAssetManifest = {
+      entry: '/client/islands/client.js',
+      islands: {
+        'open-probe': {
+          file: '/client/islands/island-open-probe-abc123.js',
+          strategy: 'idle',
+          activation: { file: '/client/islands/open-probe-activation-def456.js' },
+        },
+      },
+      shared: [],
+      styles: [],
+    };
+
+    const manifest = printBuildManifest({
+      root: tmp,
+      outDir: 'dist',
+      phase: 2,
+      clientAssets: identity,
+    });
+
+    expect(manifest.islands.map(({ name }) => name).sort()).toEqual([
+      'island-open-probe-abc123.js',
+      'open-probe-activation-def456.js',
+    ]);
+  } finally {
+    cleanup(tmp);
+  }
+});
+
+test('S5-05 guard: no identity record means no island attribution (no file-name fallback)', () => {
+  const tmp = makeTempDir();
+  try {
+    const islandsDir = join(tmp, 'dist', 'client', 'islands');
+    mkdirSync(islandsDir, { recursive: true });
+    writeFileSync(join(islandsDir, 'island-open-layout-abc123.js'), 'x'.repeat(64));
+
+    const result = scanClientBuild(tmp);
+    expect(result.islands).toEqual([]);
+    expect(result.sharedChunks.map(({ name }) => name)).toEqual(['island-open-layout-abc123.js']);
   } finally {
     cleanup(tmp);
   }

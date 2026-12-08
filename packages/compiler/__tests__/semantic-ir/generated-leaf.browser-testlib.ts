@@ -114,6 +114,7 @@ export async function buildRuntimeBundle(): Promise<string> {
         `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(`${REPO_ROOT}packages/element/src/internal/compiled/runtime/list-key.ts`)};`,
         `export { escapeText } from ${JSON.stringify(`${REPO_ROOT}packages/element/src/internal/compiled/escape-text.ts`)};`,
         `export { escapeAttrValue } from ${JSON.stringify(`${REPO_ROOT}packages/element/src/internal/core/html-escape.ts`)};`,
+        `export { isMarkedStyleLinkNode } from ${JSON.stringify(`${REPO_ROOT}packages/element/src/internal/compiled/style-link-tags.ts`)};`,
         `export { LifetimeScope } from ${JSON.stringify(`${REPO_ROOT}packages/element/src/internal/compiled/lifetime-scope.ts`)};`,
         `export { signal, computed } from ${JSON.stringify(`${REPO_ROOT}packages/element/src/internal/signal/framework.ts`)};`,
         '',

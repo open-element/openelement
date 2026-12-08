@@ -8,6 +8,7 @@
  */
 
 import { SITE_LOCALES } from '../../site-config.ts';
+import { attributeValue, findElements, findTags } from '../../../tools/lib/built-html.ts';
 
 export interface LinkFailure {
   file: string;
@@ -23,37 +24,60 @@ function effectiveLength(text: string): number {
 /** Per-page SEO invariants checked over built HTML (#1159, strengthened #1307). */
 export function findSeoFailures(html: string, file: string): LinkFailure[] {
   const failures: LinkFailure[] = [];
-  const titles = html.match(/<title>/g) ?? [];
+  // Every fact below is read through the ONE built-HTML parser (audit S5-03):
+  // the invariants are the declared element facts, not one serializer's byte
+  // spelling or attribute order.
+  const tags = findTags(html);
+  const links = tags.filter((tag) => tag.name === 'link');
+  const titles = findElements(html, 'title');
   if (titles.length !== 1) {
     failures.push({ file, message: `expected exactly one <title>, found ${titles.length}` });
   }
   // The boilerplate era shipped the bare site name as every page's title;
   // a real page title always says more than the brand.
-  const titleText = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
+  const titleText = titles[0]?.content ?? '';
   if (titleText === 'openElement' || titleText === '') {
     failures.push({ file, message: `boilerplate or empty <title> '${titleText}'` });
   }
-  const description = html.match(/<meta name="description" content="([^"]*)"\s*\/?>/)?.[1];
+  const metaDescription = tags.find(
+    (tag) => tag.name === 'meta' && attributeValue(tag, 'name') === 'description',
+  );
+  const description =
+    metaDescription === undefined ? undefined : attributeValue(metaDescription, 'content');
   if (description === undefined || effectiveLength(description) < 20) {
     failures.push({ file, message: 'missing or trivial meta description' });
   }
-  if (!/<meta property="og:title" content="[^"]+"/.test(html)) {
+  const hasOgTitle = tags.some(
+    (tag) =>
+      tag.name === 'meta' &&
+      attributeValue(tag, 'property') === 'og:title' &&
+      (attributeValue(tag, 'content') ?? '') !== '',
+  );
+  if (!hasOgTitle) {
     failures.push({ file, message: 'missing og:title' });
   }
   // Error documents (404) deliberately carry no canonical/hreflang.
   const is404 = /(?:^|\/)404(?:\.html|\/index\.html)$/.test(file);
   if (!is404) {
-    if (!/<link rel="canonical" href="https:\/\/openelement\.org[^"]*">/.test(html)) {
+    const canonical = links.some(
+      (tag) =>
+        attributeValue(tag, 'rel') === 'canonical' &&
+        /^https:\/\/openelement\.org/u.test(attributeValue(tag, 'href') ?? ''),
+    );
+    if (!canonical) {
       failures.push({ file, message: 'missing canonical link' });
     }
     // Attribute order is the serializer's own (rel/href/hreflang since #1326);
     // the invariant is that the page declares an alternate carrying an href
     // for each locale, not the byte order of its attributes.
     for (const locale of SITE_LOCALES) {
-      const alternate = html.match(
-        new RegExp(`<link rel="alternate"[^>]*hreflang="${locale}"[^>]*>`),
+      const alternate = links.some(
+        (tag) =>
+          attributeValue(tag, 'rel') === 'alternate' &&
+          attributeValue(tag, 'hreflang') === locale &&
+          attributeValue(tag, 'href') !== undefined,
       );
-      if (alternate === null || !/\bhref="/.test(alternate[0])) {
+      if (!alternate) {
         failures.push({ file, message: `missing hreflang alternate for '${locale}'` });
       }
     }
@@ -77,10 +101,14 @@ export function pageSeo(
 ): BuiltPageSeo {
   const first = file.split('/').filter(Boolean)[0];
   const locale = locales.includes(first) && first !== defaultLocale ? first : defaultLocale;
+  const title = findElements(html, 'title')[0]?.content ?? '';
+  const description = findTags(html).find(
+    (tag) => tag.name === 'meta' && attributeValue(tag, 'name') === 'description',
+  );
   return {
     file,
-    title: html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '',
-    description: html.match(/<meta name="description" content="([^"]*)"\s*\/?>/)?.[1] ?? '',
+    title,
+    description: description === undefined ? '' : (attributeValue(description, 'content') ?? ''),
     locale,
   };
 }
@@ -125,17 +153,20 @@ export interface BuiltLink {
   line: number;
 }
 
-const ATTR_PATTERN = /(?:href|src)="([^"]+)"/g;
-
 /** Extract internal link targets from one built HTML document. */
 export function extractBuiltLinks(file: string, html: string): BuiltLink[] {
   const links: BuiltLink[] = [];
-  for (const match of html.matchAll(ATTR_PATTERN)) {
-    const raw = match[1];
-    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('//')) continue;
-    const line = html.slice(0, match.index).split('\n').length;
-    const [path, ...fragmentParts] = raw.split('#');
-    links.push({ from: file, raw, path, fragment: fragmentParts.join('#'), line });
+  // The ONE built-HTML parser (audit S5-03): a real `href`/`src` attribute on
+  // a start tag, whatever the quoting, never a `data-href=` substring.
+  for (const tag of findTags(html)) {
+    for (const name of ['href', 'src'] as const) {
+      const raw = attributeValue(tag, name);
+      if (raw === undefined || raw === '') continue;
+      if (/^[a-z][a-z0-9+.-]*:/iu.test(raw) || raw.startsWith('//')) continue;
+      const line = html.slice(0, tag.start).split('\n').length;
+      const [path, ...fragmentParts] = raw.split('#');
+      links.push({ from: file, raw, path: path!, fragment: fragmentParts.join('#'), line });
+    }
   }
   return links;
 }
@@ -170,8 +201,11 @@ export function anchorsFragment(html: string, fragment: string): boolean {
   } catch {
     // Not percent-encoded: the literal form above is the only one to try.
   }
-  for (const candidate of candidates) {
-    if (html.includes(`id="${candidate}"`) || html.includes(`name="${candidate}"`)) return true;
+  for (const tag of findTags(html)) {
+    const id = attributeValue(tag, 'id');
+    if (id !== undefined && candidates.has(id)) return true;
+    const name = attributeValue(tag, 'name');
+    if (name !== undefined && candidates.has(name)) return true;
   }
   return false;
 }

@@ -1,12 +1,24 @@
 /**
- * The canonical marked-stylesheet-link writer (M09-2e / #1803).
+ * The canonical marked-stylesheet-link owner (M09-2e / #1803; S1-05).
  *
- * ONE spelling of `<link rel="stylesheet" data-oe-static-styles>` for the class
- * serializer, the public runtime and the generated-element DSD producer; the
- * href rule and the marker stay shared. Browser-safe: no server module, no
- * Node built-in. A malformed href fails closed instead of reaching markup.
+ * ONE spelling of `<link rel="stylesheet" data-oe-static-styles>` — the WRITER
+ * for the class serializer, the public runtime and the generated-element DSD
+ * producer, and the READER rule for every consumer that must recognize the
+ * delivery node it wrote: the style-adoption guard, the static-sibling
+ * directory parser and the emitted Strict Claim prefix walk. One shape, one
+ * spelling, one predicate: a reader that re-derives `nodeName === "LINK"` (or
+ * any other half of the shape) is a second rule and a second defect surface.
+ *
+ * The resource-IDENTITY question ("is this href the resource the build
+ * declared?") is a different rule and lives in `style-identity.ts`; the claim
+ * walk only steps over borrowed server DOM, so it needs this shape rule, never
+ * the identity comparison.
+ *
+ * Browser-safe: no server module, no Node built-in. A malformed href fails
+ * closed instead of reaching markup.
  */
 
+import { STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
 import { formatMarkedStyleLinkTag, isComponentStyleHref } from '../core/html-escape.ts';
 import { CompiledProgramValidationError } from './runtime/values.ts';
 
@@ -24,4 +36,45 @@ export function serializeStyleLinks(links: readonly string[] | undefined): strin
     markup += formatMarkedStyleLinkTag(href);
   }
   return markup;
+}
+
+/**
+ * The canonical marked-stylesheet-link shape, as a CSS selector. Built from the
+ * SAME marker the writer stamps, so a reader cannot disagree with the writer
+ * about which attribute marks a delivery node.
+ */
+export const MARKED_STYLE_LINK_SELECTOR: string = `link[${STATIC_STYLES_MARKER}][rel="stylesheet"]`;
+
+/**
+ * True when the element IS the canonical marked stylesheet link the writer
+ * emits: an HTML `LINK` node, `rel="stylesheet"`, carrying the static-styles
+ * marker. Any one of the three missing is NOT the delivery node — a marked
+ * non-link, an unmarked link and a marked link with a foreign relation are all
+ * structural mismatches, never "close enough".
+ */
+export function isMarkedStyleLinkElement(element: Element): boolean {
+  return (
+    element.nodeName === 'LINK' &&
+    element.getAttribute('rel') === 'stylesheet' &&
+    element.hasAttribute(STATIC_STYLES_MARKER)
+  );
+}
+
+/**
+ * The node form of {@linkcode isMarkedStyleLinkElement}, for the DOM walks that
+ * step over the borrowed prefix (the emitted claim and the static-sibling
+ * directory parser). Takes a `Node` so callers never have to narrow by hand.
+ */
+export function isMarkedStyleLinkNode(node: Node | null): node is Element {
+  return node !== null && node.nodeType === 1 && isMarkedStyleLinkElement(node as Element);
+}
+
+/**
+ * Every canonical marked stylesheet link under a root, in document order. The
+ * selector is only a prefilter derived from the same constants; the ONE
+ * predicate above is the authority for what counts, so a selector feature
+ * (namespace, attribute-value case) can never widen the rule.
+ */
+export function findMarkedStyleLinks(root: ParentNode): readonly Element[] {
+  return [...root.querySelectorAll(MARKED_STYLE_LINK_SELECTOR)].filter(isMarkedStyleLinkElement);
 }

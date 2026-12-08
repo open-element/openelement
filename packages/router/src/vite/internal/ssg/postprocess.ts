@@ -22,10 +22,14 @@
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'pathe';
 import { createLogger } from '@openelement/element';
-import { escapeAttr } from '@openelement/element/html';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { stylesheetLinkTag } from '../../head-injection.ts';
 import { visitHtmlFiles, walkHtmlFileEntries } from '../html-files.ts';
+import {
+  ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE,
+  insertAfterHead,
+  runtimePreloadLinksByRoute,
+} from './html-insertion.ts';
 import { SSG_VIEW_TRANSITION_STYLE_PREFIX } from '../paths.ts';
 import { publicFileDigest, readCanonicalRegularFile } from '../publish-manifest.ts';
 import { type PageIslandManifest, routeFromRelativePath } from './island-manifest.ts';
@@ -37,24 +41,6 @@ const log = createLogger('postprocess');
 // walks the tree and applies a visitor to each HTML file. If the visitor
 // returns a string, the file is overwritten with that content; if it returns
 // null, the file is left unchanged.
-
-// ─── HTML Insertion Helpers ────────────────────────────────────────────
-
-/** Insert content immediately after <head> opening tag (handles attributes) */
-function insertAfterHead(html: string, content: string): string {
-  // [^>]* instead of [\s\S]*?: the bounded match prevents backtracking
-  const headMatch = html.match(/<head(\s[^>]*)?>/i);
-  if (!headMatch) {
-    return html.startsWith('<!') || html.startsWith('<html')
-      ? html.replace(/(<(?:!DOCTYPE|html)[^>]*>)/i, `$1\n<head>\n  ${content}\n</head>`)
-      : `<head>\n  ${content}\n</head>\n${html}`;
-  }
-  if (headMatch.index === undefined) {
-    throw new Error('insertAfterHead: matched <head> but index is undefined');
-  }
-  const headEnd = headMatch.index + headMatch[0].length;
-  return html.slice(0, headEnd) + `\n  ${content}` + html.slice(headEnd);
-}
 
 // ─── Public API ────────────────────────────────────────────────────────
 
@@ -93,6 +79,15 @@ export function injectCspMeta(
   reportOnly = false,
   nonce = false,
 ): void {
+  const metaTag = cspMetaTag(cspPolicy, reportOnly, nonce);
+  visitHtmlFiles(dir, (content) => {
+    if (content.includes('http-equiv="Content-Security-Policy"')) return null;
+    return insertAfterHead(content, metaTag);
+  });
+}
+
+/** The static CSP `<meta>` tag, with the meta-delivery refusals applied. */
+function cspMetaTag(cspPolicy: string, reportOnly: boolean, nonce: boolean): string {
   if (reportOnly) {
     throw buildError(
       SsgRenderErrorCode.CSP_META_UNSUPPORTED,
@@ -130,12 +125,7 @@ export function injectCspMeta(
 
   const headerName = 'Content-Security-Policy';
   const escapedPolicy = cspPolicy.replace(/"/g, '&quot;');
-  const metaTag = `  <meta http-equiv="${headerName}" content="${escapedPolicy}">`;
-
-  visitHtmlFiles(dir, (content) => {
-    if (content.includes(`http-equiv="${headerName}"`)) return null;
-    return insertAfterHead(content, metaTag);
-  });
+  return `  <meta http-equiv="${headerName}" content="${escapedPolicy}">`;
 }
 
 // ─── View Transitions API ─────────────────────────────────────────────
@@ -156,6 +146,46 @@ function writeViewTransitionStylesheet(asset: string, css: Buffer): void {
   } finally {
     closeSync(fd);
   }
+}
+
+/** The cross-document View Transition stylesheet (one content-addressed asset). */
+function viewTransitionStylesheet(dir: string): string {
+  const css = Buffer.from(
+    [
+      '@view-transition { navigation: auto; }',
+      '@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }',
+      '',
+    ].join('\n'),
+  );
+  const hash = publicFileDigest(css).slice(0, 12);
+  const assetPath = `${SSG_VIEW_TRANSITION_STYLE_PREFIX}${hash}.css`;
+  const asset = join(realpathSync(dir), assetPath);
+  const assetDir = dirname(asset);
+  mkdirSync(assetDir, { recursive: true });
+  if (normalize(realpathSync(assetDir)) !== assetDir) {
+    throw new Error(`Expected a canonical SSG stylesheet directory at ${assetDir}`);
+  }
+  writeViewTransitionStylesheet(asset, css);
+  return assetPath;
+}
+
+/**
+ * The View Transition link a page carries. Vite's absolute base may include a
+ * CDN origin; files from the public SSG snapshot use the same origin as the
+ * document, under that base's path.
+ */
+function viewTransitionLink(
+  pagePath: string,
+  dir: string,
+  assetPath: string,
+  base: string,
+): string {
+  const basePath = new URL(base, 'http://localhost/').pathname
+    .replace(/^\/+/, '/')
+    .replace(/\/?$/, '/');
+  const href =
+    base === './' ? relative(dirname(pagePath), join(dir, assetPath)) : `${basePath}${assetPath}`;
+  return stylesheetLinkTag(href);
 }
 
 /**
@@ -191,32 +221,9 @@ export function injectViewTransitionOptIn(
   const htmlPages = pages.filter((page) => page.endsWith('.html'));
   if (htmlPages.length === 0) return;
 
-  const css = Buffer.from(
-    [
-      '@view-transition { navigation: auto; }',
-      '@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }',
-      '',
-    ].join('\n'),
-  );
-  const hash = publicFileDigest(css).slice(0, 12);
-  const assetPath = `${SSG_VIEW_TRANSITION_STYLE_PREFIX}${hash}.css`;
-  const asset = join(realpathSync(dir), assetPath);
-  const assetDir = dirname(asset);
-  mkdirSync(assetDir, { recursive: true });
-  if (normalize(realpathSync(assetDir)) !== assetDir) {
-    throw new Error(`Expected a canonical SSG stylesheet directory at ${assetDir}`);
-  }
-  writeViewTransitionStylesheet(asset, css);
-
-  // Vite's absolute base may include a CDN origin. Files from the public SSG
-  // snapshot use the same origin as the document, under that base's path.
-  const basePath = new URL(base, 'http://localhost/').pathname
-    .replace(/^\/+/, '/')
-    .replace(/\/?$/, '/');
+  const assetPath = viewTransitionStylesheet(dir);
   for (const page of htmlPages) {
-    const href =
-      base === './' ? relative(dirname(page), join(dir, assetPath)) : `${basePath}${assetPath}`;
-    const link = stylesheetLinkTag(href);
+    const link = viewTransitionLink(page, dir, assetPath, base);
     const content = readFileSync(page, 'utf8');
     if (!content.includes(link)) writeFileSync(page, insertAfterHead(content, link), 'utf8');
   }
@@ -224,6 +231,12 @@ export function injectViewTransitionOptIn(
 }
 
 // ─── Speculation Rules API ────────────────────────────────────────────
+
+/** The Speculation Rules `<script>` block for a pre-built rules JSON string. */
+function speculationRulesTag(rulesJson: string): string | undefined {
+  if (!rulesJson.trim()) return undefined;
+  return `  <script type="speculationrules">\n  ${rulesJson}\n  </script>`;
+}
 
 /**
  * Inject Speculation Rules into all HTML files.
@@ -242,10 +255,8 @@ export function injectViewTransitionOptIn(
  * @param rulesJson - Pre-built speculation rules JSON string
  */
 export function injectSpeculationRules(dir: string, rulesJson: string): void {
-  if (!rulesJson.trim()) return;
-
-  const scriptTag = `  <script type="speculationrules">\n  ${rulesJson}\n  </script>`;
-
+  const scriptTag = speculationRulesTag(rulesJson);
+  if (scriptTag === undefined) return;
   visitHtmlFiles(dir, (content) => {
     if (content.includes('<script type="speculationrules"')) return null;
     return insertAfterHead(content, scriptTag);
@@ -254,14 +265,10 @@ export function injectSpeculationRules(dir: string, rulesJson: string): void {
 
 // ─── Element-runtime modulepreload projection (#1544, B2) ─────────────
 
-/** Identifies runtime preload links so repeated projection is idempotent. */
-export const ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE = 'data-open-element-runtime-preload';
-
-export function buildElementRuntimePreloadLink(runtimeUrl: string): string {
-  return `<link rel="modulepreload" href="${escapeAttr(
-    runtimeUrl,
-  )}" ${ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE}>`;
-}
+export {
+  buildElementRuntimePreloadLink,
+  ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE,
+} from './html-insertion.ts';
 
 /** Preload runtime dependencies of islands due at page load or the first idle turn. */
 export function injectElementRuntimePreload(
@@ -269,24 +276,7 @@ export function injectElementRuntimePreload(
   pageManifests: readonly PageIslandManifest[],
   runtimePreloads: ReadonlyMap<string, readonly string[]>,
 ): void {
-  const linksByRoute = new Map<string, string>();
-  for (const manifest of pageManifests) {
-    const urls = new Set<string>();
-    for (const island of manifest.islands) {
-      // The scheduler owns media and viewport activation. A preload would
-      // download their runtime before those predicates have matched.
-      if (
-        island.strategy === 'none' ||
-        island.strategy === 'visible' ||
-        island.strategy === 'media'
-      )
-        continue;
-      for (const url of runtimePreloads.get(island.chunkUrl) ?? []) urls.add(url);
-    }
-    if (urls.size > 0) {
-      linksByRoute.set(manifest.route, [...urls].map(buildElementRuntimePreloadLink).join('\n'));
-    }
-  }
+  const linksByRoute = runtimePreloadLinksByRoute(pageManifests, runtimePreloads);
   if (linksByRoute.size === 0) return;
   for (const entry of walkHtmlFileEntries(dir)) {
     const links = linksByRoute.get(routeFromRelativePath(entry.relativePath));
@@ -295,4 +285,75 @@ export function injectElementRuntimePreload(
     if (content.includes(ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE)) continue;
     writeFileSync(entry.absolutePath, insertAfterHead(content, links), 'utf8');
   }
+}
+
+// ─── ONE document finalization pass ───────────────────────────────────
+
+/** The optional head additions one SSG document finalization pass composes. */
+export interface HtmlFinalizationOptions {
+  /** The View Transition opt-in (pages that receive the link + base) or absent. */
+  readonly viewTransition?: { readonly pages: readonly string[]; readonly base: string };
+  /** The Speculation Rules JSON; an empty string inserts nothing. */
+  readonly speculationRulesJson?: string;
+  /** The static CSP policy; the meta-delivery refusals run before any write. */
+  readonly csp?: {
+    readonly policy: string;
+    readonly reportOnly?: boolean;
+    readonly nonce?: boolean;
+  };
+}
+
+/**
+ * ONE pass over the emitted documents: read each page once, apply every
+ * requested head addition, and write only when something changed.
+ *
+ * Before this pass each addition walked the tree, read the file and rewrote
+ * it again (view transitions, speculation rules, CSP, runtime preloads), so a
+ * page was read AND rewritten once per consumer — the repeated-read defect
+ * audit S5-04 records. The additions are applied in the SAME order the
+ * per-consumer passes ran, so a page's final bytes are unchanged (each
+ * insertion lands after `<head>`, so the last-inserted block comes first).
+ * Insertion stays idempotent: a document that already carries a block is not
+ * rewritten for it.
+ */
+export function finalizeHtmlDocuments(
+  dir: string,
+  options: HtmlFinalizationOptions,
+): { viewTransitionStyle?: string } {
+  const viewTransitionPages = new Set(
+    (options.viewTransition?.pages ?? []).filter((page) => page.endsWith('.html')),
+  );
+  const viewTransitionStyle =
+    viewTransitionPages.size > 0 ? viewTransitionStylesheet(dir) : undefined;
+  const speculationTag = options.speculationRulesJson
+    ? speculationRulesTag(options.speculationRulesJson)
+    : undefined;
+  const cspTag = options.csp
+    ? cspMetaTag(options.csp.policy, options.csp.reportOnly ?? false, options.csp.nonce ?? false)
+    : undefined;
+
+  if (viewTransitionStyle === undefined && speculationTag === undefined && cspTag === undefined) {
+    return {};
+  }
+  for (const entry of walkHtmlFileEntries(dir)) {
+    let content = readFileSync(entry.absolutePath, 'utf8');
+    const before = content;
+    if (viewTransitionPages.has(entry.absolutePath)) {
+      const link = viewTransitionLink(
+        entry.absolutePath,
+        dir,
+        viewTransitionStyle!,
+        options.viewTransition!.base,
+      );
+      if (!content.includes(link)) content = insertAfterHead(content, link);
+    }
+    if (speculationTag !== undefined && !content.includes('<script type="speculationrules"')) {
+      content = insertAfterHead(content, speculationTag);
+    }
+    if (cspTag !== undefined && !content.includes('http-equiv="Content-Security-Policy"')) {
+      content = insertAfterHead(content, cspTag);
+    }
+    if (content !== before) writeFileSync(entry.absolutePath, content, 'utf8');
+  }
+  return { viewTransitionStyle };
 }

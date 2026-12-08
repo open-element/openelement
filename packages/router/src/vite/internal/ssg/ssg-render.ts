@@ -449,47 +449,46 @@ export async function ssgRender(
     }
   }
 
-  // ── Post-processing modules ─────────────────────────────────
-  const {
-    injectCspMeta,
-    injectViewTransitionOptIn,
-    injectSpeculationRules,
-    buildSpeculationRulesJson,
-  } = await import('./postprocess.ts');
+  // ── Post-processing: ONE document finalization pass ─────────
+  // The head additions (View Transition opt-in, Speculation Rules, CSP meta)
+  // compose into one read/transform/write pass per emitted document instead
+  // of one full-tree pass per consumer (audit S5-04).
+  const { finalizeHtmlDocuments, buildSpeculationRulesJson } = await import('./postprocess.ts');
 
-  const viewTransitionStyle =
-    options.viewTransition === false
-      ? undefined
-      : injectViewTransitionOptIn(outputDir, generatedPages, options.base ?? '/');
-
-  // Publishing and pruning both use the inventory of files this run wrote.
-  writeSsgOutputManifest(outputDir, generatedPages, viewTransitionStyle);
-
+  let speculationRulesJson: string | undefined;
   if (options.speculation) {
     const specOpts =
       typeof options.speculation === 'boolean'
         ? {}
         : (options.speculation as Record<string, unknown>);
-    const rulesJson = buildSpeculationRulesJson(
+    speculationRulesJson = buildSpeculationRulesJson(
       specOpts,
       routeInfo.map((r) => ({ path: r.path, type: 'page' as const })),
     );
-    if (rulesJson) {
-      injectSpeculationRules(outputDir, rulesJson);
-      log.info('Speculation Rules injected');
-    }
+    if (speculationRulesJson === '') speculationRulesJson = undefined;
   }
 
   const cspPolicy = options.middleware?.csp?.policy;
-  if (cspPolicy) {
-    injectCspMeta(
-      outputDir,
-      cspPolicy,
-      options.middleware?.csp?.reportOnly || false,
-      options.middleware?.csp?.nonce || false,
-    );
-    log.info('CSP meta tag injected');
-  }
+  const { viewTransitionStyle } = finalizeHtmlDocuments(outputDir, {
+    ...(options.viewTransition === false
+      ? {}
+      : { viewTransition: { pages: generatedPages, base: options.base ?? '/' } }),
+    ...(speculationRulesJson === undefined ? {} : { speculationRulesJson }),
+    ...(cspPolicy === undefined
+      ? {}
+      : {
+          csp: {
+            policy: cspPolicy,
+            reportOnly: options.middleware?.csp?.reportOnly || false,
+            nonce: options.middleware?.csp?.nonce || false,
+          },
+        }),
+  });
+  if (speculationRulesJson !== undefined) log.info('Speculation Rules injected');
+  if (cspPolicy !== undefined) log.info('CSP meta tag injected');
+
+  // Publishing and pruning both use the inventory of files this run wrote.
+  writeSsgOutputManifest(outputDir, generatedPages, viewTransitionStyle);
 
   // ── Build manifest (via ctx) ───────────────────────────────
   await evidence.onPrintBuildManifest?.({

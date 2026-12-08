@@ -1,4 +1,15 @@
-import type { Manifest } from 'vite';
+/** One built client chunk the payload closure walks. */
+export interface ClientManifestEntry {
+  /** Emitted chunk file, client-relative (`islands/foo.js`). */
+  readonly file: string;
+  /** Static-import manifest keys. */
+  readonly imports?: readonly string[];
+  /** Dynamic-import manifest keys. */
+  readonly dynamicImports?: readonly string[];
+}
+
+/** The Vite client manifest as the release readers consume it. */
+export type ClientManifestRecord = Readonly<Record<string, ClientManifestEntry>>;
 
 interface ImportEdges {
   static: string[];
@@ -8,7 +19,9 @@ interface ImportEdges {
 export const clientChunkUrl = (file: string): string => `/client/${file}`;
 
 /** Resolve Vite manifest keys to deployed client URLs before traversing imports. */
-export function clientImportGraph(manifest: Manifest): ReadonlyMap<string, ImportEdges> {
+export function clientImportGraph(
+  manifest: ClientManifestRecord,
+): ReadonlyMap<string, ImportEdges> {
   function resolveImports(owner: string, imports: readonly string[] = []): string[] {
     return imports.map((key) => {
       const target = manifest[key]?.file;

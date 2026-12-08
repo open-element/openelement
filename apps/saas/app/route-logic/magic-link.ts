@@ -10,7 +10,7 @@ import {
   redirect,
 } from '@openelement/router';
 import { publicAuthError, safeInternalNext } from '../../lib/auth-security.ts';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 import { authRequestAllowed, type RateLimitEnv } from '../../lib/rate-limit.ts';
 
 export interface MagicLinkActionData {
@@ -33,12 +33,9 @@ export interface MagicLinkAuthClient {
     }): PromiseLike<{ error: { message: string } | null }>;
   };
 }
-export type MagicLinkClientFactory = (
-  env: RateLimitEnv,
-  request: Request,
-  responseHeaders: Headers,
-) => MagicLinkAuthClient;
-export function createMagicLinkAction(createClient: MagicLinkClientFactory = createServerSupabase) {
+export function createMagicLinkAction(
+  createClient: ServerSupabaseFactory<MagicLinkAuthClient> = createServerSupabase,
+) {
   return async function action(ctx: {
     formData: FormData;
     env: RateLimitEnv;
@@ -67,10 +64,21 @@ export function createMagicLinkAction(createClient: MagicLinkClientFactory = cre
   };
 }
 
+/**
+ * The /magic-link page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type MagicLinkPageProps = {
+  errorText: string;
+  email: string;
+  sent: number;
+};
+
 /** Request scope → compiled page properties (app/components/page-magic-link.tsx). */
 export function magicLinkPageProps(
   context: PagePropsContext<MagicLinkLoaderData>,
-): Record<string, unknown> {
+): MagicLinkPageProps {
   const result = context.actionData as MagicLinkActionData | undefined;
   return {
     errorText: result?.error ?? '',

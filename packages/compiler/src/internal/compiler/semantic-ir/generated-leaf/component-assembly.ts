@@ -59,6 +59,14 @@ export interface EmittedComponent {
   readonly rootInstanceFactory: string | null;
   /** True when the emitted recipe carries the captured claim body. */
   readonly hasClaim?: boolean;
+  /**
+   * True when this emission wrote the exported `<Name>__ssr` producer. It is
+   * the SAME `ssr` decision that appended the lines (null when the component's
+   * claim is absent, the tree is outside the producer slice, or `omitSsr`), so
+   * consumers read a fact instead of probing the emitted text for
+   * `export function <Name>__ssr(`.
+   */
+  readonly hasSsr?: boolean;
 }
 
 /** Everything the tail needs from the component's emitted state. */
@@ -188,6 +196,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
           component,
           records,
           componentByName,
+          state.emission,
           sharedClaimCursor,
           rootSetup,
           aliasesSetupRecord,
@@ -267,6 +276,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
           rootDirectory,
           records,
           componentByName,
+          state.emission,
           lightRoot,
           rootInstance ?? null,
           crossModuleChildren,
@@ -303,6 +313,7 @@ export function assembleComponent(inputs: ComponentAssemblyInputs): EmittedCompo
     requiresPropsChanged: state.requiresPropsChanged,
     rootInstanceFactory: rootSetup ? GENERATED_ROOT_INSTANCE_NAME : null,
     hasClaim: claim !== null,
+    hasSsr: ssr !== null,
     segments: [
       ...setupSegments,
       ...state.segments.map((segment) => ({

@@ -55,21 +55,18 @@ export interface PublishedModule {
   readonly distDeclarationPath: string;
 }
 
-/** The source `package.json` facts the publish manifest may carry through. */
-export interface SourcePackageFacts {
-  readonly name: string;
-  readonly version: string;
-  readonly description?: unknown;
-  readonly license?: unknown;
-  readonly repository?: unknown;
-  readonly homepage?: unknown;
-  readonly author?: unknown;
-  readonly keywords?: unknown;
-  readonly engines?: unknown;
-}
-
-/** The pass-through fields of the source manifest, copied in a stable order. */
-const PASS_THROUGH_FIELDS = [
+/**
+ * The source `package.json` fields a component package carries through — the
+ * ONE allowlist behind BOTH halves of the source-facts contract:
+ *
+ * - the authored-input facts `readSourceInput` returns (`SourcePackageFacts`),
+ * - the generated publish `package.json` (`assemblePublishedPackageJson`).
+ *
+ * A field the producer must not leak (`private`, `scripts`, `devDependencies`,
+ * the authored `.tsx` exports, …) is simply not in the list; adding a
+ * pass-through field is ONE edit here, never a second list that can drift.
+ */
+export const SOURCE_PACKAGE_FIELDS = [
   'name',
   'version',
   'description',
@@ -80,6 +77,43 @@ const PASS_THROUGH_FIELDS = [
   'keywords',
   'engines',
 ] as const;
+
+/** One carried-through source `package.json` field. */
+export type SourcePackageField = (typeof SOURCE_PACKAGE_FIELDS)[number];
+
+/** The carried fields the producer validates as non-empty strings. */
+export type SourcePackageIdentityField = 'name' | 'version';
+
+/** The carried fields that pass through with their authored JSON value. */
+export type SourcePackageOptionalField = Exclude<SourcePackageField, SourcePackageIdentityField>;
+
+/** The source `package.json` facts the producer may carry through. */
+export type SourcePackageFacts = {
+  readonly [K in SourcePackageIdentityField]: string;
+} & {
+  readonly [K in SourcePackageOptionalField]?: unknown;
+};
+
+/**
+ * Read the carried-through half of an authored `package.json` from the ONE
+ * allowlist: the caller passes the already-validated identity and every other
+ * carried field is copied in allowlist order. Absent fields stay absent (the
+ * generated manifest omits the key instead of inventing a value).
+ */
+export function pickSourcePackageFacts(
+  record: Readonly<Record<string, unknown>>,
+  identity: { readonly name: string; readonly version: string },
+): SourcePackageFacts {
+  const facts: Record<string, unknown> = { name: identity.name, version: identity.version };
+  for (const field of SOURCE_PACKAGE_FIELDS) {
+    if (field === 'name' || field === 'version') continue;
+    if (record[field] !== undefined) facts[field] = record[field];
+  }
+  // The loop copies exactly the allowlist over a validated identity, so the
+  // value IS `SourcePackageFacts`; the cast only teaches the compiler the keys
+  // it cannot narrow from the runtime loop.
+  return facts as SourcePackageFacts;
+}
 
 /** The root metadata files npm auto-includes; copied verbatim when present. */
 const ROOT_METADATA_FILE = /^(?:README|LICENSE|LICENCE|CHANGELOG|CHANGES|NOTICE)(?:\.[^/]*)?$/i;
@@ -155,7 +189,7 @@ export function assemblePublishedPackageJson(input: {
 }): Record<string, unknown> {
   const source = input.source as unknown as Record<string, unknown>;
   const pkg: Record<string, unknown> = {};
-  for (const field of PASS_THROUGH_FIELDS) {
+  for (const field of SOURCE_PACKAGE_FIELDS) {
     if (source[field] !== undefined) pkg[field] = source[field];
   }
   pkg['type'] = 'module';

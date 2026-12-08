@@ -1,8 +1,7 @@
 /**
- * Shared service-role helpers for the starter: structured payment logs, the
- * service-role PostgREST RPC channel, and the UUID pattern used to validate
- * database ids. Extracted so the Stripe webhook route, checkout action,
- * scanner worker, and lifecycle consumers stop keeping parallel copies.
+ * Shared service-role helpers for the starter: structured payment logs and the
+ * service-role PostgREST RPC channel. Database-id validation is NOT here: the
+ * ONE UUID owner is `./db-id.ts` (audit S2-04).
  */
 
 // Minimal structured payment logs. The correlation key is always the provider
@@ -13,10 +12,6 @@ export function logPayment(level: 'info' | 'error', fields: Record<string, unkno
   if (level === 'error') console.error(line);
   else console.log(line);
 }
-
-/** UUID v1–v5, case-insensitive — the shape of database-generated ids. */
-export const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface ServiceRoleEnv {
   SUPABASE_URL?: unknown;

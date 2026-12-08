@@ -5,7 +5,6 @@ import ts from 'typescript';
 import {
   readConfigVersion,
   ADMITTED_TARGET_SOURCE,
-  ADMITTED_TWIN_FIXTURE,
   RELEASE_STATE,
   VERSION_SOURCE,
 } from './version-bump-targets.ts';
@@ -51,34 +50,56 @@ export function rewriteReleaseState(text: string, from: string, to: string): str
   return text.replace(source, `$1${to}$2`).replace(target, `$1${to}$2`);
 }
 
-/** Rewrite the admitted-train constant in the state machine source. */
-export function rewriteAdmittedTarget(text: string, from: string, to: string): string {
-  const pattern = new RegExp(`(ADMITTED_ACTIVE_TARGET\\s*=\\s*')v${escapeRegExp(from)}(')`);
-  if (!pattern.test(text)) {
-    throw new Error(`ADMITTED_ACTIVE_TARGET for "v${from}" not found in ${ADMITTED_TARGET_SOURCE}`);
-  }
-  return text.replace(pattern, `$1v${to}$2`);
-}
+/** The one admitted-train constant's binding name. */
+const ADMITTED_TARGET_BINDING = 'ADMITTED_ACTIVE_TARGET';
 
 /**
- * Rewrite the twin test fixture. Every QUOTED occurrence of the source
- * version moves: the pinned state's `sourceVersion`/`activeTarget` and the
- * workspace-versions map. Quote anchoring keeps registry-truth fixtures
- * (e.g. a router `0.41.0-alpha.8` history entry) untouched — they are not
- * substrings of the quoted source token.
+ * Locate the `ADMITTED_ACTIVE_TARGET` string-literal node in the owner
+ * module's source. Parsed, not regex-matched: the stamp removes every
+ * ambiguity a text pattern carries (comments, a renamed local, a second
+ * literal) and fails closed when the binding is absent or not a string
+ * literal.
  */
-export function rewriteTwinFixture(text: string, from: string, to: string): string {
-  const bare = `'${from}'`;
-  const tagged = `'v${from}'`;
-  const bareCount = text.split(bare).length - 1;
-  const taggedCount = text.split(tagged).length - 1;
-  if (bareCount < 1 || taggedCount < 1) {
+function admittedTargetLiteral(text: string): ts.StringLiteral {
+  const file = ts.createSourceFile(
+    ADMITTED_TARGET_SOURCE,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  for (const statement of file.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (!ts.isIdentifier(declaration.name)) continue;
+      if (declaration.name.text !== ADMITTED_TARGET_BINDING) continue;
+      const initializer = declaration.initializer;
+      if (initializer && ts.isStringLiteral(initializer)) return initializer;
+      throw new Error(
+        `${ADMITTED_TARGET_SOURCE}: ${ADMITTED_TARGET_BINDING} must be a string-literal declaration`,
+      );
+    }
+  }
+  throw new Error(`${ADMITTED_TARGET_SOURCE}: ${ADMITTED_TARGET_BINDING} declaration not found`);
+}
+
+/** Read the admitted-train value currently carried by the owner module source. */
+export function readAdmittedTarget(text: string): string {
+  return admittedTargetLiteral(text).text;
+}
+
+/** Rewrite the admitted-train constant in its ONE owner module. */
+export function rewriteAdmittedTarget(text: string, from: string, to: string): string {
+  const literal = admittedTargetLiteral(text);
+  if (literal.text !== `v${from}`) {
     throw new Error(
-      `${ADMITTED_TWIN_FIXTURE} does not carry the source version "${from}" ` +
-        `(bare: ${bareCount}, v-tagged: ${taggedCount})`,
+      `${ADMITTED_TARGET_SOURCE}: ${ADMITTED_TARGET_BINDING} is "${literal.text}", ` +
+        `not "v${from}"`,
     );
   }
-  return text.split(tagged).join(`'v${to}'`).split(bare).join(`'${to}'`);
+  // The owner module is TypeScript under oxfmt's singleQuote rule; keep the
+  // literal spelling stable so a stamp never re-formats a line.
+  return text.slice(0, literal.getStart()) + `'v${to}'` + text.slice(literal.end);
 }
 
 /** Rewrite one README source-tree sentence, anchored to its bilingual lead. */

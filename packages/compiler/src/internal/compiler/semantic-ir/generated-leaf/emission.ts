@@ -50,12 +50,9 @@ export { type EmitState, type ExpressionPlacement, type RetentionPlan } from './
 export {
   type ExternalComponentContext,
   type ExternalComponentTarget,
+  type LeafEmissionContext,
   type ModuleImportContext,
-  externalComponentContextOf,
-  externalComponentContexts,
   externalComponentOf,
-  importContextOf,
-  importContexts,
   registerExternalComponentUse,
 } from './emission-context.ts';
 export {

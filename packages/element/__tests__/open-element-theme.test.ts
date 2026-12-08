@@ -195,3 +195,82 @@ test('reset() drops registered global styles; resetStyles() stays styles-only', 
     harness.restore();
   }
 });
+
+test('a reconnect resyncs a manager-written data-theme to the current document theme (S1-01)', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    harness.dataset.theme = 'dark';
+    const { host, writes } = themeHost('re');
+    manager.connect(host);
+    expect(writes).toEqual([`re:${THEME_ATTRIBUTE}=dark`]);
+
+    // The host is disconnected, the document theme changes, and the manager's
+    // own attribute survives on the element. The reconnect must treat that
+    // attribute as MANAGER state (the WeakSet says we wrote it), not as a
+    // host-declared value, and resync it — the pre-fix code left the stale
+    // `dark` in place and the host never followed the document again.
+    manager.disconnect(host);
+    harness.dataset.theme = 'light';
+    manager.connect(host);
+    expect(writes).toEqual([`re:${THEME_ATTRIBUTE}=dark`, `re:${THEME_ATTRIBUTE}=light`]);
+
+    // Same idempotence on an unchanged reconnect: the current value already
+    // matches, so the resync must not write a redundant attribute.
+    manager.disconnect(host);
+    manager.connect(host);
+    expect(writes).toHaveLength(2);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a reconnect removes a manager-written data-theme when the document theme is gone (S1-01)', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    harness.dataset.theme = 'dark';
+    const { host, writes } = themeHost('gone');
+    manager.connect(host);
+    expect(writes).toEqual([`gone:${THEME_ATTRIBUTE}=dark`]);
+
+    manager.disconnect(host);
+    delete harness.dataset.theme;
+    manager.connect(host);
+    // No document theme means no broadcast value: the manager removes its own
+    // attribute instead of keeping the stale written value.
+    expect(writes).toEqual([`gone:${THEME_ATTRIBUTE}=dark`, 'gone:remove']);
+
+    // ... and it stays forgotten: the next theme change broadcasts again.
+    harness.dataset.theme = 'light';
+    harness.fireThemeMutation();
+    expect(writes).toEqual([
+      `gone:${THEME_ATTRIBUTE}=dark`,
+      'gone:remove',
+      `gone:${THEME_ATTRIBUTE}=light`,
+    ]);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a host-declared data-theme is still never touched on reconnect (S1-01)', () => {
+  const harness = installThemeDom();
+  try {
+    const manager = new OpenElementThemeManager();
+    harness.dataset.theme = 'dark';
+    const { host, writes } = themeHost('own');
+    host.setAttribute(THEME_ATTRIBUTE, 'host-owned');
+    writes.length = 0;
+    manager.connect(host);
+    manager.disconnect(host);
+    manager.connect(host);
+    // The host declared its data-theme itself: the manager never wrote it, so
+    // the reconnect resync must not overwrite it with the document theme.
+    expect(writes).toEqual([]);
+    harness.fireThemeMutation();
+    expect(writes).toEqual([]);
+  } finally {
+    harness.restore();
+  }
+});

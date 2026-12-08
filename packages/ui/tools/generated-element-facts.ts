@@ -40,7 +40,7 @@ import type {
 } from '@openelement/element';
 import { CompiledElementError } from '../../compiler/src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import {
-  compileFunctionModule,
+  compileParsedFunctionModule,
   type FunctionModelComponent,
   type FunctionModelElement,
   type FunctionModelNode,
@@ -48,7 +48,7 @@ import {
 } from '../../compiler/src/internal/compiler/semantic-core/function-frontend.ts';
 import { typescriptParser } from '../../compiler/src/internal/compiler/semantic-core/parse-module.ts';
 import {
-  compileGeneratedElementIfAdmitted,
+  compileParsedGeneratedElementIfAdmitted,
   type CompiledGeneratedElement,
 } from '../../compiler/src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import {
@@ -124,7 +124,16 @@ export interface GeneratedElementRefusal {
  * default); `refused` is a module the lane owns and must not project.
  */
 export type GeneratedElementRead =
-  | { readonly kind: 'admitted'; readonly facts: GeneratedElementFacts }
+  | {
+      readonly kind: 'admitted';
+      readonly facts: GeneratedElementFacts;
+      /**
+       * The compiler-parsed source file the facts were projected from (S2-07).
+       * The generator's authored-event recognizer reads the SAME parse instead
+       * of parsing the module through a second TypeScript entry point.
+       */
+      readonly sourceFile: ts.SourceFile;
+    }
   | { readonly kind: 'declined' }
   | { readonly kind: 'refused'; readonly diagnostics: readonly GeneratedElementRefusal[] };
 
@@ -365,7 +374,10 @@ export function readGeneratedElementFacts(input: GeneratedElementInput): Generat
   }
   const admission = siteAdmission.admission;
 
-  const frontend = compileFunctionModule(input.source, input.file, {
+  // S2-07: the SAME parse feeds the frontend and the lane entry. The lane
+  // entry below receives this frontend through the internal `precomputed`
+  // channel, so one component module is parsed exactly once.
+  const frontend = compileParsedFunctionModule(parsed, {
     importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
     // The lane entry compiles with the SAME module-wide lifecycle admission;
     // the facts projection must mirror it or a component with admitted hooks
@@ -408,7 +420,7 @@ export function readGeneratedElementFacts(input: GeneratedElementInput): Generat
 
   let emitted: CompiledGeneratedElement | null;
   try {
-    emitted = compileGeneratedElementIfAdmitted(input.source, input.file, {
+    emitted = compileParsedGeneratedElementIfAdmitted(parsed, frontend, input.file, {
       site: { tag: input.tag },
     });
   } catch (error) {
@@ -469,6 +481,7 @@ export function readGeneratedElementFacts(input: GeneratedElementInput): Generat
 
   return {
     kind: 'admitted',
+    sourceFile: parsed.sourceFile,
     facts: {
       tag: input.tag,
       className: identity.className,

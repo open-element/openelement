@@ -19,7 +19,7 @@ import {
   lightSlotAnchorsEnabled,
   ssrSlotAnchorOrdinals,
 } from './structure.ts';
-import { SSR_SUFFIX } from './emission.ts';
+import { SSR_SUFFIX, type LeafEmissionContext } from './emission.ts';
 import { emitDynamicSsrFunction } from './server-producer.ts';
 import type { SsrEmission } from './server-state.ts';
 import { failedSsr, ssrEmitState } from './server-state.ts';
@@ -44,6 +44,7 @@ export function emitSsrFunction(
   rootDirectory: readonly FunctionModelNode[] | null,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
+  emission: LeafEmissionContext,
   lightRoot: boolean,
   /**
    * ADR-0183 D-4 compiler-private marker: the ELEMENT ROOT component whose
@@ -86,6 +87,7 @@ export function emitSsrFunction(
     file,
     component.propsParam,
     componentByName,
+    emission,
     componentProjectsChildren(component),
     staticHelpers,
   );
@@ -125,6 +127,7 @@ export function emitSsrFunction(
     component,
     records,
     componentByName,
+    emission,
     slots,
     (rootComponent !== null && component.name === rootComponent) || ownStateProducer,
     crossModuleChildren,

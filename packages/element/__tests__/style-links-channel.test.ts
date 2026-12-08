@@ -30,10 +30,20 @@ function sheetWithUrl(url: string | undefined): StyleSheetLike {
 
 /** A shadow-root double: exactly the surface applyStyles touches. */
 function rootWithLinks(links: readonly { href: string; marked: boolean }[]): ShadowRoot {
-  const nodes = links.map((link) => ({
-    getAttribute: (name: string) =>
-      name === 'href' ? link.href : name === 'rel' ? 'stylesheet' : link.marked ? '' : null,
-  }));
+  const nodes = links.map((link) => {
+    const attributes = new Map<string, string>([['href', link.href]]);
+    if (link.marked) {
+      // The canonical marked-link shape: rel=stylesheet + the static-styles marker.
+      attributes.set('rel', 'stylesheet');
+      attributes.set(STATIC_STYLES_MARKER, '');
+    }
+    return {
+      nodeType: 1,
+      nodeName: 'LINK',
+      getAttribute: (name: string) => attributes.get(name) ?? null,
+      hasAttribute: (name: string) => attributes.has(name),
+    };
+  });
   return {
     adoptedStyleSheets: [],
     querySelectorAll: (selector: string) =>

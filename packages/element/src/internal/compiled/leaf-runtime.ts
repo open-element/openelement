@@ -19,7 +19,7 @@
  * SO THIS FILE IS A CLOSED SET, NOT A CONVENIENCE INDEX. Every symbol here must
  * resolve to a leaf-safe module (`values`, `markers`, `claim-invariants`,
  * `recipe`, `instance-ledger`, `static-sibling-ranges`, `list-key`,
- * `bindings`, `observability`, `signal/*`). Importing from `program-kernel.ts`
+ * `bindings`, `observability`, `style-link-tags`, `signal/*`). Importing from `program-kernel.ts`
  * — even just to re-export `removeNodes` — would put the executor back in the
  * graph, which is exactly the defect this entry removes. `values.ts`,
  * `markers.ts` and `claim-invariants.ts` are the ORIGIN modules for the
@@ -115,6 +115,12 @@ export {
   claimStaticSiblingRange,
   openStaticSiblingDirectory,
 } from './runtime/static-sibling-ranges.ts';
+
+// The canonical marked-stylesheet-link reader (S1-05): the emitted Strict Claim
+// prefix walk consumes the ONE shape rule instead of re-deriving
+// `nodeName === "LINK"` + marker inline; the static-sibling directory parser
+// and the style-adoption guard read the same predicate from its owner module.
+export { isMarkedStyleLinkNode } from './style-link-tags.ts';
 
 // List keys.
 export { encodeListKey, tryEncodeListKey } from './runtime/list-key.ts';

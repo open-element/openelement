@@ -226,10 +226,15 @@ function inferAttributeType(name: string): string {
   return 'string';
 }
 
-function parseObservedAttributes(text: string): { name: string; type: string }[] {
+function parseObservedAttributes(
+  text: string,
+  parsed?: ts.SourceFile,
+): { name: string; type: string }[] {
   // v0.44: compiled components declare attribute-backed properties with
   // @property(...) decorators; the observed set is the compiled property list.
-  const source = parseTypeScript(text, 'component.tsx');
+  // S2-07: the caller's shared parse is reused; `text` is only the fallback for
+  // the standalone recognizer seam.
+  const source = parsed ?? parseTypeScript(text, 'component.tsx');
   const out: { name: string; type: string }[] = [];
   const kebab = (value: string): string => value.replace(/([A-Z])/g, '-$1').toLowerCase();
   const visit = (node: ts.Node): void => {
@@ -353,10 +358,13 @@ export function parseSlots(text: string): OpenElementSlot[] {
  * generated lane forces into a plain helper module is still the component's
  * event (S2-02).
  */
-export function parseEvents(text: string): OpenElementEvent[] {
+export function parseEvents(text: string, parsed?: ts.SourceFile): OpenElementEvent[] {
   const events: OpenElementEvent[] = [];
   const seen = new Set<string>();
-  const source = parseTypeScript(text, 'component.tsx');
+  // S2-07: a caller that already parsed the module (the generator's component
+  // scan, or the facts projection's compiler parse) hands the SAME SourceFile
+  // in; the standalone recognizer seam still parses `text` itself.
+  const source = parsed ?? parseTypeScript(text, 'component.tsx');
   const visit = (node: ts.Node): void => {
     if (
       ts.isCallExpression(node) &&
@@ -461,15 +469,16 @@ export function parseEventsAcrossModuleClosure(
   entryPath: string,
   source: string,
   rootPath: string,
+  entrySourceFile?: ts.SourceFile,
 ): OpenElementEvent[] {
   const events: OpenElementEvent[] = [];
   const seenEvents = new Set<string>();
   const seenFiles = new Set<string>();
-  const visit = (path: string, text: string): void => {
+  const visit = (path: string, text: string, parsed?: ts.SourceFile): void => {
     const normalized = resolve(path);
     if (seenFiles.has(normalized)) return;
     seenFiles.add(normalized);
-    for (const event of parseEvents(text)) {
+    for (const event of parseEvents(text, parsed)) {
       if (seenEvents.has(event.name)) continue;
       seenEvents.add(event.name);
       events.push(event);
@@ -490,7 +499,7 @@ export function parseEventsAcrossModuleClosure(
       visit(resolved, next);
     }
   };
-  visit(entryPath, source);
+  visit(entryPath, source, entrySourceFile);
   return events;
 }
 
@@ -546,6 +555,9 @@ function parseDescription(text: string): string {
 }
 
 function buildMeta(file: string, source: string): ClassComponentMeta {
+  // S2-07: the class branch parses its module once and both AST readers
+  // (observed attributes, dispatched events) read that parse.
+  const sourceFile = parseTypeScript(source, 'component.tsx');
   const tagName = parseTagName(source);
   const policy = componentPolicy(tagName);
   const status = parseStatus(source);
@@ -556,7 +568,7 @@ function buildMeta(file: string, source: string): ClassComponentMeta {
     );
   }
   const className = parseClassName(source, file);
-  const observed = parseObservedAttributes(source);
+  const observed = parseObservedAttributes(source, sourceFile);
   const attributes: OpenElementAttribute[] = observed.map(({ name, type }) => ({
     name,
     type,
@@ -576,7 +588,7 @@ function buildMeta(file: string, source: string): ClassComponentMeta {
     className,
     description: parseDescription(source),
     attributes,
-    events: parseEvents(source),
+    events: parseEvents(source, sourceFile),
     slots: parseSlots(source),
     cssParts: parseCssParts(source),
     policy,
@@ -648,10 +660,14 @@ function readComponentSources(
         // emitted artifact carries no event table. The recognizer follows the
         // component's own local imports so a helper-owned dispatch is ONE
         // authored site, not a copy the component must repeat (S2-02).
+        // S2-07: the entry module's events read the SAME compiler parse the
+        // facts projection used; only non-component helper modules are parsed
+        // by the recognizer itself.
         events: parseEventsAcrossModuleClosure(
           `${entry.parentPath}/${entry.name}`,
           source,
           rootPath,
+          read.sourceFile,
         ),
         ...(status === undefined ? {} : { status }),
         ...(host.policy === undefined ? {} : { policy: host.policy(tag) }),

@@ -37,6 +37,7 @@ import {
 import {
   CLIENT_ONLY_ATTRIBUTE_CHANNELS,
   type EmitState,
+  type LeafEmissionContext,
   MOUNT_HOST,
   SSR_CHILDREN_RENDER,
   recordFor,
@@ -306,6 +307,7 @@ export function emitDynamicSsrFunction(
   component: FunctionModelComponent,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
+  emission: LeafEmissionContext,
   slots: SlotAnchors | null,
   /** ADR-0183 D-4: this body is the element root's producer (see `EmitState`). */
   elementRootBinding: boolean,
@@ -326,6 +328,7 @@ export function emitDynamicSsrFunction(
     file,
     propsName,
     componentByName,
+    emission,
     projectsChildren,
     helpers,
   );

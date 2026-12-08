@@ -18,7 +18,17 @@ export function createSsgRenderEvidence(ctx?: OpenElementBuildContext): SsgRende
     admissionDecisions: ctx.phase1.ssrAdmissionPlan?.decisions || [],
     manifestBudget: ctx.phase3.manifestBudget,
     onPrintBuildManifest: (input) => {
-      printBuildManifest(input);
+      // The island chunk classification is the Phase 2 client asset
+      // manifest's identity record — the same record the pages were rendered
+      // from, retained on the build context.
+      const phase2 = ctx.phase2BuildManifest;
+      printBuildManifest({
+        ...input,
+        clientAssets: ctx.clientAssetManifest,
+        // The client directory is final after Phase 2: reuse its scan rather
+        // than re-walk/re-gzip the same chunks in the Phase 3 report (S5-04).
+        ...(phase2 === null ? {} : { clientScan: phase2 }),
+      });
     },
   };
 }

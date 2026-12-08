@@ -1,18 +1,17 @@
 /**
  * The evidence document contract: CI run/job/artifact, CodeQL alert and dist-tag types, the evidence document/verdict shape, its parser, and the shipped-package constants. Types only plus the one parser, so readers and writers share one definition.
  */
+import { PUBLISHED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+
 /** The workflow whose runs are the qualification evidence. */
 export const EVIDENCE_WORKFLOW = 'autoflow-ci.yml';
 
-/** The six published packages whose dist-tags are part of the evidence. */
-export const RELEASE_PACKAGES: readonly string[] = [
-  '@openelement/protocol',
-  '@openelement/element',
-  '@openelement/compiler',
-  '@openelement/router',
-  '@openelement/create',
-  '@openelement/ui',
-];
+/**
+ * The published packages whose dist-tags are part of the evidence — DERIVED
+ * from the ONE retained roster (release-state.json's `status: published`
+ * entries), never a second hand-written list (audit S4-07).
+ */
+export const RELEASE_PACKAGES: readonly string[] = PUBLISHED_PACKAGE_NAMES;
 
 export interface CiRun {
   id: number;

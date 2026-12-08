@@ -3,15 +3,21 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import { promisify } from 'node:util';
-import type { Manifest } from 'vite';
 import {
   BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
   type BrowserEntryGraphArtifact,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
+import { readViteClientManifest } from '../../packages/router/src/vite/client-asset-manifest.ts';
 import { ISLAND_CATALOGUE_SCRIPT_TYPE } from '../../packages/router/src/vite/internal/ssg/document-island-catalogue.ts';
 import type { PageIslandManifest } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
+import { attributeValue, findScriptElements, findTagsNamed } from '../lib/built-html.ts';
 import { readBrowserEntryGraph } from '../repo/browser-entry-graph-reader.ts';
-import { clientChunkUrl, clientImportGraph, payloadClosure } from './payload-closure.ts';
+import {
+  type ClientManifestRecord,
+  clientChunkUrl,
+  clientImportGraph,
+  payloadClosure,
+} from './payload-closure.ts';
 
 export const REFERENCE_GZIP_LIMITS = {
   sharedRuntime: 13_437,
@@ -26,6 +32,31 @@ function readJson<T>(file: string): Promise<T> {
   return readFile(file, 'utf8').then((text) => JSON.parse(text) as T);
 }
 
+/**
+ * Read `dist/client/.vite/manifest.json` through the Router package's ONE
+ * reader (`readViteClientManifest`, audit S5-04) instead of parsing the file a
+ * second time here: the release inspector and the build join must agree on
+ * what the record is, including its fail-closed read errors.
+ */
+async function readClientManifest(dist: string): Promise<ClientManifestRecord> {
+  const entries = await readViteClientManifest(join(dist, 'client/.vite/manifest.json'));
+  const record: Record<
+    string,
+    { file: string; imports?: readonly string[]; dynamicImports?: readonly string[] }
+  > = {};
+  for (const [key, entry] of Object.entries(entries)) {
+    if (entry.file === undefined) {
+      throw new Error(`Client manifest entry ${key} carries no file; the built record is unusable`);
+    }
+    record[key] = {
+      file: entry.file,
+      imports: entry.imports,
+      dynamicImports: entry.dynamicImports,
+    };
+  }
+  return record;
+}
+
 interface ByteSizes {
   raw: number;
   gzip: number;
@@ -34,20 +65,19 @@ interface ByteSizes {
 
 function documentScripts(html: string) {
   // This is the reference starter's emitted HTML. Fail if it starts shipping
-  // inline code, whose gzip transfer cannot be separated from the HTML.
+  // inline code, whose gzip transfer cannot be separated from the HTML. Both
+  // channels read the ONE built-HTML parser (audit S5-03), so a serializer
+  // swap that keeps the document meaningful cannot silently change a gate's
+  // answer.
   const urls = new Set<string>();
   const activations = new Map<string, string>();
   let hasCatalogue = false;
-  // HTML accepts whitespace, a slash, and ignored attributes on a script end
-  // tag. A quoted attribute value can itself contain a greater-than sign.
-  const scripts =
-    /<script(?=[\t\n\f\r />])([^>]*)>([\s\S]*?)<\/script(?=[\t\n\f\r />])(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-  for (const [, attributes, content] of html.matchAll(scripts)) {
-    const type = htmlAttribute(attributes, 'type')?.toLowerCase();
+  for (const script of findScriptElements(html)) {
+    const type = attributeValue(script, 'type')?.toLowerCase();
     if (type === ISLAND_CATALOGUE_SCRIPT_TYPE) {
       if (hasCatalogue) throw new Error('Reference home has two island catalogues');
       hasCatalogue = true;
-      const rows: unknown = JSON.parse(content);
+      const rows: unknown = JSON.parse(script.content);
       if (!Array.isArray(rows)) throw new Error('Reference home island catalogue must be an array');
       for (const row of rows) {
         if (
@@ -63,31 +93,22 @@ function documentScripts(html: string) {
       continue;
     }
     if (type && !['module', 'text/javascript', 'application/javascript'].includes(type)) continue;
-    const src = htmlAttribute(attributes, 'src');
+    const src = attributeValue(script, 'src');
     if (src) urls.add(src);
-    else if (content.trim()) throw new Error('Reference home has executable inline JavaScript');
+    else if (script.content.trim())
+      throw new Error('Reference home has executable inline JavaScript');
   }
-  for (const [, attributes] of html.matchAll(/<link\b([^>]*)>/gi)) {
-    if (htmlAttribute(attributes, 'rel')?.toLowerCase() !== 'modulepreload') continue;
-    const href = htmlAttribute(attributes, 'href');
+  for (const link of findTagsNamed(html, 'link')) {
+    if (attributeValue(link, 'rel')?.toLowerCase() !== 'modulepreload') continue;
+    const href = attributeValue(link, 'href');
     if (!href) throw new Error('Reference home has a modulepreload without href');
     urls.add(href);
   }
   return { urls, activations };
 }
 
-function htmlAttribute(
-  attributes: string,
-  name: 'rel' | 'href' | 'type' | 'src',
-): string | undefined {
-  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(
-    attributes,
-  );
-  return match?.[1] ?? match?.[2] ?? match?.[3];
-}
-
 export function referencePayloadUrls(
-  viteManifest: Manifest,
+  viteManifest: ClientManifestRecord,
   browserArtifact: Pick<BrowserEntryGraphArtifact, 'entry'> & {
     islands: Array<
       Pick<
@@ -162,7 +183,7 @@ export function referencePayloadUrls(
 export async function measureReferencePayload(dist: string) {
   const manifestDir = join(dist, 'island-manifests');
   const [viteManifest, browserGraph, html, manifestFiles] = await Promise.all([
-    readJson<Manifest>(join(dist, 'client/.vite/manifest.json')),
+    readClientManifest(dist),
     readBrowserEntryGraph(join(dist, 'client', BROWSER_ENTRY_GRAPH_ARTIFACT_FILE)),
     readFile(join(dist, 'index.html'), 'utf8'),
     readdir(manifestDir),

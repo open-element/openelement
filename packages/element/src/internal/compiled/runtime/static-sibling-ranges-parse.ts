@@ -9,7 +9,7 @@
  * the DOM admission primitives but never the claim state machine, so the
  * entry module can keep owning `open`/`claim` without a cycle.
  */
-import { STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
+import { isMarkedStyleLinkNode } from '../style-link-tags.ts';
 import { isClaimParentShadowRoot, staticAttributeSeedMismatch } from './claim-invariants.ts';
 import { parseRangeMarker } from './markers.ts';
 import {
@@ -64,10 +64,11 @@ function rejectNestedMarker(node: Node, source: string): void {
  * own declared sheets, plus — when a nested LIGHT child is expanded into the
  * same template — that child's lifted sheets. Those nodes are borrowed
  * delivery markup, never static-directory content, so the directory parse
- * starts after the run. The predicate is the emitted claim walk's own
- * (`nodeName === "LINK"` carrying the marker): a marked `<style>`, an unmarked
- * `<link>`, or a marked link past the run is NOT prefix and stays the
- * structural mismatch it always was.
+ * starts after the run. The predicate is the canonical marked-link owner's
+ * (`style-link-tags.ts` `isMarkedStyleLinkNode`, which the emitted claim walk
+ * consumes too): a marked `<style>`, an unmarked `<link>`, a marked `<link>`
+ * with a foreign relation, or a marked link past the run is NOT prefix and
+ * stays the structural mismatch it always was.
  *
  * Scoped to the claim ROOT: an element directory's first child is never a
  * style link, so no other parent skips anything.
@@ -78,10 +79,7 @@ function leadingStyleLinkCount(parent: StaticSiblingDirectoryParent): number {
   let count = 0;
   for (;;) {
     const node = count < children.length ? childAt(children, count) : null;
-    if (node === null || node.nodeType !== 1) return count;
-    const element = node as Element;
-    if (element.nodeName !== 'LINK') return count;
-    if (!element.hasAttribute(STATIC_STYLES_MARKER)) return count;
+    if (!isMarkedStyleLinkNode(node)) return count;
     count += 1;
   }
 }

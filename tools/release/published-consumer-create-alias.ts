@@ -9,11 +9,12 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readPackages } from '../lib/package-graph.ts';
+import { extractTarGz } from '../repo/tarball-inspect.ts';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { runWithOutput } from '../lib/process.ts';
@@ -144,8 +145,9 @@ export async function probeCreateInitializerAlias(
     // 3. The packed CLI as a file, plus its printed usage text.
     const extractDir = join(root, 'extract');
     await mkdir(extractDir);
-    const untar = await runWithOutput('tar', ['-xzf', tarball, '-C', extractDir]);
-    if (!untar.success) throw new Error(`could not extract ${tarball}: ${tail(untar.stderr)}`);
+    // The npm-tarball family has ONE reader (audit S4-09): the packed CLI is
+    // materialized from the shipped member bytes, never by a second engine.
+    await extractTarGz(await readFile(tarball), extractDir);
     const packedCli = join(extractDir, 'package', 'src', 'cli.js');
     const usage = await runWithOutput('node', [packedCli], { cwd: root });
     const usageOutput = `${usage.stdout}\n${usage.stderr}`;

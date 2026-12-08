@@ -19,6 +19,7 @@ import {
   push,
   pushParts,
 } from './emission.ts';
+import { authoredNameCollision } from '../generated-names.ts';
 import {
   ERROR_HANDLER_PROPERTY,
   GENERATED_CONTEXT_SCOPE_RECORD,
@@ -74,16 +75,14 @@ export function emitLeafSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   // Belt mirroring the root factory: the alias names are compiler-owned and
   // an authored identifier cannot carry the `__oe_` prefix; refusing here
   // keeps a model that bypassed both from emitting a duplicate declaration.
+  // S4-02: the collision rule itself is the one `generated-names.ts` primitive.
   const fixedNames: readonly string[] = [
     ROOT_SETUP_RECORD,
     ROOT_SETUP_REQUIRE,
     GENERATED_ROOT_CONNECT_RECORD,
   ];
-  const authoredNames = new Set<string>([
-    component.name,
-    ...component.resources.map((resource) => resource.name),
-  ]);
-  const collision = fixedNames.find((name) => authoredNames.has(name));
+  const authoredNames = [component.name, ...component.resources.map((resource) => resource.name)];
+  const collision = authoredNameCollision(fixedNames, authoredNames);
   if (collision !== undefined) {
     diag(
       state,

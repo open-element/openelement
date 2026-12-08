@@ -16,6 +16,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BROWSER_ENTRY_GRAPH_ARTIFACT_FILE } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import { readBrowserEntryGraph } from '../repo/browser-entry-graph-reader.ts';
+import { attributeValue, findTags, findTagsNamed } from '../lib/built-html.ts';
 import {
   ABSENT_UTILITY_PROBES,
   LIGHT_ROOT_UTILITY,
@@ -225,18 +226,31 @@ export async function assertUiLabBuildArtifacts(
   }
   // The widget's DSD template declares that component sheet as a marked link:
   // a shadow tree is styled by its own resource, never by a document node.
-  const widgetMarkup = new RegExp(
-    `<${UTILITY_WIDGET_TAG}>[\\s\\S]*?<link rel="stylesheet" href="([^"]+)" data-oe-static-styles \\/>`,
-  ).exec(uiLabBody);
-  if (widgetMarkup === null) {
+  // The widget's DSD template declares that component sheet as a marked link.
+  // Read through the ONE built-HTML parser (audit S5-03): the marked link must
+  // sit after the widget's start tag, whatever attribute spelling/order the
+  // serializer emits.
+  const widgetTag = findTags(uiLabBody).find((tag) => tag.name === UTILITY_WIDGET_TAG);
+  const widgetSheetLink =
+    widgetTag === undefined
+      ? undefined
+      : findTagsNamed(uiLabBody, 'link').find(
+          (tag) =>
+            tag.start > widgetTag.end &&
+            attributeValue(tag, 'rel') === 'stylesheet' &&
+            attributeValue(tag, 'data-oe-static-styles') !== undefined,
+        );
+  const widgetSheetHref =
+    widgetSheetLink === undefined ? undefined : attributeValue(widgetSheetLink, 'href');
+  if (widgetSheetHref === undefined) {
     throw new Error(
       `<${UTILITY_WIDGET_TAG}> carries no marked stylesheet link in its DSD template — the ` +
         'shadow component was not styled by its own component sheet',
     );
   }
-  if (!widgetMarkup[1]!.includes(componentSheet.name)) {
+  if (!widgetSheetHref.includes(componentSheet.name)) {
     throw new Error(
-      `<${UTILITY_WIDGET_TAG}> declares ${widgetMarkup[1]} as its sheet, but the component ` +
+      `<${UTILITY_WIDGET_TAG}> declares ${widgetSheetHref} as its sheet, but the component ` +
         `stylesheet is ${componentSheet.name}`,
     );
   }

@@ -33,6 +33,7 @@ import process from 'node:process';
 import { routeFromRelativePath } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
 import { SITE_BUDGET_REPORT_ONLY } from '../site-budget.ts';
 import { gzip9FileBytes } from './lib/gzip-measure.ts';
+import { attributeValue, findTags, findTagsNamed } from '../../tools/lib/built-html.ts';
 
 export interface SiteBudgetMetrics {
   /** Gzipped HTML bytes of the median page (the generated mega-page excluded). */
@@ -91,8 +92,9 @@ export function evaluateSiteBudget(
   }));
 }
 
-const attr = (tag: string, name: string): string | null =>
-  new RegExp(`${name}\\s*=\\s*"([^"]*)"`, 'iu').exec(tag)?.[1] ?? null;
+/** Attribute read through the ONE built-HTML parser (audit S5-03). */
+const attr = (tag: ReturnType<typeof findTagsNamed>[number], name: string): string | null =>
+  attributeValue(tag, name) ?? null;
 
 /** Measure a built tree. Exported for tests and for the CLI below. */
 export async function collectSiteBudget(dist: string): Promise<SiteBudgetMetrics> {
@@ -122,16 +124,18 @@ export async function collectSiteBudget(dist: string): Promise<SiteBudgetMetrics
   for (const rel of files.keys()) {
     if (!rel.endsWith('.html')) continue;
     const html = await readFile(join(dist, rel), 'utf8');
-    const sheets = [...html.matchAll(/<link\b[^>]*>/gi)]
-      .map((match) => match[0])
+    const sheets = findTagsNamed(html, 'link')
       .filter((tag) => (attr(tag, 'rel') ?? '').includes('stylesheet'))
       .map((tag) => attr(tag, 'href'))
       .filter((href): href is string => Boolean(href) && !href!.startsWith('http'))
       .map((href) => href!.slice(1).split('?')[0]!);
     let css = 0;
     for (const sheet of sheets) css += await gzipOf(sheet);
-    for (const match of html.matchAll(/<(?:img|source|video|audio)\b[^>]*>/gi)) {
-      const src = attr(match[0], 'src') ?? attr(match[0], 'poster');
+    const mediaTags = findTags(html).filter((tag) =>
+      ['img', 'source', 'video', 'audio'].includes(tag.name),
+    );
+    for (const tag of mediaTags) {
+      const src = attr(tag, 'src') ?? attr(tag, 'poster');
       if (!src || src.startsWith('http') || src.startsWith('data:')) continue;
       mediaBytes += files.get(src.slice(1).split('?')[0]!) ?? 0;
     }

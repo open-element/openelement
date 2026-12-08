@@ -15,65 +15,36 @@ import {
 import {
   type ExpressionPlacement,
   type ExternalComponentTarget,
+  type LeafEmissionContext,
   type ModuleImportContext,
-  externalComponentContexts,
-  importContexts,
+  CLAIM_SUFFIX,
+  MOUNT_SUFFIX,
+  SSR_SUFFIX,
   fragmentLineCount,
   LIST_ENTRY_INDEX,
   LIST_ENTRY_MATCHER,
 } from './emission.ts';
+import { authoredNameCollision, emittedIdentifierTokens } from '../generated-names.ts';
 import { GENERATED_LEAF_RUNTIME_SPECIFIER, EmissionHelpers } from './runtime-imports.ts';
 import { findMountCycle, moduleUsesContext, planRetention } from './instance-emission.ts';
 import { moduleUsesSharedClaimCursor, collectStaticClassCandidates } from './structure.ts';
 import { emitComponent } from './component-emission.ts';
 import { CLAIM_ACTIVATION } from './claim-emission.ts';
 import { PROP_WRITE_BINDING_HELPER } from './emission-dependencies.ts';
+import type {
+  EmittedLeafPhases,
+  GeneratedLeafModule,
+  LeafModulePreamble,
+} from './generate-contract.ts';
 
 export type { ExpressionPlacement } from './emission.ts';
+export type {
+  EmittedLeafPhases,
+  GeneratedLeafModule,
+  LeafModulePreamble,
+} from './generate-contract.ts';
 export { collectStaticClassCandidates } from './structure.ts';
 export { GENERATED_LEAF_RUNTIME_SPECIFIER } from './runtime-imports.ts';
-
-export interface GeneratedLeafModule {
-  /** Emitted ESM module; `null` when any diagnostic was emitted (fail closed). */
-  readonly module: string | null;
-  /**
-   * End-to-end Source Map v3 for the emitted module (M05b). `null` unless the
-   * caller supplies the authored source text (required for `sourcesContent`).
-   */
-  readonly sourceMap: CompiledElementSourceMap | null;
-  /** Placement ledger for every lowered expression in the emitted module. */
-  readonly placements: readonly ExpressionPlacement[];
-  /**
-   * T3 / 16b-LC-1: the module-local ROOT setup factory name the generator
-   * actually emitted (`__oe_rootInstance`), or null when no factory exists.
-   * It is produced by the SAME root-setup decision that writes the declaration,
-   * so the generated-element emitter appends the descriptor's `createInstance`
-   * row from this fact instead of scanning the emitted text (no second
-   * authority, no regex re-derivation). Return-only build metadata: it never
-   * changes the module bytes, and a hostless leaf always reports null.
-   */
-  readonly rootInstanceFactory: string | null;
-  /** Host runtime support required by the emitted recipes and their setup. */
-  readonly hostFeatures: {
-    readonly context: boolean;
-    readonly ledger: boolean;
-    readonly rootClaim: boolean;
-  } | null;
-  /** Host `bindings` names the module reads (signals/computeds/functions). */
-  readonly requiredBindings: readonly string[];
-  /** Host `props` names the module reads. */
-  readonly requiredProps: readonly string[];
-  /** True when the module subscribes to `host.propsChanged` (tracked props). */
-  readonly requiresPropsChanged: boolean;
-  readonly diagnostics: readonly IrDiagnostic[];
-  /**
-   * The module's admitted STATIC class tokens (deletion prerequisite P-1): the
-   * component stylesheet's candidate set. Empty when every class channel is
-   * dynamic or the module declares none, which is the pre-P-1 answer for the
-   * generated lane and stays byte-neutral.
-   */
-  readonly classCandidates: readonly string[];
-}
 
 /**
  * Emit the generated leaf module for one M03 `FunctionModelModule`.
@@ -90,6 +61,12 @@ function createImportContext(module: FunctionModelModule): ModuleImportContext {
   return { byLocal, used: new Map() };
 }
 
+/** The returned facts of a refused emission: no module means no declarations. */
+const EMPTY_EMISSION_FACTS = {
+  phases: new Map<string, EmittedLeafPhases>(),
+  ownIdentifierTokens: new Set<string>(),
+} as const;
+
 /** One re-emitted static import, verbatim in form and specifier. */
 function emitAuthoredImport(entry: FunctionModelImport): string {
   const from = JSON.stringify(entry.specifier);
@@ -103,17 +80,6 @@ function emitAuthoredImport(entry: FunctionModelImport): string {
         ? `import { ${entry.local} } from ${from};`
         : `import { ${entry.imported} as ${entry.local} } from ${from};`;
   }
-}
-
-/** Source Vite will finish lowering as ordinary TypeScript in the same ESM. */
-export interface LeafModulePreamble {
-  readonly text: string;
-  readonly lineCount: number;
-  readonly segments: readonly EmissionSegment[];
-  readonly retainedFunctions: ReadonlySet<string>;
-  readonly runtimeBindings: ReadonlyMap<string, unknown>;
-  /** Aliases already bound at their authored ESM positions. */
-  readonly recipeImports?: ReadonlySet<string>;
 }
 
 // Browser and language globals read inside the emitted phase bodies. The
@@ -225,6 +191,7 @@ export function generateLeafModule(
   if (module.components.length === 0) {
     return {
       module: null,
+      ...EMPTY_EMISSION_FACTS,
       sourceMap: null,
       placements: [],
       rootInstanceFactory: null,
@@ -255,27 +222,31 @@ export function generateLeafModule(
     retainedFunctions: options.modulePreamble?.retainedFunctions,
     preambleShadowsMath: options.modulePreamble?.runtimeBindings.has('Math'),
   };
-  for (const component of module.components) importContexts.set(component, importContext);
-  // B2 cross-module targets: one module-wide table. Its `used` set is filled by
-  // the mount/claim/SSR call sites and read back for the module header below, so
-  // the emitted import row is a fact of emission, never a second scan.
-  const externalContext =
-    options.externalComponents === undefined
-      ? undefined
-      : { byName: options.externalComponents, used: new Set<ExternalComponentTarget>() };
-  // The channel states THIS emission's table: a model generated more than once
-  // (a host or test reusing one compilation) gets a fresh answer per call, and a
-  // call that omits the option must not inherit the previous call's targets — a
-  // call site without its header import row is an invalid module (verifier F2).
-  // Clear, then set.
-  for (const component of module.components) {
-    if (externalContext === undefined) externalComponentContexts.delete(component);
-    else externalComponentContexts.set(component, externalContext);
-  }
+  // The ONE per-emission context (S4-01): the module-wide tables every emitter
+  // reads live HERE, in an object this call owns and threads through the
+  // emitters. A model generated more than once gets a fresh answer per call, a
+  // call that omits the option cannot inherit the previous call's targets (a
+  // call site without its header import row is an invalid module, verifier F2),
+  // and no module-level registry can be observed across generations.
+  const emission: LeafEmissionContext = {
+    imports: importContext,
+    externalComponents:
+      options.externalComponents === undefined
+        ? undefined
+        : {
+            // B2 cross-module targets: one module-wide table. Its `used` set is
+            // filled by the mount/claim/SSR call sites and read back for the
+            // module header below, so the emitted import row is a fact of
+            // emission, never a second scan.
+            byName: options.externalComponents,
+            used: new Set<ExternalComponentTarget>(),
+          },
+  };
   const cycle = findMountCycle(module);
   if (cycle !== null) {
     return {
       module: null,
+      ...EMPTY_EMISSION_FACTS,
       sourceMap: null,
       placements: [],
       rootInstanceFactory: null,
@@ -309,13 +280,23 @@ export function generateLeafModule(
   // 16b-LC retained-child: one module-level retention plan decides every body mode and
   // every retained site before emission (monotone fixpoint over the emitted
   // references + the two whole-module guards). Null means "emit today's bytes".
-  const retention = planRetention(module, componentByName, records, options.rootInstance);
+  // S4-02/S4-03: per-component phase facts, filled from the same decisions that
+  // write the declarations (see `EmitState`/`assembleComponent`).
+  const phases = new Map<string, EmittedLeafPhases>();
+  const retention = planRetention(
+    module,
+    componentByName,
+    records,
+    options.rootInstance,
+    emission.imports,
+  );
   for (const component of module.components) {
     const emitted = emitComponent(
       module.file,
       component,
       records,
       componentByName,
+      emission,
       sharedClaimCursor,
       options.rootInstance,
       retention,
@@ -335,6 +316,15 @@ export function generateLeafModule(
     );
     diagnostics.push(...emitted.diagnostics);
     if (emitted.diagnostics.length > 0) continue;
+    // The facts come from the per-component emission decisions themselves: the
+    // mount prologue is written for every emitted component, `hasClaim` is the
+    // one claim decision, and `hasSsr` is the one producer decision (false for
+    // a component outside the SSR producer slice, independent of claim).
+    phases.set(component.name, {
+      mount: `${component.name}${MOUNT_SUFFIX}`,
+      claim: emitted.hasClaim === true ? `${component.name}${CLAIM_SUFFIX}` : null,
+      ssr: emitted.hasSsr === true ? `${component.name}${SSR_SUFFIX}` : null,
+    });
     rootInstanceFactory ??= emitted.rootInstanceFactory;
     if (component.name === options.rootInstance) rootClaim = emitted.hasClaim === true;
     for (const name of emitted.requiredBindings) requiredBindings.add(name);
@@ -358,26 +348,33 @@ export function generateLeafModule(
     chunks.push(...emitted.lines);
   }
   const runtimeImports = helpers.runtimeImports();
+  // S4-02: the body's compiler-owned globals and the runtime import bindings are
+  // ONE owned-name list checked by the ONE collision rule; a collision reports
+  // the authored binding's own span.
+  const bodyOwnedNames = [...GENERATED_BODY_GLOBALS, ...runtimeImports];
   for (const component of module.components) {
     const snapshotBindings = [
       ...(component.propsPattern?.bindings ?? []),
       ...component.resources.filter(({ componentChoice }) => componentChoice === true),
     ];
-    for (const { name, span } of snapshotBindings) {
-      if (GENERATED_BODY_GLOBALS.has(name) || runtimeImports.includes(name)) {
-        diagnostics.push({
-          severity: 'error',
-          code: 'OEIR_LEAF_INVALID_BINDING',
-          message: `the setup binding "${name}" collides with a generated name; use a different binding name`,
-          span,
-          origin: 'source',
-        });
-      }
-    }
+    const collision = authoredNameCollision(
+      bodyOwnedNames,
+      snapshotBindings.map(({ name }) => name),
+    );
+    if (collision === undefined) continue;
+    const colliding = snapshotBindings.find(({ name }) => name === collision)!;
+    diagnostics.push({
+      severity: 'error',
+      code: 'OEIR_LEAF_INVALID_BINDING',
+      message: `the setup binding "${collision}" collides with a generated name; use a different binding name`,
+      span: colliding.span,
+      origin: 'source',
+    });
   }
   if (diagnostics.length > 0) {
     return {
       module: null,
+      ...EMPTY_EMISSION_FACTS,
       sourceMap: null,
       placements: [...placements],
       // No module exists, so no declaration exists: keep the invariant
@@ -403,7 +400,7 @@ export function generateLeafModule(
         ? -1
         : 1,
   );
-  const externalImports = [...(externalContext?.used ?? [])].sort((left, right) =>
+  const externalImports = [...(emission.externalComponents?.used ?? [])].sort((left, right) =>
     left.identity < right.identity ? -1 : left.identity > right.identity ? 1 : 0,
   );
   const imports = [
@@ -490,6 +487,7 @@ export function generateLeafModule(
   ) {
     return {
       module: null,
+      ...EMPTY_EMISSION_FACTS,
       sourceMap: null,
       placements: [...placements],
       rootInstanceFactory: null,
@@ -527,6 +525,13 @@ export function generateLeafModule(
   }
   return {
     module: text,
+    phases,
+    // S4-02: the caller-injected props-source expression is not this
+    // generation's name. Subtract it HERE, in the ONE owner of the emitted
+    // text, so a consumer never has to post-process generated bytes.
+    ownIdentifierTokens: emittedIdentifierTokens(
+      options.ssrPropsSource === undefined ? text : text.replaceAll(options.ssrPropsSource, ''),
+    ),
     sourceMap,
     placements: modulePlacements,
     rootInstanceFactory,

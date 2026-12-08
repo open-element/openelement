@@ -5,9 +5,9 @@ import {
   attributeValueOf,
   classValueOf,
   displayValue,
+  serializeHostAttribute,
   styleValueOf,
 } from './internal/compiled/runtime/values.ts';
-import { escapeAttr } from './internal/core/html-escape.ts';
 import {
   isSafeAttributeName,
   type TrustedHtml,
@@ -97,8 +97,9 @@ const TAG_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
  * Construct one element's HTML. `attrs` values are the wire truth:
  * `true` emits a bare attribute, `false`/`null`/`undefined` omit it, arrays
  * and records coerce for `class`/`style` exactly like the serializer, and
- * every other value is attribute-escaped through `escapeAttr`. The reserved
- * `innerHTML` key is the trusted-HTML sink: its value must carry the
+ * every other value goes through the ONE host-attribute markup writer
+ * (`serializeHostAttribute`: shared escape table + URL-scheme screen). The
+ * reserved `innerHTML` key is the trusted-HTML sink: its value must carry the
  * trustedHtml brand and becomes the element's content (children must be
  * empty — the compiler's shared walk already enforces that shape).
  * `children` are FINAL HTML strings (static text is escaped at compile time,
@@ -155,10 +156,11 @@ export function __h(
       }
       serialized = displayValue(value);
     }
-    // URL screen (defense in depth over the compiler's static-attribute
-    // admission): the ONE shared stream-frame URL policy judges the
-    // serialized value, so a script-bearing scheme fails closed instead of
-    // reaching markup through a dynamic prop.
+    // Frame-policy admission (defense in depth over the compiler's
+    // static-attribute admission): the ONE shared stream-frame predicate judges
+    // the name and serialized value, so a script-bearing scheme or a spoofed
+    // runtime-marker name fails closed instead of reaching markup through a
+    // dynamic prop.
     if (unsafeStreamFrameAttribute(name, serialized)) {
       throw frameworkError(
         AuthoringErrorCode.UNSAFE_URL_SINK,
@@ -167,7 +169,10 @@ export function __h(
         { phase: 'validation' },
       );
     }
-    open += ` ${name}="${escapeAttr(serialized)}"`;
+    // THE host-attribute markup writer: one escape table and the one URL-scheme
+    // screen shared with the generated host producers (S1-02). The full
+    // frame-policy admission above stays this constructor's own name channel.
+    open += serializeHostAttribute(name, serialized);
   }
   if (VOID_TAGS.has(tag)) return `${open}>`;
   const content =

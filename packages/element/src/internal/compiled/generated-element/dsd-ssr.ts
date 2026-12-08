@@ -3,10 +3,9 @@
  * into the host markup the browser parser adopts.
  */
 
-import { escapeAttrValue } from '../../core/html-escape.ts';
 import { isSafeAttributeName } from '../../core/security.ts';
 import { serializeStyleLinks } from '../style-link-tags.ts';
-import { CompiledProgramValidationError } from '../runtime/values.ts';
+import { CompiledProgramValidationError, serializeHostAttribute } from '../runtime/values.ts';
 import {
   serializeShadowTemplate,
   type CompiledDsdOptions,
@@ -98,7 +97,10 @@ function hostAttributes(raw: GeneratedElementSsrInput['attributes']): string {
       );
     }
     seen.add(key);
-    markup += ` ${name}="${escapeAttrValue(value)}"`;
+    // THE host-attribute serializer (runtime/values.ts): one escape table and
+    // the ONE URL-scheme screen shared with `__h` and the light-root host writer
+    // (S1-02). The pair validation above stays this producer's own ABI dialect.
+    markup += serializeHostAttribute(name, value);
   }
   return markup;
 }

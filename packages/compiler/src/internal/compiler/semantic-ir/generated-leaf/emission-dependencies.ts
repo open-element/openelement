@@ -24,7 +24,6 @@ import {
   RECIPE_REFERENCE_CALLEE,
 } from './emission-names.ts';
 import { type SpanLike, diag, nextName, push, toIrSpan } from './emission-text.ts';
-import { importContextOf } from './emission-context.ts';
 import { moduleUsesErrorBoundary } from './emission-features.ts';
 import { COMPONENT_PROP_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 
@@ -98,8 +97,7 @@ export function declareReads(
 ): boolean {
   for (const read of record.reads) {
     if (state.guardLocals?.has(bindingKey(read.binding))) continue;
-    if (importContextOf(state.component)?.retainedFunctions?.has(bindingKey(read.binding)))
-      continue;
+    if (state.emission.imports.retainedFunctions?.has(bindingKey(read.binding))) continue;
     if (localCaptures?.has(read.name) || localCaptures?.has(read.binding.name)) continue;
     // The enclosing list-entry mapper shadows every same-named outer binding,
     // including `props`. Check the entry binding before the component-props
@@ -162,9 +160,9 @@ export function declareReads(
     // module re-emits the import at the same graph position, so the value needs
     // no host binding and no shell channel. The resource checks below stay
     // first: a component-local declaration shadows the import.
-    const imported = importContextOf(state.component)?.byLocal.get(read.name);
+    const imported = state.emission.imports.byLocal.get(read.name);
     if (imported !== undefined) {
-      importContextOf(state.component)!.used.set(
+      state.emission.imports.used.set(
         `${imported.specifier}#${imported.imported}#${imported.local}`,
         imported,
       );

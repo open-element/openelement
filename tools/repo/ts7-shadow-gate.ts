@@ -50,13 +50,15 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
 import { readPackages } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { createVerificationCells } from '../lib/verification-cells.ts';
 import { spawnCommand } from './node-command.ts';
+// The npm-tarball family has ONE reader (audit S4-09).
+import { parseTarGz } from './tarball-inspect.ts';
 
 const repoRoot = resolve(import.meta.dirname!, '../..');
 
@@ -269,6 +271,18 @@ const TSCONFIG_BASE = {
 
 // ─── Gate ───────────────────────────────────────────────────────────────────
 
+/**
+ * Read one JSON member out of a packed npm tarball through the ONE
+ * npm-tarball reader (audit S4-09) — the gate proves the shipped bytes, not a
+ * platform `tar` extraction of them.
+ */
+async function packedJsonMember(tarball: string, member: string): Promise<unknown> {
+  const entries = await parseTarGz(await readFile(tarball));
+  const entry = entries.find((candidate) => candidate.type === 'file' && candidate.path === member);
+  if (!entry) throw new Error(`${tarball} carries no ${member} file member`);
+  return JSON.parse(new TextDecoder().decode(entry.data)) as unknown;
+}
+
 runSecondaryCopyGuard();
 
 const packages = await readPackages();
@@ -300,14 +314,7 @@ try {
     // only TS-dependent package); element must NOT carry it anymore.
     const compilerTar = tarballs.get('@openelement/compiler');
     if (!compilerTar) throw new Error('@openelement/compiler is missing from the package graph');
-    const shown = await run(
-      'tar',
-      ['-xzOf', compilerTar, 'package/package.json'],
-      repoRoot,
-      30_000,
-    );
-    if (!shown.success) throw new Error(`tar failed:\n${shown.output}`);
-    const pkgJson = JSON.parse(shown.output) as {
+    const pkgJson = (await packedJsonMember(compilerTar, 'package/package.json')) as {
       dependencies?: Record<string, string>;
       peerDependencies?: Record<string, string>;
     };
@@ -326,14 +333,7 @@ try {
     }
     const elementTar = tarballs.get('@openelement/element');
     if (!elementTar) throw new Error('@openelement/element is missing from the package graph');
-    const elementShown = await run(
-      'tar',
-      ['-xzOf', elementTar, 'package/package.json'],
-      repoRoot,
-      30_000,
-    );
-    if (!elementShown.success) throw new Error(`tar failed:\n${elementShown.output}`);
-    const elementJson = JSON.parse(elementShown.output) as {
+    const elementJson = (await packedJsonMember(elementTar, 'package/package.json')) as {
       dependencies?: Record<string, string>;
       peerDependencies?: Record<string, string>;
     };

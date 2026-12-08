@@ -17,7 +17,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
-import type { SourcePackageFacts } from './publish-manifest.ts';
+import { pickSourcePackageFacts, type SourcePackageFacts } from './publish-manifest.ts';
 
 /** One discovered module: the source export identity plus its published paths. */
 export interface DiscoveredModule {
@@ -201,17 +201,10 @@ export function readSourceInput(root: string): SourceBuildInput {
     left.exportKey < right.exportKey ? -1 : left.exportKey > right.exportKey ? 1 : 0,
   );
   return {
-    facts: {
-      name,
-      version,
-      description: record['description'],
-      license: record['license'],
-      repository: record['repository'],
-      homepage: record['homepage'],
-      author: record['author'],
-      keywords: record['keywords'],
-      engines: record['engines'],
-    },
+    // ONE allowlist (`SOURCE_PACKAGE_FIELDS`): the authored facts read here and
+    // the generated publish manifest are the same list, so a pass-through field
+    // cannot be read by one half and dropped by the other.
+    facts: pickSourcePackageFacts(record, { name, version }),
     dependencies,
     modules,
   };

@@ -14,8 +14,9 @@ import {
   removeAttachment,
   uploadAttachment,
 } from '../../lib/attachment-storage.ts';
-import { serviceRoleRpc, UUID_PATTERN } from '../../lib/service-role.ts';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { isUuid } from '../../lib/db-id.ts';
+import { serviceRoleRpc } from '../../lib/service-role.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 
 export const MAX_FILE_BYTES = 1024 * 1024;
 export const ALLOWED_CONTENT_TYPES = new Set([
@@ -37,7 +38,6 @@ interface UploadLoaderData {
   error?: string;
 }
 
-type UploadClientFactory = typeof createServerSupabase;
 const attachmentServices = {
   uploadAttachment,
   removeAttachment,
@@ -54,7 +54,7 @@ export function objectKeyFor(userId: string, filename: string): string {
   return `${userId}/${crypto.randomUUID()}-${sanitizeFilename(filename)}`;
 }
 
-export function createUploadLoader(createClient: UploadClientFactory = createServerSupabase) {
+export function createUploadLoader(createClient: ServerSupabaseFactory = createServerSupabase) {
   return async function loader(ctx: LoaderContext): Promise<UploadLoaderData> {
     const supabase = createClient(ctx.env, ctx.request, ctx.responseHeaders);
     const {
@@ -75,7 +75,7 @@ export function createUploadLoader(createClient: UploadClientFactory = createSer
 }
 
 export function createUploadAction(
-  createClient: UploadClientFactory = createServerSupabase,
+  createClient: ServerSupabaseFactory = createServerSupabase,
   services = attachmentServices,
 ) {
   return async function upload(ctx: ActionContext) {
@@ -148,7 +148,7 @@ export function createUploadAction(
 }
 
 export function createDeleteAction(
-  createClient: UploadClientFactory = createServerSupabase,
+  createClient: ServerSupabaseFactory = createServerSupabase,
   services = attachmentServices,
 ) {
   return async function remove(ctx: ActionContext) {
@@ -158,7 +158,7 @@ export function createDeleteAction(
     } = await supabase.auth.getUser();
     if (!user) return fail(401, { error: 'Sign in to delete attachments.' });
     const id = ctx.formData.get('id');
-    if (typeof id !== 'string' || !UUID_PATTERN.test(id)) {
+    if (!isUuid(id)) {
       return fail(422, { error: 'Choose an attachment.' });
     }
     let key: string | null;
@@ -188,7 +188,7 @@ export function createDeleteAction(
 }
 
 export function createAttachmentDownloadHandler(
-  createClient: UploadClientFactory = createServerSupabase,
+  createClient: ServerSupabaseFactory = createServerSupabase,
   services = attachmentServices,
 ) {
   return async function download({
@@ -205,7 +205,7 @@ export function createAttachmentDownloadHandler(
       return new Response(null, { status: 405, headers });
     }
     const id = new URL(request.url).searchParams.get('id');
-    if (!id || !UUID_PATTERN.test(id)) return unavailable();
+    if (!isUuid(id)) return unavailable();
     const supabase = createClient(env, request, headers);
     const {
       data: { user },
@@ -236,7 +236,26 @@ export function createAttachmentDownloadHandler(
   };
 }
 
-export function uploadPageProps(context: PagePropsContext<UploadLoaderData>) {
+/**
+ * The /upload page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type UploadPageProps = {
+  whoText: string;
+  errorText: string;
+  actionErrorText: string;
+  fileRows: Array<{
+    id: string;
+    line: string;
+    downloadHref: string;
+    hideDownload: boolean;
+    state: string;
+    noDelete: boolean;
+  }>;
+};
+
+export function uploadPageProps(context: PagePropsContext<UploadLoaderData>): UploadPageProps {
   const data = context.data;
   const action = context.actionData as { error?: string } | undefined;
   return {

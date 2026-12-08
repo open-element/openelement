@@ -1,10 +1,11 @@
 /**
- * Version-bump targets: the twelve release-line text points, the tracked generated manifest, the README source lines, the release-line shape predicate, and the pnpm-workspace member stamp enumeration (including the root manifest).
+ * Version-bump targets: the eleven release-line text points, the tracked generated manifest, the README source lines, the release-line shape predicate, and the pnpm-workspace member stamp enumeration (including the root manifest).
  */
 import { parse } from 'semver';
 import { join } from 'node:path';
 import { readFile, stat } from 'node:fs/promises';
 import fastGlob from 'fast-glob';
+import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { readWorkspaceGlobs } from './workspace-tasks.ts';
 
 /** The version a package.json declares, or null when absent/invalid. */
@@ -17,15 +18,19 @@ export function readConfigVersion(text: string): string | null {
   }
 }
 
-/** Packages whose package.json carries the release line version. */
-export const PACKAGE_CONFIGS: readonly string[] = [
-  'packages/protocol/package.json',
-  'packages/element/package.json',
-  'packages/compiler/package.json',
-  'packages/router/package.json',
-  'packages/create/package.json',
-  'packages/ui/package.json',
-];
+/**
+ * The package manifests whose `version` is a release-line stamp point, in
+ * release-state declaration order — DERIVED from the ONE retained roster
+ * (`tools/lib/release-roster.ts` → `docs/release/release-state.json`), never a
+ * second hand-written list (audit S4-07). A new retained package enters by
+ * editing release-state.json; the stamp walk then reaches its manifest
+ * automatically.
+ */
+export const PACKAGE_CONFIGS: readonly string[] = Object.freeze(
+  RETAINED_PACKAGE_NAMES.map(
+    (name) => `packages/${name.replace(/^@openelement\//, '')}/package.json`,
+  ),
+);
 
 /** Resolve a `--packages` name list to PACKAGE_CONFIGS paths (T7 per-package mode). */
 export function resolvePackageSubset(names: readonly string[]): string[] {
@@ -52,11 +57,8 @@ export const VERSION_SOURCE = 'packages/create/src/version.ts';
 /** Registry-truth record: `sourceVersion` + `activeTarget` are stamp points. */
 export const RELEASE_STATE = 'docs/release/release-state.json';
 
-/** The state-machine source carrying the `ADMITTED_ACTIVE_TARGET` constant. */
-export const ADMITTED_TARGET_SOURCE = 'tools/repo/check-release-state-machine.ts';
-
-/** The twin fixture that must move with the constant (same commit, always). */
-export const ADMITTED_TWIN_FIXTURE = 'tools/repo/check-release-state-machine.test.ts';
+/** The ONE owner of the admitted-train value (`ADMITTED_ACTIVE_TARGET`). */
+export const ADMITTED_TARGET_SOURCE = 'tools/repo/release-admitted-target.ts';
 
 /** Tracked generator output embedding the version; refreshed by generate:all. */
 export const GENERATED_MANIFEST = 'packages/ui/src/generated-manifest.json';

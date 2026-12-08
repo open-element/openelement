@@ -1,10 +1,12 @@
 /** Runtime validation of island media queries, tag names, styles, and property declarations. */
 import { isValidTagName } from '@openelement/element/authoring';
+import { forbiddenSinkReason, isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
 import {
-  camelToKebab,
-  forbiddenSinkReason,
-  isSafeAttributeName,
-} from '@openelement/protocol/forbidden-sinks';
+  ISLAND_PROPERTY_DEFAULT_MAX_DEPTH,
+  ISLAND_PROPERTY_FIELDS,
+  ISLAND_PROPERTY_NAME,
+  resolveIslandPropertyAttribute,
+} from '@openelement/protocol/island';
 import { isInvalidIslandMedia, ISLAND_MEDIA_QUERY_MAX_LENGTH } from './internal/island-media.ts';
 import { checkIslandStyleList } from './internal/island-style-specifiers.ts';
 import { authoringError, IslandErrorCode } from './internal/error-codes.ts';
@@ -73,10 +75,6 @@ export function validateIslandStyles(value: unknown): string[] {
   return [...check.styles];
 }
 
-const ISLAND_PROPERTY_FIELDS = new Set(['reflect', 'attribute', 'default']);
-const IDENTIFIER_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-const PROPERTY_DEFAULT_MAX_DEPTH = 8;
-
 /**
  * Runtime shape admission for one declared property default. Primitives and
  * recursively literal arrays/plain objects are admitted (a branded
@@ -86,7 +84,7 @@ const PROPERTY_DEFAULT_MAX_DEPTH = 8;
  * checks; this is the evaluated-value shape guard.
  */
 function isAdmittedIslandDefault(value: unknown, depth: number, seen: Set<object>): boolean {
-  if (depth > PROPERTY_DEFAULT_MAX_DEPTH) return false;
+  if (depth > ISLAND_PROPERTY_DEFAULT_MAX_DEPTH) return false;
   if (typeof value === 'string' || typeof value === 'boolean') return true;
   if (typeof value === 'number') return Number.isFinite(value);
   if (typeof value !== 'object' || value === null) return false;
@@ -138,7 +136,7 @@ export function validateIslandProperties(properties: unknown): void {
       );
     }
     names.add(name);
-    if (!IDENTIFIER_NAME.test(name)) {
+    if (!ISLAND_PROPERTY_NAME.test(name)) {
       throw authoringError(
         IslandErrorCode.DESCRIPTOR_SHAPE,
         `${ERROR_PREFIX} defineIslandConfig() property name "${name}" must be an identifier. ` +
@@ -183,8 +181,8 @@ export function validateIslandProperties(properties: unknown): void {
       if (entry.attribute === false) {
         attribute = null;
       } else if (typeof entry.attribute === 'string' && entry.attribute.length > 0) {
-        attribute = entry.attribute.toLowerCase();
-        if (!isSafeAttributeName(attribute)) {
+        attribute = resolveIslandPropertyAttribute(name, entry.attribute);
+        if (attribute === null || !isSafeAttributeName(attribute)) {
           throw authoringError(
             IslandErrorCode.DESCRIPTOR_SHAPE,
             `${ERROR_PREFIX} defineIslandConfig() properties.${name}.attribute ` +
@@ -220,7 +218,7 @@ export function validateIslandProperties(properties: unknown): void {
           'Remove reflect: true, or declare an attribute name instead of attribute: false.',
       );
     }
-    const effectiveAttribute = attribute === undefined ? camelToKebab(name) : attribute;
+    const effectiveAttribute = resolveIslandPropertyAttribute(name, attribute);
     if (effectiveAttribute !== null) {
       if (attributes.has(effectiveAttribute)) {
         throw authoringError(

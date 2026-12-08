@@ -17,7 +17,8 @@
  * - attributes are `[name, value]` string pairs only: the canonical
  *   safe-attribute predicate refuses an unsafe name, duplicates are refused
  *   case-insensitively, a non-string value is refused instead of guessed, and
- *   the value is escaped by the shared `escapeAttrValue` (one escape table);
+ *   every value is emitted through the ONE host-attribute serializer
+ *   (`serializeHostAttribute`: one escape table + one URL-scheme screen, S1-02);
  * - no inline `<style>`, no raw-markup prefix, and no second DSD spelling in the
  *   emitted bytes; the typed `styleLinks` channel (M09-2e / #1803) declares the
  *   canonical marked links inside a shadow template and is refused on a light
@@ -290,7 +291,6 @@ test('the producer leaf imports only the browser-safe set', () => {
     (match) => match[1]!,
   );
   expect(specifiers.sort()).toEqual([
-    '../../core/html-escape.ts',
     '../../core/security.ts',
     '../dsd.ts',
     '../runtime/values.ts',

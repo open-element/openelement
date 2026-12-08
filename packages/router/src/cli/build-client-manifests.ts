@@ -369,7 +369,19 @@ export async function finalizeClientBuild(
   }
 
   const { printBuildManifest } = await import('../vite/build-manifest.ts');
-  printBuildManifest({ root, outDir, phase: 2, budget: ctx.phase3.manifestBudget });
+  const phase2BuildManifest = printBuildManifest({
+    root,
+    outDir,
+    phase: 2,
+    budget: ctx.phase3.manifestBudget,
+    clientAssets: ctx.clientAssetManifest,
+  });
+  // Retain the report: Phase 3 reuses its client scan instead of re-reading
+  // and re-gzipping the identical final client output (audit S5-04). The
+  // zero-client-JS cleanup below removes the emitted islands dir, so a cache
+  // taken before it would describe files that no longer exist — leave the
+  // cache empty on that path and let Phase 3 scan the final tree.
+  if (!styleOnlyEmission) ctx.phase2BuildManifest = phase2BuildManifest;
 
   // S-C2/S-12 (and defect D): an island-free entry emitted no client bundle
   // worth shipping — its generated entry was the placeholder that imports the

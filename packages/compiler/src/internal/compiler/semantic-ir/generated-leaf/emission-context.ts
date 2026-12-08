@@ -1,23 +1,24 @@
 /**
- * The module/component resolution tables the emitters read: the module import
- * context and the host-resolved cross-module component targets (ADR-0185).
+ * The per-emission module tables the emitters read: the module import context
+ * and the host-resolved cross-module component targets (ADR-0185).
  *
- * Split out of `emission.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
+ * Both tables belong to exactly ONE `generateLeafModule` call. The generator
+ * creates them before emission and threads them explicitly (`EmitState.emission`
+ * and the oracle parameters), so there is NO module-level registry: two
+ * generations of the same model — or of two different models in one process —
+ * can never observe each other's tables, and a call that omits an option
+ * cannot inherit a previous call's state.
  */
 
-import type {
-  FunctionModelComponent,
-  FunctionModelImport,
-} from '../../semantic-core/function-frontend.ts';
+import type { FunctionModelImport } from '../../semantic-core/function-frontend.ts';
 
 /**
  * The module's static import table as the generated lane may keep it.
  *
- * Registered per component in a WeakMap so the many `EmitState` construction
- * sites keep their shape: a read that resolves to a static import stays a
- * DIRECT module reference (the import is re-emitted verbatim) instead of
- * becoming a host binding the shell would have to supply.
+ * Every `EmitState` construction site reads it from its emission context: a
+ * read that resolves to a static import stays a DIRECT module reference (the
+ * import is re-emitted verbatim) instead of becoming a host binding the shell
+ * would have to supply.
  */
 export interface ModuleImportContext {
   readonly byLocal: ReadonlyMap<string, FunctionModelImport>;
@@ -25,17 +26,6 @@ export interface ModuleImportContext {
   /** Exact lexical identities with a native retained module declaration. */
   readonly retainedFunctions?: ReadonlySet<string>;
   readonly preambleShadowsMath?: boolean;
-}
-
-export const importContexts: WeakMap<FunctionModelComponent, ModuleImportContext> = new WeakMap<
-  FunctionModelComponent,
-  ModuleImportContext
->();
-
-export function importContextOf(
-  component: FunctionModelComponent,
-): ModuleImportContext | undefined {
-  return importContexts.get(component);
 }
 
 // ─── Cross-module component targets (B2 / ADR-0185 D-1..D-4) ────────────────
@@ -77,42 +67,44 @@ export interface ExternalComponentTarget {
 }
 
 /**
- * The module-wide cross-module table, registered per component in a WeakMap so
- * every `EmitState` construction site keeps its shape (the same channel the
- * authored import table uses). `byName` is keyed by the authored JSX tag (the
- * import local), `used` collects the entries whose call sites were emitted so
- * the module header emits one static import per referenced identity.
- *
- * The entry is per-EMISSION state: `generateLeafModule` clears it when a call
- * passes no table, so a model generated more than once never leaks a previous
- * call's targets (which would emit a call site without its import row, F2).
+ * The module-wide cross-module table, owned by ONE emission context. `byName`
+ * is keyed by the authored JSX tag (the import local), `used` collects the
+ * entries whose call sites were emitted so the module header emits one static
+ * import per referenced identity.
  */
 export interface ExternalComponentContext {
   readonly byName: ReadonlyMap<string, ExternalComponentTarget>;
   readonly used: Set<ExternalComponentTarget>;
 }
 
-export const externalComponentContexts: WeakMap<FunctionModelComponent, ExternalComponentContext> =
-  new WeakMap<FunctionModelComponent, ExternalComponentContext>();
-
-export function externalComponentContextOf(
-  component: FunctionModelComponent,
-): ExternalComponentContext | undefined {
-  return externalComponentContexts.get(component);
+/**
+ * The ONE carrier of the module-wide tables a leaf emission reads.
+ *
+ * `generateLeafModule` creates one context per call (from the model's own
+ * imports plus the host-resolved `externalComponents` option) and threads it to
+ * every emitter; nothing in this module is module-scoped mutable state.
+ */
+export interface LeafEmissionContext {
+  readonly imports: ModuleImportContext;
+  /**
+   * The host-resolved cross-module targets, or `undefined` when this module
+   * composes no imported component (the emitters then keep their pre-B2 bytes).
+   */
+  readonly externalComponents: ExternalComponentContext | undefined;
 }
 
-/** The cross-module target a JSX tag in this component names, if any. */
+/** The cross-module target a JSX tag in this emission names, if any. */
 export function externalComponentOf(
-  component: FunctionModelComponent,
+  emission: LeafEmissionContext,
   name: string,
 ): ExternalComponentTarget | undefined {
-  return externalComponentContextOf(component)?.byName.get(name);
+  return emission.externalComponents?.byName.get(name);
 }
 
 /** Record that one emitted call site references the target (header import input). */
 export function registerExternalComponentUse(
-  component: FunctionModelComponent,
+  emission: LeafEmissionContext,
   target: ExternalComponentTarget,
 ): void {
-  externalComponentContextOf(component)?.used.add(target);
+  emission.externalComponents?.used.add(target);
 }

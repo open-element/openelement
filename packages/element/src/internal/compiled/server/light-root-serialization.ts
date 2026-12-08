@@ -8,10 +8,9 @@
  * export keywords were added for the pipeline module). It imports no sibling
  * module in the family, so the pipeline can build on it without a cycle.
  */
-import { escapeAttrValue } from '../../core/html-escape.ts';
 import { FacadeErrorCode, OpenElementError } from '../../core/errors.ts';
 import { substituteSlotAnchors } from '../slot-anchors.ts';
-import { CompiledProgramValidationError } from '../runtime/values.ts';
+import { CompiledProgramValidationError, serializeHostAttribute } from '../runtime/values.ts';
 import { DATA_OE_LIGHT_PROJECTION } from '../generated-element/runtime-only-host-attributes.ts';
 import { normalizeHostAttributePairs } from './host-attributes.ts';
 
@@ -100,7 +99,9 @@ export function serializeLightGeneratedHost(
   lightProjectionIntent = false,
 ): string {
   const pairs = normalizeHostAttributePairs(authoredAttributes);
-  const attributes = pairs.map(([name, value]) => ` ${name}="${escapeAttrValue(value)}"`).join('');
+  // THE host-attribute serializer (runtime/values.ts): one escape table and the
+  // ONE URL-scheme screen shared with `__h` and the generated DSD producer (S1-02).
+  const attributes = pairs.map(([name, value]) => serializeHostAttribute(name, value)).join('');
   // Claim and light-root CSS scope use the ownership marker after authored attributes.
   const children = projectSlotAnchors(content, projectedChildren);
   const hasProjectedChildren =

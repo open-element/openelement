@@ -11,7 +11,7 @@ import {
   redirect,
 } from '@openelement/router';
 import { publicAuthError } from '../../lib/auth-security.ts';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 import { authRequestAllowed, type RateLimitEnv } from '../../lib/rate-limit.ts';
 
 export interface RecoverActionData {
@@ -33,12 +33,9 @@ export interface RecoverAuthClient {
     ): PromiseLike<{ error: { message: string } | null }>;
   };
 }
-export type RecoverClientFactory = (
-  env: RateLimitEnv,
-  request: Request,
-  responseHeaders: Headers,
-) => RecoverAuthClient;
-export function createRecoverAction(createClient: RecoverClientFactory = createServerSupabase) {
+export function createRecoverAction(
+  createClient: ServerSupabaseFactory<RecoverAuthClient> = createServerSupabase,
+) {
   return async function action(ctx: {
     formData: FormData;
     env: RateLimitEnv;
@@ -64,12 +61,20 @@ export function createRecoverAction(createClient: RecoverClientFactory = createS
 }
 
 /**
+ * The /recover page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type RecoverPageProps = {
+  errorText: string;
+  sent: number;
+};
+
+/**
  * The deterministic seam mapping request scope onto the compiled page
  * properties (app/components/page-recover.tsx).
  */
-export function recoverPageProps(
-  context: PagePropsContext<RecoverLoaderData>,
-): Record<string, unknown> {
+export function recoverPageProps(context: PagePropsContext<RecoverLoaderData>): RecoverPageProps {
   const result = context.actionData as RecoverActionData | undefined;
   return {
     errorText: result?.error ?? '',

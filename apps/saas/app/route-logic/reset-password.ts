@@ -33,10 +33,17 @@ export async function resetPasswordAction(ctx: {
   throw redirect('/notes');
 }
 
+/**
+ * The /reset-password page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type ResetPasswordPageProps = {
+  errorText: string;
+};
+
 /** Request scope → compiled page properties (app/components/page-reset-password.tsx). */
-export function resetPasswordPageProps(
-  context: PagePropsContext<unknown>,
-): Record<string, unknown> {
+export function resetPasswordPageProps(context: PagePropsContext<unknown>): ResetPasswordPageProps {
   const result = context.actionData as ResetPasswordActionData | undefined;
   return { errorText: result?.error ?? '' };
 }

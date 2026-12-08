@@ -19,7 +19,7 @@ import {
   redirect,
 } from '@openelement/router';
 import { publicAuthError } from '../../lib/auth-security.ts';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 import { authRequestAllowed, type RateLimitEnv } from '../../lib/rate-limit.ts';
 
 export interface LoginActionData {
@@ -67,13 +67,9 @@ export interface LoginAuthClient {
   };
 }
 
-export type LoginClientFactory = (
-  env: RateLimitEnv,
-  request: Request,
-  responseHeaders: Headers,
-) => LoginAuthClient;
-
-export function createLoginAction(createClient: LoginClientFactory = createServerSupabase) {
+export function createLoginAction(
+  createClient: ServerSupabaseFactory<LoginAuthClient> = createServerSupabase,
+) {
   return async function action(ctx: {
     formData: FormData;
     env: RateLimitEnv;
@@ -112,13 +108,9 @@ export interface LoginOAuthClient {
   };
 }
 
-export type LoginOAuthClientFactory = (
-  env: RateLimitEnv,
-  request: Request,
-  responseHeaders: Headers,
-) => LoginOAuthClient;
-
-export function createOAuthAction(createClient: LoginOAuthClientFactory = createServerSupabase) {
+export function createOAuthAction(
+  createClient: ServerSupabaseFactory<LoginOAuthClient> = createServerSupabase,
+) {
   return async function oauth(ctx: {
     formData: FormData;
     env: RateLimitEnv;
@@ -147,14 +139,25 @@ export function createOAuthAction(createClient: LoginOAuthClientFactory = create
 }
 
 /**
+ * The /login page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type LoginPageProps = {
+  errorText: string;
+  email: string;
+  oauthGoogle: number;
+  oauthGithub: number;
+  oauthNone: number;
+};
+
+/**
  * Request scope → compiled page properties (app/components/page-login.tsx).
  * The OAuth provider list projects onto one numeric flag per known provider
  * (the compiler grammar v1 renders them as fully static conditional Region
  * branches) plus an explicit not-configured flag for the placeholder.
  */
-export function loginPageProps(
-  context: PagePropsContext<LoginLoaderData>,
-): Record<string, unknown> {
+export function loginPageProps(context: PagePropsContext<LoginLoaderData>): LoginPageProps {
   const result = context.actionData as LoginActionData | undefined;
   const providers = context.data?.oauthProviders ?? [];
   return {

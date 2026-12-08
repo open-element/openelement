@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import type { Manifest } from 'vite';
 import {
   BROWSER_ENTRY_GRAPH_ARTIFACT_FILE,
   BROWSER_ENTRY_GRAPH_KIND,
@@ -17,14 +16,14 @@ import {
   executorEntryModuleIds,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import type { PageIslandManifest } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
-import { clientImportGraph, payloadClosure } from './payload-closure.ts';
+import { type ClientManifestRecord, clientImportGraph, payloadClosure } from './payload-closure.ts';
 import {
   REFERENCE_GZIP_LIMITS,
   referencePayloadFailures,
   referencePayloadUrls,
 } from './reference-payload.ts';
 
-const viteManifest: Manifest = {
+const viteManifest: ClientManifestRecord = {
   entry: {
     file: 'client.js',
     imports: ['runtime', 'helper'],

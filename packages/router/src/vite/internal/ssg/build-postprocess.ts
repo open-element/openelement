@@ -28,7 +28,6 @@ import {
   resolveIslandDeliveryTags,
 } from './delivery.ts';
 import { DEFAULT_OUT_DIR } from './../paths.ts';
-import { injectElementRuntimePreload } from './postprocess.ts';
 /** Narrow view of OpenElementBuildContext used by the SSG post-processor. */
 export interface BuildContextView {
   phase3: {
@@ -165,11 +164,15 @@ export async function postProcessClientIslandBuild(
     ]),
   ) as Record<string, ComponentLayer>;
 
-  const pageManifests = generateIslandManifests(outputDir, chunkMap, strategyMap, layerMap);
-  const files = await writeIslandManifests(outputDir, pageManifests);
-
-  if (runtimePreloads?.size) {
-    injectElementRuntimePreload(outputDir, pageManifests, runtimePreloads);
-  }
-  return files;
+  // ONE document read produces the manifests AND the runtime-preload
+  // projection (audit S5-04): the page bytes are not re-read for the preload
+  // pass. `writeIslandManifests` only writes the manifest records.
+  const pageManifests = generateIslandManifests(
+    outputDir,
+    chunkMap,
+    strategyMap,
+    layerMap,
+    runtimePreloads ?? new Map(),
+  );
+  return await writeIslandManifests(outputDir, pageManifests);
 }

@@ -22,10 +22,10 @@ import { type LoweredExpressionRecord } from '../../semantic-core/expression-reg
 import { type FunctionModelComponent } from '../../semantic-core/function-frontend.ts';
 import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
-import { STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
 import {
   INTERNAL_PREFIX,
   type EmitState,
+  type LeafEmissionContext,
   nextName,
   push,
   IDENTIFIER_PATTERN,
@@ -38,7 +38,6 @@ import {
   CLAIM_PARENT,
   MOUNT_PROPS,
   fragmentLineCount,
-  importContextOf,
 } from './emission.ts';
 import { collectComponentLocals } from './resource-locals.ts';
 import { emitUnretainedSetup, setupConditions } from './setup-emission.ts';
@@ -121,11 +120,32 @@ interface ClaimEmission {
   readonly usesPropSelector?: boolean;
 }
 
+/**
+ * Emit the claim walk's skip of the borrowed marked-stylesheet-link prefix
+ * (M09-2e / #1803 D-claim-prefix, widened by F16; S1-05).
+ *
+ * ONE spelling for both cursor forms: the general cursor walk and the
+ * shared-cursor owner call this emitter, and the predicate is the leaf-runtime
+ * helper re-exported from the canonical marked-link owner
+ * (`style-link-tags.ts` `isMarkedStyleLinkNode`), never an inline
+ * `nodeName === "LINK"` test with a private marker check. The claim steps over
+ * borrowed server DOM; it never adopts, trusts, moves or rewrites a link.
+ */
+function emitMarkedStyleLinkPrefixSkip(state: EmitState, nodeVar: string): void {
+  const isMarkedStyleLinkNode = state.helpers.use('isMarkedStyleLinkNode');
+  push(
+    state,
+    `while (${nodeVar} !== null && ${isMarkedStyleLinkNode}(${nodeVar})) ${nodeVar} = ${nodeVar}.nextSibling;`,
+  );
+}
+
 export function emitClaimFunction(
   file: string,
   component: FunctionModelComponent,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
+  /** The ONE per-emission module context this claim body belongs to. */
+  emission: LeafEmissionContext,
   sharedClaimCursor: boolean,
   rootSetup: boolean,
   /**
@@ -152,13 +172,18 @@ export function emitClaimFunction(
    */
   projectionOwnState = false,
 ): ClaimEmission | null {
-  const ctx: ClaimContext = claimContextFor(component, componentByName);
+  const ctx: ClaimContext = claimContextFor(
+    component,
+    componentByName,
+    emission.externalComponents?.byName,
+  );
   if (!componentClaimable(component, ctx)) return null;
   const useShared = sharedClaimCursor && !isDirectoryRootComponent(component);
   const projectsChildren = componentProjectsChildren(component);
   const propsName = component.propsParam;
   const state: EmitState = {
     component,
+    emission,
     helpers,
     usesPropSelector: false,
     lines: [],
@@ -215,7 +240,7 @@ export function emitClaimFunction(
   }
   // A18-06 increment B: the SAME shared classification pass the mount body uses.
   const localLines = collectComponentLocals(state, component, records, { projectionOwnState });
-  const imports = importContextOf(component);
+  const imports = emission.imports;
   state.claimShadowsMath =
     propsName === 'Math' ||
     localLines.some(({ name }) => name === 'Math') ||
@@ -301,10 +326,7 @@ export function emitClaimFunction(
       // anywhere past the run stays a structural mismatch.
       const startVar = nextName(state, 'claimStart');
       push(state, `let ${startVar} = ${CLAIM_PARENT}.firstChild;`);
-      push(
-        state,
-        `while (${startVar} !== null && ${startVar}.nodeType === 1 && ${startVar}.nodeName === "LINK" && ${startVar}.hasAttribute(${JSON.stringify(STATIC_STYLES_MARKER)})) ${startVar} = ${startVar}.nextSibling;`,
-      );
+      emitMarkedStyleLinkPrefixSkip(state, startVar);
       push(state, `const ${rootCursor} = { node: ${startVar} };`);
     } else {
       push(state, `const ${rootCursor} = { node: ${CLAIM_PARENT}.firstChild };`);
@@ -354,11 +376,9 @@ export function emitClaimFunction(
     if (state.claimStyleLinkPrefix) {
       // D-claim-prefix (M09-2e / #1803) for the shared-cursor owner: the
       // module-level cursor was initialized at `parent.firstChild`; skip exactly
-      // the canonical marked stylesheet links before the authored walk.
-      push(
-        state,
-        `while (__oe_claimCursor.node !== null && __oe_claimCursor.node.nodeType === 1 && __oe_claimCursor.node.nodeName === "LINK" && __oe_claimCursor.node.hasAttribute(${JSON.stringify(STATIC_STYLES_MARKER)})) __oe_claimCursor.node = __oe_claimCursor.node.nextSibling;`,
-      );
+      // the canonical marked stylesheet links before the authored walk through
+      // the SAME emitted predicate as the general cursor form (S1-05).
+      emitMarkedStyleLinkPrefixSkip(state, '__oe_claimCursor.node');
     }
     push(state, 'try {');
     state.indent += 1;

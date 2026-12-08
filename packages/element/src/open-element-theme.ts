@@ -3,11 +3,11 @@ import {
   STYLE_SHEET_URL,
   type StyleSheetLike,
 } from '@openelement/protocol/style-sheet';
-import { STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
 import {
   isExpectedStyleResource,
   type StyleResourceBase,
 } from './internal/compiled/style-identity.ts';
+import { findMarkedStyleLinks } from './internal/compiled/style-link-tags.ts';
 
 /**
  * The adoption targets a component's sheets can be installed into: a shadow
@@ -57,8 +57,10 @@ function sheetDeliveredByLink(target: StyleAdoptionTarget, sheet: StyleSheetLike
   const url = (sheet as { [STYLE_SHEET_URL]?: unknown })[STYLE_SHEET_URL];
   if (typeof url !== 'string' || url === '') return false;
   const base = resourceBase(target);
-  const links = target.querySelectorAll(`link[${STATIC_STYLES_MARKER}][rel="stylesheet"]`);
-  for (const link of links) {
+  // The node SET is the canonical marked-link owner's shape rule
+  // (`style-link-tags.ts`), never a selector spelled here; the identity
+  // comparison below is this module's one S-C1.1 question (S1-05).
+  for (const link of findMarkedStyleLinks(target)) {
     if (isExpectedStyleResource(link.getAttribute('href') ?? '', [url], base)) return true;
   }
   return false;
@@ -154,21 +156,47 @@ export class OpenElementThemeManager {
 
   connect(host: HTMLElement): void {
     this.#connected.add(host);
-    if (host.hasAttribute(THEME_ATTRIBUTE)) {
+    if (host.hasAttribute(THEME_ATTRIBUTE) && !this.#broadcastApplied.has(host)) {
       // The host owns its data-theme: broadcasts must not overwrite or remove
       // it (#773). Recorded here so the MutationObserver path can apply the
       // same guard as the connect path. An attribute we applied ourselves on
       // a previous connect is not host-owned.
-      if (!this.#broadcastApplied.has(host)) this.#selfThemed.add(host);
+      this.#selfThemed.add(host);
     } else {
-      const theme =
-        typeof document === 'undefined' ? undefined : document.documentElement?.dataset?.theme;
-      if (theme) {
-        host.setAttribute(THEME_ATTRIBUTE, theme);
-        this.#broadcastApplied.add(host);
-      }
+      // Either the host carries no data-theme yet, or the value it carries is
+      // THIS manager's own write from an earlier connection. In both cases the
+      // manager is the single owner of that attribute value, and a reconnect
+      // must resync it to the document's CURRENT theme instead of leaving a
+      // stale manager-written value in place (S1-01).
+      this.#syncTheme(host);
     }
     this.#installObserver();
+  }
+
+  /**
+   * THE theme write rule for a host whose data-theme this manager owns: mirror
+   * the document's current theme onto the host, creating, updating or removing
+   * the attribute so the host can never keep a stale broadcast value. A host
+   * that declared its own data-theme is host state and never reaches this
+   * method.
+   *
+   * Kept on the instance (not inlined per call site) because both the connect
+   * path and the MutationObserver path must answer "what does this host's
+   * attribute need to be NOW" with one rule — the reconnect path is exactly the
+   * case where the answer changed while the host was disconnected.
+   */
+  #syncTheme(host: HTMLElement): void {
+    const theme =
+      typeof document === 'undefined' ? undefined : document.documentElement?.dataset?.theme;
+    if (theme) {
+      if (host.getAttribute(THEME_ATTRIBUTE) !== theme) host.setAttribute(THEME_ATTRIBUTE, theme);
+      this.#broadcastApplied.add(host);
+      return;
+    }
+    // No document theme means no broadcast value: remove THIS manager's own
+    // attribute and forget the host, exactly as a theme removal broadcast does.
+    if (host.hasAttribute(THEME_ATTRIBUTE)) host.removeAttribute(THEME_ATTRIBUTE);
+    this.#broadcastApplied.delete(host);
   }
 
   disconnect(host: HTMLElement): void {
@@ -191,7 +219,6 @@ export class OpenElementThemeManager {
       if (!mutations.some((m) => m.type === 'attributes' && m.attributeName === THEME_ATTRIBUTE)) {
         return;
       }
-      const theme = document.documentElement?.dataset?.theme;
       for (const host of this.#connected) {
         if (!host.isConnected) {
           this.#connected.delete(host);
@@ -199,13 +226,7 @@ export class OpenElementThemeManager {
           continue;
         }
         if (this.#selfThemed.has(host)) continue;
-        if (theme) {
-          host.setAttribute(THEME_ATTRIBUTE, theme);
-          this.#broadcastApplied.add(host);
-        } else {
-          host.removeAttribute(THEME_ATTRIBUTE);
-          this.#broadcastApplied.delete(host);
-        }
+        this.#syncTheme(host);
       }
     });
     observer.observe(document.documentElement, {

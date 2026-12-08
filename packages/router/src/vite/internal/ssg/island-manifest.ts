@@ -12,6 +12,11 @@ import { formatJson, normalizeSeparators } from '@openelement/element/build-util
 import { isValidTagName } from '@openelement/element/authoring';
 import { stableHash } from './ssg-helpers.ts';
 import { walkHtmlFileEntries } from '../html-files.ts';
+import {
+  ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE,
+  insertAfterHead,
+  runtimePreloadLinksByRoute,
+} from './html-insertion.ts';
 import type { IslandDeliveryStrategy } from './delivery.ts';
 import { visitRenderedTags } from './rendered-html.ts';
 
@@ -87,15 +92,23 @@ export function pageHasClientIslands(manifest: PageIslandManifest): boolean {
 }
 
 /**
- * Generate island manifests for all HTML files in the output directory.
+ * Generate the per-page island manifests from the output documents, reading
+ * each HTML file once.
+ *
+ * The runtime-preload projection (#1544, B2) consumes these manifests and
+ * belongs to the same document read: passing `runtimePreloads` here applies
+ * the modulepreload links to the same in-memory page bytes instead of a
+ * second read/write pass (audit S5-04 — one document read per build phase).
  */
 export function generateIslandManifests(
   htmlDir: string,
   islandChunkMap: Record<string, string>,
   strategyMap: IslandStrategyMap = {},
   layerMap: IslandLayerMap = {},
+  runtimePreloads: ReadonlyMap<string, readonly string[]> = new Map(),
 ): PageIslandManifest[] {
   const manifests: PageIslandManifest[] = [];
+  const pages: Array<{ absolutePath: string; relativePath: string; content: string }> = [];
 
   if (!existsSync(htmlDir)) return manifests;
 
@@ -118,6 +131,22 @@ export function generateIslandManifests(
       islands,
       builtAt: DETERMINISTIC_MANIFEST_TIMESTAMP,
     });
+    pages.push({
+      absolutePath: entry.absolutePath,
+      relativePath: entry.relativePath,
+      content: html,
+    });
+  }
+
+  // The preload links derive from the manifests just recorded; the page bytes
+  // they are inserted into are the SAME read that produced the manifest.
+  if (runtimePreloads.size > 0) {
+    const linksByRoute = runtimePreloadLinksByRoute(manifests, runtimePreloads);
+    for (const page of pages) {
+      const links = linksByRoute.get(routeFromRelativePath(page.relativePath));
+      if (!links || page.content.includes(ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE)) continue;
+      writeFileSync(page.absolutePath, insertAfterHead(page.content, links), 'utf8');
+    }
   }
 
   return manifests;

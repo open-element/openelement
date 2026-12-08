@@ -13,6 +13,7 @@ import type {
   FunctionModelResource,
 } from '../../semantic-core/function-frontend.ts';
 import type { IrDiagnostic } from '../types.ts';
+import { authoredNameCollision } from '../generated-names.ts';
 import type { EmissionSegment } from '../../semantic-core/source-map.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
@@ -209,17 +210,15 @@ export function emitRootSetupFactory(inputs: ComponentSetupInputs): ComponentSet
   // names. The `__oe_` prefix refusal above makes an authored collision
   // impossible and `nextName` always emits a counter suffix; refusing here
   // keeps a model that bypassed both from emitting a duplicate declaration.
+  // S4-02: the collision rule itself is the one `generated-names.ts` primitive.
   const fixedNames: readonly string[] = [
     GENERATED_ROOT_INSTANCE_NAME,
     GENERATED_ROOT_CONNECT_RECORD,
     ROOT_SETUP_RECORD,
     ROOT_SETUP_REQUIRE,
   ];
-  const authoredNames = new Set<string>([
-    component.name,
-    ...component.resources.map((resource) => resource.name),
-  ]);
-  const collision = fixedNames.find((name) => authoredNames.has(name));
+  const authoredNames = [component.name, ...component.resources.map((resource) => resource.name)];
+  const collision = authoredNameCollision(fixedNames, authoredNames);
   if (collision !== undefined) {
     diag(
       state,

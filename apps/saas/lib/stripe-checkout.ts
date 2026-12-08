@@ -1,3 +1,5 @@
+import { isUuidV4 } from './db-id.ts';
+
 export interface CheckoutConfiguration {
   secretKey: string;
   priceId: string;
@@ -67,7 +69,7 @@ export function checkoutSessionBody(
 }
 
 export function checkoutIntegrationSuffix(attemptId: string): string {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(attemptId)) {
+  if (!isUuidV4(attemptId)) {
     throw new Error('invalid checkout attempt id');
   }
   // The persisted v4 UUID already contains cryptographically random attempt

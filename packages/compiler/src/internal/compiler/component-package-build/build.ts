@@ -338,18 +338,12 @@ export function buildComponentPackage(
       tsconfig,
       emitOutDir: join(tempRoot, '__oe_types'),
     });
-    const declarationPaths = new Set(declarations.map((declaration) => declaration.distPath));
-    for (const module of compiled) {
-      if (!declarationPaths.has(module.discovered.distDeclarationPath)) {
-        buildFail(
-          COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.DECLARATION_FAILED,
-          `the declaration emit produced no ${module.discovered.distDeclarationPath} for the ` +
-            `published component module ${module.discovered.moduleSpecifier}; a published ` +
-            'component subpath must carry types.',
-          { file: module.discovered.sourceFile },
-        );
-      }
-    }
+    // S4-04: the staged-tree guard (`validateStagedPackage`) is the ONE owner of
+    // the "a published component module ships its declaration" invariant; it
+    // checks the final tree below. This stage only writes what declaration emit
+    // produced and never re-implements that check before writing. The typecheck
+    // refusal itself stays the declaration emitter's own coded failure
+    // (`OE_COMPONENT_PACKAGE_BUILD_DECLARATION_FAILED`).
     for (const declaration of declarations) {
       writeStagedText(tempRoot, declaration.distPath, declaration.text);
     }

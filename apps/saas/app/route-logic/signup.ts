@@ -10,7 +10,7 @@ import {
   redirect,
 } from '@openelement/router';
 import { publicAuthError, safeInternalNext } from '../../lib/auth-security.ts';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 import { authRequestAllowed, type RateLimitEnv } from '../../lib/rate-limit.ts';
 
 export interface SignupActionData {
@@ -37,13 +37,9 @@ export interface SignupAuthClient {
     }>;
   };
 }
-export type SignupClientFactory = (
-  env: RateLimitEnv,
-  request: Request,
-  responseHeaders: Headers,
-) => SignupAuthClient;
-
-export function createSignupAction(createClient: SignupClientFactory = createServerSupabase) {
+export function createSignupAction(
+  createClient: ServerSupabaseFactory<SignupAuthClient> = createServerSupabase,
+) {
   return async function action(ctx: {
     formData: FormData;
     env: RateLimitEnv;
@@ -78,10 +74,19 @@ export function createSignupAction(createClient: SignupClientFactory = createSer
   };
 }
 
+/**
+ * The /signup page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type SignupPageProps = {
+  errorText: string;
+  email: string;
+  sent: number;
+};
+
 /** Request scope → compiled page properties (app/components/page-signup.tsx). */
-export function signupPageProps(
-  context: PagePropsContext<SignupLoaderData>,
-): Record<string, unknown> {
+export function signupPageProps(context: PagePropsContext<SignupLoaderData>): SignupPageProps {
   const result = context.actionData as SignupActionData | undefined;
   return {
     errorText: result?.error ?? '',

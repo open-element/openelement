@@ -8,6 +8,7 @@
  * carries the same envelope with a numeric id, and both validate the decoded
  * members against their own schema.
  */
+import { isUuid } from './db-id.ts';
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts';
 
 export const NOTES_PAGE_SIZE = 10;
@@ -17,8 +18,6 @@ export interface NotesCursor {
   createdAt: string;
   id: string;
 }
-
-const NOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 export function encodeNotesCursor(cursor: NotesCursor): string {
   return encodeKeysetCursor(cursor.createdAt, cursor.id);
@@ -32,7 +31,7 @@ export function decodeNotesCursor(value: string | null): NotesCursor | null {
     typeof createdAt !== 'string' ||
     Number.isNaN(Date.parse(createdAt)) ||
     typeof id !== 'string' ||
-    !NOTE_ID.test(id)
+    !isUuid(id)
   ) {
     return null;
   }
