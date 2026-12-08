@@ -304,6 +304,14 @@ export default defineConfig({
               replacement: `${rootDir}packages/ui/src/instance-state.ts`,
             },
             {
+              // S2-09 moved the per-host store out of instance-state.ts into
+              // host-state.ts; generated UI fixtures import it relatively, so
+              // the browser project needs the same source alias as the other
+              // ui helpers.
+              find: /^\.\/host-state\.ts$/,
+              replacement: `${rootDir}packages/ui/src/host-state.ts`,
+            },
+            {
               find: /^\.\/dialog-machine\.ts$/,
               replacement: `${rootDir}packages/ui/src/dialog-machine.ts`,
             },
