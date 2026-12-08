@@ -10,7 +10,7 @@
 
 import { resolve as resolvePath } from 'pathe';
 import type { OpenElementPackageManifest, RouteEntry } from './framework.ts';
-import type { ModuleScanSources } from './internal/scan-module-sources.ts';
+import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import {
@@ -43,7 +43,7 @@ interface PackageAdmission {
 export async function scanStartupPackageIslands(
   state: OpenPluginState,
   resolver: ModuleWalkResolver,
-  sources?: ModuleScanSources,
+  sources: ModuleScanSources = scanSourcesOf(state),
 ): Promise<void> {
   const previousRoutes = state.ctx.phase1.cachedRoutes;
   const root = projectRoot(state);
@@ -82,7 +82,7 @@ export async function collectPackageAdmission(
   {
     resolve = state.resolveModule,
     islandFiles = state.ctx.phase1.islandFiles,
-    sources,
+    sources = scanSourcesOf(state),
   }: {
     resolve?: ModuleWalkResolver;
     islandFiles?: readonly string[];

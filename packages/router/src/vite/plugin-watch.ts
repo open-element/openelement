@@ -10,14 +10,19 @@
  * dispose function.
  */
 
-import type { EnvironmentModuleGraph, Plugin, ViteDevServer } from 'vite';
+import type { Plugin, ViteDevServer } from 'vite';
 import { createLogger } from '@openelement/element';
 import { isAbsolute, relative, resolve } from 'pathe';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
-import { reportRecoveryFailure } from './internal/build-diagnostics.ts';
+import { beginServeDiagnosticsScope, reportRecoveryFailure } from './internal/build-diagnostics.ts';
 import { DEV_STYLE_LINKS_MODULE_ID } from './dev-style-components.ts';
 import { RESOLVED_CLIENT_ENTRY_ID } from './dev-island-client.ts';
-import { refreshRecipeModuleGraph, rescanIslands, rescanRoutes } from './plugin-scanners.ts';
+import {
+  refreshDevRouteDocumentStyleLinks,
+  refreshRecipeModuleGraph,
+  rescanIslands,
+  rescanRoutes,
+} from './plugin-scanners.ts';
 import {
   collectPackageAdmission,
   publishPackageAdmission,
@@ -26,100 +31,24 @@ import {
 import { RESOLVED_ENTRY_ID } from './plugin-virtual-modules.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
-import { createModuleScanSources } from './internal/scan-module-sources.ts';
+import { scanSourcesOf } from './internal/scan-module-sources.ts';
 import { realPathKey } from './internal/real-path-key.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
+import {
+  claimStyleRegistries,
+  releaseStyleRegistries,
+} from './internal/style-registry-lifecycle.ts';
+import {
+  environmentModuleGraphs,
+  invalidateModuleFile,
+  isInsideNodeModules,
+  localSourceKeys,
+  RECIPE_SOURCE_EXTENSION_RE,
+  watcherClosedState,
+  type WatchRegistration,
+} from './internal/dev-watch-registration.ts';
 
 const log = createLogger('router-vite');
-
-/** The source extensions a re-derived recipe graph can read as a module. */
-const RECIPE_SOURCE_EXTENSION_RE = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/;
-
-/** POSIX spelling of a path for segment tests (Windows separators are not `/`). */
-const posixSpelling = (path: string): string => path.replace(/\\/g, '/');
-
-/** Whether a real path carries a `node_modules` segment. */
-const isInsideNodeModules = (path: string): boolean =>
-  posixSpelling(path).split('/').includes('node_modules');
-
-/** Key the latest scan's local source closure once, rather than on every edit. */
-function localSourceKeys(files: () => readonly string[] | undefined): () => ReadonlySet<string> {
-  let last: readonly string[] | undefined;
-  let keys = new Set<string>();
-  return () => {
-    const current = files();
-    if (current !== last) {
-      last = current;
-      keys = new Set(current?.filter((file) => !isInsideNodeModules(file)).map(realPathKey));
-    }
-    return keys;
-  };
-}
-
-/** Use every Vite environment graph, including the SSR runner's separate cache. */
-function environmentModuleGraphs(server: ViteDevServer): EnvironmentModuleGraph[] {
-  return Object.values(server.environments).map(({ moduleGraph }) => moduleGraph);
-}
-
-/**
- * Invalidate one module file in one environment graph.
- *
- * The scan's files are the resolver's ids, which is the form the parsed graph
- * keys by on every platform (Vite/Rollup normalize module ids to POSIX). When a
- * host stores a different spelling for the same file, fall back to an exact
- * real-path identity match over the graph's own ids — never a case fold, never a
- * path-suffix guess.
- */
-function invalidateModuleFile(
-  graph: EnvironmentModuleGraph,
-  file: string,
-  invalidated: string[],
-): void {
-  const direct = graph.getModulesByFile(file);
-  if (direct !== undefined && direct.size > 0) {
-    for (const mod of direct) {
-      graph.invalidateModule(mod);
-      invalidated.push(mod.id ?? file);
-    }
-    return;
-  }
-  const wanted = realPathKey(file);
-  for (const [id, mod] of graph.idToModuleMap) {
-    const cleanId = id.split('?', 1)[0]!;
-    if (cleanId.startsWith('\0')) continue;
-    if (realPathKey(cleanId) === wanted) {
-      graph.invalidateModule(mod);
-      invalidated.push(id);
-    }
-  }
-}
-
-/** One dev server's live watcher hook set, keyed by the `ViteDevServer` identity. */
-interface WatchRegistration {
-  /**
-   * Installed only after the initial package scan resolves. A close that lands
-   * while that scan is still awaiting finds the placeholder and cancels it.
-   */
-  dispose: (() => void) | null;
-  /** Set when `closeBundle` has attributed a close to this server. */
-  closed: boolean;
-}
-
-/**
- * Whether this server's watcher can prove it is closed.
- *
- * Chokidar's `FSWatcher.close()` sets `closed = true` synchronously, and
- * Vite's `server.close()` invokes `watcher.close()` before the plugin
- * container's `closeBundle` (`Promise.allSettled([watcher.close(), ...,
- * environment.close(), ...])`), so by the time this hook runs the outgoing
- * server's flag is already flipped. Vite's `NoopWatcher` (watch disabled)
- * exposes no such field, so `undefined` means "cannot attribute a close to
- * this server".
- */
-function watcherClosedState(server: ViteDevServer): boolean | undefined {
-  const closed = (server.watcher as unknown as { closed?: unknown }).closed;
-  return typeof closed === 'boolean' ? closed : undefined;
-}
 
 /** Create the `configureServer` / `closeBundle` hooks of `open:core` over the shared state. */
 export function createConfigureServerHook(
@@ -138,13 +67,26 @@ export function createConfigureServerHook(
   const registrations = new Map<ViteDevServer, WatchRegistration>();
   return {
     async configureServer(server: ViteDevServer) {
+      // Claim the process-level style registries for THIS dev server before the
+      // first await (audit RK-03/RK-04; internal/style-registry-lifecycle.ts).
+      claimStyleRegistries(server, state.ctx);
       // The project tree every registration below anchors at: Vite's resolved
       // config root (`state.viteRoot`, assigned in configResolved) — never the
       // process cwd, which a host may keep elsewhere. Registering cwd-relative
       // dirs watched a tree that does not contain the app, so a route/island
       // edit produced no event and the dev server never reloaded.
       const projectRootPath = projectRoot(state);
-      const registration: WatchRegistration = { dispose: null, closed: false };
+      const registration: WatchRegistration = {
+        dispose: null,
+        leaveDiagnosticsScope: null,
+        closed: false,
+      };
+      // RK-10: a dev session writes diagnostics for the overlay and the log only
+      // — there is no exit report to consume them — and it lives for the whole
+      // process. The scope starts empty and ignores writes until this server
+      // closes, so a long dev session and a later build in the same process
+      // cannot accumulate or inherit the session's records.
+      registration.leaveDiagnosticsScope = beginServeDiagnosticsScope();
       // Register the placeholder BEFORE the scan await: a close landing in
       // that window must be attributable to this exact server and cancellable.
       registrations.set(server, registration);
@@ -171,20 +113,19 @@ export function createConfigureServerHook(
         if (state.devScanResolver === devScanResolver) state.devScanResolver = undefined;
         if (state.resolveModule === devScanResolver) state.resolveModule = undefined;
       };
-      const startupSources = createModuleScanSources();
-      state.devStartupSources = startupSources;
+      const startupSources = scanSourcesOf(state);
       try {
         if (container !== undefined || Array.isArray(state.resolvedOptions.packageIslands)) {
           await scanStartupPackageIslands(state, devScanResolver, startupSources);
         }
       } catch (error) {
         // A failed scan installed nothing; do not leave a placeholder for a
-        // later closeBundle to replay.
+        // later closeBundle to replay — and release its style-registry claim.
         if (registrations.get(server) === registration) registrations.delete(server);
+        registration.leaveDiagnosticsScope?.();
+        releaseStyleRegistries(server, state.ctx);
         releaseDevScanResolver();
         throw error;
-      } finally {
-        if (state.devStartupSources === startupSources) state.devStartupSources = undefined;
       }
       // If this server closed while the scan was in flight (Vite flipped its
       // watcher flag, or closeBundle already cancelled the placeholder), add
@@ -195,6 +136,8 @@ export function createConfigureServerHook(
         watcherClosedState(server) === true
       ) {
         if (registrations.get(server) === registration) registrations.delete(server);
+        registration.leaveDiagnosticsScope?.();
+        releaseStyleRegistries(server, state.ctx);
         releaseDevScanResolver();
         return;
       }
@@ -343,6 +286,14 @@ export function createConfigureServerHook(
                   reportRecoveryFailure(log, 'Recipe graph re-derive failed', err);
                 }
                 if (closed) return;
+                if (recipeFactsChanged) {
+                  // Recipe-only pass: the re-derivation ran the A18-04 I3
+                  // package-sheet join, so the route->document fact and the
+                  // descriptor's derived field must follow in this same pass
+                  // (audit RK-05; the helper owns the whole update).
+                  await refreshDevRouteDocumentStyleLinks(state);
+                  if (closed) return;
+                }
               }
               const descriptorChanged = scanRoutesNow || scanIslandsNow;
               if (!descriptorChanged && !recipeFactsChanged) {
@@ -495,6 +446,9 @@ export function createConfigureServerHook(
       const cleanup = () => {
         if (closed) return;
         closed = true;
+        registration.leaveDiagnosticsScope?.();
+        // Dispose the session's style facts (identity-checked, restart-safe).
+        releaseStyleRegistries(server, state.ctx);
         releaseDevScanResolver();
         // closeBundle deletes the entry itself; a direct cleanup must not leave
         // a stale registration behind either.
@@ -540,6 +494,10 @@ export function createConfigureServerHook(
         if (!watcherClosed) continue;
         registration.closed = true;
         registration.dispose?.();
+        // A close before `dispose` was installed still ends this serve scope
+        // and its style-registry claim.
+        registration.leaveDiagnosticsScope?.();
+        releaseStyleRegistries(server, state.ctx);
         registrations.delete(server);
       }
       if (identified) return;
@@ -547,10 +505,12 @@ export function createConfigureServerHook(
       // close cannot be attributed to a server. Conservatively keep the
       // pre-restart-fix behavior for that shape: dispose every registration.
       // With no identifiable replacement there is nothing a partial pass could
-      // preserve correctly.
-      for (const [, registration] of entries) {
+      // preserve correctly; a serve scope rides a registration, so a watcher-less close also ends a replacement's scope (seams.md row 93; dev-diagnostics-scope.test.ts).
+      for (const [server, registration] of entries) {
         registration.closed = true;
         registration.dispose?.();
+        registration.leaveDiagnosticsScope?.();
+        releaseStyleRegistries(server, state.ctx);
       }
       registrations.clear();
     },

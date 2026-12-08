@@ -32,6 +32,7 @@ import { readComponentDeclaration } from './component-declaration.ts';
 import { owningPackageName, packageNameAt } from './package-identity.ts';
 import type { StyleAssetEmission, StyleAssetEmitContext } from './style-assets-edge.ts';
 import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
+import { scanSourcesForProject } from './scan-module-sources.ts';
 
 /**
  * The server-rendered graph's roots (S-C1.4): the module FILES the discovery
@@ -299,7 +300,12 @@ async function discoverServerRenderedModules(
   }
   const effectiveRoot = root ?? process.cwd();
   const workspaceRoot = findBuildWorkspaceRootOrUndefined(effectiveRoot);
-  const walk = await walkModuleGraph(resolver, roots);
+  // The walk's module-graph facts ride the client build's compiler project (the
+  // same one its transform compiles these modules with, DUP-01); a host with no
+  // project (a direct scan) owns an explicit one.
+  const walk = await walkModuleGraph(resolver, roots, {
+    sources: scanSourcesForProject(project),
+  });
   if (walk.truncated) {
     this.warn(
       'Server-rendered module discovery stopped at its module bound; some server-only ' +

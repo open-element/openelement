@@ -338,15 +338,57 @@ export function buildEntryDescriptor(
     ...(options.i18n ? { i18n: options.i18n } : {}),
   };
   // Build-only side channel (task12): never part of the public protocol shape.
-  const routeDocumentLinks = options.routeDocumentStyleLinks;
-  if (routeDocumentLinks !== undefined && Object.keys(routeDocumentLinks).length > 0) {
-    const sorted: Record<string, readonly string[]> = {};
-    for (const route of Object.keys(routeDocumentLinks).sort()) {
-      sorted[route] = Object.freeze([...(routeDocumentLinks[route] ?? [])]);
-    }
-    (
-      descriptor as EntryDescriptor & { routeDocumentStyleLinks?: RouteDocumentStyleLinks }
-    ).routeDocumentStyleLinks = Object.freeze(sorted);
-  }
+  attachRouteDocumentStyleLinks(descriptor, options.routeDocumentStyleLinks);
   return descriptor;
+}
+
+/**
+ * The descriptor's build-only route→document stylesheet side channel.
+ *
+ * The descriptor owner's ONE write rule for this derived field: routes are
+ * sorted, each URL list is frozen, and an EMPTY fact DELETES the property (the
+ * rendered entry emits no literal lines when the app declares no document
+ * sheets). `buildEntryDescriptor` uses it for the initial fact; the dev
+ * watcher's recipe-only refresh (`setEntryDescriptorRouteDocumentStyleLinks`)
+ * uses it to replace the fact IN PLACE instead of regenerating the whole
+ * descriptor — a regeneration re-runs admission and compiler diagnostics that
+ * the dev recovery path deliberately defers to the page transform (an ambient
+ * type edit must surface its coded 500 on the page request, not abort the
+ * descriptor rebuild; FLAKE-01-class recovery rows).
+ */
+function attachRouteDocumentStyleLinks(
+  descriptor: EntryDescriptor,
+  links: RouteDocumentStyleLinks | undefined,
+): void {
+  const property = descriptor as EntryDescriptor & {
+    routeDocumentStyleLinks?: RouteDocumentStyleLinks;
+  };
+  if (links === undefined || Object.keys(links).length === 0) {
+    delete property.routeDocumentStyleLinks;
+    return;
+  }
+  const sorted: Record<string, readonly string[]> = {};
+  for (const route of Object.keys(links).sort()) {
+    sorted[route] = Object.freeze([...(links[route] ?? [])]);
+  }
+  property.routeDocumentStyleLinks = Object.freeze(sorted);
+}
+
+/**
+ * Replace an instantiated descriptor's route→document stylesheet fact.
+ *
+ * The dev watcher's ONE derived-field update: a recipe-only edit can change the
+ * light-root islands' COMPOSED sheets (the A18-04 I3 join runs inside the
+ * recipe-graph re-derivation), so the route fact must follow in the same pass —
+ * but the rest of the descriptor (routes, admission, renderers, imports) is
+ * unchanged, and regenerating it would re-run admission/compiler diagnostics
+ * that the recovery path defers to the page transform. The virtual entry is
+ * re-rendered from the SAME descriptor object, so the next `load()` serves the
+ * new literal map.
+ */
+export function setEntryDescriptorRouteDocumentStyleLinks(
+  descriptor: EntryDescriptor,
+  links: RouteDocumentStyleLinks,
+): void {
+  attachRouteDocumentStyleLinks(descriptor, links);
 }

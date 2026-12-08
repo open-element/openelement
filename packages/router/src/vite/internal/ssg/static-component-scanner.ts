@@ -1,6 +1,6 @@
 /** Discover compiled static components reachable from local route imports. */
 import { readFileSync } from 'node:fs';
-import { analyzeRouterModule, type ModuleScanSources } from '../scan-module-sources.ts';
+import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'pathe';
 import type { RouteEntry } from '../../framework.ts';
@@ -255,7 +255,10 @@ function readPageComponentSpecifier(
 export async function scanStaticComponents(
   options: ScanStaticComponentsOptions,
 ): Promise<StaticComponentScanResult> {
-  const analyze = options.sources?.analyzeRouterModule ?? analyzeRouterModule;
+  // The caller that owns the build's compiler project passes its scan sources;
+  // a direct scan gets an explicit project of its own (no module-level global, DUP-01).
+  const analyze =
+    options.sources?.analyzeRouterModule ?? createDirectScanSources().analyzeRouterModule;
   const root = resolve(options.root);
   const routeRoot = resolve(root, options.routesDir);
   const islandRoot = resolve(root, options.islandsDir);

@@ -29,7 +29,7 @@ import {
   walkModuleGraph,
 } from '../src/vite/internal/module-graph-walk.ts';
 
-import { createModuleScanSources } from '../src/vite/internal/scan-module-sources.ts';
+import { createDirectScanSources } from '../src/vite/internal/scan-module-sources.ts';
 
 const FIXTURE = join(import.meta.dirname!, '../__test_fixtures__/module-walk');
 const ROOT = FIXTURE;
@@ -367,7 +367,7 @@ test('shared scan facts follow fresh source and resolver answers', async () => {
 
   writeFileSync(source, "import 'alias-a'; void import('lazy-a');");
   utimesSync(source, fixedTime, fixedTime);
-  const options = { sources: createModuleScanSources(), collectDynamicImports: true };
+  const options = { sources: createDirectScanSources(), collectDynamicImports: true };
   const resolveTo = (id: string) => ({
     resolve: (specifier: string) => Promise.resolve(specifier.startsWith('alias-') ? { id } : null),
   });
@@ -414,7 +414,7 @@ test.each(['ts', 'tsx', 'js', 'jsx', 'mts'])(
       'export default definePage(Page);',
     ].join('\n');
     const file = `app/probe.${extension}`;
-    const scans = createModuleScanSources();
+    const scans = createDirectScanSources();
     const facts = scans.analyzeRouterModule(source, file);
     expect(scans.analyzeRouterModule(source, file)).toBe(facts);
     expect(facts.moduleSpecifiers).toEqual(['@openelement/router', './runtime', './other']);

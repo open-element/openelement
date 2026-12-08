@@ -137,26 +137,106 @@ export function compilerDiagnosticsToEnvelopes(
 // boundary, BEFORE the flattening, and the host CLI drains them into the exit
 // aggregate. Discipline matches `style-requests.ts`: one build per process,
 // the exit drains exactly once, and a fresh build clears before it starts.
+//
+// RK-10: the record is BOUNDED and DEDUPED. A dev server never drains (its
+// failure surface is the overlay and the log, not an exit report) and lives for
+// the whole process, so an unbounded push from every failing re-transform grew
+// the record for the session's lifetime; the same refusal re-recorded on each
+// rescan also duplicated an exit report. The record keeps the first distinct
+// envelope per (code, location, message) up to the capacity below, then reports
+// ONE truncation envelope — a bounded degradation, never a silent one. The
+// router's dev session additionally clears this record when its serve session
+// begins and ends, so a later build in the same process cannot inherit it.
+//
+// The truncation count is DISTINCT drops, so the seen-identity set covers
+// dropped keys too: a repeated overflow refusal (the dev re-transform case the
+// bound exists for) must not inflate "N further distinct diagnostic(s)" into a
+// count of occurrences. The set therefore holds identity strings for the
+// current undrained window only — drain/clear/serve-scope boundaries reset it,
+// and a repeat adds nothing, so the RK-10 growth fix is unaffected; the emitted
+// payload stays capped at EXIT_RECORD_CAPACITY + one envelope.
+
+/**
+ * The most distinct envelopes one process keeps between build starts. Distinct,
+ * because identical refusals are deduped first: a re-transform cannot evict a
+ * diagnostic it merely repeats.
+ */
+export const EXIT_RECORD_CAPACITY = 200;
+
+/** One authored diagnostic per (code, location, message) — the dedupe identity. */
+function envelopeKey(envelope: DiagnosticEnvelope): string {
+  return [
+    envelope.code,
+    envelope.file ?? '',
+    envelope.line ?? '',
+    envelope.column ?? '',
+    envelope.message,
+  ].join('\u0000');
+}
+
+/** The one envelope a bounded record adds instead of the diagnostics it dropped. */
+function truncationEnvelope(dropped: number): DiagnosticEnvelope {
+  return {
+    code: 'OE_COMPILER_DIAGNOSTICS_TRUNCATED',
+    severity: 'warning',
+    phase: 'build',
+    message:
+      `${dropped} further distinct compiler diagnostic(s) were dropped at the ` +
+      `${EXIT_RECORD_CAPACITY}-record bound; fix the first failures and rerun for the rest.`,
+  };
+}
 
 let exitRecord: DiagnosticEnvelope[] = [];
+/**
+ * Identity of every envelope this undrained window has seen — retained AND
+ * dropped. It is the dedupe identity for both branches, which is what makes the
+ * truncation envelope's count a count of DISTINCT drops (RK-10).
+ */
+const seenEnvelopeKeys = new Set<string>();
+/** Distinct diagnostics the bound dropped since the last drain. */
+let droppedDiagnostics = 0;
 
-/** Record one compile failure's envelopes for the build exit (#1612). */
+function resetExitRecord(): void {
+  exitRecord = [];
+  seenEnvelopeKeys.clear();
+  droppedDiagnostics = 0;
+}
+
+/**
+ * Record one compile failure's envelopes for the build exit (#1612).
+ *
+ * Deduped and bounded (RK-10): a repeated refusal — the same code at the same
+ * location with the same message, e.g. a dev re-transform — is recorded once,
+ * and the first {@link EXIT_RECORD_CAPACITY} distinct envelopes are kept.
+ */
 export function recordCompilerDiagnostics(
   diagnostics: ReadonlyArray<ProjectableCompilerDiagnostic>,
 ): void {
-  exitRecord.push(...compilerDiagnosticsToEnvelopes(diagnostics));
+  for (const envelope of compilerDiagnosticsToEnvelopes(diagnostics)) {
+    const key = envelopeKey(envelope);
+    // Check AND record the identity before the capacity branch: a key already
+    // dropped by the bound is a repeat, not another distinct drop.
+    if (seenEnvelopeKeys.has(key)) continue;
+    seenEnvelopeKeys.add(key);
+    if (exitRecord.length >= EXIT_RECORD_CAPACITY) {
+      droppedDiagnostics += 1;
+      continue;
+    }
+    exitRecord.push(envelope);
+  }
 }
 
 /** Drain the recorded envelopes: the exit reads them exactly once. */
 export function takeCompilerDiagnostics(): DiagnosticEnvelope[] {
-  const drained = exitRecord;
-  exitRecord = [];
+  const drained =
+    droppedDiagnostics === 0 ? exitRecord : [...exitRecord, truncationEnvelope(droppedDiagnostics)];
+  resetExitRecord();
   return drained;
 }
 
 /** Clear without reading — the hygiene a fresh build invocation starts with. */
 export function clearCompilerDiagnostics(): void {
-  exitRecord = [];
+  resetExitRecord();
 }
 
 // ─── Adapter hand-off (#1413) ────────────────────────────────────────

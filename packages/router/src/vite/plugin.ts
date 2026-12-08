@@ -33,6 +33,7 @@ import { createBuildStartHook } from './plugin-scanners.ts';
 import { createConfigureServerHook } from './plugin-watch.ts';
 import { createVirtualEntryPlugin, VIRTUAL_ENTRY_ID } from './plugin-virtual-modules.ts';
 import { devStyleAssetPlugin } from './internal/style-assets-dev.ts';
+import { createModuleScanSources } from './internal/scan-module-sources.ts';
 
 /** Internal-only third argument of {@linkcode createOpenPlugin}. */
 export interface CreateOpenPluginInternalOptions {
@@ -69,6 +70,11 @@ export function createOpenPlugin(
   });
   const compilerProject = compilerProjectOf(compilerProjectPlugin);
   state.compilerProject = compilerProject;
+  // DUP-01: discovery reads the SAME project the transform compiles in — one
+  // lifecycle owner and one module-graph cache per plugin instance. The retired
+  // module-level `compiledElementPlugin()` in scan-module-sources.ts was a
+  // second project that no build lifecycle ever reset.
+  state.moduleScanSources = createModuleScanSources(compilerProject);
 
   const corePlugin: Plugin = {
     name: 'open:core',

@@ -30,7 +30,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'pathe';
 import type { OpenElementPackageManifest, RouteEntry } from '../../framework.ts';
 import { createLogger } from '@openelement/element';
-import { analyzeRouterModule, type ModuleScanSources } from '../scan-module-sources.ts';
+import { createDirectScanSources, type ModuleScanSources } from '../scan-module-sources.ts';
 import {
   buildError,
   describeError,
@@ -114,7 +114,10 @@ export interface DerivedAdmission {
 export async function deriveAdmittedPackages(
   input: DeriveAdmissionInput,
 ): Promise<DerivedAdmission> {
-  const analyze = input.sources?.analyzeRouterModule ?? analyzeRouterModule;
+  // The caller that owns the build's compiler project passes its scan sources;
+  // a direct scan gets an explicit project of its own (no module-level global, DUP-01).
+  const analyze =
+    input.sources?.analyzeRouterModule ?? createDirectScanSources().analyzeRouterModule;
   const root = resolve(input.root);
   const seeds = derivationSeeds(root, input);
   const walk = await walkModuleGraph(input.resolve, seeds, {

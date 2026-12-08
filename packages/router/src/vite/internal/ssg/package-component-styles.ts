@@ -44,16 +44,21 @@
  * (dev rescan/refresh) replaces a previous join's specifiers instead of
  * appending them again, and a record the join CREATED leaves the carrier when
  * its island no longer composes a package sheet. Records the island scan
- * authored keep their authored specifiers untouched.
+ * authored keep their authored specifiers untouched — including a specifier the
+ * join also registered (the authored list is stored verbatim, never recovered by
+ * subtracting the package list).
  *
- * The bookkeeping that decides "created by the join" only describes the records
- * of the derivation it ran in. The island scan's authoritative reset
- * (`resetIslandStyleDeclarations`) wipes every record, so the join drops its
- * bookkeeping whenever that reset ran since its last pass: otherwise a record
- * the scan re-authored after the reset would inherit the previous derivation's
- * "created" flag and a later stop-composing pass would unregister the AUTHORED
- * declaration (A18-04 I3 verifier finding F1; `island-style-declarations.ts`
- * owns the generation this module reads).
+ * SINGLE-STATE RULE (audit RK-03). The join keeps NO process-global bookkeeping
+ * of its own: the only fact it needs — which specifiers the scan authored and
+ * whether the join created the record — travels ON the carrier record
+ * (`StoredIslandStyleDeclaration.packageJoin`). The record is the one object the
+ * island scan's authoritative reset destroys, so the join's state is destroyed
+ * together with the records it describes. That replaces the previous
+ * `applied` Map + reset-generation layer, which could only be invalidated by a
+ * second global variable and was shared by every live session in the process
+ * (A18-04 I3 verifier finding F1 — a scan-re-authored record must not inherit a
+ * previous derivation's "created" flag; here it structurally cannot, because a
+ * scan-registered record carries no `packageJoin`).
  */
 
 import { dirname, relative } from 'node:path';
@@ -62,10 +67,11 @@ import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, IslandErrorCode } from '../../../internal/error-codes.ts';
 import {
   islandStyleDeclarationFor,
-  islandStyleDeclarationGeneration,
+  islandStyleDeclarations,
   islandStyleScopeTag,
   registerIslandStyleDeclaration,
   unregisterIslandStyleDeclaration,
+  type StoredIslandStyleDeclaration,
 } from '../island-style-declarations.ts';
 import type { PackageComponentSheet } from '../package-component-module.ts';
 import type { RecipeModuleGraphScan } from '../recipe-module-graph.ts';
@@ -98,37 +104,19 @@ export interface PackageComponentStyleJoinInput {
   readonly islandsDir: string;
 }
 
-/** One previous join, so a re-derivation can replace (or drop) it. */
-interface AppliedJoin {
-  /** True when the carrier record exists only because of this join. */
-  readonly created: boolean;
-  /** The package-sheet specifiers this join added to the record. */
-  readonly specifiers: readonly string[];
-}
-
-const applied = new Map<string, AppliedJoin>();
-
-/**
- * The carrier reset generation {@linkcode applied} was recorded against. The
- * island scan resets the carrier before every rescan; a generation change means
- * the records the map describes were wiped and re-authored by the scan, so the
- * map must be forgotten (see the module doc's RE-DERIVATION note).
- */
-let appliedGeneration = -1;
-
 /**
  * Register every composed package component's declared sheets as style
  * declarations of the island(s) that reach it. Throws the coded shadow-carrier
  * refusal for a shape no existing carrier can honour.
+ *
+ * The join reads and writes only the carrier: the previous derivation's
+ * contribution is the `packageJoin` payload of the record itself, so this
+ * function is a pure function of (carrier + scan) and holds no state of its
+ * own (see the module doc's SINGLE-STATE RULE).
  */
 export function applyPackageComponentStyleDeclarations(
   input: PackageComponentStyleJoinInput,
 ): void {
-  const generation = islandStyleDeclarationGeneration();
-  if (generation !== appliedGeneration) {
-    applied.clear();
-    appliedGeneration = generation;
-  }
   const next = new Map<
     string,
     { readonly target: PackageComponentStyleTarget; readonly specifiers: readonly string[] }
@@ -155,45 +143,38 @@ export function applyPackageComponentStyleDeclarations(
   }
 
   // Drop joins whose island no longer composes a declared package sheet: a
-  // record this join created leaves the carrier with the fact; an authored
-  // record is re-registered with its authored list only (the island scan owns
-  // that reset on a rescan, this is the re-derivation path).
-  for (const [moduleId, previous] of [...applied]) {
-    if (next.has(moduleId)) continue;
-    applied.delete(moduleId);
-    if (previous.created) {
-      unregisterIslandStyleDeclaration(moduleId);
+  // record this join created leaves the carrier with the fact; a record with an
+  // authored list is re-registered with exactly that authored list (the payload
+  // the record itself carries, so a shared authored/package specifier survives).
+  for (const record of [...islandStyleDeclarations()]) {
+    if (record.packageJoin === undefined) continue;
+    if (next.has(record.moduleId)) continue;
+    const authored = record.packageJoin.authoredSpecifiers;
+    if (record.packageJoin.created && authored.length === 0) {
+      unregisterIslandStyleDeclaration(record.moduleId);
       continue;
     }
-    const existing = islandStyleDeclarationFor(moduleId);
-    if (existing === undefined) continue;
-    const remaining = existing.specifiers.filter(
-      (specifier) => !previous.specifiers.includes(specifier),
-    );
-    if (remaining.length === existing.specifiers.length) continue;
-    if (remaining.length === 0) {
-      // An authored record always keeps its authored sheets; an empty remainder
-      // means the record was created elsewhere (a package declaration re-read);
-      // leaving it is the safe, non-destructive answer.
+    if (authored.length === 0) {
+      // A record the join did not create and that authored no sheets: leaving it
+      // is the safe, non-destructive answer — the join never owned it.
       continue;
     }
-    registerIslandStyleDeclaration({ ...existing, specifiers: remaining });
+    const { packageJoin: _joined, ...rest } = record;
+    registerIslandStyleDeclaration({ ...rest, specifiers: [...authored] });
   }
 
   for (const [moduleId, entry] of next) {
-    const previous = applied.get(moduleId);
     const existing = islandStyleDeclarationFor(moduleId);
-    // The base is the island scan's authored list: specifiers this join added
-    // last time (still present) are replaced by the new set, never duplicated.
-    const authored = (existing?.specifiers ?? []).filter(
-      (specifier) => !(previous?.specifiers.includes(specifier) ?? false),
-    );
+    // The base is the island scan's authored list. When the join already touched
+    // the record that list is the payload it stored; a record without the
+    // payload is authored by definition (the scan registered it).
+    const authored = existing?.packageJoin?.authoredSpecifiers ?? existing?.specifiers ?? [];
     const specifiers = [...authored];
     for (const specifier of entry.specifiers) {
       if (specifiers.includes(specifier)) continue;
       specifiers.push(specifier);
     }
-    const record = {
+    const record: StoredIslandStyleDeclaration = {
       tagName: existing?.tagName ?? entry.target.tagName,
       root: existing?.root ?? entry.target.root,
       moduleId,
@@ -201,6 +182,13 @@ export function applyPackageComponentStyleDeclarations(
       islandsDir: normalizeSeparators(existing?.islandsDir ?? input.islandsDir),
       specifiers,
       ...(existing?.scopeTag === undefined ? {} : { scopeTag: existing.scopeTag }),
+      packageJoin: {
+        authoredSpecifiers: [...authored],
+        // A record the scan registered carries no `packageJoin`, so a
+        // scan-re-authored record can never inherit a previous derivation's
+        // "created" flag: the reset destroyed the old record with its payload.
+        created: existing === undefined ? true : (existing.packageJoin?.created ?? false),
+      },
     };
     registerIslandStyleDeclaration(record);
     // Register the edges with the carrier write. The build's discovery pass
@@ -208,17 +196,7 @@ export function applyPackageComponentStyleDeclarations(
     // makes the dev channel's transform-time intercept see the edge before any
     // island module (and its emitted package-sheet import) is transformed.
     registerStyleEdges(record.moduleId, record.specifiers, islandStyleScopeTag(record));
-    applied.set(moduleId, {
-      created: previous?.created ?? existing === undefined,
-      specifiers: entry.specifiers,
-    });
   }
-}
-
-/** Drop every join record (build-scoped reset helper for tests/hosts). */
-export function resetPackageComponentStyleDeclarations(): void {
-  applied.clear();
-  appliedGeneration = islandStyleDeclarationGeneration();
 }
 
 /**

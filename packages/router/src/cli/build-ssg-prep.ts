@@ -46,6 +46,8 @@ import {
   DEFAULT_ROUTES_DIR,
 } from '../vite/internal/paths.ts';
 import { createLogger } from '@openelement/element';
+import { scanSourcesForProject } from '../vite/internal/scan-module-sources.ts';
+import type { CompilerProject } from '../vite/internal/compiler-project.ts';
 import { buildSsgEntryDescriptor, deriveRouteDocumentStyleLinks } from './build-ssg-descriptor.ts';
 
 const log = createLogger('build-ssg');
@@ -132,6 +134,7 @@ export interface SsgPreparedInputs {
 export async function prepareSsgInputs(
   options: BuildSSGOptions,
   ctx: OpenElementBuildContext,
+  project?: CompilerProject,
 ): Promise<SsgPreparedInputs> {
   const root = options.root || ctx.phase3.root || process.cwd();
   const outDir = options.outDir || ctx.phase3.outDir || DEFAULT_OUT_DIR;
@@ -245,6 +248,9 @@ export async function prepareSsgInputs(
         islandsDir,
         routes,
         resolve: options.resolve,
+        // The fallback walk reads the SAME compiler project this build's SSR
+        // bundle transform compiles in (DUP-01).
+        sources: scanSourcesForProject(project),
       });
       // The walk's boundaries reach the developer the same way the plugin
       // path reports them (#1612): the envelope is recorded for the exit, and
@@ -290,6 +296,7 @@ export async function prepareSsgInputs(
     routes,
     islandMeta: ssgIslandMeta,
     resolve: options.resolve,
+    project,
   });
   setRouteDocumentStyleLinks(ctx, routeStyleLinks);
   // Single descriptor instantiation: the SSR admission plan and the emitted

@@ -28,6 +28,8 @@ import {
   type RouteDocumentStyleLinks,
 } from '../vite/internal/ssg/route-style-links.ts';
 import { buildEntryDescriptor } from '../vite/internal/ssg/entry-descriptor.ts';
+import { scanSourcesForProject } from '../vite/internal/scan-module-sources.ts';
+import type { CompilerProject } from '../vite/internal/compiler-project.ts';
 import { formatDiagnosticLine, recordBuildDiagnostic } from '../vite/internal/build-diagnostics.ts';
 import { buildError, RouteScanErrorCode } from '../internal/error-codes.ts';
 import { createLogger } from '@openelement/element';
@@ -87,6 +89,12 @@ export async function deriveRouteDocumentStyleLinks(input: {
   routes: readonly RouteEntry[];
   islandMeta: Record<string, Partial<IslandDecl>>;
   resolve: import('../vite/internal/module-graph-walk.ts').ModuleWalkResolver | undefined;
+  /**
+   * This build's compiler project, when the caller holds one: the walk's module
+   * facts then read the SAME project the SSR bundle's transform compiles in
+   * (DUP-01). Absent only for a direct pre-flight, which owns an explicit one.
+   */
+  project?: CompilerProject | undefined;
 }): Promise<RouteDocumentStyleLinks> {
   const declarations = islandStyleDeclarations();
   if (declarations.length === 0) return {};
@@ -131,6 +139,7 @@ export async function deriveRouteDocumentStyleLinks(input: {
     routes: input.routes,
     routesDir: input.routesDir,
     resolve: input.resolve,
+    sources: scanSourcesForProject(input.project),
     lightIslandTags: tags.light,
     islandStyleUrls: clientIslandStyleAssets(input.ctx),
     ...(pageModuleStyleUrls.size === 0 ? {} : { pageModuleStyleUrls }),

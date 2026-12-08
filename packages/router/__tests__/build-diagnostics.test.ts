@@ -14,6 +14,7 @@ import {
   CompiledElementError,
   compileGeneratedElementIfAdmitted,
   recordCompilerDiagnostics,
+  takeCompilerDiagnostics,
 } from '@openelement/compiler';
 import {
   DIAGNOSTIC_REPORT_FORMAT,
@@ -22,8 +23,10 @@ import {
 } from '@openelement/protocol/diagnostics';
 import { CompilerErrorCode, ErrorCode, OpenElementError } from '@openelement/protocol/errors';
 import {
+  beginServeDiagnosticsScope,
   buildExitReport,
   buildFailureEnvelopes,
+  BUILD_WARNING_RECORD_CAPACITY,
   formatDiagnosticLine,
   formatNativeRouteScanFailure,
   recordBuildDiagnostic,
@@ -309,4 +312,146 @@ test('the exit report is ONE aggregate: warnings and the failure, every code, ho
   // A clean build answers an empty report — the exit writes nothing.
   resetBuildExitRecords();
   expect(buildExitReport(undefined)).toEqual(diagnosticReport([]));
+});
+
+// ─── RK-10: bounded, deduped, lifecycle-scoped records ───────────────
+
+function probeWarning(code: string, message: string): DiagnosticEnvelope {
+  return { code, severity: 'warning', phase: 'build', message };
+}
+
+const PROBE_COMPILER_DIAGNOSTIC = {
+  code: 'OEC9001',
+  message: 'probe diagnostic',
+  file: FILE,
+  line: 1,
+  character: 1,
+};
+
+test('a repeated warning is recorded once (a rescan cannot duplicate it)', () => {
+  resetBuildExitRecords();
+  const repeated = probeWarning('OE_PACKAGE_ADMISSION_MANIFEST_LESS', 'same admission warning');
+  recordBuildDiagnostic(repeated);
+  recordBuildDiagnostic({ ...repeated });
+  expect(takeBuildDiagnostics()).toEqual([repeated]);
+});
+
+test('the warning collector is bounded and reports its overflow once', () => {
+  resetBuildExitRecords();
+  for (let index = 0; index < BUILD_WARNING_RECORD_CAPACITY + 3; index++) {
+    recordBuildDiagnostic(probeWarning(`OE_PROBE_${index}`, `distinct warning ${index}`));
+  }
+  const drained = takeBuildDiagnostics();
+  expect(drained).toHaveLength(BUILD_WARNING_RECORD_CAPACITY + 1);
+  expect(drained.at(-1)).toMatchObject({
+    code: 'OE_BUILD_DIAGNOSTICS_TRUNCATED',
+    severity: 'warning',
+    phase: 'build',
+    message: expect.stringContaining('3 further distinct diagnostic(s)'),
+  });
+  // Drained: the next build starts from a fresh, empty window.
+  expect(takeBuildDiagnostics()).toEqual([]);
+});
+
+test('a repeat beyond the bound counts ONE dropped distinct warning, not every occurrence', () => {
+  resetBuildExitRecords();
+  for (let index = 0; index < BUILD_WARNING_RECORD_CAPACITY; index++) {
+    recordBuildDiagnostic(probeWarning(`OE_PROBE_${index}`, `distinct warning ${index}`));
+  }
+  const overflow = probeWarning('OE_PROBE_OVERFLOW', 'one warning beyond the bound');
+  // The bound dropped this identity on its first occurrence; the next two are
+  // repeats of the SAME dropped warning (a rescan would replay it), so the
+  // truncation count must stay 1.
+  recordBuildDiagnostic(overflow);
+  recordBuildDiagnostic(overflow);
+  recordBuildDiagnostic(overflow);
+  const drained = takeBuildDiagnostics();
+  expect(drained).toHaveLength(BUILD_WARNING_RECORD_CAPACITY + 1);
+  expect(drained.at(-1)).toMatchObject({
+    code: 'OE_BUILD_DIAGNOSTICS_TRUNCATED',
+    severity: 'warning',
+    phase: 'build',
+    message: expect.stringContaining('1 further distinct diagnostic(s)'),
+  });
+});
+
+test('a serve session clears a previous build and ignores dev writes', () => {
+  resetBuildExitRecords();
+  recordBuildDiagnostic(probeWarning('OE_STALE_BUILD_WARNING', 'from a previous build'));
+  recordCompilerDiagnostics([PROBE_COMPILER_DIAGNOSTIC]);
+  const leave = beginServeDiagnosticsScope();
+  // Entering the session clears what a previous build left in BOTH records.
+  expect(takeBuildDiagnostics()).toEqual([]);
+  expect(takeCompilerDiagnostics()).toEqual([]);
+  // Dev writes have no exit consumer — the collector ignores them instead of
+  // growing a record for nobody to read.
+  recordBuildDiagnostic(probeWarning('OE_DEV_SCAN_WARNING', 'recorded during a rescan'));
+  expect(takeBuildDiagnostics()).toEqual([]);
+  leave();
+  recordBuildDiagnostic(probeWarning('OE_NEXT_BUILD_WARNING', 'after the dev server closed'));
+  expect(takeBuildDiagnostics().map((envelope) => envelope.code)).toEqual([
+    'OE_NEXT_BUILD_WARNING',
+  ]);
+});
+
+test('leaving the last serve scope clears the session compiler record', () => {
+  resetBuildExitRecords();
+  const leave = beginServeDiagnosticsScope();
+  recordCompilerDiagnostics([PROBE_COMPILER_DIAGNOSTIC]);
+  leave();
+  // The session's compiler diagnostics must not leak into a later build.
+  expect(takeCompilerDiagnostics()).toEqual([]);
+});
+
+test('nested serve scopes keep the collector disabled until the last leaves', () => {
+  resetBuildExitRecords();
+  const first = beginServeDiagnosticsScope();
+  const second = beginServeDiagnosticsScope();
+  first();
+  recordBuildDiagnostic(probeWarning('OE_STILL_SERVING', 'a restart kept the session open'));
+  expect(takeBuildDiagnostics()).toEqual([]);
+  second();
+  first(); // idempotent release must not unbalance the scope count
+  recordBuildDiagnostic(probeWarning('OE_AFTER_SESSIONS', 'all serve scopes left'));
+  expect(takeBuildDiagnostics().map((envelope) => envelope.code)).toEqual(['OE_AFTER_SESSIONS']);
+});
+
+test('a fresh build clears both records even when the previous exit never drained', () => {
+  resetBuildExitRecords();
+  recordBuildDiagnostic(probeWarning('OE_UNDRAINED_BUILD_WARNING', 'a build without exit flags'));
+  recordCompilerDiagnostics([PROBE_COMPILER_DIAGNOSTIC]);
+  // `buildApp` calls resetBuildExitRecords() before every invocation: the next
+  // build owns an empty window even when the previous report was never written.
+  resetBuildExitRecords();
+  expect(takeBuildDiagnostics()).toEqual([]);
+  expect(takeCompilerDiagnostics()).toEqual([]);
+});
+
+test('consecutive build lifecycles report only their own diagnostics', () => {
+  resetBuildExitRecords();
+  recordBuildDiagnostic(probeWarning('OE_FIRST_BUILD', 'first build warning'));
+  recordCompilerDiagnostics([PROBE_COMPILER_DIAGNOSTIC]);
+  const firstExit = buildExitReport(
+    Object.assign(new Error('the first build failed'), { code: 'PLUGIN_ERROR' }),
+  );
+  const firstCodes = firstExit.diagnostics.map((envelope) => envelope.code);
+  expect(firstCodes).toContain('OE_FIRST_BUILD');
+  expect(firstCodes).toContain(PROBE_COMPILER_DIAGNOSTIC.code);
+
+  // A second invocation starts from an empty slate: it is neither polluted by
+  // the first build's warnings nor missing its own compiler boundary record.
+  resetBuildExitRecords();
+  recordBuildDiagnostic(probeWarning('OE_SECOND_BUILD', 'second build warning'));
+  recordCompilerDiagnostics([{ ...PROBE_COMPILER_DIAGNOSTIC, message: 'second build diagnostic' }]);
+  const secondExit = buildExitReport(
+    Object.assign(new Error('the second build failed'), { code: 'PLUGIN_ERROR' }),
+  );
+  const secondCodes = secondExit.diagnostics.map((envelope) => envelope.code);
+  expect(secondCodes).toContain('OE_SECOND_BUILD');
+  expect(secondCodes).toContain(PROBE_COMPILER_DIAGNOSTIC.code);
+  expect(secondCodes).not.toContain('OE_FIRST_BUILD');
+  const secondMembers = secondExit.diagnostics.filter(
+    (envelope) => envelope.code === PROBE_COMPILER_DIAGNOSTIC.code,
+  );
+  expect(secondMembers.map((envelope) => envelope.message)).toEqual(['second build diagnostic']);
 });

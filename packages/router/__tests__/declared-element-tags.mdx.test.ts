@@ -10,8 +10,9 @@
  *   route-RELATIVE path when a routes dir is given and from the file name
  *   otherwise.
  * - SLOT: `publishMdxScanLowering` / `mdxScanLowering` (plugin-mdx-scan-hook.ts)
- *   — first-publisher-wins per module instance. The real publisher is
- *   `mdxPlugin()`; a build that composes no open:mdx plugin leaves it empty.
+ *   — one owner-keyed, replaceable registration per module instance (audit
+ *   RK-07). The real publisher is `mdxPlugin()`; a build that composes no
+ *   open:mdx plugin leaves it empty.
  * - READER: `scanDeclaredElementTags` (internal/ssg/declared-element-tags.ts)
  *   reads the LOWERED text — it never re-derives the tag — and keys the map by
  *   the virtual module id `<route>.tsx` through `stableModuleId`.
@@ -93,15 +94,16 @@ const realLowering: MdxScanLower = (source, file, routesDir) =>
   Promise.resolve(mdxToCompiledPageSource(source, file, routesDir));
 
 /**
- * Fresh module instances for one test. The slot is first-publisher-wins per
- * module instance, so every test publishes into a registry generation of its
- * own; the scan is imported after the reset to bind that same fresh slot.
+ * Fresh module instances for one test. The slot is a process-level registration
+ * owned by whichever publisher is active, so every test starts from a fresh
+ * module instance and publishes its own owner; the scan is imported after the
+ * reset to bind that same fresh slot.
  */
 async function freshScan(lower: MdxScanLower | undefined) {
   vi.resetModules();
   const hook = await import('../src/vite/plugin-mdx-scan-hook.ts');
   const scan = await import('../src/vite/internal/ssg/declared-element-tags.ts');
-  if (lower !== undefined) hook.publishMdxScanLowering(lower);
+  if (lower !== undefined) hook.publishMdxScanLowering({}, lower);
   return scan.scanDeclaredElementTags;
 }
 

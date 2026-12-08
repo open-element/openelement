@@ -316,9 +316,28 @@ const EMPTY_LINKS: RouteDocumentStyleLinks = Object.freeze({});
 /**
  * Record the route fact for THIS build context (build-internal hand-off; the
  * same context object every phase shares).
+ *
+ * The DEV derivation is authoritative per pass: it always records its result,
+ * including an empty map, so deleting the last styled island drops the previous
+ * pass's links instead of leaving them baked into the entry descriptor (audit
+ * RK-05; `plugin-rescans.ts` `deriveDevRouteDocumentStyleLinks` is the one
+ * caller that runs repeatedly on one context).
  */
 export function setRouteDocumentStyleLinks(context: object, links: RouteDocumentStyleLinks): void {
   linksByContext.set(context, links);
+}
+
+/**
+ * Drop the route fact recorded for this build context.
+ *
+ * The carrier has exactly one writer per context, so an overwrite is the normal
+ * update path; this explicit drop is the SESSION disposal (the style-registry
+ * lifecycle's claim/release, `style-registry-lifecycle.ts`) — a dev restart or a
+ * new build must never read the previous session's links before its own
+ * derivation runs.
+ */
+export function clearRouteDocumentStyleLinks(context: object): void {
+  linksByContext.delete(context);
 }
 
 /**

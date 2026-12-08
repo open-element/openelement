@@ -8,7 +8,7 @@
  * changed for the watcher.
  */
 
-import type { ModuleScanSources } from './internal/scan-module-sources.ts';
+import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import type { RecipeModuleGraphScan } from './internal/recipe-module-graph.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
@@ -77,7 +77,7 @@ function publishRecipeModuleGraphScan(state: OpenPluginState, scan: RecipeModule
  */
 export async function scanRecipeModuleGraphInto(
   state: OpenPluginState,
-  sources?: ModuleScanSources,
+  sources: ModuleScanSources = scanSourcesOf(state),
 ): Promise<void> {
   const scan = await deriveRecipeModuleGraphScan(state, sources);
   if (scan === null) {
