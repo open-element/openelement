@@ -211,8 +211,8 @@ test('build output: artifact scan — no vendored highlighter, no CDN font refer
   expect(violations, 'artifact scan violations').toEqual([]);
 });
 
-test('build output: static publication includes redirects, robots directives, and a sitemap', () => {
-  for (const file of ['_redirects', 'robots.txt', 'sitemap.xml']) {
+test('build output: static publication includes redirects, robots directives, headers, and a sitemap', () => {
+  for (const file of ['_headers', '_redirects', 'robots.txt', 'sitemap.xml']) {
     expect(statSync(join(DIST, file)).size, `${file} is missing or empty`).toBeGreaterThan(0);
   }
   expect(existsSync(join(DIST, 'server'))).toBe(false);
@@ -223,7 +223,7 @@ test('build output: the public snapshot includes Pagefind and the final Site met
   const pagefindDir = join(DIST, 'pagefind');
   expect(existsSync(pagefindDir), `Pagefind output is missing: ${pagefindDir}`).toBeTruthy();
   const { files } = checkPublishOutput(DIST);
-  for (const path of ['_redirects', 'robots.txt', 'sitemap.xml']) {
+  for (const path of ['_headers', '_redirects', 'robots.txt', 'sitemap.xml']) {
     expect(files.has(path), `Public snapshot is missing ${path}`).toBeTruthy();
   }
 

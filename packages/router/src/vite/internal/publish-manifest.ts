@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import process from 'node:process';
 import {
   closeSync,
   constants,
@@ -30,14 +31,48 @@ const READ_FILE_FLAGS =
  * report the generic "differs" message: the stamp must never be inert
  * metadata that leaves a foreign format to fail for an unrelated-looking
  * reason.
+ *
+ * Version 2 adds the completeness stamp ({@linkcode PublishManifestRecord.complete}):
+ * a pipeline whose build is followed by further public producers (the Site
+ * build: Pagefind, redirects, sitemap) stages the record incomplete, and the
+ * final producer seals it complete. Version-1 records are refused like any
+ * other foreign format — rebuild.
  */
-export const PUBLISH_MANIFEST_VERSION = 1;
+export const PUBLISH_MANIFEST_VERSION = 2;
+
+/**
+ * Internal pipeline signal: the current production build is NOT its pipeline's
+ * final producer. The build writes the isolated public tree and an INCOMPLETE
+ * record (consumers refuse it); a later producer phase re-seals the complete
+ * record. Set by the CLI that the owning pipeline invokes (the Site build's
+ * Router step) and read by the Router build's finalize; never set by an
+ * application build, whose single build is the whole pipeline.
+ */
+export const PUBLISH_PARTIAL_ENV_KEY = 'OPEN_ELEMENT_PUBLISH_PARTIAL';
+
+/** True when the running build must stage an incomplete record. */
+export function publishesPartialRecord(): boolean {
+  return process.env[PUBLISH_PARTIAL_ENV_KEY] === '1';
+}
 
 interface PublishFile {
   path: string;
   size: number;
   sha256: string;
   cacheControl: string;
+}
+
+/**
+ * The record's completeness stamp. `true` means the pipeline that owns the
+ * output has finished producing it — only this state is publishable. `false`
+ * is an intermediate snapshot of a pipeline that runs further producers: it
+ * describes a verified subset of the eventual public set, and every consumer
+ * (`oe start`, `oe publish --check`, host packaging) refuses it.
+ */
+interface PublishManifestRecord {
+  version: number;
+  complete: boolean;
+  files: PublishFile[];
 }
 
 export type PublicFiles = ReadonlyMap<string, PublishFile>;
@@ -150,16 +185,28 @@ function inventory(root: string): PublishFile[] {
   return paths.map((path) => readPublishFile(canonicalRoot, path).entry);
 }
 
-function serialize(files: readonly PublishFile[]): string {
-  return `${JSON.stringify({ version: PUBLISH_MANIFEST_VERSION, files }, null, 2)}\n`;
+function serialize(complete: boolean, files: readonly PublishFile[]): string {
+  const record: PublishManifestRecord = {
+    version: PUBLISH_MANIFEST_VERSION,
+    complete,
+    files: [...files],
+  };
+  return `${JSON.stringify(record, null, 2)}\n`;
+}
+
+/** The file inventory alone, for the packaging comparison that ignores stamps. */
+function serializeFiles(files: readonly PublishFile[]): string {
+  return JSON.stringify([...files], null, 2);
 }
 
 /**
- * Verify the record's version stamp before its bytes are trusted as this
- * build's record. Throws on non-JSON and on every version but the one this
- * build writes; the caller wraps the throw in its verification diagnostic.
+ * Parse the record and verify its version + completeness stamps before its
+ * bytes are trusted as this pipeline's record. Throws on non-JSON, on every
+ * version but the one this build writes, and on a record whose shape cannot
+ * carry the completeness claim; the caller wraps the throw in its
+ * verification diagnostic.
  */
-function assertPublishManifestVersion(text: string, manifestPath: string): void {
+function parsePublishManifest(text: string, manifestPath: string): PublishManifestRecord {
   let record: unknown;
   try {
     record = JSON.parse(text);
@@ -178,10 +225,43 @@ function assertPublishManifestVersion(text: string, manifestPath: string): void 
         `got version ${JSON.stringify(version)} at ${manifestPath}; run \`oe build\` again`,
     );
   }
+  const complete =
+    typeof record === 'object' && record !== null
+      ? (record as { complete?: unknown }).complete
+      : undefined;
+  if (typeof complete !== 'boolean') {
+    throw new Error(
+      `Expected the version ${PUBLISH_MANIFEST_VERSION} publish manifest to carry its boolean ` +
+        `\`complete\` stamp at ${manifestPath}; run \`oe build\` again`,
+    );
+  }
+  return record as PublishManifestRecord;
 }
 
-/** The build's sole writer of the isolated public directory and manifest. */
-export function writePublishOutput(outDir: string, publicPaths: Iterable<string>): void {
+/**
+ * The one owner of the publish record's LIFECYCLE (not only of writing it):
+ *
+ * - {@linkcode invalidatePublishOutput} drops the previous record when a
+ *   pipeline starts replacing the output it describes, so no consumer can
+ *   verify (and publish) a snapshot the running build is invalidating.
+ * - {@linkcode writePublishOutput} is the one writer. A pipeline's FINAL
+ *   producer seals `complete: true`; a phase that leaves later producers
+ *   behind it seals `complete: false` ({@linkcode publishesPartialRecord}).
+ *   There is no second writer: the Site build re-seals through this same
+ *   function after its own producers finish, and `www/tools/emit-site-sitemap.ts`
+ *   is that pipeline's final producer.
+ * - {@linkcode checkPublishOutput} is every consumer's one verifier: a
+ *   missing, foreign, malformed, mismatched or INCOMPLETE record fails closed.
+ *   Only the producer that extends a staged record may read it
+ *   (`allowIncomplete`), because it is the phase that turns the subset into
+ *   the complete set.
+ */
+export function writePublishOutput(
+  outDir: string,
+  publicPaths: Iterable<string>,
+  options: { complete?: boolean } = {},
+): void {
+  const complete = options.complete ?? true;
   const sourcePath = resolve(outDir);
   if (!lstatSync(sourcePath).isDirectory()) throw new Error(`Expected a directory at ${outDir}`);
   const source = normalize(realpathSync(sourcePath));
@@ -199,8 +279,8 @@ export function writePublishOutput(outDir: string, publicPaths: Iterable<string>
       writeFileSync(target, bytes, { flag: 'wx', mode });
       return entry;
     });
-    const expected = serialize(files);
-    if (serialize(inventory(stage)) !== expected) {
+    const expected = serialize(complete, files);
+    if (serialize(complete, inventory(stage)) !== expected) {
       throw new Error('The public files changed while staging the build output');
     }
     rmSync(publicDir, { recursive: true, force: true });
@@ -211,8 +291,46 @@ export function writePublishOutput(outDir: string, publicPaths: Iterable<string>
   }
 }
 
-/** Recompute the exact public set and compare it with the build's record. */
-export function checkPublishOutput(outDir: string): { root: string; files: PublicFiles } {
+/**
+ * Drop the publish record BEFORE a pipeline replaces the output it describes.
+ *
+ * The record is the admission boundary: while it is absent, `oe start`,
+ * `oe publish --check` and host packaging fail closed (`Run \`oe build\`
+ * first.`) instead of verifying — and shipping — the PREVIOUS build's public
+ * snapshot while the running build has already rewritten parts of the output
+ * tree, or after it failed half-way.
+ *
+ * Returns whether a record was removed (a first build has none). Never throws
+ * when the output directory does not exist yet; invalidation never needs to
+ * read the record it drops (a symlink at that path is removed, not followed),
+ * so a corrupt record cannot keep itself publishable.
+ */
+export function invalidatePublishOutput(outDir: string): boolean {
+  const manifest = join(resolve(outDir), MANIFEST_FILE);
+  try {
+    lstatSync(manifest);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+  rmSync(manifest, { force: true });
+  return true;
+}
+
+/**
+ * Recompute the exact public set and compare it with the build's record.
+ *
+ * Every consumer takes the strict form: an incomplete record (a pipeline that
+ * still has producers to run) is refused exactly like an absent or mismatched
+ * one. `allowIncomplete` exists only for the producer phase that extends the
+ * staged subset into the complete set — the staged record is then verified
+ * against the staged tree, so the extension starts from bytes the record
+ * attested, never from an unverified directory.
+ */
+export function checkPublishOutput(
+  outDir: string,
+  options: { allowIncomplete?: boolean } = {},
+): { root: string; files: PublicFiles } {
   const root = publicOutputDir(outDir);
   const manifest = join(outDir, MANIFEST_FILE);
   try {
@@ -222,12 +340,21 @@ export function checkPublishOutput(outDir: string): { root: string; files: Publi
       'Expected a regular manifest file',
     );
     const text = bytes.toString('utf8');
-    // The version stamp is verified before the inventory/bytes comparison so a
-    // record from another format is refused by name, not as an unexplained
-    // mismatch; both legs fail closed.
-    assertPublishManifestVersion(text, canonicalManifest);
+    // The version and completeness stamps are verified before the
+    // inventory/bytes comparison so a foreign format or an intermediate
+    // snapshot is refused by name, not as an unexplained mismatch; both legs
+    // fail closed.
+    const record = parsePublishManifest(text, canonicalManifest);
+    if (!record.complete && !options.allowIncomplete) {
+      throw new Error(
+        'The publish record is an INTERMEDIATE snapshot: the pipeline that owns this output ' +
+          'still has producers to run, so the public set is not final and must not be ' +
+          'published. Finish the pipeline (for the Site: the full site build, whose final ' +
+          'sitemap/robots producer re-seals the record) and verify again.',
+      );
+    }
     const files = inventory(root);
-    if (serialize(files) !== text) {
+    if (serialize(record.complete, files) !== text) {
       throw new Error('Manifest differs from public output');
     }
     return { root, files: new Map(files.map((file) => [file.path, file])) };
@@ -247,7 +374,7 @@ export function checkPackagedPublicFiles(
   const actual = inventory(root).filter(
     (file) => file.path !== emptyHostControlFile || file.size !== 0 || publicFiles.has(file.path),
   );
-  if (serialize(actual) !== serialize([...publicFiles.values()])) {
+  if (serializeFiles(actual) !== serializeFiles([...publicFiles.values()])) {
     throw new Error(`Packaged public files in ${root} differ from the verified build manifest`);
   }
 }

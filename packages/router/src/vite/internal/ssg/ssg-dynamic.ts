@@ -16,6 +16,14 @@
  * unresolvable static-path parameter sets (a missing or unsafe parameter —
  * TA-02): they are a page that cannot be prerendered, the same failure class
  * a render failure is, never a policy bypass.
+ *
+ * These pages are the STRUCTURED render owner of the SSG split (registered
+ * seam: docs/architecture/seams.md, "SSG page render ownership split"): static
+ * pages render through the runtime app.fetch, while dynamic/i18n copies use the
+ * generated renderRoute() for params/locale/error-boundary semantics. Both
+ * owners' results are normalized, classified and written through the ONE
+ * artifact contract in page-artifact.ts; this module applies the
+ * dynamicRouteFailure policy on top of that shared classification.
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -30,6 +38,7 @@ import type {
 import { createLogger } from '@openelement/element';
 import { formatError } from '@openelement/element';
 import { resolveDynamicRoutePath } from './ssg-helpers.ts';
+import { classifyPageArtifact, dispatchPageRender } from './page-artifact.ts';
 
 const log = createLogger('ssg-dynamic');
 
@@ -40,35 +49,6 @@ type RenderRouteFn =
   | undefined;
 
 type GetStaticPathsFn = ((path: string) => Promise<Array<Record<string, string>>>) | undefined;
-
-/** Classification of a renderRoute() result. */
-type PageOutcome =
-  | { kind: 'ok'; html: string }
-  | { kind: 'redirect'; status: number; location?: string }
-  | { kind: 'notFound' }
-  | { kind: 'failure'; status: number; messages: string[] };
-
-/**
- * Classify a renderRoute() output into the action the pipeline must take.
- * Only plain 2xx results with no collected errors are writable pages.
- */
-function classifyPageOutput(output: SsgPageOutput): PageOutcome {
-  const status = output.status ?? 200;
-  if (output.redirect || (status >= 300 && status < 400)) {
-    return { kind: 'redirect', status, location: output.redirect?.location };
-  }
-  if (output.notFound || status === 404) {
-    return { kind: 'notFound' };
-  }
-  if (output.errors.length > 0 || status >= 400) {
-    return {
-      kind: 'failure',
-      status,
-      messages: output.errors.map((e) => e.message),
-    };
-  }
-  return { kind: 'ok', html: output.html };
-}
 
 function failurePolicy(options: SsgRenderOptions): 'fail' | 'warn' {
   return options.dynamicRouteFailure ?? 'fail';
@@ -118,7 +98,9 @@ async function writeRenderedPage(
   }
 
   const output = await renderRoute(routePath, renderOpts);
-  const outcome = classifyPageOutput(output);
+  // The ONE artifact contract: the structured owner's result is normalized and
+  // classified exactly like a static page's runtime response (page-artifact.ts).
+  const outcome = classifyPageArtifact(dispatchPageRender({ kind: 'structured', output }));
 
   // Failures throw so the caller can apply the fail/warn policy uniformly
   // with renderRoute() throws. A 500 page is never a build artifact.
@@ -139,7 +121,7 @@ async function writeRenderedPage(
     );
     return 'skipped';
   }
-  if (outcome.kind === 'notFound') {
+  if (outcome.kind === 'not-found') {
     log.warn(`Dynamic route: ${targetPath} returned 404 not-found - skipped (not written)`);
     return 'skipped';
   }
@@ -147,7 +129,7 @@ async function writeRenderedPage(
   const pageDir = join(root, outDir, targetPath);
   mkdirSync(pageDir, { recursive: true });
   const pageFile = join(pageDir, 'index.html');
-  writeFileSync(pageFile, outcome.html, 'utf8');
+  writeFileSync(pageFile, output.html, 'utf8');
   written?.push(pageFile);
 
   log.info(

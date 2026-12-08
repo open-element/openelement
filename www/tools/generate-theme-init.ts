@@ -45,8 +45,12 @@ const GENERATED_HEADER = [
 ].join('\n');
 
 /** The contract exports the shell reads. A name in a comment, or an unexported
- * declaration, is not an export: the boot script would throw without them. */
-const REQUIRED_EXPORTS = ['THEME_STORAGE_KEY', 'resolveSiteTheme', 'applyDocumentTheme'];
+ * declaration, is not an export: the boot script would throw without them.
+ * The shell reads the persisted preference ONLY through `readThemePreference`
+ * and resolves it with `resolveThemePreference`; `THEME_STORAGE_KEY` and
+ * `resolveSiteTheme` stay exported for the runtime consumers but are no longer
+ * the shell's route into the representation. */
+const REQUIRED_EXPORTS = ['readThemePreference', 'resolveThemePreference', 'applyDocumentTheme'];
 
 /** The first module-loader construct at ANY depth, or null. A classic script
  * has no loader, and CommonJS output turns a missed `import()` into a
@@ -156,12 +160,11 @@ function renderShell(compiledContract: string): string {
 ${compiledContract}
   const contract = module.exports;
 
-  let saved = null;
-  try {
-    saved = localStorage.getItem(contract.THEME_STORAGE_KEY);
-  } catch {
-    // localStorage may be blocked in private browsing or restricted contexts.
-  }
+  // The storage read, its normalization (missing/blocked/garbage -> system)
+  // and the acceptance rule are the theme contract's. The boot shell is a
+  // separate runtime, so it still owns acquiring the storage host (here the
+  // global object); it never re-implements the representation itself.
+  const preference = contract.readThemePreference(globalThis);
 
   let prefersLight = false;
   try {
@@ -173,17 +176,16 @@ ${compiledContract}
     // matchMedia may be unavailable or throw in old/embedded WebViews.
   }
 
-  const theme = contract.resolveSiteTheme(saved, prefersLight);
+  const theme = contract.resolveThemePreference(preference, prefersLight);
   contract.applyDocumentTheme(document.documentElement, theme);
 
   // The theme control's three-state surface (H3) and the search shortcut's
   // per-platform label (H4) are both first-paint facts: record them here, next
   // to the theme write, so CSS can paint the right state without a post-
-  // hydration swap. A saved explicit choice is a mode; anything else follows
-  // the OS, exactly as resolveSiteTheme treats it.
+  // hydration swap. The mode is the contract's normalized preference, the
+  // same value the controller reads back through the same accessor.
   try {
-    document.documentElement.dataset.themeMode =
-      saved === 'light' || saved === 'dark' ? saved : 'system';
+    document.documentElement.dataset.themeMode = preference;
   } catch {
     // The mode marker is presentation only.
   }
