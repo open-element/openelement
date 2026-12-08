@@ -10,8 +10,9 @@
 
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { readdirSync, statSync } from 'node:fs';
+import { extractTarGz } from '../repo/tarball-inspect.ts';
 import { runCommand } from '../lib/process.ts';
 import { type PackageInfo, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
@@ -25,7 +26,9 @@ import {
 
 async function extractTarball(tarball: string): Promise<string> {
   const tmp = await mkdtemp(join(tmpdir(), 'openelement-artifact-'));
-  await runCommand('tar', ['-xzf', tarball, '-C', tmp], undefined);
+  // The npm-tarball family has ONE reader (audit S4-09): materialize the
+  // shipped member bytes in-process instead of spawning the platform tar.
+  await extractTarGz(await readFile(tarball), tmp);
   return `${tmp}/package`;
 }
 

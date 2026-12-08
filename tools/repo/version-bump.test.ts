@@ -3,8 +3,8 @@
  *
  * The dry run is the acceptance surface: it must report exactly the four
  * package manifests, the CREATE_VERSION anchor, the release-state bookkeeping
- * pair, the admitted-train constant and its twin fixture, and the two README
- * source-tree lines — plus every release-line-shaped workspace member that
+ * pair, the admitted-train owner constant, and the two README source-tree
+ * lines — plus every release-line-shaped workspace member that
  * lags the train (#1524), and the generated-output preview. `--write` is
  * exercised against copies of the tree pieces the knob owns (never the live
  * repo).
@@ -13,9 +13,9 @@
 import { expect, test } from 'vitest';
 import { join } from 'node:path';
 import { prereleaseParts } from '../lib/version.ts';
+import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import {
   ADMITTED_TARGET_SOURCE,
-  ADMITTED_TWIN_FIXTURE,
   GENERATED_MANIFEST,
   isReleaseLineShape,
   PACKAGE_CONFIGS,
@@ -34,32 +34,43 @@ import {
   shippedScanAllowlisted,
 } from './version-bump-shipped.ts';
 import {
+  readAdmittedTarget,
   rewriteAdmittedTarget,
   rewriteConfigVersion,
   rewriteCreateVersion,
   rewriteReadmeSourceLine,
   rewriteReleaseState,
-  rewriteTwinFixture,
 } from './version-bump-rewrites.ts';
+import { ADMITTED_ACTIVE_TARGET } from './release-admitted-target.ts';
 import { inconsistencyFailures, planVersionBump } from './version-bump.ts';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
 const repoRoot = join(import.meta.dirname!, '..', '..');
 
-test('version-bump: the named stamp sites cover the six release packages', () => {
-  expect(PACKAGE_CONFIGS).toEqual([
-    'packages/protocol/package.json',
-    'packages/element/package.json',
-    'packages/compiler/package.json',
-    'packages/router/package.json',
-    'packages/create/package.json',
-    'packages/ui/package.json',
-  ]);
+test('version-bump: the named stamp sites derive from the ONE release roster', async () => {
+  // PACKAGE_CONFIGS is a projection of the retained roster, never a second
+  // hand list (audit S4-07): a package added to release-state.json reaches
+  // its manifest through this mapping with no stamp-target edit.
+  expect(PACKAGE_CONFIGS).toEqual(
+    RETAINED_PACKAGE_NAMES.map(
+      (name) => `packages/${name.replace(/^@openelement\//, '')}/package.json`,
+    ),
+  );
+  // Every derived path is a real manifest carrying a release-line version.
+  for (const path of PACKAGE_CONFIGS) {
+    expect(readConfigVersion(await readFile(join(repoRoot, path), 'utf8'))).not.toBeNull();
+  }
   expect(VERSION_SOURCE).toEqual('packages/create/src/version.ts');
   expect(RELEASE_STATE).toEqual('docs/release/release-state.json');
-  expect(ADMITTED_TARGET_SOURCE).toEqual('tools/repo/check-release-state-machine.ts');
-  expect(ADMITTED_TWIN_FIXTURE).toEqual('tools/repo/check-release-state-machine.test.ts');
+  expect(ADMITTED_TARGET_SOURCE).toEqual('tools/repo/release-admitted-target.ts');
+  // The admitted train's ONE owner is the module above; the state-machine
+  // fixture imports the constant, so no twin stamp point exists any more.
+  expect(
+    (await readFile(join(repoRoot, ADMITTED_TARGET_SOURCE), 'utf8')).includes(
+      `export const ADMITTED_ACTIVE_TARGET = '${ADMITTED_ACTIVE_TARGET}';`,
+    ),
+  ).toEqual(true);
   expect(GENERATED_MANIFEST).toEqual('packages/ui/src/generated-manifest.json');
   expect(WORKSPACE_ROOT_CONFIG).toEqual('package.json');
   expect(README_SOURCE_LINES).toEqual([
@@ -123,32 +134,24 @@ test('version-bump: the release-state rewriter moves bookkeeping, never registry
   expect(rewritten).toContain('"version": "1.0.0-alpha.2"');
 });
 
-test('version-bump: the admitted-target rewriter anchors the constant only', () => {
-  const source = `const ADMITTED_ACTIVE_TARGET = 'v1.0.0-alpha.2';\nconst OTHER = 'v1.0.0-alpha.2';\n`;
+test('version-bump: the admitted-target owner is read and rewritten through the AST', () => {
+  const source = `/** Owner. */\nexport const ADMITTED_ACTIVE_TARGET = 'v1.0.0-alpha.2';\nexport const OTHER = 'v1.0.0-alpha.2';\n`;
+  expect(readAdmittedTarget(source)).toEqual('v1.0.0-alpha.2');
   const rewritten = rewriteAdmittedTarget(source, '1.0.0-alpha.2', '1.0.0-alpha.3');
-  expect(rewritten).toContain("ADMITTED_ACTIVE_TARGET = 'v1.0.0-alpha.3'");
-  expect(rewritten).toContain("const OTHER = 'v1.0.0-alpha.2'");
-});
-
-test('version-bump: the twin fixture rewriter moves quoted source tokens only', () => {
-  const fixture = `const PINNED_STATE = {
-  sourceVersion: '1.0.0-alpha.2',
-  activeTarget: 'v1.0.0-alpha.2',
-};
-const VERSIONS = new Map([
-  ['@openelement/element', '1.0.0-alpha.2'],
-  ['@openelement/router', '1.0.0-alpha.2'],
-]);
-const REGISTRY_HISTORY = ['0.41.0-alpha.2'];
-const BETA = '0.44.0-beta.2.2';`;
-  const rewritten = rewriteTwinFixture(fixture, '1.0.0-alpha.2', '1.0.0-alpha.3');
-  expect(rewritten).toContain("sourceVersion: '1.0.0-alpha.3'");
-  expect(rewritten).toContain("activeTarget: 'v1.0.0-alpha.3'");
-  expect(rewritten.match(/1\.0\.0-alpha\.3/gu)?.length).toEqual(4);
-  // Quote anchoring: a router registry history entry sharing the tail token
-  // must survive, and the beta line never matched in the first place.
-  expect(rewritten).toContain("['0.41.0-alpha.2']");
-  expect(rewritten).toContain("const BETA = '0.44.0-beta.2.2'");
+  expect(rewritten).toContain("export const ADMITTED_ACTIVE_TARGET = 'v1.0.0-alpha.3';");
+  expect(rewritten).toContain("export const OTHER = 'v1.0.0-alpha.2';");
+  expect(readAdmittedTarget(rewritten)).toEqual('v1.0.0-alpha.3');
+  // Fail closed: a stale value, an absent binding and a non-literal
+  // declaration are refused instead of silently stamping a second copy.
+  expect(() => rewriteAdmittedTarget(source, '1.0.0-alpha.9', '1.0.0-alpha.10')).toThrow(
+    'not "v1.0.0-alpha.9"',
+  );
+  expect(() => readAdmittedTarget("const OTHER = 'v1.0.0-alpha.2';\n")).toThrow(
+    'ADMITTED_ACTIVE_TARGET declaration not found',
+  );
+  expect(() => readAdmittedTarget('const ADMITTED_ACTIVE_TARGET = getTarget();\n')).toThrow(
+    'must be a string-literal declaration',
+  );
 });
 
 test('version-bump: README source versions change while npm examples keep the published version', () => {
@@ -201,8 +204,9 @@ test('version-bump: dry run reports every point against the live tree', async ()
     readConfigVersion(await readFile(join(repoRoot, PACKAGE_CONFIGS[0]), 'utf8')),
   );
   expect(plan.currentVersion !== target).toBeTruthy();
-  // The twelve release-line points: six configs + anchor + release-state +
-  // admitted constant + twin fixture + two README lines.
+  // The eleven release-line points: six configs + anchor + release-state +
+  // the admitted-train owner constant + two README lines. The state-machine
+  // fixture imports the owner constant, so no twin stamp point exists.
   expect(
     plan.edits.filter((edit) => edit.point !== 'workspace-member').map((edit) => edit.path),
   ).toEqual([
@@ -210,14 +214,23 @@ test('version-bump: dry run reports every point against the live tree', async ()
     VERSION_SOURCE,
     RELEASE_STATE,
     ADMITTED_TARGET_SOURCE,
-    ADMITTED_TWIN_FIXTURE,
     ...README_SOURCE_LINES.map((line) => line.path),
   ]);
   expect(plan.edits.filter((edit) => edit.point === 'package-config').length).toEqual(6);
   expect(plan.edits.filter((edit) => edit.point === 'create-anchor').length).toEqual(1);
   expect(plan.edits.filter((edit) => edit.point === 'release-state').length).toEqual(1);
   expect(plan.edits.filter((edit) => edit.point === 'admitted-target').length).toEqual(1);
-  expect(plan.edits.filter((edit) => edit.point === 'admitted-twin').length).toEqual(1);
+  // S4-08 guard: the admitted train has ONE stamped owner. A stamp edit under
+  // the state-machine source or its fixture would re-create the twin copy.
+  for (const stale of [
+    'tools/repo/check-release-state-machine.ts',
+    'tools/repo/check-release-state-machine.test.ts',
+  ]) {
+    expect(
+      plan.edits.some((edit) => edit.path === stale),
+      stale,
+    ).toBeFalsy();
+  }
   expect(plan.edits.filter((edit) => edit.point === 'readme-line').length).toEqual(2);
   // #1524: every release-line-shaped member lags the advanced target, so each
   // one gets an edit; the member audit lists the skipped fixtures too.
@@ -278,14 +291,14 @@ test('version-bump: consistency check reports the points that lag', async () => 
     atCurrent.filter((line) => memberPaths.some((path) => line.startsWith(path))).length,
   ).toEqual(laggingNow);
   // A different expected version reports every stamp point: 6 configs + anchor
-  // + state sourceVersion/activeTarget + admitted + twin pair + two READMEs +
-  // generated manifest = 15, plus every member riding the tree's train (the
+  // + state sourceVersion/activeTarget + admitted owner + two READMEs +
+  // generated manifest = 13, plus every member riding the tree's train (the
   // #1524 stamps — none can carry a 9.9.9 target); the www anchor audit is
   // expected-version-independent, so it adds nothing here on a healthy tree.
   const allMembers = await planVersionBump(repoRoot, '9.9.9');
   const trainMembers = allMembers.members.filter((member) => member.status !== 'skipped').length;
   const failures = await inconsistencyFailures(repoRoot, '9.9.9');
-  expect(failures.length).toEqual(15 + trainMembers);
+  expect(failures.length).toEqual(13 + trainMembers);
   // The skipped (non-release-line) fixtures stay exempt from the stamp check.
   expect(allMembers.members.some((member) => member.status === 'skipped')).toBeTruthy();
   expect(
@@ -298,10 +311,6 @@ test('version-bump: consistency check reports the points that lag', async () => 
   ).toBeTruthy();
   expect(
     failures.some((line) => line.startsWith(ADMITTED_TARGET_SOURCE)),
-    failures.join('\n'),
-  ).toBeTruthy();
-  expect(
-    failures.some((line) => line.startsWith(ADMITTED_TWIN_FIXTURE)),
     failures.join('\n'),
   ).toBeTruthy();
   expect(
@@ -427,7 +436,7 @@ test('version-bump: the scan finds a leaked release name and honors the allowlis
   }
 });
 
-test('version-bump: a write against a fixture tree moves all ten points and regenerates', async () => {
+test('version-bump: a write against a fixture tree moves every release-line point and regenerates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'opx-test-'));
   try {
     const version = '1.0.0-alpha.2';
@@ -446,11 +455,7 @@ test('version-bump: a write against a fixture tree moves all ten points and rege
     await mkdir(join(root, 'tools/repo'), { recursive: true });
     await writeFile(
       join(root, ADMITTED_TARGET_SOURCE),
-      `const ADMITTED_ACTIVE_TARGET = 'v${version}';\n`,
-    );
-    await writeFile(
-      join(root, ADMITTED_TWIN_FIXTURE),
-      `const PINNED_STATE = {\n  sourceVersion: '${version}',\n  activeTarget: 'v${version}',\n};\nconst VERSIONS = new Map([\n  ['@openelement/element', '${version}'],\n]);\n`,
+      `export const ADMITTED_ACTIVE_TARGET = 'v${version}';\n`,
     );
     await writeFile(join(root, 'README.md'), `This checkout previews \`${version}\`.\n`);
     await writeFile(join(root, 'README.zh.md'), `当前源码预览的是 \`${version}\`。\n`);
@@ -458,7 +463,7 @@ test('version-bump: a write against a fixture tree moves all ten points and rege
     await writeFile(join(root, GENERATED_MANIFEST), `{\n  "version": "${version}"\n}`);
 
     const plan = await planVersionBump(root, next);
-    expect(plan.edits.length).toEqual(12);
+    expect(plan.edits.length).toEqual(11);
     for (const edit of plan.edits) {
       await writeFile(join(root, edit.path), edit.after, 'utf8');
     }
@@ -498,11 +503,7 @@ test('version-bump: workspace members ride the stamp on a fixture tree (#1524)',
     await mkdir(join(root, 'tools/repo'), { recursive: true });
     await writeFile(
       join(root, ADMITTED_TARGET_SOURCE),
-      `const ADMITTED_ACTIVE_TARGET = 'v${version}';\n`,
-    );
-    await writeFile(
-      join(root, ADMITTED_TWIN_FIXTURE),
-      `const PINNED_STATE = { sourceVersion: '${version}', activeTarget: 'v${version}' };\n`,
+      `export const ADMITTED_ACTIVE_TARGET = 'v${version}';\n`,
     );
     await writeFile(join(root, 'README.md'), `This checkout previews \`${version}\`.\n`);
     await writeFile(join(root, 'README.zh.md'), `当前源码预览的是 \`${version}\`。\n`);
@@ -539,8 +540,9 @@ test('version-bump: workspace members ride the stamp on a fixture tree (#1524)',
     );
 
     const plan = await planVersionBump(root, next);
-    // Ten release-line points + the lagging workspace root (#1534) + the one
-    // lagging member.
+    // Eleven release-line points + the lagging workspace root (#1534) + the
+    // one lagging member. The admitted train is stamped in its ONE owner
+    // module; the state-machine fixture imports it and is never edited.
     expect(plan.edits.map((edit) => edit.path)).toEqual([
       ...PACKAGE_CONFIGS,
       WORKSPACE_ROOT_CONFIG,
@@ -548,7 +550,6 @@ test('version-bump: workspace members ride the stamp on a fixture tree (#1524)',
       VERSION_SOURCE,
       RELEASE_STATE,
       ADMITTED_TARGET_SOURCE,
-      ADMITTED_TWIN_FIXTURE,
       ...README_SOURCE_LINES.map((line) => line.path),
     ]);
     const wwwEdit = plan.edits.find((edit) => edit.path === 'www/package.json')!;

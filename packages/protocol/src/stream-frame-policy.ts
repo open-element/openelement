@@ -130,6 +130,23 @@ function hasUnsafeUrlScheme(value: string): boolean {
 }
 
 /**
+ * The URL-value half of the attribute sink policy: whether a URL attribute
+ * value carries a script-bearing scheme after entity decoding.
+ *
+ * This is THE one URL-scheme judgment for every markup sink in the framework.
+ * `unsafeStreamFrameAttribute` composes it with the name half (event handlers,
+ * runtime-marker spoofing, srcdoc); the host-attribute serializers
+ * (`serializeHostAttribute` / `__h` / the generated host producers) consume
+ * this half directly because their name channel is already screened by
+ * `isSafeAttributeName`, while their framework-reserved pair channel
+ * (`data-oe-prop-seed`) must legitimately cross. Without this split the scheme
+ * rule would be re-implemented per serializer — the S1-02 defect.
+ */
+export function unsafeUrlSchemeAttribute(name: string, value: string): boolean {
+  return urlAttributes.has(name.toLowerCase()) && hasUnsafeUrlScheme(value);
+}
+
+/**
  * Whether a static attribute (name/value as authored into the Part Program)
  * makes a streamed frame unsafely installable: event-handler, seed-spoofing,
  * and srcdoc names fail outright, and URL-carrying names fail when the
@@ -141,6 +158,6 @@ export function unsafeStreamFrameAttribute(name: string, value: string): boolean
     lower.startsWith('on') ||
     lower.startsWith('data-oe-') ||
     lower === 'srcdoc' ||
-    (urlAttributes.has(lower) && hasUnsafeUrlScheme(value))
+    unsafeUrlSchemeAttribute(lower, value)
   );
 }

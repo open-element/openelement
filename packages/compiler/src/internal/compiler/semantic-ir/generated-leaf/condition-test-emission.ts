@@ -46,7 +46,7 @@ function registryArms(state: EmitState, condition: FunctionModelCondition, track
   ) {
     const ref = branch.kind === 'condition' ? branch.consequent[0] : branch;
     if (ref?.kind !== 'component-ref') return null;
-    const external = externalComponentOf(state.component, ref.name);
+    const external = externalComponentOf(state.emission, ref.name);
     const firstArm = external === undefined ? undefined : firstArmByTarget.get(external.identity);
     if (firstArm === undefined) {
       if (external !== undefined) {

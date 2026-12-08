@@ -32,8 +32,8 @@ test('workspace loader bounds pages and emits a stable keyset cursor', async () 
     created_at: new Date(Date.parse(CREATED_AT) - index * 1000).toISOString(),
   }));
   const query = {
-    eq(column: string, value: string) {
-      calls.push(`eq:${column}:${value}`);
+    match(filters: Record<string, unknown>) {
+      calls.push(`match:${JSON.stringify(filters)}`);
       return this;
     },
     ilike(column: string, value: string) {
@@ -82,6 +82,12 @@ test('workspace loader bounds pages and emits a stable keyset cursor', async () 
     id: rows[WORKSPACE_PAGE_SIZE - 1].id,
   });
   expect(calls.at(-1)).toEqual(`limit:${WORKSPACE_PAGE_SIZE + 1}`);
+  // The equality filters ride ONE `match` call (the narrowed view uses
+  // `match` because the fluent `eq` signature makes the concrete client's
+  // structural comparison exceed TypeScript's instantiation depth — S2-05).
+  expect(calls[0]).toEqual(
+    `match:${JSON.stringify({ workspace_id: WORKSPACE, status: 'active' })}`,
+  );
   expect(calls.join('\n')).toMatch(/order:created_at\norder:id/);
   expect(calls.join('\n')).toMatch(/or:created_at\.lt\./);
 });

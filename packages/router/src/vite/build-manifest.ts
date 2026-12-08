@@ -26,6 +26,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { basename, join, resolve } from 'pathe';
 import process from 'node:process';
+import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { createLogger } from '@openelement/element';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { DEFAULT_OUT_DIR } from './internal/paths.ts';
@@ -65,6 +66,17 @@ export interface BuildManifest {
   /** Budget warnings (files > threshold) */
   warnings: string[];
 }
+
+/**
+ * The Phase 2 client-output scan a later phase reuses instead of re-reading
+ * every emitted chunk (audit S5-04): the client directory is final after
+ * Phase 2, so the Phase 3 report consumes the same measurements rather than
+ * re-walking and re-gzipping the identical files.
+ */
+export type ClientScanData = Pick<
+  BuildManifest,
+  'islands' | 'clientEntry' | 'sharedChunks' | 'totalJsBytes' | 'totalJsGzipBytes'
+>;
 
 interface BuildManifestBudget {
   islandKB?: number;
@@ -118,11 +130,73 @@ function gzipSize(file: string): number {
 }
 
 /**
+ * The island chunk identity the client build itself joins: the emitted chunk
+ * paths that carry an admitted island (its dedicated chunk, a shared chunk it
+ * resolves to, the client entry, and the separately emitted activation
+ * facade). Derived from the structured client asset manifest — the ONE
+ * identity record (#1471) — never from output chunk file names.
+ */
+export interface IslandChunkIdentity {
+  /**
+   * Client-relative chunk paths (`islands/<file>`) carrying an admitted
+   * island or its activation facade. The client entry is excluded; it is the
+   * fixed emitted `<base>client/islands/client.js` bootstrap.
+   */
+  readonly islandChunkFiles: ReadonlySet<string>;
+}
+
+/**
+ * The emitted chunk path behind one base-prefixed client asset URL. The asset
+ * URL is `<base>client/<chunk>`; the LAST `/client/` occurrence separates the
+ * base from the emitted path (a base may itself contain a `client` segment).
+ * Returns null for a URL that does not name a client asset.
+ */
+function clientAssetChunkPath(url: string): string | null {
+  const marker = '/client/';
+  const index = url.lastIndexOf(marker);
+  if (index === -1) return null;
+  const path = url.slice(index + marker.length);
+  return path === '' ? null : path;
+}
+
+/**
+ * Derive the island chunk identity from the client asset manifest (the ONE
+ * identity source, #1471). An island delivered from the client entry or a
+ * shared chunk is not itself a dedicated island chunk, so the entry URL keeps
+ * the bootstrap classification and every other island asset path is listed.
+ */
+export function islandChunkIdentity(
+  clientAssets: ClientAssetManifest | null | undefined,
+): IslandChunkIdentity | null {
+  if (!clientAssets) return null;
+  const entryFile = clientAssetChunkPath(clientAssets.entry);
+  const islandChunkFiles = new Set<string>();
+  for (const asset of Object.values(clientAssets.islands)) {
+    for (const url of [asset.file, asset.activation?.file]) {
+      if (url === undefined) continue;
+      const path = clientAssetChunkPath(url);
+      if (path === null || path === entryFile) continue;
+      islandChunkFiles.add(path);
+    }
+  }
+  return { islandChunkFiles };
+}
+
+/**
  * Scan client build output (dist/client/) for island chunks.
+ *
+ * Chunk classification is manifest-driven: a chunk is an island chunk exactly
+ * when the client asset manifest attributes an admitted island (or its
+ * activation facade) to it — see {@linkcode islandChunkIdentity}. Without an
+ * identity record (`clientAssets` absent) the report attributes no islands
+ * rather than guessing by file name; the build always supplies one (the
+ * phase-2 caller passes the manifest it just built, the phase-3 caller the
+ * one retained on the build context).
  */
 export function scanClientBuild(
   root: string,
   outDir: string = DEFAULT_OUT_DIR,
+  clientAssets?: ClientAssetManifest | null,
 ): {
   islands: ArtifactInfo[];
   clientEntry: ArtifactInfo | null;
@@ -131,6 +205,7 @@ export function scanClientBuild(
   totalJsGzipBytes: number;
 } {
   const clientDir = resolve(root, outDir, 'client');
+  const identity = islandChunkIdentity(clientAssets);
   const islands: ArtifactInfo[] = [];
   const sharedChunks: ArtifactInfo[] = [];
   let clientEntry: ArtifactInfo | null = null;
@@ -156,17 +231,12 @@ export function scanClientBuild(
           gzipKB: formatSize(gzip),
         };
         if (file === 'client.js') {
-          // Client entry (shared island upgrade runtime)
+          // Client entry: the fixed emitted bootstrap (<base>client/islands/client.js).
           clientEntry = info;
+        } else if (identity?.islandChunkFiles.has(info.path) === true) {
+          islands.push(info);
         } else {
-          // Suffix charset matches postprocess.ts ISLAND_CHUNK_SUFFIX_RE:
-          // Rolldown/Vite content hashes are base64url and may contain `-`/`_`.
-          const isIslandChunk = /^island-(.+?)-[A-Za-z0-9_-]+\.js$/.test(file);
-          if (isIslandChunk) {
-            islands.push(info);
-          } else {
-            sharedChunks.push(info);
-          }
+          sharedChunks.push(info);
         }
         totalJsBytes += fileStat.size;
         totalJsGzipBytes += gzip;
@@ -209,6 +279,18 @@ export function printBuildManifest(options: {
   budget?: BuildManifestBudget;
   /** Machine payload: one JSON line of the manifest, no human output. */
   json?: boolean;
+  /**
+   * The Phase 2 client asset manifest (the ONE island identity record). It
+   * classifies island chunks; when absent the report attributes none rather
+   * than guessing from file names.
+   */
+  clientAssets?: ClientAssetManifest | null;
+  /**
+   * A previous phase's client scan. The client output is final after Phase 2,
+   * so Phase 3 passes the Phase 2 measurement instead of re-reading and
+   * re-gzipping the same chunks.
+   */
+  clientScan?: ClientScanData;
 }): BuildManifest {
   const {
     root,
@@ -217,11 +299,13 @@ export function printBuildManifest(options: {
     headExtras = '',
     budget = {},
     json = false,
+    clientAssets = null,
+    clientScan,
   } = options;
   const timestamp = new Date().toISOString();
 
   // Gather data
-  const clientData = scanClientBuild(root, outDir);
+  const clientData = clientScan ?? scanClientBuild(root, outDir, clientAssets);
   const htmlPages = phase === 3 ? scanSSGOutput(root, outDir) : [];
   const headExtrasSize = new TextEncoder().encode(headExtras).length;
 

@@ -22,12 +22,12 @@ import { type IrSpan } from '../types.ts';
 import {
   INTERNAL_PREFIX,
   type EmitState,
+  type ExternalComponentTarget,
   nextName,
   push,
   diag,
   CLAIM_SUFFIX,
   MOUNT_SCOPE,
-  externalComponentContextOf,
   externalComponentOf,
   registerExternalComponentUse,
 } from './emission.ts';
@@ -159,7 +159,7 @@ function emitClaimExternalComponentRef(
   phase2: Array<() => void>,
 ): void {
   const span: IrSpan = node.span;
-  const external = externalComponentOf(state.component, node.name);
+  const external = externalComponentOf(state.emission, node.name);
   if (external === undefined) {
     diag(
       state,
@@ -199,7 +199,7 @@ function emitClaimExternalComponentRef(
   }
   const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar);
   if (props === null) return;
-  registerExternalComponentUse(state.component, external);
+  registerExternalComponentUse(state.emission, external);
   const id = state.counter.value++;
   const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
   const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
@@ -372,20 +372,20 @@ export function emitClaimComponentRef(
 }
 
 /**
- * The claimability context for one component body. It reads the module-wide
- * cross-module table the generator registered (B2), so an imported reference is
- * claimable on the same terms a module-local one is and no call site has to
- * thread a new parameter through the emitter signatures.
+ * The claimability context for one component body. It takes the emission's
+ * cross-module table from the caller (the body's `EmitState.emission`), so an
+ * imported reference is claimable on the same terms a module-local one is and no
+ * module-level registry is consulted.
  */
 export function claimContextFor(
   component: FunctionModelComponent,
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
+  externalComponents?: ReadonlyMap<string, ExternalComponentTarget>,
 ): ClaimContext {
-  const external = externalComponentContextOf(component);
   return {
     componentByName,
     stack: new Set(),
-    ...(external === undefined ? {} : { externalComponents: external.byName }),
+    ...(externalComponents === undefined ? {} : { externalComponents }),
   };
 }
 
@@ -403,8 +403,16 @@ export function emitClaimTimeRecipes(
 ): void {
   const referenced = referencedRecipeIds(state.component);
   if (referenced.size === 0) return;
-  const ctx: ClaimContext = claimContextFor(state.component, state.componentByName);
-  const crossModuleChildren = crossModuleChildrenRecipeIds(state.component, state.componentByName);
+  const ctx: ClaimContext = claimContextFor(
+    state.component,
+    state.componentByName,
+    state.emission.externalComponents?.byName,
+  );
+  const crossModuleChildren = crossModuleChildrenRecipeIds(
+    state.component,
+    state.componentByName,
+    state.emission.externalComponents?.byName,
+  );
   for (const recipe of state.component.recipes) {
     if (state.diagnostics.length > 0) return;
     if (!referenced.has(recipe.id)) continue;

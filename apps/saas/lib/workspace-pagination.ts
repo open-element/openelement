@@ -8,6 +8,7 @@
  * same envelope with a UUID id and the same URL-safe spelling, so one codec
  * decides how every list's cursor rides a URL.
  */
+import { isUuid } from './db-id.ts';
 import { decodeKeysetCursor, encodeKeysetCursor } from './keyset-cursor.ts';
 
 export const WORKSPACE_PAGE_SIZE = 50;
@@ -46,11 +47,7 @@ export interface WorkspaceListInput {
 
 export function parseWorkspaceListInput(url: URL): WorkspaceListInput | null {
   const workspaceId = url.searchParams.get('workspace')?.trim() ?? '';
-  if (
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)
-  ) {
-    return null;
-  }
+  if (!isUuid(workspaceId)) return null;
   const rawStatus = url.searchParams.get('status');
   const status = rawStatus === 'active' || rawStatus === 'archived' ? rawStatus : undefined;
   const titlePrefix = url.searchParams.get('q')?.trim().slice(0, 80) || undefined;

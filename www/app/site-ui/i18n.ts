@@ -4,19 +4,22 @@
  * The site's chrome needs the router's locale-prefix normalization, but the
  * router deliberately does not expose an `/i18n` entry point (the
  * `@openelement/app` `/i18n` subpath, retired in the 1.0 line). The site owns
- * two locale conventions
- * (`en` / `zh` route prefixes), so the normalization lives here rather than
- * widening the framework's public surface.
+ * two locale conventions (`en` / `zh` route prefixes), so the normalization
+ * lives here rather than widening the framework's public surface.
  *
- * Kept behaviourally identical to the router's internal helper.
+ * CONTRACT vs IMPLEMENTATION (audit S6-01): the `LocalePath` shape is NOT a
+ * site-local copy — it is the protocol contract
+ * (`@openelement/protocol/framework` `LocalePath`), re-exported through the
+ * element root's public surface and imported here as a type. The site owns the
+ * only implementation because no framework package implements locale-path
+ * normalization any more; the www app typecheck (`check:routes-types`) pins the
+ * implementation's return type to the protocol contract, and
+ * `www/__tests__/locale-path-contract.test.ts` pins the behaviour matrix.
  */
+import type { LocalePath as ProtocolLocalePath } from '@openelement/element';
 
-export interface LocalePath {
-  locale: string;
-  path: string;
-  localizedPath: string;
-  isDefaultLocalePath: boolean;
-}
+/** The protocol's locale-path contract; the site carries no second copy. */
+export type LocalePath = ProtocolLocalePath;
 
 export function normalizeLocalePath(
   pathname: string,

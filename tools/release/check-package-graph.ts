@@ -462,6 +462,15 @@ async function main(): Promise<void> {
   if (packages.length !== PACKAGE_COUNT) {
     failures.push(`Expected ${PACKAGE_COUNT} packages, found ${packages.length}.`);
   }
+  // The dependency-direction rules are a layering contract keyed by package
+  // name. Every retained package must own exactly one row: a missing row would
+  // silently read as "depends on nothing" while its real edges were refused
+  // later, so the roster boundary is asserted here (audit S4-07).
+  for (const name of RETAINED_PACKAGE_NAMES) {
+    if (!Object.hasOwn(ALLOWED_DEPENDENCY_DIRECTION, name)) {
+      failures.push(`Dependency-direction rules are missing a row for retained package ${name}.`);
+    }
+  }
 
   console.log('\n--- Version Line Validation ---');
   const releaseVersion = validateVersionConsistency(packages, failures);

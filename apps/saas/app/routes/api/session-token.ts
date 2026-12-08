@@ -5,7 +5,7 @@
  * returns only the new short-lived access token and expiry; the refresh token
  * never enters island state, DOM attributes, localStorage, or response JSON.
  */
-import { createServerSupabase } from '../../../lib/supabase-server.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../../lib/supabase-server.ts';
 
 interface ApiContext {
   request: Request;
@@ -25,12 +25,6 @@ export interface SessionTokenSupabaseClient {
   };
 }
 
-export type SessionTokenClientFactory = (
-  env: Record<string, unknown>,
-  request: Request,
-  responseHeaders: Headers,
-) => SessionTokenSupabaseClient;
-
 export function isSameOriginCredentialRequest(request: Request): boolean {
   if (request.headers.get('sec-fetch-site') === 'cross-site') return false;
   const origin = request.headers.get('origin');
@@ -49,7 +43,7 @@ function jsonResponse(body: unknown, status: number, responseHeaders: Headers): 
 }
 
 export function createSessionTokenHandler(
-  createClient: SessionTokenClientFactory = createServerSupabase,
+  createClient: ServerSupabaseFactory<SessionTokenSupabaseClient> = createServerSupabase,
 ) {
   return async function sessionToken({ request, env }: ApiContext): Promise<Response> {
     const responseHeaders = new Headers();

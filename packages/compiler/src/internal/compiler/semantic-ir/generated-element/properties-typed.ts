@@ -28,9 +28,9 @@ import {
   propsBindingPropertyName,
 } from '../../semantic-core/props-parameter.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
+import { ISLAND_PROPERTY_NAME } from '@openelement/protocol/island';
 import type { IrDiagnostic } from '../types.ts';
 import { GENERATED_ELEMENT_DIAGNOSTIC } from './contract.ts';
-import { IDENTIFIER_NAME } from './island-property-table.ts';
 import { propertyDiagnostic } from './site-syntax.ts';
 import { resolveValueMemberType, type TypedPropsMember } from './properties-value-types.ts';
 
@@ -139,7 +139,7 @@ export function readTypedProps(
       };
     }
     const name = field.name;
-    if (name === null || !IDENTIFIER_NAME.test(name)) {
+    if (name === null || !ISLAND_PROPERTY_NAME.test(name)) {
       return {
         kind: 'refused',
         diagnostic: propertyDiagnostic(

@@ -23,7 +23,7 @@ import {
   type PagePropsContext,
   redirect,
 } from '@openelement/router';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 import {
   MAX_NOTE_BODY_LENGTH,
   MAX_NOTE_TITLE_LENGTH,
@@ -94,12 +94,6 @@ export interface NotesQuery extends PromiseLike<{
   limit(count: number): NotesQuery;
 }
 
-export type NotesClientFactory = (
-  env: Record<string, string>,
-  request: Request,
-  responseHeaders: Headers,
-) => NotesSupabaseClient;
-
 // The bounds live in lib/notes-limits.ts (audit S2-08): the SQL constraint,
 // this action and the page's maxlength attributes are one invariant. Re-exported
 // here because the route logic's public surface (and its tests) already named
@@ -132,7 +126,9 @@ export function isFailedSignOutRerender(request: Request): boolean {
   return false;
 }
 
-export function createNotesLoader(createClient: NotesClientFactory = createServerSupabase) {
+export function createNotesLoader(
+  createClient: ServerSupabaseFactory<NotesSupabaseClient> = createServerSupabase,
+) {
   return async function loader(ctx: LoaderContext<Record<string, string>>): Promise<NotesData> {
     // A native sign-out failure re-runs the loader with the same POST request
     // (the framework's failure re-render). Derive that branch from the request
@@ -185,7 +181,9 @@ export function createNotesLoader(createClient: NotesClientFactory = createServe
   };
 }
 
-export function createNoteAction(createClient: NotesClientFactory = createServerSupabase) {
+export function createNoteAction(
+  createClient: ServerSupabaseFactory<NotesSupabaseClient> = createServerSupabase,
+) {
   return async function create(
     ctx: ActionContext<Record<string, string>>,
   ): Promise<OpenElementActionFailure<CreateNoteData>> {
@@ -222,11 +220,13 @@ export function createNoteAction(createClient: NotesClientFactory = createServer
 }
 
 type LogoutContext = Pick<LoaderContext, 'env' | 'request' | 'responseHeaders'>;
-type LogoutClientFactory = (...args: Parameters<typeof createServerSupabase>) => {
+export interface LogoutAuthClient {
   auth: { signOut(): PromiseLike<{ error: { message: string } | null }> };
-};
+}
 
-export function createLogoutAction(createClient: LogoutClientFactory = createServerSupabase) {
+export function createLogoutAction(
+  createClient: ServerSupabaseFactory<LogoutAuthClient> = createServerSupabase,
+) {
   return async function logout(ctx: LogoutContext) {
     const authHeaders = new Headers();
     const { error } = await createClient(ctx.env, ctx.request, authHeaders).auth.signOut();
@@ -246,8 +246,32 @@ export function createLogoutAction(createClient: LogoutClientFactory = createSer
 
 export const logoutAction = createLogoutAction();
 
+/**
+ * The /notes page props schema (audit S2-06): the ONE declaration. The projector
+ * below is typed by it, and the route module's page component takes its props
+ * parameter from it — a hand-written copy cannot drift from the projector.
+ */
+export type NotesPageProps = {
+  whoText: string;
+  errorText: string;
+  actionErrorText: string;
+  signOutFormAction: string;
+  titleEcho: string;
+  titleLimit: number;
+  bodyLimit: number;
+  bodyEcho: string;
+  noteRows: Array<{ id: string; line: string }>;
+  nextCursor: string;
+  noNextPage: boolean;
+  liveUrl: string;
+  liveAnonKey: string;
+  liveUserId: string;
+  liveAccessToken: string;
+  liveAccessTokenExpiresAt: string;
+};
+
 /** Project the notes, cursor and Realtime handoff into request-time page props. */
-export function notesPageProps(context: PagePropsContext<NotesData>): Record<string, unknown> {
+export function notesPageProps(context: PagePropsContext<NotesData>): NotesPageProps {
   const data = context.data;
   const actionData = context.actionData as CreateNoteData | undefined;
   const live = data?.live;

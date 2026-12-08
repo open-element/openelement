@@ -57,7 +57,7 @@ function emitExternalComponentRef(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): void {
   const span: IrSpan = node.span;
-  const external = externalComponentOf(state.component, node.name);
+  const external = externalComponentOf(state.emission, node.name);
   if (external === undefined) {
     diag(
       state,
@@ -113,7 +113,7 @@ function emitExternalComponentRef(
   }
   const props = emitComponentRefProps(state, node, records, state.hostVar, childrenRecipeVar);
   if (props === null) return;
-  registerExternalComponentUse(state.component, external);
+  registerExternalComponentUse(state.emission, external);
   const id = state.counter.value++;
   const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
   const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;

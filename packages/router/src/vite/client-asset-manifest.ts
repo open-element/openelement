@@ -46,6 +46,10 @@ export interface ViteClientManifestEntry {
   isEntry?: boolean;
   /** The emitted CSS files of this entry's chunk (Vite's manifest schema). */
   css?: string[];
+  /** Static-import manifest keys (Vite's schema; release closure readers walk them). */
+  imports?: readonly string[];
+  /** Dynamic-import manifest keys (Vite's schema). */
+  dynamicImports?: readonly string[];
 }
 
 /** The Rollup output-chunk fields the builder reads (module metadata). */

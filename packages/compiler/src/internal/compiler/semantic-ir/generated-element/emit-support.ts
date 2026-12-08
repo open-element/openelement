@@ -1,7 +1,8 @@
 /**
  * The generated-element emitter's small text-stage primitives: the diagnostic
- * shape, the conservative identifier-occurrence and `<Name>__ssr` probes, the
- * descriptor-root spelling and the refused-module result.
+ * shape, the descriptor-root spelling and the refused-module result. Name
+ * conflicts and phase presence are structured leaf facts now (S4-02/S4-03), so
+ * this module keeps no text probe.
  *
  * Split out of `emit.ts` (Alpha18 wave 5) as a verbatim move; the entry
  * re-exports this module's surface unchanged.
@@ -22,34 +23,6 @@ export function moduleDiagnostic(file: string, code: string, message: string): I
     span: { file, start: 0, end: 0, line: 1, column: 1 },
     origin: 'module',
   };
-}
-
-/**
- * A conservative whole-token occurrence test: `ProfileElement` must not hide
- * inside `ProfileElementExtra`, but a same-token occurrence in a string or
- * comment is still a fail-closed collision. JavaScript module scope is the
- * only question; text conservatism is the safe direction.
- */
-export function identifierOccurs(text: string, name: string): boolean {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![A-Za-z0-9_$])${escaped}(?![A-Za-z0-9_$])`).test(text);
-}
-
-/**
- * Does the leaf artifact export `<Name>__ssr`?
- *
- * The leaf generator emits `export function <Name>__ssr(…)` for every component
- * inside its producer slice and no `__ssr` export at all for a shape outside it
- * (its documented "no partial producer" rule: a condition, list, component
- * reference or insertion site yields no producer). The M09-2a host wrapper
- * calls that export, so it must be appended only when the declaration is there;
- * referencing an absent symbol would turn a compile-time fact into a runtime
- * `ReferenceError`. The check reads the leaf text this emitter itself produced,
- * not author input.
- */
-export function exportsSsrFunction(leafText: string, componentName: string): boolean {
-  const escaped = componentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`export function ${escaped}__ssr\\s*\\(`).test(leafText);
 }
 
 /**
@@ -78,6 +51,8 @@ export function emptyResult(
 ): GeneratedElementModule {
   return {
     module: null,
+    phases: leaf.phases,
+    ownIdentifierTokens: leaf.ownIdentifierTokens,
     sourceMap: leaf.sourceMap,
     placements: leaf.placements,
     // A refusal returns no module: keep the "non-null exactly when an emitted

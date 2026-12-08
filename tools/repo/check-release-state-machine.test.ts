@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { ADMITTED_ACTIVE_TARGET, ADMITTED_ACTIVE_VERSION } from './release-admitted-target.ts';
 import {
   commonStableVersion,
   type RegistryEvidence,
@@ -9,8 +10,8 @@ import {
 
 const PINNED_STATE: ReleaseStateV4 = {
   schemaVersion: 4,
-  sourceVersion: '1.0.0-alpha.19',
-  activeTarget: 'v1.0.0-alpha.19',
+  sourceVersion: ADMITTED_ACTIVE_VERSION,
+  activeTarget: ADMITTED_ACTIVE_TARGET,
   nextPlannedTrain: 'not scheduled',
   maturity: 'alpha',
   commonCompleteVersion: null,
@@ -50,11 +51,11 @@ export const UNRELEASED_PACKAGES = ["@openelement/protocol"];
 `;
 
 const VERSIONS = new Map([
-  ['@openelement/protocol', '1.0.0-alpha.19'],
-  ['@openelement/element', '1.0.0-alpha.19'],
-  ['@openelement/router', '1.0.0-alpha.19'],
-  ['@openelement/create', '1.0.0-alpha.19'],
-  ['@openelement/ui', '1.0.0-alpha.19'],
+  ['@openelement/protocol', ADMITTED_ACTIVE_VERSION],
+  ['@openelement/element', ADMITTED_ACTIVE_VERSION],
+  ['@openelement/router', ADMITTED_ACTIVE_VERSION],
+  ['@openelement/create', ADMITTED_ACTIVE_VERSION],
+  ['@openelement/ui', ADMITTED_ACTIVE_VERSION],
 ]);
 
 function evidence(): RegistryEvidence {

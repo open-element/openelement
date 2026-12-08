@@ -1,11 +1,13 @@
 /** The static-literal grammar the island sidecar reader accepts: AST helpers for primitive, array, record and property-table literals. */
 import ts from 'typescript';
 import { OpenElementError } from '@openelement/element';
+import { forbiddenSinkReason, isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
 import {
-  camelToKebab,
-  forbiddenSinkReason,
-  isSafeAttributeName,
-} from '@openelement/protocol/forbidden-sinks';
+  ISLAND_PROPERTY_DEFAULT_MAX_DEPTH,
+  ISLAND_PROPERTY_FIELDS,
+  ISLAND_PROPERTY_NAME,
+  resolveIslandPropertyAttribute,
+} from '@openelement/protocol/island';
 import { checkIslandStyleList } from '../../../internal/island-style-specifiers.ts';
 import type { LocalIslandPropertyConfig, LocalIslandPropertyDefault } from './island-scanner.ts';
 
@@ -174,19 +176,15 @@ function parseStaticBoolean(node: ts.Expression, context: string): boolean {
   throw staticOpenElementError(context + ' must be a boolean literal');
 }
 
-const ISLAND_PROPERTY_FIELDS: ReadonlySet<string> = new Set(['reflect', 'attribute', 'default']);
-const ISLAND_PROPERTY_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-
 /**
  * Parse the sidecar's `properties` table: an object map keyed by the typed
  * props member name, each entry carrying only the platform facts a type
  * cannot express (`reflect`, `attribute`, `default`). The name/type pair is
  * the root component's typed props parameter; the compiler lane cross-checks
  * the two declarations, and this scan validates the same accepted shape the
- * runtime authoring surface validates.
+ * runtime authoring surface validates — from the ONE protocol-owned vocabulary
+ * (`ISLAND_PROPERTY_*`).
  */
-const PROPERTY_DEFAULT_MAX_DEPTH = 8;
-
 /** One bounded, recursively literal JSON-safe default graph. */
 type StaticDefaultGraph =
   | string
@@ -201,7 +199,7 @@ function parseStaticDefaultGraph(
   context: string,
   depth = 0,
 ): StaticDefaultGraph {
-  if (depth > PROPERTY_DEFAULT_MAX_DEPTH) {
+  if (depth > ISLAND_PROPERTY_DEFAULT_MAX_DEPTH) {
     throw staticOpenElementError(context + ' is nested deeper than the admitted literal depth');
   }
   const value = unwrapStaticExpression(node);
@@ -410,8 +408,8 @@ export function parseStaticPropertyTable(
           attribute = null;
           attributeExplicit = true;
         } else if (ts.isStringLiteral(raw) && raw.text.length > 0) {
-          const normalized = raw.text.toLowerCase();
-          if (!isSafeAttributeName(normalized)) {
+          const normalized = resolveIslandPropertyAttribute(name, raw.text);
+          if (normalized === null || !isSafeAttributeName(normalized)) {
             throw staticOpenElementError(
               `${context}.${name}.attribute "${raw.text}" is not a safe HTML attribute name`,
             );
@@ -432,7 +430,7 @@ export function parseStaticPropertyTable(
         `${context}.${name} cannot reflect without an attribute channel`,
       );
     }
-    const effectiveAttribute = attribute === undefined ? camelToKebab(name) : attribute;
+    const effectiveAttribute = resolveIslandPropertyAttribute(name, attribute);
     if (effectiveAttribute !== null) {
       if (attributes.has(effectiveAttribute)) {
         throw staticOpenElementError(

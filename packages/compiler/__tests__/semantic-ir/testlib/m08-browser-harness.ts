@@ -189,6 +189,7 @@ export async function buildRuntimeBundle(): Promise<RuntimeBundle> {
       `export { nestedHost } from ${JSON.stringify(join(runtime, 'nested-host.ts'))};`,
       `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
       `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
+      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
       `export { LifetimeScope } from ${JSON.stringify(join(element, 'compiled/lifetime-scope.ts'))};`,
       `export { computed, signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
       '',

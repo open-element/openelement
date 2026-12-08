@@ -54,3 +54,27 @@ export function createServerSupabase(
     },
   });
 }
+
+/**
+ * The request-scoped client the factory returns (audit S2-05).
+ *
+ * This is the ONE client type: route modules that need a narrowed view declare
+ * their own structural view of it (so a test fake never has to build a whole
+ * Supabase client), but they never restate the factory's shape. The default
+ * `= createServerSupabase` on every route factory is checked against this type
+ * by tsc, so a route view the real client cannot satisfy fails typecheck instead
+ * of hiding behind an `as never` cast.
+ */
+export type ServerSupabaseClient = ReturnType<typeof createServerSupabase>;
+
+/**
+ * The request-scope factory shape shared by every route module (audit S2-05):
+ * environment bindings + the incoming Request + the ADR-0129 response-header
+ * channel. One declaration here replaces the twelve hand-written copies; a
+ * route narrows only the CLIENT it returns (`ServerSupabaseFactory<MyView>`).
+ */
+export type ServerSupabaseFactory<TClient = ServerSupabaseClient> = (
+  env: Record<string, unknown>,
+  request: Request,
+  responseHeaders: Headers,
+) => TClient;

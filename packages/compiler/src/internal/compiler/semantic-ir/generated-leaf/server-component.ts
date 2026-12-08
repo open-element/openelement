@@ -70,7 +70,7 @@ function emitSsrExternalComponentRef(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): boolean {
   const span: IrSpan = node.span;
-  const external = externalComponentOf(state.component, node.name);
+  const external = externalComponentOf(state.emission, node.name);
   if (external === undefined) {
     diag(
       state,
@@ -112,7 +112,7 @@ function emitSsrExternalComponentRef(
     server: true,
   });
   if (props === null) return false;
-  registerExternalComponentUse(state.component, external);
+  registerExternalComponentUse(state.emission, external);
   push(state, `${outVar}.push(${external.alias}.ssr(${props.propsExpr}, ${state.hostVar}));`, span);
   return true;
 }

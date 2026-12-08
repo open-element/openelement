@@ -29,6 +29,7 @@ import type {
   RouteEntry,
 } from './framework.ts';
 import type { OpenElementI18nOptions } from './framework.ts';
+import type { BuildManifest } from './build-manifest.ts';
 import type {
   BuildArtifacts,
   BuildPlan,
@@ -267,6 +268,12 @@ export class OpenElementBuildContext {
   /**
   /** Canonical result consumed by release evidence and deployment adapters. */
   buildArtifacts: BuildArtifacts | null = null;
+  /**
+   * The Phase 2 build-manifest report (client scan). Phase 2 owns the final
+   * client output, so the Phase 3 report reads these measurements instead of
+   * re-walking and re-gzipping the same chunks (audit S5-04).
+   */
+  phase2BuildManifest: BuildManifest | null = null;
   /** Phase 1: Route scanning & build metadata */
   readonly phase1: Phase1Meta = new Phase1Meta();
 
@@ -375,6 +382,7 @@ export class OpenElementBuildContext {
     this.buildPlan = null;
     this.clientAssetManifest = null;
     this.buildArtifacts = null;
+    this.phase2BuildManifest = null;
 
     const userResolveAlias = this.phase1.userResolveAlias;
     const clientResolveExtensions = this.phase1.clientResolveExtensions;

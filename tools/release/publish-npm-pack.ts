@@ -3,10 +3,10 @@
  */
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { PackageInfo } from '../lib/package-graph.ts';
-import { runCommand, runWithOutput } from '../lib/process.ts';
+import { runWithOutput } from '../lib/process.ts';
 import { formatJson } from '@openelement/element/build-utils';
 import { buildDeclarationClosure, packageRootDeclarationIo } from '../lib/declaration-closure.ts';
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
@@ -16,6 +16,9 @@ import {
   readTreeEntries,
   sha256FileHex,
 } from '../lib/deterministic-tar.ts';
+// The npm-tarball family has ONE reader (audit S4-09); the shipped-archive
+// proof reads the final bytes through it instead of re-extracting with tar.
+import { tarGzFileManifest } from '../repo/tarball-inspect.ts';
 import { synthesizedPackedManifest } from '../lib/vp-pack-entries.ts';
 import { assembleVpPackageTree, notIgnoredFiles } from '../lib/vp-pack-tree.ts';
 import { buildVpPackageDist } from '../lib/vp-pack.ts';
@@ -46,7 +49,6 @@ export async function packPackage(
   const workDir = await mkdtemp(join(tmpdir(), 'pack-'));
   const distDir = `${workDir}/dist`;
   const archiveRoot = `${workDir}/archive`;
-  const tarEnv = { COPYFILE_DISABLE: '1' };
   try {
     console.log(`$ oxc-pack ${pkg.name}  # cwd=${pkg.dir}`);
     const packResult = await buildVpPackageDist({
@@ -221,19 +223,15 @@ export async function packPackage(
       executablePaths: packageBinArchivePaths(pkgJson),
     });
     await writeFile(out, archive);
-    // Shipped-archive proof: re-extract the final tarball and confirm every
-    // member matches the verified tree (catches any writer defect).
-    const verifyDir = await mkdtemp(join(tmpdir(), 'pack-verify-'));
-    try {
-      await runCommand('tar', ['-xzf', out, '-C', verifyDir], { env: tarEnv });
-      const shippedManifest = await hashFileTree(verifyDir);
-      if (JSON.stringify(shippedManifest) !== JSON.stringify(finalManifest)) {
-        throw new Error(
-          '[npm] final tarball content drifted from the verified package tree (failing closed).',
-        );
-      }
-    } finally {
-      await rm(verifyDir, { recursive: true });
+    // Shipped-archive proof: read the final tarball's member bytes through
+    // the npm-tarball reader and confirm every member matches the verified
+    // tree (catches any writer defect). `tar` is not a second opinion here:
+    // one engine answers what the shipped bytes are.
+    const shippedManifest = await tarGzFileManifest(await readFile(out));
+    if (JSON.stringify(shippedManifest) !== JSON.stringify(finalManifest)) {
+      throw new Error(
+        '[npm] final tarball content drifted from the verified package tree (failing closed).',
+      );
     }
   } finally {
     await rm(workDir, { recursive: true });

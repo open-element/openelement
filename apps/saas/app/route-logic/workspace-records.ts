@@ -8,7 +8,7 @@ import {
   parseWorkspaceListInput,
   WORKSPACE_PAGE_SIZE,
 } from '../../lib/workspace-pagination.ts';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 
 export interface WorkspaceRecord {
   id: number;
@@ -32,7 +32,7 @@ export interface WorkspaceRecordsQuery extends PromiseLike<{
   data: WorkspaceRecord[] | null;
   error: { message: string } | null;
 }> {
-  eq(column: string, value: string): WorkspaceRecordsQuery;
+  match(filters: Record<string, unknown>): WorkspaceRecordsQuery;
   ilike(column: string, pattern: string): WorkspaceRecordsQuery;
   or(expression: string): WorkspaceRecordsQuery;
   order(column: string, options: { ascending: boolean }): WorkspaceRecordsQuery;
@@ -46,14 +46,8 @@ export interface WorkspaceRecordsClient {
   };
 }
 
-export type WorkspaceRecordsClientFactory = (
-  env: Record<string, unknown>,
-  request: Request,
-  responseHeaders: Headers,
-) => WorkspaceRecordsClient;
-
 export function createWorkspaceRecordsLoader(
-  createClient: WorkspaceRecordsClientFactory = createServerSupabase as unknown as WorkspaceRecordsClientFactory,
+  createClient: ServerSupabaseFactory<WorkspaceRecordsClient> = createServerSupabase,
 ) {
   return async function workspaceRecordsLoader(
     ctx: LoaderContext<Record<string, string>>,
@@ -66,11 +60,18 @@ export function createWorkspaceRecordsLoader(
     } = await supabase.auth.getUser();
     if (!user) throw redirect('/login');
 
+    // The equality filters are applied in ONE `match` call: the fluent `eq`
+    // surface's conditional generic signature makes TypeScript's structural
+    // comparison against this route's narrowed view exceed its instantiation
+    // depth (TS2589), and `match` states the same SQL predicate without that
+    // overload (audit S2-05 — no cast needed for this seam).
     let query = supabase
       .from('workspace_records')
       .select('id, title, status, created_at')
-      .eq('workspace_id', input.workspaceId);
-    if (input.status) query = query.eq('status', input.status);
+      .match({
+        workspace_id: input.workspaceId,
+        ...(input.status ? { status: input.status } : {}),
+      });
     if (input.titlePrefix) query = query.ilike('title', `${input.titlePrefix}%`);
     if (input.cursor) {
       query = query.or(
@@ -105,10 +106,26 @@ export function createWorkspaceRecordsLoader(
   };
 }
 
+/**
+ * The /workspace-records page props schema (audit S2-06): the ONE declaration;
+ * the projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type WorkspaceRecordsPageProps = {
+  invalid: number;
+  errorText: string;
+  nextCursor: string;
+  noNextPage: boolean;
+  filterWorkspaceId: string;
+  filterStatus: string;
+  filterTitlePrefix: string;
+  recordRows: Array<{ id: string; line: string }>;
+};
+
 /** Request scope → compiled page properties (app/components/page-workspace-records.tsx). */
 export function workspaceRecordsPageProps(
   context: PagePropsContext<WorkspaceRecordsData>,
-): Record<string, unknown> {
+): WorkspaceRecordsPageProps {
   const data = context.data;
   return {
     invalid: data?.invalid ? 1 : 0,

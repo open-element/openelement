@@ -19,12 +19,13 @@ import {
 } from '../../semantic-core/compiler-diagnostics.ts';
 import {
   compileParsedFunctionModule,
+  type FunctionFrontendResult,
   type FunctionModelComponent,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
 import { isJsxModuleId } from '../../semantic-core/jsx-module-id.ts';
 import { hasClassElementDecorator } from '../../semantic-core/module-analysis.ts';
-import { typescriptParser } from '../../semantic-core/parse-module.ts';
+import { type ParsedModule, typescriptParser } from '../../semantic-core/parse-module.ts';
 import type { CompiledElementSourceMap } from '../../semantic-core/source-map.ts';
 import type { IrDiagnostic } from '../types.ts';
 import {
@@ -206,6 +207,42 @@ export function compileGeneratedElementCrossModuleIfAdmitted(
     undefined,
     undefined,
     options.clientBundle === true,
+  );
+}
+
+/**
+ * The parsed-module entry for a host that already parsed the module and
+ * compiled its function frontend (audit S2-07).
+ *
+ * The UI manifest generator parses each component once, then needs both the
+ * function frontend (slot/part names) and the lane's authoritative emission
+ * (constructor identity). Calling the public entry would parse the same source
+ * a second time; this entry hands the SAME `ParsedModule` and frontend result to
+ * the lane's internal `precomputed` channel, so admission and emission are
+ * byte-identical to {@link compileGeneratedElementIfAdmitted} while the two
+ * parses are reused.
+ *
+ * Internal: the released interface snapshot pins the public facade, so this
+ * helper is exported from the internal module only and is not part of the
+ * published `@openelement/compiler` surface.
+ */
+export function compileParsedGeneratedElementIfAdmitted(
+  parsed: ParsedModule,
+  frontend: FunctionFrontendResult,
+  id: string,
+  options: CompileGeneratedElementOptions,
+): CompiledGeneratedElement | null {
+  return compileGeneratedElement(
+    parsed.sourceFile.getFullText(),
+    id,
+    options,
+    null,
+    'none',
+    undefined,
+    {
+      parsed: () => parsed,
+      frontend: () => frontend,
+    },
   );
 }
 

@@ -28,7 +28,11 @@ import {
   raiseFrameworkError,
   ServerErrorCode,
 } from '@openelement/protocol/errors';
-import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';
+import {
+  unsafeStreamFrameAttribute,
+  unsafeUrlSchemeAttribute,
+} from '@openelement/protocol/stream-frame-policy';
+import { escapeAttr } from '../../core/html-escape.ts';
 import { trustedHtmlValue } from '../../core/security.ts';
 
 /**
@@ -185,6 +189,35 @@ export function assertSafeUrlAttribute(name: string, value: string): void {
     `[compiled-runtime] URL attribute ${JSON.stringify(name)} received a script-bearing ` +
       `scheme (${JSON.stringify(value.slice(0, 32))}); the value is refused.`,
   );
+}
+
+/**
+ * THE host-attribute markup serialization: ONE `[name, value]` pair →
+ * ` name="value"` (leading space included).
+ *
+ * Every writer that turns host-attribute pairs into a custom-element host tag
+ * emits through this function — the `__h` server constructor, the light-root
+ * host serializer and the generated DSD host producer — so the escape table
+ * and the URL-scheme screen cannot diverge per writer (S1-02). The name
+ * channel stays the caller's: each boundary owns its own safe-name predicate,
+ * duplicate rule and error dialect, and the framework-reserved pair channel
+ * (`data-oe-prop-seed`) must cross the host tag.
+ *
+ * The value is screened by the ONE URL-scheme judgment in the protocol
+ * (`unsafeUrlSchemeAttribute`) — the value half of the same policy
+ * `assertSafeUrlAttribute` applies at the live-DOM sink — and a hit raises the
+ * same catalogued `OE_UNSAFE_URL_SINK` failure the other markup sinks raise.
+ */
+export function serializeHostAttribute(name: string, value: string): string {
+  if (unsafeUrlSchemeAttribute(name, value)) {
+    raiseFrameworkError(
+      'render',
+      AuthoringErrorCode.UNSAFE_URL_SINK,
+      `[compiled-runtime] URL attribute ${JSON.stringify(name)} received a script-bearing ` +
+        `scheme (${JSON.stringify(value.slice(0, 32))}); the value is refused.`,
+    );
+  }
+  return ` ${name}="${escapeAttr(value)}"`;
 }
 
 /** Remove every node in a list from its current parent; detached nodes are no-ops. */

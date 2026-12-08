@@ -7,6 +7,7 @@
  */
 
 import { DEV_FEEDBACK_TIMEOUT_MS } from './consumer-packaged-unocss-constants.ts';
+import { attributeValue, findTags, findTagsNamed } from '../lib/built-html.ts';
 
 /**
  * The probe tokens whose EXCLUSIVITY the shadow-layout assertions rely on:
@@ -74,10 +75,19 @@ export async function pollPage(
 
 /** The document sheet URL the dev head links (`…unocss-document.<version>.css`). */
 export function documentSheetUrl(html: string): string | undefined {
-  return /<link rel="stylesheet" href="([^"]*unocss-document\.[^"]+\.css)"/.exec(html)?.[1];
+  for (const tag of findTagsNamed(html, 'link')) {
+    if (attributeValue(tag, 'rel') !== 'stylesheet') continue;
+    const href = attributeValue(tag, 'href');
+    if (href !== undefined && /unocss-document\..+\.css/u.test(href)) return href;
+  }
+  return undefined;
 }
 
 /** The component sheet URL a dev DSD declares (`…unocss-components.current.css`). */
 export function componentSheetUrl(html: string): string | undefined {
-  return /href="([^"]*unocss-components\.[^"]+\.css)"/.exec(html)?.[1];
+  for (const tag of findTags(html)) {
+    const href = attributeValue(tag, 'href');
+    if (href !== undefined && /unocss-components\..+\.css/u.test(href)) return href;
+  }
+  return undefined;
 }

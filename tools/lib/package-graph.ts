@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import { readFileSync, readdirSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { formatError } from '@openelement/element';
+import { RETAINED_PACKAGE_NAMES } from './release-roster.ts';
 import { extractStaticModuleSpecifiers } from './typescript-ast.ts';
 
 export interface PackageInfo {
@@ -293,21 +294,14 @@ export function packagesByVersion(packages: PackageInfo[]): Map<string, string[]
 }
 
 export function releasePublishOrder(packages: PackageInfo[]): PackageInfo[] {
-  // Publish-priority ranking of the canonical retained package line
-  // (the package roster in docs/release/release-state.json), dependency-lean
-  // packages first. The order is a deliberate permutation, not derivable
-  // from the canonical list's ordering; a new retained package must be
-  // inserted here by rank — unranked packages publish last, and the
-  // dependency check below still throws if that puts a dependent before
-  // its dependency (#828).
-  const releasePriority = [
-    '@openelement/protocol',
-    '@openelement/element',
-    '@openelement/compiler',
-    '@openelement/router',
-    '@openelement/create',
-    '@openelement/ui',
-  ];
+  // Publish-priority ranking derived from the ONE retained roster
+  // (tools/lib/release-roster.ts -> docs/release/release-state.json), whose
+  // declaration order IS the publish-priority permutation: dependency-lean
+  // packages first. A new retained package enters in release-state.json and
+  // is ranked there; a name outside the roster publishes last, and the
+  // dependency check below still throws if that puts a dependent before its
+  // dependency (#828).
+  const releasePriority: readonly string[] = RETAINED_PACKAGE_NAMES;
   const topological = sortPackages(packages);
   const rank = new Map(releasePriority.map((name, index) => [name, index]));
   const ordered = [...topological].sort(

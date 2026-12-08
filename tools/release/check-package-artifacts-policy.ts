@@ -3,30 +3,36 @@
  * Packed-artifact policy: the pinned publint/attw versions, the runtime-free/node-free package sets, the runtime-surface and host-tooling allowlists, the CJS/node/retired-host patterns, the forbidden legacy paths and the publish-surface contract pairs.
  */
 import { resolve } from 'node:path';
+import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 
 export const PUBLINT_VERSION = '0.3.21';
 export const ATTW_VERSION = '0.18.4';
 
 export const repoRoot = resolve(import.meta.dirname!, '../..');
 
-export const RUNTIME_FREE_PACKAGES = new Set([
-  '@openelement/protocol',
-  '@openelement/element',
-  // The compiler ships no node:* import, process/Buffer use, or retired host
-  // API — only the `typescript` compiler API (a plain JS dependency) and
-  // type-only vite imports — so it scans under the same strict policy as the
-  // runtime packages instead of skipping host checks entirely (M-T4).
-  '@openelement/compiler',
-  '@openelement/router',
-  '@openelement/ui',
-]);
-
 /**
- * The node-hosted create CLI: its packed artifact bars the retired host's API
- * surface (unlike the runtime-free packages above, which also bar `node:*` /
- * process / Buffer).
+ * The node-hosted packages. `@openelement/create` is the only retained
+ * package whose packed artifact owns a Node host process (the CLI); its
+ * artifact bars the retired host's API surface (unlike the runtime-free
+ * packages below, which also bar `node:*` / process / Buffer). This is a
+ * CLASSIFICATION, not a second roster: every other retained package is
+ * runtime-free by the derived partition underneath (audit S4-07).
  */
 export const NODE_FREE_PACKAGES = new Set(['@openelement/create']);
+
+/**
+ * Runtime-free retained packages: every retained package except the explicit
+ * node-hosted classification above. The compiler belongs here too: it ships
+ * no `node:*` import, process/Buffer use, or retired host API — only the
+ * `typescript` compiler API (a plain JS dependency) and type-only vite
+ * imports — so it scans under the same strict policy instead of skipping host
+ * checks entirely (M-T4). New retained packages default to the STRICT
+ * runtime-free scan, so an artifact carrying `node:*`/process/Buffer fails
+ * closed until it is deliberately classified as node-hosted.
+ */
+export const RUNTIME_FREE_PACKAGES = new Set(
+  RETAINED_PACKAGE_NAMES.filter((name) => !NODE_FREE_PACKAGES.has(name)),
+);
 
 /**
  * The runtime face of @openelement/router — packed paths loaded at REQUEST

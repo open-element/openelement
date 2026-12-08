@@ -48,7 +48,7 @@ import { parsesGeneratedModule, typescriptParser } from '../../semantic-core/par
 import type { PropsTypeModuleResolver } from '../../semantic-core/props-type.ts';
 import type { CompiledElementSourceMap } from '../../semantic-core/source-map.ts';
 import type { IrDiagnostic } from '../types.ts';
-import { generateLeafModule } from '../generated-leaf/generate.ts';
+import { generateLeafModule, type EmittedLeafPhases } from '../generated-leaf/generate.ts';
 import { CLAIM_ACTIVATION } from '../generated-leaf/claim-emission.ts';
 import { INTERNAL_PREFIX } from '../generated-leaf/emission.ts';
 import { findMountCycle } from '../generated-leaf/instance-mount-cycle.ts';
@@ -199,6 +199,44 @@ function componentDiagnostic(
  * state itself), captures the continuation, restores the saved state, drains the
  * range's activation steps and returns `[adoptedNodes, continuationNode]`.
  */
+/**
+ * S4-03: the recipe lane's fail-closed phase invariant, read from the leaf's
+ * own emission facts (`GeneratedLeafModule.phases`) instead of a text probe.
+ *
+ * The frozen entry names `<Name>__mount`, the recipe claim wrapper's body calls
+ * a generated `<Name>__claim`, and (unless the module is client-only) the
+ * exported `<Name>__ssr`. A missing phase would otherwise surface as a bundler
+ * missing-export far from the authored component, so the lane refuses it here
+ * with the same coded, source-located diagnostic the retired text probe raised.
+ *
+ * Exported for the S4-03 guard test; compiler-private (under `semantic-ir/`).
+ */
+export function assertRecipePhaseFunctions(input: {
+  readonly id: string;
+  readonly component: FunctionModelComponent;
+  readonly phases: ReadonlyMap<string, EmittedLeafPhases>;
+  readonly omitSsr: boolean;
+}): void {
+  const { id, component, phases, omitSsr } = input;
+  const emitted = phases.get(component.name);
+  if (
+    emitted?.mount !== `${component.name}__mount` ||
+    emitted.claim !== `${component.name}__claim` ||
+    (!omitSsr && emitted.ssr !== `${component.name}__ssr`)
+  ) {
+    throw new CompiledElementError([
+      toCompilerDiagnostic(
+        componentDiagnostic(
+          id,
+          component,
+          GENERATED_ELEMENT_DIAGNOSTIC.RECIPE_COMPONENT_UNSUPPORTED,
+          `export '${component.name}' did not emit the mount/claim/SSR phase functions the frozen entry names; the child shape is outside this slice`,
+        ),
+      ),
+    ]);
+  }
+}
+
 function emitClaimEntry(componentName: string, functionName: string): string[] {
   const claim = `${componentName}__claim`;
   const saved = `${INTERNAL_PREFIX}savedCursor`;
@@ -499,25 +537,10 @@ export function compileGeneratedRecipeModuleInProject(
       aliases.includes(component.name) ? component.name : aliases[0]!,
     );
     const claimFunction = `${INTERNAL_PREFIX}recipeClaim_${component.name}`;
-    // Fail closed on an artifact invariant: the entry names functions the leaf
-    // must actually have emitted. A missing phase would otherwise surface as a
-    // bundler missing-export far from the authored component.
-    if (
-      !leaf.module.includes(`function ${component.name}__mount(`) ||
-      !leaf.module.includes(`function ${component.name}__claim(`) ||
-      (!omitSsr && !leaf.module.includes(`export function ${component.name}__ssr(`))
-    ) {
-      throw new CompiledElementError([
-        toCompilerDiagnostic(
-          componentDiagnostic(
-            id,
-            component,
-            GENERATED_ELEMENT_DIAGNOSTIC.RECIPE_COMPONENT_UNSUPPORTED,
-            `export '${component.name}' did not emit the mount/claim/SSR phase functions the frozen entry names; the child shape is outside this slice`,
-          ),
-        ),
-      ]);
-    }
+    // Fail closed on an artifact invariant from the leaf's OWN phase facts
+    // (S4-03): the frozen entry names functions the leaf must have emitted.
+    // The check no longer scans the emitted text for `function <Name>__mount(`.
+    assertRecipePhaseFunctions({ id, component, phases: leaf.phases, omitSsr });
     appended.push(...emitClaimEntry(component.name, claimFunction), '');
     appended.push(
       `export const ${entryName} = Object.freeze({`,

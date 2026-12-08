@@ -13,7 +13,7 @@ import {
   type FunctionModelComponentRef,
   type FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
-import { externalComponentOf } from './emission.ts';
+import type { ExternalComponentTarget } from './emission-context.ts';
 
 /**
  * A18-06: the recipe ids of the `props.children` recipes this component passes
@@ -27,13 +27,14 @@ import { externalComponentOf } from './emission.ts';
 export function crossModuleChildrenRecipeIds(
   component: FunctionModelComponent,
   components: ReadonlyMap<string, FunctionModelComponent>,
+  externalComponents: ReadonlyMap<string, ExternalComponentTarget> | undefined,
 ): Set<string> {
   const crossesBoundary = (
     owner: FunctionModelComponent,
     ref: FunctionModelComponentRef,
     visited: Set<FunctionModelComponent>,
   ): boolean => {
-    if (externalComponentOf(owner, ref.name) !== undefined) return true;
+    if (externalComponents?.get(ref.name) !== undefined) return true;
     const child = components.get(ref.name);
     if (child === undefined || visited.has(child)) return false;
     visited.add(child);

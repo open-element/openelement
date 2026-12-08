@@ -32,6 +32,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { parseTarGz } from '../../../tools/repo/tarball-inspect.ts';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -289,19 +290,27 @@ async function fetchNpmArtifact(
         `${artifactId} (${fileName}): registry sha512 integrity ${sri} does not match the lock's ${integrity}; fail closed.`,
       );
     }
-    // A tarball is a gzip stream; confirm the published package's version matches
-    // the lock without trusting the file name.
-    const versionCheck = spawnSync('tar', ['-xOzf', '-', 'package/package.json'], {
-      input: bytes,
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
-    if (versionCheck.status !== 0) {
+    // A tarball is a gzip stream; confirm the published package's version
+    // matches the lock without trusting the file name. The npm-tarball family
+    // has ONE reader (audit S4-09): the registry bytes are parsed in-process,
+    // so the artifact proof never depends on a second archive engine.
+    let published: { name?: unknown; version?: unknown };
+    try {
+      const entries = await parseTarGz(bytes);
+      const manifestEntry = entries.find(
+        (entry) => entry.type === 'file' && entry.path === 'package/package.json',
+      );
+      if (!manifestEntry) throw new Error('package/package.json member is absent');
+      published = JSON.parse(new TextDecoder().decode(manifestEntry.data)) as {
+        name?: unknown;
+        version?: unknown;
+      };
+    } catch (error) {
       throw new CacheError(
-        `${artifactId} (${fileName}): downloaded tarball is not a readable npm package tarball`,
+        `${artifactId} (${fileName}): downloaded tarball is not a readable npm package tarball ` +
+          `(${(error as Error).message})`,
       );
     }
-    const published = JSON.parse(versionCheck.stdout) as { name?: unknown; version?: unknown };
     if (published.version !== artifact.version) {
       throw new CacheError(
         `${artifactId} (${fileName}): the registry tarball declares version ${String(published.version)}, the lock ` +

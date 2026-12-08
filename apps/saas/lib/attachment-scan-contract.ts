@@ -18,7 +18,7 @@
  * constructors. `apps/saas/app/__tests__/attachment-scan-contract.test.ts`
  * pins the round trip and fails when either side re-declares a literal.
  */
-import { UUID_PATTERN } from './service-role.ts';
+import { isUuid } from './db-id.ts';
 
 /** The queue message's discriminator. */
 export const ATTACHMENT_SCAN_MESSAGE_TYPE = 'attachment.scan';
@@ -78,7 +78,7 @@ export function parseAttachmentScanRequest(value: unknown): AttachmentScanMessag
   if (typeof value !== 'object' || value === null) return null;
   const record = value as Record<string, unknown>;
   if (record.type !== ATTACHMENT_SCAN_MESSAGE_TYPE) return null;
-  if (typeof record.reservationId !== 'string' || !UUID_PATTERN.test(record.reservationId)) {
+  if (!isUuid(record.reservationId)) {
     return null;
   }
   if (

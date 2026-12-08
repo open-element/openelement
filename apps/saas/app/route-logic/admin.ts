@@ -13,8 +13,8 @@ import {
   redirect,
 } from '@openelement/router';
 import { type AuthenticatedIdentity, requireAdmin } from '../../lib/authorization.ts';
-import { UUID_PATTERN } from '../../lib/service-role.ts';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { isUuid } from '../../lib/db-id.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 
 export interface DeadLetter {
   id: string;
@@ -47,29 +47,25 @@ export interface AdminClient {
     select(
       column: string,
       options: { count: 'exact'; head: true },
-    ): Promise<{
+    ): PromiseLike<{
       count: number | null;
       error: { message: string } | null;
     }>;
-    insert(row: Record<string, unknown>): Promise<{
+    insert(row: Record<string, unknown>): PromiseLike<{
       error: { message: string } | null;
     }>;
   };
   rpc(
     name: string,
     body?: Record<string, string>,
-  ): Promise<{
+  ): PromiseLike<{
     data: unknown;
     error: { message: string } | null;
   }>;
 }
 
 export function createAdminLoader(
-  createClient: (
-    env: Record<string, string>,
-    request: Request,
-    headers: Headers,
-  ) => AdminClient = createServerSupabase as never,
+  createClient: ServerSupabaseFactory<AdminClient> = createServerSupabase,
 ) {
   return async function adminLoader(
     ctx: LoaderContext<Record<string, string>>,
@@ -95,11 +91,7 @@ export function createAdminLoader(
 }
 
 export function createPaymentReplayAction(
-  createClient: (
-    env: Record<string, string>,
-    request: Request,
-    headers: Headers,
-  ) => AdminClient = createServerSupabase as never,
+  createClient: ServerSupabaseFactory<AdminClient> = createServerSupabase,
 ) {
   return async function replayPayment(
     ctx: ActionContext<Record<string, string>>,
@@ -125,11 +117,7 @@ export function createPaymentReplayAction(
 }
 
 export function createReplayAction(
-  createClient: (
-    env: Record<string, string>,
-    request: Request,
-    headers: Headers,
-  ) => AdminClient = createServerSupabase as never,
+  createClient: ServerSupabaseFactory<AdminClient> = createServerSupabase,
 ) {
   return async function replay(
     ctx: ActionContext<Record<string, string>>,
@@ -140,7 +128,7 @@ export function createReplayAction(
     } = await supabase.auth.getUser();
     requireAdmin(user);
     const id = String(ctx.formData.get('id') ?? '');
-    if (!UUID_PATTERN.test(id)) {
+    if (!isUuid(id)) {
       return fail(422, { error: 'invalid dead-letter id' });
     }
     const { error } = await supabase.rpc('request_attachment_scan_replay', {
@@ -153,12 +141,26 @@ export function createReplayAction(
 }
 
 /**
+ * The /admin page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type AdminPageProps = {
+  whoText: string;
+  errorText: string;
+  actionErrorText: string;
+  noteCountText: string;
+  attachmentRows: Array<{ id: string; line: string }>;
+  paymentRows: Array<{ id: string; line: string }>;
+};
+
+/**
  * Request scope → compiled page properties (app/components/page-admin.tsx).
  * Grammar v1 list Regions carry one value slot per item and no per-item
  * forms, so the 0.43 per-row replay forms move to section-level forms posting
  * the id shown in the row (the actions validate the id format regardless).
  */
-export function adminPageProps(context: PagePropsContext<AdminData>): Record<string, unknown> {
+export function adminPageProps(context: PagePropsContext<AdminData>): AdminPageProps {
   const data = context.data;
   const actionData = context.actionData as { error?: string } | undefined;
   return {

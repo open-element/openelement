@@ -11,7 +11,8 @@ import {
   type PagePropsContext,
   redirect,
 } from '@openelement/router';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { isUuidV4 } from '../../lib/db-id.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 import { serviceRoleRpc } from '../../lib/service-role.ts';
 import {
   checkoutConfiguration,
@@ -55,12 +56,6 @@ export interface CheckoutSupabaseClient {
   };
 }
 
-type ClientFactory = (
-  env: Record<string, unknown>,
-  request: Request,
-  responseHeaders: Headers,
-) => CheckoutSupabaseClient;
-
 type Fetch = typeof fetch;
 
 function safeResult(request: Request): CheckoutData['result'] {
@@ -68,7 +63,9 @@ function safeResult(request: Request): CheckoutData['result'] {
   return result === 'success' || result === 'cancelled' ? result : undefined;
 }
 
-export function createCheckoutLoader(createClient: ClientFactory = createServerSupabase) {
+export function createCheckoutLoader(
+  createClient: ServerSupabaseFactory<CheckoutSupabaseClient> = createServerSupabase,
+) {
   return async function loader(ctx: LoaderContext<Record<string, unknown>>): Promise<CheckoutData> {
     const client = createClient(ctx.env, ctx.request, ctx.responseHeaders);
     const {
@@ -90,16 +87,16 @@ export function createCheckoutLoader(createClient: ClientFactory = createServerS
 }
 
 export function createCheckoutAction(
-  createClient: ClientFactory = createServerSupabase,
+  createClient: ServerSupabaseFactory<CheckoutSupabaseClient> = createServerSupabase,
   fetchImpl: Fetch = fetch,
 ) {
   return async function checkout(
     ctx: ActionContext<Record<string, unknown>>,
   ): Promise<OpenElementActionFailure<CheckoutActionData>> {
     const attemptId = String(ctx.formData.get('attempt_id') ?? '');
-    // Deliberately stricter than the shared UUID_PATTERN (v1–v5): attempt ids
-    // are always client-generated v4 UUIDs from the loader's crypto.randomUUID().
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(attemptId)) {
+    // Deliberately stricter than the database-id rule (v1–v5): attempt ids are
+    // always client-generated v4 UUIDs from the loader's crypto.randomUUID().
+    if (!isUuidV4(attemptId)) {
       return fail(422, { error: 'invalid checkout attempt' });
     }
     const client = createClient(ctx.env, ctx.request, ctx.responseHeaders);
@@ -174,14 +171,25 @@ export function createCheckoutAction(
 }
 
 /**
+ * The /checkout page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type CheckoutPageProps = {
+  actionErrorText: string;
+  attemptId: string;
+  resultSuccess: number;
+  resultCancelled: number;
+  orderRows: Array<{ id: string; line: string }>;
+};
+
+/**
  * Request scope → compiled page properties (app/components/page-checkout.tsx).
  * The result banner branches are fully static conditional Regions; the orders
  * list composes one display line per row (grammar v1 list Regions carry one
  * value slot per item).
  */
-export function checkoutPageProps(
-  context: PagePropsContext<CheckoutData>,
-): Record<string, unknown> {
+export function checkoutPageProps(context: PagePropsContext<CheckoutData>): CheckoutPageProps {
   const data = context.data;
   const actionData = context.actionData as CheckoutActionData | undefined;
   return {

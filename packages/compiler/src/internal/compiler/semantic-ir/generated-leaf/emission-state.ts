@@ -14,6 +14,7 @@ import type {
 import type { IrDiagnostic } from '../types.ts';
 import type { EmissionHelpers } from './runtime-imports.ts';
 import type { EmissionSegment } from '../../semantic-core/source-map.ts';
+import type { LeafEmissionContext } from './emission-context.ts';
 
 /** One lowered-expression placement in the emitted module (compiler-private). */
 export interface ExpressionPlacement {
@@ -30,6 +31,14 @@ export interface ExpressionPlacement {
 
 export interface EmitState {
   readonly component: FunctionModelComponent;
+  /**
+   * The ONE per-emission module context this body belongs to: the static
+   * import table and the cross-module target table, created by the
+   * `generateLeafModule` call that owns this emission. Every state a body
+   * derives (setup/mount/claim/SSR) copies this reference, so a generation
+   * never consults process-global state for it.
+   */
+  readonly emission: LeafEmissionContext;
   /**
    * This SSR body belongs to the ELEMENT ROOT, whose host record
    * has no bindings channel — so its `signal`/`computed` resources are created

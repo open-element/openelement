@@ -17,6 +17,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SITE_DEFAULT_LOCALE, SITE_LOCALES } from '../site-config.ts';
+import { attributeValue, findElements } from '../../tools/lib/built-html.ts';
 import { normalize as posixNormalize } from 'node:path/posix';
 import {
   anchorsFragment,
@@ -170,9 +171,10 @@ export async function checkBuiltLinks(dist = join(repoRoot, SITE_DIST)): Promise
     const boundary = afterHeading.search(sectionEnd);
     const section = boundary < 0 ? afterHeading : afterHeading.slice(0, boundary);
     const seenHrefs = new Set<string>();
-    for (const anchor of section.matchAll(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) {
-      const href = anchor[1];
-      const label = stripHtmlToText(anchor[2]).trim();
+    for (const anchor of findElements(section, 'a')) {
+      const href = attributeValue(anchor, 'href');
+      if (href === undefined || href === '') continue;
+      const label = stripHtmlToText(anchor.content).trim();
       if (seenHrefs.has(href)) {
         failures.push({ file: relative, message: `see-also links '${href}' twice` });
       }

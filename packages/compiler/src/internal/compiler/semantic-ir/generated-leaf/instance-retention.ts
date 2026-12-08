@@ -19,7 +19,6 @@ import {
   type ModuleImportContext,
   RECIPE_REFERENCE_CALLEE,
   type RetentionPlan,
-  importContextOf,
   isPropsRead,
   type SpanLike,
 } from './emission.ts';
@@ -224,6 +223,11 @@ export function planRetention(
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   rootName: string | undefined,
+  /**
+   * The emission's static import table (S4-01): the plan reads it from the
+   * caller's per-emission context instead of a module-level registry.
+   */
+  imports: ModuleImportContext,
 ): RetentionPlan | null {
   if (rootName === undefined || !componentByName.has(rootName)) return null;
   // B3b: any reference to the module root, anywhere (reachable body, recipe
@@ -244,7 +248,7 @@ export function planRetention(
   const candidates = new Set<string>();
   for (const component of module.components) {
     if (component.name === rootName) continue;
-    if (setupGatewayPasses(component, records, importContextOf(component))) {
+    if (setupGatewayPasses(component, records, imports)) {
       candidates.add(component.name);
     }
   }

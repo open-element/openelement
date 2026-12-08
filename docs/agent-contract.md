@@ -136,7 +136,7 @@ task by design: the repo vitest `tools` project (`vitest.config.ts`) owns
 | Interface snapshot (check / write) | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot` / `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo interface:snapshot:write` |
 | Packed starter JS budget (after starter setup) | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-release reference-payload:check` |
 | Doc figures (measured-output gate) | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:doc-figures` |
-| Version bump (one knob, twelve release-line points + four member stamps) | `pnpm --dir tools/repo run version-bump <version> [--write]` |
+| Version bump (one knob, eleven release-line points + four member stamps) | `pnpm --dir tools/repo run version-bump <version> [--write]` |
 | Workflow lint (after any `.github` touch) | `zizmor --offline .` |
 | This contract's own conformance check | `node tools/repo/check-agent-contract.ts` |
 
@@ -412,7 +412,7 @@ export function printDiagnostics(text: string): boolean {
 | Content dates | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:content-dates` | The manifest `www/lib/content-dates.json` is hand-edited inside the content commit itself; the check is read-only validation. |
 | Doc figures | `vp run --no-cache --fail-if-no-match --filter @openelement/www check:doc-figures` | The measured-output numbers in the comparison docs must match a fresh `www/dist` measurement; re-baseline on >1% growth. |
 | e2e outline pins | (www e2e specs) | Adding H2 sections to outline-pinned docs requires updating the pins; prefer not adding H2 sections. |
-| Version bump | `pnpm --dir tools/repo run version-bump <version> [--write]` | One knob: twelve release-line points plus the four release-line-shaped workspace-member stamps — 16 files today (the dry run's `points:` line is authoritative); see the internal release procedure (not published). |
+| Version bump | `pnpm --dir tools/repo run version-bump <version> [--write]` | One knob: eleven release-line points plus the four release-line-shaped workspace-member stamps — 15 files today (the dry run's `points:` line is authoritative); the admitted-train constant has ONE owner module (`tools/repo/release-admitted-target.ts`) and the state-machine fixture imports it; see the internal release procedure (not published). |
 | Workflow lint | `zizmor --offline .` | Required after touching anything under `.github` — workflows AND composite actions. |
 | Cross-system seams | (register + test) | A seam change registers in `docs/architecture/seams.md` AND ships a consumer-form test (constitution P8, ADR-0163); a seam missing either does not pass the gate. |
 | Shim inventory | `vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo shims:check` | `docs/architecture/shim-inventory.md` is a hand-maintained registry with a mechanical reader: every row carries an existing tracked path, an owner, a status, and a non-empty retirement condition. The reader rides `gate:source`. |

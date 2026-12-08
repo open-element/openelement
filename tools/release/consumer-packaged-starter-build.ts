@@ -14,6 +14,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
+import { attributeValue, findTagsNamed } from '../lib/built-html.ts';
 import { runConsumer } from './consumer-packaged-shared.ts';
 import { BUILD_TIMEOUT_MS } from './consumer-packaged-starter-constants.ts';
 import { findMissingGeneratedImports } from './consumer-packaged-starter-boundary.ts';
@@ -104,9 +105,14 @@ export async function runPackedStarterBuild(
   // URL-addressable sheet (#1609), so this page's marker is a link and never
   // style text. Measured on the built appliance: six marked links, no
   // `<style>` tag.
-  const declaredHrefs = [
-    ...indexHtml.matchAll(/<link rel="stylesheet" href="([^"]+)" data-oe-static-styles \/>/g),
-  ].map((match) => match[1]!);
+  const declaredHrefs = findTagsNamed(indexHtml, 'link')
+    .filter(
+      (tag) =>
+        attributeValue(tag, 'rel') === 'stylesheet' &&
+        attributeValue(tag, 'data-oe-static-styles') !== undefined,
+    )
+    .map((tag) => attributeValue(tag, 'href'))
+    .filter((href): href is string => href !== undefined);
   if (declaredHrefs.length === 0) {
     throw new Error(
       'Packed starter dist/index.html declares no marked external stylesheet link — ' +

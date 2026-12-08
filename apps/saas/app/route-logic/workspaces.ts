@@ -6,6 +6,7 @@ import {
   type PagePropsContext,
   redirect,
 } from '@openelement/router';
+import { isUuid } from '../../lib/db-id.ts';
 import { createServerSupabase } from '../../lib/supabase-server.ts';
 import {
   validateWorkspaceName,
@@ -17,8 +18,6 @@ import {
   WORKSPACE_INVITATION_CODE_LENGTH,
   WORKSPACE_INVITATION_HEADER,
 } from '../../lib/workspace-invitation.ts';
-
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 interface Membership {
   role: 'admin' | 'member';
@@ -65,7 +64,7 @@ export async function createWorkspaceAction(ctx: ActionContext) {
   if (!checked.ok) return fail(422, { error: WORKSPACE_NAME_RULE_TEXT });
   const name = checked.name;
   const { data, error } = await client.rpc('create_workspace', { workspace_name: name });
-  if (error || typeof data !== 'string' || !UUID.test(data)) {
+  if (error || !isUuid(data)) {
     return fail(422, { error: 'Could not create the workspace.' });
   }
   throw redirect('/workspaces');
@@ -79,7 +78,7 @@ export async function joinWorkspaceAction(ctx: ActionContext) {
   if (!WORKSPACE_INVITATION_CODE.test(code)) return fail(422, { error: invalidCode });
   const { data, error } = await client.rpc('join_workspace', { invitation_code: code });
   if (error) return fail(422, { error: 'Could not join the workspace.' });
-  if (typeof data !== 'string' || !UUID.test(data)) return fail(422, { error: invalidCode });
+  if (!isUuid(data)) return fail(422, { error: invalidCode });
   throw redirect('/workspaces');
 }
 
@@ -91,7 +90,7 @@ export async function inviteToWorkspaceAction(ctx: ActionContext) {
     return fail(400, { error: 'Enable JavaScript to generate an invitation code.' });
   }
   const workspaceId = field(ctx.formData, 'workspace');
-  if (!UUID.test(workspaceId)) return fail(422, { error: 'Choose a workspace.' });
+  if (!isUuid(workspaceId)) return fail(422, { error: 'Choose a workspace.' });
   const { data, error } = await client.rpc('issue_workspace_invitation', {
     target_workspace: workspaceId,
   });
@@ -104,7 +103,23 @@ export async function inviteToWorkspaceAction(ctx: ActionContext) {
   ctx.responseHeaders.set(WORKSPACE_INVITATION_HEADER, data);
 }
 
-export function workspacesPageProps(context: PagePropsContext<WorkspacesData>) {
+/**
+ * The /workspaces page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type WorkspacesPageProps = {
+  errorText: string;
+  noAdminWorkspaces: boolean;
+  membershipRows: Array<{ id: string; label: string; recordsHref: string }>;
+  adminRows: Array<{ id: string; name: string }>;
+  invitationCodeLength: number;
+  workspaceNameMaxLength: number;
+};
+
+export function workspacesPageProps(
+  context: PagePropsContext<WorkspacesData>,
+): WorkspacesPageProps {
   const action = context.actionData as { error?: string } | undefined;
   const memberships = context.data?.memberships ?? [];
   const adminRows = memberships

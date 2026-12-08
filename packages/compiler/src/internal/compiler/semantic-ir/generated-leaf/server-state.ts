@@ -14,6 +14,7 @@ import { type IrDiagnostic } from '../types.ts';
 import { type EmissionSegment } from '../../semantic-core/source-map.ts';
 import { declaredRecipeIdSet, textSlotOrdinals } from './structure.ts';
 import {
+  type LeafEmissionContext,
   type ExpressionPlacement,
   type EmitState,
   MOUNT_SCOPE,
@@ -48,11 +49,13 @@ export function ssrEmitState(
   file: string,
   propsName: string | null,
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
+  emission: LeafEmissionContext,
   projectsChildren: boolean,
   helpers: EmissionHelpers,
 ): EmitState {
   return {
     component,
+    emission,
     helpers,
     usesPropSelector: false,
     lines: [],

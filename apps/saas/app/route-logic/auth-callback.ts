@@ -5,7 +5,7 @@
  */
 import { type PagePropsContext, redirect } from '@openelement/router';
 import { publicAuthError, safeInternalNext } from '../../lib/auth-security.ts';
-import { createServerSupabase } from '../../lib/supabase-server.ts';
+import { createServerSupabase, type ServerSupabaseFactory } from '../../lib/supabase-server.ts';
 
 export interface CallbackData {
   error?: string;
@@ -15,12 +15,9 @@ export interface CallbackAuthClient {
     exchangeCodeForSession(code: string): PromiseLike<{ error: { message: string } | null }>;
   };
 }
-export type CallbackClientFactory = (
-  env: Record<string, unknown>,
-  request: Request,
-  responseHeaders: Headers,
-) => CallbackAuthClient;
-export function createCallbackLoader(createClient: CallbackClientFactory = createServerSupabase) {
+export function createCallbackLoader(
+  createClient: ServerSupabaseFactory<CallbackAuthClient> = createServerSupabase,
+) {
   return async function loader(ctx: {
     env: Record<string, unknown>;
     request: Request;
@@ -39,9 +36,16 @@ export function createCallbackLoader(createClient: CallbackClientFactory = creat
   };
 }
 
+/**
+ * The /auth/callback page props schema (audit S2-06): the ONE declaration; the
+ * projector is typed by it and the route module's page component takes its
+ * props parameter from it.
+ */
+export type AuthCallbackPageProps = {
+  errorText: string;
+};
+
 /** Request scope → compiled page properties (app/components/page-auth-callback.tsx). */
-export function callbackPageProps(
-  context: PagePropsContext<CallbackData>,
-): Record<string, unknown> {
+export function callbackPageProps(context: PagePropsContext<CallbackData>): AuthCallbackPageProps {
   return { errorText: context.data?.error ?? 'Completing sign-in…' };
 }

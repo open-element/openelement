@@ -8,7 +8,13 @@
  */
 
 import ts from 'typescript';
-import { camelToKebab, isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
+import { isSafeAttributeName } from '@openelement/protocol/forbidden-sinks';
+import {
+  ISLAND_PROPERTY_DEFAULT_MAX_DEPTH,
+  ISLAND_PROPERTY_FIELDS,
+  ISLAND_PROPERTY_NAME,
+  resolveIslandPropertyAttribute,
+} from '@openelement/protocol/island';
 import { literalValue } from '../../semantic-core/analyze-module.ts';
 import { createModuleIntrinsicBindings } from '../../semantic-core/module-analysis.ts';
 import { unwrapExpression } from '../../semantic-core/scope-resolution-contract.ts';
@@ -55,11 +61,6 @@ export type IslandPropertyDefault =
     }
   | { readonly kind: 'trustedHtml'; readonly html: string };
 
-/** The identifier spelling the generated props record / accessors can expose. */
-export const IDENTIFIER_NAME: RegExp = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-
-const ISLAND_PROPERTY_FIELDS: ReadonlySet<string> = new Set(['reflect', 'attribute', 'default']);
-
 /**
  * Resolve one declared attribute name the way the shell will: a missing
  * `attribute` key derives `camelToKebab(name)`, `false` means no attribute
@@ -69,19 +70,20 @@ const ISLAND_PROPERTY_FIELDS: ReadonlySet<string> = new Set(['reflect', 'attribu
  * the value the caller already read through the runtime-identity wrappers.
  */
 function resolveDeclaredAttribute(name: string, raw: ts.Expression): string | null {
-  if (raw.kind === ts.SyntaxKind.FalseKeyword) return null;
-  return (ts.isStringLiteral(raw) ? raw.text : name).toLowerCase();
+  // The caller proved the shape (boolean literal or string literal); the
+  // resolution itself is the ONE protocol rule every sidecar reader applies.
+  return resolveIslandPropertyAttribute(
+    name,
+    raw.kind === ts.SyntaxKind.FalseKeyword
+      ? false
+      : ts.isStringLiteral(raw)
+        ? raw.text
+        : undefined,
+  );
 }
 
-/**
- * The bounded depth of an admitted literal default graph. The graph is known
- * at compile time; the bound keeps the generated factory small and prevents a
- * pathological nested default from becoming a build hazard.
- */
-const PROPERTY_DEFAULT_MAX_DEPTH = 8;
-
 function defaultGraphDepthOk(value: unknown, depth: number): boolean {
-  if (depth > PROPERTY_DEFAULT_MAX_DEPTH) return false;
+  if (depth > ISLAND_PROPERTY_DEFAULT_MAX_DEPTH) return false;
   if (value === null) return true;
   if (typeof value === 'string' || typeof value === 'boolean') return true;
   if (typeof value === 'number') return Number.isFinite(value);
@@ -259,7 +261,7 @@ export function readIslandPropertyTable(
           'property name',
       );
     }
-    if (!IDENTIFIER_NAME.test(name)) {
+    if (!ISLAND_PROPERTY_NAME.test(name)) {
       return refuse(
         entry.name,
         `openElement.properties key "${name}" must be an identifier naming a typed props member`,
@@ -356,7 +358,7 @@ export function readIslandPropertyTable(
           '(attribute: false)',
       );
     }
-    const effectiveAttribute = attribute === undefined ? camelToKebab(name) : attribute;
+    const effectiveAttribute = resolveIslandPropertyAttribute(name, attribute);
     if (effectiveAttribute !== null) {
       if (attributes.has(effectiveAttribute)) {
         return refuse(

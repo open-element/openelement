@@ -2,6 +2,7 @@
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { attributeValue, findTagsNamed } from '../../tools/lib/built-html.ts';
 
 const dist = resolve(process.argv[2] ?? fileURLToPath(new URL('../dist/', import.meta.url)));
 const client = join(dist, 'client');
@@ -41,9 +42,12 @@ for (const entry of await readdir(dist, { recursive: true, withFileTypes: true }
   const path = join(entry.parentPath, entry.name);
   const html = await readFile(path, 'utf8');
   if (!/<open-reading-shell(?=[\s/>])/i.test(html)) continue;
-  const existing = [...html.matchAll(/<link\b[^>]*>/gi)].filter(
-    ([tag]) => /\brel="preload"/i.test(tag) && /\bas="font"/i.test(tag),
+  const fontPreloads = findTagsNamed(html, 'link').filter(
+    (tag) =>
+      attributeValue(tag, 'rel')?.toLowerCase() === 'preload' &&
+      attributeValue(tag, 'as')?.toLowerCase() === 'font',
   );
+  const existing = fontPreloads.map((tag) => tag.raw);
   if (
     (html.match(/<head>/g) ?? []).length !== 1 ||
     !html.includes('</head>') ||
@@ -52,9 +56,11 @@ for (const entry of await readdir(dist, { recursive: true, withFileTypes: true }
     throw new Error(`Invalid head or existing font preload in ${path}`);
   }
   const head = html.slice(0, html.indexOf('</head>'));
-  const cssHrefs = [...head.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"?]+)[^"]*"/g)].map(
-    (match) => match[1]!,
-  );
+  const cssHrefs = findTagsNamed(head, 'link')
+    .filter((tag) => attributeValue(tag, 'rel') === 'stylesheet')
+    .map((tag) => attributeValue(tag, 'href'))
+    .filter((href): href is string => href !== undefined)
+    .map((href) => href.split('?')[0]!);
   const sheets = await Promise.all(
     cssHrefs
       .filter((href) => href.startsWith('/'))

@@ -4,7 +4,7 @@
  * procedure lives in the internal release procedure (not published); #1524 extends the
  * stamp to every pnpm-workspace member).
  *
- * A version bump is the TWELVE release-line text points, the workspace-member
+ * A version bump is the ELEVEN release-line text points, the workspace-member
  * version stamps, and the tracked generated outputs — not one file — and
  * hand-editing them burned two release rounds in alpha.2 and the alpha.8
  * stamp (#1515 missed the tracked generated manifest):
@@ -13,10 +13,10 @@
  *   7.    packages/create/src/version.ts `CREATE_VERSION`
  *   8.    docs/release/release-state.json `sourceVersion` and `activeTarget`
  *         (the activeTarget carries the `v` prefix)
- *   9.    tools/repo/check-release-state-machine.ts `ADMITTED_ACTIVE_TARGET`
- *   10.   its twin fixture tools/repo/check-release-state-machine.test.ts
- *         (`sourceVersion`, `activeTarget`, and the workspace-versions map)
- *   11-12. the root README.md / README.zh.md source-tree lines
+ *   9.    tools/repo/release-admitted-target.ts `ADMITTED_ACTIVE_TARGET`
+ *         (the ONE admitted-train owner; the state-machine fixture imports it
+ *         instead of re-spelling the value, so no twin stamp exists)
+ *   10-11. the root README.md / README.zh.md source-tree lines
  *   +     every OTHER pnpm-workspace member whose `version` sits on the
  *         release line's shape (same major.minor.patch base, prerelease
  *         train) is stamped to the target from wherever it lags — the private
@@ -60,9 +60,11 @@
  * The existing gates stay the second line of defence: `check-package-graph`
  * cross-asserts CREATE_VERSION and every package version against
  * docs/release/release-state.json, and `release:state-machine:check` asserts
- * the admitted-train model. Advancing ADMITTED_ACTIVE_TARGET here is still a
- * reviewed change to the state machine (the stamp commit carries it); the
- * knob just makes the twin sites move together instead of by memory.
+ * the admitted-train model. Advancing ADMITTED_ACTIVE_TARGET is still a
+ * reviewed change to its ONE owner module (the stamp commit carries it); the
+ * knob just makes that owner and the recorded release-state projection move
+ * together instead of by memory. The state-machine fixture imports the owner
+ * constant, so there is no twin copy to stamp or to fall stale.
  */
 
 import { join } from 'node:path';
@@ -78,7 +80,6 @@ import type {
 } from './version-bump-shipped.ts';
 import {
   ADMITTED_TARGET_SOURCE,
-  ADMITTED_TWIN_FIXTURE,
   GENERATED_MANIFEST,
   PACKAGE_CONFIGS,
   README_SOURCE_LINES,
@@ -91,12 +92,12 @@ import {
   resolvePackageSubset,
 } from './version-bump-targets.ts';
 import {
+  readAdmittedTarget,
   rewriteAdmittedTarget,
   rewriteConfigVersion,
   rewriteCreateVersion,
   rewriteReadmeSourceLine,
   rewriteReleaseState,
-  rewriteTwinFixture,
 } from './version-bump-rewrites.ts';
 import { historicalReleaseNameFindings, validateVersion } from './version-bump-shipped.ts';
 
@@ -177,14 +178,6 @@ export async function planVersionBump(
     rewriteAdmittedTarget(admittedBefore, currentVersion, targetVersion),
   );
 
-  const twinBefore = await readFile(join(root, ADMITTED_TWIN_FIXTURE), 'utf8');
-  pushEdit(
-    ADMITTED_TWIN_FIXTURE,
-    'admitted-twin',
-    twinBefore,
-    rewriteTwinFixture(twinBefore, currentVersion, targetVersion),
-  );
-
   for (const { path, anchor } of README_SOURCE_LINES) {
     const before = await readFile(join(root, path), 'utf8');
     pushEdit(
@@ -207,7 +200,7 @@ export async function planVersionBump(
 }
 
 /**
- * The stamp surface after a bump must all carry one version — the ten
+ * The stamp surface after a bump must all carry one version — the eleven
  * release-line points, every release-line-shaped workspace member, the
  * tracked generated manifest — and the www source-line anchor must stay
  * derived from release bookkeeping truth (the anchor audit rides the same
@@ -263,19 +256,11 @@ export async function inconsistencyFailures(root: string, expected: string): Pro
   }
 
   const admitted = await readFile(join(root, ADMITTED_TARGET_SOURCE), 'utf8');
-  const admittedMatch = admitted.match(/ADMITTED_ACTIVE_TARGET\s*=\s*'([^']+)'/u);
-  if (admittedMatch?.[1] !== `v${expected}`) {
+  const admittedTarget = readAdmittedTarget(admitted);
+  if (admittedTarget !== `v${expected}`) {
     failures.push(
-      `${ADMITTED_TARGET_SOURCE}: ADMITTED_ACTIVE_TARGET ${String(admittedMatch?.[1])} != v${expected}`,
+      `${ADMITTED_TARGET_SOURCE}: ADMITTED_ACTIVE_TARGET ${admittedTarget} != v${expected}`,
     );
-  }
-
-  const twin = await readFile(join(root, ADMITTED_TWIN_FIXTURE), 'utf8');
-  if (!twin.includes(`sourceVersion: '${expected}'`)) {
-    failures.push(`${ADMITTED_TWIN_FIXTURE}: pinned sourceVersion is not ${expected}`);
-  }
-  if (!twin.includes(`activeTarget: 'v${expected}'`)) {
-    failures.push(`${ADMITTED_TWIN_FIXTURE}: pinned activeTarget is not v${expected}`);
   }
 
   for (const { path, anchor } of README_SOURCE_LINES) {

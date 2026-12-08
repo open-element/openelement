@@ -1,10 +1,24 @@
 /**
- * Canonical stylesheet resource identity (alpha15 S lane, S-C1.1).
+ * Canonical stylesheet resource identity (alpha15 S lane, S-C1.1; S1-05).
  *
  * ONE semantic owner for the question "is the stylesheet link I observed the
- * resource the framework delivered?" — asked by Strict Claim about a marked
- * DSD link, whose DOM node is untrusted input, and answered exclusively from
- * the expected resources the build recorded on the sheet objects.
+ * resource the framework delivered?" — answered exclusively from the expected
+ * resources the build recorded on the sheet objects.
+ *
+ * WHO ASKS IT. The style-ADOPTION guard (`OpenElementThemeManager.applyStyles`
+ * → `sheetDeliveredByLink`): a document/root whose SSR markup already carries
+ * the marked link must not adopt a second constructable copy of the same
+ * resource. That is the one delivery-dedupe decision, and it is the only
+ * consumer of this identity rule.
+ *
+ * WHO DOES NOT. The Strict Claim prefix walk steps over borrowed server DOM;
+ * it never adopts, trusts or rewrites a link, so it consumes the marked-link
+ * SHAPE rule owned by `style-link-tags.ts` (`isMarkedStyleLinkNode`) and not
+ * this resource-identity comparison. The earlier module doc claimed the claim
+ * consumed this guard while the emitted claim only matched the shape — an
+ * ownership claim with no consumer (S1-05). The two rules are now explicit:
+ * shape in `style-link-tags.ts`, resource identity here, each with its real
+ * consumer and guard test.
  *
  * Identity is the FULL canonical URL: origin + pathname + search.
  *

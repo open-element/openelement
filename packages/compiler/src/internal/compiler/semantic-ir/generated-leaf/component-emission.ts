@@ -25,6 +25,7 @@ import { type LoweredExpressionRecord } from '../../semantic-core/expression-reg
 import {
   type EmitState,
   type ExpressionPlacement,
+  type LeafEmissionContext,
   type RetentionPlan,
   IDENTIFIER_PATTERN,
   toIrSpan,
@@ -34,7 +35,6 @@ import {
   TRANSACTION_VAR,
   INTERNAL_PREFIX,
   diag,
-  externalComponentContextOf,
   push,
   declareReads,
   recordFor,
@@ -77,6 +77,8 @@ export function emitComponent(
   component: FunctionModelComponent,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   componentByName: ReadonlyMap<string, FunctionModelComponent>,
+  /** The ONE per-emission module context (see `EmitState.emission`). */
+  emission: LeafEmissionContext,
   sharedClaimCursor: boolean,
   rootInstance: string | undefined,
   retention: RetentionPlan | null,
@@ -112,9 +114,9 @@ export function emitComponent(
   }
   // B2/A18-06: an imported tag is claimable on the same terms as a module-local
   // reference, so the claimability walk must see the emission's resolved
-  // targets. The context is registered on this component before emission (see
-  // `generateLeafModule`), so one lookup answers it — no second table.
-  const externalTargets = externalComponentContextOf(component)?.byName;
+  // targets. The caller hands the emission context in, so one lookup answers it
+  // — no second table.
+  const externalTargets = emission.externalComponents?.byName;
   const claimable = componentClaimable(component, {
     componentByName,
     stack: new Set(),
@@ -122,6 +124,7 @@ export function emitComponent(
   });
   const state: EmitState = {
     component,
+    emission,
     helpers,
     usesPropSelector: false,
     lines: [],

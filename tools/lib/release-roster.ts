@@ -1,0 +1,34 @@
+/**
+ * The retained release roster — the ONE list every release/dist tool derives
+ * the published package set from.
+ *
+ * Authority: the tracked `docs/release/release-state.json` (release-state
+ * schema v4). The roster's DECLARATION ORDER is the publish-priority order
+ * (dependency-lean packages first), so `releasePublishOrder` derives its
+ * ranking from this list instead of re-spelling a hand-written permutation.
+ * `PUBLISHED_PACKAGE_NAMES` is the subset whose dist-tags are registry truth
+ * (schema v4: an unpublished package carries no registry object); the release
+ * evidence contract collects exactly that subset.
+ *
+ * A new retained package enters by editing release-state.json (a reviewed
+ * release-act change); the derived consumers below then see it automatically
+ * and their own fail-closed checks (coverage assertions, unknown-name
+ * refusals) force any per-package classification the tools still need.
+ */
+import releaseState from '../../docs/release/release-state.json' with { type: 'json' };
+
+/** The release-line version the retained packages carry (`1.0.0-alpha.N`). */
+export const PACKAGE_VERSION: string = releaseState.sourceVersion;
+
+/** Every retained package name, in release-state declaration (publish-priority) order. */
+export const RETAINED_PACKAGE_NAMES: readonly string[] = Object.freeze(
+  releaseState.packages.map((entry) => entry.name),
+);
+
+/** The retained packages whose registry dist-tags are tracked release truth. */
+export const PUBLISHED_PACKAGE_NAMES: readonly string[] = Object.freeze(
+  releaseState.packages.filter((entry) => entry.status === 'published').map((entry) => entry.name),
+);
+
+/** How many packages the retained release line carries. */
+export const PACKAGE_COUNT: number = RETAINED_PACKAGE_NAMES.length;

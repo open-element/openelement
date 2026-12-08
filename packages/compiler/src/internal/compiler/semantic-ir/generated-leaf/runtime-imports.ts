@@ -45,6 +45,7 @@ type OptionalRuntimeImport =
   | 'escapeText'
   | 'guardUpdate'
   | 'isExpandedLightRootHost'
+  | 'isMarkedStyleLinkNode'
   | 'isWhenEndMarker'
   | 'joinInstancePass'
   | 'leafClaimMismatch'
