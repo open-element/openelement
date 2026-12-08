@@ -217,3 +217,24 @@ test('enhancing a code block preserves the server-rendered font stack', async ({
     await staticPage.close();
   }
 });
+
+test.describe('print media', () => {
+  // The sheet's ONE paper remap of an OS-owned token must yield to the
+  // forced-colors palette: at equal specificity the later block wins, so the
+  // print block is ordered BEFORE the forced-colors layers. Pre-fix the
+  // cascade read white for a forced-colors reader who printed (measured in
+  // all three engines), which is the inversion www/site-css.css now pins.
+  test('a forced-colors reader who prints keeps the OS palette', async ({ page }) => {
+    const read = () =>
+      page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--site-panel-selected').trim(),
+      );
+    await page.emulateMedia({ media: 'print', forcedColors: 'none' });
+    await page.goto('/');
+    expect((await read()).toLowerCase(), 'paper keeps the site paper value').toBe('white');
+    await page.emulateMedia({ media: 'screen', forcedColors: 'active' });
+    expect((await read()).toLowerCase(), 'the OS palette owns the screen').toBe('canvas');
+    await page.emulateMedia({ media: 'print', forcedColors: 'active' });
+    expect((await read()).toLowerCase(), 'the OS palette must still win on paper').toBe('canvas');
+  });
+});

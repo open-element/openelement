@@ -70,7 +70,7 @@ export function isExternalLayoutUrl(url: string): boolean {
 export function localizeLayoutPath(
   path: string,
   locale: string,
-  locales: string[],
+  locales: readonly string[],
   defaultLocale: string,
 ): string {
   // Same rule as the in-content links (localizePathIn): non-site-root-relative
@@ -87,7 +87,7 @@ export function localizeLayoutPath(
 function layoutSiteHref(
   path: string,
   locale: string,
-  locales: string[],
+  locales: readonly string[],
   defaultLocale: string,
 ): string {
   return normalizeSiteHref(localizePathIn(path, locale, locales, defaultLocale));
@@ -98,10 +98,13 @@ function bareIdentity(path: string): string {
   return path === '/' ? path : path.replace(/\/+$/, '');
 }
 
-export function showsDocumentationSidebar(currentPath: string, locales: string[]): boolean {
+export function showsDocumentationSidebar(
+  currentPath: string,
+  locales: readonly string[],
+): boolean {
   // SSG may pass a bare route identity while Vite passes the locale-prefixed request path.
   const { path } = normalizeLocalePath(currentPath, {
-    locales,
+    locales: [...locales],
     defaultLocale: SITE_DEFAULT_LOCALE,
   });
   return (
@@ -116,11 +119,11 @@ export function showsDocumentationSidebar(currentPath: string, locales: string[]
 export function localeSwitchPath(
   currentPath: string,
   currentLocale: string,
-  locales: string[],
+  locales: readonly string[],
   defaultLocale: string,
 ): string {
   const other = locales.find((locale) => locale !== currentLocale) || currentLocale;
-  const bare = normalizeLocalePath(currentPath, { locales, defaultLocale }).path;
+  const bare = normalizeLocalePath(currentPath, { locales: [...locales], defaultLocale }).path;
   // A route pattern (/:slug) can arrive when the resolved request path is
   // unavailable; a literal ":slug" must never land in an href, so the switch
   // target degrades to the deepest static ancestor (/articles/:slug -> /articles).
@@ -163,7 +166,7 @@ export function globalNavSections(items: NavSection[]): NavSection[] {
   );
 }
 
-export function mobileSectionRoot(href: string, locales: string[]): string {
+export function mobileSectionRoot(href: string, locales: readonly string[]): string {
   const segments = href.split('/').filter(Boolean);
   const start = locales.length > 1 && locales.includes(segments[0]) ? 1 : 0;
   return segments.length > start + 1 ? `/${segments[start]}` : href;
@@ -224,7 +227,11 @@ export function decorateHeaderNav(
   locales: readonly string[],
 ): DecoratedHeaderNavLink[] {
   const localeList = [...locales];
-  const defaultLocale = localeList[0] || 'en';
+  // The default locale is the site-config declaration, never array order:
+  // a router/bundle that hands the list in a different order must not move
+  // which locale is unprefixed (the sitemap already treats the default as
+  // explicit, www/tools/lib/site-sitemap.test.ts:111).
+  const defaultLocale = SITE_DEFAULT_LOCALE;
   const bare = normalizeLocalePath(currentPath || '/', {
     locales: localeList,
     defaultLocale,
@@ -278,7 +285,11 @@ export function buildSidebarRows(
   locales: readonly string[],
 ): SidebarRow[] {
   const localeList = [...locales];
-  const defaultLocale = localeList[0] || 'en';
+  // The default locale is the site-config declaration, never array order:
+  // a router/bundle that hands the list in a different order must not move
+  // which locale is unprefixed (the sitemap already treats the default as
+  // explicit, www/tools/lib/site-sitemap.test.ts:111).
+  const defaultLocale = SITE_DEFAULT_LOCALE;
   const barePath = normalizeLocalePath(currentPath || '/', {
     locales: localeList,
     defaultLocale,
@@ -360,7 +371,11 @@ export function footerColumn(
 ): FooterColumnModel {
   const source = FOOTER_COLUMNS[id];
   const localeList = [...locales];
-  const defaultLocale = localeList[0] || 'en';
+  // The default locale is the site-config declaration, never array order:
+  // a router/bundle that hands the list in a different order must not move
+  // which locale is unprefixed (the sitemap already treats the default as
+  // explicit, www/tools/lib/site-sitemap.test.ts:111).
+  const defaultLocale = SITE_DEFAULT_LOCALE;
   const zh = locale === 'zh';
   return {
     label: source.labels[locale] ?? source.labels.en,

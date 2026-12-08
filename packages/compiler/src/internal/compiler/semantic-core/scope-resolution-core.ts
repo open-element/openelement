@@ -41,6 +41,7 @@ import { statementWalkMethods } from './scope-resolution-statement-walk.ts';
 import type { StatementWalkMethods } from './scope-resolution-statement-walk.ts';
 import { analysisMethods } from './scope-resolution-analysis.ts';
 import type { AnalysisMethods } from './scope-resolution-analysis.ts';
+import { installMethods } from './method-tables.ts';
 
 export class ScopeResolver {
   // ── pass method tables (implementations installed on the prototype below) ──
@@ -499,30 +500,7 @@ function bindingPropertyName(element: ts.BindingElement): string | null {
   return null;
 }
 
-/**
- * Install one pass's method table on the shared resolver prototype.
- *
- * A collision is a programming error (one pass shadowing another) and fails
- * loudly at module evaluation instead of silently choosing a winner. The
- * property descriptor matches a class method's: non-enumerable, writable,
- * configurable.
- */
-function installMethods(target: object, table: object): void {
-  for (const [name, method] of Object.entries(table)) {
-    if (Object.prototype.hasOwnProperty.call(target, name)) {
-      throw new Error(
-        `scope-resolution: duplicate resolver method '${name}' (two passes define it)`,
-      );
-    }
-    Object.defineProperty(target, name, {
-      value: method,
-      writable: true,
-      configurable: true,
-      enumerable: false,
-    });
-  }
-}
-
-installMethods(ScopeResolver.prototype, declarationMethods);
-installMethods(ScopeResolver.prototype, statementWalkMethods);
-installMethods(ScopeResolver.prototype, analysisMethods);
+const INSTALL_LABEL = 'scope-resolution: duplicate resolver method';
+installMethods(ScopeResolver.prototype, declarationMethods, INSTALL_LABEL);
+installMethods(ScopeResolver.prototype, statementWalkMethods, INSTALL_LABEL);
+installMethods(ScopeResolver.prototype, analysisMethods, INSTALL_LABEL);

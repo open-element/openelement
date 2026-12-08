@@ -6,7 +6,10 @@
  */
 
 import ts from 'typescript';
-import { classifyIntrinsicAttribute } from '../semantic-core/attribute-classification.ts';
+import {
+  classifyIntrinsicAttribute,
+  isComponentTag,
+} from '../semantic-core/attribute-classification.ts';
 import type {
   IrAttribute,
   IrChildrenProjection,
@@ -93,10 +96,6 @@ function buildAttributes(state: BuildState, node: ts.JsxAttributes, tag: string)
     });
   }
   return attributes;
-}
-
-function isComponentTag(tag: string): boolean {
-  return /^[A-Z]/.test(tag);
 }
 
 function buildComponentRef(

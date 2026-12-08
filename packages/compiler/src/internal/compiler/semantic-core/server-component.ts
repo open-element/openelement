@@ -45,7 +45,7 @@ import {
 } from './module-analysis.ts';
 import { Lowering } from './lower-program.ts';
 import { isCompoundText } from './component-text-grammar.ts';
-import { unwrapExpression } from './analyze-module.ts';
+import { unwrapServerExpression } from './analyze-module.ts';
 import { serverLocalRoot } from './lower-program-support.ts';
 import { type CompiledElementSourceMap, SourceMapSegmentBuilder } from './source-map.ts';
 import { type ParsedModule, typescriptParser } from './parse-module.ts';
@@ -53,7 +53,9 @@ import { isJsxModuleId } from './jsx-module-id.ts';
 import type { PropsTypeModuleResolver } from './props-type.ts';
 import { genericServerCallProblem, projectNestedPrimitiveText } from './server-project-types.ts';
 import {
+  SERVER_HELPERS,
   SERVER_HELPER_SPECIFIER,
+  SERVER_PROPS_PARAMETER,
   admitComponent,
   assertNoThisReads,
   exportedServerComponents,
@@ -117,8 +119,6 @@ export interface CompileServerComponentResult {
   classCandidates?: string[];
 }
 
-/** The helper names the generated module binds from '@openelement/element/server'. */
-const SERVER_HELPERS = ['__h', '__t', '__ssr'] as const;
 /** Resolve the compiler's static source candidates through an asynchronous host. */
 export async function prepareServerComponentImports(
   source: string,
@@ -284,7 +284,7 @@ function compileServerModule(
   }
 
   const serverBinding = {
-    parameter: 'props',
+    parameter: SERVER_PROPS_PARAMETER,
     components: componentBindings,
     compiledTags: new Set(options.compiledTags ?? []),
     asyncComponents,
@@ -337,7 +337,7 @@ function compileServerModule(
     assertNoThisReads(component.declaration, fail);
     const parameter = component.declaration.parameters[0];
     const emitOutput = (output: ts.Expression, locals?: ReadonlySet<string>): string => {
-      const value = unwrapExpression(output);
+      const value = unwrapServerExpression(output);
       if (ts.isStringLiteralLike(value)) return `__t(${JSON.stringify(value.text)})`;
       if (serverLocalRoot(value, locals) !== null || isCompoundText(value)) {
         return `__t(${value.getText(sf)})`;

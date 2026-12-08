@@ -52,11 +52,13 @@ const TAILWIND_THEME_AT_RULE = '@theme';
  *
  * IMPORTS. A token file composes other token files (`@import
  * 'open-props/style'`, `@import './colors.css'`), and the browser cannot
- * resolve a bare specifier — so each import is resolved through the platform
- * resolver (bare specifiers from the app root, relative ones against their
- * importer) and inlined depth-first, in the order the file states them. This
- * is a resolution step, not a CSS transform: nothing inside the imported text
- * is rewritten except the two facts below.
+ * resolve a bare specifier — so each import is resolved through the CSS rule
+ * first (a string URL in a stylesheet is relative to that stylesheet, dot or
+ * no dot: `@import 'colors.css'` is the sibling file) and then through the
+ * platform resolver (bare specifiers from the app root, relative ones against
+ * their importer), and inlined depth-first, in the order the file states them.
+ * This is a resolution step, not a CSS transform: nothing inside the imported
+ * text is rewritten except the two facts below.
  *
  * The document grammar is read by postcss, so the shapes a text scan cannot
  * tell apart are distinct nodes here: a comment is a comment, a declaration's
@@ -371,7 +373,20 @@ function rebaseThemeUrls(tree: CssRoot, root: string, file: string): void {
       const target = item.value;
       if (!isRelativeUrlTarget(target)) continue;
       const { path, suffix } = splitUrlSuffix(target);
-      const resolvedFile = resolve(dirname(file), path.replaceAll(/\\(.)/g, '$1'));
+      const unescaped = path.replaceAll(/\\(.)/g, '$1');
+      let resolvedFile = resolve(dirname(file), unescaped);
+      if (!existsSync(resolvedFile) && /%[0-9a-f]{2}/i.test(unescaped)) {
+        // A url() target is a URL: a file name with a space (or any other
+        // percent-encoded byte) is spelled encoded. Decode only when the raw
+        // spelling names nothing, so a file literally called `a%20b.svg` keeps
+        // the raw answer; a malformed escape is not this rebase's to guess at.
+        try {
+          const decoded = resolve(dirname(file), decodeURIComponent(unescaped));
+          if (existsSync(decoded)) resolvedFile = decoded;
+        } catch {
+          // Not a valid escape sequence: leave the target exactly as written.
+        }
+      }
       if (!existsSync(resolvedFile)) continue;
       const rebased = relative(urlBase, resolvedFile);
       if (rebased === '') continue;
@@ -423,6 +438,16 @@ function escapeCssString(value: string, quote: string): string {
  * and absolute specifiers through the app root's own resolver (so a package
  * CSS subpath resolves by the package's declared `exports`, exactly as any
  * other import of it would).
+ *
+ * CSS RELATIVITY. Inside a stylesheet a string URL is relative to that
+ * stylesheet by default, and the dot-less spelling is the same URL:
+ * `@import 'props.media.css'` names the sibling file exactly like
+ * `@import './props.media.css'`. An @import IN a theme file therefore tries
+ * its importer first; the platform resolver answers the shapes CSS cannot
+ * (a bare package subpath, an app-root-relative path). Without the
+ * importer-first step a legal CSS file (Open Props' own modular sources are
+ * the shipped example) was read as a package specifier and failed the whole
+ * compile.
  */
 function resolveThemeSource(root: string, source: string, importer?: string): string {
   if (source.startsWith('.') || isAbsolute(source)) {
@@ -435,6 +460,10 @@ function resolveThemeSource(root: string, source: string, importer?: string): st
     }
     return file;
   }
+  if (importer !== undefined) {
+    const sibling = resolve(importer, source);
+    if (existsSync(sibling)) return sibling;
+  }
   try {
     return createRequire(join(root, 'package.json')).resolve(source);
   } catch {
@@ -442,8 +471,10 @@ function resolveThemeSource(root: string, source: string, importer?: string): st
     if (existsSync(file)) return file;
     throw buildError(
       PresetErrorCode.TAILWIND_SOURCE_UNRESOLVED,
-      `[unocss] the declared style source "${source}" cannot be resolved from the project root ` +
-        `${root} (neither a package subpath nor a file). Declare a shipped package CSS file or ` +
+      `[unocss] the declared style source "${source}" cannot be resolved` +
+        (importer === undefined ? '' : ` from its stylesheet (${importer})`) +
+        ` from the project root ${root} (neither a file beside the importing stylesheet, a ` +
+        'package subpath, nor an app-relative path). Declare a shipped package CSS file or ' +
         'an app-relative path.',
     );
   }

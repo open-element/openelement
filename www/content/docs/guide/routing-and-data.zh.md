@@ -196,7 +196,7 @@ request-time(`'dynamic'`)loader/action 运行在服务端,上下文是 Web 标�
 
 [表单校验（Zod 4 / Valibot）](https://github.com/open-element/openelement/blob/main/docs/integrations/validation.md)——在 action 内做 schema 解析，失败 `fail(422)` 回显；由 request-time fixture 的 e2e 门禁验证。
 
-[Rate limit（限流中间件）](https://github.com/open-element/openelement/tree/main/apps/saas#status-working-product)——固定窗口每 IP 限流（`apps/saas/lib/rate-limit.ts`），作用于 action POST，超限返回 429 `problem+json`；由 SaaS 测试套件覆盖。
+[Auth 限流（binding）](https://github.com/open-element/openelement/tree/main/apps/saas#status-working-product)——固定窗口每 IP 限流（`apps/saas/lib/rate-limit.ts`），通过 `AUTH_RATE_LIMITER` binding 作用于 auth action 与 API 请求，超限返回 429 JSON 失败；由 SaaS 测试套件覆盖。
 
 [Supabase（第一方 SaaS）](https://github.com/open-element/openelement/tree/main/apps/saas)——`@supabase/ssr` 服务端客户端经响应头通道写会话 cookie，loader/action 内复检授权，RLS 优先的 notes / Storage / Realtime；在 `apps/saas` 中实现，由其测试套件覆盖。
 

@@ -41,6 +41,21 @@ export function parseDiagnosticsChannels(argv: string[]): DiagnosticsChannels {
       channels.stream = true;
       continue;
     }
+    // A diagnostics flag with NO value is the same failure class as one with an
+    // unsupported value: the caller asked for the channel, so answering with
+    // silence would be the silently dropped channel this parser exists to
+    // refuse. (`--diagnostics json` / `--diagnostics-file out.json` are the
+    // likely spellings of the mistake, and the build CLI forwards argv with no
+    // other flag validation to catch them.)
+    if (arg === '--diagnostics') {
+      throw new Error(
+        '--diagnostics requires a value; the supported form is --diagnostics=json ' +
+          '(or --diagnostics-file=<path>)',
+      );
+    }
+    if (arg === '--diagnostics-file') {
+      throw new Error('--diagnostics-file requires a file path: --diagnostics-file=<path>');
+    }
     if (arg.startsWith('--diagnostics=')) {
       throw new Error(
         `Unsupported --diagnostics value "${arg.slice('--diagnostics='.length)}"; ` +

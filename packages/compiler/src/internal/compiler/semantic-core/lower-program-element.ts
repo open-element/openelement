@@ -17,15 +17,18 @@ import {
   isSafeAttributeName,
   literalValue,
   primitiveText,
-  unwrapExpression,
+  unsafeAttributeNameRefusal,
+  unwrapServerExpression,
 } from './analyze-module.ts';
-import { classifyIntrinsicAttribute } from './attribute-classification.ts';
+import { classifyIntrinsicAttribute, isComponentTag } from './attribute-classification.ts';
+import { isCustomElementTag, isIntrinsicElementTag } from './module-analysis.ts';
 import type { ProgramTreeNode } from '@openelement/protocol/part-program';
 import {
   BRANCH_BOUNDARY,
   cleanJsxText,
   hasMeaningfulJsxChild,
   serverAwaitRefusal,
+  serverEventHandlerRefusal,
   serverLocalRoot,
 } from './lower-program-support.ts';
 import type { Lowering } from './lower-program-core.ts';
@@ -42,8 +45,8 @@ export const elementMethods = {
   ): ProgramTreeNode {
     const tag = tagNameNode.getText(this.sf);
     // Server function components (alpha15 server lane): an uppercase JSX tag
-    // An uppercase tag calls an imported server function component directly.
-    if (ts.isIdentifier(tagNameNode) && /^[A-Z]/.test(tag)) {
+    // calls an imported server function component directly.
+    if (ts.isIdentifier(tagNameNode) && isComponentTag(tag)) {
       return this.lowerComponentElement(tagNameNode, attributes, children, path);
     }
     // alpha.8: custom-element hosts (<x-y>) are admitted as nested hosts — the
@@ -54,8 +57,8 @@ export const elementMethods = {
     // them as JS properties). Children are the host's light content (slot
     // projection is platform behavior) and lower with the ordinary grammar;
     // event handlers and refs on hosts still fail closed.
-    const isCustomHost = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(tag);
-    if (!/^[a-z][a-z0-9]*$/.test(tag) && !isCustomHost) {
+    const isCustomHost = isCustomElementTag(tag);
+    if (!isIntrinsicElementTag(tag) && !isCustomHost) {
       this.fail(
         tagNameNode,
         'OEC9010',
@@ -98,21 +101,10 @@ export const elementMethods = {
       const init = prop.initializer;
       if (name === 'trustedHtml') continue;
       if (/^on[A-Z]/.test(name)) {
-        this.fail(
-          prop,
-          'OEC9031',
-          `event handlers are a client-only construct — a server function component renders ` +
-            `static HTML and may not carry ${name}; interactivity belongs to an @element island ` +
-            '(a compiled component), not to server markup',
-        );
+        this.fail(prop, 'OEC9031', serverEventHandlerRefusal(name));
       }
       if (!isSafeAttributeName(name) && name !== 'innerHTML') {
-        this.fail(
-          prop,
-          'OEC9011',
-          `attribute name "${name}" is unsafe — names must be valid HTML attribute names, not ` +
-            'event handlers (on*) or forbidden sinks; use an admitted attribute name',
-        );
+        this.fail(prop, 'OEC9011', unsafeAttributeNameRefusal(name));
       }
       // innerHTML is exempt from the generic name check only so the dynamic
       // trusted-HTML sink path below can admit it; every static or non-field
@@ -123,7 +115,7 @@ export const elementMethods = {
           init !== undefined &&
           ts.isJsxExpression(init) &&
           init.expression !== undefined &&
-          this.fieldAccess(unwrapExpression(init.expression)) !== null
+          this.fieldAccess(unwrapServerExpression(init.expression)) !== null
         )
       ) {
         this.fail(
@@ -160,7 +152,7 @@ export const elementMethods = {
           `attribute "${name}" must be a literal or a supported expression`,
         );
       }
-      const expr = unwrapExpression(init.expression);
+      const expr = unwrapServerExpression(init.expression);
       if (name === 'ref') {
         this.fail(
           prop,
@@ -387,12 +379,7 @@ export const elementMethods = {
         return;
       case 'boolean':
         if (forbiddenSinkReason('bool', name) !== null) {
-          this.fail(
-            sourceNode,
-            'OEC9011',
-            `attribute name "${name}" is unsafe — names must be valid HTML attribute names, not ` +
-              'event handlers (on*) or forbidden sinks; use an admitted attribute name',
-          );
+          this.fail(sourceNode, 'OEC9011', unsafeAttributeNameRefusal(name));
         }
         this.addPart({ k: 'bool', signal, name, path }, path, elementId);
         return;
@@ -412,12 +399,7 @@ export const elementMethods = {
       case 'ref':
       case 'attribute':
         if (forbiddenSinkReason('attr', name) !== null) {
-          this.fail(
-            sourceNode,
-            'OEC9011',
-            `attribute name "${name}" is unsafe — names must be valid HTML attribute names, not ` +
-              'event handlers (on*) or forbidden sinks; use an admitted attribute name',
-          );
+          this.fail(sourceNode, 'OEC9011', unsafeAttributeNameRefusal(name));
         }
         this.addPart({ k: 'attr', signal, name, path }, path, elementId);
         return;

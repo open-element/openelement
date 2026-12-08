@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { CompilerFail } from './compiler-diagnostics.ts';
+import { SERVER_HELPERS, SERVER_PROPS_PARAMETER } from './server-component-admission.ts';
 
 export interface ServerBodyLine {
   readonly code: string;
@@ -78,7 +79,10 @@ export function emitServerBody(
           fail(declaration, 'OEC9032', 'a server local needs a plain const name and a value');
         }
         const name = declaration.name.text;
-        if (name === 'props' || name === '__h' || name === '__t' || name === '__ssr') {
+        if (
+          name === SERVER_PROPS_PARAMETER ||
+          (SERVER_HELPERS as readonly string[]).includes(name)
+        ) {
           fail(declaration.name, 'OEC9032', `a server local cannot shadow '${name}'`);
         }
         serverSynchronousValue(source, declaration.initializer, fail);

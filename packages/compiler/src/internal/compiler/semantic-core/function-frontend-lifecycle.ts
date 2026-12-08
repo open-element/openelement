@@ -13,13 +13,21 @@
 
 import ts from 'typescript';
 import { CODES, spanOf, unwrap } from './component-body-grammar.ts';
-import { isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
+import { lifecycleIntrinsicImport } from './function-frontend-support.ts';
 import type {
   FunctionModelContextProvider,
   FunctionModelLifecycleHook,
   FunctionModelResource,
 } from './function-model.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
+
+/** The lifecycle-hook intrinsic names this frontend admits. */
+const LIFECYCLE_HOOK_INTRINSICS: ReadonlySet<string> = new Set([
+  'onConnect',
+  'onDispose',
+  'onPropertyChange',
+  'onError',
+]);
 
 export const lifecycleMethods = {
   /**
@@ -77,20 +85,8 @@ export const lifecycleMethods = {
     if (!this.admitsLifecycle(componentName)) return null;
     const expression = statement.expression;
     if (!ts.isCallExpression(expression)) return null;
-    const callee = unwrap(expression.expression);
-    if (!ts.isIdentifier(callee)) return null;
-    const binding = this.resolved.resolveIdentifier(callee);
-    if (binding === undefined || binding.origin.form !== 'import') return null;
-    if (!isLifecycleIntrinsicSpecifier(binding.origin.specifier)) return null;
-    const importedName = binding.origin.importedName;
-    if (
-      importedName !== 'onConnect' &&
-      importedName !== 'onDispose' &&
-      importedName !== 'onPropertyChange' &&
-      importedName !== 'onError'
-    ) {
-      return null;
-    }
+    const importedName = lifecycleIntrinsicImport(this, expression);
+    if (importedName === null || !LIFECYCLE_HOOK_INTRINSICS.has(importedName)) return null;
     const writtenName = importedName;
     if (expression.typeArguments !== undefined || expression.arguments.length !== 1) {
       this.fail(
@@ -186,12 +182,7 @@ export const lifecycleMethods = {
     this: FunctionFrontendBuilder,
     call: ts.CallExpression,
   ): 'provideContext' | 'useContext' | null {
-    const callee = unwrap(call.expression);
-    if (!ts.isIdentifier(callee)) return null;
-    const binding = this.resolved.resolveIdentifier(callee);
-    if (binding === undefined || binding.origin.form !== 'import') return null;
-    if (!isLifecycleIntrinsicSpecifier(binding.origin.specifier)) return null;
-    const importedName = binding.origin.importedName;
+    const importedName = lifecycleIntrinsicImport(this, call);
     if (importedName === 'provideContext') return 'provideContext';
     if (importedName === 'useContext') return 'useContext';
     return null;

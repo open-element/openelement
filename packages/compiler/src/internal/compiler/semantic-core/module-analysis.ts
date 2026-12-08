@@ -90,10 +90,20 @@ const CORE_VOCABULARY: readonly ModuleVocabularyDescriptor[] = [];
  * The compiler's custom-element tag predicate. Exported for the generated-element
  * lane's sidecar `tag` read (`semantic-ir/generated-element/site.ts`): the lane
  * must not carry a second hyphenated-name regex, so the one this module already
- * applies to JSX references is the one the sidecar fact is screened by.
+ * applies to JSX references is the one the sidecar fact is screened by. The
+ * server lowering consumes this same predicate for its host admission.
  */
 export function isCustomElementTag(value: string): boolean {
   return /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(value);
+}
+
+/**
+ * The intrinsic HTML element tag predicate (a lowercase single-word name). The
+ * server lowering's element and list passes both screen authored tags through
+ * it, so the grammar is spelled once here instead of once per pass.
+ */
+export function isIntrinsicElementTag(value: string): boolean {
+  return /^[a-z][a-z0-9]*$/.test(value);
 }
 
 /**

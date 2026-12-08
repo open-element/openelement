@@ -12,8 +12,10 @@
  */
 
 import ts from 'typescript';
+import { isComponentTag } from './attribute-classification.ts';
 import {
   bindingKey,
+  CONTEXT_REFUSAL_FACTS,
   isNewTarget,
   isScopeFunctionNode,
   REACTIVE_KINDS,
@@ -90,8 +92,8 @@ export const analysisMethods = {
         this.lookupAuthored(this.scopeAt(node.getStart(this.sf)), 'eval') === undefined
       ) {
         this.report(
-          'OEIR_DYNAMIC_SCOPE',
-          'eval introduces dynamic scope; forbidden by the static resolution model',
+          CONTEXT_REFUSAL_FACTS.dynamicScope.code,
+          CONTEXT_REFUSAL_FACTS.dynamicScope.message,
           node,
         );
       }
@@ -113,32 +115,32 @@ export const analysisMethods = {
       if (ts.isClassLike(node)) return;
       if (node.kind === ts.SyntaxKind.ThisKeyword) {
         this.report(
-          'OEIR_UNSUPPORTED_THIS',
-          'a function component has no `this`; use the props parameter',
+          CONTEXT_REFUSAL_FACTS.thisRead.code,
+          CONTEXT_REFUSAL_FACTS.thisRead.message,
           node,
         );
         return;
       }
       if (node.kind === ts.SyntaxKind.SuperKeyword) {
         this.report(
-          'OEIR_UNSUPPORTED_SUPER',
-          '`super` is not part of the function-component model',
+          CONTEXT_REFUSAL_FACTS.superRead.code,
+          CONTEXT_REFUSAL_FACTS.superRead.message,
           node,
         );
         return;
       }
       if (isNewTarget(node)) {
         this.report(
-          'OEIR_UNSUPPORTED_NEW_TARGET',
-          '`new.target` is not part of the function-component model',
+          CONTEXT_REFUSAL_FACTS.newTarget.code,
+          CONTEXT_REFUSAL_FACTS.newTarget.message,
           node,
         );
         return;
       }
       if (ts.isIdentifier(node) && node.text === 'arguments' && this.isValueReference(node)) {
         this.report(
-          'OEIR_UNSUPPORTED_ARGUMENTS',
-          '`arguments` is not part of the function-component model',
+          CONTEXT_REFUSAL_FACTS.argumentsRead.code,
+          CONTEXT_REFUSAL_FACTS.argumentsRead.message,
           node,
         );
         return;
@@ -204,7 +206,9 @@ export const analysisMethods = {
     ) {
       if (parent.tagName !== identifier) return false;
       // `<Row/>` references a binding; `<div>`/`<my-el>` are intrinsic tags.
-      return /^[A-Z]/.test(identifier.text);
+      // The case rule is the ONE component-tag predicate, shared with the
+      // function frontend's `isValueIdentifier`.
+      return isComponentTag(identifier.text);
     }
     return true;
   },

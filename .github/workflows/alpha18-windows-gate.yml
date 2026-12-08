@@ -62,6 +62,15 @@ jobs:
       - uses: ./.github/actions/setup-node-workspace
       - name: Check Windows subprocess launch
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo node-command:check
+      # Windows portability of the DUP-09 package-identity walker guards is
+      # EXECUTED here, not asserted (AUDIT-07): on win32 `relative()`/`join()`
+      # answer with `\` while the Router walker answers with pathe's `/`, so a
+      # POSIX-only green run cannot prove the separator normalization holds.
+      # The suites normalize both sides and exclude their owner by absolute
+      # path; this windows-latest leg is the executable half of that claim.
+      - name: DUP-09 walker guard suites (Windows path spellings)
+        timeout-minutes: 10
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo dup09-walkers:check
       # Windows-safe browser install. The shared `install-browsers` composite
       # action spawns `./node_modules/.bin/playwright`, which is a POSIX shim;
       # on windows-latest the pnpm bin is a .cmd wrapper and the spawn fails

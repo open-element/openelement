@@ -15,7 +15,7 @@
 import ts from 'typescript';
 import { CompiledElementError } from './compiler-diagnostics.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
-import { unwrapExpression, type CompiledField } from './analyze-module.ts';
+import { unwrapServerExpression, type CompiledField } from './analyze-module.ts';
 import type {
   ProgramLocation,
   ProgramPart,
@@ -37,6 +37,7 @@ import { expressionMethods } from './lower-program-expression.ts';
 import type { ExpressionMethods } from './lower-program-expression.ts';
 import { listMethods } from './lower-program-list.ts';
 import type { ListMethods } from './lower-program-list.ts';
+import { installMethods } from './method-tables.ts';
 
 export class Lowering {
   // ── pass method tables (implementations installed on the prototype below) ──
@@ -173,7 +174,7 @@ export class Lowering {
   }
 
   fieldAccess(expr: ts.Expression): string | null {
-    const value = unwrapExpression(expr);
+    const value = unwrapServerExpression(expr);
     if (
       ts.isPropertyAccessExpression(value) &&
       ts.isIdentifier(value.expression) &&
@@ -195,7 +196,7 @@ export class Lowering {
   refusePromiseField(expr: ts.Expression, node: ts.Node, position: 'child' | 'attribute'): void {
     const server = this.server;
     if (server.promiseFields.size === 0) return;
-    const value = unwrapExpression(expr);
+    const value = unwrapServerExpression(expr);
     if (
       !ts.isPropertyAccessExpression(value) ||
       !ts.isIdentifier(value.expression) ||
@@ -209,7 +210,7 @@ export class Lowering {
   }
 
   lowerRoot(expr: ts.Expression): ProgramTreeNode {
-    const root = unwrapExpression(expr);
+    const root = unwrapServerExpression(expr);
     if (ts.isJsxElement(root)) {
       return this.lowerElement(
         root.openingElement.tagName,
@@ -230,30 +231,9 @@ export class Lowering {
   }
 }
 
-/**
- * Install one pass's method table on the shared lowering prototype.
- *
- * A collision is a programming error (one pass shadowing another) and fails
- * loudly at module evaluation instead of silently choosing a winner. The
- * property descriptor matches a class method's: non-enumerable, writable,
- * configurable.
- */
-function installMethods(target: object, table: object): void {
-  for (const [name, method] of Object.entries(table)) {
-    if (Object.prototype.hasOwnProperty.call(target, name)) {
-      throw new Error(`lower-program: duplicate lowering method '${name}' (two passes define it)`);
-    }
-    Object.defineProperty(target, name, {
-      value: method,
-      writable: true,
-      configurable: true,
-      enumerable: false,
-    });
-  }
-}
-
-installMethods(Lowering.prototype, awaitMethods);
-installMethods(Lowering.prototype, elementMethods);
-installMethods(Lowering.prototype, componentMethods);
-installMethods(Lowering.prototype, expressionMethods);
-installMethods(Lowering.prototype, listMethods);
+const INSTALL_LABEL = 'lower-program: duplicate lowering method';
+installMethods(Lowering.prototype, awaitMethods, INSTALL_LABEL);
+installMethods(Lowering.prototype, elementMethods, INSTALL_LABEL);
+installMethods(Lowering.prototype, componentMethods, INSTALL_LABEL);
+installMethods(Lowering.prototype, expressionMethods, INSTALL_LABEL);
+installMethods(Lowering.prototype, listMethods, INSTALL_LABEL);

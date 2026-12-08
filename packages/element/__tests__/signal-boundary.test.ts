@@ -79,6 +79,41 @@ test('signal and computed subscriptions notify synchronously and dispose idempot
   expect(seen).toEqual([2, 4]);
 });
 
+test('subscription callbacks are delivered untracked, matching the engine signal they wrap', () => {
+  // @preact/signals-core's Signal#subscribe runs the subscriber inside
+  // `untracked()`: only the subscribed read is tracked. The branded wrapper
+  // must keep that contract, or a subscriber that reads another signal makes
+  // the subscription depend on it: an unrelated write then re-delivers the
+  // unchanged subscribed value (and every sibling write-subscription that
+  // reads the same signal re-runs too).
+  const source = signal(1);
+  const unrelated = signal(0);
+  const seen: number[] = [];
+  const stop = source.subscribe((next) => {
+    seen.push(next);
+    void unrelated.value;
+  });
+  expect(seen).toEqual([1]);
+  unrelated.value = 1;
+  expect(seen, 'a callback read never notifies the subscription').toEqual([1]);
+  source.value = 2;
+  expect(seen).toEqual([1, 2]);
+  stop();
+
+  const derived = computed(() => source.value * 10);
+  const derivedSeen: number[] = [];
+  const stopDerived = derived.subscribe((next) => {
+    derivedSeen.push(next);
+    void unrelated.value;
+  });
+  expect(derivedSeen).toEqual([20]);
+  unrelated.value = 2;
+  expect(derivedSeen, 'computed subscriptions also keep the callback untracked').toEqual([20]);
+  source.value = 3;
+  expect(derivedSeen).toEqual([20, 30]);
+  stopDerived();
+});
+
 test('public effect runs each cleanup once without subscribing to its reads', () => {
   const source = signal(0);
   const cleanupSource = signal('initial');

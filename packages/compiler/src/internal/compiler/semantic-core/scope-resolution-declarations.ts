@@ -170,15 +170,10 @@ export const declarationMethods = {
       });
       return;
     }
-    if (ts.isEnumDeclaration(statement)) {
-      this.report(
-        'OEIR_UNSUPPORTED_DECLARATION',
-        'namespace/enum merging is outside the function-component model; fail closed',
-        statement,
-      );
-      return;
-    }
-    if (ts.isModuleDeclaration(statement)) {
+    // Enum and namespace declarations merge in the same name space and carry
+    // runtime objects the function-component model does not admit; both fail
+    // closed with the ONE unsupported-declaration finding.
+    if (ts.isEnumDeclaration(statement) || ts.isModuleDeclaration(statement)) {
       this.report(
         'OEIR_UNSUPPORTED_DECLARATION',
         'namespace/enum merging is outside the function-component model; fail closed',

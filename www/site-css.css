@@ -20,18 +20,15 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* The role-table spellings (--surface-*, --edge-highlight, --border-strong,
+   --nav-*) are owned by the site-wide role layer at the end of this sheet; the
+   layer comes later at equal-or-higher specificity, so a declaration here
+   would be unreachable. This block owns the light palette, measurement and
+   type aliases only. */
 :root,
 html[data-theme="light"],
 :root[data-theme="light"] {
-  --surface-1: var(--site-panel);
-  --surface-code: var(--site-code);
-  --surface-code-foreground: var(--site-code-foreground);
-  --edge-highlight: color-mix(in srgb, var(--color-foreground) 10%, transparent);
-  --border-strong: color-mix(in srgb, var(--color-border) 68%, var(--color-foreground));
-  --nav-bg: var(--color-background);
   --nav-height: calc(var(--spacing) * 16);
-  --nav-link-color: var(--color-foreground);
-  --nav-link-hover: color-mix(in srgb, var(--color-primary) 50%, var(--color-foreground));
   --font-size-button: var(--text-sm);
   --font-size-body-sm: var(--text-sm);
   --font-size-caption: var(--text-xs);
@@ -99,13 +96,8 @@ html[data-theme="light"],
 }
 html[data-theme="dark"],
 :root[data-theme="dark"] {
-  --surface-1: var(--site-panel);
-  --surface-code: var(--site-code);
-  --surface-code-foreground: var(--site-code-foreground);
-  --edge-highlight: color-mix(in srgb, var(--color-foreground) 14%, transparent);
-  --border-strong: color-mix(in srgb, var(--color-border) 72%, var(--color-foreground));
-  --nav-bg: var(--color-background);
-  --nav-height: calc(var(--spacing) * 16);
+  /* The role-table spellings are the role layer's (see the light block note);
+     this block owns the dark palette only. */
   --site-ground: #0e0e0e;
   --site-ink: #f2f2f2;
   --site-ink-soft: #d6d6d6;
@@ -240,6 +232,18 @@ html {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
 }
+/* The one paper remap of an OS-owned token must come BEFORE the
+   forced-colors layers: at equal specificity the later block wins, so placing
+   it after them would let the paper palette override Canvas for a
+   forced-colors reader who prints (measured: --site-panel-selected read
+   white instead of Canvas). The themed selector is load-bearing — the light
+   palette's `:root[data-theme="light"]` is later than a bare `:root`, so a
+   print remap without `:root[data-theme]` would only win in dark theme. Every
+   other paper colour is remapped by the final print layer at the end of this
+   sheet. */
+@media print {
+  :root, :root[data-theme] { --site-panel-selected: white; }
+}
 /* User-preference adaptations (document-level: custom properties inherit
    into every shadow tree, so one rule covers components too). */
 @media (forced-colors: active) {
@@ -253,20 +257,15 @@ html {
   :where(:root, :root *):focus-visible { outline: 2px solid Highlight; }
 }
 /* Reading-page print: chrome goes away, ink goes black on white, and content
-   links carry their target so the paper copy stays navigable. Token
-   remapping (not selector enumeration) carries the whole prose surface —
-   h2/h3, code, strong, tables — including dark mode, where near-white ink
-   would otherwise vanish on paper. The layout's own chrome (header, sidebar,
-   mobile menu, footer, the search island) is not enumerated here: each of
-   those elements carries the print:hidden! utility in its own markup — the
-   layout chrome and the reading shell's breadcrumb/pager/rail alike. */
+   links carry their target so the paper copy stays navigable. This block owns
+   the paper-specific rules only (body ink, break control, link targets); the
+   OS-token remap that must precede the forced-colors layers is declared
+   above, and every other paper colour is the final print layer's (end of this
+   sheet). The layout's own chrome (header, sidebar, mobile menu, footer, the
+   search island) is not enumerated here: each of those elements carries the
+   print:hidden! utility in its own markup — the layout chrome and the reading
+   shell's breadcrumb/pager/rail alike. */
 @media print {
-  :root, :root[data-theme='dark'] {
-    --color-foreground: #000; --color-muted-foreground: #000;
-    --color-background: #fff; --color-muted: #fff; --color-card: #fff;
-    --color-popover: #fff;
-    --site-panel-selected: white;
-  }
   body {
     background: #fff !important;
     color: #000 !important;
@@ -348,8 +347,6 @@ open-theme-toggle {
   --nav-bg: var(--site-ground);
   --nav-link-color: var(--site-ink);
   --nav-link-hover: var(--site-ink);
-  --shiki-background: var(--site-code);
-  --shiki-foreground: var(--site-code-foreground);
 }
 
 /* Forced-colors: the OS owns the palette, so every site role and every

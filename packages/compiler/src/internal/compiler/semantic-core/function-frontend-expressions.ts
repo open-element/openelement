@@ -15,7 +15,7 @@ import ts from 'typescript';
 import type { LowerExpressionOptions } from './expression-registry.ts';
 import { isAsyncEventValue } from './async-event-handlers.ts';
 import { CODES, unwrap } from './component-body-grammar.ts';
-import { fromRefusal, isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
+import { fromRefusal, lifecycleIntrinsicImport } from './function-frontend-support.ts';
 import type { FunctionExpressionRef, FunctionModelFragment } from './function-model.ts';
 import type { EvaluationMode } from './scope-resolution.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
@@ -262,12 +262,7 @@ export const expressionMethods = {
    * same-named factory is NOT the intrinsic and keeps every existing refusal.
    */
   refIntrinsicImport(this: FunctionFrontendBuilder, call: ts.CallExpression): string | null {
-    const callee = unwrap(call.expression);
-    if (!ts.isIdentifier(callee)) return null;
-    const binding = this.resolved.resolveIdentifier(callee);
-    if (binding === undefined || binding.origin.form !== 'import') return null;
-    if (!isLifecycleIntrinsicSpecifier(binding.origin.specifier)) return null;
-    return binding.origin.importedName === 'ref' ? 'ref' : null;
+    return lifecycleIntrinsicImport(this, call) === 'ref' ? 'ref' : null;
   },
 };
 

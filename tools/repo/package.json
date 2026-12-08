@@ -27,6 +27,7 @@
     "docs-index:write": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/docs-index.ts --write",
     "test:coverage:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tools/repo/check-coverage.ts --threshold 81 --branch-threshold 74 --function-threshold 81",
     "node-command:check": "node ../../tools/repo/run-in.ts --root ../.. -- vitest run --project tools tools/repo/node-command.test.ts tools/repo/node-command.contract.test.ts tools/release/consumer-process-tree.test.ts",
+    "dup09-walkers:check": "node ../../tools/repo/run-in.ts --root ../.. -- vitest run --project router packages/router/__tests__/package-identity-walk.test.ts --project tools tools/repo/private-walk-boundary.test.ts --project compiler packages/compiler/__tests__/component-package-build/installed-package-walk.test.ts",
     "component-abi:check": "node ../../tools/repo/run-in.ts --root ../.. -- vitest run --project compiler packages/compiler/__tests__/semantic-ir/component-package.test.ts packages/compiler/__tests__/semantic-ir/generated-element.component-abi-freeze.test.ts",
     "component-package:build:check": "node ../../tools/repo/run-in.ts --root ../.. -- vitest run --project compiler packages/compiler/__tests__/component-package-build",
     "component-abi:consumer:check": "node ../../tools/repo/run-in.ts --root ../.. -- node tests/fixtures/abi-package/run-consumer.ts --evidence .tmp/component-abi-evidence.json",

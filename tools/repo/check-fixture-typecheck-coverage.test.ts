@@ -8,9 +8,12 @@
  * the tree fails.
  */
 
-import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, readdir, writeFile, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import process from 'node:process';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
   COVERAGE_WAIVERS,
@@ -100,6 +103,45 @@ describe('coverage scanner on synthetic trees', () => {
   });
 });
 
+/**
+ * The guard executes the DECLARED standing task, not a copy of today's command
+ * line: argv is derived from `scripts.typecheck`, so a future flag or
+ * tsconfig-path change in the script moves the spawned command with it.
+ */
+function standingTypecheckArgv(name: string, command: string, tsc: string): string[] {
+  const [bin, ...args] = command.trim().split(/\s+/u);
+  if (bin !== 'tsc' || args.length === 0) {
+    throw new Error(
+      `${name}: scripts.typecheck is "${command}"; this guard only executes plain ` +
+        '"tsc <flags>" declarations. Extend the guard instead of letting the declared ' +
+        'task go unexecuted.',
+    );
+  }
+  return [tsc, ...args];
+}
+
+describe('standing typecheck executor fidelity', () => {
+  test('the spawned argv follows the declared task (changed flags included)', () => {
+    expect(standingTypecheckArgv('probe', 'tsc --noEmit -p tsconfig.json', '/tsc')).toEqual([
+      '/tsc',
+      '--noEmit',
+      '-p',
+      'tsconfig.json',
+    ]);
+    // The drift this test exists for: a tsconfig rename in the script must be
+    // the argv that runs, never silently the old hard-coded one.
+    expect(standingTypecheckArgv('probe', 'tsc --noEmit -p tsconfig.build.json', '/tsc')).toContain(
+      'tsconfig.build.json',
+    );
+  });
+
+  test('a declaration the guard cannot execute fails closed', () => {
+    expect(() => standingTypecheckArgv('probe', 'pnpm exec tsc --noEmit', '/tsc')).toThrow(
+      /only executes plain "tsc <flags>" declarations/u,
+    );
+  });
+});
+
 describe('live-tree drift guard', () => {
   /** Every application-shaped surface that must keep its standing task. */
   const EXPECTED_COVERED = [
@@ -131,6 +173,60 @@ describe('live-tree drift guard', () => {
     for (const [name, waiver] of Object.entries(COVERAGE_WAIVERS)) {
       expect(waiver.directory, `${name} waiver names a directory`).toBeTruthy();
       expect(waiver.reason.length, `${name} waiver carries a reason`).toBeGreaterThan(20);
+    }
+  });
+
+  /**
+   * The inventory check above reads PRESENCE only. A fixture excluded from the
+   * pnpm workspace (`!`-entries in `pnpm-workspace.yaml`) has no package task
+   * dispatcher — no `vp run --filter` can reach it — so its standing
+   * `typecheck` script is the only statement that the tree compiles, and until
+   * this test nothing executed it: abi-package's task was red (ES2024
+   * `Promise.withResolvers` typed against an ES2023 lib) while every gate
+   * stayed green. This live-tree test runs the standing task for every
+   * workspace-EXCLUDED fixture, so the declaration cannot drift away from the
+   * sources again.
+   *
+   * Membership is derived from the `pnpm-lock.yaml` importer entries (excluded
+   * fixtures have none), never from a second hand-written list.
+   */
+  test('workspace-excluded fixtures keep their standing typecheck compiling', async () => {
+    const repoRoot = join(import.meta.dirname!, '..', '..');
+    const fixtureRoot = join(repoRoot, 'tests/fixtures');
+    const lockfile = await readFile(join(repoRoot, 'pnpm-lock.yaml'), 'utf8');
+    const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+    const excluded: Array<{ name: string; command: string }> = [];
+    for (const entry of await readdir(fixtureRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      let manifest: { scripts?: Record<string, string> };
+      try {
+        manifest = JSON.parse(
+          await readFile(join(fixtureRoot, entry.name, 'package.json'), 'utf8'),
+        ) as { scripts?: Record<string, string> };
+      } catch {
+        continue;
+      }
+      const command = manifest.scripts?.typecheck;
+      if (command === undefined) continue;
+      if (new RegExp(`^  tests/fixtures/${entry.name}:`, 'mu').test(lockfile)) continue;
+      excluded.push({ name: entry.name, command });
+    }
+    // Fail closed on an empty set: a lockfile shape change must not turn the
+    // only executor of these tasks into a silent no-op.
+    expect(
+      excluded.map(({ name }) => name),
+      'the pnpm-lock importer parse found no workspace-excluded fixture',
+    ).toContain('abi-package');
+    for (const { name, command } of excluded) {
+      const result = spawnSync(process.execPath, standingTypecheckArgv(name, command, tsc), {
+        cwd: join(fixtureRoot, name),
+        encoding: 'utf8',
+        timeout: 120_000,
+      });
+      expect(
+        result.status,
+        `${name}: workspace-excluded fixture typecheck failed\n${result.stdout}${result.stderr}`,
+      ).toBe(0);
     }
   });
 });

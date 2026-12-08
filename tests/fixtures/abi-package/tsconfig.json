@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["build-fixture.ts", "harness/module-identity.ts", "run-consumer.ts", "run-stock-consumer.ts"]
+  "include": ["build-fixture.ts", "harness/module-identity.ts", "run-consumer.ts", "run-stock-consumer.ts", "stock-browser-lifecycle.test.ts"]
 }

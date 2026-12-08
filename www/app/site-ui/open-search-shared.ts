@@ -10,6 +10,7 @@
  */
 import type { SiteLocale } from '../../site-config.ts';
 import { searchChromeStrings } from './chrome-strings.ts';
+import { contentLocale } from './locale.ts';
 
 /** Search intent shared with the classic head script, on the specific SSR host. */
 export const SEARCH_OPEN_INTENT_KEY = 'openelement.site.search-open-intent';
@@ -105,7 +106,13 @@ export function showMessage(host: SearchHost, message: string): void {
   if (host.message !== next) host.message = next;
 }
 
-/** The page locale is the <html lang> contract (seo-meta.spec.ts pins it). */
+/**
+ * The page locale is the <html lang> contract (seo-meta.spec.ts pins it).
+ * Mapping it to a BUILT locale is the shared content-locale selector's rule
+ * (www/app/site-ui/locale.ts), never a two-value conditional here: a third
+ * built locale falls back to the default copy instead of being read as
+ * English by name.
+ */
 export function searchLocale(): SiteLocale {
-  return document.documentElement.lang.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+  return contentLocale(document.documentElement.lang.toLowerCase());
 }

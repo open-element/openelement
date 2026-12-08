@@ -14,6 +14,7 @@
 import ts from 'typescript';
 import { classifyPropsParameter } from './props-parameter.ts';
 import {
+  CONTEXT_REFUSAL_FACTS,
   isScopeFunctionNode,
   isVarDeclarationList,
   lexicalKindOf,
@@ -103,7 +104,7 @@ export const statementWalkMethods = {
     }
     if (ts.isWithStatement(statement)) {
       this.report(
-        'OEIR_DYNAMIC_SCOPE',
+        CONTEXT_REFUSAL_FACTS.dynamicScope.code,
         'with introduces dynamic scope; forbidden by the static resolution model',
         statement,
       );

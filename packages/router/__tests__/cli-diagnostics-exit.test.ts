@@ -78,6 +78,15 @@ test('diagnostics flags parse: json stream, file path, both, or neither', () => 
 test('an unsupported --diagnostics value fails the usage, never silently ignores', () => {
   expect(() => parseDiagnosticsChannels(['--diagnostics=xml'])).toThrow(/--diagnostics=json/);
   expect(() => parseDiagnosticsChannels(['--diagnostics-file='])).toThrow(/path/);
+  // A diagnostics flag with NO value is the same defect class: the caller asked
+  // for the channel and the build CLI forwards it with no other validation, so
+  // ignoring it answered the consumer's read with nothing at all.
+  expect(() => parseDiagnosticsChannels(['build', '--diagnostics'])).toThrow(
+    /--diagnostics requires a value/,
+  );
+  expect(() => parseDiagnosticsChannels(['--diagnostics-file', 'out.json'])).toThrow(
+    /--diagnostics-file requires a file path/,
+  );
 });
 
 test('a clean exit writes nothing even when the channel is open', () => {

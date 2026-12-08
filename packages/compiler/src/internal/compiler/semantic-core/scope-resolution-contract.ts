@@ -193,6 +193,46 @@ export interface ScopeDiagnostic {
   readonly origin: ScopeDiagnosticOrigin;
 }
 
+/**
+ * The §6 context-boundary refusal vocabulary: the code/message pair for each
+ * construct the function-component model refuses.
+ *
+ * TWO active walks apply the same boundary — the resolver's module/component
+ * scans (`scope-resolution-analysis.ts`) and the function frontend's
+ * expression walk (`expression-refusals.ts`) — and each emits its own located
+ * diagnostic, so the FACTS (the code and the sentence) live here once and both
+ * walks read them. A wording edit therefore cannot drift the two entry points,
+ * and `semantic-core-single-ownership.test.ts` pins the single declaration.
+ *
+ * Two documented exceptions stay lane-local, not duplicated: `super` keeps the
+ * expression walk's shorter sentence (`\`super\` is not part of the model`)
+ * while the resolver scan uses {@link CONTEXT_REFUSAL_FACTS.superRead}, and
+ * `with` keeps its own sentence in the statement walk (it shares only
+ * {@link CONTEXT_REFUSAL_FACTS.dynamicScope.code} with the `eval` refusal).
+ */
+export const CONTEXT_REFUSAL_FACTS = {
+  thisRead: {
+    code: 'OEIR_UNSUPPORTED_THIS',
+    message: 'a function component has no `this`; use the props parameter',
+  },
+  superRead: {
+    code: 'OEIR_UNSUPPORTED_SUPER',
+    message: '`super` is not part of the function-component model',
+  },
+  newTarget: {
+    code: 'OEIR_UNSUPPORTED_NEW_TARGET',
+    message: '`new.target` is not part of the function-component model',
+  },
+  argumentsRead: {
+    code: 'OEIR_UNSUPPORTED_ARGUMENTS',
+    message: '`arguments` is not part of the function-component model',
+  },
+  dynamicScope: {
+    code: 'OEIR_DYNAMIC_SCOPE',
+    message: 'eval introduces dynamic scope; forbidden by the static resolution model',
+  },
+} as const;
+
 // ─── Scope tree (inspection surface) ────────────────────────────────────────
 
 export type ScopeKind =

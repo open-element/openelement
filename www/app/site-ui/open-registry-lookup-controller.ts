@@ -1,3 +1,5 @@
+import { contentLocale } from './locale.ts';
+
 /** Locate a visible export without walking the full list on every scroll. */
 function rowAt(rows: HTMLCollection, y: number): number {
   let start = 0;
@@ -23,7 +25,10 @@ export function connectRegistryLookup(host: HTMLElement, signal: AbortSignal): v
   if (!page || !form || !input || !status || !results || !paging || !prev || !next) return;
 
   const document = host.ownerDocument;
-  const locale = document.documentElement.lang === 'zh' ? 'zh' : 'en';
+  // The page's built locale comes from the shared content-locale selector, not
+  // a local two-value conditional; the copy branches below fall back to the
+  // English table for a locale this registry has no translation for.
+  const locale = contentLocale(document.documentElement.lang);
   const exact = page.dataset.registry === 'errors';
   const scope = exact ? null : document.createElement('select');
   const groups = page.querySelectorAll<HTMLElement>('[data-ref-package]');
