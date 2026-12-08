@@ -72,25 +72,23 @@ test('nested passes share the memo and the outermost exit clears it', () => {
   const firstChild = withParent(element({ localName: 'li' }), container);
   const secondChild = withParent(element({ localName: 'li' }), container);
 
-  const outer = beginClaimNamespacePass();
+  beginClaimNamespacePass();
   try {
     assertElementInHtmlNamespace(asElement(root), '/0');
     expect(rootParentReads).toBe(1);
     expect(isVerifiedHtmlElement(asElement(root))).toBe(true);
-    const inner = beginClaimNamespacePass();
+    beginClaimNamespacePass();
     try {
       assertElementInHtmlNamespace(asElement(container), '/0/0');
       assertElementInHtmlNamespace(asElement(firstChild), '/0/0/0');
     } finally {
       endClaimNamespacePass();
-      void inner;
     }
     // The outer pass is still active: the sibling shares the cached container.
     assertElementInHtmlNamespace(asElement(secondChild), '/0/0/1');
     expect(rootParentReads, 'nested passes share ONE memo').toBe(1);
   } finally {
     endClaimNamespacePass();
-    void outer;
   }
   expect(isClaimNamespacePassActive(), 'the outermost exit closes the scope').toBe(false);
   expect(isVerifiedHtmlElement(asElement(root)), 'exit clears the memo').toBe(false);
