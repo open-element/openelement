@@ -10,7 +10,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import type { Plugin } from 'vite';
+import type { ModuleNode, Plugin } from 'vite';
 import {
   CompiledElementError,
   compiledArtifactClassCandidates,
@@ -39,6 +39,25 @@ import {
   packageFactForModuleId,
   registerPackageComponentCandidates,
 } from './internal/package-class-candidates.ts';
+
+/**
+ * The modules a `.css` edit must still reach outside the style-edge channel
+ * (audit RK-09).
+ *
+ * The dev style-edge channel serves an authored sheet through its own resource
+ * endpoint, and that endpoint reads the sheet through a `?inline` module it
+ * requests DIRECTLY from the module graph: the resulting node has no importers.
+ * The file-level `return []` short-circuit is correct only when that edge read
+ * is the sheet's ONLY module read; any other node is an ordinary consumer — a
+ * plain `import './sheet.css'`, a `?url`/`?raw` import, a direct `<link>`
+ * stylesheet — whose Vite HMR update the short-circuit would swallow. Returning
+ * those modules hands them back to Vite's normal CSS HMR while the edge adapter
+ * update travels on its own channel above.
+ */
+function ordinarySheetModules(file: string, modules: readonly ModuleNode[]): ModuleNode[] {
+  const edgeReadId = `${file}?inline`;
+  return modules.filter((mod) => mod.id !== edgeReadId || mod.importers.size > 0);
+}
 
 /**
  * Create the `transform`/`handleHotUpdate` hooks of `open:core` over the
@@ -290,8 +309,9 @@ export function createCompilerHooks(
       // resource and `replace()`s the same live sheet object, so every root that
       // holds it re-renders. The server half is invalidated too, so the next
       // document render declares the same resource with the new bytes behind it.
-      if (/\.css$/.test(hmr.file) && styleEdgesForFile(hmr.file).length > 0) {
-        for (const edge of styleEdgesForFile(hmr.file)) {
+      const styleEdges = /\.css$/.test(hmr.file) ? styleEdgesForFile(hmr.file) : [];
+      if (styleEdges.length > 0) {
+        for (const edge of styleEdges) {
           const graphId = styleAssetGraphId(edge.moduleId);
           for (const environment of Object.values(hmr.server.environments)) {
             const loaded = environment.moduleGraph.idToModuleMap.get(graphId);
@@ -317,7 +337,16 @@ export function createCompilerHooks(
             }
           }
         }
-        return [];
+        // Audit RK-09: the file-level short-circuit is only correct when EVERY
+        // module that reads this sheet does so through the style-edge channel.
+        // A sheet that is ALSO plainly imported (`import './x.css'`, a
+        // `?url`/`?raw` import, a direct `<link>` stylesheet) has an ordinary
+        // Vite consumer, and swallowing its update leaves that copy stale while
+        // the edge adapter refreshes. Answer with the ordinary modules — Vite's
+        // normal CSS HMR then owns them — and short-circuit only when none
+        // exists.
+        const ordinary = ordinarySheetModules(hmr.file, hmr.modules);
+        return ordinary.length === 0 ? [] : ordinary;
       }
       if (!isJsxModuleId(hmr.file)) return;
       let source: string;

@@ -57,8 +57,6 @@ export interface PackageComponentScanInput {
   readonly workspaceRoot?: string;
   /** The BUILD's resolver (`this.resolve`), never a path convention. */
   readonly resolve: ModuleWalkResolver;
-  /** DEV-only per-scan cache token (see `loadPackageComponentModule`). */
-  readonly cacheBusting?: string;
   /** The island entry files the walk started from. */
   readonly islandFiles: readonly string[];
   /** The admitted in-build recipe modules. */
@@ -152,7 +150,6 @@ export async function scanPackageComponentBoundary(
           ...(input.workspaceRoot === undefined ? {} : { workspaceRoot: input.workspaceRoot }),
           resolve: input.resolve,
           reach,
-          ...(input.cacheBusting === undefined ? {} : { cacheBusting: input.cacheBusting }),
           cache: packageLoadCache,
         });
         if (fact === null) continue;

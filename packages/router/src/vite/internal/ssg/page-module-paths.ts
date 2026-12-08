@@ -10,13 +10,8 @@
  */
 
 import { dirname, join, normalize } from 'pathe';
+import { SOURCE_MODULE_EXTENSIONS } from '../source-extensions.ts';
 import type { LocalPageIsland, PageClassificationContext } from './page-classification.ts';
-
-// Mirrors the route scanner's own import-probing list (`IMPORT_EXTENSIONS`);
-// the two lists cannot be shared without a module cycle (the scanner imports
-// this module), so the bounded probe is stated once here for the page-import
-// resolution only.
-const PAGE_COMPONENT_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js'] as const;
 
 /** Strip one trailing extension for the extensionless-specifier comparison. */
 function withoutExtension(path: string): string {
@@ -66,7 +61,7 @@ function resolveDeclaredComponent(
     return undefined;
   }
   const candidates = new Set<string>([base]);
-  for (const extension of PAGE_COMPONENT_EXTENSIONS) {
+  for (const extension of SOURCE_MODULE_EXTENSIONS) {
     candidates.add(base + extension);
     candidates.add(`${base}/index${extension}`);
   }
@@ -118,7 +113,7 @@ export function resolveLocalIsland(
     return undefined;
   }
   const candidates = new Set<string>([base]);
-  for (const extension of PAGE_COMPONENT_EXTENSIONS) {
+  for (const extension of SOURCE_MODULE_EXTENSIONS) {
     candidates.add(base + extension);
     // Extensionless specifiers: the island file may be the index module.
     candidates.add(`${base}/index${extension}`);

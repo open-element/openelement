@@ -32,6 +32,7 @@ import { RESOLVED_ENTRY_ID } from './plugin-virtual-modules.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import { scanSourcesOf } from './internal/scan-module-sources.ts';
+import { createScanPass } from './internal/scan-pass.ts';
 import { realPathKey } from './internal/real-path-key.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
 import {
@@ -43,10 +44,11 @@ import {
   invalidateModuleFile,
   isInsideNodeModules,
   localSourceKeys,
-  RECIPE_SOURCE_EXTENSION_RE,
   watcherClosedState,
   type WatchRegistration,
 } from './internal/dev-watch-registration.ts';
+import { isSourceModulePath } from './internal/source-extensions.ts';
+import { installDevSsrErrorRecovery } from './internal/dev-ssr-error-recovery.ts';
 
 const log = createLogger('router-vite');
 
@@ -70,6 +72,12 @@ export function createConfigureServerHook(
       // Claim the process-level style registries for THIS dev server before the
       // first await (audit RK-03/RK-04; internal/style-registry-lifecycle.ts).
       claimStyleRegistries(server, state.ctx);
+      // FLAKE-01: a request that lands while the asynchronous recipe re-derive
+      // runs can cache a stale SSR evaluation failure (Vite's SSR runner
+      // rethrows `ssrError` until the module is invalidated). Re-prove cached
+      // failures at the next request so the refreshed facts are served instead
+      // of replaying the old 500 forever (internal/dev-ssr-error-recovery.ts).
+      installDevSsrErrorRecovery(server);
       // The project tree every registration below anchors at: Vite's resolved
       // config root (`state.viteRoot`, assigned in configResolved) — never the
       // process cwd, which a host may keep elsewhere. Registering cwd-relative
@@ -113,7 +121,11 @@ export function createConfigureServerHook(
         if (state.devScanResolver === devScanResolver) state.devScanResolver = undefined;
         if (state.resolveModule === devScanResolver) state.resolveModule = undefined;
       };
-      const startupSources = scanSourcesOf(state);
+      // DUP-02: the startup package scan is ONE pass. Its route scanner and the
+      // admission derivation walk the same authored modules, so one read/analysis
+      // memo serves both for this scan's lifetime; it is dropped when the scan
+      // returns (a later rescan must observe edited bytes).
+      const startupSources = createScanPass(scanSourcesOf(state));
       try {
         if (container !== undefined || Array.isArray(state.resolvedOptions.packageIslands)) {
           await scanStartupPackageIslands(state, devScanResolver, startupSources);
@@ -169,7 +181,7 @@ export function createConfigureServerHook(
         .map((root) => realPathKey(root));
       /** Whether a file added under a project root can enter the recipe closure. */
       const isProjectRootSource = (file: string): boolean => {
-        if (!RECIPE_SOURCE_EXTENSION_RE.test(file)) return false;
+        if (!isSourceModulePath(file)) return false;
         const key = realPathKey(file);
         if (isInsideNodeModules(key)) return false;
         for (const root of projectSourceRoots) {
@@ -255,8 +267,14 @@ export function createConfigureServerHook(
                 if (typeof server.restart !== 'function') {
                   publishPackageAdmission(state, admission);
                 } else if (
-                  JSON.stringify(admission.manifests) !==
-                  JSON.stringify(state.ctx.phase1.packageManifests)
+                  // Audit RK-08: the gate compares the ADMITTED MANIFESTS'
+                  // CONTENT VERSION, never the objects a consumer holds. The
+                  // admission re-reads every manifest through the one shared
+                  // content-versioned reader, so an edited workspace-linked
+                  // manifest changes this digest even though the previous
+                  // admission's manifest object is still reachable — which is
+                  // exactly the edit the object comparison could never see.
+                  admission.manifestVersion !== state.ctx.phase1.packageManifestVersion
                 ) {
                   // Provider hooks install their middleware and stylesheet
                   // channels on startup, so a changed package plan needs a
@@ -359,7 +377,7 @@ export function createConfigureServerHook(
       const onRouteChanged = (file: string) => {
         if (closed) return;
         if (!realPathKey(file).startsWith(absoluteRoutesDir)) return;
-        if (!/\.(ts|tsx|js|jsx|mdx)$/.test(file)) return;
+        if (!isSourceModulePath(file) && !file.endsWith('.mdx')) return;
         scheduleDescriptorRescan('route', file);
       };
 
@@ -370,7 +388,7 @@ export function createConfigureServerHook(
       const onIslandChanged = (file: string) => {
         if (closed) return;
         if (!realPathKey(file).startsWith(absoluteIslandsDir)) return;
-        if (!/\.(ts|tsx|js|jsx)$/.test(file)) return;
+        if (!isSourceModulePath(file)) return;
         scheduleDescriptorRescan('island', file);
       };
 

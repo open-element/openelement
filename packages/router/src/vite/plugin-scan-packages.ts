@@ -37,6 +37,35 @@ interface PackageAdmission {
   mode: 'auto' | 'manual';
   manifests: OpenElementPackageManifest[];
   derived: DerivedAdmission | undefined;
+  /**
+   * Content digest of the admitted manifest set (audit RK-08): the package
+   * name and manifest content version of every admitted manifest, sorted.
+   * The dev restart gate compares THIS value — content, not object identity —
+   * so an edited workspace-linked manifest restarts the server even though a
+   * stale manifest object is still reachable from the previous admission.
+   */
+  manifestVersion: string;
+}
+
+/**
+ * The admitted manifest set's content digest (audit RK-08).
+ *
+ * One row per admitted manifest: package name plus the manifest module's
+ * content version (the loaded bytes' SHA-256 for every anchored read). The
+ * versions come from the SAME load that admitted each manifest — the explicit
+ * load when an explicit entry owns the name (a same-named derived manifest is
+ * dropped by the merge), the derived load otherwise — so this digest answers
+ * "do the admitted manifests still say the same bytes?" without inspecting
+ * whichever object a consumer holds.
+ */
+function admissionManifestVersion(
+  manifests: readonly OpenElementPackageManifest[],
+  versions: ReadonlyMap<string, string>,
+): string {
+  return manifests
+    .map((manifest) => `${manifest.packageName}\u0000${versions.get(manifest.packageName) ?? ''}`)
+    .sort()
+    .join('\u0001');
 }
 
 /** Make the complete admission set available before the dev style hooks run. */
@@ -53,7 +82,7 @@ export async function scanStartupPackageIslands(
       : await Promise.all([
           // `root` is the scan anchor for the RELATIVE routesDir, the same
           // anchor `deriveAdmittedPackages` below and the phase-1 scan use.
-          scanRoutes(state.resolvedOptions.routesDir!, '', { root }),
+          scanRoutes(state.resolvedOptions.routesDir!, '', { root, sources }),
           scanIslands(resolvePath(root, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR)),
         ]);
   const admission = await collectPackageAdmission(state, routes, {
@@ -98,7 +127,19 @@ export async function collectPackageAdmission(
   // (a listed package claimed component-packageness: missing, absent or
   // malformed manifests are coded failures). Resolution anchors at the app
   // root, the same anchor the consumer's own node_modules defines.
-  const explicitManifests = explicit.length > 0 ? await scanPackageManifests(explicit, root) : [];
+  const explicitScans = explicit.length > 0 ? await scanPackageManifests(explicit, root) : [];
+  const explicitManifests = explicitScans.map((scanned) => scanned.manifest);
+  // Two channel tables, never one (audit RK-08 remediation): the explicit list
+  // and the derivation can resolve the SAME package name to DIFFERENT install
+  // copies (the app root's copy vs. a dependency's nested copy). The merge keeps
+  // the explicit manifest for that name and drops the derived one, so the digest
+  // row must carry the EXPLICIT load's version. One shared map let the derived
+  // loop overwrite the explicit row; the digest then described a copy the
+  // admission never admitted, so editing the admitted manifest moved no row and
+  // the dev restart gate stayed shut.
+  const explicitVersions = new Map<string, string>(
+    explicitScans.map((scanned) => [scanned.manifest.packageName, scanned.version]),
+  );
 
   // Derivation FIRST (so its facts precede every phase1 consumer): the
   // admitted set is the app's real render graph, not its dependency list.
@@ -120,13 +161,30 @@ export async function collectPackageAdmission(
     explicit: explicitManifests,
     derived: derived?.manifests ?? [],
   });
-  return { root, mode, manifests, derived };
+  // The merge's ownership rule is the version-selection rule: an explicit entry
+  // always owns its package name (a same-named derived manifest is dropped), so
+  // an admitted name resolves to the explicit load's version; every other
+  // admitted manifest is the derived one.
+  const admittedVersions = new Map<string, string>();
+  for (const manifest of manifests) {
+    const version =
+      explicitVersions.get(manifest.packageName) ??
+      derived?.manifestVersions.get(manifest.packageName);
+    if (version !== undefined) admittedVersions.set(manifest.packageName, version);
+  }
+  return {
+    root,
+    mode,
+    manifests,
+    derived,
+    manifestVersion: admissionManifestVersion(manifests, admittedVersions),
+  };
 }
 
 /** Publish the current admission set to the entry and style consumers. */
 export function publishPackageAdmission(
   state: OpenPluginState,
-  { root, mode, manifests, derived }: PackageAdmission,
+  { root, mode, manifests, derived, manifestVersion }: PackageAdmission,
 ): void {
   // The diagnostics land before publishing: what the derivation
   // could not admit is named, with the fix, before anything consumes the set.
@@ -187,6 +245,8 @@ export function publishPackageAdmission(
 
   state.ctx.phase1.packageAdmissionMode = mode;
   state.ctx.phase1.packageManifests = manifests;
+  // The content/version stamp the dev restart gate compares (audit RK-08).
+  state.ctx.phase1.packageManifestVersion = manifestVersion;
   state.packageAdmissionFiles = derived?.files;
 
   // Extract island declarations from manifests.

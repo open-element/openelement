@@ -22,19 +22,6 @@ import type { OpenPluginState } from './plugin-config.ts';
 import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 
 /**
- * Dev scan-refresh manifest cache token (A18-04 I2). A re-scan MUST observe an
- * edited installed package manifest, but Node's ESM loader caches a module by
- * URL forever; a fresh token per re-derivation makes the shared manifest
- * loader import a new URL. Builds scan once, so they pass nothing and pay
- * nothing.
- */
-let recipeScanOrdinal = 0;
-function recipeScanCacheBusting(): string {
-  recipeScanOrdinal += 1;
-  return `${Date.now()}-${recipeScanOrdinal}`;
-}
-
-/**
  * Derive the scan this plugin instance's state currently describes, WITHOUT
  * publishing it. Shared by the buildStart/rescan publish path and the dev
  * watcher's re-derive-and-compare path.
@@ -69,14 +56,12 @@ export async function deriveRecipeModuleGraphScan(
     project: state.compilerProject,
     islandSeeds: recipePlan.seeds(),
     sources: sources ?? scanSourcesOf(state),
-    // DEV ONLY: every re-derivation re-reads installed package manifests, so an
-    // edited manifest/package is picked up (and refused) on the refresh path
-    // instead of being masked by the ESM module cache. A production build runs
-    // its scans in one pass over one tree, so it keeps the ESM cache and pays
-    // one import (its manifest edits are a rebuild, not an invalidate).
+    // DEV ONLY: the Compiler's consulted type dependencies join the re-derive
+    // trigger set. A build scans once, so it pays nothing here. (Manifest reads
+    // need no mode: every channel goes through the ONE content-versioned reader,
+    // audit RK-08.)
     ...(state.produceMode === 'serve'
       ? {
-          cacheBusting: recipeScanCacheBusting(),
           addWatchFile: (file: string) => {
             typeDependencies.add(file);
           },
@@ -86,7 +71,7 @@ export async function deriveRecipeModuleGraphScan(
   // The declared package sheets join the style carrier BEFORE any consumer of
   // the dev style channel reads it (the island rescan path orders this scan
   // before the route-style derivation; the channels read lazily).
-  await refreshGeneratedElementHostIdentities(state, scan.resolve);
+  await refreshGeneratedElementHostIdentities(state, scan.resolve, sources);
   recipePlan.join(scan);
   state.recipeIslandPlan = recipePlan;
   // Vite's runtime walk omits type-only imports and program declarations.

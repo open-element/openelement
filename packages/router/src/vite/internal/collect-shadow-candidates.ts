@@ -27,7 +27,6 @@
  * into the CALLER'S registry, so no two builds share facts.
  */
 
-import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import {
   type ClassCandidateRegistry,
@@ -45,6 +44,8 @@ import {
 } from './server-component-host.ts';
 import type { ModuleWalkResolver } from './module-graph-walk.ts';
 import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
+import type { ModuleScanSources } from './scan-module-sources.ts';
+import { readScannedSource } from './scan-pass.ts';
 
 /** One module the collection pass should compile. */
 export interface CandidateModule {
@@ -89,6 +90,13 @@ export interface CollectShadowCandidatesOptions {
   readonly project?: CompilerProject | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly componentModules?: GeneratedComponentModuleResolver | undefined;
+  /**
+   * The pass-scoped scan sources of the pass that owns this collection (DUP-02):
+   * the dev `buildStart` pass already read every listed module while scanning
+   * routes/islands/components, so the compile below takes the SAME bytes from
+   * that memo instead of reading each module again. Absent: direct reads.
+   */
+  readonly sources?: ModuleScanSources | undefined;
 }
 
 /**
@@ -145,12 +153,15 @@ export async function collectShadowClassCandidates(
     }
     if (seen.has(file)) continue;
     seen.add(file);
-    let source: string;
+    let source: string | undefined;
     try {
-      source = await readFile(file, 'utf8');
+      source = await readScannedSource(options.sources, file);
     } catch {
+      // An unreadable module is skipped like a module this pass cannot compile:
+      // the authoritative transform reports its diagnostics.
       continue;
     }
+    if (source === undefined) continue;
     // No local "is this a component?" prefilter: each lane below carries its own
     // admission, and a hand-written spelling test here is how this pass once
     // grew a second, wrong copy of the `@element(` gate. A config-declared

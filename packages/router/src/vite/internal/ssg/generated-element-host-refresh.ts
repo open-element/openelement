@@ -6,7 +6,6 @@
  * second scanner.
  */
 
-import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { join } from 'pathe';
 import { stableModuleId } from '@openelement/compiler';
@@ -20,6 +19,8 @@ import {
 } from './generated-element-host-metadata.ts';
 import { phase1GeneratedHostFacts, setPhase1GeneratedHostFacts } from './generated-host-facts.ts';
 import type { StoredIslandMeta } from './island-scanner.ts';
+import type { ModuleScanSources } from '../scan-module-sources.ts';
+import { readScannedSource } from '../scan-pass.ts';
 
 /**
  * Re-resolve the scan-side generated-host identities that the SINGLE-module
@@ -47,6 +48,13 @@ import type { StoredIslandMeta } from './island-scanner.ts';
 export async function refreshGeneratedElementHostIdentities(
   state: OpenPluginState,
   facts: GeneratedComponentModuleResolver | null = state.recipeModuleGraph?.resolve ?? null,
+  /**
+   * The pass that owns the rescan this refresh runs in (DUP-02). Every module it
+   * recompiles (an island, a page-local component) was already read by the scan
+   * stages of the SAME pass, so the source comes from the pass's memo instead of
+   * a second disk read; absent means direct reads.
+   */
+  sources?: ModuleScanSources,
 ): Promise<void> {
   if (facts === null) return;
   const root = state.viteRoot ?? process.cwd();
@@ -60,13 +68,14 @@ export async function refreshGeneratedElementHostIdentities(
     readonly root: 'light' | 'shadow' | 'closed' | undefined;
     readonly tag: string;
   }): Promise<GeneratedElementHostIdentity | undefined> => {
-    let source: string;
+    let source: string | undefined;
     try {
-      source = await readFile(input.file, 'utf8');
+      source = await readScannedSource(sources, input.file);
     } catch {
       // The transform owns the unreadable/deleted module's own diagnostic.
       return undefined;
     }
+    if (source === undefined) return undefined;
     const projectCompiler = state.compilerProject?.compileGeneratedElement;
     return resolveGeneratedElementHost({
       source,

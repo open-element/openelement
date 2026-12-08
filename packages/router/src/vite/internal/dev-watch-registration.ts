@@ -12,9 +12,6 @@
 import type { EnvironmentModuleGraph, ViteDevServer } from 'vite';
 import { realPathKey } from './real-path-key.ts';
 
-/** The source extensions a re-derived recipe graph can read as a module. */
-export const RECIPE_SOURCE_EXTENSION_RE: RegExp = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/;
-
 /** POSIX spelling of a path for segment tests (Windows separators are not `/`). */
 const posixSpelling = (path: string): string => path.replace(/\\/g, '/');
 

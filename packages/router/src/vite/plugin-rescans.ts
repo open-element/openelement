@@ -11,6 +11,7 @@
 import { resolve } from 'pathe';
 import { stableModuleId } from '@openelement/compiler';
 import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
+import { createScanPass } from './internal/scan-pass.ts';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 import {
@@ -71,24 +72,29 @@ export async function rescanRoutes(state: OpenPluginState): Promise<void> {
   // before the scan replaces `pageLocalStyleDeclarations`: the rescan must be
   // able to drop a declaration whose importing route is gone.
   const previousPageLocalDeclarations = state.ctx.phase1.pageLocalStyleDeclarations;
-  const routes = await scanRoutesAndStaticComponents(state);
+  // DUP-02: this rescan is ONE pass. The route scan and the walks below share
+  // one read/analysis memo for its lifetime, then drop it — the next rescan
+  // must observe the edited bytes.
+  const sources = createScanPass(scanSourcesOf(state));
+  const routes = await scanRoutesAndStaticComponents(state, sources);
   state.ctx.phase1.cachedRoutes = routes;
   // The route scan re-read the page modules and static components, so the
   // declared-tag provider follows the new reachability. The returned set names
   // the modules the pass could not read/compile and whose last-known
   // declaration it carried — the SAME read also owns the page-local sheet
   // facts, so the next step carries those too.
-  const transientModules = await scanDeclaredTagsInto(state, routes);
+  const transientModules = await scanDeclaredTagsInto(state, routes, sources);
   // The page-local sheet records follow it: drop the ones this route pass no
   // longer reaches (an unchanged record keeps its place — registration is
   // idempotent per module id), then register the current set.
   replacePageLocalStyleDeclarations(state, previousPageLocalDeclarations, transientModules);
   // The recipe facts (already published in this instance) re-resolve any
-  // conservative host refusal before classification reads the carriers.
-  await refreshGeneratedElementHostIdentities(state);
+  // conservative host refusal before classification reads the carriers. Its
+  // module re-reads take this rescan pass's bytes (DUP-02).
+  await refreshGeneratedElementHostIdentities(state, undefined, sources);
   // The route -> document stylesheet fact is derived from the refreshed route
   // set AND the refreshed carrier; the descriptor embeds the result.
-  await deriveDevRouteDocumentStyleLinks(state);
+  await deriveDevRouteDocumentStyleLinks(state, sources);
   syncEntryDescriptor(state, routes);
 }
 
@@ -150,7 +156,12 @@ function replacePageLocalStyleDeclarations(
  */
 
 export async function rescanIslands(state: OpenPluginState): Promise<void> {
-  await scanIslandsIntoCtx(state);
+  // DUP-02: one pass for this rescan's reads (see rescanRoutes).
+  const sources = createScanPass(scanSourcesOf(state));
+  // The island metadata read goes through the same pass: the declared-tag scan
+  // and the recipe/style walks below read the same islands, so each island
+  // module is read once for this rescan (DUP-02).
+  await scanIslandsIntoCtx(state, sources);
   // The island scan resets the style-declaration carrier; re-register the
   // page-local generated components' declarations (P-2) in the same pass, or a
   // rescan would silently drop a page-local component's sheet.
@@ -159,11 +170,11 @@ export async function rescanIslands(state: OpenPluginState): Promise<void> {
   // refreshed in the same pass: an edited sidecar `tag` (or a newly added
   // page-local component the route graph now reaches) has to replace the stale
   // map, exactly as `islandMeta` is replaced.
-  await scanDeclaredTagsInto(state, state.ctx.phase1.cachedRoutes || []);
+  await scanDeclaredTagsInto(state, state.ctx.phase1.cachedRoutes || [], sources);
   // The island ENTRY set changed, so the cross-module recipe graph rooted at
   // those entries is re-derived in the same pass (ADR-0185 D-1; B4).
-  await scanRecipeModuleGraphInto(state);
-  await deriveDevRouteDocumentStyleLinks(state);
+  await scanRecipeModuleGraphInto(state, sources);
+  await deriveDevRouteDocumentStyleLinks(state, sources);
   syncEntryDescriptor(state, state.ctx.phase1.cachedRoutes || []);
 }
 

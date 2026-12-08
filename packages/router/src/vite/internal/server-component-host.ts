@@ -18,9 +18,11 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, resolve } from 'pathe';
 import { isJsxModuleId, type ResolvedServerComponentSource } from '@openelement/compiler';
 import type { ModuleWalkResolver } from './module-graph-walk.ts';
-
-/** Module extensions whose text can carry (or import to) compiled programs. */
-const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'] as const;
+import {
+  isSourceModulePath,
+  SOURCE_MODULE_EXTENSIONS,
+  stripSourceModuleExtension,
+} from './source-extensions.ts';
 
 /** Host inputs for the resolver factory. */
 export interface ServerComponentHostOptions {
@@ -67,7 +69,7 @@ export async function resolveViteServerComponentSource(
  * bundler-style resolution may answer them with a source file.
  */
 function isSourceSpelling(path: string): boolean {
-  return SOURCE_EXTENSIONS.some((extension) => path.endsWith(extension)) || !/\.[^/]+$/.test(path);
+  return isSourceModulePath(path) || !/\.[^/]+$/.test(path);
 }
 
 /**
@@ -85,16 +87,14 @@ function isSourceSpelling(path: string): boolean {
  * name.
  */
 function probeSourceFile(base: string): ResolvedServerComponentSource | null {
-  const withoutExtension = /\.(?:[cm]?[tj]sx?)$/.test(base)
-    ? base.replace(/\.(?:[cm]?[tj]sx?)$/, '')
-    : base;
+  const withoutExtension = stripSourceModuleExtension(base);
   const stems = withoutExtension === base ? [base] : [base, withoutExtension];
   for (const stem of stems) {
     const sourceSpelling = isSourceSpelling(stem);
     for (const candidate of [
       ...(sourceSpelling ? [stem] : []),
-      ...(sourceSpelling ? SOURCE_EXTENSIONS.map((extension) => `${stem}${extension}`) : []),
-      ...SOURCE_EXTENSIONS.map((extension) => `${stem}/index${extension}`),
+      ...(sourceSpelling ? SOURCE_MODULE_EXTENSIONS.map((extension) => `${stem}${extension}`) : []),
+      ...SOURCE_MODULE_EXTENSIONS.map((extension) => `${stem}/index${extension}`),
     ]) {
       try {
         return { fileName: candidate, source: readFileSync(candidate, 'utf8') };

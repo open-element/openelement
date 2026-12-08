@@ -21,17 +21,42 @@ import { ELEMENT_RUNTIME_MESSAGES_DEFINE } from '../vite/internal/element-error-
 import { ELEMENT_RUNTIME_PROBE_DEFINE } from '../vite/internal/element-runtime-probe.ts';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import type { CompilerProject } from '../vite/internal/compiler-project.ts';
+import type { ModuleWalkResolver } from '../vite/internal/module-graph-walk.ts';
+import { scanSourcesForProject } from '../vite/internal/scan-module-sources.ts';
+import { createScanPass } from '../vite/internal/scan-pass.ts';
 import { type ClientBuildResult, prepareClientBuild } from './build-client-setup.ts';
 import { createClientBuildConfig } from './build-client-config.ts';
 import { createClientBuildPlugins } from './build-client-plugins.ts';
 import { finalizeClientBuild } from './build-client-manifests.ts';
 const log = createLogger('build-client');
 
+/** The build-side facts the caller owns and this entry threads into the build. */
+export interface ClientBuildOptions {
+  /**
+   * The BUNDLER's resolver — the calling hook's own `this.resolve`. The client
+   * island reachability walk follows authored specifiers through it (relative,
+   * `#imports`, alias, package export and tsconfig paths alike; RK-11). A
+   * build whose app has route/layout sources but no resolver fails closed
+   * instead of narrowing the traversal.
+   */
+  readonly resolve?: ModuleWalkResolver;
+}
+
 async function buildClient(
   ctx: OpenElementBuildContext,
   project?: CompilerProject,
+  options: ClientBuildOptions = {},
 ): Promise<ClientBuildResult> {
-  const prepared = await prepareClientBuild(ctx);
+  // DUP-02: ONE pass-scoped source/parse memo for the whole client build
+  // lifecycle. The reachability walk (before Vite starts) and the build's own
+  // discovery walks (recipe graph, server-rendered style edges) read the same
+  // authored modules; the pass makes that one read and one analysis per module
+  // per build, and its lifetime ends when this function returns.
+  const scanPass = createScanPass(scanSourcesForProject(project));
+  const prepared = await prepareClientBuild(ctx, {
+    ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
+    sources: scanPass,
+  });
   if (prepared.kind === 'skip') return prepared.result;
   const state = prepared.state;
 

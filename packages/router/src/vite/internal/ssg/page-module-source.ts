@@ -19,6 +19,13 @@ import type { PageArgument, PageModuleFacts } from './page-classification.ts';
 /** The compiler semantic-core facts the route scan already computed. */
 export interface PageModuleSourceFacts {
   readonly source: string;
+  /**
+   * The route module's ALREADY-PARSED TypeScript AST, when the scan owns a
+   * pass-scoped parse (DUP-02). `readPageArgument` reads only the
+   * `definePage(...)` argument; asking the pass for the AST keeps that read
+   * from parsing the same route source a second time in one scan pass.
+   */
+  readonly sourceFile?: ts.SourceFile;
   /** The route's routes-dir-relative file path (POSIX). */
   readonly filePath: string;
   readonly definePage: boolean;
@@ -91,14 +98,14 @@ function resolvePageArgumentIdentifier(name: string, sourceFile: ts.SourceFile):
  * adds the argument binding the `ModuleSemanticFacts` do not carry. It is a
  * bounded, syntax-only parse: no execution, no type-checking, no resolution.
  */
-export function readPageArgument(source: string, filePath: string): PageArgument | undefined {
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+export function readPageArgument(
+  source: string,
+  filePath: string,
+  parsed?: ts.SourceFile,
+): PageArgument | undefined {
+  const sourceFile =
+    parsed ??
+    ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   for (const statement of sourceFile.statements) {
     if (!ts.isExportAssignment(statement)) continue;
     if (!ts.isCallExpression(statement.expression)) return undefined;
@@ -135,6 +142,8 @@ export function buildPageModuleFacts(facts: PageModuleSourceFacts): PageModuleFa
     mdx: false,
     compiledElement: facts.compiledElement,
     functionPage: facts.functionPage,
-    pageArgument: facts.definePage ? readPageArgument(facts.source, facts.filePath) : undefined,
+    pageArgument: facts.definePage
+      ? readPageArgument(facts.source, facts.filePath, facts.sourceFile)
+      : undefined,
   };
 }

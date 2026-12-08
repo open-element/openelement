@@ -34,8 +34,8 @@
  */
 
 import type { CompileGeneratedInProject } from '../compiler-project.ts';
-import { readFile } from 'node:fs/promises';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
+import { readScannedSource } from '../scan-pass.ts';
 import { existsSync } from 'node:fs';
 import { relative, isAbsolute } from 'pathe';
 import { isJsxModuleId, stableModuleId } from '@openelement/compiler';
@@ -210,9 +210,12 @@ export async function scanDeclaredElementTags(
         });
         continue;
       }
-      let mdxSource: string;
+      let mdxSource: string | undefined;
       try {
-        mdxSource = await readFile(file, 'utf8');
+        // DUP-02: the route scan of the SAME pass already read this `.mdx` file
+        // through the memo; lower those exact bytes instead of re-reading it.
+        mdxSource = await readScannedSource(input.sources, file);
+        if (mdxSource === undefined) throw new Error('the file does not exist');
       } catch (error) {
         notes.push({
           code: DeclaredElementTagScanCode.SIDECAR_UNREADABLE,
@@ -257,7 +260,13 @@ export async function scanDeclaredElementTags(
     if (!isJsxModuleId(file)) continue;
     let source: string;
     try {
-      source = await readFile(file, 'utf8');
+      // DUP-02: reuse the pass's read of this module (the walk that seeded it
+      // already read it in this same scan pass).
+      const scanned = await readScannedSource(input.sources, file);
+      if (scanned === undefined) {
+        throw new Error('the file does not exist or is not a readable file');
+      }
+      source = scanned;
     } catch (error) {
       notes.push({
         code: DeclaredElementTagScanCode.SIDECAR_UNREADABLE,

@@ -1,5 +1,6 @@
 import { compiledElementPlugin } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
+import type ts from 'typescript';
 import {
   compilerProjectOf,
   type CompilerProject,
@@ -8,6 +9,22 @@ import {
 
 export interface ModuleScanSources {
   analyzeRouterModule(source: string, file: string): ProjectModuleGraphFacts;
+  /**
+   * The PASS-scoped read memo, when the caller owns a scan pass (DUP-02). The
+   * per-plugin-instance sources this interface was introduced with carry no
+   * read cache (their lifetime spans rescans, where a stale read is a bug);
+   * `createScanPass` layers one on top for the lifetime of ONE pass, and the
+   * resolver-driven walk reads through it when present. Absent means "read from
+   * disk at every walker", the pre-DUP-02 behavior.
+   */
+  readSource?(file: string): Promise<string | undefined>;
+  /**
+   * The PASS-scoped syntax-only parse memo, when the caller owns a scan pass
+   * (DUP-02): ONE TypeScript AST per (file, source, script kind) per pass for
+   * readers that cannot use the compiler semantics (the `definePage(...)`
+   * argument). Absent means "parse for yourself".
+   */
+  sourceFile?(file: string, source: string, kind?: ts.ScriptKind): ts.SourceFile;
 }
 
 /**
