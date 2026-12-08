@@ -83,7 +83,8 @@ export class OpenElementThemeManager {
   /**
    * Hosts whose current data-theme was applied by this manager (WeakSet so
    * discarded hosts can be GC'd). Without this, a manager-applied attribute
-   * surviving a disconnect would be misread as host-owned on reconnect.
+   * surviving a disconnect — or a {@linkcode reset} — would be misread as
+   * host-owned on reconnect. Kept across reset() for that reason.
    */
   #broadcastApplied = new WeakSet<HTMLElement>();
   #observer?: MutationObserver;
@@ -100,8 +101,39 @@ export class OpenElementThemeManager {
     return [...this.#styles];
   }
 
+  /**
+   * The styles-only reset. Connected hosts and the document observer stay
+   * tracked: they are still live, and the base class keeps calling
+   * `connect`/`disconnect` for them, so forgetting them here would silently
+   * stop one connect's theme propagation. Use {@linkcode reset} for the
+   * process-lifetime isolation of a test/HMR harness.
+   */
   resetStyles(): void {
     this.#styles.length = 0;
+  }
+
+  /**
+   * Release the resettable process-level facts this manager owns: registered
+   * global styles, connected/self-themed host records and the document
+   * MutationObserver. The instance identity is retained (every host reaches it
+   * through the module binding), so this is the one reset for a test/HMR
+   * harness that reuses the process singleton; a live host is expected to
+   * connect again afterwards.
+   *
+   * The broadcast bookkeeping (`#broadcastApplied`) is deliberately NOT
+   * discarded. It is a WeakSet, so it owns nothing to release and cannot leak;
+   * what it records is the fact that THIS manager wrote a host's current
+   * data-theme. A still-live host keeps that attribute across the reset, so
+   * dropping the record would make its reconnect classify the manager-written
+   * attribute as host-declared (#773) and silently stop every later theme
+   * broadcast to that host.
+   */
+  reset(): void {
+    this.#styles.length = 0;
+    this.#connected.clear();
+    this.#selfThemed.clear();
+    this.#observer?.disconnect();
+    this.#observer = undefined;
   }
 
   applyStyles(target: StyleAdoptionTarget, component?: StyleSheetLike | StyleSheetLike[]): void {

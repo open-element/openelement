@@ -129,19 +129,27 @@ test('open-dropdown: element teardown removes the wiring once, idempotently', as
   const { activateDropdown, disposeDropdownFocusWiring } =
     await import('../src/dropdown-machine.ts');
   const removals: Record<string, number> = {};
+  const additions: Record<string, number> = {};
   const content = { matches: () => false, togglePopover: () => {} };
   const el = dropdownHostWith(content);
   el.shadowRoot.addEventListener = () => {};
+  activateDropdown(el);
+  // Count only the teardown/reactivation traffic, not the first wiring.
+  el.shadowRoot.addEventListener = (type: string) => {
+    additions[type] = (additions[type] ?? 0) + 1;
+  };
   el.shadowRoot.removeEventListener = (type: string) => {
     removals[type] = (removals[type] ?? 0) + 1;
   };
-
-  activateDropdown(el);
   disposeDropdownFocusWiring(el);
   expect(removals).toEqual({ focusin: 1, beforetoggle: 1, toggle: 1, slotchange: 1 });
-  expect(readInstanceState(el, 'focusWired', () => true)).toEqual(false);
   // Idempotent: a second teardown removes nothing.
   disposeDropdownFocusWiring(el);
+  expect(removals).toEqual({ focusin: 1, beforetoggle: 1, toggle: 1, slotchange: 1 });
+  // Reactivation after teardown wires a fresh generation (the scoped
+  // `focusWired`/`focusListeners` slots were reset, not left truthy).
+  activateDropdown(el);
+  expect(additions).toEqual({ focusin: 1, beforetoggle: 1, toggle: 1, slotchange: 1 });
   expect(removals).toEqual({ focusin: 1, beforetoggle: 1, toggle: 1, slotchange: 1 });
 });
 

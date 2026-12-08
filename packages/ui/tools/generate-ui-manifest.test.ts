@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import {
@@ -8,6 +9,8 @@ import {
   parseCssParts,
   parseEvents,
   parseSlots,
+  parseStatus,
+  parseEventsAcrossModuleClosure,
   publishedGeneratedElementSites,
 } from './generate-ui-manifest.ts';
 
@@ -93,20 +96,247 @@ test('the policy registry fails loud on unknown component tags', () => {
   assertThrowsIncludes(
     () => componentPolicy('open-unknown'),
     Error,
-    'No layer/hydrate/status/ssr/dsd policy',
+    'No layer/hydrate/ssr/dsd policy',
   );
   expect(componentPolicy('open-button').layer).toEqual('dsd-interactive');
   expect(componentPolicy('open-dialog').layer).toEqual('dsd-interactive');
   expect(componentPolicy('open-dialog').hydrate).toEqual('idle');
   expect(componentPolicy('open-input').hydrate).toEqual('load');
   // SSR/DSD are part of the same published row, not a second table.
-  expect(componentPolicy('open-code-block')).toMatchObject({
+  expect(componentPolicy('open-code-block')).toEqual({
     layer: 'dsd-static',
     hydrate: 'idle',
-    status: 'stable',
     ssr: true,
     dsd: true,
   });
+  // S2-01: stability is NOT restated in the policy table — it is derived from
+  // the component's authored `@status` tag.
+  expect('status' in componentPolicy('open-button')).toBe(false);
+});
+
+/** A module with the authored stability tag the shipped components carry. */
+const statusDoc = (status: 'stable' | 'experimental'): string =>
+  `/**\n * Component docs.\n *\n * @status ${status}\n */\n`;
+
+test('the authored @status tag is the one stability declaration', () => {
+  expect(parseStatus(statusDoc('stable'))).toEqual('stable');
+  expect(parseStatus(statusDoc('experimental'))).toEqual('experimental');
+  // The exact tag value wins even when it shares a line with the comment
+  // delimiters.
+  expect(parseStatus('/** @status stable */')).toEqual('stable');
+  // Absent / malformed tags derive nothing; the shipped scan fails closed.
+  expect(parseStatus('/** docs only */')).toBeUndefined();
+  expect(parseStatus('/** @status beta */')).toBeUndefined();
+  expect(parseStatus('/** @status */')).toBeUndefined();
+  // S2-01: a near-miss must not degrade into the first alternative. These are
+  // the spellings the error message and the seam row used to quote; pasting
+  // them into a doc comment silently meant `stable` before this pin.
+  expect(parseStatus('/**\n * @status stable|experimental\n */')).toBeUndefined();
+  expect(parseStatus('/**\n * @status stable-ish\n */')).toBeUndefined();
+  expect(parseStatus('/**\n * @status experimental extra\n */')).toBeUndefined();
+});
+
+test('published status is the authored @status tag for every shipped component', () => {
+  const manifest = buildManifest();
+  const published = new Map<string, string | undefined>();
+  for (const declaration of manifest.declarations) {
+    const source = readFileSync(
+      join(import.meta.dirname!, '..', 'src', `${declaration.tagName}.tsx`),
+      'utf8',
+    );
+    // Derivation, not a table copy: the manifest's row must equal the source tag.
+    expect(parseStatus(source)).toEqual(declaration.openElement?.status);
+    published.set(declaration.tagName, declaration.openElement?.status);
+  }
+  // The published stability set is pinned: flipping a component's status is a
+  // deliberate edit here (owner ruling C1), never a silent sweep.
+  expect(published).toEqual(
+    new Map([
+      ['open-button', 'stable'],
+      ['open-input', 'experimental'],
+      ['open-theme-toggle', 'stable'],
+      ['open-code-block', 'stable'],
+      ['open-dialog', 'experimental'],
+      ['open-dropdown', 'experimental'],
+    ]),
+  );
+  // S2-01: each component's doc comment carries a human-readable stability
+  // tier as well. That prose is a second spelling of the same fact, so it must
+  // agree with the derived `@status` row — otherwise a deliberate flip could
+  // reintroduce the published-vs-JSDoc contradiction this row removed.
+  const PROSE_TIER = /\*\s+(Stable component|Experimental) \(owner ruling C1, #1468\)/u;
+  for (const declaration of manifest.declarations) {
+    const source = readFileSync(
+      join(import.meta.dirname!, '..', 'src', `${declaration.tagName}.tsx`),
+      'utf8',
+    );
+    const prose = PROSE_TIER.exec(source)?.[1];
+    expect(prose, `${declaration.tagName}: stability prose tier missing`).toBeDefined();
+    expect(
+      prose === 'Stable component' ? 'stable' : 'experimental',
+      `${declaration.tagName}: doc-comment stability prose disagrees with @status`,
+    ).toEqual(declaration.openElement?.status);
+  }
+});
+
+test('events are read across the component local module closure (S2-02)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ui-events-'));
+  try {
+    writeFileSync(
+      join(root, 'helper.ts'),
+      [
+        'export function close(host: HTMLElement): void {',
+        "  host.dispatchEvent(new CustomEvent('open-closure-close', { bubbles: true }));",
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const componentSource = [
+      "import { close } from './helper.ts';",
+      'export function OpenClosure(): unknown {',
+      '  return close;',
+      '}',
+      '',
+    ].join('\n');
+    writeFileSync(join(root, 'open-closure.tsx'), componentSource);
+    const events = parseEventsAcrossModuleClosure(
+      join(root, 'open-closure.tsx'),
+      componentSource,
+      resolve(root),
+    );
+    // The dispatch is authored ONCE, in the helper, and is still the
+    // component's declared event — the component module does not repeat it.
+    expect(events.map((event) => event.name)).toEqual(['open-closure-close']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the closure recognizer dedupes one event dispatched from both modules', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ui-events-dedupe-'));
+  try {
+    writeFileSync(
+      join(root, 'helper.ts'),
+      "export const helper = (host: HTMLElement): void => host.dispatchEvent(new CustomEvent('open-twice'));\n",
+    );
+    const componentSource = [
+      "import { helper } from './helper.ts';",
+      'export function OpenTwice(): unknown {',
+      '  const host = null as unknown as HTMLElement;',
+      "  host.dispatchEvent(new CustomEvent('open-twice'));",
+      '  return helper;',
+      '}',
+      '',
+    ].join('\n');
+    writeFileSync(join(root, 'open-twice.tsx'), componentSource);
+    const events = parseEventsAcrossModuleClosure(
+      join(root, 'open-twice.tsx'),
+      componentSource,
+      resolve(root),
+    );
+    expect(events.map((event) => event.name)).toEqual(['open-twice']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the closure recognizer treats another component module as a boundary (S2-02)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ui-events-nested-'));
+  try {
+    writeFileSync(
+      join(root, 'child-helper.ts'),
+      "export const fire = (host: HTMLElement): void => host.dispatchEvent(new CustomEvent('open-child-event'));\n",
+    );
+    writeFileSync(
+      join(root, 'open-child.tsx'),
+      [
+        "import { fire } from './child-helper.ts';",
+        'export function OpenChild(): unknown {',
+        '  return fire;',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(root, 'parent-helper.ts'),
+      "export const close = (host: HTMLElement): void => host.dispatchEvent(new CustomEvent('open-parent-close'));\n",
+    );
+    const componentSource = [
+      "import { close } from './parent-helper.ts';",
+      "import { OpenChild } from './open-child.tsx';",
+      'export function OpenParent(): unknown {',
+      '  return [close, OpenChild];',
+      '}',
+      '',
+    ].join('\n');
+    writeFileSync(join(root, 'open-parent.tsx'), componentSource);
+    const events = parseEventsAcrossModuleClosure(
+      join(root, 'open-parent.tsx'),
+      componentSource,
+      resolve(root),
+    );
+    // The helper-owned event is the parent's; the nested component's event
+    // stays with the child instead of leaking into the importer (S2-02).
+    expect(events.map((event) => event.name)).toEqual(['open-parent-close']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the closure recognizer keeps containment at the directory boundary (S2-02)', () => {
+  const outer = mkdtempSync(join(tmpdir(), 'ui-events-root-'));
+  try {
+    const root = join(outer, 'ui', 'src'); // the component root
+    const sibling = join(outer, 'ui', 'src-evil'); // same string prefix, OUTSIDE
+    const outside = join(outer, 'outside');
+    mkdirSync(root, { recursive: true });
+    mkdirSync(sibling, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    for (const [dir, event] of [
+      [sibling, 'open-sibling-event'],
+      [outside, 'open-outside-event'],
+    ] as const) {
+      writeFileSync(
+        join(dir, 'helper.ts'),
+        `export const fire = (host: HTMLElement): void => host.dispatchEvent(new CustomEvent('${event}'));\n`,
+      );
+    }
+    const componentSource = [
+      "import { fire as siblingFire } from '../src-evil/helper.ts';",
+      "import { fire as outsideFire } from '../../outside/helper.ts';",
+      'export function OpenEscape(): unknown {',
+      '  return [siblingFire, outsideFire];',
+      '}',
+      '',
+    ].join('\n');
+    writeFileSync(join(root, 'open-escape.tsx'), componentSource);
+    const events = parseEventsAcrossModuleClosure(
+      join(root, 'open-escape.tsx'),
+      componentSource,
+      root,
+    );
+    // `src-evil` shares the `src` string prefix and `outside` is a real parent
+    // escape; neither file is part of the component's tree (S2-02).
+    expect(events).toEqual([]);
+  } finally {
+    rmSync(outer, { recursive: true, force: true });
+  }
+});
+
+test('the dialog close event has ONE authored dispatch site, in its helper (S2-02)', () => {
+  const sourceRoot = join(import.meta.dirname!, '..', 'src');
+  const component = readFileSync(join(sourceRoot, 'open-dialog.tsx'), 'utf8');
+  const helper = readFileSync(join(sourceRoot, 'dialog-machine.ts'), 'utf8');
+  // The event is no longer duplicated into the component to satisfy a
+  // module-local text recognizer; the shared machine owns the dispatch.
+  expect(component).not.toContain('dispatchEvent');
+  expect(component).not.toContain("'open-dialog-close'");
+  expect(helper).toContain("new CustomEvent('open-dialog-close'");
+  // ...and the manifest still declares the event, through the closure read.
+  const dialog = buildManifest().declarations.find(
+    (declaration) => declaration.tagName === 'open-dialog',
+  );
+  expect(dialog?.events?.map((event) => event.name)).toEqual(['open-dialog-close']);
 });
 
 test('the live tag source is the published exports map, not a path rule', () => {

@@ -1,4 +1,5 @@
 import { frameworkError, KernelErrorCode } from '@openelement/protocol/errors';
+import { FirstErrorSink } from './first-error.ts';
 
 /**
  * The parent link the constructor already keeps, exposed as one module-internal
@@ -112,60 +113,34 @@ export class LifetimeScope {
     this.#disposed = true;
     this.#detachOwnedNodes = detachOwnedNodes;
     this.#active = false;
-    let firstError: unknown;
-    let hasError = false;
+    // Every phase runs before the first failure resurfaces (the shared rule in
+    // `first-error.ts`); the abort/children/cleanup phases all belong to ONE
+    // teardown, so they share one sink instead of four hand-rolled flags.
+    const failures = new FirstErrorSink();
 
     if (this.#controller) {
-      try {
-        this.#controller.abort();
-      } catch (error) {
-        firstError = error;
-        hasError = true;
-      }
+      failures.run(() => this.#controller!.abort());
     }
     const children = this.#children;
     this.#children = null;
     if (children !== null) {
-      for (const child of children) {
-        try {
-          child.dispose(detachOwnedNodes);
-        } catch (error) {
-          if (!hasError) {
-            firstError = error;
-            hasError = true;
-          }
-        }
-      }
+      for (const child of children) failures.run(() => child.dispose(detachOwnedNodes));
     }
     const cleanups = this.#cleanups;
     this.#cleanups = null;
     if (cleanups !== null) {
       for (let index = cleanups.length - 1; index >= 0; index -= 1) {
-        try {
-          cleanups[index]!();
-        } catch (error) {
-          if (!hasError) {
-            firstError = error;
-            hasError = true;
-          }
-        }
+        failures.run(() => cleanups[index]!());
       }
     }
     const rangeCleanups = this.#rangeCleanups;
     this.#rangeCleanups = null;
     if (detachOwnedNodes && rangeCleanups !== null) {
       for (let index = rangeCleanups.length - 1; index >= 0; index -= 1) {
-        try {
-          rangeCleanups[index]!();
-        } catch (error) {
-          if (!hasError) {
-            firstError = error;
-            hasError = true;
-          }
-        }
+        failures.run(() => rangeCleanups[index]!());
       }
     }
     if (this.#parent) this.#parent.#children?.delete(this);
-    if (hasError) throw firstError;
+    failures.throwIfFailed();
   }
 }

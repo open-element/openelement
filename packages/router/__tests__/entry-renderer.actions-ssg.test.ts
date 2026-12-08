@@ -8,7 +8,7 @@
 
 import { expect, test } from 'vitest';
 import { buildEntryDescriptor, renderEntry } from '../src/vite/internal/ssg/index.ts';
-import { resetCorsOriginWarningForTests } from '../src/vite/internal/ssg/entry-server-codegen.ts';
+import { resetWarnOnceForTests } from '../../element/src/internal/core/logger.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
 import { basicRoutes, withSpecialRoutes } from './entry-renderer-testlib.ts';
 
@@ -374,7 +374,7 @@ test('renderEntry: no middleware.use keeps the single composed handler export', 
 });
 
 test('renderEntry: corsOrigin warning is emitted once per process (#925)', () => {
-  resetCorsOriginWarningForTests();
+  resetWarnOnceForTests();
   const desc = buildEntryDescriptor(basicRoutes);
   const calls: string[] = [];
   const originalWarn = console.warn;

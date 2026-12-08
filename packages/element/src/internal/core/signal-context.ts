@@ -6,6 +6,7 @@
 
 import type { SignalLike, Unsubscribe, WritableSignal } from '@openelement/protocol/signal';
 import { signal } from '../signal/index.ts';
+import { subscribeSkippingInitialEmission } from './subscribe.ts';
 
 export const CONTEXT_REQUEST_EVENT = 'context-request';
 
@@ -93,12 +94,7 @@ function providerRecord<T>(host: HTMLElement, context: Context<T>, initial: T): 
       request.callback(current);
       return;
     }
-    let subscribing = true;
-    const unsubscribe = value.subscribe((next) => {
-      if (subscribing && Object.is(next, current)) return;
-      request.callback(next);
-    });
-    subscribing = false;
+    const unsubscribe = subscribeSkippingInitialEmission(value, (next) => request.callback(next));
     request.callback(current, unsubscribe);
   };
   host.addEventListener(CONTEXT_REQUEST_EVENT, listener);

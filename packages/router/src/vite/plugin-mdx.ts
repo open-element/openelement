@@ -23,6 +23,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Plugin, ViteDevServer } from 'vite';
 import { buildError, MdxErrorCode } from '../internal/error-codes.ts';
+import { mdxVirtualModuleId, mdxVirtualSourcePath } from './internal/mdx-virtual-module.ts';
 import { publishMdxScanLowering } from './plugin-mdx-scan-hook.ts';
 
 /** Options for the `.mdx` route plugin ({@linkcode mdxPlugin}). */
@@ -34,9 +35,6 @@ export interface OpenMdxPluginOptions {
    */
   routesDir?: string;
 }
-
-const VIRTUAL_PREFIX = '\0open-mdx:';
-const VIRTUAL_SUFFIX = '.tsx';
 
 type LowerModule = typeof import('./plugin-mdx-lower.ts');
 
@@ -238,12 +236,12 @@ export function mdxPlugin(options: OpenMdxPluginOptions = {}): Plugin {
       // the compiled-element transform (and oxc's TS stripping) apply.
       const resolved = await this.resolve(id, importer, { skipSelf: true });
       if (!resolved) return null;
-      return `${VIRTUAL_PREFIX}${resolved.id}${VIRTUAL_SUFFIX}`;
+      return mdxVirtualModuleId(resolved.id);
     },
 
     async load(id) {
-      if (!id.startsWith(VIRTUAL_PREFIX) || !id.endsWith(VIRTUAL_SUFFIX)) return null;
-      const filePath = id.slice(VIRTUAL_PREFIX.length, -VIRTUAL_SUFFIX.length);
+      const filePath = mdxVirtualSourcePath(id);
+      if (filePath === undefined) return null;
       try {
         return await readFile(filePath, 'utf8');
       } catch {
@@ -255,8 +253,8 @@ export function mdxPlugin(options: OpenMdxPluginOptions = {}): Plugin {
     },
 
     async transform(code, id) {
-      if (!id.startsWith(VIRTUAL_PREFIX) || !id.endsWith(VIRTUAL_SUFFIX)) return null;
-      const filePath = id.slice(VIRTUAL_PREFIX.length, -VIRTUAL_SUFFIX.length);
+      const filePath = mdxVirtualSourcePath(id);
+      if (filePath === undefined) return null;
       const { mdxToCompiledPageSource } = await loadLower();
       const tsx = mdxToCompiledPageSource(code, filePath, options.routesDir, projectRoot);
       // Hand the compiled page module source to the standard pipeline: the

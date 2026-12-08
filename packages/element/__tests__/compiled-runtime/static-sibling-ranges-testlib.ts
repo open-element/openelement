@@ -64,6 +64,14 @@ export class LogNode {
     return node;
   }
 
+  /** Sibling order read: the claim's live sibling-chain check walks it. */
+  get nextSibling(): LogNode | null {
+    const parent = this.parentNode;
+    if (!parent) return null;
+    const index = parent.childNodes.indexOf(this);
+    return index < 0 ? null : (parent.childNodes[index + 1] ?? null);
+  }
+
   item(index: number): LogNode | null {
     return this.childNodes[index] ?? null;
   }

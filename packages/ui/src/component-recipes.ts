@@ -22,6 +22,11 @@ export const CODE_BLOCK_CONSTANTS = {
 // activation (open-input, open-dropdown), so client and server
 // each keep one consistent realm. References that stay inside a single
 // activation need no repair.
+//
+// S2-09: this counter is deliberate REALM-wide identity, not per-host hidden
+// state — it is not stored in the host store and must never reset (a reset
+// would hand a live instance an id another instance already holds). The
+// per-host store with its scoped, resettable slots is `host-state.ts`.
 let instanceCount = 0;
 
 /** Return the next realm-unique instance id suffix. */

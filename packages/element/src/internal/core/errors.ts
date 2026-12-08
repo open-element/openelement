@@ -123,11 +123,20 @@ export class RenderError extends OpenElementError implements ProtocolRenderError
 
 let _telemetryHook: ErrorTelemetryHook | undefined;
 
-/** Install the process-wide error telemetry hook (replaceable for tests, HMR, multi-app pages). */
-export function setErrorTelemetryHook(hook: ErrorTelemetryHook): void {
-  // Reconfiguration is intentional (#1099): tests, HMR, and multi-app pages
-  // must be able to replace a stale hook without restarting the process.
+/**
+ * Install the process-wide error telemetry hook (replaceable for tests, HMR, multi-app pages).
+ *
+ * The slot stays single-owner: a later install replaces the current hook
+ * (the #1099 reconfiguration contract), it does not stack. The returned
+ * unsubscribe removes the slot ONLY while this exact hook is still installed,
+ * so a replaced hook's disposer can never clear the replacement; disposing
+ * twice, or after a reset, is a no-op.
+ */
+export function setErrorTelemetryHook(hook: ErrorTelemetryHook): () => void {
   _telemetryHook = hook;
+  return () => {
+    if (_telemetryHook === hook) _telemetryHook = undefined;
+  };
 }
 
 /** @internal Test isolation only. Not exported from the package public facade. */

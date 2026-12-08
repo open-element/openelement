@@ -31,6 +31,7 @@ import {
 } from './plugin-scan-phase1.ts';
 import { deriveDevRouteDocumentStyleLinks } from './plugin-rescans.ts';
 import { collectPackageAdmission, publishPackageAdmission } from './plugin-scan-packages.ts';
+import { takeStartupScanHandoff } from './internal/startup-scan-handoff.ts';
 import { scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';
 import { scanCemClassificationsInto, scanForeignTagsInto } from './plugin-scan-surface.ts';
 import { scanForeignTags } from './internal/ssg/foreign-tag-scanner.ts';
@@ -52,6 +53,17 @@ const log = createLogger('router-vite');
 export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buildStart'> {
   return {
     async buildStart() {
+      // DUP-10: the dev `configureServer` startup package scan already ran the
+      // route scan, the islands listing and the package-admission derivation in
+      // THIS cold start. That work is the first `buildStart`'s too; adopt the
+      // scanned facts instead of discarding them and scanning the tree again.
+      // A watcher tree event (add, change or unlink) clears the handoff — it
+      // invalidates the snapshot whatever the rescan classification says — and
+      // a build/mode without a startup scan never sees one. The pass memo is NOT
+      // adopted: `buildStart` owns a fresh memo so a later pass can never read
+      // bytes warmed by an earlier one.
+      const startupScan = takeStartupScanHandoff(state);
+      if (startupScan !== undefined) startupScan.consumedByBuildStart = true;
       state.ctx.reset();
       // The process-level style registries (island style declarations, compiler
       // style edges, route→document style links) have ONE lifetime owner per
@@ -84,12 +96,12 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
       // observe edited bytes.
       const sources = createScanPass(scanSourcesOf(state));
       try {
-        const routes = await scanRoutesAndStaticComponents(state, sources);
+        const routes = await scanRoutesAndStaticComponents(state, sources, startupScan?.routes);
         // The island metadata read and the foreign-tag scan run in the SAME
         // pass: both read route/island modules the route scan and the walks
         // above already touched, so they are served from the pass's memo rather
         // than adding a second read per module (DUP-02).
-        const islandsRoot = await scanIslandsIntoCtx(state, sources);
+        const islandsRoot = await scanIslandsIntoCtx(state, sources, startupScan?.islandFiles);
         const islandFiles = state.ctx.phase1.islandFiles;
 
         // The declared-tag provider (the site resolver's second source). Runs
@@ -106,7 +118,10 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // Auto admission derives the package set from the scanned graph, so
         // the admission scan runs on EVERY build now — the value may be an
         // explicit list, 'auto'/'manual', or omitted (auto default).
-        publishPackageAdmission(state, await collectPackageAdmission(state, routes, { sources }));
+        publishPackageAdmission(
+          state,
+          startupScan?.admission ?? (await collectPackageAdmission(state, routes, { sources })),
+        );
 
         // Cache routes for lazy load() regeneration.
         state.ctx.phase1.cachedRoutes = routes;

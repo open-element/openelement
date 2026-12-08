@@ -3,6 +3,10 @@
  *
  * Code block with a copy button.
  *
+ * Stable component (owner ruling C1, #1468): the component carries the
+ * stability promise recorded in the package manifest; the declared `::part`
+ * names follow the CUSTOMIZATION.md contract (`::part` names never shrink).
+ *
  * Contract (shrunk in #1552): the component owns the copy interaction only —
  * it does NOT bundle, load, or invoke a tokenizer. Syntax highlighting is the
  * host page's build-time concern: fences are compiled to token-span HTML by
@@ -23,11 +27,14 @@
  *   <pre><code>const x = 1;</code></pre>
  * </open-code-block>
  * ```
+ *
+ * @status stable
  */
 import { computed, signal } from '@openelement/element';
 import { onConnect, onDispose, onPropertyChange } from '@openelement/element/lifecycle';
 import { defineComponentConfig } from './component-config.ts';
 import { cancelCopyReset, scheduleCopyReset } from './copy-feedback.ts';
+import { resetHostState } from './host-state.ts';
 import type { JSX } from '@openelement/element/jsx-runtime';
 import { log } from './component-recipes.ts';
 
@@ -133,7 +140,10 @@ function OpenCodeBlock(props: { copyLabel: string }): JSX.Element {
     cancelCopyReset(env.host);
   });
   onDispose((env) => {
+    // Element-lifetime teardown releases the whole per-host record (S2-09):
+    // the pending feedback timer and every scoped slot the store holds.
     cancelCopyReset(env.host);
+    resetHostState(env.host);
   });
 
   return (

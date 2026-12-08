@@ -20,7 +20,12 @@ import {
   resolveVersions,
   TEMPLATE_FILES,
 } from '../src/template-builder.ts';
-import { CREATE_VERSION } from '../src/version.ts';
+import {
+  CREATE_VERSION,
+  DEV_SERVER_STARTER_PIN,
+  HONO_STARTER_PIN,
+  TAILWIND_STARTER_PIN,
+} from '../src/version.ts';
 import { packageDir } from './cli-fixture.ts';
 
 function readTemplate(path: string): string {
@@ -332,6 +337,26 @@ test('the showcase template is the one scaffold, Tailwind-ON (#1530 + owner sing
   // The API route returns Response.json (WinterCG-shaped handler).
   expect(templates['app/routes/api/ping.ts']).toContain('Response.json');
   expect(templates['app/routes/api/ping.ts']).toContain('route: "/api/ping"');
+});
+
+test('the starter manifest consumes the version-pin constants (S2-12)', async () => {
+  const templates = await buildTemplates(resolveVersions(), 'sample-app');
+  const manifest = JSON.parse(templates['package.json']!) as {
+    devDependencies: Record<string, string>;
+  };
+  // The generated manifest carries the constants' values, so a bump to
+  // version.ts reaches the scaffold without a second edit here.
+  expect(manifest.devDependencies['@hono/vite-dev-server']).toEqual(DEV_SERVER_STARTER_PIN);
+  expect(manifest.devDependencies['@tailwindcss/vite']).toEqual(TAILWIND_STARTER_PIN);
+  expect(manifest.devDependencies.tailwindcss).toEqual(TAILWIND_STARTER_PIN);
+  expect(manifest.devDependencies.hono).toEqual(HONO_STARTER_PIN);
+  // Consumption form, not just value equality: the RAW payload must still
+  // spell the token. A literal pin would satisfy the assertions above while
+  // silently drifting from the constant on the next bump.
+  const rawTemplate = readTemplate('package.json.tmpl');
+  for (const token of ['${v.devServer}', '${v.tailwind}', '${v.hono}']) {
+    expect(rawTemplate, `package.json.tmpl must consume ${token}`).toContain(token);
+  }
 });
 
 test('starter pages are server function components in their own route modules', () => {
@@ -909,11 +934,14 @@ test('starter pins the Vite tree directly, aligned with the router', async () =>
   expect(raw.devDependencies.typescript).toEqual(routerManifest.dependencies.typescript);
   // The dev-server pair stays a devDependency pair whose ranges match the
   // router's own optional peers (one contract, two surfaces): the starter the
-  // consumer installs and the peer the router's dev server resolves.
-  expect(raw.devDependencies['@hono/vite-dev-server']).toEqual(
+  // consumer installs and the peer the router's dev server resolves. The raw
+  // payload spells both through version.ts tokens (S2-12), so the alignment is
+  // asserted on the GENERATED manifest — the token is consumed at build time
+  // and the raw token spelling is pinned by the consumption test below.
+  expect(generated.devDependencies['@hono/vite-dev-server']).toEqual(
     routerManifest.peerDependencies['@hono/vite-dev-server'],
   );
-  expect(raw.devDependencies.hono).toEqual(routerManifest.peerDependencies.hono);
+  expect(generated.devDependencies.hono).toEqual(routerManifest.peerDependencies.hono);
   // The two formatter/linter tools are the repo's own pins, so the scaffold
   // formats and lints exactly like the repository it was generated from.
   const repoManifest = JSON.parse(

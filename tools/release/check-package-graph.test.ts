@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import {
   collectWorkspaceSpecifiers,
@@ -6,6 +6,7 @@ import {
   isAllowedDependencyDirection,
   packageSetFailures,
   probePlaywrightPinFailures,
+  publishFieldFailures,
 } from './check-package-graph.ts';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import type { PackageInfo } from '../lib/package-graph.ts';
@@ -39,6 +40,32 @@ test('package graph: direction rules encode the package layering', () => {
   expect(isAllowedDependencyDirection('@openelement/create', '@openelement/element')).toEqual(
     false,
   );
+});
+
+test('package configs: a publish block is rejected as an unconsumed second truth (M4-02)', () => {
+  expect(publishFieldFailures({}, 'packages/x/package.json')).toEqual([]);
+  const failures = publishFieldFailures(
+    { publish: { include: ['src/**'], access: 'public' } },
+    'packages/x/package.json',
+  );
+  expect(failures).toHaveLength(1);
+  // The message names the real owner of the publish scope.
+  expect(failures[0]).toContain('not a consumed field');
+  expect(failures[0]).toContain('derived from `files`');
+});
+
+test('package configs: the real workspace manifests keep the allowlist in files only', () => {
+  const manifests = readdirSync('packages', { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `packages/${entry.name}/package.json`);
+  expect(manifests.length).toBeGreaterThan(0);
+  for (const path of manifests) {
+    const config = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    expect(
+      publishFieldFailures(config, path),
+      `${path} must not declare an unconsumed publish block`,
+    ).toEqual([]);
+  }
 });
 
 test('package surface: retained set is accepted regardless of order', () => {

@@ -10,8 +10,9 @@
  * chops the writer and checker share stay one implementation.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
+import { nearestPackageRoot, owningPackageName } from './package-identity.ts';
 import {
   AUTHORING_RELATIVE_MODULES,
   BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
@@ -54,38 +55,6 @@ function stripPnpmStorePrefix(suffix: string): string {
   const marker = '/node_modules/';
   const nested = suffix.indexOf(marker);
   return nested === -1 ? suffix : suffix.slice(nested + marker.length);
-}
-
-/** The nearest enclosing package.json's `name`, walking up (bounded). */
-function owningPackageName(file: string): string | undefined {
-  let current = dirname(file);
-  for (let depth = 0; depth < 16; depth++) {
-    const manifest = `${current}/package.json`;
-    if (existsSync(manifest)) {
-      try {
-        const parsed = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: unknown };
-        if (typeof parsed.name === 'string' && parsed.name !== '') return parsed.name;
-      } catch {
-        // An unreadable manifest is not a package anchor; keep walking.
-      }
-    }
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return undefined;
-}
-
-/** The nearest enclosing package root directory (where the manifest lives). */
-function owningPackageRoot(file: string): string | undefined {
-  let current = dirname(file);
-  for (let depth = 0; depth < 16; depth++) {
-    if (existsSync(`${current}/package.json`)) return current;
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return undefined;
 }
 
 /**
@@ -207,7 +176,7 @@ function normalizePathIdentity(id: string, workspaceRoot: string): string | null
     return isNormalizedBrowserEntryGraphRelativePath(id) ? id : null;
   }
 
-  const packageRoot = owningPackageRoot(id);
+  const packageRoot = nearestPackageRoot(id);
   const packageName = owningPackageName(id);
   if (packageRoot === undefined || packageName === undefined) return null;
   const packageRelative = toPosixPath(relative(packageRoot, id));

@@ -27,7 +27,7 @@ import { registerDiscoveredRecipeModuleCandidates } from './style-discovered-rec
 import { findBuildWorkspaceRootOrUndefined } from '../workspace-alias.ts';
 import { islandStyleDeclarations } from './island-style-declarations.ts';
 import { registerDeclaredIslandStyleEdges } from './style-declared-edges.ts';
-import { readComponentDeclaration } from './component-declaration.ts';
+import { readPageLocalGeneratedSite } from './component-declaration.ts';
 import { owningPackageName, packageNameAt } from './package-identity.ts';
 import type { StyleAssetEmission, StyleAssetEmitContext } from './style-assets-edge.ts';
 import { sourceCompiler, type CompilerProject } from './compiler-project.ts';
@@ -362,7 +362,8 @@ async function discoverServerRenderedModules(
     // composing island stayed unresolved and its class tokens never reached the
     // sheet).
     const compilerModuleId = stableModuleId(file, effectiveRoot, workspaceRoot);
-    const declared = generatedSites.get(file) ?? pageLocalGeneratedSite(source);
+    const declared =
+      generatedSites.get(file) ?? readPageLocalGeneratedSite(source, file, passSources);
     if (declared !== undefined) {
       let generated: ReturnType<typeof compiler.compileGeneratedElement>;
       try {
@@ -580,19 +581,3 @@ async function emitServerRenderedEdges(
  * the graph path and the server-rendered discovery pass — so there is still one
  * emitter, one hash, one dedup map and one manifest.
  */
-/**
- * The site fact a PAGE-LOCAL generated component declares, or undefined when the
- * module is not one.
- *
- * A page-local component is neither an island (no islands-dir path) nor a route
- * (its host is a nested tag), so its sidecar is its whole identity. ONE reader
- * answers it (component-declaration.ts), so this walk cannot disagree with the
- * scans that admit the same module.
- */
-function pageLocalGeneratedSite(
-  source: string,
-): { tagName: string; root: 'light' | 'shadow' | 'closed' } | undefined {
-  const reading = readComponentDeclaration(source);
-  if (reading.kind !== 'declared' || reading.declaration.tag === undefined) return undefined;
-  return { tagName: reading.declaration.tag, root: reading.declaration.root ?? 'light' };
-}

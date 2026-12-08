@@ -47,17 +47,27 @@ const log = createLogger('router-vite');
 export async function scanRoutesAndStaticComponents(
   state: OpenPluginState,
   sources: ModuleScanSources = scanSourcesOf(state),
+  /**
+   * DUP-10: routes a dev-startup scan in this same cold start already
+   * classified. The pass adopts them instead of scanning the routes dir a
+   * second time; the static-component discovery below still runs (it is the
+   * startup scan's missing half).
+   */
+  scannedRoutes?: readonly RouteEntry[],
 ): Promise<RouteEntry[]> {
   // The routes dir is a convention of the PROJECT root: the resolved Vite
   // config's `root` is the ONE owner (`projectRoot`), so the scan, the package
   // admission derivation and the dev watcher all read the same tree even when
   // the process cwd is elsewhere.
-  const routes = await scanRoutes(state.resolvedOptions.routesDir!, '', {
-    root: projectRoot(state),
-    // DUP-02: one pass owns the route bytes; every later walk reads them
-    // through the same memo instead of re-reading the same page modules.
-    sources,
-  });
+  const routes =
+    scannedRoutes !== undefined
+      ? [...scannedRoutes]
+      : await scanRoutes(state.resolvedOptions.routesDir!, '', {
+          root: projectRoot(state),
+          // DUP-02: one pass owns the route bytes; every later walk reads them
+          // through the same memo instead of re-reading the same page modules.
+          sources,
+        });
   // The route scan's Tier-2 degradation notes surface through the envelope
   // channel (#1612): reported, never silent, never fatal. Warnings print on
   // the build log; the advisory class (the normal no-tagName-export note)
@@ -345,6 +355,12 @@ function unreadableModuleIds(
 export async function scanIslandsIntoCtx(
   state: OpenPluginState,
   sources: ModuleScanSources = scanSourcesOf(state),
+  /**
+   * DUP-10: the islands-directory listing a dev-startup scan in this same cold
+   * start already produced. Only the listing is adopted; the per-island sidecar
+   * scan below still runs (it is the startup scan's missing half).
+   */
+  scannedIslandFiles?: readonly string[],
 ): Promise<string> {
   // The islands dir is a convention of the PROJECT root, and the project root is
   // the RESOLVED Vite config's `root` — not a process cwd that a dev server may
@@ -360,7 +376,8 @@ export async function scanIslandsIntoCtx(
     projectRoot(state),
     state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR,
   );
-  const islandFiles = await scanIslands(islandsRoot);
+  const islandFiles =
+    scannedIslandFiles !== undefined ? [...scannedIslandFiles] : await scanIslands(islandsRoot);
   state.ctx.phase1.islandTagNames = islandFiles.map((f) => fileToTagName(f));
   state.ctx.phase1.islandFiles = islandFiles;
   // The compiler identity anchor is the actual Vite root (configResolved's

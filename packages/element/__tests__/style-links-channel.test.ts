@@ -16,6 +16,7 @@ import { STYLE_SHEET_URL, type StyleSheetLike } from '@openelement/protocol/styl
 import { STATIC_STYLES_MARKER } from '@openelement/protocol/part-program';
 import {
   __setRequestTimeStyleSheetUrls,
+  requestTimeIslandStyleLinks,
   requestTimeStyleLinks,
 } from '../src/internal/compiled/server/style-links.ts';
 import { themeManager } from '../src/open-element-styles.ts';
@@ -51,6 +52,35 @@ test('the request-time setter/reader carries the emitted URLs', () => {
   expect(requestTimeStyleLinks()).toEqual(['/client/assets/abc.css']);
   __setRequestTimeStyleSheetUrls(null);
   expect(requestTimeStyleLinks()).toEqual([]);
+});
+
+test('the process channel is one last-writer-wins configuration for both halves (DES-01)', () => {
+  // The generated server entry calls this setter once at process startup, with
+  // both halves in one write: the document URL list and the per-island map.
+  __setRequestTimeStyleSheetUrls(
+    ['/client/assets/doc-a.css'],
+    [
+      ['open-shadow', ['/client/assets/shadow-a.css']],
+      ['open-carrier-null', null],
+    ],
+  );
+  expect(requestTimeStyleLinks()).toEqual(['/client/assets/doc-a.css']);
+  expect(requestTimeIslandStyleLinks('open-shadow')).toEqual(['/client/assets/shadow-a.css']);
+  // `null` is the declared-but-carrier-unavailable state, distinct from absent.
+  expect(requestTimeIslandStyleLinks('open-carrier-null')).toBeNull();
+  expect(requestTimeIslandStyleLinks('never-declared')).toBeUndefined();
+
+  // A later write replaces the WHOLE process configuration (one app per server
+  // process; the channel is process configuration, not per-request state).
+  __setRequestTimeStyleSheetUrls(['/client/assets/doc-b.css'], [['open-shadow', null]]);
+  expect(requestTimeStyleLinks()).toEqual(['/client/assets/doc-b.css']);
+  expect(requestTimeIslandStyleLinks('open-shadow')).toBeNull();
+  expect(requestTimeIslandStyleLinks('open-carrier-null')).toBeUndefined();
+
+  // The documented "no framework stylesheet" state.
+  __setRequestTimeStyleSheetUrls(null);
+  expect(requestTimeStyleLinks()).toEqual([]);
+  expect(requestTimeIslandStyleLinks('open-shadow')).toBeUndefined();
 });
 
 test('a link-delivered sheet is not adopted a second time', () => {

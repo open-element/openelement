@@ -5,9 +5,9 @@
  * (no-JS navigation survives SSR), `variant`/`size` pick the styled surface, and
  * the disabled state follows the reflected host attribute.
  *
- * Experimental (owner ruling C1, #1468): internal implementation may change or
- * be removed before 1.0; the declared `::part` names follow the
- * CUSTOMIZATION.md contract (`::part` names never shrink).
+ * Stable component (owner ruling C1, #1468): the component carries the
+ * stability promise recorded in the package manifest; the declared `::part`
+ * names follow the CUSTOMIZATION.md contract (`::part` names never shrink).
  *
  * Generated authoring. The control is ONE `when` branch with a single default
  * slot per branch: `href !== ''` picks `<a>`, otherwise `<button>`, so exactly
@@ -37,6 +37,8 @@
  * <open-button size="sm" disabled>Small</open-button>
  * <open-button href="/guide">Navigate</open-button>
  * ```
+ *
+ * @status stable
  */
 import type { JSX } from '@openelement/element/jsx-runtime';
 import { activateButton, type ButtonHost } from './button-machine.ts';
@@ -107,11 +109,11 @@ function OpenButton(props: {
   // `authorDisabled || effectiveDisabled` as the host custom state, and the
   // sheet selects `:host(:state(disabled))`. The class lane's
   //
-  // The `open-click` dispatch is authored HERE, not only inside the helper: the
-  // manifest's event recognizer is a module-local scan of dispatch sites, so a
-  // helper-only dispatch silently drops the event from the published surface
-  // (the same constraint open-dialog hit). The helper still owns the ordering
-  // (fire, then act) and the disabled guard.
+  // The `open-click` dispatch is authored HERE — one authored dispatch site.
+  // The helper still owns the ordering (fire, then act) and the disabled guard.
+  // The manifest recognizer follows the component's local helper closure, so a
+  // helper-owned dispatch would also be recognized; the split follows
+  // ownership of the ordering, not a recognizer limit (S2-02).
   return (
     <span
       class='button-wrapper'

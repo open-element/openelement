@@ -98,15 +98,58 @@ export function capturePreUpgradeEvents(
 const preUpgradePendingRecords = createPreUpgradeRecordStore<CapturedPreUpgradeEvent>();
 
 /**
- * Listener sets for the facade captures, keyed by the capture root the
- * listeners are installed on (usually the document). WeakMap, not Map: a
- * capture root removed before its islands activate no longer pins its entry,
- * so the remove-before-activation leak is a structural property instead of a
- * cleanup duty. The fixed listener set itself is page-lifetime by design and
- * was never the leak; the retained records live in the bounded pool above
- * and the per-root buckets below, never here.
+ * The DECLARED-ISLAND tag set for the facade captures, keyed by
+ * `pageCaptureKey(target)` — the page document that owns the listener target,
+ * or the exotic target itself when it is neither a Node nor window-like (see
+ * {@linkcode pageCaptureKey}). It is page truth, not listener-root truth:
+ * every capture root in one page (document, a shadow root, an element, a
+ * window) contributes its declared tags to the SAME document-keyed set, and
+ * the only reader (`pendingDeclaredIslandBetween`) resolves it from any claim
+ * root's ownerDocument without knowing which target installed the capture.
+ *
+ * WeakMap, not Map: the entry is pinned by that key's lifetime (the page
+ * document, or the exotic target), not by the capture root that wrote it, so
+ * its size is bounded by the page (a small set of tag strings) and there is no
+ * remove-before-activation cleanup duty. The fixed listener set itself is
+ * page-lifetime by design and was never the leak; the retained records live in
+ * the bounded pool above and the per-root buckets below, never here.
+ * Per-target listener idempotency is a separate fact in
+ * `preUpgradeCaptureTargets` below.
  */
 const preUpgradeCaptureRoots = new WeakMap<EventTarget, Set<string>>();
+
+/**
+ * The listener-installation ledger, keyed by the exact event target the fixed
+ * listener set was installed on. Page-keyed declared tags and target-keyed
+ * listeners are different facts: several targets of one page (the document,
+ * a shadow root) each install their own listener set exactly once, and all of
+ * them merge their declared tags into the ONE page-keyed set above.
+ */
+const preUpgradeCaptureTargets = new WeakSet<EventTarget>();
+
+/**
+ * The ONE registry key for a capture root: the page document that owns it.
+ *
+ * The facade installs capture listeners on whatever root the caller hands it
+ * (the document by default, but also a shadow root, an element, or a window),
+ * while the declared-island filter is asked about a CLAIM root and only has
+ * `ownerDocument` to go on. Keying the declared set by the caller's listener
+ * target made the write unreachable from the read: a capture installed on a
+ * shadow root wrote a set no lookup ever read, silently disabling the nested-
+ * island filter for that page. Both sides now derive the key through this one
+ * function, so "which document declares these islands" has one answer.
+ *
+ * A Document is its own page. Any other Node contributes its ownerDocument. A
+ * non-Node EventTarget (a window) contributes its `document`. The target
+ * itself is the last resort for an exotic EventTarget that has neither.
+ */
+function pageCaptureKey(target: EventTarget): EventTarget {
+  const node = target as Node & { readonly document?: EventTarget };
+  if (node.nodeType === 9) return target;
+  if (node.ownerDocument) return node.ownerDocument as EventTarget;
+  if (node.document) return node.document;
+  return target;
+}
 
 /**
  * Per-claim-root record ownership (the M1 data model). A claimed root adopts
@@ -140,8 +183,10 @@ const preUpgradeRootBuckets = new WeakMap<Node, CapturedPreUpgradeEvent[]>();
  */
 function pendingDeclaredIslandBetween(root: Node, target: EventTarget): boolean {
   if (!isNodeValue(target)) return false;
-  const doc = (root as Node).ownerDocument ?? (target as Node).ownerDocument;
-  const declared = doc ? preUpgradeCaptureRoots.get(doc) : undefined;
+  // The page key, not the claim root: the capture may have been installed on
+  // any root of the page (the document entry uses the document, but a caller
+  // may install on a shadow root), and the declared set is page truth.
+  const declared = preUpgradeCaptureRoots.get(pageCaptureKey(root));
   if (!declared || declared.size === 0) return false;
   let current: Node | null = target;
   while (current) {
@@ -216,14 +261,19 @@ export function ensurePreHydrationClickCapture(
   const target =
     root ?? (typeof document !== 'undefined' ? (document as unknown as EventTarget) : undefined);
   if (!target || typeof target.addEventListener !== 'function') return;
-  const existing = preUpgradeCaptureRoots.get(target);
+  // Declared tags are PAGE truth: every install merges into the document-keyed
+  // set, whichever root the listeners land on. The filter reads that same key,
+  // so a capture installed on a shadow root is not a dead write.
+  const pageKey = pageCaptureKey(target);
+  const existing = preUpgradeCaptureRoots.get(pageKey);
   const declared = existing ?? new Set<string>();
   if (pendingTags) {
     for (const tag of pendingTags) {
       if (typeof tag === 'string' && tag) declared.add(tag.toLowerCase());
     }
   }
-  if (existing) return;
+  preUpgradeCaptureRoots.set(pageKey, declared);
+  if (preUpgradeCaptureTargets.has(target)) return;
   // The accept closure holds the LIVE declared set: later merges into the
   // same Set are visible to the filter without reinstalling listeners.
   const accept = (event: Event, eventTarget: EventTarget): boolean =>
@@ -231,7 +281,7 @@ export function ensurePreHydrationClickCapture(
   for (const type of SUPPORTED_PRE_UPGRADE_EVENTS) {
     listenForPreUpgradeEvent(target, type, preUpgradePendingRecords, accept);
   }
-  preUpgradeCaptureRoots.set(target, declared);
+  preUpgradeCaptureTargets.add(target);
   // Publish the per-root replay pair to the generated shell's neutral hook
   // (2026-11-21): the shell may not import THIS module, so the capture install is
   // the one moment the implementation becomes reachable from the shell's side.

@@ -32,6 +32,41 @@ export interface InstalledPackage {
   readonly version: string;
 }
 
+/**
+ * The ONE ancestry bound of the producer's package.json walks (DUP-09).
+ *
+ * Mirrors the Router's `PACKAGE_ANCESTRY_DEPTH_LIMIT`: the Compiler is the
+ * Router's dependency and cannot import the Router's walker, so the bound is
+ * stated once per package with the same value and the same meaning — a guard
+ * against pathological trees, never a layout promise (the deepest supported
+ * install layout is far inside it). Exported for the guard test that pins both
+ * the value and the depth behavior with literal depths.
+ */
+export const PACKAGE_ANCESTRY_DEPTH_LIMIT = 12;
+
+/**
+ * The ONE ancestor-directory walk of the producer (DUP-09): start at
+ * `startDir`, ask `visit` about that directory and each parent, stop at the
+ * first answer or the filesystem root. Both package queries below (the
+ * `node_modules` install-tree search and the nearest owning manifest) are this
+ * one loop; before the convergence each carried its own copy with its own
+ * termination rule.
+ */
+function walkAncestors<T>(
+  startDir: string,
+  visit: (directory: string) => T | undefined,
+): T | undefined {
+  let directory = startDir;
+  for (let depth = 0; depth < PACKAGE_ANCESTRY_DEPTH_LIMIT; depth++) {
+    const answer = visit(directory);
+    if (answer !== undefined) return answer;
+    const parent = dirname(directory);
+    if (parent === directory) return undefined;
+    directory = parent;
+  }
+  return undefined;
+}
+
 /** Read a package manifest without validating it (callers validate their own contract). */
 function readPackageManifest(root: string): { name?: unknown; version?: unknown } | null {
   try {
@@ -50,23 +85,21 @@ function readPackageManifest(root: string): { name?: unknown; version?: unknown 
  * the package is not installed anywhere above the start directory.
  */
 function findInstalledPackage(startDir: string, packageName: string): InstalledPackage | null {
-  let directory = startDir;
-  for (;;) {
-    const candidate = join(directory, 'node_modules', ...packageName.split('/'));
-    if (existsSync(join(candidate, 'package.json'))) {
+  return (
+    walkAncestors(startDir, (directory): InstalledPackage | undefined => {
+      const candidate = join(directory, 'node_modules', ...packageName.split('/'));
+      if (!existsSync(join(candidate, 'package.json'))) return undefined;
       const manifest = readPackageManifest(candidate);
-      if (manifest !== null && typeof manifest.version === 'string' && manifest.version !== '') {
-        return {
-          root: candidate,
-          name: typeof manifest.name === 'string' ? manifest.name : packageName,
-          version: manifest.version,
-        };
+      if (manifest === null || typeof manifest.version !== 'string' || manifest.version === '') {
+        return undefined;
       }
-    }
-    const parent = dirname(directory);
-    if (parent === directory) return null;
-    directory = parent;
-  }
+      return {
+        root: candidate,
+        name: typeof manifest.name === 'string' ? manifest.name : packageName,
+        version: manifest.version,
+      };
+    }) ?? null
+  );
 }
 
 /**
@@ -90,18 +123,14 @@ export function resolveRuntimeFromLibrary(libraryRoot: string): InstalledPackage
 
 /** Walk from a resolved module path up to the package root that owns it. */
 function owningPackageRoot(moduleFile: string): string {
-  let directory = dirname(moduleFile);
-  for (;;) {
-    if (existsSync(join(directory, 'package.json'))) return directory;
-    const parent = dirname(directory);
-    if (parent === directory) {
-      buildFail(
-        COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.RUNTIME_UNRESOLVED,
-        `the resolved module ${moduleFile} has no owning package.json`,
-      );
-    }
-    directory = parent;
-  }
+  const root = walkAncestors(dirname(moduleFile), (directory) =>
+    existsSync(join(directory, 'package.json')) ? directory : undefined,
+  );
+  if (root !== undefined) return root;
+  buildFail(
+    COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.RUNTIME_UNRESOLVED,
+    `the resolved module ${moduleFile} has no owning package.json`,
+  );
 }
 
 /**

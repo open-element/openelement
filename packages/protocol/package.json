@@ -4,14 +4,6 @@
   "description": "Cross-system contracts for OpenElement \u2014 Part Program IR types, policy constants, error codes, island markers. Zero dependencies by charter.",
   "type": "module",
   "license": "MIT",
-  "publish": {
-    "include": [
-      "src/**",
-      "README.md",
-      "LICENSE"
-    ],
-    "access": "public"
-  },
   "exports": {
     ".": "./src/index.ts",
     "./app-model": "./src/app-model.ts",

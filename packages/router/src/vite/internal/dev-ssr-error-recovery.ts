@@ -33,6 +33,7 @@
  */
 
 import type { EnvironmentModuleGraph, EnvironmentModuleNode, ViteDevServer } from 'vite';
+import { invalidateModuleNode } from './module-graph-invalidation.ts';
 
 /** The subset of one environment graph the recovery reads and writes. */
 type RecoveryGraph = Pick<
@@ -74,7 +75,7 @@ export function createDevSsrErrorRecovery(server: ViteDevServer): DevSsrErrorRec
         }
         if (errored.length === 0) continue;
         for (const module of errored) {
-          graph.invalidateModule(module);
+          invalidateModuleNode(graph, module);
           recovered = true;
         }
       }

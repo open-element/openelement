@@ -31,10 +31,11 @@ export function activateButton(host: ButtonHost, event: Event, publishClick: () 
     return;
   }
 
-  // The PUBLISHER is the caller's: the manifest's event recognizer scans the
-  // component module for dispatch sites, so the authored component owns the
-  // `open-click` dispatch and this helper owns when it happens (after the
-  // disabled guard, before the form action).
+  // The PUBLISHER is the caller's: the authored component owns the
+  // `open-click` dispatch site and this helper owns when it happens (after the
+  // disabled guard, before the form action). The manifest recognizer reads the
+  // component's local helper closure, so a helper-owned dispatch would also be
+  // recognized — the split follows ownership of the ordering (S2-02).
   publishClick();
 
   if (host.href !== '') return;

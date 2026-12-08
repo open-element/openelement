@@ -224,8 +224,14 @@ export function analyzeGeneratedComponentModuleInProject(
 export function analyzePackagedComponentModule(
   code: string,
   id: string,
+  /**
+   * The producer's ONE shared parse (DUP-05): when supplied, the analysis reads
+   * this AST instead of parsing the module again. Internal to the producer
+   * path; every other caller omits it and gets the module parsed here.
+   */
+  precomputed?: PrecomputedProjectFrontend,
 ): GeneratedComponentModuleAnalysis | null {
-  return analyzeComponentExports(code, id, false);
+  return analyzeComponentExports(code, id, false, undefined, precomputed);
 }
 
 function analyzeComponentExports(

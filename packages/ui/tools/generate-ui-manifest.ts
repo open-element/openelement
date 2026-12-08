@@ -13,9 +13,11 @@
  *        missing or stale. Wired into `gate:release` as ui-manifest:check.
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, resolve, sep } from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import type {
   OpenElementAttribute,
   OpenElementCssPart,
@@ -70,11 +72,12 @@ export function publishedGeneratedElementSites(): ReadonlyMap<string, string> {
 }
 
 /**
- * One component's delivery and stability policy, keyed by the PUBLISHED TAG.
+ * One component's delivery policy, keyed by the PUBLISHED TAG.
  *
  * The tag is the public identity that survives the class->function migration,
  * so one row covers a component on either lane and a migration never needs a
- * second registry or a policy rename.
+ * second registry or a policy rename. Stability is deliberately NOT part of
+ * this row: it is authored once in the component's own `@status` tag (S2-01).
  */
 export interface ComponentPolicy {
   readonly layer: 'dsd-static' | 'dsd-interactive';
@@ -82,60 +85,62 @@ export interface ComponentPolicy {
   // packages/protocol/src/framework.ts (source of truth);
   // tools cannot import element runtime code.
   readonly hydrate: 'load' | 'idle' | 'visible' | 'only';
-  // Owner ruling C1 (#1468): the unadopted surface is experimental until each
-  // component has standalone adoption evidence; flipping to 'stable' is a
-  // deliberate per-component decision, never a sweep.
-  readonly status: 'stable' | 'experimental';
   readonly ssr: boolean;
   readonly dsd: boolean;
 }
 
 /**
+ * One component's stability row (owner ruling C1, #1468). The status is NOT a
+ * field of {@link ComponentPolicy}: it is authored once in the component
+ * module's own doc comment as an exact `@status stable` or
+ * `@status experimental` line and DERIVED here (S2-01). The policy table used
+ * to restate it, which is how the published manifest came to say `stable` for
+ * components whose JSDoc said `Experimental`; one authored declaration removes
+ * the second truth.
+ */
+export type ComponentStatus = 'stable' | 'experimental';
+
+/**
  * Fail-loud registry: every published @openelement/ui component tag must have
  * an explicit policy here. An unlisted tag means a new component shipped
- * without a layering, stability or SSR/DSD decision — throw instead of
- * silently defaulting.
+ * without a layering, hydrate or SSR/DSD decision — throw instead of silently
+ * defaulting. (Stability is not in this table; it comes from the authored
+ * `@status` tag — S2-01.)
  */
 const POLICY_BY_TAG: Readonly<Record<string, ComponentPolicy>> = {
   'open-button': {
     layer: 'dsd-interactive',
     hydrate: 'load',
-    status: 'stable',
     ssr: true,
     dsd: true,
   },
   'open-input': {
     layer: 'dsd-interactive',
     hydrate: 'load',
-    status: 'experimental',
     ssr: true,
     dsd: true,
   },
   'open-theme-toggle': {
     layer: 'dsd-interactive',
     hydrate: 'load',
-    status: 'stable',
     ssr: true,
     dsd: true,
   },
   'open-code-block': {
     layer: 'dsd-static',
     hydrate: 'idle',
-    status: 'stable',
     ssr: true,
     dsd: true,
   },
   'open-dialog': {
     layer: 'dsd-interactive',
     hydrate: 'idle',
-    status: 'experimental',
     ssr: true,
     dsd: true,
   },
   'open-dropdown': {
     layer: 'dsd-interactive',
     hydrate: 'load',
-    status: 'experimental',
     ssr: true,
     dsd: true,
   },
@@ -146,11 +151,31 @@ export function componentPolicy(tag: string): ComponentPolicy {
   const policy = POLICY_BY_TAG[tag];
   if (policy === undefined) {
     throw new Error(
-      `No layer/hydrate/status/ssr/dsd policy for component '${tag}': ` +
+      `No layer/hydrate/ssr/dsd policy for component '${tag}': ` +
         'add it to POLICY_BY_TAG in tools/generate-ui-manifest.ts',
     );
   }
   return policy;
+}
+
+/**
+ * Read the component's authored stability row from its module doc comment.
+ *
+ * `@status stable` / `@status experimental` is the ONE declaration the
+ * published manifest status derives from (S2-01). The tag value must be the
+ * exact token: trailing whitespace (or a same-line comment close) is allowed,
+ * but a near-miss such as `@status stable|experimental` or `@status stable-ish`
+ * is malformed and derives nothing — the shipped scan then fails closed
+ * instead of reading the first alternative as a silent `stable`. Returns
+ * undefined when the module carries no tag; fixture roots without a package
+ * policy stay tagless.
+ */
+export function parseStatus(source: string): ComponentStatus | undefined {
+  const match = /^[ \t]*(?:\/\*+[ \t]*)?\*?[ \t]*@status[ \t]+(.+?)[ \t]*(?:\*\/)?[ \t]*$/m.exec(
+    source,
+  );
+  const value = match?.[1]?.trim();
+  return value === 'stable' || value === 'experimental' ? value : undefined;
 }
 
 interface ClassComponentMeta {
@@ -164,6 +189,8 @@ interface ClassComponentMeta {
   slots: OpenElementSlot[];
   cssParts: OpenElementCssPart[];
   readonly policy: ComponentPolicy;
+  /** The authored `@status` row the published manifest status derives from. */
+  readonly status: ComponentStatus;
 }
 
 /**
@@ -177,6 +204,8 @@ interface GeneratedComponentMeta {
   readonly facts: GeneratedElementFacts;
   readonly events: OpenElementEvent[];
   readonly policy?: ComponentPolicy;
+  /** The authored `@status` row; required when a package policy is supplied. */
+  readonly status?: ComponentStatus;
 }
 
 type ComponentMeta = ClassComponentMeta | GeneratedComponentMeta;
@@ -310,15 +339,19 @@ export function parseSlots(text: string): OpenElementSlot[] {
 }
 
 /**
- * Read the events a component DISPATCHES.
+ * Read the events a source file DISPATCHES.
  *
  * Recognition is the inline `…dispatchEvent(new CustomEvent('name', { detail }))`
- * shape, on both lanes: a constructed event that is never dispatched is not an
- * event the component fires, so a helper that merely builds a `CustomEvent`
- * must not become a declaration. The detail type is inferred from the literal
- * options. A dispatch through a variable is outside the recognized shape (the
- * six shipped components all dispatch inline), and it is a source-side
- * heuristic, not a runtime claim.
+ * shape: a constructed event that is never dispatched is not an event the
+ * component fires, so a helper that merely builds a `CustomEvent` must not
+ * become a declaration. The detail type is inferred from the literal options.
+ * A dispatch through a variable is outside the recognized shape, and it is a
+ * source-side heuristic, not a runtime claim.
+ *
+ * This is the per-file recognizer; the manifest reads a component's LOCAL
+ * MODULE CLOSURE with {@link parseEventsAcrossModuleClosure} so a dispatch the
+ * generated lane forces into a plain helper module is still the component's
+ * event (S2-02).
  */
 export function parseEvents(text: string): OpenElementEvent[] {
   const events: OpenElementEvent[] = [];
@@ -372,6 +405,92 @@ export function parseEvents(text: string): OpenElementEvent[] {
     ts.forEachChild(node, visit);
   };
   visit(source);
+  return events;
+}
+
+/** Static relative import specifiers, in source order. Bare/package specifiers are not followed. */
+function localModuleSpecifiers(source: string): string[] {
+  const specifiers: string[] = [];
+  const pattern = /\bfrom\s+['"](\.[^'"]+)['"]|\bimport\s+['"](\.[^'"]+)['"]/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(source)) !== null) {
+    const specifier = match[1] ?? match[2];
+    if (specifier !== undefined && !specifiers.includes(specifier)) specifiers.push(specifier);
+  }
+  return specifiers;
+}
+
+/** Resolve one relative specifier to a source file inside `rootPath`, or null. */
+function resolveLocalModule(fromPath: string, specifier: string, rootPath: string): string | null {
+  const base = resolve(dirname(fromPath), specifier);
+  // Containment is a PATH-BOUNDARY check, not a plain string prefix: a
+  // `src-evil/helper.ts` sibling must not read as "inside src/" (S2-02).
+  const rootPrefix = rootPath.endsWith(sep) ? rootPath : `${rootPath}${sep}`;
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
+    if (candidate !== rootPath && !candidate.startsWith(rootPrefix)) continue;
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** A top-level component module: the closure boundary for any OTHER component. */
+function isComponentModule(path: string): boolean {
+  return /^open-.*\.tsx$/u.test(basename(path));
+}
+
+/**
+ * Read the events a component DISPATCHES across its local module closure.
+ *
+ * The generated-element lane forbids module-level runtime statements in the
+ * component module (OEC9008), so dispatch choreography that a helper owns (the
+ * dialog's shared close paths, the dropdown's focus return) lives in a plain
+ * module the component imports. The manifest's event table is derived from the
+ * authored dispatch sites themselves, following relative imports, so the
+ * component does NOT have to repeat a dispatch the helper owns just to be
+ * recognized (S2-02). Every event name is merged once, entry module first.
+ *
+ * The closure is the entry component plus its NON-component local helper
+ * modules. Another `open-*.tsx` module is a nested COMPONENT: it is a boundary
+ * and is never followed, so its events stay attributed to that component
+ * instead of leaking into the importer's table. Only files inside `rootPath`
+ * are followed, so the table stays a fact of this component tree; an
+ * unreadable local module, a nested component and a file outside the root
+ * simply contribute no events.
+ */
+export function parseEventsAcrossModuleClosure(
+  entryPath: string,
+  source: string,
+  rootPath: string,
+): OpenElementEvent[] {
+  const events: OpenElementEvent[] = [];
+  const seenEvents = new Set<string>();
+  const seenFiles = new Set<string>();
+  const visit = (path: string, text: string): void => {
+    const normalized = resolve(path);
+    if (seenFiles.has(normalized)) return;
+    seenFiles.add(normalized);
+    for (const event of parseEvents(text)) {
+      if (seenEvents.has(event.name)) continue;
+      seenEvents.add(event.name);
+      events.push(event);
+    }
+    for (const specifier of localModuleSpecifiers(text)) {
+      const resolved = resolveLocalModule(normalized, specifier, rootPath);
+      if (resolved === null) continue;
+      // A nested component is not a helper module: following it would attribute
+      // the child's events to the importer (S2-02). The ENTRY component is
+      // visited directly, never through an import edge.
+      if (isComponentModule(resolved)) continue;
+      let next: string;
+      try {
+        next = readFileSync(resolved, 'utf8');
+      } catch {
+        continue;
+      }
+      visit(resolved, next);
+    }
+  };
+  visit(entryPath, source);
   return events;
 }
 
@@ -429,6 +548,13 @@ function parseDescription(text: string): string {
 function buildMeta(file: string, source: string): ClassComponentMeta {
   const tagName = parseTagName(source);
   const policy = componentPolicy(tagName);
+  const status = parseStatus(source);
+  if (status === undefined) {
+    throw new Error(
+      `open-*.tsx ${file} must declare its authored stability row: add exactly ` +
+        '`@status stable` or `@status experimental` on its own doc-comment line (S2-01).',
+    );
+  }
   const className = parseClassName(source, file);
   const observed = parseObservedAttributes(source);
   const attributes: OpenElementAttribute[] = observed.map(({ name, type }) => ({
@@ -454,6 +580,7 @@ function buildMeta(file: string, source: string): ClassComponentMeta {
     slots: parseSlots(source),
     cssParts: parseCssParts(source),
     policy,
+    status,
   };
 }
 
@@ -488,6 +615,7 @@ function readComponentSources(
   const metas: ComponentMeta[] = [];
   const skipped: string[] = [];
   const refused: string[] = [];
+  const rootPath = resolve(fileURLToPath(rootDir));
   for (const entry of readdirSync(rootDir, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory() || !entry.name.startsWith('open-') || !entry.name.endsWith('.tsx')) {
       continue;
@@ -504,13 +632,28 @@ function readComponentSources(
     }
     const read = readGeneratedElementFacts({ file: entry.name, source, tag });
     if (read.kind === 'admitted') {
+      const status = parseStatus(source);
+      if (host.policy !== undefined && status === undefined) {
+        throw new Error(
+          `open-*.tsx ${entry.name} must declare its authored stability row: add exactly ` +
+            '`@status stable` or `@status experimental` on its own doc-comment line ' +
+            '(S2-01). The published manifest status is derived from it, never restated in a table.',
+        );
+      }
       metas.push({
         origin: 'generated-element',
         file: entry.name,
         facts: read.facts,
         // Authored custom events stay a source-side fact on both lanes; the
-        // emitted artifact carries no event table.
-        events: parseEvents(source),
+        // emitted artifact carries no event table. The recognizer follows the
+        // component's own local imports so a helper-owned dispatch is ONE
+        // authored site, not a copy the component must repeat (S2-02).
+        events: parseEventsAcrossModuleClosure(
+          `${entry.parentPath}/${entry.name}`,
+          source,
+          rootPath,
+        ),
+        ...(status === undefined ? {} : { status }),
         ...(host.policy === undefined ? {} : { policy: host.policy(tag) }),
       });
       continue;
@@ -585,6 +728,7 @@ function readComponentSources(
  */
 function openElementDelivery(
   policy: ComponentPolicy,
+  status: ComponentStatus | undefined,
   module: string,
   exportName: string,
 ): NonNullable<OpenElementDeclaration['openElement']> {
@@ -593,7 +737,8 @@ function openElementDelivery(
     dsd: policy.dsd,
     layer: policy.layer,
     hydrate: policy.hydrate,
-    status: policy.status,
+    // The authored `@status` row; a fixture root without a policy supplies none.
+    ...(status === undefined ? {} : { status }),
     module,
     export: exportName,
     tailwind: {
@@ -608,6 +753,8 @@ export interface GeneratedElementDeclarationOptions {
   readonly events?: readonly OpenElementEvent[];
   /** The published policy row; absent for fixture roots with no package policy. */
   readonly policy?: ComponentPolicy;
+  /** The authored `@status` row the published status derives from. */
+  readonly status?: ComponentStatus;
 }
 
 /**
@@ -637,7 +784,7 @@ export function buildGeneratedElementDeclaration(
     openElement: {
       ...(options.policy === undefined
         ? { module: facts.module, export: facts.exportName }
-        : openElementDelivery(options.policy, facts.module, facts.exportName)),
+        : openElementDelivery(options.policy, options.status, facts.module, facts.exportName)),
       // The host root and the authored sheets are facts of the emitted element,
       // not package policy: the consuming build registers the style declaration
       // from them without re-reading or re-compiling the package source.
@@ -664,6 +811,7 @@ function buildClassDeclaration(meta: ClassComponentMeta): OpenElementDeclaration
     cssParts: meta.cssParts.length ? meta.cssParts : undefined,
     openElement: openElementDelivery(
       meta.policy,
+      meta.status,
       `@openelement/ui/${meta.file.replace(/\.tsx$/, '')}`,
       meta.className,
     ),
@@ -675,6 +823,7 @@ function buildDeclaration(meta: ComponentMeta): OpenElementDeclaration {
     ? buildGeneratedElementDeclaration(meta.facts, {
         events: meta.events,
         ...(meta.policy === undefined ? {} : { policy: meta.policy }),
+        ...(meta.status === undefined ? {} : { status: meta.status }),
       })
     : buildClassDeclaration(meta);
 }
@@ -690,7 +839,8 @@ export type GeneratedUiManifest = OpenElementPackageManifest & {
  * `host` carries the two facts only a host can supply for function-component
  * modules: the site tag and the policy row. The shipped scan supplies both
  * (published `exports` subpaths + `POLICY_BY_TAG`); a fixture root supplies only
- * the site tags and no policy.
+ * the site tags and no policy. The stability `status` is not a host fact: it is
+ * derived from the component module's authored `@status` tag (S2-01).
  */
 export function buildManifestFromRoot(
   rootDir: URL,

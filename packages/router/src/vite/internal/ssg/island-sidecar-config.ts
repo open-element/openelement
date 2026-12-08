@@ -208,16 +208,26 @@ function parseStaticIslandConfig(
  * with literal metadata. Dynamic metadata is rejected instead of guessed so
  * the server admission plan and client manifest cannot disagree.
  */
-export function readIslandConfig(source: string): StaticIslandConfig | null {
-  const sourceFile = ts.createSourceFile(
-    'island-module.tsx',
-    source,
-    ts.ScriptTarget.Latest,
-    /* setParentNodes */ true,
-    ts.ScriptKind.TSX,
-  );
+export function readIslandConfig(
+  source: string,
+  /**
+   * The TypeScript AST of `source` when the caller already parsed it through
+   * the scan pass (DUP-06): the parser then reads that tree instead of building
+   * a second one under a fake file name. Absent means "parse for yourself".
+   */
+  sourceFile?: ts.SourceFile,
+): StaticIslandConfig | null {
+  const parsed =
+    sourceFile ??
+    ts.createSourceFile(
+      'island-module.tsx',
+      source,
+      ts.ScriptTarget.Latest,
+      /* setParentNodes */ true,
+      ts.ScriptKind.TSX,
+    );
   let initializer: ts.Expression | undefined;
-  for (const statement of sourceFile.statements) {
+  for (const statement of parsed.statements) {
     if (
       !ts.isVariableStatement(statement) ||
       (statement.declarationList.flags & ts.NodeFlags.Const) === 0 ||
@@ -249,5 +259,5 @@ export function readIslandConfig(source: string): StaticIslandConfig | null {
   if (call.arguments.length > 1) {
     throw staticOpenElementError('defineIslandConfig() argument must be one static object literal');
   }
-  return parseStaticIslandConfig(argument, sourceFile);
+  return parseStaticIslandConfig(argument, parsed);
 }

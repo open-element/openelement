@@ -44,7 +44,7 @@ import {
   type ModuleWalkDiagnostic,
   type ModuleWalkResolver,
 } from '../module-graph-walk.ts';
-import { readComponentDeclaration } from '../component-declaration.ts';
+import { readComponentDeclaration, sidecarSourceFile } from '../component-declaration.ts';
 import { mdxScanLowering } from '../../plugin-mdx-scan-hook.ts';
 import {
   resolveGeneratedElementHost,
@@ -281,7 +281,11 @@ export async function scanDeclaredElementTags(
     // answer the island scan, the static-component scan and the style walk get,
     // so a module cannot be a component for one pass and a plain module for
     // another. The reader owns the text prefilter too.
-    const reading = readComponentDeclaration(source);
+    const reading = readComponentDeclaration(
+      source,
+      undefined,
+      sidecarSourceFile(source, file, input.sources),
+    );
     if (reading.kind === 'absent') continue;
     if (reading.kind === 'invalid') {
       notes.push({

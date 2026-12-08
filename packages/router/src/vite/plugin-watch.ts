@@ -34,19 +34,25 @@ import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import { scanSourcesOf } from './internal/scan-module-sources.ts';
 import { createScanPass } from './internal/scan-pass.ts';
 import { realPathKey } from './internal/real-path-key.ts';
+import { mdxVirtualSourcePath } from './internal/mdx-virtual-module.ts';
+import { clearStartupScanHandoff } from './internal/startup-scan-handoff.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
 import {
   claimStyleRegistries,
   releaseStyleRegistries,
 } from './internal/style-registry-lifecycle.ts';
 import {
-  environmentModuleGraphs,
-  invalidateModuleFile,
   isInsideNodeModules,
   localSourceKeys,
   watcherClosedState,
   type WatchRegistration,
 } from './internal/dev-watch-registration.ts';
+import {
+  environmentModuleGraphs,
+  invalidateEnvironmentModuleFiles,
+  invalidateModuleFile,
+  invalidateModuleGraphId,
+} from './internal/module-graph-invalidation.ts';
 import { isSourceModulePath } from './internal/source-extensions.ts';
 import { installDevSsrErrorRecovery } from './internal/dev-ssr-error-recovery.ts';
 
@@ -121,18 +127,60 @@ export function createConfigureServerHook(
         if (state.devScanResolver === devScanResolver) state.devScanResolver = undefined;
         if (state.resolveModule === devScanResolver) state.resolveModule = undefined;
       };
-      // DUP-02: the startup package scan is ONE pass. Its route scanner and the
-      // admission derivation walk the same authored modules, so one read/analysis
-      // memo serves both for this scan's lifetime; it is dropped when the scan
-      // returns (a later rescan must observe edited bytes).
-      const startupSources = createScanPass(scanSourcesOf(state));
+      // DUP-10: the package admission must be published before the dev style
+      // hooks run, and it is the FIRST `buildStart`'s own output. Vite triggers
+      // that pass lazily on the first `resolveId` — which the startup scan's
+      // admission derivation performs — so the cold start used to run the route
+      // scan, the islands listing and the admission derivation twice (once in
+      // the startup scan, once in the pass it triggered mid-derivation) and then
+      // discard the startup scan's results. Force the pass deterministically
+      // instead: it is Vite's own idempotent `buildStart`, so the later lazy
+      // trigger is a no-op, and every fact the startup scan was reproducing is
+      // already published when it returns. A host whose plugin container cannot
+      // run the pass (a unit harness, a middleware composition) keeps the
+      // startup scan as its fallback; the scan hands its facts to the later
+      // pass through the symbol-keyed handoff (internal/startup-scan-handoff.ts).
+      // DUP-10: observe tree events for the WHOLE cold-start window, the startup
+      // scan itself included. The scan publishes its route/island half BEFORE the
+      // admission await, and the permanent listeners are installed only after
+      // the scan returns; an edit landing in between must still invalidate the
+      // snapshot instead of being adopted by the first pass.
+      let treeChangedDuringStartup = false;
+      const onStartupTreeEvent = (): void => {
+        treeChangedDuringStartup = true;
+      };
+      for (const event of ['add', 'change', 'unlink'] as const) {
+        server.watcher.on(event, onStartupTreeEvent);
+      }
+      const stopStartupTreeWatcher = (): void => {
+        for (const event of ['add', 'change', 'unlink'] as const) {
+          server.watcher.off(event, onStartupTreeEvent);
+        }
+      };
+      const environmentContainer = client?.pluginContainer;
       try {
-        if (container !== undefined || Array.isArray(state.resolvedOptions.packageIslands)) {
-          await scanStartupPackageIslands(state, devScanResolver, startupSources);
+        if (environmentContainer?.buildStart !== undefined) {
+          await environmentContainer.buildStart();
+        } else if (container !== undefined || Array.isArray(state.resolvedOptions.packageIslands)) {
+          // DUP-02: the fallback startup package scan is ONE pass. Its route
+          // scanner and the admission derivation walk the same authored modules,
+          // so one read/analysis memo serves both for this scan's lifetime; it
+          // is dropped when the scan returns (a later rescan must observe
+          // edited bytes).
+          await scanStartupPackageIslands(
+            state,
+            devScanResolver,
+            createScanPass(scanSourcesOf(state)),
+          );
         }
       } catch (error) {
         // A failed scan installed nothing; do not leave a placeholder for a
         // later closeBundle to replay — and release its style-registry claim.
+        // DUP-10: also drop any unpublished cold-start handoff this start left
+        // behind, so a later pass rescans the real tree instead of adopting a
+        // partial snapshot.
+        stopStartupTreeWatcher();
+        clearStartupScanHandoff(state);
         if (registrations.get(server) === registration) registrations.delete(server);
         registration.leaveDiagnosticsScope?.();
         releaseStyleRegistries(server, state.ctx);
@@ -147,12 +195,17 @@ export function createConfigureServerHook(
         registrations.get(server) !== registration ||
         watcherClosedState(server) === true
       ) {
+        stopStartupTreeWatcher();
         if (registrations.get(server) === registration) registrations.delete(server);
         registration.leaveDiagnosticsScope?.();
         releaseStyleRegistries(server, state.ctx);
         releaseDevScanResolver();
         return;
       }
+      // DUP-10: a tree event that landed while the startup scan ran makes the
+      // snapshot stale; the first pass must rescan the real files.
+      stopStartupTreeWatcher();
+      if (treeChangedDuringStartup) clearStartupScanHandoff(state);
       const absoluteRoutesDir = realPathKey(
         resolve(projectRootPath, state.resolvedOptions.routesDir!),
       );
@@ -197,24 +250,20 @@ export function createConfigureServerHook(
         // client browser pipeline and the SSR runner keep separate transform
         // caches; the legacy `server.moduleGraph` is only a union view). Drop
         // them explicitly per environment, so a recipe-fact change cannot leave
-        // an SSR entry transformed against the previous facts.
+        // an SSR entry transformed against the previous facts. The ONE
+        // invalidation helper (DUP-07) owns the node/resolution rules; this
+        // hook owns WHICH ids belong to it.
         for (const graph of environmentModuleGraphs(server)) {
-          for (const id of ids) {
-            const mod = graph.getModuleById(id);
-            if (mod) graph.invalidateModule(mod);
-          }
-        }
-        // .mdx route modules resolve to '\0open-mdx:*.tsx' virtual modules
-        // (plugin-mdx.ts): the module graph keys them by the virtual id, so a
-        // route-dir .mdx edit must drop them by prefix or the SSR runner would
-        // keep serving the stale compiled page.
-        for (const graph of environmentModuleGraphs(server)) {
-          for (const mod of graph.idToModuleMap.keys()) {
-            if (!mod.startsWith('\0open-mdx:')) continue;
-            const moduleFile = mod.slice('\0open-mdx:'.length, -'.tsx'.length);
-            if (moduleFile !== latestChangedFile) continue;
-            const found = graph.getModuleById(mod);
-            if (found) graph.invalidateModule(found);
+          for (const id of ids) invalidateModuleGraphId(graph, id);
+          // .mdx route modules resolve to virtual ids
+          // (internal/mdx-virtual-module.ts): the module graph keys them by the
+          // virtual id, so a route-dir .mdx edit must drop the ids whose source
+          // path is the edited file. The ONE parser owns the spelling; the
+          // watcher owns no literal copy of it.
+          for (const id of graph.idToModuleMap.keys()) {
+            if (mdxVirtualSourcePath(id) === latestChangedFile) {
+              invalidateModuleGraphId(graph, id);
+            }
           }
         }
       };
@@ -331,12 +380,7 @@ export function createConfigureServerHook(
                   ...(state.recipeModuleGraph?.factConsumerFiles ?? []),
                   changedFile,
                 ]);
-                const invalidated: string[] = [];
-                for (const graph of environmentModuleGraphs(server)) {
-                  for (const consumerFile of recipeConsumerFiles) {
-                    invalidateModuleFile(graph, consumerFile, invalidated);
-                  }
-                }
+                invalidateEnvironmentModuleFiles(server, recipeConsumerFiles);
                 log.info(
                   `Cross-module recipe facts changed: ${recipeConsumerFiles.size} module(s) invalidated`,
                 );
@@ -397,10 +441,7 @@ export function createConfigureServerHook(
       // closes the separate SSR-runner cache path used by hono dev serving.
       const onSsrSourceChanged = (file: string) => {
         if (closed) return;
-        const modules = server.moduleGraph.getModulesByFile(file);
-        if (modules) {
-          for (const mod of modules) server.moduleGraph.invalidateModule(mod);
-        }
+        invalidateModuleFile(server.moduleGraph, file);
         invalidateVirtualEntries([RESOLVED_ENTRY_ID]);
       };
 
@@ -431,6 +472,19 @@ export function createConfigureServerHook(
       server.watcher.on('change', onGraphSourceChanged);
       server.watcher.on('unlink', onGraphSourceChanged);
       server.watcher.on('add', onRecipeSourceAdded);
+      // DUP-10: the cold-start scan's handoff is a SNAPSHOT of the tree as it
+      // was. EVERY tree event invalidates it, not only the events the rescan
+      // classification above treats as its own: an ordinary component edit can
+      // change the derived package admission between the startup scan and the
+      // first `buildStart`, so that pass must rescan the real files instead of
+      // adopting the snapshot (the ONE clearing point; the classified schedulers
+      // do not clear it a second time).
+      const onAnyTreeEvent = (): void => {
+        if (!closed) clearStartupScanHandoff(state);
+      };
+      for (const event of ['add', 'change', 'unlink'] as const) {
+        server.watcher.on(event, onAnyTreeEvent);
+      }
       // #1411: `openelement.config.ts` is the framework options' home, so an
       // edit to it must restart the dev process. Re-resolving in place cannot
       // rebuild the already-emitted virtual entries and the Vite config this
@@ -488,6 +542,9 @@ export function createConfigureServerHook(
         server.watcher.off('change', onGraphSourceChanged);
         server.watcher.off('unlink', onGraphSourceChanged);
         server.watcher.off('add', onRecipeSourceAdded);
+        for (const event of ['add', 'change', 'unlink'] as const) {
+          server.watcher.off(event, onAnyTreeEvent);
+        }
         server.watcher.off('change', onAppConfigChanged);
       };
       registration.dispose = cleanup;

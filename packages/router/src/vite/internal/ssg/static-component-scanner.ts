@@ -8,7 +8,11 @@ import type { StaticComponentDecl } from '@openelement/protocol/ssg';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { analyzeModuleSemantics } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
-import { readComponentDeclaration, type ComponentDeclaration } from '../component-declaration.ts';
+import {
+  readComponentDeclaration,
+  sidecarSourceFile,
+  type ComponentDeclaration,
+} from '../component-declaration.ts';
 import type { IslandStyleDeclaration } from '../island-style-declarations.ts';
 import { readPageModuleFacts } from './page-classification.ts';
 import { readPageArgument } from './page-module-source.ts';
@@ -139,11 +143,16 @@ function pageLocalDeclaration(
   islandsRoot: string,
   tagName: string,
   semantics: { readonly defaultCompiledTag?: string; readonly hasGeneratedElementSidecar: boolean },
+  sources: ModuleScanSources | undefined,
 ): PageLocalDeclaration | undefined {
   if (semantics.defaultCompiledTag !== undefined || !semantics.hasGeneratedElementSidecar) {
     return undefined;
   }
-  const reading = readComponentDeclaration(source, tagName);
+  const reading = readComponentDeclaration(
+    source,
+    tagName,
+    sidecarSourceFile(source, file, sources),
+  );
   if (reading.kind !== 'declared') return undefined;
   const declaration = reading.declaration;
   const root: 'light' | 'shadow' | 'closed' = declaration.root ?? 'light';
@@ -177,6 +186,7 @@ function pageLocalDeclaration(
 function pageModuleStyleDeclaration(
   file: string,
   islandsRoot: string,
+  sources: ModuleScanSources | undefined,
 ): IslandStyleDeclaration | undefined {
   let source: string;
   try {
@@ -184,7 +194,11 @@ function pageModuleStyleDeclaration(
   } catch {
     return undefined;
   }
-  const reading = readComponentDeclaration(source);
+  const reading = readComponentDeclaration(
+    source,
+    undefined,
+    sidecarSourceFile(source, file, sources),
+  );
   if (reading.kind !== 'declared') return undefined;
   const declaration = reading.declaration;
   // A page module must pin its own tag: it has no islands-dir path to derive one.
@@ -325,7 +339,7 @@ export async function scanStaticComponents(
     // same carrier keyed by the PAGE's own tag; the route link fact resolves it
     // (see `deriveRouteDocumentStyleLinks`).
     if (inside(routeRoot, file) && !inside(islandRoot, file)) {
-      const pageDeclaration = pageModuleStyleDeclaration(file, root);
+      const pageDeclaration = pageModuleStyleDeclaration(file, root, options.sources);
       if (pageDeclaration !== undefined) styleDeclarations.push(pageDeclaration);
       continue;
     }
@@ -351,7 +365,9 @@ export async function scanStaticComponents(
     // A malformed sidecar reads as "not a component" here: the transform is the
     // authoritative reporter of that diagnostic, and one bad module must not
     // abort route discovery for the whole app.
-    const pageLocal = collect ? pageLocalDeclaration(source, file, root, '', semantics) : undefined;
+    const pageLocal = collect
+      ? pageLocalDeclaration(source, file, root, '', semantics, options.sources)
+      : undefined;
     const tagName: string | undefined = collect
       ? (semantics.defaultCompiledTag ?? pageLocal?.declaration.tag)
       : undefined;

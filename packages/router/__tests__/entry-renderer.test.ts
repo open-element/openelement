@@ -11,7 +11,7 @@
 
 import { expect, test } from 'vitest';
 import { buildEntryDescriptor, renderEntry } from '../src/vite/internal/ssg/index.ts';
-import { resetCorsOriginWarningForTests } from '../src/vite/internal/ssg/entry-server-codegen.ts';
+import { resetWarnOnceForTests } from '../../element/src/internal/core/logger.ts';
 import { basicRoutes } from './entry-renderer-testlib.ts';
 
 test('renderEntry: CSP without nonce generates header middleware', () => {
@@ -163,7 +163,7 @@ test('renderEntry: CORS default (no corsOrigin) generates localhost regex', () =
 });
 
 test('renderEntry: default CORS warns with config entry and security impact', () => {
-  resetCorsOriginWarningForTests();
+  resetWarnOnceForTests();
   const warnings: string[] = [];
   const originalWarn = console.warn;
   console.warn = (...values: unknown[]) => warnings.push(values.map(String).join(' '));
@@ -178,7 +178,7 @@ test('renderEntry: default CORS warns with config entry and security impact', ()
 });
 
 test('renderEntry: explicit CORS config is silent', () => {
-  resetCorsOriginWarningForTests();
+  resetWarnOnceForTests();
   const warnings: string[] = [];
   const originalWarn = console.warn;
   console.warn = (...values: unknown[]) => warnings.push(values.map(String).join(' '));

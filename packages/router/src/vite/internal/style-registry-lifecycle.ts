@@ -12,7 +12,12 @@
  *   compiled-element transform and by the discovery/join passes, read by the
  *   emitting/dev intercept plugins;
  * - the route→document stylesheet fact (the `route-style-links.ts` side table):
- *   written by the route derivation, read by the entry orchestrator.
+ *   written by the route derivation, read by the entry orchestrator;
+ * - the dev authored-resource index (`dev-style-resource-index.ts`, audit
+ *   DES-03): the digest → style-edge registry-key mapping the dev resource
+ *   endpoint needs, written by the dev URL/adapter registration and read by the
+ *   endpoint middleware. Its values ARE compiler registry keys, so it must be
+ *   dropped by the same disposal that drops them.
  *
  * They are process-level because one orchestration's stages are separate Vite
  * plugin instances/builds; they were previously OWNERLESS, which meant a dev
@@ -73,6 +78,7 @@
  */
 
 import { clearStyleRequests } from '@openelement/compiler';
+import { clearDevStyleResourceEdges } from './dev-style-resource-index.ts';
 import { resetIslandStyleDeclarations } from './island-style-declarations.ts';
 import { clearRouteDocumentStyleLinks } from './ssg/route-style-links.ts';
 
@@ -97,6 +103,11 @@ function dropStyleRegistries(context: object, previousContext: object | null): v
   // join needs — there is no second map to invalidate here.
   resetIslandStyleDeclarations();
   clearStyleRequests();
+  // The dev resource index points INTO the compiler style-edge registry, so it
+  // is cleared with the same session disposal (a later dev session re-registers
+  // its own digests; a stale digest must answer the endpoint's unknown-resource
+  // 404, never a key the previous session owned).
+  clearDevStyleResourceEdges();
   clearRouteDocumentStyleLinks(context);
   if (previousContext !== null && previousContext !== context) {
     clearRouteDocumentStyleLinks(previousContext);
@@ -145,6 +156,7 @@ export function claimStyleRegistries(owner: object, context: object): void {
   activeContext = context;
   if (adoptingOwnScanPass) {
     clearStyleRequests();
+    clearDevStyleResourceEdges();
     clearRouteDocumentStyleLinks(context);
     return;
   }

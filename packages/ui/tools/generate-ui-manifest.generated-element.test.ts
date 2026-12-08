@@ -25,6 +25,7 @@ import { buildCustomElementsManifest, validateCustomElementsManifest } from './g
 import {
   buildManifest,
   buildManifestFromRoot,
+  componentPolicy,
   type GeneratedElementTagResolver,
 } from './generate-ui-manifest.ts';
 import { readGeneratedElementFacts } from './generated-element-facts.ts';
@@ -67,6 +68,9 @@ test('declines class-authored modules and leaves the class branch byte-identical
   // the public surface has no class base since the class lane was deleted, so
   // the fixture imports nothing.
   const classSource = [
+    '/**',
+    ' * @status stable',
+    ' */',
     "@element('open-button', { root: 'shadow-open' })",
     'export class XLegacy extends OpenElement {',
     '  render(): unknown {',
@@ -186,6 +190,46 @@ test('the tracked CEM is unchanged and carries no public superclass for any comp
         `${String(declaration.tagName)} must not name a public superclass`,
       ).toEqual(false);
     }
+  }
+});
+
+test('a missing or malformed authored @status tag fails the manifest build closed (S2-01)', () => {
+  // The shipped scan supplies a policy host because stability is a published
+  // package decision; the fixture module is admitted by the real generated lane
+  // and only its authored `@status` line varies. A fixture root WITHOUT a policy
+  // stays tagless (pinned by the "fixture root is not part of the shipped
+  // manifest" row above); this row pins the published-component half.
+  const fixtureSource = readFixture('open-fn-card.tsx');
+  const tempRoot = mkdtempSync(join(tmpdir(), 'ui-manifest-status-'));
+  const host = {
+    site: (() => 'open-button') as GeneratedElementTagResolver,
+    policy: componentPolicy,
+  };
+  const writeRoot = (source: string): void => {
+    writeFileSync(join(tempRoot, 'open-button.tsx'), source);
+  };
+  try {
+    // Missing tag: no stability decision, so the build refuses and names the file.
+    writeRoot(fixtureSource);
+    expect(() => buildManifestFromRoot(pathToFileURL(`${tempRoot}/`), host)).toThrow(
+      /open-button\.tsx must declare its authored stability row/u,
+    );
+    // Near-misses are malformed, not stable: the old error message's
+    // `@status stable|experimental` spelling (and a hyphenated suffix) must not
+    // be pasted into a component and silently publish `stable`.
+    for (const malformed of ['@status stable|experimental', '@status stable-ish', '@status beta']) {
+      writeRoot(`/**\n * ${malformed}\n */\n${fixtureSource}`);
+      expect(() => buildManifestFromRoot(pathToFileURL(`${tempRoot}/`), host)).toThrow(
+        /open-button\.tsx must declare its authored stability row/u,
+      );
+    }
+    // An exact tag publishes the authored status, not a default.
+    writeRoot(`/**\n * @status experimental\n */\n${fixtureSource}`);
+    const manifest = buildManifestFromRoot(pathToFileURL(`${tempRoot}/`), host);
+    expect(manifest.declarations).toHaveLength(1);
+    expect(manifest.declarations[0]?.openElement?.status).toEqual('experimental');
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
   }
 });
 
