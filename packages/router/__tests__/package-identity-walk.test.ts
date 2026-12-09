@@ -1,26 +1,26 @@
 /**
- * DUP-09 — ONE package.json ancestry walker.
+ * DUP-09 — ONE package-identity source, delegated to the host contract.
  *
  * The Router build asks two questions all over its discovery passes: "what
  * package owns this module?" and "where is the installed copy of package X?".
- * Before `package-identity.ts` became the ONE walker, four hand-written walks
- * answered them with drifted bounds (12 vs 16 levels), drifted name rules
- * (nearest manifest vs manifest naming a package vs an installed
- * `node_modules` search) and two private copies inside the generated identity
- * normalization.
+ * Before this module they were answered by four hand-written ancestor walks
+ * with drifted bounds (12 vs 16 levels) and name rules; since the DUP-09
+ * follow-up the answers come from the host: Node's standard
+ * `module.findPackageJSON()` package scope / bare-specifier resolution,
+ * wrapped once in the Compiler package
+ * (`@openelement/compiler/package-identity`) and re-exported by this package's
+ * `vite/internal/package-identity.ts` façade. No production code carries a
+ * package.json ancestry loop.
  *
- * The ONE implementation now lives in the Compiler package
- * (`@openelement/compiler/package-identity`), consumed by the Compiler's
- * producer build and by this package's `vite/internal/package-identity.ts`
- * façade. This suite pins the rule table through the Router façade (the same
- * functions every Router consumer imports): nearest named manifest, nearest
- * package root, name-matching root with a directory memo, the Node-style
- * `node_modules` search, the documented depth bound, the "an unreadable
- * manifest is not an anchor" rule, and the separator rule (every walk
- * normalizes the caller's spelling, so a Windows `\` id and a POSIX `/` id name
- * the same package on every platform). It also pins that the façade DELEGATES
- * (same function identity as the shared module) and that no Router source
- * carries a private package-ancestry loop of its own.
+ * This suite pins the rule table through the Router façade (the same functions
+ * every Router consumer imports): nearest named manifest, nearest package
+ * root, name-matching root with a directory memo, the Node-style
+ * `node_modules` search, the host's unbounded (not artificially capped)
+ * resolution, the "an unreadable manifest is not an anchor" rule, and the
+ * separator rule (every entry normalizes the caller's spelling, so a Windows
+ * `\` id and a POSIX `/` id name the same package on every platform). It also
+ * pins that the façade DELEGATES (same function identity as the shared module)
+ * and that no Router source carries a private package-ancestry loop.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +29,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, expect, test } from 'vitest';
 import * as sharedPackageIdentity from '@openelement/compiler/package-identity';
 import {
-  PACKAGE_ANCESTRY_DEPTH_LIMIT,
   installedPackageManifest,
   installedPackageRoot,
   nearestPackageRoot,
@@ -93,14 +92,21 @@ test('rule: the nearest manifest that NAMES a package wins; a malformed one is n
   const root = scratch();
   packageDir(root, '', { name: 'app-root' });
   packageDir(root, 'malformed-dir', { name: 'inner-app' });
-  // Corrupt the inner manifest: the walk must keep going to the outer anchor.
+  // Corrupt the inner manifest: the host contract reports that directory as
+  // the package scope, but its unreadable manifest yields no NAME and there is
+  // no project-level "skip the broken scope and climb" rule any more.
   write(join(root, 'malformed-dir/package.json'), '{ broken');
   const deepFile = write(join(root, 'malformed-dir/deep/file.ts'), 'export const x = 1;\n');
-  expect(owningPackageName(deepFile)).toBe('app-root');
-  expect(packageNameAt(join(root, 'malformed-dir/deep'))).toBe('app-root');
-  // Nearest package ROOT is a directory question, not a name question: the
-  // malformed manifest still marks its directory as a package root.
-  expect(nearestPackageRoot(deepFile)).toBe(posix(join(root, 'malformed-dir')));
+  expect(owningPackageName(deepFile)).toBeUndefined();
+  expect(packageNameAt(join(root, 'malformed-dir/deep'))).toBeUndefined();
+  // The host resolver refuses a malformed package.json (Node's own
+  // ERR_INVALID_PACKAGE_CONFIG), so every identity question inside that scope
+  // answers "unknown" instead of guessing the outer anchor. A sibling path
+  // outside the broken scope still resolves normally through the host.
+  expect(nearestPackageRoot(deepFile)).toBeUndefined();
+  const sibling = write(join(root, 'healthy/file.ts'), 'export const y = 1;\n');
+  expect(owningPackageName(sibling)).toBe('app-root');
+  expect(nearestPackageRoot(sibling)).toBe(posix(root));
 });
 
 test('rule: owningPackageRoot matches the manifest NAMING the package and memoizes the walk', () => {
@@ -161,46 +167,27 @@ test('rule: installedPackageManifest validates the version it answers', () => {
   expect(installedPackageManifest(other, '@openelement/element')).toBeUndefined();
 });
 
-test('rule: the documented ancestry bound is the fixed constant, not a local choice', () => {
-  // Pinning the VALUE is what makes the convergence (12/16/unbounded -> 12)
-  // regression-proof: a constant that moves while one walk keeps its own number
-  // would otherwise stay green.
-  expect(PACKAGE_ANCESTRY_DEPTH_LIMIT).toBe(12);
-});
-
-test('rule: every walk is bounded at the documented depth (literal 13 beyond, 1 inside)', () => {
+test('rule: the host resolution is not artificially bounded (13 levels deep still answers)', () => {
   const root = scratch();
   packageDir(root, '', { name: 'app-root' });
   packageDir(root, 'node_modules/@openelement/element', {
     name: '@openelement/element',
     version: '1.2.3',
   });
-  // Literal depths, NOT derived from the constant: raising the bound would
-  // resolve the deep start (red), lowering it would miss the shallow start.
-  // 13 directories below the tree: beyond the documented 12-ancestor bound, so
-  // every walk answers "not found" instead of guessing.
+  // The host contract (Node's package scope / bare-specifier resolution) has no
+  // project-defined depth cap; the previous 12-level walker is gone. A deep but
+  // legal workspace layout must resolve from every rule, not answer "not found".
   let deep = root;
   for (let level = 0; level < 13; level += 1) deep = join(deep, 'n');
   mkdirSync(deep, { recursive: true });
   const deepFile = join(deep, 'module.ts');
-  expect(installedPackageRoot(deep, '@openelement/element')).toBeUndefined();
-  expect(packageNameAt(deep)).toBeUndefined();
-  expect(owningPackageName(deepFile)).toBeUndefined();
-  expect(nearestPackageRoot(deepFile)).toBeUndefined();
-  expect(owningPackageRoot(deepFile, 'app-root')).toBeUndefined();
-
-  // One directory inside the bound resolves through every one of the four
-  // rules: one rule set, one bound.
-  const shallow = join(root, 'n');
-  mkdirSync(shallow, { recursive: true });
-  const shallowFile = join(shallow, 'module.ts');
-  expect(installedPackageRoot(shallow, '@openelement/element')).toBe(
+  expect(installedPackageRoot(deep, '@openelement/element')).toBe(
     posix(join(root, 'node_modules/@openelement/element')),
   );
-  expect(packageNameAt(shallow)).toBe('app-root');
-  expect(owningPackageName(shallowFile)).toBe('app-root');
-  expect(nearestPackageRoot(shallowFile)).toBe(posix(root));
-  expect(owningPackageRoot(shallowFile, 'app-root')).toBe(posix(root));
+  expect(packageNameAt(deep)).toBe('app-root');
+  expect(owningPackageName(deepFile)).toBe('app-root');
+  expect(nearestPackageRoot(deepFile)).toBe(posix(root));
+  expect(owningPackageRoot(deepFile, 'app-root')).toBe(posix(root));
 });
 
 test('rule: an opposite-platform separator spelling names the same package (every walk normalizes)', () => {
@@ -321,7 +308,6 @@ test('guard: the Router façade delegates to the Compiler-owned shared walker', 
   expect(owningPackageRoot).toBe(sharedPackageIdentity.owningPackageRoot);
   expect(installedPackageRoot).toBe(sharedPackageIdentity.installedPackageRoot);
   expect(installedPackageManifest).toBe(sharedPackageIdentity.installedPackageManifest);
-  expect(PACKAGE_ANCESTRY_DEPTH_LIMIT).toBe(sharedPackageIdentity.PACKAGE_ANCESTRY_DEPTH_LIMIT);
 });
 
 test('guard: Router sources carry NO private package ancestry walk', () => {

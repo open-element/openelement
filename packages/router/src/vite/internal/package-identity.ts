@@ -20,13 +20,12 @@
  * rule table and the delegation (identity of the re-exported functions) so a
  * private Router copy cannot silently return.
  *
- * The rule, the depth bound, the separator normalization and the missing /
- * malformed-manifest behavior are stated once in the shared module; see its
- * doc comment. The seam is registered in `docs/architecture/seams.md`.
+ * The rule set (host package scope / bare-specifier resolution, separator
+ * normalization, missing/malformed-manifest behavior) is stated once in the
+ * shared module; see its doc comment. The seam is registered in `docs/architecture/seams.md`.
  */
 
 export {
-  PACKAGE_ANCESTRY_DEPTH_LIMIT,
   installedPackageManifest,
   installedPackageRoot,
   nearestPackageRoot,

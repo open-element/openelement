@@ -967,16 +967,16 @@
           ]
         },
         "./package-identity": {
-          "publicShapeSha256": "42f92f5af6633d8b8fafa242002a728966f1aac54b4c221e8538194adb86eb18",
+          "publicShapeSha256": "3fef419fa4b135cb1f043904cffa3ad56f1717a9fa9af0189fa588ed38f28443",
           "publicSymbols": [
             "InstalledPackage=type:{readonly name:string;readonly root:string;readonly version:string}",
-            "PACKAGE_ANCESTRY_DEPTH_LIMIT=value:12",
             "PackageManifest=type:{readonly name?:unknown;readonly version?:unknown}",
             "installedPackageManifest=value:{call:(startDirectory:string,packageName:string)=>union(undefined|{readonly name:string;readonly root:string;readonly version:string})}",
             "installedPackageRoot=value:{call:(startDirectory:string,packageName:string)=>union(string|undefined)}",
             "nearestPackageRoot=value:{call:(file:string)=>union(string|undefined)}",
             "owningPackageName=value:{call:(file:string)=>union(string|undefined)}",
             "owningPackageRoot=value:{call:(file:string,packageName:string,cache:union(Map<string, string | null>|undefined))=>union(string|undefined)}",
+            "packageIdentityAvailable=value:{call:()=>union(false|true)}",
             "packageNameAt=value:{call:(directory:string)=>union(string|undefined)}",
             "readPackageManifestAt=value:{call:(directory:string)=>union(undefined|{readonly name?:unknown;readonly version?:unknown})}"
           ]

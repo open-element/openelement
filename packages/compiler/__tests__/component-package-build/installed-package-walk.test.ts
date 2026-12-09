@@ -9,11 +9,11 @@
  * `@openelement/compiler/package-identity`), which the Router consumes through
  * its façade; `installed-package.ts` only applies the producer's fail-closed
  * policy on top of it. This suite pins the observable contract of both queries
- * (the install tree is searched like Node does, the nearest owning manifest
- * anchors the protocol copy, a missing install fails closed with the coded
- * diagnostic, a deep-but-legal layout still resolves inside the documented
- * bound), the shared bound constant, and that no compiler source keeps a
- * private walk.
+ * (the install tree is searched like Node does through the standard host
+ * package resolver, the nearest owning manifest anchors the protocol copy, a
+ * missing install fails closed with the coded diagnostic, a deep-but-legal
+ * layout still resolves because the host contract has no project cap), and
+ * that no compiler source keeps a private walk.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +23,6 @@ import {
   resolveProtocolVersion,
   resolveRuntimeFromLibrary,
 } from '../../src/internal/compiler/component-package-build/installed-package.ts';
-import { PACKAGE_ANCESTRY_DEPTH_LIMIT } from '../../src/package-identity.ts';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC } from '../../src/package.ts';
 import { REPO_ROOT, expectBuildError } from './testlib.ts';
 
@@ -89,28 +88,16 @@ test('rule: the protocol generation resolves to the compiler’s own installed c
   expect(resolveProtocolVersion()).toBe(protocolManifest.version);
 });
 
-test('rule: the documented ancestry bound is the fixed constant (12), not a local choice', () => {
-  expect(PACKAGE_ANCESTRY_DEPTH_LIMIT).toBe(12);
-});
-
-test('rule: both package queries are bounded at the documented depth (literal 12 beyond, 1 inside)', () => {
+test('rule: the host resolution is not artificially bounded (deep library roots resolve)', () => {
   const root = scratch();
   installRuntime(root, '9.9.9-fixture');
-  // Literal depth, NOT derived from the constant: raising the bound would
-  // resolve the deep start (red). Twelve directories below the install tree is
-  // one more than the shared walk probes, so the runtime is not found and the
-  // producer fails closed with its coded diagnostic instead of guessing.
+  // The host contract (Node's package scope / bare-specifier resolution) has no
+  // project-defined depth cap; the previous 12-level walker is gone. A deep but
+  // legal library root must resolve through the same resolver.
   let deep = root;
-  for (let level = 0; level < 12; level += 1) deep = join(deep, 'n');
+  for (let level = 0; level < 13; level += 1) deep = join(deep, 'n');
   mkdirSync(deep, { recursive: true });
-  expectBuildError(
-    () => resolveRuntimeFromLibrary(deep),
-    COMPONENT_PACKAGE_BUILD_DIAGNOSTIC.RUNTIME_UNRESOLVED,
-  );
-  // One directory inside the bound resolves through the same ONE walk.
-  const shallow = join(root, 'n');
-  mkdirSync(shallow, { recursive: true });
-  expect(resolveRuntimeFromLibrary(shallow)).toEqual({
+  expect(resolveRuntimeFromLibrary(deep)).toEqual({
     root: posix(join(root, 'node_modules/@openelement/element')),
     name: '@openelement/element',
     version: '9.9.9-fixture',
@@ -193,15 +180,19 @@ test('guard: the producer’s package ancestry walks ONLY through the ONE shared
   // shared module (excluded because its walks are exactly what the detector
   // matches); every other compiler source — installed-package.ts included —
   // must read package ancestry through it.
+  // The ONE adapter delegates to the host contract (node:module's
+  // findPackageJSON); no production file — the adapter included — carries a
+  // package-ancestry loop.
   const owner = join(compilerSrc, 'package-identity.ts');
   const ownerSource = readFileSync(owner, 'utf8');
+  expect(ownerSource).toContain("from 'node:module'");
+  expect(ownerSource).toContain('findPackageJSON');
   expect(
     loopBodies(ownerSource).some(carriesPackageAncestryWalk),
-    'the ONE owner still carries the walk',
-  ).toBe(true);
+    'the ONE adapter must not re-introduce a private walk',
+  ).toBe(false);
   const privateWalks: string[] = [];
   for (const file of sourceFiles(compilerSrc)) {
-    if (file === owner) continue;
     const source = readFileSync(file, 'utf8');
     if (loopBodies(source).some(carriesPackageAncestryWalk)) {
       privateWalks.push(posix(relative(REPO_ROOT, file)));
