@@ -1,18 +1,17 @@
 /**
  * Repo-wide private-walk boundary (audit DUP-09 class).
  *
- * Package identity may only be resolved through the ONE owner module of the
- * repository: the Compiler's `src/package-identity.ts`. That module is Node-only
- * and exported as `@openelement/compiler/package-identity`, so both the
- * Compiler's producer build and the Router (through its
- * `vite/internal/package-identity.ts` façade, which re-exports it) read the same
- * bounded ancestry rule. Every other source file must read package ancestry
- * through that owner; a new private node_modules/package.json walk (the retired
- * shape: a `for(;;)`/`while` loop that joins node_modules and climbs with
- * dirname) is a second truth and reds here. The per-package guards (router,
- * compiler) keep their own negative controls; this file extends the same
- * detector to the whole repository so a walk cannot appear in apps/, tools/ or
- * www/ either.
+ * Package identity is resolved through the host contract, not a private walk:
+ * the Compiler's `src/package-identity.ts` wraps Node's standard
+ * `module.findPackageJSON()` (nearest package scope / bare-specifier
+ * resolution) and is exported as `@openelement/compiler/package-identity`, so
+ * both the Compiler's producer build and the Router (through its
+ * `vite/internal/package-identity.ts` façade) read the same facts. NO
+ * production file may carry a package.json ancestry loop (the retired shape: a
+ * `for(;;)`/`while` loop that joins node_modules and climbs with dirname);
+ * the detector below reds any re-introduction. The per-package guards (router,
+ * compiler) keep their own negative controls; this file extends the detector to
+ * the whole repository.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -31,12 +30,8 @@ const posix = (value: string): string => value.split(sep).join('/');
 /** Source roots the rule covers; tests/fixtures are separate surfaces. */
 const ROOTS = ['packages', 'apps', 'tools', 'www'] as const;
 
-/** The ONE owner of the package-ancestry walk, plus the browser negative-proof harness. */
+/** Reviewed non-ancestry harnesses whose loops the detector matches by shape only. */
 const ALLOWED = new Map<string, string>([
-  [
-    'packages/compiler/src/package-identity.ts',
-    'Compiler-owned package-identity ONE owner (DUP-09; consumed by the Router façade)',
-  ],
   [
     'tools/release/consumer-packed-dev-signal.ts',
     'packed consumer harness: install-tree climb for a dev-signal probe (not package identity)',
@@ -135,7 +130,7 @@ test('the detector rejects the retired private walk (negative control)', () => {
   expect(loopBodies(retired).some(carriesPackageAncestryWalk)).toBe(true);
 });
 
-test('package.json ancestry walks exist ONLY in the sanctioned owner modules', () => {
+test('NO production file carries a package.json ancestry loop', () => {
   const privateWalks: string[] = [];
   const seen = new Set<string>();
   for (const root of ROOTS) {
@@ -149,19 +144,19 @@ test('package.json ancestry walks exist ONLY in the sanctioned owner modules', (
       if (!ALLOWED.has(relativePath)) privateWalks.push(relativePath);
     }
   }
-  expect(privateWalks, 'private package.json/node_modules ancestry walks').toEqual([]);
-  // The allowlist must stay live: the ONE owner must still EXIST and still
-  // CARRY the detector-matching walk (a moved/deleted walker leaves the seam
-  // unowned), and a harness waiver must still spell a walk (no dead waivers).
-  const OWNERS = new Set(['packages/compiler/src/package-identity.ts']);
+  expect(privateWalks, 'production package.json/node_modules ancestry loops').toEqual([]);
+  // The host-contract adapter must be the thing that answers package identity:
+  // it exists, delegates to `module.findPackageJSON`, and carries no loop.
+  const adapter = join(REPO_ROOT, 'packages/compiler/src/package-identity.ts');
+  expect(existsSync(adapter), 'the host-contract adapter exists').toBe(true);
+  const adapterSource = readFileSync(adapter, 'utf8');
+  expect(adapterSource).toContain('findPackageJSON');
+  expect(
+    loopBodies(adapterSource).some(carriesPackageAncestryWalk),
+    'the adapter delegates to the host instead of walking',
+  ).toBe(false);
+  // Every waiver must still spell the detector shape (no dead waivers).
   for (const [path, reason] of ALLOWED) {
-    if (OWNERS.has(path)) {
-      expect(existsSync(join(REPO_ROOT, path)), `${path} still exists (${reason})`).toBe(true);
-      expect(seen.has(path), `${path} still carries the package ancestry walk (${reason})`).toBe(
-        true,
-      );
-    } else {
-      expect(seen.has(path), `${path} still carries its walk (${reason})`).toBe(true);
-    }
+    expect(seen.has(path), `${path} still carries its reviewed loop shape (${reason})`).toBe(true);
   }
 });

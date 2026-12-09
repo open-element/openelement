@@ -191,19 +191,24 @@ test('resolveElementRuntimeIdentity anchors the workspace element package root',
   expect(identity.packageRoot.endsWith('/packages/element')).toBe(true);
 });
 
-test('resolveElementRuntimeIdentity skips non-matching package.json ancestors and anchors the named one', async () => {
+test('resolveElementRuntimeIdentity anchors the file own scope, never a nested other package', async () => {
   const root = await realpathTemp(mkdtemp(join(tmpdir(), 'oe-element-runtime-')));
   await writeTree(root, {
     'package.json': JSON.stringify({ name: '@openelement/element', version: '0.0.0' }),
-    // A nested scope package with its own (non-matching) manifest: the walk
-    // must pass it and anchor at the named ancestor.
+    // A nested scope with its own manifest IS that file's package under the
+    // host contract: it must not be attributed to the outer element scope.
     'nested/@acme/other/package.json': JSON.stringify({ name: '@acme/other' }),
     'nested/@acme/other/src/deep/module.ts': 'export const x = 1;\n',
   });
-  const identity = resolveElementRuntimeIdentity(
-    join(root, 'nested/@acme/other/src/deep/module.ts'),
+  const error = assertThrowsIncludes(
+    () => resolveElementRuntimeIdentity(join(root, 'nested/@acme/other/src/deep/module.ts')),
+    OpenElementError,
+    'cannot be anchored',
   );
-  expect(identity.packageRoot).toEqual(root);
+  expect(error.code).toEqual(ClientBuildErrorCode.ELEMENT_RUNTIME_IDENTITY_UNRESOLVED);
+  // The element entry itself still anchors on its own scope.
+  await writeTree(root, { 'src/index.ts': 'export const x = 1;\n' });
+  expect(resolveElementRuntimeIdentity(join(root, 'src/index.ts')).packageRoot).toEqual(root);
 });
 
 test('resolveElementRuntimeIdentity fails closed when no ancestor names the package', async () => {
