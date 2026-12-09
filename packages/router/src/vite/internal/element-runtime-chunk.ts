@@ -131,9 +131,9 @@ export function elementPackageRootOf(
   // A virtual (\0-prefixed) id is not a file and can never sit under an
   // installed package root; skip it before any filesystem walk.
   if (moduleId.startsWith('\0')) return null;
-  // The walk is the ONE package.json ancestry rule (`package-identity.ts`,
-  // DUP-09): nearest manifest NAMING the element package, bounded, with this
-  // build's directory memo so the cost stays proportional to the graph's
+  // The walk is the Router façade over the ONE shared package.json ancestry
+  // rule (DUP-09): nearest manifest NAMING the element package, bounded, with
+  // this build's directory memo so the cost stays proportional to the graph's
   // distinct directories rather than its module count.
   return (
     owningPackageRoot(normalizeModuleId(moduleId), ELEMENT_RUNTIME_ENTRY_SPECIFIER, cache) ?? null

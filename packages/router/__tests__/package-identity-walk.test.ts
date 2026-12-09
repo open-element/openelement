@@ -9,18 +9,25 @@
  * `node_modules` search) and two private copies inside the generated identity
  * normalization.
  *
- * The rule table below pins every rule once: nearest named manifest, nearest
+ * The ONE implementation now lives in the Compiler package
+ * (`@openelement/compiler/package-identity`), consumed by the Compiler's
+ * producer build and by this package's `vite/internal/package-identity.ts`
+ * façade. This suite pins the rule table through the Router façade (the same
+ * functions every Router consumer imports): nearest named manifest, nearest
  * package root, name-matching root with a directory memo, the Node-style
  * `node_modules` search, the documented depth bound, the "an unreadable
  * manifest is not an anchor" rule, and the separator rule (every walk
- * normalizes the caller's spelling before it reads, so a Windows `\` id and a
- * POSIX `/` id name the same package on every platform).
+ * normalizes the caller's spelling, so a Windows `\` id and a POSIX `/` id name
+ * the same package on every platform). It also pins that the façade DELEGATES
+ * (same function identity as the shared module) and that no Router source
+ * carries a private package-ancestry loop of its own.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, test } from 'vitest';
+import * as sharedPackageIdentity from '@openelement/compiler/package-identity';
 import {
   PACKAGE_ANCESTRY_DEPTH_LIMIT,
   installedPackageManifest,
@@ -303,16 +310,29 @@ test('guard: the detector rejects the retired private walk (negative control)', 
   expect(loopBodies(retired).some(carriesPackageAncestryWalk)).toBe(true);
 });
 
-test('guard: package identity walks ONLY through the ONE module in Router sources', () => {
+test('guard: the Router façade delegates to the Compiler-owned shared walker', () => {
+  // Every exported function is the SAME function object as the shared module's:
+  // the Router keeps the names (and the per-build memo argument) but not a
+  // copy. A re-implementation behind the façade reds this claim.
+  expect(readPackageManifestAt).toBe(sharedPackageIdentity.readPackageManifestAt);
+  expect(packageNameAt).toBe(sharedPackageIdentity.packageNameAt);
+  expect(owningPackageName).toBe(sharedPackageIdentity.owningPackageName);
+  expect(nearestPackageRoot).toBe(sharedPackageIdentity.nearestPackageRoot);
+  expect(owningPackageRoot).toBe(sharedPackageIdentity.owningPackageRoot);
+  expect(installedPackageRoot).toBe(sharedPackageIdentity.installedPackageRoot);
+  expect(installedPackageManifest).toBe(sharedPackageIdentity.installedPackageManifest);
+  expect(PACKAGE_ANCESTRY_DEPTH_LIMIT).toBe(sharedPackageIdentity.PACKAGE_ANCESTRY_DEPTH_LIMIT);
+});
+
+test('guard: Router sources carry NO private package ancestry walk', () => {
   const routerSrc = join(REPO_ROOT, 'packages/router/src');
-  // Absolute-path equality, not a repo-relative string suffix: on win32
-  // `relative()` spells the walked file `packages\router\…`, so a POSIX-literal
-  // exclusion would silently stop firing and flag the ONE owner itself (its two
-  // package-ancestry loops are exactly what the detector matches).
-  const owner = join(routerSrc, 'vite', 'internal', 'package-identity.ts');
+  // The ONE walk lives in the Compiler package
+  // (`@openelement/compiler/package-identity`); this package's
+  // `vite/internal/package-identity.ts` is a re-export façade. No Router source
+  // gets an exemption here: a loop matching the retired shape anywhere in the
+  // package reds, and the only correct fix is to call the shared walker.
   const privateWalks: string[] = [];
   for (const file of sourceFiles(routerSrc)) {
-    if (file === owner) continue;
     const source = readFileSync(file, 'utf8');
     if (loopBodies(source).some(carriesPackageAncestryWalk)) {
       privateWalks.push(posix(relative(REPO_ROOT, file)));

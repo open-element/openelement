@@ -358,9 +358,9 @@ function packageRootFor(root: string, packageName: string): string {
         'sources (neither its ./manifest subpath nor its root entry resolves from the app root).',
     );
   }
-  // The walk is the ONE package.json ancestry rule (`package-identity.ts`,
-  // DUP-09): the nearest manifest NAMING the package, bounded, never a path
-  // guess. The walk failing (an unusual layout) falls back to the entry's own
+  // The walk is the Router façade over the ONE shared package.json ancestry
+  // rule (DUP-09): the nearest manifest NAMING the package, bounded, never a
+  // path guess. The walk failing (an unusual layout) falls back to the entry's own
   // directory, which is still inside the installed package.
   return owningPackageRoot(entry, packageName) ?? dirname(entry);
 }

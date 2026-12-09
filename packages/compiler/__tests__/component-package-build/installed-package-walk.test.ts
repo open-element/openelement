@@ -1,24 +1,29 @@
 /**
- * DUP-09 (Compiler half) — the producer's package.json ancestry rules are ONE
- * walker.
+ * DUP-09 (Compiler half) — the producer's package.json ancestry answers come
+ * from the ONE shared walker.
  *
  * `component-package-build/installed-package.ts` used to carry two hand-written
  * ancestor loops (the Node-style `node_modules` search and the nearest owning
- * manifest), each with its own termination rule. They now share ONE bounded
- * walk. This suite pins the observable contract of both queries: the install
- * tree is searched like Node does, the nearest owning manifest anchors the
- * protocol copy, a missing install fails closed with the coded diagnostic, and a
- * deep-but-legal layout still resolves inside the documented bound.
+ * manifest), each with its own termination rule. The bounded walk now lives in
+ * this package's `src/package-identity.ts` (exported as
+ * `@openelement/compiler/package-identity`), which the Router consumes through
+ * its façade; `installed-package.ts` only applies the producer's fail-closed
+ * policy on top of it. This suite pins the observable contract of both queries
+ * (the install tree is searched like Node does, the nearest owning manifest
+ * anchors the protocol copy, a missing install fails closed with the coded
+ * diagnostic, a deep-but-legal layout still resolves inside the documented
+ * bound), the shared bound constant, and that no compiler source keeps a
+ * private walk.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import {
-  PACKAGE_ANCESTRY_DEPTH_LIMIT,
   resolveProtocolVersion,
   resolveRuntimeFromLibrary,
 } from '../../src/internal/compiler/component-package-build/installed-package.ts';
+import { PACKAGE_ANCESTRY_DEPTH_LIMIT } from '../../src/package-identity.ts';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC } from '../../src/package.ts';
 import { REPO_ROOT, expectBuildError } from './testlib.ts';
 
@@ -27,6 +32,9 @@ const roots: string[] = [];
 afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+
+/** The walkers' documented answer spelling: forward slashes on every platform. */
+const posix = (value: string): string => value.split(sep).join('/');
 
 function scratch(): string {
   const root = mkdtempSync(join(tmpdir(), 'oe-installed-package-'));
@@ -56,7 +64,7 @@ test('rule: the runtime is resolved from the installed node_modules tree like No
   const libraryRoot = join(root, 'examples', 'deep', 'library');
   write(join(libraryRoot, 'package.json'), JSON.stringify({ name: 'library' }));
   expect(resolveRuntimeFromLibrary(libraryRoot)).toEqual({
-    root: join(root, 'node_modules/@openelement/element'),
+    root: posix(join(root, 'node_modules/@openelement/element')),
     name: '@openelement/element',
     version: '9.9.9-fixture',
   });
@@ -103,7 +111,7 @@ test('rule: both package queries are bounded at the documented depth (literal 12
   const shallow = join(root, 'n');
   mkdirSync(shallow, { recursive: true });
   expect(resolveRuntimeFromLibrary(shallow)).toEqual({
-    root: join(root, 'node_modules/@openelement/element'),
+    root: posix(join(root, 'node_modules/@openelement/element')),
     name: '@openelement/element',
     version: '9.9.9-fixture',
   });
@@ -160,9 +168,6 @@ function carriesPackageAncestryWalk(body: string): boolean {
   return /\bdirname\s*\(/u.test(body) && /['"](?:node_modules|package\.json)['"]/u.test(body);
 }
 
-/** Diagnostic spelling: repo-relative with forward slashes on every platform. */
-const posix = (value: string): string => value.split(sep).join('/');
-
 test('guard: the detector rejects a retired private walk (negative control)', () => {
   // The producer carried this shape twice before DUP-09: an ancestry loop that
   // joins node_modules and climbs with dirname. The structural guard below is
@@ -180,14 +185,20 @@ test('guard: the detector rejects a retired private walk (negative control)', ()
   expect(loopBodies(retired).some(carriesPackageAncestryWalk)).toBe(true);
 });
 
-test('guard: the producer’s package ancestry walks ONLY through the ONE module', () => {
+test('guard: the producer’s package ancestry walks ONLY through the ONE shared module', () => {
   const compilerSrc = join(REPO_ROOT, 'packages/compiler/src');
   // Absolute-path equality, not a repo-relative string suffix: on win32
   // `relative()` spells the walked file `packages\compiler\…`, so a POSIX-literal
-  // exclusion would silently stop firing (benign today only because the owner
-  // carries no detector-matching loop body — the detector must not depend on
-  // that accident).
-  const owner = join(compilerSrc, 'internal/compiler/component-package-build/installed-package.ts');
+  // comparison would silently mis-handle the walked path. The owner is the ONE
+  // shared module (excluded because its walks are exactly what the detector
+  // matches); every other compiler source — installed-package.ts included —
+  // must read package ancestry through it.
+  const owner = join(compilerSrc, 'package-identity.ts');
+  const ownerSource = readFileSync(owner, 'utf8');
+  expect(
+    loopBodies(ownerSource).some(carriesPackageAncestryWalk),
+    'the ONE owner still carries the walk',
+  ).toBe(true);
   const privateWalks: string[] = [];
   for (const file of sourceFiles(compilerSrc)) {
     if (file === owner) continue;
@@ -197,4 +208,18 @@ test('guard: the producer’s package ancestry walks ONLY through the ONE module
     }
   }
   expect(privateWalks).toEqual([]);
+});
+
+test('guard: installed-package.ts consumes the shared walker (no private copy)', () => {
+  const source = readFileSync(
+    join(
+      REPO_ROOT,
+      'packages/compiler/src/internal/compiler/component-package-build/installed-package.ts',
+    ),
+    'utf8',
+  );
+  expect(source).toContain("from '../../../package-identity.ts'");
+  // Its policy layer carries no walk of its own: the structural guard above
+  // would red it, and this assertion names the delegation directly.
+  expect(loopBodies(source).some(carriesPackageAncestryWalk)).toBe(false);
 });

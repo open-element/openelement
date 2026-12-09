@@ -57,10 +57,11 @@ export const DEV_RUNTIME_PREBUNDLE_PACKAGES = [
  * The `node_modules/<name>/package.json` reachable from `root`, or undefined
  * when the package is not installed above the project root at all.
  *
- * The search is the Router's ONE package-identity walker
- * (`internal/package-identity.ts`, DUP-09): the same bounded Node-style
- * `node_modules` search every other package-identity question uses, so this
- * pre-bundle decision cannot drift to a private unbounded ancestry loop.
+ * The search is the Router package-identity façade (`internal/package-identity.ts`)
+ * over the ONE shared package.json ancestry walker (DUP-09, owned by the
+ * Compiler package): the same bounded Node-style `node_modules` search every
+ * other package-identity question uses, so this pre-bundle decision cannot
+ * drift to a private unbounded ancestry loop.
  */
 function packageManifestFor(root: string, name: string): string | undefined {
   const packageRoot = installedPackageRoot(resolve(root), name);

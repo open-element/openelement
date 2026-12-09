@@ -1,5 +1,7 @@
 /** Quick summaries where the upstream note has no complete short opening, plus the documented definePage overload. */
 export const englishExportOverrides: ReadonlyMap<string, string> = new Map([
+  ['packages/compiler/src/package-identity.ts#installedPackageManifest', 'Resolve the installed copy of a package by walking package.json ancestry from a directory; undefined when it is not installed.'],
+  ['packages/compiler/src/package-identity.ts#owningPackageRoot', 'Resolve the package root that owns a file by walking package.json ancestry; an optional per-build cache memoizes the answers.'],
   ['packages/protocol/src/part-program.ts#GENERATED_PROP_SEED', 'The host attribute carrying a generated element JSON prop seed written by server serialization and consumed once by the client declaration.'],
   ['packages/compiler/src/internal/compiler/semantic-core/jsx-module-id.ts#isJsxModuleId', 'Check whether a module ID names a .jsx or .tsx file, ignoring the query suffix.'],
   ['packages/compiler/src/internal/compiler/semantic-core/server-component.ts#prepareServerComponentImports', 'Resolve named imports used as server component tags and return a synchronous lookup for the compiler.'],

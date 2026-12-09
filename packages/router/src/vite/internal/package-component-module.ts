@@ -154,7 +154,8 @@ interface ElementRuntimeIdentity {
  * the package's own directory chain. Falls back to the application root, which
  * is where a flat install answers anyway; undefined means this consumer build
  * cannot prove the runtime pin at all (fail closed upstream). The walk itself
- * is the ONE package.json ancestry walker (`package-identity.ts`, DUP-09).
+ * is the ONE package.json ancestry walker (DUP-09, the Router façade over the
+ * Compiler-owned shared module).
  */
 function resolveElementRuntime(
   packageRoot: string,

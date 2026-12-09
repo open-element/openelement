@@ -85,7 +85,12 @@ export const HOST_TOOLING_PATH_ALLOWLIST: Record<string, RegExp> = {
   // files, runs the TypeScript declaration program and stages the publish
   // directory, so it needs node:fs/node:path/node:module. Every other packed
   // compiler module stays under the runtime-free scan.
-  '@openelement/compiler': /^src\/internal\/compiler\/component-package-build\//,
+  // Package identity (DUP-09): the ONE package.json ancestry walker is a
+  // Node-only build helper exposed as `./package-identity`; it needs
+  // node:fs/node:path. Every other packed compiler module stays under the
+  // runtime-free scan.
+  '@openelement/compiler':
+    /^src\/(?:internal\/compiler\/component-package-build\/|package-identity\.)/,
 };
 
 /*

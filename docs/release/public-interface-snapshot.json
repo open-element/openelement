@@ -883,6 +883,7 @@
       "exports": {
         ".": "./src/compiler.ts",
         "./package": "./src/package.ts",
+        "./package-identity": "./src/package-identity.ts",
         "./vite": "./src/vite.ts"
       },
       "declarations": {
@@ -963,6 +964,21 @@
             "ComponentPackageBuildError=type:{readonly code:union(\"OE_COMPONENT_PACKAGE_BUILD_DECLARATION_CLOSURE\"|\"OE_COMPONENT_PACKAGE_BUILD_DECLARATION_FAILED\"|\"OE_COMPONENT_PACKAGE_BUILD_DEPENDENCY_UNDECLARED\"|\"OE_COMPONENT_PACKAGE_BUILD_MANIFEST_REJECTED\"|\"OE_COMPONENT_PACKAGE_BUILD_MODULE_REFUSED\"|\"OE_COMPONENT_PACKAGE_BUILD_MODULE_UNREADABLE\"|\"OE_COMPONENT_PACKAGE_BUILD_OUTPUT_EXISTS\"|\"OE_COMPONENT_PACKAGE_BUILD_RUNTIME_IMPORT_UNSUPPORTED\"|\"OE_COMPONENT_PACKAGE_BUILD_RUNTIME_UNRESOLVED\"|\"OE_COMPONENT_PACKAGE_BUILD_SOURCE_MANIFEST_INVALID\"|\"OE_COMPONENT_PACKAGE_BUILD_STAGING_INVALID\"|\"OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID\");readonly file:union(string|undefined)}|value:{construct:(code:union(\"OE_COMPONENT_PACKAGE_BUILD_DECLARATION_CLOSURE\"|\"OE_COMPONENT_PACKAGE_BUILD_DECLARATION_FAILED\"|\"OE_COMPONENT_PACKAGE_BUILD_DEPENDENCY_UNDECLARED\"|\"OE_COMPONENT_PACKAGE_BUILD_MANIFEST_REJECTED\"|\"OE_COMPONENT_PACKAGE_BUILD_MODULE_REFUSED\"|\"OE_COMPONENT_PACKAGE_BUILD_MODULE_UNREADABLE\"|\"OE_COMPONENT_PACKAGE_BUILD_OUTPUT_EXISTS\"|\"OE_COMPONENT_PACKAGE_BUILD_RUNTIME_IMPORT_UNSUPPORTED\"|\"OE_COMPONENT_PACKAGE_BUILD_RUNTIME_UNRESOLVED\"|\"OE_COMPONENT_PACKAGE_BUILD_SOURCE_MANIFEST_INVALID\"|\"OE_COMPONENT_PACKAGE_BUILD_STAGING_INVALID\"|\"OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID\"),message:string,options:{readonly cause?:unknown;readonly file?:union(string|undefined)})=>{readonly code:union(\"OE_COMPONENT_PACKAGE_BUILD_DECLARATION_CLOSURE\"|\"OE_COMPONENT_PACKAGE_BUILD_DECLARATION_FAILED\"|\"OE_COMPONENT_PACKAGE_BUILD_DEPENDENCY_UNDECLARED\"|\"OE_COMPONENT_PACKAGE_BUILD_MANIFEST_REJECTED\"|\"OE_COMPONENT_PACKAGE_BUILD_MODULE_REFUSED\"|\"OE_COMPONENT_PACKAGE_BUILD_MODULE_UNREADABLE\"|\"OE_COMPONENT_PACKAGE_BUILD_OUTPUT_EXISTS\"|\"OE_COMPONENT_PACKAGE_BUILD_RUNTIME_IMPORT_UNSUPPORTED\"|\"OE_COMPONENT_PACKAGE_BUILD_RUNTIME_UNRESOLVED\"|\"OE_COMPONENT_PACKAGE_BUILD_SOURCE_MANIFEST_INVALID\"|\"OE_COMPONENT_PACKAGE_BUILD_STAGING_INVALID\"|\"OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID\");readonly file:union(string|undefined)}}",
             "ComponentPackageBuildOptions=type:{readonly outDir:string;readonly root:string;readonly tsconfig?:union(string|undefined)}",
             "buildComponentPackage=value:{call:(options:{readonly outDir:string;readonly root:string;readonly tsconfig?:union(string|undefined)})=>{readonly componentManifest:ComponentManifest;readonly files:array(string);readonly modules:array({readonly components:array({readonly entryName:string;readonly name:string});readonly sourceFile:string;readonly subpath:string});readonly packageJson:Readonly<Record<string, unknown>>;readonly packageRoot:string}}"
+          ]
+        },
+        "./package-identity": {
+          "publicShapeSha256": "42f92f5af6633d8b8fafa242002a728966f1aac54b4c221e8538194adb86eb18",
+          "publicSymbols": [
+            "InstalledPackage=type:{readonly name:string;readonly root:string;readonly version:string}",
+            "PACKAGE_ANCESTRY_DEPTH_LIMIT=value:12",
+            "PackageManifest=type:{readonly name?:unknown;readonly version?:unknown}",
+            "installedPackageManifest=value:{call:(startDirectory:string,packageName:string)=>union(undefined|{readonly name:string;readonly root:string;readonly version:string})}",
+            "installedPackageRoot=value:{call:(startDirectory:string,packageName:string)=>union(string|undefined)}",
+            "nearestPackageRoot=value:{call:(file:string)=>union(string|undefined)}",
+            "owningPackageName=value:{call:(file:string)=>union(string|undefined)}",
+            "owningPackageRoot=value:{call:(file:string,packageName:string,cache:union(Map<string, string | null>|undefined))=>union(string|undefined)}",
+            "packageNameAt=value:{call:(directory:string)=>union(string|undefined)}",
+            "readPackageManifestAt=value:{call:(directory:string)=>union(undefined|{readonly name?:unknown;readonly version?:unknown})}"
           ]
         },
         "./vite": {
