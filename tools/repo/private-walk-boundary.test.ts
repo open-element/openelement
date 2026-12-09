@@ -1,15 +1,18 @@
 /**
  * Repo-wide private-walk boundary (audit DUP-09 class).
  *
- * Package identity may only be resolved through the ONE reviewable module of
- * each package: Router's `internal/package-identity.ts` and the Compiler's
- * `component-package-build/installed-package.ts`. Every other source file must
- * read package ancestry through those owners; a new private
- * node_modules/package.json walk (the retired shape: a `for(;;)`/`while` loop
- * that joins node_modules and climbs with dirname) is a second truth and reds
- * here. The per-package guards (router/compiler) keep their own negative
- * controls; this file extends the same detector to the whole repository so a
- * walk cannot appear in apps/, tools/ or www/ either.
+ * Package identity may only be resolved through the ONE owner module of the
+ * repository: the Compiler's `src/package-identity.ts`. That module is Node-only
+ * and exported as `@openelement/compiler/package-identity`, so both the
+ * Compiler's producer build and the Router (through its
+ * `vite/internal/package-identity.ts` façade, which re-exports it) read the same
+ * bounded ancestry rule. Every other source file must read package ancestry
+ * through that owner; a new private node_modules/package.json walk (the retired
+ * shape: a `for(;;)`/`while` loop that joins node_modules and climbs with
+ * dirname) is a second truth and reds here. The per-package guards (router,
+ * compiler) keep their own negative controls; this file extends the same
+ * detector to the whole repository so a walk cannot appear in apps/, tools/ or
+ * www/ either.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -28,12 +31,11 @@ const posix = (value: string): string => value.split(sep).join('/');
 /** Source roots the rule covers; tests/fixtures are separate surfaces. */
 const ROOTS = ['packages', 'apps', 'tools', 'www'] as const;
 
-/** The ONE owner per package, plus the browser negative-proof harness. */
+/** The ONE owner of the package-ancestry walk, plus the browser negative-proof harness. */
 const ALLOWED = new Map<string, string>([
-  ['packages/router/src/vite/internal/package-identity.ts', 'Router package-identity ONE owner'],
   [
-    'packages/compiler/src/internal/compiler/component-package-build/installed-package.ts',
-    'Compiler package-identity ONE owner',
+    'packages/compiler/src/package-identity.ts',
+    'Compiler-owned package-identity ONE owner (DUP-09; consumed by the Router façade)',
   ],
   [
     'tools/release/consumer-packed-dev-signal.ts',
@@ -148,15 +150,16 @@ test('package.json ancestry walks exist ONLY in the sanctioned owner modules', (
     }
   }
   expect(privateWalks, 'private package.json/node_modules ancestry walks').toEqual([]);
-  // The allowlist must stay live: an owner file that disappeared reds here,
-  // and a harness waiver must still spell a walk (no dead waivers).
-  const OWNERS = new Set([
-    'packages/router/src/vite/internal/package-identity.ts',
-    'packages/compiler/src/internal/compiler/component-package-build/installed-package.ts',
-  ]);
+  // The allowlist must stay live: the ONE owner must still EXIST and still
+  // CARRY the detector-matching walk (a moved/deleted walker leaves the seam
+  // unowned), and a harness waiver must still spell a walk (no dead waivers).
+  const OWNERS = new Set(['packages/compiler/src/package-identity.ts']);
   for (const [path, reason] of ALLOWED) {
     if (OWNERS.has(path)) {
       expect(existsSync(join(REPO_ROOT, path)), `${path} still exists (${reason})`).toBe(true);
+      expect(seen.has(path), `${path} still carries the package ancestry walk (${reason})`).toBe(
+        true,
+      );
     } else {
       expect(seen.has(path), `${path} still carries its walk (${reason})`).toBe(true);
     }
