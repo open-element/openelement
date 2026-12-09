@@ -1,8 +1,8 @@
 /** Authored browse descriptions keyed by source path and symbol. Full English notes remain available. */
 export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
   ['packages/compiler/src/package-identity.ts#InstalledPackage', '一个已安装依赖包的身份：包名、安装根目录与版本。'],
-  ['packages/compiler/src/package-identity.ts#PACKAGE_ANCESTRY_DEPTH_LIMIT', '从起始目录向上查找 package.json 的最大父目录层数。'],
   ['packages/compiler/src/package-identity.ts#PackageManifest', '从 package.json 读取的最小清单形状：可选的 name 与 version。'],
+  ['packages/compiler/src/package-identity.ts#packageIdentityAvailable', '宿主是否提供包身份解析能力（Node 的 module.findPackageJSON）；浏览器或 Worker 宿主不应调用身份查询。'],
   ['packages/compiler/src/package-identity.ts#installedPackageManifest', '从起始目录向上查找指定包名的已安装副本，返回包名、根目录与 version；找不到时返回 undefined。'],
   ['packages/compiler/src/package-identity.ts#installedPackageRoot', '从起始目录向上查找指定包名的已安装根目录；找不到时返回 undefined。'],
   ['packages/compiler/src/package-identity.ts#nearestPackageRoot', '从文件路径向上查找最近的包含 package.json 的目录；找不到时返回 undefined。'],
