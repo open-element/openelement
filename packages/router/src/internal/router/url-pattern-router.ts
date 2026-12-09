@@ -152,16 +152,6 @@ const PATHNAME_COMPONENTS = [
 ] as const;
 
 /** A pattern whose only constrained component is the pathname. */
-/** Literal pathnames the exact map may key; anything with pattern operators stays in the list. */
-const exactLiteralPath = (pathname: string): boolean => /^\/[A-Za-z0-9/_.~%-]*$/.test(pathname);
-
-interface ExactEntry<T extends RouteRecord> {
-  readonly route: T;
-  readonly id: string;
-  readonly policy: MethodPolicy;
-  readonly sequence: number;
-}
-
 function pathnameOnlyPattern(pattern: unknown): boolean {
   const components = pattern as Record<string, unknown>;
   return PATHNAME_COMPONENTS.every((component) => components[component] === '*');
@@ -284,8 +274,6 @@ export class URLPatternRouter<T extends RouteRecord> {
   readonly #ignoreTrailingSlash: boolean;
   readonly #list: URLPatternList<{ route: T; id: string; policy: MethodPolicy }>;
   readonly #pathnameOnly: boolean;
-  readonly #exact = new Map<string, ExactEntry<T>>();
-  #minNonLiteralSequence = Infinity;
   readonly routes: readonly T[];
   readonly options: RouteOptions;
 
@@ -334,13 +322,6 @@ export class URLPatternRouter<T extends RouteRecord> {
       }
       const policy = compileMethodPolicy(route.methods);
       frozenMethodPolicies.set(route, policy);
-      if (exactLiteralPath(pathname)) {
-        if (!this.#exact.has(pathname)) {
-          this.#exact.set(pathname, { route, id, policy, sequence: index });
-        }
-      } else if (index < this.#minNonLiteralSequence) {
-        this.#minNonLiteralSequence = index;
-      }
       // The list only stores/execs patterns; Router's structural contract is
       // the public one, so adapt at this single internal boundary rather than
       // leaking the global URLPattern result type into declarations.
@@ -402,13 +383,17 @@ export class URLPatternRouter<T extends RouteRecord> {
     path: string,
     url: URL | null,
   ): { match: RouteMatch<T>; policy: MethodPolicy } | null {
-    const exact = this.#exact.get(path);
-    if (exact !== undefined && exact.sequence < this.#minNonLiteralSequence) {
+    // The upstream list owns the ONE exact-literal classifier: the O(1)
+    // answer is produced only when registration order makes the literal
+    // authoritative, so the router keeps no second literal map of its own.
+    const exact = this.#list.matchExactLiteral(path);
+    if (exact !== null) {
+      const { route, id, policy } = exact.value;
       const fullHref = url === null ? SYNTHETIC_BASE + path : url.href;
       return {
         match: {
-          route: exact.route,
-          id: exact.id,
+          route,
+          id,
           params: Object.create(null),
           searchParams: url === null ? new URLSearchParams() : new URLSearchParams(url.search),
           patternResult:
@@ -416,7 +401,7 @@ export class URLPatternRouter<T extends RouteRecord> {
               ? syntheticPatternResult(fullHref, path, {})
               : urlPatternResultFromUrl(url, fullHref, path, {}),
         },
-        policy: exact.policy,
+        policy,
       };
     }
     const winner = this.#list.matchPathname(path);
