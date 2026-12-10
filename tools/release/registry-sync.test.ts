@@ -200,6 +200,44 @@ test('registry line tag follows the publish tag rule (1.0 rides latest, 0.x ride
   expect(registryLineTag('1.0.0')).toEqual('latest');
 });
 
+test('the publish read-back records only the verified candidate changes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'registry-publish-sync-'));
+  const name = '@openelement/router';
+  const ledger = join(root, RELEASE_STATE_PATH);
+  const document = stateDocument();
+  try {
+    await mkdir(join(root, 'docs/release'), { recursive: true });
+    await writeFile(ledger, JSON.stringify(document));
+    const expectedPublished = new Map([[name, { version: VERSION, tags: ['alpha', 'latest'] }]]);
+    const query: DriftQuery = (packageName) => {
+      const version = packageName === name ? VERSION : PREVIOUS;
+      return Promise.resolve({
+        distTags: { latest: version, alpha: version },
+        versions: [version],
+      });
+    };
+    await expect(
+      syncRegistryState({
+        root,
+        expectedPublished,
+        regenerate: false,
+        query: (packageName) =>
+          query(packageName).then((record) =>
+            packageName === name
+              ? record
+              : { ...record, distTags: { ...record.distTags, beta: PREVIOUS } },
+          ),
+      }),
+    ).rejects.toThrow('unexpected dist-tag beta');
+    expect(JSON.parse(await readFile(ledger, 'utf8'))).toEqual(document);
+    await expect(
+      syncRegistryState({ root, expectedPublished, regenerate: false, query }),
+    ).resolves.toMatchObject({ latest: { [name]: VERSION } });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('the sync writes registry readback before running the site generator', async () => {
   const root = await mkdtemp(join(tmpdir(), 'registry-sync-'));
   try {

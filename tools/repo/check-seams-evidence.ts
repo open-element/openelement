@@ -66,6 +66,9 @@ export type SeamViolationKind =
   | 'owner-baseline-marked'
   | 'owner-baseline-unverifiable'
   | 'owner-marked-regression'
+  | 'owner-marked-removal'
+  | 'invalid-retirement'
+  | 'duplicate-seam'
   | 'vacuous';
 
 export interface SeamViolation {

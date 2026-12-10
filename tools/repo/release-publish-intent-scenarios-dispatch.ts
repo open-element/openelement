@@ -101,7 +101,7 @@ export function registerScenarios(ctx: IntentHarness): void {
     expectDenied(
       'a ten-instance listing with an unexpected job',
       unexpected,
-      'unexpected CI job instance',
+      'outside the qualification contract',
     );
 
     // Duplicate base instance + a missing heavy placeholder (still ten entries).
@@ -231,10 +231,29 @@ export function registerScenarios(ctx: IntentHarness): void {
       null,
       [{ id: 202, run: fullRun, jobs: fullJobs }],
     );
-    if (onlyFull.status !== 0) {
-      problems.push(`a full thirteen-instance dispatch was refused: ${onlyFull.stderr.trim()}`);
-    } else if (!onlyFull.output.includes('run_id=202')) {
-      problems.push('the full dispatch run id was not recorded');
+    if (onlyFull.status === 0 || !onlyFull.stderr.includes('no successful push/main CI evidence')) {
+      problems.push('a Full dispatch without same-SHA main push evidence was not refused');
+    }
+    const push = {
+      id: 111,
+      event: 'push',
+      head_branch: 'main',
+      created_at: '2026-11-12T04:00:00Z',
+    };
+    const failedPush = evidenceRun(
+      runsJson([
+        { id: 202, event: 'workflow_dispatch', created_at: '2026-11-12T01:00:00Z' },
+        { ...push, conclusion: 'failure' },
+      ]),
+      null,
+      null,
+      [{ id: 202, run: fullRun, jobs: fullJobs }],
+    );
+    if (
+      failedPush.status === 0 ||
+      !failedPush.stderr.includes('no successful push/main CI evidence')
+    ) {
+      problems.push('a Full dispatch masked a failed exact-SHA main push');
     }
     const baseRun = JSON.stringify({
       head_sha: headSha,
@@ -245,12 +264,14 @@ export function registerScenarios(ctx: IntentHarness): void {
       runsJson([
         { id: 203, event: 'workflow_dispatch', created_at: '2026-11-12T03:00:00Z' },
         { id: 202, event: 'workflow_dispatch', created_at: '2026-11-12T01:00:00Z' },
+        push,
       ]),
       null,
       null,
       [
         { id: 203, run: baseRun, jobs: baseDispatchJobs() },
         { id: 202, run: fullRun, jobs: fullJobs },
+        { id: 111, run: '{}', jobs: baseDispatchJobs() },
       ],
     );
     if (shadowed.status !== 0) {
@@ -338,14 +359,12 @@ export function registerScenarios(ctx: IntentHarness): void {
       'inputs.operation': 'publish',
       'needs.dispatch-guard.result': 'success',
       'needs.release-gate.result': 'success',
-      'steps.check.outputs.already_published': 'false',
     };
     if (!evaluateJob(releaseJob, context))
       problems.push('release job is not eligible when all gates pass');
     const publishStep = stepOf(releaseJob, 'Publish to npm');
-    if (!publishStep.if) problems.push('the publish step has no guard');
-    else if (!evaluateCondition(publishStep.if, context)) {
-      problems.push('the publish step guard refuses a fresh publish');
+    if (publishStep.if && !evaluateCondition(publishStep.if, context)) {
+      problems.push('the publish step guard refuses the authorized run');
     }
     if (!(publishStep.run ?? '').includes('publish:npm')) {
       problems.push('the publish step does not run publish:npm');

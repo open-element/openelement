@@ -49,6 +49,14 @@ kept as a re-pointed alias (the internal release procedure, not published —
 "Public 1.0 prerelease baseline"). Pre-1.0 candidates use `alpha` only and never move
 `latest` onto a prerelease.
 
+## Export contracts
+
+| Contract | Consumers and compatibility |
+| --- | --- |
+| Author API | Applications, libraries and integrations import the supported entries in the API reference, such as `@openelement/router`, `@openelement/router/vite` and `@openelement/compiler/package`. Each package manifest declares the resolvable subpaths. |
+| Cross-package internals | Framework packages on the same version line use internal exports to share implementation. For example, Router build tooling resolves Node package scope through `@openelement/compiler/internal/package-identity`. These entries can change with the framework implementation. |
+| Frozen generated ABI | Precompiled components use the package manifest schema, component identity and entry phases, resolved styles, and runtime version contract in [ADR-0186](../adr/ADR-0186-component-abi-metadata-and-version-range.md). Generated code can import runtime subpaths under `./internal/` for npm resolution. The ABI guarantee applies to the documented artifact contract and its version checks. |
+
 ## Precompiled component packages
 
 A component library publishes a **precompiled** component package: compiled ESM

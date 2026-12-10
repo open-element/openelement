@@ -46,7 +46,7 @@ import {
 } from './emission.ts';
 import { emitSsrComponentRef } from './server-component.ts';
 import { literalText } from './server-static.ts';
-import { openListInputLoop } from './list-input-emission.ts';
+import { closeListInput, openListInput } from './list-input-emission.ts';
 import {
   type SsrCompositionGroups,
   type SsrFormContext,
@@ -285,9 +285,8 @@ export function emitDynamicSsrNodes(
         node.span,
       );
       const indexVar = nextName(state, 'eachIndex');
-      openListInputLoop(state, itemsVar, indexVar);
       const itemVar = node.parameter;
-      push(state, `const ${itemVar} = ${itemsVar}[${indexVar}];`);
+      openListInput(state, node, itemsVar, itemVar, indexVar);
       const outerEntryName = state.entryNames.has(node.parameter);
       state.entryNames.add(node.parameter);
       // A19-01: the authored index parameter is entry-local in SSR too.
@@ -304,6 +303,12 @@ export function emitDynamicSsrNodes(
           ...(outerGuardLocals ?? []),
           ...entryLocals.map((local) => bindingKey(local.binding)),
         ]);
+      }
+      for (const local of entryLocals) {
+        const record = recordFor(state, local.initializer, records);
+        if (record !== null && declareReads(state, record)) {
+          pushParts(state, [`const ${local.binding.name} = (`, { record }, ');'], local.span);
+        }
       }
       const tokenVar = nextName(state, 'eachToken');
       if (node.key !== null) {
@@ -341,14 +346,6 @@ export function emitDynamicSsrNodes(
       const outerOrdinals = state.textOrdinals;
       const prepared = emissionNodes(state, node.template);
       state.textOrdinals = textSlotOrdinals(prepared);
-      // A19-01: the block-bodied mapper's entry-local declarations. SSR renders
-      // each entry once, so a plain `const` per entry is the whole contract.
-      for (const local of entryLocals) {
-        const record = recordFor(state, local.initializer, records);
-        if (record !== null && declareReads(state, record)) {
-          pushParts(state, [`const ${local.binding.name} = (`, { record }, ');'], local.span);
-        }
-      }
       // Component references here read props from this entry's bindings.
       state.listDepth += 1;
       const entriesEmitted = emitDynamicSsrNodes(
@@ -371,8 +368,7 @@ export function emitDynamicSsrNodes(
       }
       state.guardLocals = outerGuardLocals;
       if (!entriesEmitted) return false;
-      state.indent -= 1;
-      push(state, '}');
+      closeListInput(state, node);
       push(
         state,
         `${outVar}.push("<!--", ${state.helpers.use('markerText')}(${state.helpers.use('MARKERS')}.eachEnd), "-->");`,

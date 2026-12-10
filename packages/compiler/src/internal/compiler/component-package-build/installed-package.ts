@@ -14,8 +14,8 @@
  *
  * This module is pure Node I/O and owns NO package ancestry walk: the ONE
  * bounded package.json walk of the repository lives in this package's
- * `src/package-identity.ts` (DUP-09; shared with the Router through its
- * `@openelement/compiler/package-identity` subpath). This module only applies
+ * `src/internal/package-identity.ts` (DUP-09; shared with the Router through
+ * `@openelement/compiler/internal/package-identity`). This module only applies
  * the producer's fail-closed policy on top of the shared primitives — a missing
  * installed runtime or a module file with no owning package.json is a coded
  * build failure, while the shared walker itself never guesses from a path
@@ -30,7 +30,7 @@ import {
   nearestPackageRoot,
   readPackageManifestAt,
   type InstalledPackage,
-} from '../../../package-identity.ts';
+} from '../../package-identity.ts';
 import { COMPONENT_PACKAGE_BUILD_DIAGNOSTIC, buildFail } from './diagnostics.ts';
 
 /**

@@ -100,7 +100,7 @@ type NpmReleaseQuery = (specifier: string, field: string) => Promise<string>;
 /** Run `npm view <specifier> <field> --json` and parse the JSON string value. */
 export async function npmView(specifier: string, field: string): Promise<string> {
   const output = await spawnCommand('npm', {
-    args: ['view', specifier, field, '--json'],
+    args: ['view', specifier, field, '--json', '--prefer-online'],
     stdout: 'piped',
     stderr: 'piped',
   });
@@ -127,6 +127,10 @@ export async function npmView(specifier: string, field: string): Promise<string>
 export interface VerifyNpmReleaseOptions {
   version: string;
   packages: string[];
+  /** If supplied, verify each candidate tarball before invoking the tag writer. */
+  integrity?: ReadonlyMap<string, string>;
+  reconcileTags?: () => Promise<void>;
+  verifyTags?: (version: string) => string[];
   query: NpmReleaseQuery;
   sleep?: (ms: number) => Promise<void>;
   delaysMs?: readonly number[];
@@ -312,6 +316,25 @@ export async function verifyNpmRelease(options: VerifyNpmReleaseOptions): Promis
     options.log?.(`Continuity verified: ${predecessor} precedes ${options.version}.`);
   }
 
+  if (options.integrity) {
+    const expectedByName = options.integrity;
+    await Promise.all(
+      options.packages.map((shortName) => {
+        const name = `@openelement/${shortName}`;
+        const integrity = expectedByName.get(name);
+        if (!integrity) throw new Error(`missing expected tarball integrity for ${name}`);
+        return verifyField(
+          `${name} integrity`,
+          `${name}@${options.version}`,
+          'dist.integrity',
+          integrity,
+          runtime,
+        );
+      }),
+    );
+  }
+  await options.reconcileTags?.();
+
   // Field verification runs concurrently across packages: npm queries are
   // I/O-bound, and serial ladders multiplied the worst case by the package
   // count (M-T6). The shared deadline still caps the whole phase.
@@ -328,32 +351,18 @@ export async function verifyNpmRelease(options: VerifyNpmReleaseOptions): Promis
       // Owner ruling 2026-10-07: the 1.0 prerelease line publishes onto
       // `latest` (npmPublishTag), so the verified dist-tag is `latest` there;
       // earlier prerelease lines keep the #607 channel-tag contract. The
-      // channel alias on the 1.0 line is re-pointed post-publish by the
-      // release workflow and is deliberately not part of this proof.
+      // workflow supplies the full tag list when it also maintains an alias.
       // npmPublishTag answers prereleases only; a stable verifies latest.
       const expectedTag = tag ? npmPublishTag(options.version) : 'latest';
-      if (tag && expectedTag !== 'latest') {
+      for (const distTag of options.verifyTags?.(options.version) ?? [expectedTag]) {
         await verifyField(
-          `${packageName} dist-tags.${tag}`,
+          `${packageName} dist-tags.${distTag}`,
           packageName,
-          `dist-tags.${tag}`,
+          `dist-tags.${distTag}`,
           options.version,
           runtime,
         );
-        options.log?.(
-          `${packageName}@${options.version}: ${tag} dist-tag verified (latest left on stable)`,
-        );
-      } else {
-        await verifyField(
-          `${packageName} dist-tags.latest`,
-          packageName,
-          'dist-tags.latest',
-          options.version,
-          runtime,
-        );
-        options.log?.(
-          `${packageName}@${options.version}: latest dist-tag verified (${expectedTag === 'latest' && tag ? '1.0 prerelease line' : 'stable'})`,
-        );
+        options.log?.(`${packageName}@${options.version}: ${distTag} dist-tag verified`);
       }
     }),
   );

@@ -389,7 +389,8 @@ export {
 } from './mount-when-emission.ts';
 export {
   emitEntryBuilder,
-  emitEntryLocals,
+  emitEntryLocalBindings,
+  entryValuesParameter,
   emitListKeyFunction,
   listEntryFacts,
   type ListEntryFacts,

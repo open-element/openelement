@@ -1,0 +1,121 @@
+/** Publish inputs derived from the exact archives npm receives. */
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { satisfies, validRange } from 'semver';
+import { topologicalSort, type PackageInfo } from '../lib/package-graph.ts';
+import { tarballPath } from '../lib/npm-tarball.ts';
+import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
+import { parseTarGz } from '../repo/tarball-inspect.ts';
+import { NpmViewError, npmView } from './npm-release-verifier.ts';
+
+type PackageIdentity = Pick<PackageInfo, 'name' | 'version' | 'dir'>;
+
+interface PackedManifest {
+  name: string;
+  version: string;
+  dependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+  optionalDependencies?: Record<string, string>;
+}
+
+export interface PackedCandidate {
+  manifest: PackedManifest;
+  integrity: string;
+}
+
+export async function readPackedCandidate(pkg: PackageIdentity): Promise<PackedCandidate> {
+  const bytes = await readFile(tarballPath(pkg));
+  const members = (await parseTarGz(bytes)).filter(
+    (entry) => entry.path === 'package/package.json',
+  );
+  if (members.length !== 1 || members[0]?.type !== 'file') {
+    throw new Error(`${pkg.name} tarball must contain one readable package/package.json`);
+  }
+  const manifest = JSON.parse(new TextDecoder().decode(members[0].data)) as PackedManifest;
+  if (manifest.name !== pkg.name || manifest.version !== pkg.version) {
+    throw new Error(`packed manifest does not identify ${pkg.name}@${pkg.version}`);
+  }
+  return { manifest, integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}` };
+}
+
+/** Only npm's explicit E404 is an absence. Every other registry failure stops the release. */
+export async function registryIntegrity(
+  name: string,
+  version: string,
+  query = npmView,
+): Promise<string | null> {
+  try {
+    const integrity = await query(`${name}@${version}`, 'dist.integrity');
+    if (!/^sha512-[A-Za-z0-9+/]{86}==$/u.test(integrity)) {
+      throw new Error(`registry did not return SHA-512 integrity for ${name}@${version}`);
+    }
+    return integrity;
+  } catch (error) {
+    if (error instanceof NpmViewError && /\bE404\b/u.test(error.message)) return null;
+    throw error;
+  }
+}
+
+export async function alreadyPublished(
+  candidate: PackedCandidate,
+  query = registryIntegrity,
+): Promise<boolean> {
+  const { name, version } = candidate.manifest;
+  const observed = await query(name, version);
+  if (observed === null) return false;
+  if (observed !== candidate.integrity) {
+    throw new Error(`registry integrity differs from candidate tarball for ${name}@${version}`);
+  }
+  return true;
+}
+
+function hardDependencies(manifest: PackedManifest): [string, string][] {
+  const direct = Object.entries(manifest.dependencies ?? {}).filter(
+    ([name]) => !Object.hasOwn(manifest.optionalDependencies ?? {}, name),
+  );
+  const peers = Object.entries(manifest.peerDependencies ?? {}).filter(
+    ([name]) => !manifest.peerDependenciesMeta?.[name]?.optional,
+  );
+  return [...direct, ...peers].map(([name, range]) => {
+    const alias = /^npm:(@[^/]+\/[^@]+|[^@]+)@(.+)$/u.exec(range);
+    return alias ? [alias[1]!, alias[2]!] : [name, range];
+  });
+}
+
+export async function planPackedPublish(
+  candidates: readonly PackedCandidate[],
+  publishedVersions: (name: string) => Promise<readonly string[]>,
+): Promise<Map<string, string[]>> {
+  const selected = new Map(candidates.map(({ manifest }) => [manifest.name, manifest.version]));
+  const retained = new Set(RETAINED_PACKAGE_NAMES);
+  const published = new Map<string, Promise<readonly string[]>>();
+  const dependencies = new Map<string, string[]>();
+  for (const { manifest } of candidates) {
+    const before = new Set<string>();
+    for (const [name, range] of hardDependencies(manifest)) {
+      if (!retained.has(name)) continue;
+      if (validRange(range) === null) {
+        throw new Error(`${manifest.name}: invalid packed dependency ${name}@${range}`);
+      }
+      const version = selected.get(name);
+      if (version && satisfies(version, range)) {
+        before.add(name);
+        continue;
+      }
+      let versions = published.get(name);
+      if (!versions) {
+        versions = publishedVersions(name);
+        published.set(name, versions);
+      }
+      if (!(await versions).some((observed) => satisfies(observed, range))) {
+        throw new Error(
+          `${manifest.name}: packed dependency ${name}@${range} must already be published or included in the publish selection`,
+        );
+      }
+    }
+    dependencies.set(manifest.name, [...before]);
+  }
+  const order = topologicalSort(dependencies);
+  return new Map(order.map((name) => [name, dependencies.get(name)!]));
+}

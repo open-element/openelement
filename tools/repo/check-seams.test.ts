@@ -264,6 +264,35 @@ test('R1 ratchet: a marked row that loses the marker is a regression, not merely
   expect(found).toContain('owner-baseline-missing');
 });
 
+test('a marked seam can leave the active table only with an explicit retirement', () => {
+  const active = registry([
+    `| Current seam | ONE owner: \`tools/repo/checker-io.ts\` | writer → reader | \`artifact\` | ${VACCINE} \`tools/repo/check-vp-selector-flags.test.ts\` |`,
+  ]);
+  const options = ratchet([], { 'Previous seam': true });
+  function findings(suffix = '') {
+    return kinds(checkSeamsMarkdown(active + suffix, repoRoot, options).violations);
+  }
+  const replacement =
+    '- **Previous seam** — Replaced by **Current seam**. The same reader consumes the replacement artifact.';
+  expect(findings()).toContain('owner-marked-removal');
+  expect(findings(`\n\n## Retired seams\n\n${replacement}\n`)).toEqual([]);
+  expect(
+    findings(
+      '\n\n## Retired seams\n\n- **Previous seam** — Retired. The last consumer was removed.\n',
+    ),
+  ).toEqual([]);
+  expect(
+    findings(`\n\n## Retired seams\n\n${replacement.replace('Current seam', 'Missing seam')}\n`),
+  ).toContain('invalid-retirement');
+  expect(findings(`\n\n## Retired seams\n\n${replacement}\n${replacement}\n`)).toContain(
+    'invalid-retirement',
+  );
+  expect(
+    findings('\n\n## Retired seams\n\n- **Current seam** — Retired. It is still active.\n'),
+  ).toContain('invalid-retirement');
+  expect(findings(`\n\n## Changelog\n\n${replacement}\n`)).toContain('owner-marked-removal');
+});
+
 test('a clone without the merge-base history runs the row-level ratchet and reports the history layer unverified', () => {
   const report = checkSeamsMarkdown(
     registry([

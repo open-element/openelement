@@ -21,7 +21,7 @@
  * @module ./page-url-forms.ts
  */
 
-import type { EntryDescriptor } from '@openelement/protocol/ssg';
+import type { EntryDescriptor, RouteInfoEntry } from '@openelement/protocol/ssg';
 
 /** The not-found page's path convention (`renderNotFoundRoute` keys on it). */
 export const NOT_FOUND_ROUTE_PATH = '/404';
@@ -29,6 +29,39 @@ export const NOT_FOUND_ROUTE_PATH = '/404';
 /** The page route's first path segment: '' for the root, 'docs' for '/docs'. */
 function firstSegment(path: string): string {
   return path.split('/')[1] ?? '';
+}
+
+/** The locale copy of a template or resolved path, if the page has no locale prefix. */
+export function localePagePath(
+  path: string,
+  locale: string,
+  locales: readonly string[],
+): string | undefined {
+  if (locales.includes(firstSegment(path))) return undefined;
+  return path === '/' ? `/${locale}` : `/${locale}${path}`;
+}
+
+function localeVariantId(id: string, locale: string): string {
+  return `${id}::locale:${locale}`;
+}
+
+export type SsgRouteLookup = (url: URL) => string | undefined;
+
+/** Compare a structured render's concrete URL against the HTTP table's winning page. */
+export function ownsPageUrl(
+  matchRouteId: SsgRouteLookup | undefined,
+  route: RouteInfoEntry,
+  path: string,
+  locale?: string,
+): boolean {
+  if (!matchRouteId || route.filePath === undefined) return true;
+  const winner = matchRouteId(new URL(`http://localhost${path}`));
+  if (locale !== undefined && route.path === NOT_FOUND_ROUTE_PATH) {
+    // Localized error documents belong to the terminal when no route matches.
+    return winner === undefined;
+  }
+  const id = locale === undefined ? route.filePath : localeVariantId(route.filePath, locale);
+  return winner === id || winner === `${id}::slash`;
 }
 
 /**
@@ -115,9 +148,9 @@ export function pageUrlVariants(desc: EntryDescriptor): PageUrlVariant[] {
     if (locale === i18n.defaultLocale) continue;
     for (const route of desc.pageRoutes) {
       if (route.path === NOT_FOUND_ROUTE_PATH) continue;
-      if (locales.includes(firstSegment(route.path))) continue;
-      const aliasPath = route.path === '/' ? `/${locale}` : `/${locale}${route.path}`;
-      const id = `${route.filePath}::locale:${locale}`;
+      const aliasPath = localePagePath(route.path, locale, locales);
+      if (aliasPath === undefined) continue;
+      const id = localeVariantId(route.filePath, locale);
       add(id, aliasPath, route.path);
       add(`${id}::slash`, otherSpelling(aliasPath), route.path);
     }

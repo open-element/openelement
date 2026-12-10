@@ -128,7 +128,7 @@ export function registerScenarios(ctx: IntentHarness): void {
         label: 'missing required job (all instances)',
         run: successRun,
         jobs: ciJobsJson({ drop: ['fresh-install'] }),
-        marker: 'qualification contract requires',
+        marker: 'is missing',
       },
       {
         label: 'missing matrix leg',
@@ -152,7 +152,7 @@ export function registerScenarios(ctx: IntentHarness): void {
         label: 'unexpected job instance',
         run: successRun,
         jobs: ciJobsJson({ drop: ['bfcache'], extra: [{ name: 'rogue' }] }),
-        marker: 'unexpected CI job instance',
+        marker: 'outside the qualification contract',
       },
       {
         label: 'non-success sha-guard',

@@ -406,6 +406,26 @@ test('the injected Pattern is the one that answers: match().patternResult is its
   ).toBe(SentinelPattern.result);
 });
 
+test('an injected case-insensitive Pattern preserves registration order for literal paths', () => {
+  class CaseInsensitivePattern extends URLPattern {
+    constructor(init: PatternInit) {
+      super(init, { ignoreCase: true });
+    }
+  }
+  const routes = [
+    { path: '/Docs', id: 'first', methods: ['GET'] },
+    { path: '/docs', id: 'second', methods: ['POST'] },
+  ];
+  const injected = new Router(routes, CaseInsensitivePattern);
+  expect(injected.match('/docs')?.id).toBe('first');
+  expect(injected.match(new URL('https://example.test/docs?mode=print'))?.id).toBe('first');
+  expect(injected.resolve('/docs', '', 'POST')).toEqual({
+    kind: 'method-not-allowed',
+    allow: ['GET', 'HEAD'],
+  });
+  expect(new Router(routes).match('/docs')?.id).toBe('second');
+});
+
 // ═══ 2. Purity — browser-shareable module source ══════════════════════════
 
 test('the public ./router entry closure imports no node:, hono, @hono/* or Node-only module', async () => {

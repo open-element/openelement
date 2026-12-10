@@ -27,7 +27,7 @@ import {
 } from './emission.ts';
 import { emissionNodes, textSlotOrdinals } from './structure.ts';
 import { emitNode } from './mount-dispatch.ts';
-import { openListInputLoop } from './list-input-emission.ts';
+import { closeListInput, openListInput } from './list-input-emission.ts';
 import {
   emitCurrentEntryNodes,
   emitEntryStartIndex,
@@ -55,56 +55,26 @@ export function listEntryFacts(node: FunctionModelList): ListEntryFacts {
   };
 }
 
-/**
- * Emit one list entry's entry-local declarations as a re-runnable closure: the
- * declarations depend on the entry item, so a keyed reuse must re-evaluate them
- * before the entry's refresh closures run. Authored parameters and consts have
- * lexical scope for each evaluation. Publish their values together only after
- * every initializer succeeds so live refresh closures keep the previous entry
- * bindings on failure.
- */
-export function emitEntryLocals(
+const ENTRY_VALUES = `${INTERNAL_PREFIX}entryValues`;
+
+/** Bind values evaluated with the key to the live entry's refresh closures. */
+export function emitEntryLocalBindings(
   state: EmitState,
   locals: readonly FunctionModelBranchLocal[],
-  records: ReadonlyMap<string, LoweredExpressionRecord>,
-  bindings: readonly string[],
-): string | null {
-  const emitted: Array<{ readonly name: string; readonly record: LoweredExpressionRecord }> = [];
-  for (const local of locals) {
-    const name = local.binding.name;
-    if (!IDENTIFIER_PATTERN.test(name) || name.startsWith(INTERNAL_PREFIX)) {
-      diag(
-        state,
-        'OEIR_LEAF_INVALID_BINDING',
-        `binding '${name}' is not a usable identifier`,
-        local.span,
-      );
-      continue;
-    }
-    const record = recordFor(state, local.initializer, records);
-    if (record === null || !declareReads(state, record)) continue;
-    push(state, `let ${name};`, local.span);
-    emitted.push({ name, record });
-  }
-  if (emitted.length === 0) return null;
-  const publish = nextName(state, 'publishEntry');
-  const names = [...bindings, ...emitted.map(({ name }) => name)];
-  const params = names.map((_, index) => `${INTERNAL_PREFIX}value${index}`);
-  push(state, `function ${publish}(${params.join(', ')}) {`);
-  state.indent += 1;
-  names.forEach((name, index) => push(state, `${name} = ${params[index]};`));
-  state.indent -= 1;
-  push(state, '}');
-  const refresh = nextName(state, 'entryLocals');
-  push(state, `function ${refresh}(${bindings.join(', ')}) {`);
-  state.indent += 1;
-  for (const { name, record } of emitted) {
-    pushParts(state, [`const ${name} = (`, { record }, ');'], record.authoredSpan);
-  }
-  push(state, `${publish}(${names.join(', ')});`);
-  state.indent -= 1;
-  push(state, '}');
-  return refresh;
+  prebound: boolean,
+): string[] {
+  if (locals.length === 0) return [];
+  const names = locals.map(({ binding }) => binding.name);
+  push(
+    state,
+    `let [${names.join(', ')}] = ${ENTRY_VALUES}${prebound ? '' : ' ?? []'};`,
+    locals[0]!.span,
+  );
+  return [`[${names.join(', ')}] = ${ENTRY_VALUES};`];
+}
+
+export function entryValuesParameter(locals: readonly FunctionModelBranchLocal[] = []): string {
+  return locals.length === 0 ? '' : `, ${ENTRY_VALUES}`;
 }
 
 /**
@@ -129,7 +99,7 @@ export function emitEntryBuilder(
   const hasIndex = indexName !== undefined && indexParam !== undefined;
   push(
     state,
-    `function ${functionName}(${scopeParam}, ${itemParam}${hasIndex ? `, ${indexParam}` : ''}) {`,
+    `function ${functionName}(${scopeParam}, ${itemParam}${hasIndex ? `, ${indexParam}` : ''}${entryValuesParameter(locals)}) {`,
     anchor,
   );
   state.indent += 1;
@@ -165,9 +135,7 @@ export function emitEntryBuilder(
   if (hasIndex) push(state, `let ${indexName} = ${indexParam};`);
   const collector: string[] = [];
   state.refreshStack.push(collector);
-  const bindings = hasIndex ? [itemName, indexName] : [itemName];
-  const localsRefresh = emitEntryLocals(state, locals ?? [], records, bindings);
-  if (localsRefresh !== null) push(state, `${localsRefresh}(${bindings.join(', ')});`);
+  const rebindLocals = emitEntryLocalBindings(state, locals ?? [], true);
   for (const node of prepared) {
     const sink: SinkEntry[] = [];
     emitNode(state, node, sink, records);
@@ -187,14 +155,15 @@ export function emitEntryBuilder(
   if (hasIndex && !outerIndexName) state.entryNames.delete(indexName);
   state.guardLocals = outerGuardLocals;
   state.claimShadowsMath = outerShadowsMath;
-  const rebind =
-    localsRefresh === null
-      ? [`${itemName} = next;`, ...(hasIndex ? [`${indexName} = nextIndex;`] : [])]
-      : [`${localsRefresh}(next${hasIndex ? ', nextIndex' : ''});`];
+  const rebind = [
+    `${itemName} = next;`,
+    ...(hasIndex ? [`${indexName} = nextIndex;`] : []),
+    ...rebindLocals,
+  ];
   const updateBody = [...rebind, ...collector.map((name) => `${name}(true);`)].join(' ');
   push(
     state,
-    `return { nodes: ${INTERNAL_PREFIX}nodes, update(next${hasIndex ? ', nextIndex' : ''}) { ${updateBody} } };`,
+    `return { nodes: ${INTERNAL_PREFIX}nodes, update(next${hasIndex ? ', nextIndex' : ''}${entryValuesParameter(locals)}) { ${updateBody} } };`,
   );
   state.textOrdinals = outerOrdinals;
   state.scopeVar = outerScope;
@@ -216,6 +185,9 @@ export function emitListKeyFunction(
   records: ReadonlyMap<string, LoweredExpressionRecord>,
   propDriven: boolean,
 ): { readonly dependencies: readonly Dependency[] } | null {
+  if (node.locals !== undefined) {
+    return emitListEntryPreparation(state, keyFn, node, records, propDriven);
+  }
   if (node.key !== null) {
     const keyRecord = recordFor(state, node.key, records);
     if (keyRecord === null) return null;
@@ -252,6 +224,72 @@ export function emitListKeyFunction(
     node.span,
   );
   return { dependencies: [] };
+}
+
+/**
+ * Evaluate the callback's consts before its key. Mount, adoption and refresh
+ * consume the same values for this occurrence, including any initializer effects.
+ */
+function emitListEntryPreparation(
+  state: EmitState,
+  functionName: string,
+  node: FunctionModelList,
+  records: ReadonlyMap<string, LoweredExpressionRecord>,
+  propDriven: boolean,
+): { readonly dependencies: readonly Dependency[] } | null {
+  const locals = node.locals ?? [];
+  const outerGuardLocals = state.guardLocals;
+  state.guardLocals = new Set([
+    ...(outerGuardLocals ?? []),
+    ...locals.map(({ binding }) => bindingKey(binding)),
+  ]);
+  const names = [
+    node.parameter,
+    ...(node.indexParameter === undefined ? [] : [node.indexParameter]),
+  ];
+  const newNames = names.filter((name) => !state.entryNames.has(name));
+  newNames.forEach((name) => state.entryNames.add(name));
+  const index = node.indexParameter ?? `${INTERNAL_PREFIX}eachIndex`;
+  push(state, `function ${functionName}(${node.parameter}, ${index}) {`, node.span);
+  state.indent += 1;
+  try {
+    const dependencies: Dependency[] = [];
+    for (const local of locals) {
+      const name = local.binding.name;
+      if (!IDENTIFIER_PATTERN.test(name) || name.startsWith(INTERNAL_PREFIX)) {
+        diag(
+          state,
+          'OEIR_LEAF_INVALID_BINDING',
+          `binding '${name}' is not a usable identifier`,
+          local.span,
+        );
+        return null;
+      }
+      const record = recordFor(state, local.initializer, records);
+      if (record === null || !declareReads(state, record)) return null;
+      const localDeps = dependencyNames(state, record, propDriven);
+      if (localDeps === null) return null;
+      dependencies.push(...localDeps);
+      pushParts(state, [`const ${name} = (`, { record }, ');'], local.span);
+    }
+    const values = locals.map(({ binding }) => binding.name).join(', ');
+    if (node.key === null) {
+      push(state, `return { key: ${index}, values: [${values}] };`);
+    } else {
+      const record = recordFor(state, node.key, records);
+      if (record === null || !declareReads(state, record)) return null;
+      const keyDeps = dependencyNames(state, record, propDriven);
+      if (keyDeps === null) return null;
+      dependencies.push(...keyDeps);
+      pushParts(state, ['return { key: (', { record }, `), values: [${values}] };`], node.key.span);
+    }
+    return { dependencies };
+  } finally {
+    state.indent -= 1;
+    push(state, '}');
+    state.guardLocals = outerGuardLocals;
+    newNames.forEach((name) => state.entryNames.delete(name));
+  }
 }
 
 /** Emit `each`/map reconciliation with per-entry owners, keys and in-place updates. */
@@ -339,12 +377,14 @@ export function emitList(
     ? emitEntryStartIndex(state, `${INTERNAL_PREFIX}previous`)
     : null;
   push(state, `const ${INTERNAL_PREFIX}next = [];`);
-  openListInputLoop(state, `${INTERNAL_PREFIX}items`, `${INTERNAL_PREFIX}index`);
-  push(state, `const ${INTERNAL_PREFIX}item = ${INTERNAL_PREFIX}items[${INTERNAL_PREFIX}index];`);
-  push(
-    state,
-    `const ${INTERNAL_PREFIX}key = ${keyFn}(${INTERNAL_PREFIX}item, ${INTERNAL_PREFIX}index);`,
-  );
+  const item = `${INTERNAL_PREFIX}item`;
+  const index = `${INTERNAL_PREFIX}index`;
+  const key = `${INTERNAL_PREFIX}key`;
+  const values = `${INTERNAL_PREFIX}values`;
+  const entryArgs = `${item}${node.indexParameter === undefined ? '' : `, ${index}`}${node.locals === undefined ? '' : `, ${values}`}`;
+  const keyBinding = node.locals === undefined ? key : `{ key: ${key}, values: ${values} }`;
+  openListInput(state, node, `${INTERNAL_PREFIX}items`, item, index);
+  push(state, `const ${keyBinding} = ${keyFn}(${item}, ${index});`);
   push(
     state,
     `const ${INTERNAL_PREFIX}found = ${INTERNAL_PREFIX}matchEntry(${INTERNAL_PREFIX}key);`,
@@ -353,7 +393,7 @@ export function emitList(
   state.indent += 1;
   push(
     state,
-    `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${INTERNAL_PREFIX}item${node.indexParameter === undefined ? '' : `, ${INTERNAL_PREFIX}index`}); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
+    `${INTERNAL_PREFIX}found.item = ${INTERNAL_PREFIX}item; ${INTERNAL_PREFIX}found.update(${entryArgs}); ${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}found);`,
   );
   if (entryStarts !== null)
     emitCurrentEntryNodes(state, `${INTERNAL_PREFIX}found`, entryStarts, wire ? endVar : 'null');
@@ -364,10 +404,7 @@ export function emitList(
   push(state, `let ${INTERNAL_PREFIX}built;`);
   push(state, `try {`);
   state.indent += 1;
-  push(
-    state,
-    `${INTERNAL_PREFIX}built = ${entryFn}(${INTERNAL_PREFIX}owner, ${INTERNAL_PREFIX}item${node.indexParameter === undefined ? '' : `, ${INTERNAL_PREFIX}index`});`,
-  );
+  push(state, `${INTERNAL_PREFIX}built = ${entryFn}(${INTERNAL_PREFIX}owner, ${entryArgs});`);
   state.indent -= 1;
   push(state, `} catch (error) { ${INTERNAL_PREFIX}owner.dispose(true); throw error; }`);
   if (wire) {
@@ -396,8 +433,7 @@ export function emitList(
   push(state, `${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}entry);`);
   state.indent -= 1;
   push(state, `}`);
-  state.indent -= 1;
-  push(state, `}`);
+  closeListInput(state, node);
   push(state, `const ${INTERNAL_PREFIX}used = ${INTERNAL_PREFIX}matchEntry.used;`);
   push(
     state,

@@ -11,8 +11,10 @@ import {
   generatedClientStyles,
   captureCleanupFailures,
   finishGeneratedConnection,
+  forgetMountOnlyRegion,
   observeGeneratedRegion,
   projectGeneratedRegion,
+  type RegionState,
   releaseIgnoringErrors,
   replayFirstGeneratedConnection,
   retainGeneratedInstance,
@@ -70,21 +72,24 @@ export function createDirectShadowElementClassWithProjection(
   const { source, mount, claim } = options;
   return buildDirectShadowClass(options, (state, owner, root) => {
     const host: DirectLeafHost = { bindings: state.bindings!, propDeps: [] };
-    return state.regionState === 'present'
-      ? projectOwnGeneratedLeaf(
-          owner,
-          source,
-          (scope) => claim(scope, emptyProps, host, root),
-          root,
-          false,
-        )
-      : projectOwnGeneratedLeaf(
-          owner,
-          source,
-          (scope) => mount(scope, emptyProps, host),
-          root,
-          true,
-        );
+    if (state.regionState === 'present') {
+      return projectOwnGeneratedLeaf(
+        owner,
+        source,
+        (scope) => claim(scope, emptyProps, host, root),
+        root,
+        false,
+      );
+    }
+    const projection = projectOwnGeneratedLeaf(
+      owner,
+      source,
+      (scope) => mount(scope, emptyProps, host),
+      root,
+      true,
+    );
+    state.regionState = 'present';
+    return projection;
   });
 }
 
@@ -93,7 +98,7 @@ function buildDirectShadowClass(
   project: (
     state: {
       readonly bindings: Bindings | null;
-      readonly regionState: 'unobserved' | 'present' | 'absent';
+      regionState: RegionState;
     },
     owner: LifetimeScope,
     root: ShadowRoot,
@@ -107,7 +112,7 @@ function buildDirectShadowClass(
     readonly #state = {
       root: null as ReturnType<typeof resolveGeneratedOpenRoot> | null,
       styleScope: null as CompiledStyleScope | null,
-      regionState: 'unobserved' as 'unobserved' | 'present' | 'absent',
+      regionState: 'unobserved' as RegionState,
       connecting: false,
       instance: null as LifetimeScope | null,
       bindings: null as Bindings | null,
@@ -142,9 +147,10 @@ function buildDirectShadowClass(
         state.connection = connection;
         state.projection = projection;
         state.ownedNodes = projection.nodes;
-        state.regionState = 'present';
         replayFirstGeneratedConnection(this, hadInstance);
       } catch (error) {
+        const projection = state.projection;
+        const detach = forgetMountOnlyRegion(state, projection);
         state.connection = null;
         state.projection = null;
         const instance = hadInstance ? null : state.instance;
@@ -154,6 +160,9 @@ function buildDirectShadowClass(
         }
         releaseIgnoringErrors([
           () => state.styleScope?.disconnect(),
+          () => {
+            if (detach) projection?.dispose(true);
+          },
           () => connection?.dispose(false),
           () => instance?.dispose(true),
         ]);
@@ -167,11 +176,12 @@ function buildDirectShadowClass(
       themeManager.disconnect(this);
       const state = this.#state;
       const { projection, connection } = state;
+      const detach = forgetMountOnlyRegion(state, projection);
       state.projection = null;
       state.connection = null;
       captureCleanupFailures([
         () => state.styleScope?.disconnect(),
-        () => projection?.dispose(false),
+        () => projection?.dispose(detach),
         () => connection?.dispose(false),
       ]);
     }

@@ -1,12 +1,40 @@
-import { type EmitState, push } from './emission.ts';
+import type { FunctionModelList } from '../../semantic-core/function-frontend.ts';
+import { isAbsoluteModulePath, toPosixModulePath } from '../../vite-module-path.ts';
+import { type EmitState, nextName, push } from './emission.ts';
 
-/** Open an Array.map traversal: snapshot the length and check presence before reading each item. */
-export function openListInputLoop(state: EmitState, items: string, index: string): void {
-  const length = `${index}Limit`;
+/** Invoke the native mapper once so sparse indexes and indexed accesses follow JavaScript. */
+export function openListInput(
+  state: EmitState,
+  node: FunctionModelList,
+  items: string,
+  item: string,
+  index: string,
+): void {
+  const method = nextName(state, 'eachMap');
+  if (node.optionalReceiver) {
+    push(state, `if (${items} != null) {`);
+    state.indent += 1;
+  }
+  push(state, `const ${method} = ${items}.map;`, node.span);
+  const { file, line, column } = node.span;
+  // Vite supplies a project-relative module ID. A standalone absolute ID has
+  // no project anchor, so emit its basename with the authored line and column.
+  const path = toPosixModulePath(file);
+  const source = isAbsoluteModulePath(path) ? path.slice(path.lastIndexOf('/') + 1) : path;
   push(
     state,
-    `for (let ${index} = 0, ${length} = ${items}.length; ${index} < ${length}; ${index}++) {`,
+    `if (${method} !== [].map) throw new TypeError(${JSON.stringify(`${source}:${line}:${column}: JSX lists require the native Array.map method`)});`,
+    node.span,
   );
+  push(state, `${method}.call(${items}, (${item}, ${index}) => {`, node.span);
   state.indent += 1;
-  push(state, `if (!(${index} in ${items})) continue;`);
+}
+
+export function closeListInput(state: EmitState, node: FunctionModelList): void {
+  state.indent -= 1;
+  push(state, '});');
+  if (node.optionalReceiver) {
+    state.indent -= 1;
+    push(state, '}');
+  }
 }

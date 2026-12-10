@@ -20,6 +20,7 @@ import {
   adoptGeneratedClientStyles,
   captureCleanupFailures,
   finishGeneratedConnection,
+  forgetMountOnlyRegion,
   observeGeneratedRegion,
   projectGeneratedRegion,
   releaseIgnoringErrors,
@@ -150,6 +151,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
       // surviving setup state).
       const hadInstance = state.instance !== null;
       let connection: LifetimeScope | null = null;
+      let projected: ReturnType<typeof projectGeneratedRegion> | null = null;
       const previousRenderedProps = state.renderedProps;
       let retainedProps = previousRenderedProps;
       try {
@@ -203,10 +205,10 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           }
         }
         const recipe = normalized.createRecipe(connection, hostFor(state, this, claimProps));
-        // Reconnect and dispose(false) retain the region; dispose(true) marks it
-        // absent and the next connect mounts even when foreign nodes remain in
-        // the root. The decision is never re-derived from current childNodes.
-        const projection = projectGeneratedRegion(state, connection, recipe, parent);
+        // Reconnect claims retained regions and mounts after an owned range
+        // was detached. The decision uses region ownership, so foreign nodes
+        // can remain in the root after a detach.
+        projected = projectGeneratedRegion(state, connection, recipe, parent);
         if (normalized.properties.length > 0) {
           // Capture delivered updates after the projection's subscriptions.
           bindSignalWrites(connection, state.propsChanged, 'generated host props', () => {
@@ -215,9 +217,8 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           state.renderedProps = retainedProps ?? snapshotProps(state);
         }
         state.connection = connection;
-        state.projection = projection;
-        state.ownedNodes = projection.nodes;
-        state.regionState = 'present';
+        state.projection = projected;
+        state.ownedNodes = projected.nodes;
         // On a fresh mount the native email opt-in cannot exist before the
         // projection. Revalidate now, before replay can submit the form.
         state.form?.revalidateAfterProjection();
@@ -240,6 +241,8 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
         // the only pass whose capture bucket is still undelivered.
         replayFirstGeneratedConnection(this, hadInstance);
       } catch (error) {
+        const detach = forgetMountOnlyRegion(state, projected);
+        if (detach) state.renderedProps = null;
         state.connection = null;
         state.projection = null;
         // `16b-EB` connect/claim capture point. The ROLLBACK below is the
@@ -275,6 +278,9 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           // Release the failed connection's providers and bridges. A reconnect
           // keeps its setup intents; a failed first activation discards them too.
           () => state.context?.scope.disconnect(),
+          () => {
+            if (detach) projected?.dispose(true);
+          },
           () => connection?.dispose(false),
         ];
         if (!hadInstance && state.instance !== null) {
@@ -328,15 +334,13 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
       themeManager.disconnect(this);
       const projection = state.projection;
       const connection = state.connection;
+      const detach = forgetMountOnlyRegion(state, projection);
       state.projection = null;
       state.connection = null;
-      // Keep the owned node range AND the retained instance/bindings: the
-      // generated DOM and setup-owned state survive the disconnect (LC-0).
-      // Plain disposal releases the projection's and the connection scope's
-      // resources but keeps the DOM for a later reconnect (model note §4.1d's
-      // current non-detach path). The connection scope owns no DOM; dispose it
-      // after the projection so a reconnect re-arms on a fresh scope. Both run,
-      // and the projection's error (the first one) is what surfaces.
+      // A recipe with a claim body can re-arm the retained DOM. A mount-only
+      // projection detaches its owned range so the next connect can remount
+      // against live props. Either path retains the element's setup scope.
+      if (detach) state.renderedProps = null;
       // `16b-CTX`: disconnect the context scope with the connection. Providers
       // unpublish and consumer bridges unsubscribe exactly once, so a
       // disconnected element neither answers nor observes. The scope and its
@@ -348,7 +352,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
         // second copy accumulates.
         () => state.styleScope.disconnect(),
         () => state.context?.scope.disconnect(),
-        () => projection?.dispose(false),
+        () => projection?.dispose(detach),
         () => connection?.dispose(false),
       ]);
     }
@@ -408,7 +412,8 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
         // destroys the retained instance in plain mode: setup cleanups run, but
         // range cleanups are dropped, so it does not leave a retained range
         // behind for a later dispose(true) to "upgrade" into a detach. The
-        // region fact stays present so a reconnect can still claim the DOM.
+        // region fact is kept, so reconnect can claim the DOM when the recipe
+        // has a claim body.
         // `releaseRetainedChildren` (LC-2) runs after the pre-existing steps and
         // before the instance is destroyed: `captureCleanupFailures` surfaces
         // the FIRST error, so a projection/connection teardown error still wins,

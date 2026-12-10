@@ -4,8 +4,8 @@
 export const OPENELEMENT_EXPORT_FILES: Record<string, Record<string, string>> = {
   compiler: {
     '.': 'src/compiler.ts',
+    'internal/package-identity': 'src/internal/package-identity.ts',
     package: 'src/package.ts',
-    'package-identity': 'src/package-identity.ts',
     vite: 'src/vite.ts',
   },
   create: {

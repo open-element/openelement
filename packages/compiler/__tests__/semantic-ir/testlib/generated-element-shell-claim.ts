@@ -107,7 +107,9 @@ interface NoClaimResult {
   seededAfterFirst: { sameNode: boolean; text: string; childCount: number; errors: number };
   seededAfterRetry: { sameNode: boolean; text: string; childCount: number; errors: number };
   mounted: { text: string; childCount: number };
-  retainedAfterReconnect: { sameNode: boolean; text: string; childCount: number; errors: number };
+  childrenAfterDisconnect: number;
+  remounted: { sameNode: boolean; text: string; childCount: number; errors: number };
+  updated: string | null;
   beforeReconnect: ProbeSnapshot;
   afterReconnect: ProbeSnapshot;
 }
@@ -457,7 +459,7 @@ export function describeClaim(openPage: () => Promise<Page>): void {
       }
     });
 
-    test('a generated module without a claim fails closed on existing DOM and on reconnect', async () => {
+    test('a mount-only recipe preserves borrowed DOM and remounts its own region on reconnect', async () => {
       const page = await openPage();
       try {
         const result = (await page.evaluate(`(async () => {
@@ -505,10 +507,8 @@ export function describeClaim(openPage: () => Promise<Page>): void {
           await settle();
           const seededAfterRetry = snapshotOf(seeded, seededChild);
 
-          // 3. Mount succeeds, disconnect retains DOM, reconnect must not silently
-          //    leave the element inert. The mount leaves the region fact
-          //    'present', so this reconnect takes the claim branch too — a mount
-          //    would append a second region.
+          // 3. An owned mount-only region detaches on disconnect and reconnect
+          //    creates a single new region with active subscriptions.
           const el = document.createElement('oe-m09-no-claim');
           el.setAttribute('ok', '');
           el.setAttribute('inner', '');
@@ -516,17 +516,23 @@ export function describeClaim(openPage: () => Promise<Page>): void {
           const mounted = { text: el.textContent, childCount: el.childNodes.length };
           const child = el.firstElementChild;
           el.remove();
+          const childrenAfterDisconnect = el.childNodes.length;
           const beforeReconnect = mod.runtimeProbe.snapshot();
           document.body.append(el);
           await settle();
           window.removeEventListener('error', onError);
           const afterReconnect = mod.runtimeProbe.snapshot();
+          const remounted = snapshotOf(el, child);
+          el.removeAttribute('ok');
+          await settle();
           return {
             errors,
             seededAfterFirst,
             seededAfterRetry,
             mounted,
-            retainedAfterReconnect: snapshotOf(el, child),
+            childrenAfterDisconnect,
+            remounted,
+            updated: el.textContent,
             beforeReconnect,
             afterReconnect,
           };
@@ -548,24 +554,25 @@ export function describeClaim(openPage: () => Promise<Page>): void {
           errors: 2,
         });
         expect(result.mounted).toMatchObject({ text: 'x', childCount: 1 });
-        expect(result.retainedAfterReconnect).toMatchObject({
-          sameNode: true,
+        expect(result.childrenAfterDisconnect).toBe(0);
+        expect(result.remounted).toMatchObject({
+          sameNode: false,
           text: 'x',
           childCount: 1,
         });
-        // Three connects in total (borrowed DOM, its retry, the mounted region's
-        // reconnect) and one throw each. claimRecipe throws
-        // OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE BEFORE it creates an owner, so this is
-        // a real fail-closed guarantee, and the retained node identity above is
-        // the proof none of the retries fell through to a mount.
-        expect(result.errors).toHaveLength(3);
+        expect(result.updated).toBe('');
+        // Both borrowed attempts fail before claimRecipe creates an owner.
+        expect(result.errors).toHaveLength(2);
         for (const error of result.errors) {
           expect(error.code).toBe('OE_RUNTIME_LEAF_CLAIM_UNAVAILABLE');
           expect(error.message).toContain('no generated claim');
         }
-        // Failed claims register no projection and no subscription.
-        expect(result.afterReconnect.projections).toBe(result.beforeReconnect.projections);
-        expect(result.afterReconnect.subscriptions).toBe(result.beforeReconnect.subscriptions);
+        expect(result.afterReconnect.projections).toBeGreaterThan(
+          result.beforeReconnect.projections,
+        );
+        expect(result.afterReconnect.subscriptions).toBeGreaterThan(
+          result.beforeReconnect.subscriptions,
+        );
       } finally {
         await page.close();
       }

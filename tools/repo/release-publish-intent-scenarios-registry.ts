@@ -1,7 +1,7 @@
 /**
  * release-publish-intent-scenarios-registry.ts — the repoint and registry scenarios of the explicit-release-intent harness:
  * repoint writes only dist-tags, an unverifiable registry answer (network
- * error, E403) is never read as absent, and E404 is the only publish candidate.
+ * error, E403) cannot authorize a tag write.
  *
  * Registered into the runMatrix scenario sequence by
  * tools/repo/check-release-publish-intent.ts; the scenario bodies are the
@@ -14,7 +14,7 @@ import { VERSION, fakeEnv, readNpmLog, runExtractedStep } from './release-publis
 import type { IntentHarness } from './release-publish-intent-harness.ts';
 
 export function registerScenarios(ctx: IntentHarness): void {
-  const { scenario, release, scratch, bin, ghDir, detectRun } = ctx;
+  const { scenario, release, scratch, bin, ghDir } = ctx;
 
   // ── 10. Repoint to an existing version: dist-tag writes only ────────────
   scenario('manual-repoint-existing-version-repoints-only', 'REPOINT_ONLY', () => {
@@ -103,27 +103,6 @@ export function registerScenarios(ctx: IntentHarness): void {
   // ── 12. Registry query errors are never read as "not yet published" ─────
   scenario('registry-error-is-never-absent', 'DENY', () => {
     const problems: string[] = [];
-    const errorRun = detectRun({
-      present: ['protocol', 'element', 'compiler', 'router', 'ui'],
-      error: ['create'],
-    });
-    if (errorRun.status === 0) problems.push('a network error was treated as a publish candidate');
-    if (errorRun.output.includes('already_published=false')) {
-      problems.push('a publish set was emitted despite the query error');
-    }
-    // E403 is not E404: auth/token-scope refusals and rate limits must never be
-    // read as a confirmed absence (nor as an existing version on the repoint
-    // side). The publish path's own post-E403 registry re-check lives in
-    // publish:npm; this row pins the workflow's classification of the same
-    // answer.
-    const forbiddenRun = detectRun({
-      present: ['protocol', 'element', 'compiler', 'router', 'ui'],
-      forbidden: ['create'],
-    });
-    if (forbiddenRun.status === 0) problems.push('an E403 was treated as a publish candidate');
-    if (forbiddenRun.output.includes('already_published=false')) {
-      problems.push('a publish set was emitted despite the E403');
-    }
     for (const failure of ['error', 'forbidden'] as const) {
       bin.setNpm({ present: ['router'], [failure]: ['ui'] });
       writeFileSync(bin.logPath, '');
@@ -146,44 +125,6 @@ export function registerScenarios(ctx: IntentHarness): void {
     }
     return {
       observed: problems.length === 0 ? 'DENY (error/E403 ≠ absent)' : 'NOT DENIED',
-      ok: problems.length === 0,
-      detail: problems.join('; '),
-    };
-  });
-
-  // ── 13. Confirmed-absent (E404) is the only publish candidate ───────────
-  scenario('confirmed-absent-version-is-a-publish-candidate', 'ELIGIBLE', () => {
-    const problems: string[] = [];
-    const partial = detectRun({
-      present: ['protocol', 'element', 'compiler', 'router', 'create'],
-      absent: ['ui'],
-    });
-    if (partial.status !== 0) problems.push(`E404 handling failed: ${partial.stderr.trim()}`);
-    if (
-      !partial.output.includes('already_published=false') ||
-      !partial.output.includes('packages=ui')
-    ) {
-      problems.push(
-        `confirmed-absent package did not become the publish set: ${partial.output.trim()}`,
-      );
-    }
-    const allAbsent = detectRun({
-      absent: ['protocol', 'element', 'compiler', 'router', 'create', 'ui'],
-    });
-    if (allAbsent.status !== 0) problems.push(`all-absent run failed: ${allAbsent.stderr.trim()}`);
-    const allPresent = detectRun({
-      present: ['protocol', 'element', 'compiler', 'router', 'create', 'ui'],
-    });
-    if (!allPresent.output.includes('already_published=true')) {
-      problems.push('an already-published version was not skipped');
-    }
-    const mismatch = detectRun({
-      present: ['protocol', 'element', 'compiler', 'router', 'ui'],
-      mismatch: ['create'],
-    });
-    if (mismatch.status === 0) problems.push('a mismatched registry answer was published over');
-    return {
-      observed: problems.length === 0 ? 'ELIGIBLE (confirmed-absent only)' : 'FORWARD',
       ok: problems.length === 0,
       detail: problems.join('; '),
     };

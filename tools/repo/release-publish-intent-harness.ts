@@ -23,7 +23,6 @@ import {
   type ScenarioOutcome,
 } from './release-publish-intent-model.ts';
 import {
-  VERSION,
   ciJobsJson,
   fakeEnv,
   makeFakeBin,
@@ -66,13 +65,6 @@ export interface IntentHarness {
   }) => string;
   baseDispatchJobs: () => string;
   expandedHeavySkippedJobs: () => string;
-  detectRun: (options: {
-    present?: readonly string[];
-    absent?: readonly string[];
-    error?: readonly string[];
-    forbidden?: readonly string[];
-    mismatch?: readonly string[];
-  }) => ShellRun;
   /** Removes the scratch checkout and returns the collected outcomes. */
   finish: () => ScenarioOutcome[];
 }
@@ -127,19 +119,30 @@ export function createIntentHarness(paths: HarnessPaths = {}): IntentHarness {
     jobs: string | null,
     candidates: readonly { id: number; run: string; jobs: string }[] = [],
   ): ShellRun => {
-    // Per-run fixtures model a SHA with several evidence runs (the production
-    // candidate selector probes them in order). Shared run.json/jobs.json stay
-    // the single-run fixture the older scenarios use.
     for (const file of readdirSync(ghDir)) {
       if (/^(?:run|jobs)-\d+\.json$/u.test(file)) rmSync(join(ghDir, file));
     }
-    writeFileSync(join(ghDir, 'runs.json'), runs);
-    for (const candidate of candidates) {
-      writeFileSync(join(ghDir, `run-${candidate.id}.json`), candidate.run);
-      writeFileSync(join(ghDir, `jobs-${candidate.id}.json`), candidate.jobs);
+    const parsed = JSON.parse(runs) as { workflow_runs: Array<{ id: number }> };
+    const defaults = {
+      head_sha: headSha,
+      head_branch: 'main',
+      status: 'completed',
+      conclusion: 'success',
+    };
+    const listing = parsed.workflow_runs.map((entry) => ({ ...defaults, ...entry }));
+    writeFileSync(join(ghDir, 'runs.json'), JSON.stringify({ workflow_runs: listing }));
+    for (const entry of listing) {
+      const fixture = candidates.find(({ id }) => id === entry.id);
+      const detail = fixture?.run ?? run;
+      const listingJobs = fixture?.jobs ?? jobs;
+      if (detail !== null) {
+        writeFileSync(
+          join(ghDir, `run-${entry.id}.json`),
+          JSON.stringify({ ...entry, ...JSON.parse(detail) }),
+        );
+      }
+      if (listingJobs !== null) writeFileSync(join(ghDir, `jobs-${entry.id}.json`), listingJobs);
     }
-    if (run !== null) writeFileSync(join(ghDir, 'run.json'), run);
-    if (jobs !== null) writeFileSync(join(ghDir, 'jobs.json'), jobs);
     return runExtractedStep(
       release.doc,
       'ci-evidence',
@@ -197,23 +200,6 @@ export function createIntentHarness(paths: HarnessPaths = {}): IntentHarness {
     return ciJobsJson({ overrides: Object.fromEntries(heavy.map((name) => [name, 'skipped'])) });
   };
 
-  const detectRun = (options: {
-    present?: readonly string[];
-    absent?: readonly string[];
-    error?: readonly string[];
-    forbidden?: readonly string[];
-    mismatch?: readonly string[];
-  }): ShellRun => {
-    bin.setNpm(options);
-    return runExtractedStep(
-      release.doc,
-      'release',
-      'Detect the per-package publish set',
-      { VERSION, INPUT_PACKAGES: '' },
-      { cwd: scratch, pathPrefix: bin.dir, extraEnv: fakeEnv(bin, ghDir) },
-    );
-  };
-
   return {
     paths,
     release,
@@ -228,7 +214,6 @@ export function createIntentHarness(paths: HarnessPaths = {}): IntentHarness {
     baseJobsJson,
     baseDispatchJobs,
     expandedHeavySkippedJobs,
-    detectRun,
     finish: () => {
       rmSync(scratch, { recursive: true, force: true });
       return outcomes;

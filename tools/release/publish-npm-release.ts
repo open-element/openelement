@@ -27,6 +27,7 @@ export interface ReleaseReceipt {
 
 export interface PublishReleaseIo {
   publish: (pkg: PackageInfo) => Promise<void>;
+  dependencies?: ReadonlyMap<string, readonly string[]>;
   verify: (version: string, packages: PackageInfo[]) => Promise<void>;
   /**
    * Post-publish registry read-back (tools/release/registry-sync.ts): the
@@ -59,9 +60,15 @@ export async function publishRelease(
   for (const pkg of packages) tarballs[pkg.name] = await io.tarballHash(pkg);
 
   const outcomes: ReleasePackageOutcome[] = [];
+  const completed = new Set<string>();
   for (const pkg of packages) {
     try {
+      const blockedBy = io.dependencies?.get(pkg.name)?.filter((name) => !completed.has(name));
+      if (blockedBy?.length)
+        throw new Error(`blocked by unpublished dependencies: ${blockedBy.join(', ')}`);
+
       await io.publish(pkg);
+      completed.add(pkg.name);
       outcomes.push({ name: pkg.name, version: pkg.version, published: true, verified: false });
     } catch (error) {
       outcomes.push({

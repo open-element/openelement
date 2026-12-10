@@ -325,7 +325,7 @@ export function createWinterCgApp(): WinterCgApp {
       rebuild();
     },
     // Generated entries also hand their ordered route records to the same
-    // layer. Keep the middleware form for callers of the composition surface.
+    // layer. Only this generated form returns the build-time route lookup.
     route(
       layer: WinterCgFetchMiddleware | readonly ServerRouteRecord[],
       options?: HttpRouteMiddlewareOptions,
@@ -333,13 +333,16 @@ export function createWinterCgApp(): WinterCgApp {
       if (typeof layer === 'function') {
         routeMounts = [];
         routeLayer = layer;
-      } else {
-        routeLayer = createHttpRouteMiddleware(layer, options);
-        routeMounts = layer
-          .filter(({ handlers }) => typeof handlers === 'function')
-          .map(({ path }) => ({ method: 'ALL', path }));
+        rebuild();
+        return;
       }
+      const dispatchRoutes = createHttpRouteMiddleware(layer, options);
+      routeLayer = dispatchRoutes;
+      routeMounts = layer
+        .filter(({ handlers }) => typeof handlers === 'function')
+        .map(({ path }) => ({ method: 'ALL', path }));
       rebuild();
+      return dispatchRoutes.matchRouteId;
     },
     all(path, handler) {
       mounts.push({ path, handler });

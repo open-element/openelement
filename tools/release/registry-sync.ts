@@ -31,14 +31,9 @@
  * release train (`gate:release`), and it is what a maintainer runs before
  * publishing. See the internal release procedure (not published).
  *
- * One ordering fact callers must respect on the 1.0 line: the publish step
- * runs the sync while the `alpha` alias still points at the PREVIOUS release
- * (the alias re-point is a separate, best-effort step that runs after the
- * publish), so that first read-back records the alias as it then stands. The
- * Release workflow runs this module a second time after the re-point; without
- * that second read the tracked `alpha` entry would name the old version and
- * the drift check would fail on the next release. Because every dist-tag is
- * recorded verbatim, the second run needs no extra arguments.
+ * The release train verifies candidate bytes and reconciles the selected
+ * package tags before calling this writer. Its read-back fails if npm now
+ * serves any unexpected tag, including a change to an unselected package.
  *
  * Relationship to release:registry-check (tools/repo/check-release-state-machine.ts):
  * that checker compares the tracked block against the live registry; this
@@ -51,8 +46,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compare } from 'semver';
 import { spawnCommand } from '../repo/node-command.ts';
-import { npmPublishTag } from './npm-publisher.ts';
-import { tryParseLineVersion } from '../lib/version.ts';
+import { npmPublishTag, tryParseLineVersion } from '../lib/version.ts';
+import { registryTagDifferences } from './publish-npm-tags.ts';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
@@ -101,7 +96,7 @@ function decode(value: Uint8Array): string {
 
 async function npmViewJson(packageName: string, field: string): Promise<unknown> {
   const result = await spawnCommand('npm', {
-    args: ['view', packageName, field, '--json'],
+    args: ['view', packageName, field, '--json', '--prefer-online'],
     stdin: 'null',
     stdout: 'piped',
     stderr: 'piped',
@@ -290,6 +285,7 @@ export interface RegistrySyncResult {
 export async function syncRegistryState(options: {
   root: string;
   query?: RegistryEvidenceQuery;
+  expectedPublished?: ReadonlyMap<string, { version: string; tags: readonly string[] }>;
   now?: () => Date;
   /** Skip the site-content regeneration (tests, pure-write callers). */
   regenerate?: boolean;
@@ -302,12 +298,36 @@ export async function syncRegistryState(options: {
   ) as ReleaseStateDocument;
   const query = options.query ?? npmRegistryEvidence;
   const evidenceByName: Record<string, RegistryEvidence> = {};
+  const packages: ReleaseStatePackageEntry[] = [];
   for (const entry of document.packages) {
-    if (entry.status === 'unpublished') continue;
-    evidenceByName[entry.name] = await query(entry.name);
+    const release = options.expectedPublished?.get(entry.name);
+    if (entry.status === 'unpublished' && !release) {
+      packages.push(entry);
+      continue;
+    }
+    const evidence = await query(entry.name);
+    if (options.expectedPublished) {
+      const expected = { ...entry.registry };
+      if (release) {
+        if (!evidence.versions.includes(release.version)) {
+          throw new Error(
+            `registry sync: ${entry.name}@${release.version} disappeared before read-back`,
+          );
+        }
+        for (const tag of release.tags) expected[tag] = release.version;
+      }
+      const [changed] = registryTagDifferences(expected, evidence.distTags);
+      if (changed !== undefined) {
+        throw new Error(
+          `registry sync: ${entry.name} has unexpected dist-tag ${changed} (${evidence.distTags[changed] ?? 'absent'}, expected ${expected[changed] ?? 'absent'})`,
+        );
+      }
+    }
+    evidenceByName[entry.name] = evidence;
+    packages.push({ ...entry, status: 'published' });
   }
   const verifiedAt = calendarDateStamp(options.now?.() ?? new Date());
-  const synced = rewriteRegistryBlock(document, evidenceByName, verifiedAt);
+  const synced = rewriteRegistryBlock({ ...document, packages }, evidenceByName, verifiedAt);
   await writeFile(readPath(RELEASE_STATE_PATH), `${JSON.stringify(synced, null, 2)}\n`);
 
   if (options.regenerate !== false) {

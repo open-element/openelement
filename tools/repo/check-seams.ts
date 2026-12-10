@@ -188,7 +188,7 @@ function formatViolation(violation: SeamViolation): string {
 export function formatSeamsSummary(report: SeamReport): string {
   const history =
     report.historyLayer === 'verified'
-      ? 'the merge-base Owner state is monotone (no marked row was demoted, no baseline entry ' +
+      ? 'the merge-base Owner state is monotone (no marked row was demoted or silently removed, no baseline entry ' +
         'was an already-marked row at the base): R1 ratchet enforced'
       : 'history layer NOT verified — the merge-base Owner state is unreadable in this clone ' +
         '(shallow checkout?); the row-level ratchet ran, monotonicity did not';

@@ -53,7 +53,9 @@ export function disposeHeadResponse(response: Response): Response {
 export function createHttpRouteMiddleware(
   records: readonly ServerRouteRecord[],
   options: HttpRouteMiddlewareOptions = {},
-): (request: Request, next: () => Promise<Response>) => Promise<Response> {
+): ((request: Request, next: () => Promise<Response>) => Promise<Response>) & {
+  matchRouteId: (url: URL) => string | undefined;
+} {
   const routes = records.map(({ handlers, ...record }) => {
     if (typeof handlers === 'function') return { ...record, handlers: [handlers] };
     const methods: string[] = [];
@@ -76,7 +78,7 @@ export function createHttpRouteMiddleware(
     return { ...record, methods, dispatch };
   });
   const table = new URLPatternRouter(routes, undefined, options);
-  return async (request, next) => {
+  const dispatch = async (request: Request, next: () => Promise<Response>): Promise<Response> => {
     const url = new URL(request.url);
     const match = table.match(url);
     if (!match) return next();
@@ -106,4 +108,5 @@ export function createHttpRouteMiddleware(
     const response = await runHandlers(handlers, request, context, next);
     return request.method === 'HEAD' ? disposeHeadResponse(response) : response;
   };
+  return Object.assign(dispatch, { matchRouteId: (url: URL) => table.match(url)?.id });
 }

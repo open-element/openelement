@@ -17,6 +17,20 @@ const exports = apiReference.packages.flatMap<ExportRow>((pkg) =>
   pkg.subpaths.flatMap<ExportRow>((subpath) => subpath.exports),
 );
 
+test('internal import targets are marked in the inventory and excluded from author declarations', () => {
+  const compiler = apiReference.packages.find((pkg) => pkg.id === 'compiler');
+  const element = apiReference.packages.find((pkg) => pkg.id === 'element');
+  expect(compiler?.internalSubpaths).toEqual(['./internal/package-identity']);
+  expect(compiler?.supportedSubpaths).toEqual(['.', './package', './vite']);
+  expect(element?.internalSubpaths).toContain('./internal/compiled/leaf-runtime');
+  for (const pkg of apiReference.packages) {
+    for (const internal of pkg.internalSubpaths) {
+      expect(pkg.supportedSubpaths).not.toContain(internal);
+      expect(pkg.subpaths.map(({ subpath }) => subpath)).not.toContain(internal);
+    }
+  }
+});
+
 test('published API source links use repository-relative paths', () => {
   const invalid = exports
     .map(({ source }) => source.path)

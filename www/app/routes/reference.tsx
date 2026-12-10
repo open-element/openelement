@@ -472,8 +472,14 @@ function projectElementEntries(labels: {
 }
 
 /** Subpath display labels projected into the fixed chip grammar (5 slots). */
-function subpathChips(supportedSubpaths: readonly string[]): string[] {
-  const labels = supportedSubpaths.map((subpath) => (subpath === '.' ? 'root' : subpath));
+function subpathChips(
+  supportedSubpaths: readonly string[],
+  internalSubpaths: readonly string[],
+): string[] {
+  const labels = [
+    ...supportedSubpaths.map((subpath) => (subpath === '.' ? 'root' : subpath)),
+    ...internalSubpaths.map((subpath) => `${subpath}※`),
+  ];
   if (labels.length <= 5) return labels;
   return [...labels.slice(0, 4), `+${labels.length - 4} more`];
 }
@@ -534,7 +540,7 @@ const content = {
     requiredLabel: 'required',
     optionalLabel: 'optional',
     footnote: (v: string) =>
-      `※ Internal subpaths (router request pipeline, element hydration modules) stay importable for tooling but carry no compatibility promise. The public type surface is explicit — no export-star seams on the ${v} line.`,
+      `※ Internal subpaths serve framework tooling and generated code. Precompiled packages use the versioned component ABI. The ${v} author API is listed by package.`,
     footnoteCheckPre: 'Generated from repository truth by ',
     footnoteCheckPost: " and machine-checked against each package's exports map.",
   },
@@ -593,7 +599,7 @@ const content = {
     requiredLabel: '必填',
     optionalLabel: '可选',
     footnote: (v: string) =>
-      `※ 内部子路径（router 请求管线、element hydration 模块）仍可被工具导入，但不携带兼容性承诺。公开类型面是显式的——${v} 线上没有 export-star 缝隙。`,
+      `※ 内部子路径供框架工具和生成代码使用。预编译组件包遵循版本化的组件 ABI。${v} 的作者 API 按包列出。`,
     footnoteCheckPre: '由 ',
     footnoteCheckPost: ' 从仓库真值生成，并对照每个包的 exports map 做机器校验。',
   },
@@ -917,12 +923,7 @@ export default definePage(ReferencePage, {
     const kinds = kindLabels[resolved];
     const packages = projectPackages();
     const projectPackage = (pkg: (typeof packages)[number]): ApiPackageItem => {
-      const chips = subpathChips(pkg.supportedSubpaths);
-      const internal = new Set(pkg.internalSubpaths);
-      const chip = (index: number): string => {
-        const label = chips[index] ?? '';
-        return label && internal.has(label === 'root' ? '.' : label) ? `${label}※` : label;
-      };
+      const chips = subpathChips(pkg.supportedSubpaths, pkg.internalSubpaths);
       return {
         id: pkg.id,
         name: pkg.name,
@@ -931,11 +932,11 @@ export default definePage(ReferencePage, {
         note1: pkg.authored.notes[resolved][0] ?? '',
         note2: pkg.authored.notes[resolved][1] ?? '',
         note3: pkg.authored.notes[resolved][2] ?? '',
-        export1: chip(0),
-        export2: chip(1),
-        export3: chip(2),
-        export4: chip(3),
-        export5: chip(4),
+        export1: chips[0] ?? '',
+        export2: chips[1] ?? '',
+        export3: chips[2] ?? '',
+        export4: chips[3] ?? '',
+        export5: chips[4] ?? '',
         kind: pkg.authored.kind,
         kindClass: `kind kind-${pkg.authored.kind}`,
         kindLabel: kinds[pkg.authored.kind],

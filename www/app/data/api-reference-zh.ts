@@ -1,15 +1,5 @@
 /** Authored browse descriptions keyed by source path and symbol. Full English notes remain available. */
 export const chineseExportSummaries: ReadonlyMap<string, string> = new Map([
-  ['packages/compiler/src/package-identity.ts#InstalledPackage', '一个已安装依赖包的身份：包名、安装根目录与版本。'],
-  ['packages/compiler/src/package-identity.ts#PackageManifest', '从 package.json 读取的最小清单形状：可选的 name 与 version。'],
-  ['packages/compiler/src/package-identity.ts#packageIdentityAvailable', '宿主是否提供包身份解析能力（Node 的 module.findPackageJSON）；浏览器或 Worker 宿主不应调用身份查询。'],
-  ['packages/compiler/src/package-identity.ts#installedPackageManifest', '从起始目录向上查找指定包名的已安装副本，返回包名、根目录与 version；找不到时返回 undefined。'],
-  ['packages/compiler/src/package-identity.ts#installedPackageRoot', '从起始目录向上查找指定包名的已安装根目录；找不到时返回 undefined。'],
-  ['packages/compiler/src/package-identity.ts#nearestPackageRoot', '从文件路径向上查找最近的包含 package.json 的目录；找不到时返回 undefined。'],
-  ['packages/compiler/src/package-identity.ts#owningPackageName', '从文件路径向上查找拥有它的 package.json 的 name；找不到时返回 undefined。'],
-  ['packages/compiler/src/package-identity.ts#owningPackageRoot', '从文件路径向上查找拥有它的 package.json 所在根目录；可传入 per-build 缓存以复用结果。'],
-  ['packages/compiler/src/package-identity.ts#packageNameAt', '读取某个目录下 package.json 的 name；目录不存在或清单非法时返回 undefined。'],
-  ['packages/compiler/src/package-identity.ts#readPackageManifestAt', '读取某个目录下 package.json 中 name 与 version 两个字段；不可读时返回 undefined。'],
   ['packages/compiler/src/internal/compiler/compiled-artifact-class-candidates.ts#compiledArtifactClassCandidates', '读取已编译模块记录的样式类名候选项。模块未记录候选项时返回 undefined。'],
   ['packages/compiler/src/internal/compiler/component-package-build/build.ts#buildComponentPackage', '把组件库构建成可发布的暂存包：重新生成清单、声明与包配置，暂存目录原子替换，失败时保留上一次输出且不留下半成品。'],
   ['packages/compiler/src/internal/compiler/component-package-build/build.ts#BuiltComponentModule', '一个已发布组件模块及其准入的组件：源 exports 子路径、作者编写的源文件和组件入口名列表。'],

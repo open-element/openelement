@@ -464,7 +464,14 @@ export function renderEntry(desc: EntryDescriptor): string {
   // The app owns exactly one strict route layer, with no fallback: a variant
   // record is an ordinary GET-only record, so a method it does not serve is
   // answered 405 by the route layer.
-  lines.push(`app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });`);
+  lines.push(
+    `${desc.isSSG ? 'export const __ssgMatchRouteId = ' : ''}app.route(__routeRecords, { methodNotAllowed: __methodNotAllowed });`,
+  );
+  if (desc.isSSG && desc.apiRoutes.length > 0) {
+    lines.push(
+      'export const __ssgFileApis = __apiRouteRecords.map(({ path, id }) => ({ path, filePath: id }));',
+    );
+  }
   lines.push('');
 
   // --- Styled 404 (#923): unmatched paths render the /404 page ---
