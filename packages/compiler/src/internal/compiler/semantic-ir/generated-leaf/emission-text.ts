@@ -6,14 +6,13 @@
  * re-exports this module's surface unchanged.
  */
 
-import type { IrSpan } from '../types.ts';
+import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import type { FunctionExpressionRef } from '../../semantic-core/function-frontend.ts';
 import type { EmitState } from './emission-state.ts';
 import { bindingKey } from '../../semantic-core/scope-resolution.ts';
 import { INTERNAL_PREFIX } from './emission-names.ts';
 
-export function diag(state: EmitState, code: string, message: string, span: IrSpan): void {
+export function diag(state: EmitState, code: string, message: string, span: SourceSpan): void {
   state.diagnostics.push({
     severity: 'error',
     code,
@@ -193,10 +192,6 @@ export function emitLocalRefresh(state: EmitState, anchor: SpanLike, write: () =
 
 export function nextName(state: EmitState, prefix: string): string {
   return `${INTERNAL_PREFIX}${prefix}${state.counter.value++}`;
-}
-
-export function toIrSpan(ref: FunctionExpressionRef): IrSpan {
-  return ref.span;
 }
 
 /**

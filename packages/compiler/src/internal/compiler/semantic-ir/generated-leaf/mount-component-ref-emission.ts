@@ -4,7 +4,6 @@ import { type SinkEntry } from './mount-sink.ts';
 import { type FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
-import { type IrSpan } from '../types.ts';
 import {
   type EmitState,
   push,
@@ -56,7 +55,7 @@ function emitExternalComponentRef(
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): void {
-  const span: IrSpan = node.span;
+  const span = node.span;
   const external = externalComponentOf(state.emission, node.name);
   if (external === undefined) {
     diag(
@@ -158,7 +157,7 @@ export function emitComponentRef(
   sink: SinkEntry[],
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): void {
-  const span: IrSpan = node.span;
+  const span = node.span;
   if (state.listDepth > 0 && !listComponentRefAdmitted(node)) {
     diag(
       state,

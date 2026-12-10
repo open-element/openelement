@@ -168,9 +168,9 @@ describe('AUDIT-03: tag grammar has ONE owner', () => {
     const element = readCompilerSource('semantic-core/lower-program-element.ts');
     expect(element).toContain('isComponentTag');
     expect(element).toContain("from './attribute-classification.ts'");
-    const irNodes = readCompilerSource('semantic-ir/build-nodes.ts');
-    expect(irNodes).toContain('isComponentTag');
-    expect(irNodes).not.toContain('function isComponentTag');
+    const frontend = readCompilerSource('semantic-core/function-frontend-node-tree.ts');
+    expect(frontend).toContain('isComponentTag');
+    expect(frontend).toContain("from './attribute-classification.ts'");
     // The two value-read predicates answer the JSX tag position through the
     // SAME component-tag predicate: no module re-spells the case rule for a
     // value-read judgment.

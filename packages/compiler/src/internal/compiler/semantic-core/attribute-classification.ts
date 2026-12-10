@@ -2,12 +2,7 @@
  * Intrinsic attribute classification — the ONE shared classifier for a dynamic
  * JSX attribute name on an intrinsic element.
  *
- * The production compiler (`semantic-core/lower-program.ts`) and the Semantic
- * IR builder (`semantic-ir/build.ts`) both consume this module, so the question
- * "is `class` a class binding or a JS property expando?" has exactly one answer
- * on every path. The two name lists moved here verbatim from lower-program; the
- * precedence below is the production precedence, and no consumer may invent a
- * precedence of its own:
+ * The server lowering and function frontend share this precedence:
  *
  *   key → ref → event (`/^on[A-Z]/`) → class → style → innerHTML → boolean
  *   (lowercased name) → value / DOM IDL property → attribute

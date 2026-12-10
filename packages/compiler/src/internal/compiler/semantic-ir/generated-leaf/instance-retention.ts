@@ -13,7 +13,7 @@ import type {
   FunctionModelModule,
   FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
-import type { IrSpan } from '../types.ts';
+import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import {
   type ModuleImportContext,
@@ -354,7 +354,7 @@ export interface ChildrenProjectionEdge {
   /** The defining component whose recipe it is, and the recipe id. */
   readonly definingComponent: string;
   readonly recipeId: string;
-  readonly span: IrSpan;
+  readonly span: SourceSpan;
 }
 
 /**

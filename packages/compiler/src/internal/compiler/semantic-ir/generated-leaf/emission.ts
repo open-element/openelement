@@ -66,7 +66,6 @@ export {
   pushParts,
   readsEntryLocal,
   registerRefresh,
-  toIrSpan,
 } from './emission-text.ts';
 export {
   type Dependency,

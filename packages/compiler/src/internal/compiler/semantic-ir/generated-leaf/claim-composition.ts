@@ -18,7 +18,7 @@ import {
   type FunctionModelComponentRef,
   type FunctionModelComponent,
 } from '../../semantic-core/function-frontend.ts';
-import { type IrSpan } from '../types.ts';
+import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import {
   INTERNAL_PREFIX,
   type EmitState,
@@ -158,7 +158,7 @@ function emitClaimExternalComponentRef(
   cursor: string,
   phase2: Array<() => void>,
 ): void {
-  const span: IrSpan = node.span;
+  const span = node.span;
   const external = externalComponentOf(state.emission, node.name);
   if (external === undefined) {
     diag(
@@ -230,7 +230,12 @@ function emitClaimExternalComponentRef(
 }
 
 /** A conditional branch owns an explicit cursor; nested local claims share it. */
-function emitLocalClaimCall(state: EmitState, cursor: string, call: string, span: IrSpan): void {
+function emitLocalClaimCall(
+  state: EmitState,
+  cursor: string,
+  call: string,
+  span: SourceSpan,
+): void {
   if (state.claimCursorShared) {
     push(state, call, span);
     return;
@@ -259,7 +264,7 @@ export function emitClaimComponentRef(
   cursor: string,
   phase2: Array<() => void>,
 ): void {
-  const span: IrSpan = node.span;
+  const span = node.span;
   const target = state.componentByName.get(node.name);
   if (target === undefined) {
     // A tag resolved to a host-admitted recipe module is the B2 cross-module

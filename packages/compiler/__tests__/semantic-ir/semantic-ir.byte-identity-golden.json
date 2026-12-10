@@ -148,23 +148,6 @@
       "module": "2f342dad6ff22b995169baf2497d4adcdbb3e7c852084da748b28077f2b93991",
       "sourceMap": "2c4abc22f6b1671a08bb4fcbae353bf4475d82bdca3b582de76798749542d014"
     },
-    "proto-ir-stateful-list": {
-      "ir": "e385abfe2d12e979d910e8ba5d123fe9239b21eb0f4bdbf55fcfc39ffa2e498b"
-    },
-    "proto-ir-reusable-jsx": {
-      "ir": "3cb4dc0b4c7499ef71ac0c94fd7ad172cb3c2b51fb20c8d0aee2d3fd0ecf7d4d"
-    },
-    "proto-ir-refusal": {
-      "ir": "68505dbdee7dc7a064ad29f1346435b6773174691d0243fe3d3da257167aacd7"
-    },
-    "proto-leaf-attribute-channels": {
-      "ir": "38dcee35767a4df46d12e8f51482c51db17e9a60db46fc6bedf269e397073df8",
-      "leafRecipe": "acf4145342fc321fdd07813da8dbfae869dd96fbda741dba534968aa428ec448"
-    },
-    "proto-leaf-condition": {
-      "ir": "38dcee35767a4df46d12e8f51482c51db17e9a60db46fc6bedf269e397073df8",
-      "leafRecipe": "fde3b062a6753405d29fe76f83f50c96e75b06ff98ae0538cce4569aa4ccae0d"
-    },
     "component-package-green": {
       "packageRows": "16f4adaaa1224b5b809fdb5d9c5f83bb61d7e2f0de6bd3ffedd30917be45379c"
     },

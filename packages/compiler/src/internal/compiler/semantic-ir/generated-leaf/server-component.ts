@@ -8,7 +8,6 @@
  */
 
 import { type FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
-import { type IrSpan } from '../types.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import { componentProjectsChildren } from './structure.ts';
 import {
@@ -69,7 +68,7 @@ function emitSsrExternalComponentRef(
   outVar: string,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): boolean {
-  const span: IrSpan = node.span;
+  const span = node.span;
   const external = externalComponentOf(state.emission, node.name);
   if (external === undefined) {
     diag(
@@ -123,7 +122,7 @@ export function emitSsrComponentRef(
   outVar: string,
   records: ReadonlyMap<string, LoweredExpressionRecord>,
 ): boolean {
-  const span: IrSpan = node.span;
+  const span = node.span;
   if (state.listDepth > 0 && !listComponentRefAdmitted(node)) {
     diag(
       state,

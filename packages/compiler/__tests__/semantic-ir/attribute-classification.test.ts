@@ -1,12 +1,4 @@
-/**
- * A3 — intrinsic attribute classification (shared classifier, P1-2).
- *
- * The production compiler (`semantic-core/lower-program.ts`) and the Semantic
- * IR builder (`semantic-ir/build.ts`) must answer "what is this dynamic
- * attribute?" identically; otherwise `class` / `data-*` / `aria-*` can be a DOM
- * property expando on one path and an HTML attribute on the other. These tests
- * pin the shared precedence and prove both consumers actually use it.
- */
+/** Intrinsic attribute precedence and its use by the function frontend. */
 
 import { describe, expect, test } from 'vitest';
 import {
@@ -14,59 +6,7 @@ import {
   DOM_PROPERTY_NAMES,
   classifyIntrinsicAttribute,
 } from '../../src/internal/compiler/semantic-core/attribute-classification.ts';
-import {
-  buildSemanticIr,
-  validateSemanticIr,
-  type IrComponent,
-  type IrDynamicAttribute,
-  type IrElement,
-  type IrNode,
-} from '../../src/internal/compiler/semantic-ir/index.ts';
-
-const FILE = '/proj/src/attribute-classification.tsx';
-
-function build(source: string): { component: IrComponent; codes: string[] } {
-  const result = buildSemanticIr(source, FILE);
-  const component = result.component;
-  if (component === null) {
-    throw new Error(
-      `expected a component; diagnostics: ${result.diagnostics.map((d) => d.code).join(', ')}`,
-    );
-  }
-  const validation = validateSemanticIr(component, { sourceLength: source.length });
-  return { component, codes: [...result.diagnostics, ...validation].map((d) => d.code) };
-}
-
-/** Warnings that are expected in specific fixtures. */
-const EXPECTED_WARNINGS = new Set(['OEIR_UNKEYED_LIST', 'OEIR_EMPTY_OUTPUT', 'OEIR_RECIPE_UNUSED']);
-
-function errorsOnly(codes: string[]): string[] {
-  return codes.filter((code) => !EXPECTED_WARNINGS.has(code));
-}
-
-function firstElement(nodes: readonly IrNode[]): IrElement {
-  const element = nodes.find((node) => node.kind === 'element');
-  if (element === undefined || element.kind !== 'element') throw new Error('expected an element');
-  return element;
-}
-
-function dynamicAttribute(element: IrElement, name: string): IrDynamicAttribute {
-  const attribute = element.attributes.find(
-    (candidate): candidate is IrDynamicAttribute =>
-      candidate.kind === 'dynamic-attribute' && candidate.name === name,
-  );
-  if (attribute === undefined) throw new Error(`expected dynamic attribute '${name}'`);
-  return attribute;
-}
-
-/** Authored name → channel for every dynamic attribute on one element. */
-function channelsOf(element: IrElement): Record<string, IrDynamicAttribute['channel']> {
-  const channels: Record<string, IrDynamicAttribute['channel']> = {};
-  for (const attribute of element.attributes) {
-    if (attribute.kind === 'dynamic-attribute') channels[attribute.name] = attribute.channel;
-  }
-  return channels;
-}
+import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 
 describe('classifyIntrinsicAttribute — production precedence', () => {
   test('key, ref and event handlers are binding channels', () => {
@@ -150,117 +90,34 @@ describe('the shared name lists agree with the classifier', () => {
   });
 });
 
-describe('Semantic IR builder consumes the shared classification', () => {
-  test('dynamic class/style/innerHTML are value shapes, not DOM properties', () => {
-    const source = `function Panel(props) {
-  return <div class={props.cls} style={props.styles} innerHTML={props.html} />;
-}
-`;
-    const { component, codes } = build(source);
-    expect(errorsOnly(codes)).toEqual([]);
-    expect(channelsOf(firstElement(component.roots))).toEqual({
-      class: 'class',
-      style: 'style',
-      innerHTML: 'html',
-    });
-  });
-
-  test('common dynamic attributes become attributes, not JS property expandos', () => {
-    const source = `function Label(props) {
+describe('the function frontend consumes the shared classification', () => {
+  test('lowers ordinary attributes, presence attributes and IDL properties through distinct channels', () => {
+    const source = `function Field(props) {
   return (
-    <label
-      for={props.for}
+    <input
       data-testid={props.testId}
       aria-label={props.label}
-      tabIndex={props.tab}
-      title={props.title}
+      readOnly={props.readonly}
+      checked={props.checked}
+      value={props.value}
+      indeterminate={props.indeterminate}
     />
   );
-}
-`;
-    const { component, codes } = build(source);
-    expect(errorsOnly(codes)).toEqual([]);
-    const label = firstElement(component.roots);
-    expect(channelsOf(label)).toEqual({
-      for: 'attribute',
-      'data-testid': 'attribute',
-      'aria-label': 'attribute',
-      tabIndex: 'attribute',
-      title: 'attribute',
-    });
-    for (const channel of Object.values(channelsOf(label))) {
-      expect(channel).not.toBe('property');
-    }
-  });
-
-  test('boolean presence attributes and DOM properties keep the production split', () => {
-    const source = `function Fields(props) {
-  return (
-    <div>
-      <input disabled={props.disabled} readonly={props.reading} checked={props.checked} value={props.value} />
-      <div scrollTop={props.top} indeterminate={props.indeterminate} />
-    </div>
-  );
-}
-`;
-    const { component, codes } = build(source);
-    expect(errorsOnly(codes)).toEqual([]);
-    const container = firstElement(component.roots);
-    const input = container.children.find(
-      (child): child is IrElement => child.kind === 'element' && child.tag === 'input',
+}`;
+    const result = compileFunctionModule(source, '/proj/src/attribute-classification.tsx');
+    expect(result.diagnostics).toEqual([]);
+    const input = result.module?.components[0]?.roots[0];
+    if (input?.kind !== 'element') throw new Error('expected the frontend to lower an input');
+    const channels = input.attributes.map((attribute) =>
+      attribute.kind === 'dynamic' ? [attribute.name, attribute.channel] : [attribute.name],
     );
-    const scroller = container.children.find(
-      (child): child is IrElement =>
-        child.kind === 'element' && child.tag === 'div' && child.attributes.length > 0,
-    );
-    expect(input).toBeDefined();
-    expect(scroller).toBeDefined();
-    expect(channelsOf(input!)).toEqual({
-      disabled: 'boolean',
-      readonly: 'boolean',
-      checked: 'boolean',
-      value: 'property',
-    });
-    expect(channelsOf(scroller!)).toEqual({
-      scrollTop: 'property',
-      indeterminate: 'property',
-    });
-  });
-
-  test('event, key and ref bindings keep their channels and expression kinds', () => {
-    const source = `function Actions(props) {
-  return (
-    <button key={props.itemKey} ref={props.buttonRef} onClick={props.onClick}>
-      go
-    </button>
-  );
-}
-`;
-    const { component, codes } = build(source);
-    expect(errorsOnly(codes)).toEqual([]);
-    const button = firstElement(component.roots);
-    const onClick = dynamicAttribute(button, 'onClick');
-    expect(onClick.channel).toBe('event');
-    expect(onClick.expression.kind).toBe('handler');
-    expect(onClick.tracked).toBe(false);
-    const key = dynamicAttribute(button, 'key');
-    expect(key.channel).toBe('key');
-    expect(key.expression.kind).toBe('key');
-    expect(key.tracked).toBe(false);
-    expect(dynamicAttribute(button, 'ref').channel).toBe('ref');
-  });
-
-  test('a literal dynamic attribute is classified the same way and stays untracked', () => {
-    const source = `function Literal() {
-  return <input value={1} data-count={2} />;
-}
-`;
-    const { component, codes } = build(source);
-    expect(errorsOnly(codes)).toEqual([]);
-    const input = firstElement(component.roots);
-    expect(dynamicAttribute(input, 'value').channel).toBe('property');
-    expect(dynamicAttribute(input, 'value').tracked).toBe(false);
-    expect(dynamicAttribute(input, 'data-count').channel).toBe('attribute');
-    expect(dynamicAttribute(input, 'data-count').tracked).toBe(false);
+    expect(channels).toEqual([
+      ['data-testid', 'attribute'],
+      ['aria-label', 'attribute'],
+      ['readOnly', 'boolean'],
+      ['checked', 'boolean'],
+      ['value', 'property'],
+      ['indeterminate', 'property'],
+    ]);
   });
 });
