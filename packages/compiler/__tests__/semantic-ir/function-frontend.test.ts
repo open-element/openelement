@@ -1,18 +1,4 @@
-/**
- * M03-I-4a — production function-component frontend.
- *
- * Authority: `docs/architecture/alpha16-18-execution-plan.md` compiler and runtime evidence
- * (diagnostics / Source Map / security parity with the Alpha15 class frontend),
- * `docs/architecture/m03-expression-identity.md` §3/§6/§8, the M02 admitted
- * grammar, and the M03-A/-B adopted decisions. This file covers the A4a half of
- * the exit evidence: the compiler-private frontend pipeline.
- *
- * The Alpha15 side of the parity harness retired with the class frontend
- * (Alpha16 closeout), so the former A/B pairs now assert the surviving
- * frontend's side only. The OEC code and the OFFENDING TOKEN assertions are
- * unchanged — they were the properties the comparison normalized to — and the
- * class fixtures are deleted rather than left as dead references.
- */
+/** Exercise the production function-component frontend model and diagnostics. */
 
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';

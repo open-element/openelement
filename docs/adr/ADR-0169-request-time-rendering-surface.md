@@ -385,4 +385,4 @@ Verification of the recorded cells is at the clean worktree
 full-await suite 1 file / 29 passed, router function-page + entry-guard suites
 3 files / 54 passed, element thenable-backstop suite 1 file / 19 passed. The
 per-cell matrix record is the
-[TSX-17 annex](../architecture/alpha16-18-semantic-test-matrix.md#tsx-17-recorded-results--server-async-boundary-m14-full-await).
+[TSX-17 annex](https://github.com/open-element/openelement/blob/f79f6aee973cc16dde06cde51c1978f262477259/docs/architecture/alpha16-18-matrix-tsx-annexes.md#tsx-17-recorded-results--server-async-boundary-m14-full-await).

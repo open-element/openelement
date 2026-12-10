@@ -24,12 +24,20 @@ function requireExactDevPin(devDependencies: Record<string, unknown>, name: stri
   return raw;
 }
 
-export function loadRootDevPins(repoRoot: string = REPO_ROOT): RootDevPins {
+function readDevDependencies(repoRoot: string): Record<string, unknown> {
   const pkgPath = resolve(repoRoot, 'package.json');
   const parsed = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
     devDependencies?: Record<string, unknown>;
   };
-  const devDeps = parsed.devDependencies ?? {};
+  return parsed.devDependencies ?? {};
+}
+
+export function loadRootDevPin(name: string, repoRoot = REPO_ROOT): string {
+  return requireExactDevPin(readDevDependencies(repoRoot), name);
+}
+
+export function loadRootDevPins(repoRoot: string = REPO_ROOT): RootDevPins {
+  const devDeps = readDevDependencies(repoRoot);
   return {
     typescript: requireExactDevPin(devDeps, 'typescript'),
     vite: requireExactDevPin(devDeps, 'vite'),

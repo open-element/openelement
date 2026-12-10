@@ -1,23 +1,6 @@
 /**
- * M08 composition SSR — the generated server producer for the M06 admitted
- * composition shapes (LOCAL, Node; no browser here).
- *
- * The slice adds no second model and no string protocol: the same
- * `FunctionModelModule`, the same `recipeId`/`componentByName` links and the
- * same lowered expression records that mount/claim consume are emitted as
- *
- *   - one module-local `__oe_ssr<Component>(props, host, renderChildren)`
- *     helper per composition component, with the existing exported
- *     `<Component>__ssr(props, host)` wrapper;
- *   - one local render function per referenced reusable-JSX/children recipe,
- *     called once per insertion/projection (same recipe twice = two calls);
- *   - the same per-read `get prop() { return <lowered record>; }` record the
- *     mount builds, rebuilt at every reference call and never cached.
- *
- * The wire is the mount's own node order: no composition marker, no JSON, no
- * `__h(` adapter. Claim parity is the browser file; this file owns the
- * producer bytes, the generated-shape counters, the refusal boundaries and the
- * source-map placements.
+ * Check SSR composition for local component references, repeated recipes and
+ * children projections. Dynamic props remain per-read getters.
  */
 
 import { describe, expect, test } from 'vitest';

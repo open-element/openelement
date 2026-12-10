@@ -1,21 +1,3 @@
-/**
- * #1827 — the dev 500 non-recovery is a DEGRADED-DESCRIPTOR class, not a single
- * write-order accident. This suite proves the class from the dev-server side:
- *
- * 1. TRIGGER CLASS: the CI instance armed the degradation with a route CONTENT
- *    change (`dev-descriptor-rescan-recovery.test.ts`). The same descriptor
- *    rescan is also scheduled by the other route-directory watcher events; this
- *    suite drives the `unlink` event instead and requires the same recovery
- *    contract. If the fix only understood the CI write order, this test stays
- *    red.
- * 2. HMR ACCOUNTING: a normal (healthy) route edit still announces exactly ONE
- *    descriptor reload, and a normal page-component edit stays on the ordinary
- *    module-invalidation path (no extra descriptor rescan). The recovery fix
- *    must not multiply or suppress the dev channel's updates.
- *
- * Both tests run against a real Vite dev server over real HTTP; they observe the
- * dev channel's pushes by wrapping the client environment's HMR send.
- */
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -35,32 +17,56 @@ export const openElement = defineIslandConfig({
   tag: 'notes-index',
   root: 'shadow',
   properties: {
+    rows: { attribute: false, default: [] },
     countText: { attribute: false, default: 'count=0' },
   },
 });
 
-export default function NotesPage(props: { countText: string }) {
+export default function NotesPage(props: {
+  rows: Array<{ id: string; title: string; href: string }>;
+  countText: string;
+}) {
+  const rows = props.rows ?? [];
+  const countText = props.countText ?? 'count=0';
   return (
     <main>
       <h1>dev-descriptor-rescan events notes</h1>
-      <p id='note-count'>{props.countText}</p>
+      <p id='note-count'>{countText}</p>
+      <ul>
+        {rows.map((note) => (
+          <li key={note.id}>
+            <a href={note.href}>{note.title}</a>
+          </li>
+        ))}
+      </ul>
     </main>
   );
 }
 `;
 
-const NOTES_ROUTE_TSX = `import { definePage } from '@openelement/router';
+const NOTES_ROUTE_TSX = `import { definePage, type PagePropsContext } from '@openelement/router';
 import NotesPage from '../../components/page-notes-index.tsx';
 
-export function loader() {
-  return { count: 1 };
+interface NotesData {
+  rows: Array<{ id: string; title: string; href: string }>;
+  count: number;
+}
+
+export function loader(): NotesData {
+  return {
+    rows: [{ id: 'seed-1', title: 'Seed note one', href: '/notes/seed-1' }],
+    count: 1,
+  };
 }
 
 export default definePage(NotesPage, {
   renderIntent: { mode: 'dynamic' },
   head: { title: 'dev descriptor rescan events' },
-  props({ data }: { data?: { count: number } }) {
-    return { countText: \`count=\${data?.count ?? 0}\` };
+  props({ data }: PagePropsContext<NotesData>) {
+    return {
+      rows: data?.rows ?? [],
+      countText: \`count=\${data?.count ?? 0}\`,
+    };
   },
 });
 `;
@@ -143,9 +149,6 @@ function writeFixture(): void {
 
 interface DevHandle {
   base: string;
-  server: ViteDevServer;
-  /** Every payload the dev server pushed to clients (a descriptor rescan sends full-reload). */
-  hotPayloads: Array<{ type?: string }>;
   descriptorReloads: () => number;
   /** The plugin's own rescan announcement (`[router-vite] Sources changed: … - reloading`). */
   rescanCount: () => number;
@@ -183,7 +186,7 @@ async function bootDev(): Promise<DevHandle> {
   // Observe the dev channel's pushes: a successful descriptor rescan announces
   // itself with a full reload. A real browser connection is unnecessary for the
   // HTTP contract this test proves.
-  const hotPayloads: DevHandle['hotPayloads'] = [];
+  const hotPayloads: Array<{ type?: string }> = [];
   const rescanAnnouncements: string[] = [];
   const originalConsoleInfo = console.info.bind(console);
   const consoleInfo = vi.spyOn(console, 'info').mockImplementation((...args: unknown[]) => {
@@ -196,13 +199,11 @@ async function bootDev(): Promise<DevHandle> {
   const hot = server.environments.client.hot;
   const originalSend = hot.send.bind(hot);
   hot.send = (payload: unknown) => {
-    hotPayloads.push(payload as DevHandle['hotPayloads'][number]);
+    hotPayloads.push(payload as { type?: string });
     return originalSend(payload as never);
   };
   return {
     base: localUrl.replace(/\/$/, ''),
-    server,
-    hotPayloads,
     descriptorReloads: () => hotPayloads.filter((payload) => payload.type === 'full-reload').length,
     rescanCount: () => rescanAnnouncements.length,
     close: async () => {
@@ -220,48 +221,6 @@ interface PageResponse {
 async function getPage(handle: DevHandle): Promise<PageResponse> {
   const response = await fetch(`${handle.base}/notes`);
   return { status: response.status, body: await response.text() };
-}
-
-async function waitForRescanAnnouncement(handle: DevHandle, what: string): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    if (handle.rescanCount() > 0) return;
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
-  }
-  throw new Error(`timed out waiting for a descriptor rescan announcement (${what})`);
-}
-
-async function waitForBrokenPage(handle: DevHandle): Promise<PageResponse> {
-  const deadline = Date.now() + 10_000;
-  let last: PageResponse = { status: 200, body: '' };
-  while (Date.now() < deadline) {
-    last = await getPage(handle);
-    if (last.status === 500) return last;
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
-  }
-  throw new Error(
-    `the broken page component never surfaced a server error ` +
-      `(last: status=${last.status}, body=${last.body.slice(0, 200)})`,
-  );
-}
-
-const RECOVERY_DEADLINE_MS = 15_000;
-
-async function waitForRecovery(handle: DevHandle): Promise<PageResponse> {
-  const deadline = Date.now() + RECOVERY_DEADLINE_MS;
-  let last: PageResponse = { status: 0, body: '' };
-  while (Date.now() < deadline) {
-    last = await getPage(handle);
-    if (last.status === 200 && last.body.includes('dev-descriptor-rescan events notes'))
-      return last;
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
-  }
-  const degraded = last.body.includes('has no generated server renderer');
-  throw new Error(
-    `page did not recover within ${RECOVERY_DEADLINE_MS}ms after the revert ` +
-      `(last: status=${last.status}` +
-      `${degraded ? ', OE_PROGRAM_MISSING "has no generated server renderer"' : ''})`,
-  );
 }
 
 let handle: DevHandle;
@@ -282,37 +241,48 @@ afterAll(async () => {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
 });
 
-test(
-  '#1827: a route UNLINK rescan that reads a broken page component still recovers after the revert',
-  // Booting a real dev server plus watcher round-trips: the router project's
-  // 60 s default leaves too little headroom on a loaded CI runner.
+test.each(['change', 'unlink'] as const)(
+  '#1827: a broken generated page recovers after a route %s rescan',
   { timeout: 120_000 },
-  async () => {
+  async (event) => {
     const initial = await getPage(handle);
-    expect(initial.status, 'GET /notes before the edit').toBe(200);
+    expect(initial.status).toBe(200);
     expect(initial.body).toContain('dev-descriptor-rescan events notes');
+    expect(initial.body).toContain('count=1');
+    const rescansBefore = handle.rescanCount();
 
-    // 1. The page component is transiently broken, and an UNRELATED route is
-    //    removed. The `unlink` watcher event schedules the debounced descriptor
-    //    rescan, which therefore re-reads the page component while it is broken
-    //    (the CI instance used a route content `change`; this is the other
-    //    route-directory event spelling of the same degradation class).
     writeFileSync(COMPONENT_PATH, `${NOTES_PAGE_TSX}\nexport const __devBroken = ;\n`, 'utf8');
-    rmSync(EXTRA_ROUTE_PATH);
+    if (event === 'change') {
+      writeFileSync(ROUTE_PATH, NOTES_ROUTE_TSX.replace('Seed note one', 'Seed note two'));
+    } else {
+      rmSync(EXTRA_ROUTE_PATH);
+    }
 
-    await waitForRescanAnnouncement(handle, 'route unlink');
-    const broken = await waitForBrokenPage(handle);
-    expect(broken.status, 'GET /notes while the page component is broken').toBe(500);
+    await vi.waitFor(
+      () =>
+        expect(handle.rescanCount(), `descriptor rescan after route ${event}`).toBeGreaterThan(
+          rescansBefore,
+        ),
+      { timeout: 10_000, interval: 20 },
+    );
+    await vi.waitFor(async () => expect((await getPage(handle)).status).toBe(500), {
+      timeout: 10_000,
+      interval: 100,
+    });
 
-    // 2. Revert ONLY the page component: no route/island edit follows, so a
-    //    component edit is the only invalidation the dev server receives.
+    // Reverting just the component must serve the updated descriptor again.
     writeFileSync(COMPONENT_PATH, NOTES_PAGE_TSX, 'utf8');
-
-    const recovered = await waitForRecovery(handle);
-    expect(recovered.body).toContain('dev-descriptor-rescan events notes');
-    // Recovery came from the component-edit invalidation alone: no second
-    // descriptor rescan (a rescan would announce itself again on the channel).
-    expect(handle.rescanCount()).toBe(1);
+    await vi.waitFor(
+      async () => {
+        const recovered = await getPage(handle);
+        expect(recovered.status, recovered.body.slice(0, 200)).toBe(200);
+        expect(recovered.body).toContain('dev-descriptor-rescan events notes');
+        expect(recovered.body).toContain('count=1');
+        if (event === 'change') expect(recovered.body).toContain('Seed note two');
+      },
+      { timeout: 15_000, interval: 100 },
+    );
+    expect(handle.rescanCount()).toBe(rescansBefore + 1);
   },
 );
 

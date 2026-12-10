@@ -10,6 +10,7 @@
  * fake directory reader, so they need no filesystem permission; the real
  * tree is covered by the www#check:content-dates task.
  */
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import {
   collectDocKeys,
@@ -204,4 +205,12 @@ test('content dates: manifest shape is validated before entries', () => {
   expect(validateManifest({ articles: [] }, DOC_KEYS)).toEqual([
     'manifest.articles must be a JSON object',
   ]);
+});
+
+test('content dates: the contributor command opens only the read-only validator', () => {
+  const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  expect(scripts['check:content-dates']).toBe(
+    'node ../tools/repo/run-in.ts --root .. -- node www/tools/check-content-dates.ts',
+  );
+  expect(scripts).not.toHaveProperty('write:content-dates');
 });

@@ -10,7 +10,7 @@
  * Zero DOM interaction - cannot interfere with DSD rendering.
  */
 
-import { HYDRATION_STRATEGIES, isValidTagName } from '@openelement/element';
+import { isValidTagName } from '@openelement/element';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import { buildError, IslandEntryErrorCode } from '../../../internal/error-codes.ts';
 import {
@@ -41,7 +41,6 @@ const SAFE_ROOT_SPECIFIER_RE = /^\/[A-Za-z0-9_./@-]+$/;
 const SAFE_FS_SPECIFIER_RE = /^\/@fs\/(?:[A-Za-z]:\/)?[A-Za-z0-9_./@-]+$/;
 const SAFE_BARE_SPECIFIER_RE =
   /^(?:@[a-z0-9_.-]+\/[a-z0-9_.-]+|[a-z0-9_.-]+)(?:\/[A-Za-z0-9_./@-]+)?$/;
-const VALID_STRATEGIES = new Set<string>([...HYDRATION_STRATEGIES, ...ISLAND_DELIVERY_STRATEGIES]);
 
 declare const admittedIslandModuleSpecifier: unique symbol;
 export type AdmittedIslandModuleSpecifier = string & {
@@ -102,11 +101,11 @@ export function validateClientIslandEntry(
       { cause: e as Error },
     );
   }
-  if (!isIslandDeliveryStrategy(entry.strategy) || !VALID_STRATEGIES.has(entry.strategy)) {
+  if (!isIslandDeliveryStrategy(entry.strategy)) {
     throw buildError(
       IslandEntryErrorCode.STRATEGY,
       `Invalid island strategy for ${entry.tagName}: ${String(entry.strategy)}. ` +
-        'Use one of: load, idle, visible, media, only.',
+        `Use one of: ${ISLAND_DELIVERY_STRATEGIES.join(', ')}.`,
     );
   }
   const tags = resolveIslandDeliveryTags(

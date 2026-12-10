@@ -11,7 +11,7 @@
  * The separate `.tar.zst` evidence archive is a different family and is
  * deliberately out of scope here (see the reader's module doc).
  */
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ import {
   readTreeEntries,
   type TarFileEntry,
 } from '../lib/deterministic-tar.ts';
+import { discoverSourcePaths } from './check-file-size.ts';
 import { extractTarGz, parseTar, parseTarGz, tarGzFileManifest } from './tarball-inspect.ts';
 
 const repoRoot = join(import.meta.dirname!, '..', '..');
@@ -104,14 +105,6 @@ test('S4-09: an escaping archive path is refused before extraction', () => {
  */
 const PLATFORM_TAR_ALLOWLIST: ReadonlyMap<string, string> = new Map([
   [
-    'tools/release/verify-evidence-archive.ts',
-    'external `.tar.zst` evidence-archive family (zstd), not an npm `.tgz`',
-  ],
-  [
-    'tools/release/verify-evidence-archive-members.ts',
-    'the same external `.tar.zst` evidence-archive family',
-  ],
-  [
     'www/tools/lib/site-retired.ts',
     'git-archive `.tar` baseline for retired-route comparison, not an npm `.tgz`',
   ],
@@ -134,30 +127,21 @@ const PLATFORM_TAR_USAGE =
 /** Source roots whose `.ts` files can invoke the platform tar. */
 const SOURCE_ROOTS = ['apps', 'packages', 'tests', 'tools', 'www'];
 
-/** Every event-handler/implementation `.ts` file under the source roots. */
+// Include unignored new sources, but skip transient fixtures owned by concurrent tests.
 async function sourceFiles(): Promise<string[]> {
-  const files: string[] = [];
-  for (const root of SOURCE_ROOTS) {
-    for (const entry of await readdir(join(repoRoot, root), {
-      recursive: true,
-      withFileTypes: true,
-    })) {
-      if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
-      const path = join(entry.parentPath, entry.name).slice(repoRoot.length + 1);
-      if (
-        path.includes('node_modules/') ||
-        path.includes('/dist/') ||
-        path.includes('/.openElement/') ||
-        path.includes('/.output/') ||
-        path.includes('_generated-') ||
-        path.includes('/templates/')
-      ) {
-        continue;
-      }
-      files.push(path.split('\\').join('/'));
-    }
-  }
-  return files.sort();
+  return (await discoverSourcePaths(repoRoot))
+    .filter(
+      (path) =>
+        SOURCE_ROOTS.some((root) => path.startsWith(`${root}/`)) &&
+        path.endsWith('.ts') &&
+        !path.includes('node_modules/') &&
+        !path.includes('/dist/') &&
+        !path.includes('/.openElement/') &&
+        !path.includes('/.output/') &&
+        !path.includes('_generated-') &&
+        !path.includes('/templates/'),
+    )
+    .sort();
 }
 
 test('S4-09: the platform tar engine runs only in the documented non-.tgz/test families', async () => {
@@ -187,7 +171,6 @@ test('S4-09: released npm tarballs are read through the one reader', async () =>
     'tools/release/publish-npm-pack.ts',
     'tools/release/check-package-artifacts.ts',
     'tools/release/published-consumer-create-alias.ts',
-    'tools/repo/ts7-shadow-gate.ts',
     'tests/fixtures/abi-matrix/fetch-artifacts.ts',
   ];
   for (const path of readers) {

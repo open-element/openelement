@@ -289,9 +289,8 @@ function stagedPublishOwner(manifest: string): string | undefined {
  * - {@linkcode writePublishOutput} is the one writer. A pipeline's FINAL
  *   producer seals `complete: true`; a phase that leaves later producers
  *   behind it seals `complete: false` ({@linkcode publishesPartialRecord}).
- *   There is no second writer: the Site build re-seals through this same
- *   function after its own producers finish, and `www/tools/emit-site-sitemap.ts`
- *   is that pipeline's final producer.
+ *   The site build uses this same function to seal the manifest again
+ *   after its final producer emits the sitemap.
  * - {@linkcode checkPublishOutput} is every consumer's one verifier: a
  *   missing, foreign, malformed, mismatched or INCOMPLETE record fails closed.
  *   Only the producer that extends a staged record may read it

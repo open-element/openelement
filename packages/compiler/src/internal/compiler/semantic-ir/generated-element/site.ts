@@ -1,43 +1,7 @@
-// L1 split (Alpha18): the site ADMISSION decision stays one place — this module
-// answers "does this module belong to the generated element lane?" for the host's
-// one GeneratedElementSite fact, and refuses with
-// OEIR_GENERATED_ELEMENT_NOT_A_COMPONENT rather than compiling something the
-// function frontend does not model. The sidecar/metadata readers and the typed
-// props machinery it consults are cohesive sibling modules now
-// (`site-syntax.ts`, `island-metadata.ts`, `island-property-table.ts`,
-// `properties-admission.ts`, `properties-typed.ts`); every export below is
-// unchanged and the moved readers are re-exported, so no importer path moves.
 /**
- * M09-1a — site admission for the generated native element lane.
- *
- * The lane runs inside the compiler transform, before the router's island
- * transform. It therefore cannot see `__tagName` and cannot derive the tag; the
- * host passes one {@link GeneratedElementSite} fact for a module it has already
- * resolved under `islandsDir`. This module supplies the rest of the admission
- * from the authored AST — the one explicit "Native Export" marker, a local
- * default-exported function component, and the M09-1a fail-closed gates.
- *
- * It re-derives no semantic model: the default-export fact is a small syntax
- * walk over the same `typescriptParser` AST, matched by name against
- * `FunctionModelModule.components` (decision D4a's smaller-diff alternative —
- * adding `isDefaultExport` to the M03 model — would touch the parity surface).
- *
- * Structural opt-outs stay silent (the lane returns null and the module falls
- * through to the class lane or the existing passthrough):
- *
- * - no default export;
- * - `export default class` (the retiring class lane owns it);
- * - `export default <expression>`, including a `definePage(...)` call;
- * - a re-export (`export { default } from './x.tsx'`), including the
- *   `export { default } from '../site-ui/...'` island shape. Resolving
- *   re-exported function islands is M09-2/M11 work (residual R11);
- * - an anonymous default function.
- *
- * A local default-exported function is admitted structurally, then the lane
- * compiles it through the real function frontend. If the frontend does not
- * model it as a component, this module refuses with
- * `OEIR_GENERATED_ELEMENT_NOT_A_COMPONENT` instead of silently shipping a
- * non-constructor default export.
+ * The router supplies the island tag before its own island transform runs.
+ * Only named local functions exported as default enter admission. The compiler
+ * reads their policy and properties from the same AST as the function frontend.
  */
 
 import ts from 'typescript';
@@ -122,7 +86,7 @@ export interface GeneratedElementSiteAdmission {
   readonly formAssociated: boolean;
   /**
    * Whether the sidecar declares a `properties` table at all (an empty table
-   * counts). A declared table replaces the M09-1a props gate with the
+   * counts). A declared table requires the
    * type/table cross-check in {@link admitGeneratedElementProperties}.
    */
   readonly propertiesDeclared: boolean;
@@ -138,9 +102,7 @@ export interface GeneratedElementSiteAdmission {
    * This is deliberately derived from the AST parameter list rather than from
    * `FunctionModelComponent.propsParam`: that field is also null for a
    * destructured parameter, so a `propsParam !== null` test would admit
-   * `function Profile({ label })` with no attribute channel. The M09-1a gate's
-   * intent ("the presence of a props parameter is the whole test") is the AST
-   * fact, and this closes the hole the model field cannot express.
+   * `function Profile({ label })` with no attribute channel.
    */
   readonly propsParameter: string | null;
 }
@@ -407,7 +369,7 @@ function admitGeneratedElementForm(
 }
 
 /**
- * The M09-1a props gate. `component.propsParam` names an identifier parameter;
+ * `component.propsParam` names an identifier parameter;
  * the admission's AST fact also catches a destructured parameter, which the
  * model spells as null. Both are the same authoring fact: the root takes props.
  */
@@ -415,9 +377,7 @@ export function gateGeneratedElementRootProps(
   admission: GeneratedElementSiteAdmission,
   component: FunctionModelComponent,
 ): readonly IrDiagnostic[] {
-  // A declared property table has already been cross-checked against the
-  // typed props parameter by the admission; the M09-1a "props with no
-  // attribute channel" refusal would be wrong for it.
+  // Admission already cross-checked the declared table against the typed parameter.
   if (admission.propertiesDeclared) return [];
   if (admission.propsParameter === null && component.propsParam === null) return [];
   // Prefer the AUTHORED spelling (the AST fact) so a destructured parameter is
@@ -437,31 +397,20 @@ export function gateGeneratedElementRootProps(
   ];
 }
 
-/**
- * The M09-1a bindings gate. The generated body reads `host.bindings[*]`; no
- * production binding source exists for a function island in this slice, so a
- * non-empty requirement fails closed instead of mounting with a missing value.
- */
+/** Required host bindings need a root setup factory to produce them. */
 export function gateGeneratedElementBindings(
   file: string,
   leaf: GeneratedLeafModule,
 ): readonly IrDiagnostic[] {
   if (leaf.requiredBindings.length === 0) return [];
-  // ADR-0183 D-4: the retained root setup factory IS the production bindings
-  // source when it exists — it creates the root's `signal`/`computed` resources
-  // and returns them in the record the shell keeps as `bindings`. The gate keeps
-  // refusing a module that needs bindings with no factory, which is the shape it
-  // was written for (a binding with no producer in this lane).
   if (leaf.rootInstanceFactory !== null) return [];
   return [
     {
       severity: 'error',
       code: GENERATED_ELEMENT_DIAGNOSTIC.UNBOUND_BINDING,
-      message:
-        `the generated element root requires host binding(s) ${leaf.requiredBindings
-          .map((name) => `"${name}"`)
-          .join(', ')}, but no production binding source exists in M09-1; ` +
-        'pass the values as module imports or wait for the binding import channel',
+      message: `the generated element root requires host binding(s) ${leaf.requiredBindings
+        .map((name) => `"${name}"`)
+        .join(', ')}, but the module has no root setup factory to supply them`,
       span: { file, start: 0, end: 0, line: 1, column: 1 },
       origin: 'module',
     },

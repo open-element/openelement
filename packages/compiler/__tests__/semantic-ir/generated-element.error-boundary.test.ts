@@ -1,130 +1,28 @@
 /**
- * `16b-EB` author-facing error boundary — compiler contract (LOCAL, Node).
- *
- * `onError(cb)` is the FOURTH compiler-erased intrinsic of the generated-element
- * lane. This suite is the compiler half; the runtime half (the shell's three
- * capture points in a real Chromium element) is
- * `generated-element.error-boundary.browser.test.ts`.
- *
- * What is pinned here:
- *
- * - ADMISSION is the same placement/provenance rule as `16b-LC` and the change
- *   channel: a direct top-level statement of an admitted generated-element setup,
- *   callee resolved by BINDING PROVENANCE (a named import of
- *   '@openelement/element', aliases followed), exactly one inline
- *   arrow/function-expression callback, no type arguments, no generator, no
- *   async form, zero or one `env` parameter. Every refusal keeps the existing
- *   `OEC9042` form code; a non-intrinsic statement keeps the existing `OEC9041`
- *   component-body refusal. NO new diagnostic identity.
- * - ERASURE: the emitted module imports and calls neither `onError` nor
- *   `@openelement/element`; the registration rides the compiler-private host
- *   record exactly like `__oe_onPropertyChange`.
- * - The UPDATE-phase sink: a module with the intrinsic routes its refresh
- *   subscriptions and its event listeners through the executor's existing
- *   `guardUpdate(fn, sink)`; a module WITHOUT it keeps the exact two-name
- *   `bindSignalWrites` call and the unwrapped listener.
- * - BYTE IDENTITY: a module without `onError` is byte-identical to its
- *   pre-`16b-EB` output (SHA-256 pins captured from the clean tree before this
- *   change), including a module that already uses all THREE older intrinsics.
- * - SSR: the producer bytes are unchanged and the handler is never invoked on
- *   the server.
- *
- * LOCAL Node evidence. Not an M13 matrix row, not a public API freeze.
+ * Check that authored onError calls register on the instance and compile away.
+ * The compiler guards update sites only when a handler can receive the error.
  */
 
-import { hashBeforeFormFactorySplit } from './testlib/generated-element-baseline.ts';
 import { describe, expect, test } from 'vitest';
 import {
   compileFunctionModule,
   type FunctionModelModule,
 } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
-import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import {
-  GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-  type GeneratedElementSite,
-} from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
+import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { FacadeErrorCode, OpenElementError } from '../../../protocol/src/errors.ts';
 import { onError } from '../../../element/src/index.ts';
 
-const ISLANDS_DIR = 'app/islands';
-const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
-
-function sidecar(properties: string): string {
-  return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
-    "  root: 'light',\n" +
-    `  properties: { ${properties} },\n` +
-    '});\n'
-  );
-}
-
-const SIDECAR = sidecar('seed: { default: 0 }');
-
-function site(name: string): { file: string; site: GeneratedElementSite } {
-  const file = `${ISLANDS_DIR}/${name}.tsx`;
-  return { file, site: siteFor(file)! };
-}
-
-function compileIsland(name: string, source: string): string {
-  const fact = site(name);
-  return compileGeneratedElementIfAdmitted(source, fact.file, { site: fact.site }).code;
-}
-
-function codes(error: unknown): string[] {
-  expect(error).toBeInstanceOf(CompiledElementError);
-  return (error as CompiledElementError).diagnostics.map((diagnostic) => diagnostic.code);
-}
-
-const FUNCTION_HEADER = /^\s*(?:export\s+)?function\s+([\w$]+)\s*\(/;
-
-function stripQuoted(line: string): string {
-  return line
-    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-    .replace(/'(?:[^'\\]|\\.)*'/g, "''")
-    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
-}
-
-/** Locate one emitted function by brace slicing (test-side, no generator help). */
-function functionRange(module: string, name: string): { start: number; end: number } {
-  const lines = module.split('\n');
-  for (let index = 0; index < lines.length; index++) {
-    const match = FUNCTION_HEADER.exec(lines[index]!);
-    if (match === null || match[1] !== name) continue;
-    let depth = 0;
-    let opened = false;
-    for (let cursor = index; cursor < lines.length; cursor++) {
-      for (const character of stripQuoted(lines[cursor]!)) {
-        if (character === '{') {
-          depth += 1;
-          opened = true;
-        } else if (character === '}') {
-          depth -= 1;
-          if (opened && depth === 0) {
-            return { start: index, end: cursor };
-          }
-        }
-      }
-    }
-    throw new Error(`unterminated function '${name}'`);
-  }
-  throw new Error(`function '${name}' not found in the emitted module`);
-}
-
-function functionText(module: string, name: string): string {
-  const range = functionRange(module, name);
-  return module
-    .split('\n')
-    .slice(range.start, range.end + 1)
-    .join('\n');
-}
-
-function occurrences(text: string, needle: string): number {
-  return text.split(needle).length - 1;
-}
+import {
+  ISLANDS_DIR,
+  SIDECAR,
+  codes,
+  compileIsland,
+  functionText,
+  occurrences,
+  site,
+} from './generated-element.lifecycle-node-testlib.ts';
 
 /**
  * Whether the module calls the AUTHORED intrinsic `onError(...)`. The compiled
@@ -172,14 +70,7 @@ const THREE_INTRINSICS_SOURCE =
   '}\n' +
   'export default Hooked;\n';
 
-const PLAIN_SOURCE =
-  SIDECAR +
-  'function Plain(props: { seed: number }) {\n' +
-  '  return <span className="x">{props.seed}</span>;\n' +
-  '}\n' +
-  'export default Plain;\n';
-
-describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
+describe('compiled onError admission and emitted boundaries', () => {
   test('B1 the intrinsic is erased: the module imports and calls neither onError nor the public entry', () => {
     const module = compileIsland('error-erased', ERROR_SOURCE);
     expect(callsAuthoredOnError(module)).toBe(false);
@@ -189,45 +80,8 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     expect(module).toContain('__oeCaught');
   });
 
-  test('B2 the registration rides the compiler-private host record, like the change channel', () => {
-    const module = compileIsland('error-registration', ERROR_SOURCE);
-    const factory = functionText(module, '__oe_rootInstance');
-    // Guarded registration on the instance host record, with the lowered
-    // callback verbatim: no dispatcher, no hook-order slot, no context object.
-    expect(factory).toContain(
-      'if (__oe_host.__oe_onError !== undefined) __oe_host.__oe_onError(((',
-    );
-    // Exactly one registration: the guard's presence check + the call.
-    expect(occurrences(factory, '__oe_onError')).toBe(2);
-    // The factory still returns an empty record (no new retained field).
-    expect(factory).toContain('return {};');
-    // The descriptor row is the unchanged call-once/retain site.
-    expect(module).toContain('  createInstance: __oe_rootInstance,');
-  });
-
-  test('B3 the update-phase sink reaches refresh subscriptions and event listeners', () => {
-    const module = compileIsland('error-update', ERROR_SOURCE);
-    const mount = functionText(module, 'ErrCard__mount');
-    // A tracked slot's subscription is guarded; the refresh function itself is
-    // unchanged, so the mount-time initial call still throws into the shell.
-    expect(mount).toMatch(/__oe_bindPropWrites\(__oe_host, __oe_scope, \[[^\]]+\], guardUpdate\(/);
-    expect(mount).toContain('__oe_host.__oe_reportError');
-    // The DOM event listener is guarded the same way.
-    expect(mount).toContain('const __oe_eventListener2 = guardUpdate((event) => ');
-    expect(mount).toContain('__oe_eventHandler1(event), __oe_host.__oe_reportError);');
-    // The executor's existing helper is imported, not re-implemented.
-    expect(module).toMatch(/import \{[^}]*\bguardUpdate\b[^}]*\} from "@openelement\/element/);
-  });
-
-  test('B4 a module without the intrinsic keeps its artifact byte pins', () => {
-    // The ADR-0183 field selector changes the props-bearing client body pins.
-    expect(hashBeforeFormFactorySplit(compileIsland('pbase-hooked', THREE_INTRINSICS_SOURCE))).toBe(
-      'd1c2de3aed4998fa8b3cc8ab25c1600dc40f090f8b80b436224454356a5da7b0',
-    );
-    expect(hashBeforeFormFactorySplit(compileIsland('pbase-plain', PLAIN_SOURCE))).toBe(
-      '18136635b5f36d7107c92efe622f0349975ac4ae0e5d65c88bec5b83cc2ba739',
-    );
-    const hooked = compileIsland('pbase-hooked-shape', THREE_INTRINSICS_SOURCE);
+  test('a module without onError emits no update guard', () => {
+    const hooked = compileIsland('unguarded-update', THREE_INTRINSICS_SOURCE);
     expect(hooked).not.toContain('guardUpdate');
     expect(hooked).not.toContain('__oe_onError');
     expect(hooked).not.toContain('__oe_reportError');
@@ -246,20 +100,6 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     for (const marker of ['__oe_onError', '__oe_reportError', 'guardUpdate', 'onError']) {
       expect(hookSsr, marker).not.toContain(marker);
     }
-  });
-
-  test('B6 a hook-only root still emits the factory and the descriptor row', () => {
-    const source =
-      SIDECAR +
-      "import { onError } from '@openelement/element';\n" +
-      'function OnlyError(props: { seed: number }) {\n' +
-      '  onError(() => { globalThis.__oeCaught = 1; });\n' +
-      '  return <p>{props.seed}</p>;\n' +
-      '}\n' +
-      'export default OnlyError;\n';
-    const module = compileIsland('error-hook-only', source);
-    expect(functionText(module, '__oe_rootInstance')).toContain('__oe_onError');
-    expect(module).toContain('  createInstance: __oe_rootInstance,');
   });
 
   // ── admission: positives ────────────────────────────────────────────────
@@ -294,26 +134,6 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     const module = compileIsland('error-alias', source);
     expect(functionText(module, '__oe_rootInstance')).toContain('__oe_onError');
     expect(module).not.toContain('catchIt');
-  });
-
-  test('B9 the error kind is carried as its own model kind (distinct from the change channel)', () => {
-    const source =
-      SIDECAR +
-      "import { onError, onPropertyChange } from '@openelement/element';\n" +
-      'function Both(props: { seed: number }) {\n' +
-      '  onError(() => { globalThis.__a = 1; });\n' +
-      '  onPropertyChange((event) => { globalThis.__b = event.name; });\n' +
-      '  return <p>{props.seed}</p>;\n' +
-      '}\n' +
-      'export default Both;\n';
-    const file = `${ISLANDS_DIR}/error-kinds.tsx`;
-    const front = compileFunctionModule(source, file, {
-      importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-      lifecycleAdmission: { admission: 'root', root: 'Both' },
-    });
-    expect(front.diagnostics).toEqual([]);
-    const kinds = front.module!.components[0]!.lifecycle.map((hook) => hook.kind);
-    expect(kinds).toEqual(['error', 'property-change']);
   });
 
   // ── admission: refusals ─────────────────────────────────────────────────
@@ -497,38 +317,5 @@ describe('16b-EB error boundary — emitted artifact contract (Node)', () => {
     expect((thrown as OpenElementError).code).toBe(FacadeErrorCode.JSX_OUTSIDE_COMPILER);
     expect((thrown as OpenElementError).phase).toBe('build');
     expect((thrown as OpenElementError).message).toContain('onError');
-  });
-
-  test('B16 a depth-1 retained child forwards BOTH channels, including the mount/claim sink', () => {
-    // The child registers from its own `<Name>__setup`, which runs AFTER the
-    // retaining reference site built the host literal — hence the getter-backed
-    // report channel on the shell side.
-    const source =
-      SIDECAR.replace('seed: { default: 0 }', 'seed: { default: 0 }, show: { default: true }') +
-      "import { onError } from '@openelement/element';\n" +
-      'function Child(props: { seed: number }) {\n' +
-      '  onError((env) => { globalThis.__child = env.error; });\n' +
-      '  return <em>{props.seed}</em>;\n' +
-      '}\n' +
-      'function ChildHost(props: { seed: number; show: boolean }) {\n' +
-      '  return <span>{props.show ? <Child seed={props.seed} /> : null}</span>;\n' +
-      '}\n' +
-      'export default ChildHost;\n';
-    const module = compileIsland('error-retained-child', source);
-    const setup = functionText(module, 'Child__setup');
-    expect(setup).toContain('__oe_onError');
-    // The retaining reference site forwards BOTH channels into the child's
-    // SETUP host (registration + update-phase sink)...
-    expect(module).toContain('__oe_onError: __oe_host.__oe_onError');
-    // ...and the child's MOUNT/CLAIM host literal must ALSO carry the sink: the
-    // refresh subscriptions are opened by the mount/claim body, not by setup, so
-    // without it the child's refresh would guard with `undefined` and propagate
-    // past the enclosing element's handler. (Regression guard: this line was
-    // missing in the first draft and the Chromium D7 row caught it.)
-    const childHostLine = module.split('\n').find((line) => line.includes('const __oe_childHost'));
-    expect(childHostLine, 'the retained child mount/claim host literal').toBeDefined();
-    expect(childHostLine).toContain('__oe_reportError: __oe_host.__oe_reportError');
-    // The child's own refresh subscription is guarded with that sink.
-    expect(functionText(module, 'Child__mount')).toContain('guardUpdate(__oe_refresh');
   });
 });

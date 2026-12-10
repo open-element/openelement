@@ -1,41 +1,7 @@
 /**
- * M08-4 resource-parity lane — LOCAL Chromium negatives and two-region resource
- * accounting.
- *
- * The existing S2 vertical (`generated-leaf.s2-ssr-claim.browser.test.ts`)
- * records the positive SSR → parse → claim → update → dispose chain. This file
- * adds only the resource/negative edges that were still open:
- *
- *   - a list-entry activation throw releases every subscription that is open
- *     at the throw and leaves the borrowed DOM in place (an earlier dynamic write is allowed to
- *     remain; the claim is not a byte transaction);
- *   - one throwing cleanup does not suppress the other cleanups or any live
- *     subscription, in both dispose(false) and dispose(true);
- *   - the consumer fixture disposes the old projection before rebuilding the
- *     same host, so subscriptions do not accumulate; the runtime has no host
- *     registry, so the undisposed path is recorded as a gap, not auto-rejected;
- *   - a two-root / two-list SSR → parse → claim keeps two regions with separate
- *     entry owners and exact per-dependency subscriptions, then exercises
- *     dispose(false) and dispose(true);
- *   - the S2 Board's logical dependency multiset is exact per phase;
- *   - the claim-mismatch diagnostic keeps its code and DOM path and now ends
- *     with the authored `file:line:column` in the MESSAGE ONLY. The error
- *     object still has no structured position field. Directory range-interior
- *     precision stays deferred (the static sibling-range consumer keeps its
- *     `[compiled-runtime] file#Component` label) and the nested-directory
- *     seed-mismatch DOM-path form is not proven here;
- *   - the repeated-insertion fixture now has a server producer
- *     (`Twice__ssr`), so this file pins the produced bytes only. The
- *     authoritative server → parse → claim isolation witness for the SAME
- *     recipe is `generated-leaf.composition-ssr.browser.test.ts` (claim probe
- *     projections=3 regions=3 owners=3 subs=2, 0 claim mutations), so this
- *     file does not duplicate that browser vertical.
- *
- * Not claimed by this file: M08 exit, TSX-18/TSX-30 pass, the repeated-
- * instance claim vertical (owned by the composition browser suite above),
- * Firefox/WebKit/M13, a public ABI or release evidence. The eight browser
- * tests are LOCAL Chromium (147.0.7727.15) only; the repeated-instance
- * producer test is a Node static/SSR assertion.
+ * Exercise generated claim activation and disposal failures. An activation
+ * throw releases live subscriptions and preserves the borrowed DOM, including
+ * any writes already made. The consumer disposes before rebuilding a host.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -306,19 +272,22 @@ describe('M08-4 throwing cleanup', () => {
         const claimSubscriptions = runtime.runtimeProbe.snapshot().subscriptions;
 
         const order: string[] = [];
+        const failure = new Error('cleanup boom');
         projection.owner.add(() => order.push('normal-1'));
         projection.owner.add(() => {
           order.push('throwing');
-          throw new Error('cleanup boom');
+          throw failure;
         });
         projection.owner.add(() => order.push('normal-2'));
 
         const before = runtime.runtimeProbe.snapshot();
         let error: string | null = null;
+        let sameError = false;
         try {
           projection.dispose(detach);
         } catch (caught) {
           error = caught instanceof Error ? caught.message : String(caught);
+          sameError = caught === failure;
         }
         const after = runtime.runtimeProbe.snapshot();
         let secondError: string | null = null;
@@ -336,6 +305,7 @@ describe('M08-4 throwing cleanup', () => {
               [...ul.querySelectorAll('li')].every((li, index) => li === lis[index]));
         return {
           error,
+          sameError,
           secondError,
           order,
           subscriptionsDelta: after.subscriptions - before.subscriptions,
@@ -355,6 +325,7 @@ describe('M08-4 throwing cleanup', () => {
 
     for (const [label, run] of Object.entries(result)) {
       expect(run.error, label).toBe('cleanup boom');
+      expect(run.sameError, label).toBe(true);
       expect(run.secondError, label).toBeNull();
       expect(run.order, label).toEqual(['normal-2', 'throwing', 'normal-1']);
       expect(run.subscriptionsDelta, label).toBe(0);

@@ -1,4 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
 import { expect, test } from 'vitest';
+import { spawnCommandSync } from './node-command.ts';
+import { SHIPPED_SOURCE_ROOTS } from './version-bump-shipped.ts';
 import {
   findValidationLibraryImports,
   scanValidationBoundary,
@@ -24,9 +30,30 @@ test('validation-boundary: npm:-prefixed and subpath specifiers are flagged too'
 
 test('validation-boundary: schema-free source passes', () => {
   const failures = findValidationLibraryImports(
-    `import { OpenElement } from '@openelement/element';\nimport { z } from './z-order.ts';\n`,
+    `import { signal } from '@openelement/element';\nimport { z } from './z-order.ts';\n`,
   );
   expect(failures).toEqual([]);
+});
+
+test('validation-boundary: the CLI reports imports in every shipped source root', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'oe-validation-boundary-'));
+  try {
+    for (const root of SHIPPED_SOURCE_ROOTS) {
+      mkdirSync(join(cwd, root), { recursive: true });
+      writeFileSync(join(cwd, root, 'probe.ts'), "import 'zod';");
+    }
+    const result = spawnCommandSync(process.execPath, {
+      args: [join(import.meta.dirname, 'check-validation-boundary.ts')],
+      cwd,
+    });
+    expect(result.code).toBe(1);
+    const errors = new TextDecoder().decode(result.stderr).replaceAll('\\', '/');
+    for (const root of SHIPPED_SOURCE_ROOTS) {
+      expect(errors).toContain(`${root}/probe.ts:1: schema-validation library import: zod`);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('validation-boundary: real published package sources import no validation library (#1233)', () => {

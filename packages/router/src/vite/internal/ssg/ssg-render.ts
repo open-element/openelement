@@ -6,8 +6,7 @@
  *
  * This module has zero Vite dependency - it only needs the SSR bundle module.
  *
- * Two page-render owners (registered seam: docs/architecture/seams.md, "SSG
- * page render ownership split"):
+ * The render pipeline dispatches by page kind.
  *   - STATIC pages render through the generated WinterCG app (`app.fetch`) —
  *     the same dispatcher every runtime serves, so the prerendered bytes keep
  *     the request-time middleware/status/response contract.
@@ -41,6 +40,7 @@ import type {
   SsrBundle,
 } from '@openelement/protocol/ssg';
 import {
+  type ClientAssetManifest,
   EMPTY_CLIENT_ASSET_MANIFEST,
   serializeClientAssetsModule,
 } from '@openelement/protocol/client-assets';
@@ -154,7 +154,7 @@ async function prerenderStaticPages(
 
 export async function ssgRender(
   module: GeneratedSsgBundle,
-  options: SsgRenderOptions,
+  options: SsgRenderOptions & { clientAssets?: ClientAssetManifest | null },
   evidence: SsgRenderEvidence = {},
 ): Promise<SsgRenderSummary> {
   const root = options.root || process.cwd();
@@ -175,7 +175,8 @@ export async function ssgRender(
     | ((path: string) => Promise<Array<Record<string, string>>>)
     | undefined;
 
-  if (routeInfo.length === 0) {
+  const fileApis = module.__ssgFileApis ?? [];
+  if (routeInfo.length === 0 && fileApis.length === 0) {
     throw buildError(
       SsgRenderErrorCode.ROUTE_INFO_EMPTY,
       '[openElement] SSG failed: routeInfo is empty. No routes were exported by the SSR bundle.',
@@ -190,7 +191,6 @@ export async function ssgRender(
   // prerendered below plus a request-time action POST. HTTP admits both on
   // one path; only 'dynamic' routes leave the prerender set.
   const requestTimeRoutes = routeInfo.filter((r) => r.rendering === 'dynamic');
-  const fileApis = module.__ssgFileApis ?? [];
   const matchRouteId = module.__ssgMatchRouteId;
 
   const dynamicRoutes = routeInfo.filter((r) => r.isDynamic && r.rendering !== 'dynamic');
@@ -329,13 +329,10 @@ export async function ssgRender(
       // generated module — params/precedence stay with the canonical entry.
       renderRequestTimeServerModule(requestTimePages, fileApis),
     );
-    // Placeholder: Phase 2's client asset manifest overwrites this with the
-    // real record when the project ships a client bundle (build.ts
-    // writeRequestTimeClientAssets). Structured data only — no injection
-    // logic (#1471).
+    // Request-time startup imports the same delivery facts as the prerenderer.
     writeFileSync(
       join(serverDir, 'client-assets.js'),
-      serializeClientAssetsModule(EMPTY_CLIENT_ASSET_MANIFEST),
+      serializeClientAssetsModule(options.clientAssets ?? EMPTY_CLIENT_ASSET_MANIFEST),
       'utf8',
     );
     // Local preview is served by the start CLI from TypeScript source

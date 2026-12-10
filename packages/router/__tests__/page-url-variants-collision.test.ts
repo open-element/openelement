@@ -38,7 +38,10 @@ import type { RouteEntry } from '@openelement/protocol/framework';
 import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderEntry } from '../src/vite/internal/ssg/entry-orchestrator.ts';
 import { pageUrlVariants } from '../src/vite/internal/ssg/page-url-forms.ts';
-import type { ServerRouteRecord } from '../src/internal/router/http-middleware.ts';
+import {
+  createHttpRouteMiddleware,
+  type ServerRouteRecord,
+} from '../src/internal/router/http-middleware.ts';
 import { createWinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
 
 // ─── The collision project ──────────────────────────────────────────────────
@@ -86,10 +89,12 @@ function strictTableOf(code: string): ServerRouteRecord[] {
 /** Boot the table the way the generated entry does: one route layer, then the 404 terminal. */
 function boot(records: ServerRouteRecord[]): ReturnType<typeof createWinterCgApp> {
   const app = createWinterCgApp();
-  app.route(records, {
-    methodNotAllowed: (_request, allow) =>
-      new Response('Method Not Allowed', { status: 405, headers: { Allow: allow.join(', ') } }),
-  });
+  app.route(
+    createHttpRouteMiddleware(records, {
+      methodNotAllowed: (_request, allow) =>
+        new Response('Method Not Allowed', { status: 405, headers: { Allow: allow.join(', ') } }),
+    }),
+  );
   app.notFound(() => new Response('terminal:404', { status: 404 }));
   return app;
 }
@@ -156,4 +161,31 @@ test('every record path of the strict table is unique (control)', () => {
     new Set(paths).size,
     'the one strict table carries no second record for a URL a declared route already owns',
   ).toBe(paths.length);
+});
+
+test('the generated route call dispatches records and a trailing argument adds no fallback', async () => {
+  const app = createWinterCgApp();
+  // Generated entries call the records form in JavaScript.
+  Reflect.apply(app.route, app, [
+    strictTableOf(ENTRY),
+    {
+      methodNotAllowed: (_request: Request, allow: readonly string[]) =>
+        new Response('custom-405', { status: 405, headers: { Allow: allow.join(', ') } }),
+    },
+    () => new Response('fallback-answer'),
+  ]);
+  app.notFound(() => new Response('terminal:404', { status: 404 }));
+
+  const page = await app.request('/zh/docs');
+  expect(page.status).toBe(200);
+  expect(await page.text()).toBe('page:/zh/docs');
+
+  const rejected = await app.request('/zh/docs', { method: 'PATCH' });
+  expect(rejected.status).toBe(405);
+  expect(rejected.headers.get('allow')).toBe('GET, HEAD');
+  expect(await rejected.text()).toBe('custom-405');
+
+  const missing = await app.request('/missing');
+  expect(missing.status).toBe(404);
+  expect(await missing.text()).toBe('terminal:404');
 });

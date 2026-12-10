@@ -323,7 +323,7 @@ test('client entry rejects legacy eager/lazy strategy values', () => {
         } as never,
       ]),
     Error,
-    'Invalid island strategy',
+    'Invalid island strategy for x-old: eager. Use one of: load, idle, visible, only, none, media.',
   );
 });
 

@@ -1,25 +1,8 @@
 /**
- * A19-01 — the authored static parameter default is the generated descriptor
- * row's default carrier (consumer-form guard over the compiler → element seam).
- *
- * The seam: the COMPILER admits an authored parameter default
- * (`function C({ count = 7 })`) and writes it into the emitted descriptor row;
- * the ELEMENT shell reads that row and materialises the value a render or an
- * instance starts from. This file asserts the CONSUMER side only: it takes the
- * rows the compiler actually EMITTED (the descriptor literal inside the
- * compiled module text — never a hand-written row, never a re-spelled copy) and
- * hands them to the real shell entry `resolveGeneratedElementProps`, then
- * asserts the value the consumer resolves.
- *
- * Either side drifting fails here: if the compiler stopped carrying the
- * authored default, the shell would hand back its implicit type zero; if the
- * shell stopped honouring the carrier spelling, the resolved value would not be
- * the authored one.
- *
- * Not claimed here: the browser mount/claim vertical (registered on the same
- * seam row), the compiler-side refusal texts beyond the one fail-closed shape
- * the row's vaccine clause names, and the property-only non-primitive rows.
+ * The authored parameter default drives descriptor metadata and live reads.
+ * Missing author input must still reach the JavaScript default at the read site.
  */
+
 import { expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import type { GeneratedElementSite } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';

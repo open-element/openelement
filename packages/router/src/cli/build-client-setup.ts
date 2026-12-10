@@ -25,7 +25,7 @@ import type { ElementRuntimeIdentity } from '../vite/internal/element-runtime-ch
 import { DEFAULT_ISLANDS_DIR, DEFAULT_OUT_DIR } from '../vite/internal/paths.ts';
 import type { ModuleWalkResolver } from '../vite/internal/module-graph-walk.ts';
 import type { ModuleScanSources } from '../vite/internal/scan-module-sources.ts';
-import { stylePlanForApp } from '../vite/internal/style-plan.ts';
+import type { ResolvedStyleSelection } from '../vite/internal/style-plan.ts';
 import { createStyleBuildIntegration } from '../vite/internal/style-provider.ts';
 import { guardPackageComponentClassCandidates } from '../vite/internal/package-class-candidates.ts';
 import {
@@ -34,7 +34,6 @@ import {
 } from '../vite/generated-element-site.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import { sortAliasEntries } from '../vite/alias-utils.ts';
-import { compilerBehaviorDeclarations } from '../vite/internal/ssg/client-admission.ts';
 import {
   createRecipeModuleGraphHost,
   type RecipeModuleGraphHost,
@@ -52,14 +51,16 @@ import {
   removeClientDeliveryArtifacts,
   serverRenderedSeeds,
   type DeliveryIslandRecord,
-  type ReachableSourceScan,
 } from './build-client-graph.ts';
 const log = createLogger('build-client');
 
 export type ClientBuildResult = {
-  manifest: ClientAssetManifest | null;
   files: string[];
-  runtimePreloads?: ReadonlyMap<string, readonly string[]>;
+  delivery?: {
+    manifest: ClientAssetManifest;
+    islands: readonly ClientIslandDeliveryEntry[];
+    runtimePreloads: ReadonlyMap<string, readonly string[]>;
+  };
 };
 
 /** The mutable runtime-identity facts the identity plugin fills and the chunk/manifest readers consume. */
@@ -73,32 +74,20 @@ export interface ClientBuildState {
   readonly root: string;
   readonly outDir: string;
   readonly islandsDir: string;
-  readonly localIslands: readonly string[];
-  readonly localIslandFiles: readonly string[];
-  readonly packageIslandDecls: readonly IslandDecl[];
-  readonly compilerBehaviorDecls: readonly IslandDecl[];
   readonly serializedAlias: ReturnType<typeof sortAliasEntries>;
-  readonly enhancedForms: boolean;
-  readonly stylePlan: ReturnType<typeof stylePlanForApp>;
+  readonly stylePlan: ResolvedStyleSelection | undefined;
   readonly shadowCandidateRegistry: ReturnType<typeof createClassCandidateRegistry>;
   readonly walkedSources: Map<string, string>;
   readonly componentSheetCandidates: () => readonly string[];
-  readonly documentCandidates: () => readonly string[];
   readonly styleIntegration: Awaited<ReturnType<typeof createStyleBuildIntegration>> | undefined;
   readonly isSourceExtractingProvider: boolean | undefined;
-  readonly reachableScan: ReachableSourceScan;
   /** Pass-scoped scan sources shared by this build's discovery walks (DUP-02). */
   readonly scanSources: ModuleScanSources | undefined;
   readonly seeds: ReturnType<typeof serverRenderedSeeds>;
-  readonly hasServerRenderedRoots: boolean;
-  readonly selectedLocalTags: string[];
-  readonly selectedLocalFiles: string[];
   readonly selectedPackageDecls: readonly IslandDecl[];
-  readonly selectedCompilerBehaviorDecls: readonly IslandDecl[];
   readonly islandEntries: ClientIslandDeliveryEntry[];
   readonly entryHasClientJs: boolean;
   readonly hasClientIslands: boolean;
-  readonly styleOnlyEmission: boolean;
   readonly islandModuleIds: Map<string, string>;
   readonly declaredIslandSpecifiers: string[];
   readonly runtimeState: ClientRuntimeIdentityState;
@@ -129,36 +118,23 @@ export interface ClientBuildState {
   readonly styleAssetEmission: ReturnType<typeof clientStyleAssetPlugin>;
 }
 
-export type ClientBuildPreparation =
-  | { readonly kind: 'skip'; readonly result: ClientBuildResult }
-  | { readonly kind: 'build'; readonly state: ClientBuildState };
-
-/** The build-side facts `prepareClientBuild` reads from its caller. */
-export interface ClientBuildPreparationOptions {
-  /** RK-11 bundler resolver (required for route/layout roots) + DUP-02 pass sources. */
-  readonly resolve?: ModuleWalkResolver;
-  readonly sources?: ModuleScanSources;
-}
-
-/**
- * Read the build context and decide whether this app has any client deliverable.
- * The stage is the original `buildClient()` preamble; its two shortcut paths
- * return `kind: 'skip'` with the same logged reason and artifact cleanup.
- */
 export async function prepareClientBuild(
   ctx: OpenElementBuildContext,
-  options: ClientBuildPreparationOptions = {},
-): Promise<ClientBuildPreparation> {
+  options: {
+    /** The calling production hook's bundler resolver and this build's scan pass. */
+    readonly resolve: ModuleWalkResolver;
+    readonly sources: ModuleScanSources;
+    readonly stylePlan: ResolvedStyleSelection | undefined;
+  },
+): Promise<ClientBuildState | null> {
+  const { resolve: resolveModule, sources, stylePlan } = options;
   const root = ctx.phase3.root || process.cwd();
   const outDir = ctx.phase3.outDir || DEFAULT_OUT_DIR;
   const islandsDir = ctx.phase3.islandsDir || DEFAULT_ISLANDS_DIR;
   const localIslands = ctx.phase1.islandTagNames || [];
   const localIslandFiles = ctx.phase1.islandFiles || [];
   const packageIslandDecls = ctx.phase1.packageIslandDecls || [];
-  const compilerBehaviorDecls = compilerBehaviorDeclarations(
-    ctx.phase1.staticComponents,
-    ctx.phase3.upgradeStrategy,
-  );
+  const compilerBehaviorDecls = ctx.phase1.compilerBehaviorDecls;
 
   // Aliases pre-generated by createOpenPlugin() and stored in ctx
   const resolveAlias = ctx.phase1.userResolveAlias;
@@ -179,15 +155,6 @@ export async function prepareClientBuild(
   const enhancedForms = (ctx.phase1.cachedRoutes ?? []).some(
     (route) => route.type === 'page' && route.hasEnhancedForms === true,
   );
-
-  // The style entry (alpha15 S lane; demand is DECLARED): the pipeline exists
-  // when the application declares it OR an admitted package declaration
-  // requires/offers it. With no declaration at all nothing here resolves, no
-  // peer is loaded, no entry is generated and no resource is emitted. A
-  // declared `false` is authoritative and fails closed when an admitted
-  // component requires the compile. Which ENGINE compiles it is the
-  // application's own declaration (`tailwind` or `unocss`); see `style-plan`.
-  const stylePlan = stylePlanForApp(ctx, root, ctx.options.tailwind, ctx.options.unocss);
 
   // The component stylesheet (alpha15 S lane): the compiler's shadow-root
   // class candidates compiled by the same official peer into one shared,
@@ -251,8 +218,8 @@ export async function prepareClientBuild(
     ...new Set([...localDeliveryTags, ...compilerDeliveryTags, ...packageDeliveryTags]),
   ];
   const reachableScan = await findReachableIslandTags(ctx, root, outDir, candidateTags, {
-    ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
-    ...(options.sources === undefined ? {} : { sources: options.sources }),
+    resolve: resolveModule,
+    sources,
   });
 
   // The server-rendered roots this build must serve (S-C1.4). They are the
@@ -264,27 +231,10 @@ export async function prepareClientBuild(
   // no Tailwind — but with server-rendered components that own sheets — would
   // emit no asset at all, failing the SSR build closed on every one of its
   // sheets (reproduced on the non-root-base fixture, S-C2/S-12).
-  const seeds = serverRenderedSeeds(ctx, root, reachableScan.sourceFiles, {
-    localTagNames: localIslands,
-    localFiles: localIslandFiles,
-    packageDecls: packageIslandDecls,
-  });
+  const seeds = serverRenderedSeeds(ctx, root, reachableScan.sourceFiles);
   const hasServerRenderedRoots = seeds.files.length > 0 || seeds.specifiers.length > 0;
   // This build's own registry lifetime starts here.
   clearStyleRequests(ctx);
-
-  if (
-    localIslands.length === 0 &&
-    packageIslandDecls.length === 0 &&
-    compilerBehaviorDecls.length === 0 &&
-    !enhancedForms &&
-    !stylePlan &&
-    !hasServerRenderedRoots
-  ) {
-    await removeClientDeliveryArtifacts(root, outDir);
-    log.info('No islands found - zero client JS output');
-    return { kind: 'skip', result: { manifest: null, files: [] } };
-  }
 
   const reachableTags = reachableScan.tags;
   const selectedLocal = localIslands
@@ -305,14 +255,6 @@ export async function prepareClientBuild(
   const selectedCompilerBehaviorDecls = compilerBehaviorDecls.filter((island) =>
     deliveryTagsForPackage(island).some((deliveredTag) => reachableTags.has(deliveredTag)),
   );
-
-  // Keep the post-processor and manifest inputs in lockstep with the exact
-  // client entry. This also makes an unused declaration disappear from the
-  // generated per-page manifests instead of leaving a false chunk reference.
-  ctx.phase1.islandTagNames = selectedLocalTags;
-  ctx.phase1.islandFiles = selectedLocalFiles;
-  ctx.phase1.packageIslandDecls = selectedPackageDecls;
-  ctx.phase1.compilerBehaviorDecls = selectedCompilerBehaviorDecls;
 
   // S-C2/S-12: an app with server-rendered sheets but nothing to deliver to
   // the browser still needs this build — for the emission stage alone. The
@@ -337,7 +279,7 @@ export async function prepareClientBuild(
   ) {
     await removeClientDeliveryArtifacts(root, outDir);
     log.info('No admitted reachable islands - zero client JS output');
-    return { kind: 'skip', result: { manifest: null, files: [] } };
+    return null;
   }
 
   const totalIslands =
@@ -363,8 +305,7 @@ export async function prepareClientBuild(
 
   const entryHasClientJs = clientEntryHasClientJs(islandEntries, { enhancedForms });
   const hasClientIslands = clientEntryHasClientJs(islandEntries);
-  const styleOnlyEmission = !entryHasClientJs;
-  if (styleOnlyEmission) {
+  if (!entryHasClientJs) {
     log.info('Island-free client entry - style-only client build, zero client JS');
   }
 
@@ -471,7 +412,7 @@ export async function prepareClientBuild(
   // fact and the recipe scan's root-kind fact must come from the same closure.
   const generatedElementSite = createGeneratedElementSiteResolver(
     islandsDir,
-    collectPackageIslandModuleSites(ctx.phase1.packageIslandDecls, {
+    collectPackageIslandModuleSites(selectedPackageDecls, {
       root,
       workspaceRoot: recipeModuleWorkspaceRoot,
     }),
@@ -532,61 +473,46 @@ export async function prepareClientBuild(
   const styleAssetEmission = clientStyleAssetPlugin(ctx, styleAssetRecords);
 
   return {
-    kind: 'build',
-    state: {
-      ctx,
-      root,
-      outDir,
-      islandsDir,
-      localIslands,
-      localIslandFiles,
-      packageIslandDecls,
-      compilerBehaviorDecls,
-      serializedAlias,
-      enhancedForms,
-      stylePlan,
-      shadowCandidateRegistry,
-      walkedSources,
-      componentSheetCandidates,
-      documentCandidates,
-      styleIntegration,
-      isSourceExtractingProvider,
-      reachableScan,
-      scanSources: options.sources,
-      seeds,
-      hasServerRenderedRoots,
-      selectedLocalTags,
-      selectedLocalFiles,
-      selectedPackageDecls,
-      selectedCompilerBehaviorDecls,
-      islandEntries,
-      entryHasClientJs,
-      hasClientIslands,
-      styleOnlyEmission,
-      islandModuleIds,
-      declaredIslandSpecifiers,
-      runtimeState: { identity: elementRuntimeIdentity, documentServicesId },
-      parsedModuleIds,
-      clientAssetIslands,
-      packageDeclIdentities,
-      packageSpecifiers,
-      activationModules,
-      activationReferences,
-      activationFiles,
-      directActivationSources,
-      buildClientEntryCode,
-      recipeModuleGraph,
-      recipeModuleWorkspaceRoot,
-      candidateRegistry,
-      generatedElementSite,
-      recipePlan,
-      noExternalPatterns,
-      clientOutDir,
-      clientBase,
-      styleGraphPlugins,
-      styleSheetPlugins,
-      styleAssetRecords,
-      styleAssetEmission,
-    },
+    ctx,
+    root,
+    outDir,
+    islandsDir,
+    serializedAlias,
+    stylePlan,
+    shadowCandidateRegistry,
+    walkedSources,
+    componentSheetCandidates,
+    styleIntegration,
+    isSourceExtractingProvider,
+    scanSources: sources,
+    seeds,
+    selectedPackageDecls,
+    islandEntries,
+    entryHasClientJs,
+    hasClientIslands,
+    islandModuleIds,
+    declaredIslandSpecifiers,
+    runtimeState: { identity: elementRuntimeIdentity, documentServicesId },
+    parsedModuleIds,
+    clientAssetIslands,
+    packageDeclIdentities,
+    packageSpecifiers,
+    activationModules,
+    activationReferences,
+    activationFiles,
+    directActivationSources,
+    buildClientEntryCode,
+    recipeModuleGraph,
+    recipeModuleWorkspaceRoot,
+    candidateRegistry,
+    generatedElementSite,
+    recipePlan,
+    noExternalPatterns,
+    clientOutDir,
+    clientBase,
+    styleGraphPlugins,
+    styleSheetPlugins,
+    styleAssetRecords,
+    styleAssetEmission,
   };
 }

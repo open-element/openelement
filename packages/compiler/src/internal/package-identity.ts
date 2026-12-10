@@ -30,8 +30,7 @@
  * re-exports this module and keeps the per-build memo contract) both consume
  * it. The Router structural guard, the Compiler structural guard and the
  * repo-wide private-walk boundary assert that no second package-identity
- * implementation (and no ancestry loop) reappears; the seam is registered in
- * `docs/architecture/seams.md`.
+ * implementation (and no ancestry loop) reappears.
  *
  * SEPARATOR RULE. Callers hand in either platform spelling — Vite module ids
  * use `/` even on win32, native directory joins use `\` — so every entry point

@@ -439,3 +439,12 @@ test('an empty clientScripts list is normalized away', () => {
   expect(document.clientScripts).toEqual(undefined);
   expect('clientScripts' in document).toEqual(false);
 });
+
+test('the framework client script list fails resolution when a descriptor is malformed', () => {
+  for (const script of [{}, { src: '' }, { src: 42 }, { code: 7 }, 'not-an-object', null]) {
+    expect(() => resolvePageDocument(undefined, ctx(), [script] as never)).toThrow(
+      '[openElement] resolvePageDocument:',
+    );
+  }
+  expect(resolvePageDocument(undefined, ctx(), [])).toEqual({ links: [] });
+});

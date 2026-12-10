@@ -13,5 +13,8 @@ pnpm --dir tests/fixtures/router-native-framework run build   # build
 pnpm --dir tests/fixtures/router-native-framework run gate    # build + e2e (chromium/firefox/webkit)
 ```
 
-The fixture consumes workspace sources (relative paths to `packages/*/src`),
-never npm releases, so it always proves the checkout.
+The fixture uses public package specifiers and resolves them to workspace
+packages when run here. The release consumer copies its `app/` and
+`vite.config.ts` into a separate temporary npm project. That project runs its
+own typecheck, development and production probes against installed tarballs
+from the release candidate.

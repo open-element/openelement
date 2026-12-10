@@ -28,7 +28,6 @@ pnpm --dir tests/fixtures/router-static-only run e2e:browsers
 pnpm --dir tests/fixtures/router-static-only run gate           # all of the above, in order
 ```
 
-The build output is gitignored; `packages/router/__tests__/static-only-build.test.ts`
-rebuilds the fixture on demand and asserts both zero-island contracts, and
-`packages/router/__tests__/v044-delivery/static-only-zero-runtime.test.ts`
-imports `check-zero-island.ts` against a rebuild.
+The build output is gitignored. `packages/router/__tests__/static-only-build.test.ts`
+rebuilds the fixture, runs `check-zero-island.ts` against its output, and checks
+that the same checker rejects mutations.

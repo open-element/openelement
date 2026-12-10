@@ -54,13 +54,13 @@ The whole path, one stage per line:
 
 Steps 1–4 reuse what the server produced: no client work, and the HTML is already the page. Step 5 needs a client module only for a declared island — and it reuses the existing DOM rather than rebuilding it. Step 6 is the only island-specific step: it runs where a module declared a `hydrate` strategy, and a page with no interactive island executes no island chunk of its own.
 
-Pages that use only static islands and native browser features can ship without framework JavaScript. When an interactive island upgrades, it reuses the server-rendered DOM. Subsequent signal changes update only the compiled Parts that read the value.
+Pages that use only static islands and native browser features can ship without framework JavaScript. When an interactive island upgrades, it reuses the server-rendered DOM. Subsequent signal changes update only the DOM bindings that read the value.
 
 **Alpha18 context advisory.** If a context-consuming element is detached from provider A, A reconnects before the same element attaches under provider B, it can read the default instead of B's value. If A is disposed first, the attachment can raise `OE_CONTEXT_SERVICE_DISPOSED` and leave the previous `v1` visible. Until a fixed release is available, attach the detached element under B before reconnecting or destroying A. In the Alpha18 control, the consumer reads B's `v2` and then its update `v3`. This sequencing applies when the application controls both operations. The correction is in the local Alpha19 candidate; it is not yet a published fix.
 
 ## Server first
 
-Every route renders to HTML at build time by default. The output is ordinary declarative markup: content components are serialized as light DOM by default, or as shadow roots the browser parses without script when the component declares a shadow mode; style sheets are inlined (scoped with `@scope(<tag>)` for light roots), and the document is styled and readable before a single client module is fetched. A page whose markup is static therefore stays static even if the network is slow, the module fails to load or JavaScript is disabled.
+Static pages render at build time. The browser can display their light DOM or declarative shadow roots before any island module loads. A static page remains readable with JavaScript disabled. [API routes](/guide/api) handle requests and are never prerendered.
 
 Page-scope components — compiled modules that live outside the islands directory and are composed into pages by tag — are server-rendered only, and that is the contract, not a degradation. None of their component code ships to the client: the browser receives their server-rendered markup, in light DOM or DSD according to the sidecar root, and never upgrades them, so they have no lifecycle, handlers or context at runtime. Anything that must react in the browser takes the island form and pays for exactly that boundary. The [compiled module grammar](/guide/compiled-grammar) covers how each form is discovered — page-scope components through the route import chain as default exports, islands through the page/island template scan with no import needed.
 
@@ -68,7 +68,7 @@ A page that genuinely cannot be prerendered declares `renderIntent: { mode: 'dyn
 
 ## Declared islands
 
-Client behavior is opt-in per module and visible in metadata, never inferred. An island declares its delivery next to the component it exports:
+An island declares its loading strategy alongside the component it exports. This counter reads its label from the host and keeps a separate count for each instance.
 
 ```tsx
 import { signal } from '@openelement/element';
@@ -76,16 +76,17 @@ import { defineIslandConfig } from '@openelement/router';
 
 export const openElement = defineIslandConfig({
   tag: 'profile-counter',
+  properties: { label: { default: 'Views' } },
   hydrate: 'visible',
   ssr: true,
   root: 'shadow',
 });
 
-export default function ProfileCounter() {
+export default function ProfileCounter(props: { label: string }) {
   const count = signal(0);
   return (
     <button type='button' onClick={() => (count.value = count.value + 1)}>
-      Views: {count.value}
+      {props.label}: {count.value}
     </button>
   );
 }
@@ -166,15 +167,15 @@ openElement uses the browser Custom Element upgrade mechanism. SSG writes HTML f
 
 ### Layer 1 — `dsd-static` — No client JavaScript
 
-Static Web Components render as DSD during SSG. They remain visible and styled even when no client module runs.
+Static components with a shadow root render as DSD during SSG. Their content remains visible without a client module.
 
 ### Layer 2 — `dsd-interactive` — DSD plus compiled claim
 
 The generated server renderer emits DSD. On upgrade, the generated claim function binds event handlers to existing DOM.
 
-### Layer 3 — `pure-island` — Client-owned shadow root
+### Layer 3 — `pure-island` — Client rendering
 
-Browser-only components can opt out of SSR with the `only` strategy. The server emits the host tag and its serialized props; the client owns rendering.
+With `hydrate: 'only'` or `ssr: false`, the server emits the host tag and any serializable initial values. The client mounts the component in light DOM or shadow DOM according to its `root` setting.
 
 ### Layer 4 — `light-dom` — No shadow boundary
 
@@ -191,8 +192,8 @@ A component that declares a light root renders its content into light DOM with n
 
 ## Props Are Not Events
 
-Host attributes and serialized props restore into the island's compiled `@property` fields on upgrade; the claim does not invent events from them. Events exist only where the compiled template declared a handler.
+The component reads props through its function parameter. The counter declares `label` in `openElement.properties`, so `<profile-counter label="Reads">` supplies `Reads` as `props.label`. Omitting the attribute gives the default `Views`. On upgrade, the runtime restores declared props from host attributes and any applicable JSON seed. The generated claim function binds the JSX `onClick` handler to the existing button.
 
 ## Dynamic Content
 
-Dynamic island content comes from signal-driven `@property` state inside the compiled template. HTML injection stays behind the explicit `trustedHtml` boundary for pre-sanitized, non-interactive content only.
+Each `ProfileCounter` instance stores its own count in `signal(0)`. Clicking the button updates `count.value`, which updates the text that reads it. When inserting HTML directly, use `trustedHtml` only for pre-sanitized, non-interactive content.

@@ -90,9 +90,7 @@ export function packageIslandIdentity(
  * authoritative, hydration-independent sources are unioned with the traversal's
  * own file set:
  *
- *  - the production build plan's route modules (`ctx.buildPlan.routes`), which
- *    exist whenever the build knows a route — including builds where the
- *    optional route cache the traversal reads is empty;
+ *  - the discovered routes, including special pages and APIs;
  *  - the configured layout shells (`layout` / `layouts`), which render on the
  *    server for every route but are not route modules themselves;
  *  - every SSR-RENDERABLE island module, which is exactly the set the generated
@@ -110,14 +108,10 @@ export function serverRenderedSeeds(
   ctx: OpenElementBuildContext,
   root: string,
   scanned: ReadonlySet<string>,
-  declared: {
-    readonly localTagNames: readonly string[];
-    readonly localFiles: readonly string[];
-    readonly packageDecls: readonly IslandDecl[];
-  },
 ): ServerRenderedSeeds {
   const seeds = new Set(scanned);
-  for (const route of ctx.buildPlan?.routes ?? []) {
+  for (const route of ctx.phase1.cachedRoutes) {
+    if (route.type !== 'page' && route.type !== 'api') continue;
     const file = resolve(root, route.filePath);
     if (existsSync(file)) seeds.add(file);
   }
@@ -140,16 +134,16 @@ export function serverRenderedSeeds(
   const isRenderable = (tags: readonly string[]): boolean =>
     renderableTags === undefined || tags.some((tag) => renderableTags.has(tag));
   const islandsDir = ctx.phase3.islandsDir || DEFAULT_ISLANDS_DIR;
-  declared.localTagNames.forEach((tagName, index) => {
+  ctx.phase1.islandTagNames.forEach((tagName, index) => {
     const meta = ctx.phase1.islandMeta[tagName] as Partial<DeliveryIslandRecord> | undefined;
     if (!isRenderable(deliveryTagsForLocal(tagName, meta))) return;
-    const islandFile = declared.localFiles[index];
+    const islandFile = ctx.phase1.islandFiles[index];
     if (!islandFile) return;
     const file = resolve(root, islandsDir, islandFile);
     if (existsSync(file)) seeds.add(file);
   });
   const specifiers = new Set<string>();
-  for (const island of declared.packageDecls) {
+  for (const island of ctx.phase1.packageIslandDecls) {
     if (!isRenderable(deliveryTagsForPackage(island))) continue;
     specifiers.add(island.modulePath);
   }
@@ -354,7 +348,4 @@ export async function findReachableIslandTags(
 
 export async function removeClientDeliveryArtifacts(root: string, outDir: string): Promise<void> {
   await rm(resolve(root, outDir, 'client'), { recursive: true, force: true }).catch(() => {});
-  await rm(resolve(root, outDir, 'island-manifests'), { recursive: true, force: true }).catch(
-    () => {},
-  );
 }

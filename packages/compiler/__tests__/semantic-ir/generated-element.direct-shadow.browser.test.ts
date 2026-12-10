@@ -120,9 +120,10 @@ async function bundle(name: string, exports: string[]): Promise<Bundle> {
     },
     build: { write: false, minify: false, lib: { entry, name: '__oeDirect', formats: ['iife'] } },
   });
-  const output = Array.isArray(result) ? result[0]!.output : result.output;
-  const chunk = output.find((item) => item.type === 'chunk');
-  if (!chunk) throw new Error(`missing ${name} bundle`);
+  const built = Array.isArray(result) ? result[0] : result;
+  if (!built || !('output' in built)) throw new Error(`no build output for ${name}`);
+  const chunk = built.output.find((item) => item.type === 'chunk');
+  if (chunk?.type !== 'chunk') throw new Error(`missing ${name} bundle`);
   const file = join(dir, `${name}.js`);
   writeFileSync(file, chunk.code);
   return { file, code: chunk.code, modules: Object.keys(chunk.modules) };
@@ -489,15 +490,16 @@ test('the client-only timer retains its nodes and one interval through reconnect
       const { Timer } = window.__oeDirect;
       let starts = 0;
       let stops = 0;
-      const set = window.setInterval.bind(window);
-      const clear = window.clearInterval.bind(window);
-      window.setInterval = (...args) => {
+      const timers: Window = window;
+      const set = timers.setInterval.bind(timers);
+      const clear = timers.clearInterval.bind(timers);
+      timers.setInterval = (handler, timeout, ...args) => {
         starts++;
-        return set(...args);
+        return set(handler, timeout, ...args);
       };
-      window.clearInterval = (...args) => {
+      timers.clearInterval = (id) => {
         stops++;
-        clear(...args);
+        clear(id);
       };
       customElements.define('live-timer', Timer);
       const host = document.createElement('live-timer');

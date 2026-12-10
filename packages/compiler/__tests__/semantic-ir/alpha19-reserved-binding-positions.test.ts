@@ -1,49 +1,16 @@
 /**
- * Alpha19 P1 — undeclared / reserved internal identifiers (未声明内部标识符).
- *
- * The lead: in `props-parameter.ts` the OBJECT-PATTERN spellings guard reserved
- * names (`walkPattern` and `walkBindingName` both refuse a binding whose name
- * starts with `__oe_`), but the NAMED-parameter branch has no such check. This
- * file determines what actually happens through the whole lane and pins it.
- *
- * Two distinct outcomes are pinned here:
- *
- * 1. A named props parameter that is NOT spelled `props` is misclassified by the
- *    leaf emitter as a HOST BINDING rather than a props read. With no retained
- *    root setup factory the generated-element lane happens to refuse it — with a
- *    misleading message that names the props parameter as a missing host
- *    binding. With a retained root setup factory (or on a child component) the
- *    gate passes and the emitted module ships, and it is NOT valid JavaScript:
- *    the mount body declares the props alias AND a `__oe_requireBinding` const
- *    under the same name. The RED tests below encode the behaviour a legal
- *    authored component must have — it must compile, the emitted module must
- *    load, and the SSR host must render what native JavaScript renders.
- *
- * 2. A named props parameter beginning with `__oe_` IS refused downstream, but
- *    the refusal carries a hard-coded 1:1 zero-width span, so it points at the
- *    start of the file instead of at the authored parameter. Every other
- *    reserved-name refusal in the lane carries a real authored span. The RED
- *    test below encodes the location a diagnostic must have.
- *
- * The remaining tests pin the deliberate refusals and the authored positions
- * that are admitted today, so a fix to (1) or (2) cannot silently undo them.
- *
- * Every behavioural assertion goes through a real Vite production bundle:
- * bundling is the load step, so an emitted module that is not valid JavaScript
- * fails there instead of rendering something wrong.
+ * Exercise named props aliases and reserved binding names through the production Vite
+ * bundle. Diagnostics for reserved names must identify the authored binding.
  */
+
 import { visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { build } from 'vite';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 interface Props {
   readonly label: string;
@@ -241,29 +208,7 @@ async function load(source: string, tag: string): Promise<LoadedModule> {
       `export { ${compiled!.ssrHostExport} as ssrHost } from './island.js';\n` +
         `export * from './island.js';\n`,
     );
-    const result = await build({
-      root: dir,
-      configFile: false,
-      logLevel: 'silent',
-      resolve: {
-        alias: {
-          [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
-          [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(
-            REPO_ROOT,
-            'packages/element/src/internal/compiled/generated-element/shell.ts',
-          ),
-        },
-      },
-      build: {
-        write: false,
-        minify: false,
-        lib: { entry, formats: ['es'], fileName: () => 'mod.js' },
-      },
-    });
-    const built = Array.isArray(result) ? result[0]! : result;
-    if (!('output' in built)) throw new Error('a19-id build unexpectedly started a watcher');
-    const chunk = built.output.find((item) => item.type === 'chunk');
-    if (chunk?.type !== 'chunk') throw new Error('a19-id bundle produced no JavaScript');
+    const chunk = await buildGeneratedChunk(dir, entry);
     const out = join(dir, 'mod.js');
     writeFileSync(out, chunk.code);
     return (await import(pathToFileURL(out).href)) as LoadedModule;

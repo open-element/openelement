@@ -365,7 +365,7 @@ async function buildFixture(): Promise<string> {
     join(appDir, 'node_modules', 'hono'),
   );
   await symlink(
-    join(REPO_ROOT, 'node_modules', 'tailwindcss'),
+    join(REPO_ROOT, 'packages', 'router', 'node_modules', 'tailwindcss'),
     join(appDir, 'node_modules', 'tailwindcss'),
   );
   return appDir;

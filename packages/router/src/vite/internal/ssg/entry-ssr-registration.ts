@@ -5,8 +5,7 @@
  * The entry owns every registration: compiled modules never self-register, so
  * it registers page components, layout modules, page-local static components
  * and islands through the imported registry guard. A generated artifact
- * registers as the host PAIR (class + compiler-emitted producer) atomically;
- * the class path stays byte-identical.
+ * registers its constructor and compiler-emitted host producer atomically.
  */
 
 import type { EntryDescriptor, IslandDecl, StaticComponentDecl } from '@openelement/protocol/ssg';
@@ -44,19 +43,7 @@ export function renderSsrRegistrations(
     lines.push('// (@openelement/router/server-runtime — security.ts); the marker constants it');
     lines.push('// reads are protocol values pinned by registry-marker-drift.test.ts.');
     lines.push('');
-    // #952: entry-side registration ownership tracking. Since #960
-    // (registration decoupling) a definePage route's page class registration
-    // is decoupled from the module's tagName export; since #1276 (B1.3-F1) the
-    // registered tag resolves from the compiled Part Program
-    // (__resolvePageTag), with the path-derived tag as fallback. Compiled
-    // modules never self-register, so the entry owns every registration. The ownership
-    // guard still covers dev re-evaluation — overwriting a fresh
-    // self-registered class with the entry's page class would recurse when
-    // its compiled program emits the same tag. The entry therefore only
-    // overwrites registrations it made itself.
-    // alpha15 server lane: a server function page is skipped — its default
-    // export is the compiled component function, and no element class exists
-    // to register.
+    // The build supplies the tag literal. The registry guard owns conflicts on dev reload.
     for (const route of desc.pageRoutes) {
       // A server function page owns no element class; a generated element page
       // is registered by the island registration below (the registry guard
@@ -69,10 +56,7 @@ export function renderSsrRegistrations(
       );
     }
     for (const layoutModule of layoutModuleList) {
-      // A generated layout registers through the SAME pair channel an island
-      // uses: `__registerSsrComponent` alone would register a class with no
-      // Part Program, and every render of it would fail PROGRAM_MISSING. The
-      // class path stays byte-identical for a class layout.
+      // A layout with an SSR host export needs the same registration pair as an island.
       const register =
         layoutModule.hostExport === undefined
           ? `__registerSsrComponent(${quoteGeneratedJavaScriptValue(layoutModule.tagName)}, ${layoutModule.varName}.default)`
@@ -84,10 +68,7 @@ export function renderSsrRegistrations(
       );
     }
     for (const component of staticComponentModules) {
-      // A GENERATED page-local component is registered as the host PAIR (P-2):
-      // it carries no Part Program, so a class-only registration fails every
-      // render with PROGRAM_MISSING. The same channel an island and a generated
-      // layout use, with the compiler-returned export name.
+      // Use the compiler-provided export name for a generated page-local component.
       const register =
         component.generatedHostExport === undefined
           ? `__registerSsrComponent(${quoteGeneratedJavaScriptValue(component.tagName)}, ${component.varName}.default)`

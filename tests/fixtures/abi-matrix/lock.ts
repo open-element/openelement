@@ -2,9 +2,9 @@
  * A18-05 ABI compatibility matrix — the lock document (schema, validation and
  * the exact-pin expectation algebra).
  *
- * The matrix is four cells: one of two compiled component packages (Alpha17 /
- * candidate A18) consumed by an app that resolves one of two `@openelement/element`
- * runtimes (Alpha17 / candidate A18). This module owns the DATA contract only —
+ * The four cells pair each compiled component package (published or candidate)
+ * with each `@openelement/element` runtime (published or candidate).
+ * This module owns the data contract —
  * which artifacts exist, where each comes from, which versions the lock pins and
  * what each cell must observe. It never reads the filesystem beyond the lock file,
  * never fetches and never generates: `fetch-artifacts.ts` materializes the
@@ -615,11 +615,6 @@ function validateCells(
     `must cover every package×runtime combination (${String(packages.length * elements.length)}), ` +
       `found ${String(seenPairs.size)}`,
   );
-}
-
-/** The artifacts the runner materializes, in declaration order. */
-export function artifactEntries(lock: MatrixLock): ReadonlyArray<readonly [string, ArtifactEntry]> {
-  return Object.entries(lock.artifacts);
 }
 
 /** The element-runtime version a cell resolves (`@openelement/element` tarball). */

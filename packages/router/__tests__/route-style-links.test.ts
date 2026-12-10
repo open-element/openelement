@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { RouteEntry } from '../src/framework.ts';
+import type { RouteEntry } from '../src/vite/framework.ts';
 import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.ts';
 import { islandStyleEntryLinks } from '../src/vite/internal/ssg/route-style-links.ts';
 import {

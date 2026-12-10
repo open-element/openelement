@@ -1,37 +1,6 @@
 /**
- * T3 / 16b-LC-1 — root setup retention compiler contract (LOCAL, Node).
- *
- * The compiler half of the retained-instance seam, without a browser:
- *
- * - the ROOT component's local setup snapshots move into one module-local
- *   `__oe_rootInstance(owner, host)` factory whose name is reported on the
- *   leaf result (`rootInstanceFactory`) from the SAME emission decision that
- *   wrote the declaration — never re-derived by scanning the emitted text;
- * - `<Root>__mount` and `<Root>__claim` alias the retained record through an
- *   own-property check instead of re-evaluating the initializers, and the
- *   descriptor's `createInstance` row is emitted exactly when that factory
- *   exists (`createBindings` stays never emitted);
- * - the compiler-private root marker is ROOT-ONLY for the retained-settings
- *   factory; a DIRECT hostless child becomes a depth-1 LEAF instance body
- *   (`16b-LC retained-child`): it gets its own `<Child>__setup` factory and aliases the
- *   record from its reference site's host literal, emitting no ledger text, and
- *   a marker naming the child makes the root-target guard emit the whole module
- *   as legacy bytes;
- * - without the marker (hostless leaf, direct leaf tests) every byte path is
- *   unchanged: no factory, no alias, `rootInstanceFactory` null, and the
- *   pre-change two-mount/claim shape still holds;
- * - SSR keeps its own per-request setup evaluation: the initializer appears
- *   once in the factory and once in `<Root>__ssr`, never in mount/claim, and
- *   `<Root>__ssr` is byte-identical with and without the marker;
- * - the source map still decodes: every placement (including the ones that
- *   moved into the factory chunk) anchors on the generated line that carries
- *   its lowered text and decodes to its authored expression start through the
- *   pinned `@jridgewell/trace-mapping` consumer;
- * - a root that reads a host binding is still refused by the unchanged
- *   `UNBOUND_BINDING` gate (the split adds no binding channel).
- *
- * LOCAL Node evidence. Not M09 exit, not the M13 matrix, no nested retention
- * claim, no new public API.
+ * Check generated setup retention, live aliases and the separation between
+ * request-time SSR and custom element instance state.
  */
 
 import { describe, expect, test } from 'vitest';

@@ -18,6 +18,7 @@ import { recipeIslandPlan, recipeIslandPlanEntries } from './internal/recipe-isl
 import { createStateGeneratedElementSiteResolver } from './internal/generated-element-site-state.ts';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
 import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
+import { projectRoot } from './internal/project-root.ts';
 import type { OpenPluginState } from './plugin-config.ts';
 import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 
@@ -35,7 +36,7 @@ export async function deriveRecipeModuleGraphScan(
   sources?: ModuleScanSources,
 ): Promise<RecipeModuleGraphScan | null> {
   const resolve = state.resolveModule;
-  const root = state.viteRoot ?? process.cwd();
+  const root = projectRoot(state);
   if (resolve === undefined) return null;
   const islandsDir = state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR;
   // The dev host's share of the scan: the SAME seed + package-sheet delivery

@@ -30,8 +30,13 @@ for (const { prefix, next, expected, evidence } of [
     await expect(page.locator('#OEC9042 dd').first()).toContainText(
       prefix ? '不受支持' : 'unsupported',
     );
-    await expect(page.locator('#OE_WORKSPACE_ANCHOR_LOOKUP_FAILED > p[lang="en"]')).toBeAttached();
-    const source = page.locator('#OE_CLAIM_DYNAMIC_NODE_IN_STATIC_REGION > p[lang="en"]');
+    const workspace = page.locator('#OE_WORKSPACE_ANCHOR_LOOKUP_FAILED > .error-summary');
+    const source = page.locator('#OE_CLAIM_DYNAMIC_NODE_IN_STATIC_REGION > .error-summary');
+    for (const summary of [workspace, source]) {
+      expect(await summary.evaluate((node) => node.closest('[lang]')?.getAttribute('lang'))).toBe(
+        'en',
+      );
+    }
     await expect(source).toContainText(
       'Bounded recovery met a dynamic node inside a static Block.',
     );

@@ -1,38 +1,100 @@
-import type { EmitState } from './emission-state.ts';
-import { push } from './emission.ts';
+import type { FunctionModelComponentRef } from '../../semantic-core/function-frontend.ts';
+import type { EmittedComponentRefProps } from './component-ref-props.ts';
+import { type EmitState, INTERNAL_PREFIX, push } from './emission.ts';
+import {
+  siteKeyLiteral,
+  LEAF_SETUP_SUFFIX,
+  childHostElementField,
+  childPropertyChangeField,
+  childErrorBoundaryField,
+  childContextField,
+  childErrorReportField,
+  retainedTransactionField,
+} from './instance-emission.ts';
 
-/**
- * The ledger entry and exit for one retained child instance. Both the claim and
- * the mount site emitted these two statements from byte-identical templates; a
- * drift between the copies would make the claim path retain or release
- * differently from the mount path, so the pair has one owner here.
- */
-export function retainChildInstanceStatement(
-  state: EmitState,
-  instanceVar: string,
-  siteKey: string,
-  setupCall: string,
-  span: Parameters<typeof push>[2],
-): void {
-  push(
-    state,
-    `const ${instanceVar} = ${state.helpers.use('retainChildInstance')}(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
-    span,
-  );
+interface ChildSite {
+  readonly hostVar: string;
+  readonly scopeVar: string;
+  readonly nodesVar: string;
 }
 
 /**
- * Emitted without a span: this is the second cleanup inside a catch block that
- * already carries the original construction error span, and a second span here
- * would move the reported location.
+ * Both phases parent the connection scope on the structural owner. Only the
+ * setup record survives reconnect. A failed claim leaves borrowed DOM intact.
  */
-export function releaseChildInstanceStatement(
+export function emitLocalChildInstance(
   state: EmitState,
-  siteKey: string,
-  failureVar: string,
-): void {
-  push(
-    state,
-    `try { ${state.helpers.use('releaseChildInstance')}(${state.hostVar}.instance, ${siteKey}); } catch (failure) { ${failureVar} ??= failure; }`,
-  );
+  node: FunctionModelComponentRef,
+  props: EmittedComponentRefProps,
+  id: number,
+  phase: 'mount' | 'claim',
+  emitCall: (site: ChildSite) => void,
+): ChildSite & { retained: boolean } {
+  const span = node.span;
+  const { propsExpr, hostFields } = props;
+  const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
+  const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
+  const nodesVar = `${INTERNAL_PREFIX}childNodes${id}`;
+  const site = { hostVar, scopeVar, nodesVar };
+  const retention = state.retention;
+  const siteKey = retention?.retainedRefs.has(node) ? siteKeyLiteral(span) : null;
+  if (retention && siteKey !== null) {
+    const setupHostVar = `${INTERNAL_PREFIX}childSetupHost${id}`;
+    const instanceVar = `${INTERNAL_PREFIX}childInstance${id}`;
+    const setupScopeVar = `${INTERNAL_PREFIX}setupScope${id}`;
+    const setupBody = `${node.name}${LEAF_SETUP_SUFFIX}(${setupScopeVar}, ${propsExpr}, ${setupHostVar})`;
+    const setupCall = retention.setupBodies.has(node.name)
+      ? props.retainedSpread === undefined
+        ? `(${setupScopeVar}) => ${setupBody}`
+        : `(${setupScopeVar}) => ({ ...${setupBody}, ${props.retainedSpread.entry} })`
+      : `() => ({})`;
+    push(
+      state,
+      `const ${setupHostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${childHostElementField(state, node)}${childPropertyChangeField(state, node)}${childErrorBoundaryField(state, node)}${childContextField(state, node)} };`,
+      span,
+    );
+    push(
+      state,
+      `const ${instanceVar} = ${state.helpers.use('retainChildInstance')}(${state.hostVar}.instance, ${siteKey}, ${state.scopeVar}, ${setupCall});`,
+      span,
+    );
+    props.retainedSpread?.adopt(`${instanceVar}.record`);
+    push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
+    push(
+      state,
+      `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)} };`,
+      span,
+    );
+  } else {
+    push(state, `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields} };`, span);
+    push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
+  }
+  push(state, `let ${nodesVar};`);
+  push(state, 'try {');
+  state.indent += 1;
+  emitCall(site);
+  state.indent -= 1;
+  const removeDom = phase === 'mount';
+  if (siteKey === null) {
+    push(state, `} catch (error) { ${scopeVar}.dispose(${removeDom}); throw error; }`);
+  } else {
+    // Attempt both cleanups. The first cleanup failure takes precedence.
+    const failureVar = `${INTERNAL_PREFIX}childFailure${id}`;
+    push(state, `} catch (error) {`);
+    state.indent += 1;
+    push(state, `let ${failureVar} = null;`);
+    push(
+      state,
+      `try { ${scopeVar}.dispose(${removeDom}); } catch (failure) { ${failureVar} = failure; }`,
+    );
+    push(
+      state,
+      `try { ${state.helpers.use('releaseChildInstance')}(${state.hostVar}.instance, ${siteKey}); } catch (failure) { ${failureVar} ??= failure; }`,
+    );
+    push(state, `throw ${failureVar} ?? error;`);
+    state.indent -= 1;
+    push(state, `}`);
+  }
+  push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
+  return { ...site, retained: siteKey !== null };
 }

@@ -75,11 +75,6 @@ export function starterSmokeAppDir(): string {
   return join(readStarterSmokeWorkDir(), 'my-blog');
 }
 
-/** The packed tarballs extracted for the scaffold's dependency rewiring. */
-export function starterSmokeDepsDir(): string {
-  return join(readStarterSmokeWorkDir(), 'deps');
-}
-
 /**
  * Delete a previous root ONLY when it is a harness-created temp directory:
  * resolved under `tmpdir()` AND named with the mkdtemp prefix. A

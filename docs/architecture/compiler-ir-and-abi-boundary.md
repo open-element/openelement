@@ -392,27 +392,23 @@ records the historical readers and their dispositions.
 
 ## 13. Infrastructure reuse
 
-Verified against manifests and source, not assumption.
+The workspace manifests declare build and test dependencies. The release packer
+also derives runtime dependencies from imports in the shipped source.
 
 | Tech | Actual state | Policy |
 | --- | --- | --- |
-| Vite | workspace-wide, `peer` in compiler, dependency in router | ADOPT |
-| Rolldown | used through Vite's build; no direct dependency | ADOPT (via Vite) |
-| Oxc (`oxlint`/`oxfmt`) | root devDependencies | ADOPT (lint/format only) |
-| Oxc parser | **not** the compiler parser; no evidence of use | DEFER (post-Alpha18 evaluation) |
-| TypeScript compiler API | direct dependency of compiler and router (`typescript@6.0.3`) | ADOPT now; `ParserPort` is TypeScript-bound by design |
-| `@preact/signals-core` | devDependency in `packages/element/package.json:56`, **materialised into runtime dependencies by the packed manifest** (`tools/release/npm-manifest.ts:493-501`); product source never imports it directly (enforced by `check-signal-protocol-boundary.ts`) | ADOPT |
-| PostCSS + `postcss-value-parser` | direct router dependencies, used for CSS AST | ADOPT |
-| Web Streams, Fetch/Request/Response | platform | ADOPT |
-| Source Map **generation** | hand-written VLQ in `semantic-core/source-map.ts:47,103-117` | KEEP baseline; reuse evaluation deferred |
-| `@jridgewell/trace-mapping` | devDependency (element, router) | ADOPT for **consumption**, not generation |
-| parse5 | not a dependency | DO NOT INTRODUCE |
-| Lightning CSS | not a dependency | DO NOT INTRODUCE |
-
-Corrections to older assumptions: PostCSS is genuinely used (any older text saying
-otherwise is stale); Oxc tooling ≠ Oxc parser; `@preact/signals-core` is not a
-source dependency but is a published runtime dependency; the source-map *generator*
-is in-repo even though a source-map *consumer* library is vendored.
+| Vite | Compiler peer, Router dependency and peer | ADOPT |
+| Rolldown | Vite build backend, no direct framework dependency | ADOPT via Vite |
+| Oxc tooling | Root devDependencies `oxlint` and `oxfmt`. Vite also uses Oxc for transforms and client minification. | ADOPT |
+| Oxc parser | The compiler's strict `ParserPort` returns a TypeScript AST and TypeScript diagnostics. | DEFER until AST consumers, locations and diagnostics are evaluated |
+| TypeScript compiler API | Direct dependency of Compiler and Router | ADOPT |
+| `@preact/signals-core` | Element devDependency imported by `internal/signal/preact-engine.ts`. The packer materializes it as a runtime dependency in `tools/release/npm-manifest-dependencies.ts`. | ADOPT behind the adapter, enforced by `tools/repo/check-signal-protocol-boundary.ts` |
+| PostCSS and `postcss-value-parser` | Direct Router dependencies for document and value parsing in `unocss-theme-sources.ts` | ADOPT |
+| Web Streams, Fetch/Request/Response | Platform APIs | ADOPT |
+| `@jridgewell/sourcemap-codec` | Direct Compiler dependency. `semantic-core/source-map.ts` owns source positions and segment ordering, then calls `encode` for VLQ mappings. | ADOPT for generation |
+| `@jridgewell/trace-mapping` | DevDependency of Compiler, Element and Router. Tests decode generated maps to verify source positions. | ADOPT for consumption |
+| parse5 | No direct framework dependency | DO NOT INTRODUCE |
+| Lightning CSS | No direct framework dependency | DO NOT INTRODUCE |
 
 ## 14. M01 acceptance criteria
 

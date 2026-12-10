@@ -1,27 +1,6 @@
 /**
- * M09-2a — the sidecar root source (D-root-source, 2026-11-13), LOCAL Node.
- *
- * The owner ruling: the compiler lane RE-READS the authored sidecar instead of
- * receiving the root on the host site fact. These tests pin the reader's
- * contract and the lane's use of it:
- *
- * - `readIslandRoot` reads `'light'` and `'shadow'` from the same statement the
- *   marker check matches, and maps the author-facing `'shadow'` to the
- *   descriptor's `shadow-open` (the DSD default; closed roots have no author
- *   spelling, `D-closed`);
- * - an absent property (and an absent sidecar) reads `absent`, and the lane
- *   then omits the descriptor's `root` so the shell's own `light` default is
- *   the only default owner;
- * - a dynamic value, another literal, a duplicate key, a shorthand and a
- *   spread all refuse with the internal, source-located
- *   `OEIR_GENERATED_ELEMENT_ROOT_INVALID` — never a guessed root;
- * - the admission result carries the root next to componentName/propsParameter;
- * - a hostless module is untouched even when its sidecar root is unreadable:
- *   the lane never reads a sidecar for a module no host admitted.
- *
- * The router scanner stays the authority for the sidecar's accepted shape and
- * error text; the compiler↔router agreement is guarded separately, in the
- * router's `island-metadata-drift-guard.test.ts` (P8 consumer form).
+ * Read the island root from the admitted sidecar and select the matching emitted
+ * root behavior. Invalid values fail before emission.
  */
 
 import { describe, expect, test } from 'vitest';

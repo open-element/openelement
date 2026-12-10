@@ -11,16 +11,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import {
   resolveGeneratedElementProps,
   type GeneratedElementDescriptor,
   type GeneratedElementProperty,
 } from '../../../element/src/internal/compiled/generated-element/shell.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 function sidecar(tag: string, properties: string): string {
   return `import { defineIslandConfig } from '@openelement/router';
@@ -72,33 +70,6 @@ let browser: Browser;
 let tempDir = '';
 const bundles: Partial<Record<keyof typeof ISLANDS, string>> = {};
 
-function buildShim(dir: string): void {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  writeFileSync(
-    join(dir, 'runtime-shim.ts'),
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-      `export { attributeValueOf, classValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEntryKeyMarker, rangeMarker, slotAnchorMarker, textSlotMarker } = markers;`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-}
-
 async function buildBundle(input: {
   readonly name: string;
   readonly globalName: string;
@@ -118,32 +89,7 @@ async function buildBundle(input: {
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: tempDir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(tempDir, 'runtime-shim.ts'),
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry,
-        formats: ['iife'],
-        name: input.globalName,
-        fileName: () => `${input.name}.js`,
-      },
-    },
-  });
-  const output = (
-    Array.isArray(result) ? result[0]!.output : (result as { output: unknown[] }).output
-  ) as Array<{ type: string; code?: string }>;
-  const chunk = output.find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined) throw new Error(`the ${input.name} build produced no chunk`);
+  const chunk = await buildGeneratedChunk(tempDir, entry, input.globalName);
   return chunk.code;
 }
 
@@ -189,7 +135,6 @@ function admittedCode(source: string, name: string, tag: string): string {
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'oe-p1d-lifecycle-'));
-  buildShim(tempDir);
   for (const name of ['carrier', 'optional', 'reflect'] as const) {
     const island = ISLANDS[name];
     bundles[name] = await buildBundle({

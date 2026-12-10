@@ -366,7 +366,13 @@ test('an island the SSR entry imports but no page references still emits its she
 
   const moduleText = await readFile(join(appDir, 'dist', 'server', 'client-assets.js'), 'utf8');
   const body = moduleText.replace('export const clientAssets', 'const clientAssets');
-  const manifest = new Function(`${body}; return clientAssets;`)() as { styles: string[] };
+  const manifest = new Function(`${body}; return clientAssets;`)() as {
+    islands: Record<string, unknown>;
+    styles: string[];
+  };
+  expect(manifest.islands).not.toHaveProperty('oe-style-d');
+  const serverBundle = await readFile(join(appDir, 'dist', 'server', 'entry.js'), 'utf8');
+  expect(serverBundle).toContain('d-rule');
   const emittedHref = `/sub/client/${styleAssetFileName(unreferenced!)}`;
   expect(manifest.styles, 'the emitted asset is recorded in the manifest').toContain(emittedHref);
 
@@ -376,6 +382,26 @@ test('an island the SSR entry imports but no page references still emits its she
   // exists to pin: the island's sheet ships, yet no DSD template was produced for
   // a host nobody wrote.
   expect(html, 'nothing rendered the unreferenced tag').not.toContain('<oe-style-d');
+
+  const phase2Islands = buildLogs.match(
+    /build manifest: phase 2 \| islands ([1-9]\d*) .*?client entry 1/,
+  );
+  expect(
+    phase2Islands,
+    'Phase 2 classified its emitted client entry and island chunks',
+  ).not.toBeNull();
+  expect(buildLogs).toMatch(
+    new RegExp(`build manifest: phase 3 \\| islands ${phase2Islands![1]} .*?client entry 1`),
+  );
+
+  const buildEvidence = JSON.parse(
+    await readFile(join(appDir, '.openElement', 'build-artifacts.json'), 'utf8'),
+  );
+  expect(buildEvidence.manifest.islands).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ tagName: 'oe-style-page', source: 'nested' }),
+    ]),
+  );
 });
 
 test('the client asset manifest records the deduplicated styles preload URLs', async () => {

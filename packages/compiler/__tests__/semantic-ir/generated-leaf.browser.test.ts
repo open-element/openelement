@@ -1,16 +1,4 @@
-/**
- * M05 v2 — S1 generated-leaf evidence in a real engine (G1 draft; NOT the G1
- * record — the Lead compiles it and the owner signs).
- *
- * The generated artifact (M05 leaf-codegen v2 over the M03 model/registry) is
- * injected into a Playwright page together with a bundle of the real M04
- * runtime primitives (`packages/element/src/internal/compiled/runtime/*` plus
- * `lifetime-scope` and the signal framework). The artifact under test therefore
- * calls the real `createRecipe`/`insertRecipe`/`bindSignalWrites`/`displayValue`
- * surface, not stubs. Engine selection mirrors the repository matrix policy:
- * default chromium (the G1 draft engine); OE_BROWSER_MATRIX widens locally
- * (three-engine qualification is M13 and is NOT claimed here).
- */
+/** Exercise generated leaf construction and updates through the browser runtime. */
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { type Browser, type Page } from 'playwright';

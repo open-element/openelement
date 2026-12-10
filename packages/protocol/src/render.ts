@@ -1,13 +1,4 @@
-/**
- * ./render.ts — Render pipeline types.
- *
- * Types for the compiled server-render contract: the render error shape shared
- * with the error protocol, and the SSR admission decision recorded by the
- * adapter's island scanner. `renderToString()` returns the serialized DSD `html`
- * directly as a string (alpha15 R.0-3: the `{ html, errors, metrics,
- * hydrationHints }` shell is deleted; the two hardcoded-zero metrics that
- * motivated M-E5 go away with it).
- */
+/** Shared render failures, hydration hints and build-time SSR admission decisions. */
 
 import type { ComponentLayer, HydrationStrategy } from './framework.ts';
 import type { ErrorPhase } from './errors.ts';

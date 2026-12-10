@@ -257,13 +257,8 @@ function isElementPageClass(component: (...args: never[]) => unknown): boolean {
 }
 
 /**
- * Attach a page descriptor to a compiled page element class.
- *
- * Canonical page authoring: the route module default-exports the
- * compiled class (produced by the open:compiled-element transform) wrapped in
- * definePage(). The descriptor holds head/route/renderIntent metadata plus
- * the optional props/error projectors; it must NOT create classes or hold a
- * render function — the compiled class's Part Program is the render.
+ * Attach page metadata and optional props/error projectors to a custom
+ * element constructor or server function. The component owns rendering.
  *
  *   import { definePage } from '@openelement/router';
  *   import { HomePage } from '../components/page-home.tsx';
@@ -273,7 +268,7 @@ function isElementPageClass(component: (...args: never[]) => unknown): boolean {
  *     props: ({ data }) => ({ heading: data?.heading ?? '' }),
  *   });
  *
- * The server function page form (alpha15 server lane) passes the module's
+ * The server function page form passes the module's
  * exported TSX component function instead — the compiler has already lowered
  * it to a generative HTML constructor, so the same call admits it as a
  * `kind: 'function-page'` descriptor whose render IS that function:
@@ -317,10 +312,8 @@ export function definePage<
   if (typeof componentOrClass !== 'function') {
     throw authoringError(
       PageErrorCode.NOT_COMPILED_CLASS,
-      `${ERROR_PREFIX} definePage() requires the compiled page element class as its first ` +
-        'argument: definePage(HomePage, { head, renderIntent, props, error }). The class is ' +
-        'produced by the open:compiled-element transform (@element(...) class extends OpenElement). ' +
-        'Pass the imported class itself, not a call to it — write definePage(HomePage, …), ' +
+      `${ERROR_PREFIX} definePage() requires the compiled page element class or a server function ` +
+        'as its first argument. Pass the component itself — write definePage(HomePage, …), ' +
         'never definePage(HomePage(), …).',
     );
   }
@@ -339,8 +332,8 @@ export function definePage<
       throw authoringError(
         PageErrorCode.DESCRIPTOR_SHAPE,
         `${ERROR_PREFIX} definePage() does not accept top-level "${key}". ` +
-          'Use only route, head, renderIntent, props, and error. Compiled pages render from ' +
-          `their Part Program — there is no render() function field. Remove "${key}" ` +
+          'Use only route, head, renderIntent, props, and error. The component owns rendering. ' +
+          `There is no render() function field. Remove "${key}" ` +
           'from the descriptor; to compute values, return them from props instead.',
       );
     }

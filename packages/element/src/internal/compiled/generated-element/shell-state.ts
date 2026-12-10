@@ -4,22 +4,17 @@
  * `ElementState` is the ONE record the shell's passes share: the props
  * primitive, the retained instance/connection scopes, the projection and owned
  * region, the form/style/context channels and the per-element feature map.
- * Split out of `shell.ts` (Alpha18 bigpass-l2); every declaration below is the
- * original file's text, moved verbatim (only the export keywords were added so
- * the sibling modules can read the state they share).
  */
-import { CompiledStyleScope } from '../../../open-element-styles.ts';
+import type { CompiledStyleScope } from '../../../open-element-styles.ts';
 import { abortInstancePass, releaseRetainedChildren } from '../runtime/instance-ledger.ts';
-import type { WritableSignal } from '../../signal/types.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import type { TrackedProps } from '../runtime/props.ts';
 import type { Projection } from '../runtime/recipe.ts';
 import type { ElementInternalsRecord, GeneratedRootKind } from './root.ts';
 import type { GeneratedElementForm } from './form.ts';
-import { type createGeneratedElementContext } from './context.ts';
-import { descriptorError, isPrimitivePropertyType } from './descriptor.ts';
-import type { NormalizedDescriptor, NormalizedProperty } from './descriptor.ts';
-import { isJsonPropertySeedRow } from './shell-prop-seed.ts';
+import type { createGeneratedElementContext } from './context.ts';
+import { descriptorError } from './descriptor.ts';
+import type { NormalizedDescriptor } from './descriptor.ts';
 import type { RegionState } from './driver-ownership.ts';
 
 /** The element surface the shell adds beyond `HTMLElement`. */
@@ -48,13 +43,6 @@ export interface ElementState {
    * shared version signal so effects can track property reads.
    */
   readonly tracked: TrackedProps<Record<string, unknown>>;
-  readonly props: Readonly<Record<string, unknown>>;
-  /**
-   * The props primitive's ONE invalidation channel, exposed under the emitted
-   * ABI's existing name so generated modules need no byte change. The
-   * hand-written counter that used to back this name is deleted (not aliased).
-   */
-  readonly propsChanged: WritableSignal<number>;
   /**
    * The element/island-lifetime setup scope (LC-0). Created on the first
    * connection and retained across a disconnect; owns setup-owned resources and
@@ -78,9 +66,8 @@ export interface ElementState {
   /** The declared props most recently delivered to the owned DOM. */
   renderedProps: Record<string, unknown> | null;
   /**
-   * The retained setup record: `createInstance`'s return value (or the legacy
-   * `createInstance` record). Survives disconnect; nulled by teardown/failed
-   * first connect so a later connect re-runs setup on a new instance.
+   * Retained setup bindings from createInstance, or an empty record if omitted.
+   * Disconnect preserves them. Teardown and failed first connect clear them.
    */
   bindings: Readonly<Record<string, unknown>> | null;
   /**
@@ -98,12 +85,8 @@ export interface ElementState {
    */
   rootCreatedByShell: boolean;
   /**
-   * The ONE element-lifetime style owner for a client-only island's declared
-   * sheets (2026-11-20). It is the class lane's `CompiledStyleScope`: adoption,
-   * readiness reporting and the shadow-root disconnect removal all live there,
-   * so the generated lane has no second style sink. A descriptor with no
-   * `styles` never connects it, so the pre-slice elements allocate it and do
-   * nothing else.
+   * Owns stylesheet adoption, readiness and shadow-root disconnect cleanup.
+   * Descriptors without styles leave the scope disconnected.
    */
   readonly styleScope: CompiledStyleScope;
   /**
@@ -218,32 +201,6 @@ export function stateOf(element: HTMLElement): ElementState {
   return state;
 }
 
-/** Write one value through the ONE props primitive, without reflection. */
-export function writeValue(
-  state: ElementState,
-  property: NormalizedProperty,
-  value: unknown,
-): boolean {
-  return state.tracked.set(property.name, value);
-}
-
-export function rememberPropSeedOverride(state: ElementState, property: NormalizedProperty): void {
-  if (isJsonPropertySeedRow(property)) state.propSeedOverrides?.add(property.name);
-}
-
-/**
- * A generated class-field initializer restates the declared default; it is not
- * a pre-upgrade assignment (the old facade's `restatesDefault` contract). The
- * shell's property types are primitives, so identity is the whole comparison.
- */
-export function restatesDefault(property: NormalizedProperty, value: unknown): boolean {
-  // Non-primitive defaults are per-owner materialisations; an own pre-upgrade
-  // value is a caller write, never a restated default (no deep compare, no
-  // shallow clone, identity preserved).
-  if (!isPrimitivePropertyType(property.type)) return false;
-  return value === property.defaultValue;
-}
-
 // The emitted module forwards this token without observing the shell state
 // or the adapters behind it.
 declare const propertyFeatureBrand: unique symbol;
@@ -251,7 +208,7 @@ export interface GeneratedElementPropertyFeature {
   readonly [propertyFeatureBrand]: true;
 }
 
-export interface GeneratedElementLedgerFeature {
+interface GeneratedElementLedgerFeature {
   readonly abortInstancePass: (owner: LifetimeScope) => void;
   readonly releaseRetainedChildren: (owner: LifetimeScope) => void;
 }

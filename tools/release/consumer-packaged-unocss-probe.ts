@@ -1,25 +1,5 @@
-/**
- * consumer-packaged-unocss-probe.ts — the three-engine computed-style probe of
- * the packed-artifact UnoCSS consumer walkthrough
- * (tools/release/consumer-packaged-unocss.ts).
- *
- * The engine probe: computed values, read in the engine's own three builds.
- * Every expectation is a value an emitted sheet MUST produce — a text assertion
- * would pass on a sheet that arrived unparsed.
- */
-
-/**
- * The engine probe: computed values, read in the engine's own three builds.
- * Every expectation is a value an emitted sheet MUST produce — a text assertion
- * would pass on a sheet that arrived unparsed.
- */
-export const PROBE = `import { chromium, firefox, webkit } from '@playwright/test';
-
-const [baseUrl, browserName] = process.argv.slice(2);
-const browserType = { chromium, firefox, webkit }[browserName];
-if (!baseUrl || !browserType) throw new Error('usage: probe.mjs <baseUrl> <engine>');
-
-const DEEP = \`(function () {
+/** Both the dev and production probes require the same upgraded island tree. */
+export const WAIT_FOR_ISLANDS = `const DEEP = \`(function () {
   const find = (root, selector) => {
     const direct = root.querySelector(selector);
     if (direct) return direct;
@@ -33,12 +13,7 @@ const DEEP = \`(function () {
   globalThis.__deepFind = (selector) => find(document, selector);
 })()\`;
 
-const browser = await browserType.launch({ headless: true });
-try {
-  const page = await browser.newPage();
-  const failures = [];
-  page.on('pageerror', (error) => failures.push('page error: ' + error.message));
-  await page.goto(baseUrl + '/', { waitUntil: 'load' });
+async function waitForIslands(page) {
   await page.evaluate(DEEP);
   await page.waitForFunction(
     () => {
@@ -57,13 +32,31 @@ try {
         layout !== null &&
         layout.shadowRoot !== null &&
         layout.shadowRoot.querySelector('.probe-layout-shell') !== null &&
-        nestedPage !== null &&
+        nestedPage != null &&
         nestedPage.querySelector('.probe-nested-utility') !== null
       );
     },
     undefined,
     { timeout: 60000 },
   );
+}`;
+
+/** Check computed styles in each browser against the installed production app. */
+export const PROBE = `import { chromium, firefox, webkit } from '@playwright/test';
+
+const [baseUrl, browserName] = process.argv.slice(2);
+const browserType = { chromium, firefox, webkit }[browserName];
+if (!baseUrl || !browserType) throw new Error('usage: probe.mjs <baseUrl> <engine>');
+
+${WAIT_FOR_ISLANDS}
+
+const browser = await browserType.launch({ headless: true });
+try {
+  const page = await browser.newPage();
+  const failures = [];
+  page.on('pageerror', (error) => failures.push('page error: ' + error.message));
+  await page.goto(baseUrl + '/', { waitUntil: 'load' });
+  await waitForIslands(page);
 
   const measured = await page.evaluate(() => {
     const lab = globalThis.__deepFind('packed-lab');
@@ -173,7 +166,7 @@ try {
   // The utility the shadow span carries: the class p-4 compiles to the padding
   // shorthand the row below measures.
   const carriers = [...sheetBodies.entries()]
-    .filter(([, css]) => /\.p-4\s*\{/.test(css))
+    .filter(([, css]) => /\\.p-4\\s*\\{/.test(css))
     .map(([href]) => href);
   measured.shadowUtilityCarriers = carriers;
   measured.shadowUtilitySheet = carriers.length > 0 ? 'delivered' : 'absent';

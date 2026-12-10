@@ -309,13 +309,9 @@ export function resolveStylePlan(input: {
 }
 
 /**
- * The pipeline plan of one running build or dev server, from the project's own
- * admission facts. Every channel calls THIS — the orchestrator's Phase 2 gate,
- * the client build, the dev entry and the dev component sheet — so the four
- * cannot disagree. The declaration itself is passed in because each channel
- * legitimately reads it from its own resolved options (the plugin's `options`
- * in a build, `resolvedOptions` in the dev server); only the DECLARED package
- * facts are shared.
+ * Resolve a style plan from the project's package admission facts and the
+ * app's style options. The production orchestrator shares its plan with the
+ * client build. The dev entry and component sheet read the dev options.
  */
 export function stylePlanForApp(
   ctx: OpenElementBuildContext,

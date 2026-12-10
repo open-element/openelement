@@ -1,13 +1,13 @@
 /**
  * A18-05 ABI matrix — one cell, end to end.
  *
- * A cell is a fresh app OUTSIDE this repository installed only from verified
- * `file:` tarballs: the candidate compiler/router toolchain, one element runtime
- * (Alpha17 registry tarball or the candidate A18 tarball) and one compiled
- * component package (Alpha17-staged or A18 producer-built). The matrix then runs
+ * Each cell installs verified `file:` tarballs in a fresh app outside this
+ * repository. The runtime selects the matching protocol, compiler and Router
+ * toolchain. The compiled component package is chosen independently from the
+ * published or candidate tree. The matrix then runs
  * two independent proofs of the exact-pin contract:
  *
- *  1. the INDEPENDENT compiler validator/witness path, importing the candidate
+ *  1. the INDEPENDENT compiler validator/witness path, importing the installed
  *     compiler's shipped `validateComponentPackage`/`witnessComponentEntry`
  *     directly (never through the Router), against the freshly installed
  *     package bytes and the runtime version that app actually resolves;
@@ -15,9 +15,9 @@
  *
  * Matching cells must build and render; cross-version cells must fail closed
  * with the coded diagnostic naming expected/actual versions and emit nothing.
- * schemaVersion, abiVersion and runtime.version are reported SEPARATELY: the A17
- * and A18 artifacts share the schema/ABI generations and differ only in the
- * runtime pin, which is precisely the axis the cross-version cells exercise.
+ * Each cell reports schemaVersion, abiVersion and runtime.version separately.
+ * The lock holds schema and ABI generations constant so the cross-version cells
+ * exercise the runtime pin.
  */
 
 import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../../packages/create/src/version.ts';

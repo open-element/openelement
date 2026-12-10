@@ -226,7 +226,7 @@ export function admitComponent(
   };
 }
 
-/** True when the component body touches `this` — a class-path-only binding. */
+/** Reject instance access in a server function component. */
 export function assertNoThisReads(fn: ts.FunctionLikeDeclaration, fail: CompilerFail): void {
   const visit = (node: ts.Node): void => {
     if (node.kind === ts.SyntaxKind.ThisKeyword || node.kind === ts.SyntaxKind.SuperKeyword) {
@@ -234,7 +234,7 @@ export function assertNoThisReads(fn: ts.FunctionLikeDeclaration, fail: Compiler
         node,
         'OEC9032',
         'a server function component has no this — read the props parameter (props.<field>) ' +
-          'instead; `this` belongs to the @element class path',
+          'instead.',
       );
     }
     ts.forEachChild(node, visit);

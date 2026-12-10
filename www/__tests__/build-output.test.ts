@@ -40,7 +40,7 @@ test('build output: both homepages ship readable code and the canonical install 
     // markup (`class="shiki css-variables"` plus token classes),
     // not escaped plain text.
     expect(html).toContain('class="shiki css-variables"');
-    expect(html).toMatch(/class="shiki-token-/);
+    expect(html).toMatch(/class="hc-/);
     expect(html).toMatch(/<open-counter [^>]*><template shadowrootmode="open"/);
   }
 });

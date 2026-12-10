@@ -121,7 +121,10 @@ task by design: the repo vitest `tools` project (`vitest.config.ts`) owns
 | Format (write) | `vp run fmt` |
 | The pre-push check: fmt + lint + typecheck + markdown | `vp run check` |
 | Regenerate every derived artifact | `vp run generate:all` |
-| The full workspace test suite | `vp run test` |
+| Selected Node files for local feedback | `vp run --no-cache test:focus` followed by the paths described below |
+| Build the site and run all Node projects | `vp run --no-cache test` |
+| Element browser-mode fixtures and tests | `vp run --no-cache --fail-if-no-match --filter @openelement/element browser:test` |
+| Source and packed gates | `vp run --no-cache verify:core` |
 | Build the website and SaaS app and verify their production browser graphs | `vp run test:p1` |
 | One package's tests (canonical form) | `vp run --no-cache --fail-if-no-match --filter @openelement/element test` |
 | Router tests | `vp run --no-cache --fail-if-no-match --filter @openelement/router test` |
@@ -139,6 +142,15 @@ task by design: the repo vitest `tools` project (`vitest.config.ts`) owns
 | Version bump (one knob, eleven release-line points + four member stamps) | `pnpm --dir tools/repo run version-bump <version> [--write]` |
 | Workflow lint (after any `.github` touch) | `zizmor --offline .` |
 | This contract's own conformance check | `node tools/repo/check-agent-contract.ts` |
+
+For focused feedback, append one or more exact repository-relative paths such as
+`tools/repo/run-root-tests.test.ts` to `vp run --no-cache test:focus`.
+An unknown path rejects the whole selection. This skips site generation and
+builds. Run `vp run --no-cache --fail-if-no-match --filter @openelement/www generate:content`
+first for tools tests that consume generated content. Use the site build and
+then the www test task for site tests. Node tests that launch Playwright still
+need installed browsers. Element's browser-mode project has its own task.
+See [Development](../CONTRIBUTING.md#development) for test selection.
 
 `release:check` runs generation, registry queries, release/build and packed gates,
 then publish dry-run. It writes local artifacts and uses the network; do not run
@@ -206,14 +218,17 @@ graph; it does not execute the gate.
 | `vp run site:build` | `@openelement/www#build` |
 | `vp run site:verify` | `site:build` → `@openelement/www#check:links` → `@openelement/www#check:theme-tokens` → `@openelement/www#check:content` → `@openelement/tools-repo#retired-api:check` |
 | `vp run test:e2e` | `site:build` → `@openelement/www#e2e:browsers` → `@openelement/fixture-router-native-framework#gate` |
-| `vp run verify` | `check` → `test` → `@openelement/tools-repo#gate:source` → `saas:verify` → `saas:workers` → `@openelement/tools-release#gate:packed` |
+| `vp run verify` | `check` → `@openelement/ui#ui-manifest:check` → `@openelement/ui#ui-cem:check` → `@openelement/www#check:theme-init` → `test` → `@openelement/www#typecheck` → `@openelement/tools-repo#typecheck` → `@openelement/tools-repo#lint:markdown` → `@openelement/tools-repo#vp:selector-flags:check` → `@openelement/tools-repo#seams:check` → `@openelement/tools-repo#output-discipline:check` → `@openelement/tools-repo#constitution-parity:check` → `@openelement/tools-repo#shims:check` → `@openelement/tools-repo#adr-index:check` → `@openelement/tools-repo#docs-index:check` → `@openelement/www#check:content-dates` → `@openelement/www#check:doc-claims` → `@openelement/tools-repo#interface:snapshot` → `@openelement/fixture-router-request-time#gate` → `@openelement/element#browser:gate` → `@openelement/saas#check` → `saas:workers` → `@openelement/tools-release#gate:packed` |
 | `vp run verify:core` | `@openelement/tools-repo#gate:source` → `@openelement/tools-release#gate:packed` |
 <!-- derived:gates:end -->
 
 Both root release entries run the stock component ABI consumer in
 `@openelement/tools-release#gate:packed`. The packed gate builds the release
 tarballs in staging before that consumer installs them. The consumer still
-rejects missing or stale artifacts when run on its own. The private
+rejects missing or stale artifacts when run on its own. The consumer builds the
+candidate site and checks the error-page anchor for the diagnostic returned by
+the stylesheet failure and repair. Full CI qualification and the Windows
+gate run it in Chromium. The private
 `@openelement/tools-repo#gate:release` task covers the preceding release checks.
 
 The Site workspace's `build` task owns generation, the Router build, Pagefind,
@@ -221,22 +236,29 @@ redirects, and the sitemap that seals the public snapshot. The root
 `site:build` and `pages:build` tasks delegate to it. On Cloudflare Pages,
 the verified snapshot occupies `www/dist` for the existing upload setting.
 
-Layers, not just lists:
+### Local verification and hosted qualification
 
-- **PR layer** (`.github/workflows/autoflow-ci.yml`): fast checks
-  (`vp run check`), `vp run generate:all`, the Site app and Playwright typecheck,
-  the interface snapshot,
-  governance boundaries, every package's tests (element, router, compiler,
-  ui, create, www, the tools project), the chromium browser gate, the site
-  build + e2e, and pack + packed-consumer verification.
+- **Local verification** runs the source and packed gates through `verify:core`.
+  The broader `verify` checks the tracked UI manifest, custom elements manifest
+  and theme initializer before the root `test` builds the site. This preserves
+  evidence of stale files that generation could overwrite. It runs all Node
+  projects once, including Element, Router and SaaS.
+- **Base CI** on pull requests and main pushes runs `vp run check`,
+  `vp run generate:all`, site and tools typechecks, the interface snapshot and
+  governance checks. The [workflow](../.github/workflows/autoflow-ci.yml)
+  selects Element, Router, UI, Create, tools, Compiler and www tests, plus the
+  web component interop fixture. It also runs the Element Chromium gate, site
+  build and e2e, light-probe e2e and packed starter checks.
+- **Full qualification** adds multi-engine e2e, bfcache, Node serving, the
+  packed-consumer matrix and a fresh install. Dispatch AutoFlow CI with
+  `full_qualification=true` and the candidate's `expected_sha`.
 - **Release train** (`autoflow-release.yml`): the long gates
   (`@openelement/tools-repo#gate:release`), the publish path, and the
   post-publish consumer qualification.
-- **Local hooks** (`.githooks/`, installed by the repo `prepare` script):
-  pre-commit runs format + lint; pre-push runs format, lint, markdown lint,
-  typecheck, the release dependency-graph check, the pack-surface check and
-  the export-files check. The hooks are a courtesy — the gates above are the
-  contract.
+- **Local hooks** in `.githooks/` are installed by `prepare`. Pre-commit checks
+  the effective Git author and committer identities before running `fmt:check`
+  and lint. Pre-push runs `fmt:check`, lint, Markdown lint, docs index, typecheck,
+  the release dependency graph, pack dry-run, pack surface and export-files checks.
 
 ## Packed starter JavaScript budget
 

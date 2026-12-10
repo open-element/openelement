@@ -4,7 +4,7 @@
  *
  * The approved contract is: lexical dependencies belong to the definition site,
  * ownership belongs to the projection site, and a projection must stay inside
- * the definition owner's subtree in Alpha16 — projecting a recipe into another
+ * the definition owner's subtree. Projecting a recipe into another
  * owner tree would create an instance that outlives the state it reads. The
  * runtime therefore rejects, fail-closed and coded:
  *
@@ -103,6 +103,6 @@ export function assertProjectionAllowed(
     KernelErrorCode.ROOT_NOT_OWNED,
     source,
     'the projection owner is not inside the recipe definition owner subtree; cross-owner ' +
-      'projection is not supported in Alpha16',
+      'projection is not supported',
   );
 }

@@ -506,8 +506,6 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
 // A tag activates only when THIS page carries a host for it — the runtime
 // form of the per-page island manifest (an island the page never reaches is
 // never fetched, B2).
-// Zero DOM interaction - safe with DSD rendering.
-//
 // #606: island-scheduler.ts is the single owner of strategy scheduling
 // (island modules register on evaluation). #868: both runtimes are
 // real modules bundled via the virtual:open-client-runtime specifiers — the
@@ -536,10 +534,12 @@ var __oeAttachDevLiveStyles = function (Ctor, tag) {
     ? `, {${optionalStrategies.map(([kind, name]) => ` ${kind}: ${name}`).join(',')}}`
     : '';
   const schedulerImport = `import { ${schedulerBindings.join(', ')} } from '${VIRTUAL_RUNTIME_SPECIFIERS.scheduler}';`;
-  // Install the narrow document services before the scheduler starts. Capture
-  // sees events before an island upgrades, and DSD fragments resolve even on
-  // a document with only server markup or form enhancement.
-  const documentServicesImport = `import { ensureDeepFragmentNavigation as __installDeepFragments, ensurePreHydrationClickCapture as __installPreHydrationCapture } from '${ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER}';\n`;
+  // Forms need deep links even when no island can upgrade on this page.
+  const capture = admittedIslands.length > 0;
+  const captureImport = capture
+    ? ', ensurePreHydrationClickCapture as __installPreHydrationCapture'
+    : '';
+  const documentServicesImport = `import { ensureDeepFragmentNavigation as __installDeepFragments${captureImport} } from '${ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER}';\n`;
   const enhanceImport =
     options.enhancedForms === true
       ? `import { observeFormEnhancement } from '${VIRTUAL_RUNTIME_SPECIFIERS.enhance}';\n`
@@ -557,7 +557,7 @@ ${islandMap}
 };
 var __tags = [${tags}];
 ${devLiveMapAndHelper}__installDeepFragments();
-__installPreHydrationCapture(document, __tags);
+${capture ? '__installPreHydrationCapture(document, __tags);' : ''}
 ${activationLines.length > 0 ? `\n${activationLines.join('\n\n')}\n` : ''}
 
 var __scheduler = __schedule({

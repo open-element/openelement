@@ -169,8 +169,8 @@ function pascalCase(stem: string): string {
  * `configResolved` root, OR the SSG build root) — never `process.cwd()`: a
  * host may legitimately keep its cwd outside the project (a child dev server,
  * a tool that never chdirs), and anchoring there reduced a nested route's
- * `docs/getting-started.mdx` to its basename tag (`getting-started`) while the
- * generated entry registered the path-derived tag (`docs-getting-started`) —
+ * `guide/getting-started.mdx` to its basename tag (`getting-started`) while the
+ * generated entry registered the path-derived tag (`guide-getting-started`) —
  * a request-time 500 with no generated server renderer for the registered tag.
  *
  * An ABSOLUTE routesDir needs no anchor and is used as given. A RELATIVE one

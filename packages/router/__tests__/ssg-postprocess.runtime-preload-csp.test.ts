@@ -7,7 +7,7 @@
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { injectCspMeta } from '../src/vite/internal/ssg/index.ts';
 import { postProcessClientIslandBuild } from '../src/vite/internal/ssg/build-postprocess.ts';
 import { join } from 'node:path';
@@ -20,15 +20,23 @@ import {
   writeProjectionPages,
 } from './ssg-postprocess-testlib.ts';
 
+vi.mock('node:fs', { spy: true });
+
 test('#1544/B2: the runtime modulepreload lands on the island-bearing page only, and a re-run does not duplicate it', async () => {
   const tmp = makeTempDir();
   try {
     const dist = join(tmp, 'dist');
     writeProjectionPages(dist);
+    vi.mocked(readFileSync).mockClear();
     await postProcessClientIslandBuild(
       ctxView(PROJECTION_MANIFEST, tmp),
       PROJECTION_RUNTIME_PRELOADS,
     );
+    const pageReads = vi.mocked(readFileSync).mock.calls.map(([path]) => path);
+    expect(pageReads.filter((path) => String(path).startsWith(dist)).sort()).toEqual([
+      join(dist, 'guide', 'page.html'),
+      join(dist, 'index.html'),
+    ]);
     await postProcessClientIslandBuild(
       ctxView(PROJECTION_MANIFEST, tmp),
       PROJECTION_RUNTIME_PRELOADS,
@@ -57,9 +65,11 @@ test.each(['visible', 'media'] as const)(
       await postProcessClientIslandBuild(
         {
           ...context,
-          phase1: {
-            ...context.phase1,
-            islandMeta: { 'open-counter': { hydrate: strategy } },
+          clientAssetManifest: {
+            ...PROJECTION_MANIFEST,
+            islands: {
+              'open-counter': { ...PROJECTION_MANIFEST.islands['open-counter']!, strategy },
+            },
           },
         },
         PROJECTION_RUNTIME_PRELOADS,
@@ -84,13 +94,7 @@ test('#1544/B2: a zero-island build needs no runtime chunk and therefore injects
     );
     await postProcessClientIslandBuild({
       ...ctxView({ ...PROJECTION_MANIFEST, shared: [] }, tmp),
-      phase1: {
-        islandTagNames: [],
-        islandFiles: [],
-        packageIslandDecls: [],
-        compilerBehaviorDecls: [],
-        islandMeta: {},
-      },
+      islands: [],
     });
     expect(
       readFileSync(join(dist, 'guide', 'page.html'), 'utf8').includes('modulepreload'),
@@ -119,7 +123,7 @@ test('#1544/B2: in a mixed app a native-only page receives no Element runtime pr
       },
       tmp,
     );
-    context.phase1.islandTagNames.push('foreign-card');
+    context.islands.push({ tagName: 'foreign-card' });
     await postProcessClientIslandBuild(context, PROJECTION_RUNTIME_PRELOADS);
     expect(readFileSync(join(dist, 'index.html'), 'utf8')).toContain(
       'data-open-element-runtime-preload',

@@ -21,7 +21,8 @@ deliberate: an island is a standard Custom Element activated by the browser's
 native upgrade mechanism, with no `<astro-island>` wrapper runtime; `visible`
 locates islands with a deep, shadow-root-aware query because islands live inside
 page-element DSD shadow roots (#562); and `media` gates delivery on a declarative
-media-query match.
+media-query match. Use `hydrate: 'none'` with `ssr: true` for a server-rendered
+island without a client chunk.
 
 Speculation rules. The nearest precedents are Astro's `clientPrerender`, which
 drives Speculation Rules from its runtime prefetch machinery, and Next.js's

@@ -6,18 +6,16 @@
  * once. Extracted verbatim.
  */
 
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { chromium, type Browser } from 'playwright';
-import { build } from 'vite';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import {
   GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-  GENERATED_ELEMENT_SHELL_SPECIFIER,
   type GeneratedElementSite,
 } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { generateElementModule } from '../../src/internal/compiler/semantic-ir/generated-element/emit.ts';
@@ -206,61 +204,18 @@ export interface BundleModule {
 
 export async function buildBundle(dir: string, modules: readonly BundleModule[]): Promise<string> {
   const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  const shim = join(dir, 'runtime-shim.ts');
+
   const entry = join(dir, 'entry.ts');
   const entryLines: string[] = [];
   for (const module of modules) {
     writeFileSync(join(dir, module.file), module.code);
     entryLines.push(`export { ${module.exports.join(', ')} } from './${module.file}';`);
   }
-  writeFileSync(
-    shim,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEachMarker, parseEntryKeyMarker, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } = markers;`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
   entryLines.push(
     `export { createGeneratedElementClass, serializeGeneratedElementHtml } from ${JSON.stringify(join(element, 'compiled/generated-element/shell.ts'))};`,
   );
   writeFileSync(entry, entryLines.join('\n'));
-  const result = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim,
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry, formats: ['iife'], name: '__oeEventRef', fileName: () => 'event-ref.js' },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (
-    output as Array<{ type: string; code?: string; moduleIds?: readonly string[] }>
-  ).find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined) throw new Error('the event/ref vertical produced no chunk');
+  const chunk = await buildGeneratedChunk(dir, entry, '__oeEventRef');
   const file = join(dir, 'event-ref.js');
   writeFileSync(file, chunk.code);
   return file;

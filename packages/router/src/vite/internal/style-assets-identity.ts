@@ -1,10 +1,6 @@
 // Module split (ADR-0189): this module owns the style asset's IDENTITY — the content hash, the content-addressed emitted file name, the graph-id encoding, the sheet-adapter module text and the inline-CSS extraction. Every half of the channel (client emission, SSR shim, dev resource) names a sheet through these, so the identity spelling lives once; the boundary is that it computes names and module text only and never touches a build.
 /**
  * style-assets — the emitted style asset's identity and adapter text.
- *
- * Extracted from `style-assets.ts` (1421 lines) by the Alpha18 size pass:
- * the style-edge protocol is unchanged, only its module boundary moved. See
- * that entry module for the full contract.
  */
 import { createHash } from 'node:crypto';
 import { STYLE_SHEET_READY, STYLE_SHEET_URL } from '@openelement/protocol/style-sheet';
@@ -107,10 +103,8 @@ export function fetchSheetAdapterModule(
     '// rejected state, so a consumer that awaits it still sees the failure.',
     'void ready.catch(() => {});',
     `sheet['${STYLE_SHEET_READY}'] = ready;`,
-    '// The external identity of this sheet: a root whose SSR/DSD markup',
-    '// references this URL keeps that declarative link as the delivery and does',
-    '// not adopt this constructable copy (alpha15 S lane) — one stylesheet',
-    '// resource, one delivery, no duplicate application.',
+    '// A root already linking this URL in SSR/DSD markup keeps the link',
+    '// and skips adoption to avoid applying the same stylesheet twice.',
     `sheet['${STYLE_SHEET_URL}'] = sheetUrl;`,
     'export default sheet;',
     '',

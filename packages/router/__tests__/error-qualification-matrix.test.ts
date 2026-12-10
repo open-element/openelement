@@ -823,12 +823,13 @@ test('matrix · e2e: a native scan failure reaches both CLI channels and stops l
   );
   const badPackage = await fixtureNode(appDir, ROUTER_CLI, 'build', '--diagnostics=json');
   expect(badPackage.code, badPackage.stdout + badPackage.stderr).toBe(1);
-  expect(badPackage.stderr).toContain('[PACKAGE_MANIFEST_ERROR]');
-  expect(badPackage.stderr).toContain('does not export a manifest');
+  expect(badPackage.stderr).toContain(`[${PackageIslandErrorCode.PACKAGE_MISSING}]`);
+  expect(badPackage.stderr).toContain('Package "oe-matrix-e2e-missing-pkg" is not installed');
+  expect(badPackage.stderr).not.toContain('PACKAGE_MANIFEST_ERROR');
   expect(badPackage.stderr).not.toContain(SsgRenderErrorCode.ROUTE_INFO_EMPTY);
   const devPackage = await fixtureNode(appDir, ROUTER_CLI, 'dev');
   expect(devPackage.code, devPackage.stdout + devPackage.stderr).toBe(1);
-  expect(devPackage.stderr).toContain('[PACKAGE_MANIFEST_ERROR]');
+  expect(devPackage.stderr).toContain(`[${PackageIslandErrorCode.PACKAGE_MISSING}]`);
   await rm(join(appDir, 'openelement.config.ts'));
   const fixed = await fixtureNode(appDir, ROUTER_CLI, 'build', '--diagnostics-file=fixed.json');
   expect(fixed.code, fixed.stdout + fixed.stderr).toEqual(0);

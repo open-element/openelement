@@ -29,7 +29,10 @@ import {
   resetBuildExitRecords,
   takeBuildDiagnostics,
 } from '../src/vite/internal/build-diagnostics.ts';
-import { scanCemClassificationsInto, scanForeignTagsInto } from '../src/vite/plugin-scanners.ts';
+import {
+  scanCemClassificationsInto,
+  scanForeignTagsInto,
+} from '../src/vite/plugin-scan-surface.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';
 import { buildPackageIslandDecls } from '../src/vite/internal/ssg/island-scanner.ts';
 import {

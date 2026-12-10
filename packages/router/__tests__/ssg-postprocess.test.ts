@@ -23,7 +23,6 @@ import {
   postProcessClientIslandBuild,
 } from '../src/vite/internal/ssg/build-postprocess.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
-import type { IslandDecl } from '@openelement/protocol/ssg';
 import { join } from 'node:path';
 import {
   PROJECTION_RUNTIME_PRELOADS,
@@ -231,14 +230,8 @@ test('postProcessClientIslandBuild fails before writing when the manifest misses
     const error = await assertRejectsIncludes(
       () =>
         postProcessClientIslandBuild({
-          phase3: { root: tmp, outDir: 'dist', base: '/', upgradeStrategy: 'idle' as const },
-          phase1: {
-            islandTagNames: ['open-counter', 'open-theme'],
-            islandFiles: ['counter.ts', 'theme.ts'],
-            packageIslandDecls: [],
-            compilerBehaviorDecls: [],
-            islandMeta: {},
-          },
+          phase3: { root: tmp, outDir: 'dist' },
+          islands: [{ tagName: 'open-counter' }, { tagName: 'open-theme' }],
           clientAssetManifest: partial,
         }),
       OpenElementError,
@@ -249,65 +242,6 @@ test('postProcessClientIslandBuild fails before writing when the manifest misses
       `error names the island: ${error.message}`,
     ).toBeTruthy();
     expect(dirExists(join(dist, 'island-manifests'))).toEqual(false);
-  } finally {
-    cleanup(tmp);
-  }
-});
-
-test('postProcessClientIslandBuild validates only the local metadata Phase 2 selected', async () => {
-  // buildClient narrows ctx.phase1.islandTagNames to the reachable client
-  // set but leaves islandMeta carrying every scanned island. An unselected
-  // island's metadata — malformed or merely multi-tag — must be neither
-  // validated nor delivered: re-admitting it would fail the fail-closed
-  // chunk map for an island that ships nothing.
-  const tmp = makeTempDir();
-  try {
-    const dist = join(tmp, 'dist');
-    mkdirSync(dist, { recursive: true });
-    writeFileSync(
-      join(dist, 'index.html'),
-      '<html><body><open-counter></open-counter></body></html>',
-    );
-    const manifest: ClientAssetManifest = {
-      entry: '/client/islands/client.js',
-      islands: {
-        'open-counter': { file: '/client/islands/island-counter-Ab12.js', strategy: 'idle' },
-      },
-      shared: ['/client/islands/element-runtime-Bh4sh.js'],
-      styles: [],
-    };
-    await postProcessClientIslandBuild({
-      phase3: { root: tmp, outDir: 'dist', base: '/', upgradeStrategy: 'idle' as const },
-      phase1: {
-        // Selected: only open-counter.
-        islandTagNames: ['open-counter'],
-        islandFiles: ['counter.ts'],
-        packageIslandDecls: [],
-        compilerBehaviorDecls: [],
-        // The delivery fields (tags/tagNames) ride this record untyped —
-        // the pipeline reads them through the same DeliveryIslandMeta cast
-        // expandLocalIslandMeta applies.
-        islandMeta: {
-          // Unselected and malformed (empty tags list): never validated.
-          'open-broken': { tags: [] },
-          // Unselected multi-tag island: its delivered aliases never enter
-          // the chunk-map request.
-          'open-dormant': { tags: ['open-dormant', 'open-dormant-panel'] },
-        } as unknown as Record<string, Partial<IslandDecl>>,
-      },
-      clientAssetManifest: manifest,
-    });
-    const pageManifest = JSON.parse(readFileSync(await pageManifestPath(dist, '/'), 'utf8')) as {
-      islands: Array<{ tagName: string; chunkUrl: string; strategy: string; layer: string }>;
-    };
-    expect(pageManifest.islands).toEqual([
-      {
-        tagName: 'open-counter',
-        chunkUrl: '/client/islands/island-counter-Ab12.js',
-        strategy: 'idle',
-        layer: 'dsd-interactive',
-      },
-    ]);
   } finally {
     cleanup(tmp);
   }

@@ -1,62 +1,8 @@
 /**
- * TSX-17 `T+` / `T−` — the server async boundary at the TYPE level.
- *
- * The M14 full-await fixtures next door
- * (`server-component-full-await.test.ts`) are a compile/emit suite: they assert
- * emitted text and located `OEC9032` refusals, and they say so themselves — the
- * M14-2 class-parity row comments "this fixture is compiled, never
- * type-checked". So the semantic matrix's two type cells for TSX-17 stayed
- * `not claimed`: "type-checks with the authored types" and "a type error is
- * reported for the stated misuse" had no artifact at any recorded SHA. This
- * file is that artifact.
- *
- * The law pinned here is the one
- * [the M14 definition](../../../docs/architecture/m14-full-await-definition.md)
- * states in §2, not a new one:
- *
- *   - `T+` — an async server function component whose awaits sit in the two
- *     admitted positions type-checks against the workspace's own authored JSX
- *     declarations: D1 (`{await load(props.id)}` and the sanctioned
- *     `{await props.p}` as the whole text child) and D2
- *     (`<Child value={await load(props.id)} />` — one leading await as the
- *     whole prop value, `Child` another server function component composed by
- *     direct call).
- *   - `T−` — an UN-AWAITED `Promise<...>` reaching a nested server-component
- *     sink is a TypeScript error. That is the read-side half of the same law:
- *     `{await props.p}` / `value={await props.p}` are the sanctioned spellings,
- *     so the pending thenable must not arrive at a sink. The compiler refuses
- *     the children-channel read with the M14-2 message ("a Promise is not a
- *     normal child") and — because a component prop is admitted as a literal or
- *     a `props.<field>` read, never type-inspected — admits the prop-channel
- *     read, where the checker is the only guard.
- *
- * SCOPE LIMITS, recorded because they bound what these two cells mean (the
- * matrix annex states the same two limits):
- *
- *   1. The M14-2 shape at an INTRINSIC sink — `{props.p}` / `title={props.p}`
- *      on `<p>` — is NOT a TypeScript error. The authored JSX namespace types
- *      an intrinsic element's attributes as `Record<string, unknown>` and its
- *      children channel as `unknown` (`packages/element/src/jsx-runtime.ts`),
- *      so `Promise<string>` is accepted at both; the refusal there is the
- *      compiler's located `OEC9032` and nothing else. `T−` is therefore claimed
- *      on the NESTED SERVER-COMPONENT sink, where the authored prop types are
- *      declared (`value: string`, `children?: string`) and the checker sees the
- *      pending value. The intrinsic-sink case stays a compile-lane refusal
- *      (`C−`), never a type one — claiming it as `T−` would be a false pass.
- *   2. The R7 composition channel as AUTHORED (`<Child />` where `Child` is
- *      declared `async`) does not type-check either: the checker rejects a
- *      Promise-returning function as a JSX component (`TS2786`), because the
- *      authored JSX element type is nominal and not a thenable. That is the
- *      same rule R3 enforces at compile time for a sync parent — the compiler
- *      admits the shape only when the parent is async and awaits the direct
- *      call. `T+` therefore composes a SYNC child, exactly like the runtime
- *      suite's D2 rows.
- *
- * The check is the package's EXISTING one — `typeCheckEmittedModule`, the #1386
- * emitted-module gate — so the fixture inherits the real `strict` options and a
- * workspace resolution map instead of standing up a second harness (P6). No
- * admission rule, compiler behaviour or public export moves for this file: it
- * asks the checker the question the matrix asks.
+ * Use the workspace JSX declarations to check awaited text and props. Intrinsic
+ * children and attributes accept unknown values, so the negative type case
+ * uses a nested server component with a typed prop. That child is synchronous
+ * because the authored JSX type rejects an async component call.
  */
 
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

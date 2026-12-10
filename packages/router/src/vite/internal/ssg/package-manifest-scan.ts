@@ -9,11 +9,8 @@ import { join, resolve } from 'pathe';
 import { formatError } from '@openelement/element';
 import { buildError, PackageIslandErrorCode } from '../../../internal/error-codes.ts';
 import { type OpenElementPackageManifest } from '../../framework.ts';
-import {
-  importManifestModule,
-  manifestValueVersion,
-  type ManifestModuleLoad,
-} from './manifest-module-source.ts';
+import { installedPackageRoot } from '../package-identity.ts';
+import { importManifestModule, manifestValueVersion } from './manifest-module-source.ts';
 
 const log = createLogger('island-scan');
 
@@ -101,6 +98,26 @@ function classifyManifestModule(
   return { status: 'no-manifest', reason: 'does not export a manifest' };
 }
 
+/** Once the entry resolved, a missing import belongs to its dependency graph. */
+async function readManifestEntry(entry: string): Promise<PackageManifestLoad> {
+  try {
+    const loaded = await importManifestModule(entry);
+    return classifyManifestModule(loaded.module, loaded.version);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING') {
+      return {
+        status: 'no-manifest',
+        reason:
+          'the manifest module is TypeScript under node_modules, which a node-host scan cannot load',
+      };
+    }
+    if (isBrowserOnlyPackageImportError(error)) {
+      return { status: 'no-manifest', reason: 'browser-only' };
+    }
+    return { status: 'transport', error };
+  }
+}
+
 /**
  * Load ONE package's manifest through the shared channel: the `./manifest`
  * subpath first (loads only the manifest module, so a node-host scan never
@@ -138,41 +155,23 @@ export async function loadPackageManifest(
     if (anchored !== undefined) return anchored;
   }
   const from = anchor?.from;
-  let anchored: ManifestModuleLoad | undefined;
   if (from !== undefined) {
+    let manifestEntry: string | undefined;
     try {
-      const requireFromApp = createRequire(join(from, 'package.json'));
-      const manifestEntry = requireFromApp.resolve(`${pkg}/manifest`);
-      anchored = await importManifestModule(manifestEntry);
-    } catch (anchorError) {
-      const code = (anchorError as NodeJS.ErrnoException)?.code;
-      const message = (anchorError as Error)?.message ?? '';
-      // Node refuses to strip types under node_modules — a package whose
-      // manifest is TypeScript inside an install directory cannot be loaded
-      // by a node-host scan (the published artifact stages a compiled
-      // manifest); manifest-less, with the reason, never a build failure.
-      if (code === 'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING') {
-        return {
-          status: 'no-manifest',
-          reason:
-            'the manifest module is TypeScript under node_modules, which a node-host scan cannot load',
-        };
-      }
-      // The anchor's own verdict is the accurate one about the APP's install:
-      // the whole package missing vs. the package present without a manifest
-      // file. (`MODULE_NOT_FOUND` is require's legacy spelling of the same
-      // shape; `ERR_PACKAGE_PATH_NOT_EXPORTED` — a conditions mismatch — is
-      // left to the import-condition flow below, which owns the answer.)
+      manifestEntry = createRequire(join(from, 'package.json')).resolve(`${pkg}/manifest`);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      // require.resolve reports the same miss for an absent package and an
+      // absent subpath. Ask the host about the package at the same app root.
       if (code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND') {
-        if (message.includes(`Cannot find package '${pkg}`)) {
-          return { status: 'missing-package' };
-        }
-        return { status: 'no-manifest', reason: 'does not export a manifest' };
+        return installedPackageRoot(from, pkg) === undefined
+          ? { status: 'missing-package' }
+          : { status: 'no-manifest', reason: 'does not export a manifest' };
       }
-      anchored = undefined;
+      // A require-condition mismatch may still resolve with import conditions below.
     }
+    if (manifestEntry !== undefined) return readManifestEntry(manifestEntry);
   }
-  if (anchored !== undefined) return classifyManifestModule(anchored.module, anchored.version);
   let mod: Record<string, unknown>;
   try {
     // @vite-ignore suppresses Vite's unanalyzable-dynamic-import warning.
@@ -274,16 +273,7 @@ async function importAnchoredManifestModule(
       );
       continue;
     }
-    let loaded: ManifestModuleLoad;
-    try {
-      loaded = await importManifestModule(target);
-    } catch (cause) {
-      if (isBrowserOnlyPackageImportError(cause)) {
-        return { status: 'no-manifest', reason: 'browser-only' };
-      }
-      return { status: 'transport', error: cause };
-    }
-    return classifyManifestModule(loaded.module, loaded.version);
+    return await readManifestEntry(target);
   }
   if (skippedTypesUnderNodeModules) {
     return {

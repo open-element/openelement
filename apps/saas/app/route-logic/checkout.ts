@@ -1,5 +1,5 @@
 /**
- * /checkout route logic (v0.44): one-time Stripe Checkout with idempotent
+ * /checkout route logic: one-time Stripe Checkout with idempotent
  * order reservation. Plain module so vitest tests never evaluate the compiled
  * page class.
  */

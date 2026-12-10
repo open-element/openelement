@@ -1,25 +1,4 @@
-/**
- * M03-I-3 — differential erasure oracle (Route 2 as oracle ONLY).
- *
- * Authority: `docs/architecture/m03-expression-identity.md` (M03-B) §3 Route 3,
- * §9 risk table ("erasure visitor incomplete for admitted syntax"), §10
- * ("Differential oracle scope"): Route 2 `ts.transpileModule` is an oracle for
- * TypeScript's erasure, not for OpenElement's semantics, and the production
- * mechanism must never delegate to it.
- *
- * What this file proves:
- * 1. for an erasure-only corpus, the production erasure output is
- *    **semantically equivalent** to Route 2's erased output — compared as a
- *    normalized AST shape (syntax kind + structural children + literal text),
- *    never as raw text equality (spacing, parentheses and quoting differ);
- * 2. the production lowering path never calls `ts.transpileModule`,
- *    `ts.createProgram` or `program.emit` — proven twice: a runtime spy while
- *    the corpus lowers, and a static source scan of the production modules;
- * 3. the TypeScript version the oracle runs against is pinned and recorded.
- *
- * Route 1 (`ts.Program`/`program.emit`) is NOT used or pre-authorized; this
- * file only uses the one-shot `transpileModule` API in tests.
- */
+/** Compare the type eraser against independently emitted TypeScript output. */
 
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';

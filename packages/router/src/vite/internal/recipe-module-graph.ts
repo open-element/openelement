@@ -38,7 +38,6 @@ import {
   isJsxModuleId,
   stableModuleId,
   type GeneratedComponentModuleResolver,
-  type GeneratedRecipeCycleFact,
   type GeneratedRecipeModuleAdmission,
   type GeneratedRecipeRootKind,
 } from '@openelement/compiler';
@@ -47,18 +46,23 @@ import {
   type ModuleWalkDiagnostic,
   type ModuleWalkResolver,
 } from './module-graph-walk.ts';
-import { recipeGraphFactsKey, resolutionByImporter } from './recipe-graph-facts.ts';
+import {
+  recipeGraphFactsKey,
+  resolutionByImporter,
+  ROOT_KIND_ORDER,
+  reachableRecipeGraph,
+  recipeCycleFacts,
+} from './recipe-graph-facts.ts';
 import {
   collectRecipeComponentEdges,
   forwardedRecipeExports,
-  type RecipeComponentEdge,
   type RecipeForwardedExport,
 } from './recipe-component-edges.ts';
 import type {
   PackageComponentModuleFact,
   PackageComponentSheet,
 } from './package-component-module.ts';
-import { ROOT_KIND_ORDER, scanPackageComponentBoundary } from './recipe-package-components.ts';
+import { scanPackageComponentBoundary } from './recipe-package-components.ts';
 
 export { recipeModuleGraphFactsChanged } from './recipe-graph-facts.ts';
 
@@ -307,71 +311,12 @@ export async function scanRecipeModuleGraph(
     (file, specifier) => queriedPaths.add(`${stableIdOf(file)}\u0000${specifier}`),
     scanSources,
   );
-  const edgesByImporter = new Map<string, RecipeComponentEdge[]>();
-  for (const edge of allEdges) {
-    const rows = edgesByImporter.get(edge.importerFile) ?? [];
-    rows.push(edge);
-    edgesByImporter.set(edge.importerFile, rows);
-  }
+  // 3) Only JSX composition propagates root kinds. Package discovery and
+  // sheet attribution consume this same local graph (ADR-0185 D-5).
+  const { recipeFiles, componentsByFile, consumers, localRecipeImports, liveEdges } =
+    reachableRecipeGraph(islandKindsByFile, allEdges);
 
-  // 3) Recipe set: exactly the modules an island — or an already-admitted recipe
-  // module — references as a JSX component. Islands themselves are never recipe
-  // modules (the compiler's island fact refuses that role pair).
-  const recipeFiles = new Set<string>();
-  const componentsByFile = new Map<string, Set<string>>();
-  const queue: string[] = [...islandKindsByFile.keys()];
-  const visited = new Set<string>(queue);
-  while (queue.length > 0) {
-    const file = queue.shift()!;
-    for (const edge of edgesByImporter.get(file) ?? []) {
-      if (islandKindsByFile.has(edge.targetFile)) continue;
-      recipeFiles.add(edge.targetFile);
-      const components = componentsByFile.get(edge.targetFile) ?? new Set<string>();
-      components.add(edge.target.name);
-      componentsByFile.set(edge.targetFile, components);
-      if (!visited.has(edge.targetFile)) {
-        visited.add(edge.targetFile);
-        queue.push(edge.targetFile);
-      }
-    }
-  }
-
-  // 4) Consumer root kinds: a recipe module belongs to the sheet scope of every
-  // root kind whose import closure reaches it. Islands seed the fact; unions
-  // propagate to a fixpoint (bounded by the edge count) so two importers stating
-  // the same kind contribute one identity.
-  const consumers = new Map<string, Set<RecipeRootKind>>();
-  for (const [file, kinds] of islandKindsByFile) consumers.set(file, new Set(kinds));
-  for (let round = 0; round <= allEdges.length; round += 1) {
-    let changed = false;
-    for (const edge of allEdges) {
-      if (!recipeFiles.has(edge.targetFile)) continue;
-      const sourceKinds = consumers.get(edge.importerFile);
-      if (sourceKinds === undefined || sourceKinds.size === 0) continue;
-      const targetKinds = consumers.get(edge.targetFile) ?? new Set<RecipeRootKind>();
-      for (const kind of sourceKinds) {
-        if (targetKinds.has(kind)) continue;
-        targetKinds.add(kind);
-        changed = true;
-      }
-      consumers.set(edge.targetFile, targetKinds);
-    }
-    if (!changed) break;
-  }
-
-  // 4b/4c) PRECOMPILED component packages (A18-04 I2/I3; ADR-0186 D-2/D-3/
-  // D-5/D-7). The package boundary is this scan's extracted pass
-  // (`recipe-package-components.ts`): reachability-bounded discovery, the ONE
-  // shared manifest loader + compiler validator + declared-entry witness, the
-  // declared-sheet resolution, and the per-ISLAND sheet attribution the delivery
-  // join consumes (ADR-0185 D-5: the importing root kind decides the scope).
-  const localRecipeImports = new Map<string, string[]>();
-  for (const edge of allEdges) {
-    if (!recipeFiles.has(edge.targetFile)) continue;
-    const list = localRecipeImports.get(edge.importerFile) ?? [];
-    list.push(edge.targetFile);
-    localRecipeImports.set(edge.importerFile, list);
-  }
+  // 4) Validate and witness installed components before exposing any admissions.
   const {
     packageComponents,
     packageConsumerKinds: packageConsumerKindsOrdered,
@@ -389,73 +334,8 @@ export async function scanRecipeModuleGraph(
     stableIdOf,
   });
 
-  // 5) Cycles among recipe modules. Each module on a cycle carries the authored
-  // import that contributes its edge, so the recipe lane can refuse at THAT
-  // statement; one deterministic cycle is reported (first in sorted DFS order).
-  const edgeIdentity = (edge: RecipeComponentEdge): { specifier: string; imported: string } => ({
-    specifier: edge.specifier,
-    imported: edge.imported,
-  });
-  const adjacency = new Map<
-    string,
-    Array<{ target: string } & { specifier: string; imported: string }>
-  >();
-  for (const file of recipeFiles) adjacency.set(stableIdOf(file), []);
-  for (const edge of allEdges) {
-    const importer = stableIdOf(edge.importerFile);
-    const target = stableIdOf(edge.targetFile);
-    if (!recipeFiles.has(edge.importerFile) || !recipeFiles.has(edge.targetFile)) continue;
-    adjacency.get(importer)!.push({ target, ...edgeIdentity(edge) });
-  }
-  for (const list of adjacency.values()) {
-    list.sort(
-      (left, right) =>
-        left.target.localeCompare(right.target) || left.imported.localeCompare(right.imported),
-    );
-  }
-  const cycleByStable = new Map<string, GeneratedRecipeCycleFact>();
-  {
-    const color = new Map<string, 'visiting' | 'done'>();
-    const stack: string[] = [];
-    const edgeStack: Array<{ specifier: string; imported: string }> = [];
-    let detected = false;
-    const visit = (node: string): void => {
-      if (detected) return;
-      color.set(node, 'visiting');
-      stack.push(node);
-      for (const edge of adjacency.get(node) ?? []) {
-        if (detected) break;
-        const state = color.get(edge.target);
-        if (state === undefined) {
-          edgeStack.push({ specifier: edge.specifier, imported: edge.imported });
-          visit(edge.target);
-          edgeStack.pop();
-          continue;
-        }
-        if (state !== 'visiting') continue;
-        const start = stack.indexOf(edge.target);
-        const chain = [...stack.slice(start), edge.target];
-        const cycleEdges = [
-          ...edgeStack.slice(start),
-          { specifier: edge.specifier, imported: edge.imported },
-        ];
-        for (let index = 0; index < chain.length - 1; index += 1) {
-          const from = chain[index]!;
-          if (cycleByStable.has(from)) continue;
-          const step = cycleEdges[index]!;
-          cycleByStable.set(from, { specifier: step.specifier, imported: step.imported, chain });
-        }
-        detected = true;
-        break;
-      }
-      color.set(node, 'done');
-      stack.pop();
-    };
-    for (const node of [...adjacency.keys()].sort()) {
-      if (detected) break;
-      if (!color.has(node)) visit(node);
-    }
-  }
+  // 5) Preserve the authored import for each member of the first sorted cycle.
+  const cycleByStable = recipeCycleFacts(recipeFiles, liveEdges, stableIdOf);
 
   // 6) The admission facts + the parent-side resolver (both keyed by the stable
   // module id the compiler's transform derives through `stableModuleId`).
@@ -490,11 +370,6 @@ export async function scanRecipeModuleGraph(
     }
   }
   const islandStableIds = new Set([...islandKindsByFile.keys()].map(stableIdOf));
-  const liveEdges = allEdges.filter(
-    (edge) =>
-      (islandKindsByFile.has(edge.importerFile) || recipeFiles.has(edge.importerFile)) &&
-      recipeFiles.has(edge.targetFile),
-  );
   const forwards = forwardedRecipeExports(liveEdges);
   const reexports = new Map([...forwards].map(([file, entries]) => [stableIdOf(file), entries]));
   const edges: RecipeModuleEdge[] = liveEdges

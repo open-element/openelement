@@ -112,12 +112,9 @@ function forwardedValueUses(
 /**
  * Create the ONE forwarded-value checker for a scan.
  *
- * `sources` are the barrel modules the scan will assert, already parsed by the
- * scan's own pass (DUP-02); the checker serves exactly those SourceFiles to a
- * single lazy Program. Symbol identity never crosses a module boundary, so the
- * multi-file Program answers each source exactly like the retired per-file
- * Program did — proven against that oracle by
- * `packages/router/__tests__/recipe-forwarded-value.test.ts`.
+ * A single lazy Program reuses the scan's parsed barrel modules. Symbol
+ * identity stays local to each module, so checking sources together gives
+ * the same answers as checking each file independently.
  */
 export function createRecipeForwardedValueChecker(
   sources: Iterable<ts.SourceFile>,

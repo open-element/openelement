@@ -1,39 +1,15 @@
 /**
- * M08 S2 acceptance lane — the authored M06 Board across the full
- * SSR → real-Chromium parse → claim → update → dispose chain.
- *
- * This file is deliberately separate from `generated-leaf.claim-list.*`: it is
- * one acceptance vertical for the same S2 authored Board, not a second list
- * contract suite. It records:
- *
- *   S  Node `__ssr` with one-shot request host bindings; no owner, scope,
- *      subscription, DOM cleanup or `connect`; exact S2 wire bytes.
- *   K  real Chromium parses those bytes; the generated claim adopts the parsed
- *      nodes, the equal seed has 0 claim-period mutations, DOM/focus/selection
- *      identity is preserved, and the claim's subscription/owner deltas are
- *      measured (not copied from an earlier run).
- *   U  private draft, sibling condition toggle, keyed reorder, same-key
- *      replacement, insert and delete; per-phase deltas, node identity, and
- *      marker movement.
- *   D  `dispose(false)` keeps borrowed DOM and closes every live subscription;
- *      a second claim does not double the accounting; `dispose(true)` removes
- *      the region. Negative claims open no subscription and never delete
- *      borrowed nodes.
- *
- * LOCAL Chromium 147.0.7727.15 only. This is not M13 and it is not an M08 exit:
- * the full TSX-18/TSX-30 rows, the source-located claim diagnostics and the
- * full claim-negative set remain open. The permitted seed state is the single
- * definition in `docs/architecture/m08-list-wire.md` §4.1: equal values are
- * clean, while a different dynamic value is an allowed activation write
- * recorded as non-clean (the `permitted difference` case below). This suite
- * uses the static contenteditable selection carrier. The packed Custom Element
- * proof records input value/focus/selection on the same authored Board.
+ * The Board runs through SSR, parsed claim, keyed updates and both dispose modes.
+ * This vertical checks the exact server wire, one-shot request bindings and
+ * preservation of a live draft node, its focus and selection. The claim seed
+ * matrix lives in generated-leaf.s2-ssr-claim.claim-negatives.browser.test.ts.
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { signal as nodeSignal } from '../../../element/src/internal/signal/framework.ts';
+import { runtimeProbe } from '../../../element/src/internal/compiled/runtime/observability.ts';
 import { LifetimeScope } from '../../../element/src/internal/compiled/lifetime-scope.ts';
 import { ELEMENT_CLASSIFIER as CLASSIFIER } from './testlib/element-classifier.ts';
 import {
@@ -44,7 +20,6 @@ import {
   FOCUS_CARRIER,
   INPUT_CARRIER,
   ROW_PRIVATE_DRAFT,
-  RUNTIME,
   S2_INITIAL,
   S2_SSR,
   SETUPSUITE_TIMEOUT,
@@ -80,7 +55,7 @@ describe('M08 S2 acceptance — S: request-time SSR boundary', () => {
       count: count.signal,
     });
 
-    RUNTIME.runtimeProbe.reset();
+    runtimeProbe.reset();
     const html = ssr(loaded, 'Board')({}, request.host);
     const after = probe();
 

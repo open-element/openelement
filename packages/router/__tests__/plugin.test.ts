@@ -7,6 +7,12 @@
  *
  * Complements index-plugin.test.ts which tests the public API surface.
  */
+import {
+  RESOLVED_ENTRY_ID,
+  VIRTUAL_ENTRY_ID,
+  VIRTUAL_BUILD_TRIGGER_ID,
+  RESOLVED_BUILD_TRIGGER_ID,
+} from '../src/vite/plugin-virtual-modules.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
@@ -78,6 +84,7 @@ function expectPluginOrder(plugins: ReturnType<typeof createOpenPlugin>): void {
     // (empty list outside the build that emits the addresses).
     'open:element-style-links',
     'open:virtual-entry',
+    'open:build-trigger',
     '@hono/vite-dev-server',
     'open:island-transform',
     'open:build',
@@ -154,7 +161,7 @@ async function renderVirtualEntry(
     const buildStart = (corePlugin as { buildStart?: unknown }).buildStart;
     expect(buildStart, 'buildStart hook must exist').toEqual(expect.anything());
     await (buildStart as () => Promise<void>)();
-    const code = callLoad(virtualPlugin, '\0virtual:open-hono-entry');
+    const code = callLoad(virtualPlugin, RESOLVED_ENTRY_ID);
     expect(code, 'virtual entry load must return code').toEqual(expect.anything());
     return String(code);
   } finally {
@@ -250,59 +257,23 @@ test('openPlugin: handles undefined options', () => {
 
 // ─── Virtual Entry Plugin Behaviors ───────────────────────────
 
-test('openPlugin: virtual-entry resolves virtual:open-hono-entry', () => {
-  const plugins = createOpenPlugin({});
-  const virtualPlugin = plugins.find((p) => p.name === 'open:virtual-entry')!;
-
-  const resolved = callResolveId(virtualPlugin, 'virtual:open-hono-entry');
-  expect(resolved).toEqual(expect.anything());
-  expect(resolved).toEqual('\0virtual:open-hono-entry');
-});
-
-test('openPlugin: virtual-entry resolves virtual:open-build-trigger', () => {
-  const plugins = createOpenPlugin({});
-  const virtualPlugin = plugins.find((p) => p.name === 'open:virtual-entry')!;
-
-  const resolved = callResolveId(virtualPlugin, 'virtual:open-build-trigger');
-  expect(resolved).toEqual(expect.anything());
-  expect(resolved).toEqual('\0virtual:open-build-trigger');
-});
-
-test('openPlugin: virtual-entry resolveId returns undefined for unknown IDs', () => {
-  const plugins = createOpenPlugin({});
-  const virtualPlugin = plugins.find((p) => p.name === 'open:virtual-entry')!;
-
-  const result = callResolveId(virtualPlugin, 'some-random-module');
-  expect(result).toEqual(undefined);
-});
-
-test('openPlugin: virtual-entry load returns code for resolved entry ID', () => {
-  const plugins = createOpenPlugin({});
-  const virtualPlugin = plugins.find((p) => p.name === 'open:virtual-entry')!;
-
-  const code = callLoad(virtualPlugin, '\0virtual:open-hono-entry');
-  expect(code).toEqual(expect.anything());
-  // The entry imports the generated-app factory — the WinterCG assembly
-  // (#1560); no composition framework appears in the entry.
-  expect(code as string).toContain('createGeneratedApp');
-  expect(code as string).not.toContain("from 'hono'");
-});
-
-test('openPlugin: virtual-entry load returns null export for build trigger', () => {
-  const plugins = createOpenPlugin({});
-  const virtualPlugin = plugins.find((p) => p.name === 'open:virtual-entry')!;
-
-  const code = callLoad(virtualPlugin, '\0virtual:open-build-trigger');
-  expect(code).toEqual(expect.anything());
-  expect(code).toEqual('export default null;');
-});
-
-test('openPlugin: virtual-entry load returns undefined for unknown IDs', () => {
-  const plugins = createOpenPlugin({});
-  const virtualPlugin = plugins.find((p) => p.name === 'open:virtual-entry')!;
-
-  const result = callLoad(virtualPlugin, 'unknown-virtual-id');
-  expect(result).toEqual(undefined);
+test('dev SSR and the production trigger resolve and load only in their own phase', () => {
+  const plugins = createOpenPlugin();
+  const dev = plugins.find((plugin) => plugin.name === 'open:virtual-entry')!;
+  const build = plugins.find((plugin) => plugin.name === 'open:build-trigger')!;
+  expect(dev.apply).toBe('serve');
+  expect(build.apply).toBe('build');
+  expect(callResolveId(dev, VIRTUAL_ENTRY_ID)).toBe(RESOLVED_ENTRY_ID);
+  expect(callResolveId(build, VIRTUAL_BUILD_TRIGGER_ID)).toBe(RESOLVED_BUILD_TRIGGER_ID);
+  expect(callLoad(build, RESOLVED_BUILD_TRIGGER_ID)).toBe('export default null;');
+  expect(callResolveId(dev, VIRTUAL_BUILD_TRIGGER_ID)).toBeUndefined();
+  expect(callLoad(dev, RESOLVED_BUILD_TRIGGER_ID)).toBeUndefined();
+  expect(callResolveId(build, VIRTUAL_ENTRY_ID)).toBeUndefined();
+  expect(callLoad(build, RESOLVED_ENTRY_ID)).toBeUndefined();
+  expect(callResolveId(dev, 'virtual:open-hono-entry')).toBeUndefined();
+  const source = callLoad(dev, RESOLVED_ENTRY_ID);
+  expect(source).toContain('createGeneratedApp');
+  expect(source).not.toContain("from 'hono'");
 });
 
 // ─── Core Plugin Hooks ────────────────────────────────────────
@@ -331,26 +302,17 @@ test('openPlugin: core plugin has buildStart hook', () => {
   expect(typeof corePlugin.buildStart).toEqual('function');
 });
 
-test('openPlugin: core config sets chunkSizeWarningLimit', async () => {
-  const plugins = createOpenPlugin({});
-  const corePlugin = plugins.find((p) => p.name === 'open:core')!;
-
-  const result = await callConfig(corePlugin);
-  const build = result.build as Record<string, unknown>;
-  expect(build.chunkSizeWarningLimit).toEqual(1500);
-});
-
-test('openPlugin: core config includes rollupOptions with build trigger input', async () => {
-  const plugins = createOpenPlugin({});
-  const corePlugin = plugins.find((p) => p.name === 'open:core')!;
-
-  const result = await callConfig(corePlugin);
-  const build = result.build as Record<string, unknown>;
-  const rollupOptions = build.rollupOptions as Record<string, unknown>;
-  const input = rollupOptions.input as string[];
-
-  expect(input).toEqual(expect.anything());
-  expect(input).toEqual(expect.arrayContaining(['virtual:open-build-trigger']));
+test('only the build plugin registers the private input and chunk budget', async () => {
+  const plugins = createOpenPlugin();
+  const core = plugins.find((p) => p.name === 'open:core')!;
+  const trigger = plugins.find((p) => p.name === 'open:build-trigger')!;
+  expect(await callConfig(core)).not.toHaveProperty('build.rollupOptions.input');
+  expect(await callConfig(trigger)).toMatchObject({
+    build: {
+      chunkSizeWarningLimit: 1500,
+      rollupOptions: { input: [VIRTUAL_BUILD_TRIGGER_ID] },
+    },
+  });
 });
 
 test('openPlugin: core config sorts aliases by subpath specificity', async () => {

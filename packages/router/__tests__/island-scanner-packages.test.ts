@@ -9,7 +9,10 @@
  * Both paths stay fail-loud: nothing is silently skipped.
  */
 
-import { expect, test } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, onTestFinished, test } from 'vitest';
 import { OpenElementError } from '@openelement/element/authoring';
 import { PackageIslandErrorCode } from '../src/internal/error-codes.ts';
 import { scanPackageManifests } from '../src/vite/internal/ssg/island-scanner.ts';
@@ -46,4 +49,27 @@ test('scanPackageManifests: a package without a ./manifest subpath falls back to
   expect(error.code).toEqual('PACKAGE_MANIFEST_ERROR');
   expect(error.message).toContain('@openelement/element');
   expect(error.message).toContain('does not export a manifest');
+});
+
+test('an installed package without a manifest and a manifest with a missing dependency fail differently', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'oe-manifest-resolution-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const pkg = '@oe-probe/widgets';
+  const dir = join(root, 'node_modules', pkg);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: pkg, type: 'module' }));
+
+  await expect(scanPackageManifests([pkg], root)).rejects.toHaveProperty(
+    'code',
+    'PACKAGE_MANIFEST_ERROR',
+  );
+
+  // A prefix match on the package name would mistake this dependency for the package itself.
+  writeFileSync(join(dir, 'manifest.js'), "import '@oe-probe/widgets-helper';");
+  const failure = scanPackageManifests([pkg], root);
+  await expect(failure).rejects.toHaveProperty('code', 'PACKAGE_SCAN_ERROR');
+  await expect(failure).rejects.toHaveProperty(
+    'cause.message',
+    expect.stringContaining('@oe-probe/widgets-helper'),
+  );
 });

@@ -33,13 +33,13 @@ export type StrategySource = 'default' | 'manifest' | 'component' | 'route';
 
 // --- Blog / Content / i18n build types ----------------------------
 
-/** Blog options stored in the build context by @openelement/content. */
+/** Blog content directory and URL prefix in the build context. */
 export interface OpenElementBlogOptions {
   contentDir?: string;
   basePath?: string;
 }
 
-/** Navigation section from @openelement/content. */
+/** A named group of navigation links in the build context. */
 export interface OpenElementNavSection {
   section: string;
   items: Array<{ path: string; label: string; order?: number }>;
@@ -51,7 +51,7 @@ export interface OpenElementHeaderNavLink {
   label: string;
 }
 
-/** i18n options stored in the build context by @openelement/i18n. */
+/** Locale settings shared by build plugins. */
 export interface OpenElementI18nContextOptions {
   locales: string[];
   defaultLocale: string;
@@ -126,14 +126,10 @@ export interface RouteEntry {
    */
   definePage?: boolean;
   /**
-   * The server function page fact (alpha15 server lane): the exported server
-   * function component the route's `export default definePage(Component)` was
-   * called over. Present only when the argument is a plain identifier
-   * resolving to a component THIS module declares — an inline arrow or an
-   * unexported local never records it (the R1 admission rule mirrored, so a
-   * shape whose JSX would escape to runtime is never admitted). The generated
-   * entry registers nothing for the route and renders it through the
-   * descriptor's compiled render function.
+   * The server function component passed to `definePage(Component)`. The scanner
+   * records a plain identifier only when this module declares and exports that
+   * component. The generated entry renders it through the descriptor's compiled
+   * render function without registering a custom element.
    */
   functionPage?: string;
   /** Source text captured during scanning when includeSource is enabled. */

@@ -1,38 +1,9 @@
 /**
- * Alpha19 close-out §二 item 12 — the unified return/slot conditional-arm
- * grammar, MODEL level (the browser phase proof is a separate file).
- *
- * Every row of the target table is asserted at four authored statement
- * positions of the same expression `X` in a default-export component, and the
- * named rows at a fifth, the expression body:
- *
- * - SLOT — `{X}` as the only child of `<p>`;
- * - GUARD — `if (props.a) return X; return <p>b</p>;`
- * - CONT — `if (props.b) return <p>a</p>; return X;`
- * - FINAL — a straight-line body `return X;`
- * - EXPR — `const P = (props) => X; export default P;` (rows 1, 2, 12 and the
- *   controls 3, 9): the same return builder as FINAL, so the FINAL target.
- *
- * One test per row and position asserts either admitted + the exact recursive
- * node kinds, or refused + code + message + offending text. A target REFUSED
- * cell pins the exact refusal span: today's whole-expression span, except the
- * inadmissible arm's where the return positions move to it (GUARD and CONT
- * row 13: `'t'`).
- *
- * A row whose target equals the HEAD verdict is a control, green at HEAD.
- * Every other row is RED until the return grammar lands: SLOT 8, 14; GUARD and
- * CONT 4, 5, 8, 11, 12, 13 (span only), 14; FINAL 1, 2, 4, 5, 6, 8, 12, 14;
- * EXPR 1, 2, 12; the FINAL structural equality of rows 1, 2 and 12; and a
- * switch arm. Each RED test sits next to controls, through the same helpers.
- *
- * Differences between slot and return positions that stay are asserted in tests
- * named for the difference (rows 3 and 7 are green at HEAD; rows 11 and 16 are
- * red until the return positions move). Mapper-return conditions are recorded
- * at the model boundary as well.
- *
- * No DOM: everything goes through `compileFunctionModule`, the model path the
- * `generated-element.early-return.test.ts` helpers call.
+ * Compare the conditional model and diagnostic spans across JSX slots, guard arms,
+ * final returns, concise expression bodies and switch arms. String and scalar arms
+ * can have different models by position; mapper returns have their own grammar.
  */
+
 import { describe, expect, test } from 'vitest';
 import {
   compileFunctionModule,

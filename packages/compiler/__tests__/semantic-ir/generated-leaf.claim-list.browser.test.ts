@@ -1,33 +1,7 @@
 /**
- * M08 list — real Chromium SSR→parse→claim→update→dispose vertical.
- *
- * The SSR string is produced by the generated `__ssr` on the Node side; the real
- * browser parser owns the nodes; the generated claim adopts exactly those nodes.
- * LOCAL Chromium only: not M13 and not M08 exit.
- *
- * Covered:
- *   - equal seed: zero claim-period mutations, marker/entry/text identity;
- *   - private draft: a count write refreshes its own slot without rebuilding an
- *     entry;
- *   - keyed reorder at update: the same `<li>` nodes move, markers move with
- *     them; childList moves are allowed and recorded as non-clean;
- *   - same-key replacement: identity kept, entry-local text re-renders;
- *   - insert/delete after a successful claim, with the list end as the fixed
- *     tail and entry-owner subscription accounting;
- *   - reorder at claim and server-empty → client insert (activation-only,
- *     explicitly non-clean);
- *   - duplicate-token multiplicity: mount→claim, claim insert→dispose(false)→
- *     reclaim, and cross-key reorder keep each occurrence's identity;
- *   - wire-more multiplicity / `u` mismatches: borrowed DOM untouched and no
- *     subscription opened;
- *   - an unsupported post-claim update fails closed before any DOM mutation
- *     (no `u` in the claimed tree) and recovers on the next legal value;
- *   - unkeyed positional claim and an entry-internal static directory claim;
- *   - dispose(false) keeps DOM and closes subscriptions, dispose(true) removes.
- *
- * The checks are DOM checks. Raw-byte/EOF truncation that the HTML parser
- * repairs into the same legal node is not distinguishable from a producer DOM
- * and is not asserted here; transport completeness is an HTTP/build property.
+ * Parse generated list SSR in Chromium. Equal claims preserve nodes and writes;
+ * keyed updates reuse their entries and repair live DOM that has moved or drifted.
+ * Board acceptance also covers wire mismatches, duplicate claim, and rollback.
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
@@ -40,7 +14,7 @@ import {
   ssr,
   teardownSuite,
 } from './generated-leaf.claim-list-testlib.ts';
-import type { PageModule, Probe, RuntimePage } from './generated-leaf.claim-list-testlib.ts';
+import type { PageModule, RuntimePage } from './generated-leaf.claim-list-testlib.ts';
 
 beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
 afterAll(teardownSuite);
@@ -467,364 +441,228 @@ function Indexed(props) {
     }
     await page.close();
   });
-  test('equal seed is zero-mutation; reorder/update/insert/delete keep entry identity', async () => {
+  test('claim adopts positional rows and nested entry directories', async () => {
     const generated = await prepare();
-    const serverOpen = { value: true };
-    const serverItems = {
-      value: [
-        { id: 'a', label: 'A' },
-        { id: 'c', label: 'C' },
-      ],
-    };
-    const serverCount = { value: 0 };
-    const html = ssr(generated.loaded, 'Board')(
-      {},
-      { bindings: { open: serverOpen, items: serverItems, count: serverCount } },
-    );
-
-    const result = (await page.evaluate(async (serverHtml) => {
-      const runtime = (window as unknown as { __oeRuntime: RuntimePage }).__oeRuntime;
-      const factories = (window as unknown as { __oeModule: PageModule }).__oeModule;
-      document.body.innerHTML = '<div id="host"></div>';
-      const host = document.getElementById('host') as HTMLElement;
-      host.innerHTML = serverHtml;
-      const section = host.firstChild as Element;
-      const ul = section.querySelector('ul') as Element;
-
-      const open = runtime.signal(true);
-      const items = runtime.signal([
-        { id: 'a', label: 'A' },
-        { id: 'c', label: 'C' },
+    const cases = [
+      { name: 'Unkeyed', entries: ['a', 'b'], next: ['b', 'a', 'c'] },
+      {
+        name: 'DirectoryEntry',
+        entries: [{ id: 'a' }, { id: 'b' }],
+        next: [{ id: 'b' }, { id: 'a' }],
+      },
+    ].map((entry) => ({
+      ...entry,
+      html: ssr(generated.loaded, entry.name)(
+        {},
+        { bindings: { items: { value: entry.entries } } },
+      ),
+    }));
+    try {
+      const results = await page.evaluate((cases) => {
+        const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+          __oeRuntime: RuntimePage;
+          __oeModule: PageModule;
+        };
+        return cases.map(({ name, entries, next, html }) => {
+          const host = document.createElement('main');
+          host.innerHTML = html;
+          const rows = () => [...host.querySelectorAll('li')];
+          const leaves = () => [...host.querySelectorAll('b, i')];
+          const borrowed = rows();
+          const borrowedLeaves = leaves();
+          const owner = new runtime.LifetimeScope();
+          const items = runtime.signal<unknown[]>(entries);
+          const observer = new MutationObserver(() => {});
+          observer.observe(host, { subtree: true, childList: true, characterData: true });
+          const recipe = recipes[`create${name}Recipe`]!(owner, { props: {}, bindings: { items } });
+          const projection = runtime.claimRecipe(owner, recipe, host);
+          const clean = observer.takeRecords().length === 0;
+          items.value = next;
+          const updated = rows();
+          const retained = updated.map((row) => borrowed.indexOf(row));
+          const retainedLeaves = leaves().map((leaf) => borrowedLeaves.indexOf(leaf));
+          const text = updated.map((row) => row.textContent);
+          projection.dispose(true);
+          return { clean, retained, retainedLeaves, text, detached: !host.hasChildNodes() };
+        });
+      }, cases);
+      expect(results).toEqual([
+        {
+          clean: true,
+          retained: [0, 1, -1],
+          retainedLeaves: [],
+          text: ['b', 'a', 'c'],
+          detached: true,
+        },
+        {
+          clean: true,
+          retained: [1, 0],
+          retainedLeaves: [2, 3, 0, 1],
+          text: ['xy', 'xy'],
+          detached: true,
+        },
       ]);
-      const count = runtime.signal(0);
-      const scope = new runtime.LifetimeScope();
-      const recipe = factories.createBoardRecipe!(scope, {
-        props: {},
-        bindings: { open, items, count },
-        propsChanged: runtime.signal(0),
-      });
-
-      const markers = [...ul.childNodes].filter((node) => node.nodeType === 8);
-      const lis = [...ul.querySelectorAll('li')];
-      const firstText = lis[0]!.childNodes[1] as Text;
-      const mutations: string[] = [];
-      const observer = new MutationObserver((records) => {
-        for (const record of records) mutations.push(record.type);
-      });
-      observer.observe(host, { subtree: true, childList: true, characterData: true });
-
-      runtime.runtimeProbe.reset();
-      let error: string | null = null;
-      let projection: { readonly nodes: readonly Node[]; dispose(detach?: boolean): void } | null =
-        null;
-      try {
-        projection = runtime.claimRecipe(scope, recipe, host);
-      } catch (caught) {
-        error = caught instanceof Error ? caught.message : String(caught);
-      }
-      for (const record of observer.takeRecords()) mutations.push(record.type);
-      const claimMutations = mutations.length;
-      const afterClaim = runtime.runtimeProbe.snapshot() as unknown as Probe;
-      const seededIdentity = {
-        sectionSame: host.firstChild === section,
-        ulSame: section.querySelector('ul') === ul,
-        liSame: [...ul.querySelectorAll('li')].every((li, index) => li === lis[index]),
-        textSame: (ul.querySelectorAll('li')[0]!.childNodes[1] as Text) === firstText,
-        markersSame: [...ul.childNodes]
-          .filter((node) => node.nodeType === 8)
-          .every((marker, index) => marker === markers[index]),
-      };
-
-      // Private draft: the count refresh touches only its own text slot.
-      count.value = 9;
-      await Promise.resolve();
-      await Promise.resolve();
-      const draft = {
-        liSame: [...ul.querySelectorAll('li')].every((li, index) => li === lis[index]),
-        texts: [...ul.querySelectorAll('li')].map((li) => li.textContent),
-      };
-
-      // Keyed reorder: nodes (and their key markers) move, not re-create.
-      items.value = [
-        { id: 'c', label: 'C' },
-        { id: 'a', label: 'A' },
-      ];
-      await Promise.resolve();
-      await Promise.resolve();
-      const reordered = [...ul.querySelectorAll('li')];
-      const reorder = {
-        sameObjects: reordered[0] === lis[1] && reordered[1] === lis[0],
-        texts: reordered.map((li) => li.textContent),
-        markerCount: [...ul.childNodes].filter((node) => node.nodeType === 8).length,
-      };
-
-      // Same-key replacement: identity kept, entry-local text re-rendered.
-      items.value = [
-        { id: 'a', label: 'A2' },
-        { id: 'c', label: 'C' },
-      ];
-      await Promise.resolve();
-      await Promise.resolve();
-      const replaced = [...ul.querySelectorAll('li')];
-      const replacement = {
-        sameObjects: replaced[0] === lis[0] && replaced[1] === lis[1],
-        texts: replaced.map((li) => li.textContent),
-      };
-
-      // Insert a missing key; then delete an existing one (post-claim update).
-      items.value = [
-        { id: 'a', label: 'A2' },
-        { id: 'b', label: 'B' },
-        { id: 'c', label: 'C' },
-      ];
-      await Promise.resolve();
-      await Promise.resolve();
-      const inserted = [...ul.querySelectorAll('li')];
-      const insert = {
-        count: inserted.length,
-        texts: inserted.map((li) => li.textContent),
-        kept: inserted[0] === lis[0] && inserted[2] === lis[1],
-      };
-      const beforeDelete = runtime.runtimeProbe.snapshot();
-      items.value = [
-        { id: 'a', label: 'A2' },
-        { id: 'c', label: 'C' },
-      ];
-      await Promise.resolve();
-      await Promise.resolve();
-      const deleted = [...ul.querySelectorAll('li')];
-      const afterDelete = runtime.runtimeProbe.snapshot();
-      const deletion = {
-        count: deleted.length,
-        texts: deleted.map((li) => li.textContent),
-        unsubscribed: afterDelete.unsubscribed - beforeDelete.unsubscribed,
-      };
-
-      observer.disconnect();
-      projection?.dispose(false);
-      const afterDefaultDispose = {
-        hostChildren: host.childNodes.length,
-        sectionStillThere: host.contains(section),
-      };
-
-      // Re-claim the same DOM and detach-dispose to prove the range cleanup.
-      const scope2 = new runtime.LifetimeScope();
-      const recipe2 = factories.createBoardRecipe!(scope2, {
-        props: {},
-        bindings: { open, items, count },
-        propsChanged: runtime.signal(0),
-      });
-      const second = runtime.claimRecipe(scope2, recipe2, host);
-      const afterSecondClaim = {
-        ulSame: section.querySelector('ul') === ul,
-        liSame: [...ul.querySelectorAll('li')].every((li, index) => li === deleted[index]),
-      };
-      second.dispose(true);
-      const afterDetachDispose = host.childNodes.length;
-
-      return {
-        error,
-        claimMutations,
-        afterClaim,
-        seededIdentity,
-        draft,
-        reorder,
-        replacement,
-        insert,
-        deletion,
-        afterDefaultDispose,
-        afterSecondClaim,
-        afterDetachDispose,
-      };
-    }, html)) as {
-      error: string | null;
-      claimMutations: number;
-      afterClaim: Probe;
-      seededIdentity: {
-        sectionSame: boolean;
-        ulSame: boolean;
-        liSame: boolean;
-        textSame: boolean;
-        markersSame: boolean;
-      };
-      draft: { liSame: boolean; texts: string[] };
-      reorder: { sameObjects: boolean; texts: string[]; markerCount: number };
-      replacement: { sameObjects: boolean; texts: string[] };
-      insert: { count: number; texts: string[]; kept: boolean };
-      deletion: { count: number; texts: string[]; unsubscribed: number };
-      afterDefaultDispose: { hostChildren: number; sectionStillThere: boolean };
-      afterSecondClaim: { ulSame: boolean; liSame: boolean };
-      afterDetachDispose: number;
-    };
-
-    expect(result.error).toBeNull();
-    expect(result.claimMutations).toBe(0);
-    expect(result.seededIdentity).toEqual({
-      sectionSame: true,
-      ulSame: true,
-      liSame: true,
-      textSame: true,
-      markersSame: true,
-    });
-    expect(result.afterClaim).toMatchObject({
-      subscriptions: 4,
-      unsubscribed: 0,
-      projections: 1,
-    });
-    expect(result.draft.liSame).toBe(true);
-    expect(result.draft.texts).toEqual(['A: 9', 'C: 9']);
-    expect(result.reorder.sameObjects).toBe(true);
-    expect(result.reorder.texts).toEqual(['C: 9', 'A: 9']);
-    // 2 list markers + 2 key markers (no per-entry end marker).
-    expect(result.reorder.markerCount).toBe(4);
-    expect(result.replacement.sameObjects).toBe(true);
-    expect(result.replacement.texts).toEqual(['A2: 9', 'C: 9']);
-    expect(result.insert.count).toBe(3);
-    expect(result.insert.texts).toEqual(['A2: 9', 'B: 9', 'C: 9']);
-    expect(result.insert.kept).toBe(true);
-    expect(result.deletion.count).toBe(2);
-    expect(result.deletion.texts).toEqual(['A2: 9', 'C: 9']);
-    expect(result.deletion.unsubscribed).toBe(1);
-    expect(result.afterDefaultDispose).toEqual({ hostChildren: 1, sectionStillThere: true });
-    expect(result.afterSecondClaim).toEqual({ ulSame: true, liSame: true });
-    expect(result.afterDetachDispose).toBe(0);
-    await page.close();
+    } finally {
+      await page.close();
+    }
   });
-  test('reorder at claim and server-empty insert: same nodes move, insert is non-clean', async () => {
+
+  test('duplicate keys claim in occurrence order across a reorder; unsupported mount markers refuse claim', async () => {
     const generated = await prepare();
-    const serverItems = {
-      value: [
-        { id: 'a', label: 'A' },
-        { id: 'c', label: 'C' },
-      ],
-    };
-    const html = ssr(generated.loaded, 'Keyed')({}, { bindings: { items: serverItems } });
-
-    const result = (await page.evaluate((serverHtml) => {
-      const runtime = (window as unknown as { __oeRuntime: RuntimePage }).__oeRuntime;
-      const factories = (window as unknown as { __oeModule: PageModule }).__oeModule;
-      document.body.innerHTML = '<div id="host"></div>';
-      const host = document.getElementById('host') as HTMLElement;
-      host.innerHTML = serverHtml;
-      const ul = host.firstChild as Element;
-      const lis = [...ul.querySelectorAll('li')];
-      const markers = [...ul.childNodes].filter((node) => node.nodeType === 8);
-      const items = runtime.signal([
-        { id: 'c', label: 'C' },
-        { id: 'a', label: 'A' },
-      ]);
-      const scope = new runtime.LifetimeScope();
-      const recipe = factories.createKeyedRecipe!(scope, {
-        props: {},
-        bindings: { items },
-        propsChanged: runtime.signal(0),
+    const original = [
+      { id: 'a', label: 'A1' },
+      { id: 'b', label: 'B' },
+      { id: 'a', label: 'A2' },
+    ];
+    const html = ssr(generated.loaded, 'Keyed')({}, { bindings: { items: { value: original } } });
+    try {
+      const result = await page.evaluate(
+        ({ html, original }) => {
+          const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+            __oeRuntime: RuntimePage;
+            __oeModule: PageModule;
+          };
+          const host = document.createElement('main');
+          host.innerHTML = html;
+          document.body.append(host);
+          const rows = () => [...host.querySelectorAll('li')];
+          const borrowed = rows();
+          const owner = new runtime.LifetimeScope();
+          const items = runtime.signal<Array<{ id: unknown; label: string }>>([
+            original[0]!,
+            original[2]!,
+            original[1]!,
+          ]);
+          const createRecipe = () =>
+            recipes.createKeyedRecipe!(owner, { props: {}, bindings: { items } });
+          const projection = runtime.claimRecipe(owner, createRecipe(), host);
+          const reordered = rows().map((row) => borrowed.indexOf(row));
+          projection.dispose(true);
+          items.value = [{ id: {}, label: 'unsupported' }];
+          const mounted = runtime.insertRecipe(owner, createRecipe(), host);
+          const unsupported = rows()[0];
+          const marker = unsupported!.previousSibling as Comment;
+          mounted.dispose(false);
+          const before = host.innerHTML;
+          const observer = new MutationObserver(() => {});
+          observer.observe(host, { subtree: true, childList: true, characterData: true });
+          runtime.runtimeProbe.reset();
+          let code: string | undefined;
+          try {
+            runtime.claimRecipe(owner, createRecipe(), host);
+          } catch (error) {
+            code = (error as { code?: string }).code;
+          }
+          return {
+            reordered,
+            code,
+            marker: marker.data,
+            writes: observer.takeRecords().length,
+            same: rows()[0] === unsupported && host.innerHTML === before,
+            subscriptions: runtime.runtimeProbe.snapshot().subscriptions,
+          };
+        },
+        { html, original },
+      );
+      expect(result).toEqual({
+        reordered: [0, 2, 1],
+        code: 'OEIR_LEAF_CLAIM_MISMATCH',
+        marker: 'oe:k:u',
+        writes: 0,
+        same: true,
+        subscriptions: 0,
       });
-      const mutations: string[] = [];
-      const observer = new MutationObserver((records) => {
-        for (const record of records) mutations.push(record.type);
-      });
-      observer.observe(host, { subtree: true, childList: true, characterData: true });
-      runtime.runtimeProbe.reset();
-      const projection = runtime.claimRecipe(scope, recipe, host);
-      for (const record of observer.takeRecords()) mutations.push(record.type);
-      const afterClaim = runtime.runtimeProbe.snapshot() as unknown as Probe;
-      const reordered = [...ul.querySelectorAll('li')];
-      const reorderMarkers = [...ul.childNodes].filter((node) => node.nodeType === 8);
-      const reorder = {
-        sameObjects: reordered[0] === lis[1] && reordered[1] === lis[0],
-        texts: reordered.map((li) => li.textContent),
-        markerSetSame:
-          reorderMarkers.length === markers.length &&
-          markers.every((marker) => reorderMarkers.includes(marker)),
-        markerText: reorderMarkers.map((marker) => (marker as Comment).nodeValue),
-        endLast: (ul.lastChild as Comment).nodeValue === 'oe:/each',
-      };
-      const mutationList = [...mutations];
-      observer.disconnect();
-      projection.dispose(true);
-      return {
-        afterClaim,
-        reorder,
-        mutationList,
-      };
-    }, html)) as {
-      afterClaim: Probe;
-      reorder: {
-        sameObjects: boolean;
-        texts: string[];
-        markerSetSame: boolean;
-        markerText: string[];
-        endLast: boolean;
-      };
-      mutationList: string[];
-    };
+    } finally {
+      await page.close();
+    }
+  });
 
-    expect(result.afterClaim.subscriptions).toBe(1);
-    expect(result.reorder.sameObjects).toBe(true);
-    expect(result.reorder.texts).toEqual(['C', 'A']);
-    expect(result.reorder.markerSetSame).toBe(true);
-    expect(result.reorder.markerText).toEqual(['oe:each', 'oe:k:s:63', 'oe:k:s:61', 'oe:/each']);
-    expect(result.reorder.endLast).toBe(true);
-    // A claim-time reorder is explicitly non-clean: childList moves happened,
-    // but no character data was rewritten.
-    expect(result.mutationList).toContain('childList');
-    expect(result.mutationList).not.toContain('characterData');
-
-    // Server-empty → client insert is activation work, not a 0-mutation claim.
-    const emptyHtml = ssr(generated.loaded, 'Empty')({}, { bindings: { items: { value: [] } } });
-    const insertResult = (await page.evaluate((serverHtml) => {
-      const runtime = (window as unknown as { __oeRuntime: RuntimePage }).__oeRuntime;
-      const factories = (window as unknown as { __oeModule: PageModule }).__oeModule;
-      document.body.innerHTML = '<div id="host"></div>';
-      const host = document.getElementById('host') as HTMLElement;
-      host.innerHTML = serverHtml;
-      const ul = host.firstChild as Element;
-      const items = runtime.signal([
-        { id: 'a', label: 'A' },
-        { id: 'b', label: 'B' },
-      ]);
-      const scope = new runtime.LifetimeScope();
-      const recipe = factories.createEmptyRecipe!(scope, {
-        props: {},
-        bindings: { items },
-        propsChanged: runtime.signal(0),
+  test('a list waits for the enclosing shared cursor before opening subscriptions or inserting', async () => {
+    const generated = await prepare();
+    const html = ssr(generated.loaded, 'SharedList')({}, { bindings: { items: { value: [] } } });
+    try {
+      const result = await page.evaluate((html) => {
+        const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+          __oeRuntime: RuntimePage;
+          __oeModule: PageModule;
+        };
+        const host = document.createElement('main');
+        host.innerHTML = html;
+        const root = host.firstChild;
+        const extra = host.appendChild(document.createElement('i'));
+        const owner = new runtime.LifetimeScope();
+        const items = runtime.signal([{ id: 'a', label: 'A' }]);
+        const recipe = recipes.createSharedListRecipe!(owner, { props: {}, bindings: { items } });
+        const observer = new MutationObserver(() => {});
+        observer.observe(host, { subtree: true, childList: true, characterData: true });
+        runtime.runtimeProbe.reset();
+        let code: string | undefined;
+        try {
+          runtime.claimRecipe(owner, recipe, host);
+        } catch (error) {
+          code = (error as { code?: string }).code;
+        }
+        const failed = {
+          code,
+          writes: observer.takeRecords().length,
+          subscriptions: runtime.runtimeProbe.snapshot().subscriptions,
+          same: host.firstChild === root && host.lastChild === extra,
+        };
+        extra.remove();
+        const projection = runtime.claimRecipe(owner, recipe, host);
+        const recovered = host.querySelector('li')?.textContent;
+        projection.dispose(true);
+        return { failed, recovered, detached: !host.hasChildNodes() };
+      }, html);
+      expect(result).toEqual({
+        failed: { code: 'OEIR_LEAF_CLAIM_MISMATCH', writes: 0, subscriptions: 0, same: true },
+        recovered: 'A',
+        detached: true,
       });
-      const mutations: string[] = [];
-      const observer = new MutationObserver((records) => {
-        for (const record of records) mutations.push(record.type);
-      });
-      observer.observe(host, { subtree: true, childList: true, characterData: true });
-      runtime.runtimeProbe.reset();
-      const projection = runtime.claimRecipe(scope, recipe, host);
-      for (const record of observer.takeRecords()) mutations.push(record.type);
-      const afterClaim = runtime.runtimeProbe.snapshot() as unknown as Probe;
-      const nodes = [...ul.childNodes];
-      const snapshot = {
-        markers: nodes.filter((node) => node.nodeType === 8).length,
-        liTexts: [...ul.querySelectorAll('li')].map((li) => li.textContent),
-        endLast: (ul.lastChild as Comment).nodeValue === 'oe:/each',
-        mutations: [...mutations],
-        afterClaim,
-      };
-      observer.disconnect();
-      projection.dispose(true);
-      snapshot.disposedChildren = host.childNodes.length;
-      return snapshot;
-    }, emptyHtml)) as {
-      markers: number;
-      liTexts: string[];
-      endLast: boolean;
-      mutations: string[];
-      afterClaim: Probe;
-      disposedChildren: number;
-    };
+    } finally {
+      await page.close();
+    }
+  });
 
-    expect(insertResult.markers).toBe(4);
-    expect(insertResult.liTexts).toEqual(['A', 'B']);
-    expect(insertResult.endLast).toBe(true);
-    expect(insertResult.mutations).toContain('childList');
-    expect(insertResult.afterClaim.subscriptions).toBe(1);
-    expect(insertResult.disposedChildren).toBe(0);
-    await page.close();
+  test('a bare mount-only nested list bounds newly grown rows before the next group', async () => {
+    const generated = fixture(`import { signal } from '@openelement/element';
+function Bare() {
+  const groups = signal([]);
+  return <select>{groups.value.map((group) =>
+    group.map((item) => <option key={item} data-id={item}>row</option>)
+  )}</select>;
+}`);
+    expect(generated.loaded).not.toHaveProperty('Bare__ssr');
+    await prepare(generated);
+    try {
+      const result = await page.evaluate(() => {
+        const { __oeRuntime: runtime, __oeModule: recipes } = window as unknown as {
+          __oeRuntime: RuntimePage;
+          __oeModule: PageModule;
+        };
+        const host = document.createElement('main');
+        const groups = runtime.signal([['A1'], ['B1']]);
+        const owner = new runtime.LifetimeScope();
+        const projection = runtime.insertRecipe(
+          owner,
+          recipes.createBareRecipe!(owner, { props: {}, bindings: { groups } }),
+          host,
+        );
+        const ids = () => [...host.querySelectorAll('option')].map((option) => option.dataset.id);
+        groups.value = [['A1', 'A2'], ['B1'], ['C1']];
+        const grown = ids();
+        groups.value = [[], ['B2'], ['C1', 'C2']];
+        const shrunk = ids();
+        projection.dispose(true);
+        return { grown, shrunk, detached: !host.hasChildNodes() };
+      });
+      expect(result).toEqual({
+        grown: ['A1', 'A2', 'B1', 'C1'],
+        shrunk: ['B2', 'C1', 'C2'],
+        detached: true,
+      });
+    } finally {
+      await page.close();
+    }
   });
 });

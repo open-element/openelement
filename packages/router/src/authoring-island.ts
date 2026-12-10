@@ -1,5 +1,6 @@
 /** Island delivery declarations and their normalization in `defineIslandConfig`. */
-import { ERROR_PREFIX, HYDRATION_STRATEGIES, isValidTagName } from '@openelement/element/authoring';
+import { ERROR_PREFIX, isValidTagName } from '@openelement/element/authoring';
+import { ISLAND_DELIVERY_STRATEGIES, isIslandDeliveryStrategy } from './internal/island-media.ts';
 import { hasControlCharacter } from './internal/control-characters.ts';
 import { authoringError, IslandErrorCode } from './internal/error-codes.ts';
 import type { IslandDeliveryStrategy } from '@openelement/protocol/ssg';
@@ -20,19 +21,10 @@ export type { IslandDeliveryStrategy };
 /**
  * The per-property platform facts an island's typed props cannot express.
  *
- * The primitive **names and types** come from the root component's typed props
- * parameter (an inline object type literal, or a local `type`/`interface` in
- * the same module); this entry carries only what a TS type cannot say:
- * reflection, the attribute channel and a declared initial value. The
- * compiler lane cross-checks the two declarations and fails closed on any
- * mismatch, so one side can never be silently inferred from the other.
- *
- * The table is deliberately the `@property` option vocabulary minus `type`
- * and `converter`: the typed member IS the type (a duplicated `type` field
- * would be a second source with no added power), and a custom converter is not
- * expressible on this lane. Array/object/`trustedHtml` members are retained as
- * PROPERTY-ONLY rows (plan §14): they must spell `attribute: false`, require an
- * explicit literal default, and never become an attribute or a JSON wire.
+ * The component's typed props supply names and types. Each matching entry
+ * declares reflection, attribute mapping and the initial value. The compiler
+ * checks both declarations and rejects mismatches. Arrays, objects and
+ * `trustedHtml` require `attribute: false` and an explicit default.
  */
 export interface IslandPropertyConfig {
   /**
@@ -48,9 +40,10 @@ export interface IslandPropertyConfig {
    */
   attribute?: string | false;
   /**
-   * Declared initial value, used before any property write. A
-   * `string`/`number`/`boolean` literal matching a primitive typed member may
-   * be omitted (the shell applies the type zero value). A property-only
+   * A declared initial value takes precedence over a matching primitive
+   * parameter default. Without either, required primitives start at their
+   * type's zero value. An optional string can remain undefined, while an
+   * optional number or boolean needs a default. A property-only
    * array/object member requires an explicit recursively literal graph
    * (`[]`, `{…}`, nested values); `trustedHtml` requires the canonical
    * `trustedHtml('…')` value. The build validates the shape and provenance;
@@ -80,50 +73,17 @@ export interface IslandConfig {
   /** Media query required by the `media` delivery strategy. */
   media?: string;
   /**
-   * Authored stylesheets for a GENERATED-element (function) island: relative
-   * `.css` specifiers resolved against the island module and fed into the
-   * existing router style plan — the same style-edge registry, Vite CSS
-   * pipeline, content-addressed emitted asset and client asset manifest
-   * (`styles`) the class lane's `static styles` imports ride. One style
-   * channel, no second pipeline.
-   *
-   * A class island does not use this field: it declares sheets through `.css`
-   * imports arrayed in its `static styles`, and the build refuses `styles` on a
-   * lane that owns that other channel instead of silently dropping it.
-   *
-   * One declaration, one delivery per root/delivery shape (GH issue #1800):
-   *
-   * - an SSR/DSD shadow island declares the sheet as the canonical marked
-   *   `<link>` INSIDE its shadow template (M09-2e / #1803);
-   * - a light-root island's sheet is delivered to the document (the head
-   *   `<link>` / the render's document sink), exactly as a light-root class
-   *   component's sheet is;
-   * - a CLIENT-ONLY island (`ssr: false`) has no template and no server render,
-   *   so the compiler emits a real module-graph `import` of the same sheet and
-   *   the generated shell adopts the resulting sheet object into the root it
-   *   creates (2026-11-20). The declaration remains the ONE source: the build
-   *   asset, the manifest entry and that import are resolved from it.
-   *
-   * None of these is a second style pipeline: the sheet rides the existing
-   * style-edge registry, Vite CSS pipeline and content-addressed emitted asset.
-   * Keep the list small (bounded): every entry is one emitted asset edge.
+   * Relative `.css` paths resolved against the island module. The build
+   * tracks these files in the client asset manifest. Server-rendered shadow
+   * roots link styles inside the shadow template. Light roots use document
+   * styles. For client-only rendering, the generated module imports the
+   * stylesheets and the element adopts them when it creates its root.
    */
   styles?: readonly string[];
   /**
-   * The root family this island is delivered in: `'shadow'` (the compiled
-   * default, DSD markup in a shadow root) or `'light'` (the component's
-   * children live in the document tree, which is what lets a light island use
-   * utility classes without a shadow-boundary workaround).
-   *
-   * Declarative only: `@element(tag, { root: 'light' })` on the component
-   * class is the single source of truth, and the build fails closed when this
-   * declaration disagrees with the compiled program's root. Declaring it here
-   * puts the island's root next to its delivery policy so a reader does not
-   * have to open the component to learn it.
-   *
-   * For a function island the compiler lane re-reads this field from the
-   * authored sidecar (D-root-source, 2026-11-13), so the generated element's
-   * descriptor carries it without a second declaration.
+   * The default, `light`, renders children in the document tree. Use
+   * `shadow` for an open shadow root or `closed` for a closed one. When
+   * server rendering is enabled, both shadow modes use Declarative Shadow DOM.
    */
   root?: 'light' | 'shadow' | 'closed';
   /**
@@ -132,10 +92,7 @@ export interface IslandConfig {
    * client-created root): focusing the host forwards focus to its first
    * focusable descendant.
    *
-   * Only valid with `root: 'shadow'` — a light root has no shadow boundary to
-   * delegate through, so `delegatesFocus: true` without `root: 'shadow'` is
-   * refused instead of silently ignored. This is the existing
-   * `@element(tag, { delegatesFocus })` vocabulary, not a second mechanism.
+   * Requires `root: 'shadow'` when enabled.
    */
   delegatesFocus?: boolean;
   /**
@@ -151,14 +108,9 @@ export interface IslandConfig {
    */
   formAssociated?: boolean;
   /**
-   * The island element's declared **primitive** properties, keyed by the root
-   * component's typed props member names. Every typed member must have an entry
-   * and every entry must name a typed member (the compiler lane refuses a
-   * mismatch); the entry supplies the platform facts a type cannot express.
-   *
-   * Only `string`, `number` and `boolean` members are admitted. Array, object
-   * and `trustedHtml` conversion, custom converters and form-value policy are
-   * out of this lane.
+   * Declare one entry per typed prop. Only strings, numbers and booleans
+   * have an attribute channel. See `IslandPropertyConfig` for defaults
+   * and property-only values.
    */
   properties?: Readonly<Record<string, IslandPropertyConfig>>;
   /** Custom-element tags delivered by this one capability module. */
@@ -201,8 +153,6 @@ const ISLAND_CONFIG_FIELDS = new Set([
   'exportNames',
   'tag',
 ]);
-const ISLAND_DELIVERY_STRATEGIES = [...HYDRATION_STRATEGIES, 'media'] as const;
-const HYDRATION_STRATEGY_SET: ReadonlySet<string> = new Set(ISLAND_DELIVERY_STRATEGIES);
 
 /** Validate and register an island delivery descriptor; returns the normalized config. */
 export function defineIslandConfig(config: IslandConfig): IslandConfig {
@@ -242,11 +192,11 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
         'Use root to choose the DOM boundary and hydrate to choose client delivery.',
     );
   }
-  if (config.hydrate !== undefined && !HYDRATION_STRATEGY_SET.has(config.hydrate)) {
+  if (config.hydrate !== undefined && !isIslandDeliveryStrategy(config.hydrate)) {
     throw authoringError(
       IslandErrorCode.HYDRATE,
       `${ERROR_PREFIX} Invalid island hydrate strategy "${String(config.hydrate)}". ` +
-        'Use one of: load, idle, visible, media, only.',
+        `Use one of: ${ISLAND_DELIVERY_STRATEGIES.join(', ')}.`,
     );
   }
   const media = config.media === undefined ? undefined : validateIslandMedia(config.media);
@@ -264,11 +214,6 @@ export function defineIslandConfig(config: IslandConfig): IslandConfig {
         "Either set hydrate: 'media' or remove the media field — the two must agree.",
     );
   }
-  // `closed` is the third root family (F16): the shell has always resolved
-  // `shadow-closed` (adopting `ElementInternals.shadowRoot` or attaching a closed
-  // root), but the AUTHORING face could not spell it, so a closed component could
-  // only be written as a class. Spelling it here closes that asymmetry; `shadow`
-  // stays the open default and the two remain distinct facts.
   if (
     config.root !== undefined &&
     config.root !== 'light' &&

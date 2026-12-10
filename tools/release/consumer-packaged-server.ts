@@ -70,17 +70,21 @@ export async function exerciseServer(spec: ConsumerServerExercise): Promise<numb
   return port;
 }
 
-/** Run a packed `pnpm run` server script and return its port after teardown. */
+/** Run a packed consumer script and return its port after teardown. */
 export function withServer(
   label: string,
   script: string,
   argsFor: (port: number) => string[],
   cwd: string,
   probe: (baseUrl: string) => Promise<void>,
+  packageManager: 'npm' | 'pnpm' = 'pnpm',
 ): Promise<number> {
   return runConsumerServer(
     label,
-    (port) => ({ command: 'pnpm', args: ['run', script, ...argsFor(port)] }),
+    (port) => ({
+      command: packageManager,
+      args: ['run', script, ...(packageManager === 'npm' ? ['--'] : []), ...argsFor(port)],
+    }),
     cwd,
     undefined,
     '/',

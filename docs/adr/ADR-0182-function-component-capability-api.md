@@ -1327,13 +1327,13 @@ The one public-surface consequence: `RenderToStringOptions` gained
 line made to the public API, and it is recorded in
 `docs/release/public-interface-snapshot.json`.
 
-### Condition 2 — DELIVERED (`generated-nested-fallback.test.ts`)
+### Condition 2 — DELIVERED (`generated-light-composition.test.ts`)
 
 The render path emits the boundary's fallback bytes for a failing descendant, and
 the failure is carried out rather than swallowed. Pinned in **consumer form**: a
-real `renderToString` pass over a light-root class carrying the compiler-emitted
-`__ssr` producer — the one root shape whose render installs the nested expander —
-whose nested generated producer throws.
+real `renderToString` pass over a light-root class built by the generated-element
+shell. The shell hands the expander to the parent producer, which reaches a nested
+generated producer that throws.
 
 Four properties, all asserted: (1) the failing descendant contributes the CALLER's
 literal bytes so the render still returns markup; (2) the failure reaches
@@ -1353,8 +1353,8 @@ whether the RENDER wires it.
 
 ### Condition 3 — DELIVERED: the one-SHA consumer-form bundle
 
-Four rows, all in `generated-nested-fallback.test.ts` +
-`error-boundary-capture.test.ts` at one commit:
+Four observations qualified at one commit. Their current fixtures are
+`generated-light-composition.test.ts` and `error-boundary-capture.test.ts`.
 
 | row | what it proves |
 | --- | --- |
@@ -1416,7 +1416,7 @@ retained hostless setups. A new fallback identity, an author-facing reset API,
 cross-custom-element client capture and async rejection capture are outside the
 Alpha16 policy.
 
-The [generated nested fallback suite](../../packages/element/__tests__/compiled-server/generated-nested-fallback.test.ts)
+The [generated nested fallback suite](../../packages/element/__tests__/compiled-server/generated-light-composition.test.ts)
 checks literal output, reporting, healthy sibling expansion and byte equality
 with the no-expansion render. The
 [generated error boundary browser suite](../../packages/compiler/__tests__/semantic-ir/generated-element.error-boundary.browser.test.ts)
@@ -1430,5 +1430,5 @@ is recorded against landed commit `03e1e07e2eb87d703a9e8efbc56e6108f91472e9`.
 [Prior landed-candidate evidence](https://github.com/open-element/openelement/pull/1812#issuecomment-7158207745)
 
 The [current runtime contract](../architecture/compiler-and-element-runtime.md#errors-and-fallback)
-and [capability inventory](../architecture/alpha16-capability-inventory.md#2026-11-25-error-boundary-review)
+and [capability inventory (Error handling row)](../architecture/alpha16-capability-inventory.md)
 record the same scope and evidence.

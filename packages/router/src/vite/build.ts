@@ -8,19 +8,17 @@
  * No globalThis bridge - ctx stays in createOpenPlugin() closure scope throughout.
  */
 
-import { existsSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import process from 'node:process';
 import type { Plugin, ResolvedConfig } from 'vite';
 import type { FrameworkOptions } from './framework.ts';
 import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
-import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
-import { serializeClientAssetsModule } from '@openelement/protocol/client-assets';
 import type { OpenElementBuildContext } from './build-context.ts';
 import type { CompilerProject } from './internal/compiler-project.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import { basename, dirname, join, normalize, resolve } from 'pathe';
 import { createLogger } from '@openelement/element';
-import { stylePlanForApp } from './internal/style-plan.ts';
+import { stylePlanForApp, type ResolvedStyleSelection } from './internal/style-plan.ts';
 import { stylesheetLinkTag } from './head-injection.ts';
 import { DEFAULT_OUT_DIR } from './internal/paths.ts';
 import { RESOLVED_BUILD_TRIGGER_ID, VIRTUAL_BUILD_TRIGGER_ID } from './plugin-virtual-modules.ts';
@@ -151,13 +149,14 @@ function collectDeclaredBundleClosure(
 async function runClientIslandBuild(
   ctx: OpenElementBuildContext,
   resolve: ModuleWalkResolver,
+  stylePlan: ResolvedStyleSelection | undefined,
   project?: CompilerProject,
 ) {
   log.info('[2/3] Client island build...');
   try {
     const { buildClient } = await import('../cli/build-client.ts');
-    const result = await buildClient(ctx, project, { resolve });
-    ctx.clientAssetManifest = result.manifest;
+    const result = await buildClient(ctx, resolve, stylePlan, project);
+    ctx.clientAssetManifest = result?.delivery?.manifest ?? null;
     ctx.markComplete(2);
     log.info('[2/3] Client island build - complete');
     return result;
@@ -165,31 +164,6 @@ async function runClientIslandBuild(
     log.error(`[2/3] Client island build - FAILED: ${error}`);
     throw error;
   }
-}
-
-/**
- * Write the structured client asset manifest for the request-time server
- * entry. dist/server/index.js imports the module at startup and hands the
- * client entry URL to the SSR entry (__setRequestTimeClientScript), so
- * request-time HTML embeds the same island client script at render time the
- * SSG render pass embedded into the static pages. The module is pure
- * structured manifest data (#1471) — no injection logic. No-op for
- * pure-static builds (no request-time server entry was emitted).
- */
-export function writeRequestTimeClientAssets(
-  ctx: OpenElementBuildContext,
-  manifest: ClientAssetManifest,
-): void {
-  const root = ctx.phase3.root || process.cwd();
-  const outDir = ctx.phase3.outDir || DEFAULT_OUT_DIR;
-  const serverIndex = join(root, outDir, 'server', 'index.js');
-  if (!existsSync(serverIndex)) return;
-  writeFileSync(
-    join(root, outDir, 'server', 'client-assets.js'),
-    serializeClientAssetsModule(manifest),
-    'utf8',
-  );
-  log.info(`Request-time client assets recorded: ${manifest.entry}`);
 }
 
 /** Vite plugin: writes build metadata to ctx, then runs Phase 2 + Phase 3 */
@@ -272,12 +246,14 @@ export function buildPlugin(
         { readSsgOutputManifest },
         { authoredPublicPaths, isReservedPublicPath, publishesPartialRecord, writePublishOutput },
         { publishCliProject },
+        { compilerBehaviorDeclarations },
       ] = await Promise.all([
         import('./build-plan.ts'),
         import('./internal/ssg/build-postprocess.ts'),
         import('./internal/ssg/output-manifest.ts'),
         import('./internal/publish-manifest.ts'),
         import('./internal/publish-invocation.ts'),
+        import('./internal/ssg/client-admission.ts'),
       ]);
 
       // Serialize SSR noExternal patterns (RegExp -> marker objects)
@@ -299,78 +275,38 @@ export function buildPlugin(
         ssrNoExternal as (string | { __type: 'RegExp'; source: string; flags: string })[],
       );
 
-      const totalIslands =
-        (ctx.phase1.islandTagNames?.length || 0) + (ctx.phase1.packageIslandDecls?.length || 0);
-
       log.info('Phase 1 complete - build inputs collected');
 
+      ctx.phase1.compilerBehaviorDecls = compilerBehaviorDeclarations(
+        ctx.phase1.staticComponents,
+        ctx.phase3.upgradeStrategy,
+      );
       ctx.markComplete(1);
       ctx.buildPlan = createProductionBuildPlan(ctx);
 
-      // Phase 2 (client bundle) runs BEFORE Phase 3 (SSG) (#1471): the SSG
-      // render pass and the request-time artifact then carry the final
-      // client asset addresses from the Phase 2 build manifest. SSG needs
-      // only Phase 1 facts — it renders HTML from the SSR bundle and the
-      // Phase 1 metadata in ctx, and buildSSG hands the manifest's entry URL
-      // to the SSR bundle so every rendered page embeds the final script
-      // tag at document time (#1471, S4b).
-      const ssgIslandTagNames = [...(ctx.phase1.islandTagNames ?? [])];
-      const ssgIslandFiles = [...(ctx.phase1.islandFiles ?? [])];
-      const hasEnhancedForms = (ctx.phase1.cachedRoutes ?? []).some(
-        (route) => route.type === 'page' && route.hasEnhancedForms === true,
-      );
-      // The style entry (alpha15 S lane; demand is DECLARED): the pipeline
-      // exists when the application declares it OR an admitted package
-      // declaration requires/offers it — so a declared requirement is itself a
-      // reason to run Phase 2 even when the app carries no islands, and which
-      // ENGINE compiles it is the application's own declaration.
+      // A route with no client JS can still need authored stylesheet emission.
+      // Phase 2 decides whether to ship a client entry from the reachable graph.
       const stylePlan = stylePlanForApp(
         ctx,
         ctx.phase3.root || process.cwd(),
         options.tailwind,
         options.unocss,
       );
-      // S-C2/S-12: an app whose components are all server-rendered (no islands,
-      // no enhanced forms, no style entry) still needs Phase 2 — the client build
-      // is the ONE owner of the emitted style assets, and a server-rendered
-      // component's authored `.css` edge is declared by the SSR build as a URL
-      // (the inline fallback retired with S-C1.4). Without this term such an
-      // app skipped Phase 2 entirely and Phase 3 failed closed on every one of
-      // its sheets. buildClient's own shortcuts keep the "zero client JS"
-      // contract: it runs the emission stage and removes the delivery
-      // artifacts when the app turned out to own no sheet at all.
-      const hasServerRenderedPages = (ctx.phase1.cachedRoutes ?? []).some(
-        (route) => route.type === 'page',
-      );
-      // The reachability stage resolves every authored specifier through THIS
-      // hook's bundler resolver — the same resolution the SSR build gave the
-      // route/layout modules it is about to render (RK-11).
+      const resolveModule: ModuleWalkResolver = {
+        resolve: (specifier, importer) => this.resolve(specifier, importer),
+      };
       const clientOutput =
-        totalIslands > 0 || hasEnhancedForms || stylePlan || hasServerRenderedPages
-          ? await runClientIslandBuild(
-              ctx,
-              {
-                resolve: (specifier, importer) =>
-                  this.resolve(specifier, importer) as ReturnType<ModuleWalkResolver['resolve']>,
-              },
-              compilerProject,
-            )
-          : undefined;
+        stylePlan ||
+        ctx.phase1.islandTagNames.length > 0 ||
+        ctx.phase1.packageIslandDecls.length > 0 ||
+        ctx.phase1.cachedRoutes.some((route) => route.type === 'page')
+          ? await runClientIslandBuild(ctx, resolveModule, stylePlan, compilerProject)
+          : null;
 
-      // The document stylesheet: Phase 2 emitted it (content-hashed, in
-      // dist/client/assets/). Point the head artifact at it BEFORE Phase 3
-      // renders — the SSG pages and the request-time server bundle both bake
-      // `headExtras` at their own build step, so the link lands in every
-      // render channel from one serialization. Fail closed: a declared entry
-      // with no emitted stylesheet already failed in buildClient.
-      if (stylePlan) {
-        if (ctx.clientStyleAssets.length === 0) {
-          throw new Error(
-            `[${stylePlan.provider}] the style entry is enabled but Phase 2 recorded no document ` +
-              'stylesheet — the client build either did not run or emitted no CSS for the entry',
-          );
-        }
-        const base = ctx.phase3.base || '/';
+      // Phase 2 owns the document CSS and validates any declared entry before
+      // returning. Both render targets see these same emitted links.
+      if (ctx.clientStyleAssets.length > 0) {
+        const base = ctx.phase3.base;
         const links = ctx.clientStyleAssets
           .map((file) => stylesheetLinkTag(`${base}client/${file}`))
           .join('\n  ');
@@ -380,30 +316,7 @@ export function buildPlugin(
       log.info('[3/3] Static site generation...');
       try {
         const { buildSSG } = await import('../cli/build-ssg.ts');
-        await buildSSG(
-          {
-            routes: ctx.phase1.cachedRoutes,
-            islandTagNames: ssgIslandTagNames,
-            islandFiles: ssgIslandFiles,
-            islandMeta: ctx.phase1.islandMeta,
-            staticComponents: ctx.phase1.staticComponents,
-            // The SSG fallback scan (only reached when Phase 1 supplied no
-            // static components) uses this build's own resolver, so its
-            // reachability matches Phase 1's — never a narrower walk.
-            resolve: {
-              resolve: (specifier, importer) =>
-                this.resolve(specifier, importer) as ReturnType<
-                  import('./internal/module-graph-walk.ts').ModuleWalkResolver['resolve']
-                >,
-            },
-            packageManifests: ctx.phase1.packageManifests,
-            cemClassifications: ctx.phase1.cemClassifications,
-            foreignTags: ctx.phase1.foreignTags,
-            dynamicRouteFailure: options.ssg?.dynamicRouteFailure,
-          },
-          ctx,
-          compilerProject,
-        );
+        await buildSSG(ctx, resolveModule, options.ssg?.dynamicRouteFailure, compilerProject);
         ctx.markComplete(3);
         log.info('[3/3] Static site generation - complete');
       } catch (error) {
@@ -412,32 +325,21 @@ export function buildPlugin(
       }
 
       let islandManifestFiles: string[] = [];
-      // -- Per-page island manifests + record the request-time asset manifest --
-      // Runs after Phase 3: the island manifests post-process the rendered
-      // pages, and dist/server/client-assets.js overwrites the placeholder
-      // the SSG render wrote. The asset URLs come from the Phase 2 client
-      // asset manifest (#1471), keyed by compile-time island identity. The
-      // script tags themselves needed no post-processing — the Phase 3
-      // render pass embedded them at document time.
-      if (ctx.isComplete(2)) {
+      const clientDelivery = clientOutput?.delivery;
+      if (clientDelivery) {
         try {
-          const manifest = ctx.clientAssetManifest;
-          if (manifest) {
-            islandManifestFiles = await postProcessClientIslandBuild(
-              ctx,
-              clientOutput?.runtimePreloads,
-            );
-            writeRequestTimeClientAssets(ctx, manifest);
-            log.info(`Client scripts rendered from the asset manifest: ${manifest.entry}`);
-          } else {
-            log.info('No Phase 2 client asset manifest - island manifests skipped');
-          }
+          islandManifestFiles = await postProcessClientIslandBuild(
+            {
+              phase3: ctx.phase3,
+              islands: clientDelivery.islands,
+              clientAssetManifest: clientDelivery.manifest,
+            },
+            clientDelivery.runtimePreloads,
+          );
         } catch (error) {
           log.error(`Failed to record client assets: ${error}`);
           throw error;
         }
-      } else {
-        log.info('No Phase 2 - island manifests and client assets skipped');
       }
 
       log.info('Build complete.');

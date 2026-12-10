@@ -1,6 +1,5 @@
 /**
- * The recipe graph's canonical fact serialization and change test (extracted
- * from recipe-module-graph.ts).
+ * Pure recipe graph derivation, canonical fact serialization and change test.
  *
  * `recipeGraphFactsKey` is the one canonical, collision-free encoding of every
  * fact a scan answers — the island seeds + root kinds, the module admissions,
@@ -10,9 +9,12 @@
  * edit leaves the derived facts identical.
  */
 
-import type { GeneratedRecipeModuleAdmission } from '@openelement/compiler';
+import type {
+  GeneratedRecipeModuleAdmission,
+  GeneratedRecipeCycleFact,
+} from '@openelement/compiler';
 import type { ModuleWalkDiagnostic } from './module-graph-walk.ts';
-import type { RecipeForwardedExport } from './recipe-component-edges.ts';
+import type { RecipeComponentEdge, RecipeForwardedExport } from './recipe-component-edges.ts';
 import type {
   PackageComponentModuleFact,
   PackageComponentSheet,
@@ -22,6 +24,122 @@ import type {
   RecipeModuleGraphScan,
   RecipeRootKind,
 } from './recipe-module-graph.ts';
+
+/** The deterministic root-kind order for consumer sets and registry rows. */
+export const ROOT_KIND_ORDER: readonly RecipeRootKind[] = ['light', 'shadow'];
+
+/**
+ * Propagate each (file, root kind) once, including a second kind arriving
+ * through a longer path or a cycle. First discovery remains breadth-first,
+ * which fixes the order in which package discovery inspects importers.
+ */
+export function reachableRecipeGraph(
+  islands: ReadonlyMap<string, ReadonlySet<RecipeRootKind>>,
+  edges: readonly RecipeComponentEdge[],
+): {
+  recipeFiles: ReadonlySet<string>;
+  consumers: ReadonlyMap<string, ReadonlySet<RecipeRootKind>>;
+  localRecipeImports: ReadonlyMap<string, readonly string[]>;
+  componentsByFile: ReadonlyMap<string, ReadonlySet<string>>;
+  liveEdges: readonly RecipeComponentEdge[];
+} {
+  const localRecipeImports = new Map<string, string[]>();
+  for (const { importerFile, targetFile } of edges) {
+    // Island targets retain their own root scope and cannot be recipes.
+    if (islands.has(targetFile)) continue;
+    const targets = localRecipeImports.get(importerFile) ?? [];
+    targets.push(targetFile);
+    localRecipeImports.set(importerFile, targets);
+  }
+
+  const recipeFiles = new Set<string>();
+  const consumers = new Map<string, Set<RecipeRootKind>>();
+  const queue: Array<{ file: string; kind: RecipeRootKind }> = [];
+  for (const [file, kinds] of islands) {
+    consumers.set(file, new Set(kinds));
+    for (const kind of kinds) queue.push({ file, kind });
+  }
+  for (const { file, kind } of queue) {
+    for (const target of localRecipeImports.get(file) ?? []) {
+      let kinds = consumers.get(target);
+      if (kinds === undefined) {
+        recipeFiles.add(target);
+        kinds = new Set();
+        consumers.set(target, kinds);
+      }
+      if (kinds.has(kind)) continue;
+      kinds.add(kind);
+      queue.push({ file: target, kind });
+    }
+  }
+
+  // Forwarded exports observe candidate order. A reached target alone does
+  // not admit a component referenced only from an unrelated importer.
+  const componentsByFile = new Map<string, Set<string>>();
+  const liveEdges: RecipeComponentEdge[] = [];
+  for (const edge of edges) {
+    if (!consumers.has(edge.importerFile) || !recipeFiles.has(edge.targetFile)) continue;
+    liveEdges.push(edge);
+    const names = componentsByFile.get(edge.targetFile) ?? new Set<string>();
+    names.add(edge.target.name);
+    componentsByFile.set(edge.targetFile, names);
+  }
+  return { recipeFiles, consumers, localRecipeImports, componentsByFile, liveEdges };
+}
+
+/** First cycle in stable DFS order, with each member's authored import. */
+export function recipeCycleFacts(
+  recipeFiles: ReadonlySet<string>,
+  liveEdges: readonly RecipeComponentEdge[],
+  stableIdOf: (file: string) => string,
+): ReadonlyMap<string, GeneratedRecipeCycleFact> {
+  type Step = { target: string; specifier: string; imported: string };
+  const adjacency = new Map<string, Step[]>();
+  for (const file of recipeFiles) adjacency.set(stableIdOf(file), []);
+  for (const edge of liveEdges) {
+    if (!recipeFiles.has(edge.importerFile)) continue;
+    const importer = stableIdOf(edge.importerFile);
+    const target = stableIdOf(edge.targetFile);
+    adjacency.get(importer)!.push({ target, specifier: edge.specifier, imported: edge.imported });
+  }
+  for (const list of adjacency.values()) {
+    list.sort(
+      (left, right) =>
+        left.target.localeCompare(right.target) || left.imported.localeCompare(right.imported),
+    );
+  }
+  const cycleByStable = new Map<string, GeneratedRecipeCycleFact>();
+  const color = new Map<string, 'visiting' | 'done'>();
+  const stack: string[] = [];
+  const edgeStack: Step[] = [];
+  const visit = (node: string): boolean => {
+    color.set(node, 'visiting');
+    stack.push(node);
+    for (const edge of adjacency.get(node) ?? []) {
+      const state = color.get(edge.target);
+      if (state === 'done') continue;
+      edgeStack.push(edge);
+      if (state === 'visiting') {
+        const start = stack.indexOf(edge.target);
+        const chain = [...stack.slice(start), edge.target];
+        for (let index = start; index < stack.length; index += 1) {
+          const { specifier, imported } = edgeStack[index]!;
+          cycleByStable.set(stack[index]!, { specifier, imported, chain });
+        }
+        return true;
+      }
+      if (visit(edge.target)) return true;
+      edgeStack.pop();
+    }
+    color.set(node, 'done');
+    stack.pop();
+    return false;
+  };
+  for (const node of [...adjacency.keys()].sort()) {
+    if (!color.has(node) && visit(node)) break;
+  }
+  return cycleByStable;
+}
 
 /**
  * Canonical, collision-free serialization of every fact a scan answers. Two

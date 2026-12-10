@@ -1,16 +1,16 @@
-/**
- * Shared helpers for the 16b-LC lifecycle artifact-contract suite (Node).
- *
- * Split out of `generated-element.lifecycle.test.ts` (Alpha18 wave 3b): the
- * sidecar/source builders and emitted-function range helpers live here once.
- * Extracted verbatim.
- */
+/** Helpers for compiler tests of generated element intrinsics. */
 
 import { expect } from 'vitest';
-import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
+import {
+  compileFunctionModule,
+  type FunctionModelModule,
+} from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
+import {
+  GENERATED_ELEMENT_IMPORT_CLASSIFIER,
+  type GeneratedElementSite,
+} from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 
 export const ISLANDS_DIR = 'app/islands';
@@ -32,14 +32,6 @@ export const SIDECAR = sidecar('seed: { default: 0 }');
 export function site(name: string): { file: string; site: GeneratedElementSite } {
   const file = `${ISLANDS_DIR}/${name}.tsx`;
   return { file, site: siteFor(file)! };
-}
-
-export function frontModule(source: string, file: string): FunctionModelModule {
-  const front = compileFunctionModule(source, file, {
-    importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-  });
-  expect(front.diagnostics, front.diagnostics.map((item) => item.message).join('\n')).toEqual([]);
-  return front.module!;
 }
 
 export function frontModuleWithRoot(
@@ -115,14 +107,6 @@ export function functionText(module: string, name: string): string {
 export function occurrences(text: string, needle: string): number {
   return text.split(needle).length - 1;
 }
-
-export const CONNECT_REPLAY_LINES = [
-  'const __oe_lifecycleHooks = __oe_host.bindings.__oe_connect;',
-  'if (__oe_lifecycleHooks !== undefined) {',
-  'for (const __oe_lifecycleHook of __oe_lifecycleHooks) {',
-  'const __oe_lifecycleCleanup = __oe_lifecycleHook();',
-  'if (typeof __oe_lifecycleCleanup === "function") __oe_scope.add(__oe_lifecycleCleanup);',
-];
 
 export const LIFECYCLE_SOURCE =
   SIDECAR +

@@ -1,12 +1,4 @@
-/**
- * M07-2 browser clean-path claim in a real engine (LOCAL).
- *
- * Split from `generated-leaf.claim.browser.test.ts` (Alpha18 wave 3b): the
- * per-engine describe area keeps its original names and its tests are moved
- * verbatim, so the registered test ids are unchanged; the OE_BROWSER_MATRIX
- * contract is unchanged. Drivers live in
- * `generated-leaf.claim.browser-claim-testlib.ts`.
- */
+/** Claim generated mount output and browser-parsed server HTML across OE_BROWSER_MATRIX. */
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { type Browser, type Page } from 'playwright';
@@ -76,6 +68,40 @@ for (const engine of engines()) {
         ['"x"', 'i'],
       ]);
       expect(flat.steps[0]!.texts).toEqual(['y', 'y']);
+    });
+
+    test('a reordered insertion fails before either projection writes', async () => {
+      const {
+        steps: [swapped],
+      } = await runClaim(page, ORDER_MODULE, 'flat-swapped');
+      expect(swapped!.error).toContain('OEIR_LEAF_CLAIM_MISMATCH');
+      expect(swapped!.mutations).toEqual([]);
+      expect(swapped!.subscriptions).toBe(0);
+      expect(swapped!.checks).toEqual({ unchanged: true, interiors: true });
+    });
+
+    test('an empty fragment only adopts an empty parent', async () => {
+      const {
+        steps: [empty],
+      } = await runClaim(page, ORDER_MODULE, 'empty');
+      expect(empty!.error).toBeNull();
+      expect(empty!.checks).toEqual({ unchanged: true, adopted: true });
+      const {
+        steps: [extra],
+      } = await runClaim(page, ORDER_MODULE, 'empty-extra', 'x');
+      expect(extra!.error).toContain('OEIR_LEAF_CLAIM_MISMATCH: extra node');
+      expect(extra!.mutations).toEqual([]);
+      expect(extra!.checks.unchanged).toBe(true);
+    });
+
+    test('claim adopts the HTML parser’s case-folded static attribute', async () => {
+      const {
+        steps: [cased],
+      } = await runClaim(page, ORDER_MODULE, 'cased', '<p id="a" data-Mixed="V">x</p>');
+      expect(cased!.error).toBeNull();
+      expect(cased!.html).toBe('<p id="a" data-mixed="V">x</p>');
+      expect(cased!.mutations).toEqual([]);
+      expect(cased!.checks).toEqual({ unchanged: true, adopted: true });
     });
 
     test('repeatable children keep order, identity, and independent owners with 0 mutations', async () => {
@@ -241,6 +267,9 @@ for (const engine of engines()) {
         sameText: true,
         seed: true,
         next: true,
+        updatedOnce: true,
+        claimReadOnce: true,
+        updateReadOnce: true,
         closed: true,
         id: true,
       });

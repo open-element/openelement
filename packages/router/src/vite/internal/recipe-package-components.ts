@@ -35,10 +35,8 @@ import {
 } from './package-component-module.ts';
 import type { ModuleWalkResolver } from './module-graph-walk.ts';
 import { owningPackageName } from './package-identity.ts';
+import { ROOT_KIND_ORDER } from './recipe-graph-facts.ts';
 import type { RecipeRootKind } from './recipe-module-graph.ts';
-
-/** The deterministic root-kind order for consumer sets and registry rows. */
-export const ROOT_KIND_ORDER: readonly RecipeRootKind[] = ['light', 'shadow'];
 
 /** The compiler analysis projection this pass reads (its JSX-used imports). */
 export interface PackageReachAnalysis {
@@ -186,13 +184,12 @@ export async function scanPackageComponentBoundary(
   // consumer emits one asset and one link per file. Keep the first encounter
   // in the closure and each component's manifest order for the CSS cascade.
   const packageSheetsByIslandByFile = new Map<string, readonly PackageComponentSheet[]>();
-  {
+  if (packageFactsByImporter.size > 0) {
     for (const islandFile of input.islandFiles) {
       const visited = new Set<string>([islandFile]);
       const queue = [islandFile];
       const sheets = new Map<string, PackageComponentSheet>();
-      while (queue.length > 0) {
-        const file = queue.shift()!;
+      for (const file of queue) {
         for (const fact of packageFactsByImporter.get(file) ?? []) {
           for (const sheet of fact.sheets) {
             if (!sheets.has(sheet.file)) sheets.set(sheet.file, sheet);

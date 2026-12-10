@@ -1,24 +1,8 @@
 /**
- * S4-04 — component-package-build single ownership.
- *
- * Two duplications lived in `component-package-build/`:
- *
- * 1. TWO source-field allowlists: the authored-input facts (explicit
- *    `description`/`license`/… reads in `source-manifest.ts`) and the generated
- *    publish `package.json` (`PASS_THROUGH_FIELDS` in `publish-manifest.ts`)
- *    were the same nine-field set written twice, so a field could be read by
- *    one half and dropped by the other.
- * 2. ONE invariant implemented twice: "a published component module ships its
- *    declaration" was checked by the builder (`build.ts`, before writing) AND
- *    by the staged-tree guard (`validateStagedPackage`, after writing).
- *
- * Now `SOURCE_PACKAGE_FIELDS` in `publish-manifest.ts` is the ONE allowlist
- * (`readSourceInput` derives its facts through `pickSourcePackageFacts`, and
- * `assemblePublishedPackageJson` iterates the same list), and the staged-tree
- * guard is the ONE declaration-shipping owner.
- *
- * This suite pins the ownership structurally and both contracts behaviourally.
+ * Guard the component-package producer’s shared entry points for staging,
+ * validation and emitted file ownership.
  */
+
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, describe, expect, test } from 'vitest';
 import { buildComponentPackage } from '../../src/package.ts';

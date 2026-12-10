@@ -6,7 +6,7 @@ order: 10
 
 ## The component model
 
-A component is a module that default-exports a function beside a `defineIslandConfig` sidecar. The compiler lowers that pair into a **Native Custom Element** — a real constructor the browser upgrades — so the output is a standard custom element with no virtual-DOM runtime and no interpreter shipped to the browser. A construct the compiler cannot lower fails the build with a coded diagnostic instead of falling back to a runtime render path.
+Function components can compose without adding a host element. To expose a native Custom Element, default-export its function and declare an `openElement` sidecar. The Router example below uses `defineIslandConfig`. The compiler generates the constructor the browser upgrades and reports unsupported syntax at build time.
 
 The sidecar carries the two facts a function cannot express: the custom-element `tag`, and the `root` its content renders in (`'light'`, `'shadow'` or `'closed'`). Reactive inputs are declared once, in the sidecar's `properties` table, and read in the component as plain typed props.
 
@@ -41,7 +41,7 @@ export default function MyCounter(props: { count: number; label: string }) {
 }
 ```
 
-The attribute is the default channel, named after the kebab-cased property; `attribute: false` opts a row out for values that must never be serialized into markup, and `reflect: true` writes a property change back to the attribute. Only `string`, `number` and `boolean` rows are admitted — no converter, no array or object wire — so a non-primitive row must declare `attribute: false` and arrive through the props projector. A derived value is a `computed(...)`, read as `.value` at the places that use it. `signal()` sits behind both: `computed()` derives from it and `effect()` subscribes to it; all three are exported from `@openelement/element`.
+Only `string`, `number` and `boolean` properties can use HTML attributes. Set `attribute: false` for arrays and objects and pass them as properties. Use `computed` for a derived value and read its `.value` in JSX. The Element package exports `signal`, `computed` and `effect`.
 
 A state change refreshes only the slots and attributes that read the changed value. Event handlers written in the template (`onClick`, `onInput`) are bound when the element upgrades; nothing is looked up by string at runtime. Server-side, the same compiled component is serialized to markup by `renderToString`, so there is one program behind both outputs rather than two renderers that can drift.
 
@@ -55,11 +55,11 @@ A state change refreshes only the slots and attributes that read the changed val
 
 ### Which property channel a row gets
 
-The sidecar row is the declaration; the TypeScript type cannot express the platform facts, so it does not try. `reflect: true` mirrors a property write to the attribute, which requires an attribute channel — `reflect: true` with `attribute: false` is refused. An omitted `attribute` derives the kebab-cased name, `attribute: false` declares a property-only channel, and a string renames it (lowercased, and it must be a safe HTML attribute name). When a primitive row omits `default`, the shell applies the type's zero value; a non-primitive row requires an explicit literal default because there is no zero value to guess.
+By default a property such as `itemCount` reads the `item-count` attribute. Set `attribute` to a string to rename it. Use `reflect: true` to write changes back to that attribute. Combining reflection with `attribute: false` fails the build. See the [module grammar](/guide/compiled-grammar) for defaults and optional props.
 
 ## DSD
 
-Light DOM is one root choice, not the default that shadow overrides. A component whose sidecar declares `root: 'shadow'` or `'closed'` is served as Declarative Shadow DOM: component markup travels inside `<template shadowrootmode="open">` and the browser parses it natively, without script. Either way the content can paint and be read first — before any client module is fetched; handlers and signals bind when the element upgrades.
+Generated elements default to light DOM. For server-rendered content, `root: 'shadow'` emits `<template shadowrootmode="open">` and `root: 'closed'` emits `<template shadowrootmode="closed">`. The browser parses either template before the island module runs.
 
 Interactivity arrives through the platform's own Custom Element upgrade: when the generated client entry defines the element, it claims the DOM that is already there, binds the handlers the compiled template declared, and fills declared properties from host attributes. Host attributes restore properties — they never invent events. An element whose module never loads still renders its markup, which is why a JS failure degrades to a static page instead of an empty one.
 
@@ -72,10 +72,10 @@ An island is a module under the islands directory (`app/islands` by default) tha
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ hydrate: 'idle', ssr: true, dsd: true });
+export const openElement = defineIslandConfig({ tag: 'my-counter', root: 'shadow', hydrate: 'idle', ssr: true });
 ```
 
-`hydrate` selects when the browser imports the module — `'load'` for first-screen controls such as navigation and theme, imported and upgraded as early as possible, `'idle'` for everything else that can wait, `'visible'` for components that only matter as they scroll into view, `'media'` for capability-gated weight (the chunk loads only while the query declared in the island's `media` field matches), and `'only'` for browser-only components that skip SSR. The build records which islands belong to which page, so a page executes only the islands it activates; a page's manifest also decides whether its shared element runtime is `modulepreload`-fetched early, while a never-reached island's own chunk stays deferred.
+Use `hydrate` to import the module early (`load`), during idle time (`idle`), near the viewport (`visible`) or when a media query matches (`media`). Choose `only` for browser-only rendering or `none` with `ssr: true` for server HTML without a client chunk. The `root` field controls DSD.
 
 An island is still one component with one program: a page-scope component that is not an island is server-rendered and never upgraded, so it has no lifecycle, handlers or context at runtime. Anything that must react in the browser takes the island form, and that declaration is the whole delivery decision.
 

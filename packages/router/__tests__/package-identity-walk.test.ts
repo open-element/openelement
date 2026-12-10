@@ -19,13 +19,11 @@
  * resolution, the "an unreadable manifest is not an anchor" rule, and the
  * separator rule (every entry normalizes the caller's spelling, so a Windows
  * `\` id and a POSIX `/` id name the same package on every platform). It also
- * pins that the façade DELEGATES (same function identity as the shared module)
- * and that no Router source carries a private package-ancestry loop.
+ * pins that the façade delegates by function identity to the shared module.
  */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, sep } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import * as sharedPackageIdentity from '@openelement/compiler/internal/package-identity';
 import {
@@ -229,74 +227,6 @@ test('rule: an opposite-platform separator spelling names the same package (ever
   expect(cache.size).toBe(sizeAfterNative);
 });
 
-const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-
-/** Every source file under a directory (recursive). */
-function sourceFiles(directory: string): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...sourceFiles(path));
-    else if (entry.name.endsWith('.ts')) files.push(path);
-  }
-  return files;
-}
-
-/** The index closing `openIndex`'s delimiter, or -1 when the body never closes. */
-function matchingDelimiter(source: string, openIndex: number, open: string, close: string): number {
-  let depth = 0;
-  for (let index = openIndex; index < source.length; index += 1) {
-    const character = source.charAt(index);
-    if (character === open) depth += 1;
-    else if (character === close) {
-      depth -= 1;
-      if (depth === 0) return index;
-    }
-  }
-  return -1;
-}
-
-/** Every loop body in a TypeScript source, brace-matched from its header. */
-function loopBodies(source: string): string[] {
-  const bodies: string[] = [];
-  const header = /\b(?:for|while)\s*\(/gu;
-  for (let match = header.exec(source); match !== null; match = header.exec(source)) {
-    const open = match.index + match[0].length - 1;
-    const close = matchingDelimiter(source, open, '(', ')');
-    if (close < 0) continue;
-    let cursor = close + 1;
-    while (cursor < source.length && /\s/u.test(source.charAt(cursor))) cursor += 1;
-    const block = source.charAt(cursor) === '{';
-    const end = block ? matchingDelimiter(source, cursor, '{', '}') : source.indexOf(';', cursor);
-    if (end < 0) continue;
-    bodies.push(source.slice(cursor, end + 1));
-    header.lastIndex = end + 1;
-  }
-  return bodies;
-}
-
-/** Whether one loop body walks package.json/node_modules ancestry. */
-function carriesPackageAncestryWalk(body: string): boolean {
-  return /\bdirname\s*\(/u.test(body) && /['"](?:node_modules|package\.json)['"]/u.test(body);
-}
-
-test('guard: the detector rejects the retired private walk (negative control)', () => {
-  // The exact shape @openelement/router's dev runtime pre-bundle decision used
-  // before DUP-09: an unbounded `for (;;)` that joins node_modules and climbs
-  // with dirname. The guard below is only meaningful if the detector sees it.
-  const retired = [
-    'let dir = resolve(root);',
-    'for (;;) {',
-    "  const candidate = join(dir, 'node_modules', name, 'package.json');",
-    '  if (existsSync(candidate)) return candidate;',
-    '  const parent = dirname(dir);',
-    '  if (parent === dir) return undefined;',
-    '  dir = parent;',
-    '}',
-  ].join('\n');
-  expect(loopBodies(retired).some(carriesPackageAncestryWalk)).toBe(true);
-});
-
 test('guard: the Router façade delegates to the Compiler-owned shared walker', () => {
   // Every exported function is the SAME function object as the shared module's:
   // the Router keeps the names (and the per-build memo argument) but not a
@@ -308,21 +238,4 @@ test('guard: the Router façade delegates to the Compiler-owned shared walker', 
   expect(owningPackageRoot).toBe(sharedPackageIdentity.owningPackageRoot);
   expect(installedPackageRoot).toBe(sharedPackageIdentity.installedPackageRoot);
   expect(installedPackageManifest).toBe(sharedPackageIdentity.installedPackageManifest);
-});
-
-test('guard: Router sources carry NO private package ancestry walk', () => {
-  const routerSrc = join(REPO_ROOT, 'packages/router/src');
-  // The ONE walk lives in the Compiler package
-  // (`@openelement/compiler/internal/package-identity`); this package's
-  // `vite/internal/package-identity.ts` is a re-export façade. No Router source
-  // gets an exemption here: a loop matching the retired shape anywhere in the
-  // package reds, and the only correct fix is to call the shared walker.
-  const privateWalks: string[] = [];
-  for (const file of sourceFiles(routerSrc)) {
-    const source = readFileSync(file, 'utf8');
-    if (loopBodies(source).some(carriesPackageAncestryWalk)) {
-      privateWalks.push(posix(relative(REPO_ROOT, file)));
-    }
-  }
-  expect(privateWalks).toEqual([]);
 });

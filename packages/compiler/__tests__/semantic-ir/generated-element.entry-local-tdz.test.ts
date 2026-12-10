@@ -1,32 +1,8 @@
 /**
- * Alpha19 RED slice — TDZ (temporal dead zone) in list-mapper entry locals and in
- * component-scope locals.
- *
- * `items.map(v => { const a = b; const b = 1; … })` throws a `ReferenceError`
- * in native JavaScript. The generated list must preserve that behavior or
- * reject the read at compile time.
- *
- * What this file establishes by reproducible test, at the current tree:
- *
- * 1. The PROVABLE straight-line shape IS refused, by the A1 scope resolver's
- *    `OEIR_TDZ_READ` bound, projected onto the frontend's `OEC9043` code, with a
- *    span that is exactly the authored read.
- * 2. The control — a variable declared BEFORE the read — is admitted and renders
- *    the value native JavaScript renders, so the refusal above cannot be a
- *    blanket refusal of entry-local blocks.
- * 3. The SAME read-before-declaration shape at COMPONENT scope is refused by the
- *    same mechanism (the component body is an admitted block of `const` setup
- *    declarations, so the shape is reachable there too).
- * 4. Outside the resolver's provable bound, deferred reads follow native
- *    lexical semantics in SSR, mount, claim, and refresh. A taken read throws
- *    ReferenceError, a dead arm is skipped, and a failed update preserves
- *    the previous entry bindings.
- *
- * Every assertion is on observable behaviour: the frontend's own diagnostic
- * record, the lane's refusal, the SSR host's rendered text / thrown error, and
- * the mounted element's shadow-root text in real Chromium. No assertion reaches
- * into the internal step model or pins emitted bytes.
+ * List entry and guarded setup locals follow authored lexical initialization
+ * and TDZ behavior across initial render and updates.
  */
+
 import { visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

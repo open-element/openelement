@@ -97,7 +97,7 @@ export function PageErrors(props: {
     sites: string;
     family: string;
     messageLabel: string;
-    messageLang: string;
+    messageLang?: 'en';
     nextStep: string;
     nextStepLabel: string;
     guideHref: string;
@@ -110,7 +110,7 @@ export function PageErrors(props: {
     anchor: string;
     constant: string;
     description: string;
-    descriptionLang: string;
+    descriptionLang?: 'en';
     descriptionHidden: boolean;
     sourceSummaryLabel: string;
     sourceSummaryHidden: boolean;
@@ -151,49 +151,28 @@ export function PageErrors(props: {
           </h2>
           <p class='mt-2 mb-4 max-w-[68ch] text-sm text-muted-foreground'>{props.compilerHelp}</p>
           {props.diagnostics.map((code) => (
-            <article
-              id={code.code}
-              data-lookup-label={code.code}
-              tabindex='-1'
-              class='scroll-mt-[calc(var(--nav-height)+1rem)] border-t border-border py-4 outline-offset-4 target:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring'
-              key={code.code}
-            >
-              <h3 class='m-0 font-mono text-base font-bold wrap-anywhere'>
-                <a class='text-primary underline underline-offset-4' href={code.anchor}>
-                  {code.code}
-                </a>
+            <article id={code.code} tabindex='-1' key={code.code}>
+              <h3>
+                <a href={code.anchor}>{code.code}</a>
               </h3>
-              <p class='mt-1 mb-0 text-xs text-muted-foreground empty:hidden'>{code.family}</p>
-              <dl class='my-2 max-w-[68ch] text-sm wrap-anywhere has-[dd:empty]:hidden'>
-                <dt class='font-semibold'>{code.messageLabel}</dt>
-                <dd class='m-0 text-muted-foreground' lang={code.messageLang}>
-                  {code.message}
+              <p class='error-family'>{code.family}</p>
+              <dl>
+                <dt>{code.messageLabel}</dt>
+                <dd lang={code.messageLang}>{code.message}</dd>
+              </dl>
+              <dl>
+                <dt>{code.nextStepLabel}</dt>
+                <dd>
+                  <p>{code.nextStep}</p>
+                  <a href={code.guideHref}>{code.guideLabel}</a>
                 </dd>
               </dl>
-              <dl class='my-2 max-w-[68ch] text-sm wrap-anywhere has-[dd:empty]:hidden'>
-                <dt class='font-semibold'>{code.nextStepLabel}</dt>
-                <dd class='m-0 text-muted-foreground'>
-                  <p class='m-0'>{code.nextStep}</p>
-                  <a class='text-primary underline underline-offset-4' href={code.guideHref}>
-                    {code.guideLabel}
-                  </a>
-                </dd>
-              </dl>
-              <details class='mt-2 text-sm wrap-anywhere'>
-                <summary class='w-fit cursor-pointer py-1 text-primary'>
-                  {code.detailsLabel}
-                </summary>
-                <p
-                  class='mt-2 mb-0 whitespace-pre-line text-muted-foreground empty:hidden'
-                  lang='en'
-                >
-                  {code.variants}
-                </p>
-                <dl class='mt-4 mb-0'>
-                  <dt class='font-semibold'>{code.locationsLabel}</dt>
-                  <dd class='m-0 font-mono text-xs whitespace-pre-line text-muted-foreground'>
-                    {code.sites}
-                  </dd>
+              <details>
+                <summary>{code.detailsLabel}</summary>
+                <p lang='en'>{code.variants}</p>
+                <dl>
+                  <dt>{code.locationsLabel}</dt>
+                  <dd>{code.sites}</dd>
                 </dl>
               </details>
             </article>
@@ -209,52 +188,27 @@ export function PageErrors(props: {
           </h2>
           <p class='mt-2 mb-4 max-w-[68ch] text-sm text-muted-foreground'>{props.runtimeHelp}</p>
           {props.runtimeCodes.map((code) => (
-            <article
-              id={code.code}
-              data-lookup-label={code.code}
-              tabindex='-1'
-              class='scroll-mt-[calc(var(--nav-height)+1rem)] border-t border-border py-4 outline-offset-4 target:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring'
-              key={code.code}
-            >
-              <h3 class='m-0 font-mono text-base font-bold wrap-anywhere'>
-                <a class='text-primary underline underline-offset-4' href={code.anchor}>
-                  {code.code}
-                </a>
+            <article id={code.code} tabindex='-1' key={code.code}>
+              <h3>
+                <a href={code.anchor}>{code.code}</a>
               </h3>
-              <p
-                class='mt-2 mb-0 max-w-[68ch] text-sm text-muted-foreground'
-                lang={code.descriptionLang}
-                hidden={code.descriptionHidden}
-              >
-                <span
-                  class='me-2 text-xs font-semibold whitespace-nowrap'
-                  lang='zh'
-                  data-source-summary-label
-                  hidden={code.sourceSummaryHidden}
-                >
+              <p class='error-summary' lang={code.descriptionLang} hidden={code.descriptionHidden}>
+                <span lang='zh' data-source-summary-label hidden={code.sourceSummaryHidden}>
                   {code.sourceSummaryLabel}
                 </span>
                 {code.description}
               </p>
-              <dl class='my-2 max-w-[68ch] text-sm wrap-anywhere has-[dd:empty]:hidden'>
-                <dt class='font-semibold'>{code.nextStepLabel}</dt>
-                <dd class='m-0 text-muted-foreground'>
-                  <p class='m-0'>{code.nextStep}</p>
-                  <a class='text-primary underline underline-offset-4' href={code.guideHref}>
-                    {code.guideLabel}
-                  </a>
+              <dl>
+                <dt>{code.nextStepLabel}</dt>
+                <dd>
+                  <p>{code.nextStep}</p>
+                  <a href={code.guideHref}>{code.guideLabel}</a>
                 </dd>
               </dl>
-              <p class='mt-2 mb-0 font-mono text-xs text-muted-foreground wrap-anywhere empty:hidden'>
-                {code.constant}
-              </p>
-              <p class='mt-2 mb-0 flex flex-wrap gap-x-4 gap-y-1 text-sm'>
-                <a class='text-primary underline underline-offset-4' href={code.declarationHref}>
-                  {code.declarationLabel}
-                </a>
-                <a class='text-primary underline underline-offset-4' href='#error-lookup'>
-                  {code.lookupAgain}
-                </a>
+              <p class='error-symbol'>{code.constant}</p>
+              <p class='error-actions'>
+                <a href={code.declarationHref}>{code.declarationLabel}</a>
+                <a href='#error-lookup'>{code.lookupAgain}</a>
               </p>
             </article>
           ))}
@@ -327,7 +281,7 @@ export default definePage(PageErrors, {
           messageLabel: help.meaning
             ? copy.messageLabel
             : copy.sourceSummaryLabel || copy.messageLabel,
-          messageLang: help.meaning ? resolved : 'en',
+          messageLang: resolved === 'zh' && !help.meaning ? ('en' as const) : undefined,
           nextStep: help.nextStep,
           nextStepLabel: copy.nextStepLabel,
           guideHref: siteHref(help.guide.href, resolved),
@@ -349,7 +303,7 @@ export default definePage(PageErrors, {
           constant:
             record.family === 'DirectFrameworkError' ? '' : `${record.family}.${record.name}`,
           description,
-          descriptionLang: help.meaning ? resolved : 'en',
+          descriptionLang: showSourceSummary ? ('en' as const) : undefined,
           descriptionHidden: !description,
           sourceSummaryLabel: showSourceSummary ? copy.sourceSummaryLabel : '',
           sourceSummaryHidden: !showSourceSummary,

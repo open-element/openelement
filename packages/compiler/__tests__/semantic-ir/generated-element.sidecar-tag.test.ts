@@ -1,31 +1,6 @@
 /**
- * The island sidecar's EXPLICIT `tag` source (alpha16 tag-source slice), LOCAL
- * Node.
- *
- * A generated element's tag is the ONE host fact the compiler cannot derive:
- * the transform runs before the island transform, so `__tagName` does not exist
- * there yet. Until this slice the host could answer it from a package manifest
- * or the islands directory only, which left a page-local component
- * (`www/app/site-ui/open-artifact-panel.tsx`) with no tag source at all — the
- * lane declined the module and it never compiled.
- *
- * The owner decision is the authored sidecar key (`defineIslandConfig({ tag })`),
- * not path derivation (a second path-identity source, forbidden by the seam
- * rule) and not JSX-usage inference (which would admit a typo instead of
- * failing closed). These tests pin the READER's contract:
- *
- * - `readIslandMetadata` reads a static string `tag` into `facts.tag`;
- * - an absent `tag` stays undefined, so every existing sidecar is unaffected;
- * - a non-static value, a duplicate key, an invalid spelling and a non-string
- *   literal refuse with the internal, source-located
- *   `OEIR_GENERATED_ELEMENT_TAG_INVALID` — never a guessed identity;
- * - the fact is the resolver's input only: the descriptor still takes its tag
- *   from the host site fact, so the emitted bytes for a sidecar that ALSO
- *   declares `tag` are the same ones it emitted before.
- *
- * The router scanner stays the authority for the sidecar's accepted shape and
- * error text; the compiler↔router agreement is guarded in the router's
- * `island-metadata-drift-guard.test.ts`.
+ * Check the explicitly authored tag name from sidecar admission through code
+ * generation and custom element registration.
  */
 
 import { describe, expect, test } from 'vitest';

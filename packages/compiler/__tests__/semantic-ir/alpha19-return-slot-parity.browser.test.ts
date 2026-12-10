@@ -19,13 +19,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser } from 'playwright';
-import { build } from 'vite';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 const TAG = 'oe-return-slot-parity';
 const FILE = '/proj/app/islands/return-slot-parity.tsx';
@@ -160,29 +156,7 @@ async function bundle(island: Island): Promise<string> {
       entry,
       `export { default as Element, ${island.ssrHost} as ssrHost } from './island.js';`,
     );
-    const result = await build({
-      root: dir,
-      configFile: false,
-      logLevel: 'silent',
-      resolve: {
-        alias: {
-          [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
-          [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(
-            REPO_ROOT,
-            'packages/element/src/internal/compiled/generated-element/shell.ts',
-          ),
-        },
-      },
-      build: {
-        write: false,
-        minify: false,
-        lib: { entry, formats: ['iife'], name: '__oeReturnSlotParity', fileName: () => 'mod.js' },
-      },
-    });
-    const built = Array.isArray(result) ? result[0]! : result;
-    if (!('output' in built)) throw new Error('Return-slot build unexpectedly started a watcher');
-    const chunk = built.output.find((item) => item.type === 'chunk');
-    if (chunk?.type !== 'chunk') throw new Error('Return-slot bundle produced no JavaScript');
+    const chunk = await buildGeneratedChunk(dir, entry, '__oeReturnSlotParity');
     return chunk.code;
   } finally {
     rmSync(dir, { recursive: true, force: true });

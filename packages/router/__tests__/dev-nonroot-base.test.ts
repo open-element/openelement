@@ -22,6 +22,7 @@
  * resolved root (RK-02/R2), so this file is also a standing cwd != root guard.
  */
 
+import { VIRTUAL_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { join } from 'node:path';
@@ -347,7 +348,7 @@ afterAll(async () => {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
 });
 
-test('the dev host serves the app and Vite-owned paths under the configured base', async () => {
+test('the dev host serves the app, Vite modules and styles under the configured base', async () => {
   const handle = await bootDev();
   handles.push(handle);
 
@@ -367,9 +368,10 @@ test('the dev host serves the app and Vite-owned paths under the configured base
   expect(viteClient.contentType, 'the real Vite client module').toMatch(/javascript/);
   expect(viteClient.body, 'the served module is the Vite client').toContain('createHotContext');
 
-  // The dev entry (the SSR module graph) stays servable behind the base.
-  const entry = await get(handle, `${BASE}@id/__x00__virtual:open-entry`);
-  expect(entry.status, 'the generated dev entry answers through Vite').toBeLessThan(400);
+  // Probe SSR through Vite's actual loader. A request for an unknown @id URL
+  // can return an HTML fallback with a successful HTTP status.
+  const entry = await handle.server.ssrLoadModule(VIRTUAL_ENTRY_ID);
+  expect(entry.default.fetch).toBeTypeOf('function');
 
   // Authored CSS resources and their referenced assets are base-prefixed.
   const links = [...doc.body.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(
@@ -385,15 +387,6 @@ test('the dev host serves the app and Vite-owned paths under the configured base
     expect(resource.status, `GET ${href}`).toEqual(200);
     expect(resource.contentType).toContain('text/css');
   }
-});
-
-test('the tailwind channel serves its entry and component sheet under the base', async () => {
-  const handle = await bootDev();
-  handles.push(handle);
-  const doc = await get(handle, BASE);
-  const links = [...doc.body.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(
-    (match) => match[1]!,
-  );
   const tailwind = links.filter((href) => href.includes('tailwind'));
   expect(tailwind.length, `tailwind links in ${links.join(', ')}`).toBeGreaterThan(0);
   for (const href of tailwind) {

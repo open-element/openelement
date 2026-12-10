@@ -14,36 +14,14 @@
  *   - K+I (Knowledge + Isolated): Islands are the only JS
  */
 
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
-import process from 'node:process';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { join } from 'node:path';
 import { injectCspMeta, islandChunkMapFromAssetManifest } from '../src/vite/internal/ssg/index.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 
-// ─── Test fixtures ─────────────────────────────────────────────
-
-const FIXTURES_DIR = join(process.cwd(), 'packages/router/__test_fixtures__/ssg');
-
-async function setupSsgFixtures() {
-  const islandsDir = join(FIXTURES_DIR, 'dist', 'client', 'islands');
-  await mkdir(islandsDir, { recursive: true });
-
-  await writeFile(
-    join(islandsDir, 'island-my-counter-abc123.js'),
-    'const e="my-counter";customElements.define(e,MyCounter);',
-  );
-  await writeFile(
-    join(islandsDir, 'island-theme-toggle-def456.js'),
-    "const t='theme-toggle';customElements.define(t,Toggle);",
-  );
-
-  // Simulate SSG HTML output with DSD
-  const htmlDir = join(FIXTURES_DIR, 'dist');
-  await writeFile(
-    join(htmlDir, 'index.html'),
-    `<!DOCTYPE html>
+const HOME = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -59,41 +37,7 @@ async function setupSsgFixtures() {
   </template></app-layout>
 </template></docs-home>
 </body>
-</html>`,
-  );
-
-  // Sub-page HTML (about page)
-  const aboutDir = join(htmlDir, 'about');
-  await mkdir(aboutDir, { recursive: true });
-  await writeFile(
-    join(aboutDir, 'index.html'),
-    `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>openElement</title>
-</head>
-<body>
-<docs-about><template shadowroot="open" shadowrootmode="open"><style>:host { display: block; }</style>
-  <app-layout currentpath="/about"><template shadowroot="open" shadowrootmode="open"><style>:host { display: block; }</style>
-    <nav class="docs-sidebar">
-      <a href="/" class="" aria-current="">Home</a>
-      <a href="/about" class="" aria-current="">About</a>
-    </nav>
-  </template></app-layout>
-</template></docs-about>
-</body>
-</html>`,
-  );
-}
-
-async function cleanupSsgFixtures() {
-  try {
-    await rm(FIXTURES_DIR, { recursive: true });
-  } catch {
-    // Ignore cleanup errors
-  }
-}
+</html>`;
 
 const MANIFEST: ClientAssetManifest = {
   entry: '/client/islands/client.js',
@@ -108,13 +52,6 @@ const MANIFEST: ClientAssetManifest = {
 // ─── Tests ─────────────────────────────────────────────────────
 
 describe('SSG integration', () => {
-  beforeAll(async () => {
-    await setupSsgFixtures();
-  });
-  afterAll(async () => {
-    await cleanupSsgFixtures();
-  });
-
   test('islandChunkMapFromAssetManifest - maps every scanned island identity', () => {
     const chunkMap = islandChunkMapFromAssetManifest(MANIFEST, ['my-counter', 'theme-toggle']);
     expect(chunkMap).toEqual({
@@ -135,29 +72,18 @@ describe('SSG integration', () => {
     });
   });
 
-  test('injectCspMeta - adds <meta http-equiv="Content-Security-Policy"> to head', () => {
-    injectCspMeta(join(FIXTURES_DIR, 'dist'), "default-src 'self'; script-src 'self'", false);
+  test('CSP injection preserves static DSD content without adding scripts', async () => {
+    const dist = await mkdtemp(join(tmpdir(), 'oe-ssg-csp-'));
+    onTestFinished(() => rm(dist, { recursive: true, force: true }));
+    const page = join(dist, 'index.html');
+    await writeFile(page, HOME);
+    injectCspMeta(dist, "default-src 'self'; script-src 'self'", false);
 
-    const html = readFileSync(join(FIXTURES_DIR, 'dist', 'index.html'), 'utf8');
+    const html = await readFile(page, 'utf8');
     expect(html).toContain('<meta http-equiv="Content-Security-Policy"');
     expect(html).toContain("default-src 'self'");
-    const headEnd = html.indexOf('</head>');
-    const metaIdx = html.indexOf('Content-Security-Policy');
-    expect(metaIdx < headEnd).toEqual(true);
-  });
-
-  test('rendered HTML carries no post-build script surgery (S constraint)', () => {
-    const html = readFileSync(join(FIXTURES_DIR, 'dist', 'index.html'), 'utf8');
-    expect(html.includes('<script')).toEqual(false);
-  });
-
-  test('DSD content preserved (S constraint)', () => {
-    const html = readFileSync(join(FIXTURES_DIR, 'dist', 'index.html'), 'utf8');
-
-    expect(html).toContain('shadowroot="open"');
-    expect(html).toContain('shadowrootmode="open"');
-    expect(html).toContain('docs-home');
-    expect(html).toContain('app-layout');
-    expect(html).toContain('docs-sidebar');
+    expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.indexOf('</head>'));
+    expect(html).not.toContain('<script');
+    expect(html.slice(html.indexOf('<body>'))).toBe(HOME.slice(HOME.indexOf('<body>')));
   });
 });

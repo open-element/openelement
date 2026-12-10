@@ -13,6 +13,8 @@ import { openElement } from '@openelement/router/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  // Both the workspace fixture and packed dev probe exercise fs.watch.
+  server: { watch: { useFsEvents: false, usePolling: false } },
   base: '/',
   oxc: {
     jsx: {

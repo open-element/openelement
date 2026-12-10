@@ -6,17 +6,17 @@ order: 15
 section: 'Core'
 ---
 
-Every compiled component is one module that default-exports a function component beside a `defineIslandConfig` sidecar. The compiler lowers that pair into a Native Custom Element — a constructor that builds the authored tree, plus, for a shadow root, the host producer the server renders. The grammar is closed: a construct the compiler cannot lower fails the build with a coded diagnostic instead of shipping a runtime interpreter. This page is the cheat sheet — the laws in one table, then each law with a working example and the shape that fails.
+This guide covers modules that generate a native Custom Element. The default export defines the host component. Local and imported function components can compose inside it without registering their own tags. Unsupported constructs produce build diagnostics.
 
-The static composition examples below describe the local Alpha19 candidate; published Alpha18 packages may retain earlier restrictions.
+The examples describe the local Alpha19 candidate. Published Alpha18 packages may have earlier restrictions. Router examples use `defineIslandConfig`. In a [standalone Vite project](/guide/getting-started) with an explicit `generatedElementSite` mapping, the candidate also accepts a plain `openElement` object.
 
 ## The laws
 
 | Law | The compiler admits | The compiler rejects |
 | --- | --- | --- |
-| One component per module | one default-exported function component plus its `defineIslandConfig` sidecar | a class default export or a module with no default-exported function (the lane declines it); a default-exported function that is not a component (`OEC9040`) |
+| One host per module | one default-exported function component plus its `openElement` sidecar | a class default export or a module with no default-exported function (the lane declines it); a default-exported function that is not a component (`OEC9040`) |
 | The sidecar is identity | `tag`, `root: 'light' \| 'shadow' \| 'closed'` | invalid root values (`OEIR_GENERATED_ELEMENT_ROOT_INVALID`) |
-| Props are a declared table | a typed props parameter (named record or one-level destructuring, including a rest binding or a supported string default) whose members match `properties` one-for-one | a typed member with no sidecar row, a sidecar row with no typed member (`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`), or unsupported default or nested props patterns (`OEC9042` / `OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED`) |
+| Props are a declared table | a typed props parameter (named record or one-level destructuring, including a rest binding or a matching primitive literal default) whose members match `properties` one-for-one | a typed member with no sidecar row, a sidecar row with no typed member (`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`), or unsupported default or nested props patterns (`OEC9042` / `OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED`) |
 | Only primitives take the attribute channel | `string`, `number` and `boolean` rows | an array, object or `trustedHtml` row without `attribute: false` (`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`) |
 | Module scope and bindings | imports, the sidecar, the component, and hoisted local function helpers in the explicit standalone Vite site described below | an unresolved or unsupported module binding (`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`) |
 | Setup and guards | setup resources, ordinary locals, bounded setup-time assignments and conditional early returns | unsupported side effects or resource declarations after a guard (`OEC9041`) |
@@ -28,9 +28,9 @@ The static composition examples below describe the local Alpha19 candidate; publ
 | Lifecycle is intrinsic calls in root setup | `onConnect`, `onDispose`, `onPropertyChange`, `onError` in the root body | a hook no retained body owns (`OEIR_LEAF_INVALID_ARTIFACT`) |
 | A page is a server function | a route component wrapped by `definePage`, with local values, guards and statically admitted imported children | event handlers or unsupported dynamic component values (`OEC9031`, `OEC9032`) |
 
-## One component per module
+## One host per module
 
-A module is one component. The component is the default export; the sidecar is named `openElement`. Shared helpers, tables and constants can live in plain modules and be imported. An explicit standalone Vite site also admits the hoisted local function form described below.
+Default-export the host function and name its sidecar `openElement`. Import shared helpers, tables and constants from ordinary modules. The standalone Vite example below also supports hoisted local functions.
 
 ```tsx
 // app/islands/my-card.tsx
@@ -100,7 +100,9 @@ A component's inputs cross the typed `props` channel: every typed member must ha
 
 A pattern with rest, such as `{ label, ...rest }: { label: string; count: number }`, instead runs native destructuring once during setup. Both the named binding and `rest` are snapshots, and `rest` excludes `label`; subsequent property updates do not refresh either binding.
 
-A literal string default in a one-level destructured member is also admitted for a required or plain optional string prop. The entire destructured parameter is a setup snapshot. The default applies when the value is omitted or `undefined`; an explicit empty string is preserved. An explicit sidecar default takes precedence; prefer it when the host should have a declared default. Number, boolean, `null` and nested default forms remain limited and should not be assumed to compile.
+Without rest, a matching string, number or boolean literal default keeps direct JSX reads live. For example, `{ count = 0 }: { count?: number }` starts at zero and `<span>{count}</span>` updates after a property write. A sidecar default takes precedence. With neither default, a required primitive starts at its type’s zero value, an optional string stays `undefined` until supplied, and an optional number or boolean fails the build.
+
+For a JavaScript `.jsx` component, declare the same props with JSDoc, for example `/** @param {{ label: string }} props */` above the function. The sidecar still needs a `label` row.
 
 In the explicit standalone Vite generated-element site, a relative `import type` can supply a resolvable props alias without adding a runtime import. A local type explicitly exported through a named export list may be imported under its exported name, including an alias; a named import of a type exported only as default is refused. Resolution follows the applicable TypeScript project options; if the owning project cannot be determined safely, including an unresolved project reference, the build rejects the type instead of silently choosing a fallback declaration. This does not promise the same resolution for raw compiler calls, arbitrary imported types, or generic types.
 
@@ -111,8 +113,7 @@ export const openElement = defineIslandConfig({
   tag: 'my-counter',
   root: 'shadow',
   properties: {
-    // A primitive row defaults to its type's zero value when omitted; naming it
-    // documents the seed the server and the browser both start from.
+    // The server and browser start from the same explicit value.
     start: { default: 0 },
   },
 });
@@ -509,7 +510,7 @@ The props table accepts `on` as an ordinary member. What is still true is that t
 
 ## Attributes are literals or admitted channels
 
-An attribute on an intrinsic element is either a literal or one of six dynamic channels: `attribute`, `boolean`, `property`, `class`, `event` and `ref`. `class` is a VALUE-SHAPE channel: the class-authoring/style pipeline's canonical coercion applies, so a string or number passes through, an array flattens in order, and a record contributes its truthy keys sorted — a shape outside those values fails closed instead of rendering `[object Object]`. The write is the same compare-write every other channel uses (server bytes and claim agree), and a value that coerces to empty REMOVES the class attribute instead of writing `class=""`. One class value per element: a literal `class` and a dynamic class on the same element are refused (`OEC9042`), and the same rule covers a spread that carries a `class` key next to an authored literal `class` — the literal is never silently overridden. `style` stays literal-only.
+Intrinsic elements accept literals and six dynamic channels, `attribute`, `boolean`, `property`, `class`, `event` and `ref`. Use `class` for CSS classes. Strings and numbers become text, arrays flatten in order, and records contribute their truthy keys in sorted order. Values of `null`, `undefined` and `false` contribute no tokens. An empty result removes the attribute. Combining a literal `class` with a dynamic or spread-supplied `class` on the same element fails with `OEC9042`. Use a literal for `style`.
 
 A JSX spread is admitted only when its KEY SET is statically determinable at the
 JSX site: the component's typed props record (`<input {...props} />`) or a

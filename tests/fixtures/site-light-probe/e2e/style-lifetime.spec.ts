@@ -9,9 +9,7 @@
  *
  *   - `document.styleSheets` (the parsed document sheets);
  *   - the adopted `CSSStyleSheet` objects across every shadow root;
- *   - stylesheet response events (the resource-request count, separate from
- *     asset-file count and from downloaded bytes — the two other口径 are
- *     measured by `tools/release/css-cost-report.ts`);
+ *   - stylesheet response events (the number of resource requests);
  *
  * and asserts cycle N equals cycle 1. Multi-document isolation is measured by
  * opening a second page: each document owns its own counts.

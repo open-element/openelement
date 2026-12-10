@@ -63,14 +63,9 @@ export function extractCustomElementTags(html: string): string[] {
 /**
  * Output-relative HTML path → site route: 'index.html' → '/',
  * 'about/index.html' → '/about', 'about.html' → '/about'.
- * The single route derivation for every consumer that keys output files by
- * route: the island manifests and the Element runtime preload projection here,
- * the Site budget report (`www/tools/check-site-budget.ts`) and the build
- * evidence (`router/vite/build-plan.ts` collects `pages[].path` from emitted
- * documents) — audit S5-09 removed both private copies (Site budget round 1;
- * build-plan round 2, where the root page had already drifted to '/index'); a
- * new output-path consumer imports this function instead of re-spelling the
- * rule.
+ * Island manifests, runtime preload hints, site budget reports and the
+ * build plan's `pages[].path` all derive routes from emitted documents
+ * through this function. This keeps the root page consistently keyed by '/'.
  */
 export function routeFromRelativePath(relativePath: string): string {
   const rel = normalizeSeparators(relativePath).replace(/\.html$/, '');
@@ -169,6 +164,10 @@ const PAGE_MANIFEST_FILE = /^page-[0-9a-f]{64}\.json$/;
  * pass — must not inherit the previous build's records.
  */
 export function resetIslandManifests(outputDir: string): void {
+  pruneIslandManifests(outputDir, new Set());
+}
+
+function pruneIslandManifests(outputDir: string, current: ReadonlySet<string>): void {
   const manifestDir = join(outputDir, 'island-manifests');
   if (!existsSync(manifestDir)) return;
   let foreignEntries = 0;
@@ -177,13 +176,16 @@ export function resetIslandManifests(outputDir: string): void {
       foreignEntries++;
       continue;
     }
+    if (current.has(entry.name)) continue;
     rmSync(join(manifestDir, entry.name), { force: true });
   }
   // A namespace this build did not write is not left behind as an empty
   // directory: the zero-client output contract treats `island-manifests/`
   // itself as a client-delivery artifact, and a host file beside the records
   // keeps its directory.
-  if (foreignEntries === 0) rmSync(manifestDir, { recursive: true, force: true });
+  if (current.size === 0 && foreignEntries === 0) {
+    rmSync(manifestDir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -203,7 +205,7 @@ export async function writeIslandManifests(
 ): Promise<string[]> {
   const written: string[] = [];
   const manifestDir = join(outputDir, 'island-manifests');
-  mkdirSync(manifestDir, { recursive: true });
+  if (manifests.length > 0) mkdirSync(manifestDir, { recursive: true });
 
   const current = new Set<string>();
   for (const manifest of manifests) {
@@ -213,19 +215,6 @@ export async function writeIslandManifests(
     written.push(`island-manifests/${filename}`);
     current.add(filename);
   }
-  let otherEntries = 0;
-  for (const entry of readdirSync(manifestDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !PAGE_MANIFEST_FILE.test(entry.name)) {
-      otherEntries++;
-      continue;
-    }
-    if (current.has(entry.name)) continue;
-    rmSync(join(manifestDir, entry.name), { force: true });
-  }
-  // The writer shipped no manifest and owns nothing here: leave no empty
-  // namespace behind (a host file beside the records keeps its directory).
-  if (current.size === 0 && otherEntries === 0) {
-    rmSync(manifestDir, { recursive: true, force: true });
-  }
+  pruneIslandManifests(outputDir, current);
   return written;
 }

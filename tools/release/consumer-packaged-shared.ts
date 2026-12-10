@@ -3,7 +3,7 @@
  * applications (Beta.2.2, #1339 §11): prove that the pack:dry-run tarballs —
  * not the workspace source — support the complete notes-app flow on the
  * compiled native renderer. The harness (tools/release/consumer-packaged-native.ts)
- * supplies a PackedAppLegSpec (app sources, probes, dev-feedback edits); this
+ * supplies a PackedAppLegSpec (probes and dev-feedback edits); this
  * module used to own the shared process/server/temp-project lifecycle, the
  * cell framework, the HTTP and form probes, the dev-feedback session and the
  * Playwright continuation probes in one file; those responsibilities now live
@@ -28,16 +28,12 @@
  * The observational rule for packaging defects: qualify the PACKED artifact,
  * never the workspace source. The harness stages a scratch consumer OUTSIDE
  * the repository (so the workspace auto-alias in workspace-alias.ts cannot
- * substitute workspace source), installs the tarballs hermetically through an
- * explicit package.json (file: deps + pinned externals) plus a
- * pnpm-workspace.yaml overriding every packed @openelement/* spec back to its
- * own file: tarball (consumerPnpmOverridesYaml), materializes a
- * minimal notes app modeled on tests/fixtures/router-native-framework/ using
- * only published specifiers, and then runs the verification cells:
+ * substitute workspace source), installs the tarballs hermetically with
+ * explicit npm file: dependencies and overrides, copies the authored notes
+ * app from tests/fixtures/router-native-framework/ and runs these cells:
  *
- *   install                hermetic npm install of the tarballs + the pnpm
- *                          overrides that keep every pnpm resolution path on
- *                          the same tarballs
+ *   install                fresh npm install of the tarballs, with exact
+ *                          candidate integrity and isolated resolution
  *   types                  the consumer's own `check` script (tsc) against
  *                          the packed .d.ts
  *   dev                    public dev command (the package.json `dev` script =

@@ -246,7 +246,11 @@ For a **local candidate** rather than the published Alpha18 packages, first prod
 
 ```bash
 OE_REPO=/absolute/path/to/openelement
-npm install "$OE_REPO/packages/protocol/openelement-protocol-1.0.0-alpha.18.tgz" "$OE_REPO/packages/element/openelement-element-1.0.0-alpha.18.tgz" "$OE_REPO/packages/compiler/openelement-compiler-1.0.0-alpha.18.tgz"
+OE_VERSION=$(node -p 'require(process.argv[1]).sourceVersion' "$OE_REPO/docs/release/release-state.json")
+npm install \
+  "$OE_REPO/packages/protocol/openelement-protocol-$OE_VERSION.tgz" \
+  "$OE_REPO/packages/element/openelement-element-$OE_VERSION.tgz" \
+  "$OE_REPO/packages/compiler/openelement-compiler-$OE_VERSION.tgz"
 ```
 
 In that candidate, the example's sidecar can instead be `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };` while retaining the explicit `generatedElementSite` mapping and registration. Run `npm run build` and `npm run preview` again. Alpha18's published example keeps its identity helper; the plain-object form with that mapping is a candidate capability, not a claim about the published package.

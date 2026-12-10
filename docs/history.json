@@ -80,6 +80,45 @@
     },
     {
       "kind": "removed",
+      "path": "docs/architecture/alpha16-18-matrix-m03-m07-annexes.md",
+      "date": "2026-12-10",
+      "title": "Alpha16–18 semantic test matrix — M03–M07 annexes",
+      "carried": "Frontend parity, mount and leaf-claim slice results with recorded revisions.",
+      "nowLivesIn": [],
+      "noSuccessor": true,
+      "recovery": {
+        "commit": "f79f6aee973cc16dde06cde51c1978f262477259",
+        "path": "docs/architecture/alpha16-18-matrix-m03-m07-annexes.md"
+      }
+    },
+    {
+      "kind": "removed",
+      "path": "docs/architecture/alpha16-18-matrix-m08-annexes.md",
+      "date": "2026-12-10",
+      "title": "Alpha16–18 semantic test matrix — M08 annexes",
+      "carried": "SSR, claim and disposal evidence for the stateful list and supporting text, condition and input slices.",
+      "nowLivesIn": [],
+      "noSuccessor": true,
+      "recovery": {
+        "commit": "f79f6aee973cc16dde06cde51c1978f262477259",
+        "path": "docs/architecture/alpha16-18-matrix-m08-annexes.md"
+      }
+    },
+    {
+      "kind": "removed",
+      "path": "docs/architecture/alpha16-18-matrix-tsx-annexes.md",
+      "date": "2026-12-10",
+      "title": "Alpha16–18 semantic test matrix — TSX annexes",
+      "carried": "Generated custom-element compatibility and M14 full-await results.",
+      "nowLivesIn": [],
+      "noSuccessor": true,
+      "recovery": {
+        "commit": "f79f6aee973cc16dde06cde51c1978f262477259",
+        "path": "docs/architecture/alpha16-18-matrix-tsx-annexes.md"
+      }
+    },
+    {
+      "kind": "removed",
       "path": "docs/architecture/alpha16-18-retirement-roadmap.md",
       "date": "2026-11-10",
       "title": "Alpha16–18 retirement roadmap",

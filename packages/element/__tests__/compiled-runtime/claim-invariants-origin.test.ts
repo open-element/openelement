@@ -28,9 +28,7 @@ import {
   assertTextSlotMarker,
   assertWhenAnchor,
   assertWhenEndMarker,
-  beginClaimNamespacePass,
   type ClaimOrigin,
-  endClaimNamespacePass,
   LEAF_CLAIM_MISMATCH,
   leafClaimMismatch,
   readEntryKeyMarker,
@@ -242,31 +240,53 @@ describe('static attribute seed origin', () => {
 });
 
 describe('dynamic text, condition and list origins', () => {
-  test('threads the origin through every text-slot failure', () => {
+  test('checks exactly the expected text marker at the current position', () => {
+    assertTextSlotMarker(comment('oe:t:0'), 0, false, '/0/0');
+    assertTextSlotMarker(comment('oe:/t:0'), 0, true, '/0/0');
+    assertTextSlotMarker(comment('oe:t:12'), 12, false, '/');
+  });
+
+  test('reports the offending text boundary without disclosing comment data', () => {
+    const start = '/0/0/text-start';
+    const end = '/0/0/text-end';
     expectThrown(
-      () => assertTextSlotMarker(null, 0, false, '/0/0/text-start', ORIGIN),
-      'text boundary start is missing at /0/0/text-start',
+      () => assertTextSlotMarker(null, 0, false, start, ORIGIN),
+      `text boundary start is missing at ${start}`,
       ORIGIN,
     );
     expectThrown(
-      () => assertTextSlotMarker(text('oe:t:0'), 0, false, '/0/0/text-start', ORIGIN),
-      'text boundary start at /0/0/text-start is not a comment',
-      ORIGIN,
+      () => assertTextSlotMarker(undefined, 0, false, start),
+      `text boundary start is missing at ${start}`,
     );
-    expectThrown(
-      () => assertTextSlotMarker(comment('oe:t:1'), 0, false, '/0/0/text-start', ORIGIN),
-      'text boundary start at /0/0/text-start does not match ordinal 0',
-      ORIGIN,
-    );
-    expectThrown(
-      () => assertTextSlotMarker(comment('oe:/t:1'), 0, true, '/0/0/text-end', ORIGIN),
-      'text boundary end at /0/0/text-end does not match ordinal 0',
-      ORIGIN,
-    );
-    expectThrown(
-      () => assertTextSlotMarker(null, 0, false, '/0'),
-      'text boundary start is missing at /0',
-    );
+    for (const node of [text('oe:t:0'), element()]) {
+      expectThrown(
+        () => assertTextSlotMarker(node, 0, false, start, ORIGIN),
+        `text boundary start at ${start} is not a comment`,
+        ORIGIN,
+      );
+    }
+    for (const value of [
+      'oe:t:1',
+      'oe:/t:0',
+      'foreign<!--<script>',
+      'oe:r:0',
+      'oe:when',
+      'oe:t:01',
+      null,
+    ]) {
+      expectThrown(
+        () => assertTextSlotMarker(comment(value), 0, false, start, ORIGIN),
+        `text boundary start at ${start} does not match ordinal 0`,
+        ORIGIN,
+      );
+    }
+    for (const value of ['oe:t:0', 'oe:/t:1']) {
+      expectThrown(
+        () => assertTextSlotMarker(comment(value), 0, true, end, ORIGIN),
+        `text boundary end at ${end} does not match ordinal 0`,
+        ORIGIN,
+      );
+    }
   });
 
   test('threads the origin through every condition failure', () => {
@@ -396,48 +416,6 @@ describe('HTML namespace origin', () => {
     expectThrown(
       () => assertElementInHtmlNamespace(null, '/'),
       'non-HTML namespace at / (no node)',
-    );
-  });
-
-  test('active claim pass memoizes verified HTML ancestors across nested passes and clears on exit', () => {
-    let rootParentReads = 0;
-    const root = element({ localName: 'section' });
-    Object.defineProperty(root, 'parentNode', {
-      configurable: true,
-      get() {
-        rootParentReads += 1;
-        return null;
-      },
-    });
-    const container = withParent(element({ localName: 'ul' }), root);
-    const firstChild = withParent(element({ localName: 'li' }), container);
-    const secondChild = withParent(element({ localName: 'li' }), container);
-
-    beginClaimNamespacePass();
-    try {
-      assertElementInHtmlNamespace(root, '/0');
-      expect(rootParentReads).toBe(1);
-      beginClaimNamespacePass();
-      try {
-        assertElementInHtmlNamespace(container, '/0/0');
-        assertElementInHtmlNamespace(firstChild, '/0/0/0');
-      } finally {
-        endClaimNamespacePass();
-      }
-      // Outer pass is still active: sibling shares cached `container` without re-walking `root`.
-      assertElementInHtmlNamespace(secondChild, '/0/0/1');
-      expect(rootParentReads).toBe(1);
-    } finally {
-      endClaimNamespacePass();
-    }
-
-    // Once the outermost pass exits, standalone calls do not read stale cache entries.
-    const svgRoot = element({ localName: 'svg', namespaceURI: SVG_NAMESPACE });
-    Object.defineProperty(root, 'parentNode', { configurable: true, value: svgRoot });
-    expectThrown(
-      () => assertElementInHtmlNamespace(secondChild, '/0/0/1', ORIGIN),
-      `non-HTML namespace at /0/0/1 (non-HTML namespace "${SVG_NAMESPACE}" on "svg")`,
-      ORIGIN,
     );
   });
 });

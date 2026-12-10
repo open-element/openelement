@@ -175,7 +175,7 @@ export async function runDevRows(
 }
 
 /** A COLD dev start against a broken installed package must fail closed. */
-export function assertDevColdStartRow(app: StockApp, backup: string): void {
+export async function assertDevColdStartRow(app: StockApp, backup: string): Promise<void> {
   restoreInstalledPackage(app, backup);
   mutateInstalledPackage(
     { manifestFile: app.leafManifestFile, moduleFile: app.leafModuleFile },
@@ -186,22 +186,13 @@ export function assertDevColdStartRow(app: StockApp, backup: string): void {
     },
   );
   try {
-    // The dev CLI refuses port 0; allocate a real free port (the broken scan
-    // fails before the listener would matter).
-    const port = spawnSync(
-      process.execPath,
-      [
-        '-e',
-        `const {createServer}=require('node:net');const s=createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close();});`,
-      ],
-      { encoding: 'utf8' },
-    ).stdout.trim();
+    const port = await freePort();
     const result = spawnSync(
       process.execPath,
       [
         join(app.root, 'node_modules/@openelement/router/src/cli/dev.js'),
         '--port',
-        port,
+        String(port),
         '--host',
         '127.0.0.1',
         '--strictPort',

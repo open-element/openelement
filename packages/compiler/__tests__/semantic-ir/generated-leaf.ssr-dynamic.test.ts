@@ -1,26 +1,7 @@
 /**
- * M08-1b — the dynamic SSR producer (dynamic text / attribute / boolean).
- *
- * This is the new-file evidence for the slice: the generated
- * `<Name>__ssr(props, host)` runs the SAME lowered-expression registry records
- * the mount and claim consume, at request time, through the one runtime
- * coercion/escape/security contract. The static `__ssr()` shape is asserted
- * separately so the M08-1a interface does not move.
- *
- * Two levels of evidence live here:
- *
- * 1. Node (LOCAL): real generated module, real runtime helpers, no text
- *    re-implementation. Positive/negative cases for props, signal, computed,
- *    attribute/boolean coercion, escaping, missing bindings and unsafe URLs.
- * 2. Chromium (LOCAL): the Node-produced SSR string is parsed by the real
- *    browser parser, the generated claim adopts those parsed nodes, no claim
- *    mutation happens for equal values, and a signal update refreshes the
- *    claimed text/attribute/boolean slots. One engine only; this is not M13,
- *    not M08-2 per-phase equivalence and not M08-4 claim negatives.
- *
- * The claim/wire half lives in `generated-leaf.text-boundary.test.ts` and
- * `generated-leaf.text-boundary.browser.test.ts`; this file keeps the producer's
- * Node contract and its two original Chromium verticals.
+ * Evaluate dynamic SSR with real props getters and host bindings before handing
+ * the bytes to the browser parser and claimant. Keep source-map decoding and
+ * text-slot boundaries visible across that transition.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

@@ -6,7 +6,7 @@
  * Its two consumer forms — markdown fences (renderSiteMarkdown) and
  * page-component code blocks (highlightSiteCode, via the generated
  * _generated-page-code.ts) — must emit the same contract: the same
- * `shiki css-variables` wrapper and `shiki-token-*` classes the
+ * `shiki css-variables` wrapper and `hc-*` classes the
  * site palette table (site-css.css) resolves. A second highlighter, or a form
  * that drifts off the shared theme variables, fails here.
  */
@@ -21,9 +21,7 @@ test('fences and highlightSiteCode emit the same shiki css-variables contract', 
 
   for (const html of [fenceHtml, blockHtml]) {
     expect(html, 'the shared wrapper class').toContain('class="shiki css-variables"');
-    expect(html, 'token colors use the shared site classes').toContain(
-      'class="shiki-token-keyword"',
-    );
+    expect(html, 'token colors use the shared site classes').toContain('class="hc-k"');
     expect(html, 'no inline token CSS leaves the pipeline').not.toMatch(/\sstyle=/);
   }
   // The wrapper prefix is byte-identical: same theme, same renderer options.

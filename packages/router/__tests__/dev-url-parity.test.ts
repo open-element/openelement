@@ -17,7 +17,9 @@
  *   - integration: a real dev server over a two-locale fixture, probing both
  *     spellings of a path, the locale-prefixed forms, and direct and
  *     unmatched URLs for the styled 404 document, along with API and action
- *     requests that must keep their original paths.
+ *     requests that must keep their original paths. The same server exercises
+ *     method rejection, bodyless HEAD responses, scoped middleware and a
+ *     response that streams before its producer finishes.
  *
  * The variant list itself (`pageUrlVariants`) is pinned in
  * page-url-variants-single-table.test.ts.
@@ -26,14 +28,9 @@
  * run.
  */
 
-import { createServer as createHttpServer } from 'node:http';
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import process from 'node:process';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import type { ViteDevServer } from 'vite';
+import { expect, test, vi } from 'vitest';
+import { I18N, useLocalizedDevApp, type ServerHandle } from './request-time-parity-testlib.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
-import { openElement } from '../src/vite/app-vite.ts';
 import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderEntry } from '../src/vite/internal/ssg/entry-orchestrator.ts';
 import { pageUrlCount } from '../src/vite/internal/ssg/page-url-forms.ts';
@@ -47,8 +44,6 @@ const pageRoutes: RouteEntry[] = [
   { path: '/blog/:slug', filePath: 'blog/[slug].tsx', type: 'page', varName: 'pageBlog' },
   { path: '/404', filePath: '404.tsx', type: 'page', varName: 'page404' },
 ];
-
-const I18N = { locales: ['en', 'zh'], defaultLocale: 'en' };
 
 function localizedDescriptor() {
   return buildEntryDescriptor(pageRoutes, { i18n: I18N });
@@ -171,160 +166,62 @@ test('the canonical page, API and 404 records are unchanged by the single table'
 
 // ─── Integration: a real dev server over a two-locale fixture ──────────────
 
-const FIXTURE_DIR = join(import.meta.dirname!, '../__test_fixtures__/dev-url-parity');
-
-const HOME_ROUTE = `import { definePage } from '@openelement/router';
-
-export function HomePage() {
-  return <main id='probe-home'>home</main>;
-}
-
-export default definePage(HomePage, { head: { title: 'url parity home' } });
-`;
-
-const DOCS_ROUTE = `import { definePage, fail } from '@openelement/router';
-
-export function DocsPage() {
-  return <main id='probe-docs'>docs</main>;
-}
-
-export function action() {
-  return fail(422, { message: 'probe-docs-action' });
-}
-
-export default definePage(DocsPage, { head: { title: 'url parity docs' } });
-`;
-
 const API_ROUTE = `export default {
   GET: () => new Response('probe-api-get'),
   POST: () => new Response('probe-api-post'),
 };
 `;
 
-const NOT_FOUND_ROUTE = `import { definePage } from '@openelement/router';
-
-export function NotFoundPage() {
-  return <main id='probe-404'>not found</main>;
-}
-
-export default definePage(NotFoundPage, { head: { title: 'url parity 404' } });
+/** `api/post-only.ts`: POST is its only method, so every other method is a 405. */
+const POST_ONLY_ROUTE = `export default {
+  POST: () => new Response('posted-only'),
+};
 `;
 
-const LAYOUT = `import { defineIslandConfig } from '@openelement/router';
-
-export const openElement = defineIslandConfig({
-  tag: 'app-layout',
-  properties: {
-    locale: { default: '' },
-    homeHref: { default: '' },
-  },
+/**
+ * `api/stream.ts`: GET answers a stream that parks between its two chunks on
+ * a module-level promise; POST resolves that promise. One module instance
+ * serves both requests in dev, which is what makes the release a request.
+ */
+const STREAM_ROUTE = `let release = () => {};
+const gate = new Promise((resolve) => {
+  release = resolve;
 });
 
-export default function Layout(props: { locale: string; homeHref: string }) {
-  return (
-    <div data-layout-locale={props.locale}>
-      <a id='layout-home' href={props.homeHref}>Home</a>
-      <slot></slot>
-    </div>
-  );
-}
+export default {
+  GET() {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      async start(controller) {
+        controller.enqueue(encoder.encode('chunk-1;'));
+        await gate;
+        controller.enqueue(encoder.encode('chunk-2'));
+        controller.close();
+      },
+    });
+    return new Response(stream, { headers: { 'content-type': 'text/plain' } });
+  },
+  POST() {
+    release();
+    return new Response('released');
+  },
+};
 `;
 
-/** Write the fixture app; idempotent so a re-run reuses the same tree. */
-function writeFixture(): void {
-  rmSync(FIXTURE_DIR, { recursive: true, force: true });
-  for (const dir of ['app/routes/docs', 'app/routes/api', 'node_modules/@openelement']) {
-    mkdirSync(join(FIXTURE_DIR, dir), { recursive: true });
-  }
-  writeFileSync(join(FIXTURE_DIR, 'app/routes/index.tsx'), HOME_ROUTE, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/routes/docs/index.tsx'), DOCS_ROUTE, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/routes/api/probe.ts'), API_ROUTE, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/routes/404.tsx'), NOT_FOUND_ROUTE, 'utf8');
-  writeFileSync(join(FIXTURE_DIR, 'app/layout.tsx'), LAYOUT, 'utf8');
-  writeFileSync(
-    join(FIXTURE_DIR, 'package.json'),
-    JSON.stringify({ name: 'dev-url-parity-fixture', private: true, type: 'module' }),
-    'utf8',
-  );
-  // The generated entry imports `@openelement/router` by package name; the
-  // fixture sits inside the router package, so it needs its own resolution
-  // edge to it (every fixture under __test_fixtures__ carries this symlink).
-  symlinkSync('../../../..', join(FIXTURE_DIR, 'node_modules/@openelement/router'), 'dir');
-}
+/** `api/_middleware.ts`: the nested scope middleware — it tags every answer under `/api`. */
+const API_MIDDLEWARE = `export default async (request, next) => {
+  const response = await next();
+  response.headers.set('x-scope', 'api');
+  return response;
+};
+`;
 
-interface DevHandle {
-  base: string;
-  server: ViteDevServer;
-  close: () => Promise<void>;
-}
-
-/** Boot a real dev server over the fixture, loopback-only (the parity harness). */
-async function bootDev(): Promise<DevHandle> {
-  const { createServer } = await import('vite');
-  const previousCwd = process.cwd();
-  process.chdir(FIXTURE_DIR);
-  // Vite derives `import.meta.env.DEV` from NODE_ENV at config resolution; an
-  // ambient production value would serve the PROD branches of the generated
-  // entry and make every probe meaningless.
-  const ambientNodeEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = 'development';
-  let server: ViteDevServer;
-  try {
-    server = await createServer({
-      root: FIXTURE_DIR,
-      logLevel: 'silent',
-      configFile: false,
-      // The generated entry compiles .tsx route modules, so the dev pipeline
-      // must lower JSX the same way an app's vite.config does.
-      oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
-      server: { middlewareMode: true, ws: false },
-      plugins: openElement({
-        routesDir: 'app/routes',
-        islandsDir: 'app/islands',
-        i18n: I18N,
-      }),
-    });
-  } catch (error) {
-    process.chdir(previousCwd);
-    throw error;
-  } finally {
-    if (ambientNodeEnv === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = ambientNodeEnv;
-  }
-  const httpServer = createHttpServer((request, response) => {
-    server.middlewares(request, response, () => {
-      response.statusCode = 404;
-      response.end('not found');
-    });
-  });
-  const restoreCwd = (): void => process.chdir(previousCwd);
-  await new Promise<void>((resolve, reject) => {
-    httpServer.once('error', () => {
-      restoreCwd();
-      reject(new Error('dev server did not bind'));
-    });
-    httpServer.listen(0, '127.0.0.1', resolve);
-  });
-  const address = httpServer.address();
-  if (address === null || typeof address !== 'object') {
-    restoreCwd();
-    throw new Error('dev server did not bind');
-  }
-  return {
-    base: `http://127.0.0.1:${address.port}`,
-    server,
-    close: async () => {
-      try {
-        await new Promise<void>((resolve, reject) => {
-          httpServer.close((error) => (error ? reject(error) : resolve()));
-        });
-      } finally {
-        await server.close();
-        restoreCwd();
-      }
-    },
-  };
-}
+const bootDev = useLocalizedDevApp('dev-url-parity', {
+  'probe.ts': API_ROUTE,
+  'post-only.ts': POST_ONLY_ROUTE,
+  'stream.ts': STREAM_ROUTE,
+  '_middleware.ts': API_MIDDLEWARE,
+});
 
 interface Probe {
   status: number;
@@ -333,7 +230,7 @@ interface Probe {
   contentType: string | null;
 }
 
-async function get(handle: DevHandle, path: string): Promise<Probe> {
+async function get(handle: ServerHandle, path: string): Promise<Probe> {
   const response = await fetch(`${handle.base}${path}`);
   return {
     status: response.status,
@@ -342,30 +239,22 @@ async function get(handle: DevHandle, path: string): Promise<Probe> {
   };
 }
 
-let handle: DevHandle | undefined;
-
-beforeAll(() => {
-  writeFixture();
-});
-
-afterAll(async () => {
-  if (handle) await handle.close();
-  handle = undefined;
-  rmSync(FIXTURE_DIR, { recursive: true, force: true });
-});
-
 test('dev resolves the same page URL set the build emits', async () => {
   // The startup data line must report the URL forms the route layer answers
   // (3 page routes × 2 locales), not the canonical route-module count. boot
   // and one request (buildStart runs lazily in a middleware-mode server) are
   // inside the capture window so the line is observed wherever it fires.
+  let handle: ServerHandle;
   const logLines: string[] = [];
   const consoleInfo = vi.spyOn(console, 'info').mockImplementation((...args: unknown[]) => {
     logLines.push(args.map(String).join(' '));
   });
   try {
     handle = await bootDev();
-    await get(handle, '/');
+    const home = await fetch(handle.base);
+    expect(home.status).toBe(200);
+    expect(home.headers.get('x-scope')).toBeNull();
+    await home.text();
   } finally {
     consoleInfo.mockRestore();
   }
@@ -434,6 +323,12 @@ test('dev resolves the same page URL set the build emits', async () => {
       expect(response.body, `GET ${path} localizes shared layout`).toContain(
         `data-layout-locale="${locale}"`,
       );
+      if (suffix === '/definitely-not-a-page') {
+        const head = await fetch(`${handle.base}${path}`, { method: 'HEAD' });
+        expect(head.status, `HEAD ${path}`).toBe(404);
+        expect(await head.text(), `HEAD ${path} carries no body`).toBe('');
+        expect(head.headers.get('content-type')).toBe(response.contentType);
+      }
       expect(response.body, `GET ${path} localizes the layout's home link`).toContain(
         `id="layout-home" href="${prefix || '/'}"`,
       );
@@ -442,7 +337,7 @@ test('dev resolves the same page URL set the build emits', async () => {
 });
 
 test('dev keeps API methods and page actions on their exact paths', async () => {
-  handle ??= await bootDev();
+  const handle = await bootDev();
   const origin = handle.base;
   for (const [method, body] of [
     ['GET', 'probe-api-get'],
@@ -450,6 +345,7 @@ test('dev keeps API methods and page actions on their exact paths', async () => 
   ]) {
     const exact = await fetch(`${origin}/api/probe`, { method });
     expect(exact.status, `${method} /api/probe`).toEqual(200);
+    expect(exact.headers.get('x-scope')).toBe('api');
     expect(await exact.text()).toEqual(body);
     for (const path of ['/api/probe/', '/zh/api/probe', '/zh/api/probe/']) {
       const response = await fetch(`${origin}${path}`, { method });
@@ -461,6 +357,15 @@ test('dev keeps API methods and page actions on their exact paths', async () => 
   const methodMismatch = await fetch(`${origin}/api/probe`, { method: 'PATCH' });
   expect(methodMismatch.status).toEqual(405);
   expect(methodMismatch.headers.get('allow')).toEqual('GET, HEAD, POST');
+  expect(methodMismatch.headers.get('cache-control')).toBe('no-store');
+  expect(methodMismatch.headers.get('vary')).toBe('x-openelement-action');
+  expect(methodMismatch.headers.get('content-type')).toBe('text/plain; charset=UTF-8');
+  expect(await methodMismatch.text()).toBe('Method Not Allowed');
+
+  const rejected = await fetch(`${origin}/api/post-only`, { method: 'HEAD' });
+  expect(rejected.status).toBe(405);
+  expect(rejected.headers.get('allow')).toBe('POST');
+  expect(await rejected.text()).toBe('');
 
   const action = (path: string) =>
     fetch(`${origin}${path}`, {
@@ -476,7 +381,7 @@ test('dev keeps API methods and page actions on their exact paths', async () => 
 });
 
 test('dev answers non-GET/HEAD requests at a page variant spelling with 405, not the 404 terminal', async () => {
-  handle ??= await bootDev();
+  const handle = await bootDev();
   const origin = handle.base;
   // Owner ruling (single strict table): a page variant is an ordinary
   // GET-only record, so a method it does not serve is answered by the route
@@ -537,7 +442,7 @@ test('dev answers non-GET/HEAD requests at a page variant spelling with 405, not
 });
 
 test('dev leaves OPTIONS at a page variant spelling to the CORS middleware, ahead of the route layer', async () => {
-  handle ??= await bootDev();
+  const handle = await bootDev();
   const origin = handle.base;
   // The generated entry registers the CORS middleware ahead of the route
   // layer, and it answers every OPTIONS with 204. OPTIONS is therefore the one
@@ -551,5 +456,73 @@ test('dev leaves OPTIONS at a page variant spelling to the CORS middleware, ahea
       `OPTIONS ${path} is not answered by the route layer`,
     ).toEqual(null);
     expect(await response.text(), `OPTIONS ${path} carries no body`).toEqual('');
+  }
+});
+
+/** The deadline every bounded read races against: a buffering pipeline fails here. */
+const DEADLINE_MS = 2000;
+
+/** What `within()` resolves with when the promise outran its deadline. */
+const TIMED_OUT = Symbol('timed out');
+
+/** Race a promise against a deadline — the sentinel instead of a hang. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** One bounded read of a stream: its text, '' once the stream is done, a throw on a stall. */
+async function nextChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
+  const chunk = await within(reader.read(), DEADLINE_MS);
+  if (chunk === TIMED_OUT) throw new Error(`the stream delivered no chunk within ${DEADLINE_MS}ms`);
+  return chunk.done ? '' : new TextDecoder().decode(chunk.value);
+}
+
+test('a streamed body reaches the client progressively through the dev server', async () => {
+  const handle = await bootDev();
+  const base = handle.base;
+  // Unparks the producer — at most once, whichever path asks for it.
+  let released = false;
+  const release = async (): Promise<void> => {
+    if (released) return;
+    released = true;
+    const response = await fetch(`${base}/api/stream`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(DEADLINE_MS),
+    });
+    expect(await response.text()).toBe('released');
+  };
+  try {
+    // Before the release: the answer is already on the wire — a buffered
+    // pipeline keeps the client waiting for the whole body.
+    const response = await within(fetch(`${base}/api/stream`), DEADLINE_MS);
+    if (response === TIMED_OUT) {
+      throw new Error('the dev server sent no response within the deadline: buffered');
+    }
+    if (response.body === null) throw new Error('the streamed answer carries no body');
+    const reader = response.body.getReader();
+    // Before the release: the first chunk is already on the wire.
+    expect(await nextChunk(reader), 'the first chunk, read before the release').toBe('chunk-1;');
+    await release();
+    // After the release: the rest arrives, and the whole body is both chunks.
+    let whole = 'chunk-1;';
+    for (let chunk = await nextChunk(reader); chunk !== ''; chunk = await nextChunk(reader)) {
+      whole += chunk;
+    }
+    expect(whole).toBe('chunk-1;chunk-2');
+  } finally {
+    // Whatever happened above — a deadline that tripped before the release
+    // included — the producer must not stay parked: a request left in flight
+    // holds its connection open.
+    await release();
   }
 });

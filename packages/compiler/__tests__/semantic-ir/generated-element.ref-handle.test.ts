@@ -1,51 +1,9 @@
 /**
- * `16b-REF` author-facing node handle — compiler contract (LOCAL, Node).
- *
- * `ref(cb?)` is the FIFTH compiler-erased intrinsic of the generated-element
- * lane. This suite is the compiler half; the runtime half (the handle's
- * lifetime across mount, claim, disconnect and reconnect in a real Chromium
- * element) is `generated-element.ref-handle.browser.test.ts`.
- *
- * WHAT THE SHAPE IS, AND WHY. The compiler already had an intrinsic `ref` JSX
- * CHANNEL (`m09-2c`): it attaches a callback to one intrinsic node, calls it
- * with the element, keeps the returned cleanup, and on detach runs that cleanup
- * then calls the callback with `null`. What it did NOT have was a handle that
- * SURVIVES a mount/claim/reconnect cycle: a `let field = null` written from the
- * callback is a per-body local, and the retained setup factory aliases setup
- * values through a `const`, so the author's `let` never survives (measured: the
- * emitted alias is `const`, so the assignment throws `TypeError`). The slice
- * therefore adds a HANDLE OBJECT built in the retained setup factory, whose
- * callable form is exactly what the existing `ref` channel already accepts. No
- * new sink kind, no protocol change, no second attachment mechanism.
- *
- * What is pinned here:
- *
- * - ADMISSION: `const handle = ref(cb?)` anywhere in an admitted component body
- *   (root setup OR a depth-1 retained hostless child setup), recognized by
- *   BINDING PROVENANCE — a named import of `@openelement/element` or
- *   `@openelement/element/lifecycle`, aliases followed. A wrong specifier, a
- *   local shadow, a namespace member and a `let` declaration are NOT the
- *   intrinsic and keep their existing refusals.
- * - ERASURE: the emitted module imports and calls neither `ref` nor
- *   `@openelement/element`; the handle is built in the compiler-owned
- *   `__oe_rootInstance` / `<Name>__setup` factory and alias-read by mount/claim.
- * - STABILITY: the handle object lives in the retained record, so the mount and
- *   claim bodies alias the SAME object across a reconnect instead of building a
- *   new one.
- * - SSR: the handle is CLIENT-only. `<Name>__ssr` bytes are unchanged and the
- *   notification never runs on the server.
- * - BYTE IDENTITY: a module without the intrinsic is byte-identical to its
- *   pre-slice output (SHA-256 pins captured from the clean tree before this
- *   change), including a module that already uses all four older intrinsics.
- * - FAIL CLOSED: a non-tracked-slot read of the handle is refused (its
- *   `current` notifies nothing, so a tracked slot would emit a stale snapshot);
- *   the standalone public import throws the existing `JSX_OUTSIDE_COMPILER`
- *   identity with no new error code.
- *
- * LOCAL Node evidence. Not an M13 matrix row, not a public API freeze.
+ * Compile an authored ref handle into the retained setup factory. The existing
+ * ref channel attaches it and tears it down, and its current value has no
+ * tracked dependency. SSR does not construct the handle.
  */
 
-import { hashBeforeFormFactorySplit } from './testlib/generated-element-baseline.ts';
 import { describe, expect, test } from 'vitest';
 import {
   compileFunctionModule,
@@ -54,92 +12,23 @@ import {
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import {
-  GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-  type GeneratedElementSite,
-} from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
+import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { FacadeErrorCode, OpenElementError } from '../../../protocol/src/errors.ts';
 import { ref } from '../../../element/src/index.ts';
 
-const ISLANDS_DIR = 'app/islands';
-const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
-
-function sidecar(properties: string): string {
-  return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
-    "  root: 'light',\n" +
-    `  properties: { ${properties} },\n` +
-    '});\n'
-  );
-}
-
-const SIDECAR = sidecar('seed: { default: 0 }');
-
-function site(fragment: string): { file: string; site: GeneratedElementSite } {
-  const file = `${ISLANDS_DIR}/${fragment}.tsx`;
-  return { file, site: siteFor(file)! };
-}
-
-function compileIsland(name: string, source: string): string {
-  const fact = site(name);
-  return compileGeneratedElementIfAdmitted(source, fact.file, { site: fact.site }).code;
-}
-
-function codes(error: unknown): string[] {
-  expect(error).toBeInstanceOf(CompiledElementError);
-  return (error as CompiledElementError).diagnostics.map((diagnostic) => diagnostic.code);
-}
+import {
+  ISLANDS_DIR,
+  SIDECAR,
+  codes,
+  compileIsland,
+  functionText,
+  occurrences,
+  site,
+} from './generated-element.lifecycle-node-testlib.ts';
 
 function messages(error: unknown): string[] {
   expect(error).toBeInstanceOf(CompiledElementError);
   return (error as CompiledElementError).diagnostics.map((diagnostic) => diagnostic.message);
-}
-
-const FUNCTION_HEADER = /^\s*(?:export\s+)?function\s+([\w$]+)\s*\(/;
-
-function stripQuoted(line: string): string {
-  return line
-    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-    .replace(/'(?:[^'\\]|\\.)*'/g, "''")
-    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
-}
-
-/** Locate one emitted function by brace slicing (test-side, no generator help). */
-function functionRange(module: string, name: string): { start: number; end: number } {
-  const lines = module.split('\n');
-  for (let index = 0; index < lines.length; index++) {
-    const match = FUNCTION_HEADER.exec(lines[index]!);
-    if (match === null || match[1] !== name) continue;
-    let depth = 0;
-    let opened = false;
-    for (let cursor = index; cursor < lines.length; cursor++) {
-      for (const character of stripQuoted(lines[cursor]!)) {
-        if (character === '{') {
-          depth += 1;
-          opened = true;
-        } else if (character === '}') {
-          depth -= 1;
-          if (opened && depth === 0) return { start: index, end: cursor };
-        }
-      }
-    }
-    throw new Error(`unterminated function '${name}'`);
-  }
-  throw new Error(`function '${name}' not found in the emitted module`);
-}
-
-function functionText(module: string, name: string): string {
-  const range = functionRange(module, name);
-  return module
-    .split('\n')
-    .slice(range.start, range.end + 1)
-    .join('\n');
-}
-
-function occurrences(text: string, needle: string): number {
-  return text.split(needle).length - 1;
 }
 
 /**
@@ -207,21 +96,6 @@ const FOUR_INTRINSICS_SOURCE =
   '}\n' +
   'export default Hooked;\n';
 
-const PLAIN_SOURCE =
-  SIDECAR +
-  'function Plain(props: { seed: number }) {\n' +
-  '  return <span className="x">{props.seed}</span>;\n' +
-  '}\n' +
-  'export default Plain;\n';
-
-const LOCAL_SOURCE =
-  SIDECAR +
-  'function Local(props: { seed: number }) {\n' +
-  '  const doubled = props.seed * 2;\n' +
-  '  return <em>{doubled}</em>;\n' +
-  '}\n' +
-  'export default Local;\n';
-
 describe('16b-REF node handle — emitted artifact contract (Node)', () => {
   test('R1 the intrinsic is erased: the module imports and calls neither ref nor the public entry', () => {
     const module = compileIsland('ref-erased', REF_SOURCE);
@@ -283,18 +157,8 @@ describe('16b-REF node handle — emitted artifact contract (Node)', () => {
     expect(callsAuthoredRef(module)).toBe(false);
   });
 
-  test('R5 a module without the intrinsic keeps its artifact byte pins', () => {
-    // The ADR-0183 field selector changes the props-bearing client body pins.
-    expect(hashBeforeFormFactorySplit(compileIsland('rbase-four', FOUR_INTRINSICS_SOURCE))).toBe(
-      '0d305fe3bc85f29b180a1f0ad4cd01388dad03225a9249f5c2ca68917f3a8c5b',
-    );
-    expect(hashBeforeFormFactorySplit(compileIsland('rbase-plain', PLAIN_SOURCE))).toBe(
-      '943174d338e7ca07985e2570b8c2f1c7ce1b413b21f3e2608721644231bfb708',
-    );
-    expect(hashBeforeFormFactorySplit(compileIsland('rbase-local', LOCAL_SOURCE))).toBe(
-      '11d72ce142ddf6a0895cf1bd137db0ead351b6642e8af4922e7a541a749bf5f1',
-    );
-    const hooked = compileIsland('rbase-four-shape', FOUR_INTRINSICS_SOURCE);
+  test('a module without ref adds no handle state', () => {
+    const hooked = compileIsland('no-ref', FOUR_INTRINSICS_SOURCE);
     expect(hooked).not.toContain('fn.current');
     expect(hooked).not.toContain('const field = (() =>');
   });

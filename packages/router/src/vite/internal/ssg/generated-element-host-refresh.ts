@@ -1,15 +1,11 @@
 /**
  * The post-recipe-scan generated-host refresh (BL-7 / #1818).
- *
- * Extracted from `plugin-scanners.ts` so the scanner keeps its file-size
- * ceiling: this pass is a cohesive second phase over the scan results, not a
- * second scanner.
  */
 
-import process from 'node:process';
 import { join } from 'pathe';
 import { stableModuleId } from '@openelement/compiler';
 import type { GeneratedComponentModuleResolver } from '@openelement/compiler';
+import { projectRoot } from '../project-root.ts';
 import type { OpenPluginState } from '../../plugin-config.ts';
 import { DEFAULT_ISLANDS_DIR } from '../paths.ts';
 import {
@@ -57,7 +53,7 @@ export async function refreshGeneratedElementHostIdentities(
   sources?: ModuleScanSources,
 ): Promise<void> {
   if (facts === null) return;
-  const root = state.viteRoot ?? process.cwd();
+  const root = projectRoot(state);
   const workspaceRoot = state.workspaceRoot;
   const islandsRoot = join(root, state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR);
 

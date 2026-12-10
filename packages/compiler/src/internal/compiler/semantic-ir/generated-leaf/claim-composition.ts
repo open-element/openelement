@@ -31,10 +31,7 @@ import {
   externalComponentOf,
   registerExternalComponentUse,
 } from './emission.ts';
-import {
-  releaseChildInstanceStatement,
-  retainChildInstanceStatement,
-} from './child-instance-lifecycle.ts';
+import { emitLocalChildInstance } from './child-instance-lifecycle.ts';
 import { emitComponentRefProps } from './component-ref-props.ts';
 import { crossModuleChildrenRecipeIds } from './children-channel.ts';
 import { UNKNOWN_COMPONENT_DIAGNOSTIC_CODE } from '../../semantic-core/diagnostics/index.ts';
@@ -46,16 +43,7 @@ import {
   nodeClaimable,
   assertTextBoundaryContext,
 } from './structure.ts';
-import {
-  siteKeyLiteral,
-  LEAF_SETUP_SUFFIX,
-  childHostElementField,
-  childPropertyChangeField,
-  childErrorBoundaryField,
-  childContextField,
-  childErrorReportField,
-  retainedTransactionField,
-} from './instance-emission.ts';
+
 import {
   CLAIM_ACTIVATION,
   claimError,
@@ -294,86 +282,26 @@ export function emitClaimComponentRef(
     id,
   });
   if (props === null) return;
-  const { propsExpr, hostFields } = props;
-  // 16b-LC retained-child: the claim mirror of the mount site. The same authored span yields
-  // the same site key, the retained record is reused (setup never re-runs) and
-  // the per-connect claim scope stays parented on the structural owner.
-  const retained = state.retention !== null && state.retention.retainedRefs.has(node);
-  const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
-  const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
-  const nodesVar = `${INTERNAL_PREFIX}childNodes${id}`;
-  const setupHostVar = `${INTERNAL_PREFIX}childSetupHost${id}`;
-  const instanceVar = `${INTERNAL_PREFIX}childInstance${id}`;
-  const failureVar = `${INTERNAL_PREFIX}childFailure${id}`;
-  if (!retained) {
-    push(state, `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields} };`, span);
-    push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
-    push(state, `let ${nodesVar};`);
-    push(state, 'try {');
-    state.indent += 1;
-    emitLocalClaimCall(
-      state,
-      cursor,
-      `${nodesVar} = ${node.name}${CLAIM_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar}, ${parentExpr});`,
-      span,
-    );
-    state.indent -= 1;
-    push(state, `} catch (error) { ${scopeVar}.dispose(false); throw error; }`);
-    push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
-    if (props.activate !== undefined)
-      (state.claimEntry?.activate ?? phase2).push(() => props.activate?.(scopeVar));
-    emitClaimCollectedList(state, nodesVar, collect);
-    return;
+  const child = emitLocalChildInstance(
+    state,
+    node,
+    props,
+    id,
+    'claim',
+    ({ hostVar, scopeVar, nodesVar }) => {
+      emitLocalClaimCall(
+        state,
+        cursor,
+        `${nodesVar} = ${node.name}${CLAIM_SUFFIX}(${scopeVar}, ${props.propsExpr}, ${hostVar}, ${parentExpr});`,
+        span,
+      );
+    },
+  );
+  if (props.activate !== undefined) {
+    const queue = child.retained ? phase2 : (state.claimEntry?.activate ?? phase2);
+    queue.push(() => props.activate?.(child.scopeVar));
   }
-
-  // Retained claim site: one retain per mount/claim pair, SAME site key and
-  // SAME structural-owner parenting as the mount site (B1). The setup factory
-  // reuses the mount-time record, so the claim does not re-evaluate setup.
-  const siteKey = siteKeyLiteral(span);
-  const setupScopeVar = `${INTERNAL_PREFIX}setupScope${id}`;
-  const setupBody = `${node.name}${LEAF_SETUP_SUFFIX}(${setupScopeVar}, ${propsExpr}, ${setupHostVar})`;
-  const setupCall = state.retention!.setupBodies.has(node.name)
-    ? props.retainedSpread === undefined
-      ? `(${setupScopeVar}) => ${setupBody}`
-      : `(${setupScopeVar}) => ({ ...${setupBody}, ${props.retainedSpread.entry} })`
-    : `() => ({})`;
-  push(
-    state,
-    `const ${setupHostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${childHostElementField(state, node)}${childPropertyChangeField(state, node)}${childErrorBoundaryField(state, node)}${childContextField(state, node)} };`,
-    span,
-  );
-  retainChildInstanceStatement(state, instanceVar, siteKey, setupCall, span);
-  props.retainedSpread?.adopt(`${instanceVar}.record`);
-  push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
-  push(
-    state,
-    `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)} };`,
-    span,
-  );
-  push(state, `let ${nodesVar};`);
-  push(state, 'try {');
-  state.indent += 1;
-  emitLocalClaimCall(
-    state,
-    cursor,
-    `${nodesVar} = ${node.name}${CLAIM_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar}, ${parentExpr});`,
-    span,
-  );
-  state.indent -= 1;
-  // B2 cleanup-first claim rollback: borrowed DOM stays (`dispose(false)`), the
-  // ledger entry is released second, both always attempted and the original
-  // construction error wins when both cleanups are clean.
-  push(state, `} catch (error) {`);
-  state.indent += 1;
-  push(state, `let ${failureVar} = null;`);
-  push(state, `try { ${scopeVar}.dispose(false); } catch (failure) { ${failureVar} = failure; }`);
-  releaseChildInstanceStatement(state, siteKey, failureVar);
-  push(state, `throw ${failureVar} ?? error;`);
-  state.indent -= 1;
-  push(state, `}`);
-  push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
-  if (props.activate !== undefined) phase2.push(() => props.activate?.(scopeVar));
-  emitClaimCollectedList(state, nodesVar, collect);
+  emitClaimCollectedList(state, child.nodesVar, collect);
 }
 
 /**

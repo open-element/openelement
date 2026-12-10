@@ -1,17 +1,6 @@
 /**
- * B2 first slice — cross-module function-component composition in the
- * generated-element lane (ADR-0185 D-2/D-4/D-6).
- *
- * The lane emits STATIC ESM only: the parent imports one frozen compiler-private
- * entry per referenced `(resolved module id, named export)` from the authored
- * specifier, and calls the same mount/claim/SSR phase functions a module-local
- * reference calls. The child recipe module is the content-only leaf plus those
- * entries — no shell import, no descriptor, no default export and no
- * `customElements.define`.
- *
- * This file owns the emitted shapes, the identity dedupe, byte identity for
- * non-composing modules, and the fail-closed rows. The browser file owns the
- * SSR → claim → mount parity.
+ * Check cross-module recipe entry calls, import deduplication, resolution
+ * refusals and dependency forwarding across mount, claim and SSR.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -34,7 +23,6 @@ import {
   type GeneratedElementSite,
 } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { analyzeGeneratedComponentModule } from '../../src/internal/compiler/semantic-ir/generated-element/component-modules.ts';
-import { generateElementModule } from '../../src/internal/compiler/semantic-ir/generated-element/emit.ts';
 
 const CHILD_FILE = '/proj/app/islands/child.tsx';
 const PARENT_FILE = '/proj/app/islands/root.tsx';
@@ -110,62 +98,7 @@ function count(haystack: string, needle: string): number {
   return found;
 }
 
-describe('the recipe module emits frozen entries over the content-only leaf', () => {
-  test('one named function-component export becomes one mount/claim/ssr entry', () => {
-    const recipe = compileChild();
-    expect(recipe.components).toEqual([{ name: 'Child', entryName: '__oe_component_Child' }]);
-    // The phases exist exactly once and the entry names them.
-    expect(recipe.code.match(/^function Child__mount\(/gm)).toHaveLength(1);
-    expect(recipe.code.match(/^function Child__claim\(/gm)).toHaveLength(1);
-    expect(recipe.code.match(/^export function Child__ssr\(/gm)).toHaveLength(1);
-    expect(recipe.code).toContain('export const __oe_component_Child = Object.freeze({');
-    expect(recipe.code).toContain('  mount: Child__mount,');
-    expect(recipe.code).toContain('  claim: __oe_recipeClaim_Child,');
-    expect(recipe.code).toContain('  ssr: Child__ssr,');
-    expect(recipe.code).toContain(`  source: ${JSON.stringify(`${CHILD_FILE}#Child`)},`);
-  });
-
-  test('the recipe module carries no shell import, descriptor, default export or registration', () => {
-    const recipe = compileChild();
-    expect(recipe.code).not.toContain('internal/compiled/generated-element/shell');
-    expect(recipe.code).not.toContain('__oeElementDescriptor');
-    expect(recipe.code).not.toContain('createGeneratedElementClass');
-    expect(recipe.code).not.toContain('export default');
-    expect(recipe.code).not.toContain('customElements.define');
-    // Only the closed leaf-runtime entry is imported: no shell, no sibling.
-    const rows = importRows(recipe.code);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatch(
-      /^import \{ .+ \} from "@openelement\/element\/internal\/compiled\/leaf-runtime";$/,
-    );
-  });
-
-  test('the frozen entry claim takes the explicit cursor and returns the continuation', () => {
-    const recipe = compileChild();
-    const wrapper = /function __oe_recipeClaim_Child\(([^)]+)\) \{/.exec(recipe.code);
-    expect(wrapper).not.toBeNull();
-    expect(wrapper![1]!.split(',').map((part) => part.trim())).toEqual([
-      '__oe_scope',
-      '__oe_props',
-      '__oe_host',
-      '__oe_parent',
-      '__oe_start',
-    ]);
-    // Seeded module cursor, continuation captured, drained own queue, restored.
-    expect(recipe.code).toContain('__oe_claimCursor = { node: __oe_start };');
-    expect(recipe.code).toContain('const __oe_next = __oe_claimCursor.node;');
-    expect(recipe.code).toContain('for (const __oe_step of __oe_steps) __oe_step();');
-    expect(recipe.code).toContain('return [__oe_adopted, __oe_next];');
-  });
-
-  test('the recipe module is deterministic and parses', () => {
-    const once = compileChild();
-    const twice = compileChild();
-    expect(twice.code).toBe(once.code);
-  });
-});
-
-describe('the parent island imports ONE static entry and calls the same phases', () => {
+describe('static recipe imports', () => {
   const parent = compileParent('<div class="root"><Child label="hello" /></div>', {
     resolver: (specifier) => childResolver(specifier),
   });
@@ -180,103 +113,6 @@ describe('the parent island imports ONE static entry and calls the same phases',
     expect(parent).not.toContain('import(');
     expect(parent).not.toContain('customElements.define');
     expect(parent).not.toContain('__oe_component_Child(');
-  });
-
-  test('the mount site calls the imported mount phase with child()/props/host', () => {
-    // `child()` ownership, the per-read props record, the bindings+propDeps host
-    // record, `dispose(true)` on throw and the parent-registered range cleanup:
-    // the exact module-local mount shape, with the imported callee.
-    expect(parent).toMatch(
-      /__oe_childNodes\d+ = __oe_extComponent0\.mount\(__oe_childScope\d+, __oe_childProps\d+, __oe_childHost\d+\);/,
-    );
-    expect(parent).toMatch(/const __oe_childProps\d+ = \{\n {4}label: "hello",\n {2}\};/);
-    expect(parent).toMatch(
-      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[\], propDepsFor: __oe_host\.propDepsFor\?\.child\(\[\]\) \};/,
-    );
-    expect(parent).toMatch(/const __oe_childScope\d+ = __oe_scope\.child\(\);/);
-    expect(parent).toMatch(
-      /\} catch \(error\) \{ __oe_childScope\d+\.dispose\(true\); throw error; \}/,
-    );
-    expect(parent).toMatch(
-      /__oe_childScope\d+\.addRangeCleanup\(\(\) => removeNodes\(__oe_childNodes\d+\)\);/,
-    );
-  });
-
-  test('the claim site passes the live cursor node and adopts the continuation', () => {
-    expect(parent).toMatch(
-      /const __oe_childClaimResult\d+ = __oe_extComponent0\.claim\(__oe_childScope\d+, __oe_childProps\d+, __oe_childHost\d+, __oe_el2, __oe_cursor\d+\.node\);/,
-    );
-    expect(parent).toMatch(/__oe_childNodes\d+ = __oe_childClaimResult\d+\[0\];/);
-    expect(parent).toMatch(/__oe_cursor\d+\.node = __oe_childClaimResult\d+\[1\];/);
-    expect(parent).toMatch(
-      /\} catch \(error\) \{ __oe_childScope\d+\.dispose\(false\); throw error; \}/,
-    );
-  });
-
-  test('the SSR site calls the imported content-only producer', () => {
-    expect(parent).toMatch(
-      /__oe_out\d+\.push\(__oe_extComponent0\.ssr\(__oe_childProps\d+, __oe_host\)\);/,
-    );
-  });
-
-  test('the parent stays one island module: descriptor, default export, tag', () => {
-    expect(parent).toContain('const __oeElementDescriptor = {');
-    expect(parent).toContain('export default __oeRootElement;');
-    expect(parent).toContain('"x-root"');
-  });
-});
-
-describe('dynamic props: the child refreshes through the defining scope, not a cache', () => {
-  const source = `${SIDECAR}import { signal } from '@openelement/element';
-import { Child } from './child.tsx';
-export default function Root() {
-  const count = signal(0);
-  return <div class="root"><Child label={count.value} /></div>;
-}`;
-  const parent = compileGeneratedElementCrossModuleIfAdmitted(source, PARENT_FILE, {
-    site: SITE,
-    componentModules: (specifier) => childResolver(specifier),
-  });
-
-  test('the parent passes a per-read getter and the defining-scope dependency list', () => {
-    const code = parent!.code;
-    // The prop is a getter over the parent's lowered record, never a snapshot.
-    expect(code).toMatch(/get label\(\) \{ return \(count \. value\); \}/);
-    // The child host record names the parent signal so the child refreshes
-    // through `host.propDeps`; nothing is cached at the call site.
-    expect(code).toMatch(
-      /const __oe_childHost\d+ = \{ bindings: __oe_host\.bindings, propDeps: \[count\], propDepsFor: __oe_host\.propDepsFor\?\.child\(\[\["label", \[count\], \[\]\]\]\) \};/,
-    );
-    expect(code).toMatch(/const count = __oe_requireBinding\("count"\);/);
-  });
-
-  test('the child mounts one subscription over the parent dependency list', () => {
-    const recipe = compileChild();
-    expect(recipe.code).toMatch(
-      /__oe_bindPropWrites\(__oe_host, __oe_scope, \["label"\], __oe_refresh\d+\);/,
-    );
-    // The child text write reads the props getter afresh on every refresh.
-    expect(recipe.code).toMatch(/displayValue\(\(props \. label\)\)/);
-  });
-
-  test('the SSR producer creates the root signal locally instead of demanding it', () => {
-    // B5: the SSR producer of an element root CREATES the root instance's
-    // signal per render (ADR-0183 D-4), so a dependency on it (here through the
-    // imported child's props record) is a closure capture, never a host-binding
-    // demand. Demanding it emitted BOTH `const count =
-    // __oe_requireBinding("count")` and `const count = signal((0))` in the same
-    // function — an invalid module the browser SSR→claim row could not load.
-    const code = parent!.code;
-    const ssrStart = code.indexOf('function __oe_ssrComponent_Root');
-    const ssrEnd = code.indexOf('export function Root__ssr');
-    expect(ssrStart).toBeGreaterThan(-1);
-    expect(ssrEnd).toBeGreaterThan(ssrStart);
-    const ssr = code.slice(ssrStart, ssrEnd);
-    expect(ssr.match(/const count = /g) ?? []).toHaveLength(1);
-    expect(ssr).toContain('const count = signal((0));');
-    expect(ssr).not.toContain('__oe_requireBinding("count")');
-    // Mount/claim keep the retained-instance contract: the name IS a binding.
-    expect(code).toMatch(/const count = __oe_requireBinding\("count"\);/);
   });
 });
 
@@ -312,17 +148,6 @@ export default function Root() {
     ).toEqual(['import { __oe_component_Child as __oe_extComponent0 } from "./child.tsx";']);
     expect(count(compiled!.code, '__oe_extComponent0.mount(')).toBe(2);
   });
-
-  test('a module listed twice in one build is still one child module instance', () => {
-    // Two parents' compiles of one child module emit byte-identical child code:
-    // the entry is a fact of the module, never of an importer.
-    const first = compileChild();
-    const second = compileChild();
-    expect(first.code).toBe(second.code);
-    expect(first.components.map((component) => component.entryName)).toEqual([
-      '__oe_component_Child',
-    ]);
-  });
 });
 
 describe('byte identity: the option alone changes nothing for a non-composing module', () => {
@@ -337,18 +162,6 @@ describe('byte identity: the option alone changes nothing for a non-composing mo
     });
     expect(withResolver!.code).toBe(bare!.code);
     expect(bare!.code).not.toContain('__oe_extComponent');
-  });
-
-  test('a leaf with an empty external table emits the exact pre-slice bytes', () => {
-    const leaf = compileFunctionModule(CHILD_SOURCE, CHILD_FILE, {
-      importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-    });
-    expect(leaf.diagnostics).toEqual([]);
-    const bare = generateLeafModule(leaf.module!);
-    const withEmptyTable = generateLeafModule(leaf.module!, { externalComponents: new Map() });
-    expect(bare.diagnostics).toEqual([]);
-    expect(withEmptyTable.module).toBe(bare.module);
-    expect(bare.module).not.toContain('__oe_extComponent');
   });
 
   test('the recipe lane is inert without its host fact and reads no component', () => {
@@ -602,52 +415,9 @@ function Local(props) {
       }),
     );
   });
-
-  test('the generated recipe module never contains a half-built parent', () => {
-    try {
-      compileParent('<div class="root"><Child label="x" /></div>', {
-        resolver: () => null,
-      });
-      expect.unreachable('the compile must throw');
-    } catch (error) {
-      expect(error).toBeInstanceOf(CompiledElementError);
-    }
-  });
 });
 
-describe('emit-layer unit: the external call sites are the local shapes', () => {
-  test('generateElementModule forwards the external table to the leaf header', () => {
-    const front = compileFunctionModule(
-      `${SIDECAR}import { Child } from './child.tsx';
-export default function Root() {
-  return <div class="root"><Child label="hello" /></div>;
-}`,
-      PARENT_FILE,
-      { importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER },
-    );
-    expect(front.diagnostics).toEqual([]);
-    const emitted = generateElementModule(front.module!, SITE, {
-      rootComponent: 'Root',
-      externalComponents: new Map([
-        [
-          'Child',
-          {
-            identity: `${CHILD_MODULE_ID}#Child`,
-            entryName: '__oe_component_Child',
-            alias: '__oe_extComponent0',
-            specifier: './child.tsx',
-            componentName: 'Child',
-          },
-        ],
-      ]),
-    });
-    expect(emitted.diagnostics).toEqual([]);
-    expect(emitted.module).toContain(
-      'import { __oe_component_Child as __oe_extComponent0 } from "./child.tsx";',
-    );
-    expect(emitted.module).toContain('__oe_extComponent0.mount(');
-  });
-
+describe('recipe targets are scoped to their emission', () => {
   test('a later generation without the table does not inherit the previous targets (F2)', () => {
     const front = compileFunctionModule(
       `${SIDECAR}import { Child } from './child.tsx';

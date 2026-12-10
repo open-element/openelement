@@ -458,21 +458,18 @@ function Layout(props: {
       </header>
       <div class='oe-content-frame mx-auto flex w-full max-w-none flex-1 bg-background bg-[linear-gradient(90deg,color-mix(in_srgb,var(--color-border)_18%,transparent)_1px,transparent_1px)] [background-size:220px_100%]'>
         <nav
-          class='sticky top-(--nav-height) h-[calc(100vh-var(--nav-height))] w-[clamp(200px,20vw,260px)] shrink-0 overflow-y-auto border-r border-border py-8 [scrollbar-width:thin] bg-[linear-gradient(180deg,color-mix(in_srgb,var(--color-border)_26%,var(--color-background)),color-mix(in_srgb,var(--color-popover)_72%,transparent))] shadow-[inset_-1px_0_0_color-mix(in_srgb,var(--color-primary)_10%,transparent)] backdrop-blur-[20px] backdrop-saturate-[1.4] hidden min-[901px]:block print:hidden!'
+          class='oe-docs-nav-desktop sticky top-(--nav-height) h-[calc(100vh-var(--nav-height))] w-[clamp(200px,20vw,260px)] shrink-0 overflow-y-auto border-r border-border py-8 [scrollbar-width:thin] bg-[linear-gradient(180deg,color-mix(in_srgb,var(--color-border)_26%,var(--color-background)),color-mix(in_srgb,var(--color-popover)_72%,transparent))] shadow-[inset_-1px_0_0_color-mix(in_srgb,var(--color-primary)_10%,transparent)] backdrop-blur-[20px] backdrop-saturate-[1.4] hidden min-[901px]:block print:hidden!'
           aria-label={sidebarLabel.value}
           hidden={sidebarHidden.value}
           data-pagefind-ignore
         >
           {sidebarRows.value.map((row) => (
-            <div key={row.key} class='[&:first-child>span]:mt-0'>
-              <span
-                class='mt-6 mb-2 flex items-center px-6 text-(length:--font-size-micro) font-extrabold tracking-[0.22em] text-muted-foreground uppercase select-none'
-                hidden={row.headingHidden}
-              >
+            <div key={row.key}>
+              <span class='oe-docs-nav-heading' hidden={row.headingHidden}>
                 {row.heading}
               </span>
               <a
-                class='mx-[0.7rem] my-[0.12rem] block rounded-lg border-l-2 border-l-transparent px-[0.8rem] py-2 text-(length:--font-size-tiny) text-muted-foreground no-underline transition-[color,border-color,background] duration-150 ease-[ease] hover:bg-accent aria-[current=page]:border-l-primary aria-[current=page]:bg-primary/14 aria-[current=page]:font-[600] aria-[current=page]:text-primary'
+                class='oe-docs-nav-link'
                 href={row.href}
                 aria-current={row.current}
                 rel={row.rel}
@@ -500,17 +497,14 @@ function Layout(props: {
             <summary class='cursor-pointer rounded-lg border border-border bg-(--surface-1) px-4 py-3 font-mono text-(length:--text-xs) font-extrabold tracking-[0.12em] text-foreground uppercase'>
               {sidebarToggle.value}
             </summary>
-            <nav class='pt-3 print:hidden!' aria-label={sidebarLabel.value}>
+            <nav class='oe-docs-nav-mobile pt-3 print:hidden!' aria-label={sidebarLabel.value}>
               {sidebarRows.value.map((row) => (
                 <div key={row.key}>
-                  <span
-                    class='mt-2 flex items-center px-4 py-2 text-(length:--font-size-micro) font-extrabold tracking-[0.22em] text-muted-foreground uppercase select-none'
-                    hidden={row.headingHidden}
-                  >
+                  <span class='oe-docs-nav-heading' hidden={row.headingHidden}>
                     {row.heading}
                   </span>
                   <a
-                    class='mx-[0.7rem] my-[0.12rem] block rounded-lg border-l-2 border-l-transparent py-2 pr-4 pl-8 text-(length:--font-size-tiny) text-muted-foreground no-underline transition-[color,border-color,background] duration-150 ease-[ease] hover:bg-accent aria-[current=page]:border-l-primary aria-[current=page]:bg-primary/14 aria-[current=page]:font-[600] aria-[current=page]:text-primary'
+                    class='oe-docs-nav-link'
                     href={row.href}
                     aria-current={row.current}
                     rel={row.rel}

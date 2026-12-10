@@ -8,7 +8,7 @@
  */
 
 import { escapeAttr, OpenElementError } from '@openelement/element';
-import { foldCssForCheck, stripCssComments } from '../../../internal/head-safety.ts';
+import { assertSafeStyleCss, stripCssComments } from '../../../internal/head-safety.ts';
 import { validateSafeUrl } from '../../head-injection.ts';
 
 function hasControlCharacters(value: string): boolean {
@@ -154,21 +154,6 @@ function crossoriginValue(
   return normalized;
 }
 
-function assertSafeInlineCss(css: string, context: string): void {
-  if (
-    /<\/style/i.test(css) ||
-    /(?:@import|expression\s*\(|url\s*\(\s*["']?\s*(?:javascript|data|vbscript|file)\s*:)/i.test(
-      foldCssForCheck(css, context, 'INVALID_CRITICAL_ASSETS'),
-    )
-  ) {
-    throw new OpenElementError(`Unsafe CSS in ${context}`, {
-      code: 'UNSAFE_HEAD_INJECTION',
-      statusCode: 400,
-      recoverable: false,
-    });
-  }
-}
-
 export function minifyCriticalCss(css: string): string {
   assertNoControls(css, 'critical inline CSS');
   let out = '';
@@ -217,14 +202,6 @@ export function minifyCriticalCss(css: string): string {
     out += char;
   }
   return out.trim();
-}
-
-/** Minify only inline style bodies in already validated head HTML. */
-export function minifyCriticalStyleBlocks(html: string): string {
-  return html.replace(
-    /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi,
-    (_m, open, css, close) => `${open}${minifyCriticalCss(css)}${close}`,
-  );
 }
 
 function safeUrl(value: unknown, context: string): string {
@@ -286,7 +263,15 @@ function renderStyle(style: unknown, index: number, config: CriticalAssetsView):
     );
   }
   if (css !== undefined) {
-    assertSafeInlineCss(css, `criticalAssets.styles[${index}].css`);
+    const context = `criticalAssets.styles[${index}].css`;
+    if (/<\/style/i.test(css)) {
+      throw new OpenElementError(`Unsafe CSS in ${context}`, {
+        code: 'UNSAFE_HEAD_INJECTION',
+        statusCode: 400,
+        recoverable: false,
+      });
+    }
+    assertSafeStyleCss(css, context, 'INVALID_CRITICAL_ASSETS');
     const body = config.minifyInlineStyles === false ? css : minifyCriticalCss(css);
     const safeBody = body.replace(/<\/style/gi, '<\\/style');
     const attrs =
@@ -338,7 +323,6 @@ function renderInlineScript(script: unknown, index: number): string {
       ? { code: script }
       : asRecord(script, `criticalAssets.inlineScripts[${index}]`);
   const code = stringValue(value.code, `criticalAssets.inlineScripts[${index}].code`);
-  assertNoControls(code, `criticalAssets.inlineScripts[${index}].code`);
   const type = optionalString(value.type, `criticalAssets.inlineScripts[${index}].type`);
   // Closing script markup must never terminate the surrounding head element.
   const safeCode = code.replace(/<\/script/gi, '<\\/script');

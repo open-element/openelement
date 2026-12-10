@@ -1,13 +1,11 @@
 #!/usr/bin/env node
-// Stage modules behind one qualification run (ADR-0189 file-size split): corpus-schema owns the types/validators, cem-generator the derived CEM, app-staging the temporary app, ssr-verify the SSR facts, browser-verify the page probes (its in-page probe script and host-capture script are their own modules), generated-host-negatives the failing controls. This entry keeps the run and the evidence shape, and re-exports the surface its tests consume.
 /**
  * Web Components interoperability qualification (#1175).
  *
  * This is a qualification harness, not an Element-core adapter. It validates
  * the compiler-facing CEM artifact, builds a temporary OpenElement app from
  * the owned corpus, and probes the browser's native Custom Element contract.
- * Unknown SSR capability is deliberately classified as client-only; there is
- * no framework fallback or second rendering path in this harness.
+ * It records SSR admission from the actual Router build.
  *
  * Artifact consumption: this fixture consumes workspace SOURCE artifacts —
  * the temporary app aliases every workspace package to its in-repo source and
@@ -29,7 +27,7 @@ import { jsonText, readJson } from '../../lib/qualify-harness/json-file.ts';
 import { pathFromRoot } from '../../lib/qualify-harness/scaffold-app.ts';
 import { prepareInteropApp } from './app-staging.ts';
 import { verifyBrowser } from './browser-verify.ts';
-import { classifySsrCapability, generateCemManifest } from './cem-generator.ts';
+import { generateCemManifest } from './cem-generator.ts';
 import {
   browserNames,
   customElementTags,
@@ -45,7 +43,6 @@ import type {
   CorpusConfig,
   InteropCorpus,
   InteropQualificationEvidence,
-  SsrCapabilityDecision,
 } from './corpus-schema.ts';
 import { verifyGeneratedSsrHostNegatives } from './generated-host-negatives.ts';
 import { verifySsr } from './ssr-verify.ts';
@@ -87,9 +84,6 @@ async function qualify(
   root: URL | string = defaultFixtureRoot,
 ): Promise<InteropQualificationEvidence> {
   const corpus = await loadInteropCorpus(root);
-  const admission = Object.fromEntries(
-    corpus.components.map((component) => [component.tag, classifySsrCapability(undefined)]),
-  ) as Record<string, SsrCapabilityDecision>;
   const tmpRoot = await mkdtemp(join(tmpdir(), 'openelement-web-component-interop-'));
   const keep = process.env.OPEN_ELEMENT_KEEP_INTEROP === '1';
   try {
@@ -105,7 +99,7 @@ async function qualify(
       browserNames,
     );
     const evidence: InteropQualificationEvidence = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       source: 'tests/fixtures/web-component-interop/qualify.ts',
       corpus: {
         frameworks: corpus.components.map((component) => component.framework),
@@ -118,7 +112,6 @@ async function qualify(
         tags: customElementTags(corpus.cem),
       },
       ssr,
-      admission,
       browsers,
       generatedSsrHostNegatives,
     };
@@ -139,27 +132,3 @@ async function qualify(
 if (import.meta.main) {
   await qualify();
 }
-
-export type {
-  BrowserEvidence,
-  BrowserName,
-  GeneratedHostConfig,
-  GeneratedHostSsrEvidence,
-  GeneratedSsrHostBrowserEvidence,
-  GeneratedSsrHostConfig,
-  GeneratedSsrHostNegativeEvidence,
-  GeneratedSsrHostSsrEvidence,
-  InteropCemManifest,
-  InteropComponent,
-  InteropCorpus,
-  InteropFramework,
-  InteropPlacement,
-  InteropProbe,
-  InteropQualificationEvidence,
-  SsrCapabilityDecision,
-  SsrEvidence,
-} from './corpus-schema.ts';
-export { validateCemManifest } from './corpus-schema.ts';
-export { classifySsrCapability, generateCemManifest } from './cem-generator.ts';
-export { verifyBrowser } from './browser-verify.ts';
-export { verifyGeneratedSsrHostNegatives } from './generated-host-negatives.ts';

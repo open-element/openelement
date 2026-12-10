@@ -4,8 +4,8 @@
  * `OpenElementBuildContext` is a PUBLIC type (the released interface snapshot
  * pins `phase1`), so the build-only bookkeeping the generated-host re-resolution
  * needs does not widen it. The facts ride this module-scoped WeakMap keyed by
- * the context's `phase1` object instead: one writer (the plugin scanner in
- * `plugin-scanners.ts`) and the readers that classify/serialize pages (the dev
+ * the context's `phase1` object instead: the initial scan and post-recipe refresh
+ * publish facts for the readers that classify/serialize pages (the dev
  * descriptor, the SSG descriptor, and the client build's classification
  * context) — all within one build context instance, so the facts live exactly as
  * long as the run that produced them and two live builds in one process never

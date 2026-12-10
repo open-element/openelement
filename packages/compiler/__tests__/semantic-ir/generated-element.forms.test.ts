@@ -1,23 +1,4 @@
-/**
- * M09-2d bounded form mechanism — compiler/descriptor contract (two shapes).
- *
- * The author opts in with the public `formAssociated: true` sidecar field; the
- * shape is derived from the declared rows (no `formValue` or shape field):
- *
- * - value shape — the ordinary declared string `value` property is the form
- *   value source; optional declared boolean `required`/`disabled` properties
- *   map the bounded required→valueMissing and fieldset-disabled behavior, and
- *   `disabled` must not reflect (the shell writes the property, never the
- *   attribute, so the fieldset/authored state stays reversible).
- * - button shape — no declared `value` row (the open-button contract): the
- *   element stays form-associated but publishes no form value, makes no
- *   validity claim and maps no reset/restore state; its declared boolean
- *   `disabled` row MAY reflect. A `required` row without `value` is refused.
- *
- * The shell owns the one ElementInternals record shared with closed root
- * discovery; the descriptor row only carries the boolean fact and the normal
- * property rows.
- */
+/** Check the compiled form descriptor and admission in its two supported shapes. */
 
 import { describe, expect, test } from 'vitest';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';

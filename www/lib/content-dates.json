@@ -2,8 +2,8 @@
   "generatedFrom": "hand-maintained: last meaningful update per article and locale, validated against www/content/docs by check:content-dates",
   "articles": {
     "architecture/architecture": {
-      "en": "2026-12-07",
-      "zh": "2026-12-07"
+      "en": "2026-12-11",
+      "zh": "2026-12-11"
     },
     "architecture/design-system": {
       "en": "2026-11-25",
@@ -18,16 +18,16 @@
       "zh": "2026-11-25"
     },
     "guide/api": {
-      "en": "2026-12-04",
-      "zh": "2026-12-04"
+      "en": "2026-12-10",
+      "zh": "2026-12-10"
     },
     "guide/configuration": {
       "en": "2026-11-25",
       "zh": "2026-11-25"
     },
     "guide/core-concepts": {
-      "en": "2026-12-06",
-      "zh": "2026-12-06"
+      "en": "2026-12-10",
+      "zh": "2026-12-10"
     },
     "guide/deployment": {
       "en": "2026-12-10",
@@ -38,8 +38,8 @@
       "zh": "2026-12-06"
     },
     "guide/getting-started": {
-      "en": "2026-12-04",
-      "zh": "2026-12-04"
+      "en": "2026-12-10",
+      "zh": "2026-12-10"
     },
     "guide/glossary": {
       "en": "2026-11-25",
@@ -50,8 +50,8 @@
       "zh": "2026-11-24"
     },
     "guide/islands-and-ssr": {
-      "en": "2026-12-04",
-      "zh": "2026-12-04"
+      "en": "2026-12-10",
+      "zh": "2026-12-10"
     },
     "guide/mdx": {
       "en": "2026-11-25",
@@ -74,8 +74,8 @@
       "zh": "2026-12-09"
     },
     "guide/compiled-grammar": {
-      "en": "2026-12-06",
-      "zh": "2026-12-06"
+      "en": "2026-12-10",
+      "zh": "2026-12-10"
     },
     "guide/security": {
       "en": "2026-11-25",

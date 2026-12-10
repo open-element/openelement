@@ -8,8 +8,7 @@
  */
 import { expect, test } from 'vitest';
 
-import { readdir, rm, writeFile } from 'node:fs/promises';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -17,6 +16,7 @@ import {
   PAGEFIND_UI_SUITE_FILES,
   removeUiSuites,
   separateAdjacentText,
+  sortEntryLanguages,
   waitForUiCopy,
 } from '../build-pagefind.ts';
 
@@ -81,6 +81,27 @@ test('removeUiSuites is idempotent on an output that has no suites', async () =>
     await removeUiSuites(dir);
     await removeUiSuites(dir);
     expect(await readdir(dir)).toEqual(['pagefind.js']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the published Pagefind entry keeps every field with a stable language order', async () => {
+  const dir = await makeOutputDir();
+  try {
+    const path = join(dir, 'pagefind-entry.json');
+    const en = { hash: 'en_fixture', wasm: 'en', page_count: 2 };
+    const zh = { hash: 'zh_fixture', wasm: null, page_count: 1 };
+    const entry = { version: '1.5.2', languages: { en, zh }, include_characters: ['_'] };
+    const expected = JSON.stringify(entry);
+    for (const languages of [
+      { zh, en },
+      { en, zh },
+    ]) {
+      await writeFile(path, JSON.stringify({ ...entry, languages }));
+      await sortEntryLanguages(dir);
+      expect(await readFile(path, 'utf8')).toBe(expected);
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

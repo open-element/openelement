@@ -19,7 +19,7 @@
  * - the new CE declaration (its required theme source) reaches the served sheet.
  */
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { createServer, type ViteDevServer } from 'vite';
@@ -280,23 +280,6 @@ test('an edited linked-package manifest restarts the server and reaches both dev
     process.chdir(previousCwd);
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previousNodeEnv;
-    await rm(fixture.root, { recursive: true, force: true });
-  }
-});
-
-test('the edited manifest file bytes are the fact both channels agree on', async () => {
-  const fixture = await createFixture();
-  try {
-    const first = await readFile(fixture.manifestFile, 'utf8');
-    const stepTwo = manifestSources({
-      entry: '__oe_component_Leaf_v2',
-      themeToken: '--color-b: #222222',
-    });
-    await writeFile(fixture.manifestFile, stepTwo.manifestModule);
-    const second = await readFile(fixture.manifestFile, 'utf8');
-    expect(second).not.toEqual(first);
-    expect(second).toContain('__oe_component_Leaf_v2');
-  } finally {
     await rm(fixture.root, { recursive: true, force: true });
   }
 });

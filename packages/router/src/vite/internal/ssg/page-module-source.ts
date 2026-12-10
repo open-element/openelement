@@ -122,9 +122,8 @@ export function readPageArgument(
 /**
  * Build the build-only page facts for one scanned page route.
  *
- * `.mdx` routes short-circuit to a class page: the router's MDX lowering
- * emits a compiled `@element` class module, so there is no authored
- * `definePage` call to read.
+ * MDX has no authored definePage call. The classifier resolves the lowered
+ * module through its generated component declaration.
  */
 export function buildPageModuleFacts(facts: PageModuleSourceFacts): PageModuleFacts {
   const mdx = /\.mdx(?:[?#]|$)/.test(facts.filePath);

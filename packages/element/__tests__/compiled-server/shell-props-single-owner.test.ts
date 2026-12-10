@@ -16,6 +16,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { installFacadeDom } from '../compiled-runtime/facade-dom.ts';
 
 // Since the Alpha18 bigpass-l2 split the props record is created by the
 // property-runtime sibling; the entry (`shell.ts`) only re-exports the shell's
@@ -34,10 +35,40 @@ describe('ADR-0183: the generated-element shell has one props record and one cha
   });
 
   test('the shell exposes the primitive version signal as the one propsChanged channel', async () => {
-    const source = await readFile(SHELL_PATH, 'utf8');
-    // The ABI name stays; it now names the primitive's version signal.
-    expect(source).toContain('propsChanged: tracked.version');
-    // The hand-written counter is gone, not aliased.
+    const dom = installFacadeDom();
+    const [{ createGeneratedElementClass }, { stateOf }, { createRecipe }] = await Promise.all([
+      import('../../src/internal/compiled/generated-element/shell.ts'),
+      import('../../src/internal/compiled/generated-element/shell-state.ts'),
+      import('../../src/internal/compiled/runtime/recipe.ts'),
+    ]);
+    const channels: unknown[] = [];
+    const tag = 'oe-shared-props-channel';
+    const ctor = createGeneratedElementClass({
+      tag,
+      properties: [{ name: 'label', type: 'string' }],
+      createInstance(_owner, host) {
+        channels.push(host.propsChanged);
+        return {};
+      },
+      createRecipe(owner, host) {
+        channels.push(host.propsChanged);
+        return createRecipe({ definitionOwner: owner, mount: () => [] });
+      },
+    });
+    dom.registry.define(tag, ctor);
+    const element = dom.document.createElement(tag);
+    dom.document.body.appendChild(element);
+    const version = stateOf(element as unknown as HTMLElement).tracked.version;
+    expect(channels).toHaveLength(2);
+    for (const channel of channels) expect(channel).toBe(version);
+
+    const channelPath = new URL(
+      '../../src/internal/compiled/generated-element/shell-channels.ts',
+      import.meta.url,
+    );
+    const source = (
+      await Promise.all([readFile(SHELL_PATH, 'utf8'), readFile(channelPath, 'utf8')])
+    ).join('\n');
     expect(source).not.toContain('propsChanged.value += 1');
     expect(source).not.toContain('propsChanged: signal(0)');
   });

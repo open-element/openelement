@@ -1,29 +1,20 @@
-/**
- * Button-shape generated-element form association (real Chromium, LOCAL).
- *
- * Split from `generated-element.forms.browser.test.ts` (Alpha18 wave 3b): the
- * describe area keeps its original name and its seven tests are moved verbatim,
- * so the registered test ids are unchanged. Shared helpers live in
- * `generated-element.forms-testlib.ts`.
- */
-
+/** Button-shape generated-element form association in Chromium. */
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
 import {
   BUTTON_SITE,
   SETUPSUITE_TIMEOUT,
-  buttonBundleFile,
   openPage,
-  setupSuite,
+  setupButtonSuite,
   teardownSuite,
 } from './generated-element.forms-testlib.ts';
 import type { ButtonHost } from './generated-element.forms-testlib.ts';
 
-beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
+beforeAll(setupButtonSuite, SETUPSUITE_TIMEOUT);
 afterAll(teardownSuite);
 
 describe('button-shape generated element form association (Chromium)', () => {
   test('form.elements membership, external form=id, no published value, no validity claim', async () => {
-    const page = await openPage(buttonBundleFile);
+    const page = await openPage();
     try {
       const result = await page.evaluate(async (tagName) => {
         const mod = window.__oeFormsButton;
@@ -73,7 +64,7 @@ describe('button-shape generated element form association (Chromium)', () => {
   });
 
   test('disabled reflects to the host attribute and drives the custom states reversibly', async () => {
-    const page = await openPage(buttonBundleFile);
+    const page = await openPage();
     try {
       const result = await page.evaluate(async (tagName) => {
         const mod = window.__oeFormsButton;
@@ -173,7 +164,7 @@ describe('button-shape generated element form association (Chromium)', () => {
   });
 
   test('reset and restore are no-ops: the button configuration is untouched', async () => {
-    const page = await openPage(buttonBundleFile);
+    const page = await openPage();
     try {
       const result = await page.evaluate(async (tagName) => {
         const mod = window.__oeFormsButton;
@@ -228,7 +219,7 @@ describe('button-shape generated element form association (Chromium)', () => {
   });
 
   test('pre-upgrade disabled attribute replays into the reflecting property and states', async () => {
-    const page = await openPage(buttonBundleFile);
+    const page = await openPage();
     try {
       const result = await page.evaluate(async (tagName) => {
         const mod = window.__oeFormsButton;
@@ -262,7 +253,7 @@ describe('button-shape generated element form association (Chromium)', () => {
   });
 
   test('fieldset × author disabled interleavings end fully re-enabled; the fieldset path never writes the attribute', async () => {
-    const page = await openPage(buttonBundleFile);
+    const page = await openPage();
     try {
       const result = await page.evaluate(async (tagName) => {
         const mod = window.__oeFormsButton;
@@ -397,7 +388,7 @@ describe('button-shape generated element form association (Chromium)', () => {
   });
 
   test('listing is not submitter identity: requestSubmit(host) refuses and no implicit submission fires', async () => {
-    const page = await openPage(buttonBundleFile);
+    const page = await openPage();
     try {
       const result = await page.evaluate(async (tagName) => {
         const mod = window.__oeFormsButton;
@@ -444,7 +435,7 @@ describe('button-shape generated element form association (Chromium)', () => {
   });
 
   test('the handler consumes the effective-disabled state at event time; the props sink does not update on fieldset changes', async () => {
-    const page = await openPage(buttonBundleFile);
+    const page = await openPage();
     try {
       const result = await page.evaluate(async (tagName) => {
         const mod = window.__oeFormsButton;

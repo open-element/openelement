@@ -1,24 +1,8 @@
 /**
- * Coverage lane for the Alpha19 control-flow slice — TEST-ONLY, no production
- * edit (`fix(compiler): emit switch, hoisted helpers and early returns in
- * component bodies`).
- *
- * The rows are the gaps an independent review listed for that commit:
- *   - the switch-clause `block` step and the `guardCapture` path (no test at all);
- *   - `break` inside an `if` inside a clause, a nested `switch`, a `switch`
- *     inside an `if` arm, and a non-terminal `switch` followed by another guard;
- *   - a case label or a discriminant that reads a setup local or a signal;
- *   - SSR pruning of a helper whose only reader is another helper;
- *   - the refusals that had no negative row (unreachable statement after a
- *     terminating switch, labeled `break`, `continue`, `throw`, a clause-level
- *     `const`, an unbound `async function`, a generator, an overload signature).
- *
- * Assertions stay on observable behaviour: the admitted/refused verdict with its
- * diagnostic code and authored span, the emitted function model (the guard
- * selection steps and the arm captures are part of that model), and the HTML the
- * emitted SSR host actually produces in Node. Nothing here asserts on private
- * lowering state.
+ * Exercise authored switch clauses and nested control flow through component
+ * model lowering, SSR and source-located refusals.
  */
+
 import { trimmedText as visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

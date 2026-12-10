@@ -5,7 +5,6 @@
     "types": ["node"],
     "jsx": "react-jsx",
     "jsxImportSource": "@openelement/element",
-    "experimentalDecorators": true,
     "noEmit": true,
     "declaration": true,
     "isolatedDeclarations": true

@@ -1,36 +1,6 @@
 /**
- * M09-2b — primitive property metadata for the generated Native Custom Element
- * (D-props, 2026-11-14), LOCAL Node.
- *
- * The declaration source is the island sidecar `properties` table (the
- * platform facts a TS type cannot express) cross-checked against the root
- * component's typed props parameter (names and types). The emitted rows are
- * exactly the shell's landed `GeneratedElementProperty`; `observedAttributes`,
- * attribute conversion, reflection and defaults stay the shell's mechanism and
- * are not re-implemented here.
- *
- * These tests pin:
- *
- * - the table spelling and its rationale: an object map keyed by the typed
- *   member name carrying only `reflect`/`attribute`/`default`;
- * - the cross-check in BOTH directions (typed member without an entry, entry
- *   without a typed member) and the no-parameter/no-annotation/
- *   imported/generic/optional/non-primitive refusals;
- * - the one-way attribute resolution (omitted ⇒ camelToKebab, false ⇒ null,
- *   string ⇒ lowercased/safe) shared with the scanner;
- * - the emitted descriptor rows (all five facts explicit) and the M09-1a
- *   `properties: []` bytes when there is no declaration;
- * - the fail-closed table refusals (unknown option, dynamic default, unsafe or
- *   duplicate attribute, reflect without a channel, default/type mismatch,
- *   reserved lifecycle name);
- * - the reserved-name copy is a SUBSET of the shell's own refusals (the
- *   consumer-form guard for the one duplicated list; the shell remains the
- *   runtime authority and still fails closed for a name this early check
- *   misses).
- *
- * Not claimed here: array/object/trustedHtml conversion, custom converters,
- * `observedAttributes` for class components, CEM output, SSR host attribute
- * serialization (M11 owns the host-attribute serializer), forms.
+ * Cover authored property types and descriptor metadata, including rejected
+ * shapes, coercion defaults, names and live versus snapshot reads.
  */
 
 import { expect, test } from 'vitest';

@@ -5,7 +5,7 @@ and the [decision index](../adr/README.md) for architecture decisions.
 
 <!-- gen:begin docs-legacy-register -->
 
-[The recovery register](../history.json) contains 64 document records.
+[The recovery register](../history.json) contains 67 document records.
 To recover a document, use its recorded `recovery.commit` and `recovery.path`
 with `git show <commit>:<path>`.
 

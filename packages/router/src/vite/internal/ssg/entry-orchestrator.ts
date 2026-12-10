@@ -58,7 +58,7 @@ import { NOT_FOUND_ROUTE_PATH, pageUrlVariants } from './page-url-forms.ts';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import { buildError, DescriptorErrorCode } from '../../../internal/error-codes.ts';
 import { quoteGeneratedJavaScriptValue } from './codegen-literals.ts';
-import { selectRendererAdapter } from './renderer-adapter.ts';
+import { assertNativeRenderer, NATIVE_PAGE_RUNTIME_LINES } from './renderer-adapter.ts';
 import { resolveGeneratedHostProducers } from './entry-host-producers.ts';
 import { renderSsrRegistrations } from './entry-ssr-registration.ts';
 
@@ -99,17 +99,18 @@ function assertEmittableModuleImportPath(
 export function renderEntry(desc: EntryDescriptor): string {
   const lines: string[] = [];
   const ssrAdmissionPlan = desc.ssrAdmissionPlan;
-  const adapter = selectRendererAdapter(desc.renderer);
+  assertNativeRenderer(desc.renderer);
   for (const island of desc.islands) validateIslandModuleSpecifier(island.modulePath);
 
   const { ssrIslands, generatedHostExports } = resolveGeneratedHostProducers(desc);
 
-  // The lifecycle guards stay the authoring imports; the emitted catch blocks
-  // call them directly (the redirect/not-found channels).
-  lines.push(
-    `import { isOpenElementRedirect as __isOpenElementRedirect, isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';`,
-  );
-  // alpha15 S lane: the component stylesheet URLs for DSD `<link>` emission.
+  const hasPages = desc.pageRoutes.length > 0;
+  if (hasPages) {
+    lines.push(
+      `import { isOpenElementRedirect as __isOpenElementRedirect, isOpenElementNotFound as __isOpenElementNotFound } from '@openelement/router';`,
+    );
+  }
+  // Component stylesheet URLs for DSD link emission.
   // The module hands the emitted addresses to the element runtime (a setter);
   // the SSG build provides the real addresses, every other build an empty
   // list, so the import is always resolvable and the runtime's no-link state
@@ -261,20 +262,12 @@ export function renderEntry(desc: EntryDescriptor): string {
   lines.push('');
 
   // --- SSG: headExtras via define injection ---
-  // Always emitted in SSG mode: renderRouteHandler references __headExtras
-  // unconditionally, so a project without headExtras would otherwise render
-  // every static page into a 500 (latent until the request-time fixture hit it).
-  if (desc.isSSG) {
+  // Every SSG page handler reads this binding, even with no configured head.
+  if (desc.isSSG && hasPages) {
     lines.push('// SSG: headExtras injected via Vite define');
     lines.push('const __headExtras = __HEAD_EXTRAS__ || "";');
     lines.push('');
   }
-
-  // --- Stream manifests (stream routes; consumed by the handlers, the
-  // deferred-shell gate, and the SSG routeInfo) ---
-  // The streamed-page manifests retired with the class lane (owner decision
-  // 2026-11-22): the scanner emits none, so there is nothing to serialize and
-  // no deferred-shell gate to bind. Alpha18 owns the replacement carrier.
 
   // --- Generated-app assembly (#1470 block e) ---
   // One factory call owns what the entry template used to emit as assembly
@@ -319,9 +312,9 @@ export function renderEntry(desc: EntryDescriptor): string {
     }
     lines.push('  ],');
   }
-  if (desc.pageRoutes.length > 0) {
+  if (hasPages) {
     lines.push('  pageRuntime: {');
-    for (const configLine of adapter.runtimeSeam().pageRuntimeLines) {
+    for (const configLine of NATIVE_PAGE_RUNTIME_LINES) {
       lines.push(`    ${configLine}`);
     }
     lines.push(
@@ -337,20 +330,20 @@ export function renderEntry(desc: EntryDescriptor): string {
   // --- Factory bindings: the names the emitted wiring below calls ---
   lines.push('const {');
   lines.push('  app,');
-  if (desc.pageRoutes.length > 0) {
+  if (hasPages) {
     lines.push('  ssr: __ssr,');
     lines.push('  pageProps: __pageProps,');
     lines.push('  pageErrorProps: __pageErrorProps,');
     lines.push('  statusHtml: __statusHtml,');
     lines.push('  resolveLayout: __resolveLayout,');
     lines.push('  renderLayout: __renderLayout,');
+    lines.push('  pageHandlers: __pageHandlers,');
   }
-  lines.push('  pageHandlers: __pageHandlers,');
   if (desc.apiRoutes.length > 0) {
     lines.push('  apiRouteRecords: __apiRouteRecords,');
   }
   lines.push('  methodNotAllowed: __methodNotAllowed,');
-  lines.push('  actionBodyLimit: __actionBodyLimit,');
+  if (hasPages) lines.push('  actionBodyLimit: __actionBodyLimit,');
   lines.push('  registerSsrComponent: __registerSsrComponent,');
   // A static component or a generated layout also needs the pair channel: the
   // factory binding is a union of every consumer, never the island map alone.
@@ -361,9 +354,11 @@ export function renderEntry(desc: EntryDescriptor): string {
   ) {
     lines.push('  registerSsrIsland: __registerSsrIsland,');
   }
-  lines.push('  clientDocumentResources: __clientDocumentResources,');
-  lines.push('  locales: __locales,');
-  lines.push('  getDefaultLocale: __getDefaultLocale,');
+  if (hasPages) {
+    lines.push('  clientDocumentResources: __clientDocumentResources,');
+    lines.push('  locales: __locales,');
+    lines.push('  getDefaultLocale: __getDefaultLocale,');
+  }
   lines.push('} = __app;');
   lines.push('');
   // The internal request scope (never user-visible): the generated handlers
@@ -382,10 +377,6 @@ export function renderEntry(desc: EntryDescriptor): string {
     layoutModuleList,
     staticComponentModules,
   );
-  // --- Startup stream guards ---
-  // The class lane's startup stream assertion and its Part-Program read
-  // retired with the lane (C09, 2026-11-24): no emitted page kind carries a
-  // stream manifest, so there is no declaration left to guard.
 
   // --- App middleware ---
   for (const mw of desc.middleware) {

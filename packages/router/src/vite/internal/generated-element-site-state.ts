@@ -7,14 +7,9 @@
  * recipe graph scan: the tag/root a module is compiled under and the sheet scope
  * its class tokens are attributed to are the same fact, and two closures could
  * drift (a rescan replaces the declared-tag map).
- *
- * The helper lives outside `plugin-config.ts` on purpose: the scanners module
- * already VALUE-imports `plugin-config.ts` (`generateEntry`), so a helper there
- * would close a runtime import cycle between the two modules. The
- * `OpenPluginState` import below is type-only and erased at runtime.
  */
 
-import process from 'node:process';
+import { projectRoot } from './project-root.ts';
 import type { OpenPluginState } from '../plugin-config.ts';
 import {
   collectPackageIslandModuleSites,
@@ -44,7 +39,7 @@ export function createStateGeneratedElementSiteResolver(
       if (decls !== packageSiteDecls) {
         packageSiteDecls = decls;
         packageSites = collectPackageIslandModuleSites(decls, {
-          root: state.viteRoot ?? process.cwd(),
+          root: projectRoot(state),
           workspaceRoot: state.workspaceRoot,
         });
       }

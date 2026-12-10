@@ -1,23 +1,6 @@
 /**
- * M08 composition SSR — real Chromium vertical (LOCAL, chromium only).
- *
- * Node produces the composition server string (`Duo__ssr` / `Page__ssr`); the
- * real browser parser owns the node shape; the generated shared-cursor claim
- * adopts it with 0 claim-period mutations. The probe proves the authored
- * composition sites are independent projections, not two roots pretending to
- * be two projections:
- *
- *   Duo:  one root + two insertion projections for the SAME recipe
- *         (projections=3, owners=3, regions=3, subscriptions=2).
- *   Page: one root + one component-reference claim + two children projections
- *         for the SAME `{props.children}` recipe (projections=3, owners=4,
- *         subscriptions=2).
- *
- * A later signal write updates every projection; `dispose(false)` closes the
- * live subscriptions and keeps the borrowed DOM; a fresh claim on fresh bytes
- * re-accounts from zero (not double); `dispose(true)` removes the root region.
- *
- * This is one engine and one shape class. It is not M13 and not an M08 exit.
+ * Claim the generated server HTML for repeated recipes and children projections
+ * in a browser. Check independent ownership, updates and disposal.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';

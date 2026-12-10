@@ -1,22 +1,5 @@
-/**
- * ADR-0183 D-4 — where component-authored `computed` stands today.
- *
- * The measured state after the props unification (D-5, commit 022654aae):
- * a `computed` in a generated component is **admitted by the frontend**
- * (`GENERATED_ELEMENT_IMPORT_CLASSIFIER` classifies it as a core factory and
- * the function frontend lowers the body as a `derived` expression), and props
- * are now a tracked channel, so a computed closed over `props` would track
- * correctly. What it still lacks is the **binding source**: the generated
- * element root refuses the module with `OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`
- * because a computed (like a `signal`) is a host binding the root must resolve,
- * and the shell's `createBindings` remains allocation-only / fixture-only —
- * there is no production binding source yet.
- *
- * This file pins the boundary, so the next slice starts from a measured fact
- * instead of re-deriving it: the day a production binding source lands, this
- * test flips from "refused with this identity" to "emitted and tracked", and
- * the flip is the evidence.
- */
+/** A component-authored computed is created in the retained root setup factory. */
+
 import { expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 

@@ -178,7 +178,7 @@ test.each([
 );
 
 test('the output hook removes only a provably private entry and its declared map', () => {
-  const hook = createOpenPlugin().find(({ name }) => name === 'open:virtual-entry')?.generateBundle;
+  const hook = createOpenPlugin().find(({ name }) => name === 'open:build-trigger')?.generateBundle;
   if (typeof hook !== 'object') throw new Error('Expected an ordered output hook');
   expect(hook.order).toBe('pre');
   const run = hook.handler as (options: unknown, bundle: unknown) => void;

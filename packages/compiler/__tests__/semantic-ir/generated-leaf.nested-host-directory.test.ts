@@ -1,71 +1,9 @@
 /**
- * GAP-2 (F16 closeout) — a generated PAGE ROOT could not claim a nested
- * hydrated LIGHT generated island.
- *
- * MEASURED DEFECT (fixture `tests/fixtures/router-request-time`, /combobox, on
- * every load):
- *
- *   [compiled-runtime] app/components/page-combobox.tsx#ComboboxPage:
- *   OE_RUNTIME_STATIC_RANGE_MISMATCH
- *   (dev detail: boundary: nested or mismatched marker "oe:r:0")
- *
- * MECHANISM, MEASURED — not assumed:
- *
- * 1. The page's claimed region formed a static-sibling directory over `<form>`,
- *    whose static element children are the nested `<zag-combobox-light>` host
- *    and the submit `<button>` (`generate.ts` `staticElementDirectory` ->
- *    `emitClaimedDirectory`, SSR/mount/claim all share it). The directory wire
- *    therefore bracketed the nested host:
- *      <!--oe:r:0--><zag-combobox-light …>…</zag-combobox-light><!--oe:/r:0-->
- * 2. The nested light island is expanded INTO that bracket server-side, and its
- *    own generated claim producer emits its own static-sibling ranges inside
- *    its content (`Light__ssr` carries its own `<!--oe:r:N-->` markers). Those
- *    markers now live in the page's tree.
- * 3. The runtime directory consumer rejects them
- *    (`static-sibling-ranges.ts` `parseDirectory` -> `rejectNestedMarker`):
- *    a range interior may not contain another range marker. The page claim
- *    throws STATIC_RANGE_MISMATCH; the page still renders and its islands
- *    hydrate, but the page-level diagnostic is permanent.
- *
- * CHOSEN RULE (b), at the COMPILER emit layer — a nested custom-element host is
- * a claim BOUNDARY, not static directory content:
- *
- *   - `isStaticDirectoryElement` refuses a dash tag at any depth, so a parent
- *     whose static children include a nested host never becomes a directory on
- *     ANY of the three emitters (SSR markers, mount markers, claim consumer).
- *     The host is claimed as an element shell on the ordinary cursor walk.
- *   - The host's interior (its expanded light DOM) belongs to the host's own
- *     claim; the nested-host claim exemption is the runtime/claim half owned by
- *     the F16 round-4 sibling (data-oe-light seed exemption + opaque expanded
- *     light interior), not restated here.
- *
- * WHY NOT (a) and (c):
- *
- *   (a) scoping the runtime directory claim around dash tags would weaken the
- *   ONE directory rule for every caller, make the emitted declaration (which
- *   lists the host's children) disagree with what the runtime checks, and does
- *   not cover the ordinary cursor walk's "extra node" bound for a non-directory
- *   parent. The runtime predicate stays strict: row A below keeps proving that a
- *   directory that DOES bracket a nested marker still refuses it.
- *
- *   (c) suppressing the nested light island's own ranges is not expressible at
- *   compile time: a light island module is compiled once and may be a page root
- *   on one route and nested on another (this fixture is exactly that reuse), and
- *   its own claim needs those markers to adopt its own content. It also would
- *   not fix the parent's declaration/interior mismatch.
- *
- * Node DOM shim. Not a browser, not SSR, not a packed consumer. The DOM is
- * built by the generated mount producer (the project's contract: the mount tree
- * and the SSR string are the same structure), while the SSR STRING itself is
- * asserted for the real marker bytes the emitted generator produces.
- *
- * The two behavioural rows that claim a nested hydrated light host depend on the
- * F16 round-4 sibling change (`assertNestedHostStaticAttributeSeed` +
- * `isExpandedLightRootHost` in `claim-invariants.ts`, routed by
- * `generate.ts`'s nested-host claim path): without it the parent claim would
- * refuse the framework's `data-oe-light` marker / the expanded interior. That
- * split is recorded in the handoff to the lead; this file is the regression
- * proof for the directory half.
+ * A nested custom-element host is an ownership boundary. The compiler excludes
+ * it and its enclosing static subtree from the parent’s sibling directory so
+ * the nested light root can claim its own markers. The runtime still rejects
+ * nested directory markers inside a single directory. This suite executes the
+ * mount and claim against a DOM shim and checks the emitted SSR string.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';

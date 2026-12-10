@@ -19,8 +19,9 @@
  * This row drives the REAL Router build CLI over temporary apps and asserts:
  *   - the shadow-root composing page root builds, SSR emits the composed
  *     content inside the DSD template, and the page root claim/update/dispose
- *     phases work in real Chromium (server-node adoption, no claim mutation,
- *     the composed child's dynamic text updates, the root's onDispose runs);
+ *     phases work in Chromium (server-node adoption, no claim mutation,
+ *     the composed child's text updates after an awaited event, and the
+ *     root's onDispose runs);
  *   - a LIGHT-root composing page root still fails closed with the coded
  *     generated-page diagnostic (the compiler emits no DSD host producer for a
  *     light root, so the page-root carrier does not exist — the refusal must
@@ -121,7 +122,8 @@ export default function PageProbe() {
       <button
         type="button"
         id="probe-increment"
-        onClick={() => {
+        onClick={async () => {
+          await Promise.resolve();
           count.value += 1;
         }}
       >
@@ -420,17 +422,6 @@ test('a declared shadow page uses imported props through production and request-
   expect(html).toMatch(/<diagnostic-page\b[^>]*\bdata-oe-page-root=""/);
   const shadow = /<template shadowrootmode="open">([\s\S]*?)<\/template>/.exec(html)?.[1];
   expect(shadow).toMatch(/<button\b[^>]*>[\s\S]*?ready[\s\S]*?<\/button>/);
-});
-
-test('a declared shadow page builds with await in an async event handler', async () => {
-  const app = await createApp('oe-page-root-async-event-');
-  await writeDeclaredPage(app, {
-    firstLine: '',
-    component:
-      'export default function Page() { return <button onClick={async () => { await Promise.resolve(); }}>ready</button>; }',
-  });
-  const result = await runBuild(app);
-  expect(result.code, result.output).toBe(0);
 });
 
 test.each([

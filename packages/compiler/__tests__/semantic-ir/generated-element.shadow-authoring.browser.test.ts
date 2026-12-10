@@ -1,49 +1,11 @@
 /**
- * M09-2a — the authored shadow island end to end (LOCAL, Chromium).
- *
- * This is the slice's vertical: the author writes `root: 'shadow'` in the
- * island sidecar, the compiler lane reads that fact from the sidecar
- * (D-root-source), emits the generated class plus `<Name>__ssrHost`, Node
- * produces the host HTML, and the real browser parser adopts the declarative
- * shadow root. The generated class then claims that root (never calling
- * `attachShadow`), a refresh lands in place, and the two dispose modes behave.
- *
- * Asserted, in order:
- *
- * - the tag is the PATH-DERIVED tag: the site fact comes from the router's own
- *   resolver (`createGeneratedElementSiteResolver`) over the island's module
- *   id, and the emitted host tag, the tag constant and the parsed host's
- *   `localName` are all asserted against it — no literal tag is typed in;
- * - the template carries exactly the requested shadowroot options
- *   (`shadowrootmode="open"`, no other `shadowroot*` attribute), the light
- *   children ride AFTER the template, and the platform-created root reports
- *   the requested mode (`host.shadowRoot.mode === 'open'`);
- * - the parser adopted the DSD root and the shell never called `attachShadow`;
- * - the claim is in place: ZERO claim-period mutations, node identity inside
- *   the shadow tree preserved, one node, and the host's light child is
- *   distributed by the root's own `<slot>` (never claimed, owned or deleted);
- * - a real refresh: the SAME `<p>` node in the claimed shadow tree re-renders
- *   after the shell-owned `propsChanged` signal is written through the
- *   attribute channel;
- * - `dispose(false)` keeps the tree, `dispose(true)` removes exactly the owned
- *   region and leaves the host's light child alone.
- *
- * The generated class is the lane's own artifact. The refresh half needs a
- * declared property, and M09-1a's lane gates a props parameter
- * (`OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS`) and every binding; the test
- * asserts that refusal, then builds the class over the SAME generated recipe
- * factory with the shell's landed descriptor record (one declared property).
- * Property/attribute authoring is M09-2b and is NOT claimed here.
- *
- * One engine (Chromium), LOCAL. Not M09 exit, not M09-1b registration, not the
- * M13 matrix, not styles/forms/events, and not `delegatesFocus`.
+ * Compile authored shadow islands through their sidecar and parse server host
+ * bytes in Chromium. Claim adopts the existing declarative root and content.
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
-import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import {
   LIVE_ID,
-  LIVE_SOURCE,
   SETUPSUITE_TIMEOUT,
   STATIC_ID,
   openPage,
@@ -56,12 +18,6 @@ beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
 afterAll(teardownSuite);
 
 describe('M09-2a authored shadow island (Chromium)', () => {
-  test('the lane refuses the props island the refresh half needs (M09-2b boundary)', () => {
-    expect(() =>
-      compileGeneratedElementIfAdmitted(LIVE_SOURCE, LIVE_ID, { site: siteFor(LIVE_ID) }),
-    ).toThrowError(/OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS/);
-  });
-
   test('sidecar root -> lane class -> host bytes -> DSD claim -> refresh -> dispose', async () => {
     const page = await openPage();
     try {
@@ -100,7 +56,8 @@ describe('M09-2a authored shadow island (Chromium)', () => {
             identity: shadow.querySelector('#panel') === panelBefore,
             count: shadow.querySelectorAll('#panel').length,
             lightChildren: host.childNodes.length,
-            slotted: shadow.querySelector('slot[name="title"]')!.assignedNodes().length,
+            slotted: shadow.querySelector<HTMLSlotElement>('slot[name="title"]')!.assignedNodes()
+              .length,
             sameLightChild: host.firstElementChild === lightChild,
             attachShadowCalls: probe.attachShadowCalls,
           };
@@ -139,18 +96,8 @@ describe('M09-2a authored shadow island (Chromium)', () => {
             lightCount: detachHost.childNodes.length,
           };
 
-          // ---- the refresh half --------------------------------------------
-          const LiveElement = mod.createGeneratedElementClass({
-            tag: liveTag,
-            root: 'shadow-open',
-            properties: [{ name: 'label', attribute: 'label', type: 'string' }],
-            createRecipe: mod.createLiveCardRecipe,
-          });
-          customElements.define(liveTag, LiveElement);
-          // The DSD bytes are produced for the props the host element will
-          // actually carry (none: M09-1a declares no property and the host tag
-          // has no attribute), so the claim below is mutation-free; the update
-          // step then writes the attribute and watches the same node refresh.
+          // Refresh a declared property on the compiled shadow host.
+          customElements.define(liveTag, mod.LiveElement);
           const liveHtml = mod.LiveCard__ssrHost({});
           const liveFrame = document.createElement('div');
           liveFrame.setHTMLUnsafe(liveHtml);

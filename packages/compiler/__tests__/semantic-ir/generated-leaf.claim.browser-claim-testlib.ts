@@ -1,11 +1,4 @@
-/**
- * Shared claim drivers for the generated-leaf claim browser suites: the
- * in-page claim runner, its step/run types, the Node SSR leaf producer and the
- * clean-path fixtures.
- *
- * Split out of `generated-leaf.claim.browser.test.ts` (Alpha18 wave 3b).
- * Extracted verbatim; no assertion lives in this module.
- */
+/** Drive generated claim scenarios and record mutations, identity and ownership. */
 
 import ts from 'typescript';
 import { __h, __t } from '../../../element/src/server.ts';
@@ -221,20 +214,51 @@ export async function runClaim(
         return { scope, recipe, mounted };
       }
 
-      if (scenario === 'twice' || scenario === 'flat') {
+      if (scenario === 'empty' || scenario === 'empty-extra' || scenario === 'cased') {
+        host.innerHTML = html;
+        const scope = new runtime.LifetimeScope();
         const factory =
-          scenario === 'twice' ? factories.createTwiceRecipe! : factories.createFlatRecipe!;
-        const { scope, recipe, mounted } = mountOf((owner) => factory(owner, hostFor()));
-        const div = mounted.nodes[0]!;
-        const before = [...div.childNodes];
-        const interiorsBefore = before.map((span) => [...span.childNodes]);
-        mounted.dispose(false);
+          scenario === 'cased' ? factories.createCasedRecipe! : factories.createEmptyRecipe!;
+        const recipe = factory(scope, hostFor());
+        const nodes = [...host.childNodes];
         resetLogs();
         let claimed: Projection | undefined;
         const observed = observe(host, () => {
           claimed = runtime.claimRecipe(scope, recipe, host);
         });
-        if (claimed === undefined) return { steps: [stepFrom(observed, undefined)] };
+        const checks = {
+          unchanged: sameList(nodes, host),
+          adopted:
+            claimed !== undefined && claimed.nodes.every((node, index) => node === nodes[index]),
+        };
+        claimed?.dispose(false);
+        scope.dispose(false);
+        return { steps: [stepFrom(observed, claimed, { checks })] };
+      }
+
+      if (scenario === 'twice' || scenario === 'flat' || scenario === 'flat-swapped') {
+        const factory =
+          scenario === 'twice' ? factories.createTwiceRecipe! : factories.createFlatRecipe!;
+        const { scope, recipe, mounted } = mountOf((owner) => factory(owner, hostFor()));
+        const div = mounted.nodes[0]!;
+        const before = [...div.childNodes];
+        mounted.dispose(false);
+        if (scenario === 'flat-swapped') before[0]!.appendChild(before[0]!.firstChild!);
+        const interiorsBefore = before.map((span) => [...span.childNodes]);
+        resetLogs();
+        let claimed: Projection | undefined;
+        const observed = observe(host, () => {
+          claimed = runtime.claimRecipe(scope, recipe, host);
+        });
+        if (claimed === undefined) {
+          const checks = {
+            unchanged: sameList(before, div),
+            interiors: interiorsBefore.every((children, index) =>
+              sameList(children, before[index]!),
+            ),
+          };
+          return { steps: [stepFrom(observed, undefined, { checks })] };
+        }
         const inners = runtime.claimLog.filter((record) => record.projection !== claimed);
         const marker = 'oe:r:0|b|oe:/r:0|oe:r:1|i|oe:/r:1';
         const flat = '"x"|i';
@@ -542,7 +566,14 @@ export async function runClaim(
         host.innerHTML = html;
         const paragraph = host.firstElementChild as HTMLElement;
         const text = [...paragraph.childNodes].find((node) => node.nodeType === 3) ?? null;
-        const props = { name: 'seed' };
+        let name = 'seed';
+        let reads = 0;
+        const props = {
+          get name() {
+            reads += 1;
+            return name;
+          },
+        };
         const propsChanged = runtime.signal(0);
         const scope = new runtime.LifetimeScope();
         const liveRecipe = factories.createLeafRecipe!(scope, {
@@ -558,13 +589,21 @@ export async function runClaim(
         if (claimed === undefined) return { steps: [stepFrom(observed, undefined)] };
         const opened = runtime.runtimeProbe.snapshot().subscriptions;
         const seedText = text?.nodeValue ?? '';
-        props.name = 'next';
-        propsChanged.value += 1;
+        const claimReads = reads;
+        name = 'next';
+        const update = observe(host, () => {
+          propsChanged.value += 1;
+        });
+        const updatedOnce =
+          update.error === null &&
+          update.notes.length === 1 &&
+          update.notes[0]!.type === 'characterData';
+        const updateReads = reads - claimReads;
         const nextText = text?.nodeValue ?? '';
         const beforeClose = runtime.runtimeProbe.snapshot().unsubscribed;
         claimed.dispose(false);
         const closed = runtime.runtimeProbe.snapshot().unsubscribed - beforeClose;
-        props.name = 'later';
+        name = 'later';
         propsChanged.value += 1;
         return {
           steps: [
@@ -576,6 +615,9 @@ export async function runClaim(
                 sameText: text !== null && paragraph.contains(text),
                 seed: seedText === 'seed',
                 next: nextText === 'next',
+                updatedOnce,
+                claimReadOnce: claimReads === 1,
+                updateReadOnce: updateReads === 1,
                 closed: text?.nodeValue === 'next',
                 id: paragraph.getAttribute('id') === 'leaf',
               },

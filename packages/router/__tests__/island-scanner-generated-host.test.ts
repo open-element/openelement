@@ -46,7 +46,7 @@ import {
   type GeneratedElementHostIdentity,
 } from '../src/vite/internal/ssg/generated-element-host-metadata.ts';
 import { phase1GeneratedHostFacts } from '../src/vite/internal/ssg/generated-host-facts.ts';
-import { rescanIslands } from '../src/vite/plugin-scanners.ts';
+import { rescanIslands } from '../src/vite/plugin-rescans.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';
 
 const SHADOW_GENERATED = `import { defineIslandConfig } from '@openelement/router';

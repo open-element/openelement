@@ -160,9 +160,11 @@ request-id validation, the security header set, the 405/Allow responder, the sty
 terminal, and the SSG output naming are pinned by unit tests, the renderer-adapter byte pins,
 and both read-only request-time oracles. One deliberate divergence: the logger's status
 coloring is dropped — its color policy read `process.env`, which runtime code must not (P3).
-The `virtual:open-hono-entry` module id and its `_virtual_open-hono-entry` asset prefix are
-retained as legacy names with no dependency semantics; renaming them would churn build
-artifacts for no observable change.
+The original change kept `virtual:open-hono-entry` and the corresponding filename
+prefix to avoid build churn. Alpha19 retired both conventions. The serve-only plugin
+loads the live SSR descriptor through Vite's module graph. The build-only plugin
+identifies its empty scheduling entry by Rolldown metadata before output. Neither
+entry is public, and the old identifier has no alias.
 
 ## Superseding amendment (2026-11-03): one Native product direction
 

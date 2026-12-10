@@ -8,74 +8,65 @@
  * scaffolds the canonical starter through the packed @openelement/create CLI.
  */
 
-import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
-import { readPackages } from '../lib/package-graph.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
+import { pathToFileURL } from 'node:url';
 import { CREATE_BIN } from './npm-manifest.ts';
 import { CREATE_VERSION } from '../../packages/create/src/version.ts';
-import { assertPackedTarballsFresh, runConsumer } from './consumer-packaged-shared.ts';
-import { NPM_INSTALL_TIMEOUT_MS, repoRoot } from './consumer-packaged-starter-constants.ts';
+import { loadRootDevPin } from '../lib/root-dev-pins.ts';
+import {
+  readStarterPnpmOverrides,
+  STARTER_DEV_SERVER_PNPM_OVERRIDES,
+} from '../repo/starter-pnpm-config.ts';
+import {
+  consumerPnpmOverridesYaml,
+  resolvePackedAppTarballs,
+} from './consumer-packaged-tarballs.ts';
+import {
+  assertConsumerDoesNotResolveIntoRepository,
+  assertInstalledDevServerOverrides,
+  runConsumer,
+} from './consumer-packaged-process.ts';
+import { NPM_INSTALL_TIMEOUT_MS } from './consumer-packaged-starter-constants.ts';
 
 /** The scratch state the manifest, build and leg phases consume. */
 export interface PackedStarterSetup {
   tmp: string;
+  scaffoldHost: string;
+  starter: string;
   npmEnv: Record<string, string>;
-  tarballs: string[];
   tarballFor: (name: string) => string;
-  routerTarball: string;
-  elementTarball: string;
 }
 
 /** See the file header; prepares the scratch consumer inside `tmp`. */
-export async function preparePackedStarter(tmp: string): Promise<PackedStarterSetup> {
+export async function preparePackedStarter(
+  tmp: string,
+  consumerName = 'openelement-packed-starter-consumer',
+): Promise<PackedStarterSetup> {
   const npmEnv = {
     NPM_CONFIG_CACHE: join(tmpdir(), 'openelement-packed-consumer-npm-cache-v1'),
   };
-  // Cover the canonical retained package line (#828) with the shared tarball
-  // naming helper (#793) so a new package cannot escape the smoke.
-  const workspacePackages = await readPackages();
+  const tarballs = await resolvePackedAppTarballs();
   const tarballFor = (name: string): string => {
-    const pkg = workspacePackages.find((candidate) => candidate.name === name);
-    if (!pkg) throw new Error(`Retained package missing from workspace graph: ${name}`);
-    return join(repoRoot, tarballPath(pkg));
+    const tarball = tarballs.find((candidate) => candidate.name === name);
+    if (!tarball) throw new Error(`Missing packed starter dependency: ${name}`);
+    return tarball.path;
   };
-  const tarballs = RETAINED_PACKAGE_NAMES.map(tarballFor);
-  const routerTarball = tarballFor('@openelement/router');
-  const elementTarball = tarballFor('@openelement/element');
-  for (const tarball of tarballs) {
-    if (!existsSync(tarball)) {
-      throw new Error(
-        `Missing packed release artifact: ${tarball} (run \`pnpm --dir tools/release run pack:dry-run\` first)`,
-      );
-    }
-  }
-  await assertPackedTarballsFresh(tarballs);
-
-  // The npm half of the hermetic seal, mirroring the pnpm carrier written
-  // into the starter below (consumerPnpmOverridesYaml). npm resolves a
-  // tarball's inter-package edges (e.g. @openelement/router ->
-  // @openelement/compiler@1.0.0-alpha.16) as registry specs: argv tarballs
-  // join the root only after the nested ranges resolve, so the unpublished
-  // exact version queries registry.npmjs.org and the install dies at
-  // ETARGET/notarget. Sealing every retained name to its own packed tarball
-  // in a scratch manifest's dependencies AND overrides keeps every
-  // resolution path on these tarballs — before the publish, where the
-  // registry has no such version, and after it, where a published copy would
-  // otherwise mix into the packed proof. The specs live in the manifest
-  // rather than argv because npm rejects an override for a directly-installed
-  // argv name (EOVERRIDE).
+  // Pin both direct and transitive dependencies before npm resolves the
+  // unpublished versions. Passing tarballs on the command line can hit EOVERRIDE.
   const pinnedTarballs = Object.fromEntries(
-    RETAINED_PACKAGE_NAMES.map((name) => [name, `file:${tarballFor(name)}`]),
+    tarballs.map(({ name, path }) => [name, `file:${path}`]),
   );
+  // Keep the CLI host beside the app trees so node cannot resolve a missing
+  // application dependency through this host's broader SDK installation.
+  const scaffoldHost = join(tmp, 'scaffold-host');
+  await mkdir(scaffoldHost);
   await writeFile(
-    join(tmp, 'package.json'),
+    join(scaffoldHost, 'package.json'),
     `${JSON.stringify(
       {
-        name: 'openelement-packed-starter-consumer',
+        name: consumerName,
         private: true,
         dependencies: pinnedTarballs,
         overrides: pinnedTarballs,
@@ -87,7 +78,7 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
   const install = await runConsumer(
     'npm',
     ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-timeout=300000'],
-    tmp,
+    scaffoldHost,
     { timeoutMs: NPM_INSTALL_TIMEOUT_MS, env: npmEnv },
   );
   if (!install.success) throw new Error(`Packed package installation failed:\n${install.output}`);
@@ -105,7 +96,7 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
   const create = await runConsumer(
     'npm',
     ['exec', createBinName, '--', 'starter', '--no-install'],
-    tmp,
+    scaffoldHost,
     { timeoutMs: NPM_INSTALL_TIMEOUT_MS, env: npmEnv },
   );
   if (!create.success) throw new Error(`Packed starter generation failed:\n${create.output}`);
@@ -120,5 +111,76 @@ export async function preparePackedStarter(tmp: string): Promise<PackedStarterSe
         `(@openelement/create ${CREATE_VERSION}):\n${create.output}`,
     );
   }
-  return { tmp, npmEnv, tarballs, tarballFor, routerTarball, elementTarball };
+  const starter = join(tmp, 'starter');
+  await rename(join(scaffoldHost, 'starter'), starter);
+  return { tmp, scaffoldHost, starter, npmEnv, tarballFor };
+}
+
+interface PackedStarterManifest {
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+  scripts: Record<string, string>;
+}
+
+export async function readPackedStarterManifest(starter: string): Promise<PackedStarterManifest> {
+  return JSON.parse(await readFile(join(starter, 'package.json'), 'utf8')) as PackedStarterManifest;
+}
+
+/** Rewire the generated app to consume the same retained tarballs as the scaffold host. */
+export async function stagePackedStarterDependencies(
+  { starter, tarballFor }: PackedStarterSetup,
+  manifest: PackedStarterManifest,
+  additionalFrameworkDependencies: readonly string[] = [],
+): Promise<void> {
+  for (const name of [
+    '@openelement/router',
+    '@openelement/element',
+    ...additionalFrameworkDependencies,
+  ]) {
+    manifest.dependencies[name] = pathToFileURL(tarballFor(name)).href;
+  }
+  // The probe resolves Playwright inside the scratch app and uses the browser
+  // binaries installed for the workspace root's version.
+  manifest.devDependencies['@playwright/test'] = loadRootDevPin('@playwright/test');
+  await writeFile(join(starter, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const shippedOverrides = await readStarterPnpmOverrides(
+    starter,
+    'Packed starter',
+    STARTER_DEV_SERVER_PNPM_OVERRIDES,
+  );
+  const frameworkPackages = [
+    '@openelement/protocol',
+    '@openelement/element',
+    '@openelement/compiler',
+    '@openelement/router',
+    ...additionalFrameworkDependencies,
+  ];
+  await writeFile(
+    join(starter, 'pnpm-workspace.yaml'),
+    consumerPnpmOverridesYaml(
+      frameworkPackages.map((name) => ({ name, path: tarballFor(name) })),
+      shippedOverrides,
+    ),
+  );
+}
+
+/** Check both installs so neither the scaffold host nor its app can borrow workspace modules. */
+export async function installPackedStarterDependencies(
+  { scaffoldHost, starter }: PackedStarterSetup,
+  {
+    installLabel,
+    consumerLabel,
+    checkDevServerOverrides = false,
+  }: { installLabel: string; consumerLabel: string; checkDevServerOverrides?: boolean },
+): Promise<void> {
+  const install = await runConsumer('pnpm', ['install', '--no-frozen-lockfile'], starter, {
+    timeoutMs: NPM_INSTALL_TIMEOUT_MS,
+  });
+  if (!install.success)
+    throw new Error(`${installLabel} dependency install failed:\n${install.output}`);
+  if (checkDevServerOverrides) await assertInstalledDevServerOverrides(starter);
+  for (const root of [scaffoldHost, starter]) {
+    await assertConsumerDoesNotResolveIntoRepository(join(root, 'node_modules'), consumerLabel);
+  }
 }

@@ -29,11 +29,10 @@
  *
  * There is no per-caller mode for an ANCHORED read: every anchored manifest
  * read in the router build goes through this policy, so a channel can no
- * longer forget to cache-bust while another remembers. The loader's last-resort
- * legacy bare-specifier fallback (`packages/router/src/vite/internal/ssg/
- * package-manifest-scan.ts`) reaches no readable file to hash and therefore
- * versions by the imported value's own digest; it is the only manifest read
- * outside this reader. A re-read costs one byte read per manifest per scan (the
+ * longer forget to cache-bust while another remembers. Only the loader's
+ * bare-specifier fallback bypasses this reader. It has no readable file to
+ * hash, so it uses the imported value's digest as its version.
+ * A re-read costs one byte read per manifest per scan (the
  * content hash); an unchanged file then answers from the cache, and a dev
  * rescan re-reads exactly the manifests an edit moved.
  *

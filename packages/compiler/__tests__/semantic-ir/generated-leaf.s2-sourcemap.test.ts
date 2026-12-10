@@ -1,18 +1,4 @@
-/**
- * M08 S2 acceptance — independent source-map consumer for the authored Board.
- *
- * The S2 browser vertical (`generated-leaf.s2-ssr-claim.browser.test.ts`) proves
- * SSR → parse → claim → update → dispose. This Node consumer proves the module
- * map for the same authored Board without trusting the generator's placement
- * ledger: it finds the lowered text in the emitted SSR, claim and update
- * functions and decodes those generated positions through the pinned
- * `@jridgewell/trace-mapping@0.3.31`. Each decoded authored position must land
- * on the authored expression itself (`open.value`, `items.value.map`,
- * `item.id`, `item.label`, `count.value`).
- *
- * LOCAL Node evidence. It is not a filled TSX-18/TSX-30 cell and not an M08
- * exit.
- */
+/** Decode the Board fixture’s SSR, claim and update slots through trace-mapping. */
 
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';

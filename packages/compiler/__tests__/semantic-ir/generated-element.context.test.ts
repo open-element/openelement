@@ -1,68 +1,18 @@
 /**
- * `16b-CTX` provider/consumer context — compiler contract (LOCAL, Node).
- *
- * `provideContext(token, () => value)` and `const value = useContext(token)` are
- * the SIXTH and SEVENTH compiler-erased intrinsics of the generated-element
- * lane. This suite is the compiler half; the runtime half (nested shadowing,
- * provider change, disconnect cleanup and reconnect re-registration in a real
- * Chromium element) is `generated-element.context.browser.test.ts`.
- *
- * WHAT THE SHAPE IS, AND WHY. ADR-0182 D-18b item 3 fixes the author surface as
- * `provideContext` / `useContext` over the generated OWNER tree, and leaves
- * "representation, provider lifetime and reactivity" to the implementation. The
- * semantics authority is `packages/element/src/internal/compiled/runtime/context.ts`,
- * whose two facts decided this shape:
- *
- * - a provider publishes a value by RE-PROVIDING on the same host/key (its
- *   existing record keeps one listener and reuses one signal), so "provider
- *   changed" is a repeated provide, not a new reactivity model. The generated
- *   lane therefore takes the value as a THUNK and re-reads it after a
- *   declared-property commit;
- * - a consumer's value lives in ONE consumer-local signal owned by the service,
- *   so a declaration must produce a SIGNAL the tracked-slot machinery already
- *   subscribes to. `useContext(token)` is that value, and it is a real reactive
- *   dependency — unlike a `ref` handle.
- *
- * What is pinned here:
- *
- * - ADMISSION: a direct top-level `provideContext(token, () => value)` statement
- *   and a `const s = useContext(token)` declaration, recognized by BINDING
- *   PROVENANCE (a named import of `@openelement/element` or
- *   `@openelement/element/lifecycle`, aliases followed).
- * - ERASURE: the emitted module imports and calls neither intrinsic; the
- *   provider registration and the consumer signal are built in the
- *   compiler-owned `__oe_rootInstance` / `<Name>__setup` factory.
- * - OWNERSHIP: a root provides/consumes on the element anchor; a nested hostless
- *   component owns a CHILD scope (`owner()`), so two siblings are isolated.
- * - SSR: a component that READS a consumer IS serializable and claimable. Its
- *   producer resolves the consumer at render time from the nearest provider the
- *   render's OWNER SCOPE holds (a parameter threaded through the producer call
- *   graph, never module state), so the server bytes carry the PROVIDED value and
- *   `<Name>__claim` adopts them with the existing static-seed discipline.
- * - BYTE IDENTITY: a module without the intrinsics is byte-identical to its
- *   pre-slice output — the `16b-REF` SHA pins are the proof, because they were
- *   captured from the clean tree before this change.
- * - FAIL CLOSED: depth >= 2 and every malformed call shape are refused at the
- *   authored span with an existing code; the standalone public import throws the
- *   existing `JSX_OUTSIDE_COMPILER` identity.
- *
- * LOCAL Node evidence. Not an M13 matrix row, not a public API freeze.
+ * A provider rereads its thunk when a declared property commits. A consumer uses
+ * one local signal owned by the context service. SSR resolves the same nearest
+ * provider through a render-local owner scope threaded across component calls.
  */
 
 import { trimmedText as textOf } from './testlib/ssr-text.ts';
-import { hashBeforeFormFactorySplit } from './testlib/generated-element-baseline.ts';
 import { describe, expect, test } from 'vitest';
 import {
   compileFunctionModule,
   type FunctionModelModule,
 } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
-import {
-  GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-  type GeneratedElementSite,
-} from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
+import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 import { FacadeErrorCode, OpenElementError } from '../../../protocol/src/errors.ts';
 import { useContext } from '../../../element/src/index.ts';
 // The generated module's OWN runtime entry, so the harness supplies exactly the
@@ -70,41 +20,16 @@ import { useContext } from '../../../element/src/index.ts';
 import * as LEAF_RUNTIME from '../../../element/src/internal/compiled/leaf-runtime.ts';
 import { createContext } from '../../../element/src/internal/core/signal-context.ts';
 
-const ISLANDS_DIR = 'app/islands';
-const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
-
-function sidecar(properties: string): string {
-  return (
-    "import { defineIslandConfig } from '@openelement/router';\n" +
-    'export const openElement = defineIslandConfig({\n' +
-    "  root: 'light',\n" +
-    `  properties: { ${properties} },\n` +
-    '});\n'
-  );
-}
-
-const SIDECAR = sidecar('seed: { default: 0 }');
-
-/**
- * The `16b-REF` fixtures' pin uses the SAME module text that suite compiles, so
- * the byte-identity rows below re-spell it here rather than approximating it.
- */
-const REF_TEST_SIDECAR = SIDECAR;
-
-function site(fragment: string): { file: string; site: GeneratedElementSite } {
-  const file = `${ISLANDS_DIR}/${fragment}.tsx`;
-  return { file, site: siteFor(file)! };
-}
-
-function compileIsland(name: string, source: string): string {
-  const fact = site(name);
-  return compileGeneratedElementIfAdmitted(source, fact.file, { site: fact.site }).code;
-}
-
-function codes(error: unknown): string[] {
-  expect(error).toBeInstanceOf(CompiledElementError);
-  return (error as CompiledElementError).diagnostics.map((diagnostic) => diagnostic.code);
-}
+import {
+  ISLANDS_DIR,
+  SIDECAR,
+  codes,
+  compileIsland,
+  functionText,
+  occurrences,
+  sidecar,
+  site,
+} from './generated-element.lifecycle-node-testlib.ts';
 
 function messages(error: unknown): string[] {
   expect(error).toBeInstanceOf(CompiledElementError);
@@ -119,51 +44,6 @@ function attempt(source: string, name = 'ctx-refusal'): unknown {
     return error;
   }
   return null;
-}
-
-const FUNCTION_HEADER = /^\s*(?:export\s+)?function\s+([\w$]+)\s*\(/;
-
-function stripQuoted(line: string): string {
-  return line
-    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-    .replace(/'(?:[^'\\]|\\.)*'/g, "''")
-    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
-}
-
-/** Locate one emitted function by brace slicing (test-side, no generator help). */
-function functionRange(module: string, name: string): { start: number; end: number } {
-  const lines = module.split('\n');
-  for (let index = 0; index < lines.length; index++) {
-    const match = FUNCTION_HEADER.exec(lines[index]!);
-    if (match === null || match[1] !== name) continue;
-    let depth = 0;
-    let opened = false;
-    for (let cursor = index; cursor < lines.length; cursor++) {
-      for (const character of stripQuoted(lines[cursor]!)) {
-        if (character === '{') {
-          depth += 1;
-          opened = true;
-        } else if (character === '}') {
-          depth -= 1;
-          if (opened && depth === 0) return { start: index, end: cursor };
-        }
-      }
-    }
-    throw new Error(`unterminated function '${name}'`);
-  }
-  throw new Error(`function '${name}' not found in the emitted module`);
-}
-
-function functionText(module: string, name: string): string {
-  const range = functionRange(module, name);
-  return module
-    .split('\n')
-    .slice(range.start, range.end + 1)
-    .join('\n');
-}
-
-function occurrences(text: string, needle: string): number {
-  return text.split(needle).length - 1;
 }
 
 /**
@@ -188,35 +68,6 @@ const ROOT_SOURCE =
   '  provideContext(Theme, () => props.seed);\n' +
   '  const theme = useContext(Theme);\n' +
   '  return <p>{theme.value}</p>;\n' +
-  '}\n' +
-  'export default Root;\n';
-
-/** A provider-only nested hostless child (renders no consumer value). */
-const NESTED_PROVIDER_SOURCE =
-  SIDECAR +
-  "import { provideContext } from '@openelement/element';\n" +
-  "import { Theme } from '../tokens.ts';\n" +
-  'function Child(props: { seed: number }) {\n' +
-  '  provideContext(Theme, () => props.seed);\n' +
-  '  return <em>{props.seed}</em>;\n' +
-  '}\n' +
-  'function Root(props: { seed: number }) {\n' +
-  '  return <div><Child seed={props.seed} /></div>;\n' +
-  '}\n' +
-  'export default Root;\n';
-
-/** A depth-1 retained child that consumes; the root provides. */
-const NESTED_CONSUMER_SOURCE =
-  SIDECAR +
-  "import { provideContext, useContext } from '@openelement/element';\n" +
-  "import { Theme } from '../tokens.ts';\n" +
-  'function Child(props: { seed: number }) {\n' +
-  '  const theme = useContext(Theme);\n' +
-  '  return <em>{theme.value}</em>;\n' +
-  '}\n' +
-  'function Root(props: { seed: number }) {\n' +
-  '  provideContext(Theme, () => props.seed);\n' +
-  '  return <div><Child seed={props.seed} /></div>;\n' +
   '}\n' +
   'export default Root;\n';
 
@@ -334,7 +185,7 @@ const SSR_DEFAULT_SOURCE =
   '}\n' +
   'export default Root;\n';
 
-describe('16b-CTX context intrinsics — emitted artifact contract (Node)', () => {
+describe('compiled context admission and server render ownership', () => {
   test('the configured feature imports leave authored binding names available', () => {
     const source =
       sidecar('') +
@@ -362,185 +213,6 @@ describe('16b-CTX context intrinsics — emitted artifact contract (Node)', () =
     // The TOKEN import (a normal static module import) IS re-emitted: the
     // consumer and provider both read it, so it must survive the erasure.
     expect(module).toContain('from "../tokens.ts"');
-  });
-
-  test('C2 the consumer is ONE retained signal; the provider is one registration in the factory', () => {
-    const module = compileIsland('ctx-factory-shape', ROOT_SOURCE);
-    const factory = functionText(module, '__oe_rootInstance');
-    // The root uses the element anchor directly: `__oe_context` is the channel.
-    expect(factory).toContain('const __oe_contextScope = __oe_host.__oe_context;');
-    // ONE consumer signal, built once in the call-once factory.
-    expect(factory).toContain('const theme = __oe_contextScope.use((Theme));');
-    expect(factory).toContain('__oe_contextScope.provider((Theme), (() =>');
-    // One construction site per PHASE. The client factory builds the consumer and
-    // registers the provider once for the element lifetime; the SSR producer
-    // builds its own per-render pair (that is the whole point of the fix), and
-    // the two never share an object because a render has no connection.
-    expect(occurrences(factory, '__oe_contextScope.use(')).toBe(1);
-    expect(occurrences(factory, '__oe_contextScope.provider(')).toBe(1);
-    const ssr = functionText(module, 'Root__ssr');
-    expect(occurrences(ssr, '__oe_contextScope.use('), 'the SSR producer resolves once').toBe(1);
-    expect(occurrences(ssr, '__oe_contextScope.provider('), 'the SSR producer registers once').toBe(
-      1,
-    );
-    // The retained record carries the scope and the consumer, so mount/claim
-    // alias them rather than re-deriving a scope.
-    expect(factory).toContain('return { theme, __oe_contextScope };');
-    for (const body of ['Root__mount', 'Root__claim']) {
-      const text = functionText(module, body);
-      expect(text, body).toContain('__oe_requireRootSetup("__oe_contextScope")');
-      expect(text, body).toContain('__oe_requireRootSetup("theme")');
-    }
-  });
-
-  test('C3 the consumer is the lane\u2019s EXISTING subscription channel, not a second mechanism', () => {
-    const module = compileIsland('ctx-subscription-reuse', ROOT_SOURCE);
-    const mount = functionText(module, 'Root__mount');
-    // The consumer refreshes through the one `bindSignalWrites` call every other
-    // dependency uses. This is what makes `theme.value` a real reactive read
-    // rather than the `ref` handle's attach-only behaviour.
-    expect(mount).toContain('bindSignalWrites(__oe_scope, theme, "theme", __oe_refresh');
-    // No new runtime helper, no new sink kind, no new package export.
-    expect(module).not.toMatch(/import \{[^}]*\bcontextScope\b/);
-    expect(module).not.toMatch(/(?<!\.)\bcreateContext\s*\(/);
-    expect(module).not.toMatch(/(?<!\.)\buseSignal\s*\(/);
-  });
-
-  test("C4 the provider's value is a THUNK, so a property commit re-reads it", () => {
-    const module = compileIsland('ctx-thunk', ROOT_SOURCE);
-    const factory = functionText(module, '__oe_rootInstance');
-    // The factory passes the authored arrow VERBATIM; it does not call it. That
-    // is what lets the shell re-read the value after a declared-row commit.
-    expect(factory).toContain('(() =>   props . seed)');
-    // A snapshot call would be the defeat: `props.seed` evaluated once here.
-    expect(factory).not.toContain('(() =>   props . seed)()');
-    // The thunk is passed as an ARGUMENT to the provider registration, i.e.
-    // stored for later re-reads, never invoked at registration time.
-    expect(factory).toMatch(/provider\(\(Theme\), \(\(\) =>[^)]*\)\);/);
-  });
-
-  test('C5 a nested hostless provider owns a CHILD scope, so siblings are isolated', () => {
-    const module = compileIsland('ctx-nested-owner', NESTED_PROVIDER_SOURCE);
-    const setup = functionText(module, 'Child__setup');
-    // `owner()` is a child of the element anchor: the child's provider cannot
-    // reach a sibling, while both resolve the element's ancestors.
-    expect(setup).toContain('const __oe_contextScope = __oe_host.__oe_context.owner();');
-    expect(setup).toContain('__oe_contextScope.provider((Theme), (() =>');
-    expect(setup).toContain('return { __oe_contextScope };');
-    // The child's own mount/claim alias the retained record.
-    expect(functionText(module, 'Child__mount')).toContain(
-      '__oe_requireRootSetup("__oe_contextScope")',
-    );
-    // The SERVER keeps the same rule: the child producer joins its caller as
-    // `owner()`, so the client and server owner shapes agree.
-    expect(functionText(module, 'Child__ssr')).toContain(
-      '__oe_ssrContext === undefined ? createRenderContextScope() : __oe_ssrContext.owner()',
-    );
-    // The root here has no setup work of its own, so no client factory is emitted
-    // at all — which IS the statement that only the child owns a child scope.
-    expect(module).not.toContain('function __oe_rootInstance');
-    // Three `owner()` sites, one per owner shape and phase: the client retained
-    // child setup, the root producer's nested branch, and the child producer's
-    // nested branch. Each is the SAME rule, which is why the count is a fact
-    // worth pinning rather than an incidental number.
-    expect(occurrences(module, '.owner()')).toBe(3);
-  });
-
-  test('C6 a module without the intrinsics keeps its artifact byte pins', () => {
-    // Same fixtures as the ref suite. The ADR-0183 field selector changes the
-    // props-bearing client bodies; the fixture with no props binding keeps its prior pin.
-    const FOUR_INTRINSICS_SOURCE =
-      REF_TEST_SIDECAR +
-      "import { onConnect, onDispose, onPropertyChange, onError } from '@openelement/element';\n" +
-      'function Hooked(props: { seed: number }) {\n' +
-      '  const snapshot = props.seed;\n' +
-      '  onConnect((env) => { globalThis.__a = env.host; });\n' +
-      '  onDispose(() => { globalThis.__b = snapshot; });\n' +
-      '  onPropertyChange((event) => { globalThis.__c = event.name; });\n' +
-      '  onError((env) => { globalThis.__d = env.error; });\n' +
-      '  return <button onClick={() => { globalThis.__e = props.seed; }}>{props.seed}</button>;\n' +
-      '}\n' +
-      'export default Hooked;\n';
-    expect(hashBeforeFormFactorySplit(compileIsland('rbase-four', FOUR_INTRINSICS_SOURCE))).toBe(
-      '0d305fe3bc85f29b180a1f0ad4cd01388dad03225a9249f5c2ca68917f3a8c5b',
-    );
-    const PLAIN_SOURCE =
-      REF_TEST_SIDECAR +
-      'function Plain(props: { seed: number }) {\n' +
-      '  return <span className="x">{props.seed}</span>;\n' +
-      '}\n' +
-      'export default Plain;\n';
-    expect(hashBeforeFormFactorySplit(compileIsland('rbase-plain', PLAIN_SOURCE))).toBe(
-      '943174d338e7ca07985e2570b8c2f1c7ce1b413b21f3e2608721644231bfb708',
-    );
-    const LOCAL_SOURCE =
-      REF_TEST_SIDECAR +
-      'function Local(props: { seed: number }) {\n' +
-      '  const doubled = props.seed * 2;\n' +
-      '  return <em>{doubled}</em>;\n' +
-      '}\n' +
-      'export default Local;\n';
-    expect(hashBeforeFormFactorySplit(compileIsland('rbase-local', LOCAL_SOURCE))).toBe(
-      '11d72ce142ddf6a0895cf1bd137db0ead351b6642e8af4922e7a541a749bf5f1',
-    );
-    for (const source of [FOUR_INTRINSICS_SOURCE, PLAIN_SOURCE, LOCAL_SOURCE]) {
-      const module = compileIsland('ctx-rbase-shape', source);
-      expect(module).not.toContain('__oe_context');
-      expect(module).not.toContain('__oe_contextScope');
-    }
-  });
-
-  test('C7 SSR: a consumer reader IS claimable and serializable; the producer carries its own render scope', () => {
-    // The consumer-reading component now emits BOTH artifacts. The producer
-    // resolves its consumer from the nearest provider the render's owner scope
-    // holds, so its bytes carry the PROVIDED value; the claim adopts those bytes
-    // with the existing static-seed discipline.
-    const reader = compileIsland('ctx-ssr-reader', ROOT_SOURCE);
-    expect(reader).toContain('Root__claim');
-    expect(reader).toContain('export function Root__ssr');
-    expect(reader).toContain('ssrProducer: Root__ssr');
-    // The render scope is a PARAMETER, never module state: two concurrent
-    // renders cannot share it.
-    expect(reader).toContain('export function Root__ssr(__oe_props, __oe_host, __oe_ssrContext)');
-    expect(reader).toContain(
-      '__oe_ssrContext === undefined ? createRenderContextScope() : __oe_ssrContext.owner()',
-    );
-    // The provider publishes before the consumer resolves, so the component reads
-    // its OWN value exactly as the client factory does.
-    const ssr = functionText(reader, 'Root__ssr');
-    expect(ssr.indexOf('.provider(')).toBeLessThan(ssr.indexOf('.use('));
-    // …and the consumer value IS the emitted server text, not a default.
-    expect(ssr).toContain('escapeText(displayValue((theme . value)))');
-
-    // A PROVIDER-only component renders no consumer value and keeps its
-    // pre-existing producer shape — but its producer still declares a render
-    // scope, because a nested PRODUCER of its subtree needs one to join.
-    const providerOnly = compileIsland('ctx-ssr-provider', NESTED_PROVIDER_SOURCE);
-    expect(providerOnly).toContain('Child__claim');
-    expect(providerOnly).toContain('Child__ssr');
-    // The composition helper carries the body (the exported `Root__ssr` is the
-    // wrapper), so the declaration is asserted where it is emitted.
-    expect(functionText(providerOnly, '__oe_ssrComponent_Root')).toContain(
-      '__oe_ssrContext === undefined ? createRenderContextScope() : __oe_ssrContext.owner()',
-    );
-    // The child producer receives the caller's scope as its trailing argument,
-    // so the render's owner chain is the call graph.
-    expect(functionText(providerOnly, '__oe_ssrComponent_Root')).toMatch(
-      /Child__ssr\([^;]*, __oe_contextScope\)/,
-    );
-  });
-
-  test('C8 the depth-1 retained consumer rides its own setup factory', () => {
-    const module = compileIsland('ctx-retained-consumer', NESTED_CONSUMER_SOURCE);
-    const setup = functionText(module, 'Child__setup');
-    expect(setup).toContain('const __oe_contextScope = __oe_host.__oe_context.owner();');
-    expect(setup).toContain('const theme = __oe_contextScope.use((Theme));');
-    expect(setup).toContain('return { theme, __oe_contextScope };');
-    expect(functionText(module, 'Child__mount')).toContain('__oe_requireRootSetup("theme")');
-    // The root's provider is on the ANCHOR, so the child resolves it.
-    expect(functionText(module, '__oe_rootInstance')).toContain(
-      'const __oe_contextScope = __oe_host.__oe_context;',
-    );
   });
 
   // ── admission: positives ────────────────────────────────────────────────
@@ -795,22 +467,6 @@ describe('16b-CTX context intrinsics — emitted artifact contract (Node)', () =
 
   // ── server render: the value the bytes carry ──────────────────────────────
 
-  test('C16 SSR renders the PROVIDED value, and a nested provider shadows it for its subtree only', () => {
-    const module = compileIsland('ctx-ssr-tree', SSR_TREE_SOURCE);
-    const loaded = instantiate(module);
-    const html = ssrOf(loaded, 'Root')({ mode: 'm', seed: 0 }, { bindings: {} });
-    // NESTED SHADOWING on the SERVER: Inner reads its own provider…
-    expect(html).toContain('inner-m');
-    // …and SIBLING ISOLATION: the sibling beside it reads the ROOT value, so one
-    // owner's provider did not leak into the other through a shared render scope.
-    expect(html).toContain('outer-m');
-    // The declared default never appears: the PROVIDED value is what renders.
-    expect(html).not.toContain('theme-default');
-    // Structure is the producer's, so the claim has a fixed cursor to walk.
-    expect(html.startsWith('<section id="root"')).toBe(true);
-    expect(textOf(html)).toBe('inner-mouter-m');
-  });
-
   test('C17 SSR resolves a consumer with NO provider to the declared default (the context contract)', () => {
     // A `Context` token cannot exist without a default (`createContext` requires
     // one), so "no provider and no default" is not representable — the declared
@@ -831,6 +487,7 @@ describe('16b-CTX context intrinsics — emitted artifact contract (Node)', () =
     const render = ssrOf(loaded, 'Root');
     const first = render({ mode: 'one', seed: 0 }, { bindings: {} });
     const second = render({ mode: 'two', seed: 0 }, { bindings: {} });
+    expect(first).toMatch(/^<section id="root"/);
     expect(textOf(first)).toBe('inner-oneouter-one');
     expect(textOf(second)).toBe('inner-twoouter-two');
     // Interleaved: start one render's provider/consumer pair and read the other

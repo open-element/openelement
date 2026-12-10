@@ -1,35 +1,4 @@
-/**
- * @openelement/router — the dev channel of the Tailwind entry (alpha15 S lane).
- *
- * The build links the compiled source bundle into the SSG output and the dev
- * pipeline must deliver the SAME compiled fact: the authored `@theme` block is
- * an unknown at-rule to the browser, and the role aliases seated on it stay
- * empty until the entry passes through the official Tailwind compile (#1582).
- * This suite boots a REAL dev server (vite + @hono/vite-dev-server over the
- * generated entry, the `request-time-parity` harness shape) against a fixture
- * that declares `tailwind: { theme }` and asserts the delivered document:
- *
- *   1. the head carries `<link rel="stylesheet">` to the served entry and the
- *      URL answers the COMPILED theme (a resolved `--color-*` scale value, no
- *      raw `@theme` at-rule);
- *   2. that link precedes the page's own static styles in the document;
- *   3. editing the declared sheet reaches the browser as a Vite `css-update`
- *      and a `?t=`-stamped re-request answers the edited tokens;
- *   4. with no `tailwind` key the document is byte-identical to the same
- *      pipeline minus this plugin (OFF stays OFF: no file, no link, nothing
- *      contributed), and the dev channel owns no file on disk at all;
- *   5. dev/build parity: the served entry and a build of the SAME entry
- *      through the same plugin + peer declare the same custom-property set
- *      with an equal normalized declaration set — including the
- *      Tailwind-internal `--tw-shadow`, whose multi-occurrence shape and the
- *      peer's two inherent variant differences are documented at the parity
- *      test below.
- *
- * The fixture lives under __test_fixtures__ (gitignored) and is written per
- * run.
- */
-
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import process from 'node:process';
@@ -319,7 +288,7 @@ afterAll(() => {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
 });
 
-test('dev document head carries the compiled entry sheet (#1582)', async () => {
+test('dev delivers compiled document and component sheets from virtual resources', async () => {
   const handle = await bootDev(openElement(TAILWIND_ON));
   handles.push(handle);
 
@@ -354,6 +323,70 @@ test('dev document head carries the compiled entry sheet (#1582)', async () => {
   expect(css).toMatch(/--brand:\s*var\(--color-primary\)/);
   expect(css).toMatch(/--paper:\s*var\(--color-background\)/);
   expect(css).toMatch(/body\s*\{[^}]*margin:\s*0/);
+
+  const card = doc.slice(doc.indexOf('<oe-dev-card'), doc.indexOf('</oe-dev-card>'));
+  expect(card, 'the shadow component is DSD-rendered').toContain(
+    '<template shadowrootmode="open">',
+  );
+  expect(card, 'no inline <style> in the dev DSD').not.toContain('<style');
+  expect(card, 'the dev DSD declares the component stylesheet').toMatch(
+    /<link rel="stylesheet" href="\/\.openElement\/tailwind-components\.[^"]+\.css" data-oe-static-styles \/>/,
+  );
+
+  // The declared URL answers the COMPILED utility sheet from the official
+  // pipeline (dev serves the one stable resource; production content-addresses
+  // it).
+  const declared = await declaredComponentSheetHref(handle);
+  const sheet = await fetchEntryCss(handle, '', declared);
+  expect(sheet, 'the admitted utilities compiled').toMatch(/\.p-8\s*\{/);
+  expect(sheet, '\.rounded-xl compiled').toMatch(/\.rounded-xl\s*\{/);
+  expect(sheet, '\.bg-primary compiled through the app theme').toMatch(/\.bg-primary\s*\{/);
+  expect(sheet, 'a reduced entry: no preflight reset in the component sheet').not.toContain(
+    'button, input, select',
+  );
+  // The client adapter addresses the SAME resource the DSD declared: identity
+  // is a fact both halves state independently, and a version derived from the
+  // candidate set could not be (the two halves sample it at different points,
+  // before and after the app's own shadow modules are transformed). One stable
+  // URL is the only identity both can state.
+  expect(declared, 'the DSD declares the stable component sheet resource').toMatch(
+    /\/\.openElement\/tailwind-components\.current\.css$/,
+  );
+  expect(
+    await declaredComponentSheetHref(handle),
+    'the declared resource does not drift between renders',
+  ).toEqual(declared);
+
+  // The client's shared sheet rides the same adapter protocol the built entry
+  // uses: one CSSStyleSheet, fetch + replace(), the readiness and identity
+  // keys — and NO DOM node creation anywhere in the adapter.
+  const adapter = await fetch(`${handle.base}/@id/__x00__oe-style-components-dev.js`).then(
+    (response) => response.text(),
+  );
+  expect(adapter, 'one shared sheet per realm').toContain('__openElementComponentSheet');
+  expect(adapter, 'filled by replace(), never a DOM node').toContain('sheet.replace(');
+  expect(adapter, 'carries the readiness key').toContain('__openElementStyleReady');
+  expect(adapter, 'carries the resource identity key').toContain('__openElementStyleSheetUrl');
+  expect(adapter, 'no style/link node is ever created').not.toContain('createElement');
+
+  const entryDiskPath = tailwindEntryPath(FIXTURE_DIR);
+
+  expect(() => readFileSync(entryDiskPath, 'utf8'), 'the dev channel writes no file').toThrow(
+    /ENOENT/,
+  );
+
+  // A stale file at the entry's identity path is never the served source.
+  mkdirSync(join(FIXTURE_DIR, '.openElement'), { recursive: true });
+  writeFileSync(entryDiskPath, '/* stale text that must never be served */\n', 'utf8');
+  try {
+    const afterWrite = await fetchEntryCss(handle, `?t=${Date.now()}`);
+    expect(afterWrite, 'the file at the mapped path is not the served source').toMatch(
+      COMPILED_THEME_BLOCK,
+    );
+    expect(afterWrite, 'stale bytes never ride the served sheet').not.toContain('stale text');
+  } finally {
+    rmSync(entryDiskPath, { force: true });
+  }
 });
 
 const NAVIGATION_HEADERS = { accept: 'text/html', 'sec-fetch-dest': 'document' };
@@ -503,144 +536,41 @@ test('with no tailwind key the dev document is unchanged (#1582 constraint)', as
   // resources (S-C1.3); this plugin contributes none of them, and the
   // byte-identical comparison below is the statement that it contributes
   // nothing at all.
-  expect(doc.match(/<link rel="stylesheet"[^>]*>/g) ?? [], 'no entry link').toEqual(
-    controlDoc.match(/<link rel="stylesheet"[^>]*>/g) ?? [],
-  );
   expect(doc, 'OFF stays OFF: byte-identical document').toEqual(controlDoc);
 });
 
-test('the dev channel owns no file on disk (the entry is virtual)', async () => {
-  const handle = await bootDev(openElement(TAILWIND_ON));
-  handles.push(handle);
-  const entryDiskPath = tailwindEntryPath(FIXTURE_DIR);
-
-  // The URL answers the compiled theme with nothing on disk.
-  const served = await fetchEntryCss(handle);
-  expect(served).toMatch(COMPILED_THEME_BLOCK);
-  expect(() => readFileSync(entryDiskPath, 'utf8'), 'the dev channel writes no file').toThrow(
-    /ENOENT/,
-  );
-
-  // A stale file at the entry's identity path is never the served source.
-  mkdirSync(join(FIXTURE_DIR, '.openElement'), { recursive: true });
-  writeFileSync(entryDiskPath, '/* stale text that must never be served */\n', 'utf8');
-  try {
-    const afterWrite = await fetchEntryCss(handle, `?t=${Date.now()}`);
-    expect(afterWrite, 'the file at the mapped path is not the served source').toMatch(
-      COMPILED_THEME_BLOCK,
-    );
-    expect(afterWrite, 'stale bytes never ride the served sheet').not.toContain('stale text');
-  } finally {
-    rmSync(entryDiskPath, { force: true });
-  }
-});
-
-test('dev serves the component stylesheet and declares it in the DSD (S5-A)', async () => {
-  const handle = await bootDev(openElement(TAILWIND_ON));
-  handles.push(handle);
-
-  const doc = await fetchDoc(handle);
-  // The shadow component's DSD declares the resource: a parser-visible link,
-  // never inline CSS, never a runtime node.
-  const card = doc.slice(doc.indexOf('<oe-dev-card'), doc.indexOf('</oe-dev-card>'));
-  expect(card, 'the shadow component is DSD-rendered').toContain(
-    '<template shadowrootmode="open">',
-  );
-  expect(card, 'no inline <style> in the dev DSD').not.toContain('<style');
-  expect(card, 'the dev DSD declares the component stylesheet').toMatch(
-    /<link rel="stylesheet" href="\/\.openElement\/tailwind-components\.[^"]+\.css" data-oe-static-styles \/>/,
-  );
-
-  // The declared URL answers the COMPILED utility sheet from the official
-  // pipeline (dev serves the one stable resource; production content-addresses
-  // it).
-  const sheet = await fetchEntryCss(handle, '', await declaredComponentSheetHref(handle));
-  expect(sheet, 'the admitted utilities compiled').toMatch(/\.p-8\s*\{/);
-  expect(sheet, '\.rounded-xl compiled').toMatch(/\.rounded-xl\s*\{/);
-  expect(sheet, '\.bg-primary compiled through the app theme').toMatch(/\.bg-primary\s*\{/);
-  expect(sheet, 'a reduced entry: no preflight reset in the component sheet').not.toContain(
-    'button, input, select',
-  );
-  // The client adapter addresses the SAME resource the DSD declared: identity
-  // is a fact both halves state independently, and a version derived from the
-  // candidate set could not be (the two halves sample it at different points,
-  // before and after the app's own shadow modules are transformed). One stable
-  // URL is the only identity both can state.
-  const declared = await declaredComponentSheetHref(handle);
-  expect(declared, 'the DSD declares the stable component sheet resource').toMatch(
-    /\/\.openElement\/tailwind-components\.current\.css$/,
-  );
-  expect(
-    await declaredComponentSheetHref(handle),
-    'the declared resource does not drift between renders',
-  ).toEqual(declared);
-
-  // The client's shared sheet rides the same adapter protocol the built entry
-  // uses: one CSSStyleSheet, fetch + replace(), the readiness and identity
-  // keys — and NO DOM node creation anywhere in the adapter.
-  const adapter = await fetch(`${handle.base}/@id/__x00__oe-style-components-dev.js`).then(
-    (response) => response.text(),
-  );
-  expect(adapter, 'one shared sheet per realm').toContain('__openElementComponentSheet');
-  expect(adapter, 'filled by replace(), never a DOM node').toContain('sheet.replace(');
-  expect(adapter, 'carries the readiness key').toContain('__openElementStyleReady');
-  expect(adapter, 'carries the resource identity key').toContain('__openElementStyleSheetUrl');
-  expect(adapter, 'no style/link node is ever created').not.toContain('createElement');
-});
-
-test('a TSX class edit recompiles the served component sheet (S5-A)', async () => {
+test('the component sheet replaces edited classes and drops an emptied registration', async () => {
   const handle = await bootDev(openElement(TAILWIND_ON));
   handles.push(handle);
   const cardPath = join(FIXTURE_DIR, 'app/islands/oe-dev-card.tsx');
-
-  // Prime: render the page (compiles the card module, registering candidates)
-  // and read the sheet the document declares.
-  const beforeHref = await declaredComponentSheetHref(handle);
-  const before = await fetchEntryCss(handle, '', beforeHref);
-  expect(before, 'the initial sheet carries p-8').toMatch(/\.p-8\s*\{/);
+  const href = await declaredComponentSheetHref(handle);
+  expect(await fetchEntryCss(handle, '', href)).toMatch(/\.p-8\s*\{/);
 
   const original = await readFile(cardPath, 'utf8');
   try {
     await writeFile(cardPath, original.replace('p-8', 'p-4'));
-    // The watcher re-registers the edited candidates; the sheet response is
-    // compiled per request, so the SAME resource answers the recompiled CSS.
-    // Identity stays stable on purpose: the DSD link and the client adapter
-    // must name one resource, and a version sampled from the candidate set
-    // cannot (they sample it before and after the app's shadow modules are
-    // transformed). The browser-level proof — the computed style actually
-    // changing without a reload — runs in the dogfood fixture's dev spec.
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const afterHref = await declaredComponentSheetHref(handle);
-    expect(afterHref, 'the served resource identity is stable across edits').toEqual(beforeHref);
-    const after = await fetchEntryCss(handle, '', afterHref);
-    expect(after, 'the edited class compiled').toMatch(/\.p-4\s*\{/);
-    expect(after, 'the removed class is gone').not.toMatch(/\.p-8\s*\{/);
-  } finally {
-    await writeFile(cardPath, original);
-  }
-});
+    await vi.waitFor(
+      async () => {
+        expect(await declaredComponentSheetHref(handle), 'edits keep the same resource URL').toBe(
+          href,
+        );
+        const css = await fetchEntryCss(handle, '', href);
+        expect(css, 'the new class compiles').toMatch(/\.p-4\s*\{/);
+        expect(css, 'the replaced candidate leaves the sheet').not.toMatch(/\.p-8\s*\{/);
+      },
+      { timeout: 5_000, interval: 100 },
+    );
 
-test('a TSX edit that removes every class drops the stale candidate (defect C)', async () => {
-  const handle = await bootDev(openElement(TAILWIND_ON));
-  handles.push(handle);
-  const cardPath = join(FIXTURE_DIR, 'app/islands/oe-dev-card.tsx');
-
-  const href = await declaredComponentSheetHref(handle);
-  expect(await fetchEntryCss(handle, '', href), 'the initial sheet carries p-8').toMatch(
-    /\.p-8\s*\{/,
-  );
-
-  const original = await readFile(cardPath, 'utf8');
-  try {
-    // Every utility leaves the module: the registration is authoritative, so
-    // the served sheet must stop shipping the emptied module's rules. A stale
-    // fact here is exactly the defect (the registry used to ignore an empty
-    // registration and keep the previous tokens).
     await writeFile(cardPath, original.replace(/class='[^']*'/g, ''));
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const served = await fetchEntryCss(handle, '', href);
-    expect(served, 'the emptied module keeps no candidate').not.toMatch(/\.p-8\s*\{/);
-    expect(served, 'the other class left with it').not.toMatch(/\.rounded-xl\s*\{/);
+    await vi.waitFor(
+      async () => {
+        const css = await fetchEntryCss(handle, '', href);
+        expect(css, 'an emptied module contributes no candidate').not.toMatch(
+          /\.(?:p-[48]|rounded-xl)\s*\{/,
+        );
+      },
+      { timeout: 5_000, interval: 100 },
+    );
   } finally {
     await writeFile(cardPath, original);
   }
@@ -841,45 +771,13 @@ test('dev and build compile one contract: equal declaration sets (--tw-shadow pi
   }
 });
 
-test('the fixture tree stays free of retired-entry leftovers', () => {
-  // Guard: the retired `.openElement/tailwind-preset/` staging path must not
-  // come back from any code path this suite exercises.
-  expect(existsSync(join(FIXTURE_DIR, '.openElement/tailwind-preset'))).toEqual(false);
-});
-
-/**
- * D2 cold-start regression: the very FIRST document a cold dev server renders
- * must link the document sheet, including for the app shape where
- * `open:core`'s configureServer triggers the Vite plugin container's LAZY
- * `buildStart` (Vite 8 awaits a container's buildStart on its first
- * `resolveId`) before this plugin's configureServer contributes the link.
- *
- * The trigger is the convention layout: the admitted-package derivation walks
- * `app/layout.tsx`, which resolves through the plugin container and starts
- * buildStart early; the entry DESCRIPTOR then bakes the pre-link head. The
- * fixture therefore uses the layout convention (no `layout` option) — the
- * existing suite's `layout: false` shape never enters that ordering.
- */
+// The first render through the convention layout must link the document sheet.
 test('cold dev start links the document sheet before any warm-up request (D2)', async () => {
   const coldStartFixture = join(
     import.meta.dirname!,
     '../__test_fixtures__/tailwind-dev-cold-start-layout',
   );
   writeFixtureAt(coldStartFixture, 'p-8');
-  writeFileSync(join(coldStartFixture, 'app/layout.css'), `:host { display: block; }\n`, 'utf8');
-  // GENERATED lane (F16: class → function), keeping the layout convention's
-  // SHADOW root.
-  //
-  // `styles` is deliberately ABSENT here (F16 breaking removal, owner-approved
-  // and recorded): the generated lane has NO carrier for a LAYOUT's declared
-  // sheets — the island scan walks only the islands directory, the
-  // static-component scan has no layout handling, and no other pass registers a
-  // layout's `styles` — so the emitted host producer's strict `styleLinks`
-  // channel failed closed with `OEIR_LEAF_MISSING_VALUE: styleLinks` on the
-  // first render. Declaring a sheet here would promise a delivery the dev lane
-  // cannot make; the declaration is removed rather than silently mislinked. The
-  // root stays `shadow` because the ordering defect this row pins (the layout
-  // walk starting buildStart early) is independent of styling.
   writeFileSync(
     join(coldStartFixture, 'app/layout.tsx'),
     `import { defineIslandConfig } from '@openelement/router';
@@ -901,8 +799,6 @@ export default function Layout() {
     'utf8',
   );
   try {
-    // No `layout` option: the convention file above is what activates the
-    // layout graph walk (and therefore the early buildStart ordering).
     const handle = await bootDev(
       openElement({
         routesDir: 'app/routes',

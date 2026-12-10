@@ -1,40 +1,14 @@
 /**
- * M08-4 claim-negative slice — LOCAL Chromium only.
- *
- * The existing S2 vertical (`generated-leaf.s2-ssr-claim.browser.test.ts`), the
- * list browser contract (`generated-leaf.claim-list.browser.test.ts`) and the
- * resource-parity lane (`generated-leaf.m08-resource-parity.browser.test.ts`)
- * already prove: a failed full-Board claim leaves no subscription and the same
- * host retries cleanly; duplicate-key wire multiplicity and a wire key with no
- * client item fail closed with the documented S1–S3 seed semantics; a claimed
- * update preflights unsupported keys without writing `u`; a list-entry
- * activation throw releases owners/subscriptions and keeps borrowed DOM; a
- * throwing cleanup does not suppress the others in either dispose mode.
- *
- * This file adds only the negative shapes those files do not cover:
- *
- *   - a condition boundary whose anchor is stripped or whose end marker is
- *     foreign fails closed, opens no subscription and keeps the borrowed DOM;
- *   - a list entry template whose tag or child list does not match fails closed
- *     before activation;
- *   - a static-attribute seed mismatch on an element inside / at a nested static
- *     sibling directory fails closed without a write.
- *
- * Every claim input starts from the Node-produced `__ssr()` bytes parsed by a
- * real Chromium page. Not claimed by this file: M08 exit, TSX-18/TSX-30 rows,
- * authored source locations (the diagnostic lane owns that wiring), Firefox /
- * WebKit / M13, a public ABI or release evidence.
+ * Corrupt the parsed condition, list and directory wire and check that the
+ * structural claim fails before activation or DOM writes.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { type Browser, chromium } from 'playwright';
 import {
-  buildRuntimeBundle,
+  createClaimSuite,
   compileFixture,
-  openGeneratedPage,
-  type CompiledFixture,
+  SETUPSUITE_TIMEOUT,
   ssr,
-  type RuntimeBundle,
 } from './testlib/m08-browser-harness.ts';
 
 const FILE = '/proj/src/m08-4-claim-negatives.tsx';
@@ -136,23 +110,9 @@ interface CaseOutcome {
   readonly unsubscribed: number;
 }
 
-let bundle: RuntimeBundle;
-let browser: Browser;
-
-beforeAll(async () => {
-  bundle = await buildRuntimeBundle();
-  browser = await chromium.launch();
-  console.log(`[M08-4 negatives] engine=chromium version=${browser.version()} LOCAL`);
-}, 120_000);
-
-afterAll(async () => {
-  await browser?.close();
-  bundle?.dispose();
-});
-
-function newPage(fixture: CompiledFixture) {
-  return openGeneratedPage(browser, bundle, fixture);
-}
+const { setupSuite, teardownSuite, newPage } = createClaimSuite('M08-4 negatives');
+beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
+afterAll(teardownSuite);
 
 describe('M08-4 condition boundary negatives', () => {
   test('a stripped anchor or a foreign end marker fails closed without a write', async () => {

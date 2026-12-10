@@ -1,17 +1,13 @@
-/**
- * Shared harness for the request-time parity suite.
- *
- * Split out of `request-time-parity.test.ts` (Alpha19 close-out): the
- * fixture build, both server boots and the form helper live here once; the
- * suite owns the assertions. The two boots are extracted verbatim.
- */
+/** Shared request-time fixtures and loopback dev/build servers. */
 
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createServer as createNodeServer } from 'node:http';
-import { expect } from 'vitest';
+import { afterAll, beforeAll, expect } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import type { ViteDevServer } from 'vite';
 
 export const fixtureDir = join(import.meta.dirname!, '../../../tests/fixtures/router-request-time');
 const serverEntryPath = join(fixtureDir, 'dist/server/index.js');
@@ -97,6 +93,10 @@ export async function bootDevServer(appRoot = fixtureDir): Promise<ServerHandle>
   } finally {
     process.chdir(previousCwd);
   }
+  return listenDevServer(server);
+}
+
+async function listenDevServer(server: ViteDevServer): Promise<ServerHandle> {
   const httpServer = createNodeServer((request, response) => {
     server.middlewares(request, response, (error: unknown) => {
       response.statusCode = error ? 500 : 404;
@@ -124,6 +124,8 @@ export async function bootDevServer(appRoot = fixtureDir): Promise<ServerHandle>
       try {
         await new Promise<void>((resolve, reject) => {
           httpServer.close((error) => (error ? reject(error) : resolve()));
+          // A failed streaming probe can leave a request waiting for its producer.
+          httpServer.closeAllConnections();
         });
       } finally {
         await server.close();
@@ -175,4 +177,123 @@ export async function startParityServers(): Promise<ParityServers> {
   const build = await bootBuildServer();
   const dev = await bootDevServer();
   return { dev, build };
+}
+
+export const I18N = { locales: ['en', 'zh'], defaultLocale: 'en' };
+
+const HOME_ROUTE = `import { definePage } from '@openelement/router';
+
+export function HomePage() {
+  return <main id='probe-home'>home</main>;
+}
+
+export default definePage(HomePage, { head: { title: 'url parity home' } });
+`;
+
+const DOCS_ROUTE = `import { definePage, fail } from '@openelement/router';
+
+export function DocsPage() {
+  return <main id='probe-docs'>docs</main>;
+}
+
+export function action() {
+  return fail(422, { message: 'probe-docs-action' });
+}
+
+export default definePage(DocsPage, { head: { title: 'url parity docs' } });
+`;
+
+const NOT_FOUND_ROUTE = `import { definePage } from '@openelement/router';
+
+export function NotFoundPage() {
+  return <main id='probe-404'>not found</main>;
+}
+
+export default definePage(NotFoundPage, { head: { title: 'url parity 404' } });
+`;
+
+const LAYOUT = `import { defineIslandConfig } from '@openelement/router';
+
+export const openElement = defineIslandConfig({
+  tag: 'app-layout',
+  properties: {
+    locale: { default: '' },
+    homeHref: { default: '' },
+  },
+});
+
+export default function Layout(props: { locale: string; homeHref: string }) {
+  return (
+    <div data-layout-locale={props.locale}>
+      <a id='layout-home' href={props.homeHref}>Home</a>
+      <slot></slot>
+    </div>
+  );
+}
+`;
+
+/** Boot lazily so URL parity can capture the first startup log. */
+export function useLocalizedDevApp(name: string, api: Record<string, string>) {
+  let root: string;
+  let handle: ServerHandle | undefined;
+  let previousCwd: string | undefined;
+  beforeAll(() => {
+    const fixtures = join(import.meta.dirname, '../__test_fixtures__');
+    mkdirSync(fixtures, { recursive: true });
+    root = mkdtempSync(join(fixtures, name + '-'));
+    for (const dir of ['app/routes/docs', 'app/routes/api', 'node_modules/@openelement']) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(join(root, 'app/routes/index.tsx'), HOME_ROUTE);
+    writeFileSync(join(root, 'app/routes/docs/index.tsx'), DOCS_ROUTE);
+    writeFileSync(join(root, 'app/routes/404.tsx'), NOT_FOUND_ROUTE);
+    writeFileSync(join(root, 'app/layout.tsx'), LAYOUT);
+    for (const [file, source] of Object.entries(api)) {
+      writeFileSync(join(root, 'app/routes/api', file), source);
+    }
+    writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({ name: name + '-fixture', private: true, type: 'module' }),
+    );
+    // The generated entry resolves the Router by package name from the fixture.
+    symlinkSync('../../../..', join(root, 'node_modules/@openelement/router'), 'dir');
+  });
+
+  afterAll(async () => {
+    try {
+      await handle?.close();
+    } finally {
+      if (previousCwd !== undefined) process.chdir(previousCwd);
+      if (root) rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  return async function bootDev(): Promise<ServerHandle> {
+    if (handle) return handle;
+    const { openElement } = await import('../src/vite/app-vite.ts');
+    const { createServer } = await import('vite');
+    previousCwd = process.cwd();
+    process.chdir(root);
+    // Vite resolves import.meta.env.DEV during configuration.
+    const ambientNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    try {
+      const server = await createServer({
+        root,
+        logLevel: 'silent',
+        configFile: false,
+        oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
+        server: { middlewareMode: true, ws: false },
+        plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', i18n: I18N }),
+      });
+      handle = await listenDevServer(server);
+      return handle;
+    } catch (error) {
+      process.chdir(previousCwd);
+      throw error;
+    } finally {
+      if (ambientNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = ambientNodeEnv;
+    }
+  };
 }

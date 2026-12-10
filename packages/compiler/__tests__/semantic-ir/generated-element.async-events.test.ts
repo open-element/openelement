@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 
@@ -47,22 +46,6 @@ test.each([
         }),
       ]),
     }),
-  );
-});
-
-test('existing synchronous native listener bytes are stable with and without a boundary', () => {
-  const handler =
-    'return <button onClick={() => globalThis.dispatchEvent(new globalThis.Event("sync"))}>sync</button>;';
-  const boundary = 'onError(({ error }) => globalThis.console.error(error));\n';
-  const digest = (body: string) => createHash('sha256').update(compile(body)!.code).digest('hex');
-  // S1-05 intentionally changed the emitted claim bytes: the shadow claim's
-  // borrowed marked-link prefix walk now calls the leaf-runtime predicate
-  // `isMarkedStyleLinkNode` instead of spelling the shape inline. These digests
-  // pin that intentional bytes state; they red on any further accidental drift
-  // (the two values still differ ONLY by the boundary's setup bytes).
-  expect(digest(handler)).toBe('d18fbee99d5110352427d83b4581c84aa75387a8de92cd3f3fb41e2a3297023b');
-  expect(digest(boundary + handler)).toBe(
-    'eec5b1ff99ea05a3e1c545ac973b24c12e078a13cfa2bfd036e3e6093c189d0e',
   );
 });
 

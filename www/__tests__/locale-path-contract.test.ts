@@ -16,8 +16,8 @@
  * half: the normalization semantics the contract stands for, and the
  * single-owner delegation of every site consumer to this implementation.
  */
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { globSync, readFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { normalizeLocalePath } from '../app/site-ui/i18n.ts';
@@ -156,16 +156,28 @@ test('no framework package implements locale-path normalization', () => {
   // implementing it, this finding's disposition must change, so the claim is
   // pinned instead of narrated.
   const packagesRoot = fileURLToPath(new URL('../packages/', WWW_ROOT));
-  const offenders: string[] = [];
-  for (const entry of readdirSync(packagesRoot, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !/\.(?:ts|tsx)$/u.test(entry.name)) continue;
-    const absolute = join(entry.parentPath, entry.name);
-    const repoRelative = relative(packagesRoot, absolute).replaceAll(sep, '/');
-    if (repoRelative.split('/').includes('__tests__')) continue;
-    if (/(?:function|const)\s+normalizeLocalePath\b/u.test(readFileSync(absolute, 'utf8'))) {
-      offenders.push(repoRelative);
-    }
-  }
+  // Prune before traversal. Router fixtures link back to the workspace and
+  // Vite can replace their dependency caches while this guard runs.
+  const files = globSync('**/*.{ts,tsx}', {
+    cwd: packagesRoot,
+    exclude: [
+      '**/node_modules/**',
+      '**/__tests__/**',
+      '**/__test_fixtures__/**',
+      '**/__wtr__/**',
+      '*/dist/**',
+      '*/dist-*/**',
+      '*/custom-dist/**',
+    ],
+  });
+  expect(files).toContain(join('protocol', 'src', 'framework.ts'));
+  const offenders = files
+    .filter((file) =>
+      /(?:function|const)\s+normalizeLocalePath\b/u.test(
+        readFileSync(join(packagesRoot, file), 'utf8'),
+      ),
+    )
+    .map((file) => file.replaceAll(sep, '/'));
   expect(offenders).toEqual([]);
 });
 

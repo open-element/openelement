@@ -16,7 +16,7 @@
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { expect, test } from 'vitest';
 import {
   DEFAULT_CI_WORKFLOW,
@@ -34,25 +34,37 @@ function failures(outcomes: ScenarioOutcome[]): string[] {
     );
 }
 
-function withMutatedWorkflow(mutate: (text: string) => string): { dir: string; path: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'oe-intent-mutation-'));
-  const path = join(dir, 'autoflow-release.yml');
-  const original = readFileSync(DEFAULT_RELEASE_WORKFLOW, 'utf8');
+function expectRejectedMutation(
+  workflow: 'release' | 'ci',
+  scenarioId: string,
+  detail: string,
+  mutate: (text: string) => string,
+): void {
+  const source = workflow === 'ci' ? DEFAULT_CI_WORKFLOW : DEFAULT_RELEASE_WORKFLOW;
+  const original = readFileSync(source, 'utf8');
   const mutated = mutate(original);
   expect(mutated, 'the mutation must actually change the workflow text').not.toEqual(original);
-  writeFileSync(path, mutated);
-  return { dir, path };
+  const dir = mkdtempSync(join(tmpdir(), 'oe-intent-mutation-'));
+  try {
+    const path = join(dir, basename(source));
+    writeFileSync(path, mutated);
+    const paths = workflow === 'ci' ? { ciPath: path } : { releasePath: path };
+    const outcomes = runMatrix(paths, scenarioId);
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]).toMatchObject({
+      id: scenarioId,
+      ok: false,
+      detail: expect.stringContaining(detail),
+    });
+    expect(outcomes[0]?.observed).not.toBe('HARNESS ERROR');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
-function withMutatedCiWorkflow(mutate: (text: string) => string): { dir: string; path: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'oe-intent-ci-mutation-'));
-  const path = join(dir, 'autoflow-ci.yml');
-  const original = readFileSync(DEFAULT_CI_WORKFLOW, 'utf8');
-  const mutated = mutate(original);
-  expect(mutated, 'the mutation must actually change the workflow text').not.toEqual(original);
-  writeFileSync(path, mutated);
-  return { dir, path };
-}
+test('a focused matrix rejects an unknown scenario', () => {
+  expect(() => runMatrix({}, 'unknown-guard')).toThrow('unknown scenario "unknown-guard"');
+});
 
 test('release publish intent: the full negative matrix behaves as required', () => {
   const outcomes = runMatrix();
@@ -65,110 +77,85 @@ test('release publish intent: the full negative matrix behaves as required', () 
 });
 
 test('harness goes red when a workflow_run trigger is re-introduced', () => {
-  const { dir, path } = withMutatedWorkflow((text) =>
-    text.replace(
-      /^on:$/mu,
-      'on:\n  workflow_run:\n    workflows: [AutoFlow CI]\n    types: [completed]',
-    ),
+  expectRejectedMutation(
+    'release',
+    'push-merge-ci-success-never-publish',
+    'release triggers',
+    (text) =>
+      text.replace(
+        /^on:$/mu,
+        'on:\n  workflow_run:\n    workflows: [AutoFlow CI]\n    types: [completed]',
+      ),
   );
-  try {
-    const failed = failures(runMatrix({ releasePath: path }));
-    expect(failed.length, failed.join('\n')).toBeGreaterThan(0);
-    expect(failed.join('\n')).toContain('push-merge-ci-success-never-publish');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('harness goes red when the operation input defaults to publish', () => {
-  const { dir, path } = withMutatedWorkflow((text) =>
-    text.replace(
-      '        required: true\n        type: choice\n',
-      '        required: true\n        type: choice\n        default: publish\n',
-    ),
+  expectRejectedMutation(
+    'release',
+    'operation-missing-or-unknown-is-refused',
+    'operation must not declare a default',
+    (text) =>
+      text.replace(
+        '        required: true\n        type: choice\n',
+        '        required: true\n        type: choice\n        default: publish\n',
+      ),
   );
-  try {
-    const failed = failures(runMatrix({ releasePath: path }));
-    expect(failed.length, failed.join('\n')).toBeGreaterThan(0);
-    expect(failed.join('\n')).toContain('operation-missing-or-unknown-is-refused');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('harness goes red when a skipped-gate bypass is re-introduced', () => {
-  const { dir, path } = withMutatedWorkflow((text) =>
-    text.replace(
-      "needs.release-gate.result == 'success'",
-      "(needs.release-gate.result == 'success' || needs.release-gate.result == 'skipped')",
-    ),
+  expectRejectedMutation(
+    'release',
+    'manual-publish-with-failed-release-gate-is-refused',
+    "the release job still carries a `result == 'skipped'` bypass",
+    (text) =>
+      text.replace(
+        "needs.release-gate.result == 'success'",
+        "(needs.release-gate.result == 'success' || needs.release-gate.result == 'skipped')",
+      ),
   );
-  try {
-    const failed = failures(runMatrix({ releasePath: path }));
-    expect(failed.length, failed.join('\n')).toBeGreaterThan(0);
-    expect(failed.join('\n')).toContain('manual-publish-with-failed-release-gate-is-refused');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('harness goes red when ci-evidence stops invoking the shared evidence guard', () => {
-  const { dir, path } = withMutatedWorkflow((text) =>
-    text.replace('tools/release/verify-publish-ci.ts', 'tools/release/other-ci-check.ts'),
+  expectRejectedMutation(
+    'release',
+    'qualification-contract-single-definition-matches-ci',
+    'must run the shared evidence binder guard',
+    (text) => text.replace('tools/release/verify-publish-ci.ts', 'tools/release/other-ci-check.ts'),
   );
-  try {
-    const failed = failures(runMatrix({ releasePath: path }));
-    expect(failed.length, failed.join('\n')).toBeGreaterThan(0);
-    expect(failed.join('\n')).toContain('qualification-contract-single-definition-matches-ci');
-    expect(failed.join('\n')).toContain('must run the shared evidence binder guard');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('harness goes red when the CI workflow grows a matrix leg', () => {
-  const { dir, path } = withMutatedCiWorkflow((text) =>
-    text.replace('leg: [site-e2e, fixture-gates]', 'leg: [site-e2e, fixture-gates, extra-leg]'),
+  expectRejectedMutation(
+    'ci',
+    'qualification-contract-single-definition-matches-ci',
+    'extra-leg',
+    (text) =>
+      text.replace('leg: [site-e2e, fixture-gates]', 'leg: [site-e2e, fixture-gates, extra-leg]'),
   );
-  try {
-    const failed = failures(runMatrix({ ciPath: path }));
-    expect(failed.length, failed.join('\n')).toBeGreaterThan(0);
-    expect(failed.join('\n')).toContain('qualification-contract-single-definition-matches-ci');
-    expect(failed.join('\n')).toContain('extra-leg');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('harness goes red when the registry-state upload points at a different file', () => {
-  const { dir, path } = withMutatedWorkflow((text) =>
-    text.replace(
-      'path: docs/release/release-state.json',
-      'path: docs/release/release-state.json.bak',
-    ),
+  expectRejectedMutation(
+    'release',
+    'post-publish-readback-keeps-always-forensics',
+    'must carry only docs/release/release-state.json',
+    (text) =>
+      text.replace(
+        'path: docs/release/release-state.json',
+        'path: docs/release/release-state.json.bak',
+      ),
   );
-  try {
-    const failed = failures(runMatrix({ releasePath: path }));
-    expect(failed.join('\n')).toContain('post-publish-readback-keeps-always-forensics');
-    expect(failed.join('\n')).toContain('must carry only docs/release/release-state.json');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('harness goes red when the CI workflow gains a job the contract does not own', () => {
-  const { dir, path } = withMutatedCiWorkflow((text) =>
-    text.replace(
-      /^jobs:\n/mu,
-      'jobs:\n  rogue:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n',
-    ),
+  expectRejectedMutation(
+    'ci',
+    'qualification-contract-single-definition-matches-ci',
+    'rogue',
+    (text) =>
+      text.replace(
+        /^jobs:\n/mu,
+        'jobs:\n  rogue:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n',
+      ),
   );
-  try {
-    const failed = failures(runMatrix({ ciPath: path }));
-    expect(failed.length, failed.join('\n')).toBeGreaterThan(0);
-    expect(failed.join('\n')).toContain('qualification-contract-single-definition-matches-ci');
-    expect(failed.join('\n')).toContain('rogue');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });

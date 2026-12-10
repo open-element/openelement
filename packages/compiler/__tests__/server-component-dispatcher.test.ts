@@ -111,6 +111,26 @@ describe('compileServerComponentIfAdmitted: the admission bridge', () => {
     expect(resolveModule).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['<button onClick={props.click} />', 'OEC9031'],
+    ['<div ref={props.ref} />', 'OEC9031'],
+    ['<Unknown />', 'OEC9032'],
+    ['<div>{this.name}</div>', 'OEC9032'],
+  ])('server diagnostic for %s avoids retired decorator advice', (jsx, code) => {
+    expect(() =>
+      compileServerComponentIfAdmitted(
+        `export function Page(props: { click: string; ref: string }) { return ${jsx}; }`,
+        FILE,
+      ),
+    ).toThrow(
+      expect.objectContaining({
+        diagnostics: [
+          expect.objectContaining({ code, message: expect.not.stringContaining('@element') }),
+        ],
+      }),
+    );
+  });
+
   test('host options thread through: nested components resolve by source and compose by call', () => {
     const result = compileServerComponentIfAdmitted(
       `

@@ -7,7 +7,6 @@ import type {
   CorsOriginConfig,
   DocumentConfig,
   EntryDescriptor,
-  ImportDecl,
   MiddlewareDecl,
   PageRouteDecl,
   RendererDecl,
@@ -15,7 +14,7 @@ import type {
 import { DEFAULT_ISLANDS_DIR, DEFAULT_ROUTES_DIR } from '../paths.ts';
 import { fileToTagName } from './route-scanner.ts';
 import type { ScannedRouteEntry } from './route-scanner.ts';
-import { selectRendererAdapter } from './renderer-adapter.ts';
+import { assertNativeRenderer } from './renderer-adapter.ts';
 import {
   buildPageClassificationContext,
   classifyPageRoute,
@@ -35,10 +34,7 @@ export function buildEntryDescriptor(
   const routesDir = options.routesDir || DEFAULT_ROUTES_DIR;
   const islandsDir = options.islandsDir || DEFAULT_ISLANDS_DIR;
   const isSSG = options.ssg === true;
-  const adapter = selectRendererAdapter(options.renderer);
-
-  // --- Imports ---
-  const imports: ImportDecl[] = buildEntryImports(routes, options, adapter);
+  assertNativeRenderer(options.renderer);
 
   const mw = options.middleware;
 
@@ -63,8 +59,8 @@ export function buildEntryDescriptor(
       if (typeof mw.corsOrigin === 'function') {
         throw buildError(
           DescriptorErrorCode.CORS,
-          '[openElement] middleware.corsOrigin no longer accepts a function ' +
-            '(Alpha.1 breaking change: function config is never serialized into the generated entry). ' +
+          '[openElement] middleware.corsOrigin no longer accepts a function. ' +
+            'The generated entry cannot serialize functions. ' +
             'Move the origin callback into a module that default-exports ' +
             '(origin: string) => string | undefined and pass its path as middleware.corsOriginModule.',
         );
@@ -121,7 +117,7 @@ export function buildEntryDescriptor(
   }
 
   // --- Fetch middleware (#858) ---
-  // Module contract (Alpha.1): each entry is a path to a module that
+  // Each entry is a path to a module that
   // default-exports a Middleware. The generated entry imports the module, so
   // middleware can close over module scope and import dependencies — no
   // source serialization, no self-containment constraint.
@@ -132,8 +128,8 @@ export function buildEntryDescriptor(
         `[openElement] middleware.use[${index}] must be a module path (string) to a module that ` +
           `default-exports a Middleware (request: Request, next: () => Promise<Response>) => ` +
           `Promise<Response>; got ${typeof entry}. ` +
-          'Function values are no longer supported (Alpha.1 breaking change: function config is ' +
-          'never serialized into the generated entry). Move the middleware into its own module ' +
+          'The generated entry cannot serialize functions. ' +
+          'Move the middleware into its own module ' +
           "(e.g. './app/middleware/auth.ts') and pass the module path.",
       );
     }
@@ -256,9 +252,6 @@ export function buildEntryDescriptor(
       };
     })
     .sort((a, b) => b.depth - a.depth);
-  // The streamed-page renderer/layout refusals retired with the class lane's
-  // stream channel (2026-11-22): the scanner emits no stream manifest, so no
-  // descriptor can carry one. Alpha18 owns the replacement carrier.
 
   const middlewareScopes = specialRoutes
     .filter((r) => r.special === 'middleware')
@@ -314,7 +307,7 @@ export function buildEntryDescriptor(
 
   const descriptor: EntryDescriptor = {
     isSSG,
-    imports,
+    imports: buildEntryImports(pageRoutes, options),
     middleware,
     ...(fetchMiddleware.length > 0 ? { fetchMiddleware } : {}),
     apiRoutes,

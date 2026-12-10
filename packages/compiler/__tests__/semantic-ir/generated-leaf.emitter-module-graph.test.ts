@@ -1,24 +1,8 @@
 /**
- * The mount emitter split's module graph must stay acyclic.
- *
- * The split extracted one emitter family per module under the same `mount-`
- * prefix, and the dispatcher core (`mount-emission.ts`) imports the families it
- * dispatches to. The branch/list/recipe families recurse into a nested node
- * body through `mount-dispatch.ts`, which imports no family — that direction is
- * what keeps the nested-body callback from becoming a static cycle. The first
- * cut of the split carried three such cycles (safe only because every edge bound
- * a hoisted function declaration) and the R12 verification flagged them as
- * unguarded: one future edit converting an imported helper to a `const`/class
- * (or calling it at module-evaluation time) would turn the cycles into a TDZ
- * hazard with no test to stop it.
- *
- * This test parses the modules' own imports and fails if ANY cycle in the
- * generated-leaf module graph touches a `mount-` module — a cycle introduced
- * through a non-`mount-` helper counts too, because the graph is built over the
- * whole directory. It also pins the two structural facts that make the DAG
- * hold: the dispatch module imports no sibling module, and no family imports the
- * core.
+ * The leaf emitter graph keeps recursive walks acyclic. Claim and SSR inject
+ * a walk, while mount binds its dispatcher at module evaluation.
  */
+
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,16 +78,42 @@ const MODULES = readdirSync(LEAF_DIR)
 const GRAPH = new Map(
   MODULES.map((module) => [module, siblingImports(join(LEAF_DIR, `${module}.ts`))]),
 );
+const CYCLES = stronglyConnectedComponents(GRAPH).filter((component) => component.length > 1);
 
-test('the generated-leaf sibling-import graph has no cycle touching a mount module', () => {
-  expect(MODULES.length).toBeGreaterThan(1);
-  const mountModules = MODULES.filter((name) => name.startsWith('mount-'));
-  expect(mountModules.length).toBeGreaterThanOrEqual(8);
+test.each([
+  { phases: ['mount-'], minimum: 8 },
+  { phases: ['claim-', 'server-'], minimum: 12 },
+])('the sibling-import graph is acyclic through $phases', ({ phases, minimum }) => {
+  const belongsToPhase = (name: string) => phases.some((phase) => name.startsWith(phase));
+  expect(MODULES.filter(belongsToPhase).length).toBeGreaterThanOrEqual(minimum);
+  expect(CYCLES.filter((component) => component.some(belongsToPhase))).toEqual([]);
+});
 
-  const cycles = stronglyConnectedComponents(GRAPH)
-    .filter((component) => component.length > 1)
-    .filter((component) => component.some((name) => name.startsWith('mount-')));
-  expect(cycles).toEqual([]);
+test.each([
+  {
+    hub: 'claim-walk',
+    families: ['claim-condition', 'claim-list', 'claim-composition'],
+    contract: 'claim-walk-contract',
+    entry: 'claim-emission',
+  },
+  {
+    hub: 'server-walk',
+    families: ['server-element'],
+    contract: 'server-walk-contract',
+    entry: 'server-producer',
+  },
+])('$entry wires recursion through $contract', ({ hub, families, contract, entry }) => {
+  expect(GRAPH.get(hub)).toContain(contract);
+  expect(GRAPH.get(hub)).not.toContain(entry);
+  for (const family of families) {
+    expect(GRAPH.get(hub)).not.toContain(family);
+    expect(GRAPH.get(family)).toContain(contract);
+    expect(GRAPH.get(family)).not.toContain(hub);
+  }
+  for (const module of [hub, ...families, entry]) {
+    expect(GRAPH.get(contract)).not.toContain(module);
+  }
+  expect(GRAPH.get(entry)).toEqual(expect.arrayContaining([hub, ...families, contract]));
 });
 
 test('the recursive entry point is the only core edge the families use', () => {

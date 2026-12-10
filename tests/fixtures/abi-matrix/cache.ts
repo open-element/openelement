@@ -494,11 +494,3 @@ export async function ensureArtifact(
     };
   });
 }
-
-/** Remove every key's cache directory for one artifact. */
-export function dropArtifact(cacheDir: string, artifactId: string, manifest: CacheManifest): void {
-  rmSync(join(cacheDir, 'artifacts', artifactId), { recursive: true, force: true });
-  for (const [entryId, entry] of Object.entries(manifest.entries)) {
-    if (entry.artifactId === artifactId) delete manifest.entries[entryId];
-  }
-}

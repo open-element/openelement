@@ -2,8 +2,8 @@
  * Build-time generator for the @openelement/ui package manifest.
  *
  * Scans `src/open-*.tsx`, parses component metadata, and writes a
- * static JSON file to `src/generated-manifest.json`. This keeps
- * runtime-free packages free of Deno.readDirSync/Deno.readFileSync.
+ * static JSON file to `src/generated-manifest.json`. Consumers read the manifest
+ * without scanning component source files at runtime.
  *
  * Usage:
  *   node tools/generate-ui-manifest.ts

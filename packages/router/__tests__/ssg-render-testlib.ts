@@ -1,15 +1,7 @@
-/**
- * Shared fixtures for the ssg-render suites.
- *
- * Split out of `ssg-render.test.ts` (Alpha18 wave 3b): the mock SSR bundle and
- * the default render options live here once; the two suites own the assertions.
- * Extracted verbatim.
- */
-
+/** Mock SSR app and filesystem probes shared by SSG consumers. */
 import { stat } from 'node:fs/promises';
-import process from 'node:process';
 import { createWinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
-import type { SsgRenderOptions } from '../src/vite/internal/ssg/index.ts';
+import type { SsrBundle } from '../src/vite/internal/ssg/index.ts';
 
 export async function pathExists(path: string): Promise<boolean> {
   try {
@@ -45,8 +37,3 @@ export function createMockBundle(overrides: Partial<SsrBundle> = {}): SsrBundle 
     ...overrides,
   };
 }
-
-export const defaultOptions: SsgRenderOptions = {
-  root: process.cwd(),
-  outDir: './dist-test-ssg-render',
-};

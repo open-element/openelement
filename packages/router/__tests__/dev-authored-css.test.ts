@@ -370,37 +370,20 @@ afterAll(() => {
   rmSync(FIXTURE_DIR, { recursive: true, force: true });
 });
 
-// ─── 1. The generated dev adapter carries a URL, not CSS text ───────────────
-
-test('the dev adapter for an authored edge embeds no CSS text', async () => {
-  const handle = await bootDev();
-  handles.push(handle);
-  await fetchDocument(handle);
-
-  const key = cardEdgeKey('dev-css-card.tsx', './card.css');
-  const adapter = await handle.server.environments.client.transformRequest(styleAssetGraphId(key));
-  expect(adapter, 'the dev server serves the edge adapter module').not.toBeNull();
-  const code = adapter!.code;
-  expect(code, 'the adapter fetches the resource').toContain('fetch(');
-  expect(code, 'the adapter carries the resource URL').toContain('.openElement/authored-css.');
-  // The retired inline adapter: authored rules verbatim in the module.
-  expect(code, 'no authored rule text in the adapter').not.toContain(AUTHORED_CSS_TOKEN);
-  expect(code, 'no authored selector text in the adapter').not.toContain('.card-extra');
-  expect(code, 'no replaceSync of embedded CSS').not.toContain('replaceSync');
-  expect(code, 'no import of the stylesheet constructor for text filling').not.toContain(
-    "import { StyleSheet } from '@openelement/element'",
-  );
-});
-
-// ─── 2. The dev resource endpoint ───────────────────────────────────────────
-
-test('the dev resource endpoint serves the authored sheet as text/css', async () => {
+test('dev SSR and the adapter share external authored CSS resources', async () => {
   const handle = await bootDev();
   handles.push(handle);
   const doc = await fetchDocument(handle);
 
   const cardUrl = await cardResourceUrl(handle, doc);
-  const resource = await fetchResource(handle, cardUrl);
+  const resources = await Promise.all(
+    [...new Set(declaredStyleLinks(doc))].map(async (href) => ({
+      href,
+      ...(await fetchResource(handle, href)),
+    })),
+  );
+  const resource = resources.find((entry) => entry.href === cardUrl)!;
+  expect(resource, 'the SSR links contain the shadow card’s CSS URL').toBeDefined();
   expect(resource.status).toEqual(200);
   expect(resource.contentType, 'a real external stylesheet response').toContain('text/css');
   expect(resource.body, 'the authored declaration value').toContain(AUTHORED_CSS_TOKEN);
@@ -417,19 +400,7 @@ test('the dev resource endpoint serves the authored sheet as text/css', async ()
   expect(resource.body, 'nested CSS survives').toContain('& > .card-inner');
   // The served bytes are the sheet and nothing else: no module scaffolding.
   expect(resource.body, 'no module scaffolding in the sheet').not.toContain('export const');
-});
 
-test('the light edge resource is served scoped, the shadow one is not', async () => {
-  const handle = await bootDev();
-  handles.push(handle);
-  const doc = await fetchDocument(handle);
-
-  const resources = await Promise.all(
-    declaredStyleLinks(doc).map(async (href) => ({
-      href,
-      ...(await fetchResource(handle, href)),
-    })),
-  );
   const scoped = resources.find((entry) => entry.body.includes('@scope (dev-css-light-card)'));
   expect(scoped, 'the light edge resource carries its scope').toBeTruthy();
   expect(scoped!.body, 'the light scope projects :host onto :scope').toContain(':scope');
@@ -441,18 +412,8 @@ test('the light edge resource is served scoped, the shadow one is not', async ()
   );
   expect(scoped!.body, 'declaration value stays authored').toContain('--selector: :host;');
   expect(scoped!.body, 'escaped identifier was not projected').not.toContain('.icon\\:scope');
-  const shadow = resources.find((entry) => entry.href !== scoped!.href);
-  expect(shadow, 'the shadow edge resource is declared too').toBeTruthy();
-  expect(shadow!.body, 'the shadow sheet ships unscoped').not.toContain('@scope (dev-css-card)');
-  expect(shadow!.body, 'the shadow sheet ships the authored rules').toContain('.card');
-});
-
-// ─── 3. Dev SSR / DSD ───────────────────────────────────────────────────────
-
-test('dev SSR declares authored sheets as external links and inlines no CSS', async () => {
-  const handle = await bootDev();
-  handles.push(handle);
-  const doc = await fetchDocument(handle);
+  expect(resource.body, 'the shadow sheet ships unscoped').not.toContain('@scope (dev-css-card)');
+  expect(resource.body, 'the shadow sheet ships the authored rules').toContain('.card');
 
   const urls = [...new Set(declaredStyleLinks(doc))];
   expect(urls.length, 'one resource per authored edge').toEqual(2);
@@ -465,29 +426,31 @@ test('dev SSR declares authored sheets as external links and inlines no CSS', as
   // template — the existing per-instance link protocol, one resource.
   expect(declaredStyleLinks(doc).length, 'each shadow instance declares its sheet').toEqual(3);
 
-  // Placement is asserted by resource identity, not by document order: the
-  // light sheet is a document-head resource, the shadow sheet rides its DSD
-  // template (never a component subtree for the light one).
-  const scopedHref = (
-    await Promise.all(
-      urls.map(async (href) => ({
-        href,
-        body: (await fetchResource(handle, href)).body,
-      })),
-    )
-  ).find((entry) => entry.body.includes('@scope (dev-css-light-card)'))!.href;
   const head = doc.slice(0, doc.indexOf('</head>'));
   const template = doc.slice(doc.indexOf('<template shadowrootmode="open"'));
   expect(head, 'the light component declares its sheet in the document head').toContain(
-    `href="${scopedHref}" data-oe-static-styles`,
+    `href="${scoped!.href}" data-oe-static-styles`,
   );
-  const shadowHref = urls.find((href) => href !== scopedHref)!;
   expect(template, 'the shadow component declares its sheet in its DSD template').toContain(
-    `href="${shadowHref}" data-oe-static-styles`,
+    `href="${cardUrl}" data-oe-static-styles`,
   );
   // No generated inline CSS, and no authored rule text in the document.
   expect(doc, 'no authored rule text in the served document').not.toContain(AUTHORED_CSS_TOKEN);
   expect(doc, 'no light rule text in the served document').not.toContain('--light-tone');
+
+  const key = cardEdgeKey('dev-css-card.tsx', './card.css');
+  const adapter = await handle.server.environments.client.transformRequest(styleAssetGraphId(key));
+  expect(adapter, 'the dev server serves the edge adapter module').not.toBeNull();
+  const code = adapter!.code;
+  expect(code, 'the adapter fetches the resource').toContain('fetch(');
+  expect(code, 'the adapter carries the resource URL').toContain('.openElement/authored-css.');
+  // The retired inline adapter: authored rules verbatim in the module.
+  expect(code, 'no authored rule text in the adapter').not.toContain(AUTHORED_CSS_TOKEN);
+  expect(code, 'no authored selector text in the adapter').not.toContain('.card-extra');
+  expect(code, 'no replaceSync of embedded CSS').not.toContain('replaceSync');
+  expect(code, 'no import of the stylesheet constructor for text filling').not.toContain(
+    "import { StyleSheet } from '@openelement/element'",
+  );
 });
 
 // ─── 4. HMR over the resource ───────────────────────────────────────────────
@@ -949,11 +912,7 @@ test('a non-root Vite base keeps resource identity and asset resolution', async 
   expect(resource.body, 'asset references carry the base too').toMatch(
     /url\((['"]?)\/sub\/app\/islands\/card-sibling\.png\1\)/,
   );
-  // No browser half here: the dev integration's middleware claims
-  // `<base>/@vite/client` (its exclude patterns are base-less), so no module
-  // graph loads under a non-root base at all — a pre-existing dev-integration
-  // limitation outside this CSS seam, not a property of the resource URL
-  // asserted above.
+  // dev-nonroot-base.test.ts exercises the browser pipeline under this base.
 });
 
 afterAll(async () => {

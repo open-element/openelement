@@ -35,7 +35,7 @@ const ROUTES: RouteEntry[] = [
  * itself is resolver-driven by design (the same `walkModuleGraph` the build
  * uses); production resolution is the bundler's, and the build-level proof that
  * an aliased component is admitted lives in
- * `tailwind-component-discovery.test.ts`.
+ * `tailwind-css-only-build.test.ts`.
  */
 function resolverFor(root: string): ModuleWalkResolver {
   const extensions = ['.tsx', '.ts', '.jsx', '.js'];

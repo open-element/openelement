@@ -1,26 +1,6 @@
 /**
- * The server function component XSS admission matrix (RED-first).
- *
- * The compiled server function component lowers to a generative HTML
- * constructor function (`__h`/`__t`/`__ssr`). The security property under test
- * is enforced by the shared lowering walk (lower-program.ts) on this lane: an
- * untrusted value can enter the output only through a boundary that escapes it
- * (text → `__t`, attribute → `__h`'s attribute escape, URL attribute → the
- * shared URL screen), or through the explicit trustedHtml brand. Every row
- * asserts one of exactly two outcomes:
- *
- *   - the payload is AUTOMATICALLY ESCAPED in the rendered output, or
- *   - the compile/render is REJECTED WITH A CODE (an OEC build diagnostic or
- *     a coded OpenElementError at the render boundary).
- *
- * A bare string riding into markup through any other channel fails this file.
- * (The Alpha15 class path used to be named here as the reference side; it is
- * retired, while the shared walk and this lane survive.)
- *
- * The rows are driven against the REAL compiled artifact: the generated
- * constructor module is transpiled, imported, and executed with hostile props,
- * so the assertions see the wire bytes a browser would parse — not the
- * compiler's intent.
+ * Check admitted server JSX channels and source-located refusals at the server
+ * component compile entry.
  */
 
 import { execFile } from 'node:child_process';

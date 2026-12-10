@@ -9,7 +9,6 @@ import { collectEvidence, evaluateDocument } from './evidence-bind-collect.ts';
 import { type EvidenceFixtures, type RawJob, type RawRun } from './evidence-bind-contract.ts';
 import { renderChecklist } from './evidence-bind-render.ts';
 import { createFixtureSource, jobBaseId } from './evidence-bind-source.ts';
-import { assessEvidence } from './release-preflight-gates.ts';
 
 const SHA = 'ef5da43e45d887b214841a99c26d3f8d2dac358b';
 const OTHER_SHA = '8f0e22c03053ebbdb81cb82e88810b3054c238b2';
@@ -287,7 +286,6 @@ test('evidence-bind: release evidence pairs Full dispatch and Base main push at 
   expect(document.ci.qualificationRunId).toBe(QUALIFICATION_RUN_ID);
   expect(document.ci.mainPush?.runId).toBe(MAIN_PUSH_ID);
   expect(evaluateDocument(document, SHA).qualified).toBe(true);
-  expect(assessEvidence(document, SHA).qualified).toBe(true);
   expect(renderChecklist(document, verdict)).toContain(`Main push [${MAIN_PUSH_ID}]`);
 });
 
@@ -296,7 +294,7 @@ test('evidence-bind: a historical Full main push supplies both release proofs', 
   expect(verdict.qualified).toBe(true);
   expect(document.ci.qualificationRunId).toBe(QUALIFICATION_RUN_ID);
   expect(document.ci.mainPush).toBeNull();
-  expect(assessEvidence(document, SHA).qualified).toBe(true);
+  expect(evaluateDocument(document, SHA).qualified).toBe(true);
 });
 
 test('evidence-bind: release evidence rejects a failed or cross-SHA main push', async () => {
@@ -310,10 +308,10 @@ test('evidence-bind: release evidence rejects a failed or cross-SHA main push', 
   }
 });
 
-test('evidence-bind: preflight rejects an otherwise valid PR-only document and tampered main push jobs', async () => {
+test('evidence-bind: release verification rejects a PR-only document and tampered main push jobs', async () => {
   const pr = await collect(splitFixtures());
   expect(pr.verdict.qualified).toBe(true);
-  expect(assessEvidence(pr.document, SHA).refusals.join('\n')).toContain(
+  expect(evaluateDocument(pr.document, SHA, true).refusals.join('\n')).toContain(
     'no successful push/main CI evidence',
   );
 
@@ -383,7 +381,7 @@ test('evidence-bind: saved query failures cannot qualify during a re-read', asyn
   expect(rechecked.skips.join('\n')).toContain('fixture-missing: releases');
 });
 
-test('evidence-bind: JSON output is accepted by both CLI readers and their verdict is recomputed', async () => {
+test('evidence-bind: check mode accepts JSON output and recomputes its verdict', async () => {
   const workdir = await mkdtemp(join(tmpdir(), 'openelement-evidence-'));
   const run = (program: string, args: string[]) =>
     spawnSync(process.execPath, [program, ...args], {
@@ -391,7 +389,6 @@ test('evidence-bind: JSON output is accepted by both CLI readers and their verdi
       encoding: 'utf8',
     });
   const binder = 'tools/release/evidence-bind.ts';
-  const preflight = 'tools/release/release-preflight.ts';
   try {
     const fixturesPath = join(workdir, 'fixtures.json');
     const outputPath = join(workdir, 'created-by-binder', 'evidence.json');
@@ -420,23 +417,17 @@ test('evidence-bind: JSON output is accepted by both CLI readers and their verdi
 
     const check = (path: string) =>
       run(binder, ['--check', path, '--sha', SHA, '--require-main-push', '--json']);
-    const assess = (path: string) =>
-      run(preflight, ['--evidence', path, '--sha', SHA, '--version', '1.0.0-alpha.15', '--json']);
     const raw = join(workdir, 'raw.json');
     await writeFile(raw, JSON.stringify(envelope.document));
     for (const path of [outputPath, raw]) {
       expect(JSON.parse(check(path).stdout).verdict.qualified).toBe(true);
-      expect(JSON.parse(assess(path).stdout).evidence.qualified).toBe(true);
     }
 
     envelope.document.ci.artifactListingTotal = null;
     await writeFile(outputPath, JSON.stringify(envelope));
     const refusedCheck = check(outputPath);
-    const refusedPreflight = assess(outputPath);
     expect(refusedCheck.status).toBe(1);
-    expect(refusedPreflight.status).toBe(1);
     expect(JSON.parse(refusedCheck.stdout).verdict.qualified).toBe(false);
-    expect(JSON.parse(refusedPreflight.stdout).evidence.qualified).toBe(false);
   } finally {
     await rm(workdir, { recursive: true, force: true });
   }

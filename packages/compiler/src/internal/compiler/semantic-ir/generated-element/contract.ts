@@ -1,42 +1,18 @@
 /**
- * M09-1a — the compiler-private contract between the generated native element
- * emitter and the landed M09-0/M09-shadow runtime shell.
+ * Compiler contract for the generated native element descriptor.
  *
- * This module carries no behavior: it names the one internal shell specifier
- * the emitted tail imports, the host-supplied site fact that admits an island
- * file to the lane, and the closed set of internal `OEIR_GENERATED_ELEMENT_*`
- * diagnostics. None of these is author syntax, a package export, or part of
- * the public `RuntimeErrorCode` catalogue.
- *
- * Descriptor ABI (owned by the shell; read by the emitted tail):
- *
- * - `tag` (required string) — a hyphenated custom-element name. M09-1a takes it
- *   from the host site fact; the emitter never derives it and never invents a
- *   second source.
- * - `root` (optional `RootMode`) — `light | shadow-open | shadow-closed`. The
- *   shell defaults to `light`; the emitter omits the property when the author
- *   pinned no root. Since D-root-source (2026-11-13) the value is read by the
- *   compiler lane from the authored island sidecar
- *   (`site.ts` `readIslandMetadata`), not supplied on the host site fact: the
- *   host fact carries only the tag, so the root can never go stale between the
- *   host's scan and this transform. The sidecar's `'shadow'` is the DSD
- *   default and maps to `shadow-open`; closed roots have no author spelling
- *   (`D-closed`), so nothing maps to `shadow-closed` yet.
+ * - `tag` comes from the host's island site.
+ * - `root` comes from the authored island policy. The shell defaults to light
+ *   DOM when the emitter omits it.
  * - `delegatesFocus` (optional `boolean`) — the native shadow-root focus
  *   delegation fact. The emitter emits it only when the sidecar declares
  *   `delegatesFocus: true`; `true` with a non-shadow root is refused by the
  *   sidecar reader (and again by the emitter), and the emitted
  *   `<Name>__ssrHost` threads it into the DSD template's typed option set so
  *   the parser-adopted root carries `shadowrootdelegatesfocus`.
- * - `properties` (optional array) — the declared primitive property rows the
- *   M09-2b lane emits: exactly the shell's landed `GeneratedElementProperty`
- *   shape (`name`, `attribute`, `type`, `reflect`, `default`). The authoring
- *   source is the island sidecar `properties` table cross-checked against the
- *   root component's typed props parameter; the shell owns observedAttributes,
- *   conversion, reflection and defaults. A module with no declaration emits
- *   `properties: []` exactly as M09-1a did. Array/object/`trustedHtml`
- *   conversion and custom converters are NOT representable here (the shell's
- *   `PROPERTY_TYPES` admits the three primitives only).
+ * - `properties` contains the policy rows checked against the component's
+ *   typed props. The shell applies their defaults, conversion and reflection.
+ *   Array, object and trusted HTML values use property-only rows.
  * - `styles` (optional array) — a CLIENT-ONLY island's declared stylesheets, as
  *   the bucket of sheet objects its emitted `.css` imports resolve to
  *   (2026-11-20 client style-adoption slice). Emitted only when the sidecar's
@@ -56,35 +32,18 @@
  *   with no setup snapshot emits neither and receives an empty bindings record.
  *
  * The emitted tail executes no `customElements.define`; registration remains
- * the router entry's decision and belongs to M09-1b.
+ * the router entry's decision.
  */
 
 import type { ImportClassifier } from '../../semantic-core/scope-resolution.ts';
 
-/**
- * The internal shell specifier the emitted CE module imports.
- *
- * Deliberately NOT a package `exports` subpath in M09-1a: the directory is
- * still excluded from `@openelement/element`'s packed `files` set, and the
- * compiler lane has no production caller. M09-1b deletes the exclusion, adds
- * the export subpath, and points the emitted module at the exported spelling.
- * Source-level M09-1a tests alias this specifier to the workspace source; the
- * unresolved spelling cannot reach a real build because no production host
- * passes a site fact yet.
- */
+/** The runtime package subpath imported by generated element modules. */
 export const GENERATED_ELEMENT_SHELL_SPECIFIER =
   '@openelement/element/internal/compiled/generated-element/shell';
 
 /**
- * The host-supplied fact that admits one module to the generated-element lane.
- * It is an internal compiler option value, never author syntax: the router
- * derives it from the island path (M09-1b) and the compiler cannot derive it
- * itself because the island transform runs after this compiler plugin.
- *
- * The fact carries the TAG only. The root used to ride here too; D-root-source
- * (2026-11-13) moved it to the compiler lane's own read of the authored
- * sidecar (`site.ts` `readIslandRoot`), so one stale host scan can no longer
- * pin a root that the source no longer declares.
+ * The router supplies the tag before the island transform runs. The compiler
+ * reads the remaining settings from the module's island policy.
  */
 export interface GeneratedElementSite {
   /** The custom-element tag the host's island pipeline will register. */
@@ -199,7 +158,7 @@ export interface GeneratedElementPlatformProperty {
 export const GENERATED_ELEMENT_DIAGNOSTIC = {
   /** A site module default-exports a function that is not an admitted component. */
   NOT_A_COMPONENT: 'OEIR_GENERATED_ELEMENT_NOT_A_COMPONENT',
-  /** The root component takes a props parameter; M09-1a cannot declare attributes. */
+  /** The root component takes props without a declared properties table. */
   UNDECLARED_PROPS: 'OEIR_GENERATED_ELEMENT_UNDECLARED_PROPS',
   /** The generated body reads `host.bindings[*]` and no binding source exists. */
   UNBOUND_BINDING: 'OEIR_GENERATED_ELEMENT_UNBOUND_BINDING',
@@ -473,14 +432,6 @@ export interface GeneratedRecipeModuleAdmission {
   readonly cycle?: GeneratedRecipeCycleFact | null;
 }
 
-/**
- * The function lane's import classifier: the canonical core factories the
- * function grammar knows. The class lane's `CORE_VOCABULARY` has no `signal`
- * entry, and the function frontend had no production caller before this lane
- * (R12), so an omitted classifier would turn known factories into incidental
- * refusals. Only the two factory names the function grammar admits are named;
- * every other import stays host-classified by the caller.
- */
 /**
  * The two specifiers that name the same factory/intrinsic symbols. The
  * tree-shakeable `/lifecycle` subpath re-exports the identical functions, so it

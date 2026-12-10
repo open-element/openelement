@@ -1,20 +1,6 @@
-/**
- * Shared helpers for the M08-4 resource-parity browser suites.
- *
- * Split out of `generated-leaf.m08-resource-parity.browser.test.ts` (Alpha18
- * wave 3b): the runtime bundle, the render/probe drivers and the page types
- * live here once; the suites own the assertions. Extracted verbatim.
- */
-
+/** Shared helpers for the M08-4 resource-parity browser suites. */
 import { afterAll, beforeAll } from 'vitest';
-import { type Browser, chromium } from 'playwright';
-import {
-  buildRuntimeBundle,
-  compileFixture,
-  openGeneratedPage,
-  ssr,
-  type RuntimeBundle,
-} from './testlib/m08-browser-harness.ts';
+import { createClaimSuite, compileFixture, ssr } from './testlib/m08-browser-harness.ts';
 
 export const FILE = '/proj/src/m08-resource-parity.tsx';
 
@@ -164,24 +150,11 @@ export type PageGlobals = PageHelpers & {
   readonly __oeModule: PageModule;
 };
 
-export let bundle: RuntimeBundle;
+const { setupSuite, teardownSuite, newPage } = createClaimSuite('M08-resource');
+beforeAll(setupSuite, 120_000);
+afterAll(teardownSuite);
 
-export let browser: Browser;
-
-beforeAll(async () => {
-  bundle = await buildRuntimeBundle();
-  browser = await chromium.launch();
-  console.log(`[M08-resource] engine=chromium version=${browser.version()} LOCAL`);
-}, 120_000);
-
-afterAll(async () => {
-  await browser?.close();
-  bundle?.dispose();
-});
-
-export function newPage(fixture: CompiledFixture): Promise<Page> {
-  return openGeneratedPage(browser, bundle, fixture);
-}
+export { newPage };
 
 export interface ActivationThrowResult {
   readonly error: string | null;
@@ -208,6 +181,7 @@ export interface ActivationThrowResult {
 
 export interface CleanupRun {
   readonly error: string | null;
+  readonly sameError: boolean;
   readonly secondError: string | null;
   readonly order: readonly string[];
   readonly subscriptionsDelta: number;

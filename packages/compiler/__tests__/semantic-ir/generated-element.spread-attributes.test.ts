@@ -1,30 +1,8 @@
 /**
- * A18-06 / #1820 (BL-3) — JSX spreads with a statically determinable key set,
- * Node half.
- *
- * The A18-06 CRM app had to hand-forward every native field attribute because
- * `<input {...props} />` was refused (`OEC9042`). A spread now lowers to explicit
- * per-channel writes at the authored position, so SSR/claim/update run through
- * the SAME per-attribute emitters as explicit attributes:
- *
- * - `{...props}` reads the component's typed props record (the statically
- *   provable member list; an inline object type literal or a same-module
- *   non-generic alias);
- * - `{...attrs}` reads a component-setup `const attrs = { … }` object literal
- *   with static property names (the snapshot value every key reads);
- * - left-to-right override: a later explicit attribute or spread key replaces an
- *   earlier entry for the same DOM name (TSX-11);
- * - attribute channels keep their removal rule (an `undefined`/`null` value
- *   removes the attribute), booleans keep presence semantics and never render
- *   `"false"`, `class` keeps the canonical value-shape compare-write, event
- *   keys install like explicit handlers and render no SSR bytes;
- * - unsupported spread sources/shapes stay SOURCE-LOCATED refusals: a spread on
- *   a component reference, an untyped/unprovable props record, a destructured
- *   parameter local, a non-literal object source, a computed/method/spread
- *   member, and the reserved `key`/`ref` channels.
- *
- * The browser phase proof is `generated-element.spread-attributes.browser.test.ts`.
+ * Validate statically known JSX spread keys and preserve authored attribute
+ * precedence and evaluation at the generated read sites.
  */
+
 import { describe, expect, test } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';

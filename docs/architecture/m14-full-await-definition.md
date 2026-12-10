@@ -1,13 +1,17 @@
 ---
 status: active
 topic: M14 full-await definition
-summary: Owner-approved Alpha16 definition of M14 full await: exactly two await positions (a text child, a nested server-component prop), located OEC9032 boundaries with their carriers, the #1801 / Alpha18 §7 extension carrier, and the evidence the consolidation PR still owes. Not the M14 exit.
+summary: Owner-approved Alpha16 definition of M14 full await: exactly two await positions (a text child, a nested server-component prop), located OEC9032 boundaries with their carriers, and the #1801 extension proposal. Evidence requirements describe the original decision.
 ---
 
 # M14 full await — the Alpha16 DEFINITION (exactly two positions)
 
+The two positions below still govern [server rendering](./alpha16-18-execution-plan.md#server-rendering-and-future-scope).
+The open items describe the decision date. See the [TSX-17 results](https://github.com/open-element/openelement/blob/f79f6aee973cc16dde06cde51c1978f262477259/docs/architecture/alpha16-18-matrix-tsx-annexes.md#tsx-17-recorded-results--server-async-boundary-m14-full-await)
+for later evidence.
+
 Date: 2026-11-15. Status: **DEFINITION — owner-approved, recorded; documentation-only.**
-Owner approval carrier: [execution plan §16.1 D-16b](./alpha16-18-execution-plan.md)
+Owner approval carrier: [execution plan §16.1 D-16b](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/alpha16-18-execution-plan.md)
 (dated amendment 2026-11-15). This document is the definition itself; the
 amendment is the authorization that registers it.
 Baseline: the clean worktree at `6bd3667d4`. The bounded implementations this
@@ -29,7 +33,7 @@ it does not fill a semantic-matrix cell, and it is not the M14 exit (§6, §7).
 ## 1. What this record is, and is not
 
 **Is** — the tracked carrier of the Alpha16 definition of M14 registered by
-[execution plan §16.1 D-16b](./alpha16-18-execution-plan.md)
+[execution plan §16.1 D-16b](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/alpha16-18-execution-plan.md)
 full await; the located boundary table for every refused position; the
 extension carrier and its reason; the evidence that exists today; the evidence
 the consolidation PR still owes; the explicit non-claims.
@@ -37,7 +41,7 @@ the consolidation PR still owes; the explicit non-claims.
 **Is not** — the M14 exit or exit evidence; a status change in
 [the progress ledger](https://github.com/open-element/openelement/blob/fc55986d7966da2c2e67cae253e536ca4b898e6e/docs/architecture/alpha16-18-progress.md) (the M14 row stays "In
 progress", "M14 exit not met"); a result in
-[the semantic test matrix](./alpha16-18-semantic-test-matrix.md) (the TSX-17
+[the semantic test matrix](https://github.com/open-element/openelement/blob/6bd3667d469a3b89c2893aba7835019b73804a65/docs/architecture/alpha16-18-semantic-test-matrix.md) (the TSX-17
 row stays `R`); a public API, ABI, version, tag, publication or release claim;
 an authorization to widen the await grammar in Alpha16.
 
@@ -126,7 +130,7 @@ Any widening beyond §2 — a third await position, or output before all awaits
 settle — is a change to this definition, not a compiler bug fix. It is not
 carried in Alpha16. The tracked carrier is **GitHub issue #1801**
 (https://github.com/open-element/openelement/issues/1801), which is answered by
-[the execution plan](./alpha16-18-execution-plan.md) **§7, Alpha18 — bounded
+[the execution plan](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/alpha16-18-execution-plan.md) **§7, Alpha18 — bounded
 defer**.
 
 The reason is an overlap of semantics, not a backlog ordering: the positions
@@ -140,7 +144,7 @@ separately: beating a "full await" width out of the compiler without that
 design would either ship per-fragment output under the full-await name or
 freeze a suspension model before it is bounded.
 
-[The semantic test matrix](./alpha16-18-semantic-test-matrix.md) TSX-17 states
+[The semantic test matrix](https://github.com/open-element/openelement/blob/6bd3667d469a3b89c2893aba7835019b73804a65/docs/architecture/alpha16-18-semantic-test-matrix.md) TSX-17 states
 the same separation: ordinary async server components including full-await
 output are **M14 / Alpha16b**, bounded defer is **Alpha18**, and the two must
 not be conflated. [The canonical architecture](./compiler-native-architecture.md)
@@ -200,7 +204,7 @@ This record is deliberately *not* the evidence ledger. The consolidation PR
 still owes, at a recorded SHA:
 
 1. **The matrix TSX-17 rows.** In
-   [the semantic test matrix](./alpha16-18-semantic-test-matrix.md) the
+   [the semantic test matrix](https://github.com/open-element/openelement/blob/6bd3667d469a3b89c2893aba7835019b73804a65/docs/architecture/alpha16-18-semantic-test-matrix.md) the
    `TSX-17 server async boundary` row is still all-`R` (`T+`, `T−`, `C+`,
    `C−`, `S`, `F` required; `M`, `U`, `K`, `D` n/a; `B`, `P` optional). The
    consolidation PR records the per-cell results for D1/D2 admission and for
@@ -212,7 +216,7 @@ still owes, at a recorded SHA:
    The consolidation PR writes that exit row — the M14 gate is "OEC9032 lifted
    with defined semantics" and its exit is "awaited output, server-only graph
    guard intact" for the defined surface
-   ([execution plan](./alpha16-18-execution-plan.md) §1) — and reconciles the
+   ([execution plan](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/alpha16-18-execution-plan.md) §1) — and reconciles the
    in-force descriptions that still call the merge a bounded slice
    (ADR-0169 amendment, native architecture §4.6a).
 
@@ -247,11 +251,11 @@ Explicit, because the definition is easy to over-read:
 
 ## 8. References
 
-- [Alpha16–18 execution plan](./alpha16-18-execution-plan.md) — §1 milestone
+- [Alpha16–18 execution plan](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/architecture/alpha16-18-execution-plan.md) — §1 milestone
   table (M14 row), §7 Alpha18 bounded defer.
 - [Alpha16–18 progress ledger](https://github.com/open-element/openelement/blob/fc55986d7966da2c2e67cae253e536ca4b898e6e/docs/architecture/alpha16-18-progress.md) — §3 M14 row (the
   bounded merges; exit not met).
-- [Alpha16–18 semantic test matrix](./alpha16-18-semantic-test-matrix.md) —
+- [Alpha16–18 semantic test matrix](https://github.com/open-element/openelement/blob/6bd3667d469a3b89c2893aba7835019b73804a65/docs/architecture/alpha16-18-semantic-test-matrix.md) —
   TSX-17 row (still `R`).
 - [TSX author candidate contract](./tsx-author-candidate-contract.md) —
   TSX-17 server async boundary.

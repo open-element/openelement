@@ -454,9 +454,8 @@ function compileServerModule(
  * The host-build admission bridge: compile `code` through the server function
  * component lane when — and only when — this module belongs to it.
  *
- * - a module carrying a compiled-element decorator (or an unsupported
- *   decorator spelling, which the class lane compiles so it fails closed with
- *   OEC9027) belongs to the class lane: null;
+ * - a module carrying a retired class decorator recognized by
+ *   `hasClassElementDecorator` is outside this lane: null;
  * - a module with no admitted server function component and no near-miss
  *   exported JSX function has nothing to admit: null;
  * - a near-miss (statements before the return, a block-bodied arrow, or any
@@ -465,10 +464,8 @@ function compileServerModule(
  *   {@link compileServerComponentModule}, which fails closed with OEC9032.
  *   Returning null would hand the authored module to another lane unchanged;
  * - a plain script id never carries the JSX grammar: null;
- * - the cheap `export` + `<` prefilter (the same conservative superset idea
- *   the class lane's prefilter uses) keeps plainly inert modules off the
- *   parse. A module that does not parse stays null so the host reports the
- *   syntax error.
+ * - the `export` + `<` prefilter skips plainly inert modules. When parsing
+ *   fails and there are no candidates, the host reports the syntax error.
  *
  * Everything else goes through {@link compileServerComponentModule}, whose
  * diagnostics fail the build closed.

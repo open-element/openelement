@@ -1,33 +1,16 @@
 /**
- * A18-06 / #1820 (BL-3) — JSX spreads in a real engine (LOCAL Chromium; one
- * engine, not the M13/matrix release evidence).
- *
- * A spread lowers to explicit per-channel writes at the authored position, so it
- * must show the same phase behaviour as the explicit attributes it expands to.
- * Asserted on the real emitted modules + real shell:
- *
- * - MOUNT: every member writes in authored (member) order; `false` removes a
- *   boolean attribute (never `"false"`); a local object-literal spread writes its
- *   static keys (including the attribute-removal `null` value) and installs the
- *   function-valued event handler (which renders no SSR bytes);
- * - LEFT-TO-RIGHT OVERRIDE: an explicit attribute after the spread wins (the
- *   spread property never appears), a spread after an explicit attribute wins;
- * - CLAIM: the server attributes are adopted in place, a later host property
- *   change updates the spread-written attribute and clears a boolean, with no
- *   duplicate mount.
- *
- * One Chromium engine, LOCAL evidence.
+ * Exercise authored attribute spreads through browser mount, SSR claim and
+ * subsequent updates.
  */
+
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 const MOUNT_TAG = 'oe-spread-mount';
 const CLAIM_TAG = 'oe-spread-claim';
@@ -102,33 +85,6 @@ let tempDir = '';
 let mountBundle = '';
 let claimBundle = '';
 
-function buildShim(dir: string): void {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  writeFileSync(
-    join(dir, 'runtime-shim.ts'),
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-      `export { attributeValueOf, classValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEntryKeyMarker, rangeMarker, slotAnchorMarker, textSlotMarker } = markers;`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-}
-
 async function buildBundle(input: {
   readonly name: string;
   readonly globalName: string;
@@ -147,32 +103,7 @@ async function buildBundle(input: {
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: tempDir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(tempDir, 'runtime-shim.ts'),
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry,
-        formats: ['iife'],
-        name: input.globalName,
-        fileName: () => `${input.name}.js`,
-      },
-    },
-  });
-  const output = (
-    Array.isArray(result) ? result[0]!.output : (result as { output: unknown[] }).output
-  ) as Array<{ type: string; code?: string }>;
-  const chunk = output.find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined) throw new Error(`the ${input.name} build produced no chunk`);
+  const chunk = await buildGeneratedChunk(tempDir, entry, input.globalName);
   return chunk.code;
 }
 
@@ -210,7 +141,6 @@ async function openPage(bundle: string): Promise<Page> {
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'oe-spread-attrs-'));
-  buildShim(tempDir);
   const mount = compileGeneratedElementIfAdmitted(
     MOUNT_SOURCE,
     '/proj/app/islands/spread-mount.tsx',

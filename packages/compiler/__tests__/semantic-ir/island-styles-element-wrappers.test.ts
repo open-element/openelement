@@ -1,18 +1,8 @@
 /**
- * 2026-12-05 — cross-entry drift guard: `styles` ARRAY ELEMENTS.
- *
- * The sidecar lane made the compiler read every sidecar PROPERTY VALUE through
- * the canonical `unwrapExpression`, which removed 13 compiler/router
- * disagreements at the property-value level. The array-element level was left
- * behind: `staticStyleSpecifiers` tested each RAW element with
- * `ts.isStringLiteralLike`, while the router's `parseStaticStyleList` unwraps
- * each element through `unwrapStaticExpression`. So `styles: ['./a.css' as const]`
- * was admitted by the router scan and silently produced an EMPTY specifier list
- * in the compiler — the island shipped unstyled, with no diagnostic.
- *
- * These rows pin the compiler half: every element wrapper the router admits
- * yields the same specifier list from the compiler reader.
+ * Authored styles array elements with equivalent wrappers resolve the same
+ * way across sidecar readers.
  */
+
 import { describe, expect, test } from 'vitest';
 import type ts from 'typescript';
 import { typescriptParser } from '../../src/internal/compiler/semantic-core/parse-module.ts';

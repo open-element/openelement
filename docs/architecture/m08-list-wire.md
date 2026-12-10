@@ -172,7 +172,7 @@ before claim.
 
 This subsection is the one definition of **permitted seed state** used by the
 M08 evidence; [the progress ledger](https://github.com/open-element/openelement/blob/fc55986d7966da2c2e67cae253e536ca4b898e6e/docs/architecture/alpha16-18-progress.md) and
-[the semantic test matrix](./alpha16-18-semantic-test-matrix.md) reference it
+[the semantic test matrix](https://github.com/open-element/openelement/blob/f79f6aee973cc16dde06cde51c1978f262477259/docs/architecture/alpha16-18-semantic-test-matrix.md) reference it
 and do not restate it. It is a definition and an evidence classification, not a
 runtime mode, and it adds no marker or wire byte.
 
@@ -338,5 +338,5 @@ the native and fallback placement paths.
   sentinel was added.
 
 See [the progress ledger](https://github.com/open-element/openelement/blob/fc55986d7966da2c2e67cae253e536ca4b898e6e/docs/architecture/alpha16-18-progress.md) and
-[the semantic test matrix](./alpha16-18-semantic-test-matrix.md) for the
+[the semantic test matrix](https://github.com/open-element/openelement/blob/f79f6aee973cc16dde06cde51c1978f262477259/docs/architecture/alpha16-18-semantic-test-matrix.md) for the
 milestone status this record does not change.

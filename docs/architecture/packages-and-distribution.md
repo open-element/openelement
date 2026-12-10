@@ -37,7 +37,12 @@ The repository publishes six public packages for two core products:
 
 The source repository is a pnpm workspace: one root `package.json` is the workspace authority, `pnpm-workspace.yaml` declares membership, and a single `pnpm-lock.yaml` pins the dependency graph. Development, testing, and building run on Node with pnpm — `.node-version` pins the development line, the packed packages declare `node >=24.2`, scripts are driven through pnpm and the `vp` task entry (`vp run --no-cache --fail-if-no-match --filter <pkg> <task>`), and tests run on vitest. Published npm tarballs must install in disposable projects outside the monorepo, resolve standard exports and declarations, and remain free of workspace aliases, private source paths, and unintended server/browser dependency leakage.
 
-TypeScript is layered deliberately. The workspace typechecks through the classic `tsc` CLI (`typecheck` scripts run `tsc --noEmit`, TypeScript pinned at 6.0.3 across the workspace), and the Element compiler and every other AST consumer use the classic TypeScript compiler API from that same pinned dependency, imported directly. The TypeScript 7 `tsc` CLI remains an explicit shadow qualification (`tools/repo#gate:ts7:shadow`) over the packed Node/npm consumer matrix; it is not part of every pull-request run while the disposable consumer's TS7 result is compared with the packed Element dependency's pinned TS6 baseline. It becomes a required gate only after a complete matching matrix.
+The workspace typechecks with the classic TypeScript 6.0.3 `tsc` CLI. The
+Element compiler and other AST consumers use the compiler API from that same
+dependency. The standalone TypeScript 7 shadow experiment is retired. Before
+adopting a new checker, qualify type checking, declaration emit and composite
+builds in fresh installations of the published-form tarballs against the
+current TypeScript baseline.
 
 The six packages publish on one version line — the package graph refuses mixed
 versions — while release tooling may publish a selected subset of that line

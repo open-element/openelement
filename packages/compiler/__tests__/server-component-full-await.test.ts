@@ -1,44 +1,10 @@
 /**
- * M14 full-await slice of the alpha15 server function lane.
- *
- * Supported: an async function or async arrow whose body is still one JSX
- * return, with `await load()`, `await load(<literal or props.field>)`, or
- * `await props.field` in a text child (D1) or a nested server-component prop
- * (D2 — `<Child value={await load()} />`, where `Child` is another server
- * function component composed by direct call; the definition's two positions
- * are `docs/architecture/m14-full-await-definition.md` §2). An async parent
- * awaits an imported async child. Synchronous components keep their previous
- * emission. Everything else in this file is a located OEC9032.
- *
- * D2 note: `Child` must be IMPORTED. A same-module sibling function is not an
- * admitted nested component (`<Child> is not a server function component —
- * import it from the module that exports it`), so a D2 fixture defines the
- * child in a separate module and resolves it through `resolveModule` — the
- * same shape R7's composition row uses.
- *
- * The matrix's `T+`/`T−` (type-level) cells have NO fixture in this suite: it
- * is a compile/emit suite only, with no TypeScript-program or type-check row.
- * `packages/compiler/__tests__/semantic-ir/m03-frontend-matrix.test.ts` covers
- * the TSX-* T cells it names, and it has no TSX-17 row either, so the
- * "type-checks with the authored types" / "a type error is reported for the
- * stated misuse" cells for the server async boundary are unclaimed here.
- *
- * Executing the awaited HTML is the router function-page chain, which calls
- * the published renderFunctionPageAwaited seam. Emission rows use the direct
- * compile entry. A block-bodied async arrow and refusals in statement bodies
- * also pass through `compiledElementPlugin`, the production transform.
- *
- * M14-1 pins the refusal MESSAGE contract: every refused position prints the
- * stable head sentence plus its own clause naming the position and the nearest
- * lawful spelling (no admission change; the code stays OEC9032). M14-2 pins
- * "a Promise is not a normal child": a `Promise<...>`-annotated prop read at a
- * text/attribute sink is refused at the read, `{await props.p}` stays admitted.
- * The `__t` runtime backstop for untyped props is pinned in the element suite
- * (`server-html.test.ts`). The former class-vs-server parity row for the
- * Promise shape retired with the class lane: there is no second frontend left
- * to hold parity with, and the surviving rows above still pin this lane's
- * guard.
+ * Exercise compiler admission and output for an awaited text child or an
+ * awaited prop passed to an imported server component. Run the emitted HTML
+ * through the router’s awaited renderer. The compiler rejects pending promises
+ * at intrinsic sinks with a located diagnostic.
  */
+
 import { describe, expect, test } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

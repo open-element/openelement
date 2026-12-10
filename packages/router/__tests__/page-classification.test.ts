@@ -324,7 +324,9 @@ test('NEGATIVE: two owning lanes (compiled-element decorator + server function p
   expect(facts?.compiledElement).toEqual(true);
   expect(facts?.functionPage).toEqual('AboutPage');
   expect(codedBuildFailure([route])).toEqual(PageClassificationCode.AMBIGUOUS_PAGE_MODULE);
-  expect(codedBuildFailureMessage([route])).toContain('more than one page-owning lane');
+  const message = codedBuildFailureMessage([route]);
+  expect(message).toContain('more than one page-owning lane');
+  expect(message).not.toContain('@element');
 });
 
 function codedBuildFailure(routes: RouteEntry[]): string {
@@ -442,6 +444,21 @@ test('a renamed import cannot claim a same-named local server page', async () =>
     binding: 'function',
   });
   expect(readPageKind(descriptor.pageRoutes[0])).toEqual('function-page');
+});
+
+test('missing shadow producer recommends a supported page form', async () => {
+  const { route } = await scanOneRoute('about.tsx', GENERATED_PAGE_ROUTE);
+  const message = messageOf(() =>
+    buildEntryDescriptor(
+      [route],
+      islandOptions({
+        ssr: true,
+        generatedElementHost: { kind: 'missing-producer', component: 'ProfileCard' },
+      }),
+    ),
+  );
+  expect(message).toContain('server function page');
+  expect(message).not.toContain('@element');
 });
 
 test('a light-root generated page has no host producer and fails closed precisely', async () => {

@@ -49,7 +49,7 @@ import {
 } from './tailwind.ts';
 import { setFrameworkStylesheets, type OpenPluginState } from './plugin-config.ts';
 import { RESOLVED_ENTRY_ID } from './plugin-virtual-modules.ts';
-import { generateEntry } from './plugin-scanners.ts';
+import { generateEntry } from './plugin-entry.ts';
 import { stylePlanForApp, type ResolvedStyleSelection } from './internal/style-plan.ts';
 import type { DevStyleSession } from './internal/dev-style-session.ts';
 

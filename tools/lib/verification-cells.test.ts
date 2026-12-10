@@ -1,16 +1,4 @@
-/**
- * S4-10 guard: ONE verification-cell framework owns the cell semantics, and
- * each harness instance owns its outcome map (no module-level mutable state).
- *
- * The two audited copies were `tools/release/consumer-packaged-cells.ts`
- * (module-level `outcomes` Map + cell/record functions) and
- * `tools/repo/ts7-shadow-gate.ts` (module-level `outcomes` Map + cell/record
- * functions). Both now construct the framework from
- * `tools/lib/verification-cells.ts`; the structural assertions below keep a
- * private copy from reappearing.
- */
 import { expect, test } from 'vitest';
-import { readFile } from 'node:fs/promises';
 import { attemptCell, createVerificationCells } from './verification-cells.ts';
 
 function capture() {
@@ -73,27 +61,4 @@ test('verification cells: attemptCell captures a failure without throwing', asyn
     ok: false,
     detail: 'probe failed',
   });
-});
-
-test('S4-10 structural guard: both harnesses build on the shared framework', async () => {
-  const shared = await readFile(new URL('./verification-cells.ts', import.meta.url), 'utf8');
-  expect(shared).toContain('export function createVerificationCells');
-  for (const [label, path, importSpecifier] of [
-    [
-      'packed-consumer cells',
-      '../release/consumer-packaged-cells.ts',
-      '../lib/verification-cells.ts',
-    ],
-    ['ts7 shadow gate', '../repo/ts7-shadow-gate.ts', '../lib/verification-cells.ts'],
-  ] as const) {
-    const source = await readFile(new URL(path, import.meta.url), 'utf8');
-    expect(source, `${label} must import the shared cell framework`).toContain(
-      `from '${importSpecifier}'`,
-    );
-    // No private PASS/FAIL recorder may remain: the shared framework is the ONE
-    // place that formats cell lines and records outcomes.
-    expect(source, `${label} must not define a private record() helper`).not.toMatch(
-      /function record\(/,
-    );
-  }
 });

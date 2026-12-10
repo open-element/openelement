@@ -35,14 +35,8 @@ export const PROJECTION_RUNTIME_PRELOADS = new Map([
 
 export function ctxView(manifest: ClientAssetManifest | null, root: string) {
   return {
-    phase3: { root, outDir: 'dist', base: '/', upgradeStrategy: 'idle' as const },
-    phase1: {
-      islandTagNames: ['open-counter'],
-      islandFiles: ['counter.ts'],
-      packageIslandDecls: [],
-      compilerBehaviorDecls: [],
-      islandMeta: {},
-    },
+    phase3: { root, outDir: 'dist' },
+    islands: [{ tagName: 'open-counter' }],
     clientAssetManifest: manifest,
   };
 }

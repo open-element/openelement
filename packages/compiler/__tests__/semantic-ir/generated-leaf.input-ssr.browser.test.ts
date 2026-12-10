@@ -1,28 +1,6 @@
 /**
- * M08 input SSR → real Chromium parse → pre-claim user edit → claim.
- *
- * This is the evidence the M08 claim list still called open: the generated
- * `Field__ssr()` string is produced in Node, parsed by the real browser parser,
- * and the user edits the live `<input value>` *before* the generated claim
- * runs. The claim must adopt the parser's nodes and:
- *
- *   - leave the same input node in the same place;
- *   - keep the live `value` the user typed (a `property`, not an attribute);
- *   - keep focus, selectionStart/End/Direction and `document.activeElement`;
- *   - keep the HTML default seed (`value` attribute + `defaultValue`) at the
- *     server value instead of copying the live user input into it;
- *   - perform **0 product mutations** during the claim.
- *
- * The input also carries one dynamic `attribute` channel and one `boolean`
- * channel. A separately bound input exercises the property channel through
- * claim, unchanged model refreshes, a real model update and native reset.
- *
- * A second vertical reorders two static attributes in the parsed bytes and
- * proves the seed is still the exact ordered set: the claim fails closed with
- * `OEIR_LEAF_CLAIM_MISMATCH` before any mutation and keeps the user's edit.
- *
- * Qualification: Chromium only (Playwright `browser.version()`), LOCAL. Firefox
- * and WebKit are M13 and are not a gate. Not M13, not M08-3/4/5, not an M08 exit.
+ * Parse the generated input as a void element. Claim preserves pre-claim user
+ * edits and still checks the exact static attribute seed.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

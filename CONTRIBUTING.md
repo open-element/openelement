@@ -74,8 +74,13 @@ The workspace's `prepare` task installs the shared Git hooks.
 ```sh
 pnpm install --frozen-lockfile
 pnpm exec vp run check
+pnpm exec vp run --no-cache test:focus tools/repo/run-root-tests.test.ts
 pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/element test
 ```
+
+For local feedback, `test:focus` takes exact repository-relative Node test
+paths and skips the site build. Prepare any [generated inputs](./docs/agent-contract.md#generated-files--never-hand-edit)
+your tools tests use. Use the site build and package test task for `www`.
 
 Use `vp` with a package's exact name to select a workspace task. A test file
 path after the task narrows its Vitest target. The
@@ -87,15 +92,35 @@ implementations, tests, tasks and documentation together. Changes to
 cross-system boundaries need a consumer test and an entry in the
 [seams registry](./docs/architecture/seams.md).
 
+### Choosing and retiring tests
+
+Name the regression a consumer could observe and choose the cheapest layer that
+can expose it. Derive the expected result independently of the implementation.
+For example, a compiler snapshot cannot show whether claim kept the original
+SSR input node. Check its identity in a browser.
+See [Andrew Trenk on behavior](https://testing.googleblog.com/2013/08/testing-on-toilet-test-behavior-not.html)
+and [Ham Vocke on test layers](https://martinfowler.com/articles/practical-test-pyramid.html).
+
+Merge cases when the input, consumer boundary and failure are the same. Share
+immutable build output and isolate mutable state. Keep negative controls,
+distinct browser engines, packed module resolution and the consumer proof for
+each [P8 seam](./docs/architecture/seams.md).
+
+Before deleting a test, show that a surviving test fails for the same deliberate
+fault or identify the retired contract. Compare costs with the same command
+and environment. Avoid deletion quotas. [Rothermel and colleagues](https://digitalcommons.unl.edu/csetechreports/82/)
+found that reducing suites could also reduce fault detection in their experiments.
+
 ## Locating CI failures
 
 Open the failed job in [AutoFlow CI](./.github/workflows/autoflow-ci.yml).
-Base CI checks pull requests and pushes to `main`. The local
-`tools/repo#gate:source` (19 steps) runs through `vp run verify:core`.
+Base CI checks pull requests and pushes to `main`. For local checks, choose the
+appropriate [verification layer](./docs/agent-contract.md#gate-semantics).
+The [root task](./package.json) `vp run --no-cache verify:core` runs both
+[source checks](./tools/repo/package.json) and [packed consumers](./tools/release/package.json).
+The local `tools/repo#gate:source` (19 steps) spans multiple CI tiers.
 Fifteen of those steps also run in CI through the fast jobs. The request-time
-and static-only fixture gates
-run in Full qualification (the static-only gate builds both the root zero-island
-app and the merged `/sub/` base-path app). Run `shims:check` and `adr-index:check` locally.
+and static-only fixture gates run in Full qualification.
 
 The [release qualification contract](./tools/repo/ci-qualification.ts)
 requires the exact-candidate Full dispatch with a successful SHA guard and

@@ -9,23 +9,14 @@
  * `vite/internal/package-identity.ts` façade) read the same facts. NO
  * production file may carry a package.json ancestry loop (the retired shape: a
  * `for(;;)`/`while` loop that joins node_modules and climbs with dirname);
- * the detector below reds any re-introduction. The per-package guards (router,
- * compiler) keep their own negative controls; this file extends the detector to
- * the whole repository.
+ * the controls below cover both the Router and Compiler variants.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { discoverSourcePaths } from './check-file-size.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..');
-
-/**
- * The guard's key form: repo-relative with forward slashes. `ALLOWED` keys and
- * the self-exclusion literal are POSIX-spelled, so the walked path must be
- * normalized before comparison — on win32 `relative()` answers
- * `tools\repo\…` and every literal comparison below would silently miss.
- */
-const posix = (value: string): string => value.split(sep).join('/');
 
 /** Source roots the rule covers; tests/fixtures are separate surfaces. */
 const ROOTS = ['packages', 'apps', 'tools', 'www'] as const;
@@ -46,37 +37,15 @@ const ALLOWED = new Map<string, string>([
   ],
 ]);
 
-function sourceFiles(directory: string, out: string[] = []): string[] {
-  let entries: string[];
-  try {
-    entries = readdirSync(directory);
-  } catch {
-    return out;
-  }
-  for (const entry of entries) {
-    if (entry === 'node_modules' || entry === 'dist' || entry === 'dist-public') continue;
-    const file = join(directory, entry);
-    let stats;
-    try {
-      stats = statSync(file);
-    } catch {
-      continue;
-    }
-    if (stats.isDirectory()) {
-      if (
-        entry === '__tests__' ||
-        entry === '__wtr__' ||
-        entry === 'fixtures' ||
-        entry === 'tests'
-      ) {
-        continue;
-      }
-      sourceFiles(file, out);
-    } else if (/\.(?:ts|tsx|mts|cts)$/u.test(entry)) {
-      out.push(file);
-    }
-  }
-  return out;
+function isProductionSource(path: string): boolean {
+  if (!ROOTS.some((root) => path.startsWith(`${root}/`))) return false;
+  if (path === 'tools/repo/private-walk-boundary.test.ts') return false;
+  // The package guards covered every .ts file in both source trees.
+  if (/^packages\/(?:compiler|router)\/src\/.*\.ts$/u.test(path)) return true;
+  return (
+    /\.(?:ts|tsx|mts|cts)$/u.test(path) &&
+    !/\/(?:node_modules|dist|dist-public|__tests__|__wtr__|fixtures|tests)\//u.test(path)
+  );
 }
 
 function matchingDelimiter(source: string, openIndex: number, open: string, close: string): number {
@@ -116,7 +85,7 @@ function carriesPackageAncestryWalk(body: string): boolean {
   return /\bdirname\s*\(/u.test(body) && /['"](?:node_modules|package\.json)['"]/u.test(body);
 }
 
-test('the detector rejects the retired private walk (negative control)', () => {
+test('the detector rejects the retired Router pre-bundle walk (negative control)', () => {
   const retired = [
     'let dir = resolve(root);',
     'for (;;) {',
@@ -130,26 +99,36 @@ test('the detector rejects the retired private walk (negative control)', () => {
   expect(loopBodies(retired).some(carriesPackageAncestryWalk)).toBe(true);
 });
 
-test('NO production file carries a package.json ancestry loop', () => {
+test('the detector rejects the retired bounded Compiler walk (negative control)', () => {
+  const retired = [
+    'let current = startDir;',
+    'for (let depth = 0; depth < 12; depth++) {',
+    "  const candidate = join(current, 'node_modules', ...name.split('/'));",
+    "  if (existsSync(join(candidate, 'package.json'))) return candidate;",
+    '  const parent = dirname(current);',
+    '  if (parent === current) break;',
+    '  current = parent;',
+    '}',
+  ].join('\n');
+  expect(loopBodies(retired).some(carriesPackageAncestryWalk)).toBe(true);
+});
+
+test('NO production file carries a package.json ancestry loop', async () => {
   const privateWalks: string[] = [];
   const seen = new Set<string>();
-  for (const root of ROOTS) {
-    for (const file of sourceFiles(join(REPO_ROOT, root))) {
-      const relativePath = posix(relative(REPO_ROOT, file));
-      // This guard's own negative-control literal spells the retired walk.
-      if (relativePath === 'tools/repo/private-walk-boundary.test.ts') continue;
-      const source = readFileSync(file, 'utf8');
-      if (!loopBodies(source).some(carriesPackageAncestryWalk)) continue;
-      seen.add(relativePath);
-      if (!ALLOWED.has(relativePath)) privateWalks.push(relativePath);
-    }
+  for (const path of await discoverSourcePaths(REPO_ROOT)) {
+    if (!isProductionSource(path)) continue;
+    const source = readFileSync(join(REPO_ROOT, path), 'utf8');
+    if (!loopBodies(source).some(carriesPackageAncestryWalk)) continue;
+    seen.add(path);
+    if (!ALLOWED.has(path)) privateWalks.push(path);
   }
   expect(privateWalks, 'production package.json/node_modules ancestry loops').toEqual([]);
   // The host-contract adapter must be the thing that answers package identity:
   // it exists, delegates to `module.findPackageJSON`, and carries no loop.
   const adapter = join(REPO_ROOT, 'packages/compiler/src/internal/package-identity.ts');
-  expect(existsSync(adapter), 'the host-contract adapter exists').toBe(true);
   const adapterSource = readFileSync(adapter, 'utf8');
+  expect(adapterSource).toContain("from 'node:module'");
   expect(adapterSource).toContain('findPackageJSON');
   expect(
     loopBodies(adapterSource).some(carriesPackageAncestryWalk),

@@ -1,17 +1,4 @@
-/**
- * A18-02 — keyed-list refresh fast paths (compiler-private).
- *
- * These tests pin generated placement and matching fast paths. The item-identity skip was
- * withdrawn: it necessarily stops same-reference refreshes from repairing
- * outside DOM edits, which `docs/architecture/m08-list-wire.md` §4 documents
- * and `benchmarks/micro/generated-table.test.ts` pins. Alpha18 keeps that
- * guarantee (the target revision is an Owner decision, not a silent semantic
- * change).
- *
- * The placement tail is guarded by an element-wise identity check plus a
- * node-attachment check, so the `previousNodes` set / tail scan / reconcile call
- * run only when the order or attachment could actually change.
- */
+/** Inspect the list refresh and placement guards that preserve live repair. */
 
 import { describe, expect, test } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';

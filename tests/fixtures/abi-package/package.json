@@ -2,10 +2,10 @@
   "name": "@openelement/fixture-abi-package",
   "version": "0.0.0",
   "private": true,
+  "description": "Qualifies a fresh Router application with a precompiled component package.",
   "type": "module",
-  "description": "Independent precompiled component package fixture (PR3): builds a component tarball and qualifies a fresh consumer app against it.",
   "scripts": {
-    "qualify": "node run-consumer.ts",
+    "qualify": "node run-stock-consumer.ts --chromium-only",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "qualify:stock": "node run-stock-consumer.ts"
   },

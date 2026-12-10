@@ -1,16 +1,4 @@
-/**
- * M09-2d bounded forms — LOCAL Chromium vertical.
- *
- * One shell-owned ElementInternals record is shared by form association and
- * closed-root discovery; the controller consumes it through its injected mode.
- * The author supplies `formAssociated: true` plus the ordinary declared string
- * `value` property (and optional boolean `required`/`disabled`); there is no
- * `formValue` field and no author internals/host API. This vertical covers the
- * bounded platform mechanics only: FormData, property writes, reset value only,
- * string restore, fieldset-effective disabled (separate from the author
- * property), required/valueMissing blocked submission, reconnect, the
- * closed-descriptor double-attach negative and the no-JS FACE limitation.
- */
+/** Exercise form association and SSR claim through generated custom elements. */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
 import {

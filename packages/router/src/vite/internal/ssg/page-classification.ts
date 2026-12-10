@@ -1,65 +1,14 @@
 /**
- * M11-1 — build-time page-kind classification (the retirement of M01 C07).
+ * Resolve page kinds at build time from scanned facts without executing route modules.
  *
- * The router used to answer "is this route's default export a compiled page
- * class or a server function page?" by reading a runtime property on the
- * module's value (`component.__partProgram !== undefined`) inside `definePage`.
- * That is a build-time classification question answered with a runtime
- * module-shape read: it costs a module-shape convention in the ABI (C07's
- * rejected shape), and the reader runs on every route module evaluation —
- * server, SSG and dev.
+ * Server functions render directly. Generated custom elements, including lowered MDX,
+ * need a compiler-owned host producer for SSR. Conflicting ownership or a missing
+ * producer yields a coded build error. The class-page fallback also covers routes
+ * whose scan facts do not identify a more specific kind. It does not enable the
+ * retired decorator compiler.
  *
- * This module is the build time's OWN answer. The route scan already owns the
- * compiler semantic-core facts for each route module (`definePage`,
- * `pageComponentName`/the server-component admission, the compiled-element
- * decorator); this module folds those facts into ONE discriminated
- * `PageKind` and lets the route/page generation consume it:
- *
- * - `class-page` — the compiled page class form. Either the route module
- *   carries the compiled-element decorator itself, or its `definePage(…)`
- *   first argument is an imported page component (the canonical form: the
- *   route module imports the compiled class), or the route is a plain element
- *   route / `.mdx` route (the router generates a compiled class module for
- *   MDX).
- * - `function-page` — the alpha15 server function page form: the route
- *   module's own exported server component function, admitted by the server
- *   component lane (`RouteEntry.functionPage`).
- * - `generated-element-page` — the M09 generated Native Custom Element lane
- *   owns the page component (a local island whose scan identity says the
- *   compiler emitted a generated-element class, not a compiled program class).
- *   The shape is CLASSIFIED but its render path is not part of this slice:
- *   route/page generation fails closed with a coded build refusal instead of
- *   letting the page silently register a class with no Part Program.
- *
- * The fact is additive, never a behavior narrowing. When no owning lane is
- * recorded — an inline/non-identifier `definePage` argument, a name the
- * module scan cannot resolve, a module-local function the server lane
- * declined, a package/alias page component, a plain element route — the
- * classifier returns the LEGACY class-page answer the pre-M11 build already
- * produced. The `GeneratedElement`-owned page kind is classified and refused
- * (it has no wired render path); the only fail-closed ambiguity is a page
- * module that MORE THAN ONE owning lane claims (e.g. a compiled-element
- * decorator module that also declares a local server function page), where
- * the recorded facts genuinely contradict and no legacy answer is faithful.
- *
- * Layer contract:
- * - This module is BUILD ONLY. It reads module facts the scan already
- *   produced (plus one TS parse of the route module to read the `definePage`
- *   argument shape the semantic core does not expose) and returns data; it
- *   never executes the module and never reads a runtime property.
- * - The public protocol types (`RouteEntry`, `PageRouteDecl`) are unchanged:
- *   the fact rides them as build-only metadata through the typed accessors in
- *   this file, exactly like the M11 generated-host identity carrier.
- * - No generated entry byte changes for a class-page-only project: the fact
- *   is consumed by codegen decisions that already existed (function-page
- *   seams) and by the SSG routeInfo field emitted only when a non-class page
- *   exists.
- *
- * The two coded rejections below are router-internal BUILD failures. They are
- * deliberately NOT entries in the public error catalog (`PageErrorCode` /
- * `RouteScanErrorCode`): M11-1 adds no public error surface, and the
- * errors page is generated from the catalog. They are stable strings so a
- * test and a host can still branch on them.
+ * The metadata stays on build-only carriers shared by dev and build. The public
+ * RouteEntry and PageRouteDecl contracts remain unchanged.
  */
 
 import { CompiledElementError } from '@openelement/compiler';
@@ -81,21 +30,14 @@ export type { PageModuleSourceFacts } from './page-module-source.ts';
 /** The three page shapes the build distinguishes for route/page generation. */
 export type PageKind = 'class-page' | 'function-page' | 'generated-element-page';
 
-/**
- * Router-internal coded build rejections (see the module doc: no public
- * catalog entry is added by this slice).
- */
+/** Router-internal build rejections. */
 export const PageClassificationCode = {
   /**
    * The page module is claimed by more than one owning lane, or its
    * `definePage` argument shape contradicts the recorded page fact.
    */
   AMBIGUOUS_PAGE_MODULE: 'OE_ROUTE_SCAN_AMBIGUOUS_PAGE_MODULE',
-  /**
-   * A page whose component is owned by the generated Native Custom Element
-   * lane. The shape is classified (never silently treated as a class page),
-   * but the generated-element page render path is not wired in this slice.
-   */
+  /** The page needs a compiler-owned host producer but none was resolved. */
   GENERATED_ELEMENT_PAGE_UNSUPPORTED: 'OE_ROUTE_SCAN_GENERATED_ELEMENT_PAGE_UNSUPPORTED',
 } as const;
 
@@ -122,7 +64,7 @@ export type PageArgument =
 export interface PageModuleFacts {
   /** True when the module default-exports the host's page-definition binding (or is `.mdx`). */
   readonly definePage: boolean;
-  /** True for a `.mdx` route: the router generates its compiled class module. */
+  /** MDX resolves through the generated component declaration for its virtual module. */
   readonly mdx: boolean;
   /** True when the route module itself carries the canonically bound `@element` decorator. */
   readonly compiledElement: boolean;
@@ -300,11 +242,7 @@ export function classifyPageModule(
     owners.push('compiled-element decorator (class lane)');
     kinds.add('class-page');
   }
-  // An MDX route is OWNED BY THE GENERATED LANE (F16): the lowering emits a
-  // `defineIslandConfig` sidecar plus a function component, so the route claims a kind
-  // only through the declared-component resolution below. It used to claim
-  // `class-page` here, which sent an MDX page down the class render path that no
-  // longer exists.
+  // MDX ownership comes from its generated component declaration below.
   if (facts.functionPage !== undefined) {
     owners.push(`server function page "${facts.functionPage}" (server component lane)`);
     kinds.add('function-page');
@@ -349,16 +287,7 @@ export function classifyPageModule(
     return { kind: 'classified', pageKind };
   }
 
-  // No owning lane was recorded: the fact is not decisive, so the classifier
-  // returns the LEGACY answer instead of narrowing behavior. The canonical
-  // class-page forms land here — a definePage over an imported page component
-  // (the compiled class module is owned by its own module's transform), a
-  // plain element route, an inline/non-identifier definePage argument, a
-  // name this module cannot resolve, and a module-local function the server
-  // lane declined. The pre-M11 build classified every one of those as a class
-  // page, and a more faithful fact is additive evidence, not a new refusal:
-  // only a genuinely undecidable fact (two owning lanes, above) or the
-  // classified-but-unwired generated-element page form fails closed.
+  // Preserve the existing fallback for unresolved, inline and unclassified page values.
   return { kind: 'classified', pageKind: 'class-page' };
 }
 
@@ -419,22 +348,11 @@ function generatedPageRefusalReason(laneKind: GeneratedElementHostIdentity['kind
     );
   }
   return (
-    'the shadow leaf emitted no compiler-owned host producer (no `<Name>__ssr`), so there is no ' +
-    'server artifact to render the page root with. Make the component claimable/SSR-capable, ' +
-    'render the island inside a compiled @element class page, or move the page to a server ' +
-    'function page form.'
+    'the shadow leaf emitted no compiler-owned host producer, so there is no server artifact ' +
+    'to render the page root with. Make the component claimable/SSR-capable, or use a server function page.'
   );
 }
 
-/**
- * Classify one page route into the build-only page kind + generated-page fact.
- *
- * This is the ONE consumer verdict (M11-1/M11-2): the classified fact is
- * recorded on the page declaration, and every generated handler/routeInfo
- * branch reads that fact. Genuinely undecidable or unwired shapes fail closed
- * with the router-internal coded build errors below (no public catalogue row is
- * added by this slice).
- */
 /**
  * The declared-component record for a route whose module is the lowered MDX module.
  *
@@ -462,6 +380,7 @@ function findDeclaredComponentForRoute(
   return undefined;
 }
 
+/** Resolve the page kind and reject conflicting ownership or a missing producer. */
 export function classifyPageRoute(
   route: RouteEntry,
   context: PageClassificationContext,
@@ -520,9 +439,8 @@ export function classifyPageRoute(
       (classification.owners.length > 0
         ? ` — owning lanes: ${classification.owners.join(', ')}.`
         : '.') +
-      ' A page module must be exactly one of: a compiled @element class page, a server function ' +
-      'page (one exported function with a single JSX return declared by the route module and ' +
-      'passed to definePage), or a .mdx route.',
+      ' Choose one page form. Pass a server function or a generated element with an SSR host ' +
+      'producer to definePage, or use a .mdx route.',
   );
 }
 
@@ -546,7 +464,7 @@ export function pageKindOf(
   return route.functionPage === undefined ? 'class-page' : 'function-page';
 }
 
-/** True for the server function page form (the only non-class form wired today). */
+/** True for a server function page. */
 export function isFunctionPage(
   route: {
     readonly functionPage?: string;

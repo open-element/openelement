@@ -1,11 +1,6 @@
-/**
- * Shared helpers for the generated-leaf claim browser suites (engine matrix,
- * authored sources and bundle builders).
- *
- * Split out of `generated-leaf.claim.browser.test.ts` (Alpha18 wave 3b).
- * Extracted verbatim; no assertion lives in this module.
- */
+/** Shared claim fixtures, browser selection and runtime bundle. */
 
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,6 +52,12 @@ function Twice(props) {
 function Flat(props) {
   const item = <span>x<i>y</i></span>;
   return <div>{item}{item}</div>;
+}
+function Empty(props) {
+  return <></>;
+}
+function Cased(props) {
+  return <p id="a" data-Mixed="V">x</p>;
 }
 function Frame(props) {
   return <div><section>{props.children}</section><aside>{props.children}</aside></div>;
@@ -228,51 +229,13 @@ export async function buildRuntimeBundle(): Promise<string> {
 export async function buildNodeSsr(module: string): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'oe-m08-2-ssr-'));
   try {
-    const element = join(REPO_ROOT, 'packages/element/src/internal');
-    const runtime = join(element, 'compiled/runtime');
-    const shim = join(dir, 'runtime-shim.ts');
     const leaf = join(dir, 'leaf.js');
     const entry = join(dir, 'entry.ts');
-    writeFileSync(
-      shim,
-      [
-        `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-        `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-        `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-        `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-        `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-        `export { assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, isWhenEndMarker, leafClaimMismatch } from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-        `export { emitComment, MARKERS, markerText, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-        `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-        `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-        `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-        `export { LifetimeScope } from ${JSON.stringify(join(element, 'compiled/lifetime-scope.ts'))};`,
-        `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-        '',
-      ].join('\n'),
-    );
     writeFileSync(leaf, module);
     // Only the SSR producer is re-exported: the Node half cannot mount or
     // claim, so a fallback to the mount tree is not even reachable here.
     writeFileSync(entry, `export { Deep__ssr } from './leaf.js';\n`);
-    const result = await build({
-      configFile: false,
-      root: dir,
-      logLevel: 'silent',
-      resolve: { alias: { [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim } },
-      build: {
-        write: false,
-        minify: false,
-        lib: { entry, formats: ['es'], fileName: () => 'ssr.mjs' },
-      },
-    });
-    const output = Array.isArray(result)
-      ? result[0]!.output
-      : (result as { output: unknown[] }).output;
-    const chunk = (output as Array<{ type: string; code?: string }>).find(
-      (item) => item.type === 'chunk',
-    );
-    if (chunk?.code === undefined) throw new Error('SSR bundle produced no chunk');
+    const chunk = await buildGeneratedChunk(dir, entry);
     const out = join(dir, 'ssr.mjs');
     writeFileSync(out, chunk.code);
     const loaded = (await import(pathToFileURL(out).href)) as { Deep__ssr: () => string };

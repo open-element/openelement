@@ -134,6 +134,19 @@ landed" list above as an explicit three-way split.
   error, library-TSX recompilation or a runtime registry); a measured successor record may add an
   optional range later (D-6).
 
+## Packed consumer consolidation (2026-12-11)
+
+The CI ABI commands now use the same fresh tarball installation of the stock
+Router fixture. `component-abi:consumer:check` requires Chromium on full CI
+qualification and Windows, while `component-abi:stock-consumer:check` requires
+all three browsers in the packed gate. The stock fixture covers real lifecycle
+behavior, coded build refusal before publication, and compatible package
+changes. Compiler validator tests still exercise the host capability's exact
+artifact-witness diagnostics. The separate ABI matrix still installs matching
+and mismatched historical and candidate package/runtime pairs. The evidence
+records for the former hand-written host simulator below describe the
+historical runs at their stated commits.
+
 ## Delivered surface amendment (2026-12-01)
 
 This section amends the 2026-11-29 delivered-surface snapshot above without rewriting it: the A18-04

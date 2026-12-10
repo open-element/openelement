@@ -1,59 +1,28 @@
 /**
- * B2/B5 — cross-module function-component composition in a real engine, across
- * the repository's OE_BROWSER_MATRIX (ADR-0185 D-2/D-4/D-6).
- *
- * Engine matrix: the same contract as `vitest.config.ts`'s `matrixInstances()` —
- * default chromium (the PR layer); `OE_BROWSER_MATRIX=firefox|webkit` pins one
- * engine for attribution; `full` runs chromium+firefox+webkit (the release
- * matrix); an unknown value fails closed instead of silently running fewer
- * engines.
- *
- * The two emitted modules are built by the REAL Vite graph: the parent island's
- * `import { __oe_component_Child as __oe_extComponent0 } from "./child.tsx";`
- * resolves to the child recipe module, and both import the closed leaf-runtime
- * entry. No hand-written adapter, no second registry.
- *
- * Rows (each runs in every engine of the matrix):
- *
- * - Node produces the parent island's `<Root>__ssr` bytes; the browser parser
- *   owns the node shape; the parent's generated claim calls the imported child
- *   claim with its live cursor and adopts the server nodes with ZERO
- *   claim-period DOM mutations. Claim and mount produce the same DOM (the mount
- *   comparison is a real mount of the same emitted module, not a lookalike
- *   string). The parent's range cleanup owns the composed region.
- * - (a) claim-then-update: after the claim, a write to the parent's root signal
- *   refreshes the imported child's slot in place — one characterData write, the
- *   adopted text node kept.
- * - (b) disconnect/reconnect: the root node is removed and re-inserted; the
- *   retained root keeps its identity, its state and its live subscription.
- * - (c) claim-failure rollback: a mismatched child claim fails closed with
- *   `OEIR_LEAF_CLAIM_MISMATCH`, writes nothing to the borrowed DOM, leaks no
- *   subscription, and a subsequent correct claim still succeeds (the shared
- *   module-level claim cursor is restored).
- * - (d) two instances of the same parent compose isolated child state.
- * - (e) a light-root parent and a shadow-root parent compose ONE shared child
- *   module instance (one module evaluation in the graph, isolated state).
- * - the imported child's per-read props refresh works through `host.propDeps`
- *   when it is mounted directly.
- *
- * The suite owns the LEAF composition contract; the appended CE tail
- * (descriptor, shell import, class registration) is covered by the
- * generated-element browser suites and is not part of the cross-module ABI
- * under test. Node SSR wire comes from the emitted producer, never a hand-built
- * HTML string.
+ * Compile the parent and imported child through the Vite graph. The browser
+ * claims real server-producer bytes through the leaf ABI, then exercises cursor
+ * recovery, prop updates, reconnect and shared-module instance isolation.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { chromium, firefox, webkit, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
+import { type Browser, type Page } from 'playwright';
 import { compileGeneratedElementCrossModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { compileGeneratedRecipeModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { engines } from './generated-leaf.claim.browser-testlib.ts';
+import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
+import {
+  LIFETIME_SCOPE_ENTRY,
+  SIGNAL_ENTRY,
+  buildRecipeArtifacts,
+  openRecipePage,
+  parentLeaf,
+  type PageTestHelpers,
+  type RecipeBrowserApi,
+  type SsrProducer,
+} from './testlib/cross-module-browser.ts';
 
 const CHILD_FILE = '/proj/app/islands/child.tsx';
 const CHILD_MODULE_ID = 'app/islands/child.tsx';
@@ -108,58 +77,8 @@ export default function ListRoot() {
 }
 `;
 
-const LEAF_RUNTIME_ENTRY = join(
-  REPO_ROOT,
-  'packages/element/src/internal/compiled/leaf-runtime.ts',
-);
-const LIFETIME_SCOPE_ENTRY = join(
-  REPO_ROOT,
-  'packages/element/src/internal/compiled/lifetime-scope.ts',
-);
-const SIGNAL_ENTRY = join(REPO_ROOT, 'packages/element/src/internal/signal/framework.ts');
-
-interface Engine {
-  readonly name: string;
-  readonly launch: () => Promise<Browser>;
-}
-
-/** Same OE_BROWSER_MATRIX contract as vitest.config.ts / the browser suites. */
-function engines(): Engine[] {
-  const all: Engine[] = [
-    { name: 'chromium', launch: () => chromium.launch() },
-    { name: 'firefox', launch: () => firefox.launch() },
-    { name: 'webkit', launch: () => webkit.launch() },
-  ];
-  switch (process.env.OE_BROWSER_MATRIX ?? 'chromium') {
-    case '':
-    case 'chromium':
-      return [all[0]!];
-    case 'firefox':
-      return [all[1]!];
-    case 'webkit':
-      return [all[2]!];
-    case 'full':
-      return all;
-    default:
-      throw new Error(`unknown OE_BROWSER_MATRIX: ${process.env.OE_BROWSER_MATRIX}`);
-  }
-}
-
-/** The browser-side API the fixture bundle publishes (real emitted modules). */
-interface BrowserApi {
+interface BrowserApi extends RecipeBrowserApi {
   readonly createRecipe: (...args: unknown[]) => unknown;
-  readonly insertRecipe: (
-    scope: unknown,
-    recipe: unknown,
-    parent: Node,
-  ) => { readonly nodes: readonly Node[]; dispose(detach?: boolean): void };
-  readonly claimRecipe: (
-    scope: unknown,
-    recipe: unknown,
-    parent: Node,
-  ) => { readonly nodes: readonly Node[]; dispose(detach?: boolean): void };
-  readonly LifetimeScope: new () => { child(): unknown; dispose(detach?: boolean): void };
-  readonly signal: <T>(value: T) => { value: T };
   readonly childEntry: { mount: (...args: unknown[]) => readonly Node[] };
   readonly createRootRecipe: (owner: unknown, host: unknown) => unknown;
   readonly createLightRootRecipe: (owner: unknown, host: unknown) => unknown;
@@ -179,27 +98,6 @@ interface Fixture {
 
 const fixtureRoots: string[] = [];
 let fixture: Fixture;
-
-interface BuildOutput {
-  readonly output: Array<{ type: string; code?: string }>;
-}
-
-function firstChunk(built: unknown): string {
-  const output = (
-    Array.isArray(built) ? built[0]!.output : (built as BuildOutput).output
-  ) as Array<{
-    type: string;
-    code?: string;
-  }>;
-  const chunk = output.find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined) throw new Error('the fixture build produced no chunk');
-  return chunk.code;
-}
-
-/** The leaf composition half of one emitted generated-element module. */
-function parentLeaf(code: string): string {
-  return code.split('\n// ---- generated native element (M09-1) ----')[0]!;
-}
 
 function occurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
@@ -258,43 +156,12 @@ async function buildFixture(): Promise<Fixture> {
     join(dir, 'node.ts'),
     `${imports}\nexport { Root__ssr, LightRoot__ssr, ShadowRoot__ssr, ListRoot__ssr };\n`,
   );
-  const alias = { [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY };
-  const browserBuilt = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: { alias },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry: join(dir, 'browser.ts'),
-        formats: ['iife'],
-        name: '__oeCrossModuleBundle',
-        fileName: () => 'browser.js',
-      },
-    },
-  });
-  const browserBundle = firstChunk(browserBuilt);
-  const nodeBuilt = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: { alias },
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry: join(dir, 'node.ts'), formats: ['es'], fileName: () => 'node.js' },
-    },
-  });
-  const nodeModulePath = join(dir, 'node.mjs');
-  writeFileSync(nodeModulePath, firstChunk(nodeBuilt));
-  const nodeModule = (await import(/* @vite-ignore */ pathToFileURL(nodeModulePath).href)) as {
-    Root__ssr: (props: Record<string, unknown>, host: unknown) => string;
-    LightRoot__ssr: (props: Record<string, unknown>, host: unknown) => string;
-    ShadowRoot__ssr: (props: Record<string, unknown>, host: unknown) => string;
-    ListRoot__ssr: (props: Record<string, unknown>, host: unknown) => string;
-  };
+  const { nodeModule, browserBundle } = await buildRecipeArtifacts<{
+    Root__ssr: SsrProducer;
+    LightRoot__ssr: SsrProducer;
+    ShadowRoot__ssr: SsrProducer;
+    ListRoot__ssr: SsrProducer;
+  }>(dir, '__oeCrossModuleBundle');
   // Zero-parameter component bodies keep the parameterless producer form; the
   // host record is the leaf's `{bindings}` shape (the SERVER producer creates
   // the root instance state itself, ADR-0183 D-4).
@@ -318,38 +185,7 @@ afterAll(() => {
   for (const root of fixtureRoots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const MATRIX = engines();
-
-/** The page-side helper record `PAGE_HELPERS` publishes (see below). */
-interface PageTestHelpers {
-  flush(): Promise<void>;
-  observe(target: Node): { take(): string[]; disconnect(): void };
-}
-
-/** MutationObservation + flush, published once per page from the emitted bundle. */
-const PAGE_HELPERS = `
-globalThis.__oeTest = {
-  flush: async function () { for (let index = 0; index < 4; index += 1) await Promise.resolve(); },
-  observe: function (target) {
-    const delivered = [];
-    const observer = new MutationObserver(function (records) {
-      for (const record of records) delivered.push(record.type);
-    });
-    observer.observe(target, { subtree: true, childList: true, characterData: true, attributes: true });
-    observer.takeRecords();
-    return {
-      take: function () {
-        const records = delivered.splice(0);
-        for (const record of observer.takeRecords()) records.push(record.type);
-        return records;
-      },
-      disconnect: function () { observer.disconnect(); },
-    };
-  },
-};
-`;
-
-for (const engine of MATRIX) {
+for (const engine of engines()) {
   describe(`cross-module composition in real ${engine.name}`, () => {
     let browser: Browser;
     let page: Page;
@@ -357,10 +193,7 @@ for (const engine of MATRIX) {
     beforeAll(async () => {
       browser = await engine.launch();
       console.log(`[B5-cross-module] engine=${engine.name} version=${browser.version()} LOCAL`);
-      page = await browser.newPage();
-      await page.setContent('<!doctype html><html><body></body></html>');
-      await page.addScriptTag({ content: fixture.browserBundle });
-      await page.addScriptTag({ content: PAGE_HELPERS });
+      page = await openRecipePage(browser, fixture.browserBundle);
     }, 180_000);
 
     afterAll(async () => {

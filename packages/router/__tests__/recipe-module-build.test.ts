@@ -34,10 +34,13 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import type { Browser } from 'playwright';
 import ts from 'typescript';
 import { serveFetch } from '../src/internal/node-http.ts';
 import { createFetchHandler, importRequestTimeServer } from '../src/vite/internal/static-serve.ts';
+import type { BrowserEntryGraphArtifact } from '../src/vite/internal/browser-entry-graph-artifact.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
@@ -116,7 +119,7 @@ export function CyclB() {
 }
 `;
 
-async function createFixture(): Promise<string> {
+async function createFixture(seed = true): Promise<string> {
   const created = await mkdtemp(join(tmpdir(), 'oe-recipe-build-'));
   // Node resolution answers realpaths, so every fixture path must be a real
   // path (macOS /var → /private/var).
@@ -137,10 +140,12 @@ async function createFixture(): Promise<string> {
       '',
     ].join('\n'),
   );
-  await write(join(appDir, 'app', 'components', 'proof-page.tsx'), PAGE);
-  await write(join(appDir, 'app', 'components', 'child.tsx'), CHILD);
-  await write(join(appDir, 'app', 'islands', 'proof-card.tsx'), islandSource('compose'));
-  await write(join(appDir, 'app', 'routes', 'index.tsx'), ROUTE);
+  if (seed) {
+    await write(join(appDir, 'app', 'components', 'proof-page.tsx'), PAGE);
+    await write(join(appDir, 'app', 'components', 'child.tsx'), CHILD);
+    await write(join(appDir, 'app', 'islands', 'proof-card.tsx'), islandSource('compose'));
+    await write(join(appDir, 'app', 'routes', 'index.tsx'), ROUTE);
+  }
   // pnpm-style symlinks to the workspace packages (the layout a consumer has).
   await mkdir(join(appDir, 'node_modules', '@openelement'), { recursive: true });
   await symlink(
@@ -188,6 +193,7 @@ function occurrences(haystack: string, needle: string): number {
 }
 
 const fixtureRoots: string[] = [];
+const bindingBrowsers: Browser[] = [];
 
 let appDir: string;
 let positiveBuild: { code: number; output: string };
@@ -196,14 +202,50 @@ let positiveSsr: string;
 
 beforeAll(async () => {
   appDir = await createFixture();
+  const islandsDir = join(appDir, 'app', 'islands');
+  await write(join(islandsDir, 'proof-card.css'), '.proof-card { color: #0b1621; }');
+  await write(
+    join(islandsDir, 'proof-card.tsx'),
+    islandSource('compose').replace("root: 'light'", "root: 'light', styles: ['./proof-card.css']"),
+  );
+  await write(join(islandsDir, 'plain-card.css'), '.plain-card { color: #304050; }');
+  await write(
+    join(islandsDir, 'plain-card.tsx'),
+    `import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({
+  tag: 'plain-card', hydrate: 'load', ssr: true, root: 'light', styles: ['./plain-card.css'],
+});
+export default function PlainCard() {
+  return <article class="plain-card">plain control</article>;
+}
+`,
+  );
+  await write(
+    join(appDir, 'app', 'routes', 'index.tsx'),
+    `import { definePage } from '@openelement/router';
+export function ProofPage() {
+  return <main><proof-card></proof-card><plain-card></plain-card></main>;
+}
+export default definePage(ProofPage, { renderIntent: { mode: 'dynamic' } });
+`,
+  );
   positiveBuild = await runBuild(appDir);
   expect(positiveBuild.code, `positive fixture build failed:\n${positiveBuild.output}`).toBe(0);
   positiveIslandChunk = await islandChunkBytes(appDir);
   positiveSsr = await ssrBundleText(appDir);
+  await buildBindingMatrix();
 }, 300_000);
 
 afterAll(async () => {
-  for (const root of fixtureRoots.splice(0)) await rm(root, { recursive: true, force: true });
+  try {
+    await Promise.all(bindingBrowsers.map((browser) => browser.close()));
+  } finally {
+    if (bindingPreview) {
+      const preview = bindingPreview;
+      await new Promise<void>((resolve) => preview.close(() => resolve()));
+    }
+    for (const root of fixtureRoots.splice(0)) await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('stock Router build composes an imported child component into both graphs', () => {
@@ -225,6 +267,54 @@ test('stock Router build composes an imported child component into both graphs',
   expect(positiveSsr).toContain('__oe_component_Child.mount(');
   expect(positiveSsr).toContain('__oe_component_Child.claim(');
   expect(positiveSsr).toContain('__oe_component_Child.ssr(');
+});
+
+test('request-time HTML links the composed and plain light islands’ own styles once', async () => {
+  const distDir = join(appDir, 'dist');
+  const assetsDir = join(distDir, 'client', 'assets');
+  const files = (await readdir(assetsDir)).filter((file) => file.endsWith('.css')).sort();
+  const sheets = (
+    await Promise.all(files.map((file) => readFile(join(assetsDir, file), 'utf8')))
+  ).map((css) => css.replace(/\s+/gu, ''));
+  expect(sheets).toHaveLength(2);
+  expect(sheets).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining('@scope(proof-card){.proof-card{color:#0b1621}'),
+      expect.stringContaining('@scope(plain-card){.plain-card{color:#304050}'),
+    ]),
+  );
+  const hrefs = files.map((file) => `/client/assets/${file}`);
+  const { clientAssets } = await import(
+    pathToFileURL(join(distDir, 'server/client-assets.js')).href
+  );
+  expect(clientAssets.styles).toEqual(hrefs);
+
+  const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
+  const handler = createFetchHandler({ distDir, serverMod });
+  const server = serveFetch({ hostname: '127.0.0.1', port: 0, handler });
+  try {
+    await once(server, 'listening');
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('No loopback address');
+    const response = await fetch(`http://127.0.0.1:${address.port}/`);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    const proofCard = html.match(
+      /<proof-card\b[^>]*data-oe-light[^>]*>[\s\S]*?<\/proof-card>/,
+    )?.[0];
+    expect(proofCard).toContain('class="child-label"');
+    expect(proofCard).toContain('from-parent');
+    expect(html).toContain('<article class="plain-card">plain control</article>');
+    const head = html.split('</head>')[0]!;
+    const styles = [
+      ...head.matchAll(/<link rel="stylesheet" href="([^"]+)" data-oe-static-styles/g),
+    ]
+      .map((match) => match[1])
+      .sort();
+    expect(styles).toEqual(hrefs);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test('negative: a value read from the component module does not make it a recipe module', async () => {
@@ -263,326 +353,408 @@ test('cycle: refused with the coded diagnostic at the authored import', async ()
   expect(build.output).toContain('FAILED');
 });
 
-const BINDING_FIXTURES = [
-  ['default', "import Child from '../components/bound-child.jsx';", ['Child']],
-  [
-    'local export alias',
-    "import { PublicChild as Alias } from '../components/bound-child.jsx';",
-    ['Alias'],
-  ],
-  [
-    'multiple aliases and named components',
-    "import Child, { PublicChild as Alias, Other } from '../components/bound-child.jsx';",
-    ['Child', 'Alias', 'Other'],
-  ],
-  [
-    'barrel re-export',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  ['deep mixed composition', "import Child from '../components/bound-child.jsx';", ['Child']],
-  [
-    'local component and re-export',
-    "import { Forward as Alias, Hybrid } from '../components/hybrid.tsx';",
-    ['Alias', 'Hybrid'],
-  ],
-  [
-    'import then re-export',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  [
-    'default import then re-export',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  [
-    'named import then re-export with raw value use',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  [
-    'default import then re-export with raw value use',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  ['default assignment re-export', "import Alias from '../components/barrel.ts';", ['Alias']],
-  [
-    'default assignment re-export with raw value use',
-    "import Alias from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  [
-    'distinct star re-exports',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  [
-    'nested distinct star re-exports',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  [
-    'repeated identical star re-exports',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  [
-    'star re-exports meeting at one binding',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  [
-    'star re-exports with a back edge',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  [
-    'named export overriding competing star re-exports',
-    "import { BarrelChild as Alias } from '../components/barrel.ts';",
-    ['Alias'],
-  ],
-  ['star re-export', "import { BarrelChild as Alias } from '../components/barrel.ts';", ['Alias']],
-  ['anonymous default function', "import Child from '../components/bound-child.jsx';", ['Child']],
-  [
-    'anonymous default arrow',
-    "import { default as Alias } from '../components/bound-child.tsx';",
-    ['Alias'],
-  ],
+interface BindingFixture {
+  name: string;
+  slug: string;
+  importLine: string;
+  tags: readonly string[];
+  component?: 'nested' | 'hybrid' | 'anonymous-function' | 'anonymous-arrow';
+  barrel?:
+    | 're-export'
+    | 'named-import'
+    | 'default-import'
+    | 'assignment'
+    | 'distinct-star'
+    | 'nested-star'
+    | 'repeat-star'
+    | 'shared-star'
+    | 'star-cycle'
+    | 'star-override'
+    | 'star';
+  rawValueUse?: boolean;
+  browserOrder?: string;
+}
+
+const DEFAULT_CHILD = "import Child from '../components/bound-child.jsx';";
+const BARREL_ALIAS = "import { BarrelChild as Alias } from '../components/barrel.ts';";
+const DEFAULT_BARREL = "import Alias from '../components/barrel.ts';";
+const ORDINARY_ORDER = 'before/after';
+const BARREL_ORDER = 'before/inner/barrel/after';
+const UNRELATED_ORDER = 'before/inner/unrelated/barrel/after';
+
+const BARREL_FIXTURES = [
+  ['re-export', 'a named barrel re-export', BARREL_ORDER],
+  ['named-import', 'an import then re-export', BARREL_ORDER],
+  ['default-import', 'a default import then re-export', BARREL_ORDER],
+  ['assignment', 'a default assignment re-export', BARREL_ORDER],
+  ['distinct-star', 'distinct star re-exports', UNRELATED_ORDER],
+  ['nested-star', 'nested distinct star re-exports', UNRELATED_ORDER],
+  ['repeat-star', 'repeated identical star re-exports', UNRELATED_ORDER],
+  ['shared-star', 'star re-exports meeting at one binding', BARREL_ORDER],
+  ['star-cycle', 'star re-exports with a back edge', BARREL_ORDER],
+  ['star-override', 'a named export overriding competing star re-exports', BARREL_ORDER],
+  ['star', 'a star re-export', BARREL_ORDER],
 ] as const;
 
-test.each(BINDING_FIXTURES)(
-  'stock Router composes a %s JSX binding',
-  async (_kind, importLine, tags) => {
-    const project = await createFixture();
-    const arrow = _kind === 'anonymous default arrow';
-    const anonymous = arrow || _kind === 'anonymous default function';
-    const childFile = arrow ? 'bound-child.tsx' : 'bound-child.jsx';
-    const component = join(project, 'app/components', childFile);
-    const barrel = join(project, 'app/components/barrel.ts');
-    const inner = join(project, 'app/components/inner.ts');
-    const after = join(project, 'app/components/after.ts');
-    const nestedStars = _kind === 'nested distinct star re-exports';
-    const repeatedStar = _kind === 'repeated identical star re-exports';
-    const distinctStars = _kind === 'distinct star re-exports' || nestedStars || repeatedStar;
-    const sharedStar = _kind === 'star re-exports meeting at one binding';
-    const starCycle = _kind === 'star re-exports with a back edge';
-    const starOverride = _kind === 'named export overriding competing star re-exports';
-    const star =
-      _kind === 'star re-export' || distinctStars || sharedStar || starCycle || starOverride;
-    const extraStar = nestedStars ? 'unrelated-barrel' : distinctStars ? 'unrelated' : 'shared';
-    const assignment = _kind.startsWith('default assignment re-export');
-    const defaultImport = _kind.startsWith('default import then re-export') || assignment;
-    const viaImport = _kind.includes('import then re-export') || assignment;
-    const rawValueUse = _kind.endsWith('with raw value use');
-    const barreled = _kind === 'barrel re-export' || star || viaImport;
-    const deep = _kind === 'deep mixed composition';
-    const hybrid = _kind === 'local component and re-export';
-    const hybridFile = join(project, 'app/components/hybrid.tsx');
-    const downstream = join(project, 'app/components/downstream.tsx');
-    const sideEffects = join(project, 'app/components/order.ts');
-    const island = join(project, 'app/islands/proof-card.tsx');
+const RAW_FORWARDS = ['named-import', 'default-import', 'assignment'] as const;
+
+const BINDING_FIXTURES: readonly BindingFixture[] = [
+  { name: 'a default import', slug: 'default', importLine: DEFAULT_CHILD, tags: ['Child'] },
+  {
+    name: 'a local export alias',
+    slug: 'local-alias',
+    importLine: "import { PublicChild as Alias } from '../components/bound-child.jsx';",
+    tags: ['Alias'],
+  },
+  {
+    name: 'multiple aliases and named components',
+    slug: 'multiple-aliases',
+    importLine:
+      "import Child, { PublicChild as Alias, Other } from '../components/bound-child.jsx';",
+    tags: ['Child', 'Alias', 'Other'],
+  },
+  {
+    name: 'deep mixed composition',
+    slug: 'nested',
+    importLine: DEFAULT_CHILD,
+    tags: ['Child'],
+    component: 'nested',
+    browserOrder: ORDINARY_ORDER,
+  },
+  {
+    name: 'a local component and re-export',
+    slug: 'hybrid',
+    importLine: "import { Forward as Alias, Hybrid } from '../components/hybrid.tsx';",
+    tags: ['Alias', 'Hybrid'],
+    component: 'hybrid',
+    browserOrder: ORDINARY_ORDER,
+  },
+  {
+    name: 'an anonymous default function',
+    slug: 'anonymous-function',
+    importLine: DEFAULT_CHILD,
+    tags: ['Child'],
+    component: 'anonymous-function',
+    browserOrder: ORDINARY_ORDER,
+  },
+  {
+    name: 'an anonymous default arrow',
+    slug: 'anonymous-arrow',
+    importLine: "import { default as Alias } from '../components/bound-child.tsx';",
+    tags: ['Alias'],
+    component: 'anonymous-arrow',
+    browserOrder: ORDINARY_ORDER,
+  },
+  ...BARREL_FIXTURES.map(([barrel, name, browserOrder]) => ({
+    name,
+    slug: barrel,
+    importLine: barrel === 'assignment' ? DEFAULT_BARREL : BARREL_ALIAS,
+    tags: ['Alias'],
+    barrel,
+    browserOrder,
+  })),
+  ...RAW_FORWARDS.map((barrel) => ({
+    name: `raw value use after forwarding by ${barrel}`,
+    slug: `${barrel}-raw`,
+    importLine: barrel === 'assignment' ? DEFAULT_BARREL : BARREL_ALIAS,
+    tags: ['Alias'],
+    barrel,
+    rawValueUse: true,
+  })),
+];
+
+async function writeBinding(
+  project: string,
+  fixture: BindingFixture,
+): Promise<{ inputs: string[]; identity: string; tag: string }> {
+  const { importLine, tags, component: componentKind, barrel: variant } = fixture;
+  const arrow = componentKind === 'anonymous-arrow';
+  const anonymous = arrow || componentKind === 'anonymous-function';
+  const distinctStars =
+    variant === 'distinct-star' || variant === 'nested-star' || variant === 'repeat-star';
+  const sharedStar = variant === 'shared-star';
+  const starCycle = variant === 'star-cycle';
+  const starOverride = variant === 'star-override';
+  const star = variant === 'star' || distinctStars || sharedStar || starCycle || starOverride;
+  const extraStar =
+    variant === 'nested-star' ? 'unrelated-barrel' : distinctStars ? 'unrelated' : 'shared';
+  const assignment = variant === 'assignment';
+  const defaultImport = variant === 'default-import' || assignment;
+  const viaImport = variant === 'named-import' || defaultImport;
+  const barreled = variant !== undefined;
+  const deep = componentKind === 'nested';
+  const hybrid = componentKind === 'hybrid';
+
+  const suffix = fixture.rawValueUse ? '' : `/${fixture.slug}`;
+  const componentDir = join(project, `app/components${suffix}`);
+  const componentImport = `../components${suffix}/`;
+  const childFile = arrow ? 'bound-child.tsx' : 'bound-child.jsx';
+  const component = join(componentDir, childFile);
+  const barrel = join(componentDir, 'barrel.ts');
+  const inner = join(componentDir, 'inner.ts');
+  const after = join(componentDir, 'after.ts');
+  const hybridFile = join(componentDir, 'hybrid.tsx');
+  const downstream = join(componentDir, 'downstream.tsx');
+  const sideEffects = join(componentDir, 'order.ts');
+  const tag = fixture.rawValueUse ? 'proof-card' : `proof-${fixture.slug}`;
+  const island = join(project, 'app/islands', `${tag}.tsx`);
+  await write(
+    component,
+    anonymous
+      ? `/** @jsxImportSource @openelement/element */
+  ${
+    arrow
+      ? 'export default (props: { label: string }) => <p id="bound-value">{props.label}</p>;'
+      : '/** @param {{label: string}} props */\nexport default function (props) { return <p id="bound-value">{props.label}</p>; }'
+  }
+  `
+      : `/** @jsxImportSource @openelement/element */
+  ${deep ? "import Deeper from './downstream.tsx';" : ''}
+  /** @param {{label: string}} props */
+  export default function OrdinaryChild(props) {
+    return ${deep ? '<section id="depth-1"><Local label={props.label} /></section>' : '<p id="bound-value">{props.label}</p>'};
+  }
+  export { OrdinaryChild as PublicChild };
+  /** @param {{label: string}} props */
+  export function Other(props) { return <span id="peer-value">{props.label}</span>; }
+  ${
+    deep
+      ? `
+  /** @param {{label: string}} props */
+  function Local(props) { return <section id="depth-2"><Deeper label={props.label}/></section>; }
+  `
+      : ''
+  }
+  `,
+  );
+  if (deep)
     await write(
-      component,
-      anonymous
-        ? `/** @jsxImportSource @openelement/element */
-${
-  arrow
-    ? 'export default (props: { label: string }) => <p id="bound-value">{props.label}</p>;'
-    : '/** @param {{label: string}} props */\nexport default function (props) { return <p id="bound-value">{props.label}</p>; }'
-}
-`
-        : `/** @jsxImportSource @openelement/element */
-${deep ? "import Deeper from './downstream.tsx';" : ''}
-/** @param {{label: string}} props */
-export default function OrdinaryChild(props) {
-  return ${deep ? '<section id="depth-1"><Local label={props.label} /></section>' : '<p id="bound-value">{props.label}</p>'};
-}
-export { OrdinaryChild as PublicChild };
-/** @param {{label: string}} props */
-export function Other(props) { return <span id="peer-value">{props.label}</span>; }
-${
-  deep
-    ? `
-/** @param {{label: string}} props */
-function Local(props) { return <section id="depth-2"><Deeper label={props.label}/></section>; }
-`
-    : ''
-}
-`,
-    );
-    if (deep)
-      await write(
-        downstream,
-        `/** @jsxImportSource @openelement/element */
-export default function Deeper(props: { label: string }) {
-  return <section id="depth-3"><Middle label={props.label} /></section>;
-}
-function Middle(props: { label: string }) {
-  return <section id="depth-4"><Leaf label={props.label} /></section>;
-}
-function Leaf(props: { label: string }) {
-  return <section id="depth-5"><p id="bound-value">{props.label}</p><Badge /><Badge key="keyed" /></section>;
-}
-function Badge() { return <em>Mounted</em>; }
-`,
-      );
-    if (hybrid)
-      await write(
-        hybridFile,
-        `/** @jsxImportSource @openelement/element */
-export { default as Forward } from './bound-child.jsx';
-export function Hybrid(props: { label: string }) {
-  return <span id="peer-value">{props.label}</span>;
-}
-`,
-      );
-    const ordinaryValue = join(project, 'app/components/ordinary-value.ts');
-    await write(
-      sideEffects,
-      `export const order: string[] = ['before'];
-export let revision = 'after';
-export function mutateRevision() { revision = 'late'; }`,
-    );
-    if (assignment) {
-      await write(
-        ordinaryValue,
-        `import { revision } from './order.ts';\nexport default revision;`,
-      );
-    }
-    await write(
-      inner,
-      `import { order } from './order.ts';
-export { default${defaultImport ? '' : ` as ${star ? 'BarrelChild' : 'InnerChild'}`} } from './${childFile}';
-order.push('inner');
-export const labelForValueConsumer = 'after';
-`,
-    );
-    if (sharedStar || starCycle || starOverride) {
-      const extra = starCycle
-        ? "export * from './barrel.ts';"
-        : starOverride
-          ? 'export const BarrelChild = false;'
-          : "export * from './inner.ts';";
-      await write(join(project, 'app/components/shared.ts'), extra);
-    }
-    if (nestedStars) {
-      await write(
-        join(project, 'app/components/unrelated-barrel.ts'),
-        "export * from './unrelated.ts';",
-      );
-    }
-    if (distinctStars) {
-      await write(
-        join(project, 'app/components/unrelated.ts'),
-        `import { order } from './order.ts';
-order.push('unrelated');
-export const unrelated = true;
-export default function BarrelChild() { return false; }`,
-      );
-    }
-    await write(
-      barrel,
-      `import { order } from './order.ts';
-${
-  star
-    ? [
-        ...(starCycle || sharedStar ? ["export * from './shared.ts';"] : []),
-        "export * from './inner.ts';",
-        ...(distinctStars || starOverride ? [`export * from './${extraStar}.ts';`] : []),
-        ...(repeatedStar ? ["export * from './inner.ts';"] : []),
-        ...(starOverride ? ["export { BarrelChild } from './inner.ts';"] : []),
-      ].join('\n')
-    : assignment
-      ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport default LocalChild;\nexport { labelForValueConsumer };"
-      : defaultImport
-        ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
-        : viaImport
-          ? "import { InnerChild as LocalChild, labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
-          : "export { InnerChild as BarrelChild } from './inner.ts';"
-}
-order.push(({ LocalChild: 'barrel' }).LocalChild);
-${rawValueUse ? 'export const kind = typeof LocalChild;' : ''}
-${star || viaImport ? '' : "export const labelForValueConsumer = 'after';"}
-`,
-    );
-    await write(
-      after,
-      `import { order } from './order.ts';
-${barreled ? "import { labelForValueConsumer } from './barrel.ts';" : ''}
-${assignment ? "import snapshot from './ordinary-value.ts'; import { mutateRevision } from './order.ts'; mutateRevision(); if (snapshot !== labelForValueConsumer) throw new Error('ordinary default snapshot changed');" : ''}
-order.push(${barreled ? 'labelForValueConsumer' : "'after'"});
-export function readOrder() { return order.join('/'); }
-`,
-    );
-    await write(
-      island,
+      downstream,
       `/** @jsxImportSource @openelement/element */
-import { defineIslandConfig } from '@openelement/router';
-${importLine}
-import { readOrder } from '../components/after.ts';
-export const openElement = defineIslandConfig({
-  hydrate: 'load', ssr: true, root: 'light', properties: { suffix: { default: '' } },
-});
-export default function ProofCard(props: { suffix: string }) {
-  return <article>${tags.map((tag) => `<${tag} label={readOrder() + props.suffix} />`).join('')}</article>;
-}
-`,
+  export default function Deeper(props: { label: string }) {
+    return <section id="depth-3"><Middle label={props.label} /></section>;
+  }
+  function Middle(props: { label: string }) {
+    return <section id="depth-4"><Leaf label={props.label} /></section>;
+  }
+  function Leaf(props: { label: string }) {
+    return <section id="depth-5"><p id="bound-value">{props.label}</p><Badge /><Badge key="keyed" /></section>;
+  }
+  function Badge() { return <em>Mounted</em>; }
+  `,
     );
-    const program = ts.createProgram([component, island, sideEffects, barrel, inner, after], {
-      allowJs: true,
-      checkJs: true,
-      strict: true,
-      noEmit: true,
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      allowImportingTsExtensions: true,
-      jsx: ts.JsxEmit.ReactJSX,
-      jsxImportSource: '@openelement/element',
-      types: [],
-      skipLibCheck: true,
-    });
-    expect(
-      ts
-        .getPreEmitDiagnostics(program)
-        .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
-    ).toEqual([]);
-    const result = await runBuild(project);
-    if (rawValueUse) {
-      expect(result.code).not.toBe(0);
-      expect(result.output).toMatch(
-        assignment
-          ? /barrel\.ts:6:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/
-          : /barrel\.ts:5:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/,
-      );
-      expect(result.output).toContain(
-        "forwarded component 'LocalChild' can be used in JSX or re-exported",
-      );
-      return;
-    }
-    expect(result.code, result.output).toBe(0);
-    const server = await ssrBundleText(project);
-    expect(server).toContain('bound-value');
-    const client = await islandChunkBytes(project);
-    expect(client).toContain('bound-value');
-    for (const output of [server, client]) {
-      expect(occurrences(output, `${childFile}#${anonymous ? 'default' : 'OrdinaryChild'}`)).toBe(
-        1,
-      );
+  if (hybrid)
+    await write(
+      hybridFile,
+      `/** @jsxImportSource @openelement/element */
+  export { default as Forward } from './bound-child.jsx';
+  export function Hybrid(props: { label: string }) {
+    return <span id="peer-value">{props.label}</span>;
+  }
+  `,
+    );
+  const ordinaryValue = join(componentDir, 'ordinary-value.ts');
+  await write(
+    sideEffects,
+    `export const order: string[] = ['before'];
+  export let revision = 'after';
+  export function mutateRevision() { revision = 'late'; }`,
+  );
+  if (assignment) {
+    await write(ordinaryValue, `import { revision } from './order.ts';\nexport default revision;`);
+  }
+  await write(
+    inner,
+    `import { order } from './order.ts';
+  export { default${defaultImport ? '' : ` as ${star ? 'BarrelChild' : 'InnerChild'}`} } from './${childFile}';
+  order.push('inner');
+  export const labelForValueConsumer = 'after';
+  `,
+  );
+  if (sharedStar || starCycle || starOverride) {
+    const extra = starCycle
+      ? "export * from './barrel.ts';"
+      : starOverride
+        ? 'export const BarrelChild = false;'
+        : "export * from './inner.ts';";
+    await write(join(componentDir, 'shared.ts'), extra);
+  }
+  if (variant === 'nested-star') {
+    await write(join(componentDir, 'unrelated-barrel.ts'), "export * from './unrelated.ts';");
+  }
+  if (distinctStars) {
+    await write(
+      join(componentDir, 'unrelated.ts'),
+      `import { order } from './order.ts';
+  order.push('unrelated');
+  export const unrelated = true;
+  export default function BarrelChild() { return false; }`,
+    );
+  }
+  await write(
+    barrel,
+    `import { order } from './order.ts';
+  ${
+    star
+      ? [
+          ...(starCycle || sharedStar ? ["export * from './shared.ts';"] : []),
+          "export * from './inner.ts';",
+          ...(distinctStars || starOverride ? [`export * from './${extraStar}.ts';`] : []),
+          ...(variant === 'repeat-star' ? ["export * from './inner.ts';"] : []),
+          ...(starOverride ? ["export { BarrelChild } from './inner.ts';"] : []),
+        ].join('\n')
+      : assignment
+        ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport default LocalChild;\nexport { labelForValueConsumer };"
+        : defaultImport
+          ? "import LocalChild, { labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
+          : viaImport
+            ? "import { InnerChild as LocalChild, labelForValueConsumer } from './inner.ts';\nexport { LocalChild as BarrelChild, labelForValueConsumer };"
+            : "export { InnerChild as BarrelChild } from './inner.ts';"
+  }
+  order.push(({ LocalChild: 'barrel' }).LocalChild);
+${fixture.rawValueUse ? 'export const kind = typeof LocalChild;' : ''}
+  ${star || viaImport ? '' : "export const labelForValueConsumer = 'after';"}
+  `,
+  );
+  await write(
+    after,
+    `import { order } from './order.ts';
+  ${barreled ? "import { labelForValueConsumer } from './barrel.ts';" : ''}
+  ${assignment ? "import snapshot from './ordinary-value.ts'; import { mutateRevision } from './order.ts'; mutateRevision(); if (snapshot !== labelForValueConsumer) throw new Error('ordinary default snapshot changed');" : ''}
+  order.push(${barreled ? 'labelForValueConsumer' : "'after'"});
+  export function readOrder() { return order.join('/'); }
+  `,
+  );
+  await write(
+    island,
+    `/** @jsxImportSource @openelement/element */
+  import { defineIslandConfig } from '@openelement/router';
+${importLine.replace('../components/', componentImport)}
+import { readOrder } from '${componentImport}after.ts';
+  export const openElement = defineIslandConfig({
+    tag: '${tag}', hydrate: 'load', ssr: true, root: 'light', properties: { suffix: { default: '' } },
+  });
+  export default function ProofCard(props: { suffix: string }) {
+    return <article>${tags.map((tag) => `<${tag} label={readOrder() + props.suffix} />`).join('')}</article>;
+  }
+  `,
+  );
+
+  if (!fixture.rawValueUse) {
+    const pageTag = `page-${fixture.slug}`;
+    await write(
+      join(componentDir, 'proof-page.tsx'),
+      PAGE.replaceAll('proof-page', pageTag).replaceAll('proof-card', tag),
+    );
+    await write(
+      join(project, 'app/routes', `${fixture.slug}.tsx`),
+      ROUTE.replace('../components/', `../components/${fixture.slug}/`),
+    );
+  }
+  return {
+    inputs: [component, island, sideEffects, barrel, inner, after],
+    identity: `app/components${suffix}/${childFile}#${anonymous ? 'default' : 'OrdinaryChild'}`,
+    tag,
+  };
+}
+
+function typecheckBindings(inputs: string[]): void {
+  const program = ts.createProgram(inputs, {
+    allowJs: true,
+    checkJs: true,
+    strict: true,
+    noEmit: true,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    allowImportingTsExtensions: true,
+    jsx: ts.JsxEmit.ReactJSX,
+    jsxImportSource: '@openelement/element',
+    types: [],
+    skipLibCheck: true,
+  });
+  expect(
+    ts
+      .getPreEmitDiagnostics(program)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')),
+  ).toEqual([]);
+}
+
+let bindingDist: string;
+let bindingServerText: string;
+let bindingGraph: BrowserEntryGraphArtifact;
+let bindingHandler: ReturnType<typeof createFetchHandler>;
+let bindingPreview: ReturnType<typeof serveFetch> | undefined;
+const bindingOutputs = new Map<string, Awaited<ReturnType<typeof writeBinding>>>();
+
+async function buildBindingMatrix(): Promise<void> {
+  const bindingProject = await createFixture(false);
+  for (const fixture of BINDING_FIXTURES.filter(({ rawValueUse }) => !rawValueUse)) {
+    bindingOutputs.set(fixture.slug, await writeBinding(bindingProject, fixture));
+  }
+  typecheckBindings([...bindingOutputs.values()].flatMap(({ inputs }) => inputs));
+  const result = await runBuild(bindingProject);
+  expect(result.code, result.output).toBe(0);
+  bindingServerText = await ssrBundleText(bindingProject);
+  bindingDist = join(bindingProject, 'dist');
+  bindingGraph = JSON.parse(
+    await readFile(join(bindingDist, 'client/.vite/oe-browser-entry-graph.json'), 'utf8'),
+  ) as BrowserEntryGraphArtifact;
+  const serverMod = await importRequestTimeServer(join(bindingDist, 'server/index.js'));
+  bindingHandler = createFetchHandler({ distDir: bindingDist, serverMod });
+}
+
+test.each(BINDING_FIXTURES.filter(({ rawValueUse }) => !rawValueUse))(
+  'stock Router composes $name',
+  async ({ browserOrder, component, slug, tags }) => {
+    const { identity, tag } = bindingOutputs.get(slug)!;
+    const entries = bindingGraph.islands.filter((entry) => entry.tag === tag);
+    expect(entries, `one client island chunk for ${tag}`).toHaveLength(1);
+    const chunkFile = entries[0]!.chunkFile;
+    const client = await readFile(join(bindingDist, 'client', chunkFile), 'utf8');
+    for (const output of [bindingServerText, client]) {
+      expect(output).toContain('bound-value');
+      expect(occurrences(output, identity)).toBe(1);
       if (tags.length > 1) expect(output).toContain('peer-value');
     }
-    if (barreled || deep || hybrid || anonymous) {
-      const barrelOrder = distinctStars
-        ? 'before/inner/unrelated/barrel/after'
-        : 'before/inner/barrel/after';
+    const path = `/${slug}`;
+    const snapshot = await bindingHandler(new Request(`http://localhost${path}`));
+    expect(snapshot.status).toBe(200);
+    const markup = await snapshot.text();
+    expect(markup).toContain('id="bound-value"');
+    if (tags.length > 1) expect(markup).toContain('id="peer-value"');
+
+    if (browserOrder !== undefined) {
+      expect(markup).toContain(browserOrder);
       await verifyBindingInBrowsers(
-        project,
-        deep || hybrid || anonymous ? 'before/after' : barrelOrder,
-        hybrid,
-        deep,
+        path,
+        tag,
+        chunkFile,
+        browserOrder,
+        component === 'hybrid',
+        component === 'nested',
       );
     }
+  },
+  120_000,
+);
+
+test.each(BINDING_FIXTURES.filter(({ rawValueUse }) => rawValueUse))(
+  'stock Router refuses $name',
+  async (fixture) => {
+    const project = await createFixture();
+    const { inputs } = await writeBinding(project, fixture);
+    typecheckBindings(inputs);
+    const result = await runBuild(project);
+    expect(result.code).not.toBe(0);
+    expect(result.output).toMatch(
+      fixture.barrel === 'assignment'
+        ? /barrel\.ts:6:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/
+        : /barrel\.ts:5:28 - OEIR_LEAF_UNSUPPORTED_COMPONENT/,
+    );
+    expect(result.output).toContain(
+      "forwarded component 'LocalChild' can be used in JSX or re-exported",
+    );
   },
   120_000,
 );
@@ -681,79 +853,80 @@ test.each([
 );
 
 async function verifyBindingInBrowsers(
-  project: string,
+  path: string,
+  tag: string,
+  chunkFile: string,
   text: string,
   peer = false,
   deep = false,
 ): Promise<void> {
-  const distDir = join(project, 'dist');
-  const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
-  const handler = createFetchHandler({ distDir, serverMod });
-  const snapshot = await handler(new Request('http://localhost/'));
-  expect(snapshot.status).toBe(200);
-  const markup = await snapshot.text();
-  expect(markup).toContain('id="bound-value"');
-  expect(markup).toContain(text);
-  const preview = serveFetch({ hostname: '127.0.0.1', port: 0, handler });
-  try {
-    await once(preview, 'listening');
-    const address = preview.address();
-    if (address === null || typeof address === 'string') throw new Error('No loopback address');
+  if (!bindingPreview) {
+    bindingPreview = serveFetch({ hostname: '127.0.0.1', port: 0, handler: bindingHandler });
+    await once(bindingPreview, 'listening');
+  }
+  const address = bindingPreview.address();
+  if (address === null || typeof address === 'string') throw new Error('No loopback address');
+  if (bindingBrowsers.length === 0) {
     const { chromium, firefox, webkit } = await import('playwright');
     const engines =
       process.env.OE_BROWSER_MATRIX === 'full' ? [chromium, firefox, webkit] : [chromium];
-    for (const engine of engines) {
-      const browser = await engine.launch();
+    for (const engine of engines) bindingBrowsers.push(await engine.launch());
+  }
+  for (const browser of bindingBrowsers) {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      const location = `http://127.0.0.1:${address.port}${path}`;
+      const release = Promise.withResolvers<void>();
+      let intercepted = false;
+      await page.route(`**/client/${chunkFile}`, async (route) => {
+        intercepted = true;
+        await release.promise;
+        await route.continue();
+      });
       try {
-        const page = await browser.newPage();
-        const errors: string[] = [];
-        page.on('pageerror', (error) => errors.push(error.message));
-        const location = `http://127.0.0.1:${address.port}/`;
-        const release = Promise.withResolvers<void>();
-        await page.route('**/client/islands/island-proof-card-*.js', async (route) => {
-          await release.promise;
-          await route.continue();
+        await page.goto(location, { waitUntil: 'commit' });
+        await expect.poll(() => intercepted, { timeout: 5_000 }).toBe(true);
+        expect(await page.evaluate((name) => customElements.get(name) === undefined, tag)).toBe(
+          true,
+        );
+        const output = page.locator('#bound-value');
+        const before = await output.elementHandle();
+        expect(await before!.textContent()).toBe(text);
+        release.resolve();
+        await page.waitForFunction((name) => customElements.get(name) !== undefined, tag);
+        expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
+        const island = page.locator(tag);
+        await island.evaluate((host) => {
+          (host as HTMLElement & { suffix: string }).suffix = '/updated';
         });
-        try {
-          await page.goto(location, { waitUntil: 'commit' });
-          const output = page.locator('#bound-value');
-          const before = await output.elementHandle();
-          expect(await before!.textContent()).toBe(text);
-          release.resolve();
-          await page.waitForFunction(() => customElements.get('proof-card') !== undefined);
-          expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
-          const island = page.locator('proof-card');
-          await island.evaluate((host) => {
-            (host as HTMLElement & { suffix: string }).suffix = '/updated';
-          });
-          await expect.poll(() => output.textContent()).toBe(`${text}/updated`);
-          expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
-          if (peer) expect(await page.locator('#peer-value').textContent()).toBe(`${text}/updated`);
-          if (deep)
-            expect(await page.locator('#depth-5 em').allTextContents()).toEqual([
-              'Mounted',
-              'Mounted',
-            ]);
-          const fresh = await island.evaluate((host) => {
-            const mounted = document.createElement('proof-card');
-            const old = host.querySelector('#bound-value');
-            host.replaceWith(mounted);
-            return { originalDetached: !old?.isConnected, freshText: mounted.textContent };
-          });
-          expect(fresh).toEqual({
-            originalDetached: true,
-            freshText: peer ? text + text : deep ? text + 'MountedMounted' : text,
-          });
-          expect(errors).toEqual([]);
-        } finally {
-          release.resolve();
-        }
+        await expect.poll(() => output.textContent()).toBe(`${text}/updated`);
+        expect(await output.evaluate((node, original) => node === original, before)).toBe(true);
+        if (peer) expect(await page.locator('#peer-value').textContent()).toBe(`${text}/updated`);
+        if (deep)
+          expect(await page.locator('#depth-5 em').allTextContents()).toEqual([
+            'Mounted',
+            'Mounted',
+          ]);
+        const fresh = await island.evaluate((host) => {
+          const mounted = document.createElement(host.localName);
+          const old = host.querySelector('#bound-value');
+          host.replaceWith(mounted);
+          return { originalDetached: !old?.isConnected, freshText: mounted.textContent };
+        });
+        expect(fresh).toEqual({
+          originalDetached: true,
+          freshText: peer ? text + text : deep ? text + 'MountedMounted' : text,
+        });
+        expect(errors).toEqual([]);
       } finally {
-        await browser.close();
+        release.resolve();
       }
+    } finally {
+      await context.close();
     }
-  } finally {
-    await new Promise<void>((resolve) => preview.close(() => resolve()));
   }
 }
 

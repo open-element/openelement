@@ -1,53 +1,15 @@
 /**
- * M09-2b — primitive property metadata end to end (LOCAL, Chromium).
- *
- * The author writes one typed props parameter and one sidecar `properties`
- * table; the compiler lane cross-checks them and emits the shell's landed
- * `GeneratedElementProperty` rows; the generated class then owns the platform
- * behavior (observed attributes, conversion, reflection, defaults,
- * pre-upgrade reconciliation) that M09-0/M09-shadow already landed.
- *
- * Asserted, in order:
- *
- * - parser-created SSR host markup (the canonical DSD producer plus host
- *   attributes, standing in for the M11 host-attribute serializer): the
- *   attributes are converted BEFORE the first render, the claim is
- *   mutation-free, and the recipe read the converted values;
- * - observedAttributes is exactly the attribute-channel rows (the
- *   `attribute: false` property is absent);
- * - attribute → property conversion for number/string, and a non-observed
- *   attribute is ignored;
- * - property → attribute reflection only for `reflect: true`;
- * - attribute removal restores the declared default in BOTH channels;
- * - disconnect → reconnect claims the retained root again with the retained
- *   property values and no new attachShadow;
- * - `dispose(false)` keeps the tree, `dispose(true)` removes exactly the owned
- *   region on a fresh claim;
- * - the pre-upgrade upgrade sequence: an own `el.count = 2` set before
- *   `customElements.define` wins over the replayed attribute, is reconciled by
- *   the shell and reflected;
- * - CSR mount: a client-created element converts attributes set before
- *   connect and renders from them.
- *
- * The host attribute population itself is M11's host-attribute serializer
- * (design §7.5); this vertical uses the canonical
- * `serializeGeneratedElementHtml` producer directly so the browser observes
- * the platform's real parser adoption rather than a fabricated string.
- *
- * One engine (Chromium), LOCAL. Not M09 exit, not the M13 matrix; no
- * array/object/trustedHtml conversion, no custom converters, no CEM, no
- * forms/events/styles, no SSR host-attribute claim.
+ * Check typed conversion, reflection, parser upgrades and pre-upgrade own
+ * property precedence through a real generated element and its server host bytes.
  */
 
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
@@ -98,30 +60,10 @@ let tag = '';
 
 async function buildBundle(dir: string, islandModule: string): Promise<string> {
   const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
+
   const leaf = join(dir, 'island.js');
-  const shim = join(dir, 'runtime-shim.ts');
   const entry = join(dir, 'entry.ts');
   writeFileSync(leaf, islandModule);
-  writeFileSync(
-    shim,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, leafClaimMismatch } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, MARKERS, markerText, rangeMarker, textSlotMarker } = markers;`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
   writeFileSync(
     entry,
     [
@@ -130,30 +72,7 @@ async function buildBundle(dir: string, islandModule: string): Promise<string> {
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim,
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry, formats: ['iife'], name: '__oeProps', fileName: () => 'props.js' },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (
-    output as Array<{ type: string; code?: string; moduleIds?: readonly string[] }>
-  ).find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined)
-    throw new Error('the properties vertical bundle produced no chunk');
+  const chunk = await buildGeneratedChunk(dir, entry, '__oeProps');
   const file = join(dir, 'props.js');
   writeFileSync(file, chunk.code);
   return file;

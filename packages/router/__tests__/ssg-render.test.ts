@@ -5,7 +5,7 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { ssgRender } from '../src/vite/internal/ssg/index.ts';
 import { SERVER_MANIFEST_VERSION } from '../src/vite/internal/ssg/ssg-render.ts';
@@ -18,7 +18,13 @@ import {
 } from '../src/vite/internal/ssg/output-manifest.ts';
 import { checkPublishOutput, writePublishOutput } from '../src/vite/internal/publish-manifest.ts';
 import type { SsgPageOutput, SsrBundle } from '../src/vite/internal/ssg/index.ts';
-import { createMockBundle, defaultOptions, pathExists } from './ssg-render-testlib.ts';
+import { createMockBundle, pathExists } from './ssg-render-testlib.ts';
+
+async function renderProject() {
+  const root = await mkdtemp(join(tmpdir(), 'oe-ssg-render-'));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  return { options: { root, outDir: 'dist' }, outDir: join(root, 'dist') };
+}
 
 test('resolveDynamicRoutePath encodes safe params', () => {
   expect(resolveDynamicRoutePath('/blog/:slug', ['slug'], { slug: 'hello world' })).toEqual(
@@ -53,33 +59,34 @@ test('resolveDynamicRoutePath rejects missing params', () => {
 });
 
 test('ssgRender - rejects when module has no default export', async () => {
+  const { options } = await renderProject();
   const bundle = createMockBundle({ default: undefined });
   await assertRejectsIncludes(
-    () => ssgRender(bundle as SsrBundle, defaultOptions),
+    () => ssgRender(bundle as SsrBundle, options),
     Error,
     'no dispatchable server app',
   );
 });
 
 test('ssgRender - throws when routeInfo is empty', async () => {
+  const { options } = await renderProject();
   const bundle = createMockBundle({ routeInfo: [] });
-  await assertRejectsIncludes(() => ssgRender(bundle, defaultOptions), Error, 'routeInfo is empty');
+  await assertRejectsIncludes(() => ssgRender(bundle, options), Error, 'routeInfo is empty');
 });
 
 test('ssgRender - never emits an ISR manifest (#1217: ISR removed in v0.44)', async () => {
-  const outDir = './dist-test-ssg-render-no-isr';
-  await rm(outDir, { recursive: true }).catch(() => {});
+  const { options, outDir } = await renderProject();
   const bundle = createMockBundle({
     routeInfo: [{ path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] }],
   });
 
-  await ssgRender(bundle, { ...defaultOptions, outDir });
+  await ssgRender(bundle, options);
 
   expect(await pathExists(`${outDir}/isr-manifest.json`)).toEqual(false);
-  await rm(outDir, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - handles dynamic routes with no getStaticPaths', async () => {
+  const { options } = await renderProject();
   const bundle = createMockBundle({
     routeInfo: [
       { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
@@ -87,10 +94,11 @@ test('ssgRender - handles dynamic routes with no getStaticPaths', async () => {
     renderRoute: undefined,
     getStaticPaths: undefined,
   });
-  await ssgRender(bundle, defaultOptions);
+  await ssgRender(bundle, options);
 });
 
 test('ssgRender - getStaticPaths failure aborts build under fail policy (default)', async () => {
+  const { options } = await renderProject();
   const bundle = createMockBundle({
     routeInfo: [
       { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
@@ -105,13 +113,14 @@ test('ssgRender - getStaticPaths failure aborts build under fail policy (default
     getStaticPaths: (() => Promise.reject(new Error('fail'))) as SsrBundle['getStaticPaths'],
   });
   await assertRejectsIncludes(
-    () => ssgRender(bundle, defaultOptions),
+    () => ssgRender(bundle, options),
     Error,
     'getStaticPaths for /blog/:slug failed',
   );
 });
 
 test('ssgRender - getStaticPaths failure logs and continues under warn policy', async () => {
+  const { options } = await renderProject();
   const bundle = createMockBundle({
     routeInfo: [
       { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
@@ -125,10 +134,11 @@ test('ssgRender - getStaticPaths failure logs and continues under warn policy', 
       } as SsgPageOutput)) as SsrBundle['renderRoute'],
     getStaticPaths: (() => Promise.reject(new Error('fail'))) as SsrBundle['getStaticPaths'],
   });
-  await ssgRender(bundle, { ...defaultOptions, dynamicRouteFailure: 'warn' });
+  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' });
 });
 
 test('ssgRender - handles empty getStaticPaths gracefully', async () => {
+  const { options } = await renderProject();
   const bundle = createMockBundle({
     routeInfo: [
       { path: '/blog/:slug', tagName: 'blog-page', isDynamic: true, paramNames: ['slug'] },
@@ -142,7 +152,7 @@ test('ssgRender - handles empty getStaticPaths gracefully', async () => {
       } as SsgPageOutput)) as SsrBundle['renderRoute'],
     getStaticPaths: (() => Promise.resolve([])) as SsrBundle['getStaticPaths'],
   });
-  await ssgRender(bundle, defaultOptions);
+  await ssgRender(bundle, options);
 });
 
 test('ssgRender - getStaticPaths runs once per dynamic route across dynamic and i18n expansion (V3-M4)', async () => {
@@ -170,7 +180,7 @@ test('ssgRender - getStaticPaths runs once per dynamic route across dynamic and 
     });
     await ssgRender(
       bundle,
-      { ...defaultOptions, root, outDir: 'dist', viewTransition: false },
+      { root, outDir: 'dist', viewTransition: false },
       { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
     );
     expect(calls).toEqual(['/blog/:slug']);
@@ -219,7 +229,7 @@ test('ssgRender - a redirect-only dynamic route still renders locale copies from
     });
     await ssgRender(
       bundle,
-      { ...defaultOptions, root, outDir: 'dist', viewTransition: false },
+      { root, outDir: 'dist', viewTransition: false },
       { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
     );
     expect(calls).toEqual(['/blog/:slug']);
@@ -276,7 +286,7 @@ test('ssgRender - a redirect-only param keeps its locale copy from the mixed ans
     });
     await ssgRender(
       bundle,
-      { ...defaultOptions, root, outDir: 'dist', viewTransition: false },
+      { root, outDir: 'dist', viewTransition: false },
       { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
     );
     expect(calls).toEqual(['/blog/:slug']);
@@ -444,8 +454,7 @@ test('ssgRender preserves the original response body error as the cause', async 
 });
 
 test('ssgRender - static non-200 routes fail the build (#600)', async () => {
-  const outDir = './dist-test-ssg-render-non200';
-  await rm(outDir, { recursive: true }).catch(() => {});
+  const { options, outDir } = await renderProject();
   const app = createWinterCgApp();
   const html = (body: string, status = 200) =>
     new Response(body, {
@@ -474,7 +483,7 @@ test('ssgRender - static non-200 routes fail the build (#600)', async () => {
 
   let err: unknown;
   try {
-    await ssgRender(bundle, { ...defaultOptions, outDir });
+    await ssgRender(bundle, options);
   } catch (e) {
     err = e;
   }
@@ -489,12 +498,10 @@ test('ssgRender - static non-200 routes fail the build (#600)', async () => {
   expect(await pathExists(`${outDir}/missing/index.html`)).toEqual(false);
   expect(await pathExists(`${outDir}/boom.html`)).toEqual(false);
   expect(await pathExists(`${outDir}/boom/index.html`)).toEqual(false);
-  await rm(outDir, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - dynamic-route defined 500 output fails the pipeline and writes nothing', async () => {
-  const outDir = './dist-test-ssg-render-dyn500';
-  await rm(outDir, { recursive: true }).catch(() => {});
+  const { options, outDir } = await renderProject();
   const bundle = createMockBundle({
     routeInfo: [
       { path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] },
@@ -525,18 +532,12 @@ test('ssgRender - dynamic-route defined 500 output fails the pipeline and writes
     getStaticPaths: (() => Promise.resolve([{ slug: 'a' }])) as SsrBundle['getStaticPaths'],
   });
 
-  await assertRejectsIncludes(
-    () => ssgRender(bundle, { ...defaultOptions, outDir }),
-    Error,
-    '/blog/a',
-  );
+  await assertRejectsIncludes(() => ssgRender(bundle, options), Error, '/blog/a');
   expect(await pathExists(`${outDir}/blog/a/index.html`)).toEqual(false);
-  await rm(outDir, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - dynamic-route failure in warn mode skips the failed page', async () => {
-  const outDir = './dist-test-ssg-render-dynwarn';
-  await rm(outDir, { recursive: true }).catch(() => {});
+  const { options, outDir } = await renderProject();
   const bundle = createMockBundle({
     routeInfo: [
       { path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] },
@@ -579,15 +580,13 @@ test('ssgRender - dynamic-route failure in warn mode skips the failed page', asy
       Promise.resolve([{ slug: 'a' }, { slug: 'b' }])) as SsrBundle['getStaticPaths'],
   });
 
-  await ssgRender(bundle, { ...defaultOptions, outDir, dynamicRouteFailure: 'warn' });
+  await ssgRender(bundle, { ...options, dynamicRouteFailure: 'warn' });
   expect(await pathExists(`${outDir}/blog/a/index.html`)).toEqual(true);
   expect(await pathExists(`${outDir}/blog/b/index.html`)).toEqual(false);
-  await rm(outDir, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - request-time routes skip prerender and emit server artifacts', async () => {
-  const outDir = './dist-test-ssg-render-request-time';
-  await rm(outDir, { recursive: true }).catch(() => {});
+  const { options, outDir } = await renderProject();
   const app = createWinterCgApp();
   const page = (body: string) =>
     new Response(`<html><body>${body}</body></html>`, {
@@ -616,7 +615,7 @@ test('ssgRender - request-time routes skip prerender and emit server artifacts',
     ],
   });
 
-  await ssgRender(bundle, { ...defaultOptions, outDir });
+  await ssgRender(bundle, options);
 
   // The static route is prerendered; the request-time route is not.
   expect(
@@ -646,13 +645,10 @@ test('ssgRender - request-time routes skip prerender and emit server artifacts',
   expect(await pathExists(`${outDir}/server/serve.mjs`), 'serve.mjs must not be generated').toEqual(
     false,
   );
-
-  await rm(outDir, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - index route under a directory prefix gets a clean URL (#956)', async () => {
-  const outDir = './dist-test-ssg-render-blog-index';
-  await rm(outDir, { recursive: true }).catch(() => {});
+  const { options, outDir } = await renderProject();
   const app = createWinterCgApp();
   const page = (body: string) =>
     new Response(`<html><body>${body}</body></html>`, {
@@ -676,7 +672,7 @@ test('ssgRender - index route under a directory prefix gets a clean URL (#956)',
     ],
   });
 
-  await ssgRender(bundle, { ...defaultOptions, outDir });
+  await ssgRender(bundle, options);
 
   // /blog must become blog/index.html even though blog/ already exists for
   // the article pages — before #956 the flat blog.html survived, which kept
@@ -690,14 +686,10 @@ test('ssgRender - index route under a directory prefix gets a clean URL (#956)',
     await pathExists(`${outDir}/blog/first-post/index.html`),
     'article page must use a clean URL',
   ).toBeTruthy();
-
-  await rm(outDir, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - a second run updates the canonical clean URL, not only the flat file', async () => {
-  const outDir = './dist-test-ssg-render-repeat-updates-url';
-  await rm(outDir, { recursive: true }).catch(() => {});
-  const options = { ...defaultOptions, outDir };
+  const { options, outDir } = await renderProject();
   const build = (about: string) => {
     const page = (body: string) =>
       new Response(body, { headers: { 'Content-Type': 'text/html; charset=UTF-8' } });
@@ -726,14 +718,10 @@ test('ssgRender - a second run updates the canonical clean URL, not only the fla
     await pathExists(join(outDir, 'about.html')),
     'no flat duplicate is left beside the canonical page',
   ).toBe(false);
-
-  await rm(outDir, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - a route that disappears between runs does not leave its page behind', async () => {
-  const outDir = './dist-test-ssg-render-repeat-deletes';
-  await rm(outDir, { recursive: true }).catch(() => {});
-  const options = { ...defaultOptions, outDir };
+  const { options, outDir } = await renderProject();
   const build = (paths: string[]) => {
     const app = createWinterCgApp();
     app.use('*', (request, next) => {
@@ -762,16 +750,11 @@ test('ssgRender - a route that disappears between runs does not leave its page b
     'a route this run no longer renders must not survive',
   ).toBe(false);
   expect(await pathExists(join(outDir, 'about/index.html'))).toBe(true);
-
-  await rm(outDir, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - pruning never reaches outside the output directory', async () => {
-  const outDir = './dist-test-ssg-render-prune-scope';
-  const outside = './dist-test-ssg-render-prune-outside';
-  await rm(outDir, { recursive: true }).catch(() => {});
-  await rm(outside, { recursive: true }).catch(() => {});
-  const options = { ...defaultOptions, outDir };
+  const { options, outDir } = await renderProject();
+  const outside = join(options.root, 'outside');
   const build = () => {
     const app = createWinterCgApp();
     app.use('*', (request, next) =>
@@ -800,9 +783,6 @@ test('ssgRender - pruning never reaches outside the output directory', async () 
     await readFile(join(outside, 'keep.html'), 'utf8'),
     'a path outside the output directory is never deleted',
   ).toBe('keep');
-
-  await rm(outDir, { recursive: true }).catch(() => {});
-  await rm(outside, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - an unusable previous output record fails the build closed', async () => {
@@ -811,9 +791,7 @@ test('ssgRender - an unusable previous output record fails the build closed', as
   // so pages from a removed route stayed in the output tree while the build
   // reported success. The record's version stamp makes that distinction
   // explicit; every unusable shape must fail closed instead of falling open.
-  const outDir = './dist-test-ssg-render-manifest-invalid';
-  await rm(outDir, { recursive: true }).catch(() => {});
-  const options = { ...defaultOptions, outDir };
+  const { options, outDir } = await renderProject();
   const app = createWinterCgApp();
   app.use('*', (request, next) => {
     const path = new URL(request.url).pathname;
@@ -823,40 +801,33 @@ test('ssgRender - an unusable previous output record fails the build closed', as
   });
   const bundle = createMockBundle({ default: app });
   const recordPath = join(outDir, '.openelement/ssg-pages.json');
-  try {
-    await ssgRender(bundle, options);
-    const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
-      version?: unknown;
-      pages?: unknown;
-    };
-    expect(record.version, 'the written record carries the version the reader verifies').toEqual(
-      SSG_OUTPUT_MANIFEST_VERSION,
-    );
-    expect(record.pages).toEqual(['about/index.html', 'index.html']);
+  await ssgRender(bundle, options);
+  const record = JSON.parse(await readFile(recordPath, 'utf8')) as {
+    version?: unknown;
+    pages?: unknown;
+  };
+  expect(record.version, 'the written record carries the version the reader verifies').toEqual(
+    SSG_OUTPUT_MANIFEST_VERSION,
+  );
+  expect(record.pages).toEqual(['about/index.html', 'index.html']);
 
-    const unusable: ReadonlyArray<[string, string]> = [
-      [
-        'a foreign version',
-        JSON.stringify({ version: SSG_OUTPUT_MANIFEST_VERSION + 1, pages: [] }),
-      ],
-      ['not JSON', '{ truncated'],
-      [
-        'a non-array pages field',
-        JSON.stringify({ version: SSG_OUTPUT_MANIFEST_VERSION, pages: 'x' }),
-      ],
-    ];
-    for (const [label, raw] of unusable) {
-      await writeFile(recordPath, raw, 'utf8');
-      const error = await assertRejectsIncludes(
-        () => ssgRender(bundle, options),
-        Error,
-        'previous output record',
-      );
-      expect((error as { code?: string }).code, label).toEqual('OE_SSG_OUTPUT_MANIFEST_INVALID');
-      expect(error.message, label).toContain(recordPath);
-    }
-  } finally {
-    await rm(outDir, { recursive: true }).catch(() => {});
+  const unusable: ReadonlyArray<[string, string]> = [
+    ['a foreign version', JSON.stringify({ version: SSG_OUTPUT_MANIFEST_VERSION + 1, pages: [] })],
+    ['not JSON', '{ truncated'],
+    [
+      'a non-array pages field',
+      JSON.stringify({ version: SSG_OUTPUT_MANIFEST_VERSION, pages: 'x' }),
+    ],
+  ];
+  for (const [label, raw] of unusable) {
+    await writeFile(recordPath, raw, 'utf8');
+    const error = await assertRejectsIncludes(
+      () => ssgRender(bundle, options),
+      Error,
+      'previous output record',
+    );
+    expect((error as { code?: string }).code, label).toEqual('OE_SSG_OUTPUT_MANIFEST_INVALID');
+    expect(error.message, label).toContain(recordPath);
   }
 });
 
@@ -866,9 +837,7 @@ test('ssgRender - the previous build island manifests are invalidated before the
   // tree; the island post-process (which runs later) writes the current set,
   // and a build that never reaches that pass must not inherit the previous
   // build's per-page records.
-  const outDir = './dist-test-ssg-render-island-manifest-reset';
-  await rm(outDir, { recursive: true }).catch(() => {});
-  const options = { ...defaultOptions, outDir };
+  const { options, outDir } = await renderProject();
   const app = createWinterCgApp();
   app.use('*', (request, next) => {
     const path = new URL(request.url).pathname;
@@ -884,37 +853,31 @@ test('ssgRender - the previous build island manifests are invalidated before the
     islands: [],
     builtAt: '1970-01-01T00:00:00.000Z',
   });
-  try {
-    // Only the writer's own records: the namespace must disappear entirely, so
-    // a build that ships no island manifest cannot leave the directory behind.
-    await ssgRender(bundle, options);
-    await mkdir(manifestDir, { recursive: true });
-    await writeFile(join(manifestDir, stale), staleRecord);
-    await ssgRender(bundle, options);
-    expect(
-      await pathExists(manifestDir),
-      'an empty island-manifests namespace stays absent',
-    ).toEqual(false);
+  // Only the writer's own records: the namespace must disappear entirely, so
+  // a build that ships no island manifest cannot leave the directory behind.
+  await ssgRender(bundle, options);
+  await mkdir(manifestDir, { recursive: true });
+  await writeFile(join(manifestDir, stale), staleRecord);
+  await ssgRender(bundle, options);
+  expect(await pathExists(manifestDir), 'an empty island-manifests namespace stays absent').toEqual(
+    false,
+  );
 
-    // A host file beside the records keeps its directory, and the stale record
-    // still goes.
-    await mkdir(manifestDir, { recursive: true });
-    await writeFile(join(manifestDir, stale), staleRecord);
-    await writeFile(join(manifestDir, 'host-note.json'), '{"keep":true}');
-    await ssgRender(bundle, options);
-    const remaining = (await readdir(manifestDir)).sort();
-    expect(remaining, 'a removed route keeps no per-page manifest').not.toContain(stale);
-    expect(remaining, 'a host file beside the manifests is never deleted').toContain(
-      'host-note.json',
-    );
-  } finally {
-    await rm(outDir, { recursive: true }).catch(() => {});
-  }
+  // A host file beside the records keeps its directory, and the stale record
+  // still goes.
+  await mkdir(manifestDir, { recursive: true });
+  await writeFile(join(manifestDir, stale), staleRecord);
+  await writeFile(join(manifestDir, 'host-note.json'), '{"keep":true}');
+  await ssgRender(bundle, options);
+  const remaining = (await readdir(manifestDir)).sort();
+  expect(remaining, 'a removed route keeps no per-page manifest').not.toContain(stale);
+  expect(remaining, 'a host file beside the manifests is never deleted').toContain(
+    'host-note.json',
+  );
 });
 
 test('ssgRender - hybrid pages (static GET + action) prerender and emit server artifacts (ADR-0120 amendment)', async () => {
-  const outDir = './dist-test-ssg-render-hybrid';
-  await rm(outDir, { recursive: true }).catch(() => {});
+  const { options, outDir } = await renderProject();
   const app = createWinterCgApp();
   const page = (body: string) =>
     new Response(`<html><body>${body}</body></html>`, {
@@ -942,7 +905,7 @@ test('ssgRender - hybrid pages (static GET + action) prerender and emit server a
     ],
   });
 
-  await ssgRender(bundle, { ...defaultOptions, outDir });
+  await ssgRender(bundle, options);
 
   // The hybrid route's GET is prerendered like any static page.
   expect(
@@ -963,16 +926,13 @@ test('ssgRender - hybrid pages (static GET + action) prerender and emit server a
   // request-time server (they stay on the static artifact).
   const serverEntry = await readFile(`${outDir}/server/index.js`, 'utf8');
   expect(serverEntry).toContain('const requestTimePatterns = [\n\n];');
-
-  await rm(outDir, { recursive: true }).catch(() => {});
 });
 
 test('ssgRender - pure-static projects emit no server artifacts', async () => {
-  const outDir = './dist-test-ssg-render-pure-static';
-  await rm(outDir, { recursive: true }).catch(() => {});
+  const { options, outDir } = await renderProject();
   const bundle = createMockBundle();
 
-  await ssgRender(bundle, { ...defaultOptions, outDir });
+  await ssgRender(bundle, options);
 
   expect(
     !(await pathExists(`${outDir}/server/server-manifest.json`)),
@@ -982,5 +942,4 @@ test('ssgRender - pure-static projects emit no server artifacts', async () => {
     !(await pathExists(`${outDir}/server/index.js`)),
     'pure-static build must not emit a server entry',
   ).toBeTruthy();
-  await rm(outDir, { recursive: true }).catch(() => {});
 });

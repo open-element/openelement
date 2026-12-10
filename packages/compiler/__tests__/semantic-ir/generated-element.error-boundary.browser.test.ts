@@ -1,41 +1,7 @@
 /**
- * `16b-EB` author-facing error boundary — REAL Chromium evidence.
- *
- * A real generated element module for an admitted island root is bundled with
- * the real recipe/LifetimeScope runtime and the real generated-element shell,
- * registered as a Custom Element in Chromium, and exercised through the platform
- * lifecycle. Authored callbacks observe themselves through `globalThis` (the
- * function-component expression model admits ECMAScript builtins, not
- * `window`/`document`); no generated code is hand-written and the shell/runtime
- * are the shipped modules, not stubs.
- *
- * The THREE capture points this suite pins:
- *
- * 1. CONNECT/CLAIM — the `connectedCallback` catch the shell already had. With
- *    a registered handler it runs the handler instead of letting the error
- *    escape, and the element is left in its DEFINED post-failure state (no
- *    projection, no listeners installed, a later reconnect retries from
- *    scratch). With NO handler the pre-existing rollback-and-rethrow is
- *    unchanged.
- * 2. UPDATE — a throwing sink refresh (a tracked slot whose expression throws on
- *    a later props commit) is reported to the handler and the subscription stays
- *    live, so a subsequent good commit writes the DOM again.
- * 3. EVENT DISPATCH — a throwing DOM listener is reported instead of escaping as
- *    uncaught platform dispatch, and the listener still works on the next click.
- *
- * Also pinned:
- *
- * - a THROWING handler surfaces ITS error (not the original), for both the
- *   connect and the update phase;
- * - the `env` shape: `host` is the real element, `error` is the thrown value
- *   (identity, not a wrapper), `signal.aborted` is true for a connect-phase
- *   failure and false for an update-phase one, `states` is the live
- *   `CustomStateSet`;
- * - the SSR producer runs no handler and propagates a producer throw; the
- *   enclosing render can opt into literal nested fallback, which the client
- *   claims under the existing DOM identity.
- *
- * One engine (Chromium), LOCAL. Not an M13 matrix row, not a public API freeze.
+ * Exercise the authored boundary at connection, update and event failures.
+ * Check rollback before recovery, later subscriptions and listeners, and the
+ * propagation of an error thrown by the author’s error handler.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

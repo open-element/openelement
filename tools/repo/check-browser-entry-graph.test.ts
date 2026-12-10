@@ -90,12 +90,7 @@ const RUNTIME_CHUNK = 'islands/element-runtime-ABC.js';
 const ISLAND_CHUNK = 'islands/island-open-probe-ABC.js';
 const ISLAND_MODULE_ID = 'www/app/islands/open-probe.tsx';
 const LEAF_MODULE_ID = 'packages/element/src/internal/compiled/runtime/recipe.ts';
-// The executor-entry predicate RETIRED empty on 2026-12-08 (audit RK-01): the
-// four ids it used to name are deleted source files, so a fixture loading one
-// asserts nothing. The LIVE VIOLATED direction is the Hono-absence predicate
-// (check-browser-entry-graph-hono.test.ts owns its full matrix); this suite
-// uses a Hono module as the synthetic "loaded" role and a parsed-only Hono
-// module as the synthetic "residue" role.
+// Keep one historical v1 artifact to exercise rejection of the old table.
 const RETIRED_EXECUTOR_ENTRY_IDS = [
   'packages/element/src/internal/compiled/runtime-program.ts',
   'packages/element/src/internal/compiled/runtime/fresh-dom.ts',
@@ -107,6 +102,7 @@ const PRE_RETIREMENT_GATE_LIST_DIGEST =
   'sha256:db632836f1e28bbfd8f4b5c876bb4d8c1eceffe4ccdd25a90bff44c8548631b2';
 const PARSED_ONLY_HONO_MODULE_ID = 'node_modules/hono/dist/helper/adapter/index.js';
 const LOADED_HONO_MODULE_ID = 'node_modules/hono/dist/index.js';
+const HONO_CORS_MODULE_ID = 'node_modules/hono/dist/middleware/cors/index.js';
 const PARTS_MODULE_ID = 'packages/element/src/internal/compiled/runtime/parts.ts';
 const SERIALIZER_MODULE_ID =
   'packages/element/src/internal/compiled/serializer/serialize-program.ts';
@@ -446,7 +442,6 @@ test('a MET artifact exits 0, prints one summary line, and reports the picture v
   // The detailed verdict picture (per-artifact lines, report-only diagnostics)
   // lives in the --report artifact, not on stdout.
   const reportText = await readFile(reportPath, 'utf8');
-  expect(reportText).toContain('parsed-only executor residues');
   expect(reportText).toContain('parsed-only hono residues');
   expect(reportText).toContain(PARSED_ONLY_HONO_MODULE_ID);
   expect(human.stdout).not.toContain('parsed-only hono residues');
@@ -511,6 +506,38 @@ test('report-only categories are reported via --report but never gate', async ()
   const reportText = await readFile(reportPath, 'utf8');
   expect(reportText).toContain(PARTS_MODULE_ID);
   expect(reportText).toContain(SERIALIZER_MODULE_ID);
+});
+
+test.each([
+  { chunk: RUNTIME_CHUNK, moduleId: LOADED_HONO_MODULE_ID },
+  { chunk: ISLAND_CHUNK, moduleId: HONO_CORS_MODULE_ID },
+  { chunk: 'islands/hono-lazy.js', moduleId: LOADED_HONO_MODULE_ID },
+])('rejects rendered Hono in $chunk', async ({ chunk, moduleId }) => {
+  const core = makeCore();
+  let target = core.chunks.find((candidate) => candidate.file === chunk);
+  if (!target) {
+    core.chunks[0]!.dynamicImports.push(chunk);
+    target = {
+      file: chunk,
+      isEntry: false,
+      isDynamicEntry: true,
+      facadeModuleId: moduleId,
+      imports: [],
+      dynamicImports: [],
+      implicitlyLoadedBefore: [],
+      modules: [],
+    };
+    core.chunks.push(target);
+  }
+  target.modules.push({ id: moduleId, renderedLength: 1024 });
+  core.parsedModuleIds.push(moduleId);
+  const root = await makeTemporaryRoot();
+  const result = await runCheckerInProcess([
+    await writeArtifact(root, 'loaded-hono.json', seal(core)),
+  ]);
+  expect(result.code, result.stderr).toBe(1);
+  expect(result.stderr).toContain('VIOLATED');
+  expect(result.stderr).toContain(moduleId);
 });
 
 test('implicitly loaded chunk edges count as loaded — they are never ignored', () => {

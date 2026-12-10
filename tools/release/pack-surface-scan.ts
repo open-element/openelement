@@ -1,79 +1,16 @@
-/**
- * Pack-surface scans: internal-reference, metadata, bin-target, undocumented-subpath, module-scope-global-write and seam-install rules with their declared-path/glob matchers, scanPackedPackage and the tarball text decoder.
- */
+/** Contract scans over the text in a packed npm archive. */
+import ts from 'typescript';
 import { createFilter } from 'vite';
+import { parseTypeScript } from '../lib/typescript-ast.ts';
 import { type PackedMetadata, packedMetadata } from './npm-manifest.ts';
-import type { PackSurfaceViolation } from './pack-surface-patterns.ts';
-import {
-  ADR_PATTERN,
-  GLOBAL_WRITE_PATTERN,
-  REPO_PATH_PATTERNS,
-  SCAN_EXTENSIONS,
-  SEAM_INSTALL_PATTERN,
-} from './pack-surface-patterns.ts';
 
-/**
- * Split findings by severity. Only `advisory` findings are non-blocking, and
- * only when a rule explicitly opts in; every other rule stays fail-closed.
- * Exported so the severity contract is machine-verified rather than promised
- * in a comment.
- */
-export function partitionViolations(violations: readonly PackSurfaceViolation[]): {
-  blocking: PackSurfaceViolation[];
-  advisory: PackSurfaceViolation[];
-} {
-  const blocking: PackSurfaceViolation[] = [];
-  const advisory: PackSurfaceViolation[] = [];
-  for (const violation of violations) {
-    (violation.severity === 'advisory' ? advisory : blocking).push(violation);
-  }
-  return { blocking, advisory };
-}
+const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'document', 'customElements', 'self']);
+const SEAM_INSTALL_NAME = /^install[A-Z][A-Za-z0-9_$]*$/;
 
-function isScannable(path: string): boolean {
-  return SCAN_EXTENSIONS.some((extension) => path.endsWith(extension));
-}
-
-/**
- * Repository-internal references in one shipped file. `path` is
- * package-relative; the line number is one-based.
- */
-export function findInternalReferences(
-  packageName: string,
-  path: string,
-  text: string,
-): PackSurfaceViolation[] {
-  const violations: PackSurfaceViolation[] = [];
-  const lines = text.split('\n');
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    // Backslash spellings (`packages\router\src\x.ts`, `C:\repo\tools\x`) are
-    // the same reference; normalize for matching only (line numbers/bytes
-    // stay untouched).
-    const matchable = line.replaceAll('\\', '/');
-    const repoPath = REPO_PATH_PATTERNS.map((pattern) => matchable.match(pattern)).find(
-      (match) => match !== null,
-    );
-    if (repoPath) {
-      violations.push({
-        packageName,
-        path,
-        line: index + 1,
-        message: `repository-internal path '${repoPath[1]}/' must not ship in an npm artifact`,
-        severity: 'advisory',
-      });
-    }
-    if (ADR_PATTERN.test(line)) {
-      violations.push({
-        packageName,
-        path,
-        line: index + 1,
-        message: 'decision-record citation (ADR) must not ship in an npm artifact',
-        severity: 'advisory',
-      });
-    }
-  }
-  return violations;
+export interface PackSurfaceViolation {
+  packageName: string;
+  path: string;
+  message: string;
 }
 
 /**
@@ -198,116 +135,70 @@ export function findUndocumentedSubpaths(
   return violations;
 }
 
-/**
- * Module-scope statements in one module matching `pattern`. Returns the
- * offending source lines.
- *
- * Used with GLOBAL_WRITE_PATTERN for `sideEffects: false`: a write that runs
- * merely because the module was imported would make the claim a lie. Used with
- * SEAM_INSTALL_PATTERN for the same claim on install calls (#1425). Only
- * statements at brace depth 0 AND outside every string/template/regex position
- * are reported: the polyfill banners in `ssr-polyfills.ts` carry
- * `globalThis.customElements = …` inside emitted template literals, which run
- * in a generated entry the consumer opts into, never on importing the shipped
- * module.
- */
-export function findModuleScopeGlobalWrites(
-  text: string,
-  pattern: RegExp = GLOBAL_WRITE_PATTERN,
+function unwrap(expression: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(expression)) expression = expression.expression;
+  return expression;
+}
+
+/** Inspect direct module statements only. Preserve source text for diagnostics. */
+function findModuleExpressions(
+  input: string | ts.SourceFile,
+  matches: (expression: ts.Expression) => boolean,
 ): string[] {
-  const hits: string[] = [];
-  let braceDepth = 0;
-  let mode: 'code' | 'single' | 'double' | 'template' | 'line' | 'block' = 'code';
-  // Brace depth at which each open template-literal `${` sits.
-  const interpolationDepths: number[] = [];
-  // A line qualifies only when it BEGINS at module scope; the flag is latched
-  // at the first non-whitespace character and read at the newline, so a `{`
-  // later on the same line cannot retroactively disqualify it.
-  let lineStart = 0;
-  let lineStartedAtModuleScope = true;
-  let lineBecameCode = false;
-  let lineText = '';
-  const consider = (lineEnd: number): void => {
-    if (!lineStartedAtModuleScope || braceDepth !== 0) return;
-    const code = lineText.trim();
-    if (code !== '' && pattern.test(code)) {
-      // Report the real source line so quoted fragments survive.
-      hits.push(text.slice(lineStart, lineEnd).trim().slice(0, 140));
-    }
-  };
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    const next = text[i + 1];
-    if (ch === '\n') {
-      consider(i);
-      lineStart = i + 1;
-      lineStartedAtModuleScope = true;
-      lineBecameCode = false;
-      lineText = '';
-      if (mode === 'line') mode = 'code';
-      continue;
-    }
-    if (!lineBecameCode && (ch === ' ' || ch === '\t')) {
-      // Leading whitespace: an indented line never starts at module scope.
-      lineStartedAtModuleScope = false;
-      continue;
-    }
-    if (!lineBecameCode) {
-      lineBecameCode = true;
-      lineStartedAtModuleScope = lineStartedAtModuleScope && braceDepth === 0 && mode === 'code';
-    }
-    if (mode === 'code') lineText += ch;
-    if (mode === 'line') continue;
-    if (mode === 'block') {
-      if (ch === '*' && next === '/') {
-        mode = 'code';
-        i++;
-      }
-      continue;
-    }
-    if (mode === 'single' || mode === 'double' || mode === 'template') {
-      if (ch === '\\') {
-        i++;
-        continue;
-      }
-      if (mode === 'template' && ch === '$' && next === '{') {
-        mode = 'code';
-        i++;
-        braceDepth++;
-        interpolationDepths.push(braceDepth);
-        continue;
-      }
-      const quote = mode === 'single' ? "'" : mode === 'double' ? '"' : '`';
-      if (ch === quote) mode = 'code';
-      continue;
-    }
-    // code mode
-    if (ch === '/' && next === '/') {
-      mode = 'line';
-      i++;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      mode = 'block';
-      i++;
-      continue;
-    }
-    if (ch === "'") mode = 'single';
-    else if (ch === '"') mode = 'double';
-    else if (ch === '`') mode = 'template';
-    else if (ch === '{') braceDepth++;
-    else if (ch === '}') {
-      if (
-        interpolationDepths.length > 0 &&
-        braceDepth === interpolationDepths[interpolationDepths.length - 1]
-      ) {
-        interpolationDepths.pop();
-        mode = 'template';
-      } else if (braceDepth > 0) braceDepth--;
-    }
+  const source = typeof input === 'string' ? parseTypeScript(input) : input;
+  return source.statements
+    .filter(ts.isExpressionStatement)
+    .filter((statement) => matches(unwrap(statement.expression)))
+    .map((statement) => statement.getText(source).slice(0, 140));
+}
+
+function isGlobalTarget(target: ts.Expression): boolean {
+  let root = unwrap(target);
+  while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) {
+    root = unwrap(root.expression);
   }
-  consider(text.length);
-  return hits;
+  return ts.isIdentifier(root) && GLOBAL_OBJECTS.has(root.text);
+}
+
+function isGlobalWrite(expression: ts.Expression): boolean {
+  if (ts.isBinaryExpression(expression)) {
+    const operator = expression.operatorToken.kind;
+    return (
+      operator >= ts.SyntaxKind.FirstAssignment &&
+      operator <= ts.SyntaxKind.LastAssignment &&
+      isGlobalTarget(expression.left)
+    );
+  }
+  if (ts.isPrefixUnaryExpression(expression) || ts.isPostfixUnaryExpression(expression)) {
+    return (
+      (expression.operator === ts.SyntaxKind.PlusPlusToken ||
+        expression.operator === ts.SyntaxKind.MinusMinusToken) &&
+      isGlobalTarget(expression.operand)
+    );
+  }
+  if (ts.isDeleteExpression(expression)) return isGlobalTarget(expression.expression);
+  if (!ts.isCallExpression(expression) || !expression.arguments.length) return false;
+  const callee = unwrap(expression.expression);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    ts.isIdentifier(callee.expression) &&
+    callee.expression.text === 'Object' &&
+    callee.name.text === 'defineProperty' &&
+    isGlobalTarget(expression.arguments[0])
+  );
+}
+
+export function findModuleScopeGlobalWrites(text: string): string[] {
+  return findModuleExpressions(text, isGlobalWrite);
+}
+
+/** Generated code inside template literals runs only in the consuming application. */
+export function findModuleScopeSeamInstalls(source: string | ts.SourceFile): string[] {
+  return findModuleExpressions(source, (expression) => {
+    if (!ts.isCallExpression(expression)) return false;
+    const callee = unwrap(expression.expression);
+    return ts.isIdentifier(callee) && SEAM_INSTALL_NAME.test(callee.text);
+  });
 }
 
 /** Scan one packed package: `files` maps `package/<path>` to shipped text. */
@@ -340,8 +231,6 @@ export function scanPackedPackage(
   violations.push(...findUndeclaredSeamInstalls(packageName, packageJson.sideEffects, files));
   for (const [archivePath, text] of files) {
     const path = archivePath.replace(/^package\//, '');
-    if (!isScannable(path)) continue;
-    violations.push(...findInternalReferences(packageName, path, text));
     if (metadata.sideEffects === false && path.endsWith('.js')) {
       for (const write of findModuleScopeGlobalWrites(text)) {
         violations.push({
@@ -353,17 +242,6 @@ export function scanPackedPackage(
     }
   }
   return violations;
-}
-
-/**
- * Module-scope seam installs in one module, reported with the module-scope
- * line that performs them. Reuses the module-scope walker's limits: only calls
- * at brace depth 0 and outside string positions count, so an install written
- * inside a generated template literal (a consumer's emitted entry) is not
- * mistaken for the shipped module's own import-time effect.
- */
-export function findModuleScopeSeamInstalls(text: string): string[] {
-  return findModuleScopeGlobalWrites(text, SEAM_INSTALL_PATTERN);
 }
 
 /**

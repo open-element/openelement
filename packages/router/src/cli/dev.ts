@@ -137,10 +137,9 @@ export function parseDevArgs(argv: string[]): DevListenOptions {
 /**
  * The wrap `open:core` puts around a route-scan producer error hides the CODE
  * the producer raised: `ROUTE_SCAN_ERROR` is the boundary, while the actionable
- * code (`OE_ROUTE_SCAN_EQUIVALENT_FILES`, ...) rides the cause. The cold-start
- * package scan (DUP-10) can surface this wrapper directly from
- * `configureServer`, before Vite's buildStart re-wraps it, so project the
- * deepest coded envelope the chain carries instead of the boundary code.
+ * code (`OE_ROUTE_SCAN_EQUIVALENT_FILES`, ...) rides the cause. Discovery can
+ * surface this wrapper directly from `configureServer`. Project the deepest
+ * coded envelope the chain carries so the actionable diagnosis reaches the CLI.
  */
 function routeScanCauseLine(error: unknown): string | undefined {
   if (!(error instanceof OpenElementError) || error.code !== 'ROUTE_SCAN_ERROR') return undefined;

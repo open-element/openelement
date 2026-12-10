@@ -1,27 +1,8 @@
 /**
- * A18-06 / #1820 (BL-2) — the reactive `class` channel, Node half.
- *
- * The A18-06 CRM app had to replace `class={props.invalid ? 'field invalid' :
- * 'field'}` with `aria-invalid`/`data-invalid` + attribute selectors because the
- * leaf slice refused the `class` channel in EVERY generated-function lane (and
- * the B2 recipe child refused it as a non-primitive prop write). This suite pins
- * the admitted lane contract without a DOM (the browser phase proof is
- * `generated-element.class-channel.browser.test.ts`):
- *
- * - islands/page roots admit `class={expr}` on intrinsic elements, lower it as a
- *   COMPARE-WRITE value-shape channel through the shipped `classValueOf`
- *   coercion (the same rule the class-authoring/style pipeline defines:
- *   strings/numbers, arrays flattened, records sorted with falsy values
- *   dropped), remove the attribute when the coerced value is empty, and keep
- *   SSR/claim/update on the same write (no new emitter, no new runtime);
- * - shared recipe (B2) children admit the same channel on their intrinsic
- *   elements; the emitted child entry keeps SSR/claim/mount with it;
- * - one class value per element: a literal class plus a dynamic class channel is
- *   a source-located refusal;
- * - channels that stay outside the slice stay refused with their existing codes
- *   (`style`, `innerHTML`, a component-reference prop channel, event handlers in
- *   the recipe child), so this admission widens exactly one channel.
+ * Check a dynamic class as one canonical attribute channel in emitted phases,
+ * including recipe children and conflicts with static or spread class values.
  */
+
 import { describe, expect, test } from 'vitest';
 import {
   compileFunctionModule,

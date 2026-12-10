@@ -26,7 +26,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { relative as hostRelative } from 'node:path';
-import { join, relative } from 'pathe';
+import { relative } from 'pathe';
 import { normalizePath } from 'vite';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { normalizeModuleId } from './internal/module-id.ts';
@@ -507,29 +507,4 @@ export function buildClientAssetManifest(options: {
     shared: [...shared].sort(),
     styles: [...new Set(options.styleFileNames ?? [])].sort().map(assetUrl),
   };
-}
-
-/** Convenience wrapper: the manifest path + build result a client build holds. */
-export async function createClientAssetManifest(options: {
-  root: string;
-  base: string;
-  islands: ClientAssetIslandInput[];
-  manifestPath: string;
-  buildResult: unknown;
-  /** The client build's identity map — see {@linkcode buildClientAssetManifest}. */
-  resolvedIslandModuleIds?: ReadonlyMap<string, string>;
-  /** The style asset file names — see {@linkcode buildClientAssetManifest}. */
-  styleFileNames?: readonly string[];
-}): Promise<ClientAssetManifest> {
-  const viteManifest = await readViteClientManifest(join(options.manifestPath));
-  return buildClientAssetManifest({
-    root: options.root,
-    base: options.base,
-    islands: options.islands,
-    viteManifest,
-    chunks: collectClientBuildChunks(options.buildResult),
-    manifestPath: options.manifestPath,
-    resolvedIslandModuleIds: options.resolvedIslandModuleIds,
-    styleFileNames: options.styleFileNames,
-  });
 }

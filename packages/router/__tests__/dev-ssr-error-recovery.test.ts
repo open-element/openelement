@@ -24,10 +24,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { EnvironmentModuleNode, ViteDevServer } from 'vite';
-import {
-  createDevSsrErrorRecovery,
-  installDevSsrErrorRecovery,
-} from '../src/vite/internal/dev-ssr-error-recovery.ts';
+import { createDevSsrErrorRecovery } from '../src/vite/internal/dev-ssr-error-recovery.ts';
 import { openElement } from '../src/vite/app-vite.ts';
 import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 
@@ -251,13 +248,3 @@ test(
     expect(again.status).toBe(200);
   },
 );
-
-test('the install seam returns the recovery hook it registered', { timeout: 60_000 }, () => {
-  // The real dev server above proved the ordering behaviorally (a poisoned
-  // entry recovers); this pins the install seam so a refactor cannot silently
-  // drop the middleware from `configureServer`.
-  const installed = installDevSsrErrorRecovery(server);
-  expect(typeof installed.recover).toBe('function');
-  // A fresh server with no errors must not report a recovery.
-  expect(installed.recover()).toBe(false);
-});

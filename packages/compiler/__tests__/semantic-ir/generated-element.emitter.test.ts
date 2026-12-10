@@ -1,32 +1,6 @@
-/**
- * M09-1a — generated native element emitter evidence (LOCAL, Node).
- *
- * The producer contract, without a browser:
- *
- * - a hostless module (no host site fact) is byte-identical to
- *   `generateLeafModule`'s output — the negative proof that a plain function
- *   component never acquires the shell;
- * - a site module is append-only: the leaf prefix is unchanged, and the leaf's
- *   source map/placement ledger are reused rather than rebuilt;
- * - the appended tail has the documented shape, contains exactly one
- *   `createGeneratedElementClass` call and one default export, and never names
- *   the Custom Elements registry (registration stays the entry's decision);
- * - the full emitted text parses as JavaScript;
- * - the admission gates fail closed with internal `OEIR_GENERATED_ELEMENT_*`
- *   codes, and structural opt-outs (class/re-export/anonymous default) pass
- *   through instead of refusing;
- * - a Node child process with no `HTMLElement` and a throwing
- *   `globalThis.customElements` accessor imports the emitted module
- *   successfully and never touches the registry.
- *
- * This is one Node engine and LOCAL evidence. It is not M09 exit, not M09-1b
- * registration/packaging, not a property/attribute/event/form claim, and not a
- * packed-consumer qualification. The typecheck item of design §5.2 A.7 is
- * deliberately not claimed here: the real shell's generic descriptor
- * (`Recipe<P extends object>`) and the leaf factory's `Recipe<unknown>` do not
- * meet, and faking a pass would hide the M09-1b reconciliation.
- */
+/** Check the generated element descriptor, runtime imports, tag and producer entry. */
 
+import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -311,33 +285,11 @@ export default definePage({ render: () => <p>hello</p> });
     expect(compiled).not.toBeNull();
     const dir = mkdtempSync(join(tmpdir(), 'oe-m09-1a-server-'));
     try {
-      const runtime = join(REPO_ROOT, 'packages/element/src/internal/compiled/runtime');
       const element = join(REPO_ROOT, 'packages/element/src/internal');
+
       const leaf = join(dir, 'generated-element.js');
-      const shim = join(dir, 'runtime-shim.ts');
       const entry = join(dir, 'entry.js');
       writeFileSync(leaf, compiled!.code);
-      writeFileSync(
-        shim,
-        [
-          `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-          `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-          `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-          `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-          `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-          `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-          `export const { assertElementInHtmlNamespace, assertStaticAttributeSeed, assertWhenAnchor, assertWhenEndMarker, isWhenEndMarker, leafClaimMismatch } = claimInvariants;`,
-          `export const assertTextSlotMarker = claimInvariants.assertTextSlotMarker;`,
-          `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-          `export const { emitComment, MARKERS, markerText, rangeMarker } = markers;`,
-          `export const textSlotMarker = markers.textSlotMarker;`,
-          `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-          `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-          `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-          `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-          '',
-        ].join('\n'),
-      );
       writeFileSync(
         entry,
         [
@@ -352,7 +304,7 @@ export default definePage({ render: () => <p>hello</p> });
         logLevel: 'silent',
         resolve: {
           alias: {
-            [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim,
+            [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
             [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(
               element,
               'compiled/generated-element/shell.ts',

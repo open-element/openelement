@@ -79,8 +79,8 @@ export type ProgramPartInput =
   | { k: 'each'; signal: string; key: string; field?: string; item: ProgramTreeNode[] };
 
 /**
- * The one boundary sentence every when-branch rejection names (alpha15):
- * a branch element admits `this.<property>` attribute sinks, but event
+ * The one boundary sentence every when-branch rejection names:
+ * a branch element admits prop bindings in attributes, but event
  * handlers, refs and inline conditional classes stay outside blocks — a
  * branch has no anchor of its own, so only attribute-bound state is
  * representable inside it.
@@ -159,8 +159,7 @@ export function promiseSinkRefusal(read: string, position: 'child' | 'attribute'
 export function serverEventHandlerRefusal(name: string): string {
   return (
     'event handlers are a client-only construct — a server function component renders ' +
-    `static HTML and may not carry ${name}; interactivity belongs to an @element island ` +
-    '(a compiled component), not to server markup'
+    `static HTML and may not carry ${name}. Move the handler to a client island.`
   );
 }
 

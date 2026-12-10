@@ -1,26 +1,7 @@
 /**
- * Phase 4 & Phase 5 — Compiler TSX / Semantic IR Property-Based & Differential Verification Suite
- *
- * Historical Bug Lineage (from git fix-mining):
- * - a52c10720  -> Root cause: nested `.map()` returned directly by mapper failed admission
- *              -> Invariant: direct nested `.map()` compiles cleanly across SSR, Mount & Claim [Regression + Property tested]
- * - b031c71d6  -> Root cause: `.map((item, idx) => ...)` compacted sparse array holes, shifting `idx`
- *              -> Invariant: sparse arrays (`[a, , b]`) skip holes and preserve real JS index in SSR, Mount & Claim [Property tested]
- * - 9d29adc8e / e1267b26e
- *              -> Root cause: list mapper locals broke JS lexical TDZ or evaluated before item binding on claim
- *              -> Invariant: straight-line TDZ refuses (`OEC9043`); barrier TDZ throws `ReferenceError` identically in SSR, Mount & Claim [Property tested]
- * - 04a2bf9eb / 8dc92efbe / ddb24ed47
- *              -> Root cause: defaulted/destructured props parameter dropped liveness or per-read getter semantics
- *              -> Invariant: `rewriteIdentifier` & props reads preserve exact lowering and source-map provenance [Property tested]
- * - 9caec4ae5 / 74ed59782
- *              -> Root cause: boolean/nullish conditional arms & hostile text literals (`*\/`, `<!--`, `-->`, `</script>`, `\u2028`, `\uFEFF`)
- *              -> Invariant: 3-way execution parity (SSR HTML === Fresh Mount === SSR->Claim + Reactive Update) with 0 claim writes & 0 leaked subscriptions [Property tested]
- * - Alpha19    -> `tryFastLowerExpressionText` fast-path & single-parse `typescriptParser.parseModule`
- *              -> Counterexamples found & fixed in `expression-lowering-markers.ts`:
- *                 (C1) horizontal `\f`/`\v`/`\u00a0` before trailing comment (`a.b\f` + block comment),
- *                 (C2) multi-line property access (`a\n.\nb`),
- *                 (C3) legacy octal / leading-zero numeric literals (`00`, `08`, `077`),
- *                 (C4) empty recovery identifier (`a.`, `a?.`, `a[]`). [Counterexample found -> Fixed + Property tested]
+ * Compare generated expressions and render phases over reproducible inputs.
+ * The DOM shim counts writes and subscriptions; the expression oracle compares
+ * lowering and source-map segments with the TypeScript-parser path.
  */
 
 import vm from 'node:vm';

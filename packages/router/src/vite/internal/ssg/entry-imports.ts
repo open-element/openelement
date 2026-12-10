@@ -2,22 +2,19 @@
  * The generated entry's import table (extracted from entry-descriptor.ts).
  *
  * One producer for the imports the emitted server entry carries: the
- * generated-app factory, the renderer adapter's server imports and runtime
+ * generated-app factory, the native renderer's server imports and runtime
  * seam, the Document seam, the action protocol channel, the built-in
  * middleware factories and the CSP nonce helpers. Conditional imports are
- * emitted only for the route kinds/middleware the project actually declares,
- * so a class-page-only project's entry bytes stay identical.
+ * emitted only for the route kinds/middleware the project actually declares.
  */
 
-import type { ImportDecl } from '@openelement/protocol/ssg';
-import type { ScannedRouteEntry } from './route-scanner.ts';
-import { pageKindOf } from './page-classification.ts';
-import type { selectRendererAdapter } from './renderer-adapter.ts';
+import type { ImportDecl, PageRouteDecl } from '@openelement/protocol/ssg';
+import { isFunctionPage } from './page-classification.ts';
+import { nativePageImports, nativeServerImport } from './renderer-adapter.ts';
 
 export function buildEntryImports(
-  routes: ScannedRouteEntry[],
+  pageRoutes: readonly PageRouteDecl[],
   options: EntryDescriptorOptions,
-  adapter: ReturnType<typeof selectRendererAdapter>,
 ): ImportDecl[] {
   // --- Imports ---
   const imports: ImportDecl[] = [];
@@ -28,44 +25,24 @@ export function buildEntryImports(
   // the entry keeps imports + descriptor data + wiring. It replaces the
   // entry-emitted `new Hono()` and the bridge import.
   imports.push({ from: '@openelement/router/server-runtime', names: ['createGeneratedApp'] });
-  imports.push(...adapter.serverImports());
-  // #1326: page meaning is resolved through the one Document seam before
-  // wrapInDocument serializes it.
-  imports.push({
-    from: '@openelement/router/document',
-    names: ['resolvePageDocument'],
-    alias: '__resolvePageDocument',
-  });
-  // The action protocol response-channel negotiation header (the Vary value
-  // the POST preamble sets) — the wire constant from the runtime module,
-  // never a literal in generated code (#743). The 405 fallback sets it inside
-  // the typed dispatch module.
-  imports.push({
-    from: '@openelement/router/server-runtime',
-    names: ['ACTION_FETCH_HEADER'],
-    alias: '__actionFetchHeader',
-  });
-  // The response-header channel and CSP auto-nonce are runtime modules the
-  // generated handlers call — the entry imports them instead of carrying
-  // emitted function bodies. Needed only when a page handler exists (every
-  // page/not-found handler merges the channel), plus the stream channel when
-  // any page streams.
-  if (routes.some((route) => route.type === 'page' && !route.special)) {
+  if (pageRoutes.length > 0) {
+    imports.push(nativeServerImport());
+    imports.push({
+      from: '@openelement/router/document',
+      names: ['resolvePageDocument'],
+      alias: '__resolvePageDocument',
+    });
+    imports.push({
+      from: '@openelement/router/server-runtime',
+      names: ['ACTION_FETCH_HEADER'],
+      alias: '__actionFetchHeader',
+    });
     imports.push({
       from: '@openelement/router/server-runtime',
       names: ['mergeChannelHeaders'],
       alias: '__mergeChannelHeaders',
     });
-    // The server function page render seam (alpha15 server lane, M14
-    // full-await): generated routes call the published awaited entry on
-    // `@openelement/router/server-runtime`. It shares the sync seam's
-    // boundary checks (render is a function; props never carry the
-    // compiler-owned `children` channel) and waits for an async render
-    // before the HTML string exists. Emitted only when a function-page
-    // route exists, so a class-page-only entry stays byte-identical.
-    // The render seam import is gated by the build-time page-kind fact (M11-1),
-    // the same fact the emitted call sites branch on.
-    if (routes.some((route) => pageKindOf(route) === 'function-page')) {
+    if (pageRoutes.some(isFunctionPage)) {
       imports.push({
         from: '@openelement/router/server-runtime',
         names: ['renderFunctionPageAwaited'],
@@ -92,15 +69,9 @@ export function buildEntryImports(
       names: ['actionErrorResponse'],
       alias: '__actionErrorResponse',
     });
-    // The page-render seam: the
-    // page-definition/route-meta/locale extractors are pure helpers the
-    // emitted call sites reference; the runtime binding itself (renderer,
-    // props projection, status pages, layout) happens inside the
-    // generated-app factory per the renderer adapter (#1470 block e).
-    // The class lane's startup stream guard and its program read retired
-    // with the lane (C09, 2026-11-24): no emitted page kind carries a
-    // stream manifest.
-    imports.push(...adapter.runtimeSeam().imports);
+    // The generated app binds the renderer. Page handlers import only the
+    // page-definition, route-meta and locale helpers.
+    imports.push(...nativePageImports());
   }
 
   // Conditional middleware imports (#1560): the built-ins are the
@@ -201,7 +172,7 @@ export interface EntryDescriptorOptions {
   islandFiles?: string[];
   /**
    * Page renderer. Only 'native' (the default, compiled renderToString) is
-   * supported; a retired 'lit' value fails closed in selectRendererAdapter.
+   * supported; a retired 'lit' value fails closed in assertNativeRenderer.
    */
   renderer?: 'native';
   /** Local island metadata indexed by tag name. */

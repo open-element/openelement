@@ -33,6 +33,7 @@ import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnCommandSync } from '../../../tools/repo/node-command.ts';
 import { PACKAGE_VERSION } from '../../../tools/repo/project-constants.ts';
 
 const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -268,16 +269,18 @@ export function writeStockApp(appRoot: string, fixtureTarball: string): StockApp
 export interface BuildOutcome {
   readonly ok: boolean;
   readonly output: string;
+  readonly stderr: string;
 }
 
 /** Run the INSTALLED Router's own build CLI in the app (one process per run). */
-export function runStockBuild(appRoot: string): BuildOutcome {
+export function runStockBuild(appRoot: string, args: string[] = []): BuildOutcome {
   const result = spawnSync(
     process.execPath,
-    [join(appRoot, 'node_modules/@openelement/router/src/cli/build.js')],
+    [join(appRoot, 'node_modules/@openelement/router/src/cli/build.js'), ...args],
     { cwd: appRoot, encoding: 'utf8', timeout: 4 * 60_000 },
   );
-  return { ok: result.status === 0, output: `${result.stdout ?? ''}\n${result.stderr ?? ''}` };
+  const stderr = result.stderr ?? '';
+  return { ok: result.status === 0, output: `${result.stdout ?? ''}\n${stderr}`, stderr };
 }
 
 export function clientChunkText(appRoot: string): string {
@@ -290,15 +293,15 @@ export function clientChunkText(appRoot: string): string {
 
 export function installApp(appRoot: string): void {
   const started = Date.now();
-  const install = spawnSync(
-    'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1'],
-    { cwd: appRoot, encoding: 'utf8', timeout: 5 * 60_000 },
-  );
-  if (install.status !== 0) {
+  const install = spawnCommandSync('npm', {
+    args: ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1'],
+    cwd: appRoot,
+    timeoutMs: 5 * 60_000,
+  });
+  if (!install.success) {
     fail(
       'fresh app: install',
-      `npm install failed (${String(install.status)})\n${install.stdout}\n${install.stderr}`,
+      `npm install failed (${install.code})\n${Buffer.from(install.stdout)}\n${Buffer.from(install.stderr)}`,
     );
   }
   record('fresh app: tarball install', `npm install exit 0 in ${Date.now() - started} ms`);
@@ -564,7 +567,10 @@ export function mutateInstalledPackage(
       writeFile(target.manifestFile, content);
     },
     moduleText(change) {
-      writeFile(target.moduleFile, change(readFileSync(target.moduleFile, 'utf8')));
+      const original = readFileSync(target.moduleFile, 'utf8');
+      const mutated = change(original);
+      must(mutated !== original, `module mutation changed nothing in ${target.moduleFile}`);
+      writeFile(target.moduleFile, mutated);
     },
   };
   mutate(mutator);

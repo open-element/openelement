@@ -1,15 +1,7 @@
 /**
- * M09-1a — the generated-element lane entry.
- *
- * Mirrors `compileServerComponentIfAdmitted`: returns null for a module the
- * lane does not own (no host site fact, non-JSX-bearing, or the class lane's decorator
- * grammar) and fails closed with the single compiler error dialect when it does
- * own a module it must refuse. The host calls it between the class lane and the
- * server function lane in `compiledElementPlugin.transform`.
- *
- * The lane is inert in a real build: no production host passes a
- * `generatedElementSite` option in M09-1a, so every real module returns null at
- * the first gate. The router wiring that supplies a site is M09-1b.
+ * Compile a host-selected JSX island into a native element. Modules without
+ * a site, modules with element decorators and unsupported default export
+ * shapes return null. Invalid admitted components produce compiler diagnostics.
  */
 
 import type { PrecomputedProjectFrontend } from '../../project-module-cache.ts';
@@ -84,10 +76,7 @@ export interface CompiledGeneratedElement {
    * the runtime-shape floor table, which picks the `./no-blocks` entry
    * when no island in the app uses one.
    *
-   * This replaces the class lane's `program.blocks`: the router's scan used to read
-   * that Part Program field, and with the class lane gone it had no fact at all.
-   * Answered from the SAME function model this compile already lowered, so it is a
-   * fact of the compilation and not a second derivation.
+   * Derived from the same function model used to lower this module.
    */
   readonly usesBlocks: boolean;
 }
@@ -140,24 +129,12 @@ function notAComponent(componentName: string, moduleFile: string): IrDiagnostic 
     code: GENERATED_ELEMENT_DIAGNOSTIC.NOT_A_COMPONENT,
     message:
       `the default export "${componentName}" is a function, but the function frontend did not ` +
-      'admit it as a component (a component returns JSX); M09-1 will not ship a non-constructor ' +
-      'default export for an island',
+      'admit it as a component. The default function of an island must return JSX.',
     span: { file: moduleFile, start: 0, end: 0, line: 1, column: 1 },
     origin: 'module',
   };
 }
 
-/**
- * Compile one module through the generated native element lane when — and only
- * when — the host supplied a site fact for it.
- *
- * Admission order (design §4.2): site fact → class-lane ownership → syntactic
- * default-export/sidecar admission (the root and focus facts and the property
- * table included: the lane reads them from the sidecar, D-root-source /
- * D-delegatesFocus / D-props) → props parameter/type cross-check → leaf
- * generation → bindings requirement. The final emitter step is append-only over the leaf text, so
- * every refusal happens before a half-built module can be returned.
- */
 /**
  * Compile one module through the generated native element lane when — and only
  * when — the host supplied a site fact for it.
@@ -296,7 +273,6 @@ function compileGeneratedElement(
   const parsed =
     precomputed !== undefined ? precomputed.parsed() : typescriptParser.parseModule(code, id);
   if (hasClassElementDecorator(parsed.sourceFile)) {
-    // The class lane owns (or fails closed on) the module; never shadow it.
     return null;
   }
   if (parsed.syntaxDiagnostics.length > 0) {
@@ -359,24 +335,12 @@ function compileGeneratedElement(
     rootComponent: root.name,
     // Unlike the lowered props name, this AST fact also detects destructuring.
     allowDirectShadowDriver: admission.propsParameter === null,
-    // D-root-source (2026-11-13): the descriptor root is the value the lane
-    // read from the authored sidecar, not a host fact; absent stays absent so
-    // the shell applies `light`.
+    // Omit absent policy settings so the shell applies its defaults.
     ...(admission.root === undefined ? {} : { root: admission.root }),
-    // D-delegatesFocus (2026-11-14): the same lane-read sidecar source as the
-    // root. Omitted when false so the descriptor keeps its M09-1a shape.
     ...(admission.delegatesFocus ? { delegatesFocus: true } : {}),
-    // M09-2d: the form fact is read from the same sidecar as root/focus; omitted
-    // when false so the descriptor keeps its pre-forms bytes.
     ...(admission.formAssociated ? { formAssociated: true } : {}),
-    // D-props (2026-11-14): the resolved rows of the cross-checked sidecar
-    // table; empty keeps the M09-1a `properties: []` bytes.
     ...(admission.properties.length === 0 ? {} : { properties: admission.properties }),
-    // M09-2e / #1803: the `styles` presence comes from the SAME authored sidecar
-    // read above (root/focus/props), so the scan-time and transform-time
-    // compiles of one module cannot disagree and no host boolean exists. Only a
-    // shadow root has a DSD template to declare the link in; a light root's
-    // declared sheet keeps the document channel (no emitted byte changes).
+    // Only a shadow root has a DSD template for stylesheet links.
     ...(admission.declaresStyles && admission.root === 'shadow-open'
       ? { styleLinkPrefix: true }
       : {}),

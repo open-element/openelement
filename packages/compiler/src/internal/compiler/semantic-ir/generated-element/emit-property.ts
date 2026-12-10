@@ -1,9 +1,6 @@
 /**
  * The descriptor's `properties` rows and their module-level fresh-literal
  * default factories: the one place the emitted descriptor table is spelled.
- *
- * Split out of `emit.ts` (Alpha18 wave 5) as a verbatim move; the entry
- * re-exports this module's surface unchanged.
  */
 
 import { quoteGeneratedJavaScriptValue } from '../../semantic-core/codegen-literals.ts';
@@ -66,8 +63,7 @@ interface PropertyEmission {
  * object rows emit ONE module-level fresh-literal factory each and the row
  * references that factory name, so the descriptor never holds a mutable shared
  * default graph: the shell calls it once per element instance and the SSR
- * resolver once per render. A module with no table keeps `properties: []`
- * exactly as M09-1a.
+ * resolver once per render. A module with no table emits `properties: []`.
  */
 export function buildPropertyEmission(
   properties: readonly GeneratedElementPlatformProperty[],
@@ -128,13 +124,3 @@ export function buildPropertyEmission(
     ),
   };
 }
-
-/**
- * Append the M09-1a CE tail to one generated leaf module./**
- * Append the M09-1a CE tail to one generated leaf module.
- *
- * `site` null is the hostless case: the result is byte-identical to
- * `generateLeafModule`'s (the proof in `generated-element.emitter.test.ts`).
- * The admission gates that read the authored AST live in `site.ts`; this
- * function is the text stage and refuses only emitter invariants.
- */

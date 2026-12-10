@@ -44,20 +44,22 @@ const QUEUE_MODULES = [
 ] as const;
 
 /** Every authored non-test TypeScript file under `apps/saas`. */
-function authoredSourceFiles(): string[] {
-  const root = fileURLToPath(new URL('../../', import.meta.url));
+function authoredSourceFiles(root: string): string[] {
   const files: string[] = [];
-  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !/\.(?:ts|tsx)$/u.test(entry.name)) continue;
-    // Dot-directories are generated/ignored build state, and tests are not
-    // production code: the claim is about authored production TypeScript.
-    const segments = entry.parentPath.split(/[\\/]/u);
-    if (segments.some((segment) => segment.startsWith('.') || segment === 'node_modules')) continue;
-    if (segments.includes('__tests__') || /\.(?:test|spec)\.(?:ts|tsx)$/u.test(entry.name)) {
-      continue;
+  function visit(dir: string): void {
+    // Prune before reading children. Workspace dependencies can lead into
+    // other packages whose tests create and remove temporary files.
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const { name } = entry;
+      if (entry.isDirectory()) {
+        if (name.startsWith('.') || name === 'node_modules' || name === '__tests__') continue;
+        visit(join(dir, name));
+      } else if (entry.isFile() && /\.tsx?$/u.test(name) && !/\.(?:test|spec)\.tsx?$/u.test(name)) {
+        files.push(join(dir, name));
+      }
     }
-    files.push(join(entry.parentPath, entry.name));
   }
+  visit(root);
   return files;
 }
 
@@ -264,15 +266,18 @@ test('the Cron reconciliation re-queues through the same contract', async () => 
 test('only the contract owner spells the queue discriminator', () => {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const offenders: string[] = [];
-  for (const file of authoredSourceFiles()) {
-    const relative = file.slice(root.length);
-    if (relative === CONTRACT_OWNER) continue;
-    if (readFileSync(file, 'utf8').includes('payment.process')) offenders.push(relative);
+  const files = authoredSourceFiles(root);
+  const ownerPath = join(root, CONTRACT_OWNER);
+  expect(files).toContain(ownerPath);
+  for (const file of files) {
+    if (file === ownerPath) continue;
+    if (readFileSync(file, 'utf8').includes('payment.process'))
+      offenders.push(file.slice(root.length));
   }
   // Anti-vacuity: the owner really declares the discriminator, and the three
   // queue producers/consumers import the owner instead of a local spelling.
   expect(offenders).toEqual([]);
-  const owner = readFileSync(join(root, CONTRACT_OWNER), 'utf8');
+  const owner = readFileSync(ownerPath, 'utf8');
   expect(owner).toContain("export const PAYMENT_EVENT_MESSAGE_TYPE = 'payment.process'");
   for (const path of QUEUE_MODULES) {
     const text = readFileSync(join(root, path), 'utf8');

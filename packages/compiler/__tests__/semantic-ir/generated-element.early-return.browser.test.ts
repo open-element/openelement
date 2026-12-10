@@ -1,43 +1,15 @@
 /**
- * `16b-ER` — early-return guard branches in generated business components
- * (LOCAL Chromium).
- *
- * Issue #1819 / BL-1. The authored shape is the one the real packed-consumer
- * CRM app had to work around:
- *
- *   const label = props.label;
- *   if (props.denied) return <p class="denied">…</p>;
- *   if (props.empty) return <p class="empty">none</p>;
- *   return <ul>{props.rows.map(…)}</ul>;
- *
- * The frontend lowers the guards to nested `condition` roots, so the generator
- * must keep the component on the SAME `when` machinery every conditional in JSX
- * already uses. Asserted here on the real compiled module + real runtime:
- *
- * - MOUNT: the initial branch and every flip render the authored branch, the
- *   previous branch's DOM is removed, a keyed list inside a guard branch mounts
- *   and is replaced, the live subscription count is stable across flips and
- *   drops to zero on disconnect (the branch owners release both branch
- *   subscriptions);
- * - CLAIM: the host producer (`<Name>__ssrHost`) emits the authored branch for
- *   each prop combination, the claim adopts the server branch in place (node
- *   identity preserved), a flip switches branches and cleans the previous one,
- *   and flipping back re-creates the branch;
- * - else-if/else chains (a terminal guard chain with no trailing return) mount,
- *   flip and claim; the derived local is the same snapshot the pre-slice grammar
- *   already admitted.
- *
- * One engine, LOCAL; not M09/M13 exit.
+ * Drive early-return branches through mount and server claim. Branch flips
+ * replace the owned content and release its subscriptions.
  */
+
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 const MOUNT_TAG = 'oe-early-return-mount';
@@ -155,35 +127,6 @@ let claimBundle = '';
 let chainMountBundle = '';
 let chainClaimBundle = '';
 
-function buildShim(dir: string): string {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  const shim = join(dir, 'runtime-shim.ts');
-  writeFileSync(
-    shim,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEachMarker, parseEntryKeyMarker, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } = markers;`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { abortInstancePass, beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseRetainedChildren, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  return shim;
-}
-
 async function buildBundle(input: {
   readonly name: string;
   readonly globalName: string;
@@ -204,34 +147,7 @@ async function buildBundle(input: {
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: tempDir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(tempDir, 'runtime-shim.ts'),
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry,
-        formats: ['iife'],
-        name: input.globalName,
-        fileName: () => `${input.name}.js`,
-      },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (output as Array<{ type: string; code?: string }>).find(
-    (item) => item.type === 'chunk',
-  );
-  if (chunk?.code === undefined) throw new Error(`the ${input.name} bundle produced no chunk`);
+  const chunk = await buildGeneratedChunk(tempDir, entry, input.globalName);
   const file = join(tempDir, `${input.name}.js`);
   writeFileSync(file, chunk.code);
   return file;
@@ -260,7 +176,6 @@ interface ProbeSnapshot {
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'oe-early-return-'));
-  buildShim(tempDir);
   const mount = compileGeneratedElementIfAdmitted(MOUNT_SOURCE, MOUNT_FILE, {
     site: { tag: MOUNT_TAG, root: 'shadow' },
   });

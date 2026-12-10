@@ -1,39 +1,6 @@
 /**
- * M09 intrinsic event/ref channels on the generated Native Custom Element —
- * LOCAL Chromium vertical.
- *
- * The bounded capability is compiler-private codegen, not full authored CE
- * parity: authored JSX uses the existing `onClick` / `ref` attributes on
- * intrinsic elements; installation reuses the class-path ownership idioms and
- * the generated class stays a normal Custom Element (no new runtime module, no
- * package export, no callback API).
- *
- * Asserted, in real Chromium:
- *
- * - authored sidecar -> real lane -> generated module -> Node `__ssrHost`
- *   bytes -> parser-adopted DSD root -> claim: the event listener fires, the
- *   ref callback received the element, and no `onClick`/`ref` DOM attributes
- *   exist;
- * - disconnect runs the ref cleanup (`cleanup()` then `ref(null)`) and removes
- *   the listener; reconnect re-installs both under the fresh claim;
- * - CSR mount installs both, and a reconnect after mount claims the retained
- *   DOM with the listener/ref re-installed;
- * - update: a prop write re-renders the value slots of the same nodes in place
- *   and never re-installs the ref/listener (CSR mount and claim paths; the
- *   attach/cleanup counters stay flat and one dispatch is one hit);
- * - `dispose(false)` keeps the claimed tree and `dispose(true)` removes the
- *   owned region;
- * - failure semantics: a claim mismatch installs NOTHING; a phase-2
- *   installation throw (non-callable ref handler) releases the already
- *   installed listener through the claim owner rollback while the borrowed DOM
- *   stays (bounded, nontransactional);
- * - a non-callable event handler fails with the coded
- *   `OEIR_LEAF_EVENT_HANDLER_INVALID` before any listener exists.
- *
- * One engine (Chromium), LOCAL. Not M09 exit, not the M13 matrix; imported
- * handler/owned-signal carry stays refused by the generated-element lane and is
- * not claimed here (the failure test passes bindings by hand to exercise the
- * runtime precondition, not to claim production wiring).
+ * Exercise generated listener and ref installation on the created or adopted
+ * node. Check failed admission, rollback, updates and detach cleanup.
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';

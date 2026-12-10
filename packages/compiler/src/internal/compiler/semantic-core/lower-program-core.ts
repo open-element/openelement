@@ -1,17 +1,4 @@
-/**
- * The server-component lowering class: ONE state machine whose passes are the
- * method tables in the sibling `lower-program-*` modules.
- *
- * Split out of `lower-program.ts` (Alpha18 bigpass-l2); every body below is the
- * original file's text moved verbatim. This module owns the lowering state and
- * the small tree/part primitives every pass shares, plus `lowerRoot` (the
- * public entry the server-component compiler calls). The sibling tables are
- * installed on this class's prototype after the class declaration: the lowering
- * passes recurse into each other across module boundaries, so a
- * receiver-typed table keeps every method body byte-identical and the import
- * graph a DAG. Installation fails loudly on a duplicate method name.
- */
-
+/** Lower server components with shared field, part and expression state. */
 import ts from 'typescript';
 import { CompiledElementError } from './compiler-diagnostics.ts';
 import { diagnosticAt } from './diagnostics/index.ts';
@@ -37,7 +24,7 @@ import { expressionMethods } from './lower-program-expression.ts';
 import type { ExpressionMethods } from './lower-program-expression.ts';
 import { listMethods } from './lower-program-list.ts';
 import type { ListMethods } from './lower-program-list.ts';
-import { installMethods } from './method-tables.ts';
+import { deferMethodTables } from './method-tables.ts';
 
 export class Lowering {
   // ── pass method tables (implementations installed on the prototype below) ──
@@ -105,6 +92,7 @@ export class Lowering {
   conditionalClassSerial = 0;
 
   constructor(sf: ts.SourceFile, fields: CompiledField[], server: ServerComponentBindings) {
+    ensureMethodTablesInstalled();
     this.sf = sf;
     this.fieldNames = new Set(fields.map((field) => field.name));
     this.fieldTypes = new Map(fields.map((field) => [field.name, field.type]));
@@ -231,9 +219,12 @@ export class Lowering {
   }
 }
 
-const INSTALL_LABEL = 'lower-program: duplicate lowering method';
-installMethods(Lowering.prototype, awaitMethods, INSTALL_LABEL);
-installMethods(Lowering.prototype, elementMethods, INSTALL_LABEL);
-installMethods(Lowering.prototype, componentMethods, INSTALL_LABEL);
-installMethods(Lowering.prototype, expressionMethods, INSTALL_LABEL);
-installMethods(Lowering.prototype, listMethods, INSTALL_LABEL);
+const ensureMethodTablesInstalled = deferMethodTables(
+  Lowering.prototype,
+  'lower-program: duplicate lowering method',
+  awaitMethods,
+  elementMethods,
+  componentMethods,
+  expressionMethods,
+  listMethods,
+);

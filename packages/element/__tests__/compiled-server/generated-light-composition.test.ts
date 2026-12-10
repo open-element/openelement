@@ -4,11 +4,13 @@
  * composition-depth budget.
  */
 import { afterEach, expect, test } from 'vitest';
+import { SSR_REGISTRY_GENERATED_HOSTS } from '@openelement/protocol/registry-markers';
+import type { RegisteredGeneratedHostRenderer } from '../../src/internal/compiled/server/generated-host-renderer.ts';
 import { installFacadeDom } from '../compiled-runtime/facade-dom.ts';
 
 const dom = installFacadeDom();
 const [
-  { createGeneratedElementClass },
+  { createGeneratedElementClass, serializeGeneratedElementHtml },
   { createRecipe },
   { renderToString, createDocumentStyleResources },
   { __setRequestTimeStyleSheetUrls },
@@ -168,4 +170,84 @@ test('renderToString derives the tag from a generated light constructor', () => 
   expect(renderToString(ctor)).toBe(
     `<${tag} data-oe-light><strong>from constructor</strong></${tag}>`,
   );
+});
+
+test('an SSR descendant failure reports its error and preserves the literal fallback bytes', () => {
+  const parent = 'oe-generated-light-boundary';
+  const failing = 'oe-generated-light-failing';
+  const healthy = 'oe-generated-light-healthy';
+  const failure = new Error('descendant producer exploded');
+  const calls: string[] = [];
+  const literal = { [failing]: 'FAILING-LITERAL', [healthy]: 'HEALTHY-LITERAL' };
+
+  define(parent, (_props, host) =>
+    ([failing, healthy] as const)
+      .map((tag) => {
+        const open = `<${tag} data-literal="${literal[tag]}">`;
+        return nestedHost(host, {
+          tag,
+          attributes: [['data-literal', literal[tag]]],
+          open,
+          children: '',
+          fallback: `${open}</${tag}>`,
+        });
+      })
+      .join(''),
+  );
+
+  const renderers = new Map<string, RegisteredGeneratedHostRenderer>([
+    [
+      failing,
+      () => {
+        calls.push(failing);
+        throw failure;
+      },
+    ],
+    [
+      healthy,
+      () => {
+        calls.push(healthy);
+        return serializeGeneratedElementHtml({ tag: healthy, root: 'open', content: '<b>ok</b>' });
+      },
+    ],
+  ]);
+  const registry = dom.registry as unknown as Record<string, unknown>;
+  const original = Object.getOwnPropertyDescriptor(registry, SSR_REGISTRY_GENERATED_HOSTS);
+  Object.defineProperty(registry, SSR_REGISTRY_GENERATED_HOSTS, {
+    configurable: true,
+    value: renderers,
+  });
+  try {
+    const options = { ssrRenderableTags: [failing, healthy] };
+    const reported: unknown[] = [];
+    const html = renderToString(parent, {
+      ...options,
+      onNestedFailure: (error) => reported.push(error),
+    });
+    expect(reported).toHaveLength(1);
+    expect(reported[0]).toBe(failure);
+    expect(calls.splice(0)).toEqual([failing, healthy]);
+    expect(html).toBe(
+      `<${parent} data-oe-light><${failing} data-literal="FAILING-LITERAL"></${failing}>` +
+        `<${healthy}><template shadowrootmode="open"><b>ok</b></template></${healthy}></${parent}>`,
+    );
+
+    let uncaught: unknown;
+    try {
+      renderToString(parent, options);
+    } catch (error) {
+      uncaught = error;
+    }
+    expect(uncaught).toBe(failure);
+    expect(calls.splice(0)).toEqual([failing]);
+
+    // An admitted tag with no renderer stays literal. Compare its exact bytes
+    // with the caught failure, while the healthy sibling still expands.
+    renderers.delete(failing);
+    expect(renderToString(parent, options)).toBe(html);
+    expect(calls).toEqual([healthy]);
+  } finally {
+    if (original) Object.defineProperty(registry, SSR_REGISTRY_GENERATED_HOSTS, original);
+    else delete registry[SSR_REGISTRY_GENERATED_HOSTS];
+  }
 });

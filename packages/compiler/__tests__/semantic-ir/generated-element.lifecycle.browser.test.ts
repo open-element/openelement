@@ -1,47 +1,7 @@
 /**
- * `16b-LC` author lifecycle intrinsics (owner-approved option 1a) — REAL
- * Chromium evidence.
- *
- * A real generated element module for an admitted island root is bundled with
- * the real recipe/LifetimeScope runtime and the real generated-element shell,
- * registered as a Custom Element in Chromium, and exercised through the
- * platform lifecycle. The authored callbacks only observe themselves through
- * `globalThis` (the function-component expression model admits ECMAScript
- * builtins, not `window`/`document`); no generated code is hand-written and the
- * shell/runtime are the shipped modules, not stubs.
- *
- * Asserted here:
- *
- * - `onConnect` runs on the INITIAL mount and again on EVERY reconnect claim,
- *   while the root setup still runs exactly once (retained instance record);
- *   its optional returned cleanup runs at every disconnection, never at setup;
- * - `onDispose` does NOT run on disconnect and runs exactly ONCE at explicit
- *   teardown, AFTER that connection's connect-cleanup (cleanup-first ordering
- *   preserved by the existing LifetimeScope cascade);
- * - a reconnect callback reads live props while the retained setup snapshot
- *   stays at its first-connect value (setup once, callback per connection);
- * - `dispose(false)` then reconnect is a NEW instance: setup runs again
- *   (dispose is not disconnect);
- * - the emitted SSR producer performs NO invocation: calling it returns HTML
- *   with every lifecycle counter untouched;
- * - a THROWING `onConnect` releases the cleanups already registered by earlier
- *   callbacks and rethrows into the shell's existing connect catch (the pass is
- *   aborted, the failed first connect mounts nothing); a THROWING cleanup never
- *   blocks the remaining cleanups (existing first-error rule) on both the
- *   connection and the disposal side.
- *
- * One engine (Chromium), LOCAL. Not M09 exit, not the M13 matrix, no
- * nested/hostless hook admission, no public API freeze.
- *
- * Env form (`onConnect(env)` / `onDispose(env)`, 2026-11-16): the callback
- * receives `{ host, signal }`. `host` is the generated element the connection
- * belongs to (the nearest ancestor generated element for a depth-1 retained
- * hostless child) and is a real, queryable DOM node. The connection `signal`
- * aborts at the START of the disconnection, so the callback's own cleanup
- * observes `aborted === true`; a reconnect gets a FRESH signal. The dispose
- * `signal` is the instance-lifetime teardown signal, aborted before the
- * disposal callbacks run. Zero-argument callbacks keep the pre-env behaviour
- * (asserted by the C1–C4 rows still passing unchanged).
+ * Connect, disconnect and dispose real generated elements and their retained
+ * children. Observe failure cleanup, the connection abort signal and live host
+ * property notifications through the browser’s custom element lifecycle.
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';

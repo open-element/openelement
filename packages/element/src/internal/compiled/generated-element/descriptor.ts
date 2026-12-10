@@ -31,6 +31,8 @@ import type {
   NormalizedProperty,
 } from './descriptor-contract.ts';
 
+declare const OE_DOCUMENT_CLIENT_BUILD: boolean | undefined;
+
 /**
  * Descriptor normalization is memoized by descriptor object identity — the
  * same contract as `runtime-program.ts`'s `normalizedByProgram`: a generated
@@ -160,7 +162,10 @@ function normalizeDescriptorWithRows(
     ...normalizeRows(descriptor.properties, formAssociated),
     styles,
     createRecipe: descriptor.createRecipe as NormalizedDescriptor['createRecipe'],
-    ...(descriptor.ssrProducer === undefined ? {} : { ssrProducer: descriptor.ssrProducer }),
+    ...(!(typeof OE_DOCUMENT_CLIENT_BUILD !== 'undefined' && OE_DOCUMENT_CLIENT_BUILD === true) &&
+    descriptor.ssrProducer !== undefined
+      ? { ssrProducer: descriptor.ssrProducer }
+      : {}),
     ...(descriptor.createInstance === undefined
       ? {}
       : { createInstance: descriptor.createInstance as NormalizedDescriptor['createInstance'] }),
@@ -172,13 +177,13 @@ function normalizeDeclaredProperties(
   formAssociated: boolean,
 ): NormalizedRows {
   const properties = (rows ?? []).map(normalizeProperty);
-  const names = new Set<string>();
+  const byName = new Map<string, NormalizedProperty>();
   const byAttribute = new Map<string, NormalizedProperty>();
   for (const property of properties) {
-    if (names.has(property.name)) {
+    if (byName.has(property.name)) {
       descriptorError(`duplicate property "${property.name}"`);
     }
-    names.add(property.name);
+    byName.set(property.name, property);
     if (property.attribute !== null) {
       if (byAttribute.has(property.attribute)) {
         descriptorError(`duplicate attribute "${property.attribute}"`);
@@ -187,7 +192,6 @@ function normalizeDeclaredProperties(
     }
   }
 
-  const byName = new Map(properties.map((property) => [property.name, property]));
   let form: FormMapping | null = null;
   if (formAssociated) {
     const value = byName.get('value');

@@ -166,7 +166,6 @@ function formatHumanResult(result: BrowserEntryGraphCheckResult): string[] {
         `serverPrivate ${diagnostics.serverPrivate.length}, ` +
         `authoring ${diagnostics.authoring.length}, ` +
         `leafSurface ${diagnostics.leafSurface.length}; ` +
-        `parsed-only executor residues ${result.parsedOnlyExecutorResidues.length}; ` +
         `parsed-only hono residues ${result.parsedOnlyHonoResidues.length}`,
     );
     if (diagnostics.executorSupport.length > 0) {

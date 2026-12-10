@@ -1,19 +1,4 @@
-/**
- * @openelement/ui public contract tests (v0.44 compiled authoring, ADR-0143).
- *
- * The 0.44 components are compiled Part Program classes: their render() runs
- * at compile time only, so the legacy VNode-tree assertions are gone. This
- * suite exercises the imperative behavior that survives in methods (the
- * compiler copies methods verbatim): click/form choreography, dialog top-layer
- * state machine, theme initialization priority, tabs keyboard pattern,
- * dropdown popover guard, code-block copy feedback. The fake-DOM harness is
- * shared with lifecycle.test.ts (./harness.ts).
- *
- * Compiled-sink behavior (attribute ↔ signal ↔ DOM) is covered by the element
- * package's compiled facade/claim suites and by www's e2e against the shipped
- * components — Deno tests import the sources uncompiled (no Part Program), so
- * nothing here connects an element.
- */
+/** Exercise the button, dialog and dropdown state machines and the package manifest. */
 import { expect, test } from 'vitest';
 import { dialogHostWith, dropdownHostWith, fakeDialog, installDomHarness } from './harness.ts';
 
@@ -30,7 +15,6 @@ import { activateButton, type ButtonHost } from '../src/button-machine.ts';
 
 /** A host stub: the declared rows plus the event/dispatch surface the helper reads. */
 function buttonHost(rows: Partial<ButtonHost> = {}): ButtonHost {
-  const listeners = new Set<(event: Event) => void>();
   return Object.assign(new EventTarget(), {
     disabled: false,
     href: '',
@@ -39,13 +23,6 @@ function buttonHost(rows: Partial<ButtonHost> = {}): ButtonHost {
     getAttribute: () => null,
     matches: () => false,
     ...rows,
-    addEventListener: (type: string, listener: (event: Event) => void) => {
-      if (type === 'open-click') listeners.add(listener);
-    },
-    dispatchEvent: (event: Event) => {
-      if (event.type === 'open-click') for (const listener of listeners) listener(event);
-      return true;
-    },
   }) as unknown as ButtonHost;
 }
 

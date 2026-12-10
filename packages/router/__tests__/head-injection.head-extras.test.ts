@@ -11,6 +11,116 @@ import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError } from '@openelement/element';
 import { buildHeadExtras } from '../src/vite/head-injection.ts';
 import { buildCriticalHeadExtras } from '../src/vite/internal/ssg/critical-assets.ts';
+import { createOpenPluginState } from '../src/vite/plugin-config.ts';
+
+test('plugin minifies only validated CSS bodies and preserves the input and head order', () => {
+  const raw = '<style nonce="a>  b" title="two  words">a { color: red; }</style>';
+  // JavaScript callers can pass the public helper directly to Array.map.
+  expect([{ headExtras: raw }].map(buildHeadExtras)[0].headExtras).toBe(raw);
+  const criticalAssets = { inlineScripts: ['ready()'] };
+  const state = createOpenPluginState({
+    criticalAssets,
+    headExtras: raw,
+    inject: { stylesheets: ['/ignored.css'] },
+  });
+  expect(state.rawHeadExtras).toBe(raw);
+  expect(state.headExtrasValue).toBe(
+    '<script>ready()</script>\n  <style nonce="a>  b" title="two  words">a{color:red;}</style>',
+  );
+  expect(state.allowHeadExtrasValue).toBe(true);
+  const injected = createOpenPluginState({
+    inject: { headFragments: [raw], stylesheets: ['/app.css'], scripts: ['/app.js'] },
+  });
+  expect(injected.headExtrasValue).toBe(
+    '<style nonce="a>  b" title="two  words">a{color:red;}</style>\n  <link rel="stylesheet" href="/app.css" />\n  <script type="module" src="/app.js"></script>',
+  );
+});
+
+test('case folding cannot shift a style boundary after Unicode text', () => {
+  expect(() =>
+    createOpenPluginState({ headExtras: '<meta content="İ"><STYLE>p { color: red }</STYLE>' }),
+  ).not.toThrow();
+  expect(() =>
+    createOpenPluginState({ headExtras: '<meta content="İ"><STYLE>@import "x";</STYLE>' }),
+  ).toThrow('Unsafe CSS');
+});
+
+test('extra script attributes cannot change the URL or undo the loading policy', () => {
+  for (const key of ['src', 'SRC', 'sRc']) {
+    expect(() =>
+      createOpenPluginState({
+        criticalAssets: {},
+        inject: {
+          scripts: [{ src: '/local.js', attrs: { [key]: 'https://cdn.example.org/other.js' } }],
+        },
+      }),
+    ).toThrow('inject.scripts.attrs');
+  }
+  for (const key of ['async', 'defer']) {
+    expect(() =>
+      createOpenPluginState({
+        criticalAssets: {},
+        inject: {
+          scripts: [
+            { src: 'https://cdn.example.org/app.js', [key]: true, attrs: { [key]: false } },
+          ],
+        },
+      }),
+    ).toThrow('inject.scripts.attrs');
+  }
+  const src = 'https://cdn.example.org/allowed.js';
+  const state = createOpenPluginState({
+    criticalAssets: {},
+    inject: { scripts: [{ src, defer: true, attrs: { SRC: src, DEFER: '', nonce: 'signed' } }] },
+  });
+  expect(state.headExtrasValue).toBe(`<script defer src="${src}" nonce="signed"></script>`);
+});
+
+test.each(['scripts', 'stylesheets'] as const)(
+  'inject.%s keeps one integrity and CORS policy across mixed-case attributes',
+  (channel) => {
+    const render = (
+      attrs: Record<string, string | boolean>,
+      crossorigin?: 'anonymous' | 'use-credentials',
+    ) => {
+      const asset = { integrity: 'sha384-expected', crossorigin, attrs };
+      const inject =
+        channel === 'scripts'
+          ? { scripts: [{ src: '/app.js', ...asset }] }
+          : { stylesheets: [{ href: '/app.css', ...asset }] };
+      return createOpenPluginState({ inject }).headExtrasValue!;
+    };
+    const conflicts: Record<string, string>[] = [
+      { INTEGRITY: 'sha384-different' },
+      { crossOrigin: 'use-credentials' },
+    ];
+    for (const attrs of conflicts) {
+      expect(() => render(attrs)).toThrow(`inject.${channel}.attrs`);
+    }
+    expect(() => render({ CROSSORIGIN: 'anonymous' }, 'use-credentials')).toThrow(
+      `inject.${channel}.attrs`,
+    );
+    const html = render({
+      Integrity: 'sha384-expected',
+      crossOrigin: 'ANONYMOUS',
+      nonce: 'signed',
+    });
+    expect(html.match(/\bintegrity=/gi)).toHaveLength(1);
+    expect(html.match(/\bcrossorigin=/gi)).toHaveLength(1);
+    expect(html).toContain('nonce="signed"');
+    expect(html).toContain('crossorigin="anonymous"');
+    expect(render({ integrity: false, crossOrigin: false })).toContain(
+      'integrity="sha384-expected" crossorigin="anonymous"',
+    );
+    if (channel === 'stylesheets') {
+      expect(() => render({ HREF: '/other.css' })).toThrow('inject.stylesheets.attrs');
+      expect(render({ REL: 'STYLESHEET' }).match(/\brel=/gi)).toHaveLength(1);
+    }
+    expect(render({ crossorigin: 'use-credentials' }, 'use-credentials')).toContain(
+      'crossorigin="use-credentials"',
+    );
+  },
+);
 
 test('buildHeadExtras: returns undefined when no inject config', () => {
   const result = buildHeadExtras({});

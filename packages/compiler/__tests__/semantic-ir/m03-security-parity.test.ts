@@ -16,7 +16,8 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 
@@ -119,14 +120,47 @@ describe('M03-I-4b — security matrix across admitted expression positions', ()
   });
 
   test('the frontend holds no second sink table (shared predicate only)', () => {
-    const source = readFileSync(
-      new URL('../../src/internal/compiler/semantic-core/function-frontend.ts', import.meta.url),
-      'utf8',
+    const core = new URL('../../src/internal/compiler/semantic-core/', import.meta.url);
+    const files = readdirSync(core).filter((name) =>
+      /^(?:function-frontend|jsx-|attribute-).*\.ts$/.test(name),
     );
-    expect(source).not.toMatch(/['"](?:srcdoc|__proto__|constructor|prototype)['"]/);
-    expect(source).toContain('forbiddenSinkReason');
-    expect(source).toContain('isSafeAttributeName');
-    expect(source).toContain('classifyIntrinsicAttribute');
+    const calls = new Set<string>();
+    for (const file of files) {
+      const text = readFileSync(new URL(file, core), 'utf8');
+      const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+      const imports = new Map<string, string>();
+      for (const statement of source.statements) {
+        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+          continue;
+        const bindings = statement.importClause?.namedBindings;
+        if (!bindings || !ts.isNamedImports(bindings) || statement.importClause?.isTypeOnly)
+          continue;
+        for (const binding of bindings.elements) {
+          if (binding.isTypeOnly) continue;
+          const name = (binding.propertyName ?? binding.name).text;
+          imports.set(binding.name.text, statement.moduleSpecifier.text + '#' + name);
+        }
+      }
+      // Inspect executable syntax, so a comment cannot stand in for a guard.
+      const visit = (node: ts.Node): void => {
+        if (ts.isStringLiteralLike(node)) {
+          expect(node.text, file).not.toMatch(/^(?:srcdoc|__proto__|constructor|prototype)$/i);
+        }
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+          const target = imports.get(node.expression.text);
+          if (target) calls.add(file + ':' + target);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
+    const sink = '@openelement/protocol/forbidden-sinks#forbiddenSinkReason';
+    expect(calls).toContain(`function-frontend-node-tree.ts:${sink}`);
+    expect(calls).toContain(`attribute-screening.ts:${sink}`);
+    expect(calls).toContain('attribute-screening.ts:./analyze-module.ts#isSafeAttributeName');
+    expect(calls).toContain(
+      'jsx-attributes.ts:./attribute-classification.ts#classifyIntrinsicAttribute',
+    );
   });
 });
 

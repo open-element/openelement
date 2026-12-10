@@ -16,7 +16,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import type { ViteDevServer } from 'vite';
-import { createOpenPluginState, projectRoot } from '../src/vite/plugin-config.ts';
+import { createOpenPluginState } from '../src/vite/plugin-config.ts';
+import { projectRoot, resolveProjectRoot } from '../src/vite/internal/project-root.ts';
 import { createConfigureServerHook } from '../src/vite/plugin-watch.ts';
 import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
 import { attachPackageIslandHostIdentities } from '../src/vite/internal/ssg/package-island-decls.ts';
@@ -50,6 +51,16 @@ async function makeProject(): Promise<string> {
 
 afterEach(async () => {
   for (const dir of created.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+test('project root follows Vite resolution and only falls back before configuration', () => {
+  const state = createOpenPluginState({});
+  expect(projectRoot(state)).toBe(process.cwd());
+  expect(resolveProjectRoot(undefined)).toBe(process.cwd());
+  expect(resolveProjectRoot('')).toBe(process.cwd());
+  expect(join(resolveProjectRoot('app'))).toBe(join(process.cwd(), 'app'));
+  state.viteRoot = join(process.cwd(), 'resolved');
+  expect(projectRoot(state)).toBe(state.viteRoot);
 });
 
 test('scanRoutes: a relative routesDir anchors at options.root, not process.cwd()', async () => {

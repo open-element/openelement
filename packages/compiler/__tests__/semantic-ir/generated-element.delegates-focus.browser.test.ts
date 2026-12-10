@@ -1,53 +1,15 @@
 /**
- * M09-2a — the authored `delegatesFocus` island end to end (LOCAL, Chromium).
- *
- * This is the D-delegatesFocus vertical: the author writes
- * `root: 'shadow', delegatesFocus: true` in the island sidecar, the compiler
- * lane reads both facts from the authored AST, the descriptor carries
- * `delegatesFocus: true`, and the emitted `<Name>__ssrHost` threads the typed
- * DSD option into the canonical template. Node produces the host HTML; the
- * real browser parser adopts the declarative shadow root WITH
- * `shadowrootdelegatesfocus`; the generated class claims that root (never
- * calling `attachShadow`) and reports the same fact the descriptor pins.
- *
- * Asserted, in order:
- *
- * - the authored sidecar → lane output: the descriptor carries
- *   `delegatesFocus: true` and the host wrapper passes
- *   `dsd: { delegatesFocus: true }`;
- * - the host bytes carry exactly `shadowrootmode="open"
- *   shadowrootdelegatesfocus` (no other `shadowroot*` attribute);
- * - parser adoption + claim: the claimed root's `delegatesFocus` is true,
- *   zero claim-period mutations, node identity preserved, and the shell never
- *   called `attachShadow`;
- * - REAL focus delegation: `host.focus()` moves focus to the first focusable
- *   descendant inside the shadow root;
- * - disconnect → reconnect claims the retained root again with the same fact
- *   and no second `attachShadow`, and focus delegation still works;
- * - `dispose(false)` keeps the tree; `dispose(true)` removes exactly the
- *   owned region on a fresh claim;
- * - CSR: a client-created element calls
- *   `attachShadow({ mode: 'open', delegatesFocus: true })` and delegates
- *   focus too;
- * - the negative control that makes the DSD threading load-bearing: a host
- *   template WITHOUT the typed DSD option, claimed by the same
- *   `delegatesFocus: true` descriptor, fails closed with the shell's
- *   `OEIR_SHELL_ROOT_OPTION_MISMATCH` ("delegatesFocus mismatch") instead of
- *   silently losing focus delegation.
- *
- * One engine (Chromium), LOCAL. Not M09 exit, not the M13 matrix, not
- * properties/events/forms/styles, and not the router's production wiring.
+ * Trace delegatesFocus from the authored sidecar to the descriptor and server
+ * shadow template. The browser parser supplies the shadow root the island adopts.
  */
 
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
@@ -92,30 +54,10 @@ interface BundleResult {
 /** Real Vite build of the real emitted module plus the real shell. */
 async function buildBundle(dir: string, islandModule: string): Promise<BundleResult> {
   const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
+
   const leaf = join(dir, 'island.js');
-  const shim = join(dir, 'runtime-shim.ts');
   const entry = join(dir, 'entry.ts');
   writeFileSync(leaf, islandModule);
-  writeFileSync(
-    shim,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, leafClaimMismatch } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, MARKERS, markerText, rangeMarker, textSlotMarker } = markers;`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
   writeFileSync(
     entry,
     [
@@ -124,30 +66,7 @@ async function buildBundle(dir: string, islandModule: string): Promise<BundleRes
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim,
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry, formats: ['iife'], name: '__oeFocus', fileName: () => 'focus.js' },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (
-    output as Array<{ type: string; code?: string; moduleIds?: readonly string[] }>
-  ).find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined)
-    throw new Error('the delegatesFocus vertical bundle produced no chunk');
+  const chunk = await buildGeneratedChunk(dir, entry, '__oeFocus');
   const file = join(dir, 'focus.js');
   writeFileSync(file, chunk.code);
   return { file, moduleIds: (chunk.moduleIds ?? []).map((id) => id.replaceAll('\\', '/')) };

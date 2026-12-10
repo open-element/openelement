@@ -69,7 +69,7 @@ export interface IntentHarness {
   finish: () => ScenarioOutcome[];
 }
 
-export function createIntentHarness(paths: HarnessPaths = {}): IntentHarness {
+export function createIntentHarness(paths: HarnessPaths = {}, scenarioId?: string): IntentHarness {
   const release = loadWorkflow(paths.releasePath ?? DEFAULT_RELEASE_WORKFLOW);
   const ci = loadWorkflow(paths.ciPath ?? DEFAULT_CI_WORKFLOW);
   const scratch = mkdtempSync(join(tmpdir(), 'oe-release-intent-'));
@@ -99,6 +99,7 @@ export function createIntentHarness(paths: HarnessPaths = {}): IntentHarness {
     expectation: Expectation,
     evaluate: () => { observed: string; ok: boolean; detail?: string },
   ): void => {
+    if (scenarioId !== undefined && id !== scenarioId) return;
     try {
       const { observed, ok, detail } = evaluate();
       outcomes.push({ id, expectation, observed, ok, detail: detail ?? '' });

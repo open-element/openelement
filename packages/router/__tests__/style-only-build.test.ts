@@ -35,6 +35,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
@@ -201,4 +202,29 @@ test('without a declared sheet a nested Vite root emits no client directory', as
   expect(existsSync(join(dist, 'client'))).toBe(false);
   expect(existsSync(join(dist, 'island-manifests'))).toBe(false);
   expect(existsSync(join(cwd, 'dist'))).toBe(false);
+}, 120_000);
+
+test('rebuilding a site as API-only keeps the server and drops the previous client output', async () => {
+  const cwd = await createServerOnlyFixture(true);
+  await buildFixture(cwd);
+  const dist = join(cwd, 'site', 'dist');
+  const routes = join(cwd, 'site', 'app', 'routes');
+  expect(existsSync(join(dist, 'client', 'assets'))).toBe(true);
+  await rm(join(routes, 'index.tsx'));
+  await write(
+    join(routes, 'api', 'probe.ts'),
+    "export default { GET: () => new Response('api only') };",
+  );
+
+  const logs = await buildFixture(cwd);
+  expect(logs).not.toContain('[2/3] Client island build');
+  expect(existsSync(join(dist, 'client'))).toBe(false);
+  expect(existsSync(join(dist, 'island-manifests'))).toBe(false);
+  expect(existsSync(join(dist, 'index.html'))).toBe(false);
+  const manifest = JSON.parse(await readFile(join(dist, 'server', 'server-manifest.json'), 'utf8'));
+  expect(manifest.requestTimeRoutes).toEqual([{ path: '/api/probe', filePath: 'api/probe.ts' }]);
+  const server = await import(pathToFileURL(join(dist, 'server', 'index.js')).href);
+  const response = await server.default({ req: new Request('http://example.test/api/probe') });
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe('api only');
 }, 120_000);

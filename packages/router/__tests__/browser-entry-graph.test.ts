@@ -74,6 +74,10 @@ let evidence: RealEvidence | undefined;
 
 test('T1 real router CLI build emits a normalized, MET browser-entry graph', async () => {
   const root = await makeRouterFixture();
+  await writeFixtureFile(
+    join(root, 'app', 'routes', 'index.tsx'),
+    PAGE_SOURCE.replace('</main>', '<form data-open-enhance><button>Send</button></form></main>'),
+  );
   const build = await runRouterBuild(root);
   expect(build.code, build.output).toBe(0);
 
@@ -139,6 +143,18 @@ test('T1 real router CLI build emits a normalized, MET browser-entry graph', asy
     ...artifact.chunks.flatMap((chunk) => chunk.modules.map((module) => module.id)),
     ...artifact.chunks.map((chunk) => chunk.facadeModuleId ?? ''),
   ];
+  expect(artifact.parsedModuleIds).toEqual(
+    expect.arrayContaining([
+      'packages/router/src/vite/internal/ssg/island-scheduler.ts',
+      'packages/router/src/vite/internal/ssg/enhance-client.ts',
+    ]),
+  );
+  expect(
+    allArtifactIds.filter((id) =>
+      id.startsWith('packages/router/src/vite/internal/server-runtime/'),
+    ),
+    'the production browser graph must stay free of the Router server runtime',
+  ).toEqual([]);
   const styleAssetIds = allArtifactIds.filter((id) =>
     id.startsWith(STYLE_ASSET_VIRTUAL_MODULE_PREFIX),
   );
