@@ -1,10 +1,6 @@
 import { expect, test } from 'vitest';
-import {
-  OpenElementError,
-  reportError,
-  resetErrorTelemetryHookForTests,
-  setErrorTelemetryHook,
-} from '../src/internal/core/errors.ts';
+import { OpenElementError, reportError, setErrorTelemetryHook } from '../src/index.ts';
+import { resetErrorTelemetryHookForTests } from '../src/internal/core/errors.ts';
 
 test('setErrorTelemetryHook is reconfigurable (#1099)', () => {
   resetErrorTelemetryHookForTests();
@@ -108,5 +104,25 @@ test('a replaced hook cannot be cleared by the predecessor disposer (RK-14)', ()
     expect(fallback.join('\n')).toContain('fallback');
   } finally {
     resetErrorTelemetryHookForTests();
+  }
+});
+
+test('a reused telemetry callback has an independent registration', () => {
+  const messages: string[] = [];
+  const hook: Parameters<typeof setErrorTelemetryHook>[0] = (error) => {
+    messages.push(error.message);
+  };
+  const disposeFirst = setErrorTelemetryHook(hook);
+  const disposeSecond = setErrorTelemetryHook(hook);
+  try {
+    const error = new OpenElementError('second registration');
+    disposeFirst();
+    expect(captureConsoleError(() => reportError(error))).toEqual([]);
+    expect(messages).toEqual(['second registration']);
+    disposeSecond();
+    expect(captureConsoleError(() => reportError(error)).join('\n')).toContain(error.message);
+    expect(messages).toEqual(['second registration']);
+  } finally {
+    disposeSecond();
   }
 });

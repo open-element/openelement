@@ -12,13 +12,13 @@
 import { OpenElementBase } from '../../../open-element-base.ts';
 import { themeManager } from '../../../open-element-styles.ts';
 import { bindSignalWrites } from '../runtime/bindings.ts';
+import { runAllKeepingFirstError } from '../first-error.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { isExpandedLightRootHost } from '../runtime/claim-invariants.ts';
 import { ssrPropertyOnlyNames } from '../server/host-attributes.ts';
 import { removeNodes } from '../runtime/values.ts';
 import {
   adoptGeneratedClientStyles,
-  captureCleanupFailures,
   finishGeneratedConnection,
   observeGeneratedRegion,
   projectGeneratedRegion,
@@ -341,7 +341,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
       // unpublish and consumer bridges unsubscribe exactly once, so a
       // disconnected element neither answers nor observes. The scope and its
       // intents survive for the reconnect.
-      captureCleanupFailures([
+      runAllKeepingFirstError([
         // 2026-11-20: a disconnected generated host keeps its DOM (LC-0), and a
         // client-only island's shadow root keeps its sheets the same way — the
         // scope removes them here and the reconnect adopts them again, so no
@@ -410,10 +410,10 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
         // behind for a later dispose(true) to "upgrade" into a detach. The
         // region fact stays present so a reconnect can still claim the DOM.
         // `releaseRetainedChildren` (LC-2) runs after the pre-existing steps and
-        // before the instance is destroyed: `captureCleanupFailures` surfaces
+        // before the instance is destroyed: `runAllKeepingFirstError` surfaces
         // the FIRST error, so a projection/connection teardown error still wins,
         // while a release error wins only over a later `instance.dispose` error.
-        captureCleanupFailures([
+        runAllKeepingFirstError([
           // The client-only island's style owner dies with the element: a later
           // connect after `dispose` re-runs setup and re-arms adoption from the
           // descriptor's sheets.
@@ -438,7 +438,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
       // on a not-yet-connected DSD host) removes nothing, so the borrowed SSR
       // content is still there and the next connect must still claim it.
       if (hadOwnedRegion) state.regionState = 'absent';
-      captureCleanupFailures([
+      runAllKeepingFirstError([
         () => state.styleScope.disconnect(),
         () => projection?.dispose(true),
         () => disposeGeneratedContext(state),
@@ -454,7 +454,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
         // (bookkeeping + plain-disposed retained scopes) BEFORE the instance
         // scope is destroyed, so no entry/record outlives the owner and the
         // release runs while the owner is still live. First-error precedence is
-        // the `captureCleanupFailures` order above: earlier teardown errors
+        // the `runAllKeepingFirstError` order above: earlier teardown errors
         // win, a release error wins only over `instance.dispose`.
         () => {
           if (instance !== null) features.ledger?.releaseRetainedChildren(instance);

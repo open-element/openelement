@@ -121,34 +121,36 @@ export class RenderError extends OpenElementError implements ProtocolRenderError
 
 // ─── Error Telemetry ────────────────────────────────────────────────
 
-let _telemetryHook: ErrorTelemetryHook | undefined;
+let telemetryRegistration: { readonly hook: ErrorTelemetryHook } | undefined;
 
 /**
  * Install the process-wide error telemetry hook (replaceable for tests, HMR, multi-app pages).
  *
  * The slot stays single-owner: a later install replaces the current hook
  * (the #1099 reconfiguration contract), it does not stack. The returned
- * unsubscribe removes the slot ONLY while this exact hook is still installed,
- * so a replaced hook's disposer can never clear the replacement; disposing
- * twice, or after a reset, is a no-op.
+ * unsubscribe removes only its own registration, including when successive
+ * registrations use the same callback. Disposing twice or after a reset is a
+ * no-op.
  */
 export function setErrorTelemetryHook(hook: ErrorTelemetryHook): () => void {
-  _telemetryHook = hook;
+  const registration = { hook };
+  telemetryRegistration = registration;
   return () => {
-    if (_telemetryHook === hook) _telemetryHook = undefined;
+    if (telemetryRegistration === registration) telemetryRegistration = undefined;
   };
 }
 
 /** @internal Test isolation only. Not exported from the package public facade. */
 export function resetErrorTelemetryHookForTests(): void {
-  _telemetryHook = undefined;
+  telemetryRegistration = undefined;
 }
 
 /** Report an {@linkcode OpenElementError} to the telemetry hook, or console.error when none is installed. */
 export function reportError(error: OpenElementError): void {
-  if (_telemetryHook) {
+  const hook = telemetryRegistration?.hook;
+  if (hook !== undefined) {
     try {
-      _telemetryHook(error);
+      hook(error);
     } catch {
       /* must not throw */
     }

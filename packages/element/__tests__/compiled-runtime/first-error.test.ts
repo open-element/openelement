@@ -10,7 +10,6 @@ import {
   FirstErrorSink,
   runAllKeepingFirstError,
 } from '../../src/internal/compiled/first-error.ts';
-import { captureCleanupFailures } from '../../src/internal/compiled/cleanup.ts';
 import { LifetimeScope } from '../../src/internal/compiled/lifetime-scope.ts';
 
 test('first-error sink: every action runs and the FIRST failure is the one rethrown', () => {
@@ -42,11 +41,11 @@ test('first-error sink: a clean run rethrows nothing and stays reusable', () => 
   expect(ran).toEqual(['a', 'b']);
 });
 
-test('cleanup-list spelling shares the one rule', () => {
+test('cleanup lists run every action and rethrow the first failure', () => {
   const ran: string[] = [];
   assertThrowsIncludes(
     () =>
-      captureCleanupFailures([
+      runAllKeepingFirstError([
         () => {
           ran.push('a');
           throw new Error('first');
@@ -61,7 +60,7 @@ test('cleanup-list spelling shares the one rule', () => {
     'first',
   );
   expect(ran).toEqual(['a', 'b', 'c']);
-  expect(() => captureCleanupFailures([])).not.toThrow();
+  expect(() => runAllKeepingFirstError([])).not.toThrow();
   expect(() => runAllKeepingFirstError([() => ran.push('d'), () => ran.push('e')])).not.toThrow();
   expect(ran).toEqual(['a', 'b', 'c', 'd', 'e']);
 });
