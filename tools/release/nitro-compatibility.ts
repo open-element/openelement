@@ -1,5 +1,5 @@
 // Nitro/jiti loads this module under Node. Keep it free of Deno and non-relative imports.
-export const NITRO_COMPATIBILITY_DATE = '2026-06-12';
+export const NITRO_COMPATIBILITY_DATE = '2026-08-31';
 
 /**
  * Single-source Nitro version for every first-party consumer (fixture
