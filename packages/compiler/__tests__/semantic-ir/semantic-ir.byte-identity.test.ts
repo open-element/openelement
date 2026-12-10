@@ -3,8 +3,8 @@
  *
  * The big-pass L1 lane split `claim-emission.ts`, `server-emission.ts` and
  * `generated-element/site.ts` into sibling modules. The wave-5 L1 lane split
- * the generated-leaf component/instance/emission/structure modules, the two
- * M02/M05 prototype modules, the generated-element emitter and the
+ * the generated-leaf component/instance/emission/structure modules, the
+ * generated-element emitter and the
  * component-package validator; the wave-5 L2 lane split
  * `semantic-core/server-component.ts`, `semantic-core/module-analysis.ts`,
  * `semantic-core/expression-lowering.ts` and
@@ -65,10 +65,7 @@ describe('semantic-IR byte identity against the recorded snapshot', () => {
     expect(lanes).toContain('leaf');
     expect(lanes).toContain('generated-element');
     expect(lanes).toContain('cross-module');
-    // Wave-5 L1 families: the M02 IR builder, the M05 leaf-codegen prototype
-    // and the ADR-0186 component-package validator.
-    expect(lanes).toContain('prototype-ir');
-    expect(lanes).toContain('prototype-leaf');
+    // ADR-0186 component-package validator.
     expect(lanes).toContain('component-package');
     // Wave-5 L2: every split pass carries at least one captured case, and the
     // server-component lane carries a fail-closed refusal case too.
@@ -79,9 +76,8 @@ describe('semantic-IR byte identity against the recorded snapshot', () => {
       CORPUS.filter((corpusCase) => corpusCase.lane === 'server-component'),
       'the server-component lane must keep a refusal row',
     ).toHaveLength(2);
-    // 27 pre-existing cases + the 7 wave-5 L2 cases; a corpus that silently
-    // shrank would otherwise keep this gate green while covering nothing.
-    expect(CORPUS.length).toBeGreaterThanOrEqual(34);
+    // 22 production L1 cases + the 7 wave-5 L2 cases.
+    expect(CORPUS.length).toBeGreaterThanOrEqual(29);
   });
 
   test.runIf(WRITE_SNAPSHOT)('captures the snapshot (explicit regeneration)', async () => {

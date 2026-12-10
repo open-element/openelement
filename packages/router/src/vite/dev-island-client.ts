@@ -131,9 +131,9 @@ export function devRuntimePrebundleInclude(root: string): string[] {
  * live adapter module. Build never computes this list: the built entry is
  * byte-pinned and its sheets are content-addressed assets, not live resources.
  */
-function devLiveStyleSheetGroups(): DevLiveStyleSheetGroup[] {
-  return islandStyleDeclarations().flatMap((declaration) => {
-    const graphIds = devAuthoredIslandStyleGraphIds(declaration);
+function devLiveStyleSheetGroups(ctx: OpenElementBuildContext): DevLiveStyleSheetGroup[] {
+  return islandStyleDeclarations(ctx).flatMap((declaration) => {
+    const graphIds = devAuthoredIslandStyleGraphIds(ctx, declaration);
     return graphIds.length === 0 ? [] : [{ tagName: declaration.tagName, graphIds }];
   });
 }
@@ -216,7 +216,7 @@ export function devIslandClientPlugin(
         ),
         upgradeStrategy: options.island?.upgradeStrategy,
       });
-      const devLiveStyleSheets = devLiveStyleSheetGroups();
+      const devLiveStyleSheets = devLiveStyleSheetGroups(ctx);
       return generateClientEntry(islandEntries, {
         enhancedForms,
         // The resolved workspace anchor for the generated error copy.

@@ -26,7 +26,6 @@
 import { type FunctionModelNode } from '../../semantic-core/function-frontend.ts';
 import { emitRuntimeSignalSlot, runtimeSignalTracking } from './runtime-signal-slot.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type IrSpan } from '../types.ts';
 import { unsafeStreamFrameAttribute } from '@openelement/protocol/stream-frame-policy';
 import { BOOLEAN_ATTRIBUTES } from '../../semantic-core/attribute-classification.ts';
 import {
@@ -78,7 +77,7 @@ export function emitNode(
   allowDirectory = true,
   namespace: 'html' | 'svg' = 'html',
 ): void {
-  const span: IrSpan = node.span;
+  const span = node.span;
   if (node.kind === 'text') {
     const varName = nextName(state, 'text');
     push(

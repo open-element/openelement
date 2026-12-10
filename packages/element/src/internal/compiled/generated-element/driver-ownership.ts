@@ -7,8 +7,6 @@ import {
   replayPreUpgradeCaptures,
 } from '../runtime/pre-upgrade-replay-hook.ts';
 
-export { captureCleanupFailures } from '../cleanup.ts';
-
 /**
  * Create and retain the element/island-lifetime instance scope and its setup
  * record (LC-0). Called from the first connect's call-once/retain site.

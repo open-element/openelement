@@ -60,7 +60,7 @@ import {
 } from '../../core/signal-context.ts';
 import { signal } from '../../signal/framework.ts';
 import { subscribeSkippingInitialEmission } from '../../core/subscribe.ts';
-import { captureCleanupFailures } from '../cleanup.ts';
+import { runAllKeepingFirstError } from '../first-error.ts';
 import type { Unsubscribe, WritableSignal } from '@openelement/protocol/signal';
 // Single error dialect (#1386 item 3): context lifecycle failures carry codes.
 import { ContextErrorCode, raiseFrameworkError } from '@openelement/protocol/errors';
@@ -428,7 +428,7 @@ export class CompiledContextService {
     if (!this.#connected) return;
     const cleanups: Unsubscribe[] = [];
     this.#collectDisconnect(cleanups);
-    captureCleanupFailures(cleanups);
+    runAllKeepingFirstError(cleanups);
   }
 
   #collectDisconnect(cleanups: Unsubscribe[]): void {
@@ -451,10 +451,10 @@ export class CompiledContextService {
     if (this.#disposed) return;
     this.#disposed = true;
     try {
-      captureCleanupFailures([
+      runAllKeepingFirstError([
         () => this.disconnect(),
         // Disconnect has already released the DOM-derived child links.
-        () => captureCleanupFailures([...this.#children].map((child) => () => child.dispose())),
+        () => runAllKeepingFirstError([...this.#children].map((child) => () => child.dispose())),
         ...this.#providerCleanups.values(),
       ]);
     } finally {

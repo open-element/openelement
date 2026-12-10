@@ -1,4 +1,4 @@
-// Module split (ADR-0189): the artifact contract's four concerns now live in sibling modules — schema vocabulary, id normalization + the retired predicate's ids/digest, summary recomputation, shape admission and the structural evaluator — while this entry keeps the one import path and the export surface every writer, checker and test already consumes; the boundary and the contract are unchanged. This entry additionally owns the SECOND predicate the browser graph is judged by — Hono absence (see `isHonoBrowserEntryGraphModuleId` below) — because the predicate must be derivable at EVALUATION time from the artifact's own chunk facts and must never add a stored schema field.
+// Module split (ADR-0189): the artifact contract's four concerns now live in sibling modules — schema vocabulary, id normalization + the v1 compatibility digest, summary recomputation, shape admission and the structural evaluator — while this entry keeps the one import path and the export surface every writer, checker and test already consumes; the v1 artifact shape is shared by every consumer. This entry additionally owns the live predicate the browser graph is judged by — Hono absence (see `isHonoBrowserEntryGraphModuleId` below) — because the predicate must be derivable at EVALUATION time from the artifact's own chunk facts and must never add a stored schema field.
 /**
  * browser-entry-graph-artifact.ts — the M10-P1 browser-entry module-graph
  * artifact contract and its ONE evaluator.
@@ -85,7 +85,6 @@ export {
   BROWSER_ENTRY_GRAPH_KIND,
   BROWSER_ENTRY_GRAPH_PRODUCER,
   BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
-  EXECUTOR_ENTRY_RELATIVE_MODULES,
   EXECUTOR_SUPPORT_RELATIVE_MODULES,
   GENERATED_ELEMENT_RELATIVE_PREFIX,
   LEAF_SURFACE_RELATIVE_MODULES,
@@ -115,9 +114,7 @@ export type {
 export {
   browserEntryGraphGateListDigest,
   classifyBrowserEntryGraphModule,
-  executorEntryModuleIds,
   isBrowserEntryGraphAppRoot,
-  isExecutorEntryGateListDead,
   isNormalizedBrowserEntryGraphModuleId,
   isNormalizedBrowserEntryGraphRelativePath,
   isNormalizedBrowserEntryGraphVirtualModuleId,

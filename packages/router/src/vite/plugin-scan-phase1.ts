@@ -389,6 +389,7 @@ export async function scanIslandsIntoCtx(
     projectRoot(state),
     state.compilerProject?.compileGeneratedElement,
     sources,
+    state.ctx,
   );
   // The island scan reset the style declaration carrier; re-register the
   // PAGE-LOCAL generated components' declared sheets (P-2) here: they have no
@@ -399,6 +400,7 @@ export async function scanIslandsIntoCtx(
   // admitted packages' declared sheets (idempotent, and order-independent with
   // the package scan that may run before or after this one).
   registerPackageIslandStyleDeclarations(
+    state.ctx,
     state.ctx.phase1.packageIslandDecls ?? [],
     state.ctx.phase1.packageManifests ?? [],
     { root: projectRoot(state), workspaceRoot: state.workspaceRoot },
@@ -429,6 +431,6 @@ export function syncEntryDescriptor(state: OpenPluginState, routes: RouteEntry[]
  */
 export function registerPageLocalStyleDeclarations(state: OpenPluginState): void {
   for (const declaration of state.ctx.phase1.pageLocalStyleDeclarations ?? []) {
-    registerIslandStyleDeclaration(declaration);
+    registerIslandStyleDeclaration(state.ctx, declaration);
   }
 }

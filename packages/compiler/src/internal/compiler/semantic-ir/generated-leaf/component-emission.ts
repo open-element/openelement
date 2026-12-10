@@ -28,7 +28,6 @@ import {
   type LeafEmissionContext,
   type RetentionPlan,
   IDENTIFIER_PATTERN,
-  toIrSpan,
   MOUNT_HOST,
   MOUNT_PROPS,
   MOUNT_SCOPE,
@@ -311,7 +310,7 @@ export function emitComponent(
       'a context intrinsic needs an owner scope: context is carried only by the generated element ' +
         'ROOT setup or a RETAINED hostless body setup (any depth, direct hostless references ' +
         'only); recipe/list bodies and a component no retained body references fail closed',
-      toIrSpan({ id: 'context', mode: 'setup', span }),
+      span,
     );
   }
 

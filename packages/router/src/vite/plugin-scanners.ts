@@ -16,7 +16,6 @@ import type { Plugin } from 'vite';
 import { projectRoot, type OpenPluginState } from './plugin-config.ts';
 import { scanSourcesOf } from './internal/scan-module-sources.ts';
 import { createScanPass } from './internal/scan-pass.ts';
-import { claimStyleRegistriesForBuildPass } from './internal/style-registry-lifecycle.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
 import { createLogger, formatError, OpenElementError } from '@openelement/element';
 import { DEFAULT_ISLANDS_DIR } from './internal/paths.ts';
@@ -65,15 +64,6 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
       const startupScan = takeStartupScanHandoff(state);
       if (startupScan !== undefined) startupScan.consumedByBuildStart = true;
       state.ctx.reset();
-      // The process-level style registries (island style declarations, compiler
-      // style edges, route→document style links) have ONE lifetime owner per
-      // session (audit RK-03/RK-04; internal/style-registry-lifecycle.ts). This
-      // build pass claims them here — after `ctx.reset()` dropped the build
-      // context and before the scan/transform writes — so a previous session in
-      // the same process can never leak a declaration or a style edge into this
-      // build. The claim is a no-op when a dev server session already owns this
-      // context (buildStart is then that session's own scan pass).
-      claimStyleRegistriesForBuildPass(state, state.ctx);
       // Dev reuses the resolver captured by configureServer, including on
       // rescans. Builds use their own plugin context so both paths follow the
       // bundler's relative paths, package imports, and aliases.
@@ -142,6 +132,7 @@ export function createBuildStartHook(state: OpenPluginState): Pick<Plugin, 'buil
         // discovers its own graph and owns its own registry.
         if (state.produceMode === 'serve') {
           await collectShadowClassCandidates({
+            styleContext: state.ctx,
             root: projectRoot(state),
             project: state.compilerProject,
             workspaceRoot: state.workspaceRoot,

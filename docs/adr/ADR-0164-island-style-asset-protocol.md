@@ -31,28 +31,25 @@ The corrected shape is an OpenElement-controlled style asset protocol. This
 ADR records that shape, the ownership rulings behind it, and the four
 capability-spike verifications that ground it.
 
-### Current state, verified in tree
+### Alpha19 ownership amendment
 
-- The compiler copies the `static styles` initializer verbatim into the
-  part-program module
-  (`packages/element/src/internal/compiler/semantic-core/emit-module.ts:387-396`);
-  the sheet text therefore ships as template-literal bytes inside island
-  chunks — the #1543 admission channel
-  (`packages/router/src/vite/internal/island-css.ts:239-249`).
-- The server serializer emits styled components' CSS as one marked
-  `<style data-oe-static-styles>` element, the first template child
-  (`packages/element/src/internal/compiled/server/index.ts:440`).
-- Claim skips exactly that node (`cursorStart = hasStaticStyle ? 1 : 0`,
-  `packages/element/src/internal/compiled/runtime/claim.ts:658-663`) but
-  never removes it, while the kernel simultaneously applies the same styles
-  through `adoptedStyleSheets` (`CompiledStyleScope.connect`,
-  `packages/element/src/open-element-styles.ts:64-73`; kernel sets
-  `expectStaticStyle: styleCount > 0` at
-  `packages/element/src/internal/compiled/runtime/kernel.ts:313`). The rules
-  are double-applied today.
-- The client asset manifest carries `entry` / `islands` / `shared` only
-  (`packages/router/src/vite/internal/protocol/client-assets.ts:36-43`);
-  there is no styles field.
+Router owns the style graph of each build and dev server. The scan records
+declared local and installed-package styles in the existing build context.
+Client, SSR and dev adapters resolve the same edges there, with a dev digest
+index scoped to the same context. The Compiler emits the admitted imports and
+generated style descriptors. The Router registry owns edge coordinates, and
+Vite processes the sheet bytes.
+
+The process-wide registry let an overlapping dev server replace another
+server's edge records. Context ownership gives each server its own records
+and lets a production phase reconstruct its edges from the same admission
+facts. The two-server HTTP regression in `dev-css-dual-consumer.test.ts`
+exercises this boundary.
+
+| Retired Compiler exports | Migration |
+| --- | --- |
+| `registerStyleEdges`, `registerStyleRequest`, `clearStyleRequests`, `getStyleRequest`, `hasStyleImporter`, `styleEdgesForFile`, `styleRequestsForImporter` | Router apps declare styles with `IslandConfig.styles`. A custom build host owns any equivalent registry for its own pipeline. |
+| `RegisteredStyleRequest`, `styleRequestFile`, `styleRequestModuleId` | Custom build hosts own their stylesheet resolution and edge identity. Router keeps these coordinates private. |
 
 ## Decision
 

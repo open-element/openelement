@@ -328,9 +328,9 @@ test('route added during dev refreshes the route → document stylesheet links (
 
     const harness = await bootHarness(dir, 'routes', 'islands');
     // The island's declared sheet is admitted at buildStart (the carrier proof).
-    expect(islandStyleDeclarations().map((declaration) => declaration.tagName)).toContain(
-      'probe-card',
-    );
+    expect(
+      islandStyleDeclarations(harness.ctx).map((declaration) => declaration.tagName),
+    ).toContain('probe-card');
     // No route references it yet: the route fact map is empty.
     expect(devDocumentLinks(harness.ctx, '/probe')).toEqual([]);
 
@@ -403,7 +403,7 @@ test('route edit refreshes declared tags and page-local style declarations (RK-0
     // The page-local style declaration entered the carrier, so the dev sheet
     // channel can deliver it (P-2): a light root's authored sheet is a document
     // resource.
-    const declarations = islandStyleDeclarations().filter(
+    const declarations = islandStyleDeclarations(harness.ctx).filter(
       (declaration) => declaration.tagName === 'probe-tagged',
     );
     expect(declarations).toHaveLength(1);
@@ -417,7 +417,9 @@ test('route edit refreshes declared tags and page-local style declarations (RK-0
 
     expect([...harness.ctx.phase1.declaredElementTags.values()]).not.toContain('probe-tagged');
     expect(
-      islandStyleDeclarations().filter((declaration) => declaration.tagName === 'probe-tagged'),
+      islandStyleDeclarations(harness.ctx).filter(
+        (declaration) => declaration.tagName === 'probe-tagged',
+      ),
     ).toEqual([]);
   } finally {
     process.chdir(previousCwd);
@@ -464,7 +466,9 @@ test('a transiently unreadable page-local component keeps its last-known declara
     // after the component is fixed (the #1827 shape).
     expect(harness.ctx.phase1.declaredElementTags.values()).toContain('probe-tagged');
     expect(
-      islandStyleDeclarations().filter((declaration) => declaration.tagName === 'probe-tagged'),
+      islandStyleDeclarations(harness.ctx).filter(
+        (declaration) => declaration.tagName === 'probe-tagged',
+      ),
     ).toHaveLength(1);
 
     // Once readable again, the next pass replaces the carried fact with the
@@ -478,7 +482,7 @@ test('a transiently unreadable page-local component keeps its last-known declara
     await waitFor(() => harness.sent.length === 2, 'full-reload after the component recovered');
 
     expect([...harness.ctx.phase1.declaredElementTags.values()]).toContain('probe-tagged');
-    const declarations = islandStyleDeclarations().filter(
+    const declarations = islandStyleDeclarations(harness.ctx).filter(
       (declaration) => declaration.tagName === 'probe-tagged',
     );
     expect(declarations).toHaveLength(1);
@@ -550,9 +554,9 @@ test('route-only rescan dropping the last styled-island reference clears the rou
     );
     // The island declaration is still in the carrier: a route-only pass must
     // never dispose the island's authored sheet to empty the route fact.
-    expect(islandStyleDeclarations().map((declaration) => declaration.tagName)).toContain(
-      'probe-card',
-    );
+    expect(
+      islandStyleDeclarations(harness.ctx).map((declaration) => declaration.tagName),
+    ).toContain('probe-card');
   } finally {
     process.chdir(previousCwd);
     await rm(dir, { recursive: true }).catch(() => {});

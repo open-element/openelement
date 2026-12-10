@@ -9,6 +9,7 @@
  * composes.
  */
 
+import { resetBuildStyles } from './internal/build-styles.ts';
 import process from 'node:process';
 import { resolve } from 'pathe';
 import {
@@ -543,8 +544,7 @@ export function createConfigHooks(
     },
 
     configResolved(cfg) {
-      // The ONE project-root owner: post-resolution hooks read it through
-      // `projectRoot(state)`; the `config` hook only anticipates it.
+      if (cfg.command === 'serve') resetBuildStyles(state.ctx);
       state.viteRoot = cfg.root;
       // Vite merges top-level resolve settings into each environment before
       // this hook. Use the top-level order if a host omits that environment.

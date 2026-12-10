@@ -22,7 +22,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { RouteEntry } from '../src/framework.ts';
 import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.ts';
 import { islandStyleEntryLinks } from '../src/vite/internal/ssg/route-style-links.ts';
@@ -33,7 +33,6 @@ import {
 import type { IslandStyleDeclaration } from '../src/vite/internal/island-style-declarations.ts';
 import {
   buildRouteDocumentStyleLinks,
-  clearRouteDocumentStyleLinks,
   deliveredIslandStyleTags,
   RouteStyleLinksDiagnosticCode,
   routeDocumentStyleLinks,
@@ -44,7 +43,7 @@ import {
   registerIslandStyleDeclaration,
   resetIslandStyleDeclarations,
 } from '../src/vite/internal/island-style-declarations.ts';
-import { clearStyleRequests } from '@openelement/compiler';
+import { resetBuildStyles } from '../src/vite/internal/build-styles.ts';
 import { deriveDevRouteDocumentStyleLinks } from '../src/vite/plugin-rescans.ts';
 import { createDirectScanSources } from '../src/vite/internal/scan-module-sources.ts';
 import type { OpenPluginState } from '../src/vite/plugin-config.ts';
@@ -418,14 +417,14 @@ describe('routeDocumentStyleLinks carrier', () => {
     expect(routeDocumentStyleLinks({}), 'another build context sees no fact').toEqual({});
   });
 
-  test('clearRouteDocumentStyleLinks drops exactly that context’s fact', () => {
+  test('resetBuildStyles drops exactly that context’s fact', () => {
     const context = {};
     const other = {};
     const links: RouteDocumentStyleLinks = { '/a': ['/client/assets/a-hash.css'] };
     setRouteDocumentStyleLinks(context, links);
     setRouteDocumentStyleLinks(other, links);
 
-    clearRouteDocumentStyleLinks(context);
+    resetBuildStyles(context);
 
     expect(routeDocumentStyleLinks(context), 'the cleared context is empty').toEqual({});
     expect(routeDocumentStyleLinks(other), 'another context keeps its fact').toBe(links);
@@ -495,8 +494,8 @@ describe('dev route style fact lifecycle (RK-05)', () => {
   }
 
   /** The light-root styled island's declaration the Phase-1 scan would record. */
-  function declareLightIsland(): void {
-    registerIslandStyleDeclaration({
+  function declareLightIsland(context: object): void {
+    registerIslandStyleDeclaration(context, {
       tagName: 'gen-card-a',
       root: 'light',
       moduleId: join(root, 'app/islands/gen-card-a.tsx'),
@@ -506,19 +505,9 @@ describe('dev route style fact lifecycle (RK-05)', () => {
     });
   }
 
-  beforeEach(() => {
-    resetIslandStyleDeclarations();
-    clearStyleRequests();
-  });
-
-  afterAll(() => {
-    resetIslandStyleDeclarations();
-    clearStyleRequests();
-  });
-
   test('a styled pass records links; deleting the last declaration clears them', async () => {
     const state = devState();
-    declareLightIsland();
+    declareLightIsland(state.ctx);
 
     await deriveDevRouteDocumentStyleLinks(state, createDirectScanSources());
 
@@ -528,7 +517,7 @@ describe('dev route style fact lifecycle (RK-05)', () => {
 
     // The dev rescan's authoritative carrier reset: the island's last `styles`
     // declaration is gone, so the derivation has nothing to seed.
-    resetIslandStyleDeclarations();
+    resetIslandStyleDeclarations(state.ctx);
     await deriveDevRouteDocumentStyleLinks(state, createDirectScanSources());
 
     expect(
@@ -539,14 +528,14 @@ describe('dev route style fact lifecycle (RK-05)', () => {
 
   test('a pass whose island no longer delivers a LIGHT root also clears the fact', async () => {
     const state = devState();
-    declareLightIsland();
+    declareLightIsland(state.ctx);
     await deriveDevRouteDocumentStyleLinks(state, createDirectScanSources());
     expect(Object.keys(routeDocumentStyleLinks(state.ctx))).toEqual(['/a']);
 
     // The rescan now sees only a shadow-root declaration: no document link is
     // derivable, so the recorded fact must become empty (the `tags.light` exit).
-    resetIslandStyleDeclarations();
-    registerIslandStyleDeclaration({
+    resetIslandStyleDeclarations(state.ctx);
+    registerIslandStyleDeclaration(state.ctx, {
       tagName: 'gen-card-a',
       root: 'shadow',
       moduleId: join(root, 'app/islands/gen-card-a.tsx'),

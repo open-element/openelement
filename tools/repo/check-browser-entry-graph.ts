@@ -178,11 +178,6 @@ function formatHumanResult(result: BrowserEntryGraphCheckResult): string[] {
     if (diagnostics.authoring.length > 0) {
       lines.push(`  authoring: ${diagnostics.authoring.join(', ')}`);
     }
-    if (result.parsedOnlyExecutorResidues.length > 0) {
-      lines.push(
-        `  parsed-only executor residues: ${result.parsedOnlyExecutorResidues.join(', ')}`,
-      );
-    }
     if (result.parsedOnlyHonoResidues.length > 0) {
       lines.push(`  parsed-only hono residues: ${result.parsedOnlyHonoResidues.join(', ')}`);
     }

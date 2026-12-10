@@ -47,8 +47,8 @@ export function compareStrings(left: string, right: string): number {
 /**
  * The ONE definition of "rendered and browser-reachable": a module with
  * `renderedLength > 0` inside a chunk reachable from the entry or an island
- * activation root over static, dynamic or implicit edges. Both the retired
- * executor-entry summary and the live Hono predicate use it.
+ * activation root over static, dynamic or implicit edges. The report-only
+ * diagnostics and the Hono predicate share this traversal.
  */
 function renderedReachableModules(core: BrowserEntryGraphCore): {
   chunksByFile: Map<string, BrowserEntryGraphChunk>;
@@ -71,7 +71,6 @@ function renderedReachableModules(core: BrowserEntryGraphCore): {
   return { chunksByFile, loadedByModule };
 }
 
-// Both predicates use the same definition of rendered, reachable and attributed.
 export function deriveModuleReport(
   core: BrowserEntryGraphCore,
   matches: (id: string) => boolean,

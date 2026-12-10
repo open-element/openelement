@@ -133,7 +133,7 @@ function replacePageLocalStyleDeclarations(
       carried.push(declaration);
       continue;
     }
-    unregisterIslandStyleDeclaration(declaration.moduleId);
+    unregisterIslandStyleDeclaration(state.ctx, declaration.moduleId);
   }
   if (carried.length > 0) {
     // Keep the carried record in the authoritative list too, so the NEXT pass
@@ -239,7 +239,7 @@ async function deriveRouteDocumentStyleLinks(
   state: OpenPluginState,
   sources: ModuleScanSources,
 ): Promise<RouteDocumentStyleLinks> {
-  const declarations = islandStyleDeclarations();
+  const declarations = islandStyleDeclarations(state.ctx);
   if (declarations.length === 0) return {};
   const islandMeta = state.ctx.phase1.islandMeta as Record<
     string,
@@ -259,7 +259,7 @@ async function deriveRouteDocumentStyleLinks(
   const islandStyleUrls = new Map<string, readonly string[]>();
   for (const declaration of declarations) {
     if (declaration.root === 'shadow') continue;
-    const urls = devAuthoredIslandStyleUrls(base, declaration);
+    const urls = devAuthoredIslandStyleUrls(state.ctx, base, declaration);
     if (urls.length === 0) continue;
     islandStyleUrls.set(declaration.tagName, urls);
   }
@@ -286,7 +286,7 @@ async function deriveRouteDocumentStyleLinks(
   for (const declaration of declarations) {
     const routePath = routePathByPageModule.get(resolve(declaration.filePath));
     if (routePath === undefined) continue;
-    const urls = devAuthoredIslandStyleUrls(base, declaration);
+    const urls = devAuthoredIslandStyleUrls(state.ctx, base, declaration);
     if (urls.length === 0) continue;
     pageModuleStyleUrls.set(routePath, urls);
   }

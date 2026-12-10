@@ -21,7 +21,6 @@ import {
   type FunctionModelComponentRef,
 } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type IrSpan } from '../types.ts';
 
 const CREATE_SPREAD_PROPS = `${INTERNAL_PREFIX}createSpreadProps`;
 
@@ -105,7 +104,7 @@ export function admitComponentRefProps(
   state: EmitState,
   node: FunctionModelComponentRef,
 ): readonly FunctionModelAttribute[] | null {
-  const span: IrSpan = node.span;
+  const span = node.span;
   let refused = false;
   const admitted: FunctionModelAttribute[] = [];
   for (const attribute of node.props) {
@@ -161,7 +160,7 @@ export function emitComponentRefProps(
       options?.server === true,
     );
   }
-  const span: IrSpan = node.span;
+  const span = node.span;
   const admitted = admitComponentRefProps(state, node);
   if (admitted === null) return null;
 

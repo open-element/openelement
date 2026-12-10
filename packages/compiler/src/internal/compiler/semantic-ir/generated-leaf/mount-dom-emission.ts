@@ -1,7 +1,7 @@
 /** Emit leaf DOM writes (text, attributes) and client-only event/ref installation. */
 import { type FunctionModelAttribute } from '../../semantic-core/function-frontend.ts';
 import { type LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
-import { type IrSpan } from '../types.ts';
+import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import { quoteGeneratedJavaScriptValue } from '../../semantic-core/codegen-literals.ts';
 import {
   type EmitState,
@@ -62,7 +62,7 @@ export function clientOnlyAttributeAdmitted(
   state: EmitState,
   tag: string,
   attributeName: string,
-  span: IrSpan,
+  span: SourceSpan,
 ): boolean {
   const label = attributeName.startsWith('on') ? 'event' : 'ref';
   if (tag.includes('-')) {
@@ -241,7 +241,7 @@ export function emitAttributeWrite(
 export function attributeAdmitted(
   state: EmitState,
   attribute: FunctionModelAttribute,
-  span: IrSpan,
+  span: SourceSpan,
 ): boolean {
   if (attribute.kind === 'static') {
     if (!ATTRIBUTE_PATTERN.test(attribute.name)) {

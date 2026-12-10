@@ -11,7 +11,8 @@ import type {
   FunctionModelModule,
   FunctionModelNode,
 } from '../../semantic-core/function-frontend.ts';
-import type { IrDiagnostic, IrSpan } from '../types.ts';
+import type { IrDiagnostic } from '../types.ts';
+import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import {
   type ChildrenProjectionEdge,
   collectChildrenProjectionEdges,
@@ -26,7 +27,7 @@ import { componentProjectsChildren } from './structure.ts';
  */
 interface MountEdge {
   readonly to: string;
-  readonly span: IrSpan;
+  readonly span: SourceSpan;
 }
 
 /** Collect every mount edge under one node tree, in authored order. */

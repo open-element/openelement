@@ -93,6 +93,31 @@ path was reworked. One public removal is breaking: `RouteTable` and
   and bounded-exhaustive suites cover the router, the element runtime and the
   compiler, alongside the three-engine browser qualification.
 
+### Compiler and Router cleanup
+
+- Removed the M02 Semantic IR prototype and its fixture-only compiler path.
+  The generated leaf and element emitters continue to consume the production
+  frontend.
+- The browser-entry graph keeps its v1 artifact contract and Hono check.
+  The retired executor denylist and its unreachable liveness check were removed.
+- Router owns authored stylesheet declarations and resolved style edges for
+  each build or dev server. Dev stylesheet updates and production delivery use
+  the records owned by their own context.
+- Static builds with a nested Vite root may emit only HTML and stylesheets.
+  Their public output omits the client script and its activation manifest.
+- Injected Router patterns receive the string input defined by the public
+  `RoutePattern.exec` contract. Element telemetry disposers follow individual
+  registrations, including successive registrations of the same callback.
+- The build CLI revokes its previous publish record before loading Vite
+  config, including when the prior build used a custom output directory.
+  New publish records use v3 with invocation ownership. The reader also
+  accepts existing v2 records. Use the matching Router tools to verify a
+  newly built record.
+- Removed the Compiler's shared style-registry exports, including
+  `registerStyleEdges`, `registerStyleRequest` and `clearStyleRequests`.
+  Router applications declare styles through `IslandConfig.styles`. Custom
+  build hosts that used the registry own their stylesheet state and resolution.
+
 ### Measured performance
 
 - Keyed workload in the JFB `03_update10th1k_x16` shape, Apple M2 and Chromium
@@ -109,8 +134,11 @@ path was reworked. One public removal is breaking: `RouteTable` and
   before/after claim is made.
 - Three JFB script targets remain Owner-withdrawn from Alpha18; they are not
   re-claimed here.
-- `RouteTable` removal is the release's breaking change: importers that built a
-  table directly must construct `URLPatternRouter` and pass `RouteOptions`.
+- Importers that constructed a `RouteTable` directly must construct
+  `URLPatternRouter` and pass `RouteOptions`.
+- Restart the Node process after adding or removing a nested `package.json`
+  that changes a module's package scope during development. Node can retain
+  the old scope across an in-process Vite restart.
 - Alpha19 is a source candidate. npm continues to serve `1.0.0-alpha.18` until
   the release train publishes.
 

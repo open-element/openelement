@@ -6,7 +6,7 @@
  * `generated-element/site.ts` (L1) and of the wave-5 files
  * (`generated-leaf/component-emission.ts`, `instance-emission.ts`,
  * `generated-leaf/emission.ts`, `generated-leaf/structure.ts`,
- * `leaf-codegen/generate.ts`, `build.ts`, `generated-element/emit.ts` and
+ * `generated-element/emit.ts` and
  * `generated-element/component-package.ts`) move function families between
  * modules. They must not change one emitted byte, one source-map segment, one
  * placement record or one diagnostic.
@@ -14,8 +14,8 @@
  * This module owns the capture machinery and the L1 corpus; the wave-5 cases
  * live in `semantic-ir.byte-identity-corpus-wave5.ts` (the generated-leaf and
  * generated-element families) and
- * `semantic-ir.byte-identity-corpus-prototypes.ts` (the M02 IR builder, the M05
- * leaf-codegen prototype and the ADR-0186 component-package validator). Every
+ * `semantic-ir.byte-identity-component-package.ts` (the ADR-0186 component-package
+ * validator). Every
  * case is compiled through its PRODUCTION entry and reduced to one sha256 per
  * artifact kind.
  *
@@ -52,11 +52,9 @@ import type { GeneratedComponentModuleResolver } from '../../src/internal/compil
 import { ELEMENT_CLASSIFIER } from './testlib/element-classifier.ts';
 import { artifactDigest, stableJson } from './semantic-ir.byte-identity-artifacts.ts';
 import {
+  COMPONENT_PACKAGE_CORPUS,
   captureComponentPackage,
-  capturePrototypeIr,
-  capturePrototypeLeaf,
-} from './semantic-ir.byte-identity-capture-extra.ts';
-import { PROTOTYPE_CORPUS } from './semantic-ir.byte-identity-corpus-prototypes.ts';
+} from './semantic-ir.byte-identity-component-package.ts';
 import { WAVE5_EMITTER_CORPUS } from './semantic-ir.byte-identity-corpus-wave5.ts';
 
 /**
@@ -98,8 +96,6 @@ export type ArtifactKind =
   | 'parentSourceMap'
   | 'parentMeta'
   | 'parentDiagnostics'
-  | 'ir'
-  | 'leafRecipe'
   | 'packageRows'
   | 'packageDiagnostics';
 
@@ -107,13 +103,7 @@ export type ArtifactKind =
 export type CaseArtifacts = Partial<Record<ArtifactKind, string>>;
 
 /** The compilation lanes the corpus exercises. */
-export type CorpusLane =
-  | 'leaf'
-  | 'generated-element'
-  | 'cross-module'
-  | 'prototype-ir'
-  | 'prototype-leaf'
-  | 'component-package';
+export type CorpusLane = 'leaf' | 'generated-element' | 'cross-module' | 'component-package';
 
 /** One corpus case: an authored module plus the lane that must compile it. */
 export interface CorpusCase {
@@ -426,7 +416,7 @@ export const CORPUS: readonly CorpusCase[] = [
     root: 'light',
   },
   ...WAVE5_EMITTER_CORPUS,
-  ...PROTOTYPE_CORPUS,
+  ...COMPONENT_PACKAGE_CORPUS,
 ];
 
 // ─── Capture ────────────────────────────────────────────────────────
@@ -601,10 +591,6 @@ export function captureCase(corpusCase: CorpusCase): CaseArtifacts {
       return generatedElementArtifacts(corpusCase);
     case 'cross-module':
       return crossModuleArtifacts(corpusCase);
-    case 'prototype-ir':
-      return capturePrototypeIr(corpusCase);
-    case 'prototype-leaf':
-      return capturePrototypeLeaf(corpusCase);
     case 'component-package':
       return captureComponentPackage(corpusCase);
   }

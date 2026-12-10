@@ -399,6 +399,7 @@ test('the client-build style-discovery consumer reads the walked modules through
   const infos: string[] = [];
   const warnings: string[] = [];
   const plugin = serverRenderedStyleEdgesPlugin(
+    {},
     { files: [styleEntry], specifiers: [] },
     { emit: async () => {} },
     createClassCandidateRegistry(),

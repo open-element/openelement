@@ -110,7 +110,10 @@ type IslandSidecarFacts = Partial<IslandDecl> & {
  * Derive the shared seed + delivery plan from the host's scanned island
  * inventory. Pure: the scan and the join read ONE island list.
  */
-export function recipeIslandPlan(input: RecipeIslandPlanInput): RecipeIslandPlan {
+export function recipeIslandPlan(
+  styleContext: object,
+  input: RecipeIslandPlanInput,
+): RecipeIslandPlan {
   /** Client-only shadow islands' composed package-sheet specifiers (I3). */
   const clientOnlySheetSpecifiers = new Map<string, readonly string[]>();
   const islands = input.islands.map((island) => {
@@ -149,7 +152,7 @@ export function recipeIslandPlan(input: RecipeIslandPlanInput): RecipeIslandPlan
     seeds: () => islands.map((entry) => entry.seed),
     join: (scan) => {
       const deliveryTargets = targets();
-      applyPackageComponentStyleDeclarations({
+      applyPackageComponentStyleDeclarations(styleContext, {
         scan,
         islands: deliveryTargets,
         islandsDir: input.islandsDir,

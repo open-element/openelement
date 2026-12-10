@@ -35,11 +35,9 @@
  *
  * Design-bound decisions (recorded here so review can check them):
  *
- * 1. **Span/diagnostic types are declared in this module**, with the same
- *    field shape as `semantic-ir/types.ts`'s `IrSpan`/`IrDiagnostic`. Reusing
- *    the spike's types would make `semantic-core` depend on a module excluded
- *    from the published package; the adapter that feeds the IR passes these
- *    records through field-for-field.
+ * 1. **Span/diagnostic types live in the scope contract.** The frontend and
+ *    generators share the authored source range; the resolver owns its
+ *    diagnostic vocabulary.
  * 2. **TDZ provable bound** (the only source of `OEIR_TDZ_READ`): the read is
  *    in the same statement-list scope as the `let`/`const`/`class` declaration
  *    (no nested block, no nested function), the read is not inside a

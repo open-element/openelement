@@ -14,7 +14,7 @@ import type {
 } from '../../semantic-core/function-frontend.ts';
 import type { LoweredExpressionRecord } from '../../semantic-core/expression-registry.ts';
 import type { BindingId, ResolvedRead } from '../../semantic-core/scope-resolution.ts';
-import type { IrSpan } from '../types.ts';
+import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import type { EmitState } from './emission-state.ts';
 import {
   ATTRIBUTE_PATTERN,
@@ -23,7 +23,7 @@ import {
   INTERNAL_PREFIX,
   RECIPE_REFERENCE_CALLEE,
 } from './emission-names.ts';
-import { type SpanLike, diag, nextName, push, toIrSpan } from './emission-text.ts';
+import { type SpanLike, diag, nextName, push } from './emission-text.ts';
 import { moduleUsesErrorBoundary } from './emission-features.ts';
 import { COMPONENT_PROP_ATTRIBUTE_CHANNELS } from './attribute-channels.ts';
 
@@ -74,7 +74,7 @@ export function recordFor(
       'a JSX value inside an expression lowers to a recipe reference, but this slice only ' +
         'admits direct component-local JSX initializers (`const x = <div/>;` + `{x}`); ' +
         'move the JSX to a direct initializer or keep it as a JSX child',
-      toIrSpan(ref),
+      ref.span,
     );
     return null;
   }
@@ -112,11 +112,7 @@ export function declareReads(
           state,
           'OEIR_LEAF_UNSUPPORTED_PROPS',
           'the leaf slice needs a named props parameter',
-          toIrSpan({
-            id: record.id,
-            mode: record.mode,
-            span: record.authoredSpan,
-          }),
+          record.authoredSpan,
         );
         return false;
       }
@@ -135,11 +131,7 @@ export function declareReads(
         state,
         'OEIR_LEAF_UNSUPPORTED_RECIPE',
         `'${read.name}' is a reusable JSX value; it can only be projected with {${read.name}} in JSX child position, not read as an expression value`,
-        toIrSpan({
-          id: record.id,
-          mode: record.mode,
-          span: record.authoredSpan,
-        }),
+        record.authoredSpan,
       );
       return false;
     }
@@ -148,11 +140,7 @@ export function declareReads(
         state,
         'OEIR_LEAF_INVALID_BINDING',
         `binding '${read.name}' is not a usable identifier`,
-        toIrSpan({
-          id: record.id,
-          mode: record.mode,
-          span: record.authoredSpan,
-        }),
+        record.authoredSpan,
       );
       return false;
     }
@@ -279,11 +267,7 @@ export function dependencyNames(
         state,
         'OEIR_LEAF_UNSUPPORTED_BINDING',
         `tracked expression ${record.id} has a dependency outside its reads`,
-        toIrSpan({
-          id: record.id,
-          mode: record.mode,
-          span: record.authoredSpan,
-        }),
+        record.authoredSpan,
       );
       return null;
     }
@@ -461,7 +445,7 @@ export function componentPropAdmitted(
   state: EmitState,
   attribute: FunctionModelAttribute,
   componentName: string,
-  span: IrSpan,
+  span: SourceSpan,
 ): boolean {
   if (attribute.kind === 'static') {
     if (!ATTRIBUTE_PATTERN.test(attribute.name)) {

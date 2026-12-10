@@ -38,10 +38,6 @@ import { mdxVirtualSourcePath } from './internal/mdx-virtual-module.ts';
 import { clearStartupScanHandoff } from './internal/startup-scan-handoff.ts';
 import { recipeModuleGraphFactsChanged } from './internal/recipe-graph-facts.ts';
 import {
-  claimStyleRegistries,
-  releaseStyleRegistries,
-} from './internal/style-registry-lifecycle.ts';
-import {
   isInsideNodeModules,
   localSourceKeys,
   watcherClosedState,
@@ -75,9 +71,6 @@ export function createConfigureServerHook(
   const registrations = new Map<ViteDevServer, WatchRegistration>();
   return {
     async configureServer(server: ViteDevServer) {
-      // Claim the process-level style registries for THIS dev server before the
-      // first await (audit RK-03/RK-04; internal/style-registry-lifecycle.ts).
-      claimStyleRegistries(server, state.ctx);
       // FLAKE-01: a request that lands while the asynchronous recipe re-derive
       // runs can cache a stale SSR evaluation failure (Vite's SSR runner
       // rethrows `ssrError` until the module is invalidated). Re-prove cached
@@ -175,7 +168,7 @@ export function createConfigureServerHook(
         }
       } catch (error) {
         // A failed scan installed nothing; do not leave a placeholder for a
-        // later closeBundle to replay — and release its style-registry claim.
+        // later closeBundle to replay.
         // DUP-10: also drop any unpublished cold-start handoff this start left
         // behind, so a later pass rescans the real tree instead of adopting a
         // partial snapshot.
@@ -183,7 +176,6 @@ export function createConfigureServerHook(
         clearStartupScanHandoff(state);
         if (registrations.get(server) === registration) registrations.delete(server);
         registration.leaveDiagnosticsScope?.();
-        releaseStyleRegistries(server, state.ctx);
         releaseDevScanResolver();
         throw error;
       }
@@ -198,7 +190,6 @@ export function createConfigureServerHook(
         stopStartupTreeWatcher();
         if (registrations.get(server) === registration) registrations.delete(server);
         registration.leaveDiagnosticsScope?.();
-        releaseStyleRegistries(server, state.ctx);
         releaseDevScanResolver();
         return;
       }
@@ -519,8 +510,6 @@ export function createConfigureServerHook(
         if (closed) return;
         closed = true;
         registration.leaveDiagnosticsScope?.();
-        // Dispose the session's style facts (identity-checked, restart-safe).
-        releaseStyleRegistries(server, state.ctx);
         releaseDevScanResolver();
         // closeBundle deletes the entry itself; a direct cleanup must not leave
         // a stale registration behind either.
@@ -569,10 +558,7 @@ export function createConfigureServerHook(
         if (!watcherClosed) continue;
         registration.closed = true;
         registration.dispose?.();
-        // A close before `dispose` was installed still ends this serve scope
-        // and its style-registry claim.
         registration.leaveDiagnosticsScope?.();
-        releaseStyleRegistries(server, state.ctx);
         registrations.delete(server);
       }
       if (identified) return;
@@ -581,11 +567,10 @@ export function createConfigureServerHook(
       // pre-restart-fix behavior for that shape: dispose every registration.
       // With no identifiable replacement there is nothing a partial pass could
       // preserve correctly; a serve scope rides a registration, so a watcher-less close also ends a replacement's scope (seams.md row 93; dev-diagnostics-scope.test.ts).
-      for (const [server, registration] of entries) {
+      for (const [, registration] of entries) {
         registration.closed = true;
         registration.dispose?.();
         registration.leaveDiagnosticsScope?.();
-        releaseStyleRegistries(server, state.ctx);
       }
       registrations.clear();
     },

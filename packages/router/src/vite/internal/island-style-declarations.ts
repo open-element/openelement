@@ -1,71 +1,9 @@
-/**
- * island-style-declarations.ts — the build-time carrier for the generated-island
- * `styles` declaration (`IslandConfig.styles`, GH issue #1800).
- *
- * WHO WRITES IT: the island scan (`ssg/island-scanner.ts` `scanIslandMeta`) is
- * the ONE producer for LOCAL islands. It already reads every island source for
- * its static sidecar facts and resolves the generated-element lane identity in
- * the same pass; an accepted `styles` list is recorded here with the island's
- * derived tag, the islands directory and the module's absolute path.
- *
- * `registerPackageIslandStyleDeclarations` (same module of the scanner) writes
- * the ADMITTED PACKAGE half in the same shape: a package manifest publishes its
- * generated component's `openElement.root` and `openElement.styles`, the host
- * resolves the package module to the same stable module id, and the record
- * travels the identical plan. One carrier, one reader, one emission state; the
- * only difference is where the declaration was read from.
- *
- * WHO READS IT: the client build's style-edge discovery
- * (`style-assets.ts` `serverRenderedStyleEdgesPlugin`) is the ONE consumer. It
- * turns every record into a registered style edge in the SAME compiler style
- * registry the class lane's authored `.css` imports ride (`registerStyleEdges`
- * with the island's tag as the light-root scope tag), so the sheet travels the
- * existing plan end to end: Vite's CSS pipeline → content-addressed emitted
- * `.css` asset → `StyleAssetRecord` → client asset manifest `styles` field.
- * There is no second style pipeline, no second hash and no second emitter.
- *
- * WHY A CARRIER AND NOT A DIRECT REGISTRATION AT SCAN TIME: the client build
- * clears the compiler's style-edge registry (`clearStyleRequests()`) after the
- * island scan has run, so a scan-time registration would be dropped before the
- * build that owns the emission state even starts. The declaration outlives that
- * reset without a second sidecar read, exactly like the scanned island metadata
- * the build context already carries.
- *
- * ROOT MODE. The record carries the root the compiler resolved for the island
- * (the generated-element host identity): a LIGHT root's sheet is a document
- * resource, while a SHADOW root's sheet is declared INSIDE its DSD template as
- * the canonical marked `<link>` prefix (M09-2e / #1803). The client style-edge
- * registry already distinguishes the two (`RegisteredStyleRequest.scopeTag`):
- * a light edge is wrapped in its island tag's native `@scope`, a shadow edge
- * ships the authored bytes verbatim. One registry, no second pipeline.
- *
- * THE CLIENT-ONLY CASE (2026-11-20). An `ssr: false` / `hydrate: 'only'` island
- * has no server render and no DSD template: the browser creates the root. Its
- * declaration is still admitted (root `shadow`, or `light` for a light root) and
- * the compiler emits a real `.css` module-graph import for the SAME specifiers;
- * the generated shell adopts the resulting sheet object. That is why a
- * `missing-producer` shadow island is admitted when it is client-only — the
- * producer only matters to a server-rendered template.
- *
- * LIFETIME OWNER (audit RK-03/RK-04). The carrier is process-level because a
- * build's later phases and every dev rescan read the records the scan wrote,
- * but it is not ownerless: every session that writes or reads it claims it
- * through `style-registry-lifecycle.ts` at its REAL entry point (the build's
- * `buildStart`, the dev server's `configureServer`) and the dev half releases
- * it in `closeBundle`. A claim drops every record a previous session left
- * behind, so a new build/server can never read a closed session's facts; a
- * scan's own {@linkcode resetIslandStyleDeclarations} stays authoritative for
- * the scan it is about to run. The carrier also never keeps bookkeeping that
- * outlives its records: a writer that needs per-record state (the package-sheet
- * delivery join, `ssg/package-component-styles.ts`) stores it ON the record
- * ({@linkcode StoredIslandStyleDeclaration.packageJoin}), so the reset destroys
- * the writer's state together with the records it describes — never a second
- * process-global layer keyed by a reset generation.
- */
+/** Generated island style declarations scoped to one build or dev context. */
 
 import { realpathSync } from 'node:fs';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { normalizeModuleId } from './module-id.ts';
+import { buildStyles } from './build-styles.ts';
 
 /**
  * One admitted generated-island style declaration, as the island scan resolved
@@ -153,24 +91,9 @@ export function islandStyleScopeTag(declaration: IslandStyleDeclaration): string
   return declaration.scopeTag ?? declaration.tagName;
 }
 
-/** moduleId → stored record. Module ids are unique per island module. */
-const declarations = new Map<string, StoredIslandStyleDeclaration>();
-
-/**
- * Drop every record. The scan calls it first so the carrier is AUTHORITATIVE
- * for the scan that just ran: an island whose `styles` declaration was removed
- * cannot leave a stale record behind (the same rule the class-candidate
- * registry applies to its own facts). The session lifecycle
- * (`style-registry-lifecycle.ts`) calls it too, on claim and on release, so a
- * new build/dev server never reads a closed session's facts.
- *
- * There is deliberately no reset generation: a writer that must know which
- * records its previous pass described stores that state ON the record
- * ({@linkcode StoredIslandStyleDeclaration.packageJoin}), so a reset destroys it
- * with the record instead of leaving a second process-global layer behind.
- */
-export function resetIslandStyleDeclarations(): void {
-  declarations.clear();
+/** Replace the declarations when scanning this context's island sources. */
+export function resetIslandStyleDeclarations(context: object): void {
+  buildStyles(context).declarations.clear();
 }
 
 /**
@@ -180,10 +103,11 @@ export function resetIslandStyleDeclarations(): void {
  * record in place and its payload must travel (and die) with that record.
  */
 export function registerIslandStyleDeclaration(
+  context: object,
   declaration: IslandStyleDeclaration | StoredIslandStyleDeclaration,
 ): void {
   const moduleId = normalizeModuleId(declaration.moduleId);
-  declarations.set(moduleId, { ...declaration, moduleId });
+  buildStyles(context).declarations.set(moduleId, { ...declaration, moduleId });
 }
 
 /**
@@ -196,13 +120,13 @@ export function registerIslandStyleDeclaration(
  * rescan already owns that reset, and a filtered record's remaining authored
  * specifiers are re-registered by the join instead.
  */
-export function unregisterIslandStyleDeclaration(moduleId: string): void {
-  declarations.delete(normalizeModuleId(moduleId));
+export function unregisterIslandStyleDeclaration(context: object, moduleId: string): void {
+  buildStyles(context).declarations.delete(normalizeModuleId(moduleId));
 }
 
 /** Every record, in registration order (the build consumer's iteration source). */
-export function islandStyleDeclarations(): readonly StoredIslandStyleDeclaration[] {
-  return [...declarations.values()];
+export function islandStyleDeclarations(context: object): readonly StoredIslandStyleDeclaration[] {
+  return [...buildStyles(context).declarations.values()];
 }
 
 /**
@@ -216,8 +140,10 @@ export function islandStyleDeclarations(): readonly StoredIslandStyleDeclaration
  * module.
  */
 export function islandStyleDeclarationFor(
+  context: object,
   moduleId: string,
 ): StoredIslandStyleDeclaration | undefined {
+  const { declarations } = buildStyles(context);
   if (declarations.size === 0) return undefined;
   const normalized = normalizeModuleId(moduleId);
   const direct = declarations.get(normalized);

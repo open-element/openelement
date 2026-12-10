@@ -162,6 +162,7 @@ export interface PackageIslandStyleHost {
  * context instead of depending on scan order.
  */
 export function registerPackageIslandStyleDeclarations(
+  styleContext: object,
   packageIslandDecls: readonly IslandDecl[],
   packageManifests: readonly OpenElementPackageManifest[],
   host: PackageIslandStyleHost,
@@ -188,7 +189,7 @@ export function registerPackageIslandStyleDeclarations(
   for (const fact of facts) {
     const moduleId = moduleByTag.get(fact.tagName);
     if (moduleId === undefined) continue;
-    registerIslandStyleDeclaration({
+    registerIslandStyleDeclaration(styleContext, {
       tagName: fact.tagName,
       root: fact.root,
       moduleId,
@@ -293,32 +294,35 @@ const CROSS_MODULE_COMPONENT_REFUSAL_CODE = UNKNOWN_COMPONENT_DIAGNOSTIC_CODE;
  *
  * Returns the accepted specifiers for the scanned metadata record.
  */
-export function admitIslandStyles(input: {
-  readonly filePath: string;
-  readonly tagName: string;
-  readonly islandsDir: string;
-  readonly absoluteModuleId: string;
-  readonly identity: GeneratedElementHostIdentity;
-  readonly styles: readonly string[];
-  /**
-   * The island's RESOLVED client-only delivery (`ssr === false` after the
-   * scanner's `resolveIslandSsrDsd` coercion). The compiler's sidecar read
-   * derives the same fact from the same authored statement, so the import it
-   * emits and this admission cannot disagree.
-   */
-  readonly clientOnly: boolean;
-  /**
-   * The AUTHORED descriptor root (`IslandConfig.root`), or undefined when the
-   * author pinned none (the shell's light default). Only the `lane-refused`
-   * fallback reads it: every admitted identity kind already carries the
-   * compiler-resolved root.
-   */
-  readonly root: 'light' | 'shadow' | 'closed' | undefined;
-}): string[] {
+export function admitIslandStyles(
+  styleContext: object,
+  input: {
+    readonly filePath: string;
+    readonly tagName: string;
+    readonly islandsDir: string;
+    readonly absoluteModuleId: string;
+    readonly identity: GeneratedElementHostIdentity;
+    readonly styles: readonly string[];
+    /**
+     * The island's RESOLVED client-only delivery (`ssr === false` after the
+     * scanner's `resolveIslandSsrDsd` coercion). The compiler's sidecar read
+     * derives the same fact from the same authored statement, so the import it
+     * emits and this admission cannot disagree.
+     */
+    readonly clientOnly: boolean;
+    /**
+     * The AUTHORED descriptor root (`IslandConfig.root`), or undefined when the
+     * author pinned none (the shell's light default). Only the `lane-refused`
+     * fallback reads it: every admitted identity kind already carries the
+     * compiler-resolved root.
+     */
+    readonly root: 'light' | 'shadow' | 'closed' | undefined;
+  },
+): string[] {
   switch (input.identity.kind) {
     case 'light-producer':
     case 'light-no-producer':
-      registerIslandStyleDeclaration({
+      registerIslandStyleDeclaration(styleContext, {
         tagName: input.tagName,
         root: 'light',
         moduleId: input.absoluteModuleId,
@@ -332,7 +336,7 @@ export function admitIslandStyles(input: {
       // with a compiled producer. The client build joins this declaration to
       // the emitted asset and the generated SSR entry declares the canonical
       // marked `<link>` inside the template; a missing asset fails closed there.
-      registerIslandStyleDeclaration({
+      registerIslandStyleDeclaration(styleContext, {
         tagName: input.tagName,
         root: 'shadow',
         moduleId: input.absoluteModuleId,
@@ -347,7 +351,7 @@ export function admitIslandStyles(input: {
       // emitted `.css` import plus the shell's adoption is a complete delivery.
       // Refusing here would reject a sheet the build can actually deliver.
       if (input.clientOnly) {
-        registerIslandStyleDeclaration({
+        registerIslandStyleDeclaration(styleContext, {
           tagName: input.tagName,
           root: 'shadow',
           moduleId: input.absoluteModuleId,
@@ -395,7 +399,7 @@ export function admitIslandStyles(input: {
         // its delivery never depends on the DSD host producer this pass cannot
         // prove. A genuinely refused module still fails the build on the
         // transform's authored diagnostic before anything ships.
-        registerIslandStyleDeclaration({
+        registerIslandStyleDeclaration(styleContext, {
           tagName: input.tagName,
           root: 'light',
           moduleId: input.absoluteModuleId,
@@ -410,7 +414,7 @@ export function admitIslandStyles(input: {
         // creates the root and the compiler's module-graph import + shell
         // adoption is the complete delivery — the same rule as the
         // `missing-producer` client-only case above.
-        registerIslandStyleDeclaration({
+        registerIslandStyleDeclaration(styleContext, {
           tagName: input.tagName,
           root: 'shadow',
           moduleId: input.absoluteModuleId,

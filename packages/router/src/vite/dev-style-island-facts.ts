@@ -59,7 +59,7 @@ interface DevIslandStyleFacts {
  * second scan, it asks the one scan for the modules it already found.
  */
 export function devIslandStyleFacts(root: string, state: OpenPluginState): DevIslandStyleFacts[] {
-  const facts: DevIslandStyleFacts[] = islandStyleDeclarations().map((declaration) => ({
+  const facts: DevIslandStyleFacts[] = islandStyleDeclarations(state.ctx).map((declaration) => ({
     tagName: declaration.tagName,
     moduleId: declaration.moduleId,
     root: declaration.root,
@@ -75,7 +75,7 @@ export function devIslandStyleFacts(root: string, state: OpenPluginState): DevIs
     // The carrier is AUTHORITATIVE for an island it knows: its record carries the
     // scan-resolved root and the validated specifiers, and re-deriving them here
     // would be the second interpretation this channel's design forbids.
-    if (islandStyleDeclarationFor(moduleId) !== undefined) continue;
+    if (islandStyleDeclarationFor(state.ctx, moduleId) !== undefined) continue;
     let source: string;
     try {
       source = readFileSync(moduleId, 'utf8');
@@ -166,7 +166,7 @@ export function islandSourceHasClassTokens(
  */
 export function generatedIslandHasClasses(moduleId: string, state: OpenPluginState): boolean {
   if (state.classCandidates.forModule(moduleId).length > 0) return true;
-  const declaration = islandStyleDeclarationFor(moduleId);
+  const declaration = islandStyleDeclarationFor(state.ctx, moduleId);
   if (declaration === undefined) return false;
   return islandSourceHasClassTokens(declaration.moduleId, declaration.tagName, state);
 }

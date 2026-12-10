@@ -7,10 +7,8 @@ import {
   matchRoute,
   type RouteConfig,
 } from '../src/internal/router/client-router.ts';
-import {
-  URLPatternRouter,
-  type URLPatternConstructor,
-} from '../src/internal/router/url-pattern-router.ts';
+import type { URLPatternConstructor } from '../src/internal/router/url-pattern-router.ts';
+import { URLPatternRouter } from '../src/router.ts';
 import {
   NativeURLPattern,
   concreteMatch,
@@ -83,6 +81,43 @@ test('URLPatternRouter preserves the 5,000-route static candidate regression', (
   expect(concreteMatch(compiled.match('/catalog/4999/details', ''))).toEqual(expected);
   expect(table.candidateCount('/catalog/4999/details')).toEqual(1);
   expect(compiled.candidateCount('/catalog/4999/details')).toEqual(1);
+});
+
+test('URLPatternRouter keeps injected patterns on the public string exec contract', () => {
+  class StringPattern {
+    readonly #native: URLPattern;
+    readonly protocol = '*';
+    readonly username = '*';
+    readonly password = '*';
+    readonly hostname = '*';
+    readonly port = '*';
+    readonly search = '*';
+    readonly hash = '*';
+
+    constructor(init: URLPatternInit) {
+      this.#native = new NativeURLPattern(init);
+    }
+
+    get pathname(): string {
+      return this.#native.pathname;
+    }
+
+    exec(input: string, baseURL?: string): URLPatternResult | null {
+      expect(typeof input).toBe('string');
+      if (new URL(input, baseURL).hostname === 'skip.example') return null;
+      const result = this.#native.exec(input, baseURL);
+      return result && { ...result, inputs: [...result.inputs, 'injected result'] };
+    }
+  }
+
+  const table = new URLPatternRouter([{ path: '/exact' }, { path: '/items/:id?' }], StringPattern, {
+    basePath: '/api',
+    trailingSlash: 'ignore',
+  });
+
+  expect(table.match('https://skip.example/api/exact', '')).toBeNull();
+  expect(table.match('/api/exact', '?q=1')?.patternResult.inputs.at(-1)).toBe('injected result');
+  expect(table.match('/api/items/a%20b/', '')?.params).toEqual({ id: 'a b' });
 });
 
 test('URLPatternRouter rejects malformed URLPattern patterns consistently', () => {

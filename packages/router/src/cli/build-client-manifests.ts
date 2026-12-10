@@ -12,7 +12,8 @@ import { build as viteBuild } from 'vite';
 import { createLogger } from '@openelement/element';
 import { closedIslandSource } from '../vite/internal/ssg/document-island-source.ts';
 import { resolveIslandDeliveryTags } from '../vite/internal/ssg/delivery.ts';
-import { stableModuleId, styleRequestModuleId } from '@openelement/compiler';
+import { stableModuleId } from '@openelement/compiler';
+import { styleRequestModuleId } from '../vite/internal/style-requests.ts';
 import { buildError, ClientAssetErrorCode } from '../internal/error-codes.ts';
 import {
   collectClientBuildChunks,
@@ -92,81 +93,87 @@ export async function finalizeClientBuild(
     );
   }
 
-  // #1471: the client asset manifest — compile-time island identity joined
-  // with the build manifest and Rollup module metadata (never output file
-  // names). Stored on ctx so closeBundle's post-processing and the
-  // request-time artifact consume the same record. The island identities
-  // travel with it: the map this build's identity pass resolved — declared
-  // specifier to actual module id — is what the manifest joins on, and a
-  // resolved id the emitted module graph does not carry fails the build.
-  // Fails closed: a missing/corrupted manifest, a missing client entry, or
-  // an island that cannot be attributed to exactly one emitted module fails
-  // Phase 2.
-  ctx.clientAssetManifest = await createClientAssetManifest({
-    root,
-    base: clientBase,
-    islands: clientAssetIslands,
-    manifestPath: join(clientOutDir, '.vite', 'manifest.json'),
-    buildResult: outputs,
-    resolvedIslandModuleIds: islandModuleIds,
-    styleFileNames: [...styleAssetRecords.values()].map((record) => record.fileName),
-  });
+  // The stylesheet-only placeholder can disappear during bundling. Its CSS
+  // still has an asset record, but there's no browser entry to publish.
+  if (entryHasClientJs) {
+    // #1471: the client asset manifest — compile-time island identity joined
+    // with the build manifest and Rollup module metadata (never output file
+    // names). Stored on ctx so closeBundle's post-processing and the
+    // request-time artifact consume the same record. The island identities
+    // travel with it: the map this build's identity pass resolved — declared
+    // specifier to actual module id — is what the manifest joins on, and a
+    // resolved id the emitted module graph does not carry fails the build.
+    // Fails closed: a missing/corrupted manifest, a missing client entry, or
+    // an island that cannot be attributed to exactly one emitted module fails
+    // Phase 2.
+    const manifest = await createClientAssetManifest({
+      root,
+      base: clientBase,
+      islands: clientAssetIslands,
+      manifestPath: join(clientOutDir, '.vite', 'manifest.json'),
+      buildResult: outputs,
+      resolvedIslandModuleIds: islandModuleIds,
+      styleFileNames: [...styleAssetRecords.values()].map((record) => record.fileName),
+    });
 
-  const generatedSpecifiers = new Set(
-    islandEntries
-      .filter((entry) => entry.generatedLane && !entry.isPackage)
-      .map((entry) => entry.modulePath),
-  );
-  // An application alias can redirect even a framework-looking import.
-  const hasSourceAlias = serializedAlias.some(({ find }) =>
-    ['@openelement/element', '@openelement/router'].some((source) =>
-      typeof find === 'string'
-        ? source === find || source.startsWith(find + '/')
-        : new RegExp(find).test(source),
-    ),
-  );
-  const potentialHosts = (specifier: string): readonly string[] | undefined => {
-    if (hasSourceAlias || !generatedSpecifiers.has(specifier)) return undefined;
-    const moduleId = islandModuleIds.get(specifier);
-    if (!moduleId || !existsSync(moduleId)) return undefined;
-    const source = readFileSync(moduleId, 'utf8');
-    const tags = closedIslandSource(source, moduleId);
-    if (!tags || tags.some((tag) => !Object.hasOwn(ctx.clientAssetManifest!.islands, tag))) {
-      return undefined;
-    }
-    return tags;
-  };
+    const generatedSpecifiers = new Set(
+      islandEntries
+        .filter((entry) => entry.generatedLane && !entry.isPackage)
+        .map((entry) => entry.modulePath),
+    );
+    // An application alias can redirect even a framework-looking import.
+    const hasSourceAlias = serializedAlias.some(({ find }) =>
+      ['@openelement/element', '@openelement/router'].some((source) =>
+        typeof find === 'string'
+          ? source === find || source.startsWith(find + '/')
+          : new RegExp(find).test(source),
+      ),
+    );
+    const potentialHosts = (specifier: string): readonly string[] | undefined => {
+      if (hasSourceAlias || !generatedSpecifiers.has(specifier)) return undefined;
+      const moduleId = islandModuleIds.get(specifier);
+      if (!moduleId || !existsSync(moduleId)) return undefined;
+      const source = readFileSync(moduleId, 'utf8');
+      const tags = closedIslandSource(source, moduleId);
+      if (!tags || tags.some((tag) => !Object.hasOwn(manifest.islands, tag))) {
+        return undefined;
+      }
+      return tags;
+    };
 
-  const activationUrls = new Set<string>();
-  for (const [id, activation] of activationModules) {
-    const emitted = activationFiles.get(id);
-    if (
-      emitted === undefined ||
-      !emittedChunks.some(
-        (chunk) => chunk.fileName === emitted.file && chunk.facadeModuleId === '\0' + id,
-      )
-    ) {
-      throw buildError(
-        ClientAssetErrorCode.ISLAND_UNMAPPED,
-        `No emitted activation module for ${activation.tags.join(', ')}`,
-      );
+    const activationUrls = new Set<string>();
+    for (const [id, activation] of activationModules) {
+      const emitted = activationFiles.get(id);
+      if (
+        emitted === undefined ||
+        !emittedChunks.some(
+          (chunk) => chunk.fileName === emitted.file && chunk.facadeModuleId === '\0' + id,
+        )
+      ) {
+        throw buildError(
+          ClientAssetErrorCode.ISLAND_UNMAPPED,
+          `No emitted activation module for ${activation.tags.join(', ')}`,
+        );
+      }
+      const children = potentialHosts(activation.modulePath);
+      const file = `${clientBase}client/${emitted.file}`;
+      activationUrls.add(file);
+      for (const tag of activation.tags) {
+        manifest.islands[tag]!.activation = {
+          file,
+          ...(emitted.css.length === 0 ? {} : { css: emitted.css }),
+          ...(activation.media === undefined ? {} : { media: activation.media }),
+          ...(children === undefined ? {} : { children }),
+        };
+      }
     }
-    const children = potentialHosts(activation.modulePath);
-    const file = `${clientBase}client/${emitted.file}`;
-    activationUrls.add(file);
-    for (const tag of activation.tags) {
-      ctx.clientAssetManifest.islands[tag]!.activation = {
-        file,
-        ...(emitted.css.length === 0 ? {} : { css: emitted.css }),
-        ...(activation.media === undefined ? {} : { media: activation.media }),
-        ...(children === undefined ? {} : { children }),
-      };
-    }
+
+    manifest.shared = manifest.shared.filter((url) => !activationUrls.has(url));
+
+    ctx.clientAssetManifest = manifest;
+  } else {
+    ctx.clientAssetManifest = null;
   }
-
-  ctx.clientAssetManifest.shared = ctx.clientAssetManifest.shared.filter(
-    (url) => !activationUrls.has(url),
-  );
 
   // The document stylesheet (S lane): the client entry chunk's emitted CSS
   // files, read from the same manifest the asset manifest consumes — or, for
@@ -189,7 +196,10 @@ export async function finalizeClientBuild(
     } else {
       const manifestPath = join(clientOutDir, '.vite', 'manifest.json');
       const viteManifest = await readViteClientManifest(manifestPath);
-      ctx.clientStyleAssets = findClientEntryStyles(viteManifest, manifestPath);
+      ctx.clientStyleAssets = findClientEntryStyles(viteManifest, manifestPath, {
+        root,
+        chunks: emittedChunks,
+      });
       if (ctx.clientStyleAssets.length === 0) {
         throw buildError(
           ClientAssetErrorCode.STYLESHEET_MISSING,
@@ -222,7 +232,7 @@ export async function finalizeClientBuild(
   // `styleLinks` sink). Delivery aliases are recorded too, because a page's
   // JSX may reference the delivered alias tag rather than the primary one.
   const islandStyleAssets = new Map<string, string[]>();
-  for (const declaration of islandStyleDeclarations()) {
+  for (const declaration of islandStyleDeclarations(ctx)) {
     const urls: string[] = [];
     const joinedSheets = new Set<string>();
     for (const specifier of declaration.specifiers) {
@@ -323,7 +333,7 @@ export async function finalizeClientBuild(
   setClientIslandUtilityTags(
     ctx,
     new Set([
-      ...islandStyleDeclarations()
+      ...islandStyleDeclarations(ctx)
         .filter((declaration) => declaration.root === 'shadow' && moduleHasCandidates(declaration))
         .map((declaration) => declaration.tagName),
       // A page-local GENERATED shadow component (P-2) has no island declaration:

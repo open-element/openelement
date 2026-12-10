@@ -6,7 +6,7 @@
  * entry re-exports this module's surface unchanged.
  */
 
-import type { IrSpan } from '../types.ts';
+import type { SourceSpan } from '../../semantic-core/scope-resolution-contract.ts';
 import { INTERNAL_PREFIX } from './emission.ts';
 
 /**
@@ -34,11 +34,11 @@ export const LEAF_SETUP_HOST_PROPERTY = 'setup';
 /**
  * 16b-LC retained-child site key: the ONE authored-span literal emitted by both the mount
  * and the claim reference-site emitters. Identity is the authored span
- * (`IrSpan` UTF-16 start/end), so the same site re-claiming on a new connection
+ * (`SourceSpan` UTF-16 start/end), so the same site re-claiming on a new connection
  * reuses the same ledger entry and two distinct sites can never share one. The
  * runtime never parses or derives it.
  */
-export function siteKeyLiteral(span: IrSpan): string {
+export function siteKeyLiteral(span: SourceSpan): string {
   return JSON.stringify(`${span.file}:${span.start}:${span.end}`);
 }
 
