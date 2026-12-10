@@ -231,6 +231,10 @@ flip from "refused with this identity" to "emitted and tracked" is the evidence.
 
 ### D-4 slice plan (located against this tree, 2026-11-20)
 
+Alpha19 retired the M02 prototype referenced by the dated plan below. The
+production frontend models setup resources as `FunctionModelResource` in
+`packages/compiler/src/internal/compiler/semantic-core/function-model.ts`.
+
 The remaining work is seven edits, not a new mechanism. Insertion points, all in
 `packages/compiler/src/internal/compiler/semantic-ir/generated-leaf/generate.ts`
 unless stated:
