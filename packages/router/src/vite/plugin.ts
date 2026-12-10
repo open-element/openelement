@@ -108,7 +108,7 @@ export function createOpenPlugin(
     // compiled-element transform above activates the protocol, and this plugin
     // serves each authored edge as a real `text/css` dev resource plus the
     // URL-carrying adapters (S-C1.3; no CSS text ever rides a dev module).
-    devStyleAssetPlugin(),
+    devStyleAssetPlugin(state.ctx),
     // the dev half of the Tailwind entry: the same generated entry the client
     // build compiles, served as a module through the lazily-mounted
     // `@tailwindcss/vite` peer with a head `<link>` to it. `apply: 'serve'`

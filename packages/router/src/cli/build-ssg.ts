@@ -12,6 +12,7 @@
  * fallback).
  */
 
+import { clearStyleRequests } from '../vite/internal/style-requests.ts';
 import { normalizePath } from 'vite';
 import { join, resolve } from 'pathe';
 import { ISLAND_ADMISSION } from '@openelement/protocol/island-admission';
@@ -29,7 +30,7 @@ import { createSsgRenderEvidence } from './ssg-render.ts';
 import { mdxPlugin } from '../vite/plugin-mdx.ts';
 import { quoteGeneratedJavaScriptValue } from '../vite/internal/ssg/codegen-literals.ts';
 import { generateCustomElementsPolyfill } from '../vite/internal/ssg/index.ts';
-import { clearStyleRequests, compiledElementPlugin, stableModuleId } from '@openelement/compiler';
+import { compiledElementPlugin, stableModuleId } from '@openelement/compiler';
 import {
   collectPackageIslandModuleSites,
   createGeneratedElementSiteResolver,
@@ -81,7 +82,7 @@ async function buildSSG(
     // the registry bookkeeping is this build's lifetime; the SSR
     // build's own compiled-element transforms re-register every request the
     // island graph carries.
-    clearStyleRequests();
+    clearStyleRequests(ctx);
 
     // Handle alias - prefer CLI options, then ctx from Phase 1
     const alias = metadataResolveAlias;
@@ -148,6 +149,7 @@ async function buildSSG(
       // this build's RESOLVED root (never the process cwd).
       routesDir,
       root,
+      ctx,
     );
     const recipeIslandSeeds = (): readonly RecipeModuleIslandSeed[] =>
       ssgIslandTagNames.map((tagName, index) => {
@@ -160,8 +162,7 @@ async function buildSSG(
 
     // Keep SSR lowering identical to the outer Vite and client builds;
     // this inline build has its own plugin list. The compiled modules
-    // here register the same `.css` style edges the client build
-    // intercepted — the SSR half of the protocol. The server function
+    // read the same declared style edges through the SSR plugin. The server function
     // component lane (alpha15) rides the same transform: nested
     // composition resolves through the host source resolver and admitted
     // component tags route nested hosts through `__ssr`.
@@ -293,7 +294,7 @@ async function buildSSG(
         // sheet adapter embeds the authored .css file's bytes, the same bytes
         // the client build emitted content-hashed, so the DSD text and the
         // client sheet cannot drift.
-        serverStyleAssetPlugin({
+        serverStyleAssetPlugin(ctx, {
           files: ctx.clientStyleAssetFiles,
           base: options.base ?? '/',
         }),

@@ -9,6 +9,7 @@
  * builds.
  */
 
+import { styleEdgesForFile } from './internal/style-requests.ts';
 import { readFile } from 'node:fs/promises';
 import type { ModuleNode, Plugin } from 'vite';
 import {
@@ -20,7 +21,6 @@ import {
   prepareServerComponentImports,
   recordCompilerDiagnostics,
   stableModuleId,
-  styleEdgesForFile,
 } from '@openelement/compiler';
 import {
   appendRecipeReexports,
@@ -310,7 +310,7 @@ export function createCompilerHooks(
       // resource and `replace()`s the same live sheet object, so every root that
       // holds it re-renders. The server half is invalidated too, so the next
       // document render declares the same resource with the new bytes behind it.
-      const styleEdges = /\.css$/.test(hmr.file) ? styleEdgesForFile(hmr.file) : [];
+      const styleEdges = /\.css$/.test(hmr.file) ? styleEdgesForFile(state.ctx, hmr.file) : [];
       if (styleEdges.length > 0) {
         for (const edge of styleEdges) {
           const graphId = styleAssetGraphId(edge.moduleId);

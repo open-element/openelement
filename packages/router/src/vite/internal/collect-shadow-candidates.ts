@@ -101,6 +101,7 @@ export interface CollectShadowCandidatesOptions {
    * that memo instead of reading each module again. Absent: direct reads.
    */
   readonly sources?: ModuleScanSources | undefined;
+  readonly styleContext?: object;
 }
 
 /**
@@ -125,8 +126,10 @@ function generatedCandidateSite(
   source: string,
   fallbackTag: string | undefined,
   sources: ModuleScanSources | undefined,
+  styleContext?: object,
 ): Pick<ComponentDeclaration, 'tag' | 'root'> | undefined {
-  const scanned = islandStyleDeclarationFor(file);
+  const scanned =
+    styleContext === undefined ? undefined : islandStyleDeclarationFor(styleContext, file);
   if (scanned !== undefined) return { tag: scanned.tagName, root: scanned.root };
   const reading = readComponentDeclaration(
     source,
@@ -180,7 +183,13 @@ export async function collectShadowClassCandidates(
     // register a shadow island's tokens in the light sheet (P-1, F16).
     const moduleId =
       project === undefined ? file : stableModuleId(file, options.root, options.workspaceRoot);
-    const site = generatedCandidateSite(file, source, entry.tag, options.sources);
+    const site = generatedCandidateSite(
+      file,
+      source,
+      entry.tag,
+      options.sources,
+      options.styleContext,
+    );
     if (site?.tag !== undefined) {
       let generated: ReturnType<typeof compiler.compileGeneratedElement>;
       try {

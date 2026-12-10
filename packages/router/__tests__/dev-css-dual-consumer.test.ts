@@ -23,7 +23,7 @@ import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { createServer, type ViteDevServer } from 'vite';
 import { expect, test } from 'vitest';
-import { styleEdgesForFile } from '@openelement/compiler';
+import { styleRequestModuleId } from '../src/vite/internal/style-requests.ts';
 import { styleAssetGraphId } from '../src/vite/internal/style-assets-identity.ts';
 import { openElement } from '../src/vite/index.ts';
 
@@ -145,9 +145,9 @@ test('a sheet with a style edge AND a plain import updates both consumers', asyn
     expect(islandModule?.code, 'the island transform registered its declared sheet').toBeTruthy();
     await running.environments.client.transformRequest(fixture.plainFile);
     await running.environments.client.transformRequest(fixture.sheetFile);
-    const edges = styleEdgesForFile(fixture.sheetFile);
-    expect(edges, 'the sheet carries a registered style edge').toHaveLength(1);
-    await running.environments.client.transformRequest(styleAssetGraphId(edges[0]!.moduleId));
+    const key = styleRequestModuleId(fixture.islandFile, './shared.css');
+    const adapter = await running.environments.client.transformRequest(styleAssetGraphId(key));
+    expect(adapter?.code, 'the sheet carries a registered style edge').toContain('authored-css');
     payloads.length = 0;
 
     // Edit the ONE sheet both channels serve, then collect the push payloads
@@ -186,5 +186,77 @@ test('a sheet with a style edge AND a plain import updates both consumers', asyn
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previousNodeEnv;
     await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test('live dev servers keep their authored sheets across another server’s startup and restart', async () => {
+  const first = await createFixture();
+  const second = await createFixture();
+  const servers: ViteDevServer[] = [];
+  function origin(server: ViteDevServer): string {
+    const address = server.httpServer?.address();
+    if (!address || typeof address === 'string') throw new Error('the dev server did not bind');
+    return `http://127.0.0.1:${address.port}`;
+  }
+
+  async function start(fixture: Fixture): Promise<string> {
+    const server = await createServer({
+      root: fixture.root,
+      configFile: false,
+      logLevel: 'silent',
+      oxc: { jsx: { runtime: 'automatic', importSource: '@openelement/element' } },
+      server: { host: '127.0.0.1', port: 0, ws: false },
+      plugins: openElement({ routesDir: 'app/routes', islandsDir: 'app/islands', layout: false }),
+    });
+    servers.push(server);
+    await server.listen();
+    return origin(server);
+  }
+
+  async function sheetUrl(origin: string): Promise<URL> {
+    const document = await fetch(origin).then((response) => response.text());
+    const href = document.match(/href="([^"]*authored-css[^"]*)"/)?.[1];
+    if (href === undefined) throw new Error('the dev document did not declare its authored sheet');
+    return new URL(href, origin);
+  }
+
+  try {
+    await writeFile(second.sheetFile, SHEET_SOURCE.replace('11, 22, 33', '44, 55, 66'));
+    const firstOrigin = await start(first);
+    const firstUrl = await sheetUrl(firstOrigin);
+    expect(await fetch(firstUrl).then((response) => response.text())).toContain('11, 22, 33');
+
+    // A failed scan in another context cannot revoke the first live sheet.
+    await writeFile(second.islandFile, ISLAND_SOURCE.replace('./shared.css', 'invalid.css'));
+    await expect(start(second)).rejects.toThrow('must be a relative specifier');
+    expect(await fetch(firstUrl).then((response) => response.text())).toContain('11, 22, 33');
+
+    await writeFile(second.islandFile, ISLAND_SOURCE);
+    const secondOrigin = await start(second);
+    const secondUrl = await sheetUrl(secondOrigin);
+    expect(await fetch(secondUrl).then((response) => response.text())).toContain('44, 55, 66');
+    expect((await fetch(new URL(firstUrl.pathname, secondOrigin))).status).toBe(404);
+    const firstWhileSecondRuns = await fetch(firstUrl);
+    expect(firstWhileSecondRuns.status).toBe(200);
+    expect(await firstWhileSecondRuns.text()).toContain('11, 22, 33');
+
+    const replacementSheet = second.sheetFile.replace('shared.css', 'replacement.css');
+    await writeFile(replacementSheet, SHEET_SOURCE.replace('11, 22, 33', '77, 88, 99'));
+    await writeFile(second.islandFile, ISLAND_SOURCE.replace('./shared.css', './replacement.css'));
+    const restarted = servers[1]!;
+    await restarted.restart();
+    const restartedOrigin = origin(restarted);
+    const replacementUrl = await sheetUrl(restartedOrigin);
+    expect(await fetch(replacementUrl).then((response) => response.text())).toContain('77, 88, 99');
+    expect((await fetch(new URL(secondUrl.pathname, restartedOrigin))).status).toBe(404);
+    expect(await fetch(firstUrl).then((response) => response.text())).toContain('11, 22, 33');
+
+    await servers[0]?.close();
+    expect(await fetch(replacementUrl).then((response) => response.text())).toContain('77, 88, 99');
+  } finally {
+    await Promise.all(servers.map((server) => server.close()));
+    await Promise.all(
+      [first, second].map((fixture) => rm(fixture.root, { recursive: true, force: true })),
+    );
   }
 });

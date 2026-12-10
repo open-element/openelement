@@ -96,7 +96,7 @@ export async function deriveRouteDocumentStyleLinks(input: {
    */
   project?: CompilerProject | undefined;
 }): Promise<RouteDocumentStyleLinks> {
-  const declarations = islandStyleDeclarations();
+  const declarations = islandStyleDeclarations(input.ctx);
   if (declarations.length === 0) return {};
   const tags = deliveredIslandStyleTags(
     declarations,

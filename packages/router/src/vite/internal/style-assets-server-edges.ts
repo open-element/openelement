@@ -6,6 +6,7 @@
  * the style-edge protocol is unchanged, only its module boundary moved. See
  * that entry module for the full contract.
  */
+import type { RegisteredStyleRequest } from './style-requests.ts';
 import { BuildEnvironment, createIdResolver, type Plugin } from 'vite';
 import {
   analyzeModuleSemantics,
@@ -15,9 +16,7 @@ import {
   recordCompilerDiagnostics,
   type GeneratedComponentModuleResolver,
   type GeneratedRecipeModuleAdmission,
-  type RegisteredStyleRequest,
   stableModuleId,
-  styleRequestsForImporter,
 } from '@openelement/compiler';
 import { ROUTER_MODULE_VOCABULARY } from '@openelement/protocol/module-vocabulary';
 import { resolveViteServerComponentSource } from './server-component-host.ts';
@@ -64,7 +63,7 @@ export interface ServerRenderedSeeds {
  *
  * Generated-island declarations (GH issue #1800) ride the same pass: the island
  * scan records each admitted `styles` list (`island-style-declarations.ts`), and
- * the discovery registers it into the compiler registry before the walk — a
+ * discovery registers it in this build before the walk — a
  * declared sheet has no authored `.css` import to discover, and a client-only
  * island is not a server-rendered root at all. The emission half then serves
  * those edges exactly like a walked one: one emission state, one content hash,
@@ -74,6 +73,7 @@ export interface ServerRenderedSeeds {
  * registry answers with the sheet adapter (2026-11-20).
  */
 export function serverRenderedStyleEdgesPlugin(
+  styleContext: object,
   seeds: ServerRenderedSeeds,
   emission: Pick<StyleAssetEmission, 'emit'>,
   candidates: ClassCandidateRegistry,
@@ -180,6 +180,7 @@ export function serverRenderedStyleEdgesPlugin(
       edges = await discoverServerRenderedModules
         .call(
           this,
+          styleContext,
           seeds,
           candidates,
           new Set(admittedPackages),
@@ -230,6 +231,7 @@ async function discoverServerRenderedModules(
     info(message: string): void;
     warn(message: string): void;
   },
+  styleContext: object,
   seeds: ServerRenderedSeeds,
   candidates: ClassCandidateRegistry,
   admittedPackages: ReadonlySet<string>,
@@ -268,7 +270,7 @@ async function discoverServerRenderedModules(
   // declaration — not the module graph — is the demand fact for this lane: a
   // generated island has no authored `.css` import, and a client-only island is
   // not an SSR entry import at all.
-  const declaredEdges = registerDeclaredIslandStyleEdges();
+  const declaredEdges = registerDeclaredIslandStyleEdges(styleContext);
   // The generated-element lane's class candidates (deletion prerequisite P-1,
   // 2026-11-21): a generated island's static class tokens are what its COMPONENT
   // stylesheet compiles utilities from, and only the server function lane and
@@ -277,7 +279,7 @@ async function discoverServerRenderedModules(
   // declaration is the ONE site fact (tag + root) this walk needs to compile the
   // module through the lane it actually ships through.
   const generatedSites = new Map(
-    islandStyleDeclarations().map((declaration) => [declaration.moduleId, declaration]),
+    islandStyleDeclarations(styleContext).map((declaration) => [declaration.moduleId, declaration]),
   );
   const roots = [...seeds.files];
   for (const specifier of seeds.specifiers) {
@@ -456,25 +458,11 @@ async function discoverServerRenderedModules(
     effectiveRoot,
     admissionMode,
   );
-  // The registered request objects themselves — never a re-derived key. The
-  // previous form rebuilt each edge's graph id and decoded it back through
-  // `getStyleRequest`, a round-trip that does not hold for every registry key
-  // (11 starter sheets failed it: `NO REQUEST`), so their assets were never
-  // emitted and the SSR phase failed closed. The registry already gave us the
-  // requests; use them, keyed by their canonical module id. The generated-island
-  // declarations are part of the same set: one emission state, one hash, one
-  // manifest.
-  const edges = new Map<string, RegisteredStyleRequest>(declaredEdges);
-  for (const file of walk.files) {
-    for (const request of styleRequestsForImporter(file)) {
-      edges.set(request.moduleId, request);
-    }
-  }
   this.info(
-    `Server-rendered discovery walked ${walk.files.length} module(s) and declared ${edges.size} ` +
+    `Server-rendered discovery walked ${walk.files.length} module(s) and declared ${declaredEdges.size} ` +
       'stylesheet edge(s) for emission',
   );
-  return edges;
+  return declaredEdges;
 }
 
 /**

@@ -21,15 +21,12 @@
  *   client-only LIGHT island is deliverable through the document link.
  */
 
+import { buildStyles } from '../src/vite/internal/build-styles.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
-import {
-  clearStyleRequests,
-  registerStyleEdges,
-  styleRequestsForImporter,
-} from '@openelement/compiler';
+import { clearStyleRequests, registerStyleEdges } from '../src/vite/internal/style-requests.ts';
 import {
   islandStyleDeclarationFor,
   islandStyleDeclarations,
@@ -42,6 +39,8 @@ import {
 } from '../src/vite/internal/ssg/package-component-styles.ts';
 import { recipeIslandPlan } from '../src/vite/internal/recipe-island-plan.ts';
 import type { RecipeModuleGraphScan } from '../src/vite/internal/recipe-module-graph.ts';
+
+const styleContext = {};
 
 const ROOT = mkdtempSync(join(tmpdir(), 'oe-package-component-styles-'));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
@@ -75,18 +74,18 @@ const SHEET = { specifier: './styles/leaf.css', file: SHEET_FILE };
 beforeEach(() => {
   // The join keeps no global state: the carrier reset destroys its per-record
   // payload (`packageJoin`) together with the records it describes.
-  resetIslandStyleDeclarations();
-  clearStyleRequests();
+  resetIslandStyleDeclarations(styleContext);
+  clearStyleRequests(styleContext);
 });
 
 describe('package component sheet delivery join', () => {
   test('a light island gets a scoped declaration whose specifier names the validated sheet', () => {
-    applyPackageComponentStyleDeclarations({
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([SHEET]),
       islands: [target()],
       islandsDir: ISLANDS_DIR,
     });
-    const declaration = islandStyleDeclarationFor(ISLAND_FILE);
+    const declaration = islandStyleDeclarationFor(styleContext, ISLAND_FILE);
     expect(declaration).toBeDefined();
     expect(declaration).toMatchObject({ tagName: 'stock-card', root: 'light' });
     expect(declaration!.specifiers).toHaveLength(1);
@@ -94,24 +93,24 @@ describe('package component sheet delivery join', () => {
     // module's directory: the form the compiler's registry turns back into the
     // exact absolute file (the pipeline's only read source).
     expect(declaration!.specifiers[0]).toEqual('../../node_modules/@acme/leaf-kit/styles/leaf.css');
-    registerStyleEdges(declaration!.moduleId, declaration!.specifiers, 'stock-card');
-    const requests = styleRequestsForImporter(ISLAND_FILE);
+    registerStyleEdges(styleContext, declaration!.moduleId, declaration!.specifiers, 'stock-card');
+    const requests = [...buildStyles(styleContext).requests.values()];
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ file: SHEET_FILE, scopeTag: 'stock-card' });
   });
 
   test('a client-only shadow island declares the sheet with NO scope', () => {
-    applyPackageComponentStyleDeclarations({
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([SHEET]),
       islands: [target({ root: 'shadow', clientOnly: true })],
       islandsDir: ISLANDS_DIR,
     });
-    const declaration = islandStyleDeclarationFor(ISLAND_FILE);
+    const declaration = islandStyleDeclarationFor(styleContext, ISLAND_FILE);
     expect(declaration).toMatchObject({ root: 'shadow' });
     // A shadow record yields no scope tag, so the sheet ships exactly as
     // authored (the compiled pipeline's ONE scope decision).
-    registerStyleEdges(declaration!.moduleId, declaration!.specifiers, undefined);
-    expect(styleRequestsForImporter(ISLAND_FILE)[0]!.scopeTag).toBeUndefined();
+    registerStyleEdges(styleContext, declaration!.moduleId, declaration!.specifiers, undefined);
+    expect([...buildStyles(styleContext).requests.values()][0]!.scopeTag).toBeUndefined();
   });
 
   test('an authored declaration is merged, and a re-derivation replaces the join', () => {
@@ -119,7 +118,7 @@ describe('package component sheet delivery join', () => {
     mkdirSync(ISLANDS_DIR, { recursive: true });
     writeFileSync(ownSheet, '.card{}');
     // What the island scan authored (`openElement.styles`).
-    registerIslandStyleDeclaration({
+    registerIslandStyleDeclaration(styleContext, {
       tagName: 'stock-card',
       root: 'light',
       moduleId: ISLAND_FILE,
@@ -128,24 +127,26 @@ describe('package component sheet delivery join', () => {
       specifiers: ['./card.css'],
     });
     const joinPackages = (): void =>
-      applyPackageComponentStyleDeclarations({
+      applyPackageComponentStyleDeclarations(styleContext, {
         scan: scanWith([SHEET]),
         islands: [target()],
         islandsDir: ISLANDS_DIR,
       });
     joinPackages();
     joinPackages();
-    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual([
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)!.specifiers).toEqual([
       './card.css',
       '../../node_modules/@acme/leaf-kit/styles/leaf.css',
     ]);
     // The composition stops: the authored sheet stays, the join does not.
-    applyPackageComponentStyleDeclarations({
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([]),
       islands: [target()],
       islandsDir: ISLANDS_DIR,
     });
-    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual(['./card.css']);
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)!.specifiers).toEqual([
+      './card.css',
+    ]);
   });
 
   test('a specifier the authored list and the package join SHARE survives the join stopping', () => {
@@ -154,7 +155,7 @@ describe('package component sheet delivery join', () => {
     // the authored list verbatim on the record, so a stop-composing derivation
     // restores it instead of subtracting the shared specifier from both lists.
     const shared = '../../node_modules/@acme/leaf-kit/styles/leaf.css';
-    registerIslandStyleDeclaration({
+    registerIslandStyleDeclaration(styleContext, {
       tagName: 'stock-card',
       root: 'light',
       moduleId: ISLAND_FILE,
@@ -162,35 +163,41 @@ describe('package component sheet delivery join', () => {
       islandsDir: ISLANDS_DIR,
       specifiers: ['./card.css', shared],
     });
-    applyPackageComponentStyleDeclarations({
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([SHEET]),
       islands: [target()],
       islandsDir: ISLANDS_DIR,
     });
-    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual(['./card.css', shared]);
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)!.specifiers).toEqual([
+      './card.css',
+      shared,
+    ]);
 
-    applyPackageComponentStyleDeclarations({
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([]),
       islands: [target()],
       islandsDir: ISLANDS_DIR,
     });
-    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual(['./card.css', shared]);
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)!.specifiers).toEqual([
+      './card.css',
+      shared,
+    ]);
   });
 
   test('a record the join created leaves the carrier with the composition', () => {
-    applyPackageComponentStyleDeclarations({
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([SHEET]),
       islands: [target()],
       islandsDir: ISLANDS_DIR,
     });
-    expect(islandStyleDeclarationFor(ISLAND_FILE)).toBeDefined();
-    applyPackageComponentStyleDeclarations({
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)).toBeDefined();
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([]),
       islands: [target()],
       islandsDir: ISLANDS_DIR,
     });
-    expect(islandStyleDeclarationFor(ISLAND_FILE)).toBeUndefined();
-    expect(islandStyleDeclarations()).toHaveLength(0);
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)).toBeUndefined();
+    expect(islandStyleDeclarations(styleContext)).toHaveLength(0);
   });
 
   /**
@@ -203,22 +210,22 @@ describe('package component sheet delivery join', () => {
    */
   test("the island scan's reset invalidates the join's bookkeeping (authored record survives)", () => {
     const joinWith = (sheets: readonly { specifier: string; file: string }[]): void =>
-      applyPackageComponentStyleDeclarations({
+      applyPackageComponentStyleDeclarations(styleContext, {
         scan: scanWith(sheets),
         islands: [target()],
         islandsDir: ISLANDS_DIR,
       });
     // Derivation 1: the island declares no styles; the join CREATES the record.
     joinWith([SHEET]);
-    expect(islandStyleDeclarationFor(ISLAND_FILE)).toMatchObject({
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)).toMatchObject({
       specifiers: ['../../node_modules/@acme/leaf-kit/styles/leaf.css'],
     });
     // Derivation 2: the scanner's authoritative reset runs (the scan is
     // authoritative for the carrier) and the island's sidecar now authors a
     // sheet. The same derivation's join still composes the package, merging the
     // two lists onto the record the scan just registered.
-    resetIslandStyleDeclarations();
-    registerIslandStyleDeclaration({
+    resetIslandStyleDeclarations(styleContext);
+    registerIslandStyleDeclaration(styleContext, {
       tagName: 'stock-card',
       root: 'light',
       moduleId: ISLAND_FILE,
@@ -227,30 +234,32 @@ describe('package component sheet delivery join', () => {
       specifiers: ['./card.css'],
     });
     joinWith([SHEET]);
-    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual([
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)!.specifiers).toEqual([
       './card.css',
       '../../node_modules/@acme/leaf-kit/styles/leaf.css',
     ]);
     // Derivation 3: the composition stops. The record is scan-authored, so the
     // authored sheet must survive; only the join's specifier leaves.
     joinWith([]);
-    expect(islandStyleDeclarationFor(ISLAND_FILE)).toBeDefined();
-    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual(['./card.css']);
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)).toBeDefined();
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)!.specifiers).toEqual([
+      './card.css',
+    ]);
   });
 
   test('a client-only LIGHT island is deliverable (the document link is in the HTML)', () => {
-    applyPackageComponentStyleDeclarations({
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([SHEET]),
       islands: [target({ clientOnly: true })],
       islandsDir: ISLANDS_DIR,
     });
-    expect(islandStyleDeclarationFor(ISLAND_FILE)).toMatchObject({ root: 'light' });
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)).toMatchObject({ root: 'light' });
   });
 
   test('a SERVER-RENDERED shadow composite is a coded refusal, never a silent drop', () => {
     let thrown: unknown;
     try {
-      applyPackageComponentStyleDeclarations({
+      applyPackageComponentStyleDeclarations(styleContext, {
         scan: scanWith([SHEET]),
         islands: [target({ root: 'shadow', clientOnly: false })],
         islandsDir: ISLANDS_DIR,
@@ -264,28 +273,28 @@ describe('package component sheet delivery join', () => {
     expect((thrown as { code?: string } | undefined)?.code).toEqual(
       'OE_ISLAND_STYLE_SHADOW_UNWIRED',
     );
-    expect(islandStyleDeclarationFor(ISLAND_FILE)).toBeUndefined();
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)).toBeUndefined();
   });
 
   test('a client-only SHADOW island registers the sheet asset carrier', () => {
-    applyPackageComponentStyleDeclarations({
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([SHEET]),
       islands: [target({ root: 'shadow', clientOnly: true })],
       islandsDir: ISLANDS_DIR,
     });
     // The asset is still emitted through the ONE style pipeline (the compiler's
     // module-graph import the shell adopts resolves to this same edge).
-    expect(islandStyleDeclarationFor(ISLAND_FILE)).toMatchObject({ root: 'shadow' });
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)).toMatchObject({ root: 'shadow' });
   });
 
   test('two package sheets are two specifiers in declared order; a shared file is one', () => {
     const second = join(ROOT, 'node_modules/@acme/leaf-kit/styles/extra.css');
-    applyPackageComponentStyleDeclarations({
+    applyPackageComponentStyleDeclarations(styleContext, {
       scan: scanWith([SHEET, { specifier: './styles/extra.css', file: second }, SHEET]),
       islands: [target()],
       islandsDir: ISLANDS_DIR,
     });
-    expect(islandStyleDeclarationFor(ISLAND_FILE)!.specifiers).toEqual([
+    expect(islandStyleDeclarationFor(styleContext, ISLAND_FILE)!.specifiers).toEqual([
       '../../node_modules/@acme/leaf-kit/styles/leaf.css',
       '../../node_modules/@acme/leaf-kit/styles/extra.css',
     ]);
@@ -294,7 +303,7 @@ describe('package component sheet delivery join', () => {
 
 describe('client-only shadow compiler hand-off', () => {
   test('the plan adds composed package sheets to a client-only shadow site fact only', () => {
-    const plan = recipeIslandPlan({
+    const plan = recipeIslandPlan(styleContext, {
       root: ROOT,
       islandsDir: 'app/islands',
       islands: [

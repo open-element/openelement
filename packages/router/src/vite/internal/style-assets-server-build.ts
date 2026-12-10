@@ -7,7 +7,7 @@
  * that entry module for the full contract.
  */
 import type { Plugin } from 'vite';
-import { getStyleRequest } from '@openelement/compiler';
+import { buildStyles } from './build-styles.ts';
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import { registerDeclaredIslandStyleEdges } from './style-declared-edges.ts';
 import { readAuthoredEdgeCss, styleEdgeResolveId, withinRoot } from './style-assets-edge.ts';
@@ -22,19 +22,22 @@ import { styleAssetRegistryKey, urlOnlySheetAdapterModule } from './style-assets
  * rules the serializer reads back through `cssRules` (collectStaticStyleCss),
  * exactly the legacy path's text channel.
  */
-export function serverStyleAssetPlugin(options?: {
-  /**
-   * The client build's emitted sheet files, keyed by registry key (the sheet
-   * file's resolved path). When an edge's asset was emitted, the server shim
-   * carries its URL instead of the sheet text (S5-C): the DSD template then
-   * declares the authored stylesheet as an external `<link>`, exactly like the
-   * generated utility sheet — one delivery for one resource, no framework CSS
-   * text in the SSR markup.
-   */
-  files?: ReadonlyMap<string, string>;
-  /** The build's normalized public base, used to join the emitted file name. */
-  base?: string;
-}): Plugin {
+export function serverStyleAssetPlugin(
+  styleContext: object,
+  options?: {
+    /**
+     * The client build's emitted sheet files, keyed by registry key (the sheet
+     * file's resolved path). When an edge's asset was emitted, the server shim
+     * carries its URL instead of the sheet text (S5-C): the DSD template then
+     * declares the authored stylesheet as an external `<link>`, exactly like the
+     * generated utility sheet — one delivery for one resource, no framework CSS
+     * text in the SSR markup.
+     */
+    files?: ReadonlyMap<string, string>;
+    /** The build's normalized public base, used to join the emitted file name. */
+    base?: string;
+  },
+): Plugin {
   return {
     name: 'open:style-assets-ssr',
     enforce: 'pre',
@@ -47,13 +50,15 @@ export function serverStyleAssetPlugin(options?: {
     // instead of falling through to Vite's CSS plugin (which has no default
     // export and fails the build).
     buildStart() {
-      registerDeclaredIslandStyleEdges();
+      registerDeclaredIslandStyleEdges(styleContext);
     },
-    resolveId: styleEdgeResolveId,
+    resolveId(source, importer) {
+      return styleEdgeResolveId(buildStyles(styleContext), source, importer);
+    },
     async load(id) {
       const registryKey = styleAssetRegistryKey(id);
       if (registryKey === undefined) return null;
-      const request = getStyleRequest(registryKey);
+      const request = buildStyles(styleContext).requests.get(registryKey);
       if (!request) {
         throw buildError(
           ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,

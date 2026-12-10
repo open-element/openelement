@@ -5,14 +5,11 @@
  * Extracted from `cli/build-client.ts` (1698 lines) by the Alpha18 size pass:
  * the build stage is unchanged, only its module boundary moved.
  */
+import { clearStyleRequests } from '../vite/internal/style-requests.ts';
 import process from 'node:process';
 import { resolve } from 'pathe';
 import type { PluginOption } from 'vite';
-import {
-  clearStyleRequests,
-  createClassCandidateRegistry,
-  stableModuleId,
-} from '@openelement/compiler';
+import { createClassCandidateRegistry, stableModuleId } from '@openelement/compiler';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import type { IslandDecl } from '@openelement/protocol/ssg';
 import type { StyleAssetRecord } from '../vite/internal/style-assets.ts';
@@ -152,12 +149,6 @@ export async function prepareClientBuild(
   ctx: OpenElementBuildContext,
   options: ClientBuildPreparationOptions = {},
 ): Promise<ClientBuildPreparation> {
-  // the style-request registry's bookkeeping is this build's
-  // lifetime — the SSR build clears and re-registers through its own
-  // transforms, and a stale entry from an earlier build in this process must
-  // never answer a request this build's graph did not produce. The clear runs
-  // AFTER the server-rendered-edges read below, which asks the Phase 1 graph's
-  // registrations whether this app owns server-only sheets at all (S-C2/S-12).
   const root = ctx.phase3.root || process.cwd();
   const outDir = ctx.phase3.outDir || DEFAULT_OUT_DIR;
   const islandsDir = ctx.phase3.islandsDir || DEFAULT_ISLANDS_DIR;
@@ -280,7 +271,7 @@ export async function prepareClientBuild(
   });
   const hasServerRenderedRoots = seeds.files.length > 0 || seeds.specifiers.length > 0;
   // This build's own registry lifetime starts here.
-  clearStyleRequests();
+  clearStyleRequests(ctx);
 
   if (
     localIslands.length === 0 &&
@@ -493,10 +484,11 @@ export async function prepareClientBuild(
     // derivation anchors at this client build's ROOT, never the process cwd.
     ctx.phase3.routesDir || 'app/routes',
     root,
+    ctx,
   );
   // The islands' scan seeds + (A18-04 I3) their package-sheet delivery
   // identities: one derivation, so scan and delivery cannot disagree.
-  const recipePlan = recipeIslandPlan({
+  const recipePlan = recipeIslandPlan(ctx, {
     root,
     islandsDir,
     workspaceRoot: recipeModuleWorkspaceRoot,
@@ -537,7 +529,7 @@ export async function prepareClientBuild(
   const styleAssetRecords = new Map<string, StyleAssetRecord>();
   // One emission state for this build: the graph path and the server-rendered
   // discovery pass share it (S-C1.4 packed fix).
-  const styleAssetEmission = clientStyleAssetPlugin(styleAssetRecords);
+  const styleAssetEmission = clientStyleAssetPlugin(ctx, styleAssetRecords);
 
   return {
     kind: 'build',

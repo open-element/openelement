@@ -262,11 +262,8 @@ export async function scanIslands(islandsDir: string, relativeDir: string = ''):
  * Generated-island styles (GH issue #1800): the same pass admits each accepted
  * `styles` declaration into the build-time declaration carrier
  * (`island-style-declarations.ts`, reset first so the scan is authoritative) and
- * refuses it with a coded build error on every lane/root this slice cannot
- * deliver (shadow root: M09-2e owed; non-generated lane: the class island's
- * `static styles` channel owns it). The declaration itself never reaches the
- * public `IslandDecl` shape — it is build metadata, and the existing style plan
- * plus the client asset manifest are its delivery in this slice.
+ * refuses a declaration this host cannot deliver with a coded build error.
+ * The declarations travel through the style plan and emitted assets.
  */
 export async function scanIslandMeta(
   islandsDir: string,
@@ -282,6 +279,7 @@ export async function scanIslandMeta(
    * phase), exactly the pre-DUP-02 behavior.
    */
   sources?: ModuleScanSources,
+  styleContext: object = {},
 ): Promise<Record<string, StoredIslandMeta>> {
   const meta: Record<string, LocalIslandMeta> = {};
   /** tag -> the island file that first wrote it (islandsDir-relative). */
@@ -289,7 +287,7 @@ export async function scanIslandMeta(
   // The generated-island style declarations are built from THIS scan, so the
   // scan owns the carrier's authority: a removed `styles` field cannot leave a
   // stale declaration for the client build's style plan (GH issue #1800).
-  resetIslandStyleDeclarations();
+  resetIslandStyleDeclarations(styleContext);
   // One resolver per scan, over the same root the island loop reads: the
   // generated host site fact is the transform's own admission identity.
   // No routes dir: this scanner walks the ISLANDS directory, and an `.mdx` route is not
@@ -370,7 +368,7 @@ export async function scanIslandMeta(
     const styles =
       islandConfig.styles === undefined
         ? undefined
-        : admitIslandStyles({
+        : admitIslandStyles(styleContext, {
             filePath,
             tagName,
             islandsDir,

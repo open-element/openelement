@@ -14,7 +14,6 @@ import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 import { CompiledElementError } from '../src/internal/compiler/semantic-core/compiler-diagnostics.ts';
 import { compileServerComponentModule } from '../src/internal/compiler/semantic-core/server-component.ts';
 import { analyzeModuleSemantics } from '../src/internal/compiler/semantic-core/module-analysis.ts';
-import { styleRequestFile } from '../src/internal/compiler/style-requests.ts';
 
 describe('CL-10: syntax failure reports every diagnostic, not just the first', () => {
   test('a two-error module throws with both diagnostics ordered', () => {
@@ -59,19 +58,6 @@ describe('CL-9: customElements.define detection is structural, not textual', () 
       '/proj/src/c.ts',
     );
     expect(shadowed.definedCustomElementTags).not.toContain('x-shadow');
-  });
-});
-
-describe('CL-8: parent-relative sheet specifiers resolve, never ride verbatim', () => {
-  test('../theme.css lands on the parent directory with no .. residue', () => {
-    expect(styleRequestFile('/proj/src/nested/card.ts', '../theme.css')).toEqual(
-      '/proj/src/theme.css',
-    );
-  });
-
-  test('./ and bare forms are byte-identical to before', () => {
-    expect(styleRequestFile('/proj/src/card.ts', './theme.css')).toEqual('/proj/src/theme.css');
-    expect(styleRequestFile('/proj/src/card.ts', 'theme.css')).toEqual('/proj/src/theme.css');
   });
 });
 

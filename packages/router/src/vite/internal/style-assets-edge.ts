@@ -6,15 +6,15 @@
  * the style-edge protocol is unchanged, only its module boundary moved. See
  * that entry module for the full contract.
  */
+import { buildStyles, type BuildStyleState } from './build-styles.ts';
+import {
+  cleanImporterId,
+  styleRequestModuleId,
+  type RegisteredStyleRequest,
+} from './style-requests.ts';
 import { readFile } from 'node:fs/promises';
 import type { Plugin } from 'vite';
 import { dirname as posixDirname, relative as posixRelative } from 'pathe';
-import {
-  getStyleRequest,
-  hasStyleImporter,
-  styleRequestModuleId,
-  type RegisteredStyleRequest,
-} from '@openelement/compiler';
 import { buildError, ClientBuildErrorCode } from '../../internal/error-codes.ts';
 import { scopeLightRootCss } from './light-css-scope.ts';
 import {
@@ -32,22 +32,22 @@ import {
  * build, dev). A relative `.css` import from a tracked module answers with
  * the edge's graph id; anything else passes through untouched. Fail closed:
  * a tracked importer whose `.css` edge carries no registry entry is a defect
- * (the compiled-element transform registers every edge it admits), and an
- * importer-less `.css` source is never an authored module edge.
+ * (the island declarations supply every edge), and an importer-less `.css` source is never an authored module edge.
  */
 export function styleEdgeResolveId(
-  this: unknown,
+  { importers, requests }: Pick<BuildStyleState, 'importers' | 'requests'>,
   source: string,
   importer?: string,
 ): string | null {
   if (!source.endsWith('.css') || !importer) return null;
-  if (!hasStyleImporter(importer)) return null;
-  const registryKey = styleRequestModuleId(importer, source);
-  if (!getStyleRequest(registryKey)) {
+  const importerId = cleanImporterId(importer);
+  if (!importers.has(importerId)) return null;
+  const registryKey = styleRequestModuleId(importerId, source, importers.get(importerId));
+  if (!requests.has(registryKey)) {
     throw buildError(
       ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
       `Style edge "${source}" from ${importer} carries no registry entry — the ` +
-        'compiled-element transform registers every `.css` edge it admits, so a tracked ' +
+        'island declaration registers every `.css` edge it admits, so a tracked ' +
         'importer with an unregistered edge is a defect. The intercept never re-inlines',
     );
   }
@@ -172,8 +172,9 @@ export interface StyleAssetEmitContext {
 }
 
 export const clientStyleAssetPlugin: (
+  styleContext: object,
   records: Map<string, StyleAssetRecord>,
-) => Plugin & Pick<StyleAssetEmission, 'emit'> = (records) => {
+) => Plugin & Pick<StyleAssetEmission, 'emit'> = (styleContext, records) => {
   // Emission dedup keyed by the content-addressed file name: identical sheet
   // bytes from several islands emit ONE asset; every adapter rewrites the
   // same file-URL reference to the same hashed URL (reproduced on
@@ -188,12 +189,12 @@ export const clientStyleAssetPlugin: (
     // imported one directly (the dev live-sheet channel does exactly that).
     resolveId(source: string, importer?: string) {
       if (styleAssetRegistryKey(source) !== undefined) return source;
-      return styleEdgeResolveId.call(this, source, importer);
+      return styleEdgeResolveId(buildStyles(styleContext), source, importer);
     },
     async load(id) {
       const registryKey = styleAssetRegistryKey(id);
       if (registryKey === undefined) return null;
-      const request = getStyleRequest(registryKey);
+      const request = buildStyles(styleContext).requests.get(registryKey);
       if (!request) {
         throw buildError(
           ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,

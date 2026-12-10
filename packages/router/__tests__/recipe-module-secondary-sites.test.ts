@@ -21,6 +21,8 @@
  *    omitted record and never an invented lane/producer.
  */
 
+const styleContext = {};
+
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,6 +61,7 @@ const IMPORTER_MODULE_ID = 'app/islands/card.tsx';
 /** A shadow island whose ONLY styling is a static utility, and which composes. */
 const COMPOSING_ISLAND = `import { defineIslandConfig } from '@openelement/router';
 import { Child } from './child.tsx';
+
 export const openElement = defineIslandConfig({ root: 'shadow', ssr: true });
 export default function Card() {
   return <article class="p-4"><Child label="from-parent" /></article>;
@@ -109,7 +112,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  resetIslandStyleDeclarations();
+  resetIslandStyleDeclarations(styleContext);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -209,7 +212,7 @@ describe('client build server-rendered style discovery under a composing island'
     recipe: GeneratedComponentModuleResolver | null,
   ): Promise<ReturnType<typeof createClassCandidateRegistry>> {
     const islandFile = join(root, 'app', 'islands', 'card.tsx');
-    registerIslandStyleDeclaration({
+    registerIslandStyleDeclaration(styleContext, {
       tagName: 'card',
       root: 'shadow',
       moduleId: islandFile,
@@ -219,6 +222,7 @@ describe('client build server-rendered style discovery under a composing island'
     });
     const candidates = createClassCandidateRegistry();
     const plugin = serverRenderedStyleEdgesPlugin(
+      styleContext,
       { files: [islandFile], specifiers: [] },
       { emit: async () => {} } as never,
       candidates,

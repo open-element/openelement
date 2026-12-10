@@ -233,6 +233,7 @@ export function createGeneratedElementSiteResolver(
    * routesDir with no resolved root fails closed inside `mdxRouteTag`.
    */
   projectRoot?: string | (() => string | undefined),
+  styleContext: object = {},
 ): GeneratedElementSiteResolver {
   const normalizedIslandsDir = normalizeSeparators(islandsDir);
   const readPackageSites = typeof packageSites === 'function' ? packageSites : () => packageSites;
@@ -271,7 +272,7 @@ export function createGeneratedElementSiteResolver(
     // DSD link list reads). Only a shadow declaration is stated here: absent
     // keeps the pre-P-1 light assumption, so a module with no declaration is
     // admitted exactly as before.
-    const declaration = islandStyleDeclarationFor(moduleId);
+    const declaration = islandStyleDeclarationFor(styleContext, moduleId);
     return declaration === undefined
       ? { tag: island.tagName }
       : {

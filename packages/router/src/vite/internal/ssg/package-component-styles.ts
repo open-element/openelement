@@ -62,7 +62,7 @@
  */
 
 import { dirname, relative } from 'node:path';
-import { registerStyleEdges } from '@openelement/compiler';
+import { registerStyleEdges } from '../style-requests.ts';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, IslandErrorCode } from '../../../internal/error-codes.ts';
 import {
@@ -115,6 +115,7 @@ export interface PackageComponentStyleJoinInput {
  * own (see the module doc's SINGLE-STATE RULE).
  */
 export function applyPackageComponentStyleDeclarations(
+  styleContext: object,
   input: PackageComponentStyleJoinInput,
 ): void {
   const next = new Map<
@@ -146,12 +147,12 @@ export function applyPackageComponentStyleDeclarations(
   // record this join created leaves the carrier with the fact; a record with an
   // authored list is re-registered with exactly that authored list (the payload
   // the record itself carries, so a shared authored/package specifier survives).
-  for (const record of [...islandStyleDeclarations()]) {
+  for (const record of islandStyleDeclarations(styleContext)) {
     if (record.packageJoin === undefined) continue;
     if (next.has(record.moduleId)) continue;
     const authored = record.packageJoin.authoredSpecifiers;
     if (record.packageJoin.created && authored.length === 0) {
-      unregisterIslandStyleDeclaration(record.moduleId);
+      unregisterIslandStyleDeclaration(styleContext, record.moduleId);
       continue;
     }
     if (authored.length === 0) {
@@ -160,11 +161,11 @@ export function applyPackageComponentStyleDeclarations(
       continue;
     }
     const { packageJoin: _joined, ...rest } = record;
-    registerIslandStyleDeclaration({ ...rest, specifiers: [...authored] });
+    registerIslandStyleDeclaration(styleContext, { ...rest, specifiers: [...authored] });
   }
 
   for (const [moduleId, entry] of next) {
-    const existing = islandStyleDeclarationFor(moduleId);
+    const existing = islandStyleDeclarationFor(styleContext, moduleId);
     // The base is the island scan's authored list. When the join already touched
     // the record that list is the payload it stored; a record without the
     // payload is authored by definition (the scan registered it).
@@ -190,12 +191,17 @@ export function applyPackageComponentStyleDeclarations(
         created: existing === undefined ? true : (existing.packageJoin?.created ?? false),
       },
     };
-    registerIslandStyleDeclaration(record);
+    registerIslandStyleDeclaration(styleContext, record);
     // Register the edges with the carrier write. The build's discovery pass
     // re-registers the same keys idempotently; registering HERE as well is what
     // makes the dev channel's transform-time intercept see the edge before any
     // island module (and its emitted package-sheet import) is transformed.
-    registerStyleEdges(record.moduleId, record.specifiers, islandStyleScopeTag(record));
+    registerStyleEdges(
+      styleContext,
+      record.moduleId,
+      record.specifiers,
+      islandStyleScopeTag(record),
+    );
   }
 }
 

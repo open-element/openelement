@@ -138,6 +138,7 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
     for (const facts of devIslandStyleFacts(root, state)) {
       if (facts.root === 'light') continue;
       await collectShadowClassCandidates({
+        styleContext: state.ctx,
         root,
         project: state.compilerProject,
         workspaceRoot: state.workspaceRoot,
@@ -271,6 +272,7 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
           // The compile is the same engine the transform runs (one module, not
           // the whole app).
           await collectShadowClassCandidates({
+            styleContext: state.ctx,
             root,
             project: state.compilerProject,
             workspaceRoot: state.workspaceRoot,
@@ -387,7 +389,7 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
         for (const facts of devIslandStyleFacts(root, state)) {
           const urls: string[] = [];
           if (facts.declaration !== undefined) {
-            urls.push(...devAuthoredIslandStyleUrls(base, facts.declaration));
+            urls.push(...devAuthoredIslandStyleUrls(state.ctx, base, facts.declaration));
           }
           const hasClasses =
             facts.declaration === undefined
@@ -412,9 +414,9 @@ export function devStyleComponentsPlugin(state: OpenPluginState, session: DevSty
         // unstyled in dev while the build path delivered it correctly.
         const documentSheetUrls: string[] = [
           ...(session.current() === undefined ? [] : [devComponentSheetUrl(base, engine())]),
-          ...islandStyleDeclarations()
+          ...islandStyleDeclarations(state.ctx)
             .filter((declaration) => declaration.root === 'light')
-            .flatMap((declaration) => devAuthoredIslandStyleUrls(base, declaration)),
+            .flatMap((declaration) => devAuthoredIslandStyleUrls(state.ctx, base, declaration)),
         ];
         // The generated entry's own pageRuntime carries this same server tag
         // set for class-page expansion. Function-page output calls `__ssr`
