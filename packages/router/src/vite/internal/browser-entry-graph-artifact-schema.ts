@@ -1,7 +1,7 @@
-// Module split (ADR-0189): this module owns the ARTIFACT's frozen vocabulary — the schema constants, the historical module-classification tables (the executor-entry table itself is RETIRED empty, RK-01) and the artifact/evaluation types. Writer and checker both read this one vocabulary; the boundary is that it declares facts and shapes only, never an algorithm.
+// Module split (ADR-0189): this module owns the ARTIFACT's frozen vocabulary — the schema constants, the report-only module classification tables and the artifact/evaluation types. Writer and checker both read this one vocabulary; the boundary is that it declares facts and shapes only, never an algorithm.
 /**
  * browser-entry-graph-artifact — artifact vocabulary: schema constants, the
- * retired executor-entry table (empty since audit RK-01), the report-only
+ * v1 compatibility fields, the report-only
  * classification tables and the artifact types.
  *
  * Extracted from `browser-entry-graph-artifact.ts` (1424 lines) by the
@@ -54,42 +54,6 @@ export const VIRTUAL_HELPER_ROOTS: readonly string[] = ['\0vite/', '\0rolldown/'
 
 /** A canonical custom-element tag (the light-root scope record in a style key). */
 export const STYLE_SCOPE_TAG: RegExp = /^[a-z][a-z0-9._-]*$/u;
-
-/**
- * RETIRED (2026-12-08, audit RK-01, P0): the P1 executor-entry predicate.
- *
- * This table used to name the generic Part Program executor's **entry**
- * modules, element-package relative, in the reviewed order: the call-surface
- * modules a production browser entry would have to load to execute a Part
- * Program in the browser. They were matched by exact identity only — a
- * same-named module outside the resolved element package root was never an
- * executor entry.
- *
- * The generic executor no longer exists. Alpha17 deleted the whole lane
- * (`681b5e3ce` "Retire the generic Part Program executor"; the class-lane
- * halves `facade-host.ts` / `runtime/kernel.ts` went earlier with the class
- * lane). The four remaining ids (`runtime-program.ts`, `runtime/fresh-dom.ts`,
- * `runtime/hydrate.ts`, `runtime/program-kernel.ts`) name deleted source files,
- * so no artifact could ever match one: the predicate's `MET` was vacuous — it
- * pinned a claim the tree can no longer fail, while a forged artifact could
- * still turn it `VIOLATED`. That is the finding this retirement closes.
- *
- * The table is therefore **empty**, not silently re-pointed: there is no
- * surviving denylist module to replace it with, and inventing entries would
- * restore the same lie. The artifact schema is unchanged (`schemaVersion: 1`)
- * so both sides of the retirement keep one shape; the evaluator's drift guards
- * refuse an artifact written against the old table (`gate-list-drift`,
- * `UNPROVEN`), so a pre-retirement artifact is never read as `MET`. What still
- * gates is what is still live and observable: the structural integrity chain
- * in the evaluator plus the Hono-absence predicate owned by the entry module.
- *
- * Re-adding an entry requires the same reviewed change as before, and the entry
- * must name a module that exists in the audited element package: the router
- * suite's liveness canary (`browser-entry-graph.test.ts`) fails for any table
- * entry the element tree cannot resolve, and the digest below is pinned to the
- * retirement table so a checker from another revision refuses to judge.
- */
-export const EXECUTOR_ENTRY_RELATIVE_MODULES = [] as const;
 
 /**
  * Report executor support modules separately (report-only: the executor-entry

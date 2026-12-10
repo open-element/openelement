@@ -39,14 +39,11 @@ import { join, relative } from 'node:path';
 import { expect, test, afterAll } from 'vitest';
 import { browserEntryGraphPlugin } from '../src/vite/internal/browser-entry-graph.ts';
 import {
-  EXECUTOR_ENTRY_RELATIVE_MODULES,
   STYLE_ASSET_VIRTUAL_MODULE_PREFIX,
   browserEntryGraphGateListDigest,
   deriveBrowserEntryGraphHonoReport,
   deriveBrowserEntryGraphSummary,
   evaluateBrowserEntryGraphArtifact,
-  executorEntryModuleIds,
-  isExecutorEntryGateListDead,
   isNormalizedBrowserEntryGraphModuleId,
   type BrowserEntryGraphArtifact,
 } from '../src/vite/internal/browser-entry-graph-artifact.ts';
@@ -343,7 +340,6 @@ test('T3 the retired executor-entry table names nothing: a forged retired id is 
   // deleted in Alpha17. A module carrying one of the old ids is an ordinary
   // unclassified module now — it can never be a violation or a residue, and the
   // checker must not report one (that would re-create the vacuous gate).
-  expect(EXECUTOR_ENTRY_RELATIVE_MODULES).toEqual([]);
   const retiredId = 'packages/element/src/internal/compiled/runtime-program.ts';
   const root = await makeDirectFixture('retired-table', SHELL_ENTRY);
   const build = await runDirectBuild({ root, plugin: true });
@@ -402,9 +398,6 @@ test('T4 exact identity: a foreign same-named module is not the element executor
     ...evaluation.diagnostics.leafSurface,
   ];
   expect(reported).not.toContain(foreignId);
-  // RK-01: the exact-identity executor table retired empty, so no module (real
-  // or foreign) can be classified as an executor entry any more.
-  expect(EXECUTOR_ENTRY_RELATIVE_MODULES).toEqual([]);
 });
 
 test('T5 forged/derived artifacts fail closed: UNPROVEN exit 2, never a green claim', async () => {
@@ -699,23 +692,7 @@ test('T7 determinism: two observer builds emit byte-identical artifacts', async 
   );
 });
 
-test('the executor-entry table is retired empty, and every future entry must be live', () => {
-  // RK-01: the four ids named deleted Alpha17 modules, so the gate's MET was
-  // vacuous. The retirement deletes the table; the digest is pinned so a
-  // checker from another revision refuses to judge.
-  expect(EXECUTOR_ENTRY_RELATIVE_MODULES).toEqual([]);
-  expect(executorEntryModuleIds('packages/element')).toEqual([]);
-  // LIVENESS CANARY: this is the assertion that would have caught the dead
-  // table. If a future reviewed change re-adds an entry, that module must exist
-  // in the audited element package — else this test exits non-zero instead of
-  // letting a dead denylist quietly claim a vacuous MET. (It is vacuously true
-  // for the empty retirement table by construction; the retirement itself is
-  // pinned above and refused by the evaluator's drift guard.)
-  const elementRoot = join(REPO_ROOT, 'packages', 'element');
-  for (const modulePath of EXECUTOR_ENTRY_RELATIVE_MODULES) {
-    expect(existsSync(join(elementRoot, modulePath)), modulePath).toBe(true);
-  }
-  // A reviewed change to the table changes this literal in the same commit.
+test('the v1 digest stays compatible with artifacts emitted since the executor retirement', () => {
   expect(browserEntryGraphGateListDigest()).toBe(
     'sha256:03dcdea31677715bfa8151a4a863c250ee03f66ce7977a2fa8f8c76406e12601',
   );
@@ -723,24 +700,6 @@ test('the executor-entry table is retired empty, and every future entry must be 
   expect(browserEntryGraphGateListDigest()).not.toBe(
     'sha256:db632836f1e28bbfd8f4b5c876bb4d8c1eceffe4ccdd25a90bff44c8548631b2',
   );
-});
-
-test('the executor-entry liveness canary refuses an all-dead table (4/4 unresolvable)', async () => {
-  // RK-01's canary at the writer boundary: a NON-empty table whose entries ALL
-  // fail to resolve under the audited element package is a dead denylist — the
-  // writer reports the capture incomplete, which the checker turns into
-  // UNPROVEN (exit 2), never a vacuous MET. The shipped table is retired empty,
-  // so the canary is inert today; the helper is tested with an injected table so
-  // the positive case exists before it is ever needed again.
-  const root = await makeTempRoot();
-  const hypotheticalTable = ['src/executor/a.ts', 'src/executor/b.ts'] as const;
-  expect(isExecutorEntryGateListDead(root, hypotheticalTable)).toBe(true);
-  await writeFixtureFile(join(root, 'src', 'executor', 'a.ts'), 'export {};\n');
-  expect(isExecutorEntryGateListDead(root, hypotheticalTable)).toBe(false);
-  expect(isExecutorEntryGateListDead(root, ['src/executor/a.ts'])).toBe(false);
-  // The retired empty table answers "not dead" by construction: there is no
-  // denylist left whose liveness could be refuted.
-  expect(isExecutorEntryGateListDead(root)).toBe(false);
 });
 
 test('the observer has no graph-mutating hook and reports incomplete instead of failing the build', () => {

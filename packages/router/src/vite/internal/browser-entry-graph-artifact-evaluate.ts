@@ -8,10 +8,7 @@
  * module boundary moved. See that entry module for the full contract.
  */
 import { ISLAND_ACTIVATION_PREFIX } from './ssg/document-island-catalogue.ts';
-import {
-  browserEntryGraphGateListDigest,
-  executorEntryModuleIds,
-} from './browser-entry-graph-artifact-identity.ts';
+import { browserEntryGraphGateListDigest } from './browser-entry-graph-artifact-identity.ts';
 import {
   compareStrings,
   deriveBrowserEntryGraphSummary,
@@ -208,7 +205,6 @@ export function evaluateBrowserEntryGraphArtifact(
   // check stay as FAIL-CLOSED DRIFT GUARDS, not as a gate: a pre-retirement
   // artifact names four deleted ids, so it is refused here as UNPROVEN and can
   // never be read as MET.
-  const gateIds = executorEntryModuleIds(artifact.element.packageRoot);
   const digest = browserEntryGraphGateListDigest();
   if (artifact.predicate.gateListDigest !== digest) {
     return unproven(
@@ -216,10 +212,7 @@ export function evaluateBrowserEntryGraphArtifact(
       `the artifact was written against a different executor-entry table revision (digest mismatch: expected ${digest}); that predicate was retired empty on 2026-12-08`,
     );
   }
-  if (
-    artifact.predicate.executorEntry.length !== gateIds.length ||
-    artifact.predicate.executorEntry.some((id, index) => id !== gateIds[index])
-  ) {
+  if (artifact.predicate.executorEntry.length !== 0) {
     return unproven(
       'gate-list-drift',
       'predicate.executorEntry must be empty: the executor-entry predicate was retired (2026-12-08) and names no modules',

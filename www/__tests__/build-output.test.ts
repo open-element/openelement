@@ -20,8 +20,6 @@ import { PAGEFIND_UI_SUITE_FILES } from '../build-pagefind.ts';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import {
   type BrowserEntryGraphArtifact,
-  EXECUTOR_ENTRY_RELATIVE_MODULES,
-  executorEntryModuleIds,
   evaluateBrowserEntryGraphArtifact,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import { walkHtmlFileEntries } from '../../packages/router/src/vite/internal/html-files.ts';
@@ -423,16 +421,6 @@ test('build output: island runtime is shared and preloaded only by pages that re
     'B2 (a): the recomputed browser-entry graph verdict must be MET (structurally complete, no Hono module)',
   ).toBe('MET');
 
-  // RK-01 (P0): the executor-entry table points at modules Alpha17 deleted, so
-  // its MET was vacuous; it RETIRED empty. The artifact still carries the empty
-  // table and its pinned digest as a fail-closed revision marker (a stale
-  // pre-retirement artifact is UNPROVEN `gate-list-drift`, never MET).
-  const executorIds = executorEntryModuleIds(graph.element.packageRoot);
-  expect(
-    EXECUTOR_ENTRY_RELATIVE_MODULES,
-    'The executor-entry table is retired empty (audit RK-01): a denylist of deleted modules can never fire',
-  ).toEqual([]);
-  expect(executorIds).toEqual([]);
   expect(graph.predicate.executorEntry).toEqual([]);
 
   const chunksByFile = new Map(graph.chunks.map((chunk) => [chunk.file, chunk]));

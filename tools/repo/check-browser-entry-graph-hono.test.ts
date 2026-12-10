@@ -47,7 +47,6 @@ import {
   BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
   browserEntryGraphGateListDigest,
   deriveBrowserEntryGraphSummary,
-  executorEntryModuleIds,
   serializeBrowserEntryGraphArtifact,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 
@@ -164,7 +163,7 @@ function seal(core: BrowserEntryGraphCore): BrowserEntryGraphArtifact {
     ...core,
     predicate: {
       gateListDigest: browserEntryGraphGateListDigest(),
-      executorEntry: executorEntryModuleIds(core.element.packageRoot),
+      executorEntry: [],
       loadedViolations: summary.loadedViolations,
       parsedOnlyExecutorResidues: summary.parsedOnlyExecutorResidues,
       diagnostics: summary.diagnostics,
