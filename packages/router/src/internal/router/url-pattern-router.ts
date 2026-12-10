@@ -141,7 +141,7 @@ function staticPathKey(pathname: string): string {
 /** The synthetic origin the table parses its own string inputs against. */
 const SYNTHETIC_BASE = 'https://localhost';
 
-const PATHNAME_COMPONENTS = [
+const NON_PATH_COMPONENTS = [
   'protocol',
   'username',
   'password',
@@ -151,10 +151,9 @@ const PATHNAME_COMPONENTS = [
   'hash',
 ] as const;
 
-/** A pattern whose only constrained component is the pathname. */
-function pathnameOnlyPattern(pattern: unknown): boolean {
-  const components = pattern as Record<string, unknown>;
-  return PATHNAME_COMPONENTS.every((component) => components[component] === '*');
+function pathnameOnlyPattern(pattern: RoutePattern): boolean {
+  const components = pattern as unknown as Record<string, unknown>;
+  return NON_PATH_COMPONENTS.every((component) => components[component] === '*');
 }
 
 function componentResult(value: string): RoutePatternComponentResult {
@@ -284,6 +283,9 @@ export class URLPatternRouter<T extends RouteRecord> {
     // applies on `undefined` only and `??` would additionally swallow an
     // explicit `null`.
     const patternCtor = Pattern === undefined ? runtimeURLPattern() : Pattern;
+    // Only the ambient Web Standard implementation is trusted for dictionary
+    // exec. An explicitly injected constructor follows the string contract.
+    const native = Pattern === undefined;
     const routeOptions = options === undefined ? {} : options;
     this.options = Object.freeze({ ...routeOptions });
     this.#basePath = normalizeBasePath(this.options.basePath);
@@ -298,7 +300,7 @@ export class URLPatternRouter<T extends RouteRecord> {
       ),
     );
     const ids = new Set<string>();
-    let pathnameOnly = true;
+    let pathnameOnly = native;
     const list = new URLPatternList<{ route: T; id: string; policy: MethodPolicy }>();
     for (let index = 0; index < this.routes.length; index++) {
       const route = this.routes[index];
@@ -317,15 +319,21 @@ export class URLPatternRouter<T extends RouteRecord> {
         pathname = pathname.slice(0, -1);
       }
       const pattern = new patternCtor({ ...route.pattern, pathname });
-      if (route.pattern !== undefined || !pathnameOnlyPattern(pattern)) {
+      if (pathnameOnly && (route.pattern !== undefined || !pathnameOnlyPattern(pattern))) {
         pathnameOnly = false;
       }
       const policy = compileMethodPolicy(route.methods);
       frozenMethodPolicies.set(route, policy);
-      // The list only stores/execs patterns; Router's structural contract is
-      // the public one, so adapt at this single internal boundary rather than
-      // leaking the global URLPattern result type into declarations.
-      list.addPattern(pattern as unknown as Parameters<typeof list.addPattern>[0], {
+      // Only native patterns support dictionary exec and the list's synthetic
+      // literal results. An injected constructor's exec owns its result and
+      // receives a normalized URL string, even if it exposes wildcard fields.
+      const listPattern = native
+        ? pattern
+        : {
+            pathname: pattern.pathname,
+            exec: (...args: Parameters<RoutePattern['exec']>) => pattern.exec(...args),
+          };
+      list.addPattern(listPattern as unknown as Parameters<typeof list.addPattern>[0], {
         route,
         id,
         policy,
