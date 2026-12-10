@@ -8,7 +8,6 @@ import {
   INTERNAL_PREFIX,
   pushParts,
   recordFor,
-  toIrSpan,
   type EmitState,
 } from './emission.ts';
 
@@ -42,7 +41,7 @@ export function withGuardLocals<T>(
           state,
           'OEIR_LEAF_INVALID_BINDING',
           `binding '${name}' is not a usable identifier`,
-          toIrSpan(local.initializer),
+          local.initializer.span,
         );
         continue;
       }

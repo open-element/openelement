@@ -49,7 +49,6 @@ import {
   browserEntryGraphGateListDigest,
   deriveBrowserEntryGraphSummary,
   evaluateBrowserEntryGraphArtifact,
-  executorEntryModuleIds,
   isBrowserEntryGraphAppRoot,
   isNormalizedBrowserEntryGraphModuleId,
   isNormalizedBrowserEntryGraphRelativePath,
@@ -183,7 +182,7 @@ function seal(core: BrowserEntryGraphCore): BrowserEntryGraphArtifact {
     ...core,
     predicate: {
       gateListDigest: browserEntryGraphGateListDigest(),
-      executorEntry: executorEntryModuleIds(core.element.packageRoot),
+      executorEntry: [],
       loadedViolations: summary.loadedViolations,
       parsedOnlyExecutorResidues: summary.parsedOnlyExecutorResidues,
       diagnostics: summary.diagnostics,
@@ -625,11 +624,7 @@ test('missing, malformed and incomplete artifacts are UNPROVEN (exit 2)', async 
   }
 });
 
-test('the writer dead-table canary is UNPROVEN exit 2, never a green claim', async () => {
-  // RK-01's writer canary: a NON-empty executor-entry table whose entries ALL
-  // fail to resolve makes the capture `incomplete` with this stable reason. The
-  // checker must surface it as UNPROVEN (exit 2) — a dead denylist can never
-  // produce a MET claim.
+test('an old incomplete executor-entry capture is still UNPROVEN with its reason intact', async () => {
   const root = await makeTemporaryRoot();
   const deadGateTable = {
     schemaVersion: BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,

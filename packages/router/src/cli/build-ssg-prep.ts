@@ -181,14 +181,14 @@ export async function prepareSsgInputs(
   // unstyled.
   const styledShadowTags = new Set([
     ...deliveredIslandStyleTags(
-      islandStyleDeclarations(),
+      islandStyleDeclarations(ctx),
       ctx.phase1.islandMeta as Record<
         string,
         { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
       >,
     ).shadow,
     ...deliveredIslandStyleTags(
-      islandStyleDeclarations(),
+      islandStyleDeclarations(ctx),
       ctx.phase1.islandMeta as Record<
         string,
         { tags?: readonly string[]; tagNames?: readonly string[] } | undefined
@@ -276,14 +276,14 @@ export async function prepareSsgInputs(
     islandTagNames.length > 0 ? islandTagNames : ssgIslandFiles.map((f) => fileToTagName(f));
   const ssgIslandMeta: Record<string, Partial<IslandDecl>> = Object.keys(islandMeta).length > 0
     ? islandMeta
-    : await scanIslandMeta(islandsRoot, ssgIslandFiles, root);
+    : await scanIslandMeta(islandsRoot, ssgIslandFiles, root, undefined, undefined, ctx);
   // The SSG host may run its OWN island scan (the standalone `build` path passes no
   // pre-scanned meta), and that scan RESETS the style-declaration carrier — so the
   // PAGE-LOCAL generated components' declarations (P-2) are put back AFTER it. They
   // have no islands-dir entry for that scan to rediscover, so the reset would
   // otherwise drop a page-local component's sheet silently.
   for (const declaration of ctx.phase1.pageLocalStyleDeclarations ?? []) {
-    registerIslandStyleDeclaration(declaration);
+    registerIslandStyleDeclaration(ctx, declaration);
   }
   // Per-route document stylesheet links for generated LIGHT-root islands
   // (Alpha16 retained stylesheet delivery): ONE module walk + in-memory closure,

@@ -7,11 +7,7 @@
  * graph — it imports the TypeScript compiler API and (type-only) Vite, and must
  * never be reached from the runtime entry points.
  */
-export {
-  compiledElementPlugin,
-  registerStyleEdges,
-  stableModuleId,
-} from './internal/compiler/plugin.ts';
+export { compiledElementPlugin, stableModuleId } from './internal/compiler/plugin.ts';
 export { isJsxModuleId } from './internal/compiler/semantic-core/jsx-module-id.ts';
 // The artifact adoption read (#1558/KR-10): the style edges of a shipped
 // compiled module. Host builds whose compiled-element binding is not
@@ -126,17 +122,6 @@ export {
   type SemanticCoreOptions,
   type StaticSidecarDescriptor,
 } from './internal/compiler/semantic-core/module-analysis.ts';
-export {
-  clearStyleRequests,
-  getStyleRequest,
-  hasStyleImporter,
-  registerStyleRequest,
-  type RegisteredStyleRequest,
-  styleEdgesForFile,
-  styleRequestsForImporter,
-  styleRequestFile,
-  styleRequestModuleId,
-} from './internal/compiler/style-requests.ts';
 // The statically admitted class-candidate channel (alpha15 S lane): opaque
 // class tokens travel from the compiled-element transform to the host build,
 // which forwards them to the official Tailwind compiler as explicit

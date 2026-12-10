@@ -50,11 +50,12 @@ async function write(joinedPath: string, content: string): Promise<void> {
 }
 
 /** The server-only app: one light-root page component with its own sheet. */
-async function buildServerOnlyFixture(): Promise<string> {
+async function createServerOnlyFixture(authoredSheet: boolean): Promise<string> {
   const created = await mkdtemp(join(tmpdir(), 'oe-style-only-'));
   const root = await realpath(created);
   fixtureRoots.push(created);
   const appDirPath = join(root, 'app');
+  const projectDir = join(appDirPath, 'site');
 
   await write(
     join(appDirPath, 'package.json'),
@@ -66,12 +67,12 @@ async function buildServerOnlyFixture(): Promise<string> {
       "import { openElement } from '@openelement/router/vite';",
       "import { defineConfig } from 'vite';",
       '',
-      "export default defineConfig({ base: '/', plugins: [openElement()] });",
+      "export default defineConfig({ root: 'site', base: '/', plugins: [openElement()] });",
       '',
     ].join('\n'),
   );
   await write(
-    join(appDirPath, 'app', 'components', 'server-only-page.css'),
+    join(projectDir, 'app', 'components', 'server-only-page.css'),
     '.server-only-rule { color: rgb(1, 2, 3); }\n',
   );
   // GENERATED lane (F16: class → function). The class form was
@@ -83,14 +84,14 @@ async function buildServerOnlyFixture(): Promise<string> {
   // STATIC component, which keeps the app island-free (zero client JS) while the
   // light root still declares its sheet as a document resource.
   await write(
-    join(appDirPath, 'app', 'components', 'server-only-page.tsx'),
+    join(projectDir, 'app', 'components', 'server-only-page.tsx'),
     [
       "import { defineIslandConfig } from '@openelement/router';",
       '',
       'export const openElement = defineIslandConfig({',
       "  tag: 'server-only-page',",
       "  root: 'light',",
-      "  styles: ['./server-only-page.css'],",
+      ...(authoredSheet ? ["  styles: ['./server-only-page.css'],"] : []),
       '});',
       '',
       'export default function ServerOnlyPage() {',
@@ -103,7 +104,7 @@ async function buildServerOnlyFixture(): Promise<string> {
   // sheet is the document's resource and the app ships no client JavaScript. The
   // lane admits only an EXPORTED JSX-returning function of this module.
   await write(
-    join(appDirPath, 'app', 'routes', 'index.tsx'),
+    join(projectDir, 'app', 'routes', 'index.tsx'),
     [
       "import { definePage } from '@openelement/router';",
       "import '../components/server-only-page.tsx';",
@@ -134,13 +135,19 @@ async function buildServerOnlyFixture(): Promise<string> {
   return appDirPath;
 }
 
+async function buildFixture(cwd: string): Promise<string> {
+  let logs = '';
+  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd });
+  build.stdout.on('data', (chunk) => (logs += chunk));
+  build.stderr.on('data', (chunk) => (logs += chunk));
+  const code = await new Promise<number>((resolve) => build.on('close', (c) => resolve(c ?? -1)));
+  expect(code, `server-only fixture build failed:\n${logs}`).toEqual(0);
+  return logs;
+}
+
 beforeAll(async () => {
-  appDir = await buildServerOnlyFixture();
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
-  build.stdout.on('data', (chunk) => (buildLogs += chunk));
-  build.stderr.on('data', (chunk) => (buildLogs += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
-  expect(code, `style-only fixture build failed:\n${buildLogs}`).toEqual(0);
+  appDir = await createServerOnlyFixture(true);
+  buildLogs = await buildFixture(appDir);
 }, 240_000);
 
 afterAll(async () => {
@@ -150,7 +157,7 @@ afterAll(async () => {
 });
 
 test('an island-free app emits its server-rendered sheet as an external asset', async () => {
-  const assetsDir = join(appDir, 'dist', 'client', 'assets');
+  const assetsDir = join(appDir, 'site', 'dist', 'client', 'assets');
   const cssFiles = (await readdir(assetsDir)).filter((name) => name.endsWith('.css'));
   expect(cssFiles, 'the server-rendered sheet was emitted').toHaveLength(1);
   const body = await readFile(join(assetsDir, cssFiles[0]!), 'utf8');
@@ -159,7 +166,7 @@ test('an island-free app emits its server-rendered sheet as an external asset', 
   );
   expect(body).toContain('.server-only-rule');
 
-  const html = await readFile(join(appDir, 'dist', 'index.html'), 'utf8');
+  const html = await readFile(join(appDir, 'site', 'dist', 'index.html'), 'utf8');
   const declared = [
     ...html.matchAll(/<link rel="stylesheet" href="([^"]+)" data-oe-static-styles \/>/g),
   ].map((match) => match[1]!);
@@ -171,14 +178,27 @@ test('an island-free app emits its server-rendered sheet as an external asset', 
 
 test('the style-only build ships no client JavaScript', () => {
   expect(
-    existsSync(join(appDir, 'dist', 'client', 'islands')),
+    existsSync(join(appDir, 'site', 'dist', 'client', 'islands')),
     'no island bundle may be emitted for an island-free app',
   ).toBe(false);
   expect(
-    existsSync(join(appDir, 'dist', 'island-manifests')),
+    existsSync(join(appDir, 'site', 'dist', 'island-manifests')),
     'no island manifest pass runs without a client manifest',
   ).toBe(false);
   expect(buildLogs, 'the emission stage ran and reported itself').toContain(
     'Style-only emission complete',
   );
 });
+
+test('without a declared sheet a nested Vite root emits no client directory', async () => {
+  const cwd = await createServerOnlyFixture(false);
+  await buildFixture(cwd);
+
+  const dist = join(cwd, 'site', 'dist');
+  const html = await readFile(join(dist, 'index.html'), 'utf8');
+  expect(html).toContain('server only');
+  expect(html).not.toContain('<script');
+  expect(existsSync(join(dist, 'client'))).toBe(false);
+  expect(existsSync(join(dist, 'island-manifests'))).toBe(false);
+  expect(existsSync(join(cwd, 'dist'))).toBe(false);
+}, 120_000);

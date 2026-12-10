@@ -13,7 +13,6 @@ import {
   type BrowserEntryGraphCore,
   browserEntryGraphGateListDigest,
   deriveBrowserEntryGraphSummary,
-  executorEntryModuleIds,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import type { PageIslandManifest } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
 import { type ClientManifestRecord, clientImportGraph, payloadClosure } from './payload-closure.ts';
@@ -201,7 +200,7 @@ test('packed starter checker rejects over-budget and missing emitted files', asy
       predicate: {
         ...deriveBrowserEntryGraphSummary(core),
         gateListDigest: browserEntryGraphGateListDigest(),
-        executorEntry: executorEntryModuleIds(core.element.packageRoot),
+        executorEntry: [],
       },
     };
     await Promise.all([

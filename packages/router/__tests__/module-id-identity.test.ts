@@ -22,10 +22,12 @@ import {
 } from '../src/vite/internal/island-style-declarations.ts';
 import { normalizeModuleId } from '../src/vite/internal/module-id.ts';
 
+const styleContext = {};
+
 const ROUTER_SRC = new URL('../src/', import.meta.url);
 
 afterEach(() => {
-  resetIslandStyleDeclarations();
+  resetIslandStyleDeclarations(styleContext);
 });
 
 test('the shared rule strips queries and normalizes separators, and nothing else', () => {
@@ -67,7 +69,7 @@ test('element runtime chunk identity: resolver id and graph id share one spellin
 });
 
 test('island style declarations: registration and lookup agree across spellings', () => {
-  registerIslandStyleDeclaration({
+  registerIslandStyleDeclaration(styleContext, {
     tagName: 'open-card',
     root: 'light',
     moduleId: '\\proj\\app\\islands\\card.tsx?v=9',
@@ -76,7 +78,7 @@ test('island style declarations: registration and lookup agree across spellings'
     specifiers: ['./card.css'],
   });
   // Same file, forward slashes, no query.
-  const found = islandStyleDeclarationFor('/proj/app/islands/card.tsx');
+  const found = islandStyleDeclarationFor(styleContext, '/proj/app/islands/card.tsx');
   expect(found?.tagName).toEqual('open-card');
   // The stored record keeps the canonical module-id spelling.
   expect(found?.moduleId).toEqual('/proj/app/islands/card.tsx');

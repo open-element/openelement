@@ -10,16 +10,16 @@
  * widening that public type.
  */
 
-const assetsByContext = new WeakMap<object, Map<string, string[]>>();
+import { buildStyles } from './build-styles.ts';
 
 /** Record Phase 2's per-island URL map for this build. */
 export function setClientIslandStyleAssets(context: object, assets: Map<string, string[]>): void {
-  assetsByContext.set(context, assets);
+  buildStyles(context).clientIslandAssets = assets;
 }
 
 /** The map Phase 2 recorded, or an empty map (no styled shadow island). */
 export function clientIslandStyleAssets(context: object): ReadonlyMap<string, string[]> {
-  return assetsByContext.get(context) ?? new Map();
+  return buildStyles(context).clientIslandAssets ?? new Map();
 }
 
 /**
@@ -38,14 +38,12 @@ export function clientIslandStyleAssets(context: object): ReadonlyMap<string, st
  * Same lifetime and same reason as the map above: a build-internal hand-off, so
  * a WeakMap keyed by the context object rather than a wider public type.
  */
-const utilityTagsByContext = new WeakMap<object, ReadonlySet<string>>();
-
 /** Record which generated shadow tags need the shared component sheet. */
 export function setClientIslandUtilityTags(context: object, tags: ReadonlySet<string>): void {
-  utilityTagsByContext.set(context, tags);
+  buildStyles(context).clientIslandUtilityTags = tags;
 }
 
 /** The tags Phase 2 recorded, or an empty set (none needed the shared sheet). */
 export function clientIslandUtilityTags(context: object): ReadonlySet<string> {
-  return utilityTagsByContext.get(context) ?? new Set();
+  return buildStyles(context).clientIslandUtilityTags ?? new Set();
 }

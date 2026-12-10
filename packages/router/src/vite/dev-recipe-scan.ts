@@ -40,7 +40,7 @@ export async function deriveRecipeModuleGraphScan(
   const islandsDir = state.resolvedOptions.islandsDir || DEFAULT_ISLANDS_DIR;
   // The dev host's share of the scan: the SAME seed + package-sheet delivery
   // plan the client build derives (A18-04 I3), from this instance's scan state.
-  const recipePlan = recipeIslandPlan({
+  const recipePlan = recipeIslandPlan(state.ctx, {
     root,
     islandsDir,
     workspaceRoot: state.workspaceRoot,

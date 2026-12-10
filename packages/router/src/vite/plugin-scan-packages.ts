@@ -305,10 +305,15 @@ export function publishPackageAdmission(
   // A package component publishes its host root and authored sheets in the
   // manifest; register them in the build's style declaration carrier so they
   // travel the same plan a local island's `styles` declaration rides.
-  registerPackageIslandStyleDeclarations(state.ctx.phase1.packageIslandDecls, manifests, {
-    root,
-    workspaceRoot: state.workspaceRoot,
-  });
+  registerPackageIslandStyleDeclarations(
+    state.ctx,
+    state.ctx.phase1.packageIslandDecls,
+    manifests,
+    {
+      root,
+      workspaceRoot: state.workspaceRoot,
+    },
+  );
 }
 
 /**

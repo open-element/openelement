@@ -2,11 +2,9 @@
  * Alpha19 RED slice — TDZ (temporal dead zone) in list-mapper entry locals and in
  * component-scope locals.
  *
- * The suspicion under test (recorded by an earlier read-only review, UNVERIFIED):
- * `emitEntryLocals` assigns entry locals in declaration order, so
- * `items.map(v => { const a = b; const b = 1; … })` — if the parser does not
- * refuse it — would yield `a === undefined` where native JavaScript throws a
- * `ReferenceError`.
+ * `items.map(v => { const a = b; const b = 1; … })` throws a `ReferenceError`
+ * in native JavaScript. The generated list must preserve that behavior or
+ * reject the read at compile time.
  *
  * What this file establishes by reproducible test, at the current tree:
  *

@@ -2,6 +2,7 @@
 import type { StyleSheetLike } from '@openelement/protocol/style-sheet';
 import { OpenElementBase } from '../../../open-element-base.ts';
 import { CompiledStyleScope, themeManager } from '../../../open-element-styles.ts';
+import { runAllKeepingFirstError } from '../first-error.ts';
 import type { LifetimeScope } from '../lifetime-scope.ts';
 import { isExpandedLightRootHost } from '../runtime/claim-invariants.ts';
 import { projectOwnGeneratedLeaf, type Projection, type Recipe } from '../runtime/recipe.ts';
@@ -9,7 +10,6 @@ import { removeNodes } from '../runtime/values.ts';
 import { assertGeneratedElementTag, normalizeGeneratedStyles } from './descriptor.ts';
 import {
   generatedClientStyles,
-  captureCleanupFailures,
   finishGeneratedConnection,
   forgetMountOnlyRegion,
   observeGeneratedRegion,
@@ -179,7 +179,7 @@ function buildDirectShadowClass(
       const detach = forgetMountOnlyRegion(state, projection);
       state.projection = null;
       state.connection = null;
-      captureCleanupFailures([
+      runAllKeepingFirstError([
         () => state.styleScope?.disconnect(),
         () => projection?.dispose(detach),
         () => connection?.dispose(false),
@@ -197,7 +197,7 @@ function buildDirectShadowClass(
       if (detachOwnedNodes && (projection !== null || ownedNodes !== null)) {
         state.regionState = 'absent';
       }
-      captureCleanupFailures([
+      runAllKeepingFirstError([
         () => state.styleScope?.disconnect(),
         () => projection?.dispose(detachOwnedNodes),
         () => {

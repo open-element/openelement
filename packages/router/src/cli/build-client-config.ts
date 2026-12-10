@@ -314,6 +314,7 @@ export function createClientBuildConfig(
       // hashed and named exactly like an island's, and no server-only
       // JavaScript enters any client bundle.
       serverRenderedStyleEdgesPlugin(
+        ctx,
         seeds,
         styleAssetEmission,
         candidateRegistry,

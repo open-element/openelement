@@ -52,7 +52,6 @@ import {
 } from './semantic-core/diagnostics/index.ts';
 import { typeCheckEmittedModule } from './semantic-core/type-check.ts';
 import { compiledArtifactClassCandidates } from './compiled-artifact-class-candidates.ts';
-import { registerStyleRequest, styleRequestFile, styleRequestModuleId } from './style-requests.ts';
 import { type ClassCandidateRegistry } from './tailwind-candidates.ts';
 
 export { stableModuleId } from './vite-module-path.ts';
@@ -186,26 +185,6 @@ export interface CompiledElementPluginOptions {
    * standalone, SSR, and package builds preserve their exact SSR exports.
    */
   clientBundle?: boolean;
-}
-
-/**
- * Register an island declaration's stylesheet edges. The scope tag is part
- * of the key for a light-root sheet emitted inside an `@scope` wrapper.
- */
-export function registerStyleEdges(
-  id: string,
-  specifiers: readonly string[],
-  scopeTag: string | undefined,
-): void {
-  for (const specifier of specifiers) {
-    registerStyleRequest({
-      moduleId: styleRequestModuleId(id, specifier, scopeTag),
-      importer: id,
-      specifier,
-      file: styleRequestFile(id, specifier),
-      ...(scopeTag === undefined ? {} : { scopeTag }),
-    });
-  }
 }
 
 /**
@@ -571,9 +550,6 @@ function createCompiledElementPlugin(options: CompiledElementPluginOptions = {})
           // TS without a map tail), so no strip is needed.
           return { code: serverCompiled.code, map: serverCompiled.map };
         }
-        // The edge registration above is the whole job for an adopted
-        // artifact: it ships as its own emitted module, nothing to compile or
-        // type-check here.
         return null;
       } catch (error) {
         if (error instanceof CompiledElementError) {

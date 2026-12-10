@@ -141,7 +141,7 @@ function staticPathKey(pathname: string): string {
 /** The synthetic origin the table parses its own string inputs against. */
 const SYNTHETIC_BASE = 'https://localhost';
 
-const PATHNAME_COMPONENTS = [
+const NON_PATH_COMPONENTS = [
   'protocol',
   'username',
   'password',
@@ -151,10 +151,9 @@ const PATHNAME_COMPONENTS = [
   'hash',
 ] as const;
 
-/** A pattern whose only constrained component is the pathname. */
-function pathnameOnlyPattern(pattern: unknown): boolean {
-  const components = pattern as Record<string, unknown>;
-  return PATHNAME_COMPONENTS.every((component) => components[component] === '*');
+function pathnameOnlyPattern(pattern: RoutePattern): boolean {
+  const components = pattern as unknown as Record<string, unknown>;
+  return NON_PATH_COMPONENTS.every((component) => components[component] === '*');
 }
 
 function componentResult(value: string): RoutePatternComponentResult {

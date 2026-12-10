@@ -43,7 +43,6 @@ import {
   BROWSER_ENTRY_GRAPH_KIND,
   BROWSER_ENTRY_GRAPH_PRODUCER,
   BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
-  EXECUTOR_ENTRY_RELATIVE_MODULES,
   type BrowserEntryGraphArtifact,
   type BrowserEntryGraphChunk,
   type BrowserEntryGraphIncompleteArtifact,
@@ -51,9 +50,7 @@ import {
   type BrowserEntryGraphModule,
   deriveBrowserEntryGraphSummary,
   browserEntryGraphGateListDigest,
-  executorEntryModuleIds,
   isBrowserEntryGraphAppRoot,
-  isExecutorEntryGateListDead,
   isNormalizedBrowserEntryGraphRelativePath,
   normalizeBrowserEntryGraphModuleId,
   serializeBrowserEntryGraphArtifact,
@@ -109,7 +106,6 @@ type CaptureReason =
   | 'module-parsed-empty'
   | 'element-identity-unavailable'
   | 'element-identity-mismatch'
-  | 'executor-gate-list-dead'
   | 'app-root-outside-workspace'
   | 'client-outdir-outside-root'
   | 'island-module-unresolved'
@@ -387,8 +383,7 @@ function captureBrowserEntryGraph(
     [...parsedRaw].map((rawId) => normalizeCaptureModuleId(rawId)),
   );
 
-  // Element identity: the gate ids are anchored on the build's own resolved
-  // element package root. No anchor means the predicate cannot be evaluated.
+  // Element identity anchors the report-only module classification.
   const rawElementPackageRoot = options.getElementPackageRoot();
   if (rawElementPackageRoot === null) {
     throw new CaptureIncomplete('element-identity-unavailable', [
@@ -400,18 +395,6 @@ function captureBrowserEntryGraph(
   const elementName = readPackageName(elementManifest);
   if (elementName !== null && elementName !== ELEMENT_PACKAGE_NAME) {
     throw new CaptureIncomplete('element-identity-mismatch', ['element-package-name']);
-  }
-  // LIVENESS CANARY (audit RK-01): the executor-entry table RETIRED empty on
-  // 2026-12-08 because its four ids named Alpha17-deleted modules; a denylist
-  // whose entries are all dead can never fire, so its MET is vacuous. If a
-  // future reviewed change re-adds a table whose entries ALL fail to resolve
-  // under the audited element package, the capture reports incomplete — the
-  // checker then reports UNPROVEN (exit 2) and no green claim can ship. The
-  // retired empty table makes this branch inert today.
-  if (isExecutorEntryGateListDead(rawElementPackageRoot)) {
-    throw new CaptureIncomplete('executor-gate-list-dead', [
-      `unresolvable-entries:${EXECUTOR_ENTRY_RELATIVE_MODULES.length}`,
-    ]);
   }
 
   // App facts: workspace-relative root, outDir relative to that root. No
@@ -506,7 +489,7 @@ function captureBrowserEntryGraph(
     ...core,
     predicate: {
       gateListDigest: browserEntryGraphGateListDigest(),
-      executorEntry: executorEntryModuleIds(elementPackageRoot),
+      executorEntry: [],
       loadedViolations: summary.loadedViolations,
       parsedOnlyExecutorResidues: summary.parsedOnlyExecutorResidues,
       diagnostics: summary.diagnostics,

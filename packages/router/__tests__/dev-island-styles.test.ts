@@ -10,13 +10,9 @@
  * LOCAL unit row only (no dev server).
  */
 
+import { buildStyles } from '../src/vite/internal/build-styles.ts';
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  clearStyleRequests,
-  getStyleRequest,
-  styleRequestModuleId,
-  styleRequestsForImporter,
-} from '@openelement/compiler';
+import { clearStyleRequests, styleRequestModuleId } from '../src/vite/internal/style-requests.ts';
 import {
   islandStyleDeclarations,
   registerIslandStyleDeclaration,
@@ -28,14 +24,16 @@ import {
   serverStyleAssetPlugin,
 } from '../src/vite/internal/style-assets.ts';
 
+const styleContext = {};
+
 afterEach(() => {
-  resetIslandStyleDeclarations();
-  clearStyleRequests();
+  resetIslandStyleDeclarations(styleContext);
+  clearStyleRequests(styleContext);
 });
 
 describe('dev generated-island declared styles', () => {
   test('a shadow declaration resolves to authored-CSS resource URLs', () => {
-    registerIslandStyleDeclaration({
+    registerIslandStyleDeclaration(styleContext, {
       tagName: 'open-styled',
       root: 'shadow',
       moduleId: '/app/app/islands/open-styled.tsx',
@@ -43,15 +41,15 @@ describe('dev generated-island declared styles', () => {
       islandsDir: '/app/app/islands',
       specifiers: ['./open-styled.css', './open-styled-extra.css'],
     });
-    const declaration = islandStyleDeclarations()[0]!;
-    const urls = devAuthoredIslandStyleUrls('/base/', declaration);
+    const declaration = islandStyleDeclarations(styleContext)[0]!;
+    const urls = devAuthoredIslandStyleUrls(styleContext, '/base/', declaration);
     expect(urls).toHaveLength(2);
     for (const url of urls) {
       expect(url).toMatch(/^\/base\/\.openElement\/authored-css\.[0-9a-f]{16}\.css$/);
     }
     // Deterministic per edge: a re-render (or an HMR re-evaluation) declares the
     // same href the renderer already used.
-    expect(devAuthoredIslandStyleUrls('/base/', declaration)).toEqual(urls);
+    expect(devAuthoredIslandStyleUrls(styleContext, '/base/', declaration)).toEqual(urls);
   });
 
   test('build and dev use unscoped keys for pages and closed-root islands', () => {
@@ -93,23 +91,23 @@ describe('dev generated-island declared styles', () => {
     ];
 
     for (const { declaration, scopeTag } of declarations) {
-      clearStyleRequests();
-      resetIslandStyleDeclarations();
-      registerIslandStyleDeclaration(declaration);
-      const buildStart = serverStyleAssetPlugin().buildStart;
+      clearStyleRequests(styleContext);
+      resetIslandStyleDeclarations(styleContext);
+      registerIslandStyleDeclaration(styleContext, declaration);
+      const buildStart = serverStyleAssetPlugin(styleContext).buildStart;
       if (typeof buildStart !== 'function') throw new Error('server style plugin lacks buildStart');
       buildStart.call({} as never);
 
-      const buildRequest = styleRequestsForImporter(declaration.moduleId)[0];
+      const buildRequest = [...buildStyles(styleContext).requests.values()][0];
       expect(buildRequest, `${declaration.tagName} should have a build edge`).toBeDefined();
       expect(buildRequest?.scopeTag, `${declaration.tagName} build scope`).toEqual(scopeTag);
 
-      const devKey = devAuthoredIslandStyleKeys(declaration)[0]!;
+      const devKey = devAuthoredIslandStyleKeys(styleContext, declaration)[0]!;
       expect(devKey).toEqual(
         styleRequestModuleId(declaration.moduleId, declaration.specifiers[0]!, scopeTag),
       );
       expect(devKey).toEqual(buildRequest?.moduleId);
-      expect(getStyleRequest(devKey)?.scopeTag).toEqual(scopeTag);
+      expect(buildStyles(styleContext).requests.get(devKey)?.scopeTag).toEqual(scopeTag);
     }
   });
 });

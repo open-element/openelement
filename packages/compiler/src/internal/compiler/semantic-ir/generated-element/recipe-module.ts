@@ -54,6 +54,7 @@ import { INTERNAL_PREFIX } from '../generated-leaf/emission.ts';
 import { findMountCycle } from '../generated-leaf/instance-mount-cycle.ts';
 import { componentClaimable, type ClaimContext } from '../generated-leaf/structure.ts';
 import { toCompilerDiagnostic } from './compile.ts';
+import { moduleDiagnostic } from './emit-support.ts';
 import { recipeShapeRefusal } from './recipe-shape.ts';
 import { exportedFunctionBindings, resolveExternalComponents } from './component-modules.ts';
 import {
@@ -165,16 +166,6 @@ export interface CompiledGeneratedRecipeModule {
   readonly components: readonly CompiledRecipeComponent[];
   /** The child component tree's static class tokens (root-attribution is B4). */
   readonly classCandidates: readonly string[];
-}
-
-function moduleDiagnostic(moduleFile: string, code: string, message: string): IrDiagnostic {
-  return {
-    severity: 'error',
-    code,
-    message,
-    span: { file: moduleFile, start: 0, end: 0, line: 1, column: 1 },
-    origin: 'module',
-  };
 }
 
 function componentDiagnostic(

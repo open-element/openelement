@@ -7,11 +7,7 @@
  * not a second style pipeline.
  */
 
-import {
-  registerStyleEdges,
-  styleRequestsForImporter,
-  type RegisteredStyleRequest,
-} from '@openelement/compiler';
+import { registerStyleEdges, type RegisteredStyleRequest } from './style-requests.ts';
 import { islandStyleDeclarations, islandStyleScopeTag } from './island-style-declarations.ts';
 
 /**
@@ -30,15 +26,18 @@ import { islandStyleDeclarations, islandStyleScopeTag } from './island-style-dec
  * lane and the root; this pass adds no second validation and no second style
  * pipeline.
  */
-export function registerDeclaredIslandStyleEdges(): Map<string, RegisteredStyleRequest> {
+export function registerDeclaredIslandStyleEdges(
+  styleContext: object,
+): Map<string, RegisteredStyleRequest> {
   const edges = new Map<string, RegisteredStyleRequest>();
-  for (const declaration of islandStyleDeclarations()) {
-    registerStyleEdges(
+  for (const declaration of islandStyleDeclarations(styleContext)) {
+    const requests = registerStyleEdges(
+      styleContext,
       declaration.moduleId,
       declaration.specifiers,
       islandStyleScopeTag(declaration),
     );
-    for (const request of styleRequestsForImporter(declaration.moduleId)) {
+    for (const request of requests) {
       edges.set(request.moduleId, request);
     }
   }

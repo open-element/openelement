@@ -25,7 +25,9 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import { relative as hostRelative } from 'node:path';
 import { join, relative } from 'pathe';
+import { normalizePath } from 'vite';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { normalizeModuleId } from './internal/module-id.ts';
 import { buildError, ClientAssetErrorCode } from '../internal/error-codes.ts';
@@ -157,8 +159,24 @@ export function collectClientBuildChunks(buildResult: unknown): ClientBuildChunk
  * claim the entry, while both legitimate spellings still do (a manifest may
  * key the virtual input or the resolved module id).
  */
-function isClientEntrySourceKey(src: string): boolean {
-  return src === VIRTUAL_CLIENT_ENTRY_ID || src === RESOLVED_CLIENT_ENTRY_ID;
+interface EmittedClientEntry {
+  key: string;
+  file: string;
+}
+
+function findEmittedClientEntry(
+  root: string,
+  chunks: readonly ClientBuildChunk[],
+): EmittedClientEntry | undefined {
+  const entry = chunks.find(
+    (chunk) => chunk.isEntry && chunk.facadeModuleId === RESOLVED_CLIENT_ENTRY_ID,
+  );
+  if (entry === undefined) return undefined;
+  // Vite makes the facade id relative to the configured root and removes NUL.
+  return {
+    key: normalizePath(hostRelative(root, RESOLVED_CLIENT_ENTRY_ID)).replaceAll('\0', ''),
+    file: entry.fileName,
+  };
 }
 
 /**
@@ -172,18 +190,23 @@ function isClientEntrySourceKey(src: string): boolean {
 export function findClientEntryFile(
   viteManifest: Record<string, ViteClientManifestEntry>,
   manifestPath?: string,
+  emitted?: EmittedClientEntry,
 ): string | null {
-  return findClientEntryRecord(viteManifest, manifestPath)?.file ?? null;
+  return findClientEntryRecord(viteManifest, manifestPath, emitted)?.file ?? null;
 }
 
 /** The client entry's own manifest record (see {@linkcode findClientEntryFile}). */
 function findClientEntryRecord(
   viteManifest: Record<string, ViteClientManifestEntry>,
   manifestPath?: string,
+  emitted?: EmittedClientEntry,
 ): ViteClientManifestEntry | null {
   const candidates: Array<[src: string, entry: ViteClientManifestEntry]> = [];
   for (const [src, entry] of Object.entries(viteManifest)) {
-    if (isClientEntrySourceKey(src) && entry.file) candidates.push([src, entry]);
+    const exactVirtual = src === VIRTUAL_CLIENT_ENTRY_ID || src === RESOLVED_CLIENT_ENTRY_ID;
+    const exactFromRoot =
+      emitted !== undefined && src === emitted.key && entry.file === emitted.file && entry.isEntry;
+    if ((exactVirtual || exactFromRoot) && entry.file) candidates.push([src, entry]);
   }
   if (candidates.length > 1) {
     const where = manifestPath ? ` (manifest: ${manifestPath})` : '';
@@ -207,9 +230,11 @@ function findClientEntryRecord(
  */
 export function findClientEntryStyles(
   viteManifest: Record<string, ViteClientManifestEntry>,
-  manifestPath?: string,
+  manifestPath: string,
+  build: { root: string; chunks: readonly ClientBuildChunk[] },
 ): string[] {
-  return findClientEntryRecord(viteManifest, manifestPath)?.css ?? [];
+  const emitted = findEmittedClientEntry(build.root, build.chunks);
+  return findClientEntryRecord(viteManifest, manifestPath, emitted)?.css ?? [];
 }
 
 const MODULE_EXTENSION = /\.[cm]?[jt]sx?$/;
@@ -379,7 +404,11 @@ export function buildClientAssetManifest(options: {
   const resolvedIds = options.resolvedIslandModuleIds;
   const assetUrl = (file: string) => `${base}client/${file}`;
 
-  const entryFile = findClientEntryFile(viteManifest, manifestPath);
+  const entryFile = findClientEntryFile(
+    viteManifest,
+    manifestPath,
+    findEmittedClientEntry(root, chunks),
+  );
   if (!entryFile) {
     throw buildError(
       ClientAssetErrorCode.ENTRY_MISSING,

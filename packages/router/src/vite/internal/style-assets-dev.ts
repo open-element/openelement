@@ -7,7 +7,8 @@
  * that entry module for the full contract.
  */
 import type { Plugin, ViteDevServer } from 'vite';
-import { getStyleRequest, registerStyleEdges, styleRequestModuleId } from '@openelement/compiler';
+import { buildStyles, type BuildStyleState } from './build-styles.ts';
+import { registerStyleEdges } from './style-requests.ts';
 import {
   STYLE_SHEET_LIVE,
   STYLE_SHEET_READY,
@@ -23,7 +24,6 @@ import {
 } from './style-assets-identity.ts';
 import { processedEdgeCss, styleEdgeResolveId } from './style-assets-edge.ts';
 import { islandStyleScopeTag, type IslandStyleDeclaration } from './island-style-declarations.ts';
-import { devStyleResourceEdgeKey, setDevStyleResourceEdge } from './dev-style-resource-index.ts';
 
 /**
  * The dev resource URL of one authored style edge (alpha15 S lane, S-C1.3).
@@ -118,27 +118,23 @@ export function devSheetAdapterModule(options: { url: string; identity: string }
  * The registry KEYS of one generated island's declared sheets — the ONE
  * derivation of a declared edge's identity on the dev channel (F16).
  *
- * Registers the edges in the SAME compiler registry the build's edge readers
+ * Registers the edges in the same context the dev resource readers
  * use. The load-bearing reason this is a shared helper: a declared `<link>`'s
  * URL ({@linkcode devAuthoredIslandStyleUrls}) and the live sheet's graph id
  * ({@linkcode devAuthoredIslandStyleGraphIds}) are two delivery forms of ONE
  * edge, so they must be the same key loop. Deriving the key twice was how an
  * href and an adapter module could name different edges.
  */
-export function devAuthoredIslandStyleKeys(declaration: IslandStyleDeclaration): readonly string[] {
-  registerStyleEdges(
+export function devAuthoredIslandStyleKeys(
+  styleContext: object,
+  declaration: IslandStyleDeclaration,
+): readonly string[] {
+  return registerStyleEdges(
+    styleContext,
     declaration.moduleId,
     declaration.specifiers,
     islandStyleScopeTag(declaration),
-  );
-  // Join by the registry KEY the registration above used, not by importer
-  // attribution: a shadow sheet shared with a class island's authored import
-  // carries one registry entry (keyed by the sheet file) under whichever
-  // importer registered last, so the per-importer request list would drop
-  // the shared sheet from this island's declared dev links.
-  return declaration.specifiers.map((specifier) =>
-    styleRequestModuleId(declaration.moduleId, specifier, islandStyleScopeTag(declaration)),
-  );
+  ).map((request) => request.moduleId);
 }
 
 /**
@@ -147,11 +143,12 @@ export function devAuthoredIslandStyleKeys(declaration: IslandStyleDeclaration):
  * resolves in dev exactly as it does in a build.
  */
 export function devAuthoredIslandStyleUrls(
+  styleContext: object,
   base: string,
   declaration: IslandStyleDeclaration,
 ): readonly string[] {
-  return devAuthoredIslandStyleKeys(declaration).map((key) => {
-    setDevStyleResourceEdge(devStyleDigest(key), key);
+  return devAuthoredIslandStyleKeys(styleContext, declaration).map((key) => {
+    buildStyles(styleContext).devResourceEdges.set(devStyleDigest(key), key);
     return devAuthoredStyleUrl(base, key);
   });
 }
@@ -164,13 +161,22 @@ export function devAuthoredIslandStyleUrls(
  * edge they deliver.
  */
 export function devAuthoredIslandStyleGraphIds(
+  styleContext: object,
   declaration: IslandStyleDeclaration,
 ): readonly string[] {
-  return devAuthoredIslandStyleKeys(declaration).map(styleAssetGraphId);
+  return devAuthoredIslandStyleKeys(styleContext, declaration).map(styleAssetGraphId);
 }
 
-export function devStyleAssetPlugin(): Plugin {
+export function devStyleAssetPlugin(styleContext: object): Plugin {
   let base = '/';
+  // A restart can configure a replacement before the old server stops serving.
+  // Each Vite environment and HTTP middleware keeps the styles it received.
+  const sessions = new WeakMap<object, { styles: BuildStyleState; base: string }>();
+  const sessionFor = (environment?: object) =>
+    (environment === undefined ? undefined : sessions.get(environment)) ?? {
+      styles: buildStyles(styleContext),
+      base,
+    };
   return {
     name: 'open:style-assets-dev',
     apply: 'serve',
@@ -188,12 +194,13 @@ export function devStyleAssetPlugin(): Plugin {
     // dev-server middleware.
     resolveId(source: string, importer?: string) {
       if (styleAssetRegistryKey(source) !== undefined) return source;
-      return styleEdgeResolveId.call(this, source, importer);
+      return styleEdgeResolveId(sessionFor(this.environment).styles, source, importer);
     },
     load(id) {
       const registryKey = styleAssetRegistryKey(id);
       if (registryKey === undefined) return null;
-      const request = getStyleRequest(registryKey);
+      const session = sessionFor(this.environment);
+      const request = session.styles.requests.get(registryKey);
       if (!request) {
         throw buildError(
           ClientBuildErrorCode.STYLE_ASSET_UNREGISTERED,
@@ -201,12 +208,12 @@ export function devStyleAssetPlugin(): Plugin {
             'disappeared between resolution and load',
         );
       }
-      const url = devAuthoredStyleUrl(base, registryKey);
+      const url = devAuthoredStyleUrl(session.base, registryKey);
       const digest = devStyleDigest(registryKey);
       // The index is written by both halves: the server half registers it
       // while rendering (before any client can request the URL the markup
       // declares), the client half on the adapter's own load.
-      setDevStyleResourceEdge(digest, registryKey);
+      session.styles.devResourceEdges.set(digest, registryKey);
       const environmentName = (this as { environment?: { name?: string } }).environment?.name;
       if (environmentName !== 'client') {
         return urlOnlySheetAdapterModule(url, [
@@ -218,6 +225,10 @@ export function devStyleAssetPlugin(): Plugin {
       return devSheetAdapterModule({ url, identity: digest });
     },
     configureServer(server: ViteDevServer) {
+      const styles = buildStyles(styleContext);
+      for (const environment of Object.values(server.environments)) {
+        sessions.set(environment, { styles, base });
+      }
       // The resource's own endpoint. Registered before Vite's internal
       // middlewares, so neither the module graph nor Vite's CSS plugin ever
       // sees this URL — the response is a stylesheet, never a module and never
@@ -233,14 +244,14 @@ export function devStyleAssetPlugin(): Plugin {
           next();
           return;
         }
-        const registryKey = devStyleResourceEdgeKey(digest);
-        const edge = registryKey === undefined ? undefined : getStyleRequest(registryKey);
+        const registryKey = styles.devResourceEdges.get(digest);
+        const edge = registryKey === undefined ? undefined : styles.requests.get(registryKey);
         if (edge === undefined) {
           response.statusCode = 404;
           response.setHeader('Content-Type', 'text/plain; charset=utf-8');
           response.end(
             '[openElement] unknown dev style resource — every authored edge is ' +
-              'registered by the compiled-element transform before its resource is requested',
+              'registered from its declaration before the resource is requested',
           );
           return;
         }

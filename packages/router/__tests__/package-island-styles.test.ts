@@ -23,6 +23,8 @@ import {
   registerPackageIslandStyleDeclarations,
 } from '../src/vite/internal/ssg/island-scanner.ts';
 
+const styleContext = {};
+
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const APP_ROOT = join(REPO_ROOT, 'www');
 
@@ -52,7 +54,7 @@ function manifest(declaration: {
 }
 
 afterEach(() => {
-  resetIslandStyleDeclarations();
+  resetIslandStyleDeclarations(styleContext);
 });
 
 describe('package island style declarations', () => {
@@ -102,11 +104,11 @@ describe('package island style declarations', () => {
       }),
     ];
     const islandDecls = buildPackageIslandDecls(declarations);
-    registerPackageIslandStyleDeclarations(islandDecls, declarations, {
+    registerPackageIslandStyleDeclarations(styleContext, islandDecls, declarations, {
       root: APP_ROOT,
       workspaceRoot: REPO_ROOT,
     });
-    const recorded = islandStyleDeclarations();
+    const recorded = islandStyleDeclarations(styleContext);
     expect(recorded).toHaveLength(1);
     expect(recorded[0]).toMatchObject({
       tagName: 'open-theme-toggle',
@@ -127,10 +129,15 @@ describe('package island style declarations', () => {
         styles: ['./missing.css'],
       }),
     ];
-    registerPackageIslandStyleDeclarations(buildPackageIslandDecls(declarations), declarations, {
-      root: APP_ROOT,
-      workspaceRoot: REPO_ROOT,
-    });
-    expect(islandStyleDeclarations()).toEqual([]);
+    registerPackageIslandStyleDeclarations(
+      styleContext,
+      buildPackageIslandDecls(declarations),
+      declarations,
+      {
+        root: APP_ROOT,
+        workspaceRoot: REPO_ROOT,
+      },
+    );
+    expect(islandStyleDeclarations(styleContext)).toEqual([]);
   });
 });

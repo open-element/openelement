@@ -12,6 +12,7 @@
  * Hand-off: the internal WeakMap carrier below, keyed by the build context.
  */
 
+import { buildStyles } from '../build-styles.ts';
 import { resolve } from 'pathe';
 import type { ModuleScanSources } from '../scan-module-sources.ts';
 import type { RouteEntry } from '../../framework.ts';
@@ -310,7 +311,6 @@ function referencedLightTags(
   return [...found].sort();
 }
 
-const linksByContext = new WeakMap<object, RouteDocumentStyleLinks>();
 const EMPTY_LINKS: RouteDocumentStyleLinks = Object.freeze({});
 
 /**
@@ -324,20 +324,7 @@ const EMPTY_LINKS: RouteDocumentStyleLinks = Object.freeze({});
  * caller that runs repeatedly on one context).
  */
 export function setRouteDocumentStyleLinks(context: object, links: RouteDocumentStyleLinks): void {
-  linksByContext.set(context, links);
-}
-
-/**
- * Drop the route fact recorded for this build context.
- *
- * The carrier has exactly one writer per context, so an overwrite is the normal
- * update path; this explicit drop is the SESSION disposal (the style-registry
- * lifecycle's claim/release, `style-registry-lifecycle.ts`) — a dev restart or a
- * new build must never read the previous session's links before its own
- * derivation runs.
- */
-export function clearRouteDocumentStyleLinks(context: object): void {
-  linksByContext.delete(context);
+  buildStyles(context).routeDocumentLinks = links;
 }
 
 /**
@@ -345,5 +332,5 @@ export function clearRouteDocumentStyleLinks(context: object): void {
  * recorded one (dev/serve without a build: no emission, no links).
  */
 export function routeDocumentStyleLinks(context: object): RouteDocumentStyleLinks {
-  return linksByContext.get(context) ?? EMPTY_LINKS;
+  return buildStyles(context).routeDocumentLinks ?? EMPTY_LINKS;
 }

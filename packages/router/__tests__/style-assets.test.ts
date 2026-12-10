@@ -16,13 +16,13 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, afterEach, expect, test } from 'vitest';
+import { beforeEach, afterEach, describe, expect, test } from 'vitest';
 import {
   clearStyleRequests,
   registerStyleRequest,
   styleRequestFile,
   styleRequestModuleId,
-} from '@openelement/compiler';
+} from '../src/vite/internal/style-requests.ts';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError } from '@openelement/element';
 import { STYLE_SHEET_READY } from '@openelement/protocol/style-sheet';
@@ -38,6 +38,8 @@ import {
   styleAssetHash,
   styleAssetRegistryKey,
 } from '../src/vite/internal/style-assets.ts';
+
+const styleContext = {};
 
 const SPECIFIER = './open-layout.css';
 const SHEET = ':host { display: block; }\n.open-layout { color: red; }\n';
@@ -81,7 +83,7 @@ let sheetFile: string;
 let registryKey: string;
 
 beforeEach(async () => {
-  clearStyleRequests();
+  clearStyleRequests(styleContext);
   sheetDir = await mkdtemp(join(tmpdir(), 'oe-style-assets-'));
   // A tracked importing module and its authored sheet file: the protocol's
   // one byte source.
@@ -90,7 +92,7 @@ beforeEach(async () => {
   registryKey = styleRequestModuleId(importer, SPECIFIER);
   await mkdir(join(sheetDir, 'app', 'islands'), { recursive: true });
   await writeFile(sheetFile, SHEET, 'utf8');
-  registerStyleRequest({
+  registerStyleRequest(styleContext, {
     moduleId: registryKey,
     importer,
     specifier: SPECIFIER,
@@ -99,7 +101,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  clearStyleRequests();
+  clearStyleRequests(styleContext);
   await rm(sheetDir, { recursive: true, force: true });
 });
 
@@ -115,7 +117,7 @@ test('graph ids round-trip the registry key behind a JS-typed virtual id', () =>
 });
 
 test('the client plugin intercepts edges from tracked importers only', () => {
-  const plugin = clientStyleAssetPlugin(new Map<string, StyleAssetRecord>());
+  const plugin = clientStyleAssetPlugin(styleContext, new Map<string, StyleAssetRecord>());
   const resolveId = plugin.resolveId as (
     this: unknown,
     source: string,
@@ -132,7 +134,7 @@ test('the client plugin intercepts edges from tracked importers only', () => {
 });
 
 test('the client plugin fails closed on a tracked edge with no registry entry', () => {
-  const plugin = clientStyleAssetPlugin(new Map<string, StyleAssetRecord>());
+  const plugin = clientStyleAssetPlugin(styleContext, new Map<string, StyleAssetRecord>());
   const resolveId = plugin.resolveId as (
     this: unknown,
     source: string,
@@ -140,7 +142,7 @@ test('the client plugin fails closed on a tracked edge with no registry entry', 
   ) => string | null;
   // A tracked importer whose .css edge carries no entry: a defect (the
   // compiled-element transform registers every edge it admits).
-  registerStyleRequest({
+  registerStyleRequest(styleContext, {
     moduleId: styleRequestModuleId(importer, './tracked.css'),
     importer,
     specifier: './tracked.css',
@@ -156,7 +158,7 @@ test('the client plugin fails closed on a tracked edge with no registry entry', 
 test('the client build emits the authored file bytes under a content-hashed name', async () => {
   const emitted: EmittedAsset[] = [];
   const records = new Map<string, StyleAssetRecord>();
-  const plugin = clientStyleAssetPlugin(records);
+  const plugin = clientStyleAssetPlugin(styleContext, records);
   const load = plugin.load as (
     this: { emitFile(file: unknown): string },
     id: string,
@@ -190,7 +192,7 @@ test('identical sheet bytes deduplicate into one emission (multi-island reuse)',
   const otherImporter = join(sheetDir, 'app', 'islands', 'open-dock.tsx');
   const otherSpecifier = './open-dock.css';
   const otherKey = styleRequestModuleId(otherImporter, otherSpecifier);
-  registerStyleRequest({
+  registerStyleRequest(styleContext, {
     moduleId: otherKey,
     importer: otherImporter,
     specifier: otherSpecifier,
@@ -202,7 +204,7 @@ test('identical sheet bytes deduplicate into one emission (multi-island reuse)',
 
   const emitted: EmittedAsset[] = [];
   const records = new Map<string, StyleAssetRecord>();
-  const plugin = clientStyleAssetPlugin(records);
+  const plugin = clientStyleAssetPlugin(styleContext, records);
   const load = plugin.load as (
     this: { emitFile(file: unknown): string },
     id: string,
@@ -225,7 +227,7 @@ test('the asset placeholder grammar is the installed Vite writer`s own (bare and
   // reads it back with /__VITE_ASSET__([\w$]+)__(?:\$_(.*?)__)?/g (node.js:19078)
   // — the same literal this module carries. A reader that required a different
   // trailing spelling would leave the placeholder in the shipped sheet.
-  const plugin = clientStyleAssetPlugin(new Map<string, StyleAssetRecord>());
+  const plugin = clientStyleAssetPlugin(styleContext, new Map<string, StyleAssetRecord>());
   const bundle: Record<string, { type: string; source: string }> = {
     'assets/sheet.css': {
       type: 'asset',
@@ -304,7 +306,7 @@ test('the only emitted adapter never carries a native CSS module script import',
 });
 
 test("the SSR half declares the client build's emitted asset, never its text", async () => {
-  const plugin = serverStyleAssetPlugin({
+  const plugin = serverStyleAssetPlugin(styleContext, {
     files: new Map([[registryKey, 'assets/0123456789ab.css']]),
     base: '/sub/',
   });
@@ -320,7 +322,7 @@ test("the SSR half declares the client build's emitted asset, never its text", a
 });
 
 test('a registered in-root edge with no emitted asset fails closed', async () => {
-  const plugin = serverStyleAssetPlugin();
+  const plugin = serverStyleAssetPlugin(styleContext);
   const load = plugin.load as (this: unknown, id: string) => Promise<string | null>;
   // Discovery walks every server-rendered source through the bundler resolver,
   // so an in-root sheet without an emitted asset is a build defect: it is
@@ -338,7 +340,7 @@ test('a registered in-root edge with no emitted asset fails closed', async () =>
 });
 
 test('an out-of-root package sheet keeps the diagnosed text path', async () => {
-  const plugin = serverStyleAssetPlugin();
+  const plugin = serverStyleAssetPlugin(styleContext);
   const load = plugin.load as (this: unknown, id: string) => Promise<string | null>;
   const warnings: string[] = [];
   const context = {
@@ -354,7 +356,7 @@ test('an out-of-root package sheet keeps the diagnosed text path', async () => {
 });
 
 test('the dev plugin serves the resource-URL adapter, fail-closed', async () => {
-  const plugin = devStyleAssetPlugin();
+  const plugin = devStyleAssetPlugin(styleContext);
   const resolveId = plugin.resolveId as (
     this: unknown,
     source: string,
@@ -363,7 +365,7 @@ test('the dev plugin serves the resource-URL adapter, fail-closed', async () => 
   expect(resolveId.call({}, SPECIFIER, importer)).toEqual(styleAssetGraphId(registryKey));
   // Same fail-closed posture as the builds: a tracked edge without a
   // registry entry fails the resolve.
-  registerStyleRequest({
+  registerStyleRequest(styleContext, {
     moduleId: styleRequestModuleId(importer, './tracked.css'),
     importer,
     specifier: './tracked.css',
@@ -416,6 +418,19 @@ test('the SSR half registers the island style DECLARATIONS, not only the client'
   // BUILD-START: this plugin never gave itself a chance to see the declarations
   // its own `load` depends on. Registering in `buildStart` makes the SSR half
   // read the SAME registry the client half wrote.
-  const plugin = serverStyleAssetPlugin();
+  const plugin = serverStyleAssetPlugin(styleContext);
   expect(typeof plugin.buildStart, 'the SSR style half must run a buildStart').toBe('function');
+});
+
+describe('CL-8: parent-relative sheet specifiers resolve, never ride verbatim', () => {
+  test('../theme.css lands on the parent directory with no .. residue', () => {
+    expect(styleRequestFile('/proj/src/nested/card.ts', '../theme.css')).toEqual(
+      '/proj/src/theme.css',
+    );
+  });
+
+  test('./ and bare forms are byte-identical to before', () => {
+    expect(styleRequestFile('/proj/src/card.ts', './theme.css')).toEqual('/proj/src/theme.css');
+    expect(styleRequestFile('/proj/src/card.ts', 'theme.css')).toEqual('/proj/src/theme.css');
+  });
 });

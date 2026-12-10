@@ -16,6 +16,7 @@
  * Fields are grouped by Phase to improve type safety and maintainability.
  */
 
+import { resetBuildStyles } from './internal/build-styles.ts';
 import type { Alias, ResolvedConfig } from 'vite';
 import type {
   CompatibilityClassification,
@@ -379,6 +380,10 @@ export class OpenElementBuildContext {
   /** Reset all mutable state (for watch mode / testing) */
   reset(): void {
     this.completed.clear();
+    resetBuildStyles(this);
+    this.clientStyleAssets = [];
+    this.componentStyleSheet = null;
+    this.clientStyleAssetFiles = new Map();
     this.buildPlan = null;
     this.clientAssetManifest = null;
     this.buildArtifacts = null;

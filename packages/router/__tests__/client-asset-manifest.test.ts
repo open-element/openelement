@@ -7,6 +7,7 @@ import {
   buildClientAssetManifest,
   collectClientBuildChunks,
   findClientEntryFile,
+  findClientEntryStyles,
   moduleIdentityMatches,
   packageIslandChunkName,
   readViteClientManifest,
@@ -67,6 +68,22 @@ test('findClientEntryFile ignores a lookalike path that merely contains the virt
       'virtual:open-client-entry': { file: 'islands/client.js', isEntry: true },
     }),
   ).toEqual('islands/client.js');
+});
+
+test('root-relative client CSS rows must match the emitted virtual facade', () => {
+  const root = join(process.cwd(), 'nested-client-root');
+  const file = 'islands/client.js';
+  const chunk = { fileName: file, facadeModuleId: '\0virtual:open-client-entry', isEntry: true };
+  const css = ['assets/client-Ab12.css'];
+  const manifest = { '../virtual:open-client-entry': { file, css, isEntry: true } };
+  expect(findClientEntryStyles(manifest, MANIFEST_PATH, { root, chunks: [chunk] })).toEqual(css);
+  expect(findClientEntryStyles(manifest, MANIFEST_PATH, { root, chunks: [] })).toEqual([]);
+  expect(
+    findClientEntryStyles(manifest, MANIFEST_PATH, {
+      root,
+      chunks: [{ ...chunk, fileName: 'islands/other.js' }],
+    }),
+  ).toEqual([]);
 });
 
 test('findClientEntryFile fails closed when several records claim the client entry', () => {

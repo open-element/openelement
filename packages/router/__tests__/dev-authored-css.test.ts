@@ -34,7 +34,7 @@ import {
 } from '@playwright/test';
 import type { BrowserEngine } from 'playwright-core';
 import type { ViteDevServer } from 'vite';
-import { styleRequestModuleId } from '@openelement/compiler';
+import { styleRequestModuleId } from '../src/vite/internal/style-requests.ts';
 import { styleAssetGraphId } from '../src/vite/internal/style-assets.ts';
 import { openElement } from '../src/vite/app-vite.ts';
 

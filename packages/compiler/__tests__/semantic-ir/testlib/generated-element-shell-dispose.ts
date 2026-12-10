@@ -265,7 +265,7 @@ export function describeDispose(openPage: () => Promise<Page>): void {
      *   projection/connection/range steps and BEFORE `instance.dispose(...)`, so a
      *   retained cleanup observes `instance.disposed === false` (a cascade-only
      *   implementation would observe `true`), and the release error wins over a
-     *   later `instance.dispose` error (`captureCleanupFailures` keeps the FIRST
+     *   later `instance.dispose` error (`runAllKeepingFirstError` keeps the FIRST
      *   error);
      * - the same ordering holds for `dispose(false)` and for the failed-first-
      *   connect rollback, and the retained entry is gone afterwards (a retain on

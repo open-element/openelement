@@ -18,6 +18,8 @@
  * style-declaration carrier. No new exported helper and no new public entry
  * point is required by this file.
  */
+const styleContext = {};
+
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,6 +54,7 @@ const SPELLINGS: ReadonlyArray<readonly [label: string, call: string]> = [
 function islandSource(call: string): string {
   return `import { defineIslandConfig } from '@openelement/router';
 import type { IslandConfig } from '@openelement/router';
+
 export const openElement = ${call};
 function ProfileCard() {
   return <div class="card"><slot></slot></div>;
@@ -85,7 +88,14 @@ async function scanProject(source: string): Promise<{
     islandsRoot,
     scan: async () => {
       const islandFiles = await scanIslands(islandsRoot);
-      return scanIslandMeta(islandsRoot, islandFiles);
+      return scanIslandMeta(
+        islandsRoot,
+        islandFiles,
+        undefined,
+        undefined,
+        undefined,
+        styleContext,
+      );
     },
   };
 }
@@ -108,12 +118,12 @@ test('control: the bare spelling scans and registers its style declaration', asy
   const { root, scan } = await scanProject(islandSource(SPELLINGS[0]![1]));
   const meta = await scan();
   expect(spellingFacts(meta)).toMatchObject({ root: 'light', hydrate: 'idle', ssr: false });
-  const declarations = islandStyleDeclarations();
+  const declarations = islandStyleDeclarations(styleContext);
   expect(declarations).toHaveLength(1);
   expect(declarations[0]!.specifiers).toEqual(['./profile-card.css']);
   expect(declarations[0]!.root).toBe('light');
   const absoluteModuleId = join(root, 'app', 'islands', 'profile-card.tsx').replaceAll('\\', '/');
-  expect(islandStyleDeclarationFor(absoluteModuleId)).toBe(declarations[0]);
+  expect(islandStyleDeclarationFor(styleContext, absoluteModuleId)).toBe(declarations[0]);
 });
 
 test('every pure type wrapper scans to the same island record as the bare spelling', async () => {
@@ -129,7 +139,7 @@ test('every pure type wrapper registers the same build-time style declaration', 
   for (const [label, call] of SPELLINGS) {
     const { root, scan } = await scanProject(islandSource(call));
     await scan();
-    const declarations = islandStyleDeclarations();
+    const declarations = islandStyleDeclarations(styleContext);
     expect(declarations, label).toHaveLength(1);
     const declaration = declarations[0]!;
     expect(declaration.tagName, label).toBe('profile-card');
@@ -137,7 +147,7 @@ test('every pure type wrapper registers the same build-time style declaration', 
     expect(declaration.specifiers, label).toEqual(['./profile-card.css']);
     expect(declaration.root, label).toBe('light');
     const absoluteModuleId = join(root, 'app', 'islands', 'profile-card.tsx').replaceAll('\\', '/');
-    expect(islandStyleDeclarationFor(absoluteModuleId), label).toBe(declaration);
+    expect(islandStyleDeclarationFor(styleContext, absoluteModuleId), label).toBe(declaration);
   }
 });
 
@@ -158,7 +168,14 @@ test('one wrapped sidecar must not blind the scan to the other islands', async (
   );
   process.chdir(root);
   const islandFiles = await scanIslands(islandsRoot);
-  const meta = await scanIslandMeta(islandsRoot, islandFiles);
+  const meta = await scanIslandMeta(
+    islandsRoot,
+    islandFiles,
+    undefined,
+    undefined,
+    undefined,
+    styleContext,
+  );
   expect(Object.keys(meta).sort()).toEqual(['plain-card', 'profile-card']);
   expect((meta['plain-card'] as Record<string, unknown>).hydrate).toBe('idle');
   expect((meta['profile-card'] as Record<string, unknown>).styles).toEqual(['./profile-card.css']);
