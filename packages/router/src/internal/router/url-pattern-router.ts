@@ -287,6 +287,9 @@ export class URLPatternRouter<T extends RouteRecord> {
     // applies on `undefined` only and `??` would additionally swallow an
     // explicit `null`.
     const patternCtor = Pattern === undefined ? runtimeURLPattern() : Pattern;
+    // An explicit reference to this realm's native constructor has the same
+    // indexing contract as the default. Other constructors own their exec.
+    const useNativeList = Pattern === undefined || Pattern === globalThis.URLPattern;
     const routeOptions = options === undefined ? {} : options;
     this.options = Object.freeze({ ...routeOptions });
     this.#basePath = normalizeBasePath(this.options.basePath);
@@ -301,10 +304,11 @@ export class URLPatternRouter<T extends RouteRecord> {
       ),
     );
     const ids = new Set<string>();
-    let pathnameOnly = Pattern === undefined;
-    const list = Pattern === undefined ? new URLPatternList<RouteValue<T>>() : null;
-    const injectedPatterns: { pattern: RoutePattern; value: RouteValue<T> }[] | null =
-      Pattern === undefined ? null : [];
+    let pathnameOnly = useNativeList;
+    const list = useNativeList ? new URLPatternList<RouteValue<T>>() : null;
+    const injectedPatterns: { pattern: RoutePattern; value: RouteValue<T> }[] | null = useNativeList
+      ? null
+      : [];
     for (let index = 0; index < this.routes.length; index++) {
       const route = this.routes[index];
       const id = route.id ?? String(index);
