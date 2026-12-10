@@ -196,7 +196,10 @@ export async function finalizeClientBuild(
     } else {
       const manifestPath = join(clientOutDir, '.vite', 'manifest.json');
       const viteManifest = await readViteClientManifest(manifestPath);
-      ctx.clientStyleAssets = findClientEntryStyles(viteManifest, manifestPath);
+      ctx.clientStyleAssets = findClientEntryStyles(viteManifest, manifestPath, {
+        root,
+        chunks: emittedChunks,
+      });
       if (ctx.clientStyleAssets.length === 0) {
         throw buildError(
           ClientAssetErrorCode.STYLESHEET_MISSING,
