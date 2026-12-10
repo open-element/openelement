@@ -103,7 +103,10 @@ function releaseSelectionFailures(document: EvidenceDocument, qualification: CiR
   return failures;
 }
 
-function mainPushFailures(document: EvidenceDocument, qualification: CiRun): string[] {
+function mainPushFailures(
+  document: { candidate: { sha: string }; ci: EvidenceDocument['ci'] },
+  qualification: CiRun,
+): string[] {
   // The Full listing and outcome of this run are already checked separately.
   if (isMainPush(qualification)) return [];
   const proof = document.ci.mainPush;
@@ -127,6 +130,157 @@ function artifactListingFailures(ci: EvidenceDocument['ci'], runId: number): str
     return [`CI artifacts listing is incomplete (${artifacts.length}/${artifactListingTotal})`];
   }
   return [];
+}
+
+/** Collect the CI-only proof consumed by both the live publish guard and evidence reports. */
+export async function collectCiEvidence(
+  source: EvidenceSource,
+  sha: string,
+  requireMainPush: boolean,
+  verifyRun = false,
+): Promise<{
+  ci: EvidenceDocument['ci'];
+  qualificationRun: CiRun | null;
+  refusals: string[];
+  skips: string[];
+  notes: string[];
+}> {
+  const refusals: string[] = [];
+  const skips: string[] = [];
+  const notes: string[] = [];
+  const ci: EvidenceDocument['ci'] = {
+    origin: source.origin,
+    runs: [],
+    qualificationRunId: null,
+    mainPush: null,
+    skippedBaseRuns: [],
+    selectionBasis: null,
+    rejectedRuns: [],
+    jobs: [],
+    jobListingTotal: null,
+    artifacts: [],
+    artifactListingTotal: null,
+  };
+  const document = { candidate: { sha }, ci };
+
+  // ── CI runs and the qualification selection ─────────────────────────────
+  let qualificationRun: CiRun | null = null;
+  try {
+    const runs = await source.listWorkflowRuns(EVIDENCE_WORKFLOW, sha);
+    document.ci.runs = runs;
+    for (const run of runs) {
+      if (run.headSha !== sha) {
+        refusals.push(
+          `CI run ${run.id} is bound to ${run.headSha}, not the candidate ${sha}; refused`,
+        );
+      }
+    }
+    const candidates = requireMainPush
+      ? releaseCandidates(runs, sha)
+      : runs.filter((run) => isSuccessful(run, sha)).sort(newestFirst);
+    for (const run of candidates) {
+      if (qualificationRun && !isMainPush(run)) continue;
+      const selectingReleaseRun = requireMainPush && !qualificationRun;
+      if (!isSuccessful(run, sha)) {
+        if (!selectingReleaseRun) continue;
+        refusals.push(releaseRunFailure(run));
+        break;
+      }
+      if (verifyRun) {
+        const detail = await source.getRun(run.id);
+        if (
+          !detail ||
+          detail.id !== run.id ||
+          detail.headSha !== sha ||
+          detail.event !== run.event ||
+          detail.headBranch !== run.headBranch ||
+          detail.attempt !== run.attempt
+        ) {
+          refusals.push(
+            `CI run ${run.id} detail is bound to ${detail?.headSha ?? 'an unavailable candidate'}; expected the listed exact-SHA run and attempt for ${sha}`,
+          );
+          break;
+        }
+        if (!isSuccessful(detail, sha)) {
+          refusals.push(releaseRunFailure(detail));
+          break;
+        }
+      }
+      const listing = await source.listJobs(run.id);
+      if (!listing) {
+        document.ci.rejectedRuns.push({ id: run.id, reason: 'job listing unavailable' });
+        if (selectingReleaseRun) break;
+        continue;
+      }
+      const failures = contractFailures(listing.jobs, listing.totalCount);
+      const full = failures.length === 0;
+      const base =
+        !full && listingFailures(listing.jobs, listing.totalCount, CI_BASE_LISTING).length === 0;
+      if (!full && !base) {
+        document.ci.rejectedRuns.push({ id: run.id, reason: failures.join('; ') });
+        if (selectingReleaseRun) break;
+        continue;
+      }
+      const proof = { runId: run.id, jobs: listing.jobs, jobListingTotal: listing.totalCount };
+      if (base && selectingReleaseRun) {
+        document.ci.skippedBaseRuns!.push(proof);
+        notes.push(
+          `CI run ${run.id} is Base-only evidence; continuing to look for Full qualification`,
+        );
+      }
+      if (full && !qualificationRun) {
+        qualificationRun = run;
+        document.ci.jobs = listing.jobs;
+        document.ci.jobListingTotal = listing.totalCount;
+        document.ci.selectionBasis =
+          `run ${run.id} (${run.event}/${run.headBranch ?? '-'}) attempt ${run.attempt}: all ` +
+          `${CI_RUN_INSTANCES.length} required job instances succeeded`;
+      }
+      if (
+        requireMainPush &&
+        isMainPush(run) &&
+        qualificationRun?.id !== run.id &&
+        !document.ci.mainPush
+      ) {
+        document.ci.mainPush = proof;
+      }
+      if (
+        qualificationRun &&
+        (!requireMainPush || isMainPush(qualificationRun) || document.ci.mainPush)
+      )
+        break;
+    }
+    if (qualificationRun) {
+      document.ci.qualificationRunId = qualificationRun.id;
+      if (requireMainPush) refusals.push(...mainPushFailures(document, qualificationRun));
+      if (qualificationRun.attempt > 1) {
+        notes.push(
+          `qualification run ${qualificationRun.id} qualified on attempt ${qualificationRun.attempt}`,
+        );
+      }
+    } else {
+      const shapes = runs
+        .filter((run) => run.headSha === sha)
+        .map(
+          (run) =>
+            `${run.id} (${run.event}/${run.headBranch ?? '-'}) ${run.conclusion ?? run.status}`,
+        );
+      const rejected = document.ci.rejectedRuns
+        .map((entry) => `${entry.id} (${entry.reason})`)
+        .join('; ');
+      refusals.push(
+        shapes.length > 0
+          ? `no ${EVIDENCE_WORKFLOW} run for ${sha} satisfies the qualification contract; runs seen: ${shapes.join(', ')}${rejected ? `; rejected: ${rejected}` : ''}`
+          : `no ${EVIDENCE_WORKFLOW} run found for ${sha}; a cancelled or missing run is never qualification`,
+      );
+    }
+  } catch (error) {
+    const reason = skipReason(error);
+    if (isSkip(error)) skips.push(`CI runs: ${reason}`);
+    else refusals.push(`CI runs: ${reason}`);
+  }
+
+  return { ci, qualificationRun, refusals, skips, notes };
 }
 
 /** Collect the full evidence document for one candidate SHA. */
@@ -184,97 +338,12 @@ export async function collectEvidence(options: {
     },
   };
 
-  // ── CI runs and the qualification selection ─────────────────────────────
-  let qualificationRun: CiRun | null = null;
-  try {
-    const runs = await source.listWorkflowRuns(EVIDENCE_WORKFLOW, sha);
-    document.ci.runs = runs;
-    for (const run of runs) {
-      if (run.headSha !== sha) {
-        refusals.push(
-          `CI run ${run.id} is bound to ${run.headSha}, not the candidate ${sha}; refused`,
-        );
-      }
-    }
-    const candidates = requireMainPush
-      ? releaseCandidates(runs, sha)
-      : runs.filter((run) => isSuccessful(run, sha)).sort(newestFirst);
-    for (const run of candidates) {
-      if (qualificationRun && !isMainPush(run)) continue;
-      const selectingReleaseRun = requireMainPush && !qualificationRun;
-      if (!isSuccessful(run, sha)) {
-        if (!selectingReleaseRun) continue;
-        refusals.push(releaseRunFailure(run));
-        break;
-      }
-      const listing = await source.listJobs(run.id);
-      if (!listing) {
-        document.ci.rejectedRuns.push({ id: run.id, reason: 'job listing unavailable' });
-        if (selectingReleaseRun) break;
-        continue;
-      }
-      const failures = contractFailures(listing.jobs, listing.totalCount);
-      const full = failures.length === 0;
-      const base =
-        !full && listingFailures(listing.jobs, listing.totalCount, CI_BASE_LISTING).length === 0;
-      if (!full && !base) {
-        document.ci.rejectedRuns.push({ id: run.id, reason: failures.join('; ') });
-        if (selectingReleaseRun) break;
-        continue;
-      }
-      const proof = { runId: run.id, jobs: listing.jobs, jobListingTotal: listing.totalCount };
-      if (base && selectingReleaseRun) document.ci.skippedBaseRuns!.push(proof);
-      if (full && !qualificationRun) {
-        qualificationRun = run;
-        document.ci.jobs = listing.jobs;
-        document.ci.jobListingTotal = listing.totalCount;
-        document.ci.selectionBasis =
-          `run ${run.id} (${run.event}/${run.headBranch ?? '-'}) attempt ${run.attempt}: all ` +
-          `${CI_RUN_INSTANCES.length} required job instances succeeded`;
-      }
-      if (
-        requireMainPush &&
-        isMainPush(run) &&
-        qualificationRun?.id !== run.id &&
-        !document.ci.mainPush
-      ) {
-        document.ci.mainPush = proof;
-      }
-      if (
-        qualificationRun &&
-        (!requireMainPush || isMainPush(qualificationRun) || document.ci.mainPush)
-      )
-        break;
-    }
-    if (qualificationRun) {
-      document.ci.qualificationRunId = qualificationRun.id;
-      if (requireMainPush) refusals.push(...mainPushFailures(document, qualificationRun));
-      if (qualificationRun.attempt > 1) {
-        notes.push(
-          `qualification run ${qualificationRun.id} qualified on attempt ${qualificationRun.attempt}`,
-        );
-      }
-    } else {
-      const shapes = runs
-        .filter((run) => run.headSha === sha)
-        .map(
-          (run) =>
-            `${run.id} (${run.event}/${run.headBranch ?? '-'}) ${run.conclusion ?? run.status}`,
-        );
-      const rejected = document.ci.rejectedRuns
-        .map((entry) => `${entry.id} (${entry.reason})`)
-        .join('; ');
-      refusals.push(
-        shapes.length > 0
-          ? `no ${EVIDENCE_WORKFLOW} run for ${sha} satisfies the qualification contract; runs seen: ${shapes.join(', ')}${rejected ? `; rejected: ${rejected}` : ''}`
-          : `no ${EVIDENCE_WORKFLOW} run found for ${sha}; a cancelled or missing run is never qualification`,
-      );
-    }
-  } catch (error) {
-    const reason = skipReason(error);
-    if (isSkip(error)) skips.push(`CI runs: ${reason}`);
-    else refusals.push(`CI runs: ${reason}`);
-  }
+  const ciEvidence = await collectCiEvidence(source, sha, requireMainPush);
+  document.ci = ciEvidence.ci;
+  const { qualificationRun } = ciEvidence;
+  refusals.push(...ciEvidence.refusals);
+  skips.push(...ciEvidence.skips);
+  notes.push(...ciEvidence.notes);
 
   // ── Artifacts of the qualification run (job instances were listed during
   //     selection; a missing listing there already refused or skipped) ───────

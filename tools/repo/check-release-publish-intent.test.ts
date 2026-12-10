@@ -112,16 +112,15 @@ test('harness goes red when a skipped-gate bypass is re-introduced', () => {
   }
 });
 
-test('harness goes red when ci-evidence stops pinning filter=latest', () => {
+test('harness goes red when ci-evidence stops invoking the shared evidence guard', () => {
   const { dir, path } = withMutatedWorkflow((text) =>
-    text.replace('jobs?per_page=100&filter=latest', 'jobs?per_page=100'),
+    text.replace('tools/release/verify-publish-ci.ts', 'tools/release/other-ci-check.ts'),
   );
   try {
     const failed = failures(runMatrix({ releasePath: path }));
     expect(failed.length, failed.join('\n')).toBeGreaterThan(0);
     expect(failed.join('\n')).toContain('qualification-contract-single-definition-matches-ci');
-    // The failure names the re-run defect, not just a generic contract drift.
-    expect(failed.join('\n')).toContain('filter=latest');
+    expect(failed.join('\n')).toContain('must run the shared evidence binder guard');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

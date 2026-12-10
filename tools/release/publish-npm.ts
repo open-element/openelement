@@ -23,13 +23,17 @@ import {
 import { assertCleanWorktree } from '../lib/git-cleanliness.ts';
 import { fileURLToPath } from 'node:url';
 import { tarballPath } from '../lib/npm-tarball.ts';
-import { npmView, verifyNpmRelease } from './npm-release-verifier.ts';
-import { syncRegistryState } from './registry-sync.ts';
+import { npmView } from './npm-release-verifier.ts';
+import { npmRegistryEvidence, syncRegistryState } from './registry-sync.ts';
+import { npmViewVersions } from './publish-npm-versions.ts';
+import { readPackedCandidate, registryIntegrity } from './publish-npm-candidate.ts';
+import { candidateTags, primaryPublishTag } from './publish-npm-tags.ts';
+import { runCommand } from '../lib/process.ts';
 import { deriveAllDependencies } from './npm-manifest-dependencies.ts';
 import { publishPackage } from './npm-publisher.ts';
 import { COMMANDS, cleanStaleTarballs, selectPackages } from './publish-npm-payload.ts';
 import { gitRef, packPackage, sha256File } from './publish-npm-pack.ts';
-import { publishRelease } from './publish-npm-release.ts';
+import { publishPackedRelease } from './publish-npm-coordinator.ts';
 
 // The coordinator re-exports the manifest/publisher surface its behavioral
 // tests import; the implementations live in npm-manifest*.ts / npm-publisher.ts.
@@ -132,19 +136,30 @@ async function main(): Promise<void> {
       await publishPackage(pkg, true);
     }
   } else if (publish) {
-    const receipt = await publishRelease(packages, {
-      publish: (pkg) => publishPackage(pkg, dryRun),
-      verify: (version, pkgs) =>
-        verifyNpmRelease({
-          version,
-          packages: pkgs.map((pkg) => pkg.name.replace('@openelement/', '')),
-          query: npmView,
-        }),
+    const candidates = await Promise.all(packages.map(readPackedCandidate));
+    const tags = process.argv.includes('--release-channel')
+      ? candidateTags
+      : (version: string) => [primaryPublishTag(version)];
+    const receipt = await publishPackedRelease(packages, candidates, {
+      publishedVersions: npmViewVersions,
+      queryIntegrity: registryIntegrity,
+      queryRegistry: npmRegistryEvidence,
+      query: npmView,
+      upload: (pkg) => publishPackage(pkg, false),
+      moveTag: (name, version, tag) =>
+        runCommand('npm', ['dist-tag', 'add', `${name}@${version}`, tag]),
+      tags,
       // Record what npm serves. The workflow uploads the synced state as
       // `registry-release-state` for a maintainer to land by PR.
       syncRegistry: () =>
         syncRegistryState({
           root: fileURLToPath(new URL('../../', import.meta.url)),
+          expectedPublished: new Map(
+            candidates.map(({ manifest: { name, version } }) => [
+              name,
+              { version, tags: tags(version) },
+            ]),
+          ),
           log: console.log,
         }),
       sha: () => gitRef('HEAD'),

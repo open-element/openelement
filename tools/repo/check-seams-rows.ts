@@ -51,6 +51,42 @@ function analyzeGuardCell(
   return guard;
 }
 
+function checkRetirements(
+  lines: readonly string[],
+  tableEnd: number,
+  active: ReadonlyMap<string, number>,
+  violations: SeamViolation[],
+): Set<string> {
+  const retired = new Set<string>();
+  let inRetirements = false;
+  for (let index = tableEnd; index < lines.length; index++) {
+    const text = lines[index]!.trim();
+    if (text.startsWith('## ')) inRetirements = text === '## Retired seams';
+    if (!inRetirements || text === '' || text === '## Retired seams') continue;
+    const match = /^- \*\*(.+?)\*\* — (?:Retired\.|Replaced by \*\*(.+?)\*\*\.) (\S.*)$/u.exec(
+      text,
+    );
+    const name = match?.[1];
+    const replacement = match?.[2];
+    if (
+      !name ||
+      active.has(name) ||
+      retired.has(name) ||
+      (replacement && !active.has(replacement))
+    ) {
+      violations.push({
+        kind: 'invalid-retirement',
+        line: index + 1,
+        detail:
+          'record each removed seam once with its exact name, a reason and any active replacement',
+      });
+      continue;
+    }
+    retired.add(name);
+  }
+  return retired;
+}
+
 export interface SeamCheckOptions {
   /**
    * The Git-tracked path set to validate guard evidence against. Omitted
@@ -212,6 +248,13 @@ export function checkSeamsMarkdown(
     }
     const row = cells as SeamRow['cells'];
     const seam = row[0];
+    if (seamNames.has(seam)) {
+      violations.push({
+        kind: 'duplicate-seam',
+        line,
+        detail: `duplicate seam ${JSON.stringify(seam)}`,
+      });
+    }
     seamNames.set(seam, line);
     let empty = false;
     row.forEach((cell, index) => {
@@ -316,6 +359,7 @@ export function checkSeamsMarkdown(
   if (rowCount === 0) {
     violations.push({ kind: 'vacuous', line: tableStart + 1, detail: 'table has no data rows' });
   }
+  const retired = checkRetirements(lines, tableEnd, seamNames, violations);
   if (ratchet) {
     // Row-level layer (no history needed): an unmarked row must be a frozen
     // baseline entry, and every baseline entry must still name an UNMARKED row
@@ -372,6 +416,14 @@ export function checkSeamsMarkdown(
     // History layer: the marker is monotone — a row marked at the merge base
     // may never be demoted, with or without a forged baseline entry.
     if (baseOwnerState !== null) {
+      for (const [name, marked] of baseOwnerState) {
+        if (!marked || seamNames.has(name) || retired.has(name)) continue;
+        violations.push({
+          kind: 'owner-marked-removal',
+          line: 0,
+          detail: `row ${JSON.stringify(name)} was marked at the merge base — keep the active row or document its retirement under "Retired seams"`,
+        });
+      }
       for (const { name, line } of unmarkedSeams) {
         if (baseOwnerState.get(name) !== true) continue;
         violations.push({

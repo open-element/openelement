@@ -14,21 +14,30 @@ export const LEAF_RUNTIME_ENTRY = join(
 );
 
 /** Bundle a generated island and its SSR producer through the real leaf and shell entries. */
-export async function bundleSsrIsland(
+export function bundleSsrIsland(
   compiled: CompiledGeneratedElement,
   name: string,
   format: 'es' | 'iife' = 'iife',
 ): Promise<string> {
   if (typeof compiled.ssrHostExport !== 'string') {
-    throw new Error('the island must emit an SSR host producer');
+    return Promise.reject(new Error('the island must emit an SSR host producer'));
   }
-  const dir = mkdtempSync(join(tmpdir(), 'oe-ssr-island-'));
+  return bundleGeneratedIsland(compiled, name, format);
+}
+
+/** Bundle through the real element runtime, with a producer when the island has one. */
+export async function bundleGeneratedIsland(
+  compiled: CompiledGeneratedElement,
+  name: string,
+  format: 'es' | 'iife' = 'iife',
+): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'oe-generated-island-'));
   try {
     writeFileSync(join(dir, 'island.js'), compiled.code);
     const entry = join(dir, 'entry.js');
     writeFileSync(
       entry,
-      `export { default as Element, ${compiled.ssrHostExport} as ssrHost } from './island.js';`,
+      `export { default as Element${compiled.ssrHostExport === null ? '' : `, ${compiled.ssrHostExport} as ssrHost`} } from './island.js';`,
     );
     const result = await build({
       root: dir,

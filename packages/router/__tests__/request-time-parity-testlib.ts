@@ -45,7 +45,7 @@ async function bootBuildServer(): Promise<ServerHandle> {
   };
 }
 
-async function bootDevServer(): Promise<ServerHandle> {
+export async function bootDevServer(appRoot = fixtureDir): Promise<ServerHandle> {
   // The dev (hono) SSR entry imports the ADR-0044 customElements polyfill as
   // its first module (plugin.ts virtual:open-ssr-polyfill) so the dev SSR
   // runtime always has customElements defined on every route.
@@ -54,11 +54,11 @@ async function bootDevServer(): Promise<ServerHandle> {
   // fixture directory — the dev command runs from the app root, and the tests
   // mirror that shape.
   const previousCwd = process.cwd();
-  process.chdir(fixtureDir);
+  process.chdir(appRoot);
   let server;
   try {
     server = await createServer({
-      root: fixtureDir,
+      root: appRoot,
       logLevel: 'silent',
       // Vite's errorMiddleware in middlewareMode logs and calls plain next()
       // (the parent app owns error responses), which would turn an out-of-app

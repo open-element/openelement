@@ -2,9 +2,9 @@
  * Repo-wide private-walk boundary (audit DUP-09 class).
  *
  * Package identity is resolved through the host contract, not a private walk:
- * the Compiler's `src/package-identity.ts` wraps Node's standard
+ * the Compiler's `src/internal/package-identity.ts` wraps Node's standard
  * `module.findPackageJSON()` (nearest package scope / bare-specifier
- * resolution) and is exported as `@openelement/compiler/package-identity`, so
+ * resolution) and is exported as `@openelement/compiler/internal/package-identity`, so
  * both the Compiler's producer build and the Router (through its
  * `vite/internal/package-identity.ts` façade) read the same facts. NO
  * production file may carry a package.json ancestry loop (the retired shape: a
@@ -147,7 +147,7 @@ test('NO production file carries a package.json ancestry loop', () => {
   expect(privateWalks, 'production package.json/node_modules ancestry loops').toEqual([]);
   // The host-contract adapter must be the thing that answers package identity:
   // it exists, delegates to `module.findPackageJSON`, and carries no loop.
-  const adapter = join(REPO_ROOT, 'packages/compiler/src/package-identity.ts');
+  const adapter = join(REPO_ROOT, 'packages/compiler/src/internal/package-identity.ts');
   expect(existsSync(adapter), 'the host-contract adapter exists').toBe(true);
   const adapterSource = readFileSync(adapter, 'utf8');
   expect(adapterSource).toContain('findPackageJSON');

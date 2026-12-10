@@ -101,8 +101,25 @@ function buildEntryReturn(
 export const listMethods = {
   tryBuildList(this: FunctionFrontendBuilder, value: ts.Node): FunctionModelList | null {
     if (!ts.isCallExpression(value)) return null;
-    if (!ts.isPropertyAccessExpression(value.expression)) return null;
-    if (value.expression.name.text !== 'map') return null;
+    const access = value.expression;
+    if (!ts.isPropertyAccessExpression(access) || access.name.text !== 'map') return null;
+    if (
+      value.questionDotToken !== undefined ||
+      (access.questionDotToken === undefined &&
+        ts.isPropertyAccessChain(access) &&
+        ts.isOptionalChain(access.expression))
+    ) {
+      this.fail(
+        access,
+        CODES.form,
+        'a JSX list supports optional access directly on its array receiver',
+      );
+      return null;
+    }
+    if (value.arguments.length > 1) {
+      this.fail(value.arguments[1]!, CODES.form, 'a JSX list mapper does not support a thisArg');
+      return null;
+    }
     const callback = value.arguments[0];
     if (
       callback === undefined ||
@@ -111,7 +128,36 @@ export const listMethods = {
       this.fail(value, CODES.form, 'a list mapper must be a single inline function');
       return null;
     }
-    const parameter = callback.parameters[0];
+    if (
+      callback.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword) ||
+      (ts.isFunctionExpression(callback) && callback.asteriskToken !== undefined)
+    ) {
+      this.fail(callback, CODES.form, 'a JSX list mapper must return its JSX synchronously');
+      return null;
+    }
+    // TypeScript's erased `this` parameter does not occupy a callback argument.
+    const parameters =
+      ts.isFunctionExpression(callback) &&
+      callback.parameters[0]?.name.getText(this.sourceFile) === 'this'
+        ? callback.parameters.slice(1)
+        : callback.parameters;
+    const sourceParameter = parameters[2];
+    if (sourceParameter !== undefined) {
+      this.fail(
+        sourceParameter,
+        CODES.form,
+        'a JSX list mapper supports only the item and index parameters',
+      );
+      return null;
+    }
+    const nonPlain = parameters.find(
+      (parameter) => parameter.dotDotDotToken !== undefined || parameter.initializer !== undefined,
+    );
+    if (nonPlain !== undefined) {
+      this.fail(nonPlain, CODES.form, 'a JSX list mapper cannot use rest or default parameters');
+      return null;
+    }
+    const parameter = parameters[0];
     if (parameter === undefined || !ts.isIdentifier(parameter.name)) {
       this.fail(value, CODES.form, 'a list mapper must take one plain identifier parameter');
       return null;
@@ -120,7 +166,7 @@ export const listMethods = {
     // positional index. It is entry-local exactly like the item, so the emitter
     // binds it in every phase and the reads-gate stops demanding a host binding
     // for it.
-    const indexParameter = callback.parameters[1];
+    const indexParameter = parameters[1];
     if (indexParameter !== undefined && !ts.isIdentifier(indexParameter.name)) {
       this.fail(
         indexParameter,
@@ -139,7 +185,7 @@ export const listMethods = {
       );
       return null;
     }
-    const items = this.expression(value.expression.expression, 'inline');
+    const items = this.expression(access.expression, 'inline');
     if (items === null) return null;
     const previousMode = this.entryMode;
     this.entryMode = 'per-entry';
@@ -177,6 +223,7 @@ export const listMethods = {
       parameter: parameter.name.text,
       ...(indexName === null ? {} : { indexParameter: indexName }),
       items,
+      ...(access.questionDotToken === undefined ? {} : { optionalReceiver: true }),
       key,
       ...(locals.length === 0 ? {} : { locals }),
       template,

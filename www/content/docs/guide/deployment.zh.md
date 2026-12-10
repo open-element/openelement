@@ -83,7 +83,7 @@ export default defineNitroConfig({
       options.publicAssets = options.publicAssets.filter(({ dir }) => dir === publicDir);
     },
   ],
-  compatibilityDate: '2026-06-12',
+  compatibilityDate: '2026-08-31',
   cloudflare: { nodeCompat: true },
 });
 ```

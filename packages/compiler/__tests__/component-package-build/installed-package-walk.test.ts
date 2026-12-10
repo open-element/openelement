@@ -5,8 +5,8 @@
  * `component-package-build/installed-package.ts` used to carry two hand-written
  * ancestor loops (the Node-style `node_modules` search and the nearest owning
  * manifest), each with its own termination rule. The bounded walk now lives in
- * this package's `src/package-identity.ts` (exported as
- * `@openelement/compiler/package-identity`), which the Router consumes through
+ * this package's `src/internal/package-identity.ts` (exported as
+ * `@openelement/compiler/internal/package-identity`), which the Router consumes through
  * its façade; `installed-package.ts` only applies the producer's fail-closed
  * policy on top of it. This suite pins the observable contract of both queries
  * (the install tree is searched like Node does through the standard host
@@ -183,7 +183,7 @@ test('guard: the producer’s package ancestry walks ONLY through the ONE shared
   // The ONE adapter delegates to the host contract (node:module's
   // findPackageJSON); no production file — the adapter included — carries a
   // package-ancestry loop.
-  const owner = join(compilerSrc, 'package-identity.ts');
+  const owner = join(compilerSrc, 'internal/package-identity.ts');
   const ownerSource = readFileSync(owner, 'utf8');
   expect(ownerSource).toContain("from 'node:module'");
   expect(ownerSource).toContain('findPackageJSON');
@@ -209,7 +209,7 @@ test('guard: installed-package.ts consumes the shared walker (no private copy)',
     ),
     'utf8',
   );
-  expect(source).toContain("from '../../../package-identity.ts'");
+  expect(source).toContain("from '../../package-identity.ts'");
   // Its policy layer carries no walk of its own: the structural guard above
   // would red it, and this assertion names the delegation directly.
   expect(loopBodies(source).some(carriesPackageAncestryWalk)).toBe(false);

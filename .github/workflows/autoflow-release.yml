@@ -35,8 +35,8 @@ name: Release
 #
 # Release state machine — the states and where each transition is enforced:
 #   DEVELOPMENT           ordinary commits; nothing in this file runs.
-#   CI_VERIFIED           the AutoFlow CI Full-qualification dispatch for the
-#                         SHA (or a pre-split push run) concluded success with
+#   CI_VERIFIED           a same-SHA push on main concluded success. The
+#                         Full qualification (dispatch or historical main push) also has
 #                         every required job-instance conclusion success (ten
 #                         logical jobs / thirteen instances: sha-guard + nine
 #                         qualification IDs / twelve instances; enforced in
@@ -44,8 +44,8 @@ name: Release
 #                         dispatched SHA in `ci-evidence`). A Base-only run —
 #                         green at the run level, ten instances: the guard plus
 #                         four base jobs success and the five heavy job IDs
-#                         skipped (a skipped job never expands its matrix) — is
-#                         never evidence.
+#                         skipped (a skipped job never expands its matrix) —
+#                         can prove the main push but cannot qualify as Full.
 #   RELEASE_CANDIDATE     the CI-verified main commit carrying the version
 #                         bump; candidate = main's HEAD at dispatch time.
 #   OWNER_INITIATED       the explicit dispatch with operation=publish
@@ -56,10 +56,10 @@ name: Release
 #   PUBLISHING            the "Publish to npm (OIDC trusted publishing)" step.
 #   PUBLISHED             registry verification inside publish:npm, then the
 #                         per-package tag/Release step.
-#   POST_PUBLISH_VERIFIED published-consumers.yml (3 OS) and the
-#                         registry-state read-back artifact.
-#   Fail-closed rule: a missing piece — no Full-qualification dispatch and no
-#   pre-split push run for the SHA, a non-success, skipped, cancelled or
+#   POST_PUBLISH_VERIFIED registry-state read-back and either the full consumer
+#                         matrix (3 OS) or a registry install for a subset.
+#   Fail-closed rule: a missing piece — no successful exact-SHA main push or
+#   Full qualification, a non-success, skipped, cancelled or
 #   missing required CI job, a failed or skipped release gate, an empty/unknown
 #   operation — aborts before any publish side effect.
 #
@@ -107,7 +107,7 @@ on:
         default: ''
         type: string
       packages:
-        description: 'Subset, e.g. "router,ui" — publish: empty means auto-detect from the registry; repoint: required'
+        description: 'Subset, e.g. "router,ui" — publish: empty means all retained packages; repoint: required'
         required: false
         default: ''
         type: string
@@ -144,29 +144,9 @@ jobs:
           esac
 
   # ── Job 1: Same-SHA CI evidence (publish only) ─────────────────────────
-  # Publishing is two steps since W4b (2026-11-12): first dispatch AutoFlow CI
-  # with `full_qualification=true` and `expected_sha=<candidate>` on main, wait
-  # for the heavy lane to conclude, then dispatch this workflow. This job does
-  # not take the operator's word for it: it discovers that run itself.
-  # The official AutoFlow CI runs for exactly the dispatched SHA are discovered
-  # here over the API — the dispatcher never supplies a run id as proof — and
-  # the EXACT qualification identity is checked instance by instance. The
-  # definition is not hand-maintained here: tools/repo/ci-qualification.ts is
-  # the one shared contract (sha-guard plus nine qualification job IDs /
-  # twelve matrix instances = thirteen instances), re-derived from
-  # autoflow-ci.yml by the tools tests. Every expected instance must appear
-  # exactly once with conclusion success; a missing or duplicated matrix leg,
-  # an unexpected instance, a partial listing, or any non-success (skip,
-  # cancel, failure, timeout) is a refusal. The run-level conclusion alone is
-  # not evidence: a run can be green with the heavy jobs skipped on a
-  # non-qualifying lane. A Base dispatch is also run-level green but lists TEN
-  # instances, not thirteen: the guard plus four base jobs conclude success and
-  # the five heavy jobs appear once each by bare job ID, skipped. Candidate
-  # discovery reads the jobs: it probes dispatch runs newest-first, then
-  # pre-split main push runs, and accepts the first exact-SHA run whose thirteen
-  # instance conclusions are all success. The exact ten-instance Base shape is
-  # skipped (with a notice) so it cannot shadow a full qualification; a malformed
-  # listing, a failed/cancelled conclusion, or a wrong SHA refuses.
+  # The release evidence collector requires both a successful exact-SHA main
+  # push and Full qualification. A historical Full main push satisfies both.
+  # The same collector is used by the release evidence report.
   ci-evidence:
     needs: [dispatch-guard]
     if: github.event_name == 'workflow_dispatch' && inputs.operation == 'publish'
@@ -209,127 +189,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           CANDIDATE_SHA: ${{ github.sha }}
-        run: |
-          # Discovery, not a supplied run id: query the official AutoFlow CI
-          # workflow's runs by exact head_sha in THIS repository.
-          #
-          # Since W4b (2026-11-12) the heavy qualification lane is dispatch-only,
-          # so the canonical release evidence is a `full_qualification` dispatch
-          # for the candidate SHA, not the main push run (which now carries only
-          # the base layer). A Full dispatch lists thirteen instances; a Base
-          # dispatch lists ten (guard + four base jobs success, five heavy job
-          # IDs skipped because a skipped job never expands its matrix), so the
-          # run conclusion and the run-level lane alone cannot pick the evidence.
-          # Candidate discovery probes dispatches newest-first, then main push
-          # runs, and accepts the first exact-SHA run whose thirteen instances
-          # all concluded success. A newer Base-only run is not evidence and must
-          # not shadow an older Full qualification; a push run remains the
-          # fallback for a SHA qualified before the split.
-          gh api "repos/${REPOSITORY}/actions/workflows/autoflow-ci.yml/runs?head_sha=${CANDIDATE_SHA}&per_page=100" > /tmp/ci-runs.json
-          CANDIDATE_IDS=$(jq -r '
-            ([.workflow_runs[] | select(.event == "workflow_dispatch")] | sort_by(.created_at) | reverse) as $dispatches |
-            ([.workflow_runs[] | select(.event == "push" and .head_branch == "main")] | sort_by(.created_at) | reverse) as $pushes |
-            ($dispatches + $pushes)[] | .id' /tmp/ci-runs.json)
-          if [ -z "${CANDIDATE_IDS}" ]; then
-            echo "::error::no full-qualification dispatch and no main push run found for ${CANDIDATE_SHA} in ${REPOSITORY}; publish refused (missing CI evidence)"
-            echo "::error::dispatch AutoFlow CI with full_qualification=true and expected_sha=${CANDIDATE_SHA}, wait for green, then publish."
-            exit 1
-          fi
-          # One shared qualification definition (tools/repo/ci-qualification.ts):
-          # thirteen required instances = sha-guard + nine qualification job IDs
-          # / twelve matrix instances. The tools tests re-derive this identity
-          # from autoflow-ci.yml, so the release path, the harness and the
-          # workflow cannot drift into hand-maintained duplicate lists.
-          node "${GITHUB_WORKSPACE}/tools/repo/ci-qualification.ts" --json > /tmp/ci-qualification.json
-          EXPECTED_TOTAL=$(jq -r '.totalInstances' /tmp/ci-qualification.json)
-          BASE_TOTAL=$(jq -r '.base.totalInstances' /tmp/ci-qualification.json)
-          RUN_ID=""
-          EVIDENCE_EVENT=""
-          while IFS= read -r CANDIDATE; do
-            [ -n "${CANDIDATE}" ] || continue
-            gh api "repos/${REPOSITORY}/actions/runs/${CANDIDATE}" > /tmp/ci-run.json
-            RUN_SHA=$(jq -r '.head_sha' /tmp/ci-run.json)
-            RUN_CONCLUSION=$(jq -r '.conclusion' /tmp/ci-run.json)
-            if [ "${RUN_SHA}" != "${CANDIDATE_SHA}" ]; then
-              echo "::error::CI run ${CANDIDATE} is bound to ${RUN_SHA}, not ${CANDIDATE_SHA}; publish refused (exact-SHA evidence required)"
-              exit 1
-            fi
-            if [ "${RUN_CONCLUSION}" != "success" ]; then
-              echo "::error::CI run ${CANDIDATE} for ${CANDIDATE_SHA} concluded '${RUN_CONCLUSION}'; publish refused (the latest full-qualification attempt does not pass)"
-              exit 1
-            fi
-            # `filter=latest` is explicit, not inherited from the API default: a
-            # re-run (the whole run, or GitHub's "re-run failed jobs" subset)
-            # creates additional job attempts, and only each instance's latest
-            # attempt is evidence. With `latest`, a partial re-run still lists
-            # the same thirteen instances; including superseded attempts would
-            # make the exact-identity check below refuse a justified re-run.
-            gh api "repos/${REPOSITORY}/actions/runs/${CANDIDATE}/jobs?per_page=100&filter=latest" > /tmp/ci-jobs.json
-            TOTAL=$(jq -r '.total_count' /tmp/ci-jobs.json)
-            LISTED=$(jq -r '.jobs | length' /tmp/ci-jobs.json)
-            if [ "${TOTAL}" != "${LISTED}" ]; then
-              echo "::error::the CI jobs listing for run ${CANDIDATE} is incomplete (${LISTED}/${TOTAL}); publish refused"
-              exit 1
-            fi
-            # Exact identity, not a prefix match: every expected instance must
-            # appear exactly once, no unexpected instance may appear, and every
-            # conclusion must be success. A missing or duplicated matrix leg, an
-            # unexpected job, or any non-success (skipped/cancelled/failure) is
-            # a refusal — "roughly the right shape" is never evidence.
-            FAILURES=$(jq -r --arg run "${CANDIDATE}" --slurpfile contract /tmp/ci-qualification.json '
-              ($contract[0].instances) as $expected |
-              ([.jobs[].name]) as $actual |
-              [
-                ( $expected[] as $name |
-                  ([ $actual[] | select(. == $name) ] | length) as $count |
-                  if $count == 0 then "required CI job instance \($name) is missing from run \($run)"
-                  elif $count > 1 then "required CI job instance \($name) appears \($count) times in run \($run)"
-                  else empty end ),
-                ( $actual[] as $name |
-                  select(([ $expected[] | select(. == $name) ] | length) == 0) |
-                  "unexpected CI job instance \($name) in run \($run)" ),
-                ( .jobs[] | select(.conclusion != "success") |
-                  "required CI job instance \(.name) concluded \(.conclusion // .status)" )
-              ] | .[]' /tmp/ci-jobs.json)
-            if [ -z "${FAILURES}" ]; then
-              RUN_ID="${CANDIDATE}"
-              EVIDENCE_EVENT=$(jq -r '.event' /tmp/ci-run.json)
-              break
-            fi
-            # A real Base run is a DISTINCT LISTING, not a Full run with its
-            # heavy legs skipped. GitHub does not expand the matrix of a job
-            # skipped by its job-level `if:`: the guard and the four base jobs
-            # conclude success, and each of the five heavy jobs appears ONCE by
-            # its bare job ID with conclusion `skipped`. That is ten instances,
-            # never the thirteen of a Full run with eight expanded legs marked
-            # skipped. Only this exact shape may be skipped; a malformed
-            # ten-instance listing (a missing, duplicated or unexpected job, or
-            # a base job skipped) is a refusal like any other, and so is an
-            # all-skipped thirteen-instance listing. The skip is a notice: a
-            # normal Base result must not annotate the run as an error.
-            if [ "${LISTED}" = "${BASE_TOTAL}" ]; then
-              BASE_MATCH=$(jq -r --slurpfile contract /tmp/ci-qualification.json '
-                (($contract[0].base.listing) | sort_by(.name)) as $expected |
-                (([.jobs[] | {name, conclusion}] | sort_by(.name))) as $actual |
-                if $actual == $expected then "yes" else "no" end' /tmp/ci-jobs.json)
-              if [ "${BASE_MATCH}" = "yes" ]; then
-                echo "::notice::CI run ${CANDIDATE} is Base-only evidence (${LISTED} instances: sha-guard plus four base jobs success, five heavy jobs skipped); candidate skipped, checking older evidence"
-                continue
-              fi
-            fi
-            while IFS= read -r failure; do echo "::error::${failure}"; done <<< "${FAILURES}"
-            echo "::error::the qualification contract requires ${EXPECTED_TOTAL} instances for release evidence (ten logical jobs / thirteen instances: sha-guard plus nine job IDs / twelve instances); CI evidence for ${CANDIDATE_SHA} is not complete, and a Base run must list exactly ${BASE_TOTAL} instances (guard + four base jobs success, five heavy job IDs skipped); publish refused"
-            exit 1
-          done <<< "${CANDIDATE_IDS}"
-          if [ -z "${RUN_ID}" ]; then
-            echo "::error::no CI run for ${CANDIDATE_SHA} satisfied the complete qualification contract (ten logical jobs / thirteen instances: sha-guard plus nine job IDs / twelve instances); publish refused (missing CI evidence)"
-            exit 1
-          fi
-          echo "CI evidence verified: run ${RUN_ID} (${EVIDENCE_EVENT}, ${CANDIDATE_SHA}) success; all thirteen required job instances (sha-guard plus nine qualification job IDs / twelve instances) concluded success."
-          {
-            echo "run_id=${RUN_ID}"
-            echo "sha=${CANDIDATE_SHA}"
-          } >> "$GITHUB_OUTPUT"
+        run: node "${GITHUB_WORKSPACE}/tools/release/verify-publish-ci.ts"
 
   # ── Job 2: Release gate on the exact evidence SHA (publish only) ───────
   # M-T7b: the release train (site build, every www check, coverage, fixture
@@ -375,7 +235,19 @@ jobs:
           key: abi-matrix-${{ runner.os }}-${{ hashFiles('tests/fixtures/abi-matrix/abi-matrix.lock.json', 'tests/fixtures/abi-package/leaf-kit/**', 'packages/*/package.json', 'packages/*/src/**', 'tools/lib/**/*.ts', 'tools/release/**/*.ts', 'tools/repo/version-bump.ts', 'tools/repo/project-constants.ts', 'docs/release/release-state.json', 'pnpm-lock.yaml') }}
           restore-keys: |
             abi-matrix-${{ runner.os }}-
+      - name: Verify the release gate selection
+        id: candidate
+        env:
+          OPERATION: ${{ inputs.operation }}
+          EXPECTED_SHA: ${{ github.sha }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
+        run: node tools/release/verify-publish-selection.ts
       - name: Run the release train gate
+        env:
+          RELEASE_CANDIDATE_SHA: ${{ github.sha }}
+          RELEASE_CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
+          RELEASE_CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
         run: vp run --no-cache --fail-if-no-match -w gate:release
 
   release:
@@ -392,9 +264,9 @@ jobs:
     timeout-minutes: 20
     environment: openelement-release
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      published: ${{ steps.check.outputs.already_published }}
-      packages: ${{ steps.check.outputs.packages }}
+      version: ${{ steps.candidate.outputs.version }}
+      packages: ${{ steps.candidate.outputs.packages }}
+      complete: ${{ steps.candidate.outputs.complete }}
     permissions:
       contents: write
       actions: read
@@ -416,246 +288,45 @@ jobs:
           node-version-file: .node-version
           registry-url: 'https://registry.npmjs.org'
 
-      # The candidate-evidence reverify, in machine form: the checkout must be
-      # the dispatched (CI-verified, gate-passed) SHA, and the operation must
-      # still be publish. Structural before, fail-closed here.
-      - name: Re-verify the candidate checkout is the dispatched SHA
-        env:
-          EXPECTED_SHA: ${{ github.sha }}
-          OPERATION: ${{ inputs.operation }}
-        run: |
-          if [ "${OPERATION}" != "publish" ]; then
-            echo "::error::operation '${OPERATION}' is not publish; refusing"
-            exit 1
-          fi
-          HEAD=$(git rev-parse HEAD)
-          if [ "${HEAD}" != "${EXPECTED_SHA}" ]; then
-            echo "::error::checkout HEAD ${HEAD} != dispatched SHA ${EXPECTED_SHA}"
-            exit 1
-          fi
-          echo "candidate checkout verified at ${HEAD} (same-SHA CI evidence + release gate already passed)"
-
-      - name: Read and verify version
-        id: version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_PACKAGES: ${{ inputs.packages }}
-        run: |
-          if [ -n "${INPUT_PACKAGES}" ]; then
-            SELECTED=$(echo "${INPUT_PACKAGES}" | tr ',' ' ' | xargs)
-          else
-            SELECTED="protocol element compiler router create ui"
-          fi
-          echo "selected packages: ${SELECTED}"
-          if [ -n "${INPUT_VERSION}" ]; then
-            VERSION="${INPUT_VERSION}"
-          else
-            FIRST=$(echo "${SELECTED}" | cut -d' ' -f1)
-            VERSION=$(node -e "console.log(require('./packages/${FIRST}/package.json').version)")
-          fi
-          {
-            echo "version=${VERSION}"
-            echo "sha=$(git rev-parse HEAD)"
-            echo "selected=${SELECTED}"
-          } >> "$GITHUB_OUTPUT"
-          echo "Publishing @openelement/*@${VERSION} from $(git rev-parse HEAD) (packages: ${SELECTED})"
-          # Lockstep trains keep the six-way agreement check; a dispatch
-          # subset checks only its selected manifests.
-          if [ -n "${INPUT_PACKAGES}" ]; then
-            node tools/repo/check-release-version.ts "${VERSION}" --packages "${INPUT_PACKAGES}"
-          else
-            node tools/repo/check-release-version.ts "${VERSION}"
-          fi
-
-      - name: Detect the per-package publish set (T7)
-        id: check
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          INPUT_PACKAGES: ${{ inputs.packages }}
-        run: |
-          # Registry truth per package, three-way and fail-closed:
-          #   PRESENT — npm answered the exact version; nothing to publish.
-          #   ABSENT  — npm answered E404: the registry confirmed this version
-          #             is not published. The ONLY state that makes a version
-          #             a publish candidate.
-          #   ERROR   — any other query failure (network, auth, HTTP, parse):
-          #             a refusal. An error is never read as "not yet
-          #             published", and a mismatched answer for a version that
-          #             does exist is never published over.
-          MISSING=""
-          for PKG in protocol element compiler router create ui; do
-            REGISTRY_ERR=$(mktemp)
-            set +e
-            FOUND=$(npm view "@openelement/${PKG}@${VERSION}" version 2>"${REGISTRY_ERR}")
-            STATUS=$?
-            set -e
-            if [ "${STATUS}" -eq 0 ]; then
-              if [ "${FOUND}" != "${VERSION}" ]; then
-                echo "::error::registry answered '${FOUND}' for @openelement/${PKG}@${VERSION}; refusing (fail closed)"
-                exit 1
-              fi
-              echo "${PKG} already at ${VERSION}"
-            elif grep -q 'E404' "${REGISTRY_ERR}"; then
-              echo "${PKG} not yet at ${VERSION} (registry confirmed absent)"
-              MISSING="${MISSING} ${PKG}"
-            else
-              echo "::error::registry query failed for @openelement/${PKG}@${VERSION}; not a confirmed absence — refusing (fail closed): $(head -c 400 "${REGISTRY_ERR}")"
-              exit 1
-            fi
-          done
-          MISSING=$(echo "${MISSING}" | xargs)
-          if [ -n "${INPUT_PACKAGES}" ]; then
-            # Declared subset: unknown names fail closed; declared-but-
-            # published packages are skipped per-package (idempotent), the
-            # rest ship. Declaring a subset never publishes an unlisted
-            # package — publish-npm gets the same list below.
-            SHIPPED=""
-            for P in $(echo "${INPUT_PACKAGES}" | tr ',' ' '); do
-              case " protocol element compiler router create ui " in
-                *" ${P} "*) ;;
-                *) echo "::error::unknown package in packages input: ${P}"; exit 1;;
-              esac
-              case " ${MISSING} " in
-                *" ${P} "*) SHIPPED="${SHIPPED} ${P}";;
-                *) echo "${P} already at ${VERSION}; skipping";;
-              esac
-            done
-            SHIPPED=$(echo "${SHIPPED}" | xargs)
-          else
-            SHIPPED="${MISSING}"
-          fi
-          if [ -z "${SHIPPED}" ]; then
-            ALREADY=true
-            echo "Every selected package already at ${VERSION} — skipping."
-          else
-            ALREADY=false
-            echo "Shipping: ${SHIPPED}"
-          fi
-          {
-            echo "packages=${SHIPPED}"
-            echo "already_published=${ALREADY}"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Pack and verify
-        if: steps.check.outputs.already_published != 'true'
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack:dry-run
           vp run --no-cache --fail-if-no-match --filter @openelement/tools-release pack-surface:check
 
-      # The documented bootstrap is `npm create @openelement <name>`. Its
-      # execution layer is registry-only (the candidate version does not exist
-      # on npm yet), so this step proves what is provable BEFORE the publish:
-      # npm's `@openelement` -> `@openelement/create` alias mapping against a
-      # cold offline cache, the packed candidate through the equivalent
-      # `npm exec --yes --package=<tarball>` form, and the packed CLI's printed
-      # usage text. The real alias call runs post-publish in
-      # published-consumers.yml (`--smoke`). Offline by construction: the probe
-      # makes no network request and fails when npm would.
       - name: Create initializer alias probe (offline, packed tarball)
-        if: steps.check.outputs.already_published != 'true'
         run: node tools/release/published-consumer-qualification.ts --prepublish-alias
 
-      # Last gate before the irreversible step: operation, SHA, version and
-      # the exact publish set are re-checked immediately before npm receives
-      # anything. Drifted state (or an operation that is not publish) aborts
-      # here, with no publish side effect.
+      # Dist-tag writes over trusted publishing need npm >= 12.2.0.
+      - name: Install pinned npm (dist-tag OIDC floor)
+        run: npm install -g npm@12.2.0 # zizmor: ignore[adhoc-packages] — exact version required for dist-tag over trusted publishing
+
       - name: Re-verify operation, SHA, version and package set (pre-publish)
-        if: steps.check.outputs.already_published != 'true'
+        id: candidate
         env:
           OPERATION: ${{ inputs.operation }}
-          VERSION: ${{ steps.version.outputs.version }}
-          SHIPPED: ${{ steps.check.outputs.packages }}
           EXPECTED_SHA: ${{ github.sha }}
+          INPUT_VERSION: ${{ inputs.version }}
           INPUT_PACKAGES: ${{ inputs.packages }}
-        run: |
-          if [ "${OPERATION}" != "publish" ]; then
-            echo "::error::operation '${OPERATION}' is not publish; refusing the publish step"
-            exit 1
-          fi
-          HEAD=$(git rev-parse HEAD)
-          if [ "${HEAD}" != "${EXPECTED_SHA}" ]; then
-            echo "::error::checkout HEAD ${HEAD} != dispatched SHA ${EXPECTED_SHA}; refusing the publish step"
-            exit 1
-          fi
-          if [ -z "${VERSION}" ] || [ -z "${SHIPPED}" ]; then
-            echo "::error::empty version or publish set (version='${VERSION}' packages='${SHIPPED}'); refusing the publish step"
-            exit 1
-          fi
-          for P in ${SHIPPED}; do
-            case " protocol element compiler router create ui " in
-              *" ${P} "*) ;;
-              *) echo "::error::publish set carries an unknown package: ${P}"; exit 1;;
-            esac
-          done
-          # The same lockstep/subset version agreement the version step ran,
-          # re-checked at the last moment against the checked-out manifests.
-          if [ -n "${INPUT_PACKAGES}" ]; then
-            node tools/repo/check-release-version.ts "${VERSION}" --packages "${INPUT_PACKAGES}"
-          else
-            node tools/repo/check-release-version.ts "${VERSION}"
-          fi
-          echo "pre-publish re-verification passed: operation=publish, sha=${HEAD}, version=${VERSION}, packages=${SHIPPED}"
+        run: node tools/release/verify-publish-selection.ts
 
+      # Every selected package is checked, even when npm already has its version.
+      # publish:npm verifies the bytes, reconciles tags and writes the registry state.
       - name: Publish to npm (OIDC trusted publishing)
-        if: steps.check.outputs.already_published != 'true'
+        id: npm-publish
         env:
-          SHIPPED: ${{ steps.check.outputs.packages }}
-        run: |
-          CSV=$(echo "${SHIPPED}" | tr ' ' ',')
-          vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm -- --packages "${CSV}"
+          CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
+        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release publish:npm -- --release-channel --packages "${CANDIDATE_PACKAGES}"
 
-      # dist-tag writes over OIDC trusted publishing need npm >= 12.2.0 (npm docs);
-      # the runner's bundled npm is older, so the CLI is pinned in its own step
-      # before the re-point below. It cannot ride the re-point step's `run: |`
-      # body: there a trailing `# zizmor: ignore[...]` is script text, not a YAML
-      # comment, so the adhoc-packages finding would stay unsuppressed.
-      - name: Install pinned npm (dist-tag OIDC floor)
-        run: npm install -g npm@12.2.0 # zizmor: ignore[adhoc-packages] — pinned exact version; npm dist-tag over trusted publishing requires npm >= 12.2.0 (npm docs), and the runner's bundled npm is older
+      - name: Upload the release receipt
+        if: always() && steps.npm-publish.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-receipt
+          path: .artifacts/release-receipt.json
+          include-hidden-files: true
+          if-no-files-found: error
 
-      # The 1.0 line publishes onto `latest` (owner ruling 2026-10-07). The
-      # alias re-point rides trusted publishing's manage-dist-tags permission
-      # (checked on each package's trusted-publisher entry); without it the
-      # step warns and @alpha stays on its previous release. Best-effort by
-      # design: warning, never failure. T7: only the shipped packages move —
-      # re-pointing an unshipped package at a version it does not carry would
-      # corrupt its channel alias.
-      - name: Re-point the alpha channel alias at this version
-        if: steps.check.outputs.already_published != 'true'
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          SHIPPED: ${{ steps.check.outputs.packages }}
-        run: |
-          # Without pipefail the pipeline's exit status came from tee, so an npm
-          # dist-tag failure was swallowed and the ::warning:: branch below was
-          # unreachable; pipefail surfaces the real exit code while the step
-          # stays best-effort (warning, never failure).
-          set -o pipefail
-          for PKG in ${SHIPPED}; do
-            if ! npm dist-tag add "@openelement/${PKG}@${VERSION}" alpha 2>&1 | tee /tmp/disttag.log; then
-              echo "::warning::could not re-point alpha alias for ${PKG} (latest is already set)"
-            fi
-          done
-
-      # Second registry read-back, now that the alias above has been moved.
-      # The publish step already ran one (tools/release/registry-sync.ts runs
-      # inside publish:npm); that one recorded the `alpha` alias as it stood
-      # BEFORE the re-point. This run records what the alias serves now, so the
-      # tracked block and the registry agree on both tags — otherwise the next
-      # release would land a block whose `alpha` entry is one release behind,
-      # and the release-train drift check would fail on files the publish train
-      # itself wrote. It fails the job like the first read-back does: the
-      # tracked truth is only worth keeping if a read or write failure is red.
-      - name: Re-read the registry after the alias re-point
-        if: always() && steps.check.outputs.already_published != 'true'
-        run: vp run --no-cache --fail-if-no-match --filter @openelement/tools-release sync:registry
-
-      # The release-state JSON records what npm answers. This job uploads
-      # it for a maintainer to land through a PR. Until the PR lands, the
-      # release-train drift check
-      # (@openelement/tools-release#registry-drift:check, inside gate:release)
-      # fails when the displayed versions no longer match the registry.
       - name: Upload the registry-synced release state
-        if: always() && steps.check.outputs.already_published != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: registry-release-state
@@ -670,64 +341,42 @@ jobs:
       # naming the packages that did not ship. gh creates the tag
       # server-side — the job holds no push identity for `git push`.
       - name: Create per-package GitHub Releases
-        if: steps.check.outputs.already_published != 'true'
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          SHA: ${{ steps.version.outputs.sha }}
-          SHIPPED: ${{ steps.check.outputs.packages }}
+          CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
+          CANDIDATE_SHA: ${{ github.sha }}
+          CANDIDATE_PACKAGES: ${{ steps.candidate.outputs.packages }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          UNCHANGED=""
-          for PKG in protocol element compiler router create ui; do
-            case " ${SHIPPED} " in
-              *" ${PKG} "*) ;;
-              *) UNCHANGED="${UNCHANGED} ${PKG}";;
-            esac
-          done
-          UNCHANGED=$(echo "${UNCHANGED}" | xargs | tr ' ' ',')
-          if [ -z "${UNCHANGED}" ]; then
-            UNCHANGED_LINE="Unchanged in this round: none — all six packages shipped."
-          else
-            UNCHANGED_LINE="Unchanged in this round: ${UNCHANGED}."
-          fi
-          for PKG in ${SHIPPED}; do
-            TAG="${PKG}-v${VERSION}"
-            if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-              echo "Release ${TAG} already exists."
-              continue
-            fi
-            LAST_TAG=$(git tag --list "${PKG}-v*" --sort=-v:refname | head -n 1)
-            if [ -z "${LAST_TAG}" ]; then
-              LAST_TAG=$(git tag --list "v*" --sort=-v:refname | head -n 1)
-            fi
-            if [ -n "${LAST_TAG}" ]; then
-              ROUND_LOG=$(git log --format='- %h %s' "${LAST_TAG}..${SHA}" -- "packages/${PKG}")
-              if [ -z "${ROUND_LOG}" ]; then
-                ROUND_LOG="(no package-path commits since ${LAST_TAG})"
-              fi
-            else
-              ROUND_LOG="(first per-package release; no prior tag)"
-            fi
-            NOTES="## @openelement/${PKG} ${VERSION}"$'\n\n'"${ROUND_LOG}"$'\n\n'"${UNCHANGED_LINE}"
-            gh release create "${TAG}" \
-              --repo "${GITHUB_REPOSITORY}" \
-              --target "${SHA}" \
-              --prerelease \
-              --title "@openelement/${PKG}@${VERSION}" \
-              --notes "${NOTES}"
-          done
+        run: node tools/release/publish-github-release.ts
 
-  # Post-publish consumer verification (3 OS, from the published registry).
-  # Only reachable after `release` succeeded with at least one shipped
-  # package; a rejected/absent publish leaves it skipped.
+  # Full trains keep the existing three-OS and runtime gates.
   post-publish-consumers:
     needs: release
-    if: needs.release.result == 'success' && needs.release.outputs.published != 'true'
+    if: needs.release.result == 'success' && needs.release.outputs.complete == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/published-consumers.yml
     with:
       version: ${{ needs.release.outputs.version }}
+
+  # A subset gets a registry install of every selected exact package version.
+  post-publish-subset-consumer:
+    needs: release
+    if: needs.release.result == 'success' && needs.release.outputs.complete == 'false'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-workspace
+      - name: Install exact published packages outside the checkout
+        env:
+          CANDIDATE_VERSION: ${{ needs.release.outputs.version }}
+          CANDIDATE_PACKAGES: ${{ needs.release.outputs.packages }}
+        run: node tools/release/published-consumer-subset.ts "${CANDIDATE_VERSION}" "${CANDIDATE_PACKAGES}"
 
   # ── Repoint path (operation=repoint, dispatch only) ────────────────────
   # Channel dist-tag repair, strictly separated from new-version publishing:

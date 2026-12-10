@@ -177,20 +177,24 @@ export function createGhSource(repository: string): EvidenceSource {
       return { ref, alerts };
     },
     async getTagSha(tag) {
-      const answer = await ghApiOptional<{ object?: { sha?: string; url?: string } }>(
+      type RefObject = { object?: { sha?: string; type?: string } };
+      const answer = await ghApiOptional<RefObject>(
         `repos/${repository}/git/ref/tags/${encodeURIComponent(tag)}`,
       );
       if (!answer) return null;
-      // Annotated tags point at a tag object; resolve it to the commit.
-      const object = answer.object;
-      if (!object?.sha) return null;
-      if (object.url?.includes('/git/tags/')) {
-        const tagObject = await ghApiOptional<{ object?: { sha?: string } }>(
-          object.url.replace('https://api.github.com/', ''),
+
+      const seen = new Set<string>();
+      let object = answer.object;
+      while (object?.sha && /^[a-f0-9]{40}$/u.test(object.sha) && !seen.has(object.sha)) {
+        if (object.type === 'commit') return object.sha;
+        if (object.type !== 'tag') break;
+        seen.add(object.sha);
+        const annotated = await ghApiOptional<RefObject>(
+          `repos/${repository}/git/tags/${object.sha}`,
         );
-        return tagObject?.object?.sha ?? object.sha;
+        object = annotated?.object;
       }
-      return object.sha;
+      throw new Error(`GitHub tag ${tag} did not resolve to a commit`);
     },
     async getRelease(tag) {
       const answer = await ghApiOptional<{ created_at: string; html_url: string }>(

@@ -82,6 +82,8 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
         ? { '.': info.exports }
         : ((info.exports ?? {}) as Record<string, string>);
     const shortName = info.name.slice(info.name.lastIndexOf('/') + 1);
+    const supportedSubpaths: string[] = [];
+    const internalSubpaths: string[] = [];
     const subpaths: PackageRecord['subpaths'] = [];
 
     for (const subpath of Object.keys(exportsMap).sort()) {
@@ -90,14 +92,14 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
         failures.push(`${info.name}: subpath '${subpath}' has no exports target`);
         continue;
       }
-      // Artifact-resolution subpaths (`/<pkg>/internal/...`) are emitted-code
-      // import targets, not author API: the compiler writes the specifier into
-      // a generated module so a packed consumer can resolve it. They carry no
-      // stability promise and no JSDoc summary obligation, and documenting
-      // their symbols would claim they are public surface. The convention is
-      // the rule, not a hand-maintained list, so a new internal subpath cannot
-      // silently enter the author-facing reference either.
-      if (/\/internal\//.test(subpath)) continue;
+      // Internal import targets serve generated modules and cross-package
+      // tooling. List the subpaths with an internal marker and keep their
+      // declarations out of the author-facing symbol reference.
+      if (subpath.startsWith('./internal/')) {
+        internalSubpaths.push(subpath);
+        continue;
+      }
+      supportedSubpaths.push(subpath);
       if (!isTypeScriptEntry(target)) continue;
       const entryFile = `${info.dir}/${target.replace(/^\.\//, '')}`;
       let enumerated: ExportRecord[];
@@ -134,8 +136,8 @@ export async function buildApiReference(): Promise<ApiReferenceBuild> {
       id: shortName,
       name: info.name,
       importPath: info.name,
-      supportedSubpaths: Object.keys(exportsMap).sort(),
-      internalSubpaths: [],
+      supportedSubpaths,
+      internalSubpaths,
       subpaths,
     });
   }

@@ -315,7 +315,8 @@ const BLOCK_TWO_CONST_BODY = `  return (
       {props.items.map((item, i) => {
         const text = item.label;
         const position = i + 1;
-        return <li key={item.id}><b>{text}</b><i>{position}</i></li>;
+        const key = item.id;
+        return <li key={key}><b>{text}</b><i>{position}</i></li>;
       })}
     </ul>
   );`;

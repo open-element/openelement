@@ -49,6 +49,7 @@ import { expandDynamicRoutes, expandI18nLocales } from './ssg-dynamic.ts';
 import { renderRequestTimeServerModule } from './ssg-helpers.ts';
 import { pruneSsgOutput, writeSsgOutputManifest } from './output-manifest.ts';
 import { classifyPageArtifact, dispatchPageRender, pageArtifactPath } from './page-artifact.ts';
+import { ownsPageUrl, type SsgRouteLookup } from './page-url-forms.ts';
 import { resetIslandManifests } from './island-manifest.ts';
 import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
@@ -64,6 +65,11 @@ const log = createLogger('ssg-render');
 interface SsgDispatchApp {
   routes?: ReadonlyArray<{ method: string; path: string }>;
   fetch: (request: Request, env?: Record<string, unknown>) => Promise<Response>;
+}
+
+interface GeneratedSsgBundle extends SsrBundle {
+  __ssgMatchRouteId?: SsgRouteLookup;
+  __ssgFileApis?: ReadonlyArray<{ path: string; filePath: string }>;
 }
 
 /**
@@ -147,7 +153,7 @@ async function prerenderStaticPages(
 // ─── Core render pipeline ──────────────────────────────────────
 
 export async function ssgRender(
-  module: SsrBundle,
+  module: GeneratedSsgBundle,
   options: SsgRenderOptions,
   evidence: SsgRenderEvidence = {},
 ): Promise<SsgRenderSummary> {
@@ -184,6 +190,8 @@ export async function ssgRender(
   // prerendered below plus a request-time action POST. HTTP admits both on
   // one path; only 'dynamic' routes leave the prerender set.
   const requestTimeRoutes = routeInfo.filter((r) => r.rendering === 'dynamic');
+  const fileApis = module.__ssgFileApis ?? [];
+  const matchRouteId = module.__ssgMatchRouteId;
 
   const dynamicRoutes = routeInfo.filter((r) => r.isDynamic && r.rendering !== 'dynamic');
   log.info(
@@ -237,6 +245,7 @@ export async function ssgRender(
     root,
     outDir,
     generatedPages,
+    matchRouteId,
   );
 
   // ── Static pages through the runtime dispatch (#1560) ──────
@@ -268,7 +277,9 @@ export async function ssgRender(
   // is the structured renderRoute() owner, NOT app.fetch (see page-artifact.ts
   // and the seam row "SSG page render ownership split").
   const eligibleStaticPaths = routeInfo
-    .filter((r) => r.rendering !== 'dynamic' && !r.isDynamic)
+    .filter(
+      (r) => r.rendering !== 'dynamic' && !r.isDynamic && ownsPageUrl(matchRouteId, r, r.path),
+    )
     .map((r) => r.path);
   // Host fn-form API mounts coexisting on the app suppress the canonical GET
   // entry at the same path — letting a page at an API path prerender would
@@ -295,30 +306,28 @@ export async function ssgRender(
   );
 
   // Emit the request-time server artifacts when any route needs the server at
-  // request time: a 'dynamic' route (GET + POST) or any page with an action
-  // (POST only — its static GET stays on the prerendered artifact, and the
-  // dispatcher admits every non-GET/HEAD method by method, not by path). A
-  // pure-static project (no actions, no dynamic routes) keeps an unchanged
-  // output tree (freeze regression rule).
+  // request time: a dynamic page, a file API, or a page with an action.
+  // A hybrid page's static GET stays on the prerendered artifact.
   const actionRoutes = routeInfo.filter((r) => r.hasAction === true);
-  if (requestTimeRoutes.length > 0 || actionRoutes.length > 0) {
+  const requestTimePages = requestTimeRoutes.map((r) => ({
+    path: r.path,
+    filePath: r.filePath,
+    paramNames: r.paramNames,
+    hasAction: r.hasAction === true,
+  }));
+  if (requestTimePages.length > 0 || fileApis.length > 0 || actionRoutes.length > 0) {
     const serverDir = join(outputDir, 'server');
     mkdirSync(serverDir, { recursive: true });
     const serverManifest = {
       version: SERVER_MANIFEST_VERSION,
-      requestTimeRoutes: requestTimeRoutes.map((r) => ({
-        path: r.path,
-        filePath: r.filePath,
-        paramNames: r.paramNames,
-        hasAction: r.hasAction === true,
-      })),
+      requestTimeRoutes: [...requestTimePages, ...fileApis],
     };
     writeFileSync(join(serverDir, 'server-manifest.json'), formatJson(serverManifest), 'utf8');
     writeFileSync(
       join(serverDir, 'index.js'),
       // Admission predicate derivation (#1215): only the route paths reach the
       // generated module — params/precedence stay with the canonical entry.
-      renderRequestTimeServerModule(requestTimeRoutes.map((r) => ({ path: r.path }))),
+      renderRequestTimeServerModule(requestTimePages, fileApis),
     );
     // Placeholder: Phase 2's client asset manifest overwrites this with the
     // real record when the project ships a client bundle (build.ts
@@ -341,7 +350,7 @@ export async function ssgRender(
         (requestTimeRoutes.length > 0
           ? `: ${requestTimeRoutes.map((r) => r.path).join(', ')}`
           : '') +
-        `; ${actionRoutes.length} action route(s))`,
+        `; ${fileApis.length} file API(s); ${actionRoutes.length} action route(s))`,
     );
   }
 
@@ -415,6 +424,7 @@ export async function ssgRender(
     // `writtenParamsByRoute` is the output/ISR subset, and that fact is
     // already recorded through `generatedPages`.
     dynamicExpansion.paramsByRoute,
+    matchRouteId,
   );
 
   // Rename 404/index.html -> 404.html for GitHub Pages — at the root and for

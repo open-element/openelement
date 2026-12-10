@@ -399,8 +399,7 @@ async function buildSSG(
 
     // #953: the SSR bundle in dist/server is a build-time-only artifact.
     // ssgRender() adds the request-time entry (dist/server/index.js) when the
-    // project declares renderIntent 'dynamic' routes or any page exports an
-    // action (hybrid static-GET pages still need the server for POST); for a
+    // project declares dynamic pages, page actions, or file APIs. For a
     // pure-static project nothing under dist/server is deployable, so remove
     // the directory instead of shipping the server bundle to static hosting.
     // finalizePureStaticOutput() is fail-closed: it logs the removal only when

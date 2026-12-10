@@ -18,7 +18,7 @@ import {
   CI_TOTAL_RUN_INSTANCES,
   deriveRunInstanceNames,
 } from './ci-qualification.ts';
-import { jobOf, stepOf } from './release-publish-intent-model.ts';
+import { evaluateJob, jobOf, stepOf } from './release-publish-intent-model.ts';
 import type { IntentHarness } from './release-publish-intent-harness.ts';
 
 export function registerScenarios(ctx: IntentHarness): void {
@@ -125,30 +125,8 @@ export function registerScenarios(ctx: IntentHarness): void {
       'Discover the AutoFlow CI evidence',
     );
     const body = evidenceStep.run ?? '';
-    if (!body.includes('ci-qualification.ts')) {
-      problems.push('ci-evidence does not read the shared qualification definition');
-    }
-    if (!body.includes('/jobs?per_page=100&filter=latest')) {
-      problems.push(
-        'ci-evidence does not pin filter=latest on the jobs query; a partial re-run would ' +
-          'list superseded attempts and the exact-identity check would refuse it',
-      );
-    }
-    if (!body.includes('--slurpfile contract')) {
-      problems.push('ci-evidence does not load the contract as a single jq definition');
-    }
-    if (/--arg required "/u.test(release.text)) {
-      problems.push('the release workflow still carries a hand-maintained required job list');
-    }
-    for (const marker of [
-      'is missing from run',
-      ' times in run',
-      'unexpected CI job instance',
-      'qualification contract requires',
-    ]) {
-      if (!body.includes(marker)) {
-        problems.push(`ci-evidence lacks the exact-identity marker '${marker}'`);
-      }
+    if (!body.includes('tools/release/verify-publish-ci.ts')) {
+      problems.push('ci-evidence must run the shared evidence binder guard');
     }
     return {
       observed:
@@ -160,57 +138,86 @@ export function registerScenarios(ctx: IntentHarness): void {
     };
   });
 
-  // ── 15. Post-publish read-back keeps always() failure forensics ──────────
-  // The registry read-back is evidence about what npm actually serves. It must
-  // still run when the publish/alias steps failed (always()), so a partial or
-  // failed publish leaves a tracked/readable registry record, and the artifact
-  // upload must carry that record (never a silent "no files" pass). A red
-  // read-back stays red: the step may not be continue-on-error.
   scenario('post-publish-readback-keeps-always-forensics', 'NONE', () => {
     const problems: string[] = [];
     const releaseJob = jobOf(release.doc, 'release');
-    const readback = stepOf(releaseJob, 'Re-read the registry after the alias re-point');
-    const readbackIf = readback.if ?? '';
-    if (!/always\s*\(/u.test(readbackIf)) {
-      problems.push('the registry read-back lost its always() guard');
+    const receipt = releaseJob.steps?.find(({ name }) => name === 'Upload the release receipt');
+    if (
+      !/always\s*\(/u.test(receipt?.if ?? '') ||
+      receipt?.with?.['if-no-files-found'] !== 'error'
+    ) {
+      problems.push(
+        'the receipt upload must run on failed publish and fail closed on missing evidence',
+      );
     }
-    if (!/steps\.check\.outputs\.already_published\s*!=\s*'true'/u.test(readbackIf)) {
-      problems.push('the registry read-back lost its already-published guard');
-    }
-    if (readback['continue-on-error'] === true) {
-      problems.push('the registry read-back is continue-on-error (a failed read would be green)');
-    }
-    if (!(readback.run ?? '').includes('sync:registry')) {
-      problems.push('the read-back no longer runs sync:registry');
-    }
-    const upload = (releaseJob.steps ?? []).find((step) =>
-      (step.name ?? '').includes('Upload the registry-synced release state'),
+    const upload = releaseJob.steps?.find(
+      ({ name }) => name === 'Upload the registry-synced release state',
     );
-    if (!upload) problems.push('the registry-state artifact upload is missing');
-    else {
-      if (!upload.uses?.startsWith('actions/upload-artifact@')) {
-        problems.push('the registry-state artifact step no longer uploads an artifact');
-      }
-      if (!/always\s*\(/u.test(upload.if ?? '')) {
-        problems.push('the registry-state artifact upload lost its always() guard');
-      }
-      if (!/steps\.check\.outputs\.already_published\s*!=\s*'true'/u.test(upload.if ?? '')) {
-        problems.push('the registry-state artifact upload lost its already-published guard');
-      }
-      if (upload.with?.['if-no-files-found'] !== 'error') {
-        problems.push('the registry-state artifact upload no longer fails on missing files');
-      }
-      if (upload['continue-on-error'] === true) {
-        problems.push('the registry-state artifact upload is continue-on-error');
-      }
-      if (String(upload.with?.path ?? '').trim() !== 'docs/release/release-state.json') {
-        problems.push('the artifact upload must carry only docs/release/release-state.json');
-      }
+    if (
+      !upload?.uses?.startsWith('actions/upload-artifact@') ||
+      upload.with?.['if-no-files-found'] !== 'error' ||
+      upload['continue-on-error'] === true ||
+      /always\s*\(/u.test(upload.if ?? '')
+    ) {
+      problems.push(
+        'the synced registry upload must fail closed and require successful publication',
+      );
+    }
+    if (String(upload?.with?.path ?? '').trim() !== 'docs/release/release-state.json') {
+      problems.push('the artifact upload must carry only docs/release/release-state.json');
     }
     return {
       observed:
-        problems.length === 0 ? 'READ-BACK ALWAYS RUNS, ARTIFACT FAILS CLOSED' : 'FORENSICS LOST',
+        problems.length === 0 ? 'RECEIPT ALWAYS UPLOADED AFTER PUBLISH ATTEMPT' : 'FORENSICS LOST',
       ok: problems.length === 0,
+      detail: problems.join('; '),
+    };
+  });
+
+  scenario('every-successful-selection-retains-consumer-qualification', 'NONE', () => {
+    const problems: string[] = [];
+    const full = jobOf(release.doc, 'post-publish-consumers');
+    const subset = jobOf(release.doc, 'post-publish-subset-consumer');
+    for (const [job, label, complete] of [
+      [full, 'full', 'true'],
+      [subset, 'subset', 'false'],
+    ] as const) {
+      if (
+        !evaluateJob(job, {
+          'needs.release.result': 'success',
+          'needs.release.outputs.complete': complete,
+        }) ||
+        evaluateJob(job, {
+          'needs.release.result': 'failure',
+          'needs.release.outputs.complete': complete,
+        }) ||
+        evaluateJob(job, {
+          'needs.release.result': 'success',
+          'needs.release.outputs.complete': complete === 'true' ? 'false' : 'true',
+        })
+      ) {
+        problems.push(`the ${label} consumer job must run for every successful ${label} selection`);
+      }
+    }
+    if (!full.uses?.endsWith('/published-consumers.yml'))
+      problems.push('the full consumer matrix is missing');
+    const install = stepOf(subset, 'Install exact published packages');
+    if (!install.run?.includes('tools/release/published-consumer-subset.ts')) {
+      problems.push('the subset consumer no longer installs exact package versions');
+    }
+    const publish = stepOf(jobOf(release.doc, 'release'), 'Publish to npm');
+    if (
+      publish.if ||
+      !publish.run?.includes('--release-channel') ||
+      !publish.env?.CANDIDATE_PACKAGES?.includes('steps.candidate.outputs.packages')
+    ) {
+      problems.push(
+        'successful selected packages must keep verification and tag reconciliation on retry',
+      );
+    }
+    return {
+      observed: problems.length === 0 ? 'CONSUMERS VERIFIED' : 'CONSUMER GATE LOST',
+      ok: !problems.length,
       detail: problems.join('; '),
     };
   });
@@ -225,12 +232,11 @@ export function registerScenarios(ctx: IntentHarness): void {
       ['openelement-release environment', 'environment: openelement-release'],
       ['npm OIDC trusted publishing', 'id-token: write'],
       ['publish:npm step', 'publish:npm'],
-      ['registry sync', 'sync:registry'],
-      ['per-package GitHub Releases', 'gh release create'],
+      ['per-package GitHub Releases', 'publish-github-release.ts'],
       ['npm registry url', 'registry.npmjs.org'],
       ['pack surface check', 'pack-surface:check'],
       ['post-publish consumers', 'published-consumers.yml'],
-      ['version validation tooling', 'check-release-version.ts'],
+      ['version validation tooling', 'verify-publish-selection.ts'],
     ];
     for (const [label, marker] of markers) {
       if (!release.text.includes(marker)) problems.push(`missing kept surface: ${label}`);

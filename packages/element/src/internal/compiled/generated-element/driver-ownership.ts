@@ -106,7 +106,7 @@ export function generatedClientStyles(
   return canAdoptDeclared && styles.length > 0 ? styles : undefined;
 }
 
-type RegionState = 'unobserved' | 'present' | 'absent';
+export type RegionState = 'unobserved' | 'present' | 'absent' | 'mounted-only';
 
 export function observeGeneratedRegion(
   state: { regionState: RegionState },
@@ -124,9 +124,23 @@ export function projectGeneratedRegion(
   recipe: Recipe<Record<string, unknown>>,
   parent: HTMLElement | ShadowRoot,
 ): Projection<Record<string, unknown>> {
-  return state.regionState === 'present'
-    ? claimRecipe(owner, recipe, parent)
-    : insertRecipe(owner, recipe, parent);
+  if (state.regionState === 'present' || state.regionState === 'mounted-only') {
+    return claimRecipe(owner, recipe, parent);
+  }
+  const projection = insertRecipe(owner, recipe, parent);
+  state.regionState = recipe.claim === undefined ? 'mounted-only' : 'present';
+  return projection;
+}
+
+/** A mounted recipe without a claim body must release its nodes before a remount. */
+export function forgetMountOnlyRegion(
+  state: { regionState: RegionState; ownedNodes: readonly Node[] | null },
+  projection: Projection<Record<string, unknown>> | null,
+): boolean {
+  if (projection === null || state.regionState !== 'mounted-only') return false;
+  state.regionState = 'absent';
+  state.ownedNodes = null;
+  return true;
 }
 
 export function replayFirstGeneratedConnection(element: HTMLElement, hadInstance: boolean): void {

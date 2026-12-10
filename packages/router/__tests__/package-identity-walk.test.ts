@@ -8,7 +8,7 @@
  * follow-up the answers come from the host: Node's standard
  * `module.findPackageJSON()` package scope / bare-specifier resolution,
  * wrapped once in the Compiler package
- * (`@openelement/compiler/package-identity`) and re-exported by this package's
+ * (`@openelement/compiler/internal/package-identity`) and re-exported by this package's
  * `vite/internal/package-identity.ts` façade. No production code carries a
  * package.json ancestry loop.
  *
@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, test } from 'vitest';
-import * as sharedPackageIdentity from '@openelement/compiler/package-identity';
+import * as sharedPackageIdentity from '@openelement/compiler/internal/package-identity';
 import {
   installedPackageManifest,
   installedPackageRoot,
@@ -313,7 +313,7 @@ test('guard: the Router façade delegates to the Compiler-owned shared walker', 
 test('guard: Router sources carry NO private package ancestry walk', () => {
   const routerSrc = join(REPO_ROOT, 'packages/router/src');
   // The ONE walk lives in the Compiler package
-  // (`@openelement/compiler/package-identity`); this package's
+  // (`@openelement/compiler/internal/package-identity`); this package's
   // `vite/internal/package-identity.ts` is a re-export façade. No Router source
   // gets an exemption here: a loop matching the retired shape anywhere in the
   // package reds, and the only correct fix is to call the shared walker.

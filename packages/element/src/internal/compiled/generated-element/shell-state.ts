@@ -20,6 +20,7 @@ import { type createGeneratedElementContext } from './context.ts';
 import { descriptorError, isPrimitivePropertyType } from './descriptor.ts';
 import type { NormalizedDescriptor, NormalizedProperty } from './descriptor.ts';
 import { isJsonPropertySeedRow } from './shell-prop-seed.ts';
+import type { RegionState } from './driver-ownership.ts';
 
 /** The element surface the shell adds beyond `HTMLElement`. */
 export interface GeneratedElement extends HTMLElement {
@@ -121,8 +122,10 @@ export interface ElementState {
    * `parent.childNodes`: after `dispose(true)` the root can legally retain
    * foreign nodes that are not a generated region, and treating their presence
    * as SSR input would force a claim that can never match (B2).
+   * A `mounted-only` region belongs to a recipe without a claim body. The
+   * shell detaches that projection on disconnect so a later connect can mount.
    */
-  regionState: 'unobserved' | 'present' | 'absent';
+  regionState: RegionState;
   connecting: boolean;
   reflecting: boolean;
   /** The first connect reconciled pre-upgrade own data properties. */

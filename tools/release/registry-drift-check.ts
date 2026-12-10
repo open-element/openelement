@@ -46,11 +46,12 @@ import {
   type DisplayProjection,
 } from '../repo/www-release-anchor.ts';
 import {
-  npmRegistryEvidence,
   RELEASE_STATE_PATH,
   type RegistryEvidence,
   type ReleaseStateDocument,
 } from './registry-sync.ts';
+import { candidateRecoveryQuery } from './registry-publish-recovery.ts';
+import { registryTagDifferences } from './publish-npm-tags.ts';
 
 /** The read-only query surface (shared with the sync: one implementation). */
 export type DriftQuery = (packageName: string) => Promise<RegistryEvidence>;
@@ -178,14 +179,11 @@ export async function registryDriftFailures(
       failures.push(`${entry.name} is published but carries no registry block`);
       continue;
     }
-    for (const [tag, tracked] of Object.entries(entry.registry)) {
-      const observed = distTags[tag];
-      if (observed !== tracked) {
-        failures.push(
-          `registry drift: ${entry.name} dist-tag ${tag} tracked as ${tracked}, ` +
-            `registry says ${observed ?? 'absent'}`,
-        );
-      }
+    for (const tag of registryTagDifferences(entry.registry, distTags)) {
+      failures.push(
+        `registry drift: ${entry.name} dist-tag ${tag} tracked as ${entry.registry[tag] ?? 'absent'}, ` +
+          `registry says ${distTags[tag] ?? 'absent'}`,
+      );
     }
     if (!versions.includes(entry.registry.latest ?? '')) {
       failures.push(
@@ -363,7 +361,7 @@ async function main(): Promise<void> {
   const result = await runRegistryDriftCheck({
     document,
     display,
-    query: npmRegistryEvidence,
+    query: await candidateRecoveryQuery(document, process.env),
   });
   const verdict = driftVerdict(result, { allowOffline });
   const write = verdict.exitCode === 0 ? console.log : console.error;

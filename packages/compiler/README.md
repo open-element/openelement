@@ -12,7 +12,6 @@ code to mount fresh DOM, claim server-rendered DOM, and update reactive bindings
 | `@openelement/compiler` | Compiler integration for build hosts. Use `analyzeModuleSemantics` for discovery, `compileServerComponentIfAdmitted` for server components, and `compileGeneratedElementIfAdmitted` for generated elements. This entry also exposes structured diagnostics, style-edge helpers, and `stableModuleId`. |
 | `@openelement/compiler/vite` | The standalone `element()` Vite plugin, which runs before Vite lowers JSX. Hosts enable the generated-element transform by supplying a tag through `generatedElementSite`. |
 | `@openelement/compiler/package` | The Node.js-only producer for precompiled component packages. `buildComponentPackage({ root, outDir })` stages compiled component ESM modules, the `componentManifest` on the package `./manifest` channel, CSS assets and declaration files from an authored library (`package.json` + `src/*.tsx` + side-effect `.css` imports). Call it from the library's build script, then pack and publish with `npm`. |
-| `@openelement/compiler/package-identity` | The Node.js-only package.json ancestry walker shared by the Compiler and the Router (DUP-09): `readPackageManifestAt`, `packageNameAt`, `owningPackageName`, `nearestPackageRoot`, `owningPackageRoot` (per-build memo), `installedPackageRoot`, `installedPackageManifest` and the one `PACKAGE_ANCESTRY_DEPTH_LIMIT`. Hosts read package identity through these bounded primitives instead of hand-writing a walk; it is infrastructure, not an author-facing entry. |
 
 ### Building a component package
 
@@ -38,6 +37,9 @@ remote URLs. The producer reports `OE_COMPONENT_PACKAGE_BUILD_STYLE_INVALID`
 for package-relative and filesystem resource references, including `@import`.
 
 ## Boundary
+
+Compiler and Router build tooling share the Node-only package identity resolver
+through the internal `@openelement/compiler/internal/package-identity` export.
 
 Applications that use Router get the compiler through
 `openElement()` from `@openelement/router/vite`. Router reads the sidecar

@@ -10,21 +10,11 @@ import { formatError } from '@openelement/element';
 import { type PackageInfo } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { runCommand } from '../lib/process.ts';
-import { npmView } from './npm-release-verifier.ts';
+import { alreadyPublished, readPackedCandidate } from './publish-npm-candidate.ts';
 export { npmPublishTag } from '../lib/version.ts';
 
 function isPrerelease(version: string): boolean {
   return version.includes('-');
-}
-
-async function npmPackageVersionExists(name: string, version: string): Promise<boolean> {
-  try {
-    return (await npmView(`${name}@${version}`, 'version')) === version;
-  } catch {
-    // #875: keep the lazy semantics — a failed registry query must not block
-    // publish; the publish step itself retries/propagates real failures.
-    return false;
-  }
 }
 
 export interface PublishPackageIo {
@@ -34,7 +24,7 @@ export interface PublishPackageIo {
 }
 
 const defaultPublishPackageIo: PublishPackageIo = {
-  versionExists: npmPackageVersionExists,
+  versionExists: () => Promise.resolve(false),
   publish: (args) => runCommand('npm', args),
   log: console.log,
 };
@@ -42,12 +32,16 @@ const defaultPublishPackageIo: PublishPackageIo = {
 export async function publishPackage(
   pkg: PackageInfo,
   dryRun: boolean,
-  io: PublishPackageIo = defaultPublishPackageIo,
+  io?: PublishPackageIo,
 ): Promise<void> {
   assertPublicReleaseVersion(pkg.version);
   const tar = tarballPath(pkg);
-  if (await io.versionExists(pkg.name, pkg.version)) {
-    io.log(`[npm] ${pkg.name}@${pkg.version} already published; skipping.`);
+  const runtime = io ?? defaultPublishPackageIo;
+  const isPublished = io
+    ? () => io.versionExists(pkg.name, pkg.version)
+    : async () => !dryRun && (await alreadyPublished(await readPackedCandidate(pkg)));
+  if (await isPublished()) {
+    runtime.log(`[npm] ${pkg.name}@${pkg.version} already published; skipping.`);
     return;
   }
   const args = dryRun
@@ -63,17 +57,15 @@ export async function publishPackage(
     args.push('--tag', npmPublishTag(pkg.version));
   }
   try {
-    await io.publish(args);
+    await runtime.publish(args);
   } catch (error) {
     const msg = formatError(error);
     if (msg.includes('E403') || msg.includes('previously published versions')) {
       // #1038: E403 is not unique to already-published — npm also returns it
-      // for insufficient token scope and 2FA policy, and npmPackageVersionExists
-      // answers false on query failure (#875). Re-check the registry and skip
-      // only when the version is actually there; otherwise the pipeline would
-      // go green with the package unpublished.
-      if (await io.versionExists(pkg.name, pkg.version)) {
-        io.log(`[npm] ${pkg.name}@${pkg.version} already published; skipping.`);
+      // for insufficient token scope and 2FA policy. Only a registry tarball
+      // with the expected integrity can establish a successful earlier upload.
+      if (await isPublished()) {
+        runtime.log(`[npm] ${pkg.name}@${pkg.version} already published; skipping.`);
         return;
       }
     }

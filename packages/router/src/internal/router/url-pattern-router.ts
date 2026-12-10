@@ -257,6 +257,8 @@ export function resolveRouteMethod<T extends RouteRecord>(
   return applyMethodPolicy(winner, method, policy);
 }
 
+type RouteValue<T extends RouteRecord> = { route: T; id: string; policy: MethodPolicy };
+
 /**
  * Immutable route matcher built once from a route list: it freezes every
  * record, rejects duplicate identities and pathname-owning patterns at
@@ -271,7 +273,8 @@ export function resolveRouteMethod<T extends RouteRecord>(
 export class URLPatternRouter<T extends RouteRecord> {
   readonly #basePath: string;
   readonly #ignoreTrailingSlash: boolean;
-  readonly #list: URLPatternList<{ route: T; id: string; policy: MethodPolicy }>;
+  readonly #list: URLPatternList<RouteValue<T>> | null;
+  readonly #injectedPatterns: readonly { pattern: RoutePattern; value: RouteValue<T> }[] | null;
   readonly #pathnameOnly: boolean;
   readonly routes: readonly T[];
   readonly options: RouteOptions;
@@ -283,9 +286,9 @@ export class URLPatternRouter<T extends RouteRecord> {
     // applies on `undefined` only and `??` would additionally swallow an
     // explicit `null`.
     const patternCtor = Pattern === undefined ? runtimeURLPattern() : Pattern;
-    // Only the ambient Web Standard implementation is trusted for dictionary
-    // exec. An explicitly injected constructor follows the string contract.
-    const native = Pattern === undefined;
+    // An explicit reference to this realm's native constructor has the same
+    // indexing contract as the default. Other constructors own their exec.
+    const useNativeList = Pattern === undefined || Pattern === globalThis.URLPattern;
     const routeOptions = options === undefined ? {} : options;
     this.options = Object.freeze({ ...routeOptions });
     this.#basePath = normalizeBasePath(this.options.basePath);
@@ -300,8 +303,11 @@ export class URLPatternRouter<T extends RouteRecord> {
       ),
     );
     const ids = new Set<string>();
-    let pathnameOnly = native;
-    const list = new URLPatternList<{ route: T; id: string; policy: MethodPolicy }>();
+    let pathnameOnly = useNativeList;
+    const list = useNativeList ? new URLPatternList<RouteValue<T>>() : null;
+    const injectedPatterns: { pattern: RoutePattern; value: RouteValue<T> }[] | null = useNativeList
+      ? null
+      : [];
     for (let index = 0; index < this.routes.length; index++) {
       const route = this.routes[index];
       const id = route.id ?? String(index);
@@ -324,22 +330,18 @@ export class URLPatternRouter<T extends RouteRecord> {
       }
       const policy = compileMethodPolicy(route.methods);
       frozenMethodPolicies.set(route, policy);
-      // Only native patterns support dictionary exec and the list's synthetic
-      // literal results. An injected constructor's exec owns its result and
-      // receives a normalized URL string, even if it exposes wildcard fields.
-      const listPattern = native
-        ? pattern
-        : {
-            pathname: pattern.pathname,
-            exec: (...args: Parameters<RoutePattern['exec']>) => pattern.exec(...args),
-          };
-      list.addPattern(listPattern as unknown as Parameters<typeof list.addPattern>[0], {
-        route,
-        id,
-        policy,
-      });
+      const value = { route, id, policy };
+      if (injectedPatterns) {
+        // Pattern.pathname does not reveal options such as ignoreCase. Only
+        // exec() can decide a caller-supplied pattern's match and captures.
+        injectedPatterns.push({ pattern, value });
+      } else if (list) {
+        // Keep the global URLPattern result type out of public declarations.
+        list.addPattern(pattern as unknown as Parameters<typeof list.addPattern>[0], value);
+      }
     }
     this.#list = list;
+    this.#injectedPatterns = injectedPatterns;
     this.#pathnameOnly = pathnameOnly;
   }
 
@@ -371,8 +373,18 @@ export class URLPatternRouter<T extends RouteRecord> {
     return url;
   }
 
+  #execPatterns(url: URL): { result: RoutePatternResult; value: RouteValue<T> } | null {
+    if (this.#list) return this.#list.match(url);
+    if (!this.#injectedPatterns) return null;
+    for (const { pattern, value } of this.#injectedPatterns) {
+      const result = pattern.exec(url.href);
+      if (result !== null) return { result, value };
+    }
+    return null;
+  }
+
   #matchWithList(url: URL): { match: RouteMatch<T>; policy: MethodPolicy } | null {
-    const winner = this.#list.match(url);
+    const winner = this.#execPatterns(url);
     if (!winner) return null;
     const { route, id, policy } = winner.value;
     return {
@@ -388,13 +400,14 @@ export class URLPatternRouter<T extends RouteRecord> {
   }
 
   #matchPathname(
+    list: URLPatternList<RouteValue<T>>,
     path: string,
     url: URL | null,
   ): { match: RouteMatch<T>; policy: MethodPolicy } | null {
     // The upstream list owns the ONE exact-literal classifier: the O(1)
     // answer is produced only when registration order makes the literal
     // authoritative, so the router keeps no second literal map of its own.
-    const exact = this.#list.matchExactLiteral(path);
+    const exact = list.matchExactLiteral(path);
     if (exact !== null) {
       const { route, id, policy } = exact.value;
       const fullHref = url === null ? SYNTHETIC_BASE + path : url.href;
@@ -412,7 +425,7 @@ export class URLPatternRouter<T extends RouteRecord> {
         policy,
       };
     }
-    const winner = this.#list.matchPathname(path);
+    const winner = list.matchPathname(path);
     if (!winner) return null;
     const { route, id, policy } = winner.value;
     const fullHref = url === null ? SYNTHETIC_BASE + path : url.href;
@@ -435,10 +448,11 @@ export class URLPatternRouter<T extends RouteRecord> {
     input: string | URL,
     search: string,
   ): { match: RouteMatch<T>; policy: MethodPolicy } | null {
-    if (this.#pathnameOnly) {
+    const list = this.#list;
+    if (this.#pathnameOnly && list) {
       if (typeof input === 'string' && search === '' && isCleanAsciiPathname(input)) {
         const path = this.#normalizePathname(input);
-        return path === undefined ? null : this.#matchPathname(path, null);
+        return path === undefined ? null : this.#matchPathname(list, path, null);
       }
       if (
         input instanceof URL &&
@@ -447,15 +461,15 @@ export class URLPatternRouter<T extends RouteRecord> {
       ) {
         const path = this.#normalizePathname(input.pathname);
         if (path === undefined) return null;
-        if (path === input.pathname) return this.#matchPathname(path, input);
+        if (path === input.pathname) return this.#matchPathname(list, path, input);
         const mutated = new URL(input.href);
         mutated.pathname = path;
-        return this.#matchPathname(path, mutated);
+        return this.#matchPathname(list, path, mutated);
       }
       const url = this.#url(input, search);
       if (!url) return null;
       if (url.protocol === 'https:' || url.protocol === 'http:') {
-        return this.#matchPathname(url.pathname, url);
+        return this.#matchPathname(list, url.pathname, url);
       }
       return this.#matchWithList(url);
     }
@@ -474,12 +488,16 @@ export class URLPatternRouter<T extends RouteRecord> {
   }
 
   candidateCount(input: string | URL): number {
+    const list = this.#list;
+    if (!list) {
+      return this.#url(input, '') ? (this.#injectedPatterns?.length ?? 0) : 0;
+    }
     if (input instanceof URL && (input.protocol === 'https:' || input.protocol === 'http:')) {
       const path = this.#normalizePathname(input.pathname);
       if (path === undefined) return 0;
-      if (path === input.pathname) return this.#list.candidateCount(input);
+      if (path === input.pathname) return list.candidateCount(input);
     }
     const url = this.#url(input, '');
-    return url ? this.#list.candidateCount(url) : 0;
+    return url ? list.candidateCount(url) : 0;
   }
 }

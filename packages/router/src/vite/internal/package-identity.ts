@@ -3,7 +3,7 @@
  * ONE package.json ancestry walker (DUP-09).
  *
  * The implementation moved to the Compiler package
- * (`@openelement/compiler/package-identity`, `packages/compiler/src/package-identity.ts`)
+ * (`@openelement/compiler/internal/package-identity`)
  * because the Compiler is the Router's dependency and cannot import the Router:
  * one module now serves the Compiler's producer build AND every Router consumer
  * (derived package admission, package-component anchoring, element runtime chunk
@@ -34,4 +34,4 @@ export {
   packageNameAt,
   readPackageManifestAt,
   type PackageManifest,
-} from '@openelement/compiler/package-identity';
+} from '@openelement/compiler/internal/package-identity';

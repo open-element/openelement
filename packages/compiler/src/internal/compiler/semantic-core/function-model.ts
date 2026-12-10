@@ -178,6 +178,7 @@ export interface FunctionModelList {
    */
   readonly indexParameter?: string;
   readonly items: FunctionExpressionRef;
+  readonly optionalReceiver?: true;
   readonly key: FunctionExpressionRef | null;
   /** A19-01: entry-local const declarations of a block-bodied mapper. */
   readonly locals?: readonly FunctionModelBranchLocal[];

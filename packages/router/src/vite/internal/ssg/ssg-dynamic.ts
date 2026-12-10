@@ -44,6 +44,7 @@ import { createLogger } from '@openelement/element';
 import { formatError } from '@openelement/element';
 import { resolveDynamicRoutePath } from './ssg-helpers.ts';
 import { classifyPageArtifact, dispatchPageRender } from './page-artifact.ts';
+import { localePagePath, ownsPageUrl, type SsgRouteLookup } from './page-url-forms.ts';
 
 const log = createLogger('ssg-dynamic');
 
@@ -75,7 +76,7 @@ function handleRenderFailure(policy: 'fail' | 'warn', context: string, error: un
 
 async function writeRenderedPage(
   routePath: string,
-  resolvedPath: string,
+  targetPath: string,
   params: Record<string, string>,
   renderRoute: NonNullable<RenderRouteFn>,
   options: SsgRenderOptions,
@@ -84,8 +85,6 @@ async function writeRenderedPage(
   locale?: string,
   written?: string[],
 ): Promise<'written' | 'skipped'> {
-  const targetPath = locale ? '/' + locale + '/' + resolvedPath.replace(/^\//, '') : resolvedPath;
-
   const renderOpts: Record<string, unknown> = {
     params,
     // #968: do NOT pass the global html.title here — the generated
@@ -140,7 +139,7 @@ async function writeRenderedPage(
   log.info(
     locale
       ? `i18n: ${targetPath}/index.html`
-      : `Dynamic route: ${resolvedPath} -> ${resolvedPath}/index.html`,
+      : `Dynamic route: ${targetPath} -> ${targetPath}/index.html`,
   );
   return 'written';
 }
@@ -185,6 +184,7 @@ export async function expandDynamicRoutes(
   root: string,
   outDir: string,
   written?: string[],
+  matchRouteId?: SsgRouteLookup,
 ): Promise<DynamicRouteExpansion> {
   const paramsByRoute = new Map<string, Array<Record<string, string>>>();
   const writtenParamsByRoute = new Map<string, Array<Record<string, string>>>();
@@ -229,6 +229,7 @@ export async function expandDynamicRoutes(
           );
           continue;
         }
+        if (!ownsPageUrl(matchRouteId, route, resolvedPath)) continue;
 
         let outcome: 'written' | 'skipped';
         try {
@@ -288,11 +289,12 @@ export async function expandI18nLocales(
    * keeps the per-route call.
    */
   paramsByRoute?: ReadonlyMap<string, Array<Record<string, string>>>,
+  matchRouteId?: SsgRouteLookup,
 ): Promise<void> {
   const i18nOpts = evidence.i18nOptions || null;
   if (!i18nOpts || !renderRoute) return;
 
-  const locales: string[] = i18nOpts.locales || [];
+  const locales = [...new Set(i18nOpts.locales)];
   if (locales.length <= 1) return;
   const policy = failurePolicy(options);
 
@@ -340,13 +342,15 @@ export async function expandI18nLocales(
           continue;
         }
 
-        const pathSegment = resolvedPath.split('/')[1] || '';
-        if (locales.includes(pathSegment)) continue;
+        const targetPath = localePagePath(resolvedPath, locale, locales);
+        if (targetPath === undefined || !ownsPageUrl(matchRouteId, route, targetPath, locale)) {
+          continue;
+        }
 
         try {
           await writeRenderedPage(
             route.path,
-            resolvedPath,
+            targetPath,
             params,
             renderRoute,
             options,
