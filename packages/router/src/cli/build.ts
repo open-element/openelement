@@ -21,15 +21,14 @@
  */
 
 import process from 'node:process';
-import { join } from 'node:path';
 import { formatError } from '@openelement/element';
 import { buildApp } from '../vite/index.ts';
 import { formatNativeRouteScanFailure } from '../vite/internal/build-diagnostics.ts';
-import { DEFAULT_OUT_DIR } from '../vite/internal/paths.ts';
 import {
-  invalidatePublishOutput,
   PUBLISH_PARTIAL_ENV_KEY,
+  revokePreviousPublishOutput,
 } from '../vite/internal/publish-manifest.ts';
+import { publishCliInvocation } from '../vite/internal/publish-invocation.ts';
 import { parseDiagnosticsChannels, writeDiagnosticsExit } from './diagnostics-exit.ts';
 import { enforceNodeFloor } from './node-version.ts';
 
@@ -53,14 +52,12 @@ export async function runBuildCli(argv: string[] = []): Promise<void> {
     else process.env[PUBLISH_PARTIAL_ENV_KEY] = ambientPartial;
   };
   if (argv.includes(PUBLISH_PARTIAL_FLAG)) process.env[PUBLISH_PARTIAL_ENV_KEY] = '1';
-  // `open:build` invalidates the publish record at buildStart — a point a
-  // config-load or plugin `config` hook failure never reaches. Drop the
-  // previous record at the CLI boundary too: a failed rebuild must never leave
-  // the last complete snapshot publishable. buildStart re-invalidates the
-  // resolved root/outDir once the config is known.
-  invalidatePublishOutput(join(process.cwd(), DEFAULT_OUT_DIR));
   try {
-    await buildApp();
+    // Config loading can fail before buildStart knows the current output.
+    // Invalidate the earlier invocation's record before running any config.
+    const project = process.cwd();
+    revokePreviousPublishOutput(project);
+    await buildApp({ plugins: [publishCliInvocation(project)] });
     restorePartial();
     writeDiagnosticsExit(channels, undefined);
     process.exit(0);

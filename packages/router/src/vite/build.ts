@@ -271,11 +271,13 @@ export function buildPlugin(
         { postProcessClientIslandBuild },
         { readSsgOutputManifest },
         { authoredPublicPaths, isReservedPublicPath, publishesPartialRecord, writePublishOutput },
+        { publishCliProject },
       ] = await Promise.all([
         import('./build-plan.ts'),
         import('./internal/ssg/build-postprocess.ts'),
         import('./internal/ssg/output-manifest.ts'),
         import('./internal/publish-manifest.ts'),
+        import('./internal/publish-invocation.ts'),
       ]);
 
       // Serialize SSR noExternal patterns (RegExp -> marker objects)
@@ -453,6 +455,7 @@ export function buildPlugin(
           ? authoredPublicPaths(config.publicDir)
           : [];
       const { pages, viewTransitionStyle } = readSsgOutputManifest(outputDir);
+      const invokingProject = publishCliProject(config.plugins);
       // The one writer. This build is the pipeline's final producer for an
       // application build and seals a complete record; a pipeline that runs
       // further public producers after it (the Site build's Router step, via
@@ -468,7 +471,11 @@ export function buildPlugin(
           ...pages,
           ...(viewTransitionStyle ? [viewTransitionStyle] : []),
         ],
-        { complete: !publishesPartialRecord() },
+        {
+          complete: !publishesPartialRecord(),
+          invokingProject: invokingProject ?? config.root,
+          rememberOutput: invokingProject !== undefined,
+        },
       );
     },
   };

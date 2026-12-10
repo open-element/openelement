@@ -19,6 +19,7 @@ import {
   invalidatePublishOutput,
   PUBLISH_MANIFEST_VERSION,
   publicFileDigest,
+  revokePreviousPublishOutput,
   writePublishOutput,
 } from '../src/vite/internal/publish-manifest.ts';
 
@@ -108,6 +109,50 @@ test('a manifest from another version fails closed and names the version', () =>
       }),
     }),
   );
+});
+
+test('version 2 records retain inventory verification with the new reader', () => {
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html']);
+  const manifestPath = join(dist, 'publish-manifest.json');
+  const record = JSON.parse(readFileSync(manifestPath, 'utf8')) as object;
+  writeFileSync(manifestPath, JSON.stringify({ ...record, version: 2 }, null, 2) + '\n');
+  expect(checkPublishOutput(dist).files.has('index.html')).toBe(true);
+  writeFileSync(join(dist + '-public', 'index.html'), 'different');
+  expect(() => checkPublishOutput(dist)).toThrow('Cannot verify');
+});
+
+test('the previous output hint follows an equivalent checkout layout', () => {
+  const project = join(scratch, 'app');
+  const output = join(project, 'custom');
+  mkdirSync(output, { recursive: true });
+  writeFileSync(join(output, 'index.html'), 'public');
+  writePublishOutput(output, ['index.html'], { invokingProject: project, rememberOutput: true });
+  const original = readFileSync(join(output, 'publish-manifest.json'), 'utf8');
+
+  const relocated = join(scratch, 'relocated');
+  renameSync(project, relocated);
+  const relocatedOutput = join(relocated, 'custom');
+  expect(checkPublishOutput(relocatedOutput).files.has('index.html')).toBe(true);
+  revokePreviousPublishOutput(relocated);
+  expect(() => checkPublishOutput(relocatedOutput)).toThrow('Cannot verify');
+  writePublishOutput(relocatedOutput, ['index.html'], {
+    invokingProject: relocated,
+    rememberOutput: true,
+  });
+  expect(readFileSync(join(relocatedOutput, 'publish-manifest.json'), 'utf8')).toBe(original);
+});
+
+test('a different project may publish a new generation at an older remembered output', () => {
+  writeFileSync(join(dist, 'index.html'), 'public');
+  writePublishOutput(dist, ['index.html'], { invokingProject: scratch, rememberOutput: true });
+  const nextProject = join(scratch, 'next-project');
+  mkdirSync(nextProject);
+  writePublishOutput(dist, ['index.html'], { invokingProject: nextProject, rememberOutput: true });
+  revokePreviousPublishOutput(scratch);
+  expect(checkPublishOutput(dist).files.has('index.html')).toBe(true);
+  revokePreviousPublishOutput(nextProject);
+  expect(() => checkPublishOutput(dist)).toThrow('Cannot verify');
 });
 
 test('a non-JSON manifest fails closed instead of being read as an empty snapshot', () => {
