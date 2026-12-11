@@ -17,6 +17,7 @@
  */
 
 import { OpenElementError } from '@openelement/element/authoring';
+import { decodeUrlSchemeCharacterReferences } from '@openelement/protocol/stream-frame-policy';
 
 /**
  * Quote-aware CSS comment stripper shared by the style safety check and the
@@ -253,7 +254,12 @@ export function assertTrustedHeadHtml(
     const css = html.slice(tagEnd + 1, end.start);
     assertStyleTag(attrs, css, context);
     if (transformCss) {
-      output += html.slice(copied, tagEnd + 1) + transformCss(css);
+      const transformed = transformCss(css);
+      // The enclosing end tag must still be the first recognized RAWTEXT close.
+      if (findStyleEnd(transformed + '</style>', 0, context)?.start !== transformed.length) {
+        rejectHeadFragment(context, 'transformed CSS contains an early </style> end tag');
+      }
+      output += html.slice(copied, tagEnd + 1) + transformed;
       copied = end.start;
     }
     opening.lastIndex = end.end;
@@ -338,11 +344,22 @@ function assertHeadFragmentAttributes(attributes: string, tagName: string, conte
       value = attributes.slice(valueStart, index);
       if (value === '') rejectHeadFragment(context, `empty attribute value on <${tagName}>`);
     }
-    if (tagName === 'meta' && name === 'http-equiv' && value.trim().toLowerCase() === 'refresh') {
-      rejectHeadFragment(
-        context,
-        '<meta http-equiv="refresh"> is not allowed in a route-resolved head fragment',
-      );
+    if (tagName === 'meta' && name === 'http-equiv') {
+      // The shared decoder covers numeric references and the named ASCII whitespace.
+      const decoded = decodeUrlSchemeCharacterReferences(value);
+      let start = 0;
+      let end = decoded.length;
+      while (start < end && HEAD_FRAGMENT_WHITESPACE_RE.test(decoded[start]!)) start += 1;
+      while (end > start && HEAD_FRAGMENT_WHITESPACE_RE.test(decoded[end - 1]!)) end -= 1;
+      if (
+        value.trim().toLowerCase() === 'refresh' ||
+        decoded.slice(start, end).toLowerCase() === 'refresh'
+      ) {
+        rejectHeadFragment(
+          context,
+          '<meta http-equiv="refresh"> is not allowed in a route-resolved head fragment',
+        );
+      }
     }
   }
 }

@@ -9,7 +9,7 @@
 import { expect, test } from 'vitest';
 import { assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError } from '@openelement/element';
-import { buildHeadExtras } from '../src/vite/head-injection.ts';
+import { buildHeadExtras, serializeHeadExtras } from '../src/vite/head-injection.ts';
 import { buildCriticalHeadExtras } from '../src/vite/internal/ssg/critical-assets.ts';
 import { createOpenPluginState } from '../src/vite/plugin-config.ts';
 
@@ -43,6 +43,22 @@ test('case folding cannot shift a style boundary after Unicode text', () => {
   expect(() =>
     createOpenPluginState({ headExtras: '<meta content="İ"><STYLE>@import "x";</STYLE>' }),
   ).toThrow('Unsafe CSS');
+});
+
+test('head serialization verifies the RAWTEXT boundary after CSS transformation', () => {
+  const fragment = '<STYLE>p { color: red; }</StYlE\t >';
+  expect(createOpenPluginState({ headExtras: fragment }).headExtrasValue).toBe(
+    '<STYLE>p{color:red;}</StYlE\t >',
+  );
+  const serialize = (css: string) => serializeHeadExtras({ headExtras: fragment }, () => css);
+  const transformed = 'p::after{content:"</stylesheet>"}';
+  expect(serialize(transformed).headExtras).toBe(`<STYLE>${transformed}</StYlE\t >`);
+  const error = assertThrowsIncludes(
+    () => serialize('p::after{content:"</style>"}'),
+    OpenElementError,
+    'early </style> end tag',
+  );
+  expect(error.code).toBe('UNSAFE_HEAD_INJECTION');
 });
 
 test.each(['</style/></style>', '</style\u00a0>'])(

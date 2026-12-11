@@ -13,7 +13,7 @@
  * is validated or delivered.
  */
 
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError } from '@openelement/element';
@@ -26,12 +26,14 @@ import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { htmlOutputFiles } from '../src/vite/internal/html-files.ts';
 import { join } from 'node:path';
 import {
+  PROJECTION_MANIFEST,
   PROJECTION_RUNTIME_PRELOADS,
   cleanup,
   ctxView,
   dirExists,
   makeTempDir,
   pageManifestPath,
+  writeProjectionPages,
 } from './ssg-postprocess-testlib.ts';
 
 test('the HTML output inventory refuses symbolic links in current file names', () => {
@@ -226,6 +228,62 @@ test('postProcessClientIslandBuild without a manifest fails closed and writes no
     expect(readFileSync(join(dist, 'index.html'), 'utf8')).toEqual(
       '<html><body><open-counter></open-counter></body></html>',
     );
+  } finally {
+    cleanup(tmp);
+  }
+});
+
+test('postProcessClientIslandBuild rejects current HTML documents sharing an island manifest route', async () => {
+  const tmp = makeTempDir();
+  try {
+    const dist = join(tmp, 'dist');
+    writeProjectionPages(dist);
+    const files = ['index.html', 'guide.html', 'guide/index.html'];
+    for (const path of files.slice(1)) {
+      writeFileSync(join(dist, path), `<html><head></head><body>${path}</body></html>`);
+    }
+    const contents = files.map((path) => readFileSync(join(dist, path), 'utf8'));
+
+    await assertRejectsIncludes(
+      () =>
+        postProcessClientIslandBuild(
+          ctxView(PROJECTION_MANIFEST, tmp),
+          PROJECTION_RUNTIME_PRELOADS,
+          files,
+        ),
+      Error,
+      'Island manifest route "/guide" is shared by "guide.html" and "guide/index.html"',
+    );
+    expect(dirExists(join(dist, 'island-manifests'))).toBe(false);
+    expect(files.map((path) => readFileSync(join(dist, path), 'utf8'))).toEqual(contents);
+  } finally {
+    cleanup(tmp);
+  }
+});
+
+test('postProcessClientIslandBuild refuses to rewrite a hard-linked page', async () => {
+  const tmp = makeTempDir();
+  try {
+    const dist = join(tmp, 'dist');
+    writeProjectionPages(dist);
+    const page = join(dist, 'index.html');
+    const alias = join(dist, 'retained.html');
+    const initial = readFileSync(page, 'utf8');
+    linkSync(page, alias);
+
+    await assertRejectsIncludes(
+      () =>
+        postProcessClientIslandBuild(
+          ctxView(PROJECTION_MANIFEST, tmp),
+          PROJECTION_RUNTIME_PRELOADS,
+          ['index.html'],
+        ),
+      Error,
+      'Cannot rewrite a hard-linked build output',
+    );
+    expect(readFileSync(page, 'utf8')).toBe(initial);
+    expect(readFileSync(alias, 'utf8')).toBe(initial);
+    expect(dirExists(join(dist, 'island-manifests'))).toBe(false);
   } finally {
     cleanup(tmp);
   }

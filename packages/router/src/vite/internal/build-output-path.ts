@@ -132,10 +132,12 @@ export function readCanonicalRegularFile(
   }
 }
 
-/** Rewrite the verified descriptor without truncating a different pathname. */
+/** Rewrite the verified descriptor only when the output is its sole link. */
 export function rewriteCanonicalRegularFile(file: string, content: string | Uint8Array): void {
-  const { fd } = openCanonicalRegularFile(file, constants.O_WRONLY);
+  const { fd, opened } = openCanonicalRegularFile(file, constants.O_WRONLY);
   try {
+    if (opened.nlink !== 1n)
+      throw new Error(`Cannot rewrite a hard-linked build output at ${file}`);
     writeFileSync(fd, content);
     ftruncateSync(
       fd,

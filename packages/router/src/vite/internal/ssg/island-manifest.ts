@@ -105,9 +105,23 @@ export function generateIslandManifests(
   publicFiles?: readonly string[],
 ): PageIslandManifest[] {
   const manifests: PageIslandManifest[] = [];
-  const pages: Array<{ file: ReturnType<typeof htmlOutputFiles>[number]; content: string }> = [];
+  const pages: Array<{
+    file: ReturnType<typeof htmlOutputFiles>[number];
+    route: string;
+    content: string;
+  }> = [];
+  const pathsByRoute = new Map<string, string>();
 
   for (const entry of htmlOutputFiles(htmlDir, publicFiles)) {
+    const route = routeFromRelativePath(entry.relativePath);
+    const previous = pathsByRoute.get(route);
+    if (previous !== undefined) {
+      throw new Error(
+        `Island manifest route ${JSON.stringify(route)} is shared by ` +
+          `${JSON.stringify(previous)} and ${JSON.stringify(entry.relativePath)}`,
+      );
+    }
+    pathsByRoute.set(route, entry.relativePath);
     const html = readHtmlOutput(entry);
     const tags = extractCustomElementTags(html).sort();
 
@@ -121,11 +135,11 @@ export function generateIslandManifests(
       }));
 
     manifests.push({
-      route: routeFromRelativePath(entry.relativePath),
+      route,
       islands,
       builtAt: DETERMINISTIC_MANIFEST_TIMESTAMP,
     });
-    pages.push({ file: entry, content: html });
+    pages.push({ file: entry, route, content: html });
   }
 
   // The preload links derive from the manifests just recorded; the page bytes
@@ -133,7 +147,7 @@ export function generateIslandManifests(
   if (runtimePreloads.size > 0) {
     const linksByRoute = runtimePreloadLinksByRoute(manifests, runtimePreloads);
     for (const page of pages) {
-      const links = linksByRoute.get(routeFromRelativePath(page.file.relativePath));
+      const links = linksByRoute.get(page.route);
       if (!links || page.content.includes(ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE)) continue;
       writeHtmlOutput(page.file, insertAfterHead(page.content, links));
     }
@@ -207,14 +221,20 @@ export async function writeIslandManifests(
       return { path: `island-manifests/page-${hash}.json`, manifest };
     }),
   );
-  for (const { path } of records) {
-    if (current.has(path))
-      throw new Error(`Island manifest conflicts with public output at ${path}`);
+  for (const { path, manifest } of records) {
+    if (current.has(path)) {
+      if (publicFiles.includes(path)) {
+        throw new Error(`Island manifest conflicts with public output at ${path}`);
+      }
+      throw new Error(
+        `Island manifest route ${JSON.stringify(manifest.route)} conflicts with another manifest at ${path}`,
+      );
+    }
     resolveBuildOutputPath(outputDir, path);
+    current.add(path);
   }
   for (const { path, manifest } of records) {
     writeBuildOutputFile(outputDir, path, formatJson(manifest));
-    current.add(path);
   }
   pruneIslandManifests(outputDir, current);
   return records.map(({ path }) => path);
