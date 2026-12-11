@@ -195,10 +195,6 @@ document.documentElement.setAttribute('data-packed-probe-same-signal', String(pu
   } catch (cause) {
     console.error(JSON.stringify({ browser: browserName, noDiscovery, events }, null, 2));
     throw cause;
-  } finally {
-    // browser.newPage() creates a fresh context for each visit. Discard all of
-    // this cell's contexts before reusing the engine in the next Vite cell.
-    for (const context of browser.contexts()) await context.close();
   }
 }
 
@@ -272,12 +268,19 @@ async function verifyVite(
         );
         console.log(`Vite ${vite}, discovery ${noDiscovery ? 'disabled' : 'enabled'}`);
         for (const engine of [chromium, firefox, webkit]) {
-          let browser = browsers.get(engine);
-          if (!browser) {
-            browser = await engine.launch();
-            browsers.set(engine, browser);
+          // macOS CI has timed out in Firefox cells that reused a browser process.
+          const reuse = engine !== firefox;
+          const browser = (reuse ? browsers.get(engine) : undefined) ?? (await engine.launch());
+          if (reuse) browsers.set(engine, browser);
+          try {
+            await verifyBrowser(`http://${host}:${port}`, browser, noDiscovery);
+          } finally {
+            if (reuse) {
+              for (const context of browser.contexts()) await context.close();
+            } else {
+              await browser.close();
+            }
           }
-          await verifyBrowser(`http://${host}:${port}`, browser, noDiscovery);
         }
       } finally {
         await server.close();
