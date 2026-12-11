@@ -5,6 +5,7 @@
  * hide a split signal engine.
  */
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -21,7 +22,6 @@ import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import {
   assertConsumerDoesNotResolveIntoRepository,
   assertInstalledDevServerOverrides,
-  reservePort,
   runProcess,
 } from './consumer-packaged-process.ts';
 import { resolvePackedAppTarballs, type PackedAppTarball } from './consumer-packaged-tarballs.ts';
@@ -248,18 +248,28 @@ async function verifyVite(
     const { createServer }: typeof import('vite') = await import(viteModule);
     process.chdir(root);
     for (const noDiscovery of [true, false]) {
-      const port = await reservePort();
+      const host = '127.0.0.1';
       const server = await createServer({
         configLoader: 'native',
         cacheDir: join(root, 'node_modules', noDiscovery ? '.vite-explicit' : '.vite'),
         optimizeDeps: { noDiscovery },
-        server: { host: '127.0.0.1', port, strictPort: true },
+        server: { host, port: 0, strictPort: true },
       });
       try {
-        await server.listen();
-        const address = server.httpServer?.address();
-        assert.ok(address && typeof address === 'object');
-        assert.equal(address.port, port);
+        const { httpServer } = server;
+        assert.ok(httpServer, 'Vite must expose its HTTP server');
+        // Vite's dev-server listen() falls back to its default port for 0.
+        const listening = once(httpServer, 'listening');
+        httpServer.listen(0, host);
+        await listening;
+        const address = httpServer.address();
+        assert.ok(address && typeof address === 'object', 'Vite must listen on a TCP address');
+        assert.equal(address.address, host);
+        const { port } = address;
+        assert.ok(
+          Number.isInteger(port) && port > 0 && port <= 65_535,
+          `Invalid Vite port ${port}`,
+        );
         console.log(`Vite ${vite}, discovery ${noDiscovery ? 'disabled' : 'enabled'}`);
         for (const engine of [chromium, firefox, webkit]) {
           let browser = browsers.get(engine);
@@ -267,7 +277,7 @@ async function verifyVite(
             browser = await engine.launch();
             browsers.set(engine, browser);
           }
-          await verifyBrowser(`http://127.0.0.1:${address.port}`, browser, noDiscovery);
+          await verifyBrowser(`http://${host}:${port}`, browser, noDiscovery);
         }
       } finally {
         await server.close();
