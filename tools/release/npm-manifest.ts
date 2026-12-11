@@ -93,7 +93,7 @@ const SIDE_EFFECTS: Record<string, false | string[]> = {
  * drifted, while the pack-surface parity could only compare the packed tarball
  * against this table (a self-referential "weak tuple"). Now the retained-name
  * set is the table's key set and a source description cannot reappear without
- * failing `tools/release/npm-manifest.test.ts`.
+ * failing `tools/release/pack-surface.test.ts`.
  */
 const PACKAGE_DESCRIPTIONS: Record<string, string> = {
   '@openelement/protocol':

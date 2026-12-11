@@ -1,15 +1,5 @@
-// Module split (ADR-0189): this module owns the ARTIFACT's frozen vocabulary — the schema constants, the report-only module classification tables and the artifact/evaluation types. Writer and checker both read this one vocabulary; the boundary is that it declares facts and shapes only, never an algorithm.
-/**
- * browser-entry-graph-artifact — artifact vocabulary: schema constants, the
- * v1 compatibility fields, the report-only
- * classification tables and the artifact types.
- *
- * Extracted from `browser-entry-graph-artifact.ts` (1424 lines) by the
- * Alpha18 size pass: the artifact/assertion contract is unchanged, only its
- * module boundary moved. See that entry module for the full contract.
- */
 /** The artifact schema version this module reads and writes. */
-export const BROWSER_ENTRY_GRAPH_SCHEMA_VERSION = 1;
+export const BROWSER_ENTRY_GRAPH_SCHEMA_VERSION = 2;
 
 /** The artifact's discriminator. */
 export const BROWSER_ENTRY_GRAPH_KIND = 'open-browser-entry-graph';
@@ -56,8 +46,7 @@ export const VIRTUAL_HELPER_ROOTS: readonly string[] = ['\0vite/', '\0rolldown/'
 export const STYLE_SCOPE_TAG: RegExp = /^[a-z][a-z0-9._-]*$/u;
 
 /**
- * Report executor support modules separately (report-only: the executor-entry
- * predicate retired empty in RK-01, so no category can affect the verdict).
+ * Report compiled-runtime support modules separately for investigation.
  */
 export const EXECUTOR_SUPPORT_RELATIVE_MODULES = [
   'src/internal/compiled/runtime/parts.ts',
@@ -81,10 +70,7 @@ export const SERVER_PRIVATE_RELATIVE_MODULES = [
 ] as const;
 
 /**
- * Report-only: the class-authoring surface. Class-island migration is M10
- * partition evidence (public API + browser runtime), separate from P1's
- * executor-unreachability wording; in practice loading it implies an executor
- * entry, which the report records as the relationship.
+ * Report the class-authoring surface as M10 partition evidence.
  */
 export const AUTHORING_RELATIVE_MODULES = [
   'src/index.ts',
@@ -170,45 +156,12 @@ export interface BrowserEntryGraphDiagnostics {
   leafSurface: string[];
 }
 
-/**
- * One loaded executor-entry module with its chunk and island attribution. The
- * executor-entry predicate retired empty (RK-01, 2026-12-08), so no artifact
- * written at/after the retirement can carry one; the type stays because the
- * stored schema (and the pre-retirement artifacts the drift guard refuses)
- * still spell the field.
- */
+/** One loaded Hono module with its chunk and island attribution. */
 export interface BrowserEntryGraphViolation {
   moduleId: string;
   chunkFile: string;
   /** Tags whose chunk load closure contains this module's chunk (empty = entry-level). */
   islands: string[];
-}
-
-/**
- * The artifact's own summary of the predicate. The checker RECOMPUTES this
- * from `chunks`/`parsedModuleIds` and only compares the declared copy for
- * self-consistency; it never trusts it.
- *
- * The executor-entry sections are RETIRED (RK-01, 2026-12-08): the table names
- * no modules, so `loadedViolations` and `parsedOnlyExecutorResidues` are always
- * empty. They stay in the shape for schema compatibility and are still
- * recomputed and compared, so a writer/checker disagreement is caught rather
- * than trusted.
- */
-export interface BrowserEntryGraphPredicate {
-  gateListDigest: string;
-  /**
-   * The executor-entry table for this artifact's element package root: empty in
-   * every artifact written at/after the retirement. A pre-retirement artifact
-   * (four deleted ids) is refused by the evaluator as `gate-list-drift`,
-   * `UNPROVEN`, never read as `MET`.
-   */
-  executorEntry: string[];
-  /** Always empty since the predicate retired (recomputed, never trusted). */
-  loadedViolations: BrowserEntryGraphViolation[];
-  /** Always empty since the predicate retired (recomputed, never trusted). */
-  parsedOnlyExecutorResidues: string[];
-  diagnostics: BrowserEntryGraphDiagnostics;
 }
 
 /** The app (build root) facts the artifact was produced from. */
@@ -221,7 +174,7 @@ export interface BrowserEntryGraphApp {
   base: string;
 }
 
-/** The element package identity the gate ids are anchored on. */
+/** The element package identity used for report-only module classification. */
 export interface BrowserEntryGraphElement {
   /** Normalized resolved `@openelement/element` package root. */
   packageRoot: string;
@@ -240,7 +193,7 @@ export interface BrowserEntryGraphProducer {
   version: string;
 }
 
-/** Every field of a COMPLETE artifact except its predicate summary. */
+/** The emitted-graph facts before diagnostics are derived. */
 export interface BrowserEntryGraphCore {
   schemaVersion: typeof BROWSER_ENTRY_GRAPH_SCHEMA_VERSION;
   kind: typeof BROWSER_ENTRY_GRAPH_KIND;
@@ -255,9 +208,9 @@ export interface BrowserEntryGraphCore {
   parsedModuleIds: string[];
 }
 
-/** A COMPLETE artifact: the emitted-graph facts plus their predicate summary. */
 export interface BrowserEntryGraphArtifact extends BrowserEntryGraphCore {
-  predicate: BrowserEntryGraphPredicate;
+  /** The writer's diagnostics, cross-checked against the emitted graph. */
+  diagnostics: BrowserEntryGraphDiagnostics;
 }
 
 /**
@@ -284,24 +237,14 @@ export interface BrowserEntryGraphEvaluation {
   reason: string | null;
   /** Human sentence naming only normalized ids; null when not applicable. */
   detail: string | null;
-  /** Executor-entry violations: always empty since the predicate retired (RK-01). */
-  violations: BrowserEntryGraphViolation[];
+  /** Loaded Hono modules. A non-empty list makes the artifact VIOLATED. */
+  honoViolations: BrowserEntryGraphViolation[];
+  /** Report-only: Hono modules parsed without reaching the emitted browser code. */
+  parsedOnlyHonoResidues: string[];
   diagnostics: BrowserEntryGraphDiagnostics;
-  /** Always empty since the executor-entry predicate retired (RK-01). */
-  parsedOnlyExecutorResidues: string[];
   loadedModuleCount: number;
   chunkCount: number;
   islandCount: number;
-  gateListDigest: string | null;
-}
-
-/** The recomputed report sections, shared by writer and evaluator. */
-export interface BrowserEntryGraphSummary {
-  /** Always empty since the executor-entry predicate retired (RK-01). */
-  loadedViolations: BrowserEntryGraphViolation[];
-  /** Always empty since the executor-entry predicate retired (RK-01). */
-  parsedOnlyExecutorResidues: string[];
-  diagnostics: BrowserEntryGraphDiagnostics;
 }
 
 /** A stable code for one UNPROVEN cause (used by the CLI and the tests). */
@@ -322,5 +265,4 @@ export type BrowserEntryGraphUnprovenReason =
   | 'chunk-unreachable'
   | 'module-chunk-ambiguous'
   | 'island-attribution-unsure'
-  | 'gate-list-drift'
-  | 'predicate-summary-mismatch';
+  | 'diagnostics-summary-mismatch';

@@ -94,6 +94,18 @@ test('nested passes share the memo and the outermost exit clears it', () => {
   expect(isVerifiedHtmlElement(asElement(root)), 'exit clears the memo').toBe(false);
   expect(isVerifiedHtmlElement(asElement(container))).toBe(false);
   expect(isVerifiedHtmlElement(asElement(secondChild))).toBe(false);
+
+  const svgRoot = element({ localName: 'svg', namespaceURI: SVG_NAMESPACE });
+  Object.defineProperty(root, 'parentNode', { configurable: true, value: svgRoot });
+  expect(() =>
+    assertElementInHtmlNamespace(asElement(secondChild), '/0/0/1', {
+      file: '/proj/src/App.tsx',
+      line: 7,
+      column: 3,
+    }),
+  ).toThrow(
+    'OEIR_LEAF_CLAIM_MISMATCH: non-HTML namespace at /0/0/1 (non-HTML namespace "http://www.w3.org/2000/svg" on "svg") (authored /proj/src/App.tsx:7:3)',
+  );
 });
 
 test('a later pass re-validates a mutated ancestor chain instead of trusting a stale memo', () => {

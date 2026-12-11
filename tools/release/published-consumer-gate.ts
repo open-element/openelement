@@ -1,7 +1,6 @@
 /**
  * published-consumer-gate.ts — the release-gate verdict contract (#1216,
- * A10.8) shared by the published-consumer qualification and smoke surfaces of
- * tools/release/published-consumer-qualification.ts.
+ * A10.8) for the npm and jsDelivr probes in published-consumer qualification.
  *
  * A release gate is production code: ad-hoc booleans collapse confirmed
  * failure and infrastructure uncertainty into the same value, which is how

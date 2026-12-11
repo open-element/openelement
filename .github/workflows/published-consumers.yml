@@ -87,7 +87,7 @@ jobs:
         # 39305622653 failed here with only chromium installed: the
         # fixture-third-party-web-components smoke raised
         # `browserType.launch: Executable doesn't exist ... firefox-1511`.
-      - name: Verify Node ESM public runtime consumers
+      - name: Verify published Node ESM and jsDelivr consumers
         env:
           OPEN_ELEMENT_PUBLISHED_VERSION: ${{ inputs.version }}
         run: >-
@@ -95,15 +95,12 @@ jobs:
           tools/release/published-consumer-qualification.ts --mode runtime
           --report published-consumer-runtime-linux.json
       - name: Verify Nitro Node and Workers through nitro-mount
+        # Both presets build and execute the checked-out Router fixture.
         run: |
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-nitro proof:node
           vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-nitro proof:workers
-      - name: Verify third-party Web Components and CDN consumption
-        env:
-          OPEN_ELEMENT_PUBLISHED_VERSION: ${{ inputs.version }}
-        run: |
-          vp run --no-cache --fail-if-no-match --filter @openelement/fixture-third-party-web-components smoke
-          node tools/release/published-consumer-qualification.ts --smoke --version "$OPEN_ELEMENT_PUBLISHED_VERSION" --jsdelivr
+      - name: Verify third-party Web Components
+        run: vp run --no-cache --fail-if-no-match --filter @openelement/fixture-third-party-web-components smoke
       - name: Archive published runtime diagnostics
         if: always()
         # v7.0.1

@@ -249,7 +249,7 @@ export function resolveGeneratedElementHost(
     // cannot supply the cross-module recipe facts: they are produced by a Vite
     // host's `buildStart` recipe scan from Phase 1 facts — the declared-tag map
     // (`generated-element-site-state.ts:53-57`, filled by
-    // `scanDeclaredElementTags` at `plugin-scanners.ts:428`) plus the package
+    // `scanDeclaredElementTags` at `plugin-scan-phase1.ts`) plus the package
     // declarations (`build-client.ts:818-831`) — and the bundler resolver, so
     // that scan necessarily runs after this pass (and the standalone SSG scan
     // runs before any Vite plugin exists at all). A module that composes an
@@ -258,7 +258,7 @@ export function resolveGeneratedElementHost(
     // (never an omitted record, never an invented lane/producer).
     //
     // A host that HAS the facts re-runs this resolution after its recipe scan
-    // (`plugin-scanners.ts` `refreshGeneratedElementHostIdentities`), passing
+    // (`generated-element-host-refresh.ts` `refreshGeneratedElementHostIdentities`), passing
     // `componentModules`; a composing module then records its real identity.
     //
     // The consequence is a LANE-FACT DISAGREEMENT, not a refusal: `lane-refused`

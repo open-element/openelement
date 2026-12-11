@@ -1,21 +1,6 @@
 /**
- * The generated leaf module against the workspace declarations.
- *
- * Every other emitted-module surface is type-checked against the real
- * declarations ("the emitted module type-checks against the workspace
- * declarations"); the generated leaf module was only ever bundled and run. It
- * is the module that imports the runtime's contract surface, so that gap is
- * exactly where a contract could be restated in a shape the type system would
- * have caught.
- *
- * Two checks, both compile-time:
- *
- *   1. a generated leaf module type-checks against the real runtime module it
- *      imports (the internal specifier mapped to this checkout's source);
- *   2. the marker vocabulary is closed: a module that tries to build a marker
- *      comment from a raw string does not type-check. That is the enforcement
- *      for `emitComment(marker: Marker)` — no registry, no scanner, no runtime
- *      assertion, just the checker the build already runs.
+ * Use the workspace runtime declarations to type-check generated leaf output
+ * and verify that a raw string cannot stand in for a branded marker.
  */
 
 import { readdirSync } from 'node:fs';

@@ -14,7 +14,6 @@ import {
   type BrowserEntryGraphIsland,
   type BrowserEntryGraphModule,
   type BrowserEntryGraphUnprovenReason,
-  type BrowserEntryGraphViolation,
 } from './browser-entry-graph-artifact-schema.ts';
 import { compareStrings, sortedUnique } from './browser-entry-graph-artifact-summary.ts';
 import {
@@ -51,13 +50,12 @@ export function unproven(
     verdict: 'UNPROVEN',
     reason,
     detail,
-    violations: [],
+    honoViolations: [],
+    parsedOnlyHonoResidues: [],
     diagnostics: { executorSupport: [], serverPrivate: [], authoring: [], leafSurface: [] },
-    parsedOnlyExecutorResidues: [],
     loadedModuleCount: 0,
     chunkCount: 0,
     islandCount: 0,
-    gateListDigest: null,
   };
 }
 
@@ -263,49 +261,7 @@ export function parseArtifact(
   }
   const parsedModuleIds = sortedUnique(value.parsedModuleIds);
 
-  // The executor-entry predicate RETIRED empty (audit RK-01, 2026-12-08). The
-  // stored shape is still admitted — one schema for both sides of the
-  // retirement — and the evaluator refuses a pre-retirement table/digest as
-  // `gate-list-drift`, never as MET.
-  const predicate = value.predicate;
-  if (!isRecord(predicate) || typeof predicate.gateListDigest !== 'string') {
-    return malformed('predicate must carry gateListDigest');
-  }
-  if (
-    !Array.isArray(predicate.executorEntry) ||
-    !predicate.executorEntry.every(isNormalizedBrowserEntryGraphModuleId)
-  ) {
-    return malformed('predicate.executorEntry must be an array of normalized module ids');
-  }
-  if (!Array.isArray(predicate.loadedViolations)) {
-    return malformed('predicate.loadedViolations must be an array');
-  }
-  const loadedViolations: BrowserEntryGraphViolation[] = [];
-  for (const violation of predicate.loadedViolations) {
-    if (
-      !isRecord(violation) ||
-      !isNormalizedBrowserEntryGraphModuleId(violation.moduleId) ||
-      !isNormalizedBrowserEntryGraphRelativePath(violation.chunkFile) ||
-      !Array.isArray(violation.islands) ||
-      !violation.islands.every(isNonEmptyString)
-    ) {
-      return malformed('predicate.loadedViolations entries need moduleId/chunkFile/islands');
-    }
-    loadedViolations.push({
-      moduleId: violation.moduleId,
-      chunkFile: violation.chunkFile,
-      islands: sortedUnique(violation.islands),
-    });
-  }
-  loadedViolations.sort(
-    (left, right) =>
-      compareStrings(left.moduleId, right.moduleId) ||
-      compareStrings(left.chunkFile, right.chunkFile),
-  );
-  if (!isNormalizedIdArray(predicate.parsedOnlyExecutorResidues)) {
-    return malformed('predicate.parsedOnlyExecutorResidues must be an array of normalized ids');
-  }
-  const diagnostics = predicate.diagnostics;
+  const diagnostics = value.diagnostics;
   if (
     !isRecord(diagnostics) ||
     !isNormalizedIdArray(diagnostics.executorSupport) ||
@@ -313,7 +269,7 @@ export function parseArtifact(
     !isNormalizedIdArray(diagnostics.authoring) ||
     !isNormalizedIdArray(diagnostics.leafSurface)
   ) {
-    return malformed('predicate.diagnostics must carry four normalized id arrays');
+    return malformed('diagnostics must carry four normalized id arrays');
   }
 
   return {
@@ -329,17 +285,11 @@ export function parseArtifact(
       islands,
       chunks,
       parsedModuleIds,
-      predicate: {
-        gateListDigest: predicate.gateListDigest,
-        executorEntry: [...predicate.executorEntry],
-        loadedViolations,
-        parsedOnlyExecutorResidues: sortedUnique(predicate.parsedOnlyExecutorResidues),
-        diagnostics: {
-          executorSupport: sortedUnique(diagnostics.executorSupport),
-          serverPrivate: sortedUnique(diagnostics.serverPrivate),
-          authoring: sortedUnique(diagnostics.authoring),
-          leafSurface: sortedUnique(diagnostics.leafSurface),
-        },
+      diagnostics: {
+        executorSupport: sortedUnique(diagnostics.executorSupport),
+        serverPrivate: sortedUnique(diagnostics.serverPrivate),
+        authoring: sortedUnique(diagnostics.authoring),
+        leafSurface: sortedUnique(diagnostics.leafSurface),
       },
     },
   };

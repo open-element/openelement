@@ -54,21 +54,17 @@
  */
 
 import { tmpdir } from 'node:os';
-import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../repo/starter-pnpm-config.ts';
-import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
+import { ROOT_DEV_PINS, loadRootDevPin } from '../lib/root-dev-pins.ts';
 import { join } from 'node:path';
 import {
   assertConsumerDoesNotResolveIntoRepository,
-  assertPackedTarballsFresh,
   consumerPnpmOverridesYaml,
   runConsumer,
 } from './consumer-packaged-shared.ts';
-import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
+import { resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
 import { withServer } from './consumer-packaged-server.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
-import { readPackages } from '../lib/package-graph.ts';
 
 import {
   CARD,
@@ -91,37 +87,22 @@ import {
   BROWSER_TIMEOUT_MS,
   BUILD_TIMEOUT_MS,
   INSTALL_TIMEOUT_MS,
-  repoRoot,
 } from './consumer-packaged-unocss-constants.ts';
 
 async function main(): Promise<void> {
   const scratch = await mkdtemp(join(tmpdir(), 'openelement-packed-unocss-'));
   try {
-    const workspacePackages = await readPackages();
-    const tarballFor = (name: string): string => {
-      const pkg = workspacePackages.find((candidate) => candidate.name === name);
-      if (!pkg) throw new Error(`Retained package missing from workspace graph: ${name}`);
-      return join(repoRoot, tarballPath(pkg));
-    };
-    const tarballs = RETAINED_PACKAGE_NAMES.map(tarballFor);
-    for (const tarball of tarballs) {
-      if (!existsSync(tarball)) {
-        throw new Error(
-          `Missing packed release artifact: ${tarball} (run \`pnpm --dir tools/release run pack:dry-run\` first)`,
-        );
-      }
-    }
-    await assertPackedTarballsFresh(tarballs);
-
+    const tarballs = await resolvePackedAppTarballs();
     const app = join(scratch, 'app');
     await mkdir(join(app, 'app', 'components'), { recursive: true });
     await mkdir(join(app, 'app', 'routes'), { recursive: true });
     await mkdir(join(app, 'app', 'styles'), { recursive: true });
 
-    const tarballOf = new Map(
-      RETAINED_PACKAGE_NAMES.map((name, index) => [name, tarballs[index]!] as const),
-    );
-    const fileRef = (name: string): string => `file:${tarballOf.get(name)!}`;
+    const fileRef = (name: string): string => {
+      const tarball = tarballs.find((candidate) => candidate.name === name);
+      if (!tarball) throw new Error(`Missing packed UnoCSS dependency: ${name}`);
+      return `file:${tarball.path}`;
+    };
 
     await writeFile(
       join(app, 'package.json'),
@@ -149,7 +130,7 @@ async function main(): Promise<void> {
             typescript: ROOT_DEV_PINS.typescript,
           },
           devDependencies: {
-            '@playwright/test': '1.59.1',
+            '@playwright/test': loadRootDevPin('@playwright/test'),
             // The dev leg's peer: @hono/vite-dev-server is an OPTIONAL peer of
             // the packed router that only `vite dev` loads (build and start
             // never touch it), so the dev-exercising consumer pins it
@@ -169,10 +150,7 @@ async function main(): Promise<void> {
 
     await writeFile(
       join(app, 'pnpm-workspace.yaml'),
-      consumerPnpmOverridesYaml(
-        RETAINED_PACKAGE_NAMES.map((name) => ({ name, path: tarballOf.get(name)! })),
-        STARTER_DEV_SERVER_PNPM_OVERRIDES,
-      ),
+      consumerPnpmOverridesYaml(tarballs, STARTER_DEV_SERVER_PNPM_OVERRIDES),
       'utf8',
     );
     await writeFile(join(app, 'uno.config.ts'), UNO_CONFIG, 'utf8');

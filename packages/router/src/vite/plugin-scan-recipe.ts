@@ -1,6 +1,5 @@
 /**
- * Cross-module recipe-graph scanning of the scanner hub (extracted from
- * plugin-scanners.ts).
+ * Cross-module recipe-graph scanning.
  *
  * The dev host's authoritative recipe graph: publish one scanned graph (with
  * the A18-04 I2 class-candidate registry upkeep and the boundary reports),
@@ -102,9 +101,12 @@ export async function scanRecipeModuleGraphInto(
  * closed through the compiler, and the caller reports the failure through the
  * dev recovery channel.
  */
-export async function refreshRecipeModuleGraph(state: OpenPluginState): Promise<boolean> {
+export async function refreshRecipeModuleGraph(
+  state: OpenPluginState,
+  sources: ModuleScanSources = scanSourcesOf(state),
+): Promise<boolean> {
   const previous = state.recipeModuleGraph;
-  const next = await deriveRecipeModuleGraphScan(state);
+  const next = await deriveRecipeModuleGraphScan(state, sources);
   if (next === null) {
     state.recipeModuleGraph = null;
     return previous !== null;

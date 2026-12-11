@@ -71,7 +71,7 @@ feature detect、client-router 的 fallback-only 分支同批删除，hash 模�
   `build-utils`）：P3 宿主集成缝，消费点
   `packages/router/src/vite/internal/server-runtime/app.ts:200`；是
   设计的扩展点，不是兼容层。
-- `critical-assets.ts` / `minifyCriticalStyleBlocks`：文档头通道的
+- `critical-assets.ts` / `minifyCriticalCss`：文档头通道的
   关键资源管线，与 #1543 的 JS 内嵌 CSS 无关。
 - `tools/lib/compatibility-date.ts`、`check-retired-api-refs.ts`、
   `pack-surface.ts` 等：门禁工具，是退役的执行者而非待退役者。

@@ -1,26 +1,4 @@
-/**
- * @openelement/ui lifecycle tests (#1227, B2.2 — audit findings L4/L5).
- *
- * Package-level pins for the semantics the independent audit called out:
- * multi-instance independence, dual-state transitions, reconnect exactly-once
- * and dispose cleanup. Everything here asserts observable behavior — event
- * counts, attribute stores, instance-state slots, call sequences — against
- * the imperative methods the compiler copies verbatim.
- *
- * What this harness deliberately does NOT assert (it would fake-pass):
- * - computed reactivity (open-input inputClass):
- *   uncompiled, @property fields are plain values, so `computed()` snapshots
- *   the initializer and never re-derives — the reactive path only exists in
- *   the compiled program.
- * - ElementInternals channels (setFormValue/setValidity/:state): `_internals`
- *   is a kernel-owned getter with no kernel attached in Deno tests.
- * - connectedCallback → rAF → initTheme scheduling: `_requestAnimationFrame`
- *   is kernel/detached-lifecycle owned.
- * Browser-level evidence for those lives in
- * tests/fixtures/router-ui-dogfood/e2e (forms, tabs reconnect,
- * dialog states) and www/e2e/theme-system.spec.ts (theme init/toggle/
- * persistence/multi-toggle on the shipped page).
- */
+/** Verify independent host state, transitions, reconnects and listener cleanup in Node. */
 import { expect, test } from 'vitest';
 import { dialogHostWith, dropdownHostWith, fakeDialog, installDomHarness } from './harness.ts';
 import { readInstanceState, writeInstanceState } from '../src/instance-state.ts';

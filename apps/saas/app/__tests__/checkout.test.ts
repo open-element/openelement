@@ -2,8 +2,6 @@ import { expect, test } from 'vitest';
 import { assertRejectsIncludes } from '../../../../tests/lib/vitest-asserts.ts';
 import { isActionFailure, isOpenElementRedirect } from '@openelement/router';
 
-// v0.44: route logic lives in app/route-logic/ so tests never evaluate the
-// compiled page class (decorators are compile-time-only input).
 const { createCheckoutAction, createCheckoutLoader } = await import('../route-logic/checkout.ts');
 type CheckoutSupabaseClient = import('../route-logic/checkout.ts').CheckoutSupabaseClient;
 
@@ -59,8 +57,7 @@ function form(attempt = ATTEMPT): FormData {
 }
 
 test('Checkout loader is owner-scoped and success return grants no new state', async () => {
-  // v0.44: anonymous GETs redirect to sign-in (the 0.43 denied branch paired
-  // with a dynamic authenticated variant is outside the compiler grammar).
+  // Anonymous GETs must redirect before checkout data is loaded.
   const denied = await assertRejectsIncludes(() =>
     createCheckoutLoader(client({ user: false }))(context()),
   );

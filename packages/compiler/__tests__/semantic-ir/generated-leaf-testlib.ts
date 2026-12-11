@@ -1,10 +1,4 @@
-/**
- * Shared helpers for the generated-leaf emitter unit suites.
- *
- * Split out of `generated-leaf.test.ts` (Alpha18 wave 3b): the compile +
- * leaf-module builders and the diagnostic-code helper live here once; the
- * three emitter suites own the assertions. Extracted verbatim.
- */
+/** Shared compiler and generator entry points for leaf-emitter unit tests. */
 
 import { expect } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';

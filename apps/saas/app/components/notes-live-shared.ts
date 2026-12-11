@@ -1,5 +1,5 @@
 /**
- * notes-live shared logic (v0.44) — Realtime subscription state machine for
+ * notes-live shared logic — Realtime subscription state machine for
  * the notes-live island, plus the pure helpers the Deno tests pin.
  *
  * Compiled classes cannot hold undecorated fields (the compiler grammar v1

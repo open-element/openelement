@@ -104,8 +104,7 @@ const RENAMED_INLINE_KEYS: Readonly<Record<string, string>> = {
     `${OPEN_ELEMENT_CONFIG_FILE} itself and call openElement() with no arguments.`,
   appShell:
     `the layout is spelled "layout" both inline and in ${OPEN_ELEMENT_CONFIG_FILE}: ` +
-    `openElement({ layout: { import, props } }). The app-shell convention was renamed in alpha15 — ` +
-    `an ${CONVENTION_LAYOUT_PATH} convention module needs no option at all.`,
+    `openElement({ layout: { import, props } }). If you use ${CONVENTION_LAYOUT_PATH}, omit the layout option.`,
 };
 
 export function assertNoRenamedInlineKeys(options: Record<string, unknown> | undefined): void {

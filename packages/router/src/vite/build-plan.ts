@@ -167,11 +167,18 @@ function readRequestTimeRouteEvidence(outputDir: string): { requestTimeRoutes?: 
   return paths.length > 0 ? { requestTimeRoutes: paths } : {};
 }
 
-export function collectBuildArtifacts(plan: BuildPlan): BuildArtifacts {
+export function collectBuildArtifacts(
+  plan: BuildPlan,
+  publicFiles?: readonly string[],
+): BuildArtifacts {
   const root = plan.output.root ?? process.cwd();
   const outputDir = join(root, plan.output.outDir ?? DEFAULT_OUT_DIR);
   try {
-    const emitted = files(outputDir);
+    // Production supplies the same current-build inventory used to seal its
+    // publish output. A directory walk would also report retained or private files.
+    const emitted = publicFiles
+      ? [...new Set(publicFiles)].sort().map((file) => join(outputDir, file))
+      : files(outputDir);
     const pages = emitted
       .filter((path) => path.endsWith('.html'))
       .map((path) => ({

@@ -78,34 +78,43 @@ export interface RouteScanDiagnostic {
 }
 
 /**
- * The scan's collected degradation notes, drained by the build pass
- * (plugin-scanners) after `scanRoutes` returns. `scanRoutes` is invoked by
- * several build phases with different routesDir spellings (relative vs
- * absolute) and by hosts that never drain (one-shot scripts), so the notes
- * are keyed: each code+path pair reports at most once per process, the same
- * multi-pass rationale the missing-tagName notes always had. The key set
- * survives a drain — a rescan does not re-report what it already named.
+ * Startup, buildStart and watcher scans share one collector per plugin instance.
+ * Draining notes preserves deduplication across passes of that instance.
  */
-const routeScanDiagnostics: RouteScanDiagnostic[] = [];
-const notedScanDiagnostic = new Set<string>();
+export class RouteScanDiagnostics {
+  private readonly pending: RouteScanDiagnostic[] = [];
+  private readonly seen = new Set<string>();
+  private readonly ignoredTagNames = new Set<string>();
 
-function noteScanDiagnostic(
-  severity: RouteScanDiagnostic['severity'],
-  code: string,
-  fullPath: string,
-  message: string,
-): void {
-  const key = `${code}\u0000${resolve(fullPath)}`;
-  if (notedScanDiagnostic.has(key)) return;
-  notedScanDiagnostic.add(key);
-  routeScanDiagnostics.push({ code, severity, file: resolve(fullPath), message });
+  firstIgnoredTagName(file: string): boolean {
+    if (this.ignoredTagNames.has(file)) return false;
+    this.ignoredTagNames.add(file);
+    return true;
+  }
+
+  note(
+    severity: RouteScanDiagnostic['severity'],
+    code: string,
+    fullPath: string,
+    message: string,
+  ): void {
+    const file = resolve(fullPath);
+    const key = `${code}\u0000${file}`;
+    if (this.seen.has(key)) return;
+    this.seen.add(key);
+    this.pending.push({ code, severity, file, message });
+  }
+
+  take(): RouteScanDiagnostic[] {
+    return this.pending.splice(0);
+  }
 }
 
-/** Drain the collected route-scan diagnostics: the build pass reads them once. */
+// Direct scanRoutes callers retain the process-wide drain and reset contract.
+let standaloneDiagnostics = new RouteScanDiagnostics();
+
 export function takeRouteScanDiagnostics(): RouteScanDiagnostic[] {
-  const drained = [...routeScanDiagnostics];
-  routeScanDiagnostics.length = 0;
-  return drained;
+  return standaloneDiagnostics.take();
 }
 
 /**
@@ -152,22 +161,9 @@ async function sourceTreeHasEnhancedForms(
 
 const log = createLogger('scanner');
 
-/**
- * #960: the ignored-tagName migration note also fires at most once per file
- * per process (same multi-pass routesDir spellings as the scan diagnostics
- * above).
- */
-const notedIgnoredTagName = new Set<string>();
-
-/**
- * @internal Test isolation only. The dedupe keys above are process-lifetime by
- * design (a multi-pass scan must not repeat a note); a test that reuses the
- * same fixture paths calls this so one case cannot silence the next.
- */
+/** @internal Re-arm standalone scans without affecting live plugin instances. */
 export function resetRouteScanDiagnosticsForTests(): void {
-  routeScanDiagnostics.length = 0;
-  notedScanDiagnostic.clear();
-  notedIgnoredTagName.clear();
+  standaloneDiagnostics = new RouteScanDiagnostics();
 }
 
 /**
@@ -257,6 +253,7 @@ function isIgnoredFile(fileName: string): boolean {
  * Also collects _renderer.ts and _middleware.ts special files.
  */
 interface ScanRoutesOptions {
+  diagnostics?: RouteScanDiagnostics;
   /** Capture source text for page routes so consumers can extract metadata. */
   includeSource?: boolean;
   /**
@@ -291,6 +288,7 @@ export async function scanRoutes(
   // same anchor the admission scan and the dev watcher use. Resolving once here
   // (recursion passes the absolute path down) keeps every fs read, diagnostic
   // path and dedupe key on one spelling.
+  const diagnostics = options.diagnostics ?? standaloneDiagnostics;
   const scanDir = options.root === undefined ? routesDir : resolve(options.root, routesDir);
   const entries: ScannedRouteEntry[] = [];
   const files = await safeReadDir(scanDir);
@@ -300,7 +298,7 @@ export async function scanRoutes(
     // legal configuration (an API-only or island-less site), so the absence
     // is reported as a diagnostic — the classic silent-empty-site trap (a
     // typo'd routesDir) gets a coded, deduped note instead of a debug line.
-    noteScanDiagnostic(
+    diagnostics.note(
       'warning',
       ScanSurfaceErrorCode.ROUTES_DIR_MISSING,
       scanDir,
@@ -318,7 +316,7 @@ export async function scanRoutes(
     if (!fileStat) {
       // Race-tolerant (the file vanished between listing and stat), but the
       // skip is reported, never silent.
-      noteScanDiagnostic(
+      diagnostics.note(
         'warning',
         ScanSurfaceErrorCode.ROUTE_FILE_VANISHED,
         fullPath,
@@ -379,7 +377,7 @@ export async function scanRoutes(
               : await readScannedSource(options.sources, fullPath);
           if (source === undefined) {
             // ENOENT between listing and read: race-tolerant, but reported.
-            noteScanDiagnostic(
+            diagnostics.note(
               'warning',
               ScanSurfaceErrorCode.ROUTE_MODULE_UNREADABLE,
               fullPath,
@@ -420,20 +418,15 @@ export async function scanRoutes(
               // (an advisory, severity 'info'; the human channel keeps it at
               // debug). Dedupe by resolved path: multiple scan passes spell
               // the same routesDir differently (relative vs absolute).
-              noteScanDiagnostic(
+              diagnostics.note(
                 'info',
                 ScanSurfaceErrorCode.ROUTE_TAG_NAME_MISSING,
                 fullPath,
                 `No tagName export found in route module.`,
               );
             }
-            // #960: migration-period signal. On a definePage route the
-            // tagName export no longer drives SSR registration (the page's
-            // tag resolves from its compiled Part Program at entry evaluation,
-            // #1276); it only names a content element. Sanctioned shape-1
-            // modules USE the tag
-            // (defineElement + <tag/> in the render) and stay silent — an
-            // orphaned export gets a one-time note.
+            // A definePage tagName may name a content element, but the build
+            // supplies the page registration tag. Report an unused export once.
             if (
               isDefinePage &&
               functionPageName === undefined &&
@@ -441,12 +434,10 @@ export async function scanRoutes(
               !semantics.usesExportedTagName
             ) {
               const resolvedPath = resolve(fullPath);
-              if (!notedIgnoredTagName.has(resolvedPath)) {
-                notedIgnoredTagName.add(resolvedPath);
+              if (diagnostics.firstIgnoredTagName(resolvedPath)) {
                 log.info(
                   `Route module ${resolvedPath} exports tagName '${tagName}' but never uses it; ` +
-                    `the export is ignored for registration on definePage routes (#960) — ` +
-                    `the page's SSR tag resolves from its compiled Part Program (#1276).`,
+                    `the export is ignored for registration on definePage routes (#960).`,
                 );
               }
             }

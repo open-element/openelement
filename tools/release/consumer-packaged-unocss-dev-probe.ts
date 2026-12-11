@@ -1,40 +1,12 @@
-/**
- * consumer-packaged-unocss-dev-probe.ts — the dev upgrade probe of the
- * packed-artifact UnoCSS consumer walkthrough
- * (tools/release/consumer-packaged-unocss.ts).
- *
- * The dev leg's browser half: the packed island actually UPGRADES on a dev page
- * (the one fact HTTP cannot see) plus the same shadow-layout computation in a
- * live dev tree. One engine: the three-engine matrix is a property of the BUILT
- * output and runs against `oe start`.
- */
+import { WAIT_FOR_ISLANDS } from './consumer-packaged-unocss-probe.ts';
 
-/**
- * The DEV upgrade probe (chromium): the dev leg's browser half. Dev serving is
- * qualified over the wire for the whole matrix of facts; this probe adds the
- * one thing HTTP cannot see — the packed island actually UPGRADES on a dev
- * page — plus the same shadow-layout computation in a live dev tree. One
- * engine: the three-engine matrix is a property of the BUILT output and runs
- * against `oe start`; dev adds the upgrade fact, not a second matrix.
- */
+/** Dev adds a Chromium upgrade check to the HTTP probes. */
 export const PW_DEV_PROBE = `import { chromium } from '@playwright/test';
 
 const baseUrl = process.argv[2];
 if (!baseUrl) throw new Error('usage: pw-dev-probe.mjs <baseUrl>');
 
-const DEEP = \`(function () {
-  const find = (root, selector) => {
-    const direct = root.querySelector(selector);
-    if (direct) return direct;
-    for (const element of root.querySelectorAll('*')) {
-      if (!element.shadowRoot) continue;
-      const found = find(element.shadowRoot, selector);
-      if (found) return found;
-    }
-    return null;
-  };
-  globalThis.__deepFind = (selector) => find(document, selector);
-})()\`;
+${WAIT_FOR_ISLANDS}
 
 const browser = await chromium.launch({ headless: true });
 try {
@@ -53,31 +25,7 @@ try {
     page.on('pageerror', (error) => failures.push('page error: ' + error.message));
     try {
       await page.goto(baseUrl + '/', { waitUntil: 'load' });
-      await page.evaluate(DEEP);
-      await page.waitForFunction(
-        () => {
-          const lab = globalThis.__deepFind('packed-lab');
-          const card = globalThis.__deepFind('probe-card');
-          const layout = globalThis.__deepFind('probe-shadow-layout');
-          const nestedPage = layout?.shadowRoot?.querySelector('probe-nested-page');
-          return (
-            lab !== null &&
-            lab.constructor === customElements.get('packed-lab') &&
-            lab.querySelector('.packed-lab') !== null &&
-            card !== null &&
-            card.constructor === customElements.get('probe-card') &&
-            card.shadowRoot !== null &&
-            card.shadowRoot.querySelector('.probe-shadow-utility') !== null &&
-            layout !== null &&
-            layout.shadowRoot !== null &&
-            layout.shadowRoot.querySelector('.probe-layout-shell') !== null &&
-            nestedPage !== null &&
-            nestedPage.querySelector('.probe-nested-utility') !== null
-          );
-        },
-        undefined,
-        { timeout: 60000 },
-      );
+      await waitForIslands(page);
       measured = await page.evaluate(() => {
         const lab = globalThis.__deepFind('packed-lab');
         const card = globalThis.__deepFind('probe-card');
@@ -107,6 +55,8 @@ try {
     } catch (error) {
       if (attempt === 2) throw error;
       await new Promise((resolveWait) => setTimeout(resolveWait, 2000));
+    } finally {
+      await page.close();
     }
   }
   if (measured.lightUpgraded !== true) failures.push('the light-root packed-lab island never upgraded in dev');

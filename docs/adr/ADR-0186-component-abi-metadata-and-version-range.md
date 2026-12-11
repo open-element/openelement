@@ -5,7 +5,7 @@
 - Owner authorization: the C6 round closes the D-8 gate under `team-pr3/lead-rulings.md` #3's then-condition (all three claim rows recorded at one clean commit) and accepts this record. This is the PR3 decision carrier of the three-PR Alpha17 delivery (PR1 #1824, PR2 ADR-0185, PR3 this record); acceptance claims the build-time package-boundary contract below — not a publication, registry, milestone, gate or release.
 - Amends: nothing.
 - Number: 0186. ADR-0184 is owned by PR #1824 in the integration worktree (`.codex-alpha17/integration`) and ADR-0185 by PR2; renumber only if those change.
-- Related: [ADR-0185](./ADR-0185-cross-module-function-component-recipes.md) (the in-build recipe lane, deliberately internal and unfrozen); [ADR-0174](./ADR-0174-generated-code-runtime-and-compatibility.md) (narrow generated-module ABI; distribution schema/version ranges left unselected); [ADR-0181](./ADR-0181-generated-element-ssr-and-retention.md) (generated-element retention/style channel); [ADR-0182](./ADR-0182-function-component-capability-api.md); [ADR-0177](./ADR-0177-internal-artifact-resolution-subpaths.md) (the closed leaf-runtime subpath, no stability promise); [TSX author contract](../architecture/tsx-author-candidate-contract.md) (TSX-21; the metadata format/version policy that row left OPEN is decided here — the contract matrix cell stays lead-owned and is not edited by this record); [Compiler IR and ABI boundary](../architecture/compiler-ir-and-abi-boundary.md) §7.1/§16; [Packages and distribution](../architecture/packages-and-distribution.md) (one version line); [Product model](../architecture/product-model.md) (Alpha17 owns precompiled consumers).
+- Related: [ADR-0185](./ADR-0185-cross-module-function-component-recipes.md) (the in-build recipe lane, deliberately internal and unfrozen); [ADR-0174](./ADR-0174-generated-code-runtime-and-compatibility.md) (narrow generated-module ABI; distribution schema/version ranges left unselected); [ADR-0181](./ADR-0181-generated-element-ssr-and-retention.md) (generated-element retention/style channel); [ADR-0182](https://github.com/open-element/openelement/blob/2cce0ab1ba90ddffd52e115f68d7d443440bf103/docs/adr/ADR-0182-function-component-capability-api.md); [ADR-0177](./ADR-0177-internal-artifact-resolution-subpaths.md) (the closed leaf-runtime subpath, no stability promise); [TSX author contract](../architecture/tsx-author-candidate-contract.md) (TSX-21; the metadata format/version policy that row left OPEN is decided here — the contract matrix cell stays lead-owned and is not edited by this record); [Compiler IR and ABI boundary](../architecture/compiler-ir-and-abi-boundary.md) §7.1/§16; [Packages and distribution](../architecture/packages-and-distribution.md) (one version line); [Product model](../architecture/product-model.md) (Alpha17 owns precompiled consumers).
 
 ## Context
 
@@ -133,6 +133,19 @@ landed" list above as an explicit three-way split.
   check in shipped bytes, styles/class facts in the entry, relying on the bundler's missing-export
   error, library-TSX recompilation or a runtime registry); a measured successor record may add an
   optional range later (D-6).
+
+## Packed consumer consolidation (2026-12-11)
+
+The CI ABI commands now use the same fresh tarball installation of the stock
+Router fixture. `component-abi:consumer:check` requires Chromium on full CI
+qualification and Windows, while `component-abi:stock-consumer:check` requires
+all three browsers in the packed gate. The stock fixture covers real lifecycle
+behavior, coded build refusal before publication, and compatible package
+changes. Compiler validator tests still exercise the host capability's exact
+artifact-witness diagnostics. The separate ABI matrix still installs matching
+and mismatched historical and candidate package/runtime pairs. The evidence
+records for the former hand-written host simulator below describe the
+historical runs at their stated commits.
 
 ## Delivered surface amendment (2026-12-01)
 

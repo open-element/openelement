@@ -9,12 +9,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 // These cases boot real Vite dev servers and wait on file-watcher/transform
 // round-trips; the 5 s default times out under the coverage gate's load.
 vi.setConfig({ testTimeout: 30_000 });
-import { build, createServer, type DevEnvironment, type Plugin } from 'vite';
+import { build, createServer, type DevEnvironment, type InlineConfig, type Plugin } from 'vite';
 import ts from 'typescript';
 import { compiledElementPlugin } from '../../src/compiler.ts';
 import { element } from '../../src/vite.ts';
@@ -27,18 +27,18 @@ import {
 } from '../../src/internal/compiler/vite-module-path.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
-function writeFixture(filename = 'counter.tsx') {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-imported-props-')));
-  const entry = join(root, filename);
-  writeFileSync(
-    entry,
-    `import type { Input as CounterProps } from './input';
-export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow', properties: { label: {} } };
+const counterBody = `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow', properties: { label: {} } };
 export default function Counter(props: CounterProps) {
   return <button>{props.label}</button>;
 }
-`,
-  );
+`;
+
+const counterSource = "import type { Input as CounterProps } from './input';\n" + counterBody;
+
+function writeFixture(filename = 'counter.tsx') {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-imported-props-')));
+  const entry = join(root, filename);
+  writeFileSync(entry, counterSource);
   const config = {
     root,
     configFile: false as const,
@@ -63,6 +63,25 @@ export default function Counter(props: CounterProps) {
     ],
   };
   return { root, entry, config };
+}
+
+async function buildChunks(config: InlineConfig) {
+  const result = await build(config);
+  return (Array.isArray(result) ? result : [result])
+    .flatMap((output) => ('output' in output ? output.output : []))
+    .filter((output) => output.type === 'chunk');
+}
+
+function watchProps(config: InlineConfig, hmr?: boolean) {
+  return createServer({
+    ...config,
+    server: {
+      hmr,
+      ws: false,
+      preTransformRequests: false,
+      watch: { usePolling: true, interval: 25 },
+    },
+  });
 }
 
 async function transformedPropertyType(environment: DevEnvironment) {
@@ -104,87 +123,121 @@ test('standalone Vite resolves an imported props alias without loading its runti
   );
   try {
     for (const ssr of [false, entry]) {
-      const result = await build({
+      const chunks = await buildChunks({
         ...config,
         build: { ssr, write: false, minify: false, rolldownOptions: { input: entry } },
       });
-      const outputs = Array.isArray(result) ? result : [result];
-      expect(
-        outputs
-          .flatMap((output) => ('output' in output ? output.output : []))
-          .flatMap((item) => (item.type === 'chunk' ? item.moduleIds : [])),
-      ).not.toContain(typeModule);
+      expect(chunks.flatMap((chunk) => chunk.moduleIds)).not.toContain(typeModule);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test.each([
-  [
-    'inline JSDoc',
-    '{ label: string }',
-    'export default function Counter(props) { return <button>{props.label}</button>; }',
-  ],
-  [
-    'a JavaScript typedef',
-    "import('./input.js').Input",
-    'const Counter = (props) => <button>{props.label}</button>; export default Counter;',
-  ],
-])('Vite uses project types for JSX props from %s', async (mode, type, component) => {
-  const { root, entry, config } = writeFixture('counter.jsx');
-  const declaration = join(root, 'input.js');
-  writeFileSync(
-    declaration,
-    '/** @typedef {{ label: string }} Input */\nexport {};\nthrow new Error("type import executed");',
-  );
-  writeFileSync(
-    join(root, 'tsconfig.json'),
-    JSON.stringify({
-      compilerOptions: {
-        allowJs: true,
-        checkJs: true,
-        strict: true,
-        module: 'ESNext',
-        moduleResolution: 'Bundler',
-        jsx: 'preserve',
-      },
-      files: ['counter.jsx', 'input.js'],
-    }),
-  );
-  writeFileSync(
-    entry,
-    `
-export const openElement = { tag: 'proof-counter', root: 'shadow', properties: { label: {} } };
+describe('Vite uses project types for JSX props', () => {
+  const forms = [
+    [
+      'inline.jsx',
+      '{ label: string }',
+      'export default function Counter(props) { return <button>{props.label}</button>; }',
+    ],
+    [
+      'typedef.jsx',
+      "import('./input.js').Input",
+      'const Counter = (props) => <button>{props.label}</button>; export default Counter;',
+    ],
+  ] as const;
+  let root: string;
+  let declaration: string;
+  let config: ReturnType<typeof writeFixture>['config'];
+  let builtEntries: Map<string, string[]>;
+
+  beforeAll(async () => {
+    ({ root, config } = writeFixture('inline.jsx'));
+    declaration = join(root, 'input.js');
+    writeFileSync(
+      declaration,
+      '/** @typedef {{ label: string }} Input */\nexport {};\nthrow new Error("type import executed");',
+    );
+    writeFileSync(
+      join(root, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          allowJs: true,
+          checkJs: true,
+          strict: true,
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          jsx: 'preserve',
+        },
+        files: [...forms.map(([file]) => file), 'input.js'],
+      }),
+    );
+    config.plugins = [
+      element({
+        generatedElementSite: (id) =>
+          forms.some(([file]) => file === id)
+            ? { tag: 'proof-' + id.slice(0, -4), root: 'shadow' }
+            : null,
+      }),
+    ];
+    for (const [file, type, component] of forms) {
+      writeFileSync(
+        join(root, file),
+        `
+export const openElement = { tag: 'proof-${file.slice(0, -4)}', root: 'shadow', properties: { label: {} } };
 /** @param {${type}} props */
 ${component}
 `,
-  );
-  try {
-    const buildOptions = { write: false, minify: false, rolldownOptions: { input: entry } };
-    for (const ssr of [false, entry]) {
-      const result = await build({ ...config, build: { ...buildOptions, ssr } });
-      const outputs = Array.isArray(result) ? result : [result];
-      const chunks = outputs
-        .flatMap((output) => ('output' in output ? output.output : []))
-        .filter((item) => item.type === 'chunk');
-      expect(chunks.map((chunk) => chunk.code).join('\n')).toMatch(
-        /name: "label",[\s\S]*?type: "string"/u,
       );
+    }
+    builtEntries = new Map(forms.map(([file]) => [join(root, file), []]));
+    for (const ssr of [false, true]) {
+      const chunks = await buildChunks({
+        ...config,
+        build: {
+          ssr,
+          write: false,
+          minify: false,
+          rolldownOptions: { input: [...builtEntries.keys()] },
+        },
+      });
       expect(chunks.flatMap((chunk) => chunk.moduleIds)).not.toContain(declaration);
+      for (const chunk of chunks) {
+        if (chunk.facadeModuleId) builtEntries.get(chunk.facadeModuleId)?.push(chunk.code);
+      }
     }
-    if (mode === 'a JavaScript typedef') {
-      // A19-01: `label?: string` is now ADMITTED (the string parameter-default row
-      // is the runtime's missing-preserving carrier), so the source/location proof
-      // uses a member shape this lane still refuses.
-      writeFileSync(declaration, '/** @typedef {{ label: string | number }} Input */\nexport {};');
-      await expect(build({ ...config, build: buildOptions })).rejects.toThrow(
-        /input\.js:1:24 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u,
-      );
+  });
+
+  afterAll(() => {
+    if (root) rmSync(root, { recursive: true, force: true });
+  });
+
+  test.each([
+    ['inline JSDoc', 'inline.jsx'],
+    ['a JavaScript typedef', 'typedef.jsx'],
+  ])('builds the client and SSR outputs from %s', (_, file) => {
+    const outputs = builtEntries.get(join(root, file)) ?? [];
+    expect(outputs).toHaveLength(2);
+    for (const code of outputs) {
+      expect(code).toMatch(/name: "label",[\s\S]*?type: "string"/u);
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
+
+  test('reports a refused JSX prop carrier at the JavaScript declaration', async () => {
+    // A19-01 admits optional strings via the runtime's missing-preserving carrier.
+    writeFileSync(declaration, '/** @typedef {{ label: string | number }} Input */\nexport {};');
+    await expect(
+      build({
+        ...config,
+        build: {
+          write: false,
+          minify: false,
+          rolldownOptions: { input: join(root, 'typedef.jsx') },
+        },
+      }),
+    ).rejects.toThrow(/input\.js:1:24 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED/u);
+  });
 });
 
 test('self-contained primitive props do not require a project revision', () => {
@@ -221,29 +274,7 @@ test('self-contained primitive props do not require a project revision', () => {
   expect(projectMembers).toHaveBeenCalledTimes(5);
 });
 
-test('the compiler project capability supplies imported props before a Vite transform', () => {
-  const { root, entry } = writeFixture();
-  const imported = join(root, 'input.ts');
-  writeFileSync(imported, 'export type Input = { label: string };');
-  const source = readFileSync(entry, 'utf8');
-  const project = compiledElementPlugin().api.openElementProject;
-  const options = {
-    site: { tag: 'proof-counter', root: 'shadow' },
-    componentModules: null,
-  } as const;
-  try {
-    const compile = () =>
-      project.compileGeneratedElement(source, 'counter.tsx', entry, options, { root });
-    expect(compile()?.code).toMatch(/name: "label", attribute: "label", type: "string"/u);
-    writeFileSync(imported, 'export type Input = { label: number };');
-    project.invalidate(imported);
-    expect(compile()?.code).toMatch(/name: "label", attribute: "label", type: "number"/u);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('compiler phases can adopt the project owner and invalidate its same revision', () => {
+test('the project capability compiles imported props before Vite and shares invalidation across phases', () => {
   const { root, entry } = writeFixture();
   const imported = join(root, 'input.ts');
   const source = readFileSync(entry, 'utf8');
@@ -256,14 +287,18 @@ test('compiler phases can adopt the project owner and invalidate its same revisi
   const args = [source, 'counter.tsx', entry, options, { root }] as const;
   try {
     writeFileSync(imported, 'export type Input = { label: string };');
-    expect(discovery.compileGeneratedElement(...args).code).toContain('type: "string"');
+    expect(discovery.compileGeneratedElement(...args).code).toMatch(
+      /name: "label", attribute: "label", type: "string"/u,
+    );
     expect(emission.adoptProjectFrom({})).toBe(false);
     expect(emission.adoptProjectFrom(discovery)).toBe(true);
 
     writeFileSync(imported, 'export type Input = { label: number };');
     expect(emission.compileGeneratedElement(...args).code).toContain('type: "string"');
     emission.invalidate(imported);
-    expect(discovery.compileGeneratedElement(...args).code).toContain('type: "number"');
+    expect(discovery.compileGeneratedElement(...args).code).toMatch(
+      /name: "label", attribute: "label", type: "number"/u,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -372,14 +407,12 @@ test('concrete TypeScript field proofs drive the same generated descriptors and 
         }),
       ),
     ).toEqual([]);
-    const bundled = await build({
+    const chunks = await buildChunks({
       ...config,
       plugins: [plugin],
       build: { write: false, minify: false, rolldownOptions: { input: entries } },
     });
-    const generated = (Array.isArray(bundled) ? bundled : [bundled])
-      .flatMap((item) => ('output' in item ? item.output : []))
-      .filter((chunk) => chunk.type === 'chunk' && chunk.isEntry);
+    const generated = chunks.filter((chunk) => chunk.isEntry);
     expect(generated).toHaveLength(forms.length);
     for (const chunk of generated) {
       expect(chunk.code).toMatch(/name: "label",\s*attribute: "label",\s*type: "string"/u);
@@ -391,86 +424,68 @@ test('concrete TypeScript field proofs drive the same generated descriptors and 
   }
 });
 
-test.each([
-  ['{ [key: string]: string }', 'the project could not prove a finite object props shape'],
-  [
-    'Record<"label", string | number>',
-    'the project could not prove a primitive or supported property-only carrier',
-  ],
-])('project shape %s preserves runtime carrier refusals', (annotation, message) => {
-  const { root, entry } = writeFixture();
-  const source = readFileSync(entry, 'utf8')
-    .replace(/import type[^\n]+\n/u, '')
-    .replace('props: CounterProps', 'props: ' + annotation);
-  writeFileSync(entry, source);
+describe('compiler project props carriers', () => {
+  const shapes = [
+    [
+      'index-signature',
+      '{ [key: string]: string }',
+      'the project could not prove a finite object props shape',
+    ],
+    [
+      'union',
+      'Record<"label", string | number>',
+      'the project could not prove a primitive or supported property-only carrier',
+    ],
+    ['partial-string', 'Partial<{ label: string }>', null],
+    ['optional-string', '{ label?: string }', null],
+    ['partial-number', 'Partial<{ label: number }>', 'is optional and has no default'],
+    ['partial-boolean', 'Partial<{ label: boolean }>', 'is optional and has no default'],
+  ] as const;
+  let root: string;
   const project = compiledElementPlugin().api.openElementProject;
-  try {
-    expect(() =>
-      project.compileGeneratedElement(
-        source,
-        'counter.tsx',
-        entry,
-        {
-          site: { tag: 'proof-counter', root: 'shadow' },
-          componentModules: null,
-        },
-        { root },
-      ),
-    ).toThrow(message);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
 
-test.each([
-  ['Partial<{ label: string }>', true],
-  ['{ label?: string }', true],
-  ['Partial<{ label: number }>', false],
-  ['Partial<{ label: boolean }>', false],
-])('project shape %s preserves a missing optional member (%s)', (annotation, admitted) => {
-  const { root, entry } = writeFixture();
-  const source = readFileSync(entry, 'utf8')
-    .replace(/import type[^\n]+\n/u, '')
-    .replace('props: CounterProps', 'props: ' + annotation);
-  writeFileSync(entry, source);
-  const project = compiledElementPlugin().api.openElementProject;
-  try {
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'oe-imported-props-')));
+    // Author all independent component modules before the inferred project is first read.
+    for (const [name, annotation] of shapes) {
+      writeFileSync(
+        join(root, name + '.tsx'),
+        counterBody.replace('props: CounterProps', 'props: ' + annotation),
+      );
+    }
+  });
+
+  afterAll(() => {
+    if (root) rmSync(root, { recursive: true, force: true });
+  });
+
+  test.each(shapes)('compiles or refuses the %s shape (%s)', (name, _, refusal) => {
+    const id = name + '.tsx';
+    const file = join(root, id);
     const compile = () =>
       project.compileGeneratedElement(
-        source,
-        'counter.tsx',
-        entry,
-        {
-          site: { tag: 'proof-counter', root: 'shadow' },
-          componentModules: null,
-        },
+        readFileSync(file, 'utf8'),
+        id,
+        file,
+        { site: { tag: 'proof-counter', root: 'shadow' }, componentModules: null },
         { root },
       );
-    if (!admitted) {
-      // The runtime's missing-value carrier (`hasParameterDefault`) is string
-      // only, so an optional number/boolean member with no default anywhere
-      // would compile a lie: the author reads `undefined`, the shell supplies
-      // the type zero.
-      expect(compile).toThrow('is optional and has no default');
+    if (refusal !== null) {
+      expect(compile).toThrow(refusal);
       return;
     }
-    // A19-01: an optional STRING member is admitted through the parameter-default
-    // row, which keeps the property `undefined` until a consumer supplies it.
-    expect(compile().code).toMatch(/name: "label",[\s\S]*?type: "string"/u);
-    expect(compile().code).toMatch(/type: "string",[\s\S]*?default: \(\) => (?:undefined|void 0)/u);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+    // The missing-value carrier preserves undefined for optional strings.
+    const { code } = compile();
+    expect(code).toMatch(/name: "label",[\s\S]*?type: "string"/u);
+    expect(code).toMatch(/type: "string",[\s\S]*?default: \(\) => (?:undefined|void 0)/u);
+  });
 });
 
 test('editing a declaration-only props dependency invalidates the cached Vite transform', async () => {
   const { root, config } = writeFixture();
   const typeModule = join(root, 'input.d.ts');
   writeFileSync(typeModule, 'export interface Input { label: string }');
-  const server = await createServer({
-    ...config,
-    server: { ws: false, preTransformRequests: false, watch: { usePolling: true, interval: 25 } },
-  });
+  const server = await watchProps(config);
   try {
     const before = await server.transformRequest('/counter.tsx');
     expect(before?.code).toContain('name: "label"');
@@ -554,16 +569,10 @@ test.each([
         return { code: result.code, map: result.map };
       },
     };
-    const server = await createServer({
-      ...config,
-      ...(hosted ? { plugins: [observer, hostTransform] } : {}),
-      server: {
-        hmr,
-        ws: false,
-        preTransformRequests: false,
-        watch: { usePolling: true, interval: 25 },
-      },
-    });
+    const server = await watchProps(
+      hosted ? { ...config, plugins: [observer, hostTransform] } : config,
+      hmr,
+    );
     try {
       const environments = [server.environments.client, server.environments.ssr];
       const propertyType = () => Promise.all(environments.map(transformedPropertyType));
@@ -593,15 +602,7 @@ test('relative type-package metadata can add, reselect, and restore an entry in 
   writeFileSync(join(directory, 'index.ts'), 'export type Input = { label: string };');
   writeFileSync(join(directory, 'selected.ts'), 'export type Input = { label: number };');
   writeFileSync(join(directory, 'alternative.ts'), 'export type Input = { label: boolean };');
-  const server = await createServer({
-    ...config,
-    server: {
-      hmr: false,
-      ws: false,
-      preTransformRequests: false,
-      watch: { usePolling: true, interval: 25 },
-    },
-  });
+  const server = await watchProps(config, false);
   try {
     const environment = server.environments.client;
     expect(await transformedPropertyType(environment)).toBe('string');
@@ -638,15 +639,7 @@ test('Vite follows declaration and manifest changes for a bare linked workspace 
   writeFileSync(fallback, 'export type Input = { label: string };');
   writeFileSync(join(packageRoot, 'number.ts'), 'export type Input = { label: number };');
   writeFileSync(join(packageRoot, 'string.ts'), 'export type Input = { label: string };');
-  const server = await createServer({
-    ...config,
-    server: {
-      hmr: false,
-      ws: false,
-      preTransformRequests: false,
-      watch: { usePolling: true, interval: 25 },
-    },
-  });
+  const server = await watchProps(config, false);
   try {
     const environment = server.environments.client;
     const expectType = (type: string) =>
@@ -675,14 +668,21 @@ test('Vite follows declaration and manifest changes for a bare linked workspace 
   }
 });
 
-test.each([
-  ['direct export', 'export type Input', ''],
-  ['type export list', 'type Local', 'export type { Local as Input };'],
-  ['type export specifier', 'type Input', 'export { type Input };'],
-])(
-  'Vite follows the configured TypeScript source and location with a %s',
-  async (_, declaration, namedExport) => {
-    const { root, entry, config } = writeFixture();
+describe('Vite follows the configured TypeScript source and location', () => {
+  const exportForms = [
+    ['direct', 'export type Input', ''],
+    ['export-list', 'type Local', 'export type { Local as Input };'],
+    ['export-specifier', 'type Input', 'export { type Input };'],
+  ] as const;
+  const authors = exportForms.map(([name]) => name + '.tsx');
+  let root: string;
+  let config: ReturnType<typeof writeFixture>['config'];
+  let builtEntries: Set<string | null>;
+
+  beforeAll(async () => {
+    const fixture = writeFixture(authors[0]);
+    ({ root, config } = fixture);
+    const source = readFileSync(fixture.entry, 'utf8');
     const configPath = join(root, 'tsconfig.json');
     writeFileSync(
       configPath,
@@ -697,7 +697,7 @@ test.each([
           moduleResolution: 'Bundler',
           jsx: 'preserve',
         },
-        files: ['counter.tsx', 'jsx.d.ts'],
+        files: [...authors, 'jsx.d.ts'],
       }),
     );
     writeFileSync(
@@ -708,48 +708,81 @@ test.each([
       join(root, 'jsx.d.ts'),
       'declare namespace JSX { interface IntrinsicElements { button: { children?: string } } }',
     );
-    writeFileSync(
-      join(root, 'input.ts'),
-      'export type Input = { label: string; irrelevant: number };',
-    );
-    const chosen = join(root, 'input.custom.ts');
-    writeFileSync(chosen, `${declaration} = { label: string };\n${namedExport}`);
-    const buildConfig = {
-      ...config,
-      build: { write: false, rolldownOptions: { input: entry } },
-    };
-    try {
-      const parsed = ts.getParsedCommandLineOfConfigFile(
-        configPath,
-        {},
-        {
-          ...ts.sys,
-          onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
-            throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
-          },
-        },
-      )!;
-      expect(ts.getPreEmitDiagnostics(ts.createProgram(parsed.fileNames, parsed.options))).toEqual(
-        [],
+    for (const [name, declaration, namedExport] of exportForms) {
+      writeFileSync(join(root, name + '.tsx'), source.replace("'./input'", `'./${name}-input'`));
+      writeFileSync(
+        join(root, name + '-input.ts'),
+        'export type Input = { label: string; irrelevant: number };',
       );
-      await expect(build(buildConfig)).resolves.toBeDefined();
-
-      writeFileSync(chosen, `\n${declaration} = {\n  label: string | number;\n};\n${namedExport}`);
-      await expect(build(buildConfig)).rejects.toThrow(
-        /input\.custom\.ts:3:10 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED[\s\S]*> 3 \| {3}label: string \| number;/,
+      writeFileSync(
+        join(root, name + '-input.custom.ts'),
+        `${declaration} = { label: string };\n${namedExport}`,
       );
-    } finally {
-      rmSync(root, { recursive: true, force: true });
     }
-  },
-);
+    config.plugins = [
+      element({
+        generatedElementSite: (id) =>
+          authors.includes(id) ? { tag: 'proof-counter', root: 'shadow' } : null,
+      }),
+    ];
+    const parsed = ts.getParsedCommandLineOfConfigFile(
+      configPath,
+      {},
+      {
+        ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+          throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+        },
+      },
+    )!;
+    expect(ts.getPreEmitDiagnostics(ts.createProgram(parsed.fileNames, parsed.options))).toEqual(
+      [],
+    );
+
+    const chunks = await buildChunks({
+      ...config,
+      build: { write: false, rolldownOptions: { input: authors.map((id) => join(root, id)) } },
+    });
+    builtEntries = new Set(
+      chunks.filter((chunk) => chunk.isEntry).map((chunk) => chunk.facadeModuleId),
+    );
+  });
+
+  afterAll(() => {
+    if (root) rmSync(root, { recursive: true, force: true });
+  });
+
+  test.each(exportForms)(
+    'uses the resolved declaration from %s',
+    async (name, declaration, namedExport) => {
+      const entry = join(root, name + '.tsx');
+      expect(builtEntries.has(entry)).toBe(true);
+      const chosen = join(root, name + '-input.custom.ts');
+      const original = readFileSync(chosen, 'utf8');
+      try {
+        writeFileSync(
+          chosen,
+          `\n${declaration} = {\n  label: string | number;\n};\n${namedExport}`,
+        );
+        await expect(
+          build({ ...config, build: { write: false, rolldownOptions: { input: entry } } }),
+        ).rejects.toThrow(
+          new RegExp(
+            name +
+              String.raw`-input\.custom\.ts:3:10 - error OEIR_GENERATED_ELEMENT_PROPS_TYPE_UNSUPPORTED[\s\S]*> 3 \| {3}label: string \| number;`,
+            'u',
+          ),
+        );
+      } finally {
+        writeFileSync(chosen, original);
+      }
+    },
+  );
+});
 
 test('creating a missing declaration recovers a refused transform without editing the owner', async () => {
   const { root, config } = writeFixture();
-  const server = await createServer({
-    ...config,
-    server: { ws: false, preTransformRequests: false, watch: { usePolling: true, interval: 25 } },
-  });
+  const server = await watchProps(config);
   try {
     await expect(server.transformRequest('/counter.tsx')).rejects.toThrow(
       'cannot resolve the props type "CounterProps" from "./input"',
@@ -816,10 +849,7 @@ test('a solution project uses a uniquely owning configuration and reloads its op
   writeChild(['.app', '']);
   writeFileSync(join(root, 'input.ts'), 'export type Input = { label: string };');
   writeFileSync(join(root, 'input.app.ts'), 'export type Input = { label: number };');
-  const server = await createServer({
-    ...config,
-    server: { ws: false, preTransformRequests: false, watch: { usePolling: true, interval: 25 } },
-  });
+  const server = await watchProps(config);
   try {
     expect(await transformedPropertyType(server.environments.client)).toBe('number');
     writeChild(['']);
@@ -850,13 +880,13 @@ test('a solution project uses a uniquely owning configuration and reloads its op
 });
 
 test.each([
-  [false, 'd.ts', false],
-  [true, 'd.ts', false],
-  [false, 'ts', false],
-  [true, 'ts', true],
-] as const)(
-  'ambient project declarations invalidate both Vite owners (HMR %s, %s, augmentation %s)',
-  async (hmr, extension, augmentation) => {
+  { hmr: false, extension: 'd.ts', augmentation: false, checkLifecycle: true },
+  { hmr: true, extension: 'd.ts', augmentation: false, checkLifecycle: false },
+  { hmr: false, extension: 'ts', augmentation: false, checkLifecycle: true },
+  { hmr: true, extension: 'ts', augmentation: true, checkLifecycle: true },
+])(
+  'ambient $extension invalidates both Vite owners (HMR $hmr, augmentation $augmentation)',
+  async ({ hmr, extension, augmentation, checkLifecycle }) => {
     const { root, entry, config } = writeFixture();
     const global = join(root, `global.${extension}`);
     const added = join(root, `added.${extension}`);
@@ -889,17 +919,10 @@ test.each([
         return null;
       },
     };
-    const server = await createServer({
-      ...config,
-      plugins: [...config.plugins, counter],
-      server: {
-        hmr,
-        ws: false,
-        preTransformRequests: false,
-        watch: { usePolling: true, interval: 25 },
-      },
-    });
+    const server = await watchProps({ ...config, plugins: [...config.plugins, counter] }, hmr);
     const environments = [server.environments.client, server.environments.ssr];
+    // Both watcher delivery and the instrumented TypeScript transforms need time under coverage.
+    const waitForWatch = <T>(check: () => T) => vi.waitFor(check, 5_000);
     const types = () => Promise.all(environments.map(transformedPropertyType));
     const refuse = (message: string) =>
       Promise.all(
@@ -909,7 +932,14 @@ test.each([
       );
     try {
       expect(await types()).toEqual(['string', 'string']);
-      await vi.waitFor(() => expect(server.watcher.getWatched()[root]).toContain('unrelated.ts'));
+      if (!checkLifecycle) {
+        // The HMR-off declaration case checks the full lifecycle. Here the edit
+        // exercises the HMR-enabled hooks with the same two transform caches.
+        writeFileSync(global, declare('label: number'));
+        await waitForWatch(async () => expect(await types()).toEqual(['number', 'number']));
+        return;
+      }
+      await waitForWatch(() => expect(server.watcher.getWatched()[root]).toContain('unrelated.ts'));
       let sawUnrelated = false;
       server.watcher.on('change', (file) => {
         if (file === unrelated) sawUnrelated = true;
@@ -918,28 +948,28 @@ test.each([
         unrelated,
         augmentation ? 'const unrelated = 1;' : 'export const unrelated = 1;',
       );
-      await vi.waitFor(() => expect(sawUnrelated).toBe(true));
+      await waitForWatch(() => expect(sawUnrelated).toBe(true));
       expect(await types()).toEqual(['string', 'string']);
       expect(transforms).toBe(2);
 
       writeFileSync(global, declare('label: number'));
-      await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
+      await waitForWatch(async () => expect(await types()).toEqual(['number', 'number']));
 
       writeFileSync(added, declare('added: string'));
-      await vi.waitFor(() => refuse('typed member(s) without a sidecar entry: "added"'));
+      await waitForWatch(() => refuse('typed member(s) without a sidecar entry: "added"'));
       rmSync(added);
-      await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
+      await waitForWatch(async () => expect(await types()).toEqual(['number', 'number']));
 
       rmSync(global);
-      await vi.waitFor(() => refuse('the props type "CounterProps" is not declared'));
+      await waitForWatch(() => refuse('the props type "CounterProps" is not declared'));
       writeFileSync(global, declare('label: string'));
-      await vi.waitFor(async () => expect(await types()).toEqual(['string', 'string']));
+      await waitForWatch(async () => expect(await types()).toEqual(['string', 'string']));
 
       if (augmentation) {
         writeFileSync(unrelated, declare('added: string'));
-        await vi.waitFor(() => refuse('typed member(s) without a sidecar entry: "added"'));
+        await waitForWatch(() => refuse('typed member(s) without a sidecar entry: "added"'));
         writeFileSync(unrelated, 'const unrelated = 2;');
-        await vi.waitFor(async () => expect(await types()).toEqual(['string', 'string']));
+        await waitForWatch(async () => expect(await types()).toEqual(['string', 'string']));
       }
     } finally {
       await server.close();

@@ -22,7 +22,6 @@ import { elementStyleLinksPlugin } from '../vite/internal/element-style-links.ts
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
 import { clientIslandStyleAssets } from '../vite/internal/island-style-build-assets.ts';
 import { islandStyleEntryLinks } from '../vite/internal/ssg/route-style-links.ts';
-import { buildPackageIslandDecls } from '../vite/internal/ssg/island-scanner.ts';
 import { ssgRender } from '../vite/internal/ssg/index.ts';
 import { SsrRenderError } from '@openelement/element/build-utils';
 import { createLogger, formatError } from '@openelement/element';
@@ -45,7 +44,9 @@ import { resolveViteServerComponentSource } from '../vite/internal/server-compon
 import { normalizeViteAliases } from '../vite/alias-utils.ts';
 import { CHUNK_SIZE_WARNING_LIMIT_KB } from '../vite/internal/paths.ts';
 import { finalizePureStaticOutput, ssrBundleImportUrl } from './build-ssg-output.ts';
-import { prepareSsgInputs, type BuildSSGOptions } from './build-ssg-prep.ts';
+import { prepareSsgInputs } from './build-ssg-prep.ts';
+import type { ModuleWalkResolver } from '../vite/internal/module-graph-walk.ts';
+import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 
 export { buildSsgEntryDescriptor } from './build-ssg-descriptor.ts';
 export { finalizePureStaticOutput, ssrBundleImportUrl } from './build-ssg-output.ts';
@@ -56,25 +57,32 @@ const RESOLVED_SSG_ENTRY_ID = '\0' + VIRTUAL_SSG_ENTRY_ID;
 const log = createLogger('build-ssg');
 
 async function buildSSG(
-  options: BuildSSGOptions | undefined = {},
   ctx: OpenElementBuildContext,
+  resolveModule: ModuleWalkResolver,
+  dynamicRouteFailure: SsgBehaviorOptions['dynamicRouteFailure'],
   project?: CompilerProject,
+  phase1PublicFiles?: readonly string[],
 ): Promise<void> {
   const {
-    root,
-    outDir,
-    routesDir,
-    islandsDir,
-    ssgIslandFiles,
-    ssgIslandTagNames,
-    ssgIslandMeta,
     componentStyleSheetUrls,
     styledShadowTags,
     utilityRequiredTags,
     ssrRenderableTags,
     ssgEntryCode,
-    metadataResolveAlias,
-  } = await prepareSsgInputs(options, ctx, project);
+  } = await prepareSsgInputs(ctx, resolveModule, project);
+  const {
+    root,
+    outDir,
+    routesDir,
+    islandsDir,
+    base,
+    headExtras,
+    html,
+    middleware,
+    viewTransition,
+    speculation,
+  } = ctx.phase3;
+  const { islandFiles, islandTagNames, islandMeta, userResolveAlias } = ctx.phase1;
 
   try {
     const { build: viteBuild } = await import('vite');
@@ -84,9 +92,7 @@ async function buildSSG(
     // island graph carries.
     clearStyleRequests(ctx);
 
-    // Handle alias - prefer CLI options, then ctx from Phase 1
-    const alias = metadataResolveAlias;
-    const viteResolveAlias = normalizeViteAliases(alias, root);
+    const viteResolveAlias = normalizeViteAliases(userResolveAlias, root);
 
     // Build the self-contained SSR bundle via viteBuild + import(): the entry
     // is bundled, not loaded module-by-module.
@@ -98,9 +104,9 @@ async function buildSSG(
     // module ids and the filePath -> tagName map in one pass (#847).
     const clientOnlyIslandIds = new Set<string>();
     const clientOnlyTagMap = new Map<string, string>();
-    for (const [tag, meta] of Object.entries(ssgIslandMeta)) {
+    for (const [tag, meta] of Object.entries(islandMeta)) {
       if (meta.ssr !== false) continue;
-      const file = ssgIslandFiles[ssgIslandTagNames.indexOf(tag)];
+      const file = islandFiles[islandTagNames.indexOf(tag)];
       if (!file) continue;
       const moduleId = normalizePath(resolve(root, islandsDir, file));
       clientOnlyIslandIds.add(moduleId);
@@ -109,7 +115,7 @@ async function buildSSG(
 
     // Conflict detection: same tag must not be both SSR and client:only.
     const ssrTags = new Set(
-      Object.entries(ssgIslandMeta)
+      Object.entries(islandMeta)
         .filter(([, meta]) => meta.ssr !== false)
         .map(([tag]) => tag),
     );
@@ -137,7 +143,7 @@ async function buildSSG(
       // an SSR-admitted package host producer regardless of whether a page uses
       // the tag, so every package module it may import must be admitted here or
       // the import cannot resolve.
-      collectPackageIslandModuleSites(buildPackageIslandDecls(ctx.phase1.packageManifests ?? []), {
+      collectPackageIslandModuleSites(ctx.phase1.packageIslandDecls, {
         root,
         workspaceRoot: recipeModuleWorkspaceRoot,
       }),
@@ -152,8 +158,8 @@ async function buildSSG(
       ctx,
     );
     const recipeIslandSeeds = (): readonly RecipeModuleIslandSeed[] =>
-      ssgIslandTagNames.map((tagName, index) => {
-        const file = resolve(root, islandsDir, ssgIslandFiles[index] ?? `${tagName}.ts`);
+      islandTagNames.map((tagName, index) => {
+        const file = resolve(root, islandsDir, islandFiles[index] ?? `${tagName}.ts`);
         const site = generatedElementSite(stableModuleId(file, root, recipeModuleWorkspaceRoot));
         // Same root-kind rule the generated lane's class-candidate
         // registration uses: only an open shadow root reads the component sheet.
@@ -169,7 +175,7 @@ async function buildSSG(
     const compiler = compiledElementPlugin({
       // Linked workspace packages sit outside the project root; without the
       // workspace anchor their absolute ids would land in the source maps.
-      workspaceRoot: findBuildWorkspaceRootOrUndefined(root),
+      workspaceRoot: recipeModuleWorkspaceRoot,
       // Route/island sources carry the island delivery policy statement;
       // the compiler admits it only through the injected descriptor.
       resolveServerComponentModule: (specifier, _importer, resolve) =>
@@ -235,9 +241,7 @@ async function buildSSG(
       // __HEAD_EXTRAS__, replaced at build time. This avoids the Vite SSR
       // AsyncFunction syntax errors that large inline strings (with
       // backticks/${}) cause.
-      define: options.headExtras
-        ? { __HEAD_EXTRAS__: JSON.stringify(options.headExtras) }
-        : { __HEAD_EXTRAS__: '""' },
+      define: { __HEAD_EXTRAS__: JSON.stringify(headExtras) },
       oxc: {
         // JSX automatic runtime, same reason as build-client.ts.
         // SSG build also processes .tsx island files for SSR rendering.
@@ -296,7 +300,7 @@ async function buildSSG(
         // client sheet cannot drift.
         serverStyleAssetPlugin(ctx, {
           files: ctx.clientStyleAssetFiles,
-          base: options.base ?? '/',
+          base,
         }),
         // Virtual SSG entry module
         {
@@ -385,14 +389,16 @@ async function buildSSG(
       {
         root,
         outDir,
-        base: options.base || '/',
-        headExtras: options.headExtras,
-        html: options.html,
-        middleware: options.middleware,
-        islandTagNames: ssgIslandTagNames,
-        viewTransition: options.viewTransition,
-        speculation: options.speculation as boolean | Record<string, unknown> | undefined,
-        dynamicRouteFailure: options.dynamicRouteFailure,
+        base,
+        headExtras,
+        html: html ?? undefined,
+        middleware: middleware ?? undefined,
+        islandTagNames,
+        viewTransition,
+        speculation: speculation || undefined,
+        dynamicRouteFailure,
+        clientAssets: ctx.clientAssetManifest,
+        phase1PublicFiles,
       },
       createSsgRenderEvidence(ctx),
     );

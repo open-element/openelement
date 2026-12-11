@@ -209,10 +209,11 @@ describe('producer: a hostile row value cannot escape the seed attribute', () =>
 
   test('the shadow host wire (serializeGeneratedElementHtml) escapes identically', () => {
     const tag = uniqueTag('shadow-wire');
-    const seeded = seedGeneratedElementHostProperties(rows(), {
-      items: HOSTILE_ITEMS,
-      model: HOSTILE_MODEL,
-    }) as Record<string, unknown>;
+    const seeded = seedGeneratedElementHostProperties(
+      rows(),
+      { items: HOSTILE_ITEMS, model: HOSTILE_MODEL },
+      [],
+    ) as Record<string, unknown>;
     const pairs = seeded.__oeHostAttributes as ReadonlyArray<readonly [string, string]>;
     const html = serializeGeneratedElementHtml({
       tag,
@@ -336,7 +337,7 @@ describe('producer: values the JSON seed cannot carry fail closed', () => {
   test('a cyclic array row is OEIR_LEAF_UNSEEDABLE_PROPERTY', () => {
     const cyclic: unknown[] = [];
     cyclic.push(cyclic);
-    expect(() => seedGeneratedElementHostProperties(rows(), { items: cyclic })).toThrow(
+    expect(() => seedGeneratedElementHostProperties(rows(), { items: cyclic }, [])).toThrow(
       /OEIR_LEAF_UNSEEDABLE_PROPERTY: items .*not JSON-encodable/,
     );
   });
@@ -345,7 +346,7 @@ describe('producer: values the JSON seed cannot carry fail closed', () => {
     // A function has no JSON representation (`JSON.stringify` returns
     // undefined), so the wire would silently lose the row.
     expect(() =>
-      seedGeneratedElementHostProperties(rows(), { items: (() => 'x') as never }),
+      seedGeneratedElementHostProperties(rows(), { items: (() => 'x') as never }, []),
     ).toThrow(/OEIR_LEAF_UNSEEDABLE_PROPERTY: items .*under JSON/);
   });
 

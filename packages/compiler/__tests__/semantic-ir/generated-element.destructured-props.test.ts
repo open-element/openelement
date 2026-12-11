@@ -1,30 +1,8 @@
 /**
- * A18-06 / #1820 (BL-4) — destructured props parameters, Node half.
- *
- * The A18-06 CRM app had to spell every shared field component as a named props
- * record because `function CustomerField({ name, required })` was refused: the
- * recipe lane required a named parameter and the island/page-root lane required
- * a named typed record (its sidecar cross-check ran on `props.<member>` reads).
- * The parameter now lowers onto the SAME named props record:
- *
- * - the model spells the props parameter as the compiler-owned record alias
- *   (`props`), so `props.member` remains the one access channel and the sidecar
- *   table cross-check is unchanged;
- * - every read of a destructured shorthand name is rewritten to the live
- *   `props.<member>` read (per-read getter semantics, matching the named record;
- *   a `const { a } = props` INSIDE the body keeps its documented snapshot
- *   semantics — TSX-03/TSX-28);
- * - islands/page roots keep their declared-properties gate, shared B2 recipe
- *   children keep their recipe admission, and the emitted phases are the same
- *   mount/claim/SSR surface as the named spelling (the two compile identically);
- * - unsupported pattern variants stay SOURCE-LOCATED refusals with codes: a
- *   a default value and a computed name; a
- *   destructured member that is not a typed/declared props member refuses at the
- *   props gate. A NESTED object pattern is admitted (A19-01): each bound
- *   identifier lowers to its full props-record access path.
- *
- * The browser phase proof is `generated-element.destructured-props.browser.test.ts`.
+ * Check destructured props admission and lowering. Live binding aliases and
+ * rest snapshots have distinct update behavior.
  */
+
 import { describe, expect, test } from 'vitest';
 import {
   compileFunctionModule,

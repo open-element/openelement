@@ -1,60 +1,15 @@
 /**
- * Alpha19 close-out RED — a whitespace-only JSX text child that contains NO
- * newline is dropped instead of getting a slot.
- *
- * ## The authored source
- *
- * `map-index` from the packed-consumer measurement:
- *
- * ```tsx
- * return <ul>{props.label.map((v, i) => <li key={v}>{i} {v}</li>)}</ul>
- * ```
- *
- * Between `}` and `{` there is exactly one U+0020, and the whole element is on
- * ONE line.
- *
- * ## What JSX does with that child
- *
- * The JSX text-cleaning rule (the same one the TypeScript JSX transformer and
- * Babel apply) splits the raw text into lines and trims per line:
- *
- * - a whitespace-only run that contains a NEWLINE collapses to nothing;
- * - a whitespace-only run with NO newline is emitted verbatim.
- *
- * The repository already owns that rule as `cleanJsxText`
- * (`semantic-core/lower-program-support.ts`), and the server-component lane
- * applies it (`lower-program-element.ts`, `lower-program-list.ts` — they skip
- * only when `cleanJsxText(child.text) === ''`). The generated-element lane's
- * `function-frontend-node-tree.ts` `buildChildren` does NOT: it rewrites the
- * raw text with `child.text.replace(/\s+/g, ' ')` and then drops the child
- * whenever `text.trim() === ''` — which discards the newline-free `" "` as
- * well. The `<li>` therefore carries exactly two text slots (`oe:t:0`,
- * `oe:t:1`) and no space node, and `0 a` renders as `0a`.
- *
- * ## Method
- *
- * The island is compiled with `compileGeneratedElementIfAdmitted`, bundled with
- * a real Vite production build (bundling is the load step), and driven in real
- * Chromium. Every assertion is on the OBSERVABLE DOM text of the `<li>`; no
- * assertion reads the emitted module, the function model, a diagnostic list or
- * a byte golden.
+ * A newline-free whitespace-only JSX child keeps its own text node alongside
+ * a sibling slot. Check node identity across mount, SSR parsing and claim.
  */
+
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser } from 'playwright';
-import { build } from 'vite';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
-
-const SHELL_ENTRY = join(
-  REPO_ROOT,
-  'packages/element/src/internal/compiled/generated-element/shell.ts',
-);
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 interface Case {
   readonly key: string;
@@ -72,7 +27,7 @@ interface Case {
 const PROPERTIES = 'label: { attribute: false, default: [] }';
 
 /**
- * RED — `{i} {v}` on ONE line: the single U+0020 has no newline, so JSX emits
+ * `{i} {v}` on ONE line: the single U+0020 has no newline, so JSX emits
  * it as its own text child. `['a','b']` renders `0 a` / `1 b`; `['c','d']`
  * renders `0 c` / `1 d`.
  */
@@ -121,7 +76,7 @@ const NO_SPACE: Case = {
 };
 
 /**
- * RED — the same inline space on a PLAIN element (no list, no mapper). The
+ * the same inline space on a PLAIN element (no list, no mapper). The
  * child walk is shared, so the defect is not list-specific; a fix scoped to
  * list-entry templates would leave this red.
  */
@@ -168,39 +123,14 @@ async function bundleCase(entry: Case): Promise<string> {
   const entryFile = join(tempDir, `${entry.key}-entry.js`);
   writeFileSync(island, compiled!.code);
   writeFileSync(entryFile, `export { default as Element } from './${entry.key}-island.js';`);
-  const result = await build({
-    configFile: false,
-    root: tempDir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: SHELL_ENTRY,
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry: entryFile,
-        formats: ['iife'],
-        name: '__oeApi',
-        fileName: () => `${entry.key}.js`,
-      },
-    },
-  });
-  const output = (
-    Array.isArray(result) ? result[0]!.output : (result as { output: unknown[] }).output
-  ) as Array<{ type: string; code?: string }>;
-  const chunk = output.find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined) throw new Error(`the ${entry.key} build produced no chunk`);
+  const chunk = await buildGeneratedChunk(tempDir, entryFile, '__oeApi');
   return chunk.code;
 }
 
 interface Observation {
   readonly mounted: readonly string[];
   readonly updated: readonly string[];
-  /** The raw text-node values of the first rendered row, for diagnosis only. */
+  /** The raw text-node values of the first rendered row, before the update. */
   readonly firstRowTextNodes: readonly string[];
   readonly errors: readonly string[];
 }
@@ -276,14 +206,22 @@ afterAll(async () => {
   if (tempDir !== '') rmSync(tempDir, { recursive: true, force: true });
 });
 
+async function checkRows(entry: Case): Promise<readonly string[]> {
+  const seen = await observe(entry);
+  expect(seen.mounted, `${entry.key}: mounted — ${entry.derivation}`).toEqual(entry.mounted);
+  expect(seen.updated, `${entry.key}: after the list update`).toEqual(entry.updated);
+  expect(seen.errors, `${entry.key}: no page errors`).toEqual([]);
+  return seen.firstRowTextNodes;
+}
+
 describe('a whitespace-only JSX text child follows the JSX newline rule', () => {
   test.each([INLINE_SPACE, PLAIN_INLINE_SPACE])(
     '$key: a newline-free whitespace-only child renders as its own text node',
     async (entry) => {
-      const seen = await observe(entry);
-      expect(seen.mounted, `${entry.key}: mounted — ${entry.derivation}`).toEqual(entry.mounted);
-      expect(seen.updated, `${entry.key}: after the list update`).toEqual(entry.updated);
-      expect(seen.errors, `${entry.key}: no page errors`).toEqual([]);
+      expect(
+        await checkRows(entry),
+        `${entry.key}: the newline-free " " must be its own text node`,
+      ).toContain(' ');
     },
     120_000,
   );
@@ -291,27 +229,12 @@ describe('a whitespace-only JSX text child follows the JSX newline rule', () => 
   test.each([NEWLINE_SPACE, NO_SPACE])(
     '$key: a control shape renders with NO space between the two values',
     async (entry) => {
-      const seen = await observe(entry);
-      expect(seen.mounted, `${entry.key}: mounted — ${entry.derivation}`).toEqual(entry.mounted);
-      expect(seen.updated, `${entry.key}: after the list update`).toEqual(entry.updated);
-      expect(seen.errors, `${entry.key}: no page errors`).toEqual([]);
+      const reason =
+        entry === NEWLINE_SPACE
+          ? 'newline: no whitespace child survives'
+          : 'none: no whitespace child exists';
+      expect(await checkRows(entry), reason).not.toContain(' ');
     },
     120_000,
   );
-
-  test('the inline-space row carries a space text node; the controls carry none', async () => {
-    const inline = await observe(INLINE_SPACE);
-    const newline = await observe(NEWLINE_SPACE);
-    const none = await observe(NO_SPACE);
-    // Diagnosis of the mechanism: the whitespace child received NO slot at all,
-    // so the inline row's text nodes are exactly the two expression slots. A
-    // newline-free whitespace child must arrive as its OWN text node.
-    expect(
-      inline.firstRowTextNodes,
-      'inline: the newline-free " " must be its own text node',
-    ).toContain(' ');
-    expect(newline.firstRowTextNodes, 'newline: no whitespace child survives').not.toContain(' ');
-    expect(none.firstRowTextNodes, 'none: no whitespace child exists').not.toContain(' ');
-    expect(inline.errors, 'no page errors').toEqual([]);
-  }, 120_000);
 });

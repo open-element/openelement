@@ -38,11 +38,10 @@ dependencies (Lit, FAST, Ionic) are consumed as pinned npm packages.
   generic metadata authority; runtime schema validation and analyzer-based
   generation stay deferred (ADR-0154 and
   `docs/architecture/compiler-and-element-runtime.md`);
-- fail-closed SSR capability classification (`classifySsrCapability` — unknown
-  capability is an explicit client-only decision, never a fallback);
 - SSR form: foreign probe tags present with authored light-DOM children, no
-  DSD template, explicit `client-only` admission decisions; the OpenElement
-  fixture island renders with DSD;
+  DSD template, and explicit `client-only` admission in the Router's build
+  output. The OpenElement fixture island renders with DSD. The evidence
+  document records the observed decisions under `ssr`;
 - the browser-native CE contract in **chromium, firefox, and webkit**:
   property/attribute reflection, composed events, slot projection, css-part
   presence, shadow root, upgrade order (constructor before connected),
@@ -78,9 +77,9 @@ placements, plus host-level facts):
 - the foreign probe tags are **not** registered before the fixture client runs
   (the fixture client stays the only definer — no auto-registration).
 
-Not claimed: generated-host DSD SSR (M11), host-dispatched `CustomEvent`
-vocabulary, styles/theme/`::part` styling, or any M13/CI matrix identity. The
-`qualify` run is LOCAL, per-engine evidence.
+A separate `ssr: true` generated shadow host exercises DSD stylesheet
+delivery and in-place browser claim. The `qualify` run records local,
+per-engine evidence.
 
 ## Boundary with `fixtures/third-party-web-components/`
 
@@ -94,9 +93,8 @@ here or contract probes there.
 ## Run
 
 ```sh
-cd fixtures/web-component-interop
-pnpm run test        # fast corpus/CEM validation tests (no browsers)
-pnpm run qualify     # full qualification: builds a temp app, probes 3 browsers
+vp run --no-cache --fail-if-no-match --filter @openelement/fixture-web-component-interop test
+vp run --no-cache --fail-if-no-match --filter @openelement/fixture-web-component-interop qualify
 ```
 
 Set `OPEN_ELEMENT_KEEP_INTEROP=1` to keep the generated temp app and the

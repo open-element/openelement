@@ -4,6 +4,7 @@
  * Tests that openElement() builds the route pipeline with a shared
  * OpenElementBuildContext. This is the primary user-facing API.
  */
+import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
@@ -77,7 +78,7 @@ async function renderUmbrellaEntry(
     await (buildStart as () => Promise<void>)();
     const load = (virtualPlugin as { load?: unknown }).load;
     expect(load, 'load hook must exist').toEqual(expect.anything());
-    const code = (load as (id: string) => unknown)('\0virtual:open-hono-entry');
+    const code = (load as (id: string) => unknown)(RESOLVED_ENTRY_ID);
     expect(code, 'virtual entry load must return code').toEqual(expect.anything());
     return String(code);
   } finally {

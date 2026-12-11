@@ -1,29 +1,8 @@
 /**
- * errors.ts — the single declaration site of the openElement error contract
- * (#1386 item 3).
- *
- * Every failure raised by this package is an {@linkcode OpenElementError}
- * carrying `code`, `severity`, `phase` and `recoverable`. `OpenElementError` is
- * the module's ONLY exported class: the three per-surface exception classes
- * this comment used to name (`PartProgramHydrationError`,
- * `CompiledProgramValidationError`, `EachKeyError`) were retired with the old
- * executor in Alpha16 and no longer exist, so a consumer catches by code
- * through the one class.
- *
- * The class lives here, not in `../core/errors.ts`, because this module is
- * import-free: the semantic core and the canonical Part Program protocol may
- * import it without gaining host, bundler, or mutable module state, and
- * `../core/errors.ts` re-exports it for the rest of the package.
- *
- * ## Code families
- *
- * `ErrorCode` is the legacy documented set that the documentation site's error
- * catalog reads by name (the generated error-code and error-reference pages).
- * The `*ErrorCode` tables below are the completed dialect's catalogue, one
- * table per failure surface — the shape `@openelement/router` already uses in
- * `src/internal/error-codes.ts`. Codes are stable: `OPEN_ELEMENT_COMPILED_*`
- * values shipped in 1.0.0-alpha.3 and are kept verbatim so a consumer matching
- * on them keeps working; every new code uses the `OE_` prefix.
+ * Shared, import-free error contract for the compiler and runtime.
+ * Consumers can match an OpenElementError by code and inspect its severity,
+ * phase and recoverability. The documentation catalog reads ErrorCode by name.
+ * Keep published code strings stable, including the OPEN_ELEMENT_COMPILED_ prefix.
  */
 
 // ─── Well-known error codes ─────────────────────────────────────────
@@ -153,9 +132,7 @@ export const ProgramErrorCode = {
 } as const;
 
 /**
- * Keyed-list identity failures. Shared by the server serializer and the client
- * runtime (see `internal/compiled/each-key.ts`), so both executors reject the
- * same data with the same code.
+ * Keyed-list identity failures shared by server and client.
  */
 export const EachKeyErrorCode = {
   /** A keyed list item is not an object carrying the declared key field. */
@@ -259,12 +236,7 @@ export const StyleErrorCode = {
 } as const;
 
 /**
- * Claim failures: the existing DOM does not match the program that would own
- * it. `STRUCTURE_MISMATCH` shipped in 1.0.0-alpha.3 and is kept verbatim;
- * consumers match on it. Its historical raiser (`PartProgramHydrationError`)
- * was retired with the old executor in Alpha16 and no longer exists, so no
- * source file in this repository raises the code today; it is retained only as
- * published wire surface.
+ * Claim failures. STRUCTURE_MISMATCH remains part of the published wire contract.
  */
 export const ClaimErrorCode = {
   /** Claimed DOM structure or node identity drifted from the compiled program. */
@@ -278,10 +250,8 @@ export const ClaimErrorCode = {
 } as const;
 
 /**
- * Compiled server/claim validation failures. `PROGRAM_INVALID` shipped in
- * 1.0.0-alpha.3 and is kept verbatim. Its historical raiser
- * (`CompiledProgramValidationError`) was retired with the old executor in
- * Alpha16 and no longer exists.
+ * Compiled server/claim validation failures. PROGRAM_INVALID remains part of the
+ * published wire contract.
  */
 export const ServerErrorCode = {
   /** A Part Program failed the compiled server/claim grammar. */
@@ -334,9 +304,7 @@ export const FacadeErrorCode = {
   /**
    * No usable compiled Part Program for the requested class or tag: an
    * uncompiled class, an unregistered tag, or a tag that disagrees with the
-   * compiled program's own tag. One code because it is one condition from the
-   * caller's side — the class and the program do not describe the same
-   * element — and because this value shipped in 1.0.0-alpha.3.
+   * compiled program's own tag.
    */
   PROGRAM_MISSING: 'OE_PROGRAM_MISSING',
   /** Nested element expansion exceeded the depth bound (cyclic composition). */

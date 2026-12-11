@@ -1,14 +1,10 @@
 /**
  * Playwright configuration for the request-time rendering fixture.
  *
- * Tests run against the built fixture app (fixtures/
- * request-time/dist), served by e2e/server.ts: static files from disk,
- * renderIntent 'dynamic' routes delegated to dist/server/index.js.
+ * Tests run against the sealed build served by `oe start`.
  *
- * Prerequisites:
- *   pnpm --dir tests/fixtures/router-request-time run build
- *
- * Run: pnpm --dir tests/fixtures/router-request-time run e2e
+ * Build and run all three browser engines with the fixture gate.
+ *   vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-request-time gate
  */
 import { defineConfig } from '@playwright/test';
 import process from 'node:process';
@@ -41,8 +37,13 @@ export default defineConfig({
   webServer: {
     // `exec` replaces the shell with the node server process, so the webServer
     // child is killed (not orphaned) when the suite finishes or is interrupted.
-    command: `OPEN_ELEMENT_DISABLE_CSRF=1 exec node server.ts --port ${PORT} --dir ../dist`,
-    env: { REQUEST_TIME_PROOF_TOKEN: 'fixture-node-token' },
+    cwd: '..',
+    command: 'exec node ../../../packages/router/src/cli/cli.ts start',
+    env: {
+      OPEN_ELEMENT_DISABLE_CSRF: '1',
+      OPEN_ELEMENT_HOST: '127.0.0.1',
+      OPEN_ELEMENT_PORT: String(PORT),
+    },
     url: baseURL,
     reuseExistingServer: false,
     timeout: 60_000,

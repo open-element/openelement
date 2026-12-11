@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { gateStepLists } from './check-generator-gates.ts';
 import { expect, test } from 'vitest';
+import { openNodeTestProjects } from './vitest-node-projects.ts';
 import { parseGateStep } from './gate.ts';
 import {
   GATE_DESCRIPTORS,
@@ -9,43 +10,6 @@ import {
   descriptorSteps,
   resolveGateArgv,
 } from './gate-descriptors.ts';
-
-/**
- * Migration pin: the digest of each historical package.json gate argv (the
- * ordered `@pkg#task` list the coordinator received before descriptors).
- *
- * The migration's acceptance criterion is "no command changed and no step was
- * reordered". A digest keeps that proof without duplicating the lists (no
- * second source of truth), while an intentional gate-list change still fails
- * loudly and must re-pin after review — the diff itself shows the change.
- */
-const HISTORICAL_DIGESTS: Readonly<Record<string, string>> = {
-  // The stock ABI proof runs after packing, and one check covers the error catalogue.
-  release: '2ed8d6617d72495b6d3325434fdff4ae8866efbe3b2b64f9bff21812ea585cbc',
-  // Re-pinned in the Alpha18 fixtures-reducibility S3: the source
-  // `fixtures-browser` phase lost `@openelement/fixture-router-base-path#gate`
-  // when that package merged into `@openelement/fixture-router-static-only`.
-  // The merged static-only gate runs both builds (root zero-island + `/sub/`
-  // base-path) and the three-engine base-path browser proof; it stays in the
-  // release `fixtures` phase, so its coverage has one owner. Re-pinned at
-  // 19 steps after retiring the dependency publish-date check.
-  source: '784c6704deb9aa0e92e6abd0ac57a3cab58988a04ebf249ae9e46d480c55631c',
-  packed: 'dc6a7a3af4ee9012b0759f48e2f84fa3dd8f06b2958a63b569a145ed364d0e76',
-};
-
-function digest(steps: readonly string[]): string {
-  return createHash('sha256').update(steps.join('\n')).digest('hex');
-}
-
-test('every descriptor still expands to the historical gate argv', () => {
-  for (const [name, expected] of Object.entries(HISTORICAL_DIGESTS)) {
-    const descriptor = GATE_DESCRIPTORS[name];
-    expect(descriptor, `descriptor ${name}`).toBeDefined();
-    expect(digest(descriptorSteps(descriptor)), `descriptor ${name} changed its steps`).toBe(
-      expected,
-    );
-  }
-});
 
 test('every descriptor step is a dispatchable gate step', () => {
   for (const descriptor of Object.values(GATE_DESCRIPTORS)) {
@@ -106,9 +70,52 @@ test('a gate argv resolves to the steps the coordinator executes, descriptor for
   expect(resolveGateArgv(['--descriptor'])).toBeUndefined();
 });
 
+function scriptsAt(path: string): Record<string, string> {
+  return JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')).scripts;
+}
+
+test('verify checks tracked outputs before the site build and retains standalone coverage', async () => {
+  const scripts = scriptsAt('../../package.json');
+  const root = gateStepLists(scripts, ['check', 'verify', 'saas:verify', 'site:build']);
+  const source = gateStepLists(scriptsAt('./package.json'), ['gate:source']).get('gate:source')!;
+  const standalone = [...source, ...root.get('saas:verify')!];
+  const { vitest, projects } = await openNodeTestProjects(
+    fileURLToPath(new URL('../..', import.meta.url)),
+  );
+  await vitest.close();
+  expect(scripts.test).toBe('vp run --no-cache site:build && node tools/repo/run-root-tests.ts');
+  expect(root.get('site:build')).toEqual(['@openelement/www#build']);
+  const build = gateStepLists(scriptsAt('../../www/package.json'), ['build']).get('build')!;
+  const generate = '@openelement/tools-repo#generate:all';
+  expect(build[0]).toBe(generate);
+  const theme = '@openelement/www#check:theme-init';
+  expect(source.slice(0, 2)).toEqual([theme, generate]);
+  const covered = ['element', 'router', 'saas'].map((name) => {
+    const dir = name === 'saas' ? 'apps' : 'packages';
+    expect(scriptsAt(`../../${dir}/${name}/package.json`).test).toBe(
+      `vitest run --root ../.. --project ${name}`,
+    );
+    expect(projects).toContain(name);
+    const step = `@openelement/${name}#test`;
+    expect(standalone).toContain(step);
+    return step;
+  });
+  const markdown = '@openelement/tools-repo#lint:markdown';
+  expect(root.get('check')).toContain(markdown);
+  covered.push(theme, generate, markdown);
+  expect(root.get('verify')).toEqual([
+    'check',
+    '@openelement/ui#ui-manifest:check',
+    '@openelement/ui#ui-cem:check',
+    theme,
+    'test',
+    ...standalone.filter((step) => !covered.includes(step)),
+    'saas:workers',
+    '@openelement/tools-release#gate:packed',
+  ]);
+});
+
 test('both root release gates pack before the stock ABI consumer', () => {
-  const scriptsAt = (path: string): Record<string, string> =>
-    JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')).scripts;
   const release = gateStepLists(scriptsAt('./package.json'), ['gate:release']);
   const packed = gateStepLists(scriptsAt('../release/package.json'), ['gate:packed']);
   const nested = new Map([

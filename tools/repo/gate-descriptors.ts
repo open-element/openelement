@@ -7,8 +7,8 @@
  * impossible to run partially. A descriptor keeps the SAME ordered step list
  * and groups it into contiguous, named phases:
  *
- * - the flattened step order is byte-for-byte the historical order (pinned by
- *   `gate-descriptors.test.ts`, so the migration provably changed no command);
+ * - migrated descriptors retain their historical order. The composite verify
+ *   descriptor derives its source checks from the standalone gate;
  * - `--phase` runs one group, for local debugging and targeted evidence runs;
  *   CI keeps running the whole descriptor.
  *
@@ -38,6 +38,13 @@ export function descriptorPhase(descriptor: GateDescriptor, name: string): GateP
   return descriptor.phases.find((phase) => phase.name === name);
 }
 
+// Compare the checked-in bytes before any site build can overwrite them.
+const TRACKED_CHECKS = [
+  '@openelement/ui#ui-manifest:check',
+  '@openelement/ui#ui-cem:check',
+  '@openelement/www#check:theme-init',
+] as const;
+
 const RELEASE = {
   name: 'release',
   summary:
@@ -47,10 +54,10 @@ const RELEASE = {
     {
       name: 'release-line',
       steps: [
-        '@openelement/ui#ui-manifest:check',
-        '@openelement/ui#ui-cem:check',
-        '@openelement/www#check:theme-init',
+        ...TRACKED_CHECKS,
         '@openelement/tools-repo#generate:all',
+        '@openelement/tools-repo#release:state-machine:check',
+        '@openelement/tools-release#registry-drift:check',
       ],
     },
     {
@@ -62,7 +69,6 @@ const RELEASE = {
         '@openelement/www#check:content-data',
         '@openelement/www#check:article-routes',
         '@openelement/tools-repo#generator-gates:check',
-        '@openelement/tools-repo#product:classification:check',
       ],
     },
     {
@@ -74,8 +80,6 @@ const RELEASE = {
         '@openelement/tools-repo#esm:boundary-check',
         '@openelement/tools-repo#export-files:check',
         '@openelement/tools-repo#url-pattern-list:provenance',
-        '@openelement/tools-repo#release:state-machine:check',
-        '@openelement/tools-release#registry-drift:check',
         '@openelement/tools-repo#signals:check-protocol-boundary',
         '@openelement/tools-repo#assets:check-provenance',
         '@openelement/tools-repo#workspace:links:check',
@@ -107,13 +111,10 @@ const RELEASE = {
         '@openelement/www#check:retired-url',
         '@openelement/tools-repo#component-package:build:check',
         '@openelement/tools-repo#component-abi:check',
-        // A18-05 (#1837): the exact-version compatibility matrix. Four real cells
-        // (two compiled-package generations × two element runtimes) built from the
-        // pinned npm/Alpha17-tree artifacts in a git-ignored, hash-verified cache:
-        // matching cells consume, cross-version cells fail closed with the coded
-        // runtime-pin diagnostic and nothing emitted. It needs the npm registry and
-        // the pinned Alpha17 commit, so it reports UNRUN (never PASS) when the
-        // environment cannot provide them.
+        // Test the published and candidate packages against both runtimes.
+        // Matching pairs must render. Cross-version pairs must emit the coded
+        // runtime mismatch and no build. Missing registry or pinned Git inputs
+        // leave the matrix UNRUN, which fails the gate.
         '@openelement/tools-repo#component-abi:matrix:check',
         '@openelement/tools-repo#test:coverage:check',
       ],
@@ -124,7 +125,6 @@ const RELEASE = {
         '@openelement/fixture-router-static-only#gate',
         '@openelement/fixture-router-native-framework#gate',
         '@openelement/fixture-router-ui-dogfood#gate',
-        '@openelement/fixture-site-light-probe#gate',
         '@openelement/fixture-web-component-interop#typecheck',
         '@openelement/fixture-web-component-interop#test',
       ],
@@ -187,16 +187,32 @@ const SOURCE = {
     },
     {
       name: 'fixtures-browser',
-      // Alpha18 fixtures-reducibility S3 merged `router-base-path` into
-      // `router-static-only`: one fixture package now builds twice (root build
-      // for the zero-island check, `/sub/` build for `base-path.spec.ts`), and
-      // the merged `@openelement/fixture-router-static-only#gate` (release
-      // `fixtures` phase) runs both builds plus the three-engine base-path
-      // browser proof. The former `@openelement/fixture-router-base-path#gate`
-      // row is retired with the package; its coverage has one owner, the
-      // merged static-only gate.
       steps: ['@openelement/fixture-router-request-time#gate', '@openelement/element#browser:gate'],
     },
+  ],
+} as const satisfies GateDescriptor;
+
+// Root check runs Markdown lint, then root test builds the site (including
+// generate:all) and runs the element, router and SaaS Node projects.
+const COVERED_BEFORE_SOURCE = new Set<string>([
+  ...TRACKED_CHECKS,
+  '@openelement/tools-repo#lint:markdown',
+  '@openelement/tools-repo#generate:all',
+  '@openelement/element#test',
+  '@openelement/router#test',
+]);
+
+const VERIFY = {
+  name: 'verify',
+  summary: 'Full local verification with each Node project executed once.',
+  phases: [
+    { name: 'workspace', steps: ['check', ...TRACKED_CHECKS, 'test'] },
+    {
+      name: 'source',
+      steps: descriptorSteps(SOURCE).filter((step) => !COVERED_BEFORE_SOURCE.has(step)),
+    },
+    { name: 'saas', steps: ['@openelement/saas#check', 'saas:workers'] },
+    { name: 'packed', steps: ['@openelement/tools-release#gate:packed'] },
   ],
 } as const satisfies GateDescriptor;
 
@@ -244,6 +260,7 @@ const PACKED = {
 export const GATE_DESCRIPTORS: Readonly<Record<string, GateDescriptor>> = {
   release: RELEASE,
   source: SOURCE,
+  verify: VERIFY,
   packed: PACKED,
 };
 

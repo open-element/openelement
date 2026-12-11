@@ -13,7 +13,7 @@
  * is validated or delivered.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { assertRejectsIncludes, assertThrowsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { OpenElementError } from '@openelement/element';
@@ -23,16 +23,42 @@ import {
   postProcessClientIslandBuild,
 } from '../src/vite/internal/ssg/build-postprocess.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
-import type { IslandDecl } from '@openelement/protocol/ssg';
+import { htmlOutputFiles } from '../src/vite/internal/html-files.ts';
 import { join } from 'node:path';
 import {
+  PROJECTION_MANIFEST,
   PROJECTION_RUNTIME_PRELOADS,
   cleanup,
   ctxView,
   dirExists,
   makeTempDir,
   pageManifestPath,
+  writeProjectionPages,
 } from './ssg-postprocess-testlib.ts';
+
+test('the HTML output inventory refuses symbolic links in current file names', () => {
+  const tmp = makeTempDir();
+  try {
+    const output = join(tmp, 'output');
+    mkdirSync(join(output, 'real'), { recursive: true });
+    const bytes = '<html><head></head><body>retained</body></html>';
+    const page = join(output, 'real', 'page.html');
+    writeFileSync(page, bytes);
+    symlinkSync(join('real', 'page.html'), join(output, 'alias.html'), 'file');
+    symlinkSync('real', join(output, 'alias-dir'), 'dir');
+
+    expect(htmlOutputFiles(output).map((file) => file.relativePath)).toEqual(['real/page.html']);
+    expect(() => htmlOutputFiles(output, ['real/page.html', 'alias.html'])).toThrow(
+      'Expected a regular build output file',
+    );
+    expect(() => htmlOutputFiles(output, ['real/page.html', 'alias-dir/page.html'])).toThrow(
+      'Expected a regular build output directory',
+    );
+    expect(readFileSync(page, 'utf8')).toBe(bytes);
+  } finally {
+    cleanup(tmp);
+  }
+});
 
 test('islandChunkMapFromAssetManifest maps delivery tags to manifest asset URLs', () => {
   const manifest: ClientAssetManifest = {
@@ -207,6 +233,62 @@ test('postProcessClientIslandBuild without a manifest fails closed and writes no
   }
 });
 
+test('postProcessClientIslandBuild rejects current HTML documents sharing an island manifest route', async () => {
+  const tmp = makeTempDir();
+  try {
+    const dist = join(tmp, 'dist');
+    writeProjectionPages(dist);
+    const files = ['index.html', 'guide.html', 'guide/index.html'];
+    for (const path of files.slice(1)) {
+      writeFileSync(join(dist, path), `<html><head></head><body>${path}</body></html>`);
+    }
+    const contents = files.map((path) => readFileSync(join(dist, path), 'utf8'));
+
+    await assertRejectsIncludes(
+      () =>
+        postProcessClientIslandBuild(
+          ctxView(PROJECTION_MANIFEST, tmp),
+          PROJECTION_RUNTIME_PRELOADS,
+          files,
+        ),
+      Error,
+      'Island manifest route "/guide" is shared by "guide.html" and "guide/index.html"',
+    );
+    expect(dirExists(join(dist, 'island-manifests'))).toBe(false);
+    expect(files.map((path) => readFileSync(join(dist, path), 'utf8'))).toEqual(contents);
+  } finally {
+    cleanup(tmp);
+  }
+});
+
+test('postProcessClientIslandBuild refuses to rewrite a hard-linked page', async () => {
+  const tmp = makeTempDir();
+  try {
+    const dist = join(tmp, 'dist');
+    writeProjectionPages(dist);
+    const page = join(dist, 'index.html');
+    const alias = join(dist, 'retained.html');
+    const initial = readFileSync(page, 'utf8');
+    linkSync(page, alias);
+
+    await assertRejectsIncludes(
+      () =>
+        postProcessClientIslandBuild(
+          ctxView(PROJECTION_MANIFEST, tmp),
+          PROJECTION_RUNTIME_PRELOADS,
+          ['index.html'],
+        ),
+      Error,
+      'Cannot rewrite a hard-linked build output',
+    );
+    expect(readFileSync(page, 'utf8')).toBe(initial);
+    expect(readFileSync(alias, 'utf8')).toBe(initial);
+    expect(dirExists(join(dist, 'island-manifests'))).toBe(false);
+  } finally {
+    cleanup(tmp);
+  }
+});
+
 test('postProcessClientIslandBuild fails before writing when the manifest misses one island', async () => {
   // One island resolves, one does not: the failure must land BEFORE any
   // page manifest is generated, so the output tree never carries a partial
@@ -231,14 +313,8 @@ test('postProcessClientIslandBuild fails before writing when the manifest misses
     const error = await assertRejectsIncludes(
       () =>
         postProcessClientIslandBuild({
-          phase3: { root: tmp, outDir: 'dist', base: '/', upgradeStrategy: 'idle' as const },
-          phase1: {
-            islandTagNames: ['open-counter', 'open-theme'],
-            islandFiles: ['counter.ts', 'theme.ts'],
-            packageIslandDecls: [],
-            compilerBehaviorDecls: [],
-            islandMeta: {},
-          },
+          phase3: { root: tmp, outDir: 'dist' },
+          islands: [{ tagName: 'open-counter' }, { tagName: 'open-theme' }],
           clientAssetManifest: partial,
         }),
       OpenElementError,
@@ -249,65 +325,6 @@ test('postProcessClientIslandBuild fails before writing when the manifest misses
       `error names the island: ${error.message}`,
     ).toBeTruthy();
     expect(dirExists(join(dist, 'island-manifests'))).toEqual(false);
-  } finally {
-    cleanup(tmp);
-  }
-});
-
-test('postProcessClientIslandBuild validates only the local metadata Phase 2 selected', async () => {
-  // buildClient narrows ctx.phase1.islandTagNames to the reachable client
-  // set but leaves islandMeta carrying every scanned island. An unselected
-  // island's metadata — malformed or merely multi-tag — must be neither
-  // validated nor delivered: re-admitting it would fail the fail-closed
-  // chunk map for an island that ships nothing.
-  const tmp = makeTempDir();
-  try {
-    const dist = join(tmp, 'dist');
-    mkdirSync(dist, { recursive: true });
-    writeFileSync(
-      join(dist, 'index.html'),
-      '<html><body><open-counter></open-counter></body></html>',
-    );
-    const manifest: ClientAssetManifest = {
-      entry: '/client/islands/client.js',
-      islands: {
-        'open-counter': { file: '/client/islands/island-counter-Ab12.js', strategy: 'idle' },
-      },
-      shared: ['/client/islands/element-runtime-Bh4sh.js'],
-      styles: [],
-    };
-    await postProcessClientIslandBuild({
-      phase3: { root: tmp, outDir: 'dist', base: '/', upgradeStrategy: 'idle' as const },
-      phase1: {
-        // Selected: only open-counter.
-        islandTagNames: ['open-counter'],
-        islandFiles: ['counter.ts'],
-        packageIslandDecls: [],
-        compilerBehaviorDecls: [],
-        // The delivery fields (tags/tagNames) ride this record untyped —
-        // the pipeline reads them through the same DeliveryIslandMeta cast
-        // expandLocalIslandMeta applies.
-        islandMeta: {
-          // Unselected and malformed (empty tags list): never validated.
-          'open-broken': { tags: [] },
-          // Unselected multi-tag island: its delivered aliases never enter
-          // the chunk-map request.
-          'open-dormant': { tags: ['open-dormant', 'open-dormant-panel'] },
-        } as unknown as Record<string, Partial<IslandDecl>>,
-      },
-      clientAssetManifest: manifest,
-    });
-    const pageManifest = JSON.parse(readFileSync(await pageManifestPath(dist, '/'), 'utf8')) as {
-      islands: Array<{ tagName: string; chunkUrl: string; strategy: string; layer: string }>;
-    };
-    expect(pageManifest.islands).toEqual([
-      {
-        tagName: 'open-counter',
-        chunkUrl: '/client/islands/island-counter-Ab12.js',
-        strategy: 'idle',
-        layer: 'dsd-interactive',
-      },
-    ]);
   } finally {
     cleanup(tmp);
   }

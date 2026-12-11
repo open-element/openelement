@@ -13,26 +13,13 @@ import {
   registerExternalComponentUse,
   MOUNT_SUFFIX,
 } from './emission.ts';
-import {
-  releaseChildInstanceStatement,
-  retainChildInstanceStatement,
-} from './child-instance-lifecycle.ts';
+import { emitLocalChildInstance } from './child-instance-lifecycle.ts';
 import { emitComponentRefProps } from './component-ref-props.ts';
 import { componentProjectsChildren } from './structure.ts';
 import {
   listComponentRefAdmitted,
   localComponentAcceptsReference,
 } from './structure-claimability.ts';
-import {
-  siteKeyLiteral,
-  LEAF_SETUP_SUFFIX,
-  childHostElementField,
-  childPropertyChangeField,
-  childErrorBoundaryField,
-  childContextField,
-  childErrorReportField,
-  retainedTransactionField,
-} from './instance-emission.ts';
 
 /**
  * One CROSS-MODULE function-component reference.
@@ -247,93 +234,20 @@ export function emitComponentRef(
     id,
   });
   if (props === null) return;
-  const { propsExpr, hostFields } = props;
-  const nodesVar = `${INTERNAL_PREFIX}childNodes${id}`;
-  // 16b-LC retained-child: a site the module plan selected retains its child logical instance
-  // on the ROOT element instance (depth-1). Every other site keeps today's text
-  // exactly: a demoted target, a recipe/claim-time-recipe body, a list entry or
-  // any non-root body emits no ledger text.
-  const retained = state.retention !== null && state.retention.retainedRefs.has(node);
-  const hostVar = `${INTERNAL_PREFIX}childHost${id}`;
-  const scopeVar = `${INTERNAL_PREFIX}childScope${id}`;
-  const setupHostVar = `${INTERNAL_PREFIX}childSetupHost${id}`;
-  const instanceVar = `${INTERNAL_PREFIX}childInstance${id}`;
-  const failureVar = `${INTERNAL_PREFIX}childFailure${id}`;
-
-  if (!retained) {
-    // The child instance's host record: the parent host bindings (so the child
-    // resolves its own host reads from the same module-level record) plus the
-    // defining-scope signals behind the passed prop expressions.
-    push(state, `const ${hostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields} };`, span);
-
-    // Fresh child scope, exception-safe mount, range cleanup before the parent
-    // can append: the same ownership mapping the M04 mount contract uses.
-    push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
-    push(state, `let ${nodesVar};`);
-    push(state, `try {`);
-    state.indent += 1;
-    props.activate?.(scopeVar);
-    push(
-      state,
-      `${nodesVar} = ${node.name}${MOUNT_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar});`,
-      span,
-    );
-    state.indent -= 1;
-    push(state, `} catch (error) { ${scopeVar}.dispose(true); throw error; }`);
-    push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
-    sink.push({ kind: 'spread', name: nodesVar });
-    return;
-  }
-
-  // Retained site (B1): the retained scope owns the setup record ONLY; the
-  // per-connect mount scope stays parented on the structural owner exactly as
-  // today (`state.scopeVar.child()`), so disconnect and branch removal cascade
-  // it. The setup-host literal carries the parent bindings/prop deps the setup
-  // factory is allowed to read; it is compiler-private generated text, never a
-  // shell host producer.
-  const siteKey = siteKeyLiteral(span);
-  const setupScopeVar = `${INTERNAL_PREFIX}setupScope${id}`;
-  const setupBody = `${node.name}${LEAF_SETUP_SUFFIX}(${setupScopeVar}, ${propsExpr}, ${setupHostVar})`;
-  const setupCall = state.retention!.setupBodies.has(node.name)
-    ? props.retainedSpread === undefined
-      ? `(${setupScopeVar}) => ${setupBody}`
-      : `(${setupScopeVar}) => ({ ...${setupBody}, ${props.retainedSpread.entry} })`
-    : `() => ({})`;
-  push(
+  const child = emitLocalChildInstance(
     state,
-    `const ${setupHostVar} = { bindings: ${state.hostVar}.bindings, ${hostFields}${childHostElementField(state, node)}${childPropertyChangeField(state, node)}${childErrorBoundaryField(state, node)}${childContextField(state, node)} };`,
-    span,
+    node,
+    props,
+    id,
+    'mount',
+    ({ hostVar, scopeVar, nodesVar }) => {
+      props.activate?.(scopeVar);
+      push(
+        state,
+        `${nodesVar} = ${node.name}${MOUNT_SUFFIX}(${scopeVar}, ${props.propsExpr}, ${hostVar});`,
+        span,
+      );
+    },
   );
-  retainChildInstanceStatement(state, instanceVar, siteKey, setupCall, span);
-  props.retainedSpread?.adopt(`${instanceVar}.record`);
-  push(state, `const ${scopeVar} = ${state.scopeVar}.child();`, span);
-  push(
-    state,
-    `const ${hostVar} = { bindings: ${setupHostVar}.bindings, propDeps: ${setupHostVar}.propDeps, propDepsFor: ${setupHostVar}.propDepsFor, instance: ${instanceVar}.scope, setup: ${instanceVar}.record${childHostElementField(state, node)}${childErrorReportField(state, node)}${childContextField(state, node)}${retainedTransactionField(state, node.name)} };`,
-    span,
-  );
-  push(state, `let ${nodesVar};`);
-  push(state, `try {`);
-  state.indent += 1;
-  props.activate?.(scopeVar);
-  push(
-    state,
-    `${nodesVar} = ${node.name}${MOUNT_SUFFIX}(${scopeVar}, ${propsExpr}, ${hostVar});`,
-    span,
-  );
-  state.indent -= 1;
-  // B2 cleanup-first catch: the per-connect scope is disposed FIRST and the
-  // ledger entry released SECOND; both are always attempted. The original
-  // construction error wins when both cleanups are clean, otherwise the first
-  // cleanup failure surfaces.
-  push(state, `} catch (error) {`);
-  state.indent += 1;
-  push(state, `let ${failureVar} = null;`);
-  push(state, `try { ${scopeVar}.dispose(true); } catch (failure) { ${failureVar} = failure; }`);
-  releaseChildInstanceStatement(state, siteKey, failureVar);
-  push(state, `throw ${failureVar} ?? error;`);
-  state.indent -= 1;
-  push(state, `}`);
-  push(state, `${scopeVar}.addRangeCleanup(() => removeNodes(${nodesVar}));`);
-  sink.push({ kind: 'spread', name: nodesVar });
+  sink.push({ kind: 'spread', name: child.nodesVar });
 }

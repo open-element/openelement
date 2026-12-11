@@ -22,14 +22,7 @@
  *   chunk file names, module ids and chunk code hashes are identical with and
  *   without the plugin mounted.
  *
- * The executor-entry predicate of the artifact RETIRED empty on 2026-12-08
- * (audit RK-01): the generic Part Program executor it named was deleted in
- * Alpha17, so a denylist naming deleted modules could never match. The writer
- * still stores the retired table's empty summary because the stored schema is
- * one shape for both sides of the retirement; the checker's drift guard refuses
- * a pre-retirement artifact (`gate-list-drift`, UNPROVEN) and derives the live
- * Hono-absence verdict from the emitted facts. The artifact reports; the checker
- * determines the verdict.
+ * The checker derives the Hono-absence verdict from the emitted facts.
  *
  * @module ./browser-entry-graph.ts
  */
@@ -45,11 +38,11 @@ import {
   BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
   type BrowserEntryGraphArtifact,
   type BrowserEntryGraphChunk,
+  type BrowserEntryGraphCore,
   type BrowserEntryGraphIncompleteArtifact,
   type BrowserEntryGraphIsland,
   type BrowserEntryGraphModule,
-  deriveBrowserEntryGraphSummary,
-  browserEntryGraphGateListDigest,
+  deriveBrowserEntryGraphDiagnostics,
   isBrowserEntryGraphAppRoot,
   isNormalizedBrowserEntryGraphRelativePath,
   normalizeBrowserEntryGraphModuleId,
@@ -477,23 +470,11 @@ function captureBrowserEntryGraph(
     islands,
     chunks,
     parsedModuleIds,
-  } satisfies Omit<BrowserEntryGraphArtifact, 'predicate'>;
+  } satisfies BrowserEntryGraphCore;
 
-  // The executor-entry predicate retired empty (audit RK-01, 2026-12-08): the
-  // table, the digest and the (always empty) summary sections are written so the
-  // stored schema has one shape across the retirement. The checker refuses a
-  // pre-retirement digest/table instead of judging it, and the live verdict is
-  // the Hono-absence predicate it derives from these same facts.
-  const summary = deriveBrowserEntryGraphSummary(core);
   return {
     ...core,
-    predicate: {
-      gateListDigest: browserEntryGraphGateListDigest(),
-      executorEntry: [],
-      loadedViolations: summary.loadedViolations,
-      parsedOnlyExecutorResidues: summary.parsedOnlyExecutorResidues,
-      diagnostics: summary.diagnostics,
-    },
+    diagnostics: deriveBrowserEntryGraphDiagnostics(core),
   };
 }
 

@@ -20,7 +20,7 @@
  *  - an unavailable artifact classifies as UNRUN with a non-zero exit code.
  */
 
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -47,6 +47,7 @@ import {
 import {
   ArtifactUnavailableError,
   candidateKey,
+  describeCandidate,
   parseArgs,
   type CandidateState,
 } from '../../tests/fixtures/abi-matrix/fetch-artifacts.ts';
@@ -624,6 +625,39 @@ describe('candidate artifact keys', () => {
       candidateKey(lock, { ...base, stagedVersion: '1.0.0-alpha.20' }, 'element-a19'),
     ).not.toBe(first);
     expect(first).toContain(base.stagedVersion);
+  });
+
+  test('the overlay key covers the entire patch beyond the default subprocess buffer', () => {
+    const repo = scratch();
+    // A hook may export the caller's Git directory and index, overriding -C.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
+    );
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { env });
+    git('init', '--quiet');
+    mkdirSync(join(repo, 'packages/element'), { recursive: true });
+    writeFileSync(
+      join(repo, 'packages/element/package.json'),
+      JSON.stringify({ version: lock.candidate.targetVersion }),
+    );
+    writeFileSync(join(repo, 'large.txt'), 'initial\n');
+    git('add', '.');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.org',
+      'commit',
+      '--quiet',
+      '--no-gpg-sign',
+      '-m',
+      'base',
+    );
+    writeFileSync(join(repo, 'large.txt'), 'x'.repeat(2 ** 20) + '\n');
+    const patch = join(scratch(), 'overlay.patch');
+    git('diff', 'HEAD', '--binary', '--output', patch);
+    const expected = sha256Bytes(Buffer.from(`patch:${sha256File(patch)}`));
+    expect(describeCandidate(repo, lock).overlayKey).toBe(expected);
   });
 
   test('a candidate-tree key requires the candidate tree key', () => {

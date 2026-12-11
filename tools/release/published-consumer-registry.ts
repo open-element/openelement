@@ -102,7 +102,9 @@ export function classifyCdnResponse(version: string, status: number, body: strin
       `jsDelivr returned an empty browser-safe export for @openelement/element@${version}`,
     );
   }
-  return pass(`jsDelivr browser-safe export confirmed for @openelement/element@${version}`);
+  return pass(
+    `jsDelivr browser-safe export confirmed for @openelement/element@${version} (${Buffer.byteLength(body)} bytes)`,
+  );
 }
 
 /** jsDelivr CDN availability verdict for the release gate. */

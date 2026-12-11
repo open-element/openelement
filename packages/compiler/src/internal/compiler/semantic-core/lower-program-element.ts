@@ -52,7 +52,7 @@ export const elementMethods = {
     // alpha.8: custom-element hosts (<x-y>) are admitted as nested hosts — the
     // page/layout composition renders them as host tags that the server entry
     // expands per the SSR admission plan. They carry static literal attributes
-    // or this.<property> bindings (lowered as prop Parts so the server
+    // or props.<property> bindings (lowered as prop Parts so the server
     // serializer emits them as host attributes and the client claim assigns
     // them as JS properties). Children are the host's light content (slot
     // projection is platform behavior) and lower with the ordinary grammar;
@@ -94,7 +94,7 @@ export const elementMethods = {
           prop,
           'OEC9011',
           'spread attributes are not supported by the compiler grammar — write each attribute ' +
-            'explicitly (a literal or a this.<property> sink)',
+            'explicitly (a literal or a declared prop such as props.label)',
         );
       }
       const name = this.normalizeAttributeName(prop.name.getText(this.sf));
@@ -158,8 +158,7 @@ export const elementMethods = {
           prop,
           'OEC9031',
           'refs are a client-only construct — a server function component renders static HTML ' +
-            'and may not carry a ref; element access belongs to an @element island (a compiled ' +
-            'component), not to server markup',
+            'and may not carry a ref. Move the ref to a client island.',
         );
       }
       // Inline conditional class (#1556): admitted on intrinsic elements in
@@ -191,7 +190,7 @@ export const elementMethods = {
       if (field !== null) {
         if (local !== null) this.serverAttributeReads.set(this.parts.length, expr.getText(this.sf));
         this.refusePromiseField(expr, prop, 'attribute');
-        // alpha15: a when-branch element admits `this.<property>` attribute
+        // A when-branch element admits prop-based attribute
         // sinks — the sink Part's path is branch-relative (the branch tree has
         // no anchors of its own), the runtime binds it branch-scoped, and the
         // serializer attributes it by the branch element's own id. Events and
@@ -236,7 +235,7 @@ export const elementMethods = {
         this.fail(
           prop,
           'OEC9011',
-          `attribute "${name}" must be a literal, this.<property>, or a supported expression`,
+          `attribute "${name}" must be a literal, a declared prop such as props.label, or a supported expression`,
         );
       }
       const text = primitiveText(literal);

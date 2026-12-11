@@ -23,10 +23,6 @@
  *   silently.
  * - HASH (tarGzFileManifest): member path -> sha256, for archive-proof
  *   comparisons against the verified tree.
- *
- * The separate untrusted `.tar.zst` evidence archive is a DIFFERENT archive
- * family (zstd, externally produced, listing-before-extraction safety
- * policy) and is read only by `tools/release/verify-evidence-archive-members.ts`.
  */
 
 import { createHash } from 'node:crypto';

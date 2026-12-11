@@ -22,7 +22,7 @@
  * hardening suite uses) instead of a DOM-free import.
  */
 
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { installFacadeDom, mountSerialized } from '../compiled-runtime/facade-dom.ts';
 
 // The harness must own the platform globals BEFORE the shell module evaluates:
@@ -34,6 +34,7 @@ const { createGeneratedElementClass, seedGeneratedElementHostProperties } =
   await import('../../src/internal/compiled/generated-element/shell.ts');
 const { createRecipe } = await import('../../src/internal/compiled/runtime/recipe.ts');
 const { renderToString } = await import('../../src/public-runtime.ts');
+const { __ssr } = await import('../../src/server.ts');
 
 const KEY = '__oeHostAttributes';
 const SEED = 'data-oe-prop-seed';
@@ -49,9 +50,9 @@ interface Row {
 function seed(
   rows: readonly Row[],
   props: Record<string, unknown>,
-  attrs?: ReadonlyArray<readonly [string, string]>,
+  attrs: ReadonlyArray<readonly [string, string]> = [],
 ) {
-  const seeded = seedGeneratedElementHostProperties(rows as never, props, attrs as never) as Record<
+  const seeded = seedGeneratedElementHostProperties(rows as never, props, attrs) as Record<
     string,
     unknown
   > & { [KEY]?: ReadonlyArray<readonly [string, string]> };
@@ -159,25 +160,6 @@ describe('generated host seed → canonical host attributes', () => {
     expect(() =>
       seed([{ name: 'flag', attribute: 'flag', type: 'boolean', default: true }], { flag: false }),
     ).toThrow(/OEIR_LEAF_UNSEEDABLE_PROPERTY: flag is a boolean/);
-    // The host-tag channel keys the authored value by the DECLARED ATTRIBUTE
-    // name (`__ssr('probe', { 'flag-on': false })`), and the host-attribute
-    // normaliser has already dropped that false pair before this fold: the
-    // authored record is the last place the fact exists, and against a presence-true default it
-    // must fail closed instead of seeding `true` (#1846 acceptance bullet 4).
-    expect(() =>
-      seed([{ name: 'flagOn', attribute: 'flag-on', type: 'boolean', default: true }], {
-        'flag-on': false,
-      }),
-    ).toThrow(/OEIR_LEAF_UNSEEDABLE_PROPERTY: flagOn is a boolean authored false/);
-    // Authored true on the same name is the attribute's presence form: allowed
-    // (the real channel also hands the normalized presence pair to the fold).
-    expect(
-      seed(
-        [{ name: 'flagOn', attribute: 'flag-on', type: 'boolean', default: true }],
-        { 'flag-on': true },
-        [['flag-on', '']],
-      )[KEY],
-    ).toEqual([['flag-on', '']]);
     // The default-equal false is not a divergence and stays allowed.
     const seeded = seed([{ name: 'flag', attribute: 'flag', type: 'boolean', default: false }], {
       flag: false,
@@ -229,33 +211,13 @@ describe('generated host seed → canonical host attributes', () => {
       { name: 'flag', attribute: null, type: 'boolean', default: false },
     ];
 
-    test('round trip: producer wire → claim restores the supplied values', () => {
-      const rows = propertyOnly();
-      const seeded = seed(rows, { inner: 'route-inner', count: 2, flag: true });
-      const pairs = seeded[KEY]!;
-      // NOT one attribute per row: the emitted mode stays ONE host attribute.
-      expect(pairs.map(([name]) => name)).toEqual([SEED]);
-      const seedWire = pairs[0]![1]!;
-      expect(JSON.parse(seedWire)).toEqual({ inner: 'route-inner', count: 2, flag: true });
-
-      const tag = uniqueTag('round-trip');
-      registerLeaf(tag, rows);
-      const element = connect(tag, pairs);
-      // The claim body reads the RESOLVED props: the supplied values, not the
-      // declared defaults the old boundary left behind.
-      expect(element.inner).toBe('route-inner');
-      expect(element.count).toBe(2);
-      expect(element.flag).toBe(true);
-      // The seed is consumed once: a re-claim cannot replay stale bytes.
-      expect(element.getAttribute(SEED)).toBeNull();
-    });
-
-    test('end to end: the light-root SSR producer writes the seed its claim restores', () => {
-      // The page-root PATH, not a hand-built wire: `renderToString` runs the
-      // shell's light producer + serializer (the emitted `__ssr` class static),
-      // then the parsed markup is upgraded the way a browser does. Before the
-      // A5 amendment the claim re-read `prop-only` here, wiping what the server
-      // had rendered.
+    test.each([
+      [
+        'renderToString',
+        (tag: string, props: Record<string, unknown>) => renderToString(tag, { props }),
+      ],
+      ['compiled host call', __ssr],
+    ] as const)('%s delivers the property-only seed and claim restores it', (_, render) => {
       const rows = propertyOnly();
       const tag = uniqueTag('ssr');
       registerLeaf(
@@ -263,11 +225,13 @@ describe('generated host seed → canonical host attributes', () => {
         rows,
         (props) => `<span id="content">${String((props as Record<string, unknown>).inner)}</span>`,
       );
-      const html = renderToString(tag, {
-        props: { inner: 'route-inner', count: 2, flag: true },
-      });
-      // ONE host attribute, never one per row.
-      expect(html.match(new RegExp(SEED, 'g'))?.length).toBe(1);
+      const html = render(tag, { inner: 'route-inner', count: 2, flag: true });
+      const opening = html.slice(0, html.indexOf('>') + 1);
+      expect(opening.match(/ data-oe-prop-seed=/g)).toHaveLength(1);
+      expect(opening).toContain(
+        'data-oe-prop-seed="{&quot;inner&quot;:&quot;route-inner&quot;,&quot;count&quot;:2,&quot;flag&quot;:true}"',
+      );
+      expect(opening).not.toMatch(/\s(?:inner|count|flag)=/);
       expect(html).toContain('<span id="content">route-inner</span>');
 
       const element = mountSerialized(dom, html) as unknown as HTMLElement &
@@ -406,5 +370,98 @@ describe('generated host seed → canonical host attributes', () => {
     // The content record still reads the supplied getter per leaf read.
     expect(seeded.title).toBe('T');
     expect(titleReads).toBe(2);
+  });
+});
+
+describe('compiled host calls preserve kebab-case property values (#1846)', () => {
+  const defaultFalse = 'oe-prop-seed-default-false';
+  const defaultTrue = 'oe-prop-seed-default-true';
+  const state = (props: unknown) => {
+    const { flagOn, flag, countValue, labelValue } = props as Record<string, unknown>;
+    return (
+      `<i data-flag-on="${String(flagOn)}">${flagOn ? 'on' : 'off'}</i>` +
+      `<b data-flag="${String(flag)}" data-label="${String(labelValue)}"></b>` +
+      `<u data-count="${String(countValue)}"></u>`
+    );
+  };
+
+  beforeAll(() => {
+    for (const [tag, flagOn] of [
+      [defaultFalse, false],
+      [defaultTrue, true],
+    ] as const) {
+      registerLeaf(
+        tag,
+        [
+          { name: 'flagOn', type: 'boolean', default: flagOn },
+          { name: 'flag', type: 'boolean', default: false },
+          { name: 'countValue', type: 'number', default: 0 },
+          { name: 'labelValue', type: 'string', default: 'fallback' },
+        ],
+        state,
+      );
+    }
+  });
+
+  test('attribute changes preserve the SSR value and the claimed value on each render', () => {
+    // Revisit the first value last so both directions use the same registered host.
+    const forms: Array<{ authored: Record<string, unknown>; expected: boolean }> = [
+      { authored: { 'flag-on': true }, expected: true },
+      { authored: { 'flag-on': false }, expected: false },
+      { authored: {}, expected: false },
+      { authored: { 'flag-on': '' }, expected: true },
+      { authored: { 'flag-on': true }, expected: true },
+    ];
+    for (const { authored, expected } of forms) {
+      const html = __ssr(defaultFalse, authored);
+      const opening = html.slice(0, html.indexOf('>') + 1);
+      expect(opening).toContain('data-oe-light');
+      expect(opening.match(/\sflag-on="[^"]*"/g) ?? [], JSON.stringify(authored)).toEqual(
+        expected ? [' flag-on=""'] : [],
+      );
+      expect(html.match(/data-flag-on="[^"]*"/g)).toEqual([`data-flag-on="${String(expected)}"`]);
+      expect(html).toContain(
+        `<i data-flag-on="${String(expected)}">${expected ? 'on' : 'off'}</i>`,
+      );
+      const element = mountSerialized(dom, html) as unknown as HTMLElement &
+        Record<string, unknown>;
+      expect(element.flagOn, JSON.stringify(authored)).toBe(expected);
+      expect(element.countValue).toBe(0);
+      const indicator = element.childNodes[0] as Element;
+      expect(indicator.getAttribute('data-flag-on')).toBe(String(expected));
+    }
+  });
+
+  test('single-word booleans and multi-word numbers use the same host channel', () => {
+    const html = __ssr(defaultFalse, { flag: true, 'count-value': 7 });
+    expect(html).toContain('data-flag="true"');
+    expect(html).toContain('data-count="7"');
+    const element = mountSerialized(dom, html) as unknown as HTMLElement & Record<string, unknown>;
+    expect(element.flag).toBe(true);
+    expect(element.countValue).toBe(7);
+  });
+
+  test('authored false against a presence-true default is refused with the field and attribute', () => {
+    expect(() => __ssr(defaultTrue, { 'flag-on': false })).toThrow(
+      expect.objectContaining({
+        name: 'CompiledProgramValidationError',
+        code: 'OPEN_ELEMENT_COMPILED_PROGRAM_INVALID',
+        message: expect.stringMatching(/OEIR_LEAF_UNSEEDABLE_PROPERTY.*flagOn.*"flag-on"/),
+      }),
+    );
+  });
+
+  test.each([
+    [{}, false, 'fallback'],
+    [{ 'flag-on': true, 'label-value': 'authored' }, true, 'authored'],
+  ] as const)('a presence-true default reads true from %j', (authored, present, label) => {
+    const html = __ssr(defaultTrue, authored);
+    const opening = html.slice(0, html.indexOf('>') + 1);
+    expect(opening.match(/\sflag-on="[^"]*"/g) ?? []).toEqual(present ? [' flag-on=""'] : []);
+    expect(html).toContain('<i data-flag-on="true">on</i>');
+    expect(html).toContain(`data-label="${label}"`);
+    const element = mountSerialized(dom, html) as unknown as HTMLElement & Record<string, unknown>;
+    expect(element.flagOn).toBe(true);
+    expect((element.childNodes[0] as Element).getAttribute('data-flag-on')).toBe('true');
   });
 });

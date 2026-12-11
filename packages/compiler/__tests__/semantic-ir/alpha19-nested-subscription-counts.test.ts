@@ -1,46 +1,18 @@
 /**
- * Alpha19 P1 — nested subscriptions (嵌套订阅): how many subscriptions exist
- * after N outer updates, counted from the consumer surface.
- *
- * The lead: an inner slot site subscribes on `state.scopeVar.child()`, an outer
- * rebuild disposes the owner, and `LifetimeScope.dispose` cascades. A test that
- * only checks "nothing crashed" or "the DOM looks right" does not answer this
- * item, so this file counts.
- *
- * THE OBSERVABLE. The generated recipe's host contract is
- * `host.bindings[name] -> SignalLike<T>`, and `SignalLike<T>` is the public
- * protocol shape `{ value, subscribe(fn) -> Unsubscribe }`. This file therefore
- * supplies its OWN conforming signals through `host.bindings` and counts the
- * LIVE SUBSCRIBER SET of each one. Nothing reaches into `runtimeProbe`, the
- * `LifetimeScope` internals, or any emitted text: the count is the number of
- * subscriptions the generated module currently holds open against a signal the
- * consumer owns.
- *
- * Each scenario is driven through 12 outer rebuilds (`open` flips every time,
- * which is the only way the outer condition actually re-runs), sampling the
- * whole subscriber vector after every update. A subscription that accumulated
- * per rebuild would show up as a growing vector; the assertions pin both the
- * absolute numbers and the period-2 stability, plus the return to zero when the
- * root scope is disposed.
- *
- * Coverage boundary: a recipe/insertion site INSIDE a branch arm cannot be
- * driven through `create<Name>Recipe().mount(...)` from this harness — the
- * generated projection asserts the inserting owner is inside the definition
- * owner's subtree. Those shapes are therefore NOT claimed here.
+ * Count live subscriptions through consumer-supplied signals on each branch rebuild and
+ * after disposal. The harness drives hosts directly and cannot project a branch-local
+ * recipe whose insertion requires a descendant of its defining owner.
  */
+
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { build } from 'vite';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { LifetimeScope } from '../../../element/src/internal/compiled/lifetime-scope.ts';
 import { comment, element, text } from './testlib/claim-dom.ts';
-import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 /** The minimal document surface the emitted mount body touches. */
 const minimalDocument = {
@@ -218,29 +190,7 @@ async function mount(scenario: Scenario): Promise<Mounted> {
     writeFileSync(join(dir, 'island.js'), compiled!.code);
     const entry = join(dir, 'entry.js');
     writeFileSync(entry, `export * from './island.js';`);
-    const result = await build({
-      root: dir,
-      configFile: false,
-      logLevel: 'silent',
-      resolve: {
-        alias: {
-          [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
-          [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(
-            REPO_ROOT,
-            'packages/element/src/internal/compiled/generated-element/shell.ts',
-          ),
-        },
-      },
-      build: {
-        write: false,
-        minify: false,
-        lib: { entry, formats: ['es'], fileName: () => 'mod.js' },
-      },
-    });
-    const built = Array.isArray(result) ? result[0]! : result;
-    if (!('output' in built)) throw new Error('a19-sub build unexpectedly started a watcher');
-    const chunk = built.output.find((item) => item.type === 'chunk');
-    if (chunk?.type !== 'chunk') throw new Error('a19-sub bundle produced no JavaScript');
+    const chunk = await buildGeneratedChunk(dir, entry);
     const out = join(dir, 'mod.js');
     writeFileSync(out, chunk.code);
     const loaded = (await import(pathToFileURL(out).href)) as {

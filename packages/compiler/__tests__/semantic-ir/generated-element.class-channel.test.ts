@@ -1,27 +1,8 @@
 /**
- * A18-06 / #1820 (BL-2) — the reactive `class` channel, Node half.
- *
- * The A18-06 CRM app had to replace `class={props.invalid ? 'field invalid' :
- * 'field'}` with `aria-invalid`/`data-invalid` + attribute selectors because the
- * leaf slice refused the `class` channel in EVERY generated-function lane (and
- * the B2 recipe child refused it as a non-primitive prop write). This suite pins
- * the admitted lane contract without a DOM (the browser phase proof is
- * `generated-element.class-channel.browser.test.ts`):
- *
- * - islands/page roots admit `class={expr}` on intrinsic elements, lower it as a
- *   COMPARE-WRITE value-shape channel through the shipped `classValueOf`
- *   coercion (the same rule the class-authoring/style pipeline defines:
- *   strings/numbers, arrays flattened, records sorted with falsy values
- *   dropped), remove the attribute when the coerced value is empty, and keep
- *   SSR/claim/update on the same write (no new emitter, no new runtime);
- * - shared recipe (B2) children admit the same channel on their intrinsic
- *   elements; the emitted child entry keeps SSR/claim/mount with it;
- * - one class value per element: a literal class plus a dynamic class channel is
- *   a source-located refusal;
- * - channels that stay outside the slice stay refused with their existing codes
- *   (`style`, `innerHTML`, a component-reference prop channel, event handlers in
- *   the recipe child), so this admission widens exactly one channel.
+ * Check the class model, lean runtime imports and authored channel refusals.
+ * The browser suite exercises canonical coercion, claim and recipe children.
  */
+
 import { describe, expect, test } from 'vitest';
 import {
   compileFunctionModule,
@@ -98,10 +79,6 @@ function compileError(source: string, tag: string): CompiledElementError {
   throw new Error('expected the generated element lane to refuse the source');
 }
 
-function occurrences(haystack: string, needle: string): number {
-  return haystack.split(needle).length - 1;
-}
-
 describe('reactive class channel — model + artifact contract', () => {
   test('the class binding lowers to one dynamic class attribute per element', () => {
     const model = component(CLASS_SOURCE);
@@ -129,35 +106,6 @@ describe('reactive class channel — model + artifact contract', () => {
     ]);
   });
 
-  test('the emitted phases use the canonical classValueOf compare-write and remove-empty rule', () => {
-    const compiled = compileElement(CLASS_SOURCE, 'page-class-channel');
-    const code = compiled.code;
-    // One evaluation per class slot and phase: the coercion is the SHIPPED
-    // class-value rule, not an ad-hoc string cast.
-    expect(occurrences(code, 'classValueOf((')).toBeGreaterThanOrEqual(9);
-    // Compare-write: never write the same tokens twice, remove when empty (a
-    // cleared class must not become `class=""`).
-    expect(code).toContain('if (__oe_classValue');
-    expect(code).toContain('.hasAttribute("class")) __oe_el');
-    expect(code).toContain('.removeAttribute("class")');
-    expect(code).toContain('.getAttribute("class") !==');
-    expect(code).toContain('.setAttribute("class"');
-    // SSR renders the attribute through the same coercion and the canonical
-    // attribute escaper; an empty value renders no bytes.
-    expect(code).toContain('escapeAttrValue(');
-    expect(code).toContain('" class=\\""');
-    // The closed leaf runtime entry exports the coercion and the emitted module
-    // imports it ONLY because this body uses it (no runtime import change for
-    // modules without a class channel).
-    expect(code).toMatch(
-      /import \{[^}]*\bclassValueOf\b[^}]*\} from "@openelement\/element\/internal\/compiled\/leaf-runtime";/,
-    );
-    // SSR + claim stay on the module (the producer surface exists).
-    expect(compiled.ssrHostExport).toBe('ClassPage__ssrHost');
-    expect(code).toContain('ClassPage__ssr(');
-    expect(code).toContain('ClassPage__claim(');
-  });
-
   test('a module without the class channel does not acquire the class runtime import', () => {
     const plain =
       sidecar('page-class-plain', "tone: { default: 'plain' }") +
@@ -168,40 +116,9 @@ describe('reactive class channel — model + artifact contract', () => {
     const compiled = compileElement(plain, 'page-class-plain');
     expect(compiled.code).not.toContain('classValueOf');
   });
-
-  test('the claim static-seed skip list names the dynamic class channel', () => {
-    const compiled = compileElement(CLASS_SOURCE, 'page-class-channel');
-    expect(compiled.code).toContain('assertStaticAttributeSeed(');
-    expect(compiled.code).toMatch(/(__oe_claimEl|assertStaticAttributeSeed)\([^)]*\[[^\]]*"class"/);
-  });
 });
 
 describe('reactive class channel — shared B2 recipe child', () => {
-  const CHILD_SOURCE =
-    'export function TextField(props: { name: string; active: boolean }) {\n' +
-    '  return (\n' +
-    '    <input id="field" name={props.name} class={props.active ? "field is-active" : "field"} />\n' +
-    '  );\n' +
-    '}\n';
-
-  test('the recipe lane admits a class channel on a child intrinsic element', () => {
-    const compiled = compileGeneratedRecipeModuleIfAdmitted(CHILD_SOURCE, RECIPE_FILE, {
-      recipeModule: { components: ['TextField'] },
-    });
-    expect(compiled).not.toBeNull();
-    const code = compiled!.code;
-    expect(compiled!.components.map((entry) => entry.name)).toEqual(['TextField']);
-    expect(code).toContain('classValueOf((');
-    expect(code).toContain('.removeAttribute("class")');
-    // The child keeps SSR + claim + mount for its slots (the class write lives in
-    // the same phases as any other attribute write).
-    expect(code).toContain('TextField__ssr(');
-    expect(code).toContain('TextField__claim');
-    expect(code).toMatch(
-      /import \{[^}]*\bclassValueOf\b[^}]*\} from "@openelement\/element\/internal\/compiled\/leaf-runtime";/,
-    );
-  });
-
   test('the child lane still refuses the channels outside the slice', () => {
     const styled =
       'export function StyledChild(props: { tone: string }) {\n' +

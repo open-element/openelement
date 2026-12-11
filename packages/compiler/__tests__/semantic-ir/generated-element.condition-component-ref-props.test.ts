@@ -1,48 +1,7 @@
 /**
- * Alpha19 A2 guard — a component reference inside a CONDITION BRANCH whose
- * TARGET declares a NAMED props parameter.
- *
- * Vitest project: `compiler`. The lifecycle rows drive real Chromium through
- * the `playwright` package directly, exactly like the sibling
- * `generated-element.claimable-shapes.test.ts` in this same project, so the
- * runner itself needs no DOM.
- *
- * ## What is under test
- *
- * `structure-claimability.ts` USED TO refuse a `component-ref` that sits in a
- * `condition-leaf` chunk on two conditions that ordinary TSX trips all the
- * time:
- *
- *   - `target.propsParam !== null` — the target declares a NAMED props
- *     parameter;
- *   - `node.props.length > 0` — the call site passes props.
- *
- * The A2 slice removed EXACTLY those two predicates from the `condition-leaf`
- * arm and kept every other one (children recipes, spread props, forwarded
- * children, target resources/lifecycle/context providers and composition inside
- * the target's own roots). This file pins the admitted behaviour and pins the
- * boundary it must not move.
- *
- * ## Entry names — derived, not guessed
- *
- * `generated-leaf/emission-names.ts` fixes the three suffixes
- * (`MOUNT_SUFFIX = '__mount'`, `CLAIM_SUFFIX = '__claim'`,
- * `SSR_SUFFIX = '__ssr'`), `component-assembly.ts` writes them as
- * `function <Name>__mount(` / `function <Name>__claim(` and
- * `export function <Name>__ssr(`, and `generated-element.shell.test.ts`
- * (lines 139-160) asserts exactly that spelling against real
- * `generateLeafModule` output. The same names appear verbatim in the emitted
- * module this file compiles.
- *
- * ## What actually flips
- *
- * A component's OWN `__claim` / `__ssr` entries depend only on that component's
- * own roots, so the referenced TARGET already emits `Badge__claim` and
- * `Badge__ssr` today — those two assertions are pins, not the red signal. What
- * is refused today is the ROOT that owns the condition branch: it emits
- * `Root__mount` only, so the island emits no SSR host producer at all
- * (`ssrHostExport === null`) and the recipe has no `claim`. Those are the red
- * assertions.
+ * Check SSR, claim and reconnect for condition-branch component calls with a named
+ * props parameter, with and without passed props. A target can carry its own SSR
+ * and claim even when composition inside it makes the parent branch mount-only.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

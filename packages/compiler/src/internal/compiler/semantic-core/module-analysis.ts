@@ -237,16 +237,7 @@ export function analyzeModuleSemantics(
   fileName: string,
   options: ModuleSemanticsOptions = {},
 ): ModuleSemanticFacts {
-  return analyzeSourceFileSemantics(parseAnalysisSourceFile(source, fileName), options);
-}
-
-/** Analyze an already-parsed `ts.SourceFile` without re-parsing its text. */
-export function analyzeSourceFileSemantics(
-  sourceFile: ts.SourceFile,
-  options: ModuleSemanticsOptions = {},
-  dynamicImportSpecifiers?: string[],
-): ModuleSemanticFacts {
-  return analyzeSourceModule(sourceFile, options, dynamicImportSpecifiers);
+  return analyzeSourceModule(parseAnalysisSourceFile(source, fileName), options);
 }
 
 /**

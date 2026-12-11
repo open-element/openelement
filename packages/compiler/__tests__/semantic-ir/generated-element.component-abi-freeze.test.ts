@@ -1,23 +1,8 @@
 /**
- * ADR-0186 D-8 / PR3 C5 — the component ABI v1 freeze pin.
- *
- * D-8 makes the ACCEPTED flip conditional on a contract test that pins the
- * consumer-facing surface: the four-member frozen entry, the three phase
- * signatures with their return contracts, the content-only invariant and the
- * two generation constants. This file is that test.
- *
- * Scope discipline (ADR-0186 D-1; `.codex-alpha17/team-pr3/c1-abi-metadata-spec.md`
- * §4.2): only the frozen surface is pinned. The emitted byte layout, member
- * order, the `__oe_recipeClaim_<Name>` body, generated local names and the
- * `source` string are deliberately internal and are asserted only where the
- * freeze names them (entry shape, phase arity/return contract, content-only
- * invariants).
- *
- * The behavioural half of the evidence is the independent consumer harness
- * (`tests/fixtures/abi-package/run-consumer.ts`, C2-C4 at the commit ADR-0186
- * records); this suite is the build-time shape half — no tarball, no browser,
- * no package install.
+ * Pin the four exported component entry members, the version and their phase
+ * signatures at the consumer boundary in ADR-0186.
  */
+
 import { describe, expect, test } from 'vitest';
 import {
   COMPONENT_ABI_VERSION,
@@ -229,19 +214,37 @@ describe('component ABI v1 freeze pin (ADR-0186 D-8)', () => {
     `);
   });
 
-  test('the entry names the three frozen phases and no other member', () => {
-    const recipe = compileLeaf();
-    const entry = entryOf(recipe.code);
-    expect([...entry.members].sort()).toEqual(['claim', 'mount', 'source', 'ssr']);
-    expect(entry.members).not.toContain('setup');
-    // Every declared phase member resolves to a declared function of that name.
+  test.each([
+    {
+      feature: 'plain',
+      source: LEAF_SOURCE,
+      options: { recipeModule: { components: ['Leaf'] } },
+    },
+    {
+      feature: 'children',
+      source: 'export function Leaf(props) { return <p>{props.children}</p>; }',
+      options: {
+        recipeModule: { components: ['Leaf'], children: ['Leaf'] },
+        crossModuleChildren: true,
+      },
+    },
+    {
+      feature: 'own state',
+      source: `import { signal } from '@openelement/element';
+export function Leaf(props) {
+  const count = signal(2);
+  return <p>{count.value}{props.label}</p>;
+}`,
+      options: { recipeModule: { components: ['Leaf'] }, ownState: true },
+    },
+  ])('the $feature entry keeps only the frozen phases and source label', ({ source, options }) => {
+    const recipe = compileGeneratedRecipeModuleIfAdmitted(source, FILE, options);
+    expect(recipe).not.toBeNull();
+    const entry = entryOf(recipe!.code);
+    expect(entry.members).toEqual(['claim', 'mount', 'source', 'ssr']);
     for (const phase of ['mount', 'claim', 'ssr'] as const) {
-      const target = entry.targets[phase];
-      expect(target, `the entry must name its ${phase} phase`).toBeDefined();
-      expect(
-        new RegExp(`^(?:export )?function ${target!}\\(`, 'm').test(recipe.code),
-        `the entry's ${phase} target must be a declared function`,
-      ).toBe(true);
+      const target = entry.targets[phase]!;
+      expect(arityOf(recipe!.code, target), phase).toBe({ mount: 3, claim: 5, ssr: 2 }[phase]);
     }
   });
 

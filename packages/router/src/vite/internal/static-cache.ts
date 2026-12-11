@@ -4,10 +4,9 @@
  * This module is the ONE owner of the framework cache policy: the Router build
  * stamps `cacheControlFor(...)` into the verified publish manifest
  * (`dist/publish-manifest.json`), and every static HTTP answer (dev server,
- * `oe start`, the E2E static server) serves the same values. Anything that
- * needs to state the policy a second time — the Site's generated Cloudflare
- * Pages `_headers` file is the current consumer — must import these constants
- * rather than retype the directives (S5-02 / ADR-0163 seam discipline).
+ * `oe start`, the E2E static server) serves the same values. Consumers that
+ * generate deployment headers, including Cloudflare Pages `_headers`,
+ * must import these constants to keep the directives in sync.
  */
 import { ssgViewTransitionStyleHash } from './paths.ts';
 

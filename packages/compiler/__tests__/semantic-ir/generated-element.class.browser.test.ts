@@ -1,34 +1,10 @@
 /**
- * M09-1a — generated native element class evidence (LOCAL, Chromium).
- *
- * The emitted module is the real lane output: a real `compileFunctionModule`
- * + `generateLeafModule` prefix with the appended CE tail. It is bundled by a
- * real Vite build with the real runtime shim and the real M09-0/M09-shadow
- * shell, then registered from the page exactly as the island entry would do
- * (`customElements.define(tag, mod.default)`).
- *
- * Asserted facts:
- *
- * - the emitted and pre-tree-shake module graphs reach the shell and root but
- *   never the old Part Program backend;
- * - a parser-created host upgrades after define, mounts once, and the
- *   constructor reads zero attributes;
- * - a server-produced `<Profile>__ssr()` string is claimed in place with zero
- *   claim-period mutations and preserved node identity;
- * - an open DSD template produced by the canonical `serializeShadowTemplate`
- *   is adopted without `attachShadow`, claimed in place, and the shadow content
- *   keeps node identity;
- * - disconnect keeps the DOM and releases the owner; reconnect claims it with
- *   the same node identity and no duplicate mount; `dispose(true)` removes only
- *   the owned range;
- * - a hostless module's bundle never reaches the shell (the negative proof
- *   that hostless function components are not wrapped);
- * - registration stays caller-driven: loading the bundle defines nothing.
- *
- * One Chromium engine, LOCAL evidence. Not M09 exit, not M09-1b registration or
- * packaging, not properties/events/forms/styles, and not a browser matrix.
+ * Register the real generated module with customElements.define, as a client island
+ * entry does. Check constructor ordering, parser-created DOM, declarative shadow
+ * root adoption, reconnect and owner disposal. Hostless output has no shell edge.
  */
 
+import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -127,32 +103,10 @@ async function buildBundle(
   const dir = join(tempDir, name);
   mkdirSync(dir, { recursive: true });
   const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
+
   const leaf = join(dir, 'leaf.js');
-  const shim = join(dir, 'runtime-shim.ts');
   const entry = join(dir, 'entry.ts');
   writeFileSync(leaf, module);
-  writeFileSync(
-    shim,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertElementInHtmlNamespace, assertStaticAttributeSeed, assertWhenAnchor, assertWhenEndMarker, isWhenEndMarker, leafClaimMismatch } = claimInvariants;`,
-      `export const assertTextSlotMarker = claimInvariants.assertTextSlotMarker;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, MARKERS, markerText, rangeMarker } = markers;`,
-      `export const textSlotMarker = markers.textSlotMarker;`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
   writeFileSync(entry, exports.map((line) => `${line}\n`).join(''));
   const parsedModuleIds = new Set<string>();
   const result = await build({
@@ -161,7 +115,7 @@ async function buildBundle(
     logLevel: 'silent',
     resolve: {
       alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim,
+        [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
         [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
       },
     },

@@ -1,23 +1,4 @@
-/**
- * Island sidecar wrapper equivalence — the SEVEN spellings must read as ONE config.
- *
- * The sidecar `export const openElement = defineIslandConfig({ root: 'shadow' })`
- * is read STATICALLY (the island module is never executed). Six ordinary
- * TypeScript spellings of the same call — parentheses around the call,
- * parentheses around the object argument, `as const` on the object, `satisfies
- * IslandConfig` on the object, `as const` on a field, `satisfies IslandConfig`
- * on the whole call — cannot change what the module evaluates to, so all seven
- * must produce the SAME effective island config.
- *
- * The unwrap is deliberately limited to PURE syntactic wrapping: a dynamic
- * call, a chained operation on the call result, a duplicate key and an illegal
- * field value must KEEP their accurate, source-pointing refusal. Those are
- * pinned here as negative controls so a future widening of the unwrap cannot
- * silently turn an unprovable sidecar into an accepted one.
- *
- * `readIslandConfig` is asserted through its existing surface only: no new
- * exported helper and no new public entry point is required by this file.
- */
+/** The Router scans pure TypeScript wrappers as the same static island config. */
 import ts from 'typescript';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -35,11 +16,8 @@ function moduleOf(call: string): string {
   return `${PROLOGUE}export const openElement = ${call};\n`;
 }
 
-/**
- * The seven spellings. `root: 'shadow'` is the spec's probe config; each entry
- * is a PURE syntactic wrapper that cannot change a runtime value.
- */
-const SEVEN_SPELLINGS: ReadonlyArray<readonly [label: string, call: string]> = [
+// Each spelling has the same runtime value and must typecheck.
+const CONFIG_SPELLINGS: ReadonlyArray<readonly [label: string, call: string]> = [
   ['bare defineIslandConfig({ root })', `defineIslandConfig({ root: 'shadow' })`],
   ['parentheses around the whole call', `(defineIslandConfig({ root: 'shadow' }))`],
   ['parentheses around the object argument', `defineIslandConfig(({ root: 'shadow' }))`],
@@ -53,15 +31,26 @@ const SEVEN_SPELLINGS: ReadonlyArray<readonly [label: string, call: string]> = [
     'satisfies IslandConfig on the whole call',
     `defineIslandConfig({ root: 'shadow' }) satisfies IslandConfig`,
   ],
+  ['non-null assertion on the whole call', `defineIslandConfig({ root: 'shadow' })!`],
+  ['non-null assertion on the object argument', `defineIslandConfig({ root: 'shadow' }!)`],
+  ['non-null assertion on a field inside the object', `defineIslandConfig({ root: 'shadow'! })`],
+  [
+    'non-null assertion combined with parentheses around the whole call',
+    `(defineIslandConfig({ root: 'shadow' }))!`,
+  ],
+  [
+    'non-null assertion combined with as const on the object argument',
+    `defineIslandConfig({ root: 'shadow' } as const)!`,
+  ],
 ];
 
-test('the seven island-config spellings read as ONE effective config', () => {
-  for (const [label, call] of SEVEN_SPELLINGS) {
+test('pure TypeScript wrappers read as the same island config', () => {
+  for (const [label, call] of CONFIG_SPELLINGS) {
     expect(readIslandConfig(moduleOf(call)), label).toEqual({ root: 'shadow' });
   }
 });
 
-test('the seven spellings stay equivalent over a config that uses every read field', () => {
+test('pure TypeScript wrappers preserve every config field', () => {
   const body =
     `{ root: 'shadow', ssr: false, dsd: true, hydrate: 'idle', delegatesFocus: true, ` +
     `formAssociated: true, tag: 'open-wrapper-probe', styles: ['./probe.css'], ` +
@@ -75,6 +64,9 @@ test('the seven spellings stay equivalent over a config that uses every read fie
     // The field-level `as const` replaces the bare `root` value inside the body.
     `defineIslandConfig(${body.replace(`root: 'shadow'`, `root: 'shadow' as const`)})`,
     `defineIslandConfig(${body}) satisfies IslandConfig`,
+    `defineIslandConfig(${body})!`,
+    `defineIslandConfig(${body}!)`,
+    `defineIslandConfig(${body.replace("root: 'shadow'", "root: 'shadow'!")})`,
   ];
   const expected = {
     root: 'shadow',
@@ -109,6 +101,8 @@ const WRAPPER_POSITIONS: ReadonlyArray<readonly [label: string, wrap: (inner: st
       (inner) => inner.replace(/\)$/, ' satisfies IslandConfig)'),
     ],
     ['call satisfies IslandConfig', (inner) => `${inner} satisfies IslandConfig`],
+    ['call non-null assertion', (inner) => `${inner}!`],
+    ['argument non-null assertion', (inner) => inner.replace(/\)$/, '!)')],
   ];
 
 /** Run `readIslandConfig` and return the refusal, or null when it was accepted. */
@@ -150,6 +144,7 @@ test('a chained operation on the call result keeps its refusal', () => {
     `defineIslandConfig({ root: 'shadow' })['root']`,
     `(defineIslandConfig({ root: 'shadow' }) as const).root`,
     `defineIslandConfig({ root: 'shadow' }).tags`,
+    `defineIslandConfig({ root: 'shadow' })!.root`,
   ];
   for (const call of chained) {
     const error = refusalOf(moduleOf(call));
@@ -186,12 +181,19 @@ test('an illegal field value keeps its refusal through every pure wrapper', () =
       'openElement.root has unsupported value "shadow-closed"',
     );
   }
+  const fieldAssertion = refusalOf(moduleOf(`defineIslandConfig({ root: 'shadow-closed'! })`));
+  expect(fieldAssertion?.code).toBe('ISLAND_METADATA_ERROR');
+  expect(fieldAssertion?.message).toContain(
+    'openElement.root has unsupported value "shadow-closed"',
+  );
 });
 
 test('a dynamic field value keeps its refusal and quotes the authored expression', () => {
   const cases: ReadonlyArray<readonly [source: string, authored: string]> = [
     [moduleOf(`defineIslandConfig({ root: configuredRoot })`), 'configuredRoot'],
     [moduleOf(`defineIslandConfig({ root: getRoot() as const })`), 'getRoot()'],
+    [moduleOf(`defineIslandConfig({ root: configuredRoot! })`), 'configuredRoot'],
+    [moduleOf(`defineIslandConfig({ root: getRoot()! })`), 'getRoot()'],
     [moduleOf(`defineIslandConfig({ root: (configuredRoot) })`), 'configuredRoot'],
     [
       moduleOf(`defineIslandConfig({ root: configuredRoot } satisfies IslandConfig)`),
@@ -219,11 +221,8 @@ test('a non-literal argument keeps its refusal through every pure wrapper', () =
   }
 });
 
-// ── Strict TypeScript: all seven spellings must typecheck ────────────────────
-
 /**
- * A fix that only works when TypeScript is bypassed is not a fix. Every one of
- * the seven spellings must pass a STRICT typecheck against the real published
+ * The spellings must pass a strict typecheck against the Router
  * `defineIslandConfig` / `IslandConfig` declarations, in a virtual probe module
  * that never touches the filesystem.
  */
@@ -257,12 +256,12 @@ function strictTypecheck(probeSource: string): string[] {
     .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
 }
 
-test('all seven spellings pass a strict TypeScript check against the real declarations', () => {
+test('the same spellings pass a strict TypeScript check against the Router declarations', () => {
   const declarations =
     `import { defineIslandConfig } from '../src/authoring.ts';\n` +
     `import type { IslandConfig } from '../src/authoring.ts';\n`;
-  for (const [label, call] of SEVEN_SPELLINGS) {
-    const diagnostics = strictTypecheck(`${declarations}export const openElement = ${call};\n`);
-    expect(diagnostics, label).toEqual([]);
-  }
+  const probes = CONFIG_SPELLINGS.map(
+    ([label, call], index) => `export const openElement${index} = ${call}; // ${label}\n`,
+  );
+  expect(strictTypecheck(declarations + probes.join(''))).toEqual([]);
 });

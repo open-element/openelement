@@ -1,38 +1,13 @@
 /**
- * M08-4 diagnostic lane — authored claim-mismatch locations (acceptance target).
- *
- * This file is the authoring-side acceptance witness for the Lead decision in
- * `m08-diagnostic-owner-decision.md`:
- *
- *   - the mismatch keeps its long-standing `OEIR_LEAF_CLAIM_MISMATCH` code,
- *     `csr` phase, `error` severity, non-recoverability and DOM path;
- *   - the message additionally ends with the authored `file:line:column` of
- *     the construct whose claim check failed;
- *   - the location is a compile-time constant, not a runtime source-map
- *     lookup, and no structured `file`/`line`/`column` field is added to
- *     `OpenElementError`.
- *
- * The expected positions below are hand-derived from the authored fixture and
- * point at the real JSX/expression start (1-based line and column), not at a
- * generated line and not at the DOM path. They are deliberately exact: a
- * regex that merely looks for "authored" would not prove the location.
- *
- * RED by design on the current tree: `leafClaimMismatch(detail)` has no origin
- * argument and the generator emits no span, so every test here fails on the
- * missing `(authored ...)` suffix. The implementation plan that turns this
- * green is `diagnostic-implementation-handoff.md`; this file is not a gap
- * reproducer and must not be skipped to manufacture a green suite.
- *
- * LOCAL Chromium only; no M08 exit, no public ABI change, no CI dependency.
+ * Claim failed checks preserve the runtime error identity and DOM path and
+ * include the authored source position when the generator has one.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { type Browser, chromium } from 'playwright';
 import {
-  buildRuntimeBundle,
+  createClaimSuite,
   compileFixture,
-  openGeneratedPage,
-  type RuntimeBundle,
+  SETUPSUITE_TIMEOUT,
   ssr,
 } from './testlib/m08-browser-harness.ts';
 
@@ -132,19 +107,9 @@ interface PageGlobals {
 
 const FIXTURE = compileFixture(SOURCE, FILE);
 
-let bundle: RuntimeBundle;
-let browser: Browser;
-
-beforeAll(async () => {
-  bundle = await buildRuntimeBundle();
-  browser = await chromium.launch();
-  console.log(`[M08-diagnostic] engine=chromium version=${browser.version()} LOCAL`);
-}, 120_000);
-
-afterAll(async () => {
-  await browser?.close();
-  bundle?.dispose();
-});
+const { setupSuite, teardownSuite, newPage } = createClaimSuite('M08-diagnostic');
+beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
+afterAll(teardownSuite);
 
 function render(component: string, values: Record<string, unknown>): string {
   // The SSR producer reads host values as signals (`.value`); the claim side
@@ -160,7 +125,7 @@ async function claimFailure(
   html: string,
   bindings: Record<string, unknown>,
 ): Promise<ClaimFailure> {
-  const page = await openGeneratedPage(browser, bundle, FIXTURE);
+  const page = await newPage(FIXTURE);
   try {
     return (await page.evaluate(
       ({ serverHtml, componentName, initialBindings }) => {

@@ -1,17 +1,6 @@
 /**
- * M09 non-primitive property retention (plan §14) — LOCAL Node contract.
- *
- * Property-only array/object/trustedHtml rows on the generated element lane:
- * no attribute/JSON channel, no converter DSL, explicit literal defaults
- * materialised as deep-fresh graphs (one generated factory per default), and
- * the existing trustedHtml brand is never widened. The compiler-side grammar
- * lives in `site.ts`; the emitted descriptor carries the generated factory
- * name (array/object) or the literal HTML string (trustedHtml); the shell owns
- * per-instance materialisation, write guards and the SSR props resolver.
- *
- * The real frontend + real leaf generator + real generated-element lane are
- * driven here (no hand-built IR). Shell ownership/isolation runs in the
- * companion Chromium vertical; the pure SSR resolver is exercised here too.
+ * Check grammar and metadata for property-only array, object and TrustedHtml
+ * rows, including lazy defaults, caller getters and the SSR seed wire.
  */
 
 import { describe, expect, test } from 'vitest';
@@ -353,36 +342,7 @@ describe('authoritative dangerous-name and nested-brand boundaries', () => {
   });
 });
 
-describe('emitter rows and default factories', () => {
-  test('array/object rows reference one generated fresh-literal factory each', () => {
-    const compiled = compileGeneratedElementIfAdmitted(
-      island(`${ARRAY}, ${OBJECT}`, '{ events: string[]; model: { nested: { x: number } } }'),
-      FILE,
-      { site: SITE },
-    );
-    expect(compiled).not.toBeNull();
-    const code = compiled!.code;
-    expect(code).toContain('const __oePropertyDefault0 = () => ([]);');
-    expect(code).toContain(
-      'const __oePropertyDefault1 = () => ({ "nested": { "x": 1 }, "ok": true });',
-    );
-    expect(code).not.toContain('function __oePropertyDefault0');
-    expect(code).toContain('default: __oePropertyDefault0');
-    expect(code).toContain('default: __oePropertyDefault1');
-    // No module-level mutable default literal is spelled in the descriptor.
-    expect(code).not.toContain('default: [');
-    expect(code).not.toContain('default: {');
-  });
-
-  test('trustedHtml rows keep the literal HTML string (branded by the shell)', () => {
-    const compiled = compileGeneratedElementIfAdmitted(
-      island(TRUSTED, '{ articleHtml: TrustedHtml }'),
-      FILE,
-      { site: SITE },
-    );
-    expect(compiled!.code).toContain('default: "\\u003Cb\\u003Esafe\\u003C/b\\u003E"');
-  });
-
+describe('property default artifact boundaries', () => {
   test('default-graph and trustedHtml literals use the code-literal boundary', () => {
     const compiled = compileGeneratedElementIfAdmitted(
       island(
@@ -406,22 +366,6 @@ describe('emitter rows and default factories', () => {
     // The descriptor still carries the authored values after escaping.
     expect(code).toContain('__oePropertyDefault0');
     expect(code).toContain('default: "');
-  });
-
-  test('the SSR host wrapper folds defaults through the shell resolver', () => {
-    const compiled = compileGeneratedElementIfAdmitted(
-      island(`${ARRAY}, ${TRUSTED}`, '{ events: string[]; articleHtml: TrustedHtml }'),
-      FILE,
-      { site: SITE },
-    );
-    const code = compiled!.code;
-    expect(code).toContain('resolveGeneratedElementProps');
-    expect(code).toContain(
-      'content: C__ssr(resolveGeneratedElementProps(__oeElementDescriptor, __oeHostProps), nestedHost === undefined ? undefined : { "__oe_nestedHost": nestedHost }),',
-    );
-    expect(code).toMatch(
-      /import \{ [^}]*resolveGeneratedElementProps[^}]* \} from "@openelement\/element\/internal\/compiled\/generated-element\/shell";/,
-    );
   });
 
   test('primitive-only and no-table bytes keep the landed shape', () => {

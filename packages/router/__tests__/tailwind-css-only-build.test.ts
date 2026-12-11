@@ -56,7 +56,12 @@ async function buildCssOnlyFixture(): Promise<string> {
 
   await write(
     join(appDirPath, 'package.json'),
-    JSON.stringify({ name: 'oe-tailwind-css-only-proof', private: true, type: 'module' }),
+    JSON.stringify({
+      name: 'oe-tailwind-css-only-proof',
+      private: true,
+      type: 'module',
+      imports: { '#components/*': './app/components/*' },
+    }),
   );
   await write(
     join(appDirPath, 'vite.config.ts'),
@@ -91,10 +96,19 @@ async function buildCssOnlyFixture(): Promise<string> {
       "export const openElement = defineIslandConfig({ tag: 'css-only-card', root: 'shadow' });",
       '',
       'export default function CssOnlyCard() {',
-      "  return <div class='p-[13px]'>css only</div>;",
+      "  return <div class='p-[17px]'>css only</div>;",
       '}',
       '',
     ].join('\n'),
+  );
+  await write(
+    join(appDirPath, 'app', 'components', 'alias-card.tsx'),
+    `import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({ tag: 'oe-alias-card', root: 'shadow' });
+export default function AliasCard() {
+  return <div class="p-[13px]">alias card</div>;
+}
+`,
   );
   // The page is a SERVER FUNCTION PAGE: its output is document content, so the
   // app keeps shipping zero client JavaScript while the nested shadow component
@@ -105,11 +119,13 @@ async function buildCssOnlyFixture(): Promise<string> {
     [
       "import { definePage } from '@openelement/router';",
       "import '../components/css-only-card.tsx';",
+      "import '#components/alias-card.tsx';",
       '',
       'export function CssOnlyPage() {',
       '  return (',
       '    <main>',
       '      <css-only-card></css-only-card>',
+      '      <oe-alias-card></oe-alias-card>',
       '    </main>',
       '  );',
       '}',
@@ -134,7 +150,7 @@ async function buildCssOnlyFixture(): Promise<string> {
     join(appDirPath, 'node_modules', 'hono'),
   );
   await symlink(
-    join(REPO_ROOT, 'node_modules', 'tailwindcss'),
+    join(REPO_ROOT, 'packages', 'router', 'node_modules', 'tailwindcss'),
     join(appDirPath, 'node_modules', 'tailwindcss'),
   );
   return appDirPath;
@@ -176,16 +192,24 @@ test('both stylesheets are emitted and linked: the document sheet and the shadow
 
   const componentSheets = [...bodies.entries()].filter(([name]) => name !== documentName);
   expect(componentSheets, 'the shadow components sheet is emitted').toHaveLength(1);
-  expect(componentSheets[0]![1], 'the admitted utility compiled into the sheet').toMatch(
-    /padding:\s*13px/,
-  );
+  const [componentName, css] = componentSheets[0]!;
+  expect(css, 'the relative-import candidate compiles into the sheet').toMatch(/padding:\s*17px/);
+  expect(css, 'the #imports-reached candidate compiles into the sheet').toMatch(/padding:\s*13px/);
+  expect(componentName).toMatch(/^[0-9a-f]{12}\.css$/);
 
   const declared = [
     ...html.matchAll(/<link rel="stylesheet" href="([^"]+)" data-oe-static-styles/g),
   ].map((match) => match[1]!);
-  expect(declared, 'the shadow component declares its sheet in the DSD template').toContain(
-    `/client/assets/${componentSheets[0]![0]}`,
-  );
+  const componentHref = `/client/assets/${componentName}`;
+  expect(declared).toEqual([componentHref, componentHref]);
+  for (const tag of ['css-only-card', 'oe-alias-card']) {
+    const shadow = html.match(
+      new RegExp(`<${tag}\\b[^>]*><template shadowrootmode="open">([\\s\\S]*?)</template>`),
+    )?.[1];
+    expect(shadow, `${tag} declares the component sheet in its shadow template`).toContain(
+      `href="${componentHref}" data-oe-static-styles`,
+    );
+  }
 });
 
 test('the CSS-only build ships no client JavaScript and no runtime chunk', () => {

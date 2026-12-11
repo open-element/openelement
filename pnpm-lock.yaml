@@ -433,9 +433,6 @@ importers:
 
   tests/fixtures/router-request-time:
     dependencies:
-      '@hono/node-server':
-        specifier: 2.1.6
-        version: 2.1.6(hono@4.13.16)
       '@openelement/element':
         specifier: workspace:*
         version: link:../../../packages/element
@@ -486,9 +483,6 @@ importers:
 
   tests/fixtures/router-ui-dogfood:
     dependencies:
-      '@hono/node-server':
-        specifier: 2.1.6
-        version: 2.1.6(hono@4.13.16)
       '@openelement/element':
         specifier: workspace:*
         version: link:../../../packages/element
@@ -511,25 +505,6 @@ importers:
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
-      vite:
-        specifier: 8.1.6
-        version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)
-
-  tests/fixtures/site-light-probe:
-    dependencies:
-      '@openelement/element':
-        specifier: workspace:*
-        version: link:../../../packages/element
-      '@openelement/router':
-        specifier: workspace:*
-        version: link:../../../packages/router
-      hono:
-        specifier: ^4.13.16
-        version: 4.13.16
-    devDependencies:
-      '@playwright/test':
-        specifier: 1.59.1
-        version: 1.59.1
       vite:
         specifier: 8.1.6
         version: 8.1.6(@types/node@26.5.0)(jiti@2.7.0)(yaml@2.9.1)

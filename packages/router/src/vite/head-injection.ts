@@ -149,12 +149,19 @@ export interface HeadExtrasResult {
  * no raw <script> tags bypass the structured injection APIs.
  */
 export function buildHeadExtras(options: FrameworkOptions): HeadExtrasResult {
+  return serializeHeadExtras(options);
+}
+
+/** The Vite plugin can minify validated CSS while the public helper preserves authored bytes. */
+export function serializeHeadExtras(
+  options: FrameworkOptions,
+  transformCss?: (css: string) => string,
+): HeadExtrasResult {
   // If direct headExtras provided, validate and return
   if (options.headExtras) {
     assertNoScriptTags(options.headExtras, 'headExtras');
-    assertTrustedHeadHtml(options.headExtras, 'headExtras');
     return {
-      headExtras: options.headExtras,
+      headExtras: assertTrustedHeadHtml(options.headExtras, 'headExtras', transformCss),
       allowHeadExtrasScripts: false,
     };
   }
@@ -170,8 +177,7 @@ export function buildHeadExtras(options: FrameworkOptions): HeadExtrasResult {
   // before scripts that reference them (e.g. theme-init.js removes anti-flash).
   for (const frag of options.inject.headFragments || []) {
     assertNoScriptTags(frag, 'inject.headFragments');
-    assertTrustedHeadHtml(frag, 'inject.headFragments');
-    fragments.push(frag);
+    fragments.push(assertTrustedHeadHtml(frag, 'inject.headFragments', transformCss));
   }
 
   // Stylesheets second
@@ -181,15 +187,20 @@ export function buildHeadExtras(options: FrameworkOptions): HeadExtrasResult {
       fragments.push(stylesheetLinkTag(entry));
       continue;
     }
-    const href = entry.href;
-    const safeHref = escapeHtmlAttr(validateSafeUrl(href, 'inject.stylesheets'));
-    const linkAttrs: string[] = [`rel="stylesheet"`, `href="${safeHref}"`];
-    if (entry.integrity) linkAttrs.push(`integrity="${escapeHtmlAttr(entry.integrity)}"`);
-    if (entry.crossorigin) linkAttrs.push(`crossorigin="${escapeHtmlAttr(entry.crossorigin)}"`);
-    if (entry.integrity && !entry.crossorigin) linkAttrs.push('crossorigin="anonymous"');
-    if (entry.attrs) {
-      linkAttrs.push(...serializeAttrList(entry.attrs, 'inject.stylesheets.attrs'));
-    }
+    const { extra, security } = assetAttributes(
+      entry,
+      { href: entry.href, rel: 'stylesheet' },
+      'inject.stylesheets.attrs',
+    );
+    const linkAttrs = serializeAttrList(
+      {
+        rel: 'stylesheet',
+        href: validateSafeUrl(entry.href, 'inject.stylesheets'),
+        ...security,
+        ...extra,
+      },
+      'inject.stylesheets',
+    );
     fragments.push(`<link ${linkAttrs.join(' ')} />`);
   }
 
@@ -203,17 +214,12 @@ export function buildHeadExtras(options: FrameworkOptions): HeadExtrasResult {
       ...(isObjectScript && script.async ? { async: true } : {}),
       src,
     };
-    if (isObjectScript && script.attrs) {
-      for (const [k, v] of Object.entries(script.attrs)) {
-        assertSafeAttributeName(k, 'inject.scripts.attrs');
-        attrs[k] = v;
-      }
-    }
-    // SRI attributes for CDN security
     if (isObjectScript) {
-      if (script.integrity) attrs.integrity = script.integrity;
-      if (script.crossorigin) attrs.crossorigin = script.crossorigin;
-      else if (script.integrity) attrs.crossorigin = 'anonymous';
+      const policy: AssetAttributes = { src: script.src };
+      if (script.async) policy.async = true;
+      if (script.defer) policy.defer = true;
+      const { extra, security } = assetAttributes(script, policy, 'inject.scripts.attrs');
+      Object.assign(attrs, extra, security);
     }
     const attrText = serializeAttrList(attrs, 'inject.scripts').join(' ');
     fragments.push(`<script ${attrText}></script>`);
@@ -223,4 +229,45 @@ export function buildHeadExtras(options: FrameworkOptions): HeadExtrasResult {
     headExtras: fragments.join('\n  '),
     allowHeadExtrasScripts: true,
   };
+}
+
+type AssetAttributes = Record<string, string | number | boolean>;
+
+/** Keep policy attributes unique under HTML's case-insensitive name matching. */
+function assetAttributes(
+  asset: { integrity?: string; crossorigin?: string; attrs?: AssetAttributes },
+  policy: AssetAttributes,
+  context: string,
+): { extra: AssetAttributes; security: AssetAttributes } {
+  const security: AssetAttributes = {};
+  if (asset.integrity) security.integrity = asset.integrity;
+  if (asset.crossorigin) security.crossorigin = asset.crossorigin;
+  else if (asset.integrity) security.crossorigin = 'anonymous';
+
+  const reserved = { ...policy, ...security };
+  const extra: AssetAttributes = {};
+  for (const [key, value] of Object.entries(asset.attrs ?? {})) {
+    assertSafeAttributeName(key, context);
+    const name = key.toLowerCase();
+    if (!Object.hasOwn(reserved, name)) {
+      extra[key] = value;
+      continue;
+    }
+    // Omitted extra SRI and CORS attributes leave the structured values intact.
+    if (Object.hasOwn(security, name) && (value === false || value === undefined)) continue;
+    const expected = reserved[name];
+    if (value === expected) continue;
+    if (name === 'rel' && String(value).toLowerCase() === expected) continue;
+    if (expected === true && value !== false && value !== undefined) continue;
+    if (name === 'crossorigin') {
+      const mode = value === true || value === '' ? 'anonymous' : String(value).toLowerCase();
+      if (mode === expected) continue;
+    }
+    throw new OpenElementError(`Conflicting attribute in ${context}: "${key}"`, {
+      code: 'UNSAFE_HEAD_INJECTION',
+      statusCode: 400,
+      recoverable: false,
+    });
+  }
+  return { extra, security };
 }

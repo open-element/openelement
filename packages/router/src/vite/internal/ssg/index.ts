@@ -143,11 +143,7 @@ export type {
   IslandDeliveryStrategy,
 } from './delivery.ts';
 
-export {
-  buildCriticalHeadExtras,
-  minifyCriticalCss,
-  minifyCriticalStyleBlocks,
-} from './critical-assets.ts';
+export { buildCriticalHeadExtras, minifyCriticalCss } from './critical-assets.ts';
 export type {
   CriticalAssetsOptions,
   CriticalAssetsResult,

@@ -1,29 +1,6 @@
 /**
- * M09-2a — the shadow host producer in the generated element tail (LOCAL, Node).
- *
- * The author-facing fact is the island sidecar's `root: 'shadow'`; the lane
- * reads it (`readIslandRoot`, D-root-source), the emitter carries it into the
- * descriptor, and — for a shadow root only — appends the host-level export
- * `<Name>__ssrHost(props, lightChildren?)` that wraps the content-only
- * `<Name>__ssr` bytes with the canonical DSD template.
- *
- * The proof this file carries without a browser:
- *
- * - a LIGHT root (and an absent root) appends nothing: the tail is byte-for-byte
- *   the M09-1a tail, so the light path is untouched by this slice;
- * - a shadow root appends exactly one wrapper, it imports the producer from the
- *   ONE generated-element specifier, it passes the leaf's own `__ssr` export as
- *   the content, and the tail carries no DSD spelling of its own (no
- *   `shadowrootmode`, no `<template`, no `<style>`): the canonical template
- *   stays owned by `dsd.ts`;
- * - the descriptor root the author's sidecar pinned is what the wrapper wraps
- *   (`'shadow'` → `shadow-open` → wire `open`), and the unauthorable
- *   `shadow-closed` maps to `closed` instead of falling through to `open`;
- * - the emitted module still parses as JavaScript and still never names the
- *   Custom Elements registry.
- *
- * The browser half of this slice (parser adoption → claim → update → dispose) is
- * `generated-element.shadow-authoring.browser.test.ts`.
+ * Trace root and style facts from authored island metadata into the generated
+ * server shadow template and descriptor.
  */
 
 import { describe, expect, test } from 'vitest';

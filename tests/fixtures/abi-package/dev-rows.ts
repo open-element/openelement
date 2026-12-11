@@ -13,10 +13,11 @@
 
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import ts from 'typescript';
+import { parseTypeScript } from '../../../tools/lib/typescript-ast.ts';
 import {
-  errorMessage,
   failures,
   freePort,
   httpGet,
@@ -40,6 +41,59 @@ async function devIslandModule(baseUrl: string): Promise<string> {
   return answer.status === 200 ? answer.body : '';
 }
 
+/** Check the actual compiler output before Vite rewrites browser import URLs. */
+function assertDevChildImport(captureDir: string): void {
+  const file = join(captureDir, 'island.js');
+  must(existsSync(file), 'the stock dev pipeline did not transform stock-card for the client');
+  const imports = parseTypeScript(readFileSync(file, 'utf8'))
+    .statements.filter(ts.isImportDeclaration)
+    .filter(
+      ({ moduleSpecifier }) =>
+        ts.isStringLiteral(moduleSpecifier) && moduleSpecifier.text === '@acme/leaf-kit/leaf',
+    );
+  must(
+    imports.length === 1,
+    `stock-card must emit one static Leaf import, found ${imports.length}`,
+  );
+  const clause = imports[0].importClause;
+  const bindings = clause?.namedBindings;
+  must(
+    clause !== undefined &&
+      !clause.isTypeOnly &&
+      bindings !== undefined &&
+      ts.isNamedImports(bindings) &&
+      bindings.elements.length === 1 &&
+      !bindings.elements[0].isTypeOnly &&
+      bindings.elements[0].propertyName?.text === '__oe_component_Leaf' &&
+      /^__oe_extComponent\d+$/.test(bindings.elements[0].name.text),
+    'stock-card must import the declared Leaf component entry',
+  );
+  record('dev: stock-card emits one static Leaf import', imports[0].getText());
+}
+
+async function assertDevLeafUnchanged(
+  baseUrl: string,
+  captureDir: string,
+  pristine: string,
+): Promise<void> {
+  const response = await httpGet(`${baseUrl}/node_modules/@acme/leaf-kit/dist/leaf.js`);
+  must(
+    response.status === 200,
+    'the dev server must serve the installed Leaf client module',
+    () => `the installed Leaf client module returned HTTP ${response.status}`,
+  );
+  const file = join(captureDir, 'leaf.js');
+  must(existsSync(file), 'the stock dev pipeline did not load the installed Leaf client module');
+  must(
+    readFileSync(file, 'utf8').trim() === pristine.trim(),
+    'the stock dev pipeline recompiled or rewrote the installed Leaf module',
+  );
+  record(
+    'dev: installed Leaf JS passes through unchanged',
+    'captured source equals installed dist/leaf.js',
+  );
+}
+
 export async function runDevRows(
   app: StockApp,
   backup: string,
@@ -48,7 +102,9 @@ export async function runDevRows(
   restoreInstalledPackage(app, backup);
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const server = startDevServer(app.root, port);
+  const pristine = readFileSync(app.leafModuleFile, 'utf8');
+  const captureDir = mkdtempSync(join(app.root, '../client-transform-'));
+  const server = startDevServer(app.root, port, { ...process.env, OE_ABI_CAPTURE_DIR: captureDir });
   try {
     await waitFor(
       'the dev server to answer /',
@@ -69,19 +125,17 @@ export async function runDevRows(
     }
     record(
       'dev: stock server renders the packaged component',
-      `${page.body.length} bytes of SSR HTML through the stock dev pipeline`,
+      'HTTP 200 and expected packaged component markup and props',
     );
 
     const islandModule = await devIslandModule(baseUrl);
     must(
       /\b__oe_component_Leaf\b/.test(islandModule),
-      'the dev-transformed island does not import the declared packaged entry',
+      'the served client island does not carry the declared packaged entry',
       () => islandModule.slice(0, 800),
     );
-    record(
-      'dev: transformed island imports the declared entry',
-      'the served island module carries `{ __oe_component_Leaf as … }`',
-    );
+    assertDevChildImport(captureDir);
+    await assertDevLeafUnchanged(baseUrl, captureDir, pristine);
 
     // Island update: the same page re-renders the composed package component
     // with the edited props.
@@ -165,17 +219,17 @@ export async function runDevRows(
     );
     return { port };
   } catch (error) {
-    throw new Error(`${errorMessage(error)}\nStock dev output:\n${server.output().slice(-8000)}`, {
-      cause: error,
-    });
+    console.error(`Stock dev output:\n${server.output().slice(-8000)}`);
+    throw error;
   } finally {
     await server.stop();
+    rmSync(captureDir, { recursive: true, force: true });
     restoreInstalledPackage(app, backup);
   }
 }
 
 /** A COLD dev start against a broken installed package must fail closed. */
-export function assertDevColdStartRow(app: StockApp, backup: string): void {
+export async function assertDevColdStartRow(app: StockApp, backup: string): Promise<void> {
   restoreInstalledPackage(app, backup);
   mutateInstalledPackage(
     { manifestFile: app.leafManifestFile, moduleFile: app.leafModuleFile },
@@ -186,22 +240,13 @@ export function assertDevColdStartRow(app: StockApp, backup: string): void {
     },
   );
   try {
-    // The dev CLI refuses port 0; allocate a real free port (the broken scan
-    // fails before the listener would matter).
-    const port = spawnSync(
-      process.execPath,
-      [
-        '-e',
-        `const {createServer}=require('node:net');const s=createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close();});`,
-      ],
-      { encoding: 'utf8' },
-    ).stdout.trim();
+    const port = await freePort();
     const result = spawnSync(
       process.execPath,
       [
         join(app.root, 'node_modules/@openelement/router/src/cli/dev.js'),
         '--port',
-        port,
+        String(port),
         '--host',
         '127.0.0.1',
         '--strictPort',

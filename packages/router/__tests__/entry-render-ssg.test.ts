@@ -21,6 +21,22 @@ const routes: RouteEntry[] = [
   },
 ];
 
+test('an API-only SSG entry exposes an empty page catalogue and rejects unknown pages', async () => {
+  const desc = buildEntryDescriptor(
+    [{ type: 'api', path: '/api', filePath: 'api.ts', varName: 'api' }],
+    { ssg: true },
+  );
+  const section = renderSsgSection(desc);
+  const entry = await import(`data:text/javascript,${encodeURIComponent(section)}`);
+  expect(entry.routeInfo).toEqual([]);
+  for (const path of ['/api', '/missing']) {
+    await expect(entry.getStaticPaths(path)).resolves.toEqual([]);
+    await expect(entry.renderRoute(path)).rejects.toThrow(
+      `[openElement] renderRoute: route not found: ${path}`,
+    );
+  }
+});
+
 interface RenderedPage {
   html: string;
   status?: number;

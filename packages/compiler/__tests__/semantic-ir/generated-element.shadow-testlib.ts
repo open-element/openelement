@@ -8,6 +8,7 @@
  * `.directory-brand-mismatch`) own the assertions. Extracted verbatim.
  */
 
+import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -149,28 +150,8 @@ export async function buildBundle(module: string, dir: string): Promise<BundleRe
   const element = join(REPO_ROOT, 'packages/element/src/internal');
   const runtime = join(element, 'compiled/runtime');
   const leaf = join(dir, 'leaf.js');
-  const shim = join(dir, 'runtime-shim.ts');
   const entry = join(dir, 'entry.ts');
   writeFileSync(leaf, module);
-  writeFileSync(
-    shim,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, leafClaimMismatch } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, MARKERS, markerText, rangeMarker, textSlotMarker } = markers;`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
   writeFileSync(
     entry,
     [
@@ -188,7 +169,7 @@ export async function buildBundle(module: string, dir: string): Promise<BundleRe
     configFile: false,
     root: dir,
     logLevel: 'silent',
-    resolve: { alias: { [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim } },
+    resolve: { alias: { [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY } },
     plugins: [
       {
         name: 'oe-m09-shadow-module-graph',

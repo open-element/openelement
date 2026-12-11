@@ -6,8 +6,7 @@
  *
  * This module has zero Vite dependency - it only needs the SSR bundle module.
  *
- * Two page-render owners (registered seam: docs/architecture/seams.md, "SSG
- * page render ownership split"):
+ * The render pipeline dispatches by page kind.
  *   - STATIC pages render through the generated WinterCG app (`app.fetch`) —
  *     the same dispatcher every runtime serves, so the prerendered bytes keep
  *     the request-time middleware/status/response contract.
@@ -27,11 +26,9 @@
  *   - Utility helpers (ssg-helpers.ts)
  */
 
-import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdirSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
-import { existsSync } from 'node:fs';
-import { dirname, join, relative } from 'pathe';
+import { basename, dirname, join, relative } from 'pathe';
 import type {
   RouteInfoEntry,
   SsgPageOutput,
@@ -41,6 +38,7 @@ import type {
   SsrBundle,
 } from '@openelement/protocol/ssg';
 import {
+  type ClientAssetManifest,
   EMPTY_CLIENT_ASSET_MANIFEST,
   serializeClientAssetsModule,
 } from '@openelement/protocol/client-assets';
@@ -55,6 +53,7 @@ import { formatJson, normalizeSeparators } from '@openelement/element/build-util
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { SSG_PRERENDER_ENV_KEY } from '../server-runtime/response-channel.ts';
 import { DEFAULT_OUT_DIR } from './../paths.ts';
+import { resolveBuildOutputPath, writeBuildOutputFile } from '../build-output-path.ts';
 
 const log = createLogger('ssg-render');
 
@@ -100,7 +99,6 @@ async function prerenderStaticPages(
 ): Promise<string[]> {
   const ssgEnv = { [SSG_PRERENDER_ENV_KEY]: true } as Record<string, unknown>;
   const files: string[] = [];
-  const madeDirs = new Set<string>();
   for (const path of targets) {
     if (hooks.onRequestTimeExcluded(path)) continue;
     const response = await app.fetch(
@@ -123,11 +121,6 @@ async function prerenderStaticPages(
       outputDir,
       artifact.contentType.split(';', 1)[0]!.trim() || 'text/plain',
     );
-    const dirPath = dirname(filePath);
-    if (dirPath && !madeDirs.has(dirPath)) {
-      await mkdir(dirPath, { recursive: true });
-      madeDirs.add(dirPath);
-    }
     let content: string | Uint8Array;
     try {
       content =
@@ -143,8 +136,7 @@ async function prerenderStaticPages(
       );
       continue;
     }
-    if (typeof content === 'string') await writeFile(filePath, content, 'utf8');
-    else await writeFile(filePath, content);
+    writeBuildOutputFile(outputDir, relative(outputDir, filePath), content);
     files.push(filePath);
   }
   return files;
@@ -152,10 +144,20 @@ async function prerenderStaticPages(
 
 // ─── Core render pipeline ──────────────────────────────────────
 
+export type InternalSsgRenderEvidence = Omit<SsgRenderEvidence, 'onPrintBuildManifest'> & {
+  onPrintBuildManifest?: (
+    input: Parameters<NonNullable<SsgRenderEvidence['onPrintBuildManifest']>>[0],
+    publicFiles: readonly string[],
+  ) => void | Promise<void>;
+};
+
 export async function ssgRender(
   module: GeneratedSsgBundle,
-  options: SsgRenderOptions,
-  evidence: SsgRenderEvidence = {},
+  options: SsgRenderOptions & {
+    clientAssets?: ClientAssetManifest | null;
+    phase1PublicFiles?: readonly string[] | undefined;
+  },
+  evidence: InternalSsgRenderEvidence = {},
 ): Promise<SsgRenderSummary> {
   const root = options.root || process.cwd();
   const outDir = options.outDir || DEFAULT_OUT_DIR;
@@ -175,7 +177,8 @@ export async function ssgRender(
     | ((path: string) => Promise<Array<Record<string, string>>>)
     | undefined;
 
-  if (routeInfo.length === 0) {
+  const fileApis = module.__ssgFileApis ?? [];
+  if (routeInfo.length === 0 && fileApis.length === 0) {
     throw buildError(
       SsgRenderErrorCode.ROUTE_INFO_EMPTY,
       '[openElement] SSG failed: routeInfo is empty. No routes were exported by the SSR bundle.',
@@ -190,7 +193,6 @@ export async function ssgRender(
   // prerendered below plus a request-time action POST. HTTP admits both on
   // one path; only 'dynamic' routes leave the prerender set.
   const requestTimeRoutes = routeInfo.filter((r) => r.rendering === 'dynamic');
-  const fileApis = module.__ssgFileApis ?? [];
   const matchRouteId = module.__ssgMatchRouteId;
 
   const dynamicRoutes = routeInfo.filter((r) => r.isDynamic && r.rendering !== 'dynamic');
@@ -213,7 +215,8 @@ export async function ssgRender(
   // This runs before the first write of the run, including the dynamic-route
   // expansion below.
   const outputDir = join(root, outDir);
-  const pruned = pruneSsgOutput(outputDir);
+  const phase1PublicFiles = options.phase1PublicFiles ?? [];
+  const pruned = pruneSsgOutput(outputDir, phase1PublicFiles);
   if (pruned.length > 0) {
     log.info(`Pruned ${pruned.length} file(s) from the previous SSG build`);
   }
@@ -223,7 +226,7 @@ export async function ssgRender(
   // post-process never runs (a style-only client build ships no island
   // manifest, and an incomplete Phase 2 skips that pass) cannot inherit a
   // removed route's records — the page-prune asymmetry S5-07.
-  resetIslandManifests(outputDir);
+  resetIslandManifests(outputDir, phase1PublicFiles);
   /** Absolute paths of every page document this run generates. */
   const generatedPages: string[] = [];
   /**
@@ -329,13 +332,10 @@ export async function ssgRender(
       // generated module — params/precedence stay with the canonical entry.
       renderRequestTimeServerModule(requestTimePages, fileApis),
     );
-    // Placeholder: Phase 2's client asset manifest overwrites this with the
-    // real record when the project ships a client bundle (build.ts
-    // writeRequestTimeClientAssets). Structured data only — no injection
-    // logic (#1471).
+    // Request-time startup imports the same delivery facts as the prerenderer.
     writeFileSync(
       join(serverDir, 'client-assets.js'),
-      serializeClientAssetsModule(EMPTY_CLIENT_ASSET_MANIFEST),
+      serializeClientAssetsModule(options.clientAssets ?? EMPTY_CLIENT_ASSET_MANIFEST),
       'utf8',
     );
     // Local preview is served by the start CLI from TypeScript source
@@ -398,8 +398,10 @@ export async function ssgRender(
     // page this run already put at the same URL is a real clash, and that
     // means two routes map to one clean URL.
     if (generatedPages.includes(indexPath)) continue;
-    mkdirSync(dirPath, { recursive: true });
-    renameSync(filePath, indexPath);
+    const from = resolveBuildOutputPath(outputDir, rel);
+    const to = resolveBuildOutputPath(outputDir, relative(outputDir, indexPath));
+    mkdirSync(dirname(to), { recursive: true });
+    renameSync(from, to);
     recordRename(filePath, indexPath);
     log.info(`Clean URL: /${urlBaseName} -> ${urlBaseName}/index.html`);
   }
@@ -431,32 +433,25 @@ export async function ssgRender(
   // every locale-prefixed copy (i18n expansion writes those after the static
   // pass), so a locale error document is never served as a 200 directory page
   // (status fidelity).
-  const rename404Dir = (dir: string, label: string) => {
-    const index = join(dir, '404', 'index.html');
-    if (!existsSync(index)) return;
-    const html = join(dir, '404.html');
-    if (existsSync(html)) {
-      log.warn('404.html already exists in output dir - removing before rename');
-      rmSync(html);
+  for (const index of [...generatedPages]) {
+    const rel = relative(outputDir, index);
+    const errorDir = dirname(rel);
+    const parent = dirname(errorDir);
+    if (basename(rel) !== 'index.html' || basename(errorDir) !== '404' || parent.includes('/')) {
+      continue;
     }
-    renameSync(index, html);
-    recordRename(index, html);
-    const dir404 = join(dir, '404');
-    if (existsSync(dir404)) {
-      rmSync(dir404, { recursive: true });
+    const html = join(parent, '404.html');
+    const from = resolveBuildOutputPath(outputDir, rel);
+    const to = resolveBuildOutputPath(outputDir, html);
+    renameSync(from, to);
+    recordRename(index, join(outputDir, html));
+    try {
+      rmdirSync(dirname(from));
+    } catch (error) {
+      // A public or host file sharing the old directory keeps its bytes.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error;
     }
-    log.info(`404 page -> ${label}404.html (GitHub Pages)`);
-  };
-  rename404Dir(outputDir, 'dist/');
-  // Zero-page runs (dynamic-only routes without getStaticPaths, warn-policy
-  // failures, empty path sets) never create the outDir — the walk is skipped
-  // rather than fabricating an empty tree (pure-static output stays frozen).
-  if (existsSync(outputDir)) {
-    for (const entry of readdirSync(outputDir, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        rename404Dir(join(outputDir, entry.name), `dist/${entry.name}/`);
-      }
-    }
+    log.info(`404 page -> dist/${html} (GitHub Pages)`);
   }
 
   // ── Post-processing: ONE document finalization pass ─────────
@@ -479,7 +474,12 @@ export async function ssgRender(
   }
 
   const cspPolicy = options.middleware?.csp?.policy;
+  const publicFiles = [
+    ...phase1PublicFiles,
+    ...generatedPages.map((page) => relative(outputDir, page)),
+  ];
   const { viewTransitionStyle } = finalizeHtmlDocuments(outputDir, {
+    publicFiles,
     ...(options.viewTransition === false
       ? {}
       : { viewTransition: { pages: generatedPages, base: options.base ?? '/' } }),
@@ -501,13 +501,16 @@ export async function ssgRender(
   writeSsgOutputManifest(outputDir, generatedPages, viewTransitionStyle);
 
   // ── Build manifest (via ctx) ───────────────────────────────
-  await evidence.onPrintBuildManifest?.({
-    root,
-    outDir,
-    phase: 3,
-    headExtras: options.headExtras,
-    budget: evidence.manifestBudget,
-  });
+  await evidence.onPrintBuildManifest?.(
+    {
+      root,
+      outDir,
+      phase: 3,
+      headExtras: options.headExtras,
+      budget: evidence.manifestBudget,
+    },
+    publicFiles,
+  );
 
   return { staticNon200, warnings };
 }

@@ -1,6 +1,5 @@
 /**
- * @openelement/router — the server function page lane (R2, alpha15 server
- * architecture).
+ * @openelement/router — server function pages.
  *
  * A server function page is the compile-architected page form: a route module
  * exports its TSX component function and the compiler lowers it into a
@@ -21,16 +20,11 @@
  * Direct renderFunctionPage calls stay on the synchronous string contract.
  */
 
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import ts from 'typescript';
 import { compileServerComponentModule } from '@openelement/compiler';
-import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
-import { renderPageRoute } from '../src/vite/internal/ssg/entry-codegen.ts';
-import { renderSsgSection } from '../src/vite/internal/ssg/entry-render-ssg.ts';
-import { renderNotFoundRoute } from '../src/vite/internal/ssg/entry-not-found-codegen.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
 import {
   FUNCTION_ROUTE_SOURCE,
@@ -40,175 +34,27 @@ import {
   blockUntilSuspended,
   functionRoute,
   productionTransform,
+  useFunctionPageHarness,
 } from './function-page-testlib.ts';
 
-let scratch: string;
+const {
+  writeRoute,
+  writeTransformedRoute,
+  loadRequestTimeHandler,
+  loadSsgRenderRoute,
+  loadNotFoundHandler,
+  modulePath,
+} = useFunctionPageHarness(ROUTE_FILE);
 
-let serial = 0;
-
-const HARNESS_RUNTIME = `
-import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta } from '@openelement/router/server-runtime';
-const __propsRuntime = createPagePropsRuntime({ dangerousKeys: new Set(['__proto__', 'constructor', 'prototype', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__', 'hasOwnProperty']) });
-const __pageProps = __propsRuntime.pageProps;
-const __pageErrorProps = __propsRuntime.pageErrorProps;
-function wrapInDocument(content, opts) {
-  return '<!DOCTYPE html><html lang="' + opts.lang + '"><head><title>' + opts.title + '</title></head><body>' + content + '</body></html>';
-}
-function createDocumentStyleResources() {
-  const links = [];
-  return { get links() { return links; }, add(urls) { for (const url of urls) if (!links.includes(url)) links.push(url); } };
-}
-function __resolvePageTag(routeModule, fallback) { return fallback; }
-function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
-function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
-function __statusHtml(title, message) { return '<main><h1>' + title + '</h1></main>'; }
-function escapeHtml(text) { return String(text); }
-const __locales = [];
-function __getDefaultLocale() { return 'en'; }
-function __localeFromPath(locales, path, fallback) { return fallback; }
-function __ssr(tag, props) { return '<host>' + tag + '</host>'; }
-function __renderLayout(content, path) { return '<layout>' + content + '</layout>'; }
-function __clientDocumentResources() { return { scripts: [] }; }
-function __resolvePageDocument(head, context) {
-  const resolved = typeof head === 'function' ? head(context) : head;
-  return Object.assign({ links: [] }, resolved);
-}
-`;
-
-async function loadRequestTimeHandler(
-  routes: RouteEntry[],
-  routeModuleFile: string,
-  options: { layout?: string | false } = {},
-) {
-  const desc = buildEntryDescriptor(routes, { layout: options.layout ?? false });
-  const lines: string[] = [];
-  for (const route of desc.pageRoutes) {
-    renderPageRoute(
-      lines,
-      route,
-      desc.renderers,
-      {
-        title: desc.document.title,
-        lang: desc.document.lang,
-        headExtras: desc.document.headExtras,
-        allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
-      },
-      desc.isSSG,
-    );
-  }
-  const harness = `
-${HARNESS_RUNTIME}
-import * as $pageAbout from './${routeModuleFile}';
-const __pageHandlers = { ${routes.map((route) => `${JSON.stringify(route.path)}: {}`).join(', ')} };
-function __requestScope(request) {
-  const headers = {};
-  return {
-    header: (name, value) => { headers[name] = value; },
-    get: () => undefined,
-    req: { raw: request, path: new URL(request.url).pathname },
-    env: {},
-    html: (body, status) => new Response(body, { status: status || 200, headers }),
-    redirect: (location, status) => new Response(null, { status: status || 302, headers: { Location: String(location) } }),
-  };
-}
-function __mergeChannelHeaders(promise) { return promise; }
-${lines.join('\n')}
-export async function run(path) {
-  const [handler] = __pageHandlers[path].GET;
-  const response = await handler(new Request('http://localhost' + path), { params: {} });
-  return { status: response.status, html: await response.text() };
-}
-`.replaceAll('import.meta.env.PROD', 'false');
-  const file = join(scratch, `handler-${serial++}.mjs`);
-  await writeFile(file, harness);
-  const mod = (await import(pathToFileURL(file).href)) as {
-    run: (path: string) => Promise<{ status: number; html: string }>;
-  };
-  return mod.run;
-}
-
-async function loadSsgRenderRoute(routes: RouteEntry[], routeModuleFile: string) {
-  const desc = buildEntryDescriptor(routes, { ssg: true, layout: false });
-  const harness = `
-const __headExtras = '';
-${HARNESS_RUNTIME}
-import * as $pageAbout from './${routeModuleFile}';
-${renderSsgSection(desc)}
-`.replaceAll('import.meta.env.PROD', 'false');
-  const file = join(scratch, `ssg-${serial++}.mjs`);
-  await writeFile(file, harness);
-  const mod = (await import(pathToFileURL(file).href)) as {
-    renderRoute: (
-      path: string,
-      opts?: Record<string, unknown>,
-    ) => Promise<{ html: string; status?: number; errors: Array<{ message: string }> }>;
-  };
-  return mod.renderRoute;
-}
-
-async function writeCompiledRoute(source: string): Promise<string> {
+function writeCompiledRoute(source: string): Promise<string> {
   const compiled = compileServerComponentModule(source, ROUTE_FILE);
   if (compiled === null) throw new Error('the fixture route compiled to nothing');
-  const js = ts.transpileModule(compiled.code, {
-    fileName: ROUTE_FILE,
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-  }).outputText;
-  const name = `route-${serial++}.mjs`;
-  await writeFile(join(scratch, name), js);
-  return name;
+  return writeRoute(compiled.code, ROUTE_FILE);
 }
-
-async function writeTransformedRoute(
-  source: string,
-  id = ROUTE_FILE,
-  resolve?: (specifier: string, importer: string) => string | null,
-): Promise<{ file: string; code: string }> {
-  const code = await productionTransform(source, id, resolve);
-  const js = ts.transpileModule(code, {
-    fileName: id,
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-  }).outputText;
-  const file = `route-${serial++}.mjs`;
-  await writeFile(join(scratch, file), js);
-  return { file, code };
-}
-
-beforeAll(async () => {
-  // The generated harness imports the same BARE specifiers a compiled route
-  // module does ('@openelement/router', '@openelement/router/server-runtime',
-  // '@openelement/element/server'), which resolve by walking node_modules
-  // from the importing file. No ancestor link can be relied on: the repo
-  // root links only its own devDependencies (compiler/element/ui — see the
-  // lockfile's root importer) and packages/router carries no self-link, so a
-  // scratch dir under either one cannot resolve '@openelement/router' in a
-  // clean install. This machine happened to carry a hand-made absolute
-  // `node_modules/@openelement/router` link, which is why a repo-root
-  // invocation passed locally while the canonical one
-  // (`vp run @openelement/router#test` → vitest from packages/router) failed
-  // on CI with `Cannot find package '@openelement/router'` for all eight
-  // harness-driven tests.
-  //
-  // The scratch dir therefore carries its OWN node_modules with links to the
-  // workspace packages, so resolution is identical under any cwd and any
-  // install layout. The anchor is this file's location, never
-  // `process.cwd()`.
-  const repoRoot = join(import.meta.dirname, '..', '..', '..');
-  scratch = join(repoRoot, 'node_modules', '.oe-function-page');
-  await rm(scratch, { recursive: true, force: true });
-  const scope = join(scratch, 'node_modules', '@openelement');
-  await mkdir(scope, { recursive: true });
-  for (const name of ['router', 'element'] as const) {
-    await symlink(join(repoRoot, 'packages', name), join(scope, name), 'dir');
-  }
-});
-
-afterAll(async () => {
-  if (scratch) await rm(scratch, { recursive: true, force: true });
-});
 
 test('request time: a hostile loader payload is escaped by the compiled constructor (real bytes)', async () => {
   const routeModule = await writeCompiledRoute(XSS_ROUTE);
-  const run = await loadRequestTimeHandler([functionRoute], routeModule);
+  const run = await loadRequestTimeHandler(functionRoute, routeModule);
   const { status, html } = await run('/about');
   expect(status).toEqual(200);
   // The compiled function rides the ONE text channel (__t). No raw <script>
@@ -221,7 +67,7 @@ test('request time: a hostile loader payload is escaped by the compiled construc
 
 test('request time: the function page renders through the descriptor render seam', async () => {
   const routeModule = await writeCompiledRoute(FUNCTION_ROUTE_SOURCE);
-  const run = await loadRequestTimeHandler([functionRoute], routeModule);
+  const run = await loadRequestTimeHandler(functionRoute, routeModule);
   const { status, html } = await run('/about');
   expect(status).toEqual(200);
   expect(html).toContain('<h1>About</h1>');
@@ -241,7 +87,7 @@ test('request time: a loader-injected children key is refused with OE_PAGE_FUNCT
       'export default definePage(AboutPage);',
     ].join('\n'),
   );
-  const run = await loadRequestTimeHandler([functionRoute], routeModule);
+  const run = await loadRequestTimeHandler(functionRoute, routeModule);
   const response = await run('/about');
   // The render seam fails closed: the hostile markup never reaches the wire.
   expect(response.html).not.toContain('<script');
@@ -259,7 +105,7 @@ test('request time: the error-boundary channel re-renders through the same funct
       'export default definePage(AboutPage, { error: () => ({ title: "recovered" }) });',
     ].join('\n'),
   );
-  const run = await loadRequestTimeHandler([functionRoute], routeModule);
+  const run = await loadRequestTimeHandler(functionRoute, routeModule);
   const { status, html } = await run('/about');
   expect(status).toEqual(500);
   expect(html).toContain('<h1>recovered</h1>');
@@ -280,14 +126,14 @@ test('request time: redirect out of the function-page loader short-circuits with
       'export default definePage(AboutPage);',
     ].join('\n'),
   );
-  const run = await loadRequestTimeHandler([functionRoute], routeModule);
+  const run = await loadRequestTimeHandler(functionRoute, routeModule);
   const response = await run('/about');
   expect(response.status).toEqual(302);
 });
 
 test('SSG renderRoute: the function-page branch renders through the same wraps', async () => {
   const routeModule = await writeCompiledRoute(FUNCTION_ROUTE_SOURCE);
-  const renderRoute = await loadSsgRenderRoute([functionRoute], routeModule);
+  const renderRoute = await loadSsgRenderRoute(functionRoute, routeModule);
   const result = await renderRoute('/about');
   expect(result.status).toEqual(undefined);
   expect(result.errors).toEqual([]);
@@ -298,7 +144,7 @@ test('SSG renderRoute: the function-page branch renders through the same wraps',
 
 test('SSG renderRoute: the hostile payload is escaped on the SSG channel too', async () => {
   const routeModule = await writeCompiledRoute(XSS_ROUTE);
-  const renderRoute = await loadSsgRenderRoute([functionRoute], routeModule);
+  const renderRoute = await loadSsgRenderRoute(functionRoute, routeModule);
   const result = await renderRoute('/about');
   expect(result.errors).toEqual([]);
   expect(result.html).toContain('&lt;script&gt;');
@@ -316,7 +162,7 @@ test('SSG renderRoute: the function-page error projector re-renders with status 
       'export default definePage(AboutPage, { error: () => ({ title: "recovered" }) });',
     ].join('\n'),
   );
-  const renderRoute = await loadSsgRenderRoute([functionRoute], routeModule);
+  const renderRoute = await loadSsgRenderRoute(functionRoute, routeModule);
   const result = await renderRoute('/about');
   expect(result.status).toEqual(500);
   expect(result.html).toContain('<h1>recovered</h1>');
@@ -330,9 +176,9 @@ test('production transform → request handler: no HTML until the awaited value 
   expect(code).toContain('__t(await pending())');
   expect(code).toContain("from '@openelement/element/server'");
   expect(code).not.toContain("from '@openelement/element'");
-  const run = await loadRequestTimeHandler([functionRoute], file);
+  const run = await loadRequestTimeHandler(functionRoute, file);
   const { tracked } = await blockUntilSuspended(run('/about'));
-  const mod = (await import(pathToFileURL(join(scratch, file)).href)) as {
+  const mod = (await import(pathToFileURL(modulePath(file)).href)) as {
     gate: { resolve?: (value: string) => void };
   };
   expect(typeof mod.gate.resolve).toEqual('function');
@@ -346,9 +192,9 @@ test('production transform → request handler: no HTML until the awaited value 
 
 test('production transform → SSG renderRoute waits for the same awaited seam', async () => {
   const { file } = await writeTransformedRoute(PENDING_PAGE);
-  const renderRoute = await loadSsgRenderRoute([functionRoute], file);
+  const renderRoute = await loadSsgRenderRoute(functionRoute, file);
   const { tracked } = await blockUntilSuspended(renderRoute('/about'));
-  const mod = (await import(pathToFileURL(join(scratch, file)).href)) as {
+  const mod = (await import(pathToFileURL(modulePath(file)).href)) as {
     gate: { resolve?: (value: string) => void };
   };
   mod.gate.resolve?.('ssg-value');
@@ -372,9 +218,9 @@ test('production transform → error re-render waits, then keeps the original fa
     'export default definePage(AboutPage, { error: () => ({ title: "recovered" }) });',
   ].join('\n');
   const { file } = await writeTransformedRoute(source);
-  const run = await loadRequestTimeHandler([functionRoute], file);
+  const run = await loadRequestTimeHandler(functionRoute, file);
   const { tracked } = await blockUntilSuspended(run('/about'));
-  const mod = (await import(pathToFileURL(join(scratch, file)).href)) as {
+  const mod = (await import(pathToFileURL(modulePath(file)).href)) as {
     gate: { resolve?: (value: string) => void };
   };
   expect(typeof mod.gate.resolve).toEqual('function');
@@ -400,46 +246,9 @@ test('production transform → 404 handler waits on the awaited seam', async () 
     definePage: true,
     functionPage: 'MissingPage',
   };
-  const desc = buildEntryDescriptor([notFoundRoute], { layout: false });
-  const lines: string[] = [];
-  renderNotFoundRoute(
-    lines,
-    desc.pageRoutes[0],
-    desc.renderers,
-    { title: 't', lang: 'en', headExtras: '', allowHeadExtrasScripts: false },
-    false,
-  );
-  expect(lines.join('\n')).toContain('await __renderFunctionPageAwaited(');
-  const harness = `
-${HARNESS_RUNTIME}
-import * as $pageMissing from './${file}';
-let __notFound;
-const app = { notFound(fn) { __notFound = fn; } };
-function __requestScope(request) {
-  const headers = {};
-  return {
-    header: (name, value) => { headers[name] = value; },
-    get: () => undefined,
-    req: { raw: request, path: new URL(request.url).pathname },
-    env: {},
-    html: (body, status) => new Response(body, { status: status || 200, headers }),
-    redirect: (location, status) => new Response(null, { status: status || 302, headers: { Location: String(location) } }),
-  };
-}
-function __mergeChannelHeaders(promise) { return promise; }
-${lines.join('\n')}
-export async function run() {
-  const response = await __notFound(new Request('http://localhost/missing'));
-  return { status: response.status, html: await response.text() };
-}
-`.replaceAll('import.meta.env.PROD', 'false');
-  const harnessFile = join(scratch, `not-found-${serial++}.mjs`);
-  await writeFile(harnessFile, harness);
-  const mod = (await import(pathToFileURL(harnessFile).href)) as {
-    run: () => Promise<{ status: number; html: string }>;
-  };
-  const { tracked } = await blockUntilSuspended(mod.run());
-  const page = (await import(pathToFileURL(join(scratch, file)).href)) as {
+  const run = await loadNotFoundHandler(notFoundRoute, file);
+  const { tracked } = await blockUntilSuspended(run());
+  const page = (await import(pathToFileURL(modulePath(file)).href)) as {
     gate: { resolve?: (value: string) => void };
   };
   expect(typeof page.gate.resolve).toEqual('function');
@@ -460,7 +269,7 @@ test('a rejected async render reaches the handler with the original message', as
     'export default definePage(AboutPage);',
   ].join('\n');
   const { file } = await writeTransformedRoute(source);
-  const run = await loadRequestTimeHandler([functionRoute], file);
+  const run = await loadRequestTimeHandler(functionRoute, file);
   const { status, html } = await run('/about');
   expect(status).toEqual(500);
   expect(html).toContain('boom-origin');
@@ -479,7 +288,7 @@ test('nested async components settle left to right before the parent HTML exists
     '  });',
     '}',
   ].join('\n');
-  await writeFile(join(scratch, 'probe.mjs'), probe);
+  await writeFile(modulePath('probe.mjs'), probe);
   const childSource = [
     "import { mark } from './probe.mjs';",
     'export async function Child(props: { n: string }) {',
@@ -492,7 +301,7 @@ test('nested async components settle left to right before the parent HTML exists
     fileName: '/proj/app/routes/child.tsx',
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
   }).outputText;
-  await writeFile(join(scratch, 'child.mjs'), childJs);
+  await writeFile(modulePath('child.mjs'), childJs);
   const parentSource = [
     "import { definePage } from '@openelement/router';",
     "import { mark } from './probe.mjs';",
@@ -513,11 +322,11 @@ test('nested async components settle left to right before the parent HTML exists
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
     })
     .outputText.replace("from './child.tsx'", "from './child.mjs'");
-  const file = `route-${serial++}.mjs`;
-  await writeFile(join(scratch, file), parentJs);
-  const run = await loadRequestTimeHandler([functionRoute], file);
+  const file = 'parent.mjs';
+  await writeFile(modulePath(file), parentJs);
+  const run = await loadRequestTimeHandler(functionRoute, file);
   const { status, html } = await run('/about');
-  const probeMod = (await import(pathToFileURL(join(scratch, 'probe.mjs')).href)) as {
+  const probeMod = (await import(pathToFileURL(modulePath('probe.mjs')).href)) as {
     order: string[];
   };
   expect(status).toEqual(200);
@@ -530,7 +339,7 @@ test('the sync production transform still emits the original HTML through the aw
   const { file, code } = await writeTransformedRoute(FUNCTION_ROUTE_SOURCE);
   expect(code).toContain('export function AboutPage(props: { title: string })');
   expect(code).not.toContain('async function AboutPage');
-  const run = await loadRequestTimeHandler([functionRoute], file);
+  const run = await loadRequestTimeHandler(functionRoute, file);
   const { status, html } = await run('/about');
   expect(status).toEqual(200);
   expect(html).toContain('<h1>About</h1>');

@@ -69,11 +69,15 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
   if (formMapping !== null && Form === undefined) {
     descriptorError('formAssociated requires the form-enabled class factory');
   }
+  const serverMetadata =
+    typeof OE_DOCUMENT_CLIENT_BUILD === 'undefined' || OE_DOCUMENT_CLIENT_BUILD !== true;
   const observedAttributes: string[] = [];
   let propertyOnlyNames: Set<string> | undefined;
   for (const { attribute, name } of normalized.properties) {
-    if (attribute === null) (propertyOnlyNames ??= new Set()).add(name);
-    else observedAttributes.push(attribute);
+    if (attribute !== null) observedAttributes.push(attribute);
+    else if (serverMetadata) {
+      (propertyOnlyNames ??= new Set()).add(name);
+    }
   }
 
   class GeneratedElementShell extends OpenElementBase implements GeneratedElement {
@@ -200,7 +204,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
           for (const { name } of normalized.properties) {
             Object.defineProperty(claimProps, name, {
               enumerable: true,
-              get: () => (retainedProps === null ? state.props[name] : retainedProps[name]),
+              get: () => (retainedProps === null ? state.tracked.props[name] : retainedProps[name]),
             });
           }
         }
@@ -211,7 +215,7 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
         projected = projectGeneratedRegion(state, connection, recipe, parent);
         if (normalized.properties.length > 0) {
           // Capture delivered updates after the projection's subscriptions.
-          bindSignalWrites(connection, state.propsChanged, 'generated host props', () => {
+          bindSignalWrites(connection, state.tracked.version, 'generated host props', () => {
             if (state.connection === connection) state.renderedProps = snapshotProps(state);
           });
           state.renderedProps = retainedProps ?? snapshotProps(state);
@@ -505,16 +509,13 @@ export function createGeneratedElementClassWithFeatures<P extends object = Recor
     });
   }
 
-  if (propertyOnlyNames !== undefined) {
+  if (serverMetadata && propertyOnlyNames !== undefined) {
     ssrPropertyOnlyNames.set(GeneratedElementShell, propertyOnlyNames);
   }
 
   properties?.install(GeneratedElementShell.prototype, normalized.properties);
 
-  if (
-    !(typeof OE_DOCUMENT_CLIENT_BUILD !== 'undefined' && OE_DOCUMENT_CLIENT_BUILD === true) &&
-    normalized.ssrProducer !== undefined
-  ) {
+  if (serverMetadata && normalized.ssrProducer !== undefined) {
     const seededLightSsr =
       properties === undefined
         ? lightSsrProducerWithoutRows(normalized.ssrProducer)

@@ -6,18 +6,19 @@
  * the build stage is unchanged, only its module boundary moved.
  */
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { join, resolve } from 'pathe';
 import { build as viteBuild } from 'vite';
 import { createLogger } from '@openelement/element';
 import { closedIslandSource } from '../vite/internal/ssg/document-island-source.ts';
 import { resolveIslandDeliveryTags } from '../vite/internal/ssg/delivery.ts';
+import { admittedTailwindDeclarations } from '../vite/internal/ssg/island-scanner.ts';
+import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { stableModuleId } from '@openelement/compiler';
 import { styleRequestModuleId } from '../vite/internal/style-requests.ts';
 import { buildError, ClientAssetErrorCode } from '../internal/error-codes.ts';
 import {
+  buildClientAssetManifest,
   collectClientBuildChunks,
-  createClientAssetManifest,
   findClientEntryStyles,
   readViteClientManifest,
 } from '../vite/client-asset-manifest.ts';
@@ -36,7 +37,7 @@ import {
   setClientIslandUtilityTags,
 } from '../vite/internal/island-style-build-assets.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
-import { removeClientDeliveryArtifacts } from './build-client-graph.ts';
+import { discardClientBuildFiles, VITE_CLIENT_MANIFEST } from '../vite/internal/client-output.ts';
 import { RESOLVED_CLIENT_ENTRY_ID } from './build-client-plugins.ts';
 import type { ClientBuildResult, ClientBuildState } from './build-client-setup.ts';
 const log = createLogger('build-client');
@@ -45,7 +46,7 @@ const log = createLogger('build-client');
 export async function finalizeClientBuild(
   state: ClientBuildState,
   outputs: Awaited<ReturnType<typeof viteBuild>>,
-): Promise<ClientBuildResult> {
+): Promise<ClientBuildResult | null> {
   const {
     ctx,
     root,
@@ -53,8 +54,8 @@ export async function finalizeClientBuild(
     clientOutDir,
     clientBase,
     islandEntries,
+    selectedPackageDecls,
     entryHasClientJs,
-    styleOnlyEmission,
     islandModuleIds,
     styleAssetRecords,
     stylePlan,
@@ -95,23 +96,30 @@ export async function finalizeClientBuild(
 
   // The stylesheet-only placeholder can disappear during bundling. Its CSS
   // still has an asset record, but there's no browser entry to publish.
+  const manifestPath = join(clientOutDir, VITE_CLIENT_MANIFEST);
+  const viteManifest =
+    entryHasClientJs || styleIntegration?.provider.documentDelivery === 'graph-entry'
+      ? await readViteClientManifest(manifestPath)
+      : {};
+  let manifest: ClientAssetManifest | null = null;
   if (entryHasClientJs) {
     // #1471: the client asset manifest — compile-time island identity joined
     // with the build manifest and Rollup module metadata (never output file
-    // names). Stored on ctx so closeBundle's post-processing and the
-    // request-time artifact consume the same record. The island identities
+    // names). Post-processing and the request-time artifact consume
+    // the same record. The island identities
     // travel with it: the map this build's identity pass resolved — declared
     // specifier to actual module id — is what the manifest joins on, and a
     // resolved id the emitted module graph does not carry fails the build.
     // Fails closed: a missing/corrupted manifest, a missing client entry, or
     // an island that cannot be attributed to exactly one emitted module fails
     // Phase 2.
-    const manifest = await createClientAssetManifest({
+    const assets = buildClientAssetManifest({
       root,
       base: clientBase,
       islands: clientAssetIslands,
-      manifestPath: join(clientOutDir, '.vite', 'manifest.json'),
-      buildResult: outputs,
+      manifestPath,
+      viteManifest,
+      chunks: emittedChunks,
       resolvedIslandModuleIds: islandModuleIds,
       styleFileNames: [...styleAssetRecords.values()].map((record) => record.fileName),
     });
@@ -135,7 +143,7 @@ export async function finalizeClientBuild(
       if (!moduleId || !existsSync(moduleId)) return undefined;
       const source = readFileSync(moduleId, 'utf8');
       const tags = closedIslandSource(source, moduleId);
-      if (!tags || tags.some((tag) => !Object.hasOwn(manifest.islands, tag))) {
+      if (!tags || tags.some((tag) => !Object.hasOwn(assets.islands, tag))) {
         return undefined;
       }
       return tags;
@@ -159,7 +167,7 @@ export async function finalizeClientBuild(
       const file = `${clientBase}client/${emitted.file}`;
       activationUrls.add(file);
       for (const tag of activation.tags) {
-        manifest.islands[tag]!.activation = {
+        assets.islands[tag]!.activation = {
           file,
           ...(emitted.css.length === 0 ? {} : { css: emitted.css }),
           ...(activation.media === undefined ? {} : { media: activation.media }),
@@ -168,11 +176,9 @@ export async function finalizeClientBuild(
       }
     }
 
-    manifest.shared = manifest.shared.filter((url) => !activationUrls.has(url));
+    assets.shared = assets.shared.filter((url) => !activationUrls.has(url));
 
-    ctx.clientAssetManifest = manifest;
-  } else {
-    ctx.clientAssetManifest = null;
+    manifest = assets;
   }
 
   // The document stylesheet (S lane): the client entry chunk's emitted CSS
@@ -194,8 +200,6 @@ export async function finalizeClientBuild(
       }
       ctx.clientStyleAssets = [fileName];
     } else {
-      const manifestPath = join(clientOutDir, '.vite', 'manifest.json');
-      const viteManifest = await readViteClientManifest(manifestPath);
       ctx.clientStyleAssets = findClientEntryStyles(viteManifest, manifestPath, {
         root,
         chunks: emittedChunks,
@@ -333,6 +337,9 @@ export async function finalizeClientBuild(
   setClientIslandUtilityTags(
     ctx,
     new Set([
+      ...admittedTailwindDeclarations(ctx.phase1.packageManifests, selectedPackageDecls)
+        .filter((fact) => fact.required)
+        .map((fact) => fact.tagName),
       ...islandStyleDeclarations(ctx)
         .filter((declaration) => declaration.root === 'shadow' && moduleHasCandidates(declaration))
         .map((declaration) => declaration.tagName),
@@ -384,14 +391,11 @@ export async function finalizeClientBuild(
     outDir,
     phase: 2,
     budget: ctx.phase3.manifestBudget,
-    clientAssets: ctx.clientAssetManifest,
+    clientAssets: manifest,
+    clientFiles: manifest === null ? [] : publicFiles,
   });
-  // Retain the report: Phase 3 reuses its client scan instead of re-reading
-  // and re-gzipping the identical final client output (audit S5-04). The
-  // zero-client-JS cleanup below removes the emitted islands dir, so a cache
-  // taken before it would describe files that no longer exist — leave the
-  // cache empty on that path and let Phase 3 scan the final tree.
-  if (!styleOnlyEmission) ctx.phase2BuildManifest = phase2BuildManifest;
+  // Phase 3 reuses the budget for current client outputs.
+  ctx.phase2BuildManifest = phase2BuildManifest;
 
   // S-C2/S-12 (and defect D): an island-free entry emitted no client bundle
   // worth shipping — its generated entry was the placeholder that imports the
@@ -400,8 +404,7 @@ export async function finalizeClientBuild(
   // stays (that is the whole point of the pass — including the Tailwind
   // document sheet and the shadow components' sheet), and nothing references
   // the removed files (no island entry exists to be script-tagged).
-  if (styleOnlyEmission) {
-    await rm(join(clientOutDir, 'islands'), { recursive: true, force: true }).catch(() => {});
+  if (manifest === null) {
     // Every style resource this build emitted, not just the authored `.css`
     // edges: an app whose only styles are the Tailwind entries must keep them
     // (the check below decides whether the app owns any style at all).
@@ -409,30 +412,33 @@ export async function finalizeClientBuild(
       styleAssetRecords.size +
       (ctx.clientStyleAssets?.length ?? 0) +
       (ctx.componentStyleSheet === null ? 0 : 1);
-    if (emittedStyleResources === 0) {
+    const keepStyles = emittedStyleResources > 0;
+    discardClientBuildFiles(
+      resolve(root, outDir),
+      keepStyles ? publicFiles.filter((name) => name.startsWith('islands/')) : publicFiles,
+      keepStyles,
+    );
+    if (!keepStyles) {
       // No sheet on any server-rendered root either: this app is the pinned
       // zero-JS shape after all, so leave no trace.
-      await removeClientDeliveryArtifacts(root, outDir);
       log.info('No server-rendered style edges - zero client JS output');
-      return { manifest: null, files: [] };
-    } else {
-      log.info(
-        `Style-only emission complete: ${emittedStyleResources} style asset(s), zero client JS`,
-      );
+      return null;
     }
-    // No client deliverable exists, so no client asset manifest is handed
-    // back — exactly as the shortcut paths behave. Phase 3's script-tag and
-    // island-manifest passes key off the manifest, and this app has neither.
+    log.info(
+      `Style-only emission complete: ${emittedStyleResources} style asset(s), zero client JS`,
+    );
     return {
-      manifest: null,
       files: publicFiles
         .filter((name) => !name.startsWith('islands/'))
         .map((name) => `client/${name}`),
     };
   }
   return {
-    manifest: ctx.clientAssetManifest,
-    runtimePreloads,
     files: publicFiles.map((name) => `client/${name}`),
+    delivery: {
+      manifest,
+      runtimePreloads,
+      islands: islandEntries,
+    },
   };
 }

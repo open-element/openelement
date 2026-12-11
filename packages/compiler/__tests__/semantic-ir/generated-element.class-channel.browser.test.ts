@@ -1,27 +1,8 @@
 /**
- * A18-06 / #1820 (BL-2) — the reactive `class` channel in a real engine
- * (LOCAL Chromium; one engine, not the M13/matrix release evidence).
- *
- * Issue #1820: a shared TextField must update its CSS class on validation /
- * selection changes. The lane now admits `class={expr}` on intrinsic elements
- * of generated elements (islands/page roots) and of shared B2 recipe children,
- * lowering it to the SAME compare-write every other attribute uses, through the
- * shipped `classValueOf` coercion. Asserted on the real emitted modules + real
- * runtime:
- *
- * - MOUNT: the conditional string, array and record value shapes render their
- *   canonical token strings; every flip updates the attribute; a value that
- *   coerces to empty REMOVES the attribute (never `class=""`); a refresh with an
- *   unchanged class performs no attribute write (compare-write);
- * - CLAIM: the server class is adopted in place (node identity kept, no class
- *   churn at claim), a later prop change updates it, and the empty value removes
- *   it after claim exactly as at mount;
- * - SHARED CHILD (cross-module recipe lane): the imported child's class channel
- *   renders in the parent's SSR bytes, the claim adopts it, and a parent signal
- *   write refreshes the child's class through `host.propDeps`.
- *
- * One Chromium engine, LOCAL evidence.
+ * Check a reactive class channel in the browser across mount, SSR, claim and
+ * updates, including the live seed and empty-value removal.
  */
+
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,6 +16,7 @@ import { compileGeneratedElementCrossModuleIfAdmitted } from '../../src/internal
 import { compileGeneratedRecipeModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/recipe-module.ts';
 import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
 
 const MOUNT_TAG = 'oe-class-mount';
 const CLAIM_TAG = 'oe-class-claim';
@@ -152,33 +134,6 @@ let claimBundle = '';
 let parentBundle = '';
 let parentWire = '';
 
-function buildShim(dir: string): void {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  writeFileSync(
-    join(dir, 'runtime-shim.ts'),
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-      `export { attributeValueOf, classValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEntryKeyMarker, rangeMarker, slotAnchorMarker, textSlotMarker } = markers;`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-}
-
 function firstChunk(built: unknown): string {
   const output = (
     Array.isArray(built) ? built[0]!.output : (built as { output: unknown[] }).output
@@ -222,7 +177,6 @@ async function openPage(bundle: string): Promise<Page> {
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'oe-class-channel-'));
-  buildShim(tempDir);
   const mount = compileGeneratedElementIfAdmitted(
     MOUNT_SOURCE,
     '/proj/app/islands/class-mount.tsx',
@@ -267,7 +221,7 @@ beforeAll(async () => {
       logLevel: 'silent',
       resolve: {
         alias: {
-          [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(tempDir, 'runtime-shim.ts'),
+          [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
           [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
         },
       },
@@ -339,7 +293,7 @@ beforeAll(async () => {
     configFile: false,
     root: dir,
     logLevel: 'silent',
-    resolve: { alias: { [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(tempDir, 'runtime-shim.ts') } },
+    resolve: { alias: { [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY } },
     build: {
       write: false,
       minify: false,
@@ -367,7 +321,7 @@ beforeAll(async () => {
     configFile: false,
     root: dir,
     logLevel: 'silent',
-    resolve: { alias: { [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(tempDir, 'runtime-shim.ts') } },
+    resolve: { alias: { [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY } },
     build: {
       write: false,
       minify: false,

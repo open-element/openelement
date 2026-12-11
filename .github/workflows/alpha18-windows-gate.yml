@@ -103,9 +103,13 @@ jobs:
         # Full router/app packed proof: route mode, framework mode and the
         # browser client build from tarballs only.
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-app
+      - name: Packed Element consumer (standalone Vite)
+        # Builds and exercises the installed Compiler and Element without Router.
+        run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-release consumer:packaged-element
       - name: Component ABI consumer (tarball harness)
-        # Alpha18 productization gate: the independent package consumer
-        # harness, Chromium phases and the C3 mismatch matrix.
+        # Stock Router installs the precompiled package and checks declarations,
+        # Chromium lifecycle, stylesheet delivery, ABI refusals and a repair
+        # using diagnostics checked against the candidate error reference.
         timeout-minutes: 15
         run: pnpm exec vp run --no-cache --fail-if-no-match --filter @openelement/tools-repo component-abi:consumer:check
       - name: Archive Windows gate diagnostics

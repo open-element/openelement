@@ -22,17 +22,15 @@
  * TA-02): they are a page that cannot be prerendered, the same failure class
  * a render failure is, never a policy bypass.
  *
- * These pages are the STRUCTURED render owner of the SSG split (registered
- * seam: docs/architecture/seams.md, "SSG page render ownership split"): static
- * pages render through the runtime app.fetch, while dynamic/i18n copies use the
- * generated renderRoute() for params/locale/error-boundary semantics. Both
- * owners' results are normalized, classified and written through the ONE
- * artifact contract in page-artifact.ts; this module applies the
- * dynamicRouteFailure policy on top of that shared classification.
+ * Static pages render through the runtime `app.fetch`. Dynamic routes and
+ * locale copies use the generated `renderRoute()` for parameters, locale
+ * and error boundaries. Both paths share the normalization, classification
+ * and file output contract in page-artifact.ts. This module applies
+ * `dynamicRouteFailure` to that shared classification.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'pathe';
+import { join, relative } from 'pathe';
+import { writeBuildOutputFile } from '../build-output-path.ts';
 import { buildError, SsgDynamicErrorCode } from '../../../internal/error-codes.ts';
 import type {
   RouteInfoEntry,
@@ -130,10 +128,9 @@ async function writeRenderedPage(
     return 'skipped';
   }
 
-  const pageDir = join(root, outDir, targetPath);
-  mkdirSync(pageDir, { recursive: true });
-  const pageFile = join(pageDir, 'index.html');
-  writeFileSync(pageFile, output.html, 'utf8');
+  const outputDir = join(root, outDir);
+  const pageFile = join(outputDir, targetPath, 'index.html');
+  writeBuildOutputFile(outputDir, relative(outputDir, pageFile), output.html);
   written?.push(pageFile);
 
   log.info(
@@ -272,7 +269,7 @@ export async function expandDynamicRoutes(
  * writes, so the caller can record the run's output (output-manifest.ts).
  */
 export async function expandI18nLocales(
-  evidence: SsgRenderEvidence,
+  evidence: Pick<SsgRenderEvidence, 'i18nOptions'>,
   renderRoute: RenderRouteFn,
   routeInfo: RouteInfoItem[],
   getStaticPaths: GetStaticPathsFn,

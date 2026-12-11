@@ -62,12 +62,12 @@ test('a plain (uncompiled) ES class stays on the class branch — the existing c
   expect(descriptor.kind).toEqual('page');
 });
 
-test('a non-function first argument is still NOT_COMPILED_CLASS with the existing message', () => {
+test('a non-function first argument reports both supported component forms', () => {
   assertThrowsIncludes(
     // @ts-expect-error — exercising the runtime contract
     () => definePage({}),
     Error,
-    'requires the compiled page element class',
+    'requires the compiled page element class or a server function',
   );
   assertThrowsIncludes(
     // @ts-expect-error — exercising the runtime contract

@@ -1,17 +1,4 @@
-/**
- * ADR-0186 D-3 — the consumer imports the DECLARED entry.
- *
- * A precompiled package's `componentManifest` row names the entry export the
- * package actually ships (`row.entry`), and the host parses/validates it. The
- * compiler must import THAT declared name; the `recipeEntryName` convention is
- * only the in-build lane's fallback (its host is the compiler's own emitter, so
- * the convention IS the declared name there).
- *
- * The additive `GeneratedComponentModuleFact.entries` is how a package host
- * carries the declared map without changing any existing host: absent = the
- * convention (every pre-I2 host keeps identical bytes), present = authoritative
- * for every export it names.
- */
+/** The package consumer imports the entry declared by the component manifest. */
 
 import { expect, test } from 'vitest';
 import { compileGeneratedElementCrossModuleIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';

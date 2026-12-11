@@ -6,17 +6,17 @@ order: 15
 section: 'Core'
 ---
 
-每个编译组件都是一个模块：它默认导出一个函数组件，旁边放着一份 `defineIslandConfig` sidecar。编译器把这一对降级为一个 Native Custom Element——一个构建作者所写树的构造器，外加（对 shadow root 而言）服务端渲染所用的宿主生成器。这份文法是封闭的：编译器无法降级的写法会在构建期以带码诊断失败，而不是把运行时解释器发到浏览器。本页即速查表——先一表列出全部法则，再逐条给出可用示例与失败形态。
+本页介绍用于生成原生自定义元素的模块。默认导出定义宿主组件。它可以组合本地或导入的函数组件，子组件无需单独注册标签。不支持的写法会在构建时收到诊断。
 
-下述静态组合写法针对本地 Alpha19 候选；已发布的 Alpha18 包可能仍有较早的限制。
+示例针对本地 Alpha19 候选，已发布的 Alpha18 包可能仍有较早的限制。Router 示例使用 `defineIslandConfig`。在显式配置 `generatedElementSite` 映射的[独立 Vite 项目](/zh/guide/getting-started)中，候选版也接受普通对象形式的 `openElement`。
 
 ## 法则一览
 
 | 法则 | 编译器承认 | 编译器拒绝 |
 | --- | --- | --- |
-| 一模块一组件 | 一个默认导出的函数组件加上它的 `defineIslandConfig` sidecar | 类的默认导出，或没有默认导出函数的模块（本范式不接纳它）；默认导出的函数不是组件（`OEC9040`） |
+| 每个模块一个宿主 | 一个默认导出的函数组件加上它的 `openElement` sidecar | 类的默认导出，或没有默认导出函数的模块（本范式不接纳它）；默认导出的函数不是组件（`OEC9040`） |
 | sidecar 就是身份 | `tag`、`root: 'light' \| 'shadow' \| 'closed'` | 无效的 root 取值（`OEIR_GENERATED_ELEMENT_ROOT_INVALID`） |
-| props 是一张声明的表 | 带类型的 props 形参（命名记录或一层解构，含 rest 绑定或受支持的字符串默认值），其成员与 `properties` 一一对应 | 没有 sidecar 行的类型成员，或没有类型成员的 sidecar 行（`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`） |
+| props 是一张声明的表 | 带类型的 props 形参（命名记录或一层解构，含 rest 绑定或与类型匹配的原语字面量默认值），其成员与 `properties` 一一对应 | 没有 sidecar 行的类型成员，或没有类型成员的 sidecar 行（`OEIR_GENERATED_ELEMENT_PROPERTY_MISMATCH`） |
 | 只有原语走 attribute 通道 | `string`、`number` 与 `boolean` 行 | 未声明 `attribute: false` 的数组、对象或 `trustedHtml` 行（`OEIR_GENERATED_ELEMENT_PROPERTY_INVALID`） |
 | 模块作用域与绑定 | import、sidecar、组件，以及下文显式 standalone Vite site 中提升的局部函数辅助声明 | 未解析或不受支持的模块绑定（`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`） |
 | setup 与守卫 | setup 资源、普通局部值、有限的 setup 赋值与条件提前 return | 不受支持的副作用或守卫后的资源声明（`OEC9041`） |
@@ -28,9 +28,9 @@ section: 'Core'
 | 生命周期是根 setup 里的内置调用 | 根正文里的 `onConnect`、`onDispose`、`onPropertyChange`、`onError` | 没有保留正文持有的 hook（`OEIR_LEAF_INVALID_ARTIFACT`） |
 | 页面是服务端函数 | 由 `definePage` 包裹的路由组件，可使用局部值、守卫及静态准入的导入子组件 | 事件处理器或不支持的动态组件值（`OEC9031`、`OEC9032`） |
 
-## 一模块一组件
+## 每个模块一个宿主
 
-一个模块就是一个组件。组件是默认导出，sidecar 名为 `openElement`。共享的辅助函数、表与常量可以放在普通模块里并导入。显式 standalone Vite site 还接纳下文所述的提升局部函数形式。
+默认导出宿主函数，将同一模块的配置命名为 `openElement`。共享的辅助函数、表与常量可以从普通模块导入。下文的独立 Vite 示例也支持提升的局部函数声明。
 
 ```tsx
 // app/islands/my-card.tsx
@@ -100,7 +100,9 @@ export function MyCard__ssrHost(props, lightChildren) { … }
 
 带 rest 的模式，例如 `{ label, ...rest }: { label: string; count: number }`，则在 setup 时执行一次原生解构。具名绑定与 `rest` 都是快照，`rest` 排除 `label`；之后属性更新不会刷新它们。
 
-一层解构成员还支持字面量字符串默认值，适用于必填或普通可选的字符串 prop。整个解构形参是 setup 快照；值被省略或为 `undefined` 时使用默认值，显式空字符串会保留。sidecar 显式默认值优先生效；如果宿主需要声明默认值，优先在 sidecar 中配置。数字、布尔、`null` 及嵌套默认值形式仍有限制，不应假定都能编译。
+不含 rest 的一层解构可以使用类型匹配的字符串、数字或布尔字面量默认值。在 JSX 中直接读取仍会响应更新。例如 `{ count = 0 }: { count?: number }` 的初始值为零，写入属性后 `<span>{count}</span>` 会更新。sidecar 中的默认值优先。两处都未声明默认值时，必填原语从类型零值开始，可选字符串在传值前保持 `undefined`，可选数字或布尔值则会导致构建失败。
+
+在 JavaScript 的 `.jsx` 组件中，可以在函数上方用 JSDoc 声明相同的 props，例如 `/** @param {{ label: string }} props */`。sidecar 中仍需声明 `label` 行。
 
 在显式 standalone Vite generated-element site 中，相对路径的 `import type` 可以提供能够解析的 props 类型别名，而不会产生运行时导入。本地类型也可以通过具名导出列表显式导出，并以导出名（包括别名）导入；仅作默认导出的类型不能通过具名导入使用。解析遵循适用的 TypeScript 项目选项；无法安全确定所属项目时（包括无法解析的项目引用），构建会拒绝该类型，不会悄悄选择后备声明。这并不承诺原始编译器调用、任意导入类型或泛型类型也能这样解析。
 
@@ -111,8 +113,7 @@ export const openElement = defineIslandConfig({
   tag: 'my-counter',
   root: 'shadow',
   properties: {
-    // 原语行省略默认值时会取其类型的零值；写出它，是为了记录
-    // 服务端与浏览器共同起步的那个种子值。
+    // 服务端和浏览器使用同一个显式初始值。
     start: { default: 0 },
   },
 });
@@ -501,9 +502,12 @@ export default function MyToggle(props: { enabled: boolean }) {
 
 ## 属性是字面量或受承认的通道
 
-内置元素上的属性，要么是字面量，要么是六种动态通道之一：`attribute`、`boolean`、`property`、`class`、`event` 与 `ref`。`class` 是一条值形态（VALUE-SHAPE）通道：沿用 class 创作/样式管线既有的规范转换——字符串或数字原样通过，数组按顺序摊平，记录取真值键并排序——超出这些值形态的输入失败关闭，而不是渲染 `[object Object]`。写入与其他通道使用同一个比较-写入（服务端字节与认领一致）；转换结果为空时 REMOVE class 属性，而不是写入 `class=""`。每个元素只有一个 class 值：同一元素上字面量 `class` 与动态 class 并存会被拒绝（`OEC9042`）。`style` 仍仅限字面量。
+内置元素支持字面量以及 `attribute`、`boolean`、`property`、`class`、`event` 和 `ref` 六种动态通道。样式类使用 `class`。字符串和数字会转为文本，数组按顺序展开，对象则选出值为真的键并按键名排序。`null`、`undefined` 和 `false` 不产生类名。结果为空时，运行时会移除 `class` 属性。同一元素上，字面量 `class` 与动态或展开传入的 `class` 冲突会触发 `OEC9042`。`style` 仅支持字面量。
 
 JSX 展开只有在 JSX 位置的键集静态可确定时才被承认：组件的类型化 props 记录（`<input {...props} />`），或组件内 `const attrs = { … }` 对象字面量（`<input {...attrs} />`）。展开会按源码顺序降级为逐通道的显式写入，因此 SSR、认领与更新走与显式写法完全相同的逐属性规则；后面的显式属性（或展开键）覆盖前面同名的条目——写在 `name="fixed"` 之前的展开不会赢，写在它之后则会。属性值保留各自的通道移除规则（`undefined`/`null` 的展开成员移除该属性；布尔成员保持 presence 语义，绝不渲染 `"false"`），`class` 沿用上面的值形态规则，函数值的展开成员与显式 event 通道一样安装处理器（不产生 SSR 字节）。其余情况以既有编码拒绝：键集不可证明的内置元素展开来源（调用、导入对象、解构后的 props 成员、rest/命名空间成员）、计算属性/方法/嵌套展开的成员，以及保留的 `key`/`ref` 通道。
+
+- `{...attrs}`（setup 对象字面量）是 setup 快照：之后成员值变化不会重写该属性；需要实时值请使用类型化 `props` 记录。
+- island/page root 的 `properties` 键必须是标识符，因此连字符属性（如 `aria-describedby`）不能声明为 island prop；响应式 aria 转发请使用 shared recipe child（带引号的类型成员 + props 展开）或既有显式属性通道。
 
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
@@ -675,12 +679,6 @@ export function AboutPage() { return <main><Child /></main>; }
 - [核心概念](/zh/guide/core-concepts)——这些法则降级到其上的元素与槽位模型。
 - [错误处理](/zh/guide/error-handling)——上文各错误码及其契约的目录。
 - [错误码](/zh/errors)——全部 `OEC9xxx` 诊断的生成参考表。
-
-## 补充：class 载体与展开快照
-
-- 同一元素只允许一个 class 载体：字面量 class 与动态 class 并存、或字面量 class 与展开携带的 `class` 键并存，都会被拒绝（`OEC9042`），字面量不会被静默覆盖。
-- `{...attrs}`（setup 对象字面量）是 setup 快照：之后成员值变化不会重写该属性；需要实时值请使用类型化 `props` 记录。
-- island/page root 的 `properties` 键必须是标识符，因此连字符属性（如 `aria-describedby`）不能声明为 island prop；响应式 aria 转发请使用 shared recipe child（带引号的类型成员 + props 展开）或既有显式属性通道。
 
 ### 跨模块 children 与组合边界
 

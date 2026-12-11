@@ -1,31 +1,6 @@
 /**
- * RED — an element-declared property default is not applied by the `<Name>__ssr`
- * producer when the props parameter destructures a NESTED object.
- *
- * Authored shape (the packed-consumer behavioural case `nested`):
- *
- * ```tsx
- * export const openElement = { tag: "proof-counter", root: "shadow", hydrate: "only",
- *   properties: { label: { attribute: false, default: { name: "" } } } };
- * export default function Counter({ label: { name } }: { label: { name: string } }) {
- *   return <button>{name}</button>;
- * }
- * ```
- *
- * The element-declared default (`default: { name: "" }`) is materialised on the
- * CLIENT path (`generated-element/shell-properties.ts` `initializeDeclaredProperties`
- * → `materialiseDefault`), so mount/update/unmount all read `""`. The emitted
- * `<Name>__ssr` producer has no equivalent: it reads `props.label.name` straight
- * out of the record it was handed, so `Counter__ssr({})` throws
- * `Cannot read properties of undefined (reading 'name')` instead of rendering the
- * declared default.
- *
- * This test EXECUTES the emitted producer (a vite library build of the compiled
- * module, evaluated in Node) and asserts the rendered HTML — never the emitted
- * source text. The shell specifier is aliased to a DOM-free shim (the real
- * props resolver/seeders plus a stub class factory) because the module-scope
- * `createGeneratedElementClassWithFeatures(...)` call needs a browser; the
- * `<Name>__ssr` producer itself is the compiler's own emitted bytes, unchanged.
+ * Apply declared property defaults through the generated SSR host producer,
+ * including reads delegated to a nested component.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

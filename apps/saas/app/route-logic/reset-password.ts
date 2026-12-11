@@ -1,5 +1,5 @@
 /**
- * /reset-password route logic (v0.44): plain module, consistent with the
+ * /reset-password route logic: plain module, consistent with the
  * other route-logic modules (the route module never holds logic).
  */
 import {

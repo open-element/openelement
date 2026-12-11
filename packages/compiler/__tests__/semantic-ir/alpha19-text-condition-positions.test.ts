@@ -1,36 +1,13 @@
-/**
- * Alpha19 P1 — text conditions (文本条件): what a conditional expression does in
- * ATTRIBUTE position versus in CHILD position, pinned behaviourally.
- *
- * The two positions do not share a gate. `jsx-attributes.ts` lowers an attribute
- * value straight through `host.expression(...)`; `function-frontend-slots.ts`
- * classifies a `{...}` child slot and decides between one `dynamic-text` slot,
- * a `condition` with per-arm channels, or a refusal.
- *
- * Every assertion here is on observable behaviour: the authored component is
- * compiled with `compileGeneratedElementIfAdmitted`, the emitted module is
- * BUNDLED with a real Vite production build (bundling is the load step, so a
- * module that is not valid JavaScript fails there), the bundle is imported and
- * its SSR host is driven. The observed values are the rendered host's attribute
- * pairs and the visible text a reader sees — never emitted source text, never
- * an internal step model.
- *
- * Refusals are pinned with the diagnostic code, the message and the authored
- * span the diagnostic points at; a refusal is a legitimate outcome and is
- * recorded as one.
- */
+/** Compare text conditionals in component return positions and JSX child slots. */
+
 import { visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { build } from 'vite';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 interface Props {
   readonly flag: boolean;
@@ -197,29 +174,7 @@ async function render(source: string, tag: string, rows: readonly Props[]): Prom
     writeFileSync(join(dir, 'island.js'), compiled!.code);
     const entry = join(dir, 'entry.js');
     writeFileSync(entry, `export { ${compiled!.ssrHostExport} as ssrHost } from './island.js';`);
-    const result = await build({
-      root: dir,
-      configFile: false,
-      logLevel: 'silent',
-      resolve: {
-        alias: {
-          [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
-          [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(
-            REPO_ROOT,
-            'packages/element/src/internal/compiled/generated-element/shell.ts',
-          ),
-        },
-      },
-      build: {
-        write: false,
-        minify: false,
-        lib: { entry, formats: ['es'], fileName: () => 'mod.js' },
-      },
-    });
-    const built = Array.isArray(result) ? result[0]! : result;
-    if (!('output' in built)) throw new Error('a19-text build unexpectedly started a watcher');
-    const chunk = built.output.find((item) => item.type === 'chunk');
-    if (chunk?.type !== 'chunk') throw new Error('a19-text bundle produced no JavaScript');
+    const chunk = await buildGeneratedChunk(dir, entry);
     const out = join(dir, 'mod.js');
     writeFileSync(out, chunk.code);
     const loaded = (await import(pathToFileURL(out).href)) as {

@@ -1,36 +1,7 @@
 /**
- * T4 / 16b-LC retained-child — DEPTH-1 nested-instance wiring, artifact contract (LOCAL, Node).
- *
- * The compiled module is the whole evidence surface here: no browser, no
- * runtime, no hand-written generated code. The plan v3 acceptance rows pinned
- * by this file:
- *
- * - the ROOT retaining body is the ONLY body that brackets an instance pass and
- *   emits a retain call: `beginInstancePass`/`endInstancePass` and
- *   `retainChildInstance` text appear exactly in the root mount/claim bodies and
- *   nowhere else (zero in recipe, claim-time-recipe, leaf and legacy bodies);
- * - `16b-LC retained-child` depth-1: a DIRECT hostless child is a leaf instance body — one
- *   module-local `<Name>__setup` factory, both its mount and its claim alias the
- *   retained record from the child host literal's `setup` property, and its body
- *   contains no ledger text at all;
- * - the site key is the authored-span literal `"<file>:<start>:<end>"`, emitted
- *   by ONE helper, byte-identical in mount and claim, unique per module;
- * - eligibility is the monotone fixpoint (B3): a target referenced from the root
- *   body AND from a leaf/recipe/legacy body is demoted and emits today's text
- *   everywhere; a target referenced only from the root body is retained;
- * - the root-target guard (B3b) is a conservative whole-module fallback: a
- *   component reference whose target is the module root (even on a dead
- *   component/recipe path) emits today's bytes with ZERO ledger text and adds no
- *   diagnostic; a reachable root reference keeps the existing mount-cycle
- *   refusal byte-identically;
- * - a module that retains nothing is byte-identical to HEAD `2545e0ac6`
- *   (SHA-256 pins, captured by running the HEAD generator on the same inputs);
- * - the host delta is the single optional `instance` field on
- *   `GeneratedElementHost` (B4), forwarded only by the root component's recipe
- *   factory, and no recipe/leaf/legacy body reads `host.instance`.
- *
- * LOCAL Node evidence for the wiring lane. Not M09 exit, not the M13 matrix, no
- * depth >= 2 retention claim (that stays OWED behind the transaction protocol).
+ * Inspect the emitted owner-pass wiring for retained child instances. Mount
+ * and claim share the authored-span site key. Targets that are also reachable
+ * from an ineligible body fall back to ordinary component calls.
  */
 
 import { hashBeforeFormFactorySplit } from './testlib/generated-element-baseline.ts';

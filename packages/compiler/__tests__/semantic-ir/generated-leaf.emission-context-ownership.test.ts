@@ -1,31 +1,8 @@
 /**
- * S4-01 — the leaf emission's module-wide tables have ONE owner: the emission
- * itself.
- *
- * Before this guard, `semantic-ir/generated-leaf/emission-context.ts` kept the
- * static import table and the host-resolved cross-module target table in
- * MODULE-LEVEL WeakMaps keyed by component, `generateLeafModule` registered the
- * tables before emission and DELETED them again when a call passed no table
- * (the verifier-F2 leak fix). That is process-global mutable state owned by no
- * object: the correctness of a generation depended on a clear-before-set ritual
- * that only the one caller happened to perform.
- *
- * The tables now live in one `LeafEmissionContext` created per
- * `generateLeafModule` call and threaded to every emitter (`EmitState.emission`
- * or an explicit oracle parameter). This file pins the ownership structurally
- * and behaviourally:
- *
- * 1. no module-level registry declaration remains in the leaf tree (and the
- *    retired WeakMap names appear nowhere in the compiler source);
- * 2. the context type is exported by the one module and the emitter entry
- *    points take it as a parameter instead of looking a table up by component;
- * 3. the verifier-F2 behaviour still holds: a second generation of the same
- *    model with no table cannot inherit the first call's targets;
- * 4. two different tables handed to two generations stay independent (each
- *    module header names its OWN alias).
- *
- * Source-scan form modelled on the S3-10 managed-peer owner guard.
+ * Each emission owns its component target tables. Independent and subsequent
+ * generations must not see targets registered by another emission.
  */
+
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';

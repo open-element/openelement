@@ -6,7 +6,7 @@
  * live here once; the suites own the assertions. Extracted verbatim.
  */
 
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
@@ -65,16 +65,16 @@ export async function setupSuite(): Promise<void> {
   // this file's location, never `process.cwd()`: the canonical task runs vitest
   // from `packages/compiler`, where a cwd-anchored scratch dir has no
   // `@openelement/element` link to walk up to.
-  scratch = join(
-    import.meta.dirname,
-    '..',
-    '..',
-    '..',
-    'node_modules',
-    '.oe-server-component-composition',
+  scratch = await mkdtemp(
+    join(
+      import.meta.dirname,
+      '..',
+      '..',
+      '..',
+      'node_modules',
+      '.oe-server-component-composition-',
+    ),
   );
-  await rm(scratch, { recursive: true, force: true });
-  await mkdir(scratch, { recursive: true });
 }
 
 export async function teardownSuite(): Promise<void> {

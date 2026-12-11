@@ -5,13 +5,14 @@
  * hide a split signal engine.
  */
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { chromium, expect, firefox, webkit, type Page } from '@playwright/test';
+import { chromium, expect, firefox, webkit, type Browser, type Page } from '@playwright/test';
 import {
   DEV_SERVER_DEPENDENCY_OVERRIDES,
   DEV_SERVER_STARTER_PIN,
@@ -21,10 +22,9 @@ import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
 import {
   assertConsumerDoesNotResolveIntoRepository,
   assertInstalledDevServerOverrides,
-  reservePort,
   runProcess,
 } from './consumer-packaged-process.ts';
-import { resolvePackedAppTarballs } from './consumer-packaged-tarballs.ts';
+import { resolvePackedAppTarballs, type PackedAppTarball } from './consumer-packaged-tarballs.ts';
 
 const files = {
   'tsconfig.json': JSON.stringify({
@@ -66,10 +66,10 @@ export default function DevSignal() {
 
 async function verifyBrowser(
   origin: string,
-  browserType: typeof chromium,
+  browser: Browser,
   noDiscovery: boolean,
 ): Promise<void> {
-  const browser = await browserType.launch();
+  const browserName = browser.browserType().name();
   const errors: string[] = [];
   const events: object[] = [];
   function observe(page: Page, visit: string): void {
@@ -190,19 +190,20 @@ document.documentElement.setAttribute('data-packed-probe-same-signal', String(pu
     );
     assert.deepEqual(errors, []);
     console.log(
-      `${browserType.name()} ${browser.version()}: 25→75, cleanup/reconnect, repeat visit, shared runtime; ${optimized.length} prebundled script URLs, ${initialDocuments} initial document request(s)`,
+      `${browserName} ${browser.version()}: 25→75, cleanup/reconnect, repeat visit, shared runtime; ${optimized.length} prebundled script URLs, ${initialDocuments} initial document request(s)`,
     );
   } catch (cause) {
-    console.error(JSON.stringify({ browser: browserType.name(), noDiscovery, events }, null, 2));
+    console.error(JSON.stringify({ browser: browserName, noDiscovery, events }, null, 2));
     throw cause;
-  } finally {
-    await browser.close();
   }
 }
 
-const tarballs = await resolvePackedAppTarballs();
-const initialRoot = process.cwd();
-for (const vite of [VITE_DEV_PIN, '8.0.0']) {
+async function verifyVite(
+  vite: string,
+  tarballs: readonly PackedAppTarball[],
+  browsers: Map<typeof chromium, Browser>,
+): Promise<void> {
+  const initialRoot = process.cwd();
   const root = await mkdtemp(join(tmpdir(), 'oe-packed-dev-signal-'));
   try {
     const dependencies = Object.fromEntries(
@@ -243,21 +244,43 @@ for (const vite of [VITE_DEV_PIN, '8.0.0']) {
     const { createServer }: typeof import('vite') = await import(viteModule);
     process.chdir(root);
     for (const noDiscovery of [true, false]) {
-      const port = await reservePort();
+      const host = '127.0.0.1';
       const server = await createServer({
         configLoader: 'native',
         cacheDir: join(root, 'node_modules', noDiscovery ? '.vite-explicit' : '.vite'),
         optimizeDeps: { noDiscovery },
-        server: { host: '127.0.0.1', port, strictPort: true },
+        server: { host, port: 0, strictPort: true },
       });
       try {
-        await server.listen();
-        const address = server.httpServer?.address();
-        assert.ok(address && typeof address === 'object');
-        assert.equal(address.port, port);
+        const { httpServer } = server;
+        assert.ok(httpServer, 'Vite must expose its HTTP server');
+        // Vite's dev-server listen() falls back to its default port for 0.
+        const listening = once(httpServer, 'listening');
+        httpServer.listen(0, host);
+        await listening;
+        const address = httpServer.address();
+        assert.ok(address && typeof address === 'object', 'Vite must listen on a TCP address');
+        assert.equal(address.address, host);
+        const { port } = address;
+        assert.ok(
+          Number.isInteger(port) && port > 0 && port <= 65_535,
+          `Invalid Vite port ${port}`,
+        );
         console.log(`Vite ${vite}, discovery ${noDiscovery ? 'disabled' : 'enabled'}`);
         for (const engine of [chromium, firefox, webkit]) {
-          await verifyBrowser(`http://127.0.0.1:${address.port}`, engine, noDiscovery);
+          // macOS CI has timed out in Firefox cells that reused a browser process.
+          const reuse = engine !== firefox;
+          const browser = (reuse ? browsers.get(engine) : undefined) ?? (await engine.launch());
+          if (reuse) browsers.set(engine, browser);
+          try {
+            await verifyBrowser(`http://${host}:${port}`, browser, noDiscovery);
+          } finally {
+            if (reuse) {
+              for (const context of browser.contexts()) await context.close();
+            } else {
+              await browser.close();
+            }
+          }
         }
       } finally {
         await server.close();
@@ -267,4 +290,14 @@ for (const vite of [VITE_DEV_PIN, '8.0.0']) {
     process.chdir(initialRoot);
     await rm(root, { recursive: true, force: true });
   }
+}
+
+const tarballs = await resolvePackedAppTarballs();
+const browsers = new Map<typeof chromium, Browser>();
+try {
+  for (const vite of [VITE_DEV_PIN, '8.0.0']) {
+    await verifyVite(vite, tarballs, browsers);
+  }
+} finally {
+  await Promise.all([...browsers.values()].map((browser) => browser.close()));
 }

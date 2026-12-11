@@ -3,7 +3,6 @@ import process from 'node:process';
 import {
   closeSync,
   constants,
-  fstatSync,
   ftruncateSync,
   lstatSync,
   mkdirSync,
@@ -21,9 +20,9 @@ import { hasControlCharacter } from '../../internal/control-characters.ts';
 import { DEFAULT_OUT_DIR, publicOutputDir } from './paths.ts';
 import { previousOutputFile, rememberPublishOutput } from './publish-invocation.ts';
 import { cacheControlFor } from './static-cache.ts';
+import { openCanonicalRegularFile, readCanonicalRegularFile } from './build-output-path.ts';
 
 const MANIFEST_FILE = 'publish-manifest.json';
-const NO_LINK_FILE_FLAGS = (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
 /**
  * The public-snapshot record version this build writes AND verifies
@@ -115,48 +114,6 @@ export function publicTreePaths(root: string): string[] {
   }
   visit('');
   return files.sort();
-}
-
-function openCanonicalRegularFile(file: string, access: number) {
-  const fd = openSync(file, access | NO_LINK_FILE_FLAGS);
-  try {
-    const opened = fstatSync(fd, { bigint: true });
-    if (!opened.isFile()) throw new Error('Expected a regular file descriptor');
-    // O_NOFOLLOW covers the leaf when available. Check canonical ancestry
-    // and match the path to the descriptor before reading any bytes. The build
-    // and host must keep the parent directories under their own control.
-    const canonical = normalize(realpathSync(file));
-    const current = lstatSync(file, { bigint: true });
-    if (
-      canonical !== file ||
-      !current.isFile() ||
-      current.dev !== opened.dev ||
-      current.ino !== opened.ino
-    ) {
-      throw new Error('The path does not identify the opened file');
-    }
-    return { fd, opened };
-  } catch (error) {
-    closeSync(fd);
-    throw error;
-  }
-}
-
-/** Read the verified file descriptor without reopening its pathname. */
-export function readCanonicalRegularFile(
-  file: string,
-  diagnostic: string,
-): { bytes: Buffer; mode: number } {
-  try {
-    const { fd, opened } = openCanonicalRegularFile(file, constants.O_RDONLY);
-    try {
-      return { bytes: readFileSync(fd), mode: Number(opened.mode & 0o777n) };
-    } finally {
-      closeSync(fd);
-    }
-  } catch (cause) {
-    throw new Error(diagnostic, { cause });
-  }
 }
 
 function readPublishFile(
@@ -289,9 +246,8 @@ function stagedPublishOwner(manifest: string): string | undefined {
  * - {@linkcode writePublishOutput} is the one writer. A pipeline's FINAL
  *   producer seals `complete: true`; a phase that leaves later producers
  *   behind it seals `complete: false` ({@linkcode publishesPartialRecord}).
- *   There is no second writer: the Site build re-seals through this same
- *   function after its own producers finish, and `www/tools/emit-site-sitemap.ts`
- *   is that pipeline's final producer.
+ *   The site build uses this same function to seal the manifest again
+ *   after its final producer emits the sitemap.
  * - {@linkcode checkPublishOutput} is every consumer's one verifier: a
  *   missing, foreign, malformed, mismatched or INCOMPLETE record fails closed.
  *   Only the producer that extends a staged record may read it

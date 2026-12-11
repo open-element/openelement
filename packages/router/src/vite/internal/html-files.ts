@@ -1,5 +1,10 @@
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'pathe';
+import {
+  buildOutputPathResolver,
+  readCanonicalRegularFile,
+  rewriteCanonicalRegularFile,
+} from './build-output-path.ts';
 
 interface HtmlFileEntry {
   absolutePath: string;
@@ -24,7 +29,7 @@ export function walkFileEntries(
     for (const entry of entries) {
       const relativePath = relativeDir ? join(relativeDir, entry.name) : entry.name;
       if (entry.isDirectory()) files.push(...walkFileEntries(root, extension, relativePath));
-      else if (!extension || entry.name.endsWith(extension)) {
+      else if (entry.isFile() && (!extension || entry.name.endsWith(extension))) {
         files.push({ absolutePath: join(root, relativePath), relativePath });
       }
     }
@@ -39,6 +44,30 @@ export function walkHtmlFileEntries(root: string, relativeDir = ''): HtmlFileEnt
   return walkFileEntries(root, '.html', relativeDir);
 }
 
+/** Validate the complete current HTML inventory before any document is changed. */
+export function htmlOutputFiles(root: string, files?: readonly string[]): HtmlFileEntry[] {
+  const candidates = files ?? walkHtmlFileEntries(root).map((file) => file.relativePath);
+  const resolveFile = buildOutputPathResolver(root);
+  return [...new Set(candidates)]
+    .filter((file) => file.endsWith('.html'))
+    .sort()
+    .map((relativePath) => ({
+      relativePath,
+      absolutePath: resolveFile(relativePath),
+    }));
+}
+
+export function readHtmlOutput(file: HtmlFileEntry): string {
+  return readCanonicalRegularFile(
+    file.absolutePath,
+    `Expected a canonical HTML output file at ${file.relativePath}`,
+  ).bytes.toString('utf8');
+}
+
+export function writeHtmlOutput(file: HtmlFileEntry, content: string): void {
+  rewriteCanonicalRegularFile(file.absolutePath, content);
+}
+
 /**
  * Visit each HTML file under dir. The visitor receives the file content and
  * absolute path; returning a string overwrites the file, null leaves it as-is.
@@ -47,9 +76,9 @@ export function visitHtmlFiles(
   dir: string,
   visitor: (content: string, fullPath: string) => string | null,
 ): void {
-  for (const entry of walkHtmlFileEntries(dir)) {
-    const content = readFileSync(entry.absolutePath, 'utf8');
-    const result = visitor(content, entry.absolutePath);
-    if (result !== null) writeFileSync(entry.absolutePath, result, 'utf8');
+  for (const entry of htmlOutputFiles(dir)) {
+    const content = readHtmlOutput(entry);
+    const result = visitor(content, join(dir, entry.relativePath));
+    if (result !== null) writeHtmlOutput(entry, result);
   }
 }

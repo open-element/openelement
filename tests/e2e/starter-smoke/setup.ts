@@ -4,9 +4,9 @@
  *
  * Builds the packed-starter verification surface on the B5 Node/pnpm consumer
  * surface (ADR-0161): packs the release tarballs through the release
- * toolchain (vp pack via publish-npm dry-run), runs the packed create CLI
- * under Node to generate a fresh starter (the non-interactive default, the
- * #1530 showcase form), rewires the starter's @openelement/* dependencies to
+ * toolchain or verifies the CI job's packed dry-run output, runs the packed
+ * create CLI under Node to generate a fresh starter (the default #1530 showcase),
+ * rewires the starter's @openelement/* dependencies to
  * the same current-SHA tarballs, installs the starter's own dependency
  * surface with pnpm, then builds it. The built dist/ + dist/server/ are
  * served by the starter's own `start` script during the Playwright run.
@@ -34,8 +34,13 @@ import { pathToFileURL } from 'node:url';
 import { join, resolve } from 'node:path';
 import { runStep } from '../../lib/qualify-harness/command-run.ts';
 import { createStarterSmokeWorkDir } from './paths.ts';
+import { assertPackedDryRun } from '../../../tools/release/packed-dry-run.ts';
+import { tarballPath } from '../../../tools/lib/npm-tarball.ts';
 
 const repoRoot = resolve(import.meta.dirname!, '..', '..', '..');
+const packedDigest = process.env.OPENELEMENT_PACKED_DRY_RUN_DIGEST;
+if (packedDigest !== undefined) await assertPackedDryRun(repoRoot, packedDigest);
+
 /** This run's mkdtemp root (or the caller's STARTER_SMOKE_WORK_DIR verbatim). */
 const workDir = createStarterSmokeWorkDir();
 const appDir = join(workDir, 'my-blog');
@@ -45,21 +50,16 @@ const PACKAGES = ['protocol', 'element', 'compiler', 'router', 'create'] as cons
 /**
  * The release toolchain (vp pack) writes each packed tarball next to the
  * package sources under its logical artifact name. Returns the tarball path.
- * The pack run itself happens once in main() — one invocation produces every
- * retained tarball, so per-package repetition only re-pays the whole pack.
  */
-async function packAndExtract(pkg: (typeof PACKAGES)[number]): Promise<string> {
+async function extractPackedPackage(pkg: (typeof PACKAGES)[number]): Promise<string> {
   const pkgDir = join(repoRoot, 'packages', pkg);
-  const manifest = JSON.parse(await readFile(join(pkgDir, 'package.json'), 'utf8')) as {
+  const { name, version } = JSON.parse(await readFile(join(pkgDir, 'package.json'), 'utf8')) as {
     name: string;
     version: string;
   };
-  const artifact = join(
-    pkgDir,
-    `${manifest.name.replace('@', '').replace('/', '-')}-${manifest.version}.tgz`,
-  );
+  const artifact = tarballPath({ dir: pkgDir, name, version });
   if (!existsSync(artifact)) {
-    throw new Error(`pack:dry-run produced no ${artifact}`);
+    throw new Error(`Missing packed archive ${artifact}`);
   }
   const extractDir = join(depsDir, pkg);
   mkdirSync(extractDir, { recursive: true });
@@ -318,11 +318,11 @@ async function main(): Promise<void> {
   rmSync(appDir, { recursive: true, force: true });
   rmSync(depsDir, { recursive: true, force: true });
   mkdirSync(depsDir, { recursive: true });
-  // Pack fresh on every setup run: a stale tarball would silently qualify
-  // yesterday's sources (one pack produces every retained tarball).
-  await runStep('pnpm', ['--dir', 'tools/release', 'run', 'pack:dry-run'], { cwd: repoRoot });
+  if (packedDigest === undefined) {
+    await runStep('pnpm', ['--dir', 'tools/release', 'run', 'pack:dry-run'], { cwd: repoRoot });
+  }
   const tarballs = {} as Record<(typeof PACKAGES)[number], string>;
-  for (const pkg of PACKAGES) tarballs[pkg] = await packAndExtract(pkg);
+  for (const pkg of PACKAGES) tarballs[pkg] = await extractPackedPackage(pkg);
 
   const createCli = join(depsDir, 'create', 'src', 'cli.js');
   await assertPackedCliPrintsCanonicalCommand(createCli);

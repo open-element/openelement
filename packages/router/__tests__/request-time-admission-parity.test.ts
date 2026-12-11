@@ -20,15 +20,17 @@
  *      logic, and no slash logic inside the predicate loop.
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { describe, expect, test } from 'vitest';
-import { join } from 'node:path';
+import { describe, expect, onTestFinished, test } from 'vitest';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Hono } from 'hono';
 import { createRouteMiddleware } from '../../router/src/http.ts';
 import { URLPatternRouter } from '../../router/src/internal/router/url-pattern-router.ts';
 import { normalizeRoutePatternForURLPattern } from '@openelement/router/router';
 import { renderRequestTimeServerModule } from '../src/vite/internal/ssg/ssg-helpers.ts';
+import { dispatchRequest } from '../src/vite/internal/static-serve.ts';
 
 interface CorpusRoute {
   /** Framework route path (Hono dialect, e.g. '/item/:id', '/docs/:path{.+}'). */
@@ -131,21 +133,6 @@ const CORPUS: CorpusCase[] = [
     ],
   },
   {
-    // Trailing-slash tolerance (owner ruling, R2-b): the other spelling of a
-    // request-time route is admitted too. The canonical table stays strict
-    // here, so '/live/' has no winner — but admission must still be true, or
-    // a stale static artifact 'live/index.html' would answer before the
-    // server entry could.
-    name: 'trailing-slash spelling of a request-time route is admitted',
-    routes: [{ path: '/live', requestTime: true }],
-    probes: [
-      { pathname: '/live/', winner: null },
-      // Not the other spelling: tolerance never becomes prefix matching.
-      { pathname: '/live/x', winner: null },
-      { pathname: '/liv', winner: null },
-    ],
-  },
-  {
     name: 'method-specific routes, GET/HEAD and defined 405',
     routes: [
       { path: '/form', requestTime: true, methods: ['GET', 'POST'] },
@@ -210,48 +197,32 @@ const CORPUS: CorpusCase[] = [
   },
 ];
 
-/** Import isRequestTimePath from a generated server entry for `routes`. */
-async function loadAdmissionPredicate(
-  routes: CorpusRoute[],
-  caseIndex: number,
-): Promise<(pathname: string) => boolean> {
-  const dir = await mkdtemp(join(tmpdir(), 'oe-'));
-  try {
-    await writeFile(
-      join(dir, 'entry.js'),
-      "export const openElementHandler = () => new Response('stub');\n" +
-        'export function __setRequestTimeClientScript() {}\n',
-    );
-    await writeFile(
-      join(dir, 'client-assets.js'),
-      "export const clientAssets = { entry: '', islands: {}, shared: [] };\n",
-    );
-    await writeFile(
-      join(dir, 'index.js'), // Mirrors ssg-render.ts: only request-time routes reach the module.
-      renderRequestTimeServerModule(
-        routes.filter((route) => route.requestTime).map(({ path }) => ({ path })),
-      ),
-    );
-    const mod = (await import(`file://${join(dir, 'index.js')}?case=${caseIndex}`)) as {
-      isRequestTimePath?: unknown;
-    };
-    expect(
-      typeof mod.isRequestTimePath,
-      'generated entry must export isRequestTimePath (admission only, #1215)',
-    ).toEqual('function');
-    expect(
-      'matchRequestTimeRoute' in mod,
-      'generated entry must not export a route winner (#1215)',
-    ).toEqual(false);
-    const predicate = mod.isRequestTimePath as (pathname: string) => boolean;
-    return (pathname) => {
-      const admitted = predicate(pathname);
-      expect(typeof admitted, 'admission answers a boolean only').toEqual('boolean');
-      return admitted;
-    };
-  } finally {
-    await rm(dir, { recursive: true }).catch(() => {});
-  }
+async function loadRequestTimeEntry(routes: CorpusRoute[], root: string) {
+  await writeFile(
+    join(root, 'entry.js'),
+    'export const openElementHandler = (request) =>\n' +
+      "  new Response('server:' + new URL(request.url).pathname);\n" +
+      'export function __setRequestTimeClientScript() {}\n',
+  );
+  await writeFile(
+    join(root, 'client-assets.js'),
+    "export const clientAssets = { entry: '', islands: {}, shared: [] };\n",
+  );
+  const path = join(root, 'index.js');
+  await writeFile(
+    path,
+    renderRequestTimeServerModule(
+      routes.filter((route) => route.requestTime).map(({ path }) => ({ path })),
+    ),
+  );
+  const entry = (await import(pathToFileURL(path).href)) as {
+    default: (event: { req: Request }) => Promise<Response>;
+    isRequestTimePath: (pathname: string) => boolean;
+  };
+  expect(typeof entry.default).toBe('function');
+  expect(typeof entry.isRequestTimePath).toBe('function');
+  expect(entry).not.toHaveProperty('matchRequestTimeRoute');
+  return entry;
 }
 
 /**
@@ -307,12 +278,14 @@ function honoEntryFor(routes: CorpusRoute[]): Hono {
 }
 
 describe('request-time admission parity: one observable winner across the corpus (#1215)', () => {
-  for (const [index, corpusCase] of CORPUS.entries()) {
+  for (const corpusCase of CORPUS) {
     test(corpusCase.name, async () => {
       const table = new URLPatternRouter(
         corpusCase.routes.map(({ path, methods }) => ({ path, methods })),
       );
-      const admission = await loadAdmissionPredicate(corpusCase.routes, index);
+      const root = await mkdtemp(join(tmpdir(), 'oe-request-time-admission-'));
+      onTestFinished(() => rm(root, { recursive: true, force: true }));
+      const { isRequestTimePath } = await loadRequestTimeEntry(corpusCase.routes, root);
       const hono = honoEntryFor(corpusCase.routes);
 
       for (const probe of corpusCase.probes) {
@@ -360,7 +333,7 @@ describe('request-time admission parity: one observable winner across the corpus
         }
 
         // 3. Admission is derived only: exact OR over request-time patterns…
-        const admitted = admission(probe.pathname);
+        const admitted = isRequestTimePath(probe.pathname);
         expect(admitted, `admission is the derived predicate for ${label}`).toEqual(
           derivedAdmission(corpusCase.routes, probe.pathname),
         );
@@ -375,6 +348,41 @@ describe('request-time admission parity: one observable winner across the corpus
       }
     });
   }
+});
+
+test('both request-time slash spellings win over stale static documents without admitting prefixes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-request-time-slash-'));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const dist = join(root, 'dist');
+  const bareDist = join(root, 'empty');
+  const server = join(dist, 'server');
+  await mkdir(server, { recursive: true });
+  await mkdir(bareDist);
+
+  const routes = ['/live', '/blog/:slug', '/docs/'].map((path) => ({ path, requestTime: true }));
+  const entry = await loadRequestTimeEntry(routes, server);
+  for (const file of ['live/index.html', 'blog/x/index.html', 'docs/index.html']) {
+    const output = join(dist, file);
+    await mkdir(dirname(output), { recursive: true });
+    await writeFile(output, '<h1>stale artifact</h1>');
+  }
+
+  const get = (path: string, distDir = dist) =>
+    dispatchRequest(new Request(`https://parity.test${path}`), { distDir, serverMod: entry });
+  for (const path of ['/live', '/live/', '/blog/x', '/blog/x/', '/docs', '/docs/']) {
+    expect(entry.isRequestTimePath(path), path).toBe(true);
+    const response = await get(path);
+    expect(await response.text(), path).toBe('server:' + path);
+  }
+  for (const path of ['/live/x', '/liv', '/blog', '/blog/x/y', '/other', '/other/']) {
+    expect(entry.isRequestTimePath(path), path).toBe(false);
+  }
+  for (const path of ['/live/', '/other']) {
+    const response = await get(path, bareDist);
+    expect(await response.text(), path).toBe('server:' + path);
+  }
+
+  expect(new URLPatternRouter(routes).match('/live/')).toBeNull();
 });
 
 test('generated request-time module owns admission only — no winner semantics (#1215)', () => {

@@ -32,7 +32,7 @@ export interface ClaimContext {
   /** Components currently being tested, so a reference cycle fails closed. */
   readonly stack: Set<string>;
   /**
-   * B2 / ADR-0185: host-resolved cross-module targets, keyed by the authored JSX
+   * Host-resolved cross-module targets, keyed by the authored JSX
    * tag. A module without this table keeps the pre-cross-module claimability
    * answer exactly (`undefined` ⇒ an unknown tag is not claimable).
    */

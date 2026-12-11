@@ -619,7 +619,7 @@ test('defineIslandConfig() rejects non-canonical island metadata', () => {
       defineIslandConfig({ hydrate: 'lazy' } as never);
     },
     Error,
-    'Invalid island hydrate strategy "lazy"',
+    'Invalid island hydrate strategy "lazy". Use one of: load, idle, visible, only, none, media.',
   );
   assertThrowsIncludes(
     () => {

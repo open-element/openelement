@@ -143,6 +143,20 @@ export async function removeUiSuites(outputDir: string): Promise<void> {
   }
 }
 
+/** Pagefind's language map is unordered; give the published JSON stable bytes. */
+export async function sortEntryLanguages(outputDir: string): Promise<void> {
+  const path = join(outputDir, 'pagefind-entry.json');
+  const entry = JSON.parse(await readFile(path, 'utf8')) as {
+    languages: Record<string, unknown>;
+  };
+  const languages = Object.fromEntries(
+    Object.keys(entry.languages)
+      .sort()
+      .map((locale) => [locale, entry.languages[locale]]),
+  );
+  await writeFile(path, JSON.stringify({ ...entry, languages }));
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
@@ -220,6 +234,7 @@ export async function main(): Promise<void> {
 
   await waitForUiCopy(outputPath);
   await removeUiSuites(outputPath);
+  await sortEntryLanguages(outputPath);
 
   console.log(`Pagefind: indexed ${page_count} page(s) -> ${outputPath}`);
   await index.deleteIndex();

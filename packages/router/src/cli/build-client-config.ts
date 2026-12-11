@@ -146,7 +146,8 @@ export function createClientBuildConfig(
     },
     build: {
       outDir: clientOutDir,
-      emptyOutDir: true,
+      // The outer build owns cleanup. This directory can already contain its public assets.
+      emptyOutDir: false,
       chunkSizeWarningLimit: CHUNK_SIZE_WARNING_LIMIT_KB,
       minify: 'oxc',
       manifest: true,

@@ -1,31 +1,6 @@
 /**
- * M09-2a — the island sidecar `delegatesFocus` source (D-delegatesFocus,
- * 2026-11-14), LOCAL Node.
- *
- * The owner decision: expose the existing `@element(tag, { delegatesFocus })`
- * vocabulary on the island sidecar, read by the compiler lane from the same
- * authored statement as `root` (D-root-source), and reject `true` without a
- * shadow root. These tests pin the reader's contract and the lane's use of it:
- *
- * - `readIslandMetadata` reads `delegatesFocus: true` / `false` / absent and
- *   keeps `root` in the same fact record;
- * - a dynamic value, another literal, a duplicate key, a shorthand and a
- *   spread refuse with the internal, source-located
- *   `OEIR_GENERATED_ELEMENT_DELEGATES_FOCUS_INVALID` — never a guessed fact;
- * - `delegatesFocus: true` with `root: 'light'` (or no root, which the shell
- *   defaults to light) refuses with
- *   `OEIR_GENERATED_ELEMENT_DELEGATES_FOCUS_WITHOUT_SHADOW`;
- * - `false` is the documented default and carries no shadow requirement;
- * - the admission carries the fact next to root/componentName/propsParameter;
- * - the descriptor emits `delegatesFocus: true` only for a true fact, and the
- *   emitted `<Name>__ssrHost` threads the typed DSD option so the
- *   parser-adopted root reports the same fact as the descriptor;
- * - the emitter refuses the pair directly (defense in depth) and keeps a
- *   delegatesFocus-free tail byte-identical to M09-1a's.
- *
- * The router scanner stays the authority for the sidecar's accepted shape and
- * error text; the router↔compiler agreement is guarded separately, in the
- * router's `island-metadata-drift-guard.test.ts` (P8 consumer form).
+ * Validate the authored delegatesFocus setting and its generated descriptor
+ * and SSR option. Only the shadow root supports this authored setting.
  */
 
 import { describe, expect, test } from 'vitest';

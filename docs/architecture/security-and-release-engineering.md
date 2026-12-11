@@ -8,13 +8,46 @@ summary: Delegated generic checks, the OpenElement-specific test layers and the 
 
 Generic checks are delegated directly to mature tools: gitleaks, CodeQL, dependency review, actionlint, zizmor, oxfmt formatting, oxlint linting, `tsc` typechecking, and Markdown lint. OpenElement-specific tests remain only for Element/Router semantics, package artifacts, browser/server graphs, and release state.
 
-Executable specifications live in explicit fixtures, not in `tools/`. Source fixtures diagnose development regressions; release admission accepts only packed or published consumers installed outside the workspace. Test layers stay separate: vitest owns pure semantics, vitest browser mode with the Playwright provider owns compiled Custom Element browser conformance — Chromium-only on the PR layer, the full Chromium/Firefox/WebKit matrix on the release train — and Playwright owns document/application E2E. (Before the Node conversion, pure semantics ran on Deno's test runner and browser conformance on Web Test Runner; both runners are retired.)
+Executable specifications live in explicit fixtures, not in `tools/`. Source fixtures diagnose development regressions; release admission accepts only packed or published consumers installed outside the workspace. Test layers stay separate: vitest owns pure semantics and the Router’s Node HTTP contracts, vitest browser mode with the Playwright provider owns compiled Custom Element browser conformance — Chromium-only on the PR layer, the full Chromium/Firefox/WebKit matrix on the release train — and Playwright owns document/application E2E. (Before the Node conversion, pure semantics ran on Deno's test runner and browser conformance on Web Test Runner; both runners are retired.)
 
 A release is bound to one exact candidate SHA. Required CI, human review, a fresh independent verifier, Trusted Publishing/OIDC, package provenance, and explicit maintainer approval establish release trust. Git tags preserve pre-1.0 source history; GitHub Releases begin with `1.0.0-alpha.1` and release tooling must work with no older Release objects.
 
+## Release evidence diagnostics
+
+For PR CodeQL review, set `base_repo` to the upstream owner/name and `pr` to
+the PR number. Query the base repository even for a PR from a fork. Review
+each open alert and record its disposition.
+
+```sh
+gh api --method GET --paginate --slurp "repos/${base_repo}/code-scanning/alerts" \
+  -f "ref=refs/pull/${pr}/merge" -f tool_name=CodeQL -F per_page=100
+```
+
+To inspect retained artifacts, set `run_id` to the verified Full run ID and
+use the repository that owns that run as `run_repo`. Check the artifact names
+and expiration status across the returned pages.
+
+```sh
+gh api --paginate --slurp "repos/${run_repo}/actions/runs/${run_id}/artifacts?per_page=100"
+```
+
+Keep failed API requests visible when recording diagnostics. With current
+Site content generated, run the registry drift check to compare the release
+ledger and Site version claims with live npm.
+
+```sh
+vp run --no-cache --fail-if-no-match --filter @openelement/tools-release registry-drift:check
+```
+
+For historical v1 report replay, open the full tree at
+`2cce0ab1ba90ddffd52e115f68d7d443440bf103` and use its
+`node tools/release/evidence-bind.ts --check <report.json> --sha <candidate-sha>`.
+The Alpha15 evidence index is available with
+`git show e655a0bab6f1396f4ed1a10208794e51e592b0ce:docs/release/evidence/alpha15/README.md`.
+
 ## CSRF same-origin floor and its residual window
 
-The generated action POST handler carries a fail-closed same-origin floor — the typed `runActionProtocol` in `packages/router/src/vite/internal/server-runtime/action-runtime.ts` (ADR-0160 rule (a): the generated entry imports the protocol and `entry-action-runtime.ts` emits only each route's wiring). It is wiring-pinned in `entry-renderer.test.ts`, behavior-pinned by `packages/router/__tests__/server-runtime-action-runtime.test.ts`, and pinned end to end by `tests/fixtures/router-request-time/e2e/csrf.spec.ts` and the CSRF steps of `packages/router/__tests__/request-time-parity.test.ts`. A request is rejected when `Sec-Fetch-Site` is `cross-site`; when `Origin` is present, not `null`, and does not match the request URL origin (loopback hostname aliases `localhost` / `127.0.0.1` / `[::1]` count as the same origin); or when `Sec-Fetch-Site` is `same-site` but `Origin` is missing or `null` — a forged header, since browsers send `Origin` on POST (#921). `Origin: null` with `Sec-Fetch-Site: same-origin` is a browser that suppressed the referrer (#938) and passes. `OPEN_ELEMENT_DISABLE_CSRF=1` on the request env binding (`c.env` / Nitro runtime env) opts the whole floor out per environment.
+The generated action POST handler carries a fail-closed same-origin floor — the typed `runActionProtocol` in `packages/router/src/vite/internal/server-runtime/action-runtime.ts` (ADR-0160 rule (a): the generated entry imports the protocol and `entry-action-runtime.ts` emits only each route's wiring). It is wiring-pinned in `entry-renderer.test.ts`, behavior-pinned by `packages/router/__tests__/server-runtime-action-runtime.test.ts`, and covered by the dev, Nitro and built `oe start` HTTP cases in `packages/router/__tests__/production-route-ownership.test.ts`. The `oe start` cases run on the Router PR gate and exercise the default floor and the opt-out on the same sealed build. A request is rejected when `Sec-Fetch-Site` is `cross-site`; when `Origin` is present, not `null`, and does not match the request URL origin (loopback hostname aliases `localhost` / `127.0.0.1` / `[::1]` count as the same origin); or when `Sec-Fetch-Site` is `same-site` but `Origin` is missing or `null` — a forged header, since browsers send `Origin` on POST (#921). `Origin: null` with `Sec-Fetch-Site: same-origin` is a browser that suppressed the referrer (#938) and passes. `OPEN_ELEMENT_DISABLE_CSRF=1` on the request env binding (`c.env` / Nitro runtime env) opts the whole floor out per environment.
 
 Clients that omit **both** `Origin` and Fetch Metadata are allowed — that is the compatibility trade-off the floor deliberately makes for non-browser callers (curl, health probes, scripted clients). The residual window is that a browser-shaped request can present the same headers. #1382 narrows it without closing it:
 

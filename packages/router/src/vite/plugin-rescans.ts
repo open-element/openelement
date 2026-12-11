@@ -1,6 +1,5 @@
 /**
- * Dev rescan entry points of the scanner hub (extracted from
- * plugin-scanners.ts).
+ * Dev rescan entry points.
  *
  * `rescanRoutes` (#1028) and `rescanIslands` (#1062) re-run the Phase 1 scan
  * steps for the dev watcher and rebuild the cached entry descriptor; the dev
@@ -12,7 +11,8 @@ import { resolve } from 'pathe';
 import { stableModuleId } from '@openelement/compiler';
 import { scanSourcesOf, type ModuleScanSources } from './internal/scan-module-sources.ts';
 import { createScanPass } from './internal/scan-pass.ts';
-import { projectRoot, type OpenPluginState } from './plugin-config.ts';
+import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot } from './internal/project-root.ts';
 import { refreshGeneratedElementHostIdentities } from './internal/ssg/generated-element-host-refresh.ts';
 import {
   islandStyleDeclarations,
@@ -67,15 +67,14 @@ import { scanRecipeModuleGraphInto } from './plugin-scan-recipe.ts';
  * 1, a route that newly imported a page-local generated component stayed
  * invisible to classification until a restart.
  */
-export async function rescanRoutes(state: OpenPluginState): Promise<void> {
+export async function rescanRoutes(
+  state: OpenPluginState,
+  sources: ModuleScanSources = createScanPass(scanSourcesOf(state)),
+): Promise<void> {
   // The records the PREVIOUS route pass put in the shared carrier. Captured
   // before the scan replaces `pageLocalStyleDeclarations`: the rescan must be
   // able to drop a declaration whose importing route is gone.
   const previousPageLocalDeclarations = state.ctx.phase1.pageLocalStyleDeclarations;
-  // DUP-02: this rescan is ONE pass. The route scan and the walks below share
-  // one read/analysis memo for its lifetime, then drop it — the next rescan
-  // must observe the edited bytes.
-  const sources = createScanPass(scanSourcesOf(state));
   const routes = await scanRoutesAndStaticComponents(state, sources);
   state.ctx.phase1.cachedRoutes = routes;
   // The route scan re-read the page modules and static components, so the
@@ -155,17 +154,11 @@ function replacePageLocalStyleDeclarations(
  * virtual entries and full-reload, exactly as for routes.
  */
 
-export async function rescanIslands(state: OpenPluginState): Promise<void> {
-  // DUP-02: one pass for this rescan's reads (see rescanRoutes).
-  const sources = createScanPass(scanSourcesOf(state));
-  // The island metadata read goes through the same pass: the declared-tag scan
-  // and the recipe/style walks below read the same islands, so each island
-  // module is read once for this rescan (DUP-02).
+export async function rescanIslands(
+  state: OpenPluginState,
+  sources: ModuleScanSources = createScanPass(scanSourcesOf(state)),
+): Promise<void> {
   await scanIslandsIntoCtx(state, sources);
-  // The island scan resets the style-declaration carrier; re-register the
-  // page-local generated components' declarations (P-2) in the same pass, or a
-  // rescan would silently drop a page-local component's sheet.
-  registerPageLocalStyleDeclarations(state);
   // A rescan re-reads the island sources, so the declared-tag provider must be
   // refreshed in the same pass: an edited sidecar `tag` (or a newly added
   // page-local component the route graph now reaches) has to replace the stale
@@ -224,8 +217,11 @@ export async function deriveDevRouteDocumentStyleLinks(
  * abort the recovery pass instead of letting the page transform report the
  * coded 500 — the ambient round-trip dev row pins that behavior.
  */
-export async function refreshDevRouteDocumentStyleLinks(state: OpenPluginState): Promise<void> {
-  await deriveDevRouteDocumentStyleLinks(state);
+export async function refreshDevRouteDocumentStyleLinks(
+  state: OpenPluginState,
+  sources: ModuleScanSources,
+): Promise<void> {
+  await deriveDevRouteDocumentStyleLinks(state, sources);
   if (state.entryDescriptor !== null) {
     setEntryDescriptorRouteDocumentStyleLinks(
       state.entryDescriptor,

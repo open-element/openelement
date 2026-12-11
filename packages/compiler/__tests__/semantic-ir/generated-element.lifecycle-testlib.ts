@@ -7,17 +7,14 @@
  * verbatim.
  */
 
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { chromium, type Browser } from 'playwright';
-import { build } from 'vite';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 export const ISLANDS_DIR = 'app/islands';
 
@@ -351,29 +348,6 @@ export const PAGE_SETUP = `
   });
 `;
 
-export function runtimeShimSource(): string {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  return [
-    `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-    `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-    `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-    `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-    `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-    `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-    `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-    `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-    `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEachMarker, parseEntryKeyMarker, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } = markers;`,
-    `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-    `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-    `export { abortInstancePass, beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseRetainedChildren, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-    `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-    `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-    `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-    '',
-  ].join('\n');
-}
-
 export async function buildBundle(
   dir: string,
   islandModule: string,
@@ -381,12 +355,9 @@ export async function buildBundle(
   globalName: string,
   component: string,
 ): Promise<string> {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
   const island = join(dir, `${name}-island.js`);
-  const shim = join(dir, `${name}-runtime-shim.ts`);
   const entry = join(dir, `${name}-entry.ts`);
   writeFileSync(island, islandModule);
-  writeFileSync(shim, runtimeShimSource());
   const ssrExport = new RegExp(`export function (${component}__ssr)\\(`).exec(islandModule);
   const entryLines = [
     `export { default as GeneratedElement } from './${name}-island.js';`,
@@ -395,34 +366,7 @@ export async function buildBundle(
     '',
   ];
   writeFileSync(entry, entryLines.join('\n'));
-  const result = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim,
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry,
-        formats: ['iife'],
-        name: globalName,
-        fileName: () => `${name}.js`,
-      },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (output as Array<{ type: string; code?: string }>).find(
-    (item) => item.type === 'chunk',
-  );
-  if (chunk?.code === undefined) throw new Error(`the ${name} bundle produced no chunk`);
+  const chunk = await buildGeneratedChunk(dir, entry, globalName);
   const file = join(dir, `${name}.js`);
   writeFileSync(file, chunk.code);
   return file;

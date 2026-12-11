@@ -131,8 +131,8 @@ carried by GH #1800.
 >    client-side SHADOW adoption slice (`ssr: false` islands, whose root the shell
 >    creates client-side and which adopt no stylesheet), and the generated lane's
 >    hoisting of a nested light root's sheet into an enclosing shadow template —
->    the latter measured this session by porting `site-light-probe` and reverting
->    it.
+>    the latter measured this session by porting and reverting the
+>    [original light-probe fixture](https://github.com/open-element/openelement/tree/cd7e9e065d74b30862f5d73edd4fd32d8044dd49/tests/fixtures/site-light-probe).
 >
 > See the [historical migration log](https://github.com/open-element/openelement/blob/03e1e07e2eb87d703a9e8efbc56e6108f91472e9/docs/architecture/alpha16-class-migration-matrix.md)
 > and the [capability inventory](../architecture/alpha16-capability-inventory.md)
@@ -350,13 +350,13 @@ lane will not hoist a nested light-root sheet into an enclosing shadow template.
   template — what the class lane did — is a workaround for a composition that the
   platform itself does not support; it is not a contract, and the generated lane
   does not reproduce it.
-- **Evidence.** `tests/fixtures/site-light-probe`'s generated port was built and
+- **Evidence.** The [original light-probe fixture](https://github.com/open-element/openelement/tree/cd7e9e065d74b30862f5d73edd4fd32d8044dd49/tests/fixtures/site-light-probe)'s generated port was built and
   run; it measured the missing delivery and was reverted (the class version's e2e
   is green, 25/25). The handoff's §6 measurement records **0** product-code
   instances of the nesting across `www/app`, `apps/saas/app`, `packages/ui/src`
   and `packages/create/templates`; this rule section cites that measurement
   rather than re-running it.
-- **Fixture consequence.** `site-light-probe`'s e2e row is to be rewritten to
+- **Fixture consequence.** The original light-probe e2e row was scheduled to
   assert the RULE (the composition is authored as `<slot>` or a shadow child),
   and only then can that fixture migrate. That rewrite belongs to the lane
   deletion's change set, not to a capability slice.

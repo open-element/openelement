@@ -16,10 +16,7 @@
  *     instead of being written, and i18n copies need an explicit locale), and
  *     it returns structured diagnostics instead of a `Response`.
  *
- * Neither owner can absorb the other without changing request-time semantics, so
- * the owners stay split — this is a registered seam (docs/architecture/seams.md,
- * "SSG page render ownership split"). What the pipeline DECIDES from their
- * results is one contract, this module: both call sites
+ * Separate renderers preserve request-time semantics. Both call sites
  * (`prerenderStaticPages` in ssg-render.ts and `writeRenderedPage` in
  * ssg-dynamic.ts) normalize through {@linkcode dispatchPageRender} and classify
  * through {@linkcode classifyPageArtifact}. The runtime owner then derives the

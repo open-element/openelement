@@ -19,6 +19,7 @@
  */
 import { realpathSync } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import type { PackageInfo } from './package-graph.ts';
 import { createPromiseCache } from './promise-cache.ts';
 import {
@@ -60,7 +61,7 @@ type TsdownBuild = (options: Record<string, unknown>) => Promise<unknown>;
 const loadTsdownBuild = createPromiseCache<TsdownBuild>(() => {
   const req = createRequire(import.meta.resolve('vite-plus/package.json'));
   const entry = req.resolve('vite/pack');
-  return import(entry).then((mod: { build: TsdownBuild }) => mod.build);
+  return import(pathToFileURL(entry).href).then((mod: { build: TsdownBuild }) => mod.build);
 });
 
 /** Extract `<scope>/<pkg>` or `<pkg>` from a bare module specifier. */

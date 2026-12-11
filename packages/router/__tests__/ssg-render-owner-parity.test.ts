@@ -24,7 +24,7 @@ import { expect, test } from 'vitest';
 import { assertRejectsIncludes } from '../../../tests/lib/vitest-asserts.ts';
 import { ssgRender } from '../src/vite/internal/ssg/index.ts';
 import { createWinterCgApp } from '../src/vite/internal/server-runtime/wintercg.ts';
-import { createMockBundle, defaultOptions, pathExists } from './ssg-render-testlib.ts';
+import { createMockBundle, pathExists } from './ssg-render-testlib.ts';
 import {
   classifyPageArtifact,
   dispatchPageRender,
@@ -204,7 +204,7 @@ test('S3-04: the same logical page through both owners publishes the same artifa
       getStaticPaths: (() => Promise.resolve([{ slug: 'a' }])) as SsrBundle['getStaticPaths'],
     });
 
-    await ssgRender(bundle, { ...defaultOptions, root, outDir: 'dist', viewTransition: false });
+    await ssgRender(bundle, { root, outDir: 'dist', viewTransition: false });
 
     const staticArtifact = await readFile(join(root, 'dist', 'index.html'), 'utf8');
     const structuredArtifact = await readFile(
@@ -231,8 +231,7 @@ test('S3-04: neither owner writes a non-200 page artifact (status/error parity)'
       routeInfo: [{ path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] }],
     });
     await assertRejectsIncludes(
-      () =>
-        ssgRender(staticBundle, { ...defaultOptions, root, outDir: 'dist', viewTransition: false }),
+      () => ssgRender(staticBundle, { root, outDir: 'dist', viewTransition: false }),
       Error,
       '/',
     );
@@ -268,7 +267,6 @@ test('S3-04: neither owner writes a non-200 page artifact (status/error parity)'
     await assertRejectsIncludes(
       () =>
         ssgRender(dynamicBundle, {
-          ...defaultOptions,
           root,
           outDir: 'dist',
           viewTransition: false,
@@ -309,7 +307,6 @@ test('S3-04: redirect/not-found outcomes are route results, never 200 artifacts,
         renderTimeMs: 0,
       }),
       {
-        ...defaultOptions,
         root,
         outDir: 'redirect',
         viewTransition: false,
@@ -326,7 +323,6 @@ test('S3-04: redirect/not-found outcomes are route results, never 200 artifacts,
         renderTimeMs: 0,
       }),
       {
-        ...defaultOptions,
         root,
         outDir: 'notfound',
         viewTransition: false,
@@ -357,7 +353,7 @@ test('S3-04: redirect/not-found outcomes are route results, never 200 artifacts,
               default: app,
               routeInfo: [{ path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] }],
             }),
-            { ...defaultOptions, root, outDir, viewTransition: false },
+            { root, outDir, viewTransition: false },
           ),
         Error,
         'non-200',
@@ -397,7 +393,7 @@ test('S3-04: i18n locale copies are the structured owner only; the runtime owner
 
     await ssgRender(
       bundle,
-      { ...defaultOptions, root, outDir: 'dist', viewTransition: false },
+      { root, outDir: 'dist', viewTransition: false },
       { i18nOptions: { locales: ['en', 'zh'], defaultLocale: 'en' } },
     );
 
@@ -441,7 +437,7 @@ test('S3-04: a static 200 page carrying Location is still written (HEAD parity)'
       routeInfo: [{ path: '/', tagName: 'index-page', isDynamic: false, paramNames: [] }],
     });
 
-    await ssgRender(bundle, { ...defaultOptions, root, outDir: 'dist', viewTransition: false });
+    await ssgRender(bundle, { root, outDir: 'dist', viewTransition: false });
 
     expect(await readFile(join(root, 'dist', 'index.html'), 'utf8')).toEqual(PARITY_PAGE);
   } finally {
@@ -480,7 +476,7 @@ test('S3-04: runtime-only response headers never reach the artifact; content typ
       ],
     });
 
-    await ssgRender(bundle, { ...defaultOptions, root, outDir: 'dist', viewTransition: false });
+    await ssgRender(bundle, { root, outDir: 'dist', viewTransition: false });
 
     const html = await readFile(join(root, 'dist', 'index.html'), 'utf8');
     expect(html).toEqual(PARITY_PAGE);

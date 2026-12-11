@@ -1,15 +1,4 @@
-/**
- * @openelement/ui - Smoke tests
- *
- * Minimal tests to verify components can be imported and registered.
- * CI should never use continue-on-error - if tests fail, the build fails.
- *
- * v0.44: components are compiled classes (ADR-0143); the tag lives in the
- * compiled program, not a runtime `tagName` export. Alpha16 moved every
- * component to the generated (function-component) lane, so the element classes
- * are build-emitted per manifest declaration and the manual registration table
- * is empty.
- */
+/** Verify the generated declaration roster and the public package surface. */
 import { expect, test } from 'vitest';
 
 // Frozen 6-component roster (owner ruling 2026-10-07, #1557): the four

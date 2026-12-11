@@ -1,21 +1,6 @@
 /**
- * M08 list — Node contract for mount wire, claimability, SSR bytes and source
- * maps. The real Chromium half lives in
- * `generated-leaf.claim-list.browser.test.ts`; both are LOCAL evidence, not
- * M08 exit.
- *
- * Wire: `oe:each` + one `oe:k:<token>` per entry + `oe:/each`. Tokens are the
- * `encodeListKey` contract (`s:` UTF-8 hex, `n:` canonical finite number,
- * `b:0/1`); mount writes `u` for an unsupported runtime key, SSR throws, claim
- * rejects. Duplicate tokens are legal in every producer with mount's rule: the
- * claim pairs each wire occurrence with a distinct client occurrence and
- * requires server multiplicity <= client multiplicity. Unkeyed lists keep
- * mount's positional key (the index). Nested conditions and lists inside an entry use the same wire.
- *
- * The claim checks the parsed DOM. An EOF truncation the HTML parser repairs
- * into the same legal comment (for example `<!--oe:/each` at EOF) is not
- * distinguishable from the producer's DOM by this check; raw-byte transport
- * completeness belongs to HTTP/build and this slice adds no root sentinel.
+ * Check list marker bytes, mapper bindings, key evaluation and source maps
+ * through the generated leaf producer.
  */
 
 import { describe, expect, test } from 'vitest';

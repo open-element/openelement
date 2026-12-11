@@ -18,6 +18,8 @@ import {
   resetBuildExitRecords,
   takeBuildDiagnostics,
 } from '../src/vite/internal/build-diagnostics.ts';
+import { createOpenPluginState } from '../src/vite/plugin-config.ts';
+import { scanRoutesAndStaticComponents } from '../src/vite/plugin-scan-phase1.ts';
 import { ScanSurfaceErrorCode } from '../src/internal/error-codes.ts';
 import { scanRoutes, takeRouteScanDiagnostics } from '../src/vite/internal/ssg/route-scanner.ts';
 
@@ -161,3 +163,40 @@ test('route scan: the drained notes are envelope-shaped for the build pass', asy
     await rm(root, { recursive: true });
   }
 });
+
+test.each(['same', 'different'])(
+  'repeated scans isolate diagnostics across plugin instances with %s roots',
+  async (kind) => {
+    const root = await mkdtemp(join(tmpdir(), 'oe-route-owners-'));
+    const resolver = { resolve: () => Promise.resolve(null) };
+    const project = (dir: string) => {
+      const state = createOpenPluginState({ routesDir: 'routes' });
+      state.viteRoot = dir;
+      state.produceMode = 'serve';
+      state.devScanResolver = state.resolveModule = resolver;
+      return state;
+    };
+    const a = project(root);
+    const b = project(kind === 'same' ? root : join(root, 'other'));
+    const standalone = join(root, 'standalone');
+    resetBuildExitRecords();
+    try {
+      await scanRoutes(standalone);
+      for (const state of [b, a]) {
+        await scanRoutesAndStaticComponents(state);
+        expect(takeBuildDiagnostics()).toEqual([
+          expect.objectContaining({
+            code: ScanSurfaceErrorCode.ROUTES_DIR_MISSING,
+            file: join(state.viteRoot!, 'routes'),
+          }),
+        ]);
+        await scanRoutesAndStaticComponents(state);
+        expect(takeBuildDiagnostics()).toEqual([]);
+      }
+      expect(takeRouteScanDiagnostics()).toEqual([expect.objectContaining({ file: standalone })]);
+    } finally {
+      resetBuildExitRecords();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

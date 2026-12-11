@@ -119,7 +119,7 @@ export interface ScanDeclaredElementTagsResult {
    * composes an imported function component resolves `lane-refused` here while
    * the transform admits it. A host that derives the facts re-resolves these
    * rows through the cross-module entry
-   * (`refreshGeneratedElementHostIdentities` in `plugin-scanners.ts`); the
+   * (`refreshGeneratedElementHostIdentities` in `generated-element-host-refresh.ts`); the
    * refusal is carried as data, never presented as an identity.
    */
   readonly refusedHosts: readonly DeclaredElementHostRefusal[];

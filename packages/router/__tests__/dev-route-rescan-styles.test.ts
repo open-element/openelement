@@ -51,9 +51,8 @@ import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.
 import { islandStyleDeclarations } from '../src/vite/internal/island-style-declarations.ts';
 import { routeDocumentStyleLinks } from '../src/vite/internal/ssg/route-style-links.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
-import { TestFileWatcher, testDevModuleGraphs } from './test-watcher.ts';
-
-const RESOLVED_ENTRY_ID = '\0virtual:open-hono-entry';
+import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
+import { configureTestWatcher, waitFor, type TestFileWatcher } from './test-watcher.ts';
 
 const INDEX_ROUTE = `import { definePage } from '@openelement/router';
 export const tagName = 'test-index-page';
@@ -189,15 +188,6 @@ type Hooked = {
   load?: (id: string) => unknown;
 };
 
-/** Wait until predicate() holds; fails the test after ~2s. */
-async function waitFor(predicate: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 2000;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for: ${what}`);
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 10));
-  }
-}
-
 /**
  * A relative-specifier resolver double. Production resolution is the bundler's;
  * this test only needs the project-relative import graph the router's walk
@@ -248,15 +238,7 @@ async function bootHarness(dir: string, routesDir: string, islandsDir: string): 
     resolve: (specifier: string, importer?: string) => resolver.resolve(specifier, importer),
   });
 
-  const watcher = new TestFileWatcher();
-  const sent: unknown[] = [];
-  await core.configureServer!({
-    config: { root: dir },
-    watcher,
-    hot: { send: (payload: unknown) => sent.push(payload) },
-    ...testDevModuleGraphs(),
-    httpServer: null,
-  });
+  const { watcher, sent } = await configureTestWatcher(core, dir);
   const styleComponents = byName('open:style-components-dev');
   return {
     ctx,
@@ -365,10 +347,7 @@ export function ProbePage() {
     expect(harness.styleLinksModule()).toContain('.openElement/authored-css.');
     // The generated entry's descriptor carries the fact too (the SSR entry is
     // regenerated from `routeDocumentStyleLinks(ctx)`).
-    const virtualEntry = harness.plugins.find(
-      (plugin) => (plugin as { name?: string }).name === 'open:virtual-entry',
-    )!;
-    expect(String(virtualEntry.load!(RESOLVED_ENTRY_ID))).toContain('.openElement/authored-css.');
+    expect(virtualEntrySource(harness)).toContain('.openElement/authored-css.');
   } finally {
     process.chdir(previousCwd);
     await rm(dir, { recursive: true }).catch(() => {});

@@ -1,14 +1,4 @@
-/**
- * M08 text boundary — Node contract for the dynamic-text `oe:t` pair.
- *
- * The generated mount and SSR must emit the SAME pair, static adjacent text
- * must normalize to the parser's one-node run, ordinals are chunk-local and
- * deterministic, and a dynamic slot under a restricted parser context must be
- * refused with a source-located diagnostic instead of a silent mount-only
- * fallback. The browser vertical (`generated-leaf.text-boundary.browser.test.ts`)
- * proves parse -> claim -> update; this file proves the emitted bytes and the
- * compiler-side rules.
- */
+/** Check per-slot text marker pairs and refusals in restricted parser contexts. */
 
 import { describe, expect, test } from 'vitest';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';

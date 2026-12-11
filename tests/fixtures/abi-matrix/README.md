@@ -44,12 +44,12 @@ artifacts are well-formed; the pairing is not supported.
 
 ## Artifacts: no committed binaries
 
-Owner artifact policy: `reports/r20-a18-05-artifact-policy.md`. Nothing is
-vendored here.
+[`abi-matrix.lock.json`](./abi-matrix.lock.json) defines the artifact policy and
+exact versions. Each cell uses the toolchain matching its runtime.
 
 | artifact | source | pinned by |
 | --- | --- | --- |
-| `element-a18` | npm registry, `@openelement/element@1.0.0-alpha.18` | `dist.integrity` (sha512) **and** sha256 in `abi-matrix.lock.json` |
+| `element-a18`, `toolchain-a18` | npm registry, Element, protocol, compiler and Router at `1.0.0-alpha.18` | `dist.integrity` (sha512) **and** sha256 in `abi-matrix.lock.json` |
 | `component-package-a18` | generated from the pinned Alpha18 published tree `4c9d1c300072` (reachable on `origin/main`) with the `@openelement/compiler/package` producer entry | output sha256 in the lock |
 | `element-a19`, `toolchain-a19`, `component-package-a19` | built from the candidate tree under test | sha256 recorded per run in the cache manifest and the evidence JSON |
 
@@ -70,11 +70,9 @@ Artifacts live in the git-ignored `.cache/` (restored in CI with
 - a generated/downloaded file that disagrees with a **lock-pinned sha256** fails
   closed (re-pin deliberately, in a commit that shows the new hash);
 - a complete same-key cache entry is verified byte-for-byte against the
-  manifest hash before it is used; identical inputs are expected to regenerate
-  identical bytes (and the A17 pins are reproducible), but a partial same-key
-  entry regenerates and re-records instead of comparing with the prior
-  manifest — the recorded sha256 is provenance, not a determinism proof
-  candidate-tree artifact with a different hash fails closed;
+  manifest hash before use. An online run regenerates a partial entry and
+  records fresh hashes. These hashes document the candidate build without
+  proving that repeated builds produce identical bytes.
 - an offline run with a partial cache fails closed — it never passes.
 
 ## Usage
@@ -95,7 +93,7 @@ pnpm --dir tools/repo run component-abi:matrix:check
 ```
 
 Exit codes: `0` every cell passed, `1` an artifact/cell assertion failed, `2`
-lock/usage error, `3` **UNRUN** (the npm registry, network or the pinned Alpha17
+lock/usage error, `3` **UNRUN** (the npm registry, network or the pinned published
 commit is unavailable). UNRUN is never PASS: the gate goes red and the evidence
 document records the reason. A compatibility claim is not made on a partial
 environment.

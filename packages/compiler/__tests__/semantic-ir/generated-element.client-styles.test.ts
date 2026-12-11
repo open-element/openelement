@@ -1,30 +1,6 @@
 /**
- * 2026-11-20 — the `ssr: false` client style-adoption slice, LOCAL Node.
- *
- * The measured gap: the generated lane replaced the class lane's
- * `import sheet from './x.css'` + `static styles = [sheet]` with the sidecar
- * string list `styles: ['./x.css']`. That list is a BUILD-TIME declaration —
- * the island scan turns it into an emitted asset and (for SSR) a DSD `<link>`,
- * but it produces no module-graph edge. An `ssr: false` shadow island has no
- * DSD template and its root is created by the browser, so nothing delivered
- * the sheet: the island rendered completely unstyled.
- *
- * The fix has three parts and this file pins the first two at the compiler
- * boundary:
- *
- * 1. the sidecar reader exposes the EXPLICIT `ssr: false` literal as
- *    `clientOnly` (only that literal; `true` and absent are the same case);
- * 2. the emitter turns a client-only island's declared specifiers into real
- *    `import sheet from '<specifier>'` statements plus a descriptor `styles`
- *    row, adds the new identifiers to the collision list, and fails closed
- *    when a client-only island declares `styles` but no static specifier
- *    reaches it;
- * 3. the shell adopts those sheet objects into the root it created — covered
- *    by the element-browser rows and the starter computed-style proof.
- *
- * The router scanner remains the author-facing authority for the sidecar shape
- * and for the specifier list. These rows assert the COMPILER's half: the same
- * authored sidecar facts, the emitted bytes, and the coded refusals.
+ * Client-only sheets come from ordered generated imports. SSR shadow sheets
+ * travel in the declarative root, and SSR light sheets belong to the document.
  */
 
 import { describe, expect, test } from 'vitest';

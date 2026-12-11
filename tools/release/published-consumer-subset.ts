@@ -2,14 +2,19 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runWithOutput } from '../lib/process.ts';
 import { RETAINED_PACKAGE_NAMES } from '../lib/release-roster.ts';
 import { assertPublicReleaseVersion } from '../lib/version.ts';
-import { run } from './published-consumer-smoke.ts';
+
+async function runInstall(command: string, args: string[], cwd?: string) {
+  const result = await runWithOutput(command, args, { cwd });
+  return { success: result.success, output: (result.stdout + result.stderr).slice(0, 2000) };
+}
 
 export async function qualifyPublishedSubset(
   version: string,
   selected: readonly string[],
-  install = run,
+  install = runInstall,
 ): Promise<void> {
   assertPublicReleaseVersion(version);
   const names = selected.map((name) => `@openelement/${name}`);

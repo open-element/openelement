@@ -44,3 +44,38 @@ export function testDevModuleGraphs(
     },
   };
 }
+
+/** Await package admission before dispatching any filesystem event. */
+export async function configureTestWatcher(
+  core: { configureServer?: (server: unknown) => unknown },
+  root: string,
+  modulesByFile?: () => Set<{ id: string }>,
+) {
+  const watcher = new TestFileWatcher();
+  const sent: unknown[] = [];
+  const invalidated: string[] = [];
+  const ssrInvalidated: string[] = [];
+  await core.configureServer!({
+    config: { root },
+    watcher,
+    hot: { send: (payload: unknown) => sent.push(payload) },
+    ...testDevModuleGraphs(
+      (id, env) => (env === 'ssr' ? ssrInvalidated : invalidated).push(id),
+      modulesByFile,
+    ),
+    httpServer: null,
+  });
+  return { watcher, sent, invalidated, ssrInvalidated };
+}
+
+export async function waitFor(
+  predicate: () => boolean,
+  what: string,
+  timeoutMs = 2000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}

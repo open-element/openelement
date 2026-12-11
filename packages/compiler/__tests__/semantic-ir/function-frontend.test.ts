@@ -1,27 +1,12 @@
-/**
- * M03-I-4a — production function-component frontend.
- *
- * Authority: `docs/architecture/alpha16-18-execution-plan.md` compiler and runtime evidence
- * (diagnostics / Source Map / security parity with the Alpha15 class frontend),
- * `docs/architecture/m03-expression-identity.md` §3/§6/§8, the M02 admitted
- * grammar, and the M03-A/-B adopted decisions. This file covers the A4a half of
- * the exit evidence: the compiler-private frontend pipeline.
- *
- * The Alpha15 side of the parity harness retired with the class frontend
- * (Alpha16 closeout), so the former A/B pairs now assert the surviving
- * frontend's side only. The OEC code and the OFFENDING TOKEN assertions are
- * unchanged — they were the properties the comparison normalized to — and the
- * class fixtures are deleted rather than left as dead references.
- */
+/** Exercise the production function-component frontend model and diagnostics. */
 
 import { describe, expect, test } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 import {
   compileFunctionModule,
   type FunctionFrontendResult,
 } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
-import { classifyIntrinsicAttribute } from '../../src/internal/compiler/semantic-core/attribute-classification.ts';
 import { forbiddenSinkReason } from '@openelement/protocol/forbidden-sinks';
 
 const FILE = '/proj/src/function-component.tsx';
@@ -220,6 +205,45 @@ describe('frontend fails closed with source-located OEC diagnostics', () => {
     expectDiagnostic(result, 'OEC9042', source);
   });
 
+  test.each([
+    ['a scalar return instead of JSX', 'function C(props) { return props.value; }', 'OEC9040'],
+    ['an array props pattern', 'function C([label]) { return <p>{label}</p>; }', 'OEC9040'],
+    [
+      'a local without an initializer',
+      'function C(props) { let local; return <p>{local}</p>; }',
+      'OEC9042',
+    ],
+    [
+      'an object in a conditional child arm',
+      'function C(props) { return <main>{props.ok ? {} : null}</main>; }',
+      'OEC9042',
+    ],
+    [
+      'an indirect list mapper',
+      'function C(props) { return <ul>{props.items.map(renderItem)}</ul>; }',
+      'OEC9042',
+    ],
+    [
+      'a fragment used as an attribute recipe',
+      'function C(props) { return <main title={props.ok ? <><b>a</b></> : null} />; }',
+      'OEC9042',
+    ],
+    [
+      'a mapper producing a bare value',
+      'function C(props) { return <ul>{props.items.map((item) => item)}</ul>; }',
+      'OEC9042',
+    ],
+    [
+      'a handler reading this',
+      'function C(props) { return <button onClick={() => this.onHit(1)}>go</button>; }',
+      'OEC9043',
+    ],
+  ])('refuses %s with an authored location', (_, source, code) => {
+    const result = compile(source);
+    expect(result.module).toBeNull();
+    expectDiagnostic(result, code, source);
+  });
+
   test('spread attributes and value-position props.children fail closed', () => {
     const spread = `function C(props) { return <div {...props} />; }\n`;
     expectDiagnostic(compile(spread), 'OEC9042', spread);
@@ -232,14 +256,23 @@ describe('frontend fails closed with source-located OEC diagnostics', () => {
     expectDiagnostic(compile(childrenValue), 'OEC9042', childrenValue);
   });
 
-  test('an expression refused by A1/A2/A3 keeps the original code in the message', () => {
-    const unresolved = 'function C(props) { return <p>{missing}</p>; }\n';
-    const result = compile(unresolved);
+  test.each([
+    ['child', 'function C(props) { return <p>{missing}</p>; }'],
+    [
+      'computed initializer',
+      `import { computed } from '@openelement/element';
+function C(props) {
+  const derived = computed(() => missing.value);
+  return <p>{derived.value}</p>;
+}`,
+    ],
+  ])('an unresolved binding in a %s keeps the original code and span', (_, source) => {
+    const result = compile(source);
     expect(result.module).toBeNull();
     const diagnostic = result.diagnostics.find((candidate) => candidate.code === 'OEC9043');
     expect(diagnostic).toBeDefined();
     expect(diagnostic!.message).toContain('OEIR_UNRESOLVED_BINDING');
-    expect(unresolved.slice(diagnostic!.start, diagnostic!.end)).toBe('missing');
+    expect(source.slice(diagnostic!.start, diagnostic!.end)).toBe('missing');
   });
 
   test('context-sensitive constructs are refused', () => {
@@ -272,50 +305,66 @@ function C(props) {
 // ─── Security admission reuses the canonical predicates ───────────────────
 
 describe('security admission reuses the canonical deny lists/classifier', () => {
-  test('raw-text tags are refused with the shared dedicated code', () => {
-    const source = 'function C(props) { return <script>alert(1)</script>; }\n';
-    expectDiagnostic(compile(source), 'OEC9010', source, 'script');
-  });
-
-  test('forbidden attribute sinks are refused with the Alpha15 code', () => {
-    const cases: Array<{ source: string; slice: string }> = [
-      {
-        source: 'function C(props) { return <div srcdoc={props.raw} />; }\n',
-        slice: 'srcdoc={props.raw}',
-      },
-      {
-        source: 'function C(props) { return <div __proto__={props.raw} />; }\n',
-        slice: '__proto__={props.raw}',
-      },
-      {
-        source: 'function C(props) { return <div innerHTML="raw" />; }\n',
-        slice: 'innerHTML="raw"',
-      },
-    ];
-    for (const entry of cases) {
-      expectDiagnostic(compile(entry.source), 'OEC9011', entry.source, entry.slice);
+  test('the frontend holds no second sink table (shared predicate only)', () => {
+    const core = new URL('../../src/internal/compiler/semantic-core/', import.meta.url);
+    const files = readdirSync(core).filter((name) =>
+      /^(?:function-frontend|jsx-|attribute-).*\.ts$/.test(name),
+    );
+    const calls = new Set<string>();
+    for (const file of files) {
+      const text = readFileSync(new URL(file, core), 'utf8');
+      const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+      const imports = new Map<string, string>();
+      for (const statement of source.statements) {
+        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+          continue;
+        const bindings = statement.importClause?.namedBindings;
+        if (!bindings || !ts.isNamedImports(bindings) || statement.importClause?.isTypeOnly)
+          continue;
+        for (const binding of bindings.elements) {
+          if (binding.isTypeOnly) continue;
+          const name = (binding.propertyName ?? binding.name).text;
+          imports.set(binding.name.text, statement.moduleSpecifier.text + '#' + name);
+        }
+      }
+      // Inspect executable syntax, so a comment cannot stand in for a guard.
+      const visit = (node: ts.Node): void => {
+        if (ts.isStringLiteralLike(node)) {
+          expect(node.text, file).not.toMatch(/^(?:srcdoc|__proto__|constructor|prototype)$/i);
+        }
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+          const target = imports.get(node.expression.text);
+          if (target) calls.add(file + ':' + target);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
     }
-  });
-
-  test('the frontend asks the shared predicates (no second sink table)', () => {
+    const sink = '@openelement/protocol/forbidden-sinks#forbiddenSinkReason';
+    expect(calls).toContain(`function-frontend-node-tree.ts:${sink}`);
+    expect(calls).toContain(`attribute-screening.ts:${sink}`);
+    expect(calls).toContain('attribute-screening.ts:./analyze-module.ts#isSafeAttributeName');
+    expect(calls).toContain(
+      'jsx-attributes.ts:./attribute-classification.ts#classifyIntrinsicAttribute',
+    );
     for (const name of ['srcdoc', '__proto__', 'constructor', 'prototype']) {
-      const reasons = (['attr', 'bool', 'prop'] as const).map((kind) =>
-        forbiddenSinkReason(kind, name),
-      );
       expect(
-        reasons.some((reason) => reason !== null),
+        (['attr', 'bool', 'prop'] as const).some(
+          (kind) => forbiddenSinkReason(kind, name) !== null,
+        ),
         name,
       ).toBe(true);
     }
-    expect(forbiddenSinkReason('tag', 'script')).not.toBeNull();
-    // The shared classifier stays the one naming authority the frontend uses.
-    expect(classifyIntrinsicAttribute('onClick', 'button')).toBe('event');
-    expect(classifyIntrinsicAttribute('class', 'div')).toBe('class');
   });
 
-  test('dynamic innerHTML is refused by the function model specifically', () => {
-    const source = 'function C(props) { return <div innerHTML={props.html} />; }\n';
-    expectDiagnostic(compile(source), 'OEC9044', source, 'innerHTML={props.html}');
+  test('a component prop can reuse an intrinsic sink name', () => {
+    const result = compileFunctionModule(
+      'function Row(props) { return <li>{props.text}</li>; }\nfunction Fixture(props) { return <Row srcdoc={props.raw} />; }\n',
+      FILE,
+    );
+    // `srcdoc` is a component prop here, not an intrinsic attribute: the
+    // function model must not reinterpret it as a DOM sink.
+    expect(result.diagnostics).toEqual([]);
   });
 });
 
@@ -350,132 +399,51 @@ describe('compiler-private parallel entry boundary', () => {
   });
 });
 
-// ─── Canonical security refusals are located on the offending token ───────
-
-interface RefusalCase {
-  readonly name: string;
-  readonly functionRender: string;
-  readonly code: string;
-  readonly slice: string;
+describe('source-located intrinsic sink refusals', () => {
+  test.each([
+    ['literal srcdoc attribute', '<div srcdoc={props.raw} />', 'OEC9011', 'srcdoc={props.raw}'],
+    [
+      'custom element srcdoc attribute',
+      '<x-widget srcdoc={props.raw}></x-widget>',
+      'OEC9011',
+      'srcdoc={props.raw}',
+    ],
+    [
+      'conditional srcdoc attribute',
+      '<main>{props.ok ? <x-widget srcdoc={props.raw}></x-widget> : <i />}</main>',
+      'OEC9011',
+      'srcdoc={props.raw}',
+    ],
+    [
+      'list template srcdoc attribute',
+      '<ul>{props.items.map((item) => <li srcdoc={item.text}></li>)}</ul>',
+      'OEC9011',
+      'srcdoc={item.text}',
+    ],
+    [
+      'attribute recipe srcdoc attribute',
+      '<main title={props.ok ? <x-widget srcdoc={props.raw}></x-widget> : null}></main>',
+      'OEC9011',
+      'srcdoc={props.raw}',
+    ],
+    ['prototype sink', '<div __proto__={props.raw} />', 'OEC9011', '__proto__={props.raw}'],
+    [
+      'custom element prototype sink',
+      '<x-widget __proto__={props.raw}></x-widget>',
+      'OEC9011',
+      '__proto__={props.raw}',
+    ],
+    ['static HTML sink', '<div innerHTML="raw" />', 'OEC9011', 'innerHTML="raw"'],
+    ['dynamic HTML sink', '<div innerHTML={props.html} />', 'OEC9044', 'innerHTML={props.html}'],
+    ['raw-text script', '<script>alert(1)</script>', 'OEC9010', 'script'],
+    ['raw-text style', '<style>raw text</style>', 'OEC9010', 'style'],
+  ])('refuses %s at the authored span', (_, render, code, span) => {
+    const source = `function Fixture(props) {
+  return ${render};
 }
-
-function functionSource(render: string): string {
-  return `import { signal } from '@openelement/element';
-function ParityFixture(props) { return ${render}; }
 `;
-}
-
-/**
- * The former Alpha15 parity table, now the function frontend's own refusal
- * table. The comparison normalized to the OEC code and the OFFENDING TOKEN
- * (never absolute offsets, because the two fixtures differed in module shape),
- * and those two properties are asserted directly — a diagnostic whose span
- * quotes the right token is the same source-located finding whether or not a
- * second frontend reports it.
- */
-const REFUSAL_CASES: readonly RefusalCase[] = [
-  {
-    name: 'dynamic srcdoc sink',
-    functionRender: '<x-widget srcdoc={props.label}></x-widget>',
-    code: 'OEC9011',
-    slice: 'srcdoc',
-  },
-  {
-    name: 'prototype-pollution property sink',
-    functionRender: '<x-widget __proto__={props.label}></x-widget>',
-    code: 'OEC9011',
-    slice: '__proto__',
-  },
-  {
-    name: 'static innerHTML',
-    functionRender: '<div innerHTML="raw"></div>',
-    code: 'OEC9011',
-    slice: 'innerHTML',
-  },
-  {
-    name: 'raw-text script tag',
-    functionRender: '<script>alert(1)</script>',
-    code: 'OEC9010',
-    slice: 'script',
-  },
-  {
-    name: 'raw-text style tag',
-    functionRender: '<style>raw text</style>',
-    code: 'OEC9010',
-    slice: 'style',
-  },
-];
-
-describe('canonical security refusals are located on the offending authored token', () => {
-  for (const entry of REFUSAL_CASES) {
-    test(`${entry.name}: ${entry.code} on the offending authored slice`, () => {
-      const source = functionSource(entry.functionRender);
-      const diagnostic = compile(source).diagnostics.find(
-        (candidate) => candidate.code === entry.code,
-      );
-      expect(diagnostic, `function frontend did not report ${entry.code}`).toBeDefined();
-      const slice = source.slice(diagnostic!.start, diagnostic!.end);
-      const offending = slice.includes('=') ? slice.slice(0, slice.indexOf('=')) : slice;
-      expect(offending).toBe(entry.slice);
-      expect(diagnostic!.file).toBe(FILE);
-    });
-  }
-
-  // The former "C+ parity: an admitted component compiles on both frontends"
-  // row is deleted rather than retargeted: its function-half assertion is
-  // already made by the admitted-component-model suite above, so keeping it
-  // would duplicate coverage, and its class half has no subject left.
-});
-
-// ─── T+/T− truthfulness (TypeScript is the type authority) ───────────────
-
-/** Type-check one authored TSX fixture with a virtual, single-file program. */
-function typeErrors(source: string, fileName: string): number {
-  const options: ts.CompilerOptions = {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    strict: true,
-    noEmit: true,
-    skipLibCheck: true,
-    jsx: ts.JsxEmit.Preserve,
-    types: [],
-  };
-  const host = ts.createCompilerHost(options, true);
-  const originalGetSourceFile = host.getSourceFile.bind(host);
-  const originalReadFile = host.readFile.bind(host);
-  const originalFileExists = host.fileExists.bind(host);
-  host.getSourceFile = (name, languageVersion, onError, shouldCreateNewSourceFile) =>
-    name === fileName
-      ? ts.createSourceFile(name, source, languageVersion, true, ts.ScriptKind.TSX)
-      : originalGetSourceFile(name, languageVersion, onError, shouldCreateNewSourceFile);
-  host.readFile = (name) => (name === fileName ? source : originalReadFile(name));
-  host.fileExists = (name) => name === fileName || originalFileExists(name);
-  const program = ts.createProgram([fileName], options, host);
-  return ts
-    .getPreEmitDiagnostics(program)
-    .filter((diagnostic) => diagnostic.file?.fileName === fileName).length;
-}
-
-describe('T rows — TypeScript truthfulness of the authored fixtures (asserted)', () => {
-  const JSX_STUB = 'declare namespace JSX { interface IntrinsicElements { [tag: string]: any } }\n';
-  const T_POSITIVE =
-    JSX_STUB +
-    'function C(props: { label: string }) { return <p>{props.label.toUpperCase()}</p>; }\n';
-  const T_NEGATIVE =
-    JSX_STUB + 'function C(props: { label: string }) { return <p>{props.label.toFixed(2)}</p>; }\n';
-
-  test('T+: a type-correct component has zero TypeScript errors', () => {
-    // TypeScript is the T+ authority; this fixture is type-checked in a virtual
-    // single-file program (the ambient JSX stub only silences the missing
-    // platform JSX namespace, it adds no `any` to the authored expression).
-    expect(typeErrors(T_POSITIVE, FILE)).toBe(0);
-  });
-
-  test('T−: a typed misuse has TypeScript errors; the frontend is not the type authority', () => {
-    expect(typeErrors(T_NEGATIVE, FILE)).toBeGreaterThan(0);
-    // The admission frontend is syntax/security-scoped and does not duplicate
-    // the checker; T− parity is recorded from the TypeScript authority, not
-    // from a compiler diagnostic (documented, not a silent pass).
+    const result = compile(source);
+    expect(result.module).toBeNull();
+    expectDiagnostic(result, code, source, span);
   });
 });

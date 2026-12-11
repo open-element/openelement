@@ -2,8 +2,7 @@
  * Generated-view rendering: relative-link helpers, the architecture index block renderer, the legacy register renderer, and the deterministic git ports for deletion-drift detection.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, relative } from 'node:path';
 import type { DocMeta, DocStatus, DocsIndexDeps, HistoryFile } from './docs-index-model.ts';
 import { ARCH_INDEX_PATH, EXTERNAL_ENTRIES } from './docs-index-model.ts';
 
@@ -14,14 +13,8 @@ export function relativeLink(file: string, target: string): string {
   return link.startsWith('.') ? link : `./${link}`;
 }
 
-function linkOrCode(root: string, file: string, target: string, label: string): string {
-  return existsSync(join(root, target))
-    ? `[${label}](${relativeLink(file, target)})`
-    : `\`${target}\``;
-}
-
 /** Render the generated block for `docs/architecture/README.md`. */
-export function renderArchitectureIndex(docs: DocMeta[], root = '.'): string {
+export function renderArchitectureIndex(docs: DocMeta[]): string {
   const file = ARCH_INDEX_PATH;
   const translations = new Map<string, DocMeta[]>();
   for (const doc of docs) {
@@ -39,17 +32,15 @@ export function renderArchitectureIndex(docs: DocMeta[], root = '.'): string {
         const label = twins
           .map((twin) => `[${twin.title}](${relativeLink(file, twin.path)})`)
           .join(' · ');
-        const name = `${linkOrCode(root, file, doc.path, doc.title)}${label === '' ? '' : ` (${label})`}`;
+        const name = `[${doc.title}](${relativeLink(file, doc.path)})${label === '' ? '' : ` (${label})`}`;
         return `| ${doc.topic} | ${name} | ${doc.summary} |`;
       });
   const active = rows('active');
   const historical = rows('historical');
-  const external = EXTERNAL_ENTRIES.map((entry) => {
-    if (!existsSync(join(root, entry.path))) {
-      return `- ${entry.label} — \`${entry.path}\` is missing`;
-    }
-    return `- [${entry.label}](${relativeLink(file, entry.path)})`;
-  });
+  // Keep every required link visible to checkDocsLinks, even after regeneration.
+  const external = EXTERNAL_ENTRIES.map(
+    (entry) => `- [${entry.label}](${relativeLink(file, entry.path)})`,
+  );
   const lines: string[] = [
     '## In force',
     '',

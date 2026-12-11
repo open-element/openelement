@@ -1,33 +1,10 @@
 /**
- * `16b-CTX` provider/consumer context — REAL Chromium evidence.
- *
- * The compiler half is `generated-element.context.test.ts`. This suite is the
- * runtime half: real generated element modules for admitted islands are bundled
- * with the real recipe/`LifetimeScope` runtime, the real generated-element shell
- * and the real context engine (`runtime/context.ts`), registered as Custom
- * Elements in Chromium, and exercised through the platform connection lifecycle.
- *
- * The execution plan names the acceptance as "nested providers, consumer update
- * on provider change, disconnect cleanup, TSX-13", and this file asserts exactly
- * those four facts plus the reconnect half of the lifetime:
- *
- * - NESTED SHADOWING: an inner provider wins for its subtree, an outer one
- *   cannot cross it, and two sibling subtrees do not share a value (TSX-13);
- * - CONSUMER UPDATE ON PROVIDER CHANGE: a declared-property commit re-reads the
- *   provider thunk and the consumer's tracked slot re-renders — this lane's ONE
- *   change channel, not a new reactivity model;
- * - DISCONNECT CLEANUP: a disconnected provider answers nothing and a
- *   disconnected consumer observes nothing (the engine unsubscribes exactly
- *   once), proven by mutating the value while detached;
- * - RECONNECT RE-REGISTRATION: a reconnect republishes from the retained intents
- *   and re-reads the nearest provider into the SAME consumer signal, with no
- *   stale registration and no double registration (the post-reconnect update
- *   produces exactly ONE re-render).
- *
- * One engine (Chromium), LOCAL. Not M09 exit, not the M13 matrix, no public API
- * freeze.
+ * Drive context updates through custom element property commits. Nested providers
+ * shadow their subtree, siblings remain isolated, and reconnect republishes into
+ * the retained consumer signal with one live registration.
  */
 
+import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -224,32 +201,6 @@ const PAGE_SETUP = `
   };
 `;
 
-function runtimeShimSource(): string {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  return [
-    `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-    `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-    `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-    `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-    `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-    `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-    `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-    `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-    `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEachMarker, parseEntryKeyMarker, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } = markers;`,
-    `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-    `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-    `export { abortInstancePass, beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseRetainedChildren, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-    // `16b-CTX` SERVER half: the per-render owner scope an emitted `__ssr`
-    // producer builds. Same engine, same module the client anchor uses.
-    `export { createRenderContextScope } from ${JSON.stringify(join(runtime, 'context.ts'))};`,
-    `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-    `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-    `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-    '',
-  ].join('\n');
-}
-
 /**
  * The token module the fixtures import. `createContext` is the SAME public
  * primitive the class lane uses, so the fixture proves interoperation rather
@@ -290,10 +241,8 @@ async function buildBundle(
 ): Promise<string> {
   const element = join(REPO_ROOT, 'packages/element/src/internal');
   const island = join(dir, `${name}-island.js`);
-  const shim = join(dir, `${name}-runtime-shim.ts`);
   const entry = join(dir, `${name}-entry.ts`);
   writeFileSync(island, islandModule);
-  writeFileSync(shim, runtimeShimSource());
   writeFileSync(
     entry,
     `export { default as GeneratedElement${extraExports} } from './${name}-island.js';\n${additionalEntry}`,
@@ -304,7 +253,7 @@ async function buildBundle(
     logLevel: 'silent',
     resolve: {
       alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim,
+        [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
         [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
         // The fixture's token module resolves to a real generated file so the
         // emitted `from "../ctx-tokens.ts"` import is a real graph edge.
@@ -527,53 +476,7 @@ describe('16b-CTX provider/consumer context (Chromium)', () => {
     }
   });
 
-  test('X3 disconnect cleans up: the provider stops publishing and re-reads on reconnect', async () => {
-    const page = await openPage(lifecycleBundle);
-    try {
-      const result = await page.evaluate(
-        async ({ tag }) => {
-          const mod = window.__oeCtxLifecycle;
-          const tick = window.__oeTick;
-          window.__oeCtxProviderReads = [];
-          customElements.define(tag, mod.GeneratedElement);
-          const host = document.createElement(tag);
-          host.setAttribute('seed', '1');
-          document.body.append(host);
-          await tick();
-          const reads = (): string[] => [...window.__oeCtxProviderReads];
-          const text = (): string =>
-            (host.querySelector('#value') as HTMLElement | null)?.textContent ?? '';
-          const connected = { text: text(), reads: reads() };
-
-          // A live commit re-reads the thunk (this lane's ONE provider-change
-          // channel): exactly one new read per changed value.
-          (host as unknown as { seed: number }).seed = 2;
-          await tick();
-          const afterCommit = { text: text(), reads: reads() };
-
-          // Disconnect. The scope publishes nothing while off-tree, so a commit
-          // must NOT re-read the provider (a disconnected provider cannot answer).
-          host.remove();
-          await tick();
-          (host as unknown as { seed: number }).seed = 3;
-          await tick();
-          const detached = { reads: reads() };
-
-          return { connected, afterCommit, detached };
-        },
-        { tag: lifecycleTag },
-      );
-
-      expect(result.connected).toEqual({ text: '1', reads: ['v1'] });
-      expect(result.afterCommit).toEqual({ text: '2', reads: ['v1', 'v2'] });
-      // No read while detached: `refreshProviders` is a no-op off the tree.
-      expect(result.detached.reads, 'a detached provider publishes nothing').toEqual(['v1', 'v2']);
-    } finally {
-      await page.close();
-    }
-  });
-
-  test('X4 reconnect re-registers once: the provider republishes from its retained intent', async () => {
+  test('the provider stops publishing when detached and reconnects exactly once', async () => {
     const page = await openPage(lifecycleBundle);
     try {
       const result = await page.evaluate(
@@ -590,6 +493,9 @@ describe('16b-CTX provider/consumer context (Chromium)', () => {
             (host.querySelector('#value') as HTMLElement | null)?.textContent ?? '';
           const reads = (): string[] => [...window.__oeCtxProviderReads];
           const first = { text: text(), reads: reads() };
+          (host as HTMLElement & { seed: number }).seed = 2;
+          await tick();
+          const afterCommit = { text: text(), reads: reads() };
 
           // Disconnect, change the value OFF-tree, reconnect. This element is
           // CLAIMABLE (it renders no consumer value), so the platform's own
@@ -609,18 +515,19 @@ describe('16b-CTX provider/consumer context (Chromium)', () => {
           await tick();
           const afterReconnectCommit = { text: text(), reads: reads() };
 
-          return { first, whileDetached, reconnected, afterReconnectCommit };
+          return { first, afterCommit, whileDetached, reconnected, afterReconnectCommit };
         },
         { tag: lifecycleTag },
       );
 
       expect(result.first).toEqual({ text: '1', reads: ['v1'] });
-      expect(result.whileDetached, 'a detached provider reads nothing').toEqual(['v1']);
+      expect(result.afterCommit).toEqual({ text: '2', reads: ['v1', 'v2'] });
+      expect(result.whileDetached, 'a detached provider reads nothing').toEqual(['v1', 'v2']);
       // The reconnect republishes from the RETAINED intent: one read, carrying
       // the value the row holds NOW (v7), not the pre-disconnect one.
-      expect(result.reconnected).toEqual({ text: '7', reads: ['v1', 'v7'] });
+      expect(result.reconnected).toEqual({ text: '7', reads: ['v1', 'v2', 'v7'] });
       // And the reconnected connection is live, with exactly one registration.
-      expect(result.afterReconnectCommit).toEqual({ text: '8', reads: ['v1', 'v7', 'v8'] });
+      expect(result.afterReconnectCommit).toEqual({ text: '8', reads: ['v1', 'v2', 'v7', 'v8'] });
     } finally {
       await page.close();
     }
@@ -663,12 +570,7 @@ describe('16b-CTX provider/consumer context (Chromium)', () => {
     },
   );
 
-  test('X5 SSR carries the PROVIDED value, and the claim adopts it with ZERO mutations', async () => {
-    // The capability this slice restores: a consumer-reading element renders on
-    // the server AND the client claims that exact HTML instead of mounting fresh.
-    // The acceptance idiom is the repo's existing one — count the DOM mutations
-    // the claim produces — so a claim that rewrote the server text shows up as a
-    // non-zero count instead of passing a text assertion by luck.
+  test('SSR context is claimed without mutations and updates on the same connection', async () => {
     const page = await openPage(ssrBundle);
     try {
       const result = await page.evaluate(
@@ -684,8 +586,7 @@ describe('16b-CTX provider/consumer context (Chromium)', () => {
           const host = document.createElement(tag) as HTMLElement & { mode: string };
           host.setAttribute('mode', 'srv');
           host.innerHTML = serverHtml;
-          document.body.append(host);
-
+          const serverReader = host.querySelector('#reader');
           const pending: MutationRecord[] = [];
           const observer = new MutationObserver((records) => pending.push(...records));
           observer.observe(host, {
@@ -694,16 +595,21 @@ describe('16b-CTX provider/consumer context (Chromium)', () => {
             characterData: true,
             attributes: true,
           });
+          document.body.append(host);
           await tick();
           const records = [...pending, ...observer.takeRecords()];
           observer.disconnect();
 
-          const reader = host.querySelector('#reader') as HTMLElement | null;
+          const reader = host.querySelector('#reader');
+          const readerText = reader?.textContent;
+          host.mode = 'next';
+          await tick();
           return {
             serverHtml,
             mutations: records.length,
-            readerText: reader?.textContent ?? null,
-            providerReads: [...window.__oeCtxProviderReads],
+            sameReader: serverReader === reader && reader === host.querySelector('#reader'),
+            readerText,
+            updatedText: reader?.textContent,
           };
         },
         { tag: ssrTag },
@@ -715,41 +621,8 @@ describe('16b-CTX provider/consumer context (Chromium)', () => {
       // The claim adopted the rendered node and wrote NOTHING.
       expect(result.readerText).toBe('root-srv');
       expect(result.mutations, 'claim of matching server HTML mutates nothing').toBe(0);
-    } finally {
-      await page.close();
-    }
-  });
-
-  test('X6 the claimed value stays the rendered one, and a later commit updates it', async () => {
-    // Two halves in one row: the claim must NOT hold a stale default (the value
-    // is the rendered one), and the connection must be LIVE (a declared commit
-    // still reaches the consumer). A claim that silently kept the server text
-    // without a live provider would pass the first assertion and fail this one.
-    const page = await openPage(ssrBundle);
-    try {
-      const result = await page.evaluate(
-        async ({ tag }) => {
-          const mod = window.__oeCtxSsr;
-          const tick = window.__oeTick;
-          customElements.define(tag, mod.GeneratedElement);
-          const serverHtml = mod.Root__ssr({ mode: 'srv', seed: 0 }, { bindings: {} });
-          const host = document.createElement(tag) as HTMLElement & { mode: string };
-          host.setAttribute('mode', 'srv');
-          host.innerHTML = serverHtml;
-          document.body.append(host);
-          await tick();
-          const reader = (): string =>
-            (host.querySelector('#reader') as HTMLElement | null)?.textContent ?? '';
-          const afterClaim = reader();
-          (host as unknown as { mode: string }).mode = 'next';
-          await tick();
-          return { afterClaim, afterCommit: reader() };
-        },
-        { tag: ssrTag },
-      );
-
-      expect(result.afterClaim, 'the claimed value is the rendered one').toBe('root-srv');
-      expect(result.afterCommit, 'the connection is live after a claim').toBe('root-next');
+      expect(result.sameReader).toBe(true);
+      expect(result.updatedText).toBe('root-next');
     } finally {
       await page.close();
     }

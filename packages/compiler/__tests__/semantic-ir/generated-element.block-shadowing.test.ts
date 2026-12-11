@@ -1,41 +1,16 @@
 /**
- * Alpha19 RED slice — two sibling nested blocks that shadow ONE name inside a
- * guard arm (LOCAL, Node; no DOM).
- *
- * Defect under test (`component-switch-grammar.ts`, the non-switch arm path):
- * a nested block lowers its own `locals` into the SHARED `steps` array
- * (`body = inSwitch ? [] : steps`). Two sibling nested blocks that each declare
- * the same name therefore emit two `const t` declarations into one generated
- * scope, so the emitted module is not valid JavaScript at all — the bundler
- * reports `[PARSE_ERROR]` `Identifier 't' has already been declared`. In native
- * JavaScript the two blocks are separate lexical scopes and the authored code
- * is legal, so the component must compile and render.
- *
- * The `block` step added for switch clauses fixes this class ONLY inside a
- * switch clause; the `if` arm path is unchanged. This file pins:
- *
- * - the `if` arm shape (RED today — the emitted module does not parse);
- * - the `switch` clause shape (already correct — a regression guard for the
- *   `block` step, so a fix to the `if` path cannot undo it);
- * - the single-nested-block control (no shadowing, no collision).
- *
- * Every assertion is on observable behaviour: the authored component must
- * compile, the emitted module must be loadable JavaScript, and the SSR host
- * must render exactly what native JavaScript would render for the same props.
- * No assertion reaches into the internal step model or the emitted text shape.
+ * Sibling blocks may declare the same local name. Each guard or switch arm
+ * uses its own lexical binding through generated render.
  */
+
 import { visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { build } from 'vite';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { LEAF_RUNTIME_ENTRY } from './testlib/generated-claim-bundle.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 interface Props {
   readonly label: string;
@@ -137,30 +112,7 @@ async function render(source: string, tag: string, rows: readonly Row[]): Promis
     writeFileSync(join(dir, 'island.js'), compiled!.code);
     const entry = join(dir, 'entry.js');
     writeFileSync(entry, `export { ${compiled!.ssrHostExport} as ssrHost } from './island.js';`);
-    const result = await build({
-      root: dir,
-      configFile: false,
-      logLevel: 'silent',
-      resolve: {
-        alias: {
-          [GENERATED_LEAF_RUNTIME_SPECIFIER]: LEAF_RUNTIME_ENTRY,
-          [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(
-            REPO_ROOT,
-            'packages/element/src/internal/compiled/generated-element/shell.ts',
-          ),
-        },
-      },
-      build: {
-        write: false,
-        minify: false,
-        lib: { entry, formats: ['es'], fileName: () => 'mod.js' },
-      },
-    });
-    const built = Array.isArray(result) ? result[0]! : result;
-    if (!('output' in built))
-      throw new Error('block-shadowing build unexpectedly started a watcher');
-    const chunk = built.output.find((item) => item.type === 'chunk');
-    if (chunk?.type !== 'chunk') throw new Error('block-shadowing bundle produced no JavaScript');
+    const chunk = await buildGeneratedChunk(dir, entry);
     const out = join(dir, 'mod.js');
     writeFileSync(out, chunk.code);
     const loaded = (await import(pathToFileURL(out).href)) as {

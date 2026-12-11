@@ -7,7 +7,6 @@ import {
 } from '../src/vite/internal/ssg/entry-client-codegen.ts';
 import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
 import { renderEntry } from '../src/vite/internal/ssg/entry-orchestrator.ts';
-import { selectRendererAdapter } from '../src/vite/internal/ssg/renderer-adapter.ts';
 
 const routes: RouteEntry[] = [
   {
@@ -18,12 +17,33 @@ const routes: RouteEntry[] = [
   },
 ];
 
+test.each([false, true])('page imports follow the emitted handlers (ssg=%s)', (ssg) => {
+  const api: RouteEntry = { path: '/api', filePath: 'api.ts', type: 'api', varName: 'api' };
+  const middleware: RouteEntry = {
+    path: '/_middleware',
+    filePath: '_middleware.ts',
+    type: 'special',
+    special: 'middleware',
+    varName: 'middleware',
+  };
+  for (const input of [[], [api], [middleware], [api, middleware]]) {
+    const code = renderEntry(buildEntryDescriptor(input, { ssg }));
+    expect(code).not.toContain("from '@openelement/element'");
+    expect(code).not.toContain("from '@openelement/router/document'");
+    expect(code).not.toContain('__actionFetchHeader');
+    expect(code).not.toContain('__isOpenElementRedirect');
+    expect(code).not.toContain('__pageHandlers');
+    if (input.includes(api)) expect(code).toContain('__apiRouteRecords.push(');
+    if (input.includes(middleware)) expect(code).toContain('app.use("/*", $middleware.default)');
+  }
+  const mixed = renderEntry(buildEntryDescriptor([api, ...routes], { ssg }));
+  expect(mixed).toContain("from '@openelement/element'");
+  expect(mixed).toContain("from '@openelement/router/document'");
+  expect(mixed).toContain('__pageHandlers["/"].GET');
+  expect(mixed).toContain('__apiRouteRecords.push(');
+});
+
 test('native selection keeps the document and island wiring on their runtime boundaries', () => {
-  const adapter = selectRendererAdapter('native');
-  expect(adapter.mode).toEqual('native');
-  // The compiled stream channel retired with the class lane (C09/C10): the adapter declares none.
-  expect('supportsCompiledStream' in adapter).toBe(false);
-  expect(adapter.hydration).toEqual('compiled-hydration');
   const descriptor = buildEntryDescriptor(routes, { renderer: 'native' });
   const server = renderEntry(descriptor);
   const client = generateClientEntry(
@@ -45,10 +65,17 @@ test('native selection keeps the document and island wiring on their runtime bou
   expect(client).toContain('return import("/app/islands/x.ts")');
   expect(client).not.toContain(process.cwd());
   expect(descriptor.imports.some((entry) => entry.from === '@openelement/element')).toEqual(true);
-  expect(selectRendererAdapter(undefined).mode).toEqual('native');
-  assertThrowsIncludes(() => selectRendererAdapter('future'), Error, "renderer must be 'native'");
+  expect(server).toContain("mode: 'native',");
+  expect(renderEntry(buildEntryDescriptor(routes, {}))).toBe(server);
 });
 
-test('the retired lit renderer fails with an explicit migration error', () => {
-  assertThrowsIncludes(() => selectRendererAdapter('lit'), Error, 'retired');
+test.each([
+  ['lit', "renderer 'lit' is retired"],
+  ['future', "renderer must be 'native'"],
+])('both entry boundaries reject renderer %s', (value, message) => {
+  // Model untyped config and a descriptor supplied directly to the emitter.
+  const renderer = value as 'native';
+  assertThrowsIncludes(() => buildEntryDescriptor(routes, { renderer }), Error, message);
+  const descriptor = buildEntryDescriptor(routes, {});
+  assertThrowsIncludes(() => renderEntry({ ...descriptor, renderer }), Error, message);
 });

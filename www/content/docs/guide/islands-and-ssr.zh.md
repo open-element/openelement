@@ -53,13 +53,13 @@ order: 90
 
 步骤 1–4 复用的都是服务端已经产出的内容：不需要任何客户端工作，HTML 本身就是页面。步骤 5 只为已声明 island 发布的生成客户端模块加载代码，而且复用既有 DOM 而不是重建。步骤 6 是唯一与 island 专属的步骤：它只在模块声明了 `hydrate` 策略的地方运行，没有任何交互 island 的页面不会执行自己页面的 island chunk。
 
-只使用静态 island 和浏览器原生能力的页面可以完全省去框架 JavaScript。交互式 island 升级时会复用服务端渲染的 DOM。之后 signal 变化只会更新读取该值的编译 Part。
+只使用静态 island 和浏览器原生能力的页面可以完全省去框架 JavaScript。交互式 island 升级时会复用服务端渲染的 DOM。之后 signal 变化只会更新读取该值的 DOM 绑定。
 
 **Alpha18 context 提示。** 如果消费 context 的元素从 provider A 脱离后，A 先重新连接，再把同一个元素挂到 provider B 下，它可能读到默认值而不是 B 的值。如果 A 先被销毁，挂载可能抛出 `OE_CONTEXT_SERVICE_DISPOSED` 并保留原来的 `v1`。在修复版本发布之前，如果应用能控制操作顺序，请先把脱离的元素挂到 B 下，再重新连接或销毁 A。Alpha18 对照中，消费者先读到 B 的 `v2`，随后读到更新后的 `v3`。修复目前在本地 Alpha19 候选中，尚未发布。
 
 ## 服务端优先
 
-默认情况下每个路由都在构建时渲染为 HTML。输出是普通的声明式标记：内容组件默认序列化为 light DOM，声明了 shadow 模式的组件则序列化为浏览器无需脚本即可解析的 shadow root；样式表被内联（light root 用 `@scope(<tag>)` 限定作用域），文档在任何客户端模块被拉取之前就已样式化且可读。因此只要标记是静态的，即使网络很慢、模块加载失败或 JavaScript 被禁用，页面依然是静态的。
+静态页面在构建时渲染。浏览器可以在加载任何 island 模块之前显示 light DOM 或声明式 shadow root。即使禁用 JavaScript，静态页面仍然可读。[API 路由](/zh/guide/api)在请求时执行，不会预渲染。
 
 页作用域组件——位于 islands 目录之外、以标签组合进页面的编译模块——只做服务端渲染，这是契约而非降级。它们的组件代码不会随客户端发布：浏览器收到的是按 sidecar root 序列化的 HTML（light DOM 或 DSD），且永远不会升级它们，因此它们在运行时没有生命周期、事件处理器或 context。任何必须在浏览器中响应的东西都采用 island 形态，并只为那条边界付费。每种形态如何被发现见[编译模块文法](/zh/guide/compiled-grammar)——页作用域组件经路由导入链以默认导出被发现，island 经页面/岛模板扫描被发现、无需导入。
 
@@ -67,7 +67,7 @@ order: 90
 
 ## 声明的 islands
 
-客户端行为按模块显式选择，并且写在 metadata 里，从不靠推断。island 在所导出的组件旁声明投递方式：
+在 island 模块中，组件旁的配置声明客户端加载策略。下面的计数器从宿主读取标签，并在每个实例中维护点击次数。
 
 ```tsx
 import { signal } from '@openelement/element';
@@ -75,16 +75,17 @@ import { defineIslandConfig } from '@openelement/router';
 
 export const openElement = defineIslandConfig({
   tag: 'profile-counter',
+  properties: { label: { default: 'Views' } },
   hydrate: 'visible',
   ssr: true,
   root: 'shadow',
 });
 
-export default function ProfileCounter() {
+export default function ProfileCounter(props: { label: string }) {
   const count = signal(0);
   return (
     <button type='button' onClick={() => (count.value = count.value + 1)}>
-      Views: {count.value}
+      {props.label}: {count.value}
     </button>
   );
 }
@@ -165,15 +166,15 @@ openElement 使用浏览器的 Custom Element upgrade 机制。SSG 先写出 HTM
 
 ### 第 1 层 — `dsd-static` — 无客户端 JavaScript
 
-静态 Web Components 在 SSG 期间渲染为 DSD。即使没有任何客户端模块运行，它们也保持可见且样式完整。
+使用 shadow root 的静态组件在 SSG 时输出 DSD。即使不加载客户端模块，内容仍然可见。
 
 ### 第 2 层 — `dsd-interactive` — DSD 加编译 claim
 
 编译生成的服务端渲染器输出 DSD。upgrade 时，生成的 claim 函数将模板声明的事件处理器绑定到现有 DOM——没有 binding 发现遍历，没有字符串方法查找，也没有 `data-on-*` 事件属性。
 
-### 第 3 层 — `pure-island` — 客户端拥有的 shadow root
+### 第 3 层 — `pure-island` — 客户端渲染
 
-纯浏览器组件可以用 `only` 策略退出 SSR。服务端只输出宿主标签和序列化 props；渲染由客户端全权负责。
+使用 `hydrate: 'only'` 或 `ssr: false` 时，服务端输出宿主标签和可序列化的初始值。客户端根据 `root` 配置在 light DOM 或 shadow DOM 中首次渲染。
 
 ### 第 4 层 — `light-dom` — 无 shadow 边界
 
@@ -190,8 +191,8 @@ openElement 使用浏览器的 Custom Element upgrade 机制。SSG 先写出 HTM
 
 ## Props 不是事件
 
-宿主属性与序列化 props 在 upgrade 时恢复到 island 的编译 `@property` 字段；claim 不会从中发明事件。事件只存在于编译模板显式声明处理器的位置。
+组件通过函数参数读取 props。上例在 `openElement.properties` 中声明了 `label`，因此 `<profile-counter label="阅读次数">` 会把“阅读次数”传给 `props.label`，省略该属性时使用默认值 `Views`。升级时，运行时从宿主属性和适用的 JSON 初始值恢复已声明的 props。编译生成的 claim 函数把 JSX 中的 `onClick` 处理器绑定到已有按钮。
 
 ## 动态内容
 
-动态 island 内容来自编译模板内由 signal 驱动的 `@property` 状态。HTML 注入只保留在显式的 `trustedHtml` 边界之内，且仅用于已消毒、非交互的内容。
+`ProfileCounter` 的每个实例都用 `signal(0)` 保存自己的计数。点击按钮会更新 `count.value`，模板中读取该值的文本随之更新。需要直接插入 HTML 时，仅对已清洗的非交互内容使用 `trustedHtml`。

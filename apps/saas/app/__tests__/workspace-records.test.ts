@@ -5,14 +5,14 @@ import {
   encodeWorkspaceCursor,
   parseWorkspaceListInput,
   WORKSPACE_PAGE_SIZE,
+  WORKSPACE_HTML_BUDGET_BYTES,
 } from '../../lib/workspace-pagination.ts';
 
-// v0.44: route logic lives in app/route-logic/ so tests never evaluate the
-// compiled page class (decorators are compile-time-only input).
 const { createWorkspaceRecordsLoader, workspaceRecordsPageProps } =
   await import('../route-logic/workspace-records.ts');
 type WorkspaceRecordsClient = import('../route-logic/workspace-records.ts').WorkspaceRecordsClient;
 
+const render = await compileFunctionPage('../routes/workspace-records.tsx', 'WorkspaceRecordsPage');
 const WORKSPACE = '11111111-1111-4111-8111-111111111111';
 const CREATED_AT = '2026-08-23T00:00:00.000Z';
 
@@ -27,7 +27,8 @@ test('workspace loader bounds pages and emits a stable keyset cursor', async () 
   const calls: string[] = [];
   const rows = Array.from({ length: WORKSPACE_PAGE_SIZE + 1 }, (_, index) => ({
     id: 1000 - index,
-    title: `Record ${index}`,
+    // The workspace_records schema permits 200 characters. Exercise HTML escaping.
+    title: `Record ${index}:`.padEnd(200, '&'),
     status: 'active' as const,
     created_at: new Date(Date.parse(CREATED_AT) - index * 1000).toISOString(),
   }));
@@ -81,6 +82,21 @@ test('workspace loader bounds pages and emits a stable keyset cursor', async () 
     createdAt: rows[WORKSPACE_PAGE_SIZE - 1].created_at,
     id: rows[WORKSPACE_PAGE_SIZE - 1].id,
   });
+  const html = await render(
+    workspaceRecordsPageProps({
+      data: result,
+      params: {},
+      request,
+      route: { path: '/workspace-records' },
+      meta: {},
+    }),
+  );
+  expect(html.match(/<li[ >]/g)).toHaveLength(WORKSPACE_PAGE_SIZE);
+  expect(html).toContain(`Record ${WORKSPACE_PAGE_SIZE - 1}:&amp;`);
+  expect(html).not.toContain(`Record ${WORKSPACE_PAGE_SIZE}:`);
+  expect(new TextEncoder().encode(html).byteLength).toBeLessThanOrEqual(
+    WORKSPACE_HTML_BUDGET_BYTES,
+  );
   expect(calls.at(-1)).toEqual(`limit:${WORKSPACE_PAGE_SIZE + 1}`);
   // The equality filters ride ONE `match` call (the narrowed view uses
   // `match` because the fluent `eq` signature makes the concrete client's
@@ -93,10 +109,6 @@ test('workspace loader bounds pages and emits a stable keyset cursor', async () 
 });
 
 test('workspace records pagination is disabled at the end and preserves filters on the next page', async () => {
-  const render = await compileFunctionPage(
-    '../routes/workspace-records.tsx',
-    'WorkspaceRecordsPage',
-  );
   const renderPage = (nextCursor?: string) =>
     render(
       workspaceRecordsPageProps({

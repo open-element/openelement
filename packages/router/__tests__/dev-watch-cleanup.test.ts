@@ -15,15 +15,16 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { expect, test, vi } from 'vitest';
 import { join } from 'node:path';
-import { TestFileWatcher, testDevModuleGraphs } from './test-watcher.ts';
+import type { ScanPass } from '../src/vite/internal/scan-pass.ts';
+import { TestFileWatcher, testDevModuleGraphs, waitFor } from './test-watcher.ts';
 
 const rescanMocks = vi.hoisted(() => ({
-  rescanRoutes: vi.fn<(state: unknown) => Promise<void>>(async () => {}),
-  rescanIslands: vi.fn<(state: unknown) => Promise<void>>(async () => {}),
+  rescanRoutes: vi.fn<(state: unknown, sources: ScanPass) => Promise<void>>(async () => {}),
+  rescanIslands: vi.fn<(state: unknown, sources: ScanPass) => Promise<void>>(async () => {}),
 }));
 
-vi.mock('../src/vite/plugin-scanners.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/vite/plugin-scanners.ts')>();
+vi.mock('../src/vite/plugin-rescans.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/vite/plugin-rescans.ts')>();
   return {
     ...actual,
     rescanRoutes: rescanMocks.rescanRoutes,
@@ -99,8 +100,9 @@ function createFakeServer<W extends TestFileWatcher>(
 async function createHarness(dir: string) {
   const routesDir = join(dir, 'routes');
   await mkdir(routesDir, { recursive: true });
+  await mkdir(join(dir, 'islands'));
   await writeFile(join(routesDir, 'index.tsx'), INDEX_ROUTE);
-  const plugins = createOpenPlugin({ routesDir }) as Hooked[];
+  const plugins = createOpenPlugin({ routesDir, islandsDir: join(dir, 'islands') }) as Hooked[];
   const core = plugins.find((plugin) => (plugin as { name?: string }).name === 'open:core')!;
   await core.buildStart!();
 
@@ -159,7 +161,7 @@ test('dev startup scans walk the optimized dependency’s client source from a c
           isOptimizedDepFile,
           metadata: { depInfoList: [{ file: optimized, src: browserEntry }] },
         },
-        pluginContainer: { resolveId },
+        pluginContainer: { resolveId, buildStart: () => core.buildStart!() },
       },
       ssr: { ...environments.ssr, pluginContainer: { resolveId: ssrResolveId } },
     },
@@ -173,10 +175,6 @@ test('dev startup scans walk the optimized dependency’s client source from a c
     );
     await writeFile(browserEntry, "import './missing.js';\n");
     await core.configureServer!(server);
-    expect(resolveId).toHaveBeenCalledWith('./missing.js', browserEntry);
-
-    resolveId.mockClear();
-    await core.buildStart!();
 
     expect(resolveId).toHaveBeenCalledWith('./missing.js', browserEntry);
     expect(resolveId).toHaveBeenCalledWith('external', routeFile);
@@ -265,6 +263,43 @@ test('an executing rescan stops before invalidation and reload once the server c
   }
 });
 
+test('coalesced events share a scan and an edit during that scan starts a fresh pass', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'oe-watch-snapshot-'));
+  const complete = Promise.withResolvers<void>();
+  const { core, routesDir, watcher, sent } = await configuredPlugin(dir, false);
+  const route = join(routesDir, 'index.tsx');
+  const snapshots: Array<string | undefined> = [];
+  try {
+    rescanMocks.rescanRoutes
+      .mockImplementationOnce(async (_state, sources) => {
+        snapshots.push(await sources.readSource(route));
+        await complete.promise;
+      })
+      .mockImplementationOnce(async (_state, sources) => {
+        snapshots.push(await sources.readSource(route));
+      });
+    rescanMocks.rescanIslands.mockImplementationOnce(async (_state, sources) => {
+      snapshots.push(await sources.readSource(route));
+    });
+
+    watcher.emit('change', route);
+    watcher.emit('change', join(dir, 'islands/card.tsx'));
+    await waitFor(() => snapshots.length === 1, 'the first route scan');
+    const editedRoute = INDEX_ROUTE + '\n// Edit during the first pass\n';
+    await writeFile(route, editedRoute);
+    watcher.emit('change', route);
+    complete.resolve();
+
+    await waitFor(() => sent.length === 2, 'both descriptor reloads');
+    expect(snapshots).toEqual([INDEX_ROUTE, INDEX_ROUTE, editedRoute]);
+  } finally {
+    complete.resolve();
+    watcher.closed = true;
+    core.closeBundle!();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('closeBundle leaves the shared route/island watch paths registered', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'oe-watch-shared-'));
   try {
@@ -337,7 +372,7 @@ test('a restart close disposes only the outgoing server, leaving the replacement
   }
 });
 
-test('a close during the initial package scan installs no listeners on that server', async () => {
+test('a close during initial discovery installs no listeners on that server', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'oe-watch-scan-window-'));
   try {
     const { core, routesDir } = await createHarness(dir);
@@ -348,7 +383,7 @@ test('a close during the initial package scan installs no listeners on that serv
     rescanMocks.rescanRoutes.mockClear();
     rescanMocks.rescanIslands.mockClear();
 
-    // Do not await: configureServer parks on the package-scan await AFTER
+    // Do not await: configureServer parks on the buildStart await AFTER
     // registering its placeholder, so this close lands inside that window.
     const configuring = core.configureServer!(server.server);
     watcher.closed = true;

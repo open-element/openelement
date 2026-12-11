@@ -33,6 +33,7 @@ import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnCommandSync } from '../../../tools/repo/node-command.ts';
 import { PACKAGE_VERSION } from '../../../tools/repo/project-constants.ts';
 
 const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -268,16 +269,26 @@ export function writeStockApp(appRoot: string, fixtureTarball: string): StockApp
 export interface BuildOutcome {
   readonly ok: boolean;
   readonly output: string;
+  readonly stderr: string;
 }
 
 /** Run the INSTALLED Router's own build CLI in the app (one process per run). */
-export function runStockBuild(appRoot: string): BuildOutcome {
+export function runStockBuild(
+  appRoot: string,
+  args: string[] = [],
+  options?: { readonly preload: string; readonly env: NodeJS.ProcessEnv },
+): BuildOutcome {
   const result = spawnSync(
     process.execPath,
-    [join(appRoot, 'node_modules/@openelement/router/src/cli/build.js')],
-    { cwd: appRoot, encoding: 'utf8', timeout: 4 * 60_000 },
+    [
+      ...(options === undefined ? [] : ['--import', options.preload]),
+      join(appRoot, 'node_modules/@openelement/router/src/cli/build.js'),
+      ...args,
+    ],
+    { cwd: appRoot, encoding: 'utf8', timeout: 4 * 60_000, env: options?.env },
   );
-  return { ok: result.status === 0, output: `${result.stdout ?? ''}\n${result.stderr ?? ''}` };
+  const stderr = result.stderr ?? '';
+  return { ok: result.status === 0, output: `${result.stdout ?? ''}\n${stderr}`, stderr };
 }
 
 export function clientChunkText(appRoot: string): string {
@@ -290,15 +301,15 @@ export function clientChunkText(appRoot: string): string {
 
 export function installApp(appRoot: string): void {
   const started = Date.now();
-  const install = spawnSync(
-    'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1'],
-    { cwd: appRoot, encoding: 'utf8', timeout: 5 * 60_000 },
-  );
-  if (install.status !== 0) {
+  const install = spawnCommandSync('npm', {
+    args: ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=1'],
+    cwd: appRoot,
+    timeoutMs: 5 * 60_000,
+  });
+  if (!install.success) {
     fail(
       'fresh app: install',
-      `npm install failed (${String(install.status)})\n${install.stdout}\n${install.stderr}`,
+      `npm install failed (${install.code})\n${Buffer.from(install.stdout)}\n${Buffer.from(install.stderr)}`,
     );
   }
   record('fresh app: tarball install', `npm install exit 0 in ${Date.now() - started} ms`);
@@ -320,7 +331,7 @@ export interface DevServer {
   readonly stop: () => Promise<void>;
 }
 
-export function startDevServer(appRoot: string, port: number): DevServer {
+export function startDevServer(appRoot: string, port: number, env = process.env): DevServer {
   const child = spawn(
     process.execPath,
     [
@@ -331,7 +342,7 @@ export function startDevServer(appRoot: string, port: number): DevServer {
       '127.0.0.1',
       '--strictPort',
     ],
-    { cwd: appRoot, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: appRoot, env, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   let output = '';
   child.stdout?.on('data', (chunk: Buffer) => {
@@ -564,7 +575,10 @@ export function mutateInstalledPackage(
       writeFile(target.manifestFile, content);
     },
     moduleText(change) {
-      writeFile(target.moduleFile, change(readFileSync(target.moduleFile, 'utf8')));
+      const original = readFileSync(target.moduleFile, 'utf8');
+      const mutated = change(original);
+      must(mutated !== original, `module mutation changed nothing in ${target.moduleFile}`);
+      writeFile(target.moduleFile, mutated);
     },
   };
   mutate(mutator);

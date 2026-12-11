@@ -10,5 +10,10 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["build-fixture.ts", "harness/module-identity.ts", "run-consumer.ts", "run-stock-consumer.ts", "stock-browser-lifecycle.test.ts"]
+  "include": [
+    "build-fixture.ts",
+    "observe-production-leaf.ts",
+    "run-stock-consumer.ts",
+    "stock-browser-lifecycle.test.ts"
+  ]
 }

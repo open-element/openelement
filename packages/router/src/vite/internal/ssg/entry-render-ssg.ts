@@ -30,6 +30,17 @@ import {
 export function renderSsgSection(desc: EntryDescriptor): string {
   if (!desc.isSSG) return '';
 
+  const missingRoute =
+    "throw new Error('[openElement] renderRoute: route not found: ' + routePath);";
+  // The SSG loader still calls these exports for projects with only file APIs.
+  if (desc.pageRoutes.length === 0) {
+    return [
+      'export const routeInfo = [];',
+      `export async function renderRoute(routePath) { ${missingRoute} }`,
+      'export async function getStaticPaths(routePath) { return []; }',
+    ].join('\n');
+  }
+
   const lines: string[] = [];
   // task12: build-only route → document stylesheet facts. Empty means no seed
   // lines at all, keeping a project without light-root generated styles
@@ -97,9 +108,7 @@ export function renderSsgSection(desc: EntryDescriptor): string {
   lines.push(' */');
   lines.push('export async function renderRoute(routePath, options = {}) {');
   lines.push('  const info = routeInfo.find(r => r.path === routePath);');
-  lines.push(
-    "  if (!info) throw new Error('[openElement] renderRoute: route not found: ' + routePath);",
-  );
+  lines.push(`  if (!info) ${missingRoute}`);
   lines.push('  const { params = {}, locale, title, lang, headExtras } = options;');
   lines.push('  const page = __pageDefinition(info.module);');
   lines.push('  const routeMeta = __routeMeta(info.module);');

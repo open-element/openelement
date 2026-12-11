@@ -15,7 +15,7 @@
  * Coverage mirrors check-adr-index.test.ts: one assertion direction per rule,
  * with the clean round trip as the only positive case.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -302,13 +302,15 @@ test('the generated blocks sort active rows by topic and link the external entry
   expect(index).toContain('- [Active decision records](../adr/README.md)');
   expect(index).toContain('- [Archive and removal register](../legacy/README.md)');
   expect(index).toContain('- [Release state](../release/release-state.json)');
-  for (const path of [ADR_INDEX_PATH, LEGACY_README_PATH, RELEASE_STATE_PATH]) {
-    expect(existsSync(join(root, path)), `${path} must exist for its link to resolve`).toBe(true);
-  }
   expect(written.legacyRegister).toContain('../history.json');
   expect(written.history?.entries.map(({ path, recovery }) => ({ path, recovery }))).toEqual(
     [archivedEntry(), removedEntry()].map(({ path, recovery }) => ({ path, recovery })),
   );
+});
+
+test('regenerating the index cannot hide a missing governing link', () => {
+  const report = settled(fixture({ [RELEASE_STATE_PATH]: null }));
+  expectViolation(report, 'broken-doc-link', ARCH_INDEX_PATH);
 });
 
 test('a hand edit inside a generated block is index-drift and never becomes the authority', () => {

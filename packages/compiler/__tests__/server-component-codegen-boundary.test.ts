@@ -297,6 +297,18 @@ describe('identifier boundary: a hostile name fails the compile CLOSED with OEC9
   });
 });
 
+test('the server list diagnostic suggests a compilable props read', () => {
+  const component = (expression: string) =>
+    `export function Card(props: { items: Array<{ id: string; label: string }> }) {
+      return <ul>{${expression}}</ul>;
+    }`;
+  const rejected = () => compileServerComponentModule(component('props.items.slice()'), FILE);
+  expect(codesOf(rejected)).toEqual(['OEC9013']);
+  const example = 'props.items.map(item => <li key={item.id}>{item.label}</li>)';
+  expect(messagesOf(rejected)[0]).toContain(example);
+  expect(emittedModule(component(example))).toContain('props.items');
+});
+
 describe('condition boundary: only a finite numeric literal reaches the unquoted splice', () => {
   test('an ordering comparison with a string literal is refused with OEC9013', () => {
     const codes = codesOf(() =>

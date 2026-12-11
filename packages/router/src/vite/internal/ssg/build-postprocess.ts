@@ -16,49 +16,21 @@
 
 import process from 'node:process';
 import { join } from 'pathe';
-import type { ComponentLayer, HydrationStrategy } from '../../framework.ts';
+import type { ComponentLayer } from '../../framework.ts';
 import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
-import type { IslandDecl } from '@openelement/protocol/ssg';
 import { buildError, ClientAssetErrorCode } from '../../../internal/error-codes.ts';
 import { generateIslandManifests, writeIslandManifests } from './island-manifest.ts';
-import { expandIslandDeliveryDecl, resolveIslandHydrate } from './island-scanner.ts';
-import {
-  type IslandDeliveryMeta,
-  type IslandDeliveryStrategy,
-  resolveIslandDeliveryTags,
-} from './delivery.ts';
+import { type ClientIslandDeliveryEntry, resolveIslandDeliveryTags } from './delivery.ts';
 import { DEFAULT_OUT_DIR } from './../paths.ts';
-/** Narrow view of OpenElementBuildContext used by the SSG post-processor. */
+/** Client delivery facts and output location for the per-page manifests. */
 export interface BuildContextView {
   phase3: {
     root: string;
     outDir: string;
-    base: string;
-    upgradeStrategy: HydrationStrategy;
   };
-  phase1: {
-    islandTagNames: string[];
-    islandFiles?: string[];
-    packageIslandDecls: IslandDecl[];
-    compilerBehaviorDecls?: IslandDecl[];
-    islandMeta: Record<string, Partial<IslandDecl>>;
-  };
+  islands: readonly Pick<ClientIslandDeliveryEntry, 'tagName' | 'tags' | 'tagNames' | 'ssr'>[];
   /** The Phase 2 client build's asset manifest (null when no client bundle shipped). */
   clientAssetManifest?: ClientAssetManifest | null;
-}
-
-type DeliveryIslandMeta = Partial<IslandDecl> &
-  IslandDeliveryMeta & {
-    hydrate?: IslandDeliveryStrategy;
-  };
-
-function expandLocalIslandMeta(
-  tagName: string,
-  rawMeta: Partial<IslandDecl>,
-): Array<[string, DeliveryIslandMeta]> {
-  const meta = rawMeta as DeliveryIslandMeta;
-  const tags = resolveIslandDeliveryTags(tagName, meta.tags, meta.tagNames, tagName);
-  return tags.map((deliveredTag) => [deliveredTag, { ...meta, tagName: deliveredTag }]);
 }
 
 /**
@@ -110,59 +82,26 @@ export function islandChunkMapFromAssetManifest(
 export async function postProcessClientIslandBuild(
   ctx: BuildContextView,
   runtimePreloads?: ReadonlyMap<string, readonly string[]>,
+  publicFiles?: readonly string[],
 ): Promise<string[]> {
   const root = ctx.phase3.root || process.cwd();
   const outDir = ctx.phase3.outDir || DEFAULT_OUT_DIR;
   const outputDir = join(root, outDir);
 
-  // Local islands: only the metadata Phase 2 selected. buildClient narrows
-  // ctx.phase1.islandTagNames to the reachable client set but leaves
-  // islandMeta carrying every scanned island — validating (or delivering
-  // tags from) an unselected entry would re-admit what the client build
-  // already excluded, and its tags would fail the fail-closed chunk map
-  // below although nothing ships for them. islandMeta is a lookup keyed by
-  // the selected tags, never an iteration source.
-  const islandMeta = ctx.phase1.islandMeta || {};
-  const localMetas: Array<[string, DeliveryIslandMeta]> = [];
-  for (const tagName of ctx.phase1.islandTagNames || []) {
-    const rawMeta = islandMeta[tagName];
-    if (rawMeta) {
-      localMetas.push(...expandLocalIslandMeta(tagName, rawMeta));
-    } else {
-      localMetas.push([tagName, { tagName }]);
+  const layerMap: Record<string, ComponentLayer> = {};
+  for (const { tagName, tags, tagNames, ssr } of ctx.islands) {
+    for (const tag of resolveIslandDeliveryTags(tagName, tags, tagNames)) {
+      layerMap[tag] = ssr === false ? 'pure-island' : 'dsd-interactive';
     }
   }
-  const declaredMetas = [
-    ...(ctx.phase1.compilerBehaviorDecls || []),
-    ...(ctx.phase1.packageIslandDecls || []),
-  ];
-  const packageMetas = declaredMetas.flatMap((island) =>
-    expandIslandDeliveryDecl(island).map(
-      (expanded) =>
-        [expanded.tagName, expanded as DeliveryIslandMeta] as [string, DeliveryIslandMeta],
-    ),
-  );
-  const islandMetas: Array<[string, DeliveryIslandMeta]> = [...localMetas, ...packageMetas];
-  const islandTagNames = [...new Set(islandMetas.map(([tag]) => tag))].sort();
-
-  const chunkMap = islandChunkMapFromAssetManifest(ctx.clientAssetManifest, islandTagNames);
-
+  const tags = Object.keys(layerMap).sort();
+  const chunkMap = islandChunkMapFromAssetManifest(ctx.clientAssetManifest, tags);
   const strategyMap = Object.fromEntries(
-    islandMetas.map(([tag, meta]) => [
+    Object.entries(ctx.clientAssetManifest?.islands ?? {}).map(([tag, asset]) => [
       tag,
-      resolveIslandHydrate(
-        meta.hydrate as IslandDeliveryStrategy | undefined,
-        ctx.phase3.upgradeStrategy,
-      ),
+      asset.strategy,
     ]),
-  ) as Record<string, IslandDeliveryStrategy>;
-
-  const layerMap = Object.fromEntries(
-    islandMetas.map(([tag, meta]) => [
-      tag,
-      meta.hydrate === 'only' || meta.ssr === false ? 'pure-island' : 'dsd-interactive',
-    ]),
-  ) as Record<string, ComponentLayer>;
+  );
 
   // ONE document read produces the manifests AND the runtime-preload
   // projection (audit S5-04): the page bytes are not re-read for the preload
@@ -173,6 +112,7 @@ export async function postProcessClientIslandBuild(
     strategyMap,
     layerMap,
     runtimePreloads ?? new Map(),
+    publicFiles,
   );
-  return await writeIslandManifests(outputDir, pageManifests);
+  return await writeIslandManifests(outputDir, pageManifests, publicFiles);
 }

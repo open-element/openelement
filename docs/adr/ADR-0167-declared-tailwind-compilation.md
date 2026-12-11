@@ -117,10 +117,10 @@ combination with the evidence named:
 |---|---|---|
 | `packageIslands` entry (package components: SSR, DSD, style link, declared sources, externalization) | yes | `package-import-admission-probe.test.ts` (admitted leg); `island-scanner-packages.test.ts`; `tools/release/consumer-packaged-ui-app.ts` |
 | ordinary package import (module facts only: authored sheets travel the asset protocol, class candidates reach the registry) | yes, as **module facts** — never as component delivery | `package-import-admission-probe.test.ts` (unadmitted leg) |
-| static components and `hydrate: 'none'` declarations inside the app | yes | `static-component-scanner.test.ts`, `tailwind-component-discovery.test.ts` |
-| nested package components (a package component inside another package component) | yes | `tailwind-component-discovery.test.ts`, the packed appliance's six-component matrix |
+| static components and `hydrate: 'none'` declarations inside the app | yes | `static-component-scanner.test.ts`, `tailwind-css-only-build.test.ts` |
+| nested package components (a package component inside another package component) | yes | the packed appliance's six-component matrix |
 | application-local components (document Light DOM / DSD shadow) | yes for the module facts and the document entry's own scan; utilities they author in a LIGHT root are compiled into the document sheet | `tools/release/consumer-packaged-ui-app.ts` (light-root `.p-4` in the document sheet) |
-| Light DOM inside Shadow, nested shadow roots, CSR-created roots | yes — the one shared component sheet is adopted/declared per root | `shadow-tailwind.spec.ts`, `site-light-probe` |
+| Light DOM inside Shadow, nested shadow roots, CSR-created roots | yes — the one shared component sheet is adopted/declared per root | `shadow-tailwind.spec.ts`, `tests/fixtures/router-static-only/e2e/light-probe/light-style-delivery.spec.ts` |
 | dev server | yes, same plan, same URL identity | `dev-tailwind.test.ts`, `dev-tailwind-components.ts` |
 | SSG and request-time | yes — one `<link>` per root, from one emitted asset | `tailwind-css-only-build.test.ts`, `wiring` in `build-ssg.ts` |
 

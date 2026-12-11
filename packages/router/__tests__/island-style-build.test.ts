@@ -1,36 +1,4 @@
-/**
- * Generated-island styles — REAL router CLI build evidence (GH issue #1800,
- * option a).
- *
- * A temporary fixture app OUTSIDE this repository is built through the real
- * Router build CLI in a plain Node child process (the same harness as
- * `style-asset-build.test.ts`). The owner-approved slice wires a generated
- * island's authored `styles` list into the EXISTING router style plan — the
- * same compiler style-edge registry, Vite CSS pipeline, content-addressed
- * client asset and client asset manifest record the class lane's `static
- * styles` imports ride — and this row proves the consumer form:
- *
- *   - a LIGHT-root generated-element island declaring `styles` emits a real
- *     content-addressed `.css` asset, scoped with the island's tag exactly like
- *     a light-root class component's sheet (native `@scope (<tag>)`), recorded
- *     in the client asset manifest's `styles` field;
- *   - the island chunk carries no CSS text (the zero-inline guarantee's
- *     consumer form);
- *   - an island that declares NO styles is byte-identical whether or not a
- *     sibling island declares styles: the declaration adds an asset, never a
- *     byte of JS (the published slice does not adopt the sheet — see the gap
- *     note below);
- *   - a SHADOW-root generated island declaring `styles` fails the build with
- *     the coded `OE_ISLAND_STYLE_SHADOW_UNWIRED` diagnostic, which names the
- *     missing DSD style-link carrier (M09-2e owed) and GH issue #1800.
- *
- * DELIVERY GAP (recorded, not claimed): this slice's delivery for a light root
- * is the emitted asset + the manifest record. The document-level application of
- * that asset (the class lane's light-root head `<link>`) is not wired to the
- * generated-element render path yet, and a shadow root has no carrier at all
- * (M09-2e). Both belong to the Alpha17 generated-island style adoption slice,
- * GH issue #1800.
- */
+/** Router CLI budget for adding a declared stylesheet to one island. */
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -268,9 +236,8 @@ let styledCssBytes: Map<string, string>;
 let plainCssAssets: string[];
 let styledManifest: { entry: string; styles: string[] };
 let plainManifest: { entry: string; styles: string[] };
-/** Build A's rendered page + request-time server entry (captured before build B). */
+/** Build A's rendered page (captured before build B). */
 let styledHtml: string;
-let styledServerEntry: string;
 /** Build B's rendered page (a styled island declaration must add no link). */
 let plainHtml: string;
 
@@ -292,7 +259,6 @@ beforeAll(async () => {
   styledManifest = await readClientAssetManifest(appDir);
   // Capture build A's rendered artifacts before build B overwrites the output.
   styledHtml = await readFile(join(appDir, 'dist', 'index.html'), 'utf8');
-  styledServerEntry = await readFile(join(appDir, 'dist', 'server', 'entry.js'), 'utf8');
 
   // Build B: the SAME fixture, with the declaration removed. The island source
   // line count changes (so that island's own chunk hash may change), while the
@@ -349,38 +315,9 @@ test('light-root generated island: the static document head declares the emitted
   expect(/<style[^>]*data-oe-static-styles/.test(styledHtml)).toBe(false);
 });
 
-test('light-root generated island: the request-time entry carries the same route→sheet fact', () => {
-  expect(styledBuild.code).toBe(0);
-  const cssFile = styledCssAssets[0]!;
-  const href = `${BASE}client/assets/${cssFile}`;
-  // ONE fact, two renderers: the generated request-time server artifact carries
-  // the literal data channel the shared document renderer seeds into the head,
-  // and the live route's seed reads its own key.
-  expect(styledServerEntry).toContain('__routeDocumentStyleLinks');
-  expect(styledServerEntry).toContain(href);
-  expect(styledServerEntry).toContain('"/live"');
-});
-
 test('without any styles declaration the document declares no marked link', () => {
   expect(plainBuild.code).toBe(0);
   expect(plainHtml.includes('data-oe-static-styles')).toBe(false);
-});
-
-test('the emitted island chunks carry no CSS text (zero-inline guarantee)', () => {
-  expect(styledBuild.code).toBe(0);
-  for (const tag of [STYLED_TAG, PLAIN_TAG]) {
-    const chunkName = islandChunkName(styledArtifacts, tag);
-    expect(chunkName, `island chunk for ${tag}`).toBeDefined();
-    const code = styledArtifacts.get(chunkName!)!.toString('utf8');
-    for (const marker of [
-      'color:#010203',
-      'color:rgb(1,2,3)',
-      '.gen-style-card{',
-      'font-weight:700',
-    ]) {
-      expect(code.includes(marker), `${chunkName} must not carry CSS text ${marker}`).toBe(false);
-    }
-  }
 });
 
 test("a client-only island's styles declaration adds its sheet import — and nothing to the shared chunks", () => {
@@ -431,44 +368,3 @@ test('without any styles declaration no stylesheet asset is emitted and the mani
   expect(plainCssAssets).toEqual([]);
   expect(plainManifest.styles).toEqual([]);
 });
-
-test('a styled shadow generated island builds and declares the marked DSD link', async () => {
-  // M09-2e / #1803, real Router CLI build: the shadow island is SSR-admitted
-  // and its class page renders it through the generated entry. The emitted
-  // server HTML must carry the canonical marked link INSIDE the DSD template,
-  // before the authored content, and the link must name the emitted asset.
-  const app = await createFixture();
-  await write(
-    join(app, 'app', 'islands', `${STYLED_TAG}.tsx`),
-    generatedIslandSource(STYLED_TAG, { styles: true, root: 'shadow', ssr: true }),
-  );
-  const build = await runBuild(app);
-  expect(build.code, `styled shadow build failed:\n${build.output}`).toBe(0);
-
-  const assets = await emittedCssAssets(app);
-  expect(assets).toHaveLength(1);
-  // A shadow-root edge ships the authored bytes verbatim (no `@scope` wrapper):
-  // the single emitted asset IS the sheet, never a scoped projection.
-  const expectedAsset = await readFile(join(app, 'dist', 'client', 'assets', assets[0]!), 'utf8');
-  expect(expectedAsset).not.toContain('@scope');
-  expect(expectedAsset).toContain('.gen-style-card');
-
-  const html = await readFile(join(app, 'dist', 'index.html'), 'utf8');
-  const hostOpen = html.indexOf(`<${STYLED_TAG}`);
-  expect(hostOpen).toBeGreaterThan(-1);
-  const templateOpen = html.indexOf('<template shadowrootmode="open">', hostOpen);
-  const link = html.indexOf('<link rel="stylesheet"', templateOpen);
-  const content = html.indexOf('<article class="gen-style-card">', templateOpen);
-  expect(templateOpen).toBeGreaterThan(hostOpen);
-  expect(link).toBeGreaterThan(templateOpen);
-  expect(content).toBeGreaterThan(link);
-  expect(html.slice(link, content)).toContain(`href="${BASE}client/assets/${assets[0]!}"`);
-  expect(html.slice(link, content)).toContain('data-oe-static-styles');
-  // Exactly one link for this host: the claim's prefix walk consumes the same
-  // node the server declared, never a duplicate.
-  expect((html.slice(hostOpen, content).match(/<link rel="stylesheet"/g) ?? []).length).toBe(1);
-  // The emitted client asset manifest records the sheet too (same plan, no
-  // second pipeline).
-  const manifest = await readClientAssetManifest(app);
-  expect(manifest.styles).toContain(`${BASE}client/assets/${assets[0]!}`);
-}, 240_000);

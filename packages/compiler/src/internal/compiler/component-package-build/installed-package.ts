@@ -19,9 +19,7 @@
  * the producer's fail-closed policy on top of the shared primitives — a missing
  * installed runtime or a module file with no owning package.json is a coded
  * build failure, while the shared walker itself never guesses from a path
- * shape. The structural guard in
- * `packages/compiler/__tests__/component-package-build/installed-package-walk.test.ts`
- * pins that division.
+ * shape.
  */
 
 import { createRequire } from 'node:module';

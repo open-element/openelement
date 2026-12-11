@@ -263,8 +263,8 @@ test('client-island postprocess handles a static page with no islands', async ()
     await mkdir(dist, { recursive: true });
     await writeFile(join(dist, 'index.html'), '<!doctype html><html><body>static</body></html>');
     await postProcessClientIslandBuild({
-      phase3: { root, outDir: 'dist', base: '/', upgradeStrategy: 'idle' },
-      phase1: { islandTagNames: [], packageIslandDecls: [], islandMeta: {} },
+      phase3: { root, outDir: 'dist' },
+      islands: [],
       // A static page with no islands: the manifest carries an entry only
       // (Phase 2 ran for enhanced forms) or nothing at all.
       clientAssetManifest: {

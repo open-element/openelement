@@ -5,11 +5,7 @@
  * seed restore, and the prototype accessors/form hooks installed for a declared
  * row set.
  *
- * Split out of `shell.ts` (Alpha18 bigpass-l2); every body below is the
- * original file's text, moved verbatim. The pieces this module needs from the
- * connect/lifecycle/attribute side (ElementInternals attachment) live in
- * `shell-channels.ts`; the seeding predicates live in `shell-prop-seed.ts`; the
- * light-root producer it installs comes from `shell-light-ssr.ts`.
+ * Connection and ElementInternals attachment stay in shell-channels.ts.
  */
 import { CompiledStyleScope } from '../../../open-element-styles.ts';
 import { frameworkError } from '@openelement/protocol/errors';
@@ -29,13 +25,7 @@ import type {
   NormalizedProperty,
 } from './descriptor.ts';
 import { isJsonPropertySeedRow, PROP_SEED_MISMATCH } from './shell-prop-seed.ts';
-import {
-  PRE_UPGRADE_PROPERTY_LOCKED,
-  stateOf,
-  writeValue,
-  rememberPropSeedOverride,
-  restatesDefault,
-} from './shell-state.ts';
+import { PRE_UPGRADE_PROPERTY_LOCKED, stateOf } from './shell-state.ts';
 import type {
   ElementState,
   GeneratedElementFeatures,
@@ -85,8 +75,6 @@ export function createState(
   return {
     descriptor,
     tracked,
-    props: tracked.props,
-    propsChanged: tracked.version,
     instance: null,
     connection: null,
     projection: null,
@@ -129,14 +117,18 @@ function reflectProperty(
   }
 }
 
-export function setProperty(
+function rememberPropSeedOverride(state: ElementState, property: NormalizedProperty): void {
+  if (isJsonPropertySeedRow(property)) state.propSeedOverrides?.add(property.name);
+}
+
+function setProperty(
   element: HTMLElement,
   state: ElementState,
   property: NormalizedProperty,
   next: unknown,
   reflect: boolean,
 ): void {
-  if (!writeValue(state, property, next)) return;
+  if (!state.tracked.set(property.name, next)) return;
   if (reflect && property.reflect) reflectProperty(element, state, property, next);
   state.form?.syncProperty(property);
   notifyPropertyChange(element, state, property.name);
@@ -214,7 +206,13 @@ function reconcilePreUpgradeProperties(element: HTMLElement, state: ElementState
   for (const { property, value } of pending) {
     delete record[property.name];
     if (value === null || value === undefined) continue;
-    if (!isJsonPropertySeedRow(property) && restatesDefault(property, value)) continue;
+    if (
+      !isJsonPropertySeedRow(property) &&
+      isPrimitivePropertyType(property.type) &&
+      value === property.defaultValue
+    ) {
+      continue;
+    }
     const next = coercePropertyWrite(property, value);
     rememberPropSeedOverride(state, property);
     setProperty(element, state, property, next, true);
@@ -276,7 +274,7 @@ function applyGeneratedPropSeed(element: HTMLElement, state: ElementState): void
     const next = coercePropertyWrite(property, value);
     if (!overrides.has(name)) writes.push([property, next]);
   }
-  for (const [property, value] of writes) writeValue(state, property, value);
+  for (const [property, value] of writes) state.tracked.set(property.name, value);
   // The seed is consumed once: leaving it would make a later re-claim re-apply a
   // stale value over a user's write.
   element.removeAttribute(GENERATED_PROP_SEED);

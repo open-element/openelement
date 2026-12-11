@@ -1,28 +1,6 @@
 /**
- * Light-root slot anchors — the emitted bytes (LOCAL, Node).
- *
- * A generated LIGHT-root element is the only host whose children are
- * PROJECTIONS: it has no shadow boundary, so the platform distributes nothing
- * and the caller's children must be written into the producer's own `<slot>`
- * elements. The producer is a finished string, so the only locator that is not
- * a markup pattern match is a marker the producer itself wrote. This slice adds
- * one `oe:s:<ordinal>:<hex name>` / `oe:/s:…` pair INSIDE each `<slot>`
- * element, carrying both the ordinal and the name.
- *
- * What this file pins:
- *
- *   1. a SLOTTED light producer emits the pair for every slot, with the right
- *      ordinals and the right (hex-carried) names, in both the static
- *      parameterless form and the dynamic `(props, host)` form;
- *   2. a SLOTLESS component's bytes are unchanged on every root — the
- *      byte-identity guarantee, asserted against literal expected bytes rather
- *      than against a recompilation of the same code;
- *   3. a SHADOW root never carries an anchor (its children are distributed by
- *      the platform, so an anchor there would be dead bytes);
- *   4. a light-root `<slot name={…}>` is refused at compile time rather than
- *      baking a guess into the marker.
- *
- * The serializer half lives in `packages/element/__tests__/slot-anchors.test.ts`.
+ * Light-root SSR emits a pair for each statically named slot so the host
+ * serializer can substitute projected children. Shadow roots use browser slots.
  */
 
 import { describe, expect, test } from 'vitest';

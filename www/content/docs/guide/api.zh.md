@@ -7,7 +7,7 @@ section: 'Core'
 
 ## Request 边界
 
-routes 目录下 `api/` 子目录中的文件是 API 路由；它们与页面由同一个生成入口伺服，且永不预渲染。请求与响应都是 Web `Request` 与 `Response` 对象。
+路由目录中 `api/` 下的文件使用 Web `Request` 和 `Response` 处理请求。它们在服务端运行，不会预渲染。本地 Alpha19 候选版支持只有 API 的应用，无需添加占位页面。此时静态页面列表为空，请部署服务端入口来提供接口。
 
 ## Handler 形态
 

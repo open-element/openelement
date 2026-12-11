@@ -1,23 +1,4 @@
-/**
- * M03-I-4b — expression-level source maps for the function frontend.
- *
- * The A2 expression registry emits Source Map v3 segments in the shared
- * `EmissionSegment` convention. This harness decodes them through
- * `@jridgewell/trace-mapping` — the repository's established source-map
- * consumer — and asserts the mapping properties M03 requires. The END-TO-END
- * generated-module map remains M05; A4b claims expression-level parity only.
- *
- * WHY the parity harness is smaller: the Alpha15 class frontend's map was the
- * reference side of this file, and Alpha16 retired that frontend. What
- * remains is the function side, which is a standalone assertion (decode every
- * segment back to the authored position through the real consumer) rather
- * than a comparison against a map no build can emit any more.
- *
- * Corpus: plain expressions, JSX→recipe-ref substitution (longer generated
- * text), erasure (shorter text), multi-line positions, and the
- * anchors-vs-ranges drift case (a position inside a replacement resolves to the
- * authored node start, never to interpolated arithmetic).
- */
+/** Decode function frontend expression mappings against the authored positions. */
 
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -118,7 +99,7 @@ function lowerFixture(
     expressionEnd: expression.getEnd(),
     jsxSpans: jsx.map((node) => ({
       start: node.getStart(sourceFile),
-      end: node.getEnd(sourceFile),
+      end: node.getEnd(),
     })),
   };
 }
@@ -128,7 +109,7 @@ function expressionMap(fixture: LoweredFixture): TraceMap {
   const builder = new SourceMapSegmentBuilder();
   for (const segment of fixture.record.segments) builder.add(segment);
   const map = builder.build('sourcemap-parity.tsx', fixture.source);
-  return new TraceMap(map as unknown as Parameters<typeof TraceMap>[0]);
+  return new TraceMap(map as unknown as ConstructorParameters<typeof TraceMap>[0]);
 }
 
 function authoredPosition(
@@ -229,22 +210,6 @@ describe('M03-I-4b — expression segments decode through @jridgewell/trace-mapp
     expect(manifest.version).toBe('0.3.31');
   });
 
-  test('plain expression: every segment round-trips to its authored position', () => {
-    const fixture = lowerFixture(FUNCTION_SOURCE, (sourceFile) =>
-      findNode(
-        sourceFile,
-        (node): node is ts.Expression =>
-          ts.isExpression(node) &&
-          node.getStart(sourceFile) === sourceFile.text.indexOf('props.count as number'),
-      ),
-    );
-    expectSegmentsRoundTrip(fixture);
-    const map = expressionMap(fixture);
-    expect(
-      mapHasAuthoredPosition(map, authoredPosition(fixture.sourceFile, fixture.expressionStart)),
-    ).toBe(true);
-  });
-
   test('erasure shrink: shorter generated text still maps every segment back', () => {
     const fixture = lowerFixture(FUNCTION_SOURCE, (sourceFile) =>
       findNode(sourceFile, ts.isAsExpression),
@@ -254,6 +219,12 @@ describe('M03-I-4b — expression segments decode through @jridgewell/trace-mapp
       fixture.record.lowered.trim().length,
     );
     expectSegmentsRoundTrip(fixture);
+    expect(
+      mapHasAuthoredPosition(
+        expressionMap(fixture),
+        authoredPosition(fixture.sourceFile, fixture.expressionStart),
+      ),
+    ).toBe(true);
   });
 
   test('JSX→recipe-ref substitution: an offset inside the longer replacement maps to the JSX start', () => {

@@ -1,12 +1,11 @@
 /**
  * A18-05 ABI compatibility matrix — materialize the four cells' artifacts.
  *
- * Inputs (owner artifact policy, reports/r20-a18-05-artifact-policy.md — no
- * committed tarballs or binaries):
+ * The artifact policy in `abi-matrix.lock.json` keeps binaries out of Git.
  *
- *  - `element-a18`: the published `@openelement/element@1.0.0-alpha.18` tarball
- *    from the npm registry, pinned by `dist.integrity` (sha512) AND a sha256 in
- *    the lock. The registry is the source of truth, not the repository.
+ *  - `element-a18` and `toolchain-a18`: published runtime, protocol, compiler
+ *    and Router tarballs from npm. The lock pins each tarball by
+ *    `dist.integrity` (sha512) and sha256.
  *  - `component-package-a18`: generated in CI from the pinned Alpha18 published
  *    tree `4c9d1c300072` (reachable on origin/main) using its
  *    `@openelement/compiler/package` producer entry. Output sha256 is pinned.
@@ -80,7 +79,7 @@ export class ArtifactUnavailableError extends Error {
   }
 }
 
-/** The committed candidate tree the A18 artifacts are built from. */
+/** The candidate commit and working-tree overlay used to build artifacts. */
 export interface CandidateState {
   /** `git rev-parse HEAD` of the repository the matrix runs in. */
   readonly commit: string;
@@ -94,7 +93,7 @@ export interface CandidateState {
   readonly untrackedFiles: readonly string[];
   /** The candidate tree's package version before staging. */
   readonly version: string;
-  /** The version the A18 artifacts are stamped to. */
+  /** The target version for candidate artifacts. */
   readonly stagedVersion: string;
   /** `direct` when the candidate already is the target version; else a temp-tree bump. */
   readonly mode: 'direct' | 'temp-version-bump';
@@ -112,7 +111,7 @@ export interface ResolvedArtifact {
   readonly files: Readonly<Record<string, { readonly sha256: string; readonly path: string }>>;
 }
 
-/** Provenance of the pinned Alpha17 published tree (the A17 package generator input). */
+/** Provenance of the pinned tree used to generate the published component package. */
 export interface PinnedTreeProvenance {
   readonly commit: string;
   /** `origin/main` when the local checkout proves reachability; `by-sha` when it cannot. */
@@ -126,7 +125,7 @@ export interface ResolvedArtifacts {
   readonly artifacts: Readonly<Record<string, ResolvedArtifact>>;
   /** Bytes of the lock document (sha256 recorded in evidence). */
   readonly lockSha256: string;
-  /** Provenance of the pinned Alpha17 tree the A17 package was generated from. */
+  /** Source tree for the published component package. */
   readonly pinnedTree: PinnedTreeProvenance;
 }
 
@@ -147,6 +146,8 @@ function sha256Text(text: string): string {
 function git(repoRoot: string, args: readonly string[], timeoutMs = 60_000) {
   const result = spawnSync('git', ['-C', repoRoot, ...args], {
     encoding: 'buffer',
+    // Candidate patches and path lists must be hashed and replayed in full.
+    maxBuffer: Infinity,
     timeout: timeoutMs,
   });
   if (result.error !== undefined) {
@@ -159,12 +160,16 @@ function git(repoRoot: string, args: readonly string[], timeoutMs = 60_000) {
   };
 }
 
-function gitText(repoRoot: string, args: readonly string[]): string {
+function gitBytes(repoRoot: string, args: readonly string[]): Buffer {
   const result = git(repoRoot, args);
   if (result.code !== 0) {
     throw new CacheError(`git ${args.join(' ')} failed (${String(result.code)}): ${result.stderr}`);
   }
-  return result.stdout.toString('utf8');
+  return result.stdout;
+}
+
+function gitText(repoRoot: string, args: readonly string[]): string {
+  return gitBytes(repoRoot, args).toString('utf8');
 }
 
 function readPackageVersion(file: string): string {
@@ -178,21 +183,13 @@ function readPackageVersion(file: string): string {
 /**
  * Describe the candidate tree: its committed identity PLUS the uncommitted
  * overlay the temporary build tree will reproduce. The overlay hash is part of
- * every A18 cache key, so an uncommitted change can never be served stale bytes.
+ * every candidate cache key, so an uncommitted change can never be served stale bytes.
  */
 export function describeCandidate(repoRoot: string, lock: MatrixLock): CandidateState {
   const commit = gitText(repoRoot, ['rev-parse', 'HEAD']).trim();
   const treeSha = gitText(repoRoot, ['rev-parse', 'HEAD^{tree}']).trim();
-  const diff = git(repoRoot, ['diff', 'HEAD', '--binary']);
-  if (diff.code !== 0) {
-    throw new CacheError(`cannot read the working-tree diff: ${diff.stderr}`);
-  }
-  const untracked = git(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z']);
-  if (untracked.code !== 0) {
-    throw new CacheError(`cannot enumerate untracked files: ${untracked.stderr}`);
-  }
-  const untrackedFiles = untracked.stdout
-    .toString('utf8')
+  const diff = gitBytes(repoRoot, ['diff', 'HEAD', '--binary']);
+  const untrackedFiles = gitText(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z'])
     .split('\0')
     .filter((file) => file.length > 0)
     .sort();
@@ -208,7 +205,7 @@ export function describeCandidate(repoRoot: string, lock: MatrixLock): Candidate
     );
   }
   const overlayParts = [
-    `patch:${sha256Bytes(diff.stdout)}`,
+    `patch:${sha256Bytes(diff)}`,
     ...untrackedFiles.map((file) => {
       const bytes = readFileSync(join(repoRoot, file));
       return `untracked:${file}:${sha256Bytes(bytes)}`;
@@ -332,10 +329,10 @@ function createCandidateTree(repoRoot: string, candidate: CandidateState, scratc
       `cannot create a detached worktree at ${candidate.commit}: ${added.stderr.trim()}`,
     );
   }
-  const diff = git(repoRoot, ['diff', 'HEAD', '--binary']);
-  if (diff.stdout.length > 0) {
+  const diff = gitBytes(repoRoot, ['diff', 'HEAD', '--binary']);
+  if (diff.length > 0) {
     const patchFile = join(scratch, 'candidate-overlay.patch');
-    writeFileSync(patchFile, diff.stdout);
+    writeFileSync(patchFile, diff);
     const applied = git(tree, ['apply', '--binary', '--whitespace=nowarn', patchFile]);
     if (applied.code !== 0) {
       throw new CacheError(

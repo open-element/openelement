@@ -1,47 +1,17 @@
 /**
- * `16b-REF` author-facing node handle — REAL Chromium lifetime evidence.
- *
- * The compiler half is `generated-element.ref-handle.test.ts`. This suite is
- * the runtime half: a real generated element module for an admitted island root
- * is bundled with the real recipe/`LifetimeScope` runtime and the real
- * generated-element shell, registered as a Custom Element in Chromium, and
- * exercised through the platform connection lifecycle.
- *
- * The acceptance the execution plan names — "ref lifetime across
- * mount/claim/update/disconnect" — is asserted as four separate facts:
- *
- * - MOUNT populates (`current` is the created node, the notification ran, the
- *   handle is the SAME object the retained factory built);
- * - CLAIM populates on an SSR-shaped host (the server's `__ssrHost` bytes are
- *   parsed into DSD, the component adopts them; `current` is the ADOPTED node,
- *   not a freshly created one — asserted by node identity against the parsed
- *   DOM);
- * - DISCONNECT clears (`current` is `null` and the author cleanup ran exactly
- *   once for that detach);
- * - RECONNECT repopulates the SAME handle object with the same
- *   (retained-DOM) node, and the cleanup did not run a second time for the
- *   reconnect itself.
- *
- * Plus the ordering rule the plain `ref` channel already had: the author
- * cleanup runs BEFORE the handle is cleared, so a cleanup observing
- * `current` still sees the node; and the cleanup runs exactly once per detach
- * even when it throws (the existing first-error rule).
- *
- * One engine (Chromium), LOCAL. Not M09 exit, not the M13 matrix, no public API
- * freeze.
+ * A node handle stays the same object across connections. It points to the
+ * actual mounted or adopted node, and detaching clears it even when a ref
+ * cleanup throws.
  */
 
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 const ISLANDS_DIR = 'app/islands';
 const siteFor = createGeneratedElementSiteResolver(ISLANDS_DIR);
@@ -146,29 +116,6 @@ const PAGE_SETUP = `
   window.__oeRefThrowCount = 0;
 `;
 
-function runtimeShimSource(): string {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  return [
-    `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-    `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-    `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-    `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-    `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-    `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-    `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-    `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-    `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEachMarker, parseEntryKeyMarker, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } = markers;`,
-    `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-    `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-    `export { abortInstancePass, beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseRetainedChildren, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-    `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-    `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-    `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-    '',
-  ].join('\n');
-}
-
 async function buildBundle(
   dir: string,
   islandModule: string,
@@ -176,12 +123,9 @@ async function buildBundle(
   globalName: string,
   component: string,
 ): Promise<string> {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
   const island = join(dir, `${name}-island.js`);
-  const shim = join(dir, `${name}-runtime-shim.ts`);
   const entry = join(dir, `${name}-entry.ts`);
   writeFileSync(island, islandModule);
-  writeFileSync(shim, runtimeShimSource());
   const ssrExport = new RegExp(`export function (${component}__ssrHost)\\(`).exec(islandModule);
   const entryLines = [
     `export { default as GeneratedElement } from './${name}-island.js';`,
@@ -190,29 +134,7 @@ async function buildBundle(
     '',
   ];
   writeFileSync(entry, entryLines.join('\n'));
-  const result = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim,
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry, formats: ['iife'], name: globalName, fileName: () => `${name}.js` },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (output as Array<{ type: string; code?: string }>).find(
-    (item) => item.type === 'chunk',
-  );
-  if (chunk?.code === undefined) throw new Error(`the ${name} bundle produced no chunk`);
+  const chunk = await buildGeneratedChunk(dir, entry, globalName);
   const file = join(dir, `${name}.js`);
   writeFileSync(file, chunk.code);
   return file;

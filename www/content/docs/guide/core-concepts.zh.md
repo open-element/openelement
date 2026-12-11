@@ -6,7 +6,7 @@ order: 10
 
 ## 组件模型
 
-一个组件就是一个模块：它默认导出一个函数，旁边放着一份 `defineIslandConfig` sidecar。编译器把这一对降级为一个 **Native Custom Element**——一个浏览器可以 upgrade 的真实构造器——所以产物是标准的自定义元素，既没有虚拟 DOM 运行时，也没有解释器发到浏览器。编译器无法降级的写法会在构建期以带码诊断失败，而不是回退到某条运行时渲染路径。
+函数组件可以直接组合，无需额外的宿主元素。要对外提供原生自定义元素，请默认导出它的函数，并在同一模块声明 `openElement` 配置。下面的 Router 示例使用 `defineIslandConfig`。编译器会生成浏览器升级元素所用的构造器，在构建时报告不支持的写法。
 
 sidecar 承载函数表达不了的两个事实：自定义元素的 `tag`，以及内容渲染所在的 `root`（`'light'`、`'shadow'` 或 `'closed'`）。响应式输入只声明一次，就在 sidecar 的 `properties` 表里，然后在组件中以普通的带类型 props 读取。
 
@@ -41,7 +41,7 @@ export default function MyCounter(props: { count: number; label: string }) {
 }
 ```
 
-attribute 是默认通道，名字取自属性名的 kebab-case 形式；`attribute: false` 让那些绝不能序列化进标记的值所在的行退出 attribute 通道，而 `reflect: true` 会把属性变更写回 attribute。只有 `string`、`number` 与 `boolean` 行被承认——没有 converter，也没有数组或对象的线上格式——所以非原语行必须声明 `attribute: false`，经 props 投影器抵达。派生值是一个 `computed(...)`，在使用它的地方以 `.value` 读取。`signal()` 是两者背后的底座：`computed()` 从它派生，`effect()` 订阅它；三者都由 `@openelement/element` 导出。
+只有 `string`、`number` 和 `boolean` 属性能通过 HTML attribute 传递。数组和对象需声明 `attribute: false`，通过 property 传入。派生值用 `computed` 定义，在 JSX 中读取它的 `.value`。`signal`、`computed` 和 `effect` 都由 Element 包导出。
 
 一次状态变化只刷新读取了该新值的那些槽位与属性。模板里写下的事件处理器（`onClick`、`onInput`）在元素 upgrade 时绑定；运行时不会用字符串做任何查找。服务端则由 `renderToString` 序列化同一个编译组件，因此两种输出背后是同一份程序，而不是两个会互相漂移的渲染器。
 
@@ -55,11 +55,11 @@ attribute 是默认通道，名字取自属性名的 kebab-case 形式；`attrib
 
 ### 一行该走哪条属性通道
 
-sidecar 的行就是声明本身；TypeScript 类型表达不了这些平台事实，所以它也不去尝试。`reflect: true` 把属性写入镜像到 attribute，那需要一条 attribute 通道——`reflect: true` 配上 `attribute: false` 会被拒绝。省略 `attribute` 会推导出 kebab-case 名字，`attribute: false` 声明一条纯 property 通道，写一个字符串则给它改名（会转小写，且必须是安全的 HTML attribute 名）。原语行省略 `default` 时，壳会套用该类型的零值；非原语行必须给出显式的字面量默认值，因为没有零值可猜。
+默认情况下，`itemCount` 这样的属性读取 `item-count` 这个 attribute。可将 `attribute` 设为字符串来改名，用 `reflect: true` 将变更写回该 attribute。同时设置反射和 `attribute: false` 会导致构建失败。默认值和可选属性的规则见[模块文法](/zh/guide/compiled-grammar)。
 
 ## DSD
 
-light DOM 是一种 root 选择，而不是被 shadow 覆盖掉的默认值。sidecar 声明 `root: 'shadow'` 或 `'closed'` 的组件以 Declarative Shadow DOM 交付：组件标记装在 `<template shadowrootmode="open">` 里，由浏览器原生解析，不需要脚本。无论哪种方式，内容都可以先绘制、先可读——在任何客户端模块被拉取之前；处理器与信号在元素 upgrade 之后才绑定。
+生成的元素默认使用 light DOM。服务端渲染时，`root: 'shadow'` 输出 `<template shadowrootmode="open">`，`root: 'closed'` 输出 `<template shadowrootmode="closed">`。浏览器在 island 模块运行前就能解析这两种模板。
 
 交互通过平台自身的 Custom Element upgrade 到达：生成的客户端入口定义该元素后，它认领已经存在的 DOM，绑定编译模板声明过的处理器，并用宿主 attribute 填充声明过的属性。宿主 attribute 只还原属性——它们从不凭空造出事件。模块始终没有加载的元素仍然渲染其标记，所以 JS 失败会退化为静态页面，而不是空白页面。
 
@@ -72,10 +72,10 @@ island 是 islands 目录（默认 `app/islands`）下选择进入客户端投�
 ```tsx
 import { defineIslandConfig } from '@openelement/router';
 
-export const openElement = defineIslandConfig({ hydrate: 'idle', ssr: true, dsd: true });
+export const openElement = defineIslandConfig({ tag: 'my-counter', root: 'shadow', hydrate: 'idle', ssr: true });
 ```
 
-`hydrate` 决定浏览器何时 import 该模块——`'load'` 用于导航、主题这类首屏关键控件，尽早导入并 upgrade，`'idle'` 留给其余可以等待的，`'visible'` 给随着滚动进入视口才重要的组件，`'media'` 给按能力门控的重模块（chunk 只在 island `media` 字段声明的查询匹配期间拉取），`'only'` 给跳过 SSR 的浏览器专用组件。构建会记录哪些 island 属于哪个页面，因此页面只执行它实际激活的 island；页面的 manifest 同时决定是否提前 `modulepreload` 共享的 element runtime，而永远到不了的 island 自身 chunk 仍然延迟获取。
+`hydrate` 决定导入时机，可选尽早加载（`load`）、空闲时加载（`idle`）、接近视口时加载（`visible`）或媒体查询匹配时加载（`media`）。仅在浏览器渲染用 `only`，只交付服务端 HTML 用 `none` 配合 `ssr: true`。是否生成 DSD 由 `root` 决定。
 
 island 仍然是一个组件、一份程序：不是 island 的页作用域组件只在服务端渲染，从不 upgrade，因此运行时没有生命周期、处理器或 context。任何必须在浏览器里响应的东西都采用 island 形态，而那份声明就是全部的投递决定。
 

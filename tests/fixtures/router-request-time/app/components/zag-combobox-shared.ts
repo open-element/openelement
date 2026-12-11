@@ -54,7 +54,7 @@ export const COMBOBOX_ITEMS: ComboboxItem[] = [
   { value: 'orange', label: 'Orange' },
 ];
 
-export interface ZagComboboxSnapshot {
+interface ZagComboboxSnapshot {
   value: string[];
   valueAsString: string;
   inputValue: string;
@@ -93,10 +93,6 @@ interface ZagComboboxBinding {
    * (open/close), which the e2e spec drives explicitly.
    */
   setControlledValue(value: string): void;
-  /** Machine-state snapshot for assertions after controlled updates. */
-  snapshot(): ZagComboboxSnapshot;
-  /** onValueChange firings since start; the e2e spec uses it to detect duplicated listeners. */
-  readonly selectionCount: number;
   stop(): void;
 }
 
@@ -142,7 +138,6 @@ export function startZagCombobox(host: ZagComboboxHost, options: StartZagCombobo
   const preUpgradeInputValue =
     partsRoot.querySelector<HTMLInputElement>('[data-part="input"]')?.value ?? '';
 
-  let selectionCount = 0;
   // Typeahead filtering is consumer-owned in Zag: onInputValueChange swaps in
   // a filtered collection; renderParts then hides non-matching <li> nodes.
   let visibleItems = items;
@@ -160,7 +155,6 @@ export function startZagCombobox(host: ZagComboboxHost, options: StartZagCombobo
     defaultInputValue: preUpgradeInputValue,
     getRootNode: () => options.getRootNode(),
     onValueChange(_details: { value: string[] }) {
-      selectionCount += 1;
       // Cross-instance duplicate-listener probe for the e2e spec.
       const globalScope = globalThis as { __zagSelectCounts?: Record<string, number> };
       const counts = (globalScope.__zagSelectCounts ??= {});
@@ -259,10 +253,6 @@ export function startZagCombobox(host: ZagComboboxHost, options: StartZagCombobo
       // row must not depend on the subscription's own repaint timing.
       publishSnapshot();
     },
-    snapshot: readSnapshot,
-    get selectionCount(): number {
-      return selectionCount;
-    },
     stop(): void {
       unsubscribe();
       for (const cleanup of cleanups.values()) cleanup();
@@ -288,11 +278,6 @@ export function stopZagCombobox(host: HTMLElement): void {
 /** e2e hook for the controlled-prop evidence path (machine.updateProps). */
 export function zagComboboxSetControlledValue(host: HTMLElement, value: string): void {
   bindings.get(host)?.setControlledValue(value);
-}
-
-/** Machine-state snapshot for assertions after controlled updates. */
-export function zagComboboxSnapshot(host: HTMLElement): ZagComboboxSnapshot | null {
-  return bindings.get(host)?.snapshot() ?? null;
 }
 
 // ─── Generated-lane lifecycle entry points ─────────────────────────────────

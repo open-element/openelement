@@ -11,7 +11,7 @@
 
 import { resetBuildStyles } from './internal/build-styles.ts';
 import process from 'node:process';
-import { resolve } from 'pathe';
+import { resolveProjectRoot } from './internal/project-root.ts';
 import {
   type Alias,
   type ConfigEnv,
@@ -26,6 +26,7 @@ import type { SsgBehaviorOptions } from '@openelement/protocol/ssg';
 import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
 import { type ClassCandidateRegistry, createClassCandidateRegistry } from '@openelement/compiler';
+import { RouteScanDiagnostics } from './internal/ssg/route-scanner.ts';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import type { CompilerProject } from './internal/compiler-project.ts';
 import type { ModuleWalkResolver } from './internal/module-graph-walk.ts';
@@ -35,50 +36,17 @@ import { hasInlineFrameworkOptions } from '../config.ts';
 import { normalizeViteAliases } from './alias-utils.ts';
 import { detectAppConfigFile, resolveAppConfig } from './app-config.ts';
 import { resolveHeadConvention } from './head-convention.ts';
-import { buildHeadExtras } from './head-injection.ts';
-import {
-  buildCriticalHeadExtras,
-  minifyCriticalStyleBlocks,
-} from './internal/ssg/critical-assets.ts';
-import {
-  CHUNK_SIZE_WARNING_LIMIT_KB,
-  DEFAULT_ISLANDS_DIR,
-  DEFAULT_ROUTES_DIR,
-} from './internal/paths.ts';
+import { serializeHeadExtras } from './head-injection.ts';
+import { buildCriticalHeadExtras, minifyCriticalCss } from './internal/ssg/critical-assets.ts';
+import { DEFAULT_ISLANDS_DIR, DEFAULT_ROUTES_DIR } from './internal/paths.ts';
 import { OpenElementBuildContext } from './build-context.ts';
 import type { EntryDescriptor } from '@openelement/protocol/ssg';
-import { generateEntry } from './plugin-scanners.ts';
-import { VIRTUAL_BUILD_TRIGGER_ID } from './plugin-virtual-modules.ts';
+import { generateEntry } from './plugin-entry.ts';
 import { WorkspaceAnchorErrorCode } from '../internal/error-codes.ts';
 import { findBuildWorkspaceRoot } from './workspace-alias.ts';
 import { formatDiagnosticLine, recordBuildDiagnostic } from './internal/build-diagnostics.ts';
 
 const log = createLogger('router-vite');
-
-/**
- * The ONE project-root resolver for hooks that run AFTER `configResolved`:
- * Vite resolves the root once (`cfg.root`, mirrored into `state.viteRoot`) and
- * every scan/watcher anchor must read THAT value. A dev server may legitimately
- * keep a cwd that is not the project (a child dev server, a tool that never
- * chdirs), so reading `process.cwd()` silently scanned the wrong tree — 0
- * routes, no reload, a foreign CEM dir. The cwd fallback only serves hosts that
- * invoke hooks without a Vite config.
- */
-export function projectRoot(state: Pick<OpenPluginState, 'viteRoot'>): string {
-  return state.viteRoot ?? process.cwd();
-}
-
-/**
- * The root Vite WILL resolve for this run, computed as Vite does
- * (`resolve(config.root)` else cwd). The `config` hook runs BEFORE
- * `configResolved`, so this is the only root available there;
- * `configResolved` stays the authoritative writer of `state.viteRoot`.
- */
-export function resolveProjectRoot(userConfigRoot: string | undefined): string {
-  return userConfigRoot === undefined || userConfigRoot === ''
-    ? process.cwd()
-    : resolve(userConfigRoot);
-}
 
 type AliasOptionsInput = Record<string, string> | Alias[] | null | undefined;
 
@@ -107,7 +75,7 @@ function mergeAliasOptions(
 }
 
 /**
- * Build the validated legacy head channel, then prepend the opt-in alpha.4
+ * Build the validated head fragments, then prepend the opt-in
  * critical-assets channel. Both become one immutable document artifact; no
  * runtime renderer or client fallback is introduced by the convention.
  */
@@ -115,12 +83,11 @@ function computeHeadExtras(options: FrameworkOptions): {
   headExtras: string | undefined;
   allowHeadExtrasScripts: boolean;
 } {
-  const legacyHead = buildHeadExtras(options);
+  const legacyHead = serializeHeadExtras(options, minifyCriticalCss);
   const criticalHead = buildCriticalHeadExtras(options);
-  const headExtrasParts = [
-    criticalHead.headExtras,
-    legacyHead.headExtras ? minifyCriticalStyleBlocks(legacyHead.headExtras) : undefined,
-  ].filter((part): part is string => Boolean(part));
+  const headExtrasParts = [criticalHead.headExtras, legacyHead.headExtras].filter(
+    (part): part is string => Boolean(part),
+  );
   return {
     headExtras: headExtrasParts.length > 0 ? headExtrasParts.join('\n  ') : undefined,
     allowHeadExtrasScripts:
@@ -148,6 +115,7 @@ function paramsFromRawHead(
 export interface OpenPluginState {
   /** The shared build context every phase reads and mutates. */
   readonly ctx: OpenElementBuildContext;
+  readonly routeScanDiagnostics: RouteScanDiagnostics;
   /**
    * The validated options with the directory/head defaults applied. Captured
    * by reference by every downstream plugin, so the config-file resolution
@@ -430,6 +398,7 @@ export function createOpenPluginState(
 
   return {
     ctx,
+    routeScanDiagnostics: new RouteScanDiagnostics(),
     resolvedOptions,
     rawHeadExtras,
     headExtrasValue,
@@ -532,14 +501,6 @@ export function createConfigHooks(
                 watch: { awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 10 } },
               },
             }),
-        build: {
-          // The generated virtual entry intentionally contains the whole route graph.
-          // Keep the budget explicit so Vite does not report it as an unexpected warning.
-          chunkSizeWarningLimit: CHUNK_SIZE_WARNING_LIMIT_KB,
-          rollupOptions: {
-            input: [VIRTUAL_BUILD_TRIGGER_ID],
-          },
-        },
       };
     },
 

@@ -1,5 +1,5 @@
 /**
- * Scan-surface discovery of the scanner hub (extracted from plugin-scanners.ts).
+ * Scan-surface discovery.
  *
  * The CEM auto-detection (custom-elements.json compatibility classification)
  * and the #979 foreign-tag discovery: both fill a ctx.phase1 fact the entry
@@ -11,7 +11,8 @@
 import { join, resolve } from 'pathe';
 import type { RouteEntry } from './framework.ts';
 import type { IslandDecl } from '@openelement/protocol/ssg';
-import { projectRoot, type OpenPluginState } from './plugin-config.ts';
+import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot } from './internal/project-root.ts';
 import type { ModuleScanSources } from './internal/scan-module-sources.ts';
 import {
   detectAndClassifyCemPackages,

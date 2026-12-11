@@ -57,9 +57,7 @@ import type { OpenElementRequestScope, WinterCgApp } from './wintercg.ts';
 type FetchMiddleware = (request: Request, next: () => Promise<Response>) => Promise<Response>;
 
 /**
- * The page-render seam the entry's Element imports feed (renderer-adapter
- * selected). Present only when the entry has page routes: an API-only entry
- * imports no Element renderer and binds none of it.
+ * The generated entry supplies native Element bindings only for page routes.
  */
 export interface GeneratedPageRuntime {
   mode: 'native';

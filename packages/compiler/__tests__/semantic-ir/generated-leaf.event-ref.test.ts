@@ -1,41 +1,7 @@
 /**
- * M09 intrinsic event/ref channels on the generated leaf — LOCAL Node contract.
- *
- * This is the bounded compiler-private codegen capability (not full authored CE
- * parity): the authored JSX stays `onClick` / `ref` on INTRINSIC elements, the
- * existing ownership idioms are reused (listener + `LifetimeScope.add(remove)`,
- * ref handler + cleanup + `ref(null)`), and no new callback API or package
- * export exists.
- *
- * Contract pinned here, driving the REAL frontend (`compileFunctionModule`) and
- * the REAL leaf generator (`generateLeafModule`) — plus the real
- * generated-element lane entry for the carry refusals:
- *
- * - admission: event/ref are intrinsic-only; component-reference props and
- *   custom-element hosts keep refusing them, and list entry templates refuse
- *   them (the M06b2c per-entry update hook owns that shape);
- * - installation: handler/ref values are evaluated once and validated callable
- *   BEFORE any listener/ref side effect; listeners and refs are owned by the
- *   mount/claim scope, so a throwing later step releases them through the
- *   existing owner rollback while borrowed DOM stays (bounded nontransactional);
- * - ref teardown: returned unsubscribe runs, then `ref(null)` runs even when the
- *   cleanup throws;
- * - claim ordering: installation is emitted after the structural mismatch walk
- *   (phase-2), so a claim mismatch installs nothing; the claim's static
- *   attribute seed does not treat event/ref names as DOM attributes;
- * - update: value slots refresh in place against the same element the ref
- *   attached to, and no refresh adds a second install site (consumer form: the
- *   Chromium update vertical in `generated-element.event-ref.browser.test.ts`);
- * - SSR exclusion: event/ref render no bytes, keep the M08-1a static
- *   no-argument form and bytes, and never request a handler callable via
- *   `requireBinding`;
- * - SSR resource closure: local setup resources are emitted only when the
- *   server output transitively reads them; a helper reachable only from an
- *   event handler is pruned, while a used helper's local reads stay;
- * - carry boundaries: an imported handler and a closure over an owned signal
- *   remain host bindings and the generated-element lane still refuses them
- *   (`OEIR_GENERATED_ELEMENT_UNBOUND_BINDING`); no fake runtime binding is
- *   invented and no production wiring is claimed.
+ * Event and ref installation starts after the structural claim pass and belongs
+ * to the projection owner. SSR emits neither channel and prunes helpers that
+ * only client callbacks read. The tests also exercise authored channel refusals.
  */
 
 import { describe, expect, test } from 'vitest';

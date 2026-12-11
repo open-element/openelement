@@ -34,7 +34,8 @@ import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.
 import { routeDocumentStyleLinks } from '../src/vite/internal/ssg/route-style-links.ts';
 import { DEV_STYLE_LINKS_MODULE_ID } from '../src/vite/dev-style-components.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
-import { TestFileWatcher, testDevModuleGraphs } from './test-watcher.ts';
+import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
+import { TestFileWatcher, testDevModuleGraphs, waitFor } from './test-watcher.ts';
 
 const PACKAGE_NAME = '@acme/leaf-kit';
 const PACKAGE_VERSION = '1.0.0';
@@ -120,8 +121,6 @@ export function Fields() {
 }
 `;
 
-const RESOLVED_ENTRY_ID = '\0virtual:open-hono-entry';
-
 function writeFile(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content, 'utf8');
@@ -195,15 +194,6 @@ function projectResolver(root: string): ModuleWalkResolver {
       return Promise.resolve(id === undefined ? null : { id });
     },
   };
-}
-
-/** Wait until predicate() holds; fails the test after ~3s. */
-async function waitFor(predicate: () => boolean, what: string, timeoutMs = 3000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for: ${what}`);
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 10));
-  }
 }
 
 type Hooked = {
@@ -303,6 +293,7 @@ test('a recipe-only edit refreshes the dev entry’s authored-css link (RK-05)',
           .slice(reloadsBefore)
           .some((payload) => (payload as { type?: string }).type === 'full-reload'),
       'the recipe-only rescan to reload',
+      3000,
     );
 
     // 3. The SAME entry the dev server serves from now carries no authored-css
@@ -328,6 +319,7 @@ test('a recipe-only edit refreshes the dev entry’s authored-css link (RK-05)',
           .slice(reloadsBeforeAdd)
           .some((payload) => (payload as { type?: string }).type === 'full-reload'),
       'the recipe-only rescan to reload after recomposing',
+      3000,
     );
 
     const recomposed = routeDocumentStyleLinks(harness.ctx)['/'];

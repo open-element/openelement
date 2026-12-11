@@ -381,8 +381,13 @@ export function emitList(
   const index = `${INTERNAL_PREFIX}index`;
   const key = `${INTERNAL_PREFIX}key`;
   const values = `${INTERNAL_PREFIX}values`;
+  const pendingOwner = `${INTERNAL_PREFIX}pendingOwner`;
+  const owner = `${INTERNAL_PREFIX}owner`;
   const entryArgs = `${item}${node.indexParameter === undefined ? '' : `, ${index}`}${node.locals === undefined ? '' : `, ${values}`}`;
   const keyBinding = node.locals === undefined ? key : `{ key: ${key}, values: ${values} }`;
+  push(state, `let ${pendingOwner};`);
+  push(state, 'try {');
+  state.indent += 1;
   openListInput(state, node, `${INTERNAL_PREFIX}items`, item, index);
   push(state, `const ${keyBinding} = ${keyFn}(${item}, ${index});`);
   push(
@@ -400,13 +405,8 @@ export function emitList(
   state.indent -= 1;
   push(state, `} else {`);
   state.indent += 1;
-  push(state, `const ${INTERNAL_PREFIX}owner = ${state.scopeVar}.child();`);
-  push(state, `let ${INTERNAL_PREFIX}built;`);
-  push(state, `try {`);
-  state.indent += 1;
-  push(state, `${INTERNAL_PREFIX}built = ${entryFn}(${INTERNAL_PREFIX}owner, ${entryArgs});`);
-  state.indent -= 1;
-  push(state, `} catch (error) { ${INTERNAL_PREFIX}owner.dispose(true); throw error; }`);
+  push(state, `const ${owner} = ${pendingOwner} = ${state.scopeVar}.child();`);
+  push(state, `const ${INTERNAL_PREFIX}built = ${entryFn}(${owner}, ${entryArgs});`);
   if (wire) {
     // One marker per entry, created exactly when the entry is created and
     // unshifted into its node list so it moves/disposes with it. The token is a
@@ -431,9 +431,34 @@ export function emitList(
     `const ${INTERNAL_PREFIX}entry = { key: ${INTERNAL_PREFIX}key, item: ${INTERNAL_PREFIX}item, owner: ${INTERNAL_PREFIX}owner, nodes: ${INTERNAL_PREFIX}built.nodes, update: ${INTERNAL_PREFIX}built.update };`,
   );
   push(state, `${INTERNAL_PREFIX}next.push(${INTERNAL_PREFIX}entry);`);
+  push(state, `${pendingOwner} = undefined;`);
   state.indent -= 1;
   push(state, `}`);
   closeListInput(state, node);
+  state.indent -= 1;
+  push(state, '} catch (error) {');
+  state.indent += 1;
+  // A later row can throw after an earlier new row opened subscriptions.
+  // Release the unfinished row and then the completed new rows in reverse.
+  // Without the matcher's set, reused entries are the unchanged prefix.
+  push(
+    state,
+    `const disposeStaged = (owner) => { try { owner.dispose(true); } catch { /* Preserve the original error. */ } };`,
+  );
+  push(state, `if (${pendingOwner} !== undefined) disposeStaged(${pendingOwner});`);
+  push(state, `const used = ${INTERNAL_PREFIX}matchEntry.used;`);
+  push(state, `for (let index = ${INTERNAL_PREFIX}next.length - 1; index >= 0; index--) {`);
+  state.indent += 1;
+  push(state, `const entry = ${INTERNAL_PREFIX}next[index];`);
+  push(
+    state,
+    `if (!(used?.has(entry) ?? entry === ${INTERNAL_PREFIX}previous[index])) disposeStaged(entry.owner);`,
+  );
+  state.indent -= 1;
+  push(state, '}');
+  push(state, 'throw error;');
+  state.indent -= 1;
+  push(state, '}');
   push(state, `const ${INTERNAL_PREFIX}used = ${INTERNAL_PREFIX}matchEntry.used;`);
   push(
     state,

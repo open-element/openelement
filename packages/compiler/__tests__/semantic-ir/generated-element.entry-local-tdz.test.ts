@@ -1,32 +1,8 @@
 /**
- * Alpha19 RED slice — TDZ (temporal dead zone) in list-mapper entry locals and in
- * component-scope locals.
- *
- * `items.map(v => { const a = b; const b = 1; … })` throws a `ReferenceError`
- * in native JavaScript. The generated list must preserve that behavior or
- * reject the read at compile time.
- *
- * What this file establishes by reproducible test, at the current tree:
- *
- * 1. The PROVABLE straight-line shape IS refused, by the A1 scope resolver's
- *    `OEIR_TDZ_READ` bound, projected onto the frontend's `OEC9043` code, with a
- *    span that is exactly the authored read.
- * 2. The control — a variable declared BEFORE the read — is admitted and renders
- *    the value native JavaScript renders, so the refusal above cannot be a
- *    blanket refusal of entry-local blocks.
- * 3. The SAME read-before-declaration shape at COMPONENT scope is refused by the
- *    same mechanism (the component body is an admitted block of `const` setup
- *    declarations, so the shape is reachable there too).
- * 4. Outside the resolver's provable bound, deferred reads follow native
- *    lexical semantics in SSR, mount, claim, and refresh. A taken read throws
- *    ReferenceError, a dead arm is skipped, and a failed update preserves
- *    the previous entry bindings.
- *
- * Every assertion is on observable behaviour: the frontend's own diagnostic
- * record, the lane's refusal, the SSR host's rendered text / thrown error, and
- * the mounted element's shadow-root text in real Chromium. No assertion reaches
- * into the internal step model or pins emitted bytes.
+ * List entry and guarded setup locals follow authored lexical initialization
+ * and TDZ behavior across initial render and updates.
  */
+
 import { visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,6 +10,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser } from 'playwright';
+import type { runtimeProbe } from '../../../element/src/internal/compiled/runtime/observability.ts';
 import {
   CompiledElementError,
   type ElementCompilerDiagnostic,
@@ -44,7 +21,7 @@ import {
   type CompiledGeneratedElement,
 } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
 import { bundleSsrIsland } from './testlib/generated-claim-bundle.ts';
-import { ELEMENT_CLASSIFIER } from './testlib/element-classifier.ts';
+import { ELEMENT_CLASSIFIER, REPO_ROOT } from './testlib/element-classifier.ts';
 
 const FILE = '/proj/src/islands/rows.tsx';
 
@@ -114,8 +91,18 @@ function admitted(tag: string, body: string, entries?: string): CompiledGenerate
   return outcome.compiled;
 }
 
-function bundle(compiled: CompiledGeneratedElement, format: 'es' | 'iife'): Promise<string> {
-  return bundleSsrIsland(compiled, '__oeEntryLocalTdz', format);
+function bundle(
+  compiled: CompiledGeneratedElement,
+  format: 'es' | 'iife',
+  observeSubscriptions = false,
+): Promise<string> {
+  const probe = join(REPO_ROOT, 'packages/element/src/internal/compiled/runtime/observability.ts');
+  return bundleSsrIsland(
+    compiled,
+    '__oeEntryLocalTdz',
+    format,
+    observeSubscriptions ? [`export { runtimeProbe } from ${JSON.stringify(probe)};`] : [],
+  );
 }
 
 /** Load the emitted module in Node and drive its SSR host once per prop set. */
@@ -204,12 +191,13 @@ async function exerciseEntry(
             __oeEntryLocalTdz: {
               Element: CustomElementConstructor;
               ssrHost(props: unknown): string;
+              runtimeProbe: typeof runtimeProbe;
             };
           }
         ).__oeEntryLocalTdz;
         const reads: string[] = [];
-        const row = (label: string) => ({
-          id: 'a',
+        const row = (label: string, id = 'a') => ({
+          id,
           stamp: label,
           get label() {
             reads.push(label);
@@ -228,24 +216,45 @@ async function exerciseEntry(
         customElements.define(tag, api.Element);
         document.body.append(frame);
         await tick();
+        const liveSubscriptions = () => {
+          const { subscriptions, unsubscribed } = api.runtimeProbe.snapshot();
+          return subscriptions - unsubscribed;
+        };
         const rowText = host.shadowRoot?.querySelector('li span');
         const initial = rowText?.textContent;
         if (phase === 'invalid-claim' || phase === 'malformed-claim') {
-          return { initial, reads, preserved: rowText === serverRow };
+          return { initial, reads, preserved: rowText === serverRow, live: liveSubscriptions() };
         }
+        const liveBeforeFailure = liveSubscriptions();
         const initialReads = reads.splice(0);
         let errorName: string | undefined;
         try {
-          host.items = [row('bad')];
+          host.items = [row('staged', 'b'), row('staged again', 'c'), row('bad')];
         } catch (error) {
           errorName = (error as Error).name;
         }
         await tick();
         const failedReads = reads.splice(0);
         const afterFailure = rowText?.textContent;
+        const rowsAfterFailure = host.shadowRoot?.querySelectorAll('li').length;
+        const keptAfterFailure = rowText === host.shadowRoot?.querySelector('li span');
+        const liveAfterFailure = liveSubscriptions();
         host.shadowRoot?.querySelector('button')?.click();
         const oldBinding = host.shadowRoot?.querySelector('li small')?.textContent;
         host.items = [row('last')];
+        await tick();
+        const recovered = rowText?.textContent;
+        const preserved = rowText === host.shadowRoot?.querySelector('li span');
+        const recoveredReads = reads.splice(0);
+        const liveAfterRetry = liveSubscriptions();
+        frame.remove();
+        await tick();
+        const liveAfterDisconnect = liveSubscriptions();
+        document.body.append(frame);
+        await tick();
+        const reconnected = host.shadowRoot?.querySelector('li span')?.textContent;
+        const liveAfterReconnect = liveSubscriptions();
+        frame.remove();
         await tick();
         return {
           initial,
@@ -253,10 +262,19 @@ async function exerciseEntry(
           errorName,
           failedReads,
           afterFailure,
+          rowsAfterFailure,
+          keptAfterFailure,
           oldBinding,
-          recovered: rowText?.textContent,
-          recoveredReads: reads,
-          preserved: rowText === host.shadowRoot?.querySelector('li span'),
+          recovered,
+          recoveredReads,
+          preserved,
+          liveBeforeFailure,
+          liveAfterFailure,
+          liveAfterRetry,
+          liveAfterDisconnect,
+          reconnected,
+          liveAfterReconnect,
+          liveAfterRemoval: liveSubscriptions(),
         };
       },
       { tag, phase },
@@ -483,7 +501,7 @@ describe('a read behind a TDZ barrier is outside the resolver provable bound', (
     'successful entries evaluate once and failed updates keep the old bindings (prebound=%s)',
     async (prebound) => {
       const tag = `oe-entry-transaction-${prebound ? 'structural' : 'flat'}`;
-      const code = await bundle(admitted(tag, transactionBody(prebound)), 'iife');
+      const code = await bundle(admitted(tag, transactionBody(prebound)), 'iife', true);
       const suffix = prebound ? '' : '0';
       for (const phase of ['mount', 'claim'] as const) {
         const result = await exerciseEntry(code, tag, phase);
@@ -491,25 +509,36 @@ describe('a read behind a TDZ barrier is outside the resolver provable bound', (
           initial: `prime:6${suffix}`,
           initialReads: ['prime'],
           errorName: 'ReferenceError',
-          failedReads: ['bad'],
+          failedReads: ['staged', 'staged again', 'bad'],
           afterFailure: `prime:6${suffix}`,
+          rowsAfterFailure: 1,
+          keptAfterFailure: true,
           oldBinding: 'prime',
           recovered: `last:5${suffix}`,
           recoveredReads: ['last'],
           preserved: true,
+          liveAfterDisconnect: 0,
+          reconnected: `last:5${suffix}`,
+          liveAfterRemoval: 0,
           errors: [],
         });
+        expect(result.liveBeforeFailure).toBeGreaterThan(0);
+        expect(result.liveAfterFailure).toBe(result.liveBeforeFailure);
+        expect(result.liveAfterRetry).toBe(result.liveBeforeFailure);
+        expect(result.liveAfterReconnect).toBe(result.liveBeforeFailure);
       }
       expect(await exerciseEntry(code, tag, 'invalid-claim')).toMatchObject({
         initial: `prime:6${suffix}`,
         reads: ['bad'],
         preserved: true,
+        live: 0,
         errors: ['ReferenceError'],
       });
       if (!prebound) {
         const malformed = await exerciseEntry(code, tag, 'malformed-claim');
         expect(malformed.reads).toEqual([]);
         expect(malformed.preserved).toBe(true);
+        expect(malformed.live).toBe(0);
         expect(malformed.errors).toHaveLength(1);
       }
     },

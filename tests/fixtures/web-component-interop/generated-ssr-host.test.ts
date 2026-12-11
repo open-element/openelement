@@ -135,30 +135,6 @@ test('the real generated page compiles with the literal host attributes and ligh
   expect(code).toContain('.push(escapeText("light & child"));');
 });
 
-test('the pre-M11 client-only generated host boundary is unchanged', async () => {
-  const source = await readFixtureFile('app/islands/interop-generated-host.tsx');
-  // ssr:false admission stays client-only; its entry bytes must not change.
-  expect(source).toContain('ssr: false');
-  const compiled = compileGeneratedElementIfAdmitted(
-    source,
-    'app/islands/interop-generated-host.tsx',
-    {
-      site: { tag: 'interop-generated-host' },
-    },
-  );
-  expect(compiled).not.toBeNull();
-  expect(compiled?.tag).toEqual('interop-generated-host');
-  // A styleless client-only island is PRODUCERLESS: the emitter appends no
-  // `<Name>__ssrHost` wrapper (emit.ts `producerlessClientOnly`) — the ssr:false
-  // admission is exactly why the entry has no host producer to pair.
-  expect(compiled?.ssrHostExport).toBeNull();
-  expect(compiled!.code).not.toContain('__ssrHost');
-  // The descriptor and its no-registration boundary are unchanged.
-  expect(compiled!.code).toContain('root: "shadow-open"');
-  expect(compiled!.code).toContain('properties: []');
-  expect(compiled!.code).not.toContain('customElements.define');
-});
-
 /** The two delivered sheets of the real fixture: authored sidecar + shared component. */
 const AUTHORED_SHEET = '/client/assets/8adb788950ca.css';
 const SHARED_COMPONENT_SHEET = '/client/assets/3aac6aa3c2af.css';

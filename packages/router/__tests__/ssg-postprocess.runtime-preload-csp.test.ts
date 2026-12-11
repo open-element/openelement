@@ -6,8 +6,8 @@
  * `ssg-postprocess-testlib.ts`.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { expect, test } from 'vitest';
+import { constants, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { expect, test, vi } from 'vitest';
 import { injectCspMeta } from '../src/vite/internal/ssg/index.ts';
 import { postProcessClientIslandBuild } from '../src/vite/internal/ssg/build-postprocess.ts';
 import { join } from 'node:path';
@@ -20,15 +20,36 @@ import {
   writeProjectionPages,
 } from './ssg-postprocess-testlib.ts';
 
+vi.mock('node:fs', { spy: true });
+
 test('#1544/B2: the runtime modulepreload lands on the island-bearing page only, and a re-run does not duplicate it', async () => {
   const tmp = makeTempDir();
   try {
     const dist = join(tmp, 'dist');
     writeProjectionPages(dist);
+    vi.mocked(readFileSync).mockClear();
+    vi.mocked(openSync).mockClear();
     await postProcessClientIslandBuild(
       ctxView(PROJECTION_MANIFEST, tmp),
       PROJECTION_RUNTIME_PRELOADS,
     );
+    const canonicalDist = realpathSync(dist);
+    const openedPages = vi
+      .mocked(openSync)
+      .mock.calls.filter(
+        ([path, flags]) =>
+          String(path).startsWith(canonicalDist) &&
+          typeof flags === 'number' &&
+          (flags & (constants.O_WRONLY | constants.O_RDWR)) === 0,
+      )
+      .map(([path]) => path);
+    expect(openedPages.sort()).toEqual([
+      join(canonicalDist, 'guide', 'page.html'),
+      join(canonicalDist, 'index.html'),
+    ]);
+    expect(
+      vi.mocked(readFileSync).mock.calls.filter(([file]) => typeof file === 'number'),
+    ).toHaveLength(2);
     await postProcessClientIslandBuild(
       ctxView(PROJECTION_MANIFEST, tmp),
       PROJECTION_RUNTIME_PRELOADS,
@@ -57,9 +78,11 @@ test.each(['visible', 'media'] as const)(
       await postProcessClientIslandBuild(
         {
           ...context,
-          phase1: {
-            ...context.phase1,
-            islandMeta: { 'open-counter': { hydrate: strategy } },
+          clientAssetManifest: {
+            ...PROJECTION_MANIFEST,
+            islands: {
+              'open-counter': { ...PROJECTION_MANIFEST.islands['open-counter']!, strategy },
+            },
           },
         },
         PROJECTION_RUNTIME_PRELOADS,
@@ -84,13 +107,7 @@ test('#1544/B2: a zero-island build needs no runtime chunk and therefore injects
     );
     await postProcessClientIslandBuild({
       ...ctxView({ ...PROJECTION_MANIFEST, shared: [] }, tmp),
-      phase1: {
-        islandTagNames: [],
-        islandFiles: [],
-        packageIslandDecls: [],
-        compilerBehaviorDecls: [],
-        islandMeta: {},
-      },
+      islands: [],
     });
     expect(
       readFileSync(join(dist, 'guide', 'page.html'), 'utf8').includes('modulepreload'),
@@ -119,7 +136,7 @@ test('#1544/B2: in a mixed app a native-only page receives no Element runtime pr
       },
       tmp,
     );
-    context.phase1.islandTagNames.push('foreign-card');
+    context.islands.push({ tagName: 'foreign-card' });
     await postProcessClientIslandBuild(context, PROJECTION_RUNTIME_PRELOADS);
     expect(readFileSync(join(dist, 'index.html'), 'utf8')).toContain(
       'data-open-element-runtime-preload',
@@ -130,17 +147,24 @@ test('#1544/B2: in a mixed app a native-only page receives no Element runtime pr
   }
 });
 
-test('injectCspMeta adds CSP meta tag to HTML files', () => {
+test('injectCspMeta adds a head policy and preserves declarative shadow DOM', () => {
   const tmp = makeTempDir();
   try {
     const htmlPath = join(tmp, 'index.html');
-    writeFileSync(htmlPath, '<html><head></head><body></body></html>');
+    const body =
+      '<body><docs-home><template shadowrootmode="open"><app-layout>' +
+      '<template shadowrootmode="open"><nav>Home</nav></template></app-layout>' +
+      '</template></docs-home></body></html>';
+    writeFileSync(htmlPath, `<!DOCTYPE html><html><head></head>${body}`);
 
-    injectCspMeta(tmp, "default-src 'self'");
+    injectCspMeta(tmp, "default-src 'self'; script-src 'self'");
 
     const content = readFileSync(htmlPath, 'utf8');
-    expect(content).toContain('Content-Security-Policy');
-    expect(content).toContain("default-src 'self'");
+    expect(content.slice(0, content.indexOf('</head>'))).toContain(
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'">',
+    );
+    expect(content.slice(content.indexOf('<body>'))).toBe(body);
+    expect(content).not.toContain('<script');
   } finally {
     cleanup(tmp);
   }

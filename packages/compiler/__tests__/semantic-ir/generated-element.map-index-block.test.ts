@@ -1,32 +1,8 @@
 /**
- * Alpha19 RED slice — the list mapper's INDEX parameter and its BLOCK body.
- *
- * Vitest project: `compiler` (the Node project that includes every
- * `packages/compiler/__tests__` `*.test.ts` file). The client half drives real
- * Chromium through the `playwright` package directly, exactly like the sibling
- * `generated-element.control-flow.browser.test.ts` in this same project, so no
- * DOM is required from the runner itself.
- *
- * Two defects under test (spec row `map-index、map-block`):
- *
- * 1. `map-index` — `items.map((item, i) => …)`: the second parameter is the
- *    entry's positional index. Before the fix the frontend recorded only the
- *    FIRST parameter, so `i` reached the emitter as an ordinary read and the
- *    lane answered with the module-level host-binding refusal
- *    (`GENERATED_ELEMENT_DIAGNOSTIC.UNBOUND_BINDING`, reported at 1:1 with the
- *    "no production binding source exists in M09-1" wording) instead of a list.
- *
- * 2. `map-block` — `items.map((item) => { const text = …; return <li/>; })`:
- *    the callback body was handed straight to the branch builder, which only
- *    admits JSX or nullish, so a `const` + `return` body was refused with
- *    `OEC9042`.
- *
- * Every assertion is on observable behaviour: the authored module must
- * compile, the SSR host must render what native JavaScript renders for the same
- * props, and the claimed/mounted client must keep the same DOM nodes and show
- * the same index/local values after a reorder, a delete and a re-insertion. No
- * assertion reaches into the internal step model, the emitted text or a golden.
+ * List mapper block locals and the index parameter must follow the authored
+ * array index and lexical bindings through mount, SSR, claim and refresh.
  */
+
 import { visibleText } from './testlib/ssr-text.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -11,14 +11,12 @@
  * exactly one owner.
  */
 
-import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
-  APP_SOURCE_DIR,
   REPO_ROOT,
   clientChunkText,
   leafRow,
-  listFiles,
   mutateInstalledPackage,
   must,
   readJson,
@@ -72,63 +70,36 @@ export function assertInstallBoundary(app: StockApp): void {
   );
 }
 
-/**
- * The consumer supplies NO package I/O: no adapter file, no validator call and
- * no package-manifest read in app code. This is the I6 retirement assertion:
- * the same must hold for the fixture source itself (`app/`), not only for the
- * copy installed into the temp app.
- */
-export function assertNoHandWrittenAdapter(app: StockApp): void {
-  for (const root of [APP_SOURCE_DIR, app.root]) {
-    must(
-      !existsSync(join(root, 'host-adapter.js')) && !existsSync(join(root, 'host-contract.js')),
-      `the stock consumer must not ship a host adapter/host-contract file (${root})`,
-    );
-  }
-  const appSources = listFiles(app.root).filter(
-    (file) =>
-      (file.endsWith('.ts') ||
-        file.endsWith('.tsx') ||
-        file.endsWith('.js') ||
-        file.endsWith('.mjs')) &&
-      !file.includes(`${sep}node_modules${sep}`) &&
-      !file.includes(`${sep}dist${sep}`),
-  );
-  for (const file of appSources) {
-    const source = readFileSync(file, 'utf8');
-    for (const forbidden of [
-      'createHostContractResolver',
-      'validateComponentPackage',
-      'componentManifest',
-      'host-contract',
-      'host-adapter',
-    ]) {
-      must(
-        !source.includes(forbidden),
-        `the consumer hand-writes the package I/O (${forbidden}) in ${file}`,
-      );
-    }
-  }
-  const viteConfig = readFileSync(join(app.root, 'vite.config.ts'), 'utf8');
-  must(!viteConfig.includes('alias'), 'the consumer configures a workspace alias');
-  must(
-    !viteConfig.includes(REPO_ROOT),
-    'the consumer config references the repository (a workspace alias by another name)',
-  );
-  record(
-    'consumer: no hand-written adapter, no workspace alias',
-    `${appSources.length} app source file(s) carry no package I/O; the fixture app/ source ` +
-      'ships no adapter file; vite.config.ts declares no alias',
-  );
-}
-
 export function assertGreenBuild(app: StockApp): void {
   rmSync(join(app.root, 'dist'), { recursive: true, force: true });
-  const outcome = runStockBuild(app.root);
-  must(
-    outcome.ok,
-    `the stock build failed:\n${outcome.output.replace(/\s+/g, ' ').slice(0, 2500)}`,
-  );
+  const installedLeaf = readFileSync(app.leafModuleFile);
+  const captureDir = mkdtempSync(join(app.root, '../production-transform-'));
+  const capture = join(captureDir, 'leaf.js');
+  try {
+    const outcome = runStockBuild(app.root, [], {
+      preload: new URL('./observe-production-leaf.ts', import.meta.url).href,
+      env: { ...process.env, OE_ABI_PRODUCTION_CAPTURE: capture },
+    });
+    must(
+      outcome.ok,
+      `the stock build failed:\n${outcome.output.replace(/\s+/g, ' ').slice(0, 2500)}`,
+    );
+    must(existsSync(capture), 'the stock Phase 2 build did not observe the installed Leaf module');
+    must(
+      readFileSync(capture).equals(installedLeaf),
+      'the stock Phase 2 build recompiled or rewrote the installed Leaf module',
+    );
+    must(
+      readFileSync(app.leafModuleFile).equals(installedLeaf),
+      'the stock production build changed the installed Leaf module on disk',
+    );
+    record(
+      'production: installed Leaf JS passes through stock Phase 2 unchanged',
+      'the transform hook saw the exact installed module bytes after Router transforms',
+    );
+  } finally {
+    rmSync(captureDir, { recursive: true, force: true });
+  }
   const html = readFileSync(join(app.root, 'dist/index.html'), 'utf8');
   for (const expected of [
     '<p class="leaf">',
@@ -141,9 +112,21 @@ export function assertGreenBuild(app: StockApp): void {
     );
   }
   const chunk = clientChunkText(app.root);
+  must(chunk.includes('src/leaf.tsx#Leaf'), 'the client bundle is missing the Leaf source label');
+  const graph = readJson<{
+    status: string;
+    reason?: string;
+    chunks: { modules: { id: string; renderedLength: number }[] }[];
+  }>(join(app.root, 'dist/client/.vite/oe-browser-entry-graph.json'));
   must(
-    chunk.includes('src/leaf.tsx#Leaf'),
-    'the client bundle does not carry the installed packaged module (source label missing)',
+    graph.status === 'complete' &&
+      graph.chunks.some(({ modules }) =>
+        modules.some(
+          ({ id, renderedLength }) =>
+            id === 'node_modules/@acme/leaf-kit/dist/leaf.js' && renderedLength > 0,
+        ),
+      ),
+    `the production client graph does not carry the installed Leaf module (graph: ${graph.reason ?? graph.status})`,
   );
   must(
     !chunk.includes('__vite-browser-external'),

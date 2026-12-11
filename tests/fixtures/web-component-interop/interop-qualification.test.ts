@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { classifySsrCapability, loadInteropCorpus, validateCemManifest } from './qualify.ts';
+import { validateCemManifest } from './corpus-schema.ts';
+import { loadInteropCorpus } from './qualify.ts';
 
 const fixtureRoot = new URL('./', import.meta.url);
 
@@ -53,14 +54,6 @@ test('CEM validation fails closed for empty module paths and declaration names',
   emptyName.modules[0].declarations[0].name = '';
   const nameDiagnostics = validateCemManifest(emptyName);
   expect(nameDiagnostics.some((diagnostic) => diagnostic.includes('.name'))).toEqual(true);
-});
-
-test('unknown SSR capability fails closed to documented client-only behavior', () => {
-  const result = classifySsrCapability('not-a-capability');
-
-  expect(result.renderPath).toEqual('client-only');
-  expect(result.code).toEqual('OEI2001');
-  expect(result.message).toContain('client-only');
 });
 
 test('generated-host block covers every framework id and the host shape', async () => {

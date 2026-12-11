@@ -1,15 +1,18 @@
-/**
- * island-media.ts — the shared admission bound for island media queries.
- *
- * Two real ingestion paths validate the same value and stay separate by
- * design (authoring-time `defineIslandConfig()` with IslandErrorCode in
- * authoring.ts; build-time generated-artifact intake with DeliveryErrorCode
- * in vite/internal/ssg/delivery.ts). This module is the single source for
- * what those validators agree on: the length bound and the combined
- * bound-plus-control-characters predicate, so the two paths cannot drift.
- */
-
+/** Shared strategy and media validation for authored and generated islands. */
+import { HYDRATION_STRATEGIES } from '@openelement/protocol/framework';
+import type { IslandDeliveryStrategy } from '@openelement/protocol/ssg';
 import { hasControlCharacter } from './control-characters.ts';
+
+export const ISLAND_DELIVERY_STRATEGIES: readonly [...typeof HYDRATION_STRATEGIES, 'media'] = [
+  ...HYDRATION_STRATEGIES,
+  'media',
+];
+
+export function isIslandDeliveryStrategy(value: unknown): value is IslandDeliveryStrategy {
+  return (
+    typeof value === 'string' && (ISLAND_DELIVERY_STRATEGIES as readonly string[]).includes(value)
+  );
+}
 
 /**
  * Maximum accepted length of an island media query, measured after

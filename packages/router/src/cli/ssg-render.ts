@@ -6,28 +6,36 @@
  * (build-manifest printing) through this hook.
  */
 
-import type { SsgRenderEvidence } from '@openelement/protocol/ssg';
-import { printBuildManifest } from '../vite/build-manifest.ts';
+import type { InternalSsgRenderEvidence } from '../vite/internal/ssg/ssg-render.ts';
+import { printBuildManifest, type ClientScanData } from '../vite/build-manifest.ts';
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 
-export function createSsgRenderEvidence(ctx?: OpenElementBuildContext): SsgRenderEvidence {
+const emptyClientScan: ClientScanData = {
+  islands: [],
+  clientEntry: null,
+  sharedChunks: [],
+  totalJsBytes: 0,
+  totalJsGzipBytes: 0,
+};
+
+export function createSsgRenderEvidence(ctx?: OpenElementBuildContext): InternalSsgRenderEvidence {
   if (!ctx) return {};
 
   return {
     i18nOptions: ctx.plugins.i18nOptions,
     admissionDecisions: ctx.phase1.ssrAdmissionPlan?.decisions || [],
     manifestBudget: ctx.phase3.manifestBudget,
-    onPrintBuildManifest: (input) => {
+    onPrintBuildManifest: (input, publicFiles) => {
       // The island chunk classification is the Phase 2 client asset
       // manifest's identity record — the same record the pages were rendered
       // from, retained on the build context.
-      const phase2 = ctx.phase2BuildManifest;
       printBuildManifest({
         ...input,
+        publicFiles,
         clientAssets: ctx.clientAssetManifest,
-        // The client directory is final after Phase 2: reuse its scan rather
-        // than re-walk/re-gzip the same chunks in the Phase 3 report (S5-04).
-        ...(phase2 === null ? {} : { clientScan: phase2 }),
+        // Phase 2 measures any emitted browser entry. Without one (CSS-only
+        // or skipped), retained files in the working tree are not its payload.
+        clientScan: ctx.phase2BuildManifest ?? emptyClientScan,
       });
     },
   };

@@ -451,6 +451,10 @@ export default definePage(JsxPage, { renderIntent: { mode: 'static' } });
   // on the internal WinterCG layer (#1560) and imports no hono — the build
   // must succeed with NO hono copy in the consumer's node_modules.
   await symlink(join(REPO_ROOT, 'node_modules', 'vite'), join(appDir, 'node_modules', 'vite'));
+  await symlink(
+    join(REPO_ROOT, 'packages', 'router', 'node_modules', 'tailwindcss'),
+    join(appDir, 'node_modules', 'tailwindcss'),
+  );
 
   return { appDir };
 }
@@ -585,7 +589,7 @@ test('external consumer in a path with spaces: dev serves both JSX SSR and the i
   }
 }, 30_000);
 
-test('external consumer: a JSX route prerenders and a JSX island claims and updates in the browser', async () => {
+test('external consumer: a JSX route prerenders and client islands omit the SSR fallback', async () => {
   const distDir = join(fixture.appDir, 'dist');
   const html = await readFile(join(distDir, 'proof-jsx/index.html'), 'utf8');
   expect(html).toContain('<h1>JSX authoring</h1>');
@@ -602,48 +606,9 @@ test('external consumer: a JSX route prerenders and a JSX island claims and upda
     const code = await readFile(join(clientDir, file), 'utf8');
     expect(code, file).not.toContain('unavailable during SSR');
   }
+});
 
-  const { chromium } = await import('@playwright/test');
-  const browser = await chromium.launch();
-  const server = serveFetch({
-    hostname: '127.0.0.1',
-    port: 0,
-    handler: createFetchHandler({ distDir }),
-  });
-  try {
-    await new Promise<void>((resolve, reject) => {
-      server.once('listening', resolve);
-      server.once('error', reject);
-    });
-    const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('No loopback address');
-    const page = await browser.newPage();
-    page.setDefaultTimeout(5_000);
-    await page.goto(`http://127.0.0.1:${address.port}/proof-jsx/`);
-    await page.waitForFunction(() => customElements.get('oe-jsx-list') !== undefined);
-    await page.waitForFunction(
-      () => document.documentElement.dataset.workerProof === 'SSR_DOM_ACCESS_UNSUPPORTED',
-    );
-    const island = page.locator('oe-jsx-list');
-    const panel = island.getByRole('region', { name: 'JSX list' });
-    const items = panel.getByRole('listitem');
-    expect(await items.allTextContents()).toEqual(['Alpha', 'Beta']);
-    const alpha = await items.first().elementHandle();
-    await panel.getByRole('button', { name: 'Reverse' }).click();
-    await panel.getByText('Reversed').waitFor();
-    expect(await items.allTextContents()).toEqual(['Beta', 'Alpha']);
-    expect(await items.last().evaluate((node, original) => node === original, alpha)).toBe(true);
-    await island.evaluate((host) => host.setAttribute('heading', 'Updated JSX list'));
-    await island.getByRole('region', { name: 'Updated JSX list' }).waitFor();
-  } finally {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
-  }
-}, 30_000);
-
-test('external consumer: linked interactive pages request only their own islands by default', async () => {
+test('external consumer: linked pages activate only their own islands and retain claimed DOM', async () => {
   const distDir = join(fixture.appDir, 'dist');
   const graph = JSON.parse(
     await readFile(join(distDir, 'client', '.vite', 'oe-browser-entry-graph.json'), 'utf8'),
@@ -671,6 +636,7 @@ test('external consumer: linked interactive pages request only their own islands
     ];
     for (const { path, own, other, destination } of scenarios) {
       const page = await browser.newPage();
+      page.setDefaultTimeout(5_000);
       const requests: string[] = [];
       page.on('request', (request) => requests.push(new URL(request.url()).pathname));
       const response = await page.goto(`http://127.0.0.1:${address.port}${path}`);
@@ -681,8 +647,22 @@ test('external consumer: linked interactive pages request only their own islands
       await page.locator(`a[href="${destination}"]`).waitFor();
       await page.waitForFunction((tag) => customElements.get(tag) !== undefined, own.tag);
       if (own === list) {
-        await page.getByRole('button', { name: 'Reverse' }).click();
-        await page.getByText('Reversed').waitFor();
+        await page.waitForFunction(
+          () => document.documentElement.dataset.workerProof === 'SSR_DOM_ACCESS_UNSUPPORTED',
+        );
+        const island = page.locator('oe-jsx-list');
+        const panel = island.getByRole('region', { name: 'JSX list' });
+        const items = panel.getByRole('listitem');
+        expect(await items.allTextContents()).toEqual(['Alpha', 'Beta']);
+        const alpha = await items.first().elementHandle();
+        await panel.getByRole('button', { name: 'Reverse' }).click();
+        await panel.getByText('Reversed').waitFor();
+        expect(await items.allTextContents()).toEqual(['Beta', 'Alpha']);
+        expect(await items.last().evaluate((node, original) => node === original, alpha)).toBe(
+          true,
+        );
+        await island.evaluate((host) => host.setAttribute('heading', 'Updated JSX list'));
+        await island.getByRole('region', { name: 'Updated JSX list' }).waitFor();
       } else {
         const button = page.locator(own.tag).getByRole('button');
         expect(await button.textContent()).toBe('0');
@@ -858,6 +838,10 @@ customElements.define('foreign-badge', class extends HTMLElement {
     join(appDir, 'node_modules', '@openelement'),
   );
   await symlink(join(REPO_ROOT, 'node_modules', 'vite'), join(appDir, 'node_modules', 'vite'));
+  await symlink(
+    join(REPO_ROOT, 'packages', 'router', 'node_modules', 'tailwindcss'),
+    join(appDir, 'node_modules', 'tailwindcss'),
+  );
 
   let logs = '';
   const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });

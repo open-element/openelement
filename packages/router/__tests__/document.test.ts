@@ -180,17 +180,51 @@ test('resolvePageDocument: dangerouslyHeadFragments rejects blacklisted CSS in <
 });
 
 test('resolvePageDocument: dangerouslyHeadFragments accepts benign meta and style', () => {
+  const fragments = [
+    '<meta property="og:title" content="Notes">',
+    '<meta http-equiv="default&#x2d;style" content="Notes &amp; updates">',
+    '<style media="print">p::after { content: "</stylesheet>"; }</StYlE\t\n\r\f >' +
+      '<meta name="theme-color" content="#000">',
+  ];
   const document = resolvePageDocument(
     {
-      dangerouslyHeadFragments: [
-        '<meta property="og:title" content="Notes">',
-        '<style media="print">body { color: black; }</style>',
-      ],
+      dangerouslyHeadFragments: fragments,
     },
     ctx(),
   );
-  expect(document.dangerouslyHeadFragments?.length).toEqual(2);
+  expect(document.dangerouslyHeadFragments).toEqual(fragments);
 });
+
+test.each(['"ReFrEsH"', 'refr&#101sh', '"&#x52;EFRESH"', '"&Tab;refresh&NewLine;"'])(
+  'resolvePageDocument: rejects the refresh pragma after HTML attribute decoding (%s)',
+  (value) => {
+    const error = assertThrowsIncludes(
+      () =>
+        resolvePageDocument(
+          ({ data }) => ({ dangerouslyHeadFragments: [String(data)] }),
+          ctx({ data: `<meta HTTP-EQUIV=${value}>` }),
+        ),
+      OpenElementError,
+      'route-resolved head fragment',
+    );
+    expect(error.code).toBe('UNSAFE_HEAD_INJECTION');
+  },
+);
+
+test.each(['</style/>', '</style title=">">'])(
+  'resolvePageDocument: rejects malformed style end tag %s',
+  (endTag) => {
+    assertThrowsIncludes(
+      () =>
+        resolvePageDocument(
+          ({ data }) => ({ dangerouslyHeadFragments: [String(data)] }),
+          ctx({ data: `<style>p { color: black; }${endTag}</style>` }),
+        ),
+      OpenElementError,
+      'head.dangerouslyHeadFragments',
+    );
+  },
+);
 
 test('resolvePageDocument: the JSON-LD channel does not relax the <script> ban on raw fragments', () => {
   // The structured channel is an ADDITIONAL path; the rejected raw channel
@@ -438,4 +472,13 @@ test('an empty clientScripts list is normalized away', () => {
   const document = resolvePageDocument({ clientScripts: [] }, ctx());
   expect(document.clientScripts).toEqual(undefined);
   expect('clientScripts' in document).toEqual(false);
+});
+
+test('the framework client script list fails resolution when a descriptor is malformed', () => {
+  for (const script of [{}, { src: '' }, { src: 42 }, { code: 7 }, 'not-an-object', null]) {
+    expect(() => resolvePageDocument(undefined, ctx(), [script] as never)).toThrow(
+      '[openElement] resolvePageDocument:',
+    );
+  }
+  expect(resolvePageDocument(undefined, ctx(), [])).toEqual({ links: [] });
 });

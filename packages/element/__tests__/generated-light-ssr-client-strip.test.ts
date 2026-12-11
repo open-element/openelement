@@ -64,7 +64,7 @@ test('GeneratedElementShell attaches __ssr by default and omits it when OE_DOCUM
   expect(ClientCtor.__ssr).toBeUndefined();
 });
 
-test('document client build define tree-shakes shell-light-ssr and host prop seeders', async () => {
+test('document client build omits light SSR helpers and the server property-only registry', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-light-ssr-strip-'));
   try {
     const input = join(root, 'entry.ts');
@@ -91,7 +91,10 @@ export const PropsLight = createGeneratedElementClassWithFeatures(
   {
     tag: 'oe-strip-props',
     root: 'light',
-    properties: [{ name: 'label', type: 'string', default: '' }],
+    properties: [
+      { name: 'label', type: 'string', default: '' },
+      { name: 'detail', type: 'string', attribute: null, default: '' },
+    ],
     createRecipe: (owner) => createRecipe({ definitionOwner: owner, mount: () => [] }),
     ssrProducer: (props) => String(props.label),
   },
@@ -125,10 +128,12 @@ export const PropsLight = createGeneratedElementClassWithFeatures(
     expect(clientCode).not.toContain('lightSsrProducer');
     expect(clientCode).not.toContain('seedGeneratedElementHostProperties');
     expect(clientCode).not.toContain('seedGeneratedElementHostPropertiesWithoutRows');
+    expect(clientCode).not.toContain('ssrPropertyOnlyNames');
 
     const controlCode = await bundleWith();
     expect(controlCode).toContain('lightSsrProducerWithoutRows');
     expect(controlCode).toContain('lightSsrProducer');
+    expect(controlCode).toContain('ssrPropertyOnlyNames.set(');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

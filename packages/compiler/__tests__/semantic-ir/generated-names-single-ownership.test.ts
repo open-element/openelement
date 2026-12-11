@@ -1,29 +1,8 @@
 /**
- * S4-02 — generated-name conflict handling has ONE implementation, and the
- * emitted-name facts are structured leaf metadata.
- *
- * Before this guard the conflict rule was re-implemented in five places:
- *
- * 1. the generated-element tail's inline `collisionNames` token scan,
- * 2. that stage's `identifierOccurs` / `exportsSsrFunction` text probes
- *    (`emit-support.ts`),
- * 3. the root retained-setup fixed-name check (`component-setup.ts`),
- * 4. the leaf retained-setup fixed-name check (`component-leaf-setup.ts`),
- * 5. the body-globals check in the leaf generator (`generate.ts`),
- *
- * plus a POST-EMIT string replace in the tail that deleted the compiler-owned
- * `ssrPropsSource` expression it had injected into the leaf text, so the token
- * scan would not flag its own reference.
- *
- * The rule now lives in `semantic-ir/generated-names.ts` (exact-name collision,
- * emitted-token collection, token/owned-name intersection). The leaf generator
- * reports the phase functions it wrote and the identifier tokens of its OWN
- * text (the injected `ssrPropsSource` subtracted) as return-only facts, so the
- * tail checks membership instead of re-deriving the generation.
- *
- * This file pins the single ownership structurally and the preserved
- * fail-closed behaviour behaviourally.
+ * The emitted name token table owns collision detection. An injected expression
+ * from the caller contributes no leaf-owned tokens.
  */
+
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';

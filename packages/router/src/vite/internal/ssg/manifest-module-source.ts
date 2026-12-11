@@ -29,11 +29,9 @@
  *
  * There is no per-caller mode for an ANCHORED read: every anchored manifest
  * read in the router build goes through this policy, so a channel can no
- * longer forget to cache-bust while another remembers. The loader's last-resort
- * legacy bare-specifier fallback (`packages/router/src/vite/internal/ssg/
- * package-manifest-scan.ts`) reaches no readable file to hash and therefore
- * versions by the imported value's own digest; it is the only manifest read
- * outside this reader. A re-read costs one byte read per manifest per scan (the
+ * longer forget to cache-bust while another remembers. The legacy package-root
+ * fallback versions the imported value and bypasses this reader.
+ * A re-read costs one byte read per manifest per scan (the
  * content hash); an unchanged file then answers from the cache, and a dev
  * rescan re-reads exactly the manifests an edit moved.
  *
@@ -56,12 +54,7 @@ import { pathToFileURL } from 'node:url';
 export interface ManifestModuleLoad {
   /** The imported module namespace (the package's `./manifest` module). */
   readonly module: Record<string, unknown>;
-  /**
-   * The manifest file's content version: a SHA-256 slice of its bytes, or a
-   * per-attempt `unreadable-<timestamp>-<ordinal>` token when this host cannot
-   * read the file (the import still runs; the token never matches a previous
-   * scan, so an unreadable file is never taken for an unchanged one).
-   */
+  /** The manifest file's content version: a SHA-256 slice of its bytes. */
   readonly version: string;
 }
 
@@ -79,28 +72,10 @@ interface CachedManifestModule {
 
 const manifestModules = new Map<string, CachedManifestModule>();
 
-/** Token ordinal for hosts that cannot read the manifest's bytes. */
-let unreadableOrdinal = 0;
-
-/**
- * The content version of one manifest file: SHA-256 of its current bytes.
- * `undefined` means this host cannot read the file (the import may still
- * succeed through the loader's own resolution, so the caller keeps going).
- */
-export function manifestFileVersion(file: string): string | undefined {
-  try {
-    return createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, VERSION_SLICE);
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * The content version of one already-imported manifest value — the fallback
- * for a load that reached no readable file (the legacy bare-specifier
- * resolution). Byte edits that do not change the exported value are invisible
- * to this form by construction; the anchored paths (every workspace-linked
- * package) always use the file version above.
+ * for a load through the legacy package root. This version changes when the
+ * exported value changes. The manifest subpath uses the file's byte version.
  */
 export function manifestValueVersion(value: unknown): string {
   try {
@@ -120,23 +95,18 @@ export function manifestValueVersion(value: unknown): string {
  * The module is imported by its absolute file URL (never a package specifier),
  * so the package's `exports` conditions cannot change which bytes this channel
  * reads. Every ANCHORED manifest read in the router build goes through this
- * function; the loader's legacy bare-specifier fallback is the one read with no
- * file to version (see the module header).
+ * function. If the file cannot be read, the caller receives the filesystem error.
  */
 export async function importManifestModule(file: string): Promise<ManifestModuleLoad> {
-  const version = manifestFileVersion(file);
-  if (version !== undefined) {
-    const cached = manifestModules.get(file);
-    if (cached !== undefined && cached.version === version) {
-      return { module: await cached.module, version };
-    }
-    return loadManifestModule(file, version);
+  const version = createHash('sha256')
+    .update(readFileSync(file))
+    .digest('hex')
+    .slice(0, VERSION_SLICE);
+  const cached = manifestModules.get(file);
+  if (cached !== undefined && cached.version === version) {
+    return { module: await cached.module, version };
   }
-  // Unreadable bytes in a dev host: nothing can prove the content, so every
-  // scan gets a fresh URL and the previous attempt's entry is never answered
-  // for this shape.
-  unreadableOrdinal += 1;
-  return loadManifestModule(file, `unreadable-${Date.now()}-${unreadableOrdinal}`);
+  return loadManifestModule(file, version);
 }
 
 /** Import and cache one manifest module under its content version. */

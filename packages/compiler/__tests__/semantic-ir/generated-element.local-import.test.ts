@@ -1,18 +1,8 @@
 /**
- * ADR-0183 D-4 follow-up — a derived value may read a shared MODULE HELPER.
- *
- * Measured defect: the generated-element lane classified only its own factory
- * specifiers, so any other module import stayed `unknown` and a TRACKED slot
- * (a `computed` body) that read one was refused with
- * `OEC9043 [OEIR_UNCLASSIFIED_BINDING]`. Every site module with shared copy or
- * a shared formatter has that shape, so the refusal was not a safety property:
- * an ordinary module value carries no reactive source and nothing can go stale
- * by reading it.
- *
- * This pins both halves: a plain module import is admitted in a derived body,
- * and the lane's own factories still classify as factories (so their result is
- * still a signal, not a plain value).
+ * An emitted tracked value can call a shared module helper and retains the
+ * helper’s authored import.
  */
+
 import { expect, test } from 'vitest';
 import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 

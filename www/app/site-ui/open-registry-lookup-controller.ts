@@ -59,9 +59,10 @@ export function connectRegistryLookup(host: HTMLElement, signal: AbortSignal): v
       { once: true },
     );
   }
-  const rows = [...page.querySelectorAll<HTMLElement>('[data-lookup-label]')].map((element) => ({
+  const rowSelector = exact ? ':is(#error-codes, #runtime-codes) > article[id]' : '.ref-row';
+  const rows = [...page.querySelectorAll<HTMLElement>(rowSelector)].map((element) => ({
     element,
-    label: element.dataset.lookupLabel ?? '',
+    label: exact ? element.id : (element.querySelector('.ref-name')?.textContent ?? ''),
     context: element.querySelector('.ref-container')?.textContent?.trim() ?? '',
     package: element.closest<HTMLElement>('[data-ref-package]')?.dataset.refPackage,
   }));
@@ -353,7 +354,8 @@ export function connectRegistryLookup(host: HTMLElement, signal: AbortSignal): v
       if (next.scrollWidth <= next.clientWidth) return;
       next.tabIndex = 0;
       next.setAttribute('role', 'region');
-      next.setAttribute('aria-label', next.dataset.sigLabel ?? '');
+      const name = row?.querySelector('.ref-name')?.textContent ?? '';
+      next.setAttribute('aria-label', `${name} ${locale === 'zh' ? '签名' : 'signature'}`);
     };
     page.addEventListener(
       'focusin',

@@ -175,7 +175,7 @@ export async function probeCreateInitializerAlias(
     return {
       aliasExecution:
         'not offline-coverable: npm resolves the alias from the registry and the candidate version ' +
-        'is unpublished before the release; the post-publish smoke runs the real npm create alias',
+        'is unpublished before the release; the published starter qualification runs the real npm create alias',
       aliasPackage: CREATE_ALIAS_PACKAGE,
       aliasResolutionEvidence: resolutionLine.trim(),
       execBin,

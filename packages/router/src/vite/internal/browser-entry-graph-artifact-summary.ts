@@ -1,11 +1,3 @@
-// Module split (ADR-0189): this module owns the artifact's SUMMARY contract — the deterministic recomputation of the report sections from emitted chunk facts and the deterministic serializer. The writer stores exactly this summary and the checker recomputes exactly this summary, so the two sides cannot drift; the boundary is that it derives from a structurally valid core and never validates one. The executor-entry sections retired empty (RK-01, 2026-12-08); the diagnostics remain live, report-only evidence.
-/**
- * browser-entry-graph-artifact — summary recomputation and serialization.
- *
- * Extracted from `browser-entry-graph-artifact.ts` (1424 lines) by the
- * Alpha18 size pass: the artifact/assertion contract is unchanged, only its
- * module boundary moved. See that entry module for the full contract.
- */
 import { classifyBrowserEntryGraphModule } from './browser-entry-graph-artifact-identity.ts';
 import type {
   BrowserEntryGraphArtifact,
@@ -13,7 +5,6 @@ import type {
   BrowserEntryGraphCore,
   BrowserEntryGraphDiagnostics,
   BrowserEntryGraphIncompleteArtifact,
-  BrowserEntryGraphSummary,
   BrowserEntryGraphViolation,
 } from './browser-entry-graph-artifact-schema.ts';
 
@@ -106,20 +97,10 @@ export function deriveModuleReport(
   return { loadedByModule, loadedViolations, parsedOnlyResidues };
 }
 
-/**
- * Recompute the report sections from a structurally valid core. This is the
- * ONE implementation: the writer stores its result, the evaluator recomputes
- * and compares it, so a drifted summary is caught instead of being trusted.
- *
- * The executor-entry predicate RETIRED empty (audit RK-01, 2026-12-08): the
- * generic executor it named was deleted in Alpha17, so there is no module that
- * could ever be a loaded violation or a parsed-only residue. Those two fields
- * stay in the schema and stay recomputed (always empty) so both sides of the
- * retirement keep one shape; the live report-only diagnostics remain.
- */
-export function deriveBrowserEntryGraphSummary(
+/** Derive the report-only diagnostics shared by the writer and evaluator. */
+export function deriveBrowserEntryGraphDiagnostics(
   core: BrowserEntryGraphCore,
-): BrowserEntryGraphSummary {
+): BrowserEntryGraphDiagnostics {
   const { loadedByModule } = renderedReachableModules(core);
   const diagnostics: BrowserEntryGraphDiagnostics = {
     executorSupport: [],
@@ -133,14 +114,10 @@ export function deriveBrowserEntryGraphSummary(
     diagnostics[category].push(moduleId);
   }
   return {
-    loadedViolations: [],
-    parsedOnlyExecutorResidues: [],
-    diagnostics: {
-      executorSupport: sortedUnique(diagnostics.executorSupport),
-      serverPrivate: sortedUnique(diagnostics.serverPrivate),
-      authoring: sortedUnique(diagnostics.authoring),
-      leafSurface: sortedUnique(diagnostics.leafSurface),
-    },
+    executorSupport: sortedUnique(diagnostics.executorSupport),
+    serverPrivate: sortedUnique(diagnostics.serverPrivate),
+    authoring: sortedUnique(diagnostics.authoring),
+    leafSurface: sortedUnique(diagnostics.leafSurface),
   };
 }
 

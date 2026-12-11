@@ -11,6 +11,7 @@ import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/s
 import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { useBrowserPages } from './testlib/generated-element-browser.ts';
 
 const MODEL = `
 import { signal, computed } from '@openelement/element';
@@ -54,6 +55,8 @@ declare global {
 
 const engines = process.env.OE_BROWSER_MATRIX === 'full' ? [chromium, firefox, webkit] : [chromium];
 
+const newPage = useBrowserPages();
+
 test.each(engines.map((engine) => [engine.name(), engine] as const))(
   '%s tracks ordinary JSX reads of an imported per-instance signal model',
   async (_name, engine) => {
@@ -62,9 +65,8 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
       await buildQuote(project, QUOTE);
       const ssr = (await import(pathToFileURL(join(project, 'dist/ssr.mjs')).href)) as QuoteBundle;
       const markup = ssr.OrderQuote__ssrHost();
-      const browser = await engine.launch();
+      const page = await newPage(engine);
       try {
-        const page = await browser.newPage();
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         await page.addScriptTag({ path: join(project, 'dist/browser.js') });
@@ -105,7 +107,7 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
           sameInline: true,
         });
       } finally {
-        await browser.close();
+        await page.close();
       }
     } finally {
       rmSync(project, { recursive: true, force: true });
@@ -235,9 +237,8 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
       const markup = ssr.OrderQuote__ssrHost({ tax: 10 });
       expect(ssr.models).toHaveLength(1);
       expect(ssr.calls).toEqual(['title:30', 'text:30', 'mixed:30']);
-      const browser = await engine.launch();
+      const page = await newPage(engine);
       try {
-        const page = await browser.newPage();
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         await page.addScriptTag({ path: join(project, 'dist/browser.js') });
@@ -321,7 +322,7 @@ test.each(engines.map((engine) => [engine.name(), engine] as const))(
         });
         expect(errors).toEqual([]);
       } finally {
-        await browser.close();
+        await page.close();
       }
     } finally {
       rmSync(project, { recursive: true, force: true });

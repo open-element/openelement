@@ -1,26 +1,6 @@
 /**
- * M08 input/void SSR producer — Node contract.
- *
- * The HTML Standard's canonical `VOID_TAGS` set is now an admitted producer
- * shape: the SSR bytes carry the start tag and its attributes with no close
- * tag, and never any children. The input case is the one the M08 claim
- * obligation is about: a static `value` attribute is the HTML *default value*
- * seed, not a live property write. The generated claim must adopt that seed
- * without touching the live `value`, focus or selection (the browser half of
- * this slice lives in `generated-leaf.input-ssr.browser.test.ts`).
- *
- * What remains unadmitted is pinned here as well:
- * - a dynamic `value={...}` is the `property` channel, so the component has
- *   neither a claim nor an `__ssr` (the M09 Custom Element fixture relies on
- *   this boundary);
- * - a void element with children is a source diagnostic (`OEC9013`), never a
- *   silent child drop in the producer;
- * - an unsafe attribute name is refused by the frontend and an unsafe static
- *   URL/seed-spoofing name is refused by the generator, before any byte.
- *
- * Qualification: Node LOCAL with the real generated module and the real
- * runtime escape/coercion helpers. Not a browser (that is the separate
- * Chromium file), not M13, and not an M08 exit.
+ * Void elements emit an open tag only. Check SSR escaping, admitted input
+ * channels and refusals for authored or model-supplied void children.
  */
 
 import { describe, expect, test } from 'vitest';

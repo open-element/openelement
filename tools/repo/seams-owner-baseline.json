@@ -58,7 +58,6 @@
     "Intrinsic event/ref installation on the generated leaf (M09-2c)",
     "Property-only non-primitive retention on the generated element (M09-2d, plan §14)",
     "Generated-element form association and value publication (M09-2d)",
-    "Browser-entry module-graph artifact (M10-P1 observer and checker; report-only)",
     "Build-time page-kind classification (M11-1 / M01 C07; 2026-11-15 working tree)",
     "Author lifecycle intrinsics ↔ generated-element instance/connection scopes (16b-LC; 2026-11-15 working tree)",
     "Generated-island style declaration ↔ existing router style plan (GH #1800; 2026-11-15 working tree)"

@@ -1,16 +1,15 @@
-/**
- * Shared pure fixtures for the function-page suites.
- *
- * Split out of `function-page.test.ts` (Alpha18 wave 3b): the route facts,
- * scanner/transform helpers and page-class builders live here once. The
- * scratch-dir state and its stateful loaders stay in the original suite, which
- * owns the request-time and awaited-seam tests. Extracted verbatim.
- */
+/** Shared route fixtures and generated-entry harness for function pages. */
 
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect } from 'vitest';
+import { afterAll, beforeAll, expect } from 'vitest';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+import { buildEntryDescriptor } from '../src/vite/internal/ssg/entry-descriptor.ts';
+import { renderPageRoute } from '../src/vite/internal/ssg/entry-codegen.ts';
+import { renderSsgSection } from '../src/vite/internal/ssg/entry-render-ssg.ts';
+import { renderNotFoundRoute } from '../src/vite/internal/ssg/entry-not-found-codegen.ts';
 import { compiledElementPlugin } from '@openelement/compiler';
 import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
 import type { RouteEntry } from '@openelement/protocol/framework';
@@ -149,3 +148,191 @@ export const PENDING_PAGE = [
   '}',
   'export default definePage(AboutPage, { head: { title: "About" } });',
 ].join('\n');
+
+// Use the shipped await and props runtime with minimal document wrappers.
+const HARNESS_RUNTIME = `
+import { renderFunctionPageAwaited as __renderFunctionPageAwaited, createPagePropsRuntime, pageDefinition as __pageDefinition, routeMeta as __routeMeta } from '@openelement/router/server-runtime';
+const __propsRuntime = createPagePropsRuntime({ dangerousKeys: new Set(['__proto__', 'constructor', 'prototype', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__', 'hasOwnProperty']) });
+const __pageProps = __propsRuntime.pageProps;
+const __pageErrorProps = __propsRuntime.pageErrorProps;
+function wrapInDocument(content, opts) {
+  return '<!DOCTYPE html><html lang="' + opts.lang + '"><head><title>' + opts.title + '</title></head><body>' + content + '</body></html>';
+}
+function createDocumentStyleResources() {
+  const links = [];
+  return { get links() { return links; }, add(urls) { for (const url of urls) if (!links.includes(url)) links.push(url); } };
+}
+function __resolvePageTag(routeModule, fallback) { return fallback; }
+function __isOpenElementRedirect(e) { return e && e.__openRedirect === true; }
+function __isOpenElementNotFound(e) { return e && e.__openNotFound === true; }
+function __statusHtml(title, message) { return '<main><h1>' + title + '</h1></main>'; }
+function escapeHtml(text) { return String(text); }
+const __locales = [];
+function __getDefaultLocale() { return 'en'; }
+function __localeFromPath(locales, path, fallback) { return fallback; }
+function __ssr(tag, props) { return '<host>' + tag + '</host>'; }
+function __renderLayout(content, path) { return '<layout>' + content + '</layout>'; }
+function __clientDocumentResources() { return { scripts: [] }; }
+function __resolvePageDocument(head, context) {
+  const resolved = typeof head === 'function' ? head(context) : head;
+  return Object.assign({ links: [] }, resolved);
+}
+`;
+
+const REQUEST_SCOPE = `
+function __requestScope(request) {
+  const headers = {};
+  return {
+    header: (name, value) => { headers[name] = value; },
+    get: () => undefined,
+    req: { raw: request, path: new URL(request.url).pathname },
+    env: {},
+    html: (body, status) => new Response(body, { status: status || 200, headers }),
+    redirect: (location, status) => new Response(null, { status: status || 302, headers: { Location: String(location) } }),
+  };
+}
+function __mergeChannelHeaders(promise) { return promise; }
+`;
+
+/** Each suite gets its own module cache and bare package resolution. */
+export function useFunctionPageHarness(defaultFile: string) {
+  let scratch: string;
+  let serial = 0;
+  beforeAll(async () => {
+    const repo = join(import.meta.dirname, '../../..');
+    scratch = await mkdtemp(join(repo, 'node_modules/.oe-function-page-'));
+    const scope = join(scratch, 'node_modules/@openelement');
+    await mkdir(scope, { recursive: true });
+    for (const name of ['router', 'element']) {
+      await symlink(join(repo, 'packages', name), join(scope, name), 'dir');
+    }
+  });
+  afterAll(async () => {
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+  });
+
+  const modulePath = (file: string) => join(scratch, file);
+  async function writeRoute(code: string, id: string): Promise<string> {
+    const file = `route-${serial++}.mjs`;
+    const js = ts.transpileModule(code, {
+      fileName: id,
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+    }).outputText;
+    await writeFile(modulePath(file), js);
+    return file;
+  }
+
+  async function writeTransformedRoute(source: string, id = defaultFile) {
+    const code = await productionTransform(source, id);
+    return { file: await writeRoute(code, id), code };
+  }
+
+  async function loadEntry(source: string) {
+    const file = modulePath(`entry-${serial++}.mjs`);
+    await writeFile(file, source.replaceAll('import.meta.env.PROD', 'false'));
+    return import(pathToFileURL(file).href);
+  }
+
+  /** Load the request-time GET/error-boundary handler over a compiled module. */
+  async function loadRequestTimeHandler(route: RouteEntry, routeModuleFile: string) {
+    const desc = buildEntryDescriptor([route], { layout: false });
+    const lines: string[] = [];
+
+    renderPageRoute(
+      lines,
+      desc.pageRoutes[0],
+      desc.renderers,
+      {
+        title: desc.document.title,
+        lang: desc.document.lang,
+        headExtras: desc.document.headExtras,
+        allowHeadExtrasScripts: desc.document.allowHeadExtrasScripts,
+      },
+      desc.isSSG,
+    );
+    const emitted = lines.join('\n');
+    expect(emitted).toContain('let __content = await __renderFunctionPageAwaited(__page,');
+    expect(emitted).toContain(
+      'let __errorHtml = await __renderFunctionPageAwaited(__page, __pageErrorProps(',
+    );
+    const harness = `
+${HARNESS_RUNTIME}
+import * as $${route.varName} from './${routeModuleFile}';
+const __pageHandlers = { ${JSON.stringify(route.path)}: {} };
+${REQUEST_SCOPE}
+${emitted}
+export async function run(path) {
+  const [handler] = __pageHandlers[path].GET;
+  const response = await handler(new Request('http://localhost' + path), { params: {} });
+  return { status: response.status, html: await response.text() };
+}
+`;
+    const mod = (await loadEntry(harness)) as {
+      run: (path: string) => Promise<{ status: number; html: string }>;
+    };
+    return mod.run;
+  }
+
+  /** Load the SSG renderRoute section over a compiled module. */
+  async function loadSsgRenderRoute(route: RouteEntry, routeModuleFile: string) {
+    const desc = buildEntryDescriptor([route], { ssg: true, layout: false });
+    const section = renderSsgSection(desc);
+    expect(section).toContain('content = await __renderFunctionPageAwaited(page, props);');
+    expect(section).toContain(
+      '__errorPageHtml = await __renderFunctionPageAwaited(page, __pageErrorProps(',
+    );
+    const harness = `
+const __headExtras = '';
+${HARNESS_RUNTIME}
+import * as $${route.varName} from './${routeModuleFile}';
+${section}
+`;
+    const mod = (await loadEntry(harness)) as {
+      renderRoute: (path: string) => Promise<{
+        html: string;
+        status?: number;
+        errors: Array<{ code: string; phase: string; message: string; recoverable: boolean }>;
+      }>;
+    };
+    return mod.renderRoute;
+  }
+
+  /** Load the styled-404 handler over a compiled module. */
+  async function loadNotFoundHandler(route: RouteEntry, routeModuleFile: string) {
+    const desc = buildEntryDescriptor([route], { layout: false });
+    const lines: string[] = [];
+    renderNotFoundRoute(
+      lines,
+      desc.pageRoutes[0],
+      desc.renderers,
+      { title: 't', lang: 'en', headExtras: '', allowHeadExtrasScripts: false },
+      false,
+    );
+    expect(lines.join('\n')).toContain('await __renderFunctionPageAwaited(');
+    const harness = `
+${HARNESS_RUNTIME}
+import * as $${route.varName} from './${routeModuleFile}';
+let __notFound;
+const app = { notFound(fn) { __notFound = fn; } };
+${REQUEST_SCOPE}
+${lines.join('\n')}
+export async function run() {
+  const response = await __notFound(new Request('http://localhost/missing'));
+  return { status: response.status, html: await response.text() };
+}
+`;
+    const mod = (await loadEntry(harness)) as {
+      run: () => Promise<{ status: number; html: string }>;
+    };
+    return mod.run;
+  }
+
+  return {
+    writeRoute,
+    writeTransformedRoute,
+    loadRequestTimeHandler,
+    loadSsgRenderRoute,
+    loadNotFoundHandler,
+    modulePath,
+  };
+}

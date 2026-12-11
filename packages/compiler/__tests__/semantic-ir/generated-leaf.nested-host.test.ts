@@ -1,18 +1,8 @@
 /**
- * alpha16 nested-expansion — a generated element's SSR producer asks the render
- * to expand each nested custom-element host.
- *
- * The defect this fixes is not subtle: a generated LIGHT-root host's `__ssr` is a
- * string builder, so a dash-tag element inside its markup stayed an inert tag —
- * no DSD, no server render, a descheduled host. The class lane never had the
- * problem because its serializer walks `renderNestedElement` for every `*-*` tag.
- * The generated lane now routes each dash tag through ONE helper that asks the
- * render's host for the expansion and otherwise returns the caller's own literal
- * bytes.
- *
- * The second property, and the reason the slice is safe to land: an intrinsic tag
- * and a module with no dash tags keep byte-identical output.
+ * A generated SSR producer asks the host expander for the authored nested
+ * custom element, preserving slot groups and the literal fallback.
  */
+
 import { expect, test } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';

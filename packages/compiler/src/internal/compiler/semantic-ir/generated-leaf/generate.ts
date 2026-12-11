@@ -134,7 +134,7 @@ export function generateLeafModule(
      */
     readonly lightRoot?: boolean;
     /**
-     * B2 / ADR-0185: the host-resolved cross-module component targets this
+     * The host-resolved cross-module component targets this
      * module's JSX references, keyed by the authored import local (the JSX tag).
      *
      * The generator never discovers a target itself: resolution is the host's

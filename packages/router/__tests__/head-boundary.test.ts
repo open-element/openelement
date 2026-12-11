@@ -18,7 +18,10 @@ import {
   boundRequestScope,
   type WinterCgApp,
 } from '../src/vite/internal/server-runtime/wintercg.ts';
-import type { ServerRouteRecord } from '../src/internal/router/http-middleware.ts';
+import {
+  createHttpRouteMiddleware,
+  type ServerRouteRecord,
+} from '../src/internal/router/http-middleware.ts';
 import { serveFetch } from '../src/internal/node-http.ts';
 
 const TEXT_PLAIN = 'text/plain; charset=UTF-8';
@@ -64,7 +67,8 @@ const producerCases: {
   {
     name: 'matched route',
     status: 200,
-    register: (app, answer) => app.route([{ id: 'p', path: '/p', handlers: { GET: answer } }]),
+    register: (app, answer) =>
+      app.route(createHttpRouteMiddleware([{ id: 'p', path: '/p', handlers: { GET: answer } }])),
   },
   {
     name: 'all() mount',
@@ -97,13 +101,15 @@ const producerCases: {
     status: 405,
     headers: { allow: 'POST' },
     register: (app, answer) =>
-      app.route(POST_ONLY, {
-        methodNotAllowed: (_request, allow) => {
-          const response = answer();
-          response.headers.set('allow', allow.join(', '));
-          return response;
-        },
-      }),
+      app.route(
+        createHttpRouteMiddleware(POST_ONLY, {
+          methodNotAllowed: (_request, allow) => {
+            const response = answer();
+            response.headers.set('allow', allow.join(', '));
+            return response;
+          },
+        }),
+      ),
   },
 ];
 
@@ -146,7 +152,7 @@ test.each(producerCases)(
 
 test('HEAD 405 from the default responder: app.fetch answers with no body', async () => {
   const app = createWinterCgApp();
-  app.route(POST_ONLY);
+  app.route(createHttpRouteMiddleware(POST_ONLY));
   const response = await app.fetch(head('/p'));
   expect(response.status).toBe(405);
   expect(response.headers.get('allow')).toContain('POST');
@@ -163,7 +169,7 @@ test('HEAD with no match and no notFound registered: app.fetch answers with no b
 
 test('HEAD at a throwing handler: the contained 500 has no body and is logged once', async () => {
   const app = createWinterCgApp();
-  app.route(THROWING);
+  app.route(createHttpRouteMiddleware(THROWING));
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     const response = await app.fetch(head('/x'));
@@ -195,13 +201,14 @@ test('control: GET bodies stay intact on the default failure responders', async 
   expect(await missing.text()).toBe('404 Not Found');
 
   const defaulted = createWinterCgApp();
-  defaulted.route(POST_ONLY);
+  defaulted.route(createHttpRouteMiddleware(POST_ONLY));
   const defaultRejected = await defaulted.fetch(get('/p', 'PATCH'));
   expect(defaultRejected.status).toBe(405);
+  expect(defaultRejected.headers.get('allow')).toBe('POST');
   expect(await defaultRejected.text()).toBe('Method Not Allowed');
 
   const throwing = createWinterCgApp();
-  throwing.route(THROWING);
+  throwing.route(createHttpRouteMiddleware(THROWING));
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     const contained = await throwing.fetch(get('/x'));

@@ -33,82 +33,12 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import * as publicRouterEntry from '../src/router.ts';
 
-// ─── Structural types (the public entry's declarations are read at runtime) ─
+import type { RouteMatch, RouteRecord, RouteResolution } from '../src/router.ts';
 
-interface PatternComponentResult {
-  readonly input: string;
-  readonly groups: Record<string, string | undefined>;
-}
-
-interface PatternResultLike {
-  readonly inputs: readonly unknown[];
-  readonly pathname: PatternComponentResult;
-}
-
-interface PatternLike {
-  readonly pathname: string;
-  exec(input: string, baseURL?: string): PatternResultLike | null;
-}
-
-type PatternInit = Record<string, string> & { pathname: string };
-type PatternCtor = new (init: PatternInit) => PatternLike;
-
-interface RouteRec {
-  path: string;
-  id?: string;
-  pattern?: Record<string, string>;
-  methods?: readonly string[];
-}
-
-interface RouteOptions {
-  basePath?: string;
-  trailingSlash?: 'strict' | 'ignore';
-}
-
-interface MatchLike {
-  route: RouteRec;
-  id: string;
-  params: Record<string, string>;
-  searchParams: URLSearchParams;
-  patternResult: PatternResultLike;
-}
-
-type ResolutionLike =
-  | ({ kind: 'match'; method: string } & MatchLike)
-  | { kind: 'method-not-allowed'; allow: string[] }
-  | { kind: 'not-found' };
-
-interface RouterLike {
-  match(input: string | URL, search?: string): MatchLike | null;
-  resolve(input: string | URL, search?: string, method?: string): ResolutionLike;
-  candidateCount(input: string | URL): number;
-}
-
-type RouterCtor = new (
-  routes: readonly RouteRec[],
-  Pattern?: PatternCtor,
-  options?: RouteOptions,
-) => RouterLike;
-
-// ─── The public `./router` entry, read as a consumer would ────────────────
-
-const entry = publicRouterEntry as unknown as Record<string, unknown>;
-const Core = entry.URLPatternRouter as RouterCtor | undefined;
-
-/** Fail loudly and legibly when the pure core is missing from the public entry. */
-function requireCore(): RouterCtor {
-  if (typeof Core !== 'function') {
-    throw new Error(
-      'URLPatternRouter is not exported from the public ./router entry (packages/router/src/router.ts)',
-    );
-  }
-  return Core;
-}
-
-/** The one implementation every assertion below runs against. */
-const Router = requireCore();
-
-const NativePattern = globalThis.URLPattern as unknown as PatternCtor;
+const Router = publicRouterEntry.URLPatternRouter;
+const NativePattern = globalThis.URLPattern;
+type PatternCtor = NonNullable<ConstructorParameters<typeof Router>[1]>;
+type PatternInit = ConstructorParameters<PatternCtor>[0];
 
 // ─── Observable-result snapshots (never emitted text) ──────────────────────
 
@@ -120,7 +50,7 @@ function searchEntries(searchParams: URLSearchParams | undefined): Array<[string
   return [...(searchParams ?? new URLSearchParams()).entries()];
 }
 
-function snapshotMatch(match: MatchLike | null) {
+function snapshotMatch(match: RouteMatch<RouteRecord> | null) {
   if (!match) return null;
   return {
     id: match.id,
@@ -130,7 +60,7 @@ function snapshotMatch(match: MatchLike | null) {
   };
 }
 
-function snapshotResolution(resolution: ResolutionLike) {
+function snapshotResolution(resolution: RouteResolution<RouteRecord>) {
   if (resolution.kind === 'not-found') return { kind: 'not-found' as const };
   if (resolution.kind === 'method-not-allowed') {
     return { kind: resolution.kind, allow: [...resolution.allow] };
@@ -270,9 +200,17 @@ const ORIGIN = 'https://shop.example';
 
 // ═══ 1. Existence + shape ═════════════════════════════════════════════════
 
+test('the public ./router entry no longer exports RouteTable', () => {
+  expect(
+    Object.hasOwn(publicRouterEntry, 'RouteTable'),
+    'RouteTable must be removed from the public ./router entry',
+  ).toBe(false);
+  expect(Reflect.get(publicRouterEntry, 'RouteTable')).toBeUndefined();
+});
+
 test('URLPatternRouter is exported from the public ./router entry as a constructor', () => {
   expect(
-    typeof entry.URLPatternRouter,
+    typeof publicRouterEntry.URLPatternRouter,
     'URLPatternRouter must be exported from the public ./router entry',
   ).toBe('function');
 });
@@ -316,9 +254,9 @@ test('URLPatternRouter is constructible from a route list and answers the three 
  * with, in call order, into `log`; `exec` delegates to the native pattern.
  */
 function countingPattern(log: string[]): PatternCtor {
-  return class CountingPattern implements PatternLike {
+  return class CountingPattern {
     readonly pathname: string;
-    readonly #inner: PatternLike;
+    readonly #inner: URLPattern;
 
     constructor(init: PatternInit) {
       this.pathname = init.pathname;
@@ -326,14 +264,14 @@ function countingPattern(log: string[]): PatternCtor {
       log.push(init.pathname);
     }
 
-    exec(input: string, baseURL?: string): PatternResultLike | null {
+    exec(input: string, baseURL?: string) {
       return this.#inner.exec(input, baseURL);
     }
   };
 }
 
 test('the injected Pattern constructs every route once, in declaration order, with the core-built pathname', () => {
-  const routes: RouteRec[] = [
+  const routes: RouteRecord[] = [
     { path: '/a', id: 'a' },
     { path: '/b/:x', id: 'b' },
     { path: '/trailing/', id: 't' },
@@ -380,18 +318,17 @@ test('the core normalizes the Hono dialect BEFORE constructing the injected Patt
  * An injectable Pattern whose `exec()` always answers one unique frozen
  * result, so a match that flowed through it is recognisable by identity alone.
  */
-class SentinelPattern implements PatternLike {
-  static readonly result: PatternResultLike = Object.freeze({
-    inputs: Object.freeze(['https://localhost/a']),
-    pathname: Object.freeze({ input: '/a', groups: Object.freeze({}) }),
-  });
+class SentinelPattern {
+  static readonly result = Object.freeze(
+    new NativePattern({ pathname: '/a' }).exec('https://localhost/a')!,
+  );
   readonly pathname: string;
 
   constructor(init: PatternInit) {
     this.pathname = init.pathname;
   }
 
-  exec(): PatternResultLike {
+  exec() {
     return SentinelPattern.result;
   }
 }
@@ -488,6 +425,7 @@ test('static paths and :param segments match as they do today', () => {
     { path: '/items/:id', id: 'item' },
   ]);
   expect(table.match('/')?.id).toEqual('root');
+  expect(table.match('/items/7')?.id).toEqual('item');
   expect(table.match('/about')?.id).toEqual('about');
   expect(paramEntries(table.match('/items/a%2Fb')?.params)).toEqual([['id', 'a/b']]);
   expect(table.match('/missing')).toEqual(null);
@@ -513,6 +451,12 @@ test('a non-pathname pattern component still gates the match', () => {
   expect(table.match('/items/7')).toEqual(null);
 });
 
+test('URLPatternRouter accepts (routes, undefined, options) for a basePath mount', () => {
+  const table = new Router([{ path: '/about', id: 'about' }], undefined, { basePath: '/app' });
+  expect(table.match('/app/about')?.id).toEqual('about');
+  expect(table.match('/about')).toBeNull();
+});
+
 test('basePath still mounts prefix-free routes under the prefix', () => {
   const table = new Router(
     [
@@ -528,9 +472,19 @@ test('basePath still mounts prefix-free routes under the prefix', () => {
 });
 
 test("trailingSlash: 'ignore' still matches both spellings; strict still matches one", () => {
-  const ignore = new Router([{ path: '/trailing/', id: 'tr' }], NativePattern, {
-    trailingSlash: 'ignore',
-  });
+  const ignore = new Router(
+    [
+      { path: '/trailing/', id: 'tr' },
+      { path: '/about', id: 'about' },
+      { path: '/items/:id', id: 'item' },
+    ],
+    NativePattern,
+    {
+      trailingSlash: 'ignore',
+    },
+  );
+  expect(ignore.match('/about')?.id).toEqual('about');
+  expect(ignore.match('/items/7')?.id).toEqual('item');
   expect(ignore.match('/trailing/')?.id).toEqual('tr');
   expect(ignore.match('/trailing')?.id).toEqual('tr');
 
@@ -560,7 +514,7 @@ test('duplicate route identity is still a TypeError; positional identities never
 test('pattern.pathname is still rejected as a second pathname owner', () => {
   const pathnameOwning = [
     { path: '/u/:id', pattern: { pathname: '/p/:slug', hostname: 'e.com' } },
-  ] as unknown as RouteRec[];
+  ] as unknown as RouteRecord[];
   expect(() => new Router(pathnameOwning)).toThrow(TypeError);
   expect(() => new Router(pathnameOwning)).toThrow(/only pathname truth/);
 });
@@ -572,6 +526,8 @@ test('method policy still resolves implicit HEAD from GET and still answers 405 
     { path: '/h', id: 'h', methods: ['GET', 'HEAD'] },
   ]);
 
+  expect(table.match('/m')?.id).toEqual('m');
+  expect(typeof table.candidateCount('/m')).toEqual('number');
   const get = table.resolve('/m', '', 'GET');
   expect(get.kind).toEqual('match');
   expect(get.kind === 'match' ? get.method : null).toEqual('GET');

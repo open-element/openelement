@@ -955,9 +955,8 @@ test('starter pins the Vite tree directly, aligned with the router', async () =>
   // aligned the same way the Vite, TypeScript, oxfmt and oxlint pins are.
   expect(raw.devDependencies['@types/node']).toEqual(repoManifest.devDependencies['@types/node']);
   // No browser-automation dependency ships with the starter (owner ruling
-  // 2026-10-09): the packed starter-browser gate adds its own Playwright pin to
-  // the scaffolded manifest before installing
-  // (tools/release/consumer-packaged-starter.ts PW_PROBE_PIN).
+  // 2026-10-09): the packed starter setup adds the root's Playwright pin to
+  // the scaffolded manifest before installing (consumer-packaged-starter-setup.ts).
   expect(JSON.stringify(raw).includes('@playwright/test')).toBeFalsy();
   expect(JSON.stringify(generated).includes('@playwright/test')).toBeFalsy();
 });

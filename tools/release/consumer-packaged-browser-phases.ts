@@ -25,15 +25,6 @@ export interface PackedAppProbe {
 
 export interface PackedAppLegSpec {
   renderer: PackedAppRenderer;
-  /** npm externals pinned in the consumer package.json beyond vite/hono. */
-  externals: Record<string, string>;
-  /**
-   * Consumer tsconfig.json compilerOptions merged over the node-face base
-   * (the jsx settings the packed app source needs).
-   */
-  compilerOptions: Record<string, unknown>;
-  files: Record<string, string>;
-  viteConfig: string;
   probes: PackedAppProbe[];
   /**
    * Dev-feedback edits for the dev cell: one page-component edit and one
@@ -49,8 +40,6 @@ export interface PackedAppLegSpec {
     routeTo: string;
     probePath: string;
   };
-  /** Extra prerendered artifacts asserted in the build cell. */
-  prerenderedExtras: string[];
   locationPattern: RegExp;
 }
 

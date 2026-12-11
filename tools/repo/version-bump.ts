@@ -109,7 +109,7 @@ export async function planVersionBump(
 ): Promise<VersionBumpPlan> {
   // The release-line anchor: PACKAGE_CONFIGS[0] (protocol) carries the line
   // version while the line is lockstep — any member would do, and the
-  // six-way agreement itself is enforced by check-release-version.ts.
+  // publish selection verifies the same retained package manifests.
   const lineAnchorConfig = await readFile(join(root, PACKAGE_CONFIGS[0]), 'utf8');
   const currentVersion = readConfigVersion(lineAnchorConfig);
   if (currentVersion === null) {

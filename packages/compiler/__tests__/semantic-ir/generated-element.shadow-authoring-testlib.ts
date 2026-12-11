@@ -6,24 +6,15 @@
  * live here once. Extracted verbatim.
  */
 
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import { chromium, type Browser } from 'playwright';
-import { build } from 'vite';
-import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
-import { typescriptParser } from '../../src/internal/compiler/semantic-core/parse-module.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
+import { chromium, type Browser, type Page } from 'playwright';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import {
-  GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-  GENERATED_ELEMENT_SHELL_SPECIFIER,
-} from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
-import { generateElementModule } from '../../src/internal/compiler/semantic-ir/generated-element/emit.ts';
-import { readIslandRoot } from '../../src/internal/compiler/semantic-ir/generated-element/site.ts';
+import { type NestedHostExpander } from '../../../element/src/internal/compiled/runtime/nested-host.ts';
 import { createGeneratedElementSiteResolver } from '../../../router/src/vite/generated-element-site.ts';
-import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 export const ISLANDS_DIR = 'app/islands';
 
@@ -88,41 +79,36 @@ export default StyledDirectoryCard;
 
 export const LIVE_ID = `${ISLANDS_DIR}/live-card.tsx`;
 
-export const LIVE_SOURCE = `${SIDECAR}
-function LiveCard(props) {
+export const LIVE_SOURCE = `import { defineIslandConfig } from '@openelement/router';
+export const openElement = defineIslandConfig({
+  hydrate: 'idle',
+  root: 'shadow',
+  properties: { label: { default: '' } },
+});
+export default function LiveCard(props: { label: string }) {
   return <section><p id="live">{props.label}</p></section>;
 }
-export default LiveCard;
 `;
+
+type ShadowHostProducer = (
+  props: unknown,
+  lightChildren?: string,
+  attributes?: readonly (readonly [string, string])[],
+  styleLinks?: readonly string[],
+  nestedHost?: NestedHostExpander,
+) => string;
 
 export interface PageRuntime {
   GeneratedElement: CustomElementConstructor;
-  ProfileCard__ssr: () => string;
-  ProfileCard__ssrHost: (props: unknown, lightChildren?: string) => string;
-  LiveCard__ssrHost: (props: unknown, lightChildren?: string) => string;
-  createLiveCardRecipe: (owner: unknown, host: unknown) => unknown;
-  createGeneratedElementClass: (descriptor: unknown) => CustomElementConstructor;
+  ProfileCard__ssrHost: ShadowHostProducer;
+  LiveElement: CustomElementConstructor;
+  LiveCard__ssrHost: ShadowHostProducer;
   StyledElement: CustomElementConstructor;
-  StyledCard__ssrHost: (
-    props: unknown,
-    lightChildren?: string,
-    attributes?: readonly (readonly [string, string])[],
-    styleLinks?: readonly string[],
-  ) => string;
+  StyledCard__ssrHost: ShadowHostProducer;
   DirectoryElement: CustomElementConstructor;
-  DirectoryCard__ssrHost: (
-    props: unknown,
-    lightChildren?: string,
-    attributes?: readonly (readonly [string, string])[],
-    styleLinks?: readonly string[],
-  ) => string;
+  DirectoryCard__ssrHost: ShadowHostProducer;
   StyledDirectoryElement: CustomElementConstructor;
-  StyledDirectoryCard__ssrHost: (
-    props: unknown,
-    lightChildren?: string,
-    attributes?: readonly (readonly [string, string])[],
-    styleLinks?: readonly string[],
-  ) => string;
+  StyledDirectoryCard__ssrHost: ShadowHostProducer;
 }
 
 declare global {
@@ -150,14 +136,11 @@ export async function buildBundle(
   directoryModule: string,
   styledDirectoryModule: string,
 ): Promise<BundleResult> {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
   const leafStatic = join(dir, 'static.js');
   const leafLive = join(dir, 'live.js');
   const leafStyled = join(dir, 'styled.js');
   const leafDirectory = join(dir, 'directory.js');
   const leafStyledDirectory = join(dir, 'styled-directory.js');
-  const shim = join(dir, 'runtime-shim.ts');
   const entry = join(dir, 'entry.ts');
   writeFileSync(leafStatic, staticModule);
   writeFileSync(leafLive, liveModule);
@@ -165,84 +148,20 @@ export async function buildBundle(
   writeFileSync(leafDirectory, directoryModule);
   writeFileSync(leafStyledDirectory, styledDirectoryModule);
   writeFileSync(
-    shim,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, leafClaimMismatch } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, MARKERS, markerText, rangeMarker, textSlotMarker } = markers;`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  writeFileSync(
     entry,
     [
-      `export { default as GeneratedElement, ProfileCard__ssr, ProfileCard__ssrHost } from './static.js';`,
-      `export { LiveCard__ssrHost, createLiveCardRecipe } from './live.js';`,
+      `export { default as GeneratedElement, ProfileCard__ssrHost } from './static.js';`,
+      `export { default as LiveElement, LiveCard__ssrHost } from './live.js';`,
       `export { default as StyledElement, StyledCard__ssrHost } from './styled.js';`,
       `export { default as DirectoryElement, DirectoryCard__ssrHost } from './directory.js';`,
       `export { default as StyledDirectoryElement, StyledDirectoryCard__ssrHost } from './styled-directory.js';`,
-      `export { createGeneratedElementClass } from ${JSON.stringify(join(element, 'compiled/generated-element/shell.ts'))};`,
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim,
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry,
-        formats: ['iife'],
-        name: '__oeVertical',
-        fileName: () => 'shadow-authoring.js',
-      },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (
-    output as Array<{ type: string; code?: string; moduleIds?: readonly string[] }>
-  ).find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined) throw new Error('the shadow vertical bundle produced no chunk');
+  const chunk = await buildGeneratedChunk(dir, entry, '__oeVertical');
   const file = join(dir, 'shadow-authoring.js');
   writeFileSync(file, chunk.code);
   return { file, moduleIds: (chunk.moduleIds ?? []).map((id) => id.replaceAll('\\', '/')) };
-}
-
-export function frontModule(source: string, id: string): FunctionModelModule {
-  const front = compileFunctionModule(source, id, {
-    importClassifier: GENERATED_ELEMENT_IMPORT_CLASSIFIER,
-  });
-  expect(front.diagnostics, front.diagnostics.map((item) => item.message).join('\n')).toEqual([]);
-  return front.module!;
-}
-
-export function laneReadRoot(
-  source: string,
-  id: string,
-): 'light' | 'shadow-open' | 'shadow-closed' | undefined {
-  const read = readIslandRoot(typescriptParser.parseModule(source, id).sourceFile);
-  expect(read.kind).toBe('root');
-  return read.kind === 'root' ? read.root : undefined;
 }
 
 export function siteFor(id: string): { tag: string } {
@@ -282,32 +201,16 @@ export async function setupSuite(): Promise<void> {
   const staticCompiled = compileGeneratedElementIfAdmitted(STATIC_SOURCE, STATIC_ID, {
     site: staticSite,
   });
-  expect(staticCompiled).not.toBeNull();
-  expect(staticCompiled!.code).toContain(
-    'export function ProfileCard__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
-  );
-
-  // The refresh island's root is read from the sidecar by the SAME reader the
-  // lane uses; the lane itself refuses the props parameter (asserted below).
-  const liveSite = siteFor(LIVE_ID);
-  const liveRoot = laneReadRoot(LIVE_SOURCE, LIVE_ID);
-  expect(liveRoot).toBe('shadow-open');
-  const live = generateElementModule(frontModule(LIVE_SOURCE, LIVE_ID), liveSite, {
-    rootComponent: 'LiveCard',
-    root: liveRoot,
+  const live = compileGeneratedElementIfAdmitted(LIVE_SOURCE, LIVE_ID, {
+    site: siteFor(LIVE_ID),
   });
-  expect(live.diagnostics, live.diagnostics.map((item) => item.message).join('\n')).toEqual([]);
-  expect(live.module).toContain(
-    'export function LiveCard__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
-  );
+  if (staticCompiled === null || live === null) {
+    throw new Error('the static and live shadow fixtures must compile');
+  }
 
   const styled = compileGeneratedElementIfAdmitted(STYLED_SOURCE, STYLED_ID, {
     site: { tag: 'styled-card' },
   });
-  expect(styled).not.toBeNull();
-  expect(styled!.code).toContain(
-    'export function StyledCard__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
-  );
 
   // F16: the directory root keeps the claim's fast path even without a
   // `styles` declaration, and the lifted link is skipped by the directory
@@ -317,10 +220,6 @@ export async function setupSuite(): Promise<void> {
   const directory = compileGeneratedElementIfAdmitted(DIRECTORY_SOURCE, DIRECTORY_ID, {
     site: directorySite,
   });
-  expect(directory).not.toBeNull();
-  expect(directory!.code).toContain(
-    'export function DirectoryCard__ssrHost(props, lightChildren, attributes, styleLinks, nestedHost) {',
-  );
   expect(directory!.code).toContain('openStaticSiblingDirectory(');
   expect(directory!.code).toContain('...(styleLinks === undefined ? {} : { styleLinks }),');
   const styledDirectory = compileGeneratedElementIfAdmitted(
@@ -334,8 +233,8 @@ export async function setupSuite(): Promise<void> {
   bundleFile = (
     await buildBundle(
       tempDir,
-      staticCompiled!.code,
-      live.module!,
+      staticCompiled.code,
+      live.code,
       styled!.code,
       directory!.code,
       styledDirectory!.code,

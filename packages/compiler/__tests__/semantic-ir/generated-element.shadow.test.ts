@@ -1,43 +1,7 @@
 /**
- * M09-shadow — generated-element root / DSD / slot evidence (LOCAL, Chromium).
- *
- * This slice extends the M09-0 shell with the compiler-private `root`
- * (`light | shadow-open | shadow-closed`) and `delegatesFocus` descriptor
- * facts. It deliberately carries NO styles: the style consumer is the next
- * slice and is not claimed here.
- *
- * The browser evidence uses the HTML parser's declarative-shadow-root path
- * (`Element.setHTMLUnsafe` on a container, then upgrade on insertion). A
- * `template[shadowrootmode]` written with `innerHTML` is the explicit negative
- * control: Chromium does not adopt it, so the shell must fail closed instead
- * of creating a second tree.
- *
- * Asserted facts:
- * - open DSD takeover with native named slot, node identity, and zero
- *   claim-period mutations;
- * - closed DSD takeover through `ElementInternals.shadowRoot`, with zero
- *   mount, retained light children and identity (the closed root is held by
- *   the probe recipe wrapper, never exposed by a shell getter);
- * - `delegatesFocus` is passed to `attachShadow` and matches an existing DSD
- *   root fact;
- * - open/closed CSR creation, disconnect/reconnect with the same root and
- *   node identity, and updates after reconnect;
- * - root-mode, root-option, attach-shadow, DSD-not-adopted and
- *   closed-internals-unreachable failures are coded and leave the existing
- *   content untouched (mismatch does not clear);
- * - `dispose(true)` removes only owned nodes; host light children and foreign
- *   shadow children stay; the root is retained;
- * - a multi-root static directory claim works with a real ShadowRoot parent,
- *   while a bare `DocumentFragment` is still refused; the claim parent rule
- *   validates the host and its HTML ancestors;
- * - the generated bundle's RENDERED module graph never reaches the old
- *   server/executor or the server-side DSD serializer. Since M09-2a the
- *   generated element's one internal entry also re-exports the browser-safe DSD
- *   host producer, so `internal/compiled/dsd.ts` is in the PARSE graph while
- *   staying out of the shipped chunk when nothing calls the producer.
- *
- * This is one Chromium engine (147) and LOCAL evidence. It is not M09 exit,
- * not the M13 matrix, not the style consumer, not forms, and not author API.
+ * Exercise generated shadow roots, declarative template takeover, projected
+ * slots and claim/disposal against the browser platform. Shadow-root identity
+ * and parser-created children matter during reconnect.
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';

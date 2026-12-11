@@ -1,19 +1,61 @@
-import { execFile, spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
-import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { NitroRequestEvent } from '../src/nitro-mount.ts';
-import { bootDevServer } from './request-time-parity-testlib.ts';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { reservePort, runProcess } from '../../../tools/release/consumer-packaged-process.ts';
+import {
+  startConsumerProcess,
+  waitForConsumerServer,
+} from '../../../tools/release/consumer-process-tree.ts';
+import { registerRequestTimeParityCases } from './request-time-parity-cases.ts';
+import {
+  PROOF_TOKEN,
+  registerProductionRequestTimeCases,
+} from './request-time-production-cases.ts';
+import {
+  bootDevServer,
+  bootNitroServer,
+  type ServerHandle,
+} from './request-time-parity-testlib.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
 const CLI = join(ROOT, 'packages/router/src/cli/cli.ts');
-const run = promisify(execFile);
+const browserFixture = join(ROOT, 'tests/fixtures/router-request-time');
+
+// The first column names the shared route source. The second pins the action
+// bit in the production manifest independently of the emitted entry.
+const requestTimePages = [
+  ['404', false],
+  ['awaited', false],
+  ['boom', true],
+  ['decoupled', false],
+  ['fail-unserializable', true],
+  ['form', true],
+  ['live', false],
+  ['panel-dynamic', false],
+  ['ping', true],
+  ['set-header', true],
+  ['shared', false],
+  ['subscribe', true],
+  ['unstable', false],
+] as const;
+
 let root: string;
+let dev: ServerHandle | undefined;
+let nitro: ServerHandle | undefined;
+let isRequestTimePath: (path: string) => boolean;
+const origins = { dev: '', build: '' };
 
 async function write(path: string, content: string) {
   const file = join(root, path);
@@ -28,19 +70,45 @@ export default definePage(${name});`;
 }
 
 beforeAll(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), 'oe-production-route-ownership-')));
+  root = await mkdtemp(join(tmpdir(), 'oe-production-route-ownership-'));
+  root = await realpath(root);
   await write('package.json', '{"name":"production-route-ownership","type":"module"}');
   await write(
     'vite.config.ts',
     `import { openElement } from '@openelement/router/vite';
-export default { plugins: openElement({ layout: false, i18n: { locales: ['en', 'zh'], defaultLocale: 'en' } }) };`,
+export default {
+  plugins: [{
+    name: 'fixture-build-note',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'fixture-build-note.txt',
+        source: 'fixture build workspace marker\\n',
+      });
+    },
+  }, ...openElement({
+    layout: false,
+    i18n: { locales: ['en', 'zh'], defaultLocale: 'en' },
+    middleware: {
+      csp: {
+        nonce: true,
+        policy: "default-src 'self'; script-src 'strict-dynamic'; style-src 'self' 'unsafe-inline'",
+      },
+      use: ['./app/middleware/outer.ts', './app/middleware/inner.ts'],
+    },
+  })],
+};`,
   );
-  await write('app/routes/index.tsx', page('Home', 'Static home'));
   await write('app/routes/docs/index.tsx', page('Docs', 'Default docs'));
   await write('app/routes/zh/docs.tsx', page('ZhDocs', 'Explicit zh docs'));
   await write('app/routes/news/pinned.tsx', page('Pinned', 'Explicit news'));
   await write('app/routes/zh/news/pinned.tsx', page('ZhPinned', 'Explicit zh news'));
   await write('public/api/items/one/index.html', '<p>A static file on the API path</p>');
+  await copyFile(
+    join(browserFixture, 'public/publish-proof.txt'),
+    join(root, 'public/publish-proof.txt'),
+  );
   await write(
     'app/routes/news/[slug].tsx',
     `import { definePage } from '@openelement/router';
@@ -55,21 +123,67 @@ export default definePage(News);`,
   POST: async (request, { params }) => Response.json({ id: params.id, value: await request.text() }, { status: 201 }),
 };`,
   );
-  for (const [name, target] of [
-    ['@openelement/router', 'packages/router'],
-    ['@openelement/element', 'packages/element'],
-    ['vite', 'node_modules/vite'],
-    ['hono', 'packages/router/node_modules/hono'],
+  // Stage the closed set of sources used by the HTTP contracts. Both Vite
+  // runs see only local copies, including the component the dev test edits.
+  for (const file of [
+    ...requestTimePages.map(([name]) => `routes/${name}.tsx`),
+    ...requestTimePages.map(([name]) =>
+      name === 'awaited' ? 'components/awaited-value.tsx' : `components/page-${name}.tsx`,
+    ),
+    'routes/index.tsx',
+    'components/page-home.tsx',
+    'islands/decoupled-view.tsx',
+    'islands/live-counter.tsx',
+    'islands/probe-panel.css',
+    'islands/probe-panel.tsx',
+    'lib/middleware-marker.ts',
+    'middleware/inner.ts',
+    'middleware/outer.ts',
   ]) {
-    const link = join(root, 'node_modules', name!);
-    await mkdir(dirname(link), { recursive: true });
-    await symlink(join(ROOT, target!), link);
+    const target = join(root, 'app', file);
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(join(browserFixture, 'app', file), target);
   }
-  await run(process.execPath, [CLI, 'build'], { cwd: root });
+  for (const [name, target] of Object.entries({
+    '@openelement/router': join(ROOT, 'packages/router'),
+    '@openelement/element': join(ROOT, 'packages/element'),
+    vite: join(ROOT, 'node_modules/vite'),
+    hono: join(ROOT, 'packages/router/node_modules/hono'),
+    valibot: await realpath(join(browserFixture, 'node_modules/valibot')),
+  })) {
+    const link = join(root, 'node_modules', name);
+    await mkdir(dirname(link), { recursive: true });
+    await symlink(target, link);
+  }
+
+  const build = await runProcess(process.execPath, [CLI, 'build'], root, {
+    env: { NODE_ENV: 'production' },
+    timeoutMs: 75_000,
+  });
+  if (!build.success) throw new Error(build.output);
+
+  const serverUrl = pathToFileURL(join(root, 'dist/server/index.js')).href;
+  const entry = (await import(serverUrl)) as {
+    default: (event: { req: Request }) => Promise<Response>;
+    isRequestTimePath: (pathname: string) => boolean;
+  };
+  isRequestTimePath = entry.isRequestTimePath;
+  nitro = await bootNitroServer(entry.default);
+  origins.build = nitro.base;
+  dev = await bootDevServer(root);
+  origins.dev = dev.base;
 }, 90_000);
 
 afterAll(async () => {
-  if (root) await rm(root, { recursive: true, force: true });
+  try {
+    await dev?.close();
+  } finally {
+    try {
+      await nitro?.close();
+    } finally {
+      if (root) await rm(root, { recursive: true, force: true });
+    }
+  }
 });
 
 async function checkApi(send: (path: string, init?: RequestInit) => Promise<Response>) {
@@ -96,75 +210,96 @@ const pages = [
 ] as const;
 
 test('oe build keeps file APIs private and dispatches them through the Nitro entry', async () => {
-  const serverUrl = pathToFileURL(join(root, 'dist/server/index.js')).href;
-  const nitroEntry = (await import(serverUrl)) as {
-    default: (event: NitroRequestEvent) => Promise<Response>;
-    isRequestTimePath: (pathname: string) => boolean;
-  };
-  expect(nitroEntry.isRequestTimePath('/api/items/one')).toBe(true);
-  expect(nitroEntry.isRequestTimePath('/api/items/one/')).toBe(false);
-  expect(nitroEntry.isRequestTimePath('/docs')).toBe(false);
+  expect(isRequestTimePath('/api/items/one')).toBe(true);
+  expect(isRequestTimePath('/api/items/one/')).toBe(false);
+  expect(isRequestTimePath('/docs')).toBe(false);
   const manifest = JSON.parse(
     await readFile(join(root, 'dist/server/server-manifest.json'), 'utf8'),
   );
   expect(manifest.requestTimeRoutes).toEqual([
+    ...requestTimePages.map(([name, hasAction]) => ({
+      path: `/${name}`,
+      filePath: `${name}.tsx`,
+      paramNames: [],
+      hasAction,
+    })),
     { path: '/api/items/:id', filePath: 'api/items/[id].ts' },
   ]);
   await expect(stat(join(root, 'dist-public/server'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await publicHtml('api/items/one')).toContain('A static file on the API path');
-  const send: Send = (path, init) =>
-    nitroEntry.default({ req: new Request(`http://localhost${path}`, init) });
+  const send: Send = (path, init) => fetch(`${origins.build}${path}`, init);
   await checkApi(send);
   await checkPageOwners(send);
 });
 
-test('oe start serves file APIs and the sealed page documents', async () => {
-  const probe = createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const address = probe.address();
-  if (!address || typeof address === 'string') throw new Error('Expected a loopback port');
-  probe.close();
-  await once(probe, 'close');
-  const server = spawn(process.execPath, [CLI, 'start'], {
-    cwd: root,
-    env: {
-      ...process.env,
-      OPEN_ELEMENT_HOST: '127.0.0.1',
-      OPEN_ELEMENT_PORT: String(address.port),
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const closed = once(server, 'close');
-  let logs = '';
-  server.stderr.on('data', (chunk) => (logs += String(chunk)));
+async function bootProductionServer(disableCsrf = false) {
+  const port = await reservePort();
+  const base = `http://127.0.0.1:${port}`;
+  const ambientCsrf = process.env.OPEN_ELEMENT_DISABLE_CSRF;
+  delete process.env.OPEN_ELEMENT_DISABLE_CSRF;
+  let server: Awaited<ReturnType<typeof startConsumerProcess>>;
   try {
-    await Promise.race([
-      new Promise<void>((resolve) => {
-        server.stdout.on('data', (chunk) => {
-          logs += String(chunk);
-          if (logs.includes(`http://127.0.0.1:${address.port}`)) resolve();
-        });
-      }),
-      closed,
-    ]);
-    expect(logs).toContain(`http://127.0.0.1:${address.port}`);
-    const send = (path: string, init?: RequestInit) =>
-      fetch(`http://127.0.0.1:${address.port}${path}`, init);
-    await checkApi(send);
-    for (const [file] of pages) {
-      for (const path of [`/${file}`, `/${file}/`]) {
-        const response = await send(path);
-        expect(response.status, path).toBe(200);
-        expect(await response.text(), path).toBe(await publicHtml(file));
-      }
-    }
-  } catch (error) {
-    throw new Error(`oe start verification failed:\n${logs}`, { cause: error });
+    server = await startConsumerProcess(process.execPath, [CLI, 'start'], {
+      cwd: root,
+      env: {
+        NODE_ENV: 'production',
+        OPEN_ELEMENT_HOST: '127.0.0.1',
+        OPEN_ELEMENT_PORT: String(port),
+        REQUEST_TIME_PROOF_TOKEN: PROOF_TOKEN,
+        ...(disableCsrf ? { OPEN_ELEMENT_DISABLE_CSRF: '1' } : {}),
+      },
+      serverPort: port,
+    });
   } finally {
-    server.kill();
-    await closed;
+    if (ambientCsrf !== undefined) process.env.OPEN_ELEMENT_DISABLE_CSRF = ambientCsrf;
   }
-}, 20_000);
+  try {
+    await waitForConsumerServer(server, base, 'oe start', 10_000);
+  } catch (error) {
+    await server[Symbol.asyncDispose]();
+    throw error;
+  }
+  return {
+    base,
+    output: server.output,
+    close: () => server[Symbol.asyncDispose](),
+  };
+}
+
+describe('oe start: sealed output and request-time HTTP', () => {
+  let production: Awaited<ReturnType<typeof bootProductionServer>> | undefined;
+  const origin = () => production!.base;
+
+  beforeAll(async () => {
+    production = await bootProductionServer();
+  }, 20_000);
+
+  afterAll(async () => {
+    await production?.close();
+  });
+
+  test('oe start serves file APIs and the sealed page documents', async () => {
+    try {
+      const send: Send = (path, init) => fetch(`${origin()}${path}`, init);
+      await checkApi(send);
+      for (const [file] of pages) {
+        for (const path of [`/${file}`, `/${file}/`]) {
+          const response = await send(path);
+          expect(response.status, path).toBe(200);
+          expect(await response.text(), path).toBe(await publicHtml(file));
+        }
+      }
+    } catch (error) {
+      throw new Error(`oe start verification failed:\n${production?.output()}`, { cause: error });
+    }
+  });
+
+  registerProductionRequestTimeCases(
+    () => root,
+    origin,
+    () => bootProductionServer(true),
+  );
+});
 
 function publicHtml(path: string): Promise<string> {
   return readFile(join(root, 'dist-public', path, 'index.html'), 'utf8');
@@ -182,12 +317,11 @@ async function checkPageOwners(send: Send) {
 }
 
 test('development serves the same page owners as Nitro and the sealed output', async () => {
-  const dev = await bootDevServer(root);
-  try {
-    const send: Send = (path, init) => fetch(`${dev.base}${path}`, init);
-    await checkApi(send);
-    await checkPageOwners(send);
-  } finally {
-    await dev.close();
-  }
+  const send: Send = (path, init) => fetch(`${origins.dev}${path}`, init);
+  await checkApi(send);
+  await checkPageOwners(send);
+});
+
+describe('request-time parity: dev (hono) vs build (Nitro)', () => {
+  registerRequestTimeParityCases(origins, () => join(root, 'app/components/page-shared.tsx'));
 });

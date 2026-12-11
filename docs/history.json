@@ -80,6 +80,45 @@
     },
     {
       "kind": "removed",
+      "path": "docs/architecture/alpha16-18-matrix-m03-m07-annexes.md",
+      "date": "2026-12-10",
+      "title": "Alpha16–18 semantic test matrix — M03–M07 annexes",
+      "carried": "Frontend parity, mount and leaf-claim slice results with recorded revisions.",
+      "nowLivesIn": [],
+      "noSuccessor": true,
+      "recovery": {
+        "commit": "f79f6aee973cc16dde06cde51c1978f262477259",
+        "path": "docs/architecture/alpha16-18-matrix-m03-m07-annexes.md"
+      }
+    },
+    {
+      "kind": "removed",
+      "path": "docs/architecture/alpha16-18-matrix-m08-annexes.md",
+      "date": "2026-12-10",
+      "title": "Alpha16–18 semantic test matrix — M08 annexes",
+      "carried": "SSR, claim and disposal evidence for the stateful list and supporting text, condition and input slices.",
+      "nowLivesIn": [],
+      "noSuccessor": true,
+      "recovery": {
+        "commit": "f79f6aee973cc16dde06cde51c1978f262477259",
+        "path": "docs/architecture/alpha16-18-matrix-m08-annexes.md"
+      }
+    },
+    {
+      "kind": "removed",
+      "path": "docs/architecture/alpha16-18-matrix-tsx-annexes.md",
+      "date": "2026-12-10",
+      "title": "Alpha16–18 semantic test matrix — TSX annexes",
+      "carried": "Generated custom-element compatibility and M14 full-await results.",
+      "nowLivesIn": [],
+      "noSuccessor": true,
+      "recovery": {
+        "commit": "f79f6aee973cc16dde06cde51c1978f262477259",
+        "path": "docs/architecture/alpha16-18-matrix-tsx-annexes.md"
+      }
+    },
+    {
+      "kind": "removed",
       "path": "docs/architecture/alpha16-18-retirement-roadmap.md",
       "date": "2026-11-10",
       "title": "Alpha16–18 retirement roadmap",
@@ -503,7 +542,7 @@
       "nowLivesIn": [
         "docs/architecture/alpha16-capability-inventory.md",
         "docs/architecture/compiler-and-element-runtime.md",
-        "docs/adr/ADR-0182-function-component-capability-api.md"
+        "docs/adr/ADR-0190-generated-component-capabilities.md"
       ],
       "noSuccessor": true,
       "recovery": {
@@ -535,7 +574,7 @@
       "carried": "Prior migration and stage observations. Current component ownership, styles, property seeding, and error behavior are in the runtime contract and ADRs.",
       "nowLivesIn": [
         "docs/architecture/compiler-and-element-runtime.md",
-        "docs/adr/ADR-0182-function-component-capability-api.md"
+        "docs/adr/ADR-0190-generated-component-capabilities.md"
       ],
       "noSuccessor": true,
       "recovery": {
@@ -896,6 +935,21 @@
       "recovery": {
         "commit": "e655a0bab6f1396f4ed1a10208794e51e592b0ce",
         "path": "docs/release/evidence/alpha15/tpl03-starter-quality-gate.md"
+      }
+    },
+    {
+      "kind": "removed",
+      "path": "docs/adr/ADR-0182-function-component-capability-api.md",
+      "date": "2026-12-11",
+      "title": "ADR-0182: Function-component capability API (experience edition), workspace-package islands, and the property JSON seed channel",
+      "carried": "Original direction, owner approvals, six component migration records, amendments and exact-revision evidence. ADR-0190 consolidates the decisions that still govern.",
+      "nowLivesIn": [
+        "docs/adr/ADR-0190-generated-component-capabilities.md"
+      ],
+      "noSuccessor": false,
+      "recovery": {
+        "commit": "2cce0ab1ba90ddffd52e115f68d7d443440bf103",
+        "path": "docs/adr/ADR-0182-function-component-capability-api.md"
       }
     }
   ]

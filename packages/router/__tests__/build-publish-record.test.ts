@@ -133,20 +133,6 @@ test(
     expect([...sealed.files.keys()]).toContain('index.html');
     expect(publishCheck().status).toEqual(0);
 
-    // ── A rebuild that fails BEFORE buildStart leaves nothing to publish ─
-    // A broken vite config never reaches the plugin's buildStart invalidation;
-    // the CLI boundary must have dropped the previous record already.
-    const configSource = await readFile(join(root, 'vite.config.ts'), 'utf8');
-    await writeFile(join(root, 'vite.config.ts'), 'export default {\n');
-    const brokenConfig = run('packages/router/src/cli/build.ts', [], root);
-    expect(brokenConfig.status, 'the unloadable config must fail the build').not.toBe(0);
-    expect(() => checkPublishOutput(dist)).toThrow('Run `oe build` first.');
-    expect(publishCheck().status).toEqual(1);
-    await writeFile(join(root, 'vite.config.ts'), configSource);
-    const rebuilt = run('packages/router/src/cli/build.ts', [], root);
-    expect(rebuilt.status, `${rebuilt.stdout}\n${rebuilt.stderr}`).toBe(0);
-    expect(publishCheck().status).toEqual(0);
-
     // ── A rebuild that fails half-way leaves nothing to publish ────────
     await breakPage(root);
     const failed = run('packages/router/src/cli/build.ts', [], root);
@@ -182,64 +168,65 @@ test(
     writePublishOutput(dist, [...framework.files.keys(), 'sitemap.xml']);
     expect([...checkPublishOutput(dist).files.keys()]).toContain('sitemap.xml');
     expect(publishCheck().status).toEqual(0);
+
+    // The sealed default-output application is the foreign snapshot for the
+    // nested-root probe; both projects have genuine CLI-produced records.
+    await checkCustomRootOwnership(dist);
+
+    // An unloadable config never reaches the plugin's buildStart hook. The
+    // CLI pre-config boundary must still revoke this default-output snapshot.
     await writeFile(join(root, 'vite.config.ts'), 'export default {\n');
-    expect(run('packages/router/src/cli/build.ts', [], root).status).toBe(1);
+    const brokenConfig = run('packages/router/src/cli/build.ts', [], root);
+    expect(brokenConfig.status, 'the unloadable config must fail the build').toBe(1);
+    expect(() => checkPublishOutput(dist)).toThrow('Run `oe build` first.');
     expect(publishCheck().status).toEqual(1);
   },
 );
 
-test(
-  'an unloadable config revokes the previous custom output under a different Vite root',
-  { timeout: 120_000 },
-  async () => {
-    const app = await createApplication();
-    const root = join(app, 'site');
-    await mkdir(root);
-    await rename(join(app, 'app'), join(root, 'app'));
-    const islands = join(root, 'app/islands');
-    await mkdir(islands);
-    await writeFile(
-      join(islands, 'live-counter.tsx'),
-      await readFile(join(repo, 'tests/fixtures/router-request-time/app/islands/live-counter.tsx')),
-    );
-    const page = join(root, 'app/routes/index.tsx');
-    const source = await readFile(page, 'utf8');
-    await writeFile(page, source.replace('</main>', '<live-counter /></main>'));
-    const config = join(app, 'vite.config.ts');
-    const customConfig = (outDir: string) => `
-      import { openElement } from '@openelement/router/vite';
-      export default {
-        root: 'site',
-        build: { outDir: ${JSON.stringify(outDir)} },
-        plugins: [openElement({ layout: false, build: { outDir: ${JSON.stringify(outDir)} } })],
-      };
-    `;
-    const build = () => run('packages/router/src/cli/build.ts', [], app);
-    const dist = join(root, 'custom-output');
-    await writeFile(config, customConfig('custom-output'));
-    const initial = build();
-    expect(initial.status, `${initial.stdout}\n${initial.stderr}`).toBe(0);
-    expect(checkPublishOutput(dist).files.has('index.html')).toBe(true);
+async function checkCustomRootOwnership(foreignDist: string): Promise<void> {
+  const app = await createApplication();
+  const root = join(app, 'site');
+  await mkdir(root);
+  await rename(join(app, 'app'), join(root, 'app'));
+  const islands = join(root, 'app/islands');
+  await mkdir(islands);
+  await writeFile(
+    join(islands, 'live-counter.tsx'),
+    await readFile(join(repo, 'tests/fixtures/router-request-time/app/islands/live-counter.tsx')),
+  );
+  const page = join(root, 'app/routes/index.tsx');
+  const source = await readFile(page, 'utf8');
+  await writeFile(page, source.replace('</main>', '<live-counter /></main>'));
+  const config = join(app, 'vite.config.ts');
+  const customConfig = (outDir: string) => `
+    import { openElement } from '@openelement/router/vite';
+    export default {
+      root: 'site',
+      build: { outDir: ${JSON.stringify(outDir)} },
+      plugins: [openElement({ layout: false, build: { outDir: ${JSON.stringify(outDir)} } })],
+    };
+  `;
+  const build = () => run('packages/router/src/cli/build.ts', [], app);
+  const dist = join(root, 'custom-output');
+  await writeFile(config, customConfig('custom-output'));
+  const initial = build();
+  expect(initial.status, `${initial.stdout}\n${initial.stderr}`).toBe(0);
+  expect(checkPublishOutput(dist).files.has('index.html')).toBe(true);
 
-    await writeFile(config, 'export default {\n');
-    const foreign = await createApplication();
-    const foreignBuild = run('packages/router/src/cli/build.ts', [], foreign);
-    expect(foreignBuild.status, `${foreignBuild.stdout}\n${foreignBuild.stderr}`).toBe(0);
-    const foreignDist = join(foreign, 'dist');
-    const locator = join(app, '.openElement/publish-output.json');
-    const ownLocator = await readFile(locator);
-    await writeFile(locator, JSON.stringify(await realpath(foreignDist)));
-    expect(build().status).toBe(1);
-    expect(checkPublishOutput(foreignDist).files.has('index.html')).toBe(true);
-    await writeFile(locator, ownLocator);
+  await writeFile(config, 'export default {\n');
+  const locator = join(app, '.openElement/publish-output.json');
+  const ownLocator = await readFile(locator);
+  await writeFile(locator, JSON.stringify(await realpath(foreignDist)));
+  expect(build().status).toBe(1);
+  expect(checkPublishOutput(foreignDist).files.has('index.html')).toBe(true);
+  await writeFile(locator, ownLocator);
 
-    expect(build().status).toBe(1);
-    expect(() => checkPublishOutput(dist)).toThrow('Run `oe build` first.');
+  expect(build().status).toBe(1);
+  expect(() => checkPublishOutput(dist)).toThrow('Run `oe build` first.');
 
-    await writeFile(config, customConfig('next-output'));
-    const recovered = build();
-    expect(recovered.status, `${recovered.stdout}\n${recovered.stderr}`).toBe(0);
-    expect(checkPublishOutput(join(root, 'next-output')).files.has('index.html')).toBe(true);
-    expect(() => checkPublishOutput(dist)).toThrow('Run `oe build` first.');
-  },
-);
+  await writeFile(config, customConfig('next-output'));
+  const recovered = build();
+  expect(recovered.status, `${recovered.stdout}\n${recovered.stderr}`).toBe(0);
+  expect(checkPublishOutput(join(root, 'next-output')).files.has('index.html')).toBe(true);
+  expect(() => checkPublishOutput(dist)).toThrow('Run `oe build` first.');
+}

@@ -46,7 +46,7 @@ export interface PackedAppCellSession {
   cell(
     name: PackedAppCellName,
     prerequisites: readonly PackedAppCellName[],
-    fn: () => Promise<string | undefined>,
+    fn: () => Promise<string | undefined> | string | undefined,
   ): Promise<void>;
   /** The failed cells of this leg, in insertion order. */
   failures(): Array<readonly [string, PackedAppOutcome]>;

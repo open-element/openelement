@@ -9,11 +9,10 @@
  * Extracted from `cli/build-client.ts` (1698 lines) by the Alpha18 size pass:
  * the build stage is unchanged, only its module boundary moved.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { resolve } from 'pathe';
 import { extractCustomElementTags } from '../vite/internal/ssg/index.ts';
-import { walkHtmlFileEntries } from '../vite/internal/html-files.ts';
+import { htmlOutputFiles, readHtmlOutput } from '../vite/internal/html-files.ts';
 import {
   walkModuleGraph,
   type ModuleGraphFacts,
@@ -90,9 +89,7 @@ export function packageIslandIdentity(
  * authoritative, hydration-independent sources are unioned with the traversal's
  * own file set:
  *
- *  - the production build plan's route modules (`ctx.buildPlan.routes`), which
- *    exist whenever the build knows a route — including builds where the
- *    optional route cache the traversal reads is empty;
+ *  - the discovered routes, including special pages and APIs;
  *  - the configured layout shells (`layout` / `layouts`), which render on the
  *    server for every route but are not route modules themselves;
  *  - every SSR-RENDERABLE island module, which is exactly the set the generated
@@ -110,14 +107,10 @@ export function serverRenderedSeeds(
   ctx: OpenElementBuildContext,
   root: string,
   scanned: ReadonlySet<string>,
-  declared: {
-    readonly localTagNames: readonly string[];
-    readonly localFiles: readonly string[];
-    readonly packageDecls: readonly IslandDecl[];
-  },
 ): ServerRenderedSeeds {
   const seeds = new Set(scanned);
-  for (const route of ctx.buildPlan?.routes ?? []) {
+  for (const route of ctx.phase1.cachedRoutes) {
+    if (route.type !== 'page' && route.type !== 'api') continue;
     const file = resolve(root, route.filePath);
     if (existsSync(file)) seeds.add(file);
   }
@@ -140,16 +133,16 @@ export function serverRenderedSeeds(
   const isRenderable = (tags: readonly string[]): boolean =>
     renderableTags === undefined || tags.some((tag) => renderableTags.has(tag));
   const islandsDir = ctx.phase3.islandsDir || DEFAULT_ISLANDS_DIR;
-  declared.localTagNames.forEach((tagName, index) => {
+  ctx.phase1.islandTagNames.forEach((tagName, index) => {
     const meta = ctx.phase1.islandMeta[tagName] as Partial<DeliveryIslandRecord> | undefined;
     if (!isRenderable(deliveryTagsForLocal(tagName, meta))) return;
-    const islandFile = declared.localFiles[index];
+    const islandFile = ctx.phase1.islandFiles[index];
     if (!islandFile) return;
     const file = resolve(root, islandsDir, islandFile);
     if (existsSync(file)) seeds.add(file);
   });
   const specifiers = new Set<string>();
-  for (const island of declared.packageDecls) {
+  for (const island of ctx.phase1.packageIslandDecls) {
     if (!isRenderable(deliveryTagsForPackage(island))) continue;
     specifiers.add(island.modulePath);
   }
@@ -170,6 +163,8 @@ export interface ReachableSourceScan {
 
 /** The resolver and pass a reachability scan reads through. */
 export interface ReachableIslandScanOptions {
+  /** Public files produced by the current Phase 1, relative to the output directory. */
+  readonly publicFiles?: readonly string[] | undefined;
   /**
    * The BUNDLER's resolver (the build hook's own `this.resolve`, handed down by
    * the client build entry). Required as soon as the app has a traversal root —
@@ -236,10 +231,11 @@ export async function findReachableIslandTags(
     ]);
   });
 
-  // A rendered HTML file is delivery evidence with no module graph involved
-  // (the SSG output of a previous pass in the same project tree).
-  for (const entry of walkHtmlFileEntries(resolve(root, outDir))) {
-    recordTags(extractCustomElementTags(readFileSync(entry.absolutePath, 'utf8')));
+  // Production builds scan the current public inventory. The working directory
+  // can still hold a removed route's SSG output until Phase 3 prunes it.
+  const outputDir = resolve(root, outDir);
+  for (const file of htmlOutputFiles(outputDir, options.publicFiles)) {
+    recordTags(extractCustomElementTags(readHtmlOutput(file)));
   }
 
   // The traversal roots: the page route modules the server renders plus the
@@ -346,15 +342,12 @@ export async function findReachableIslandTags(
   // A project without route metadata can still call buildClient() directly
   // (used by adapter integrations). In that case preserve admitted entries;
   // normal app builds always have HTML or route sources to establish reachability.
-  if ((ctx.phase1.cachedRoutes ?? []).length === 0 && reachable.size === 0) {
+  if (
+    options.publicFiles === undefined &&
+    (ctx.phase1.cachedRoutes ?? []).length === 0 &&
+    reachable.size === 0
+  ) {
     return { tags: new Set(allowed), sourceFiles: visitedSourceFiles };
   }
   return { tags: reachable, sourceFiles: visitedSourceFiles };
-}
-
-export async function removeClientDeliveryArtifacts(root: string, outDir: string): Promise<void> {
-  await rm(resolve(root, outDir, 'client'), { recursive: true, force: true }).catch(() => {});
-  await rm(resolve(root, outDir, 'island-manifests'), { recursive: true, force: true }).catch(
-    () => {},
-  );
 }

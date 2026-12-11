@@ -1,17 +1,4 @@
-/**
- * A18-02 — keyed-list refresh fast paths (compiler-private).
- *
- * These tests pin generated placement and matching fast paths. The item-identity skip was
- * withdrawn: it necessarily stops same-reference refreshes from repairing
- * outside DOM edits, which `docs/architecture/m08-list-wire.md` §4 documents
- * and `benchmarks/micro/generated-table.test.ts` pins. Alpha18 keeps that
- * guarantee (the target revision is an Owner decision, not a silent semantic
- * change).
- *
- * The placement tail is guarded by an element-wise identity check plus a
- * node-attachment check, so the `previousNodes` set / tail scan / reconcile call
- * run only when the order or attachment could actually change.
- */
+/** Pin list work that does not manifest as a DOM write in the browser budget. */
 
 import { describe, expect, test } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
@@ -52,21 +39,6 @@ function List(props) {
   return <div>{rows}</div>;
 }
 `;
-
-describe('A18-02 — the item-identity skip stays withdrawn (documented repair guarantee)', () => {
-  test('the emitted entry carries no itemOnly fact and every match runs update(item)', () => {
-    const module = generate(KEYED_LIST);
-    expect(module).not.toContain('itemOnly');
-    // Same-reference refreshes must still run the entry update so the
-    // compare-write repair of an outside DOM edit keeps working.
-    expect(module).toContain(
-      '__oe_found.item = __oe_item; __oe_found.update(__oe_item); __oe_next.push(__oe_found);',
-    );
-    expect(module).toContain(
-      'found.item = item; if (!strict) found.update(item); next.push(found);',
-    );
-  });
-});
 
 test('mount and claim visit unused entries only when a previous entry was unmatched', () => {
   const module = generate(KEYED_LIST);

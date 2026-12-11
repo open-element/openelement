@@ -1,44 +1,7 @@
 /**
- * Vitest runner topology (B3 test migration, step 1 — infrastructure only).
- *
- * One project per existing `deno test` universe, so per-area filters
- * (`--project router`) and per-project settings stay possible; test
- * registration is vitest-native (`test`/`describe` imported from `vitest`).
- * The cutover has landed: vitest is the wired runner (root `test`, the
- * gate:source/fast-checks layers, and the release train all drive these
- * projects).
- *
- * Versions (2026-10-02): vitest / @vitest/browser / @vitest/browser-playwright
- * pinned to 5.0.2. Peer range `vite ^6.4 || ^7 || ^8` matches vite 8.0.16;
- * engines `^22.12 || ^24 || >=26` match the Node >= 24 floor.
- *
- * Coverage of the Deno.test census (B3 inventory): every existing Deno.test
- * directory maps to exactly one project —
- *   element  packages/element/__tests__ (+ compiled-runtime/-claim/-server,
- *            v044-delivery subdirs)
- *   router   packages/router/__tests__ (+ v044-delivery)
- *   create   packages/create/__tests__
- *   ui       packages/ui/__tests__ + packages/ui/tools
- *   saas     apps/saas/app/__tests__
- *   www      www/__tests__ + www/tools (+ www/tools/lib)
- *   tools    tools/repo + tools/lib + tools/release
- *   tests    tests/fixtures/web-component-interop (the only Deno.test
- *            universe under tests/)
- *   benchmarks benchmarks/micro deterministic self-checks (B3 补漏,
- *            owner ruling: the micro lane migrates onto vitest). The
- *            in-repo benchmark-harness half (10 tests) was removed with the
- *            in-repo js-framework-benchmark surface on 2026-10-03 (owner
- *            ruling; upstream lane on the fork). The
- *            suite is a DOM-free structural check that never launches a
- *            browser, so a plain node project covers it — no
- *            browser-mode adaptation, no skips. benchmarks/streaming is a
- *            manual `node` measurement script, not a test universe.
- * `element-browser` is the vitest-browser-mode owner of the
- * packages/element/__wtr__ conformance suite (#1333): the chai-based suites
- * kept their files and their working-tree runtime aliases
- * (`@openelement/element` → source, the two production ui modules →
- * `packages/ui/src`) when the port landed; the retired web-test-runner
- * install chain is gone from `__wtr__/package.json`.
+ * The root test runner derives its Node project list from this config.
+ * Element browser mode runs separately with the engine matrix below.
+ * Package scripts select individual projects. Dependency pins live in package.json.
  */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -90,19 +53,12 @@ function matrixInstances(): Array<{ browser: string }> {
 const launchExecutable = process.env.OE_BROWSER_LAUNCH_EXECUTABLE;
 
 export default defineConfig({
-  // Vite 8.1 (rolldown 1.1) stopped feeding the nearest tsconfig into its oxc
-  // transform; Vite 8.0 (rolldown 1.0) did. Without this, framework decorators
-  // and JSX are left untransformed in the test transform (the
-  // "SyntaxError: Invalid or unexpected token" that blocked the Vite 8.1.6
-  // upgrade). Declare the TS options the sources actually need — the same pair
-  // www/vite.config.ts sets for the real build — instead of relying on
-  // per-package tsconfig discovery, which 8.1 no longer performs.
+  // Set JSX explicitly because the test transform does not inherit each package's tsconfig.
   oxc: {
     jsx: {
       runtime: 'automatic',
       importSource: '@openelement/element',
     },
-    decorator: { legacy: true },
   },
   test: {
     globals: false,
@@ -114,15 +70,10 @@ export default defineConfig({
     // local gate and CI fail on an `.only` (projects inherit this root test
     // config unless they override the option).
     allowOnly: false,
-    // The deno test runner executed every file in one sequential process; the
-    // suites share fixture dists and spawn port-bound servers, so parallel
-    // file execution reintroduces races that never existed pre-migration.
+    // Suites that share fixture outputs or bind fixed server ports run serially.
     fileParallelism: false,
     projects: [
       {
-        // Decorator-syntax suites (compile-decorators, compiled-element-v1)
-        // and the JSX suites rely on the root `oxc` transform options above
-        // (Vite 8.1 no longer applies the nearest tsconfig automatically).
         // The #1386 emitted-module typecheck tests run a TypeScript program
         // per test; under the coverage lane's instrumentation that exceeds
         // vitest's 5s default, so the project carries the same per-test
@@ -142,6 +93,11 @@ export default defineConfig({
           // imports, test-graph only).
           include: ['packages/compiler/__tests__/**/*.test.ts'],
           testTimeout: 20_000,
+          // Compiler fixture writes use per-test temporary roots. Keep the two
+          // isolated workers in a separate scheduling group from serial projects.
+          fileParallelism: true,
+          maxWorkers: 2,
+          sequence: { groupOrder: 1 },
         },
       },
       {
@@ -180,8 +136,7 @@ export default defineConfig({
             'tools/lib/**/*.test.ts',
             'tools/release/**/*.test.ts',
           ],
-          // the tools suites spawn real pnpm/gate subprocesses (the deno
-          // runner had no per-test budget); vitest defaults to 5s
+          // Allow for real pnpm and gate subprocesses.
           testTimeout: 120_000,
         },
       },
@@ -192,9 +147,7 @@ export default defineConfig({
         test: {
           name: 'benchmarks',
           include: ['benchmarks/micro/**/*.test.ts'],
-          // the self-checks drive real compiles and 1k-row Block ops
-          // (deterministic counts, but not free); the deno runner had no
-          // per-test budget either
+          // Deterministic self-checks compile components and run 1k-row operations.
           testTimeout: 60_000,
         },
       },

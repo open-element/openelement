@@ -371,7 +371,7 @@ export function compileGeneratedRecipeModuleInProject(
         moduleDiagnostic(
           id,
           GENERATED_ELEMENT_DIAGNOSTIC.MODULE_ROLE_CONFLICT,
-          'this module declares a class-lane element decorator but the host admitted it as a cross-module component recipe module; the class lane owns it',
+          'a module with an element decorator cannot be compiled as a cross-module component recipe',
         ),
       ),
     ]);

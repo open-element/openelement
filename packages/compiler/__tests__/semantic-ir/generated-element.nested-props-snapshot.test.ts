@@ -1,52 +1,21 @@
 /**
- * RED-3 — nested props-snapshot leaf reads (integration ledger §27.14).
- *
- * GREEN. These five items were written as the RED-3 contract and all five now
- * pass against the accepted `props-parameter.ts` change (the flat-parameter
- * rule: a parameter that binds at least one nested pattern element demotes to
- * the setup snapshot as soon as ANY element at any depth carries a default or
- * is a rest element). The mechanism paragraph below is kept as the record of
- * the defect chain the assertions were written against, not as a description
- * of the current tree.
- *
- * The mechanism under test (ledger §27.14, "模型侧事实" / "消费侧链路"):
- *
- * - a props parameter is classified `snapshot` as soon as ANY element at ANY
- *   depth carries a default value or a rest element (`props-parameter.ts`
- *   `classifyPropsParameter` / `walkPattern`), and the snapshot branch keeps
- *   only the TOP-LEVEL identifier names;
- * - `function-frontend-builder.ts` builds `propsPattern.bindings` from
- *   `pattern.elements.flatMap(({ name }) => ts.isIdentifier(name) ? [...] : [])`,
- *   so a NESTED leaf (`{ a: { b }, c = 1 }`'s `b`) is absent from the bindings;
- * - the leaf emitter still writes the NATIVE destructure
- *   (`generated-leaf/setup-emission.ts` `emitPropsPattern`), so `b` exists at
- *   runtime, but `generated-leaf/resource-locals.ts`
- *   `collectPropsPatternLocals` registers only `pattern.bindings` as setup
- *   locals, so `b` is missing from `state.localResources`;
- * - a read of `b` therefore falls through `generated-leaf/emission-dependencies.ts`
- *   `declareReads` (the snapshot parameter is not live props, so `isPropsRead`
- *   is false) to the host-binding fallback — `state.hostBindings.add(...)` /
- *   `state.requiredBindings.add(...)`.
- *
- * The five tests are the five numbered RED-3 items of §27.14, in order. A
- * failure that is NOT attributable to that chain must be reported as a false
- * RED, not as evidence.
+ * Check props snapshots across nested setup, SSR, hydration and reconnect.
+ * The setup snapshot and a later live property read can hold different values.
  */
+
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
 import { expect, test } from 'vitest';
 import {
   compileFunctionModule,
   type FunctionModelModule,
 } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { ELEMENT_CLASSIFIER, REPO_ROOT } from './testlib/element-classifier.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 const FILE = '/proj/src/leaf.tsx';
 
@@ -255,34 +224,6 @@ interface NestedApi {
   NestedSnapshot__ssrHost: (input: { a: { b: string }; c?: string }) => string;
 }
 
-/** The closed leaf-runtime surface the emitted module imports. */
-function buildShim(dir: string): void {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  writeFileSync(
-    join(dir, 'runtime-shim.ts'),
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-      `export { attributeValueOf, classValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEntryKeyMarker, rangeMarker, slotAnchorMarker, textSlotMarker } = markers;`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-}
-
 async function buildBundle(dir: string, code: string, ssrHostExport: string): Promise<string> {
   const element = join(REPO_ROOT, 'packages/element/src/internal');
   writeFileSync(join(dir, 'island.js'), code);
@@ -295,33 +236,7 @@ async function buildBundle(dir: string, code: string, ssrHostExport: string): Pr
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(dir, 'runtime-shim.ts'),
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry: join(dir, 'entry.ts'),
-        formats: ['iife'],
-        name: '__oeNested',
-        fileName: () => 'nested.js',
-      },
-    },
-  });
-  const output = (
-    Array.isArray(result) ? result[0]!.output : (result as { output: unknown[] }).output
-  ) as Array<{ type: string; code?: string }>;
-  const chunk = output.find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined)
-    throw new Error('the nested-props-snapshot build produced no chunk');
+  const chunk = await buildGeneratedChunk(dir, join(dir, 'entry.ts'), '__oeNested');
   return chunk.code;
 }
 
@@ -343,7 +258,6 @@ test('RED-3.3 the real engine keeps b a snapshot, defaults c only when undefined
   expect(compiled!.ssrHostExport).toBe('NestedSnapshot__ssrHost');
 
   const dir = mkdtempSync(join(tmpdir(), 'oe-nested-props-snapshot-'));
-  buildShim(dir);
   const bundle = await buildBundle(dir, compiled!.code, compiled!.ssrHostExport);
   const browser = await chromium.launch();
   const page = await openPage(browser, bundle);

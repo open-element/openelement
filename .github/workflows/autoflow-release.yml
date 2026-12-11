@@ -221,13 +221,12 @@ jobs:
       # -w pins the workspace ROOT's gate:release: the bare task name would
       # also match @openelement/tools-repo#gate:release and run the train
       # twice. --no-cache: the train must execute, never replay a task cache.
-      # A18-05 (#1837): the ABI compatibility matrix materializes real artifacts
-      # — @openelement/element@1.0.0-alpha.17 from the npm registry, the Alpha17
-      # component package generated from the pinned Alpha17 tree, and the candidate
-      # A18 tarballs. The cache is git-ignored and EVERY restored file is
-      # sha256-verified by tests/fixtures/abi-matrix/fetch-artifacts.ts before a
-      # cell runs, so a stale restored cache can only cause a rebuild, never a
-      # false pass; a registry outage reports UNRUN (never PASS).
+      # The A18-05 ABI matrix (#1837) fetches the published runtime and toolchain
+      # from npm, generates the published component package from the pinned tree,
+      # and builds the candidate tarballs from the tree under test. The matrix
+      # verifies cached files against their SHA-256 hashes before use. Missing
+      # files can be rebuilt, hash mismatches fail the run, and an unavailable
+      # registry reports UNRUN when a download is required.
       - name: ABI matrix artifact cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:

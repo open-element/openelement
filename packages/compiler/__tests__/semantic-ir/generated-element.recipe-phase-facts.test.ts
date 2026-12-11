@@ -1,33 +1,8 @@
 /**
- * S4-03 — the recipe lane reads the leaf's phase presence as a STRUCTURED FACT,
- * never by probing generated text.
- *
- * Before this fix `generated-element/recipe-module.ts` decided whether a child
- * module had the phase entry points its frozen recipe entry names with three
- * text probes:
- *
- *   leaf.module.includes(`function ${component.name}__mount(`)
- *   leaf.module.includes(`function ${component.name}__claim(`)
- *   leaf.module.includes(`export function ${component.name}__ssr(`)
- *
- * Text probing is a second authority over bytes the leaf generator just
- * produced, and it had no way to answer "what did the emission decide?" — the
- * predicate only works while the emission spelling happens to stay in sync.
- *
- * `GeneratedLeafModule.phases` now reports the phase entry point name each
- * component's emission actually wrote (from the same decisions that wrote the
- * declarations, like the existing `rootInstanceFactory` metadata), and
- * `assertRecipePhaseFunctions` enforces the frozen-entry invariant from it.
- * This file pins the fact, the invariant and the retired probe.
- *
- * Verification repair (S4-03 defect): the invariant's SSR leg is asserted for
- * every entry shape — a shadow entry naming `<Name>__ssr` while the leaf
- * reported no producer, a wrong producer spelling, and a component ABSENT from
- * the fact map all fail closed — and the generated-element tail's host-wrapper
- * decision is pinned to the same name-strict fact read, because
- * `leaf.phases.get(root)?.ssr !== null` answered `undefined !== null` = true
- * (fail OPEN) for a missing entry.
+ * Recipe exports use the leaf emitter’s structured phase facts. Authored tokens
+ * that look like the generated mount, claim or SSR signatures cannot create a phase.
  */
+
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { CompiledElementError } from '../../src/internal/compiler/semantic-core/compiler-diagnostics.ts';

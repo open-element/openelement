@@ -1,5 +1,5 @@
 /**
- * /notes route logic (v0.44) — RLS-protected resource (reference starter,
+ * /notes route logic — RLS-protected resource (reference starter,
  * #983). Plain module so vitest tests never evaluate the compiled page class.
  *
  * The loader reads the session from the request cookies (via @supabase/ssr)

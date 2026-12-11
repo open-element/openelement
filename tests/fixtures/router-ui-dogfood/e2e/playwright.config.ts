@@ -2,14 +2,10 @@
  * Playwright configuration for the @openelement/ui dogfood qualification
  * fixture (#1226, v0.44 Beta.2).
  *
- * Tests run against the built fixture app
- * (fixtures/router-ui-dogfood/dist), served statically by
- * e2e/server.ts.
+ * Tests run against the sealed static-only build served by `oe start --mode=preview`.
  *
- * Prerequisites:
- *   pnpm --dir tests/fixtures/router-ui-dogfood run build
- *
- * Run: pnpm --dir tests/fixtures/router-ui-dogfood run e2e
+ * Build and run all three browser engines with the fixture gate.
+ *   vp run --no-cache --fail-if-no-match --filter @openelement/fixture-router-ui-dogfood gate
  */
 import { defineConfig } from '@playwright/test';
 import process from 'node:process';
@@ -44,7 +40,8 @@ export default defineConfig({
   webServer: {
     // `exec` replaces the shell with the node server process, so the webServer
     // child is killed (not orphaned) when the suite finishes or is interrupted.
-    command: `exec node server.ts --port ${PORT} --dir ../dist`,
+    cwd: '..',
+    command: `exec node ../../../packages/router/src/cli/cli.ts start --mode=preview --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: baseURL,
     reuseExistingServer: false,
     timeout: 60_000,

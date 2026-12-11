@@ -79,7 +79,7 @@ export function createCompilerHooks(
   // captures. The generated lane needs the tag the island pipeline will
   // register; the compiler transform runs before the island transform, so the
   // host supplies it (M09-1b). The SAME closure feeds the recipe graph scan's
-  // root-kind facts (see plugin-scanners.ts `scanRecipeModuleGraphInto`).
+  // root-kind facts (see plugin-scan-recipe.ts `scanRecipeModuleGraphInto`).
   const generatedElementSite = createStateGeneratedElementSiteResolver(state);
   /**
    * The ONE option set the dev host hands the recipe lane, shared by the

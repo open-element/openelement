@@ -134,12 +134,6 @@ export interface InteropCorpus extends Omit<CorpusConfig, 'cem'> {
   cem: InteropCemManifest;
 }
 
-export interface SsrCapabilityDecision {
-  renderPath: 'ssr+client' | 'client-only';
-  code: 'OEI1000' | 'OEI2000' | 'OEI2001';
-  message: string;
-}
-
 export interface SsrComponentEvidence {
   tag: string;
   tagPresent: boolean;
@@ -342,7 +336,7 @@ export interface GeneratedSsrHostNegativeEvidence {
 }
 
 export interface InteropQualificationEvidence {
-  schemaVersion: 1;
+  schemaVersion: 2;
   source: 'tests/fixtures/web-component-interop/qualify.ts';
   corpus: {
     frameworks: InteropFramework[];
@@ -352,7 +346,6 @@ export interface InteropQualificationEvidence {
   };
   cem: { schemaVersion: string; tags: string[] };
   ssr: SsrEvidence;
-  admission: Record<string, SsrCapabilityDecision>;
   browsers: Record<BrowserName, BrowserEvidence>;
   /** Three-engine negative controls for the new-host claim assertions. */
   generatedSsrHostNegatives: GeneratedSsrHostNegativeEvidence[];

@@ -12,6 +12,7 @@
  * itself cannot fail.
  */
 import { describe, expect, test } from 'vitest';
+import { eachMapping, TraceMap } from '@jridgewell/trace-mapping';
 import { OpenElementError, ProgramErrorCode } from '@openelement/protocol/errors';
 import {
   SourceMapSegmentBuilder,
@@ -92,11 +93,27 @@ describe('SourceMapSegmentBuilder.add() segment guard', () => {
     // a zero VLQ is `A`.
     expect(map.mappings).toBe('AAAA');
   });
+});
 
-  test('accepts a named segment and lists the name', () => {
-    const builder = new SourceMapSegmentBuilder();
-    builder.add({ ...VALID, name: 'x' });
-    expect(builder.size).toBe(1);
-    expect(builder.build('m.ts', 'src').names).toEqual(['x']);
-  });
+test('named segments round-trip across lines with positive and negative offsets', () => {
+  const builder = new SourceMapSegmentBuilder();
+  const segments = [
+    { generatedLine: 1, generatedColumn: 2, sourceLine: 2, sourceColumn: 6, name: 'alpha' },
+    { generatedLine: 1, generatedColumn: 12, sourceLine: 1, sourceColumn: 6, name: 'beta' },
+    { generatedLine: 3, generatedColumn: 4, sourceLine: 2, sourceColumn: 5, name: 'alpha' },
+  ];
+  for (const segment of segments) builder.add(segment);
+
+  const map = builder.build('m.ts', 'const beta = 1;\nconst alpha = beta;');
+  expect(map.names).toEqual(['alpha', 'beta']);
+  const mappings: unknown[] = [];
+  eachMapping(new TraceMap(map), (mapping) => mappings.push(mapping));
+  expect(mappings).toEqual(
+    segments.map(({ sourceLine, sourceColumn, ...generated }) => ({
+      ...generated,
+      source: 'm.ts',
+      originalLine: sourceLine,
+      originalColumn: sourceColumn,
+    })),
+  );
 });

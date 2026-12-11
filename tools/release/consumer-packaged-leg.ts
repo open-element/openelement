@@ -7,33 +7,39 @@
  * throws when any cell failed.
  */
 
-import { STARTER_DEV_SERVER_PNPM_OVERRIDES } from '../repo/starter-pnpm-config.ts';
+import { createHash } from 'node:crypto';
 import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { formatJson } from '@openelement/element/build-utils';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
-import { ROOT_DEV_PINS } from '../lib/root-dev-pins.ts';
+import { ROOT_DEV_PINS, loadRootDevPin } from '../lib/root-dev-pins.ts';
 import { assertPackedAppBoundaries } from './consumer-packaged-graphs.ts';
-import { BUILD_TIMEOUT_MS, TYPES_TIMEOUT_MS, runProcess } from './consumer-packaged-process.ts';
-import { withServer } from './consumer-packaged-server.ts';
+import {
+  BUILD_TIMEOUT_MS,
+  TYPES_TIMEOUT_MS,
+  assertConsumerDoesNotResolveIntoRepository,
+  assertInstalledDevServerOverrides,
+  repoRoot,
+  runProcess,
+} from './consumer-packaged-process.ts';
 import {
   PACKED_APP_CELL_NAMES,
   cellKey,
   createPackedAppCellSession,
-  type PackedAppOutcome,
 } from './consumer-packaged-cells.ts';
-import {
-  runBrowserContinuationProbe,
-  type PackedAppLegSpec,
-} from './consumer-packaged-browser-phases.ts';
+import type { PackedAppLegSpec } from './consumer-packaged-browser-phases.ts';
 import { PW_DEV_WARMUP_SCRIPT, PW_PROBE_SCRIPT } from './consumer-packaged-probes.ts';
 import { assertIncludes } from './consumer-packaged-server.ts';
-import { combineFormOutcomes, devSession, serveSession } from './consumer-packaged-session.ts';
 import {
-  consumerPnpmOverridesYaml,
+  type SessionOutcome,
+  devSession,
+  requireStartOutcome,
+  serveSession,
+} from './consumer-packaged-session.ts';
+import {
   consumerScripts,
   consumerTsConfig,
   resolvePackedAppTarballs,
@@ -55,27 +61,15 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
   );
   for (const tarball of tarballs) console.log(`  ${tarball.path}`);
 
-  const tmp = await mkdtemp(join(tmpdir(), `openelement-packaged-app-${leg}-`));
-  const form422: { start?: PackedAppOutcome } = {};
-  const form303: { start?: PackedAppOutcome } = {};
+  // Vite's watcher needs the long path when Windows TEMP uses an 8.3 alias (libuv #5010).
+  const tmp = await mkdtemp(
+    join(realpathSync.native(tmpdir()), `openelement-packaged-app-${leg}-`),
+  );
+  let start: SessionOutcome | undefined;
   try {
     await cells.cell('install', [], async () => {
-      // An explicit package.json with file: deps keeps npm from walking
-      // ancestor directories and from pruning the externals on re-install.
-      // @hono/vite-dev-server is an optional peer of @openelement/router that
-      // only the dev cell needs; npm does not auto-install optional peers, so
-      // the dev-exercising consumer pins it explicitly (same contract the
-      // create starter template declares).
-      const dependencies: Record<string, string> = {
-        vite: ROOT_DEV_PINS.vite,
-        hono: '4.13.16',
-        '@hono/vite-dev-server': '^0.25.3',
-        ...spec.externals,
-      };
-      for (const tarball of tarballs) dependencies[tarball.name] = `file:${tarball.path}`;
-      writeFileSync(
-        join(tmp, 'pnpm-workspace.yaml'),
-        consumerPnpmOverridesYaml(tarballs, STARTER_DEV_SERVER_PNPM_OVERRIDES),
+      const pinnedTarballs = Object.fromEntries(
+        tarballs.map(({ name, path }) => [name, `file:${path}`]),
       );
       writeFileSync(
         join(tmp, 'package.json'),
@@ -84,23 +78,35 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
           private: true,
           type: 'module',
           scripts: consumerScripts(),
-          dependencies,
-          overrides: { '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES },
-          // Exact template pins: the generated Playwright probes resolve
-          // @playwright/test through this devDependency (node_modules
-          // resolution walks up from the probe file inside tmp), and the
-          // `check` script needs tsc.
+          dependencies: {
+            ...pinnedTarballs,
+            vite: ROOT_DEV_PINS.vite,
+            hono: '4.13.16',
+            // npm does not auto-install the Router's optional dev peer.
+            '@hono/vite-dev-server': '^0.25.3',
+          },
+          overrides: {
+            ...pinnedTarballs,
+            '@hono/vite-dev-server': DEV_SERVER_DEPENDENCY_OVERRIDES,
+          },
           devDependencies: {
-            '@playwright/test': '1.59.1',
+            '@playwright/test': loadRootDevPin('@playwright/test'),
             typescript: ROOT_DEV_PINS.typescript,
           },
         }),
       );
-      writeFileSync(join(tmp, 'tsconfig.json'), formatJson(consumerTsConfig(spec)));
+      writeFileSync(join(tmp, 'tsconfig.json'), formatJson(consumerTsConfig()));
 
       const install = await runProcess(
         'npm',
-        ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
+        [
+          'install',
+          '--ignore-scripts',
+          '--no-audit',
+          '--no-fund',
+          '--package-lock',
+          '--lockfile-version=3',
+        ],
         tmp,
         { timeoutMs: BUILD_TIMEOUT_MS },
       );
@@ -108,45 +114,61 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
         throw new Error(`Packed package installation failed:\n${install.output}`);
       }
 
-      // Hermeticity: npm lays the tarball contents into node_modules directly
-      // (no repo node_modules scavenging), and the file: tarballs must be the
-      // SINGLE @openelement/* copy — a nested registry copy under a dependent
-      // would silently mix published code into the packed proof. The pnpm
-      // lifecycle below re-resolves the tree (verify-deps-before-run); the
-      // pnpm-workspace.yaml written above pins that resolution to the same
-      // tarballs.
-      for (const tarball of tarballs) {
-        if (!existsSync(join(tmp, 'node_modules', ...tarball.name.split('/')))) {
-          throw new Error(`npm install did not lay out ${tarball.name} into node_modules`);
-        }
+      const nodeModules = join(tmp, 'node_modules');
+      await assertConsumerDoesNotResolveIntoRepository(nodeModules, 'Packed native app', {
+        requiredPackages: tarballs.map(({ name }) => name),
+      });
+      await assertInstalledDevServerOverrides(tmp);
+      const lockPath = join(tmp, 'package-lock.json');
+      let lock: {
+        lockfileVersion?: unknown;
+        packages?: Record<string, { version?: string; integrity?: string }>;
+      } | null;
+      try {
+        lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+      } catch (cause) {
+        throw new Error(`Packed native app could not read or parse ${lockPath}`, { cause });
       }
-      for (const host of ['@openelement/router']) {
-        const nested = join(
-          tmp,
-          'node_modules',
-          ...host.split('/'),
-          'node_modules',
-          '@openelement',
+      if (
+        lock?.lockfileVersion !== 3 ||
+        typeof lock.packages !== 'object' ||
+        lock.packages === null ||
+        Array.isArray(lock.packages)
+      ) {
+        throw new Error(
+          `Packed native app expected a version 3 npm lockfile with a packages map at ${lockPath}`,
         );
-        if (existsSync(nested)) {
-          throw new Error(`Non-hermetic nested @openelement copy installed at ${nested}`);
+      }
+      const lockedPaths = Object.keys(lock.packages);
+      for (const { name, path } of tarballs) {
+        const entry = `node_modules/${name}`;
+        const installed = JSON.parse(
+          readFileSync(join(nodeModules, name, 'package.json'), 'utf8'),
+        ) as { name?: string; version?: string };
+        const digest = createHash('sha512').update(readFileSync(path)).digest('base64');
+        if (
+          installed.name !== name ||
+          installed.version !== PACKAGE_VERSION ||
+          lock.packages[entry]?.version !== PACKAGE_VERSION ||
+          lock.packages[entry]?.integrity !== `sha512-${digest}` ||
+          lockedPaths.some((key) => key.endsWith(`/${entry}`))
+        ) {
+          throw new Error(`Packed native app did not install one exact candidate copy of ${name}`);
         }
       }
 
-      // Materialize the consumer app from the harness's source constants.
-      writeFileSync(join(tmp, 'vite.config.ts'), spec.viteConfig);
-      for (const [path, content] of Object.entries(spec.files)) {
-        const target = join(tmp, path);
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, content);
-      }
+      // Copy only the authored application and Vite config; the scratch
+      // consumer supplies its own package graph, scripts and typecheck config.
+      const fixture = join(repoRoot, 'tests', 'fixtures', 'router-native-framework');
+      await cp(join(fixture, 'app'), join(tmp, 'app'), { recursive: true });
+      await cp(join(fixture, 'vite.config.ts'), join(tmp, 'vite.config.ts'));
       writeFileSync(join(tmp, 'pw-continuation-probe.ts'), PW_PROBE_SCRIPT);
       writeFileSync(join(tmp, 'pw-dev-warmup-probe.ts'), PW_DEV_WARMUP_SCRIPT);
       return `${tarballs.length} tarballs + pinned externals installed hermetically`;
     });
 
     await cells.cell('types', ['install'], async () => {
-      const check = await runProcess('pnpm', ['run', 'check'], tmp, {
+      const check = await runProcess('npm', ['run', 'check'], tmp, {
         timeoutMs: TYPES_TIMEOUT_MS,
       });
       if (!check.success) {
@@ -164,7 +186,7 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
     });
 
     await cells.cell('build', ['install'], async () => {
-      const build = await runProcess('pnpm', ['run', 'build'], tmp, {
+      const build = await runProcess('npm', ['run', 'build'], tmp, {
         timeoutMs: BUILD_TIMEOUT_MS,
       });
       if (!build.success) {
@@ -185,46 +207,21 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
       for (const marker of spec.probes[0].markers) {
         assertIncludes(html, marker, 'prerendered dist/index.html');
       }
-      for (const extra of spec.prerenderedExtras) {
-        if (!existsSync(join(tmp, extra))) {
-          throw new Error(`Build emitted no expected prerendered artifact: ${extra}`);
-        }
-      }
       return 'dist/server/index.js + prerendered dist/index.html emitted';
     });
 
     await cells.cell('start', ['build'], async () => {
-      const result = await serveSession(spec, tmp);
-      form422['start'] = result.form422;
-      form303['start'] = result.form303;
-      if (!result.gets.ok) throw new Error(result.gets.detail);
-      return `cli/start: ${result.gets.detail}`;
+      start = await serveSession(spec, tmp);
+      return `cli/start: ${requireStartOutcome('GET probes', start.gets)}`;
     });
 
-    await cells.cell('form-422', ['build'], () =>
-      Promise.resolve(combineFormOutcomes('form-422', form422.start)),
-    );
-    await cells.cell('form-303', ['build'], () =>
-      Promise.resolve(combineFormOutcomes('form-303', form303.start)),
+    await cells.cell('form-422', ['build'], () => requireStartOutcome('form-422', start?.form422));
+    await cells.cell('form-303', ['build'], () => requireStartOutcome('form-303', start?.form303));
+    await cells.cell('browser-continuation', ['build'], () =>
+      requireStartOutcome('browser-continuation', start?.browser),
     );
 
-    await cells.cell('browser-continuation', ['build'], async () => {
-      let summary = '';
-      await withServer(
-        `packed-app-${leg} browser host`,
-        'start',
-        () => [],
-        tmp,
-        async (baseUrl) => {
-          summary = await runBrowserContinuationProbe(tmp, baseUrl, leg);
-        },
-      );
-      return summary || 'chromium+firefox+webkit: island activates in place without a full reload';
-    });
-
-    await cells.cell('boundary', ['install'], () =>
-      Promise.resolve(assertPackedAppBoundaries(tmp)),
-    );
+    await cells.cell('boundary', ['install'], () => assertPackedAppBoundaries(tmp));
   } finally {
     await rm(tmp, { recursive: true }).catch(() => undefined);
   }

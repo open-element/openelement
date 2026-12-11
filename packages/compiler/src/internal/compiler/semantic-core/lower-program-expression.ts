@@ -97,7 +97,7 @@ export const expressionMethods = {
     }
     const field = this.fieldAccess(expr);
     if (field) {
-      // alpha15 widened branches to admit this.<property> attribute sinks; text
+      // Branches admit prop bindings in attributes. Text
       // interpolation is the one binding a branch still cannot carry, so the
       // message names the now-legal attribute spelling (#1614).
       if (staticOnly) {
@@ -105,7 +105,7 @@ export const expressionMethods = {
           child,
           'OEC9012',
           `${BRANCH_BOUNDARY} — a branch cannot interpolate text; bind the value as an ` +
-            'attribute (e.g. data-label={this.<property>})',
+            `attribute (e.g. data-label={${this.server.parameter}.${field}})`,
         );
       }
       const index = this.addPart({ k: 'text', signal: field }, path);
@@ -142,14 +142,14 @@ export const expressionMethods = {
     this.fail(
       child,
       'OEC9013',
-      'unsupported dynamic expression; use this.<property>, a supported condition, or this.<array>.map(...)',
+      'unsupported dynamic expression; use a declared prop (e.g. props.label), a supported condition, or props.items.map(...)',
     );
   },
 
   parseCondition(this: Lowering, expr: ts.Expression, near: ts.Node): ProgramCondition {
     const condition = unwrapServerExpression(expr);
-    // Bare `this.<property>` truthiness and its negation (#1372): the only
-    // nullary forms. Everything else must be `this.<prop> <op> <literal>`.
+    // Bare `props.<property>` truthiness and its negation (#1372): the only
+    // nullary forms. Everything else must be `props.<prop> <op> <literal>`.
     const bareSignal = this.fieldAccess(condition);
     if (bareSignal) return { signal: bareSignal, op: 'truthy', value: true };
     if (
@@ -176,8 +176,8 @@ export const expressionMethods = {
     this.fail(
       near,
       'OEC9013',
-      'conditional Blocks support this.<property> compared with a numeric literal (>, >=, <, <=), ' +
-        'a number/string/boolean equality (===, !==), or a bare this.<property> (optionally negated) truthiness test',
+      'conditional Blocks support a declared prop compared with a numeric literal (>, >=, <, <=), ' +
+        'a number/string/boolean equality (===, !==), or a truthiness test such as props.active or !props.active',
     );
   },
 
@@ -203,28 +203,28 @@ export const expressionMethods = {
     // The two near-misses an author (or agent) actually writes get their own
     // nearest-legal-spelling hint (#1614): a nested ternary fails because one
     // Block carries one condition, and a text-only ternary fails because a
-    // Block swaps elements, not text — both resolve through computed(...).
+    // Block swaps elements, not text. A caller can supply a derived prop.
     if (ts.isConditionalExpression(branch)) {
       this.fail(
         near,
         'OEC9012',
         'nested ternaries are outside the compiler grammar — one condition per Block; derive ' +
-          'the decision in a computed(...) property and branch on it',
+          'the decision in the caller and pass it as a boolean prop',
       );
     }
     if (literalValue(branch) !== undefined) {
       this.fail(
         near,
         'OEC9012',
-        'a text-only ternary is not a Block — Blocks swap elements; derive the text in a ' +
-          'computed(...) property and interpolate {this.<property>}',
+        'a text-only ternary is not a Block — Blocks swap elements; pass the text as a prop ' +
+          'and interpolate it (e.g. {props.label})',
       );
     }
     this.fail(
       near,
       'OEC9012',
       'conditional Block branches must be single static JSX elements — each branch is exactly ' +
-        'one element (bind its values as this.<property> attributes)',
+        'one element (bind its values as attributes, e.g. data-label={props.label})',
     );
   },
 };

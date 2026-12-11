@@ -16,6 +16,7 @@ import { extractTarGz } from '../repo/tarball-inspect.ts';
 import { runCommand } from '../lib/process.ts';
 import { type PackageInfo, readPackages, releasePublishOrder } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
+import { assertPackedDryRun } from './packed-dry-run.ts';
 import type { PackageScanResult } from './check-package-artifacts-scans.ts';
 import { ATTW_VERSION, PUBLINT_VERSION, repoRoot } from './check-package-artifacts-policy.ts';
 import {
@@ -80,13 +81,11 @@ async function verifyTarball(pkg: PackageInfo): Promise<PackageScanResult> {
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  const prepacked = argv.length === 1 && argv[0] === '--prepacked';
-  if (argv.length > 0 && !prepacked) {
-    throw new Error('Usage: check-package-artifacts.ts [--prepacked]');
+  if (argv.length !== 1 || argv[0] !== '--prepacked') {
+    throw new Error('Usage: check-package-artifacts.ts --prepacked (run pack:dry-run first)');
   }
-  if (!prepacked) {
-    await runCommand('pnpm', ['--dir', 'tools/release', 'run', 'pack:dry-run']);
-  }
+  const digest = process.env.OPENELEMENT_PACKED_DRY_RUN_DIGEST;
+  if (digest !== undefined) await assertPackedDryRun(repoRoot, digest);
 
   const packages = releasePublishOrder(await readPackages());
   const results: PackageScanResult[] = [];

@@ -23,8 +23,8 @@
  * - release-critical package configuration: every package is on
  *   PACKAGE_VERSION, declares exports and a files allowlist (with
  *   README.md/LICENSE present on disk), uses the @openelement
- *   scope, and the create CLI's embedded CREATE_VERSION and the packed
- *   consumer's browser-probe Playwright pin track the release line. A
+ *   scope, the create CLI's embedded CREATE_VERSION tracks the release line,
+ *   and the root Playwright pin used by packed probes is exact. A
  *   package.json `publish` block is rejected: the publish include/exclude
  *   pair is DERIVED from `files` by `readPackageSourceManifest`, and the
  *   publisher passes `--access public`, so a declared `publish` block is a
@@ -51,6 +51,7 @@ import {
 } from '../lib/package-graph.ts';
 import { basename, dirname, join } from 'node:path';
 import { formatError } from '@openelement/element';
+import { loadRootDevPin } from '../lib/root-dev-pins.ts';
 
 async function readJson(path: string): Promise<unknown> {
   return JSON.parse(await readFile(path, 'utf8'));
@@ -327,42 +328,6 @@ export function createVersionFailures(createVersionSource: string): string[] {
 }
 
 /**
- * Cross-assert the browser-probe Playwright pin against the workspace root's.
- *
- * tools/release/consumer-packaged-starter.ts pins `@playwright/test` for the
- * probe it writes into the scaffolded starter (PW_PROBE_PIN). CI installs the
- * browser builds for the ROOT pin — every workflow runs
- * `./node_modules/.bin/playwright install`, which resolves the root manifest —
- * so a probe pin left behind by a root upgrade would surface only when the
- * packed-consumer matrix tried to launch a browser: a failure at the far end
- * of the release train instead of here.
- */
-export function probePlaywrightPinFailures(
-  consumerSource: string,
-  rootManifest: Record<string, unknown>,
-): string[] {
-  const match = consumerSource.match(/PW_PROBE_PIN = '([^']+)'/u);
-  if (!match) {
-    return ['tools/release/consumer-packaged-starter.ts: PW_PROBE_PIN anchor missing'];
-  }
-  const devDependencies = rootManifest.devDependencies as Record<string, string> | undefined;
-  const expected = devDependencies?.['@playwright/test'];
-  if (expected === undefined) {
-    return [
-      'package.json: devDependencies["@playwright/test"] missing — ' +
-        'the pin the packed-consumer browser probe anchors to',
-    ];
-  }
-  if (match[1] !== expected) {
-    return [
-      `tools/release/consumer-packaged-starter.ts: PW_PROBE_PIN ${match[1]} does not match ` +
-        `root @playwright/test ${expected}`,
-    ];
-  }
-  return [];
-}
-
-/**
  * The npm publish allowlist is `files` and nothing else. The pack path derives
  * its include/exclude pair from that allowlist (`readPackageSourceManifest`)
  * and the publisher hardcodes `--access public`, so a top-level `publish`
@@ -381,12 +346,11 @@ export function publishFieldFailures(config: { publish?: unknown }, configPath: 
 
 async function validatePackageConfigs(packages: PackageInfo[], failures: string[]): Promise<void> {
   failures.push(...createVersionFailures(await readFile('packages/create/src/version.ts', 'utf8')));
-  failures.push(
-    ...probePlaywrightPinFailures(
-      await readFile('tools/release/consumer-packaged-starter.ts', 'utf8'),
-      (await readJson('package.json')) as Record<string, unknown>,
-    ),
-  );
+  try {
+    loadRootDevPin('@playwright/test');
+  } catch (error) {
+    failures.push(formatError(error));
+  }
 
   for (const pkg of packages) {
     // The publish surface is the package.json `files` allowlist (npm); JSR is

@@ -44,9 +44,6 @@ export const SOURCE_MODULE_EXTENSIONS = [
   '.cts',
 ] as const;
 
-/** One authored source-module extension. */
-export type SourceModuleExtension = (typeof SOURCE_MODULE_EXTENSIONS)[number];
-
 const SOURCE_MODULE_EXTENSION_SET: ReadonlySet<string> = new Set(SOURCE_MODULE_EXTENSIONS);
 
 /** Whether a clean path spelling ends in an authored source-module extension. */

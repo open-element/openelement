@@ -85,13 +85,6 @@ export interface ApiElementItem {
   partsLabel: string;
 }
 
-/** The shell metadata record (breadcrumb/title/lede). */
-export interface ApiMetadata {
-  breadcrumb: string;
-  title: string;
-  lede: string;
-}
-
 /** The consumer-package count is generated truth, never a hand-written number. */
 const packageCount = apiReference.packages.length;
 
@@ -281,20 +274,17 @@ function renderReferenceGroupsHtml(
 ): string {
   const unit = locale === 'zh' ? '个导出' : 'exports';
   const regionLabel = locale === 'zh' ? '导出列表' : 'export list';
-  const signatureLabel = locale === 'zh' ? '签名' : 'signature';
   const continueLabel = locale === 'zh' ? '继续向下阅读' : 'Continue reading';
   const topLabel = locale === 'zh' ? '回到列表开头' : 'Back to list top';
   const browseLabel = locale === 'zh' ? '随页面滚动此列表' : 'Scroll this list with the page';
   const sourceLabel = locale === 'zh' ? '英文源码说明' : 'Source notes';
   const optionsLabel = locale === 'zh' ? '参数选项和源码位置' : 'Options and source location';
+  const rootLabel = locale === 'zh' ? '顶层导出' : 'root export';
   const scopeHint =
     locale === 'zh' ? '↑ ↓ 选择 · Tab 查看 · Esc 返回' : '↑ ↓ Select · Tab inspect · Esc return';
-  const escapeHtml = (value: string): string =>
-    value
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;');
+  const escapeText = (value: string): string =>
+    value.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  const escapeAttribute = (value: string): string => escapeText(value).replaceAll('"', '&quot;');
   const formActionsHref = siteHref(
     locale === 'zh'
       ? '/guide/routing-and-data#表单-action'
@@ -302,13 +292,10 @@ function renderReferenceGroupsHtml(
     locale,
   );
   const inlineLink = (href: string, label: string) =>
-    `<a class="underline" href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+    `<a class="underline" href="${escapeAttribute(href)}">${escapeText(label)}</a>`;
   const summaryHtml = (summary: string) =>
-    escapeHtml(summary)
-      .replaceAll(
-        '&quot;Form actions&quot; section',
-        inlineLink(formActionsHref, '"Form actions" section'),
-      )
+    escapeText(summary)
+      .replaceAll('"Form actions" section', inlineLink(formActionsHref, '"Form actions" section'))
       .replaceAll(
         'see ProblemDetails.',
         `see ${inlineLink('#api-protocol-root-ProblemDetails', 'ProblemDetails')}.`,
@@ -328,56 +315,89 @@ function renderReferenceGroupsHtml(
     options
       .map((option) => {
         const marker = option.required ? requiredLabel : optionalLabel;
-        const description =
-          option.description === ''
-            ? ''
-            : ` — <span lang="en">${escapeHtml(option.description)}</span>`;
-        return `${escapeHtml(option.name)}${option.required ? '' : '?'}: ${escapeHtml(option.type)} (${marker})${description}`;
+        const description = escapeText(option.description);
+        const sourceNote =
+          description && (locale === 'zh' ? `<span lang="en">${description}</span>` : description);
+        const signature = `${escapeText(option.name)}${option.required ? '' : '?'}: ${escapeText(option.type)}`;
+        return `${signature} (${marker})${sourceNote ? ` — ${sourceNote}` : ''}`;
       })
       .join('; ');
   const groups = apiReference.packages
     .map((pkg) => {
+      // Keep each import entry searchable. Identical declarations share the
+      // full documentation from the first rendered entry in this package.
+      const documentedExports = new Map<string, { anchor: string; subpath: string }>();
       const rows = pkg.subpaths
         .flatMap((subpath) =>
           subpath.exports.map((exported) => {
+            const documentationKey = JSON.stringify([
+              exported.name,
+              exported.source.path,
+              exported.source.line,
+              exported.signature,
+              exported.summary,
+              exported.options.map(({ name, type, required, description }) => [
+                name,
+                type,
+                required,
+                description,
+              ]),
+            ]);
+            const documented = documentedExports.get(documentationKey);
+            if (!documented) {
+              documentedExports.set(documentationKey, {
+                anchor: exported.anchor,
+                subpath: subpath.label,
+              });
+            }
             const preview = apiReferencePreview(exported, locale);
             const functionLink =
               exported.anchor === 'api-router-root-definePage'
                 ? ` ${inlineLink(functionPageOverload, locale === 'zh' ? '查看函数重载' : 'See the function overload')}${locale === 'zh' ? '。' : '.'}`
                 : '';
-            const notes = preview === exported.summary ? '' : summaryHtml(exported.summary);
-            const options = optionLine(exported.options);
-            const sourceLocation = `<span class="ref-source">${escapeHtml(exported.source.path)}:${exported.source.line}</span>`;
-            const details =
-              notes || options
-                ? `<details class="ref-detail"><summary class="ref-detail-toggle" data-pagefind-ignore>${notes ? sourceLabel : optionsLabel}</summary>` +
-                  (notes ? `<p class="ref-summary" lang="en">${notes}</p>` : '') +
+            const sourceLocation = `<span class="ref-source">${escapeText(exported.source.path)}:${exported.source.line}</span>`;
+            const hasNotes = !!exported.summary && preview !== exported.summary;
+            let details = sourceLocation;
+            if (hasNotes || exported.options.length > 0) {
+              if (documented) {
+                const entry = documented.subpath === 'root' ? rootLabel : documented.subpath;
+                const label =
+                  locale === 'zh' ? `完整说明（${entry}）` : `Full reference (${entry})`;
+                details = `<a class="ref-detail-toggle inline-flex items-center underline" href="#${escapeAttribute(documented.anchor)}" data-pagefind-ignore>${escapeText(label)}</a>`;
+              } else {
+                const options = optionLine(exported.options);
+                details =
+                  `<details class="ref-detail"><summary class="ref-detail-toggle" data-pagefind-ignore>${hasNotes ? sourceLabel : optionsLabel}</summary>` +
+                  (hasNotes
+                    ? `<p class="ref-summary" lang="en">${summaryHtml(exported.summary)}</p>`
+                    : '') +
                   (options ? `<p class="ref-options">${options}</p>` : '') +
-                  `${sourceLocation}</details>`
-                : sourceLocation;
+                  `${sourceLocation}</details>`;
+              }
+            }
             const tags = [exported.kind, exported.stability]
               .filter(Boolean)
               .map((tag) => (locale === 'zh' ? (exportTags[tag] ?? tag) : tag))
               .join(' · ');
             return (
-              `<div class="ref-row" id="${escapeHtml(exported.anchor)}" role="listitem" tabindex="-1" data-lookup-label="${escapeHtml(exported.name)}">` +
-              `<div class="ref-row-head">` +
-              `<span class="ref-name">${escapeHtml(exported.name)}</span>` +
-              (tags === '' ? '' : `<span class="ref-tags">${escapeHtml(tags)}</span>`) +
+              `<li class="ref-row" id="${escapeAttribute(exported.anchor)}" tabindex="-1">` +
+              `<div>` +
+              `<span class="ref-name">${escapeText(exported.name)}</span>` +
+              (tags === '' ? '' : `<span class="ref-tags">${escapeText(tags)}</span>`) +
               `</div>` +
-              `<span class="ref-container">${escapeHtml(pkg.name)} · ${escapeHtml(subpath.label)}</span>` +
+              `<span class="ref-container">${escapeText(pkg.name)} · ${escapeText(subpath.label)}</span>` +
               (preview ? `<p class="ref-summary">${summaryHtml(preview)}${functionLink}</p>` : '') +
-              `<pre class="ref-sig" tabindex="-1" data-sig-label="${escapeHtml(exported.name)} ${signatureLabel}"><code>${escapeHtml(exported.signature)}</code></pre>` +
+              `<pre class="ref-sig" tabindex="-1"><code>${escapeText(exported.signature)}</code></pre>` +
               details +
-              `</div>`
+              `</li>`
             );
           }),
         )
         .join('');
       const count = pkg.subpaths.reduce((total, subpath) => total + subpath.exports.length, 0);
-      const packageHeading = escapeHtml(pkg.name).replace('/', '/<wbr>');
+      const packageHeading = escapeText(pkg.name).replace('/', '/<wbr>');
       return (
-        `<section class="ref-group" aria-labelledby="ref-${pkg.id}-title" data-ref-package="${escapeHtml(pkg.name)}">` +
+        `<section class="ref-group" aria-labelledby="ref-${pkg.id}-title" data-ref-package="${escapeAttribute(pkg.name)}">` +
         `<div class="ref-group-head">` +
         `<h3 class="ref-group-title" id="ref-${pkg.id}-title">${packageHeading}</h3>` +
         `<span class="ref-group-count">${count} ${unit}</span>` +
@@ -385,8 +405,8 @@ function renderReferenceGroupsHtml(
         `<button type="button" class="ref-browse min-h-11 w-full cursor-pointer px-4 text-start text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" ` +
         `data-ref-browse aria-controls="ref-${pkg.id}-exports" aria-describedby="ref-${pkg.id}-title" aria-pressed="false" hidden>${browseLabel}</button>` +
         `<div id="ref-${pkg.id}-exports" class="ref-group-scroll" role="region" tabindex="0" ` +
-        `aria-label="${escapeHtml(pkg.name)} — ${regionLabel}" aria-describedby="export-keyboard-hint">` +
-        `<div role="list" class="ref-list">${rows}</div>` +
+        `aria-label="${escapeAttribute(pkg.name)} — ${regionLabel}" aria-describedby="export-keyboard-hint">` +
+        `<ul role="list" class="ref-list">${rows}</ul>` +
         `</div>` +
         `<div class="border-t border-border bg-muted" data-ref-controls hidden>` +
         `<button type="button" class="min-h-11 w-full cursor-pointer px-4 text-start text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" ` +
@@ -805,11 +825,7 @@ export function ReferencePage(props: {
               <span>{props.headOptionRequired}</span>
             </div>
             {props.configOptions.map((option) => (
-              <div
-                class='grid grid-cols-[minmax(0,1fr)] items-start gap-2 border-b border-border py-4 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)_minmax(0,1.2fr)] min-[1101px]:gap-[clamp(1rem,4vw,3rem)]'
-                id={option.key}
-                key={option.key}
-              >
+              <div id={option.key} key={option.key}>
                 <div>
                   <span class='inline text-primary font-mono text-(length:--text-base) font-bold wrap-anywhere'>
                     {option.name}
@@ -843,11 +859,7 @@ export function ReferencePage(props: {
               // static text, {element.<field>} values or intrinsic elements —
               // no conditional JSX. Stable rows carry status:'' and the
               // `empty:hidden` utility on the status chip hides it.
-              <div
-                class='grid grid-cols-[minmax(0,1fr)] items-start gap-2 border-b border-border py-4 min-[1101px]:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)] min-[1101px]:gap-[clamp(1rem,4vw,3rem)]'
-                id={element.anchor}
-                key={element.key}
-              >
+              <div id={element.anchor} key={element.key}>
                 <div>
                   <span class='inline text-primary font-mono text-(length:--text-base) font-bold wrap-anywhere'>
                     {element.tag}
@@ -871,29 +883,21 @@ export function ReferencePage(props: {
                 <span class='font-mono text-(length:--text-xs) text-muted-foreground wrap-anywhere'>
                   {element.module}
                 </span>
-                <div class='col-span-full grid gap-2'>
-                  <span class='block text-(length:--text-xs) leading-normal text-muted-foreground wrap-anywhere'>
-                    <b class='me-2 font-bold tracking-[0.08em] text-muted-foreground uppercase'>
-                      {element.attributesLabel}
-                    </b>
+                <div class='ref-element-details'>
+                  <span>
+                    <b>{element.attributesLabel}</b>
                     {element.attributes}
                   </span>
-                  <span class='block text-(length:--text-xs) leading-normal text-muted-foreground wrap-anywhere'>
-                    <b class='me-2 font-bold tracking-[0.08em] text-muted-foreground uppercase'>
-                      {element.eventsLabel}
-                    </b>
+                  <span>
+                    <b>{element.eventsLabel}</b>
                     {element.events}
                   </span>
-                  <span class='block text-(length:--text-xs) leading-normal text-muted-foreground wrap-anywhere'>
-                    <b class='me-2 font-bold tracking-[0.08em] text-muted-foreground uppercase'>
-                      {element.slotsLabel}
-                    </b>
+                  <span>
+                    <b>{element.slotsLabel}</b>
                     {element.slots}
                   </span>
-                  <span class='block text-(length:--text-xs) leading-normal text-muted-foreground wrap-anywhere'>
-                    <b class='me-2 font-bold tracking-[0.08em] text-muted-foreground uppercase'>
-                      {element.partsLabel}
-                    </b>
+                  <span>
+                    <b>{element.partsLabel}</b>
                     {element.cssParts}
                   </span>
                 </div>

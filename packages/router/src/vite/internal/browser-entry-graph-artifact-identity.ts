@@ -1,10 +1,8 @@
-/** Machine-independent module identity and the v1 graph compatibility digest. */
-import { createHash } from 'node:crypto';
+/** Machine-independent module identity and diagnostic classification. */
 import { dirname, isAbsolute, relative } from 'node:path';
 import { nearestPackageRoot, owningPackageName } from './package-identity.ts';
 import {
   AUTHORING_RELATIVE_MODULES,
-  BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
   EXECUTOR_SUPPORT_RELATIVE_MODULES,
   GENERATED_ELEMENT_RELATIVE_PREFIX,
   LEAF_SURFACE_RELATIVE_MODULES,
@@ -278,28 +276,6 @@ function isCanonicalStyleAssetVirtualModuleId(value: string): boolean {
   if (!isNormalizedBrowserEntryGraphRelativePath(filePath)) return false;
   if (separator === -1) return true;
   return STYLE_SCOPE_TAG.test(key.slice(separator + 1));
-}
-
-/* ────────────────────────────────────────────────────────────────────────── */
-/* The v1 compatibility digest                                                */
-/* ────────────────────────────────────────────────────────────────────────── */
-
-/**
- * The digest of the executor-entry table. The table RETIRED empty on
- * 2026-12-08 (audit RK-01): the generic executor it named was deleted in
- * Alpha17, so a four-module denylist could never match and its `MET` was
- * vacuous. The digest still rides every artifact — it is the claim's revision
- * marker, not a gate — so a checker refuses to judge evidence written against
- * another revision of the claim: every pre-retirement artifact (whose digest
- * pins the four deleted ids) is `UNPROVEN` `gate-list-drift`, never read as
- * `MET`.
- */
-export function browserEntryGraphGateListDigest(): string {
-  const canonical = JSON.stringify({
-    schemaVersion: BROWSER_ENTRY_GRAPH_SCHEMA_VERSION,
-    executorEntry: [],
-  });
-  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
 /**

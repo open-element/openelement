@@ -1,17 +1,4 @@
-/**
- * M03-I-3 — runtime mechanism-purity guard for the erasure/lowering path.
- *
- * Design rule (M03-B §3/§10): Route 2 (`ts.transpileModule`) is an ORACLE API
- * used by tests to check TypeScript's erasure; Route 1 (`ts.createProgram` /
- * `program.emit`) is a documented fallback that is NOT pre-authorized. The
- * production lowering path must use neither.
- *
- * This file mocks the `typescript` default export as a proxy whose
- * `transpileModule` and `createProgram` throw, then runs the production
- * resolver + lowering corpus through it. Any accidental delegation fails the
- * test loudly. The mock is file-scoped, so the differential oracle file keeps
- * the real API.
- */
+/** Guard erasure and lowering against a dependency on a second runtime parser. */
 
 import { describe, expect, test, vi } from 'vitest';
 

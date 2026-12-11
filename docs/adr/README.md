@@ -45,7 +45,6 @@ annotation.
 - [ADR-0179-unix-philosophy-absorption.md](./ADR-0179-unix-philosophy-absorption.md)
 - [ADR-0180-function-component-lifecycle-intrinsics.md](./ADR-0180-function-component-lifecycle-intrinsics.md)
 - [ADR-0181-generated-element-ssr-and-retention.md](./ADR-0181-generated-element-ssr-and-retention.md)
-- [ADR-0182-function-component-capability-api.md](./ADR-0182-function-component-capability-api.md) — AMENDED: 2026-11-20 remediation amendments — approved carrier (execution-plan §18), the two public subpaths, the open-button/open-input migration records, the JSON seed identity/wire, the dropdown Correction 3 correction, `useHost` FUTURE/OWED, the `provideContext` accepted ambiguity, the `16b-EB` delivery truth and the client-JS SLO ratification
 - [ADR-0183-one-reactive-contract.md](./ADR-0183-one-reactive-contract.md)
 - [ADR-0184-alpha17-emitted-runtime-entry-retirement.md](./ADR-0184-alpha17-emitted-runtime-entry-retirement.md)
 - [ADR-0185-cross-module-function-component-recipes.md](./ADR-0185-cross-module-function-component-recipes.md)
@@ -53,7 +52,8 @@ annotation.
 - [ADR-0187-component-package-producer-entry.md](./ADR-0187-component-package-producer-entry.md) — AMENDED: stock-Router discovery/validation of package components delivered by A18-04 I2 and the fixture host adapter retired to harness-only by I6; the producer contract is unchanged (2026-12-01)
 - [ADR-0188-navigation-api-browser-floor.md](./ADR-0188-navigation-api-browser-floor.md)
 - [ADR-0189-file-size-ceiling-and-grandfathering.md](./ADR-0189-file-size-ceiling-and-grandfathering.md)
+- [ADR-0190-generated-component-capabilities.md](./ADR-0190-generated-component-capabilities.md) — AMENDED: consolidated owner-approved package islands, experience-edition capabilities, JSON property seeds, and fallback and recovery
 
 ## Decisions in Git history
 
-The retired records remain available at their archived revisions. [ADR-0108](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/legacy/adr/ADR-0108-deno-native-npm-distribution.md) · [ADR-0112](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/legacy/adr/ADR-0112-protocol-types-and-tiny-runtime.md) · [ADR-0156](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/legacy/adr/ADR-0156-tree-sha-evidence-reuse.md) · [ADR-0162](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/legacy/adr/ADR-0162-element-runtime-compiler-split-deferred.md).
+The retired records remain available at their archived revisions. [ADR-0108](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/legacy/adr/ADR-0108-deno-native-npm-distribution.md) · [ADR-0112](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/legacy/adr/ADR-0112-protocol-types-and-tiny-runtime.md) · [ADR-0156](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/legacy/adr/ADR-0156-tree-sha-evidence-reuse.md) · [ADR-0162](https://github.com/open-element/openelement/blob/e655a0bab6f1396f4ed1a10208794e51e592b0ce/docs/legacy/adr/ADR-0162-element-runtime-compiler-split-deferred.md) · [ADR-0182](https://github.com/open-element/openelement/blob/2cce0ab1ba90ddffd52e115f68d7d443440bf103/docs/adr/ADR-0182-function-component-capability-api.md).

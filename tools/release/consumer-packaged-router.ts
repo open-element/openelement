@@ -19,11 +19,9 @@ import { assertPackedTarballsFresh, runProcess } from './consumer-packaged-share
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import ts from 'typescript';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { readPackages } from '../lib/package-graph.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
-import { parseTypeScript } from '../lib/typescript-ast.ts';
 
 const repoRoot = resolve(import.meta.dirname!, '../..');
 const packages = await readPackages();
@@ -149,36 +147,6 @@ console.log('packed Router Route Mode PASS');
   }
 }
 
-async function assertDeliveryStrategyDeclaration(tmp: string): Promise<void> {
-  // The tuple is private to Router's build. Inspect its installed declaration
-  // without requiring the declaration bundler to expose it to package callers.
-  const path = join(tmp, 'node_modules/@openelement/router/src/vite/internal/ssg/delivery.d.ts');
-  const source = parseTypeScript(await readFile(path, 'utf8'), path);
-  const declaration = source.statements
-    .filter(ts.isVariableStatement)
-    .flatMap((statement) => statement.declarationList.declarations)
-    .find(({ name }) => ts.isIdentifier(name) && name.text === 'ISLAND_DELIVERY_STRATEGIES');
-  const type = declaration?.type;
-  const expected = ['load', 'idle', 'visible', 'only', 'none', 'media'];
-  if (
-    !type ||
-    !ts.isTypeOperatorNode(type) ||
-    type.operator !== ts.SyntaxKind.ReadonlyKeyword ||
-    !ts.isTupleTypeNode(type.type) ||
-    type.type.elements.length !== expected.length ||
-    !type.type.elements.every(
-      (member, index) =>
-        ts.isLiteralTypeNode(member) &&
-        ts.isStringLiteral(member.literal) &&
-        member.literal.text === expected[index],
-    )
-  ) {
-    throw new Error(
-      `Packed delivery strategies must be the readonly tuple ${JSON.stringify(expected)}. Found ${type?.getText(source)}`,
-    );
-  }
-}
-
 async function frameworkRootConsumer(tmp: string): Promise<void> {
   await writeFile(
     join(tmp, 'package.json'),
@@ -202,15 +170,7 @@ async function frameworkRootConsumer(tmp: string): Promise<void> {
   );
   await writeFile(
     join(tmp, 'tsconfig.json'),
-    JSON.stringify(
-      {
-        ...STRICT_TSCONFIG,
-        compilerOptions: { ...STRICT_TSCONFIG.compilerOptions },
-        include: ['root.ts'],
-      },
-      null,
-      2,
-    ),
+    JSON.stringify({ ...STRICT_TSCONFIG, include: ['root.ts', 'delivery-check.d.ts'] }, null, 2),
   );
   // The documented root: Framework Mode authoring. Element must resolve for
   // these declarations; the consumer installs it exactly as the README says.
@@ -241,8 +201,26 @@ if (context.path !== '/items/42') throw new Error('request context failed');
   if (!existsSync(join(tmp, 'node_modules/@openelement/element'))) {
     throw new Error('Framework Mode root did not install the declared Element peer');
   }
+  // The declaration bundler keeps this tuple private. Check a copy in the same
+  // lexical scope without exposing it or changing the installed package. Its
+  // imports are package specifiers resolved by the consumer's TypeScript.
+  const delivery = await readFile(
+    join(tmp, 'node_modules/@openelement/router/src/internal/island-media.d.ts'),
+    'utf8',
+  );
+  await writeFile(
+    join(tmp, 'delivery-check.d.ts'),
+    `${delivery}
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends
+  (<T>() => T extends B ? 1 : 2) ? true : false;
+type Assert<T extends true> = T;
+type DeliveryStrategies = Assert<Equal<
+  typeof ISLAND_DELIVERY_STRATEGIES,
+  readonly ['load', 'idle', 'visible', 'only', 'none', 'media']
+>>;
+`,
+  );
   await run('node', ['node_modules/typescript/bin/tsc'], tmp);
-  await assertDeliveryStrategyDeclaration(tmp);
   await writeFile(
     join(tmp, 'root.mjs'),
     `import { createRequestContext } from '@openelement/router';

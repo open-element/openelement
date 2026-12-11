@@ -31,7 +31,11 @@ import { createConfigHooks, createOpenPluginState } from './plugin-config.ts';
 import { createCompilerHooks } from './plugin-hmr.ts';
 import { createBuildStartHook } from './plugin-scanners.ts';
 import { createConfigureServerHook } from './plugin-watch.ts';
-import { createVirtualEntryPlugin, VIRTUAL_ENTRY_ID } from './plugin-virtual-modules.ts';
+import {
+  createBuildTriggerPlugin,
+  createVirtualEntryPlugin,
+  VIRTUAL_ENTRY_ID,
+} from './plugin-virtual-modules.ts';
 import { devStyleAssetPlugin } from './internal/style-assets-dev.ts';
 import { createModuleScanSources } from './internal/scan-module-sources.ts';
 
@@ -88,7 +92,6 @@ export function createOpenPlugin(
     ...createConfigureServerHook(state),
   };
 
-  const virtualEntryPlugin = createVirtualEntryPlugin(state);
   /**
    * ONE style session for the dev server (alpha15 A05): the document sheet and
    * the component sheet are two views of the same engine, so they compile from
@@ -125,7 +128,8 @@ export function createOpenPlugin(
     // stylesheet channel; the build that knows the emitted addresses provides
     // them (the SSG build), and every other channel resolves the empty list.
     elementStyleLinksPlugin([]),
-    virtualEntryPlugin,
+    createVirtualEntryPlugin(state),
+    createBuildTriggerPlugin(),
   ];
 
   plugins.push(

@@ -1,63 +1,12 @@
 /**
- * alpha16 nested-expansion — the CLAIM half of a nested custom-element host.
- *
- * The SSR slice routes every dash tag through `nestedHost`, and the render's
- * expander replaces the literal bytes with the child's real markup. For a
- * LIGHT-root generated child that expansion is:
- *
- *   <x-child marker="…" data-oe-light><p …><!--oe:t:0-->…<!--oe:/t:0--></p></x-child>
- *
- * i.e. the child's content is written as the host's CHILDREN and the host tag
- * carries the server's light-root ownership marker. The parent component's
- * generated claim walks its own template, met that element, and failed every
- * load with:
- *
- *   OEIR_LEAF_CLAIM_MISMATCH: static attribute seed count is 1, declared 0 at
- *   /0/0 (authored …)
- *
- * This suite is the regression witness for that defect and for the two halves
- * of the fix, which live in the ONE runtime rule module (`claim-invariants.ts`)
- * and are emitted by the generated-leaf claim compiler:
- *
- *   1. a nested host's seed excludes the runtime-managed host attributes (the
- *      light-root ownership marker, the theme broadcaster's mirror, the child's
- *      JSON prop seed — the ONE `GENERATED_RUNTIME_ONLY_ATTRIBUTES` fact the
- *      compiled hydration executor already consumes);
- *   2. a childless nested host whose live tag carries the marker owns its light
- *      interior, so the parent consumes it OPAQUELY instead of walking it (the
- *      child's own claim consumes it);
- *
- * Strictness is preserved and pinned here: a genuinely wrong authored seed, an
- * extra NON-runtime attribute on a FRAMEWORK-OWNED host, runtime-only names on a
- * plain element, and a foreign child inside a NON-expanded host all keep failing
- * closed with the same coded identity. The claim must never be silenced into
- * accepting whatever markup it finds.
- *
- * REGISTERED FOREIGN third-party hosts are the one widened case (measured on
- * the interop corpus): a foreign custom element's own runtime may write host
- * attributes at upgrade (Ionic/Stencil sets `class` and `aria-disabled` on its
- * own host before the generated page's claim adopts the tree), and the framework
- * cannot enumerate that writer. The claim therefore verifies only the attributes
- * the PARENT authored on a foreign host — present, in authored order, exact
- * value — and tolerates extra child-managed attributes. An unregistered tag is
- * UNKNOWN instead and keeps strict exact-set validation. The rows below pin both
- * halves of the registered-foreign rule: the foreign runtime writes are adopted,
- * and a missing, reordered, or wrong authored static is still drift.
- *
- * The bytes exercised are the emitted `<Name>__ssr` producer's own output with
- * a render-supplied expander (the same call shape the shell/host record uses);
- * the claim runs against a real browser-parsed DOM. LOCAL Chromium only.
+ * The parent claim treats expanded light-root content as opaque and exempts
+ * framework-managed host attributes. Registered foreign custom elements may
+ * add attributes at upgrade. Every authored static seed still has to match
+ * its presence, value and order.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { type Browser, chromium } from 'playwright';
-import {
-  buildRuntimeBundle,
-  compileFixture,
-  openGeneratedPage,
-  type RuntimeBundle,
-  ssr,
-} from './testlib/m08-browser-harness.ts';
+import { createClaimSuite, compileFixture, ssr } from './testlib/m08-browser-harness.ts';
 
 const FILE = '/proj/src/nested-host-claim.tsx';
 
@@ -145,19 +94,9 @@ interface ClaimRun {
 
 const FIXTURE = compileFixture(SOURCE, FILE);
 
-let bundle: RuntimeBundle;
-let browser: Browser;
-
-beforeAll(async () => {
-  bundle = await buildRuntimeBundle();
-  browser = await chromium.launch();
-  console.log(`[nested-host-claim] engine=chromium version=${browser.version()} LOCAL`);
-}, 180_000);
-
-afterAll(async () => {
-  await browser?.close();
-  bundle?.dispose();
-});
+const { setupSuite, teardownSuite, newPage } = createClaimSuite('nested-host-claim');
+beforeAll(setupSuite, 180_000);
+afterAll(teardownSuite);
 
 /**
  * Render one component through the emitted SSR producer with a render-supplied
@@ -197,7 +136,7 @@ async function claimRun(
     | 'missing-authored-attribute'
     | 'reordered-authored-attributes',
 ): Promise<ClaimRun> {
-  const page = await openGeneratedPage(browser, bundle, FIXTURE);
+  const page = await newPage(FIXTURE);
   try {
     return (await page.evaluate(
       ({ serverHtml: html, componentName, liveProps, mutation }) => {
@@ -484,7 +423,7 @@ describe('nested custom-element host claim (Chromium LOCAL)', () => {
     const html = render('Page', { marker: 'content element: first' }, (request) =>
       expandLight(request),
     );
-    const page = await openGeneratedPage(browser, bundle, FIXTURE);
+    const page = await newPage(FIXTURE);
     try {
       const result = (await page.evaluate(
         ({ serverHtml }) => {

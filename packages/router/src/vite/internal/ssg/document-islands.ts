@@ -62,7 +62,7 @@ export function startDocumentIslands(options: DocumentIslandOptions): void {
   }
 
   // Install before the scheduler can start imports or upgrade existing hosts.
-  ensurePreHydrationClickCapture(document, tags);
+  if (tags.length > 0) ensurePreHydrationClickCapture(document, tags);
   const log = { warn: (...args: unknown[]) => console.warn('[openElement]', ...args) };
   let scanEnhancement: (() => void) | undefined;
   const scheduler = createIslandSchedulerWithStrategies(

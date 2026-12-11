@@ -3,38 +3,28 @@
  * the packed-artifact UI-appliance consumer walkthrough
  * (tools/release/consumer-packaged-ui-app.ts).
  *
- * It stages the utility-widget package tarball, scaffolds the canonical starter
- * through the packed create CLI, installs the six packed tarballs into the
- * scratch consumer, and edits the generated appliance into a package-island
+ * It stages the utility-widget package tarball and installs the released
+ * framework tarballs into a fresh packed Create scaffold after editing it into a package-island
  * consumer with NO Tailwind configuration (ADR-0167). It stops once the
  * installed @openelement/ui sheet bytes are read: the lifecycle legs
  * (dev/typecheck/build/start) and the build assertions live in the entry.
  */
 
-import {
-  readStarterPnpmOverrides,
-  STARTER_DEV_SERVER_PNPM_OVERRIDES,
-} from '../repo/starter-pnpm-config.ts';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
-import {
-  assertConsumerDoesNotResolveIntoRepository,
-  assertPackedTarballsFresh,
-  consumerPnpmOverridesYaml,
-  runConsumer,
-} from './consumer-packaged-shared.ts';
-import { PACKAGE_VERSION, RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
-import { readPackages } from '../lib/package-graph.ts';
-import { tarballPath } from '../lib/npm-tarball.ts';
+import { basename, join } from 'node:path';
+import { runConsumer } from './consumer-packaged-process.ts';
+import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { writePackedGeneratedElements } from '../lib/packed-generated-elements.ts';
-import { CREATE_BIN } from './npm-manifest.ts';
-import { PW_PROBE_PIN } from './consumer-packaged-starter.ts';
+import { NPM_INSTALL_TIMEOUT_MS } from './consumer-packaged-starter-constants.ts';
+import {
+  installPackedStarterDependencies,
+  type PackedStarterSetup,
+  readPackedStarterManifest,
+  stagePackedStarterDependencies,
+} from './consumer-packaged-starter-setup.ts';
 import ts from 'typescript';
-import { CREATE_VERSION } from '../../packages/create/src/version.ts';
 import {
   formatGeneratedElementRefusals,
   readGeneratedElementFacts,
@@ -51,19 +41,6 @@ import {
   UTILITY_WIDGET_COMPONENT,
   UTILITY_WIDGET_TAG,
 } from './consumer-packaged-ui-app-sources.ts';
-
-const repoRoot = resolve(import.meta.dirname!, '../..');
-
-// A harness budget, never an assertion: a hermetic cold-cache install must be
-// able to download the full external tree (vite, typescript, hono). Measured
-// 2026-11-23 at ~75KB/s registry throughput, that tree needs >5 minutes, so the
-// budget is sized for constrained networks instead of misreading slowness as
-// breakage.
-const NPM_INSTALL_TIMEOUT_MS = 20 * 60_000;
-
-export async function readJson<T = unknown>(path: string | URL): Promise<T> {
-  return JSON.parse(await readFile(path, 'utf8')) as T;
-}
 
 /**
  * Stage the probe through the production generated-element packer, then
@@ -188,84 +165,10 @@ export interface UiAppliance {
 }
 
 /**
- * Assemble the scratch consumer inside `tmp` and return the paths the
- * lifecycle legs read. The caller owns `tmp` (it must create it first and
- * remove it in a finally block, so a failed assembly cannot leak the tree).
+ * Assemble the appliance from a pristine starter. The caller owns scratch cleanup.
  */
-export async function assembleUiAppliance(tmp: string): Promise<UiAppliance> {
-  const npmEnv = {
-    NPM_CONFIG_CACHE: join(tmpdir(), 'openelement-packed-consumer-npm-cache-v1'),
-  };
-  const workspacePackages = await readPackages();
-  const tarballFor = (name: string): string => {
-    const pkg = workspacePackages.find((candidate) => candidate.name === name);
-    if (!pkg) throw new Error(`Retained package missing from workspace graph: ${name}`);
-    return join(repoRoot, tarballPath(pkg));
-  };
-  const tarballs = RETAINED_PACKAGE_NAMES.map(tarballFor);
-  for (const tarball of tarballs) {
-    if (!existsSync(tarball)) {
-      throw new Error(
-        `Missing packed release artifact: ${tarball} (run \`pnpm --dir tools/release run pack:dry-run\` first)`,
-      );
-    }
-  }
-  await assertPackedTarballsFresh(tarballs);
-  const uiTarball = tarballFor('@openelement/ui');
-  const routerTarball = tarballFor('@openelement/router');
-  const elementTarball = tarballFor('@openelement/element');
-
-  // The npm half of the hermetic seal, mirroring the pnpm carrier this leg
-  // writes into the appliance below (consumerPnpmOverridesYaml). npm resolves
-  // a tarball's inter-package edges (e.g. @openelement/ui ->
-  // @openelement/element@1.0.0-alpha.16) as registry specs: argv tarballs
-  // join the root only after the nested ranges resolve, so the unpublished
-  // exact version queries registry.npmjs.org and the install dies at
-  // ETARGET/notarget. Sealing every retained name to its own packed tarball
-  // in a scratch manifest's dependencies AND overrides keeps every
-  // resolution path on these tarballs — before the publish, where the
-  // registry has no such version, and after it, where a published copy would
-  // otherwise mix into the packed proof. The specs live in the manifest
-  // rather than argv because npm rejects an override for a directly-installed
-  // argv name (EOVERRIDE).
-  const pinnedTarballs = Object.fromEntries(
-    RETAINED_PACKAGE_NAMES.map((name) => [name, `file:${tarballFor(name)}`]),
-  );
-  await writeFile(
-    join(tmp, 'package.json'),
-    `${JSON.stringify(
-      {
-        name: 'openelement-packed-ui-app-consumer',
-        private: true,
-        dependencies: pinnedTarballs,
-        overrides: pinnedTarballs,
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  const install = await runConsumer(
-    'npm',
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-timeout=300000'],
-    tmp,
-    { timeoutMs: NPM_INSTALL_TIMEOUT_MS, env: npmEnv },
-  );
-  if (!install.success) throw new Error(`Packed package installation failed:\n${install.output}`);
-
-  const createBinName = Object.keys(CREATE_BIN).sort()[0];
-  const create = await runConsumer(
-    'npm',
-    ['exec', createBinName, '--', 'starter', '--no-install'],
-    tmp,
-    { timeoutMs: NPM_INSTALL_TIMEOUT_MS, env: npmEnv },
-  );
-  if (!create.success) throw new Error(`Packed starter generation failed:\n${create.output}`);
-  if (!create.output.includes(`@openelement/create ${CREATE_VERSION}`)) {
-    throw new Error(
-      `Packed create CLI handoff box does not name its version ` +
-        `(@openelement/create ${CREATE_VERSION}):\n${create.output}`,
-    );
-  }
+export async function assembleUiAppliance(setup: PackedStarterSetup): Promise<UiAppliance> {
+  const { tmp, starter } = setup;
 
   // Exercise literal spaces and tildes in the archive path on every runner.
   const widgetPacks = 'widget packs~1';
@@ -274,13 +177,7 @@ export async function assembleUiAppliance(tmp: string): Promise<UiAppliance> {
   const widgetTarball = await packUtilityWidget(widgetPackDir);
 
   // --- Appliance 1: the ui dependency + the framework declaration ---
-  const starter = join(tmp, 'starter');
-  const manifestPath = join(starter, 'package.json');
-  const manifest = (await readJson(manifestPath)) as {
-    dependencies: Record<string, string>;
-    devDependencies: Record<string, string>;
-    scripts: Record<string, string>;
-  };
+  const manifest = await readPackedStarterManifest(starter);
   // The appliance drives the starter's own lifecycle scripts (`typecheck` is
   // `tsc --noEmit`); `fmt`/`lint` exist too but this appliance does not
   // drive them.
@@ -289,40 +186,10 @@ export async function assembleUiAppliance(tmp: string): Promise<UiAppliance> {
       throw new Error(`Packed starter is missing the '${script}' script.`);
     }
   }
-  manifest.dependencies['@openelement/router'] = pathToFileURL(routerTarball).href;
-  manifest.dependencies['@openelement/element'] = pathToFileURL(elementTarball).href;
-  // The appliance's own dependency: the package the README's recipe teaches.
-  manifest.dependencies['@openelement/ui'] = pathToFileURL(uiTarball).href;
-  // The browser probe (gap B) resolves @playwright/test from inside the
-  // starter, exactly as the starter leg supplies its own probe pin.
-  manifest.devDependencies['@playwright/test'] = PW_PROBE_PIN;
   // A relative file: spec gives pnpm a literal path to the scratch archive.
   manifest.dependencies['@acme/utility-widget'] =
     `file:../${widgetPacks}/${basename(widgetTarball)}`;
-  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-
-  // Add the unpublished framework tarball pins to the scratch install
-  // while preserving the generated starter's dev-server overrides.
-  const workspacePath = join(starter, 'pnpm-workspace.yaml');
-  const shippedOverrides = await readStarterPnpmOverrides(
-    starter,
-    'Packed starter',
-    STARTER_DEV_SERVER_PNPM_OVERRIDES,
-  );
-  const frameworkTarballs: Array<[string, string]> = [
-    ['@openelement/protocol', tarballFor('@openelement/protocol')],
-    ['@openelement/element', elementTarball],
-    ['@openelement/compiler', tarballFor('@openelement/compiler')],
-    ['@openelement/router', routerTarball],
-    ['@openelement/ui', uiTarball],
-  ];
-  await writeFile(
-    workspacePath,
-    consumerPnpmOverridesYaml(
-      frameworkTarballs.map(([name, path]) => ({ name, path })),
-      shippedOverrides,
-    ),
-  );
+  await stagePackedStarterDependencies(setup, manifest, ['@openelement/ui']);
 
   const configPath = join(starter, 'openelement.config.ts');
   const config = await readFile(configPath, 'utf8');
@@ -402,17 +269,10 @@ export async function assembleUiAppliance(tmp: string): Promise<UiAppliance> {
   await writeFile(join(starter, 'app', 'components', 'ui-lab.tsx'), UI_LAB_COMPONENT);
   await writeFile(join(starter, 'app', 'routes', 'ui-lab.tsx'), UI_LAB_ROUTE);
 
-  const installStarter = await runConsumer('pnpm', ['install', '--no-frozen-lockfile'], starter, {
-    timeoutMs: NPM_INSTALL_TIMEOUT_MS,
+  await installPackedStarterDependencies(setup, {
+    installLabel: 'UI-appliance',
+    consumerLabel: 'Packed UI consumer',
   });
-  if (!installStarter.success) {
-    throw new Error(`UI-appliance dependency install failed:\n${installStarter.output}`);
-  }
-  await assertConsumerDoesNotResolveIntoRepository(join(tmp, 'node_modules'), 'Packed UI consumer');
-  await assertConsumerDoesNotResolveIntoRepository(
-    join(starter, 'node_modules'),
-    'Packed UI consumer',
-  );
 
   // Read the installed package's own sheet bytes: the emitted assets are
   // compared against THESE bytes (the package the appliance installed), never

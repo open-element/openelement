@@ -344,12 +344,12 @@ describe('M08-4 repeated-instance server producer', () => {
     expect(regions[0]!.index).toBeLessThan(regions[1]!.index!);
     // This Node test pins the producer and its bytes only. The authoritative
     // server -> parse -> claim isolation evidence for the SAME recipe is
-    // generated-leaf.composition-ssr.browser.test.ts (the `Duo` vertical:
+    // generated-leaf.claim.browser.clean-path-browser.test.ts (the `Duo` vertical:
     // claim probe projections=3 regions=3 owners=3 subs=2, 0 claim mutations).
     // This file does not duplicate that browser vertical.
     console.log(
       `[M08-resource] repeated-instance server producer present spans=${regions.length} ` +
-        'authoritative-vertical=generated-leaf.composition-ssr.browser.test.ts ' +
+        'authoritative-vertical=generated-leaf.claim.browser.clean-path-browser.test.ts ' +
         'projections=3 regions=3 owners=3 subs=2 claimMutations=0',
     );
   });

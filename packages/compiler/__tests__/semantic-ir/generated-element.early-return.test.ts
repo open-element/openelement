@@ -1,27 +1,8 @@
 /**
- * `16b-ER` — early-return guard branches + derived locals in generated business
- * components (LOCAL Node; the browser phase proof is
- * `generated-element.early-return.browser.test.ts`).
- *
- * Issue #1819 / BL-1. This suite pins the ADMITTED grammar and the generated
- * artifact contract without a DOM:
- *
- * - the frontend lowers `if (<test>) return <JSX/>;` guards (multiple guards,
- *   `else if`/`else` chains, one-return blocks) to NESTED `condition` roots — the
- *   existing conditional node, in authored order, with the final return as the
- *   innermost alternate;
- * - derived locals (`const label = props.label`) keep their pre-slice snapshot
- *   admission and stay visible to the guards/branches;
- * - the generated element lane emits claim + SSR + the host producer for the
- *   shape, including a keyed list in a populated guard branch, because the
- *   claimability walk now admits a nested condition/list chunk in a branch;
- * - unsupported variants stay SOURCE-LOCATED refusals with their exact code and
- *   span (the spec rows the issue asks for: early return inside a list mapper,
- *   return after side effects, declarations after a guard, dead code, malformed
- *   branches, top-level ternaries);
- * - the shared recipe (B2) child lane keeps its own coded refusal: guards and
- *   derived locals are an island/page-root shape, not a cross-module leaf.
+ * Check lowering and authored diagnostics for early returns and guarded setup,
+ * including the boundary for a conditional shared recipe.
  */
+
 import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
 import {

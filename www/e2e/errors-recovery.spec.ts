@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { errorCodes } from '../app/data/_generated-error-codes.ts';
+import { recoveryFor } from '../app/site-ui/error-recovery.ts';
 
 for (const { prefix, next, expected, evidence } of [
   {
@@ -26,18 +27,33 @@ for (const { prefix, next, expected, evidence } of [
     await expect(compiler.locator('dt').filter({ hasText: next })).toHaveCount(
       errorCodes.diagnostics.length,
     );
-    await expect(runtime.locator('dt')).toHaveText(errorCodes.runtime.map(() => next));
+    const locale = prefix ? 'zh' : 'en';
+    const runtimeChecks = errorCodes.runtime.filter(
+      ({ value, family }) => !recoveryFor(value, family, locale).fallbackStage,
+    );
+    await expect(runtime.locator('dt')).toHaveText(runtimeChecks.map(() => next));
     await expect(page.locator('#OEC9042 dd').first()).toContainText(
       prefix ? '不受支持' : 'unsupported',
     );
-    await expect(page.locator('#OE_WORKSPACE_ANCHOR_LOOKUP_FAILED > p[lang="en"]')).toBeAttached();
-    const source = page.locator('#OE_CLAIM_DYNAMIC_NODE_IN_STATIC_REGION > p[lang="en"]');
+    const source = page.locator('#OE_CLAIM_DYNAMIC_NODE_IN_STATIC_REGION');
+    for (const id of [
+      'OE_WORKSPACE_ANCHOR_LOOKUP_FAILED',
+      'OE_CLAIM_DYNAMIC_NODE_IN_STATIC_REGION',
+    ]) {
+      const record = errorCodes.runtime.find(({ value }) => value === id)!;
+      const summary = page
+        .locator(`article[id="${id}"]`)
+        .getByText(record.summary.replaceAll('`', ''));
+      await expect(summary).toBeVisible();
+      expect(await summary.evaluate((node) => node.closest('[lang]')?.getAttribute('lang'))).toBe(
+        'en',
+      );
+    }
     await expect(source).toContainText(
       'Bounded recovery met a dynamic node inside a static Block.',
     );
-    const provenance = source.locator('[data-source-summary-label]');
+    const provenance = source.getByText('英文源码摘要', { exact: true });
     if (prefix) {
-      await expect(provenance).toHaveText('英文源码摘要');
       await expect(provenance).toBeVisible();
       await expect(provenance).toHaveAttribute('lang', 'zh');
     } else {
@@ -45,7 +61,7 @@ for (const { prefix, next, expected, evidence } of [
     }
 
     const unknown = page.locator('#UNKNOWN');
-    await expect(unknown.locator('[data-source-summary-label]')).toBeHidden();
+    await expect(unknown.getByText('英文源码摘要', { exact: true })).toBeHidden();
     await expect(unknown.getByText(expected, { exact: true })).toBeVisible();
     await unknown.getByRole('link', { name: evidence }).click();
     await expect.poll(() => new URL(page.url()).pathname).toBe(`${prefix}/guide/error-handling/`);
@@ -54,6 +70,43 @@ for (const { prefix, next, expected, evidence } of [
     ).toBeVisible();
   });
 }
+
+test.describe('error registry without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  for (const prefix of ['', '/zh']) {
+    test(`shared troubleshooting stays reachable on ${prefix}/errors/`, async ({ page }) => {
+      const code = 'INVALID_CRITICAL_ASSETS';
+      await page.goto(`${prefix}/errors/#${code}`);
+      const row = page.locator(`article[id="${code}"]`);
+      await expect(row).toBeInViewport();
+      await expect(row).toContainText('… must be an object');
+      await expect(row.getByRole('link', { name: code })).toHaveAttribute('href', `#${code}`);
+      await expect(row.getByRole('link', { name: /GitHub/u })).toHaveAttribute(
+        'href',
+        /\/critical-assets\.ts#L\d+$/u,
+      );
+
+      const guide = row.getByRole('link', {
+        name: prefix ? '构建诊断信封' : 'Build diagnostic envelope',
+      });
+      await expect(guide).toHaveAttribute('href', '#runtime-check-compiler');
+      await guide.press('Enter');
+      await expect(page).toHaveURL(/#runtime-check-compiler$/u);
+      const check = page.locator('#runtime-check-compiler');
+      await expect(check).toBeFocused();
+      await expect(check).toContainText(
+        prefix ? '先查看首条带源码位置的诊断' : 'Use the first source-located diagnostic',
+      );
+      await expect(check.getByRole('link')).toHaveAttribute(
+        'href',
+        `${prefix}/guide/error-handling/#${prefix ? '机器可读的诊断信封' : 'the-machine-readable-envelope'}`,
+      );
+      await page.locator('#runtime-codes > p > a[href="#error-lookup"]').click();
+      await expect(page.locator('#error-lookup')).toBeFocused();
+    });
+  }
+});
 
 for (const { prefix, lookupName, check } of [
   { prefix: '', lookupName: 'Find an error code', check: 'What to check' },

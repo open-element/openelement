@@ -2,12 +2,6 @@ import { expect, test } from 'vitest';
 import { assertRejectsIncludes } from '../../../../tests/lib/vitest-asserts.ts';
 import { isActionFailure, isOpenElementRedirect } from '@openelement/router';
 import { NOTES_HTML_BUDGET_BYTES, NOTES_PAGE_SIZE } from '../../lib/notes-pagination.ts';
-
-// v0.44: route logic lives in app/route-logic/ so tests never evaluate the
-// authoring module's compile-time-only decorators. The page component now lives
-// in the route module as a server FUNCTION page (execution-plan §19.9), so the
-// SSR assertions compile that function through the server-component lane —
-// the same lane the build uses, not a hand-built double.
 import { compileFunctionPage } from './compile-page.ts';
 
 const {
@@ -118,9 +112,7 @@ function form(title = 'First note', body = 'Hello'): FormData {
   return data;
 }
 
-test('notes loader redirects anonymous requests to sign-in (v0.44)', async () => {
-  // 0.43 rendered a denied branch; grammar v1 cannot pair a static denied
-  // variant with a dynamic authenticated one, so the loader redirects.
+test('notes loader redirects anonymous requests to sign-in', async () => {
   const error = await assertRejectsIncludes(() =>
     createNotesLoader(stubClient({ user: null }))(ctx()),
   );

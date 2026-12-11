@@ -20,9 +20,6 @@
  *   - a REAL client-build arm: `serverRenderedStyleEdgesPlugin.buildStart` — the
  *     resolver-driven server-rendered discovery walk AND the consumer loop that
  *     compiles every walked module — over a two-module seed graph;
- *   - the dev `configureServer` startup package scan: its route scan and
- *     package-admission derivation walk the same routes, so ONE pass serves
- *     both;
  *   - a control arm: every stage gets its own fresh direct scan sources — the
  *     per-stage cache the fix removes — so the contract "the pass removes the
  *     multiplication" is measured, not assumed.
@@ -60,8 +57,6 @@ import { scanRoutes } from '../src/vite/internal/ssg/route-scanner.ts';
 import { scanIslandMeta, scanIslands } from '../src/vite/internal/ssg/island-scanner.ts';
 import { scanForeignTags } from '../src/vite/internal/ssg/foreign-tag-scanner.ts';
 import { serverRenderedStyleEdgesPlugin } from '../src/vite/internal/style-assets-server-edges.ts';
-import { createOpenPluginState } from '../src/vite/plugin-config.ts';
-import { scanStartupPackageIslands } from '../src/vite/plugin-scan-packages.ts';
 
 const counters = vi.hoisted(() => ({
   reads: new Map<string, number>(),
@@ -433,41 +428,4 @@ test('the client-build style-discovery consumer reads the walked modules through
   expect(totalDiskReads()).toBe(pass.stats.reads);
   expect(infos.some((line) => line.includes('walked 2 module(s)'))).toBe(true);
   expect(warnings).toEqual([]);
-});
-
-test('the dev configureServer startup package scan is ONE pass over its routes', async () => {
-  /**
-   * The startup scan (`plugin-watch.ts` creates the pass and hands it to
-   * `scanStartupPackageIslands`) runs the route scan and the AUTO package
-   * admission derivation — whose module-graph walk seeds the same route files —
-   * so the route module is read once, not once per stage.
-   */
-  const startupSources = (makeSources: () => ModuleScanSources) => {
-    const state = createOpenPluginState({ routesDir: 'app/routes', islandsDir: 'app/islands' });
-    state.viteRoot = root;
-    return { state, resolver: relativeResolver(), sources: makeSources() };
-  };
-
-  counters.reads.clear();
-  counters.analyses = 0;
-  const pass = createScanPass(countingSources());
-  const active = startupSources(() => pass);
-  await scanStartupPackageIslands(active.state, active.resolver, active.sources);
-  // The startup composition's own pass counter accounts for every read: the
-  // route scan and the admission walk shared the route module, and the walk read
-  // the imported component and the island seed once each.
-  expect(pass.stats.reads).toBe(3);
-  expect(counters.reads.get(routeFile)).toBe(1);
-  expect(counters.reads.get(contentFile)).toBe(1);
-  expect(counters.reads.get(islandFile)).toBe(1);
-  expect(totalDiskReads()).toBe(pass.stats.reads);
-
-  // Control: the same startup composition with per-stage direct sources reads
-  // the route module twice (route scan + admission walk).
-  counters.reads.clear();
-  counters.analyses = 0;
-  const control = startupSources(() => countingSources());
-  await scanStartupPackageIslands(control.state, control.resolver, control.sources);
-  expect(counters.reads.get(routeFile)).toBeGreaterThan(1);
-  expect(totalDiskReads()).toBeGreaterThan(pass.stats.reads);
 });

@@ -5,10 +5,10 @@
  * loosening of the scanner fails here instead of silently shipping a tarball
  * a consumer cannot read.
  */
+import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import {
-  partitionViolations,
-  findInternalReferences,
+  type PackSurfaceViolation,
   findMetadataViolations,
   findMissingBinTargets,
   findModuleScopeGlobalWrites,
@@ -17,7 +17,6 @@ import {
   findUndocumentedSubpaths,
   scanPackedPackage,
 } from './pack-surface-scan.ts';
-import { type PackSurfaceViolation } from './pack-surface-patterns.ts';
 import { packedMetadata } from './npm-manifest.ts';
 import { RETAINED_PACKAGE_NAMES } from '../repo/project-constants.ts';
 
@@ -72,19 +71,21 @@ test('pack surface: a missing or divergent facade field fails', () => {
   }
 });
 
-test('pack surface: every retained package declares a description (H6/M4-03)', () => {
-  // The compiler packed without one: PACKAGE_DESCRIPTIONS had five keys and
-  // JSON.stringify drops the undefined, so the tarball carried no
-  // description and nothing asserted it. The set iterated is the retained
-  // package line itself (M4-03), never a hand-maintained copy of it.
+test('pack surface: retained package descriptions have one source', async () => {
+  const descriptions = new Set<string>();
   for (const name of RETAINED_PACKAGE_NAMES) {
-    const metadata = packedMetadata(name);
-    expect(typeof metadata.description, name).toEqual('string');
-    expect(
-      findMetadataViolations(name, manifest(name), metadata),
-      `${name}: packed facade must carry its description`,
-    ).toEqual([]);
+    const { description } = packedMetadata(name);
+    expect(description.trim(), name).not.toBe('');
+    descriptions.add(description);
+
+    const path = `../../packages/${name.replace('@openelement/', '')}/package.json`;
+    const source = JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8')) as {
+      description?: unknown;
+    };
+    expect(source.description, name).toBeUndefined();
   }
+  expect(descriptions.size).toBe(RETAINED_PACKAGE_NAMES.length);
+  expect(() => packedMetadata('@openelement/not-a-package')).toThrow('not a retained package');
 });
 
 test('pack surface: every retained package declares the Node 24.2 floor', () => {
@@ -133,89 +134,6 @@ test('pack surface: ui declares the packaged Custom Elements Manifest', () => {
   expect(packedMetadata('@openelement/element').customElements).toBeUndefined();
 });
 
-test('pack surface: repository-internal paths and ADR citations are reported as advisories', () => {
-  const cases: Array<[string, string]> = [
-    ['comment', '// see packages/router/src/authoring.ts for the contract'],
-    ['task', 'Regenerate with: deno task --cwd packages/ui generate:ui-manifest'],
-    ['tools path', 'generator lives in tools/repo/generate-export-files.ts'],
-    ['site path', 'wired in www/vite.config.ts'],
-    // N2: every prefixed spelling of the same reference must fail too — the
-    // original pattern only saw the bare form, so `./`/`../`/absolute/
-    // installed-copy/backslash prefixes slipped through.
-    ['dot-relative path', 'see ./packages/router/src/authoring.ts'],
-    ['parent-relative path', 'see ../tools/repo/gate.ts'],
-    ['absolute host path', 'see /Users/dev/openelement/packages/router/src/authoring.ts'],
-    ['absolute CI path', 'see /home/runner/work/openelement/tools/repo/gate.ts'],
-    ['absolute private path', 'see /private/tmp/openelement/tools/repo/gate.ts'],
-    ['windows absolute path', 'see C:\\dev\\openelement\\packages\\router\\src\\authoring.ts'],
-    ['windows relative path', 'see packages\\router\\src\\authoring.ts'],
-    ['installed-copy path', 'node_modules/packages/x/y.ts'],
-    ['installed-copy nested path', '/app/node_modules/tools/lib/process.ts'],
-    ['internal ledger path', 'tracked in .zcode/plans/alpha15-debt-ledger.md'],
-    ['adr id', 'compiled authoring (ADR-0143)'],
-    ['adr spaced', 'authoring contract (ADR 0143)'],
-    ['adr plural', 'historic decision records (ADRs) are maintainer vocabulary'],
-  ];
-  for (const [label, line] of cases) {
-    const violations = findInternalReferences('@openelement/element', 'src/index.js', line);
-    expect(violations.length, `${label} must be reported: ${line}`).toEqual(1);
-    expect(violations[0].line).toEqual(1);
-    expect(violations[0].severity).toEqual('advisory');
-    expect(partitionViolations(violations)).toEqual({ blocking: [], advisory: violations });
-  }
-});
-
-test('pack surface: only consumer contracts block; text hygiene stays advisory', () => {
-  // The #1708 failure class: a correct JSDoc comment mentioning a decision
-  // record must be visible, but must not stop a PR push.
-  const adr = findInternalReferences(
-    '@openelement/element',
-    'src/index.js',
-    'compiled authoring (ADR-0143)',
-  );
-  expect(adr).toHaveLength(1);
-  expect(partitionViolations(adr)).toEqual({ blocking: [], advisory: adr });
-
-  // A consumer-facing contract has no severity override: it stays blocking.
-  const contract = findMetadataViolations(
-    '@openelement/element',
-    manifest('@openelement/element', { homepage: 'https://wrong.example' }),
-    ELEMENT_METADATA,
-  );
-  expect(contract.length).toBeGreaterThan(0);
-  expect(contract[0].severity).toBeUndefined();
-  expect(partitionViolations(contract).blocking).toEqual(contract);
-
-  // Mixed input: only the contract stops the run.
-  const mixed = partitionViolations([...adr, ...contract]);
-  expect(mixed.blocking).toEqual(contract);
-  expect(mixed.advisory).toEqual(adr);
-});
-
-test('pack surface: ordinary prose and package-relative paths pass', () => {
-  const accepted = [
-    // The word "tests" in prose, not a repository directory reference.
-    '/** Install the process-wide hook (replaceable for tests, HMR, multi-app pages). */',
-    "import { OpenElement } from './internal/core/errors.js';",
-    "import manifestData from './generated-manifest.json' with { type: 'json' };",
-    'deno task generate:ui-manifest',
-    'docs/ is where the consumer keeps their own files',
-    // N2 guardrails: public URLs keep their path segments without being local
-    // repository references (the absolute-path form only trusts machine roots).
-    '// MDN: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@view-transition',
-    'https://openelement.org/docs/guide/getting-started',
-    'https://github.com/open-element/openelement/tree/main/docs/adr',
-    // A larger name that merely ends in a guarded directory is not a path.
-    'toolspackages/router',
-  ];
-  for (const line of accepted) {
-    expect(
-      findInternalReferences('@openelement/element', 'src/index.js', line),
-      `must pass: ${line}`,
-    ).toEqual([]);
-  }
-});
-
 test('pack surface: undocumented export subpaths fail, documented ones pass', () => {
   const readme = 'The package exposes `@openelement/element/compiler` and `/html`.';
   const undocumented = findUndocumentedSubpaths(
@@ -246,15 +164,43 @@ test('pack surface: scanPackedPackage reads the archive shape npm installs', () 
     ],
     ['package/README.md', 'Import `@openelement/element/html` for document helpers.'],
     ['package/src/index.js', "export * from './internal/core/errors.js';"],
-    ['package/src/html.js', '// see docs/adr/ADR-0150 for the trust boundary'],
+    ['package/src/html.js', 'window.state = 1;'],
   ]);
-  const violations = scanPackedPackage('@openelement/element', files);
-  // One line, two independent rules: a repository path and a decision citation.
-  expect(violations.length).toEqual(2);
-  expect(violations[0].path).toEqual('src/html.js');
-  expect(violations[0].line).toEqual(1);
-  expect(violations[0].message).toContain('docs/');
-  expect(violations[1].message).toContain('decision-record');
+  expect(scanPackedPackage('@openelement/element', files)).toEqual([
+    {
+      packageName: '@openelement/element',
+      path: 'src/html.js',
+      message: expect.stringContaining('module-scope global write'),
+    },
+  ]);
+});
+
+test('pack surface: default export expressions are scanned for import-time side effects', () => {
+  const packageName = '@openelement/element';
+  const files = new Map([
+    ['package/package.json', JSON.stringify(manifest(packageName))],
+    ['package/src/install.js', 'export default\ninstallClaimExecutor();'],
+    ['package/src/write.js', 'export default\nglobalThis.oe = true;'],
+    [
+      'package/src/deferred.js',
+      'export default () => (installClaimExecutor(), globalThis.oe = true);',
+    ],
+    ['package/src/generated.js', 'export default `installClaimExecutor(); globalThis.oe = true;`;'],
+  ]);
+  expect(scanPackedPackage(packageName, files)).toEqual([
+    {
+      packageName,
+      path: 'src/install.js',
+      message: expect.stringContaining('tree-shaken away: installClaimExecutor()'),
+    },
+    {
+      packageName,
+      path: 'src/write.js',
+      message: expect.stringContaining(
+        'module-scope global write contradicts "sideEffects": false: globalThis.oe = true',
+      ),
+    },
+  ]);
 });
 
 test('pack surface: a missing packed manifest fails closed', () => {
@@ -266,10 +212,18 @@ test('pack surface: a missing packed manifest fails closed', () => {
 test('pack surface: module-scope global writes are found, nested ones are not', () => {
   const offending = [
     'globalThis.customElements = {};',
+    '  globalThis.customElements = {};',
+    'const open = /[{]/; window.x = true;',
+    'globalThis.x /* note */ = 1;',
+    'window["x"] += 1;',
+    'self.count++;',
+    'Object.defineProperty /* note */ (window, "x", {});',
     'window.__openElement = true;',
     'document.adoptedStyleSheets = [];',
     'Object.defineProperty(globalThis, "openElement", {});',
     "customElements['x'] = 1;",
+    'globalThis.x = 1, markReady();',
+    'Object.defineProperty(window, "x", { value: true }), init();',
   ];
   for (const line of offending) {
     const found = findModuleScopeGlobalWrites(line);
@@ -277,7 +231,11 @@ test('pack surface: module-scope global writes are found, nested ones are not', 
   }
 
   const accepted = [
-    // Inside a function, an arrow callback, or a block: import-time free.
+    'const n=1; window.x === 1;',
+    'const n=1; window["x"];',
+    'window["x"]();',
+    'Object.defineProperty(local, "x", {});',
+    // Function bodies and standalone control-flow blocks are outside this scan.
     'function install() {\n  globalThis.customElements = {};\n}',
     'const install = () => {\n  window.__x = 1;\n};',
     'if (needsPolyfill()) {\n  document.x = 1;\n}',
@@ -287,8 +245,6 @@ test('pack surface: module-scope global writes are found, nested ones are not', 
     'const sample = "globalThis.customElements = {};";',
     '// globalThis.customElements = {};',
     '/*\nglobalThis.customElements = {};\n*/',
-    // An indented write is not a module-scope statement head.
-    '  globalThis.customElements = {};',
   ];
   for (const source of accepted) {
     expect(findModuleScopeGlobalWrites(source), `must pass: ${JSON.stringify(source)}`).toEqual([]);
@@ -355,18 +311,29 @@ test('pack surface: a declared bin whose target is missing from the archive fail
 });
 
 test('pack surface: module-scope seam installs are found, deferred ones are not', () => {
-  const offending = ['installBlockBuilders(blockBuilders);', 'installSeamThing(other);'];
+  const offending = [
+    'installBlockBuilders(blockBuilders);',
+    'installSeamThing(other);',
+    '  installBlockBuilders(blockBuilders);',
+    'const n = 1; installMore(n);',
+    'installFoo/* note */(1);',
+    'installClaimExecutor(executor), markReady();',
+    'const installed = (installClaimExecutor(executor), true);',
+    'installClaimExecutor() && init();',
+  ];
   for (const line of offending) {
     const found = findModuleScopeSeamInstalls(line);
     expect(found.length, `must fail: ${line}`).toEqual(1);
   }
 
   const accepted = [
-    // Inside a function or a block: not an import-time install.
+    'installFoo;',
+    'local.installFoo();',
+    // Function bodies and standalone control-flow blocks are outside this scan.
     'function wire() {\n  installBlockBuilders(blockBuilders);\n}',
     'if (ready) {\n  installBlockBuilders(blockBuilders);\n}',
-    // An indented call is not a module-scope statement head.
-    '  installBlockBuilders(blockBuilders);',
+    'const wire = () => (installBlockBuilders(blockBuilders), true);',
+    'const generated = `installBlockBuilders(blockBuilders);`;',
     // A factory call is not an install: it has no seam naming convention, and
     // Router's pure reachability imports must stay unflagged (#1425 scope).
     'createIslandScheduler({ log, win, doc });',

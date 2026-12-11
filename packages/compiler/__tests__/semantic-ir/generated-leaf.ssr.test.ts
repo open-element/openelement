@@ -1,33 +1,14 @@
 /**
- * M08-1a — the static SSR producer, and its parity with the mount.
- *
- * A claimable component whose roots are fully static now also emits
- * `<Name>__ssr()`, returning the HTML the mount would build. The proof this
- * file carries is the pairing itself: **the string the SSR producer returns is
- * byte-identical to the mount's DOM serialized under the same escape
- * contract**. That is the precondition for M08's SSR→claim parity; it is not
- * that proof yet (no browser, no claim of the SSR string).
- *
- * M08-1b widens the producer to the leaf claim's dynamic slot kinds: a
- * component with a `dynamic-text`/`attribute`/`boolean` slot now emits
- * `<Name>__ssr(props, host)` and evaluates the same lowered records at request
- * time. A fully static component keeps the parameterless M08-1a shape, so that
- * interface does not move.
- *
- * Boundary recorded by the last test: conditions, lists, `property` channels,
- * component references and insertion sites still emit no `__ssr` (no partial
- * producer). Void elements are admitted by the M08 input slice: the canonical
- * `VOID_TAGS` shape emits the start tag and attributes with no close tag.
- *
- * Qualification: Node DOM shim, LOCAL. Not a browser, not SSR→claim.
+ * Compare generated static SSR bytes with mounted nodes, including escaping,
+ * void tags and the sibling directory marker layer.
  */
 
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { build } from 'vite';
 import { VOID_TAGS } from '@openelement/protocol/void-tags';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import {
@@ -248,58 +229,21 @@ beforeAll(async () => {
 
   const dir = mkdtempSync(join(tmpdir(), 'oe-m08-ssr-'));
   bundleDir = dir;
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  const shim = join(dir, 'runtime-shim.ts');
+
   const leaf = join(dir, 'leaf.js');
   const entry = join(dir, 'entry.ts');
-  writeFileSync(
-    shim,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `export { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, readEntryKeyMarker } from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export { emitComment, entryKeyMarker, MARKERS, markerText, parseEachMarker, parseEntryKeyMarker, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      `export { LifetimeScope } from ${JSON.stringify(join(element, 'compiled/lifetime-scope.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-      '',
-    ].join('\n'),
-  );
   writeFileSync(leaf, generated.module!);
   writeFileSync(
     entry,
     [
       `export { Plain__ssr, Escaped__ssr, Nested__ssr, Deep__ssr, Counter__ssr, Conditional__ssr, Listed__ssr, Voids__ssr } from './leaf.js';`,
       `export { createPlainRecipe, createEscapedRecipe, createNestedRecipe, createDeepRecipe, createCounterRecipe, createVoidsRecipe } from './leaf.js';`,
-      `export { claimRecipe, LifetimeScope, signal } from ${JSON.stringify(GENERATED_LEAF_RUNTIME_SPECIFIER)};`,
+      `export { claimRecipe, signal } from ${JSON.stringify(GENERATED_LEAF_RUNTIME_SPECIFIER)};`,
+      `export { LifetimeScope } from ${JSON.stringify(join(REPO_ROOT, 'packages/element/src/internal/compiled/lifetime-scope.ts'))};`,
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: dir,
-    logLevel: 'silent',
-    resolve: { alias: { [GENERATED_LEAF_RUNTIME_SPECIFIER]: shim } },
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry, formats: ['es'], fileName: () => 'mod.js' },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (output as Array<{ type: string; code?: string }>).find(
-    (item) => item.type === 'chunk',
-  );
-  if (chunk?.code === undefined) throw new Error('SSR bundle produced no chunk');
+  const chunk = await buildGeneratedChunk(dir, entry);
   const out = join(dir, 'mod.js');
   writeFileSync(out, chunk.code);
   loaded = (await import(pathToFileURL(out).href)) as Loaded;

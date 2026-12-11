@@ -1,10 +1,12 @@
 /** The diagnostics registry projects the generated compiler and runtime code lists. */
+import { escapeHtml, trustedHtml, type TrustedHtml } from '@openelement/element';
 import { definePage } from '@openelement/router';
 import { recoveryFor, recoveryGuides } from '#site-ui/error-recovery.ts';
 import { siteHead } from '#site-ui/head.ts';
 import { contentLocale } from '#site-ui/locale.ts';
 import { siteHref } from '#site-ui/site-url.ts';
 import '#site-ui/open-reading-shell.tsx';
+import type { SiteLocale } from '../../site-config.ts';
 import '../islands/open-page-rail.tsx';
 import '../islands/open-registry-lookup.tsx';
 import { errorCodes } from '../data/_generated-error-codes.ts';
@@ -28,7 +30,8 @@ const content = {
       'Start with the first error that names a source file. Use its file, line, column, and full message to locate the failing code. The diagnostic envelope also includes a hint when the producer provides one.',
     runtimeTitle: 'Runtime and framework error codes',
     runtimeHelp:
-      'Use the full message and stack trace to find the failing call. The source declaration identifies the code. The check below points to the affected part of the framework.',
+      'Use the full message and stack trace to find the failing call. Each entry links to its source declaration on GitHub and the relevant check.',
+    commonChecks: 'Common checks',
     messageLabel: 'What it means',
     sourceSummaryLabel: '',
     grammarLabel: 'Compiler grammar',
@@ -36,7 +39,7 @@ const content = {
     sourceDetailsLabel: 'Compiler source locations',
     locationsLabel: 'Locations in the source checkout',
     nextStepLabel: 'What to check',
-    declarationLabel: 'Source declaration on GitHub',
+    declarationLabel: 'GitHub',
     lookupAgain: 'Back to error lookup',
     internalTitle: 'Internal diagnostic tokens',
     internalCompiler:
@@ -55,7 +58,9 @@ const content = {
     compilerHelp:
       '先查看第一条标明源文件的错误。根据文件、行列和完整消息定位出错的代码。若诊断的生成方提供了提示，诊断信封也会包含该提示。',
     runtimeTitle: '运行时和框架错误码',
-    runtimeHelp: '根据完整消息和堆栈定位失败的调用。部分源码摘要保留英文，每条均附有中文检查步骤。',
+    runtimeHelp:
+      '根据完整消息和堆栈定位失败的调用。部分源码摘要保留英文。每条均附有 GitHub 源码声明链接和中文检查步骤。',
+    commonChecks: '通用检查步骤',
     messageLabel: '含义',
     sourceSummaryLabel: '英文源码摘要',
     grammarLabel: '编译器语法',
@@ -63,7 +68,7 @@ const content = {
     sourceDetailsLabel: '编译器源码位置',
     locationsLabel: '源码检出中的位置',
     nextStepLabel: '检查步骤',
-    declarationLabel: '在 GitHub 查看源码声明',
+    declarationLabel: 'GitHub',
     lookupAgain: '返回错误码查找',
     internalTitle: '内部诊断标识',
     internalCompiler:
@@ -72,6 +77,78 @@ const content = {
       '若没有对应条目，请保留完整消息、命令、版本和诊断阶段。按构建诊断指南保存报告及出错的源码位置。',
   },
 } as const;
+
+interface RuntimeCheck {
+  id: string;
+  nextStep: string;
+  guideHref: string;
+  guideLabel: string;
+}
+
+function compilerLocations(occurrences: readonly { path: string; line: number }[]): string {
+  const byFile = new Map<string, number[]>();
+  for (const { path, line } of occurrences) {
+    const lines = byFile.get(path);
+    if (lines) lines.push(line);
+    else byFile.set(path, [line]);
+  }
+  return Array.from(byFile, ([path, lines]) => `${path}:${lines.join(', ')}`).join('\n');
+}
+
+function renderRuntimeCodes(locale: SiteLocale): TrustedHtml {
+  const copy = content[locale];
+  const checks = new Map<string, RuntimeCheck>();
+  const link = (href: string, label: string) =>
+    `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+  const rows = errorCodes.runtime.map((record) => {
+    const help = recoveryFor(record.value, record.family, locale);
+    const description = help.meaning || record.summary.replaceAll('`', '');
+    const sourceSummary = locale === 'zh' && !help.meaning;
+    const guideHref = siteHref(help.guide.href, locale);
+    const guideLabel = help.guide.label;
+    const checkId = help.fallbackStage && `runtime-check-${help.fallbackStage}`;
+    if (checkId && !checks.has(checkId)) {
+      checks.set(checkId, { id: checkId, nextStep: help.nextStep, guideHref, guideLabel });
+    }
+    const message = description
+      ? sourceSummary
+        ? `<p lang="en"><b lang="zh">${escapeHtml(copy.sourceSummaryLabel)}</b> ${escapeHtml(description)}</p>`
+        : `<p>${escapeHtml(description)}</p>`
+      : '';
+    const recovery = checkId
+      ? link(`#${checkId}`, guideLabel)
+      : `<dl><dt>${escapeHtml(copy.nextStepLabel)}</dt><dd><p>${escapeHtml(help.nextStep)}</p>${link(guideHref, guideLabel)}</dd></dl>`;
+    const declarationHref = `https://github.com/open-element/openelement/blob/main/${record.path}#L${record.line}`;
+    const declaration =
+      record.family === 'DirectFrameworkError'
+        ? escapeHtml(copy.declarationLabel)
+        : `<code>${escapeHtml(`${record.family}.${record.name}`)}</code>`;
+    return (
+      `<article tabindex="-1" id="${escapeHtml(record.value)}">` +
+      `<h3>${link(`#${record.value}`, record.value)}</h3>${message}${recovery}` +
+      `<a href="${escapeHtml(declarationHref)}">${declaration}</a></article>`
+    );
+  });
+  const commonChecks = Array.from(
+    checks.values(),
+    (check) =>
+      `<div id="${escapeHtml(check.id)}" tabindex="-1" class="mt-4 scroll-mt-[calc(var(--nav-height)+1rem)]">` +
+      `<dt class="font-semibold">${escapeHtml(check.guideLabel)}</dt>` +
+      `<dd class="max-w-[68ch] text-muted-foreground"><p>${escapeHtml(check.nextStep)}</p>` +
+      `<a class="text-primary underline underline-offset-4" href="${escapeHtml(check.guideHref)}">${escapeHtml(check.guideLabel)}</a></dd></div>`,
+  );
+  // Like the API registry, the compiled page consumes one SSR fragment. The
+  // runtime rows can then share checks without emitting empty list fields.
+  return trustedHtml(
+    `<h2 id="runtime-codes-heading" class="m-0 text-2xl font-bold">${escapeHtml(copy.runtimeTitle)}</h2>` +
+      `<p class="mt-2 mb-4 max-w-[68ch] text-sm text-muted-foreground">${escapeHtml(copy.runtimeHelp)}</p>` +
+      rows.join('') +
+      `<p class="mt-4 text-sm"><a class="text-primary underline underline-offset-4" href="#error-lookup">${escapeHtml(copy.lookupAgain)}</a></p>` +
+      `<section aria-labelledby="runtime-checks-heading" class="mt-8">` +
+      `<h3 id="runtime-checks-heading" class="text-xl font-bold">${escapeHtml(copy.commonChecks)}</h3>` +
+      `<dl class="text-sm">${commonChecks.join('')}</dl></section>`,
+  );
+}
 
 export function PageErrors(props: {
   metadata: { breadcrumb: string; title: string; lede: string };
@@ -82,13 +159,12 @@ export function PageErrors(props: {
   lookupExample: string;
   compilerTitle: string;
   compilerHelp: string;
-  runtimeTitle: string;
-  runtimeHelp: string;
   internalTitle: string;
   internalCompiler: string;
   internalFollowup: string;
   handlingHref: string;
   handlingLink: string;
+  runtimeHtml: TrustedHtml;
   diagnostics: Array<{
     code: string;
     anchor: string;
@@ -97,30 +173,13 @@ export function PageErrors(props: {
     sites: string;
     family: string;
     messageLabel: string;
-    messageLang: string;
+    messageLang?: 'en';
     nextStep: string;
     nextStepLabel: string;
     guideHref: string;
     guideLabel: string;
     detailsLabel: string;
     locationsLabel: string;
-  }>;
-  runtimeCodes: Array<{
-    code: string;
-    anchor: string;
-    constant: string;
-    description: string;
-    descriptionLang: string;
-    descriptionHidden: boolean;
-    sourceSummaryLabel: string;
-    sourceSummaryHidden: boolean;
-    declarationHref: string;
-    declarationLabel: string;
-    lookupAgain: string;
-    nextStep: string;
-    nextStepLabel: string;
-    guideHref: string;
-    guideLabel: string;
   }>;
 }) {
   return (
@@ -151,49 +210,28 @@ export function PageErrors(props: {
           </h2>
           <p class='mt-2 mb-4 max-w-[68ch] text-sm text-muted-foreground'>{props.compilerHelp}</p>
           {props.diagnostics.map((code) => (
-            <article
-              id={code.code}
-              data-lookup-label={code.code}
-              tabindex='-1'
-              class='scroll-mt-[calc(var(--nav-height)+1rem)] border-t border-border py-4 outline-offset-4 target:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring'
-              key={code.code}
-            >
-              <h3 class='m-0 font-mono text-base font-bold wrap-anywhere'>
-                <a class='text-primary underline underline-offset-4' href={code.anchor}>
-                  {code.code}
-                </a>
+            <article id={code.code} tabindex='-1' key={code.code}>
+              <h3>
+                <a href={code.anchor}>{code.code}</a>
               </h3>
-              <p class='mt-1 mb-0 text-xs text-muted-foreground empty:hidden'>{code.family}</p>
-              <dl class='my-2 max-w-[68ch] text-sm wrap-anywhere has-[dd:empty]:hidden'>
-                <dt class='font-semibold'>{code.messageLabel}</dt>
-                <dd class='m-0 text-muted-foreground' lang={code.messageLang}>
-                  {code.message}
+              <p class='error-family'>{code.family}</p>
+              <dl>
+                <dt>{code.messageLabel}</dt>
+                <dd lang={code.messageLang}>{code.message}</dd>
+              </dl>
+              <dl>
+                <dt>{code.nextStepLabel}</dt>
+                <dd>
+                  <p>{code.nextStep}</p>
+                  <a href={code.guideHref}>{code.guideLabel}</a>
                 </dd>
               </dl>
-              <dl class='my-2 max-w-[68ch] text-sm wrap-anywhere has-[dd:empty]:hidden'>
-                <dt class='font-semibold'>{code.nextStepLabel}</dt>
-                <dd class='m-0 text-muted-foreground'>
-                  <p class='m-0'>{code.nextStep}</p>
-                  <a class='text-primary underline underline-offset-4' href={code.guideHref}>
-                    {code.guideLabel}
-                  </a>
-                </dd>
-              </dl>
-              <details class='mt-2 text-sm wrap-anywhere'>
-                <summary class='w-fit cursor-pointer py-1 text-primary'>
-                  {code.detailsLabel}
-                </summary>
-                <p
-                  class='mt-2 mb-0 whitespace-pre-line text-muted-foreground empty:hidden'
-                  lang='en'
-                >
-                  {code.variants}
-                </p>
-                <dl class='mt-4 mb-0'>
-                  <dt class='font-semibold'>{code.locationsLabel}</dt>
-                  <dd class='m-0 font-mono text-xs whitespace-pre-line text-muted-foreground'>
-                    {code.sites}
-                  </dd>
+              <details>
+                <summary>{code.detailsLabel}</summary>
+                <p lang='en'>{code.variants}</p>
+                <dl>
+                  <dt>{code.locationsLabel}</dt>
+                  <dd>{code.sites}</dd>
                 </dl>
               </details>
             </article>
@@ -203,62 +241,9 @@ export function PageErrors(props: {
           id='runtime-codes'
           class='scroll-mt-[calc(var(--nav-height)+1rem)]'
           aria-labelledby='runtime-codes-heading'
-        >
-          <h2 id='runtime-codes-heading' class='m-0 text-2xl font-bold'>
-            {props.runtimeTitle}
-          </h2>
-          <p class='mt-2 mb-4 max-w-[68ch] text-sm text-muted-foreground'>{props.runtimeHelp}</p>
-          {props.runtimeCodes.map((code) => (
-            <article
-              id={code.code}
-              data-lookup-label={code.code}
-              tabindex='-1'
-              class='scroll-mt-[calc(var(--nav-height)+1rem)] border-t border-border py-4 outline-offset-4 target:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring'
-              key={code.code}
-            >
-              <h3 class='m-0 font-mono text-base font-bold wrap-anywhere'>
-                <a class='text-primary underline underline-offset-4' href={code.anchor}>
-                  {code.code}
-                </a>
-              </h3>
-              <p
-                class='mt-2 mb-0 max-w-[68ch] text-sm text-muted-foreground'
-                lang={code.descriptionLang}
-                hidden={code.descriptionHidden}
-              >
-                <span
-                  class='me-2 text-xs font-semibold whitespace-nowrap'
-                  lang='zh'
-                  data-source-summary-label
-                  hidden={code.sourceSummaryHidden}
-                >
-                  {code.sourceSummaryLabel}
-                </span>
-                {code.description}
-              </p>
-              <dl class='my-2 max-w-[68ch] text-sm wrap-anywhere has-[dd:empty]:hidden'>
-                <dt class='font-semibold'>{code.nextStepLabel}</dt>
-                <dd class='m-0 text-muted-foreground'>
-                  <p class='m-0'>{code.nextStep}</p>
-                  <a class='text-primary underline underline-offset-4' href={code.guideHref}>
-                    {code.guideLabel}
-                  </a>
-                </dd>
-              </dl>
-              <p class='mt-2 mb-0 font-mono text-xs text-muted-foreground wrap-anywhere empty:hidden'>
-                {code.constant}
-              </p>
-              <p class='mt-2 mb-0 flex flex-wrap gap-x-4 gap-y-1 text-sm'>
-                <a class='text-primary underline underline-offset-4' href={code.declarationHref}>
-                  {code.declarationLabel}
-                </a>
-                <a class='text-primary underline underline-offset-4' href='#error-lookup'>
-                  {code.lookupAgain}
-                </a>
-              </p>
-            </article>
-          ))}
-        </section>
+          innerHTML={props.runtimeHtml}
+          trustedHtml
+        ></section>
         <section
           id='internal-diagnostics'
           class='pt-6 scroll-mt-[calc(var(--nav-height)+1rem)]'
@@ -327,7 +312,7 @@ export default definePage(PageErrors, {
           messageLabel: help.meaning
             ? copy.messageLabel
             : copy.sourceSummaryLabel || copy.messageLabel,
-          messageLang: help.meaning ? resolved : 'en',
+          messageLang: resolved === 'zh' && !help.meaning ? ('en' as const) : undefined,
           nextStep: help.nextStep,
           nextStepLabel: copy.nextStepLabel,
           guideHref: siteHref(help.guide.href, resolved),
@@ -335,33 +320,11 @@ export default definePage(PageErrors, {
           detailsLabel: variants ? copy.detailsLabel : copy.sourceDetailsLabel,
           locationsLabel: copy.locationsLabel,
           variants,
-          sites: record.occurrences.map((site) => `${site.path}:${site.line}`).join('\n'),
+          sites: compilerLocations(record.occurrences),
           family: record.code.startsWith(compilerGrammarPrefix) ? copy.grammarLabel : '',
         };
       }),
-      runtimeCodes: errorCodes.runtime.map((record) => {
-        const help = recoveryFor(record.value, record.family, resolved);
-        const description = help.meaning || record.summary.replaceAll('`', '');
-        const showSourceSummary = resolved === 'zh' && !help.meaning && !!description;
-        return {
-          code: record.value,
-          anchor: `#${record.value}`,
-          constant:
-            record.family === 'DirectFrameworkError' ? '' : `${record.family}.${record.name}`,
-          description,
-          descriptionLang: help.meaning ? resolved : 'en',
-          descriptionHidden: !description,
-          sourceSummaryLabel: showSourceSummary ? copy.sourceSummaryLabel : '',
-          sourceSummaryHidden: !showSourceSummary,
-          declarationHref: `https://github.com/open-element/openelement/blob/main/${record.path}#L${record.line}`,
-          declarationLabel: copy.declarationLabel,
-          lookupAgain: copy.lookupAgain,
-          nextStep: help.nextStep,
-          nextStepLabel: copy.nextStepLabel,
-          guideHref: siteHref(help.guide.href, resolved),
-          guideLabel: help.guide.label,
-        };
-      }),
+      runtimeHtml: renderRuntimeCodes(resolved),
       handlingHref: siteHref(recoveryGuides.envelope[resolved].href, resolved),
       handlingLink: recoveryGuides.envelope[resolved].label,
       locale: resolved,

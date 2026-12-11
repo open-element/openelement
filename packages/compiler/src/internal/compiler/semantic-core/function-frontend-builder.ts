@@ -1,19 +1,4 @@
-/**
- * The function-component frontend builder: ONE private state machine whose
- * passes are the method tables in the sibling `function-frontend-*` modules.
- *
- * Split out of `function-frontend.ts` (Alpha18 bigpass-l2); every body below is
- * the original file's text moved verbatim. This module owns the shared state —
- * source file, resolved module, expression registry, diagnostics, recipe
- * bookkeeping and the per-component cursors — and the passes that drive the
- * whole tree (component assembly, setup-statement dispatch, module assembly).
- * The sibling tables are installed on this class's prototype after the class
- * declaration: the frontend's passes recurse into each other across module
- * boundaries, so a receiver-typed table is what keeps every method body
- * byte-identical and the import graph a DAG. The installation fails loudly on
- * a duplicate method name so a future edit cannot silently shadow one pass with
- * another.
- */
+/** Build function components with one expression registry and shared lifecycle state. */
 import ts from 'typescript';
 import {
   buildComponentBody,
@@ -45,7 +30,7 @@ import { declarationMethods } from './function-frontend-declarations.ts';
 import type { DeclarationMethods } from './function-frontend-declarations.ts';
 import { nodeMethods } from './function-frontend-nodes.ts';
 import type { NodeMethods } from './function-frontend-nodes.ts';
-import { installMethods } from './method-tables.ts';
+import { deferMethodTables } from './method-tables.ts';
 import {
   GUARDED_LOCAL_NOT_PLAIN_REFUSAL,
   isPlainGuardedLocal,
@@ -140,8 +125,6 @@ export class FunctionFrontendBuilder {
     lifecycleAdmission: FunctionLifecycleAdmission | undefined,
     resolveTypeModule?: PropsTypeModuleResolver,
   ) {
-    // Deferred seam install: the prototype tables are installed once, before
-    // the first pass can run (see ensureMethodTablesInstalled).
     ensureMethodTablesInstalled();
     this.sourceFile = sourceFile;
     this.resolved = resolved;
@@ -561,22 +544,11 @@ export class FunctionFrontendBuilder {
   }
 }
 
-const INSTALL_LABEL = 'function-frontend: duplicate builder method';
-
-/**
- * One-time, DEFERRED installation of the pass method tables on the prototype.
- *
- * Module-scope installation is a side effect the package's side-effect-free
- * module contract lets a bundler tree-shake away (the pack-surface gate rejects
- * it); the first builder construction installs the tables instead, so the loud
- * duplicate-method check still runs on every entry before any pass executes.
- */
-let methodTablesInstalled = false;
-export function ensureMethodTablesInstalled(): void {
-  if (methodTablesInstalled) return;
-  methodTablesInstalled = true;
-  installMethods(FunctionFrontendBuilder.prototype, expressionMethods, INSTALL_LABEL);
-  installMethods(FunctionFrontendBuilder.prototype, lifecycleMethods, INSTALL_LABEL);
-  installMethods(FunctionFrontendBuilder.prototype, declarationMethods, INSTALL_LABEL);
-  installMethods(FunctionFrontendBuilder.prototype, nodeMethods, INSTALL_LABEL);
-}
+const ensureMethodTablesInstalled = deferMethodTables(
+  FunctionFrontendBuilder.prototype,
+  'function-frontend: duplicate builder method',
+  expressionMethods,
+  lifecycleMethods,
+  declarationMethods,
+  nodeMethods,
+);

@@ -1,42 +1,19 @@
 /**
- * M08 input SSR → real Chromium parse → pre-claim user edit → claim.
- *
- * This is the evidence the M08 claim list still called open: the generated
- * `Field__ssr()` string is produced in Node, parsed by the real browser parser,
- * and the user edits the live `<input value>` *before* the generated claim
- * runs. The claim must adopt the parser's nodes and:
- *
- *   - leave the same input node in the same place;
- *   - keep the live `value` the user typed (a `property`, not an attribute);
- *   - keep focus, selectionStart/End/Direction and `document.activeElement`;
- *   - keep the HTML default seed (`value` attribute + `defaultValue`) at the
- *     server value instead of copying the live user input into it;
- *   - perform **0 product mutations** during the claim.
- *
- * The input also carries one dynamic `attribute` channel and one `boolean`
- * channel. A separately bound input exercises the property channel through
- * claim, unchanged model refreshes, a real model update and native reset.
- *
- * A second vertical reorders two static attributes in the parsed bytes and
- * proves the seed is still the exact ordered set: the claim fails closed with
- * `OEIR_LEAF_CLAIM_MISMATCH` before any mutation and keeps the user's edit.
- *
- * Qualification: Chromium only (Playwright `browser.version()`), LOCAL. Firefox
- * and WebKit are M13 and are not a gate. Not M13, not M08-3/4/5, not an M08 exit.
+ * Parse the generated input as a void element. Claim preserves pre-claim user
+ * edits and still checks the exact static attribute seed.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import type { Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
-import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
-import { generateLeafModule } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
-import * as compiledRuntime from '../../../element/src/internal/compiled/leaf-runtime.ts';
+import type * as compiledRuntime from '../../../element/src/internal/compiled/leaf-runtime.ts';
 import type { LifetimeScope } from '../../../element/src/internal/compiled/lifetime-scope.ts';
 import { signal as nodeSignal } from '../../../element/src/internal/signal/framework.ts';
-import { ELEMENT_CLASSIFIER as CLASSIFIER, REPO_ROOT } from './testlib/element-classifier.ts';
+import {
+  compileFixture,
+  createClaimSuite,
+  ssr,
+  SETUPSUITE_TIMEOUT,
+} from './testlib/m08-browser-harness.ts';
 
 const FILE = '/proj/src/input-ssr-browser.tsx';
 
@@ -50,54 +27,7 @@ function PropertyField(props) {
 }
 `;
 
-const RUNTIME = { ...compiledRuntime };
-const SSR_EXPORT = /^export function ([\w$]+)\(/gm;
-const RUNTIME_IMPORT = /^import \{([^}]+)\} from [^;]+;$/m;
-
-function instantiate(module: string): Record<string, unknown> {
-  const exported = [...module.matchAll(SSR_EXPORT)].map((match) => match[1]!);
-  const importMatch = module.match(RUNTIME_IMPORT);
-  if (importMatch === null) throw new Error('generated module has no runtime import');
-  const imported = importMatch[1]!
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
-  const body = module
-    .replace(RUNTIME_IMPORT, `const { ${imported.join(', ')} } = __oe_runtime;`)
-    .replace(/^export function /gm, 'function ');
-  const factory = new Function(
-    '__oe_runtime',
-    `"use strict";\n${body}\nreturn { ${exported.join(', ')} };`,
-  ) as (runtime: Record<string, unknown>) => Record<string, unknown>;
-  return factory(RUNTIME);
-}
-
-interface Fixture {
-  readonly module: string;
-  readonly loaded: Record<string, unknown>;
-}
-
-function compile(source: string): Fixture {
-  const front = compileFunctionModule(source, FILE, { importClassifier: CLASSIFIER });
-  expect(front.diagnostics, 'frontend admission').toEqual([]);
-  const generated = generateLeafModule(front.module!);
-  expect(generated.diagnostics.map((item) => item.message)).toEqual([]);
-  expect(generated.module).not.toBeNull();
-  return { module: generated.module!, loaded: instantiate(generated.module!) };
-}
-
-type SsrFunction = (
-  props?: Record<string, unknown>,
-  host?: { readonly bindings: Record<string, unknown> },
-) => string;
-
-function ssr(loaded: Record<string, unknown>, name: string): SsrFunction {
-  const value = loaded[`${name}__ssr`];
-  if (typeof value !== 'function') throw new Error(`missing ${name}__ssr`);
-  return value as SsrFunction;
-}
-
-const FIELD_FIXTURE = compile(SOURCE);
+const FIELD_FIXTURE = compileFixture(SOURCE, FILE);
 const FIELD_HTML = (() => {
   const label = nodeSignal('x');
   return ssr(FIELD_FIXTURE.loaded, 'Field')(
@@ -109,82 +39,9 @@ const FIELD_HTML = (() => {
 const EXPECTED_FIELD_HTML =
   '<section><input id="field" value="hello" data-kind="seed" data-tone="warm" required=""><span><!--oe:t:0-->x<!--oe:/t:0--></span></section>';
 
-function browserHarnessModule(module: string): string {
-  const importMatch = module.match(RUNTIME_IMPORT);
-  if (importMatch === null) throw new Error('generated module has no runtime import');
-  const imported = importMatch[1]!
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
-  const names = [...module.matchAll(/^export function ([\w$]+)\(/gm)].map((match) => match[1]!);
-  const body = module
-    .replace(RUNTIME_IMPORT, `const { ${imported.join(', ')} } = window.__oeRuntime;`)
-    .replace(/^export function /gm, 'function ');
-  return `(function () {\n${body}\nwindow.__oeModule = { ${names.join(', ')} };\n})();\n`;
-}
-
-let runtimeBundle = '';
-let runtimeBundleDir = '';
-let browser: Browser;
-
-beforeAll(async () => {
-  runtimeBundleDir = mkdtempSync(join(tmpdir(), 'oe-m08-input-ssr-'));
-  const entry = join(runtimeBundleDir, 'entry.ts');
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  writeFileSync(
-    entry,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `export { assertElementInHtmlNamespace, assertEachAnchor, assertEachEndMarker, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, readEntryKeyMarker } from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export { emitComment, entryKeyMarker, MARKERS, markerText, parseEachMarker, parseEntryKeyMarker, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      `export { LifetimeScope } from ${JSON.stringify(join(element, 'compiled/lifetime-scope.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  const result = await build({
-    configFile: false,
-    root: runtimeBundleDir,
-    logLevel: 'silent',
-    build: {
-      write: false,
-      minify: false,
-      lib: { entry, formats: ['iife'], name: '__oeRuntime', fileName: () => 'runtime.js' },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (output as Array<{ type: string; code?: string }>).find(
-    (item) => item.type === 'chunk',
-  );
-  if (chunk?.code === undefined) throw new Error('runtime bundle produced no chunk');
-  runtimeBundle = chunk.code;
-  browser = await chromium.launch();
-  console.log(`[M08-input-ssr] engine=chromium version=${browser.version()} LOCAL`);
-}, 120_000);
-
-afterAll(async () => {
-  await browser?.close();
-  if (runtimeBundleDir !== '') rmSync(runtimeBundleDir, { recursive: true, force: true });
-});
-
-async function newPage(): Promise<Page> {
-  const page = await browser.newPage();
-  await page.setContent('<!doctype html><html><body><div id="host"></div></body></html>');
-  await page.addScriptTag({ content: runtimeBundle });
-  await page.addScriptTag({ content: browserHarnessModule(FIELD_FIXTURE.module) });
-  return page;
-}
+const { setupSuite, teardownSuite, newPage } = createClaimSuite('input SSR');
+beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
+afterAll(teardownSuite);
 
 interface MutationNote {
   readonly type: string;
@@ -238,8 +95,9 @@ function runClaim(page: Page, html: string, expected: string, edit: boolean): Pr
           __oeModule: Record<string, (owner: unknown, host: unknown) => unknown>;
         }
       ).__oeModule;
-      const host = document.getElementById('host') as HTMLElement;
+      const host = document.createElement('div');
       host.innerHTML = html;
+      document.body.append(host);
       const section = host.firstElementChild as HTMLElement;
       const input = section.querySelector('input') as HTMLInputElement;
 
@@ -353,7 +211,7 @@ describe('M08 input SSR → parse → pre-claim user edit → claim (Chromium LO
   });
 
   test('claim preserves live value/focus/selection and the default seed with 0 mutations', async () => {
-    const page = await newPage();
+    const page = await newPage(FIELD_FIXTURE);
     try {
       const result = await runClaim(page, FIELD_HTML, EXPECTED_FIELD_HTML, true);
       expect(result.error).toBeNull();
@@ -394,7 +252,7 @@ describe('M08 input SSR → parse → pre-claim user edit → claim (Chromium LO
       '<input value="hello" id="field"',
     );
     expect(reordered).not.toBe(EXPECTED_FIELD_HTML);
-    const page = await newPage();
+    const page = await newPage(FIELD_FIXTURE);
     try {
       const result = await runClaim(page, reordered, EXPECTED_FIELD_HTML, true);
       expect(result.error).toContain('OEIR_LEAF_CLAIM_MISMATCH');
@@ -428,7 +286,7 @@ describe('M08 input SSR → parse → pre-claim user edit → claim (Chromium LO
   ])(
     'bound input with SSR $seed, edit $edit, and initial model $initial',
     async ({ seed, edit, initial, claimedValue }) => {
-      const page = await newPage();
+      const page = await newPage(FIELD_FIXTURE);
       try {
         const html = ssr(FIELD_FIXTURE.loaded, 'PropertyField')({ value: seed, label: 'initial' });
         const result = await page.evaluate(
@@ -448,8 +306,9 @@ describe('M08 input SSR → parse → pre-claim user edit → claim (Chromium LO
                 ): Parameters<typeof compiledRuntime.claimRecipe>[1];
               };
             };
-            const host = document.getElementById('host')!;
+            const host = document.createElement('div');
             host.innerHTML = html;
+            document.body.append(host);
             const form = host.querySelector('form')!;
             const field = form.querySelector('input')!;
             const label = form.querySelector('output')!;

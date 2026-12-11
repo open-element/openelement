@@ -64,32 +64,3 @@ export const SITE_BUDGET = {
   islandKB: 84,
   totalJsKB: 408,
 } as const;
-
-/**
- * Report-only dimensions (T10 R7, G3-approved): the numbers the enforced SLO
- * above never covered — page HTML, first-view CSS, fonts and local media.
- * They are baselines measured on the
- * alpha.15 candidate build (2026-10-18, lane/t10-audit), not aspirations:
- * `www/tools/check-site-budget.ts` prints actual-vs-baseline and exits 0
- * unless `--strict` is passed, so this phase records the shape of the site
- * without turning a fresh measurement into a red gate.
- *
- * Why report-only first: these are whole-page figures measured on one machine.
- * The repository already documents the cross-runner byte spread (the tolerance
- * notes in www/tools/check-doc-figures.ts), so widening the SLO needs a
- * tolerance policy and a stable CI baseline — a deliberate follow-up, not a
- * detail to guess at now.
-
- */
-export const SITE_BUDGET_REPORT_ONLY = {
-  /** Median gzipped bytes of a page's HTML (the generated mega-page excluded). */
-  htmlMedianKB: 15,
-  /** Largest gzipped HTML page — the generated /reference index. */
-  htmlMaxKB: 230,
-  /** Gzipped bytes of every stylesheet one page links (both big sheets). */
-  cssKB: 43,
-  /** Every font file the artifact ships, raw bytes (woff2 is already compressed). */
-  fontKB: 377,
-  /** Media bytes inside the artifact that a built page references. */
-  mediaKB: 0,
-} as const;

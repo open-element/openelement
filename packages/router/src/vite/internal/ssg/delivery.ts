@@ -13,22 +13,15 @@ import type {
   IslandDeliveryStrategy,
 } from '@openelement/protocol/ssg';
 export type { IslandDeliveryStrategy } from '@openelement/protocol/ssg';
-import { HYDRATION_STRATEGIES, isValidTagName, type HydrationStrategy } from '@openelement/element';
+import { isValidTagName, type HydrationStrategy } from '@openelement/element';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import { isInvalidIslandMedia } from '../../../internal/island-media.ts';
 import { buildError, DeliveryErrorCode } from '../../../internal/error-codes.ts';
 
-// Derived from the element protocol's single-source strategy list (same
-// derivation as authoring.ts): a new hydration strategy lands here
-// automatically instead of drifting behind a hardcoded copy.
-export const ISLAND_DELIVERY_STRATEGIES: readonly [
-  'load',
-  'idle',
-  'visible',
-  'only',
-  'none',
-  'media',
-] = [...HYDRATION_STRATEGIES, 'media'] as const;
+export {
+  ISLAND_DELIVERY_STRATEGIES,
+  isIslandDeliveryStrategy,
+} from '../../../internal/island-media.ts';
 
 /** One capability module may deliver several native custom elements. */
 export interface ClientIslandDeliveryEntry extends ClientIslandEntry {
@@ -73,12 +66,6 @@ export function validateIslandMediaQuery(media: unknown, context = 'island'): st
     );
   }
   return normalized;
-}
-
-export function isIslandDeliveryStrategy(value: unknown): value is IslandDeliveryStrategy {
-  return (
-    typeof value === 'string' && (ISLAND_DELIVERY_STRATEGIES as readonly string[]).includes(value)
-  );
 }
 
 /** Validate a one-to-many tag list without executing an island module. */

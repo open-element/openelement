@@ -1,13 +1,6 @@
 /**
- * M08 text boundary — real Chromium parse → claim → update vertical.
- *
- * The server string is the generated `__ssr` output (Node side, real runtime
- * modules), the browser parser owns the nodes, and the generated claim adopts
- * exactly those nodes. LOCAL Chromium only: this is not M13 and not a browser
- * qualification. It is the slice's proof that adjacent and empty text slots
- * claim with zero equal-seed mutations, keep per-slot identity, lazily insert
- * on empty→non-empty, retain the node on non-empty→empty, update independently,
- * and clean up on `dispose(true)`.
+ * Confirm adjacent and empty dynamic text slots survive HTML parsing, claim
+ * and subsequent updates as individually owned values.
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
@@ -20,6 +13,7 @@ import {
   ssr,
   teardownSuite,
 } from './generated-leaf.text-boundary-testlib.ts';
+import { describeLazyAndCursorCases } from './generated-leaf.text-boundary.lazy-and-cursor-cases.ts';
 import type { PairSnapshot } from './generated-leaf.text-boundary-testlib.ts';
 
 beforeAll(setupSuite, SETUPSUITE_TIMEOUT);
@@ -553,4 +547,6 @@ describe('M08 text boundary — Chromium parse and claim', () => {
     expect(result.afterDetachDispose).toBe(0);
     await page.close();
   });
+
+  describeLazyAndCursorCases();
 });

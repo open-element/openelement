@@ -15,11 +15,9 @@ if (import.meta.main) {
     throw new Error('publish CI guard requires a repository, exact candidate SHA and output path');
   }
 
-  const { qualificationRun, ci, refusals, skips, notes } = await collectCiEvidence(
+  const { qualificationRun, mainPushRunId, refusals, skips, notes } = await collectCiEvidence(
     createGhSource(REPOSITORY),
     CANDIDATE_SHA,
-    true,
-    true,
   );
   for (const note of notes) console.log(`::notice::${note}`);
   if (refusals.length || skips.length || !qualificationRun) {
@@ -31,6 +29,6 @@ if (import.meta.main) {
   }
   appendFileSync(GITHUB_OUTPUT, `run_id=${qualificationRun.id}\n`);
   console.log(
-    `Full CI run ${qualificationRun.id} and main push ${ci.mainPush?.runId ?? qualificationRun.id} verified for ${CANDIDATE_SHA}`,
+    `Full CI run ${qualificationRun.id} and main push ${mainPushRunId ?? qualificationRun.id} verified for ${CANDIDATE_SHA}`,
   );
 }

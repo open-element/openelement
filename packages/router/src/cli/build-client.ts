@@ -13,7 +13,8 @@
  * fallback).
  */
 
-import { build as viteBuild } from 'vite';
+import { build as viteBuild, type Plugin } from 'vite';
+import { resolve as resolvePath } from 'pathe';
 import { runtimeModulePath } from '../vite/internal/runtime-module-path.ts';
 import { formatError } from '@openelement/element';
 import { createLogger } from '@openelement/element';
@@ -22,43 +23,37 @@ import { ELEMENT_RUNTIME_PROBE_DEFINE } from '../vite/internal/element-runtime-p
 import type { OpenElementBuildContext } from '../vite/build-context.ts';
 import type { CompilerProject } from '../vite/internal/compiler-project.ts';
 import type { ModuleWalkResolver } from '../vite/internal/module-graph-walk.ts';
+import type { ResolvedStyleSelection } from '../vite/internal/style-plan.ts';
 import { scanSourcesForProject } from '../vite/internal/scan-module-sources.ts';
 import { createScanPass } from '../vite/internal/scan-pass.ts';
 import { type ClientBuildResult, prepareClientBuild } from './build-client-setup.ts';
 import { createClientBuildConfig } from './build-client-config.ts';
 import { createClientBuildPlugins } from './build-client-plugins.ts';
 import { finalizeClientBuild } from './build-client-manifests.ts';
+import { invalidateClientReports } from '../vite/internal/client-output.ts';
+import { buildOutputPathResolver } from '../vite/internal/build-output-path.ts';
 const log = createLogger('build-client');
-
-/** The build-side facts the caller owns and this entry threads into the build. */
-export interface ClientBuildOptions {
-  /**
-   * The BUNDLER's resolver — the calling hook's own `this.resolve`. The client
-   * island reachability walk follows authored specifiers through it (relative,
-   * `#imports`, alias, package export and tsconfig paths alike; RK-11). A
-   * build whose app has route/layout sources but no resolver fails closed
-   * instead of narrowing the traversal.
-   */
-  readonly resolve?: ModuleWalkResolver;
-}
 
 async function buildClient(
   ctx: OpenElementBuildContext,
+  resolve: ModuleWalkResolver,
+  stylePlan: ResolvedStyleSelection | undefined,
   project?: CompilerProject,
-  options: ClientBuildOptions = {},
-): Promise<ClientBuildResult> {
+  publicFiles?: readonly string[],
+): Promise<ClientBuildResult | null> {
   // DUP-02: ONE pass-scoped source/parse memo for the whole client build
   // lifecycle. The reachability walk (before Vite starts) and the build's own
   // discovery walks (recipe graph, server-rendered style edges) read the same
   // authored modules; the pass makes that one read and one analysis per module
   // per build, and its lifetime ends when this function returns.
   const scanPass = createScanPass(scanSourcesForProject(project));
-  const prepared = await prepareClientBuild(ctx, {
-    ...(options.resolve === undefined ? {} : { resolve: options.resolve }),
+  const state = await prepareClientBuild(ctx, {
+    resolve,
+    stylePlan,
+    publicFiles,
     sources: scanPass,
   });
-  if (prepared.kind === 'skip') return prepared.result;
-  const state = prepared.state;
+  if (state === null) return null;
 
   // The runtime define seam: the production client build injects the element
   // runtime's probe and message-record defines. The spreads live here, in the
@@ -79,10 +74,30 @@ async function buildClient(
     scheduler: runtimeModulePath('./ssg/island-scheduler.ts'),
     enhance: runtimeModulePath('./ssg/form-enhancement-loader.ts'),
   };
-  const clientPlugins = createClientBuildPlugins(state, clientRuntimeModules);
+  const outputDir = resolvePath(state.root, state.outDir);
+  const retained = new Set(publicFiles);
+  const clientPlugins = [
+    ...createClientBuildPlugins(state, clientRuntimeModules),
+    {
+      name: 'open:client-output',
+      generateBundle: {
+        order: 'post',
+        handler(_options, bundle) {
+          const resolveFile = buildOutputPathResolver(outputDir);
+          for (const name of Object.keys(bundle)) {
+            const file = `client/${name}`;
+            if (retained.has(file))
+              throw new Error(`Client build conflicts with public output at ${file}`);
+            resolveFile(file);
+          }
+        },
+      },
+    } satisfies Plugin,
+  ];
   const clientConfig = createClientBuildConfig(state, clientPlugins, clientRuntimeDefines, project);
 
   try {
+    invalidateClientReports(outputDir);
     const outputs = await viteBuild(clientConfig);
     return await finalizeClientBuild(state, outputs);
   } catch (error) {

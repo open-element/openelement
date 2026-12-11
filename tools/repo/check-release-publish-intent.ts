@@ -100,14 +100,18 @@ export type { HarnessPaths } from './release-publish-intent-harness.ts';
 // Matrix
 // ---------------------------------------------------------------------------
 
-export function runMatrix(paths: HarnessPaths = {}): ScenarioOutcome[] {
-  const harness = createIntentHarness(paths);
+export function runMatrix(paths: HarnessPaths = {}, scenarioId?: string): ScenarioOutcome[] {
+  const harness = createIntentHarness(paths, scenarioId);
   registerTriggerScenarios(harness);
   registerEvidenceScenarios(harness);
   registerDispatchScenarios(harness);
   registerRegistryScenarios(harness);
   registerContractScenarios(harness);
-  return harness.finish();
+  const outcomes = harness.finish();
+  if (scenarioId !== undefined && outcomes.length === 0) {
+    throw new Error(`unknown scenario "${scenarioId}"`);
+  }
+  return outcomes;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,17 +1,5 @@
-/**
- * DUP-05 — the component-package producer parses each authored module ONCE.
- *
- * The producer used to parse one module four to five times per build: the
- * runtime-import validation, the authored-CSS scan, the component-project
- * analysis and the recipe-lane compile each built their own TypeScript AST, and
- * the declaration emit then built the package's type-checker program on top.
- *
- * This suite pins the counting contract: for a library with N authored modules
- * the producer performs exactly N `typescriptParser.parseModule` calls (ONE per
- * module) and exactly ONE `ts.createProgram` call (the single declaration
- * program every module's types share). The emitted package is unchanged: the
- * bytes and manifest are the same the shared parse produced before.
- */
+/** The component-package producer parses each authored source once. */
+
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, expect, test, vi } from 'vitest';

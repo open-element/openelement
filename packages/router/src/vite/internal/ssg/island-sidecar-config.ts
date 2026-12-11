@@ -3,8 +3,7 @@ import ts from 'typescript';
 import { isValidTagName } from '@openelement/element';
 import { hasControlCharacter } from '../../../internal/control-characters.ts';
 import {
-  ISLAND_DELIVERY_STRATEGIES,
-  type IslandDeliveryStrategy,
+  isIslandDeliveryStrategy,
   resolveIslandDeliveryTags,
   validateIslandDeliveryTags,
   validateIslandMediaQuery,
@@ -86,10 +85,10 @@ function parseStaticIslandConfig(
       meta[key] = raw.kind === ts.SyntaxKind.TrueKeyword;
     } else if (key === 'hydrate') {
       const value = literalText(raw, 'openElement.hydrate');
-      if (!(ISLAND_DELIVERY_STRATEGIES as readonly string[]).includes(value)) {
+      if (!isIslandDeliveryStrategy(value)) {
         throw staticOpenElementError(`openElement.hydrate has unsupported value "${value}"`);
       }
-      meta.hydrate = value as IslandDeliveryStrategy;
+      meta.hydrate = value;
     } else if (key === 'media') {
       meta.media = validateIslandMediaQuery(
         literalText(raw, 'openElement.media'),

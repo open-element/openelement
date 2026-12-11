@@ -1,28 +1,7 @@
 /**
- * M09 non-primitive property retention — LOCAL Chromium vertical.
- *
- * Authored sidecar (property-only array/object/trustedHtml rows) -> real lane
- * -> generated module -> Node/`__ssrHost` bytes -> parser DSD adoption ->
- * generated class claim; then real instance behavior in the browser:
- *
- * - default graphs are materialised fresh per element instance and are DEEP
- *   independent between instances (no shared module-level default graph);
- * - caller writes preserve the caller's reference (no clone) and refresh the
- *   claimed DOM through the shell's propsChanged channel;
- * - reconnect retains the SAME instance state/references; the pre-upgrade own
- *   property path validates and preserves the caller value;
- * - non-primitive rows expose no attribute/JSON channel: the host tag carries
- *   no such attributes, setAttribute on the name is ignored, and the property
- *   is the only channel;
- * - the existing trustedHtml brand is required for writes: a plain `{ html }`
- *   object or a string fails closed and is never promoted;
- * - wrong array/object shapes fail closed;
- * - the SSR host wrapper folds the in-process props record through the shell
- *   resolver (defaults fresh per render, supplied references preserved) and the
- *   claimed DOM shows the folded content. No server→client seed/JSON wire is
- *   claimed: the client instance keeps its own defaults (M11 transport gap).
- *
- * One engine (Chromium), LOCAL; not M09 exit, not M11 transport.
+ * Check array, object and TrustedHtml property rows through real generated
+ * custom elements. Defaults are fresh per instance. Own values and SSR seeds
+ * follow the descriptor, preserve references where applicable and validate shape.
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';
@@ -540,11 +519,12 @@ describe('non-primitive property retention on the generated element (Chromium)',
     }
   });
 
-  test('SSR host folds supplied props through the resolver and seeds the non-primitive rows', async () => {
+  test('the SSR host validates supplied rows and restores the parsed seed on claim', async () => {
     const page = await openPage();
     try {
-      const result = await page.evaluate((tagName) => {
+      const result = await page.evaluate(async (tagName) => {
         const mod = window.__oeNp;
+        const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
         const supplied = {
           events: [{ id: 'server', body: 'server-row' }],
           model: { title: 'server-title', rows: ['server'] },
@@ -569,9 +549,15 @@ describe('non-primitive property retention on the generated element (Chromium)',
         }
         const frame = document.createElement('div');
         frame.setHTMLUnsafe(hostHtml);
-        const host = frame.firstElementChild as HTMLElement;
+        const host = frame.firstElementChild as HTMLElement & {
+          events: typeof supplied.events;
+          model: typeof supplied.model;
+        };
+        const attributesBeforeClaim = host.getAttributeNames();
+        const serverItem = host.shadowRoot!.querySelector('li');
         document.body.append(frame);
         customElements.define(tagName, mod.NpElement);
+        await tick();
         const claimedList = [...host.shadowRoot!.querySelectorAll('li')]
           .map((item) => item.textContent)
           .join(',');
@@ -580,28 +566,27 @@ describe('non-primitive property retention on the generated element (Chromium)',
           claimedList,
           forgedCode,
           unusedForgedCode,
-          clientEvents: (host as unknown as { events: Array<{ id: string }> }).events[0]!.id,
+          attributesBeforeClaim,
+          attributesAfterClaim: host.getAttributeNames(),
+          events: host.events,
+          model: host.model,
+          sameItem: host.shadowRoot!.querySelector('li') === serverItem,
         };
       }, SITE.tag);
       expect(result.hostHtml).toContain('server-row');
-      // No PER-ROW attribute is invented: the channel is one JSON seed
-      // attribute (D-18c), never `events=…`/`model=…`.
-      expect(result.hostHtml).not.toContain('events=');
-      expect(result.hostHtml).not.toContain('model=');
-      expect(result.hostHtml).not.toContain('articleHtml=');
-      // The seed attribute IS present, and it carries the array/object rows.
-      expect(result.hostHtml).toContain('data-oe-prop-seed');
-      // SSR bytes show the folded server values, and — since D-18c shipped the
-      // transport — the claimed instance starts from the SAME values instead of
-      // silently reverting to its own defaults.
+      expect(result.attributesBeforeClaim).toEqual(['data-oe-prop-seed']);
+      expect(result.attributesAfterClaim).toEqual([]);
       expect(result.claimedList).toBe('server-row');
-      expect(result.clientEvents).toBe('server');
+      expect(result.sameItem).toBe(true);
+      expect(result.events).toEqual([{ id: 'server', body: 'server-row' }]);
+      expect(result.model).toEqual({ title: 'server-title', rows: ['server'] });
       expect(result.forgedCode).toBe('OEIR_SHELL_PROPERTY_TYPE_MISMATCH');
       expect(result.unusedForgedCode).toBeNull();
     } finally {
       await page.close();
     }
   });
+
   test('SSR host reads supplied getters per read and never executes unused getters', async () => {
     const page = await openPage();
     try {
@@ -809,76 +794,6 @@ describe('non-primitive property retention on the generated element (Chromium)',
       await page.close();
     }
   });
-  /**
-   * D-18c / M11-3 — the JSON seed actually round-trips through a real claim.
-   *
-   * The producer half is pinned in the Node suite. These two rows prove the
-   * claim reads it: a supplied array/object row reaches the client instance as
-   * the SAME value the server rendered with, and a seed the descriptor cannot
-   * explain fails closed instead of silently keeping defaults.
-   */
-  test('the SSR prop seed restores supplied non-primitive rows on claim', async () => {
-    const page = await openPage();
-    try {
-      const result = await page.evaluate(
-        async ([tagName, seed]) => {
-          const mod = (window as unknown as { __oeNp: Record<string, unknown> }).__oeNp;
-          const tick = (window as unknown as { __oeTick: () => Promise<void> }).__oeTick;
-          const frame = document.createElement('div');
-          // The REAL path: the caller supplies the non-primitive rows to the
-          // host producer, which serializes them onto the seed attribute itself.
-          // Passing a hand-built attribute would test a wire nobody writes.
-          const withSeed = (mod.NpCard__ssrHost as (p?: unknown, l?: unknown) => string)(
-            JSON.parse(seed as string),
-            undefined,
-          );
-          frame.setHTMLUnsafe(withSeed);
-          const host = frame.firstElementChild as HTMLElement & {
-            events?: Array<{ id: string; body: string }>;
-            model?: { title: string; rows: string[] };
-          };
-          const debugMarkup = withSeed;
-          document.body.append(frame);
-          // Upgrade AFTER the markup is in the document, the ordering the other
-          // SSR verticals use: the parser is what creates the host, and the
-          // claim then runs against an already-parsed DSD tree.
-          customElements.define(tagName as string, mod.NpElement as CustomElementConstructor);
-          await tick();
-          return {
-            debugMarkup,
-            attributeGone: host.getAttribute('data-oe-prop-seed') === null,
-            events: host.events,
-            model: host.model,
-            listText: [...host.shadowRoot!.querySelectorAll('li')]
-              .map((item) => item.textContent)
-              .join(','),
-          };
-        },
-        [
-          SITE.tag,
-          JSON.stringify({
-            events: [{ id: 'from-ssr', body: 'server-row' }],
-            model: { title: 'server-title', rows: ['r1'] },
-          }),
-        ],
-      );
-      // What did the producer actually emit? Asserting this first names the
-      // failure precisely instead of reporting "no events".
-      expect(result.debugMarkup, 'the producer emits the seed attribute').toContain(
-        'data-oe-prop-seed',
-      );
-      expect(result.events).toEqual([{ id: 'from-ssr', body: 'server-row' }]);
-      expect(result.model).toEqual({ title: 'server-title', rows: ['r1'] });
-      // The RENDERED content follows the restored state, so a visitor and the
-      // upgraded component agree.
-      expect(result.listText).toContain('server-row');
-      // Consumed once: the shell removes the transport attribute.
-      expect(result.attributeGone, 'the seed attribute is consumed').toBe(true);
-    } finally {
-      await page.context().close();
-    }
-  });
-
   test('a prop seed the descriptor cannot explain fails closed', async () => {
     const page = await openPage();
     try {

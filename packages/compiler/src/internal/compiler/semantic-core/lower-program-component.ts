@@ -50,7 +50,7 @@ export const componentMethods = {
         'OEC9032',
         `<${name}> is not a server function component — import it from the module that exports ` +
           'it (a server function component composes only by direct call to another server ' +
-          'function component; @element components compose by tag name)',
+          'function component; use the registered tag name for a custom element)',
       );
     }
     if (this.server.asyncComponents.has(local) && this.server.asyncFunction !== true) {
@@ -162,7 +162,7 @@ export const componentMethods = {
         this.fail(
           sourceNode,
           'OEC9011',
-          "conditional class branches must be string literals: class={this.<cond> ? 'a' : 'b'}",
+          "conditional class branches must be string literals: class={props.active ? 'a' : 'b'}",
         );
       }
       // Both branches are compile-time literals: the compiler's own grammar

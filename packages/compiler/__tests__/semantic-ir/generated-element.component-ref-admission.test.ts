@@ -1,27 +1,6 @@
 /**
- * The component-reference prop admission, pinned on both compile lanes.
- *
- * The admission has ONE owner: `admitComponentRefProps`
- * (generated-leaf/component-ref-props.ts). `emitComponentRefProps` (the mount,
- * claim and cross-module SSR prop records) and the module-local SSR reference
- * (`emitSsrComponentRef`, generated-leaf/server-component.ts) both call it. It
- * skips `key`, refuses a prop named `children` with
- * `OEIR_LEAF_UNSUPPORTED_COMPONENT`, and sends every other prop through
- * `componentPropAdmitted` (`OEIR_LEAF_UNSUPPORTED_ATTRIBUTE`). A refusal does
- * not stop the loop, and every diagnostic carries the reference's own span.
- *
- * What a compile can observe (measured, not assumed):
- *
- * - A refused reference surfaces exactly ONE diagnostic. The mount phase runs
- *   first and its refusal stops the claim and SSR phases, so the reported
- *   diagnostic is always the mount phase's. The SSR call site's refusal is
- *   never reported through these entries; the positive controls are the rows
- *   that execute the SSR call, in its admitting branch.
- * - A static attribute whose name passes the name pattern is an ordinary prop:
- *   `class="box"` is admitted. Only a dynamic attribute has a channel to refuse.
- * - On the recipe lane a `children` prop value never reaches the admission. The
- *   claimability walk (or, for a JSX value, the recipe-shape gate) refuses the
- *   export first, so that lane pins the channel refusal and those shadows.
+ * Check the same authored component-reference prop restrictions at the island
+ * and recipe compile entries, including diagnostic cardinality and spans.
  */
 
 import { describe, expect, test } from 'vitest';

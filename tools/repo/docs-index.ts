@@ -101,7 +101,7 @@ export function checkDocsIndex(root = '.', deps: DocsIndexDeps = {}): DocsIndexR
   const violations: DocsIndexViolation[] = [];
   const docs = loadDocs(root, violations);
   const history = loadHistory(root, violations, deps);
-  const architectureIndex = history === undefined ? '' : renderArchitectureIndex(docs, root);
+  const architectureIndex = history === undefined ? '' : renderArchitectureIndex(docs);
   const legacyRegister = history === undefined ? '' : renderLegacyRegister(history);
 
   const checkBlock = (path: string, name: string, body: string): void => {

@@ -1,21 +1,15 @@
-/**
- * plugin.ts: dev route rescan (#1028).
- *
- * Route scanning used to happen only in buildStart(); a route file added
- * while the dev server ran was never picked up (404 until restart). The core
- * plugin's dev watcher must re-scan the routes dir, rebuild the cached entry
- * descriptor (virtualEntryPlugin.load() renders from it), invalidate the
- * virtual entry module, and full-reload.
- */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import process from 'node:process';
 import { expect, test } from 'vitest';
 import { join } from 'node:path';
 import { DEV_STYLE_LINKS_MODULE_ID } from '../src/vite/dev-style-components.ts';
 import { createOpenPlugin } from '../src/vite/plugin.ts';
-import { TestFileWatcher, testDevModuleGraphs } from './test-watcher.ts';
-
-const RESOLVED_ENTRY_ID = '\0virtual:open-hono-entry';
+import { OpenElementBuildContext } from '../src/vite/build-context.ts';
+import { RESOLVED_CLIENT_ENTRY_ID } from '../src/vite/internal/ssg/client-entry-virtual-id.ts';
+import { RESOLVED_ENTRY_ID } from '../src/vite/plugin-virtual-modules.ts';
+import { configureTestWatcher, waitFor } from './test-watcher.ts';
 
 const INDEX_ROUTE = `import { definePage } from '@openelement/router';
 export const tagName = 'test-index-page';
@@ -45,103 +39,84 @@ type Hooked = {
   load?: (id: string) => unknown;
 };
 
-/** Wait until predicate() holds; fails the test after ~2s. */
-async function waitFor(predicate: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 2000;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for: ${what}`);
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
-
-test('openPlugin: route file added during dev triggers descriptor rescan (#1028)', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'oe-route-rescan-'));
+test('route and island additions and removals update both dev environments', async () => {
+  const dir = realpathSync(await mkdtemp(join(tmpdir(), 'oe-dev-rescan-')));
+  const previousCwd = process.cwd();
   try {
+    process.chdir(dir);
     const routesDir = join(dir, 'routes');
-    await mkdir(routesDir, { recursive: true });
+    const islandsDir = join(dir, 'islands');
+    const aboutRoute = join(routesDir, 'about.tsx');
+    const counterIsland = join(islandsDir, 'my-counter.ts');
+    await mkdir(routesDir);
+    await mkdir(islandsDir);
     await writeFile(join(routesDir, 'index.tsx'), INDEX_ROUTE);
-
-    const plugins = createOpenPlugin({ routesDir }) as Hooked[];
-    const core = plugins.find((p) => (p as { name?: string }).name === 'open:core')!;
-    const virtualEntry = plugins.find(
-      (p) => (p as { name?: string }).name === 'open:virtual-entry',
-    )!;
-
-    await core.buildStart!();
-
-    const devStyles = plugins.find(
-      (plugin) => (plugin as { name?: string }).name === 'open:style-components-dev',
-    )!;
-    expect(String(devStyles.load!(DEV_STYLE_LINKS_MODULE_ID))).toContain(
-      '__setSsrRenderableTags([]);',
+    await writeFile(
+      join(islandsDir, 'first-island.ts'),
+      'export default class FirstIsland extends HTMLElement {}',
     );
 
-    const entryBefore = String(virtualEntry.load!(RESOLVED_ENTRY_ID));
-    expect(entryBefore).toContain('index.tsx');
-    expect(entryBefore.includes('about.tsx')).toEqual(false);
+    const options = { routesDir: 'routes', islandsDir: 'islands' };
+    const ctx = new OpenElementBuildContext(options);
+    const plugins = createOpenPlugin(options, ctx) as Array<Hooked & { name: string }>;
+    const byName = (name: string) => plugins.find((plugin) => plugin.name === name)!;
+    const core = byName('open:core');
+    const entry = () => String(byName('open:virtual-entry').load!(RESOLVED_ENTRY_ID));
+    const islandClient = async () =>
+      String(await byName('open:dev-island-client').load!(RESOLVED_CLIENT_ENTRY_ID));
+    await core.buildStart!();
 
-    const watcher = new TestFileWatcher();
-    const sent: unknown[] = [];
-    const invalidated: string[] = [];
-    const ssrInvalidated: string[] = [];
-    core.configureServer!({
-      config: { root: dir },
-      watcher,
-      hot: { send: (payload: unknown) => sent.push(payload) },
-      ...testDevModuleGraphs((id, env) => (env === 'ssr' ? ssrInvalidated : invalidated).push(id)),
-      httpServer: null,
-    });
+    expect(ctx.phase1.islandTagNames).toEqual(['first-island']);
+    expect(entry()).toContain('index.tsx');
+    expect(entry()).toContain('first-island');
+    expect(entry()).not.toContain('about.tsx');
+    expect(entry()).not.toContain('my-counter');
 
-    // A new route file appears while dev is running.
-    await writeFile(join(routesDir, 'about.tsx'), ABOUT_ROUTE);
-    watcher.emit('add', join(routesDir, 'about.tsx'));
+    const { watcher, sent, invalidated, ssrInvalidated } = await configureTestWatcher(core, dir);
+    watcher.emit('add', join(dir, 'elsewhere.tsx'));
+    watcher.emit('add', join(routesDir, 'notes.md'));
+    watcher.emit('add', join(islandsDir, 'notes.md'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent, 'paths outside the declared source sets produce no reload').toEqual([]);
 
-    await waitFor(() => sent.length === 1, 'full-reload after route rescan');
+    await writeFile(aboutRoute, ABOUT_ROUTE);
+    watcher.emit('add', aboutRoute);
+    await waitFor(() => sent.length === 1, 'full-reload after route addition');
     expect(sent[0]).toEqual({ type: 'full-reload' });
     expect(invalidated).toEqual([RESOLVED_ENTRY_ID, DEV_STYLE_LINKS_MODULE_ID]);
     expect(ssrInvalidated).toEqual(invalidated);
+    expect(entry()).toContain('about.tsx');
 
-    // load() must render from the re-scanned descriptor.
-    const entryAfter = String(virtualEntry.load!(RESOLVED_ENTRY_ID));
-    expect(entryAfter).toContain('about.tsx');
-
-    // Removing the route re-scans back down.
-    await rm(join(routesDir, 'about.tsx'));
-    watcher.emit('unlink', join(routesDir, 'about.tsx'));
+    await rm(aboutRoute);
+    watcher.emit('unlink', aboutRoute);
     await waitFor(() => sent.length === 2, 'full-reload after route removal');
-    const entryFinal = String(virtualEntry.load!(RESOLVED_ENTRY_ID));
-    expect(entryFinal.includes('about.tsx')).toEqual(false);
+    expect(entry()).not.toContain('about.tsx');
+    invalidated.length = 0;
+    ssrInvalidated.length = 0;
+
+    await writeFile(counterIsland, 'export default class MyCounter extends HTMLElement {}');
+    watcher.emit('add', counterIsland);
+    await waitFor(() => sent.length === 3, 'full-reload after island addition');
+    expect(sent[2]).toEqual({ type: 'full-reload' });
+    expect(invalidated).toEqual([
+      RESOLVED_ENTRY_ID,
+      DEV_STYLE_LINKS_MODULE_ID,
+      RESOLVED_CLIENT_ENTRY_ID,
+    ]);
+    expect(ssrInvalidated).toEqual(invalidated);
+    expect(ctx.phase1.islandTagNames).toEqual(['first-island', 'my-counter']);
+    expect(ctx.phase1.ssrAdmissionPlan.renderableTags).toContain('my-counter');
+    expect(entry()).toContain('my-counter');
+    expect(await islandClient()).toContain('my-counter');
+
+    await rm(counterIsland);
+    watcher.emit('unlink', counterIsland);
+    await waitFor(() => sent.length === 4, 'full-reload after island removal');
+    expect(ctx.phase1.islandTagNames).toEqual(['first-island']);
+    expect(entry()).not.toContain('my-counter');
+    expect(await islandClient()).not.toContain('my-counter');
   } finally {
-    await rm(dir, { recursive: true }).catch(() => {});
-  }
-});
-
-test('openPlugin: dev watcher ignores non-route files outside routesDir (#1028)', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'oe-route-rescan-guard-'));
-  try {
-    const routesDir = join(dir, 'routes');
-    await mkdir(routesDir, { recursive: true });
-    await writeFile(join(routesDir, 'index.tsx'), INDEX_ROUTE);
-
-    const plugins = createOpenPlugin({ routesDir }) as Hooked[];
-    const core = plugins.find((p) => (p as { name?: string }).name === 'open:core')!;
-    await core.buildStart!();
-
-    const watcher = new TestFileWatcher();
-    const sent: unknown[] = [];
-    core.configureServer!({
-      config: { root: dir },
-      watcher,
-      hot: { send: (payload: unknown) => sent.push(payload) },
-      ...testDevModuleGraphs(),
-      httpServer: null,
-    });
-
-    watcher.emit('add', join(dir, 'elsewhere.tsx')); // outside routesDir
-    watcher.emit('add', join(routesDir, 'notes.md')); // not a route extension
-    await new Promise((r) => setTimeout(r, 50));
-    expect(sent.length).toEqual(0);
-  } finally {
+    process.chdir(previousCwd);
     await rm(dir, { recursive: true }).catch(() => {});
   }
 });
@@ -160,20 +135,18 @@ test('openPlugin: route content changes rebuild descriptor once after a burst (#
       (p) => (p as { name?: string }).name === 'open:virtual-entry',
     )!;
     await core.buildStart!();
+    const devStyles = plugins.find(
+      (plugin) => (plugin as { name?: string }).name === 'open:style-components-dev',
+    )!;
+    expect(String(devStyles.load!(DEV_STYLE_LINKS_MODULE_ID))).toContain(
+      '__setSsrRenderableTags([]);',
+    );
 
-    const watcher = new TestFileWatcher();
-    const sent: unknown[] = [];
-    const invalidated: string[] = [];
-    core.configureServer!({
-      config: { root: dir },
-      watcher,
-      hot: { send: (payload: unknown) => sent.push(payload) },
-      ...testDevModuleGraphs(
-        (id) => invalidated.push(id),
-        () => new Set([{ id: routeFile }]),
-      ),
-      httpServer: null,
-    });
+    const { watcher, sent, invalidated } = await configureTestWatcher(
+      core,
+      dir,
+      () => new Set([{ id: routeFile }]),
+    );
 
     await writeFile(routeFile, ENHANCED_INDEX_ROUTE);
     // Chokidar can coalesce or duplicate editor writes. Three rapid events

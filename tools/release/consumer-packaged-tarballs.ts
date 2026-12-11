@@ -13,7 +13,6 @@ import { formatPnpmOverrides } from '../repo/starter-pnpm-config.ts';
 import { tarballPath } from '../lib/npm-tarball.ts';
 import { spawnCommand } from '../repo/node-command.ts';
 import { repoRoot } from './consumer-packaged-process.ts';
-import { type PackedAppLegSpec } from './consumer-packaged-browser-phases.ts';
 
 export interface PackedAppTarball {
   name: string;
@@ -137,16 +136,7 @@ export async function resolvePackedAppTarballs(): Promise<PackedAppTarball[]> {
   return tarballs;
 }
 
-/**
- * The consumer app's lifecycle on the B5 Node/pnpm surface (ADR-0161): the
- * same package.json script face the create template scaffolds — `dev` runs
- * vite over the packed router plugin, `build`/`start` call the packed router
- * CLIs through node, `check` is tsc — with the packed tarballs as file:
- * dependencies and the pinned externals beside them. Subpath imports
- * (jsx-runtime, /vite) resolve through the packages' own exports maps —
- * never separate pins (same contract the packed-starter
- * consumer asserts on the generated starter manifest).
- */
+/** Lifecycle scripts for the isolated native app and its installed Router. */
 export function consumerScripts(): Record<string, string> {
   return {
     dev: 'vite',
@@ -156,18 +146,15 @@ export function consumerScripts(): Record<string, string> {
   };
 }
 
-/**
- * The consumer tsconfig owns the `check` type-check surface: the leg's
- * compilerOptions (the jsx settings on the native leg) merged over the same
- * node-face base the create template's tsconfig.json ships.
- */
-export function consumerTsConfig(spec: PackedAppLegSpec): Record<string, unknown> {
+export function consumerTsConfig(): Record<string, unknown> {
   return {
     compilerOptions: {
       target: 'ES2022',
       module: 'ESNext',
       moduleResolution: 'bundler',
-      ...spec.compilerOptions,
+      lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+      jsx: 'react-jsx',
+      jsxImportSource: '@openelement/element',
       strict: true,
       skipLibCheck: true,
       noEmit: true,
@@ -178,24 +165,9 @@ export function consumerTsConfig(spec: PackedAppLegSpec): Record<string, unknown
 }
 
 /**
- * The pnpm half of the hermetic seal: pnpm-workspace.yaml content overriding
- * every packed @openelement/* name to its own file: tarball. The lifecycle
- * cells below run `pnpm run check/dev/build/start` against the npm-installed
- * consumer, and pnpm >= 10 verifies dependencies before running — an
- * out-of-sync node_modules triggers a FULL re-resolution, where the packed
- * tarballs' cross-package specs (exact registry versions: ui dependencies,
- * router peers) query registry.npmjs.org for the candidate version. Before
- * the publish that fails (ERR_PNPM_NO_MATCHING_VERSION); after it, it would
- * silently mix the published copy into the packed proof — the same leak the
- * npm install seal below forbids. Overrides accept file: specs, so every
- * pnpm resolution path lands back on the local tarballs.
- *
- * The carrier must be pnpm-workspace.yaml: pnpm >= 10 no longer reads the
- * `pnpm` field from package.json, and pnpm 12 fails verify-deps-before-run
- * closed when an install would drop that field's settings
- * (ERR_PNPM_VERIFY_DEPS_BEFORE_RUN). A bare overrides-only workspace file
- * makes the scratch consumer its own workspace root, which is harmless — it
- * lists no packages, and nothing above the temp directory is a workspace.
+ * Pin the pnpm consumer's transitive framework edges to the candidate tarballs
+ * and preserve its dev-server overrides. The override file also gives the
+ * scratch app its own workspace root.
  */
 export function consumerPnpmOverridesYaml(
   tarballs: readonly PackedAppTarball[],

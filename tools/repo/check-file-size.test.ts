@@ -89,7 +89,7 @@ describe('path classification', () => {
     expect(classifyPath('www/tools/generate-a.ts')).toBe('source');
     expect(classifyPath('tools/repo/check-a.test.ts')).toBe('test');
     expect(classifyPath('packages/router/__tests__/a.test.ts')).toBe('test');
-    expect(classifyPath('tests/fixtures/abi-package/run-consumer.ts')).toBe('test');
+    expect(classifyPath('tests/fixtures/abi-package/run-stock-consumer.ts')).toBe('test');
     expect(classifyPath('docs/architecture/a.md')).toBe('docs');
   });
 

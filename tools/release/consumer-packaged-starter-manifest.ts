@@ -10,33 +10,21 @@
  * surface and proves neither node_modules tree borrows from the repository.
  */
 
-import {
-  readStarterPnpmOverrides,
-  STARTER_DEV_SERVER_PNPM_OVERRIDES,
-} from '../repo/starter-pnpm-config.ts';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { PACKAGE_VERSION } from '../repo/project-constants.ts';
 import { VITE_DEV_PIN } from '../repo/deps-vite-check.ts';
-import {
-  assertConsumerDoesNotResolveIntoRepository,
-  consumerPnpmOverridesYaml,
-  runConsumer,
-} from './consumer-packaged-shared.ts';
 import {
   DEV_SERVER_STARTER_PIN,
   HONO_STARTER_PIN,
   TAILWIND_STARTER_PIN,
 } from '../../packages/create/src/version.ts';
-import { assertInstalledDevServerOverrides } from './consumer-packaged-process.ts';
-import { NPM_INSTALL_TIMEOUT_MS } from './consumer-packaged-starter-constants.ts';
-import { type PackedStarterSetup } from './consumer-packaged-starter-setup.ts';
-
-async function readJson<T = unknown>(path: string | URL): Promise<T> {
-  return JSON.parse(await readFile(path, 'utf8')) as T;
-}
+import {
+  installPackedStarterDependencies,
+  readPackedStarterManifest,
+  stagePackedStarterDependencies,
+  type PackedStarterSetup,
+} from './consumer-packaged-starter-setup.ts';
 
 /** The installed scratch starter the build and leg phases consume. */
 export interface PackedStarterManifestResult {
@@ -47,16 +35,9 @@ export interface PackedStarterManifestResult {
 /** See the file header; qualifies and installs the scaffolded starter. */
 export async function qualifyPackedStarterManifest(
   setup: PackedStarterSetup,
-  PW_PROBE_PIN: string,
 ): Promise<PackedStarterManifestResult> {
-  const { tmp, tarballFor, routerTarball, elementTarball } = setup;
-  const starter = join(tmp, 'starter');
-  const manifestPath = join(starter, 'package.json');
-  const manifest = (await readJson(manifestPath)) as {
-    dependencies: Record<string, string>;
-    devDependencies: Record<string, string>;
-    scripts: Record<string, string>;
-  };
+  const { starter } = setup;
+  const manifest = await readPackedStarterManifest(starter);
   // The generated starter must expose exactly the supported product
   // dependency surface — no more, no less (a missing pin breaks the consumer;
   // an extra one would leak an internal alias into the public contract).
@@ -190,56 +171,12 @@ export async function qualifyPackedStarterManifest(
     }
   }
 
-  // Install the starter's own dependency surface: the @openelement/* pins are
-  // rewired to the SAME current-SHA tarballs installed above, so the legs
-  // qualify the packed artifacts end-to-end; everything else resolves from
-  // the registry. pnpm is the scaffolded package manager (packageManager pin).
-  manifest.dependencies['@openelement/router'] = pathToFileURL(routerTarball).href;
-  manifest.dependencies['@openelement/element'] = pathToFileURL(elementTarball).href;
-  // The browser-matrix probe (PW_STARTER_PROBE_SCRIPT) resolves
-  // @playwright/test from inside the starter, so this gate supplies the pin as
-  // a devDependency of the QUALIFICATION — the shipped template carries no
-  // browser dependency (owner ruling 2026-10-09), and the declared dependency
-  // surface above is asserted before this point.
-  manifest.devDependencies['@playwright/test'] = PW_PROBE_PIN;
-  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  // Add the unpublished framework tarball pins to the scratch install
-  // while preserving the generated starter's dev-server overrides.
-  const workspacePath = join(starter, 'pnpm-workspace.yaml');
-  const shippedOverrides = await readStarterPnpmOverrides(
-    starter,
-    'Packed starter',
-    STARTER_DEV_SERVER_PNPM_OVERRIDES,
-  );
-  const frameworkTarballs: Array<[string, string]> = [
-    ['@openelement/protocol', tarballFor('@openelement/protocol')],
-    ['@openelement/element', elementTarball],
-    ['@openelement/compiler', tarballFor('@openelement/compiler')],
-    ['@openelement/router', routerTarball],
-  ];
-  await writeFile(
-    workspacePath,
-    consumerPnpmOverridesYaml(
-      frameworkTarballs.map(([name, path]) => ({ name, path })),
-      shippedOverrides,
-    ),
-  );
-  const installStarter = await runConsumer('pnpm', ['install', '--no-frozen-lockfile'], starter, {
-    timeoutMs: NPM_INSTALL_TIMEOUT_MS,
+  await stagePackedStarterDependencies(setup, manifest);
+  await installPackedStarterDependencies(setup, {
+    installLabel: 'Starter',
+    consumerLabel: 'Packed consumer',
+    checkDevServerOverrides: true,
   });
-  if (!installStarter.success) {
-    throw new Error(`Starter dependency install failed:\n${installStarter.output}`);
-  }
-  await assertInstalledDevServerOverrides(starter);
-
-  // A packed consumer is a closed world. Neither node_modules tree — the
-  // tarball install above nor the starter's own pnpm install — may borrow
-  // missing modules from this repository.
-  await assertConsumerDoesNotResolveIntoRepository(join(tmp, 'node_modules'), 'Packed consumer');
-  await assertConsumerDoesNotResolveIntoRepository(
-    join(starter, 'node_modules'),
-    'Packed consumer',
-  );
 
   return { starter, generatedDependencies };
 }

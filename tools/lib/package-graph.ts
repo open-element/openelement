@@ -152,11 +152,11 @@ export async function readPackage(dir: string): Promise<PackageInfo | null> {
   };
 }
 
-export async function readPackages(): Promise<PackageInfo[]> {
+export async function readPackages(packagesDir = 'packages'): Promise<PackageInfo[]> {
   const packages: PackageInfo[] = [];
-  for (const name of await readdir('packages', { withFileTypes: true })) {
+  for (const name of await readdir(packagesDir, { withFileTypes: true })) {
     if (!name.isDirectory()) continue;
-    const info = await readPackage(`packages/${name.name}`);
+    const info = await readPackage(`${packagesDir}/${name.name}`);
     if (info) packages.push(info);
   }
   return packages.sort((a, b) => a.name.localeCompare(b.name));

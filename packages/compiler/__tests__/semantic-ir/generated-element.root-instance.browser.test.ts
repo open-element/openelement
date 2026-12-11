@@ -1,43 +1,6 @@
 /**
- * T3 / 16b-LC-1 — root generated setup retention (LOCAL, Chromium).
- *
- * The compiler half of the retained-instance seam: a REAL generated module for
- * an admitted island root is bundled with the real recipe/LifetimeScope runtime
- * and the real generated-element shell, registered as a Custom Element in
- * Chromium, and exercised through the platform lifecycle.
- *
- * The root's local snapshots are setup work (M03 "evaluate once"). After T3
- * they are evaluated by the emitted `__oe_rootInstance(owner, host)` factory —
- * called by the shell's `createInstance` exactly once per element instance —
- * and `<Root>__mount`/`<Root>__claim` alias the retained record through
- * `Object.hasOwn` instead of re-evaluating the initializers.
- *
- * Asserted here:
- *
- * - ROOT RETENTION: first connect evaluates setup once; disconnect keeps it;
- *   a prop change while disconnected does NOT change the mounted text; the
- *   reconnect claim reuses the retained record and the same DOM node; an
- *   explicit `dispose(true)` destroys the instance, so a later connect runs
- *   setup again on a NEW instance and shows the live value;
- * - a setup value that legitimately is `undefined` is retained: the alias uses
- *   own-property presence, not a value check, so connect does not throw;
- * - a FAILED reconnect claim keeps the retained setup record: the retry claims
- *   the restored DOM with the retained snapshot, not the live prop;
- * - a setup factory throw fails the first connect, allocates no retained
- *   instance and mounts nothing; the next connect re-runs setup on a NEW
- *   instance and mounts successfully;
- * - T1 (`16b-LC retained-child` DEPTH-1): a DIRECT hostless child (a component reference in
- *   the same module's root body) retains its setup exactly once and the parent
- *   reconnect REUSES that record, so the reconnected child text stays the
- *   snapshot taken at first connect and the exported setup counter stays 1.
- *   Depth >= 2 (2026-11-21) is the same plan with one more owner class: a
- *   retained body that references its own hostless child retains it and JOINS
- *   the root attempt's transaction, so the grandchild keeps its setup record
- *   across a reconnect (T5 below) and an aborted attempt never commits a child
- *   pass. Recipe/list bodies stay legacy in both cases.
- *
- * One engine (Chromium), LOCAL. Not M09 exit, not the M13 matrix, no author
- * lifecycle/signal capability, no §4.1d subtree contract.
+ * Drive root instance setup and reactive updates through the real custom element
+ * lifecycle, including SSR adoption and reconnect with the retained state.
  */
 
 import { describe, expect, test, beforeAll, afterAll } from 'vitest';

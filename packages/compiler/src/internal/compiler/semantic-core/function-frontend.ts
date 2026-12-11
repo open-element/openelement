@@ -1,46 +1,8 @@
 /**
- * M03-I-4 — production function-component frontend (Alpha16a, compiler-private).
- *
- * This is the **parallel entry** for the function-component authoring model: it
- * does not wrap, call or modify the Alpha15 class frontend (`compile.ts` →
- * `lower-program.ts` → `emit-program.ts` → `emit-module.ts`), emits **no Part
- * Program v2**, no `__partProgram`, no module ABI v2 and no generated module.
- * The class frontend stays the default production behaviour for Alpha16a and
- * the regression baseline until the Alpha16b retirement; there is no adapter
- * between the two frontends (approved P-5).
- *
- * The pipeline consumes the merged M03 slices:
- * - A1 `resolveModule` — lexical scopes, binding identity/value kinds, reads,
- *   captures, dependencies and the module-level diagnostic surface;
- * - A2 `createExpressionRegistry` — Route 3 marked-print lowering, recipe
- *   references, node-start anchors and expression source-map segments;
- * - A3 `type-erasure` (inside A2) — TypeScript-only syntax stripping.
- *
- * What this module produces is a compiler-private component model plus the
- * per-compilation `ExpressionRegistry` sidecar; M05/M06 consume the model for
- * codegen, M04 consumes captures/owners. Nothing here is serialized, exported
- * from the package entry, or written to disk.
- *
- * The frontend's implementation was split into sibling modules in the Alpha18
- * bigpass-l2 pass and this module keeps the SAME exported surface: the model
- * vocabulary is re-exported from `function-model.ts`, and the builder's passes
- * live under `function-frontend-{expressions,lifecycle,declarations,nodes}.ts`.
- * The builder state machine itself is `function-frontend-builder.ts`.
- *
- * Diagnostics dialect: the frontend speaks the compiler's OEC dialect
- * (`CompilerDiagnostic`: code, message, file, line, character, start, end) so
- * the Alpha15 parity harness can compare it field-for-field with the class
- * frontend. Shared admission/security rules reuse the canonical predicates
- * instead of a second table: `forbiddenSinkReason` from
- * `@openelement/protocol/forbidden-sinks`, `isSafeAttributeName` from
- * `analyze-module.ts`, and `classifyIntrinsicAttribute` from
- * `attribute-classification.ts`.
- *
- * The five A1-A3 provisional `OEIR_*` codes stay compiler-private: this
- * frontend wraps any resolver/lowering refusal in `OEC9043` and keeps the
- * original code in the message for traceability. A4a is the diagnostics half
- * of the M03 exit evidence; source-map/security parity matrices and the M03
- * ledger flip are M03-I-4b.
+ * Compile function components into a private model and an expression registry.
+ * The builder owns per-module state and delegates to the expression, lifecycle,
+ * declaration and node passes. Code generation consumes the model in memory.
+ * Resolver and lowering refusals retain their original codes in OEC diagnostics.
  */
 
 import ts from 'typescript';
@@ -58,9 +20,6 @@ import { type ParsedModule, typescriptParser } from './parse-module.ts';
 import type { CompilerDiagnostic } from './diagnostics/index.ts';
 import type { FunctionFrontendOptions, FunctionFrontendResult } from './function-model.ts';
 
-// The model vocabulary is the frontend's original exported surface; every name
-// moved to `function-model.ts` is re-exported here so importers keep the SAME
-// specifier (`./function-frontend.ts`).
 export type * from './function-model.ts';
 
 function discoverComponents(
@@ -100,9 +59,7 @@ function discoverComponents(
 /**
  * Compile one authored module with the function-component frontend.
  *
- * Parallel entry, compiler-private: returns the component model plus the
- * expression sidecar, or the source-located OEC diagnostics that failed the
- * compile closed. It never calls the class frontend and emits no Part Program.
+ * Return the component model and expression registry or source-located diagnostics.
  */
 export function compileFunctionModule(
   source: string,

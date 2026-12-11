@@ -3,9 +3,8 @@
  *
  * `__ssr` renders one registered page/island host to HTML through Element's
  * compiled serializer (`renderToString`, which fails closed for unregistered
- * or uncompiled classes). The renderer adapter (renderer-adapter.ts) binds
- * the factory and the page-tag resolver to `__ssr` / `__resolvePageTag` — the
- * call sites never fork.
+ * or uncompiled classes). The generated app binds the native renderer from
+ * the entry's page runtime configuration.
  *
  * Element functions are injected, never imported: the typed module carries no
  * @openelement/element edge, so the runtime's import graph stays free of the

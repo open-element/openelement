@@ -13,7 +13,7 @@
  * them before touching this file.
  */
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import {
   type PackageInfo,
   packagesByVersion,
@@ -34,6 +34,7 @@ import { publishPackage } from './npm-publisher.ts';
 import { COMMANDS, cleanStaleTarballs, selectPackages } from './publish-npm-payload.ts';
 import { gitRef, packPackage, sha256File } from './publish-npm-pack.ts';
 import { publishPackedRelease } from './publish-npm-coordinator.ts';
+import { cleanPackedSource, packedDryRunDigest } from './packed-dry-run.ts';
 
 // The coordinator re-exports the manifest/publisher surface its behavioral
 // tests import; the implementations live in npm-manifest*.ts / npm-publisher.ts.
@@ -75,7 +76,7 @@ function parseCommand(): {
   const command = process.argv[2];
   if (!COMMANDS.has(command)) {
     throw new Error(
-      `Usage: node tools/release/publish-npm.ts ${[...COMMANDS].join('|')} [--packages a,b]`,
+      `Usage: node tools/release/publish-npm.ts ${[...COMMANDS].join('|')} [--packages a,b | --record-packed]`,
     );
   }
   const packagesFlag = process.argv.findIndex(
@@ -99,6 +100,12 @@ function parseCommand(): {
 
 async function main(): Promise<void> {
   const { command, dryRun, publish, packages: selectedNames } = parseCommand();
+  const recordPacked = process.argv.includes('--record-packed');
+  const githubOutput = process.env.GITHUB_OUTPUT;
+  if (recordPacked && (command !== 'publish:npm:dry-run' || selectedNames || !githubOutput)) {
+    throw new Error('--record-packed needs a full publish:npm:dry-run and GITHUB_OUTPUT');
+  }
+  const packedSource = recordPacked ? await cleanPackedSource(process.cwd()) : undefined;
   const allPackages = await readPackages();
   const packages = selectedNames
     ? selectPackages(releasePublishOrder(allPackages), selectedNames)
@@ -132,8 +139,16 @@ async function main(): Promise<void> {
   if (publish && dryRun) {
     // Dry-run: exercise `npm publish --dry-run` for each package, but never
     // touch the registry verifier (the version is intentionally not there).
+    const digest =
+      packedSource === undefined ? undefined : await packedDryRunDigest(packedSource, packages);
     for (const pkg of packages) {
       await publishPackage(pkg, true);
+    }
+    if (digest !== undefined && githubOutput) {
+      if ((await cleanPackedSource(process.cwd())) !== packedSource) {
+        throw new Error('Checkout changed during the publish dry-run');
+      }
+      await appendFile(githubOutput, `packed_digest=${digest}\n`);
     }
   } else if (publish) {
     const candidates = await Promise.all(packages.map(readPackedCandidate));

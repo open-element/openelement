@@ -1,21 +1,6 @@
 /**
- * M05b — end-to-end generated-module source map consumer contract.
- *
- * The M05a generator records every lowered-expression placement and assembles a
- * Source Map v3 document for the emitted module (`SourceMapSegmentBuilder` over
- * the A2 `EmissionSegment` convention + authored anchors from the M03 model).
- * This suite decodes that map through `@jridgewell/trace-mapping` — the
- * repository's established consumer — and pins the properties the end-to-end
- * map must have: single-line placement, multi-line lowering, erasure shrink,
- * static scaffolding having no bogus mappings, structural anchors, and
- * determinism.
- *
- * Boundary: JSX→recipe-ref replacement positions are NOT produced by the leaf
- * generator (nested recipes/insertion sites are M06/M07 shapes and remain
- * refused by M05a's fail-closed boundary). The anchors-not-ranges behaviour for
- * recipe replacement is already asserted at expression level by the A4b suite
- * (`m03-sourcemap-parity.test.ts`); this file records that the module map cannot
- * contain those positions until the generator admits the shape.
+ * Decode the generated module’s expression and structural locations with the
+ * independent Source Map v3 consumer, including BOM and CRLF positions.
  */
 
 import { describe, expect, test } from 'vitest';

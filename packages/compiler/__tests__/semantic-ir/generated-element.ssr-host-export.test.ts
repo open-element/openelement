@@ -1,29 +1,6 @@
 /**
- * M11 prerequisite — the compiler-owned host-export identity (LOCAL, Node).
- *
- * M11 review (§3/§4.1/S1) rejected scanning the emitted namespace for a
- * `__ssrHost` suffix: the compiler owns the emitted export identity because it
- * makes the `hostWrapper` decision that appends `<Name>__ssrHost`. This file
- * pins the one additive build-metadata field that carries that decision to a
- * consumer:
- *
- * - `ssrHostExport` is produced at the SAME emit `hostWrapper` decision and
- *   propagated through `CompiledGeneratedElement`;
- * - the string names an export the emitted module actually declares — asserted
- *   by parsing the emitted module's AST rather than re-deriving
- *   `${component}__ssrHost` in the test;
- * - `null` covers the legal "no host producer" shapes: a light/absent root, a
- *   shadow root whose leaf emitted no `<Name>__ssr`, and a hostless/refused
- *   module. A shadow root without a producer is metadata (`null`), not an
- *   admission verdict: the admission-refusal policy is an owner decision and
- *   is NOT implemented here;
- * - a non-admitted module still returns no result, and the pre-existing
- *   fixed-identifier collision refusal still fails closed with no result;
- * - the field is return-only: the emitted module bytes, tail and source map are
- *   the pre-M11 emitter's output, and the metadata name never enters the text.
- *
- * Not claimed here: M11 registration/entry wiring, a namespace scan, a runtime
- * class static, host-attribute serialization, or any packed/browser evidence.
+ * The compiler emits a host producer identity only for an admitted island that
+ * can render server content. The router consumes that identity.
  */
 
 import { describe, expect, test } from 'vitest';

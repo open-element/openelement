@@ -1,6 +1,7 @@
 /**
  * Playwright configuration for the non-root-base build of this fixture
- * (S-C2/S-12; the `base-path/app` tree, built by `build:base-path`).
+ * (S-C2/S-12; the `app/base-path` tree, built by `build:base-path`).
+ * One service and matrix cover the base-path and light-probe routes.
  *
  * Prerequisites: pnpm --dir tests/fixtures/router-static-only run build:base-path
  * Run:           pnpm --dir tests/fixtures/router-static-only run e2e:browsers
@@ -13,14 +14,17 @@ const baseURL = `http://127.0.0.1:${PORT}/sub/`;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: '*.spec.ts',
+  testMatch: '**/*.spec.ts',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   // N3: a qualified fixture gate must not absorb a flake. Retries turn a
   // real regression into a green run with no record, and these gates have no
   // flaky sidecar (site-E2E does); run once and report the failure.
   retries: 0,
-  workers: 1,
+  // Engines share a read-only static server. Each project keeps its own
+  // serial worker and browser.
+  workers: 3,
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   timeout: 60_000,
 
   use: {
@@ -37,8 +41,8 @@ export default defineConfig({
   },
 
   projects: [
-    { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'firefox', use: { browserName: 'firefox' } },
-    { name: 'webkit', use: { browserName: 'webkit' } },
+    { name: 'chromium', workers: 1, use: { browserName: 'chromium' } },
+    { name: 'firefox', workers: 1, use: { browserName: 'firefox' } },
+    { name: 'webkit', workers: 1, use: { browserName: 'webkit' } },
   ],
 });

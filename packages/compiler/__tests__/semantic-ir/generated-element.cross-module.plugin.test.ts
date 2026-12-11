@@ -1,25 +1,6 @@
 /**
- * B2c — the Vite plugin's cross-module recipe wiring (ADR-0185 D-2).
- *
- * The B2 first slice delivered the LANE contract but left `compiledElementPlugin`
- * unwired: no host option admitted a component-recipe module, the recipe lane
- * was never asked, and a real build kept the pre-slice `OEIR_LEAF_UNKNOWN_COMPONENT`
- * refusal at the island's imported tag. This suite pins the wiring:
- *
- * - the plugin asks the RECIPE lane for a host-marked module BEFORE the server
- *   function lane, and an unmarked component module keeps the pre-slice lane
- *   behavior (no recipe entry is invented);
- * - a module marked in both composition roles (island site + recipe) fails
- *   closed with the coded role conflict;
- * - an island importing an unmarked child keeps the old authored-tag refusal;
- * - a real Vite build (SSR and client) compiles the fixture: the island's child
- *   import resolves to the recipe module (content-only leaf plus frozen entry —
- *   no shell import, descriptor, default export or `customElements.define`) and
- *   the parent carries exactly ONE authored static import of the child entry.
- *
- * The build fixture is a temporary project built through `compiledElementPlugin`
- * itself, not through the lane functions: the emitted child import must resolve
- * through the real module graph.
+ * Build shared recipes through the Vite plugin. The declared role selects the
+ * recipe lane, while resolution and class collection follow the consumer graph.
  */
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -201,13 +182,8 @@ describe('B2c plugin wiring: recipe lane before the server function lane', () =>
 });
 
 describe('Windows module identity: the generated lane admits a win32 Vite id', () => {
-  // The C2 harness (tests/fixtures/abi-package/run-consumer.ts) hand-writes the
-  // site fact keyed by the documented compiler identity and feeds it Vite's
-  // win32 id spelling. Before the identity fix, `stableModuleId` only anchored
-  // ids starting with `/`, so every Windows id stayed absolute, the harness's
-  // site predicate missed, the generated lane went inert, and the AUTHORED
-  // cross-module import (`import { Leaf } from '@acme/leaf-kit/leaf'`) reached
-  // Rolldown — the Windows ABI gate's `[MISSING_EXPORT] "Leaf"`.
+  // Drive the compiler hook with a Windows Vite id. The site resolver must
+  // receive the workspace-relative id before the packaged import can lower.
   const WIN_ROOT = 'C:/Users/RUNNER~1/AppData/Local/Temp/oe-abi-c2/app';
   // A caller-supplied anchor may still be the native spelling.
   const WIN_ROOT_NATIVE = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\oe-abi-c2\\app';
@@ -229,20 +205,16 @@ export default function Root() {
 }
 `;
 
-  test('the C2 harness host facts see the documented project-relative id', async () => {
+  test('the compiler host sees project-relative Windows module ids', async () => {
     const siteIds: string[] = [];
     const importerIds: string[] = [];
     const hook = transformHookAtRoot(
       {
         workspaceRoot: WIN_ROOT_NATIVE,
-        // Exactly the C2 harness's hand-written fact: the documented identity.
         generatedElementSite: (moduleId) => {
           siteIds.push(moduleId);
           return moduleId === 'island.tsx' ? { tag: 'x-abi-root' } : null;
         },
-        // The harness's host-contract simulator answers the packaged module's
-        // admitted component; the declared entry is the convention name here,
-        // so the fact carries no `entries` map (same shape as the harness).
         generatedComponentModule: (specifier, importerModuleId) => {
           importerIds.push(importerModuleId);
           return specifier === '@acme/leaf-kit/leaf'

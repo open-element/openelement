@@ -182,14 +182,34 @@ test('cycle: each module on the cycle carries its authored import and the chain'
       'app/components/cycl-b.tsx',
       `/** @jsxImportSource @openelement/element */\nimport { CyclA } from './cycl-a.tsx';\nexport function CyclB() { return <section><CyclA /></section>; }\n`,
     );
-    const cycle = await scanRecipeModuleGraph({
-      root: cycleRoot,
-      resolve: fixtureResolver(cycleRoot),
-      islandSeeds: [{ file: cycleIsland, rootKind: 'light' }],
-    });
+    // The shadow root reaches A before the light root reaches B via Bridge.
+    // Both kinds must travel around the cycle, even after A was first visited.
+    const otherIsland = await write(
+      cycleRoot,
+      'app/islands/other.tsx',
+      `import { Bridge } from '../components/late-bridge.tsx';
+       export default function Other() { return <Bridge />; }`,
+    );
+    const bridge = await write(
+      cycleRoot,
+      'app/components/late-bridge.tsx',
+      `import { CyclB } from './cycl-b.tsx';
+       export function Bridge() { return <CyclB />; }`,
+    );
+    const seeds = [
+      { file: cycleIsland, rootKind: 'shadow' },
+      { file: otherIsland, rootKind: 'light' },
+    ] as const;
+    const scanCycle = (islandSeeds: readonly RecipeModuleIslandSeed[]) =>
+      scanRecipeModuleGraph({ root: cycleRoot, resolve: fixtureResolver(cycleRoot), islandSeeds });
+    const cycle = await scanCycle(seeds);
     const aStable = stableModuleId(join(cycleRoot, 'app/components/cycl-a.tsx'), cycleRoot);
     const bStable = stableModuleId(join(cycleRoot, 'app/components/cycl-b.tsx'), cycleRoot);
-    expect(cycle.recipeModuleCount).toBe(2);
+    expect(cycle.recipeModuleCount).toBe(3);
+    expect(cycle.modules.get(stableModuleId(bridge, cycleRoot))?.consumers).toEqual(['light']);
+    expect(cycle.modules.get(aStable)?.consumers).toEqual(['light', 'shadow']);
+    expect(cycle.modules.get(bStable)?.consumers).toEqual(['light', 'shadow']);
+    expect((await scanCycle([...seeds].reverse())).factsKey).toBe(cycle.factsKey);
     expect(cycle.modules.get(aStable)?.cycle).toEqual({
       specifier: './cycl-b.tsx',
       imported: 'CyclB',
@@ -200,9 +220,7 @@ test('cycle: each module on the cycle carries its authored import and the chain'
       imported: 'CyclA',
       chain: [aStable, bStable, aStable],
     });
-    // The cycle is the edge set: island → a, a → b, b → a (the a→b edge is
-    // sorted first among the two module-level edges by importer id).
-    expect(cycle.edges).toHaveLength(3);
+    expect(cycle.edges).toHaveLength(5);
     expect(cycle.edges).toContainEqual({
       importerModuleId: aStable,
       specifier: './cycl-b.tsx',

@@ -30,7 +30,7 @@ import type { ClientAssetManifest } from '@openelement/protocol/client-assets';
 import { createLogger } from '@openelement/element';
 import { normalizeSeparators } from '@openelement/element/build-utils';
 import { DEFAULT_OUT_DIR } from './internal/paths.ts';
-import { walkFileEntries } from './internal/html-files.ts';
+import { htmlOutputFiles } from './internal/html-files.ts';
 
 const log = createLogger('build-manifest');
 
@@ -95,14 +95,16 @@ function formatSize(bytes: number): string {
 }
 
 /**
- * Recursively collect all matching files with their sizes.
- * #710: composed on the single shared walker (internal/html-files.ts).
+ * Measure the current SSG and Phase 1 HTML, or discover regular HTML for direct callers.
  */
-function collectFiles(dir: string, extension: string): ArtifactInfo[] {
+export function scanSSGOutput(
+  root: string,
+  outDir: string = DEFAULT_OUT_DIR,
+  publicFiles?: readonly string[],
+): ArtifactInfo[] {
   const results: ArtifactInfo[] = [];
-  if (!existsSync(dir)) return results;
 
-  for (const entry of walkFileEntries(dir, extension)) {
+  for (const entry of htmlOutputFiles(resolve(root, outDir), publicFiles)) {
     const relPath = normalizeSeparators(entry.relativePath);
     try {
       const stat = statSync(entry.absolutePath);
@@ -197,6 +199,7 @@ export function scanClientBuild(
   root: string,
   outDir: string = DEFAULT_OUT_DIR,
   clientAssets?: ClientAssetManifest | null,
+  clientFiles?: readonly string[],
 ): {
   islands: ArtifactInfo[];
   clientEntry: ArtifactInfo | null;
@@ -215,7 +218,12 @@ export function scanClientBuild(
   // Scan islands/ subdirectory (single pass - avoid redundant directory scans)
   const islandsDir = join(clientDir, 'islands');
   if (existsSync(islandsDir)) {
-    const files = readdirSync(islandsDir);
+    const files =
+      clientFiles === undefined
+        ? readdirSync(islandsDir)
+        : clientFiles
+            .filter((file) => file.startsWith('islands/'))
+            .map((file) => file.slice('islands/'.length));
     for (const file of files) {
       if (!file.endsWith('.js')) continue;
       const fullPath = join(islandsDir, file);
@@ -247,14 +255,6 @@ export function scanClientBuild(
   }
 
   return { islands, clientEntry, sharedChunks, totalJsBytes, totalJsGzipBytes };
-}
-
-/**
- * Scan SSG output (dist/*.html) for page information.
- */
-export function scanSSGOutput(root: string, outDir: string = DEFAULT_OUT_DIR): ArtifactInfo[] {
-  const distDir = resolve(root, outDir);
-  return collectFiles(distDir, '.html');
 }
 
 /** One receipt row: name (truncated), raw size, gzip size. */
@@ -291,6 +291,10 @@ export function printBuildManifest(options: {
    * re-gzipping the same chunks.
    */
   clientScan?: ClientScanData;
+  /** Client output names reported by the current bundle, relative to its output directory. */
+  clientFiles?: readonly string[];
+  /** Public output names reported by the current page producers. */
+  publicFiles?: readonly string[];
 }): BuildManifest {
   const {
     root,
@@ -301,12 +305,14 @@ export function printBuildManifest(options: {
     json = false,
     clientAssets = null,
     clientScan,
+    clientFiles,
+    publicFiles,
   } = options;
   const timestamp = new Date().toISOString();
 
   // Gather data
-  const clientData = clientScan ?? scanClientBuild(root, outDir, clientAssets);
-  const htmlPages = phase === 3 ? scanSSGOutput(root, outDir) : [];
+  const clientData = clientScan ?? scanClientBuild(root, outDir, clientAssets, clientFiles);
+  const htmlPages = phase === 3 ? scanSSGOutput(root, outDir, publicFiles) : [];
   const headExtrasSize = new TextEncoder().encode(headExtras).length;
 
   // Budget thresholds

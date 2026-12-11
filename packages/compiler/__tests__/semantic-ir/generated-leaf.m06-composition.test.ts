@@ -1,12 +1,4 @@
-/**
- * M06b1a-2 reusable JSX values and M06b2a component children projection
- * (emitted-module contract, Node).
- *
- * Split from `generated-leaf.test.ts` (Alpha18 wave 3b): the two describe areas
- * keep their original names and their tests are moved verbatim, so the
- * registered test ids are unchanged. Shared helpers live in
- * `generated-leaf-testlib.ts`.
- */
+/** Check authored reusable JSX and children-projection model links and refusals. */
 
 import { describe, expect, test } from 'vitest';
 import ts from 'typescript';

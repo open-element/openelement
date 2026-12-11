@@ -1,31 +1,16 @@
 /**
- * A18-06 / #1820 (BL-4) — destructured props parameter semantics in a real
- * engine (LOCAL Chromium; one engine, not the M13/matrix release evidence).
- *
- * The parameter is lowered onto the named props record: every read of a
- * destructured name is a LIVE `props.<member>` read (per-read getter semantics),
- * while an ordinary derived local stays the documented setup snapshot. Asserted
- * on the real emitted module + real shell:
- *
- * - MOUNT: a destructured read and a derived local initialised FROM it render
- *   together; changing the host property updates the destructured read but NOT
- *   the snapshot (the TSX-03/TSX-05 contrast, now on the parameter spelling);
- * - CLAIM: the server-rendered text is adopted in place (node identity), a
- *   property change after claim performs one characterData write and keeps the
- *   adopted node, and the snapshot stays at its setup value;
- * - the emitted phases are the same producer surface as the named spelling
- *   (`__ssrHost` + `__claim`), pinned at the Node level too.
+ * Observe live destructured props, defaults and snapshots through generated
+ * custom element updates, SSR claim and reconnect.
  */
+
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 
 const MOUNT_TAG = 'oe-destructured-mount';
 const CLAIM_TAG = 'oe-destructured-claim';
@@ -87,33 +72,6 @@ let tempDir = '';
 let mountBundle = '';
 let claimBundle = '';
 
-function buildShim(dir: string): void {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  writeFileSync(
-    join(dir, 'runtime-shim.ts'),
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { signal } from ${JSON.stringify(join(element, 'signal/framework.ts'))};`,
-      `export { attributeValueOf, classValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEntryKeyMarker, rangeMarker, slotAnchorMarker, textSlotMarker } = markers;`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-}
-
 async function buildBundle(input: {
   readonly name: string;
   readonly globalName: string;
@@ -133,32 +91,7 @@ async function buildBundle(input: {
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: tempDir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(tempDir, 'runtime-shim.ts'),
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry,
-        formats: ['iife'],
-        name: input.globalName,
-        fileName: () => `${input.name}.js`,
-      },
-    },
-  });
-  const output = (
-    Array.isArray(result) ? result[0]!.output : (result as { output: unknown[] }).output
-  ) as Array<{ type: string; code?: string }>;
-  const chunk = output.find((item) => item.type === 'chunk');
-  if (chunk?.code === undefined) throw new Error(`the ${input.name} build produced no chunk`);
+  const chunk = await buildGeneratedChunk(tempDir, entry, input.globalName);
   return chunk.code;
 }
 
@@ -180,7 +113,6 @@ async function openPage(bundle: string): Promise<Page> {
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'oe-destructured-props-'));
-  buildShim(tempDir);
   const mount = compileGeneratedElementIfAdmitted(
     MOUNT_SOURCE,
     '/proj/app/islands/destructured-mount.tsx',

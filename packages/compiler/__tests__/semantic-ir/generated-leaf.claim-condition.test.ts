@@ -1,17 +1,4 @@
-/**
- * M08-2 condition — Node contract for mount/SSR/claim.
- *
- * This file owns the generated-code and SSR half of the condition slice. The
- * browser half (`generated-leaf.claim-condition.browser.test.ts`) owns real
- * parse → claim → update → dispose. Both are LOCAL evidence, not M08 exit.
- *
- * The wire is the existing `oe:when` anchor plus one `oe:/when` end marker. No
- * branch id is emitted: branch identity is the client template's structure,
- * static attribute seed, text values and slot ordinals. The equal-seed claim is
- * expected to write nothing; a server-empty branch insert is explicitly
- * activation work, not a 0-mutation claim. Conditions only admit branch content
- * that was already claimable (text/dynamic-text pairs and attributes).
- */
+/** Pin the generated condition wire, source map and claimability boundaries. */
 
 import { describe, expect, test } from 'vitest';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';

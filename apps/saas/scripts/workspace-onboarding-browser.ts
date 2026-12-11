@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { ACTION_FETCH_HEADER } from '@openelement/element/authoring';
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect, type Page } from '@playwright/test';
 import { WORKSPACE_INVITATION_HEADER } from '../app/components/workspace-invitation-shared.ts';
 
 const dist = new URL('../dist/', import.meta.url);
@@ -10,7 +10,7 @@ const { default: render } = (await import(new URL('server/index.js', dist).href)
   default(event: { req: Request; env: Record<string, string> }): Promise<Response>;
 };
 
-const workspace = { id: '10000000-0000-0000-0000-000000000001', name: 'Alpha workspace' };
+const workspace = { id: '10000000-0000-4000-8000-000000000001', name: 'Alpha workspace' };
 const fixtureCode = '0123456789abcdef0123456789abcdef';
 
 function fixtureSession(id: string) {
@@ -29,8 +29,8 @@ function fixtureSession(id: string) {
   return { user, token, cookie };
 }
 
-const admin = fixtureSession('20000000-0000-0000-0000-000000000001');
-const member = fixtureSession('20000000-0000-0000-0000-000000000002');
+const admin = fixtureSession('20000000-0000-4000-8000-000000000001');
+const member = fixtureSession('20000000-0000-4000-8000-000000000002');
 const roles = new Map<string, string>();
 let issuanceCalls = 0;
 let inviteAvailable = false;
@@ -113,6 +113,21 @@ assert(address && typeof address === 'object');
 const origin = `http://127.0.0.1:${address.port}`;
 const inviteUrl = `${origin}/workspaces?/invite`;
 
+// The mock RPC writes membership before the action validates its result.
+// A 422 re-render can therefore show the same link as a successful redirect.
+async function submitWorkspaceForm(page: Page, action: 'create' | 'join') {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (res) => res.request().method() === 'POST' && res.url() === `${origin}/workspaces?/${action}`,
+    ),
+    page
+      .getByRole('button', { name: action === 'create' ? 'Create workspace' : 'Join workspace' })
+      .click(),
+  ]);
+  assert.equal(response.status(), 303);
+  assert.equal(response.headers().location, '/workspaces');
+}
+
 try {
   const browser = await chromium.launch();
   try {
@@ -126,7 +141,7 @@ try {
       .addCookies([{ name: 'sb-127-auth-token', value: admin.cookie, url: origin }]);
     await ownerWithoutJs.goto(`${origin}/workspaces`);
     await ownerWithoutJs.getByRole('textbox', { name: 'Workspace name' }).fill(workspace.name);
-    await ownerWithoutJs.getByRole('button', { name: 'Create workspace' }).click();
+    await submitWorkspaceForm(ownerWithoutJs, 'create');
     await expect(
       ownerWithoutJs.getByRole('link', { name: `${workspace.name} (admin)` }),
     ).toBeVisible();
@@ -185,7 +200,7 @@ try {
     await memberPage.goto(`${origin}/workspaces`);
     await expect(memberPage.getByRole('link', { name: /Alpha workspace/ })).toHaveCount(0);
     await memberPage.getByRole('textbox', { name: 'Invitation code' }).fill(fixtureCode);
-    await memberPage.getByRole('button', { name: 'Join workspace' }).click();
+    await submitWorkspaceForm(memberPage, 'join');
     await expect(
       memberPage.getByRole('link', { name: `${workspace.name} (member)` }),
     ).toBeVisible();

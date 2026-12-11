@@ -55,15 +55,6 @@ test.describe('request-time rendering', () => {
     await page.goto('/');
     await expect(page.locator('#home-marker')).toHaveText('request-time fixture home');
   });
-
-  test('action route builds and responds to POST', async ({ request }) => {
-    const response = await request.post('/form', {
-      form: { message: 'hello-action' },
-    });
-    expect(response.ok()).toBe(true);
-    const html = await response.text();
-    expect(html).toContain('echo=hello-action');
-  });
 });
 
 test.describe('action protocol (ADR-0120, 0.42.0-alpha.2)', () => {
@@ -203,12 +194,36 @@ test.describe('revalidation continuity (0.42.0-alpha.3)', () => {
   });
 
   test('mixed static/request-time navigation keeps both modes working', async ({ page }) => {
-    await page.goto('/');
-    await expect(page.locator('#home-marker')).toHaveText('request-time fixture home');
-    await page.goto('/live?x=mixed');
-    await expect(page.locator('#x-value')).toHaveText('x=mixed');
-    await page.goto('/');
-    await expect(page.locator('#home-marker')).toHaveText('request-time fixture home');
+    const failures: string[] = [];
+    page.on('pageerror', (error) => failures.push(error.message));
+    page.on('response', (response) => {
+      const type = response.request().resourceType();
+      if ((type === 'script' || type === 'stylesheet') && response.status() >= 400) {
+        failures.push(`${response.status()} ${response.url()}`);
+      }
+    });
+
+    for (const [path, marker, text] of [
+      ['/', '#home-marker', 'request-time fixture home'],
+      ['/live?x=mixed', '#x-value', 'x=mixed'],
+      ['/', '#home-marker', 'request-time fixture home'],
+    ] as const) {
+      const response = await page.goto(path, { waitUntil: 'commit' });
+      expect(response?.status(), `GET ${path}`).toBe(200);
+      await expect(page).toHaveURL(path);
+      await expect(page.locator(marker)).toBeVisible();
+      await expect(page.locator(marker)).toHaveText(text);
+      // Firefox can finish the return document without Playwright seeing load.
+      await page.waitForFunction(() => document.readyState === 'complete');
+      if (path !== '/') {
+        // The idle page root and its eager child import after document readiness.
+        await expect(page.locator('live-page:defined')).toHaveCount(1);
+        await waitForPageClaim(page, 'live-page');
+        await page.locator('live-counter:defined #increment').click();
+        await expect(page.locator('live-counter #count')).toHaveText('1');
+      }
+      expect(failures, `browser errors while navigating to ${path}`).toEqual([]);
+    }
   });
 });
 

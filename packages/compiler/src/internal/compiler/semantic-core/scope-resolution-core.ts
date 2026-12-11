@@ -1,16 +1,4 @@
-/**
- * The lexical-scope resolver: ONE private state machine whose passes are the
- * method tables in the sibling `scope-resolution-*` modules.
- *
- * Split out of `scope-resolution.ts` (Alpha18 bigpass-l2); every body below is
- * the original file's text moved verbatim. This module owns the resolver state
- * and the scope/binding construction primitives every pass shares, plus the
- * module-level driver (`run`). The sibling tables are installed on this class's
- * prototype after the class declaration: the resolver's passes call each other
- * in both directions, so a receiver-typed table is what keeps every method body
- * byte-identical and the import graph a DAG. Installation fails loudly on a
- * duplicate method name so a future edit cannot silently shadow one pass.
- */
+/** Resolve lexical scopes and bindings across the declaration and analysis passes. */
 import ts from 'typescript';
 import { BUILTIN_GLOBALS } from './builtin-globals.ts';
 import { isLivePropsMemberElement } from './props-parameter.ts';
@@ -41,7 +29,7 @@ import { statementWalkMethods } from './scope-resolution-statement-walk.ts';
 import type { StatementWalkMethods } from './scope-resolution-statement-walk.ts';
 import { analysisMethods } from './scope-resolution-analysis.ts';
 import type { AnalysisMethods } from './scope-resolution-analysis.ts';
-import { installMethods } from './method-tables.ts';
+import { deferMethodTables } from './method-tables.ts';
 
 export class ScopeResolver {
   // ── pass method tables (implementations installed on the prototype below) ──
@@ -96,6 +84,7 @@ export class ScopeResolver {
   readonly moduleScope: ScopeNode;
 
   constructor(sf: ts.SourceFile, options: ResolveModuleOptions) {
+    ensureMethodTablesInstalled();
     this.sf = sf;
     this.file = sf.fileName;
     this.options = options;
@@ -500,7 +489,10 @@ function bindingPropertyName(element: ts.BindingElement): string | null {
   return null;
 }
 
-const INSTALL_LABEL = 'scope-resolution: duplicate resolver method';
-installMethods(ScopeResolver.prototype, declarationMethods, INSTALL_LABEL);
-installMethods(ScopeResolver.prototype, statementWalkMethods, INSTALL_LABEL);
-installMethods(ScopeResolver.prototype, analysisMethods, INSTALL_LABEL);
+const ensureMethodTablesInstalled = deferMethodTables(
+  ScopeResolver.prototype,
+  'scope-resolution: duplicate resolver method',
+  declarationMethods,
+  statementWalkMethods,
+  analysisMethods,
+);

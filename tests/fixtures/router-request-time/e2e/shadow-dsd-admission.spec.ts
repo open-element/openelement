@@ -36,7 +36,9 @@ function panelTemplate(html: string): string {
   return match[0];
 }
 
-test('the prerendered static route serializes the nested Shadow/DSD component', () => {
+test('the prerendered static route serializes the nested Shadow/DSD component and links its immutable sheet', async ({
+  request,
+}) => {
   const html = readFileSync(new URL('panel-static/index.html', DIST), 'utf8');
   const template = panelTemplate(html);
   assert.ok(template.includes('<template shadowrootmode="open">'), template);
@@ -46,8 +48,14 @@ test('the prerendered static route serializes the nested Shadow/DSD component', 
   const link = /<link rel="stylesheet" href="([^"]+)" data-oe-static-styles \/>/.exec(template);
   assert.ok(link, template);
   assert.match(link[1]!, /^\/client\/assets\/[0-9a-f]{12}\.css$/);
-  const sheet = readFileSync(new URL(`.${link[1]!}`, DIST), 'utf8');
+  const href = link[1]!;
+  const sheet = readFileSync(new URL(`.${href}`, DIST), 'utf8');
   assert.ok(sheet.includes('.probe-panel-body'), sheet);
+  const response = await request.get(href);
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toContain('text/css');
+  expect(response.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
+  expect(await response.text()).toBe(sheet);
   // No framework-generated inline stylesheet anywhere in the document.
   assert.equal(/<style[^>]*data-oe-static-styles/.test(html), false);
 });

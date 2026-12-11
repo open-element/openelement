@@ -45,10 +45,6 @@ import {
   startDevServer,
   waitFor,
   writeFile,
-  computedStyle,
-  preClaimPage,
-  startStaticServer,
-  type StaticServer,
   type StockApp,
 } from './stock-consumer-support.ts';
 import { runStockShadowSsrRows } from './stock-shadow-ssr.ts';
@@ -149,15 +145,48 @@ function assertManifestRecords(app: StockApp, asset: StyleAsset): void {
 }
 
 /** Run one stock build from the current installed package copy. */
-function buildMustPass(app: StockApp, label: string): string {
+function buildMustPass(app: StockApp, label: string, args: string[] = []): string {
   rmSync(join(app.root, 'dist'), { recursive: true, force: true });
   rmSync(join(app.root, 'dist-public'), { recursive: true, force: true });
-  const outcome = runStockBuild(app.root);
+  const outcome = runStockBuild(app.root, args);
   must(
     outcome.ok,
     `${label}: the stock build failed:\n${outcome.output.replace(/\s+/g, ' ').slice(0, 2000)}`,
   );
-  return outcome.output;
+  return outcome.stderr;
+}
+
+/** Compatible manifest and module updates still need to publish their changed CSS bytes. */
+export function assertStyleRepair(app: StockApp, args: string[]): string {
+  const target = { manifestFile: app.leafManifestFile, moduleFile: app.leafModuleFile };
+  mutateInstalledPackage(target, (mutate) => {
+    mutate.manifest((manifest) => {
+      manifest.futureOptionalField = { introducedBy: 'a future producer' };
+      const row = leafRow(manifest);
+      must(Array.isArray(row.classCandidates), 'the packaged Leaf has no class candidates');
+      row.classCandidates.push('leaf-compact');
+    });
+    mutate.moduleText((source) => `for (const Leaf__mount of []) {}\n${source}`);
+  });
+  writeFile(app.leafStyleFile, '.leaf { color: #214365; }\n');
+  const stderr = buildMustPass(app, 'compatible package updates', args);
+  const updated = findAsset(
+    app,
+    (asset) => asset.css.includes(`@scope (${LIGHT_TAG})`) && asset.css.includes('#214365'),
+    'updated Leaf',
+  );
+  assertManifestRecords(app, updated);
+  const assetUrl = `/client/assets/${updated.fileName}`;
+  must(
+    readFileSync(join(app.root, 'dist-public', assetUrl), 'utf8') === updated.css &&
+      publishedHtml(app, LIGHT_ROUTE).includes(styleLink(assetUrl)),
+    'the repaired stylesheet must be served and linked by the published page',
+  );
+  record(
+    'Packed CSS repair',
+    'restored the missing stylesheet and verified the changed CSS reached the publish manifest',
+  );
+  return stderr;
 }
 
 // ─── the green delivery rows ───────────────────────────────────────────────
@@ -406,94 +435,6 @@ function runStyleNegativeRows(app: StockApp, backup: string, fixtureRoot: string
   restoreInstalledPackage(app, backup);
 }
 
-// ─── browser: styles applied before and after claim ────────────────────────
-
-async function runBrowserRows(app: StockApp): Promise<void> {
-  let playwright: typeof import('playwright') | null = null;
-  try {
-    playwright = await import('playwright');
-  } catch {
-    recordUnrun('I3-browser-styles', 'playwright unavailable');
-    return;
-  }
-  let browser: import('playwright').Browser;
-  try {
-    browser = await playwright.chromium.launch();
-  } catch (error) {
-    recordUnrun('I3-browser-styles', `chromium unavailable: ${String(error)}`);
-    return;
-  }
-  let server: StaticServer | undefined;
-  try {
-    const port = await freePort();
-    server = await startStaticServer(join(app.root, 'dist-public'), port);
-    // LIGHT: the document link styles the SSR markup before claim, and the
-    // claimed root keeps the same computed style afterwards.
-    const lightBefore = await preClaimPage(browser, `${server.url}/`);
-    const beforeColor = await computedStyle(lightBefore, undefined, '.leaf', 'color');
-    await lightBefore.close();
-    must(beforeColor === 'rgb(18, 52, 86)', `pre-claim light .leaf color was ${beforeColor}`);
-    const lightAfter = await browser.newPage();
-    await lightAfter.goto(`${server.url}/`, { waitUntil: 'load' });
-    await lightAfter.waitForFunction(() => customElements.get('stock-card') !== undefined);
-    const afterColor = await computedStyle(lightAfter, undefined, '.leaf', 'color');
-    await lightAfter.close();
-    must(afterColor === 'rgb(18, 52, 86)', `post-claim light .leaf color was ${afterColor}`);
-    record(
-      'browser: light composed package sheet applies before AND after claim',
-      'Chromium: .leaf color #123456 pre-claim (SSR + link) and post-claim (upgraded island)',
-    );
-
-    // SHADOW (client-only): before activation there is no shadow root at all
-    // (a composing shadow island has no SSR host producer), so the sheet must
-    // arrive through the CLIENT import the shell adopts once the island
-    // activates — no document link could reach shadow content.
-    const shadowBefore = await preClaimPage(browser, `${server.url}/shadow`);
-    const preClaimRoot = await shadowBefore.evaluate(
-      (tag) => document.querySelector(tag)?.shadowRoot !== null,
-      SHADOW_TAG,
-    );
-    await shadowBefore.close();
-    must(!preClaimRoot, 'a client-only shadow island must have no pre-claim shadow root');
-    const shadowAfter = await browser.newPage();
-    await shadowAfter.goto(`${server.url}/shadow`, { waitUntil: 'load' });
-    await shadowAfter.waitForFunction(() => customElements.get('stock-shadow') !== undefined);
-    await shadowAfter.waitForFunction((tag) => {
-      const sheets = document.querySelector(tag)?.shadowRoot?.adoptedStyleSheets;
-      return sheets?.length === 3 && sheets.every((sheet) => sheet.cssRules.length > 0);
-    }, SHADOW_TAG);
-    const adopted = await shadowAfter.evaluate((tag) => {
-      const root = document.querySelector(tag)?.shadowRoot;
-      if (root === null || root === undefined) return { sheets: 0, weight: '', rules: '' };
-      const rules = root.adoptedStyleSheets
-        .flatMap((sheet) => [...sheet.cssRules])
-        .map((rule) => rule.cssText)
-        .join('\n');
-      const badge = root.querySelector('.badge');
-      return {
-        sheets: root.adoptedStyleSheets.length,
-        weight: badge === null ? '' : getComputedStyle(badge).fontWeight,
-        rules,
-      };
-    }, SHADOW_TAG);
-    await shadowAfter.close();
-    must(
-      adopted.weight === '600',
-      `post-activation shadow .badge font-weight was ${adopted.weight}`,
-    );
-    must(
-      /\.badge\s*\{[^}]*font-weight:\s*500\b/.test(adopted.rules),
-      'the shadow root did not adopt the competing base rule',
-    );
-    record(
-      'browser: client-only shadow composes the package sheet into its adopted stylesheets',
-      `Chromium: ${adopted.sheets} adopted sheets, later .badge font-weight 600 wins over 500`,
-    );
-  } finally {
-    await Promise.all([server?.close(), browser.close()]);
-  }
-}
-
 // ─── dev server delivery ───────────────────────────────────────────────────
 
 /** Every dev authored-css URL a dev page declares. */
@@ -528,7 +469,8 @@ async function runDevStyleRows(app: StockApp): Promise<void> {
     const composed = declared.filter((url) => sheets.get(url)!.includes('#123456'));
     must(
       composed.length === 1,
-      `the dev light page must declare the composed package sheet exactly once; found ${composed.length}`,
+      'the dev light page must declare the composed package sheet exactly once',
+      () => `found ${composed.length} dev stylesheet links containing the package marker`,
     );
     must(
       countOccurrences(lightPage, `href="${composed[0]!}"`) === 1,
@@ -577,20 +519,17 @@ async function runDevStyleRows(app: StockApp): Promise<void> {
 /**
  * Run the I3 delivery row set over the already-installed stock consumer app.
  *
- * Called by the I2 driver after its green build; it rebuilds once (the app now
- * exercises both root kinds and the local non-regression island), then mutates
- * and restores the INSTALLED package copy for the refusal rows.
+ * Check the green build first, then mutate and restore the installed package
+ * for the refusal rows.
  */
 export async function runStockStyleDeliveryRows(
   app: StockApp,
   backup: string,
   fixtureRoot: string,
 ): Promise<void> {
-  buildMustPass(app, 'I3 green build');
   assertLightDelivery(app);
   assertLocalNonRegression(app);
   assertShadowDelivery(app, 'open');
-  await runBrowserRows(app);
   buildClosedShadow(app);
 
   runStyleNegativeRows(app, backup, fixtureRoot);

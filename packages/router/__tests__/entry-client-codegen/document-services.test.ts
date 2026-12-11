@@ -5,7 +5,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { startDocumentIslands } from '../../src/vite/internal/ssg/document-islands.ts';
 import {
   ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER,
   generateClientEntry,
@@ -73,11 +74,59 @@ test.each([false, true])(
     });
     expect(entry).toContain(ELEMENT_DOCUMENT_SERVICES_RUNTIME_SPECIFIER);
     expect(entry).toContain('__installDeepFragments();');
-    expect(entry).toContain('__installPreHydrationCapture(document, __tags);');
+    expect(entry.includes('__installPreHydrationCapture(document, __tags);')).toBe(withIsland);
+    expect(entry.includes('ensurePreHydrationClickCapture')).toBe(withIsland);
     expect(entry).toContain('observeFormEnhancement');
     expect(entry).not.toContain('createEnhanceClient');
     expect(entry).not.toContain('__loadElementRuntime');
     expect(entry).not.toContain('element-services');
+  },
+);
+
+test.each([
+  { catalogue: null, tags: [] },
+  { catalogue: '[]', tags: [] },
+  {
+    catalogue: '[["gen-page","visible","/gen.js"],["x-card","visible","/card.js"]]',
+    tags: ['gen-page', 'x-card'],
+  },
+])(
+  'document bootstrap installs capture only for declared activations: $catalogue',
+  ({ catalogue, tags }) => {
+    const addEventListener = vi.fn();
+    const src = 'https://example.test/client.js';
+    const previousElementSibling =
+      catalogue === null
+        ? null
+        : {
+            matches: (selector: string) =>
+              selector === 'script[type="application/open-islands+json"]',
+            textContent: catalogue,
+          };
+    const observeFormEnhancement = vi.fn(() => () => {});
+    vi.stubGlobal('document', {
+      addEventListener,
+      readyState: 'loading',
+      querySelectorAll: () => [{ src, previousElementSibling }],
+    });
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('addEventListener', vi.fn());
+    try {
+      startDocumentIslands({
+        bootstrapUrl: src,
+        preload: (load) => load(),
+        idleFallbackTimeoutMs: 1,
+        strategies: {},
+        actionHeader: 'X-Action',
+        observeFormEnhancement,
+      });
+      expect(addEventListener.mock.calls.filter(([type]) => type === 'pointerdown')).toHaveLength(
+        tags.length > 0 ? 1 : 0,
+      );
+      expect(observeFormEnhancement).toHaveBeenCalledWith(expect.objectContaining({ tags }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   },
 );
 

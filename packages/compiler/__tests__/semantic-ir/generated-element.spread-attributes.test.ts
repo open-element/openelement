@@ -1,30 +1,8 @@
 /**
- * A18-06 / #1820 (BL-3) — JSX spreads with a statically determinable key set,
- * Node half.
- *
- * The A18-06 CRM app had to hand-forward every native field attribute because
- * `<input {...props} />` was refused (`OEC9042`). A spread now lowers to explicit
- * per-channel writes at the authored position, so SSR/claim/update run through
- * the SAME per-attribute emitters as explicit attributes:
- *
- * - `{...props}` reads the component's typed props record (the statically
- *   provable member list; an inline object type literal or a same-module
- *   non-generic alias);
- * - `{...attrs}` reads a component-setup `const attrs = { … }` object literal
- *   with static property names (the snapshot value every key reads);
- * - left-to-right override: a later explicit attribute or spread key replaces an
- *   earlier entry for the same DOM name (TSX-11);
- * - attribute channels keep their removal rule (an `undefined`/`null` value
- *   removes the attribute), booleans keep presence semantics and never render
- *   `"false"`, `class` keeps the canonical value-shape compare-write, event
- *   keys install like explicit handlers and render no SSR bytes;
- * - unsupported spread sources/shapes stay SOURCE-LOCATED refusals: a spread on
- *   a component reference, an untyped/unprovable props record, a destructured
- *   parameter local, a non-literal object source, a computed/method/spread
- *   member, and the reserved `key`/`ref` channels.
- *
- * The browser phase proof is `generated-element.spread-attributes.browser.test.ts`.
+ * Validate statically known JSX spread keys and preserve authored attribute
+ * precedence and evaluation at the generated read sites.
  */
+
 import { describe, expect, test } from 'vitest';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
 import { GENERATED_ELEMENT_IMPORT_CLASSIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
@@ -50,16 +28,6 @@ function sidecar(tag: string, properties: string): string {
 const SPREAD_PROPERTIES =
   "name: { default: '' }, required: { default: false }, label: { default: '' }, tone: { default: '' }";
 
-/** The issue shape: forward the native field attributes through one spread. */
-const PROPS_SPREAD_SOURCE =
-  sidecar('page-spread', SPREAD_PROPERTIES) +
-  'function SpreadPage(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
-  '  return (\n' +
-  '    <input id="field" {...props} />\n' +
-  '  );\n' +
-  '}\n' +
-  'export default SpreadPage;\n';
-
 function compileElement(source: string, tag: string) {
   const compiled = compileGeneratedElementIfAdmitted(source, FILE, { site: { tag } });
   expect(compiled).not.toBeNull();
@@ -80,27 +48,8 @@ function occurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
-describe('JSX spread <input {...props} /> — per-channel lowering', () => {
-  test('the props record spread expands to explicit per-channel writes', () => {
-    const compiled = compileElement(PROPS_SPREAD_SOURCE, 'page-spread');
-    const code = compiled.code;
-    // Each member is read off the live record through its own accessor in every
-    // dynamic phase (mount, claim, SSR).
-    expect(code).toMatch(/attributeValueOf\(\(props\.name\)\)/);
-    expect(code).toMatch(/Boolean\(\(props\.required\)\)/);
-    expect(code).toMatch(/attributeValueOf\(\(props\.label\)\)/);
-    // Boolean presence semantics: toggle, never a stringified "false".
-    expect(code).toContain('.toggleAttribute("required"');
-    expect(code).not.toContain('required="false"');
-    // SSR renders the attributes in authored (member) order, one fragment each.
-    expect(code).toContain('__oe_out0.push(" name=\\"", escapeAttrValue(__oe_value1), "\\"")');
-    expect(code).toContain('required=\\"\\"');
-    // The claim static-seed skip list names every spread channel.
-    expect(code).toMatch(/"name", "required", "label", "tone"/);
-    // The spread is still the one producer surface.
-    expect(compiled.ssrHostExport).toBe('SpreadPage__ssrHost');
-  });
-
+// The browser vertical drives successful spreads through mount and claim.
+describe('JSX spread — generated write count', () => {
   test('left-to-right override keeps exactly one writer per DOM name', () => {
     const source =
       sidecar('page-spread-override', SPREAD_PROPERTIES) +
@@ -116,50 +65,6 @@ describe('JSX spread <input {...props} /> — per-channel lowering', () => {
     expect(compiled.code).not.toContain('props.name');
     expect(identifiedAttributeWrites(compiled.code, 'name')).toEqual(['static:fixed']);
   });
-
-  test('a spread after an explicit attribute overrides it', () => {
-    const source =
-      sidecar('page-spread-override2', SPREAD_PROPERTIES) +
-      'function OverridePage2(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
-      '  return (\n' +
-      '    <input id="explicit-before" name="fixed" {...props} />\n' +
-      '  );\n' +
-      '}\n' +
-      'export default OverridePage2;\n';
-    const compiled = compileElement(source, 'page-spread-override2');
-    // The spread wins: one live `props.name` write, no static `name="fixed"`.
-    expect(compiled.code).toMatch(/attributeValueOf\(\(props\.name\)\)/);
-    expect(compiled.code).not.toContain('setAttribute("name", "fixed")');
-  });
-
-  test('a property-channel member spreads as an IDL property write', () => {
-    const source =
-      sidecar('page-spread-property', "name: { default: '' }, value: { default: '' }") +
-      'function PropertySpread(props: { name: string; value: string }) {\n' +
-      '  return <input id="property-spread" {...props} />;\n' +
-      '}\n' +
-      'export default PropertySpread;\n';
-    const compiled = compileElement(source, 'page-spread-property');
-    // `value` on <input> is the IDL property channel; the spread member access
-    // is the assigned value and SSR renders it as the attribute form (F16).
-    expect(compiled.code).toMatch(/__oe_el\d+\["value"\] = \(props\.value\)/);
-    expect(compiled.code).toMatch(/attributeValueOf\(\(props\.value\)\)/);
-  });
-
-  test('class through a spread uses the canonical class channel', () => {
-    const source =
-      sidecar('page-spread-class', SPREAD_PROPERTIES) +
-      'function ClassSpread(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
-      '  return <input id="class-spread" {...props} class={props.tone} />;\n' +
-      '}\n' +
-      'export default ClassSpread;\n';
-    const compiled = compileElement(source, 'page-spread-class');
-    // The explicit class after the spread wins (left-to-right), and the write is
-    // the value-shape compare-write, not a plain string attribute.
-    expect(compiled.code).toContain('classValueOf((');
-    expect(compiled.code).toContain('.removeAttribute("class")');
-    expect(compiled.code).not.toMatch(/attributeValueOf\(\(props\.class\)\)/);
-  });
 });
 
 /** One identified write per DOM name: `static:<value>` or `dynamic:<member>`. */
@@ -171,43 +76,6 @@ function identifiedAttributeWrites(code: string, name: string): string[] {
   for (const match of code.matchAll(dynamicPattern)) writes.push(`dynamic:${match[0]!}`);
   return writes;
 }
-
-describe('JSX spread `{...attrs}` from a setup object literal', () => {
-  test('a static object-literal binding spreads through static member accessors', () => {
-    const source =
-      sidecar('page-spread-object', SPREAD_PROPERTIES) +
-      'function ObjectSpread(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
-      '  const attrs = { name: props.name, "aria-label": props.label, required: props.required };\n' +
-      '  return <input id="object-spread" {...attrs} />;\n' +
-      '}\n' +
-      'export default ObjectSpread;\n';
-    const compiled = compileElement(source, 'page-spread-object');
-    const code = compiled.code;
-    expect(code).toMatch(/attributeValueOf\(\(attrs\.name\)\)/);
-    expect(code).toMatch(/attributeValueOf\(\(attrs\["aria-label"\]\)\)/);
-    expect(code).toMatch(/Boolean\(\(attrs\.required\)\)/);
-    // The object is the documented setup SNAPSHOT: one local, no props-channel
-    // subscription of its own.
-    expect(code).toContain('const attrs = (');
-    // Removal rule inherited from the attribute channel.
-    expect(code).toContain('removeAttribute("aria-label")');
-  });
-
-  test('a function-valued object-literal member installs as an event handler', () => {
-    const source =
-      sidecar('page-spread-event', SPREAD_PROPERTIES) +
-      'function EventSpread(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
-      '  const handlers = { onInput: () => props.tone };\n' +
-      '  return <input id="event-spread" {...handlers} />;\n' +
-      '}\n' +
-      'export default EventSpread;\n';
-    const compiled = compileElement(source, 'page-spread-event');
-    expect(compiled.code).toMatch(/addEventListener\("input"/);
-    // The handler value is the spread member, and it renders no SSR bytes.
-    expect(compiled.code).toMatch(/const __oe_eventHandler\d+ = \(handlers\.onInput\)/);
-    expect(compiled.code).not.toContain('onInput=');
-  });
-});
 
 describe('JSX spread in the shared B2 recipe child lane', () => {
   test('the recipe child admits a props spread on its intrinsic element', () => {
@@ -267,17 +135,6 @@ describe('JSX spread — source-located refusals', () => {
       expect(diagnostic.line).toBeGreaterThan(1);
     });
   }
-
-  test('a component spread through the whole typed props record reaches all three phase bodies', () => {
-    const source =
-      sidecar('page-spread-component', SPREAD_PROPERTIES) +
-      'function Child(props: { name: string }) {\n  return <b>{props.name}</b>;\n}\n' +
-      'function C(props: { name: string; required: boolean; label: string; tone: string }) {\n' +
-      '  return <Child {...props} />;\n}\nexport default C;\n';
-    const compiled = compileElement(source, 'page-spread-component');
-    expect(compiled.code).toMatch(/\.\.\.\(props\)/);
-    expect(compiled.ssrHostExport).toBe('C__ssrHost');
-  });
 
   test('a copied props object that escapes cannot forward trusted children', () => {
     const source =

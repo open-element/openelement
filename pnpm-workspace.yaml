@@ -16,9 +16,8 @@ packages:
   # temporary directories: `app/` is the STOCK consumer story, `harness/` holds
   # the independent harness's workload and its host-contract simulator
   # (build-fixture.ts + run-*.ts remain the drivers). It is never installed as a
-  # workspace member, so the tests/fixtures/* glob must skip it (its standing
-  # task is `typecheck`, which the fixture-typecheck inventory reads from its
-  # own manifest).
+  # workspace member, so the tests/fixtures/* glob must skip it.
+  # The tools-repo typecheck runs the ABI fixtures' driver tsconfigs directly.
   - '!tests/fixtures/abi-package'
   # A18-05 exact-version ABI matrix: harness-only tree that materializes pinned
   # artifacts into a git-ignored cache and installs them into temporary apps

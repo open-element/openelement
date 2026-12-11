@@ -1,44 +1,12 @@
 /**
- * The derived CEM generator (ADR-0189 split of qualify.ts): classify the
- * compiled SSR capability of one corpus component and regenerate the
- * deterministic CEM artifact from the canonical corpus. The corpus stays the
- * only hand-written truth; this module owns the derived form.
+ * Regenerates the deterministic CEM artifact from the canonical corpus.
  */
 import type {
   CustomElementDeclaration,
   CustomElementField,
   JavaScriptModule,
 } from 'custom-elements-manifest';
-import type {
-  InteropCemManifest,
-  InteropComponent,
-  InteropFramework,
-  SsrCapabilityDecision,
-} from './corpus-schema.ts';
-
-export function classifySsrCapability(capability: unknown): SsrCapabilityDecision {
-  if (capability === 'ssr' || capability === 'ssr+client') {
-    return {
-      renderPath: 'ssr+client',
-      code: 'OEI1000',
-      message: 'validated SSR capability permits the ssr+client path',
-    };
-  }
-  if (capability === 'client-only') {
-    return {
-      renderPath: 'client-only',
-      code: 'OEI2000',
-      message: 'client-only capability is explicit; no SSR output is claimed',
-    };
-  }
-  return {
-    renderPath: 'client-only',
-    code: 'OEI2001',
-    message:
-      `unknown SSR capability ${JSON.stringify(capability)}; fail closed to client-only ` +
-      'without a compatibility fallback',
-  };
-}
+import type { InteropCemManifest, InteropComponent, InteropFramework } from './corpus-schema.ts';
 
 const SUPERCLASS_BY_FRAMEWORK: Record<InteropFramework, string> = {
   native: 'HTMLElement',

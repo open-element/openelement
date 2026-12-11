@@ -15,8 +15,11 @@
  * -exec wc -c {} +`), with the same ±1% cross-runner band the summed payload
  * rows carry, because that row drifted unnoticed for exactly as long as it had
  * no command attached to it.
+ *
+ * Run the same task with --report to measure the current dist's HTML and
+ * assets without comparing them to the documentation.
  */
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import process from 'node:process';
@@ -26,8 +29,11 @@ import {
   type BrowserEntryGraphArtifact,
   evaluateBrowserEntryGraphArtifact,
 } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
+import { routeFromRelativePath } from '../../packages/router/src/vite/internal/ssg/island-manifest.ts';
+import { attributeValue, findTags } from '../../tools/lib/built-html.ts';
 import { clientImportGraph, payloadClosure } from '../../tools/release/payload-closure.ts';
 import { HOME_COUNTER_FIGURE } from '../app/data/home-measurements.ts';
+import { SITE_ORIGIN } from '../app/site-ui/site-url.ts';
 import { gzip9FileBytes } from './lib/gzip-measure.ts';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -36,6 +42,105 @@ const docs = [
   join(repoRoot, 'www/content/docs/architecture/architecture.md'),
   join(repoRoot, 'www/content/docs/architecture/architecture.zh.md'),
 ];
+
+async function scanDistFiles(directory: string) {
+  const files = new Map<string, { absolute: string; bytes: number }>();
+  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    const absolute = join(entry.parentPath, entry.name);
+    files.set(relative(directory, absolute).split(sep).join('/'), {
+      absolute,
+      bytes: (await stat(absolute)).size,
+    });
+  }
+  return files;
+}
+
+function isIslandManifest(path: string): boolean {
+  return path.startsWith('island-manifests/') && path.endsWith('.json');
+}
+
+function median(values: number[]): number {
+  return values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+}
+
+/**
+ * Count linked stylesheets once per page and direct local media files once
+ * per page and once across the site. CSS imports, srcset and browser request
+ * timing are outside this measurement. The median retains the historic
+ * exclusion of the English reference index only.
+ */
+export async function collectDocFigureReport(directory: string) {
+  const files = await scanDistFiles(directory);
+  const stylesGzip = new Map<string, number>();
+  const allMedia = new Set<string>();
+  const pages = [];
+  for (const path of [...files.keys()].filter((path) => path.endsWith('.html')).sort()) {
+    const page = files.get(path)!;
+    const pageUrl = new URL(path, SITE_ORIGIN);
+    const localPath = (value?: string): string | undefined => {
+      const url = value ? URL.parse(value, pageUrl) : null;
+      return url?.origin === SITE_ORIGIN ? url.pathname.slice(1) : undefined;
+    };
+    const sheets = new Set<string>();
+    const media = new Set<string>();
+    for (const tag of findTags(await readFile(page.absolute, 'utf8'))) {
+      if (tag.name === 'link') {
+        const rel = attributeValue(tag, 'rel')?.toLowerCase().split(/\s+/);
+        const sheet = rel?.includes('stylesheet') && localPath(attributeValue(tag, 'href'));
+        if (sheet) sheets.add(sheet);
+      }
+      if (['img', 'source', 'video', 'audio'].includes(tag.name)) {
+        const source = localPath(attributeValue(tag, 'src'));
+        if (source && files.has(source)) media.add(source);
+      }
+      if (tag.name === 'video') {
+        const poster = localPath(attributeValue(tag, 'poster'));
+        if (poster && files.has(poster)) media.add(poster);
+      }
+    }
+    let linkedStylesheetGzipBytes = 0;
+    for (const sheet of sheets) {
+      const file = files.get(sheet);
+      if (!file) throw new Error(`Missing linked stylesheet ${sheet} in ${path}`);
+      if (!stylesGzip.has(sheet)) stylesGzip.set(sheet, await gzip9FileBytes(file.absolute));
+      linkedStylesheetGzipBytes += stylesGzip.get(sheet)!;
+    }
+    for (const asset of media) allMedia.add(asset);
+    pages.push({
+      path,
+      route: routeFromRelativePath(path),
+      htmlGzipBytes: await gzip9FileBytes(page.absolute),
+      linkedStylesheetGzipBytes,
+      referencedLocalMediaRawBytes: [...media].reduce(
+        (sum, asset) => sum + files.get(asset)!.bytes,
+        0,
+      ),
+    });
+  }
+  const contentPages = pages.filter(({ path }) => path !== 'reference/index.html');
+  const largest = pages.toSorted((a, b) => b.htmlGzipBytes - a.htmlGzipBytes)[0];
+  let fontsRawBytes = 0;
+  let islandManifestRawBytes = 0;
+  for (const [path, { bytes }] of files) {
+    if (/\.(?:woff2?|ttf|otf)$/iu.test(path)) fontsRawBytes += bytes;
+    if (isIslandManifest(path)) islandManifestRawBytes += bytes;
+  }
+  return {
+    pages,
+    medianExcludingReference: {
+      htmlGzipBytes: median(contentPages.map((page) => page.htmlGzipBytes)),
+      linkedStylesheetGzipBytes: median(contentPages.map((page) => page.linkedStylesheetGzipBytes)),
+    },
+    largestHtml: largest ? { route: largest.route, bytes: largest.htmlGzipBytes } : null,
+    fontsRawBytes,
+    referencedLocalMediaRawBytes: [...allMedia].reduce(
+      (sum, asset) => sum + files.get(asset)!.bytes,
+      0,
+    ),
+    islandManifestRawBytes,
+  };
+}
 
 /**
  * Measure the built tree and compare it with the documented figures. Returns
@@ -63,14 +168,7 @@ export async function checkDocFigures(): Promise<string[]> {
     if (!ok) failures.push(`${name}: doc says ${expected}, dist measures ${actual}`);
   }
 
-  const distFiles = new Map<string, string>();
-  for (const entry of await readdir(dist, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue;
-    distFiles.set(
-      `${entry.parentPath}/${entry.name}`.slice(dist.length + 1),
-      `${entry.parentPath}/${entry.name}`,
-    );
-  }
+  const distFiles = await scanDistFiles(dist);
   const distHtml = [...distFiles.keys()].filter((path) => path.endsWith('.html'));
   // The doc's total row is the byte sum of every regular file under www/dist
   // (hidden build metadata such as .openelement/ssg-pages.json included), stated
@@ -78,12 +176,10 @@ export async function checkDocFigures(): Promise<string[]> {
   // not used: it differs between macOS and Linux runners, while the byte sum of
   // an identical tree does not.
   let distTotalBytes = 0;
-  for (const absolute of distFiles.values()) distTotalBytes += (await stat(absolute)).size;
+  for (const { bytes } of distFiles.values()) distTotalBytes += bytes;
   const sitemap = await readFile(join(dist, 'sitemap.xml'), 'utf8');
   const sitemapLocs = (sitemap.match(/<loc>/g) ?? []).length;
-  const manifestPaths = [...distFiles.keys()].filter(
-    (path) => path.startsWith('island-manifests/') && path.endsWith('.json'),
-  );
+  const manifestPaths = [...distFiles.keys()].filter(isIslandManifest);
   const manifests = await Promise.all(
     manifestPaths.map(async (path) => JSON.parse(await readFile(join(dist, path), 'utf8'))),
   );
@@ -101,12 +197,12 @@ export async function checkDocFigures(): Promise<string[]> {
   );
 
   const chunkSize = new Map<string, { raw: number; gzip: number }>();
-  for (const [rel, abs] of distFiles) {
+  for (const [rel, { absolute, bytes }] of distFiles) {
     const match = /^client\/islands\/(.+)$/.exec(rel);
     if (match?.[0].endsWith('.js')) {
       chunkSize.set(match[1]!, {
-        raw: (await stat(abs)).size,
-        gzip: await gzip9FileBytes(abs),
+        raw: bytes,
+        gzip: await gzip9FileBytes(absolute),
       });
     }
   }
@@ -124,10 +220,10 @@ export async function checkDocFigures(): Promise<string[]> {
   );
   const elementBytes = { raw: 0, gzip: 0 };
   for (const { file } of elementChunks) {
-    const absolute = distFiles.get(`client/${file}`);
-    if (!absolute) throw new Error(`Missing emitted Element-bearing file: ${file}`);
-    elementBytes.raw += (await stat(absolute)).size;
-    elementBytes.gzip += await gzip9FileBytes(absolute);
+    const asset = distFiles.get(`client/${file}`);
+    if (!asset) throw new Error(`Missing emitted Element-bearing file: ${file}`);
+    elementBytes.raw += asset.bytes;
+    elementBytes.gzip += await gzip9FileBytes(asset.absolute);
   }
 
   function chunkStem(docName: string): string {
@@ -164,7 +260,7 @@ export async function checkDocFigures(): Promise<string[]> {
     JSON.parse(await readFile(join(dist, 'client/.vite/manifest.json'), 'utf8')) as Manifest,
   );
 
-  async function routePayload(route: string): Promise<{ bytes: number; chunks: number }> {
+  function routePayload(route: string): { bytes: number; chunks: number } {
     const manifest = manifests.find((item) => item.route === route);
     if (!manifest) {
       failures.push(`no island manifest for route ${route}`);
@@ -176,12 +272,12 @@ export async function checkDocFigures(): Promise<string[]> {
     ]);
     let bytes = 0;
     for (const url of urls) {
-      const abs = distFiles.get(url.replace(/^\//, ''));
-      if (!abs) {
+      const asset = distFiles.get(url.replace(/^\//, ''));
+      if (!asset) {
         failures.push(`chunk file missing for ${url}`);
         continue;
       }
-      bytes += (await stat(abs)).size;
+      bytes += asset.bytes;
     }
     return { bytes, chunks: urls.size };
   }
@@ -313,7 +409,7 @@ export async function checkDocFigures(): Promise<string[]> {
       check(scope + `chunk ${name} gzip`, Number(row[3].replaceAll(',', '')), sizes.gzip, 0.03);
     }
     for (const row of text.matchAll(/\|\s*`([^`]+)`\s*\|\s*([\d,]+) B\s*\|\s*(\d+)\s*\|/g)) {
-      const payload = await routePayload(row[1]);
+      const payload = routePayload(row[1]);
       check(scope + `payload ${row[1]}`, Number(row[2].replaceAll(',', '')), payload.bytes, 0.01);
       check(scope + `chunks ${row[1]}`, Number(row[3]), payload.chunks);
     }
@@ -323,11 +419,15 @@ export async function checkDocFigures(): Promise<string[]> {
 }
 
 if (import.meta.main) {
-  const failures = await checkDocFigures();
-  if (failures.length > 0) {
-    console.error('doc figures check failed:');
-    for (const failure of failures) console.error(`- ${failure}`);
-    process.exit(1);
+  if (process.argv.includes('--report')) {
+    console.log(JSON.stringify(await collectDocFigureReport(dist), null, 2));
+  } else {
+    const failures = await checkDocFigures();
+    if (failures.length > 0) {
+      console.error('doc figures check failed:');
+      for (const failure of failures) console.error(`- ${failure}`);
+      process.exit(1);
+    }
+    console.log('doc figures check passed.');
   }
-  console.log('doc figures check passed.');
 }

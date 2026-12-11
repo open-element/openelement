@@ -1,6 +1,5 @@
 /**
- * consumer-packaged-starter-browser.ts — the packed three-browser matrix and
- * the candidate docs mirror of the packed-artifact starter consumer walkthrough
+ * The packed three-browser matrix for the starter consumer walkthrough
  * (tools/release/consumer-packaged-starter.ts).
  *
  * The probe is written INSIDE the generated starter and resolves
@@ -13,26 +12,18 @@
  * element.ts and the fixture e2e tasks. Args: <baseUrl> <chromium|firefox|webkit>.
  */
 
-import { existsSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runConsumer } from './consumer-packaged-shared.ts';
-import { withServer } from './consumer-packaged-server.ts';
-import {
-  BROWSER_TIMEOUT_MS,
-  PACKED_BROWSERS,
-  repoRoot,
-} from './consumer-packaged-starter-constants.ts';
+import { BROWSER_TIMEOUT_MS, PACKED_BROWSERS } from './consumer-packaged-starter-constants.ts';
 
 // ─── Packed three-browser matrix (starter island hydration + continuation) ─
 //
 // The probe is written INSIDE the generated starter and resolves
 // @playwright/test through a devDependency the QUALIFICATION adds to the
-// scaffolded manifest before installing (the live PW_PROBE_PIN lives in
-// consumer-packaged-starter.ts, which also anchors it against the root pin; the
-// shipped starter template deliberately carries no browser dependency — owner
-// ruling 2026-10-09): node_modules resolution walks up from the probe file, so
+// scaffolded manifest before installing (the package graph gate checks the
+// packed probe's pin against the root pin). The shipped starter template carries
+// no browser dependency. Node's resolution walks up from the probe file, so
 // a probe outside the starter has no declaring package.json and fails to
 // resolve the import (the alpha.7 CI defect). It runs as a plain node child
 // with cwd=starter, matching consumer-packaged-element.ts and the fixture e2e
@@ -98,117 +89,26 @@ try {
 }
 `;
 
-/** Boot the starter's `start` script, run the three-browser matrix, then stop it. */
-export async function runStarterBrowserMatrix(starter: string): Promise<void> {
-  await withServer(
-    'Packed starter browser host',
-    'start',
-    () => [],
-    starter,
-    async (baseUrl) => {
-      const probePath = join(starter, 'pw-starter-probe.ts');
-      await writeFile(probePath, PW_STARTER_PROBE_SCRIPT);
-      const failures: string[] = [];
-      for (const browserName of PACKED_BROWSERS) {
-        const probe = await runConsumer(
-          process.execPath,
-          [probePath, baseUrl, browserName],
-          starter,
-          { timeoutMs: BROWSER_TIMEOUT_MS },
-        );
-        if (probe.success && probe.output.includes(`STARTER-BROWSER-OK ${browserName}`)) {
-          console.log(`PASS starter / ${browserName} / pass`);
-        } else {
-          failures.push(`starter / ${browserName} / FAIL:\n${probe.output.slice(-2000)}`);
-          console.log(`FAIL starter / ${browserName} / fail`);
-        }
-      }
-      if (failures.length > 0) {
-        throw new Error(
-          `Packed starter browser matrix failed (${failures.length}/${PACKED_BROWSERS.length} browsers):\n` +
-            failures.join('\n'),
-        );
-      }
-    },
-  );
-  console.log('Packed starter browser matrix passed (chromium+firefox+webkit).');
-}
-
-// The walkthrough is guarded by `import.meta.main` (the node-hosted tool
-// convention, npm-manifest.ts): this module must be importable — for the
-// PW_PROBE_PIN anchor test — without executing the whole packed-consumer
-// walkthrough as a side effect.
-
-/**
- * The agent round's docs origin when no explicit override is set: the
- * CANDIDATE'S OWN docs build, served locally. The round's positive assertion
- * is unchanged — the /errors page must document the failure code — but the
- * page it resolves on is the one THIS release ships, not the currently
- * deployed site (which is one release behind by construction). An explicit
- * `OPENELEMENT_AGENT_DOCS_ORIGIN` still points the round at any other origin
- * (a staged site, a mirror) without changing the assertion.
- */
-const DOCS_SITE_TIMEOUT_MS = 6 * 60_000;
-
-export async function buildCandidateDocsSite(): Promise<string> {
-  const dist = join(repoRoot, 'www/dist');
-  const built = await runConsumer('pnpm', ['run', 'site:build'], repoRoot, {
-    timeoutMs: DOCS_SITE_TIMEOUT_MS,
-  });
-  if (!built.success || !existsSync(join(dist, 'errors/index.html'))) {
+export async function runStarterBrowserMatrix(starter: string, baseUrl: string): Promise<void> {
+  const probePath = join(starter, 'pw-starter-probe.ts');
+  await writeFile(probePath, PW_STARTER_PROBE_SCRIPT);
+  const failures: string[] = [];
+  for (const browserName of PACKED_BROWSERS) {
+    const probe = await runConsumer(process.execPath, [probePath, baseUrl, browserName], starter, {
+      timeoutMs: BROWSER_TIMEOUT_MS,
+    });
+    if (probe.success && probe.output.includes(`STARTER-BROWSER-OK ${browserName}`)) {
+      console.log(`PASS starter / ${browserName} / pass`);
+    } else {
+      failures.push(`starter / ${browserName} / FAIL:\n${probe.output.slice(-2000)}`);
+      console.log(`FAIL starter / ${browserName} / fail`);
+    }
+  }
+  if (failures.length > 0) {
     throw new Error(
-      'the candidate docs build did not produce www/dist/errors — the agent round needs the ' +
-        '/errors page this release ships. Run `pnpm run site:build` at the repository root to see ' +
-        'the failure.\n' +
-        built.output.slice(-12_000),
+      `Packed starter browser matrix failed (${failures.length}/${PACKED_BROWSERS.length} browsers):\n` +
+        failures.join('\n'),
     );
   }
-  return dist;
-}
-
-/** Serve one directory over 127.0.0.1 with the .html/.css/.js/.json map. */
-export async function serveDocsMirror(dist: string): Promise<{ server: Server; origin: string }> {
-  const types: Record<string, string> = {
-    '.html': 'text/html; charset=utf-8',
-    '.css': 'text/css; charset=utf-8',
-    '.js': 'text/javascript; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.svg': 'image/svg+xml',
-    '.txt': 'text/plain; charset=utf-8',
-  };
-  const server = createServer((request, response) => {
-    void (async () => {
-      const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-      const pathname = decodeURIComponent(url.pathname);
-      const candidates = [
-        join(dist, pathname),
-        join(dist, pathname, 'index.html'),
-        join(dist, `${pathname}.html`),
-      ];
-      for (const candidate of candidates) {
-        if (!candidate.startsWith(dist) || !existsSync(candidate)) continue;
-        try {
-          const bytes = await readFile(candidate);
-          const type =
-            types[candidate.slice(candidate.lastIndexOf('.'))] ?? 'application/octet-stream';
-          response.writeHead(200, { 'content-type': type });
-          response.end(bytes);
-          return;
-        } catch {
-          // fall through to the next candidate
-        }
-      }
-      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-      response.end('not found');
-    })();
-  });
-  await new Promise<void>((ready) => {
-    server.listen(0, '127.0.0.1', () => ready());
-  });
-  const address = server.address();
-  if (address === null || typeof address === 'string') {
-    server.close();
-    throw new Error('the docs mirror failed to bind a loopback port');
-  }
-  return { server, origin: `http://127.0.0.1:${address.port}` };
+  console.log('Packed starter browser matrix passed (chromium+firefox+webkit).');
 }

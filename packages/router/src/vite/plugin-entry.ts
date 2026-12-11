@@ -1,13 +1,7 @@
 /**
- * The generated-entry descriptor/render helpers of the scanner hub (extracted
- * from plugin-scanners.ts).
- *
- * `buildDescriptor` folds the plugin state's resolved options and the Phase 1
- * scan facts into the one entry descriptor; `generateEntry` renders that
- * descriptor into the virtual entry module string.
- *
- * This module is the home of the open build plugin's shared entry descriptor
- * (issue #1473 extraction); `plugin-scanners.ts` stays the scanner hub.
+ * Build and validate the entry from resolved options and Phase 1 facts.
+ * Rendering also validates module specifiers, including on hooks that only
+ * consume the saved descriptor.
  */
 
 import type { OpenElementPackageManifest, RouteEntry } from './framework.ts';
@@ -16,7 +10,8 @@ import { buildEntryDescriptor } from './internal/ssg/entry-descriptor.ts';
 import { renderEntry } from './internal/ssg/entry-orchestrator.ts';
 import { phase1GeneratedHostFacts } from './internal/ssg/generated-host-facts.ts';
 import { routeDocumentStyleLinks } from './internal/ssg/route-style-links.ts';
-import { projectRoot, type OpenPluginState } from './plugin-config.ts';
+import type { OpenPluginState } from './plugin-config.ts';
+import { projectRoot } from './internal/project-root.ts';
 
 function buildDescriptor(
   state: OpenPluginState,

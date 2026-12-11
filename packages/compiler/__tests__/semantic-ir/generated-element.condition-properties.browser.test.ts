@@ -1,38 +1,15 @@
 /**
- * M11/props × M06 condition — over-invalidation regression (LOCAL Chromium).
- *
- * `task-24` reproduced a contract violation in the generated element lane: the
- * condition refresh treats its first argument as `force`, and
- * `bindSignalWrites` delivers the signal VALUE. The generated element root's
- * `propsChanged` channel is a monotonically increasing number, so every
- * declared-property write used to force-rebuild the condition branch even when
- * the condition test was unchanged (branch DOM identity lost, branch children
- * re-mounted, owners/subscriptions churned). The fix subscribes condition
- * collectors through `() => refresh()` while entry/list collectors keep their
- * explicit `refresh(true)` calls.
- *
- * Asserted here on the real compiled module + real runtime bundle:
- *
- * - MOUNT: an unrelated same-value write is inert; an unrelated CHANGED write
- *   and an unrelated same-content array reference update only the dynamic text
- *   (0 childList), keep the branch/static node identity, and do not re-run the
- *   branch child's setup;
- * - the condition test actually changing replaces the branch exactly once and
- *   creates the branch child exactly once;
- * - CLAIM: on the real DSD bytes the claim-phase condition subscription behaves
- *   the same (unrelated write keeps the branch; a real toggle replaces once).
- *
- * One engine, LOCAL; not M09/M13 exit.
+ * A property commit refreshes only the dependent conditional branches and
+ * slots, including when the island reclaims existing DOM.
  */
+
+import { buildGeneratedChunk } from './testlib/generated-claim-bundle.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build } from 'vite';
-import { GENERATED_LEAF_RUNTIME_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-leaf/generate.ts';
 import { compileGeneratedElementIfAdmitted } from '../../src/internal/compiler/semantic-ir/generated-element/compile.ts';
-import { GENERATED_ELEMENT_SHELL_SPECIFIER } from '../../src/internal/compiler/semantic-ir/generated-element/contract.ts';
 import { REPO_ROOT } from './testlib/element-classifier.ts';
 
 const MOUNT_TAG = 'oe-condition-props-mount';
@@ -116,34 +93,6 @@ let tempDir = '';
 let mountBundle = '';
 let claimBundle = '';
 
-function buildShim(dir: string): string {
-  const element = join(REPO_ROOT, 'packages/element/src/internal');
-  const runtime = join(element, 'compiled/runtime');
-  const shim = join(dir, 'runtime-shim.ts');
-  writeFileSync(
-    shim,
-    [
-      `export { claimRecipe, createRecipe, insertRecipe } from ${JSON.stringify(join(runtime, 'recipe.ts'))};`,
-      `export { reconcileEachEntries } from ${JSON.stringify(join(runtime, 'each-reconcile.ts'))};`,
-      `export { bindSignalWrites, runUntracked } from ${JSON.stringify(join(runtime, 'bindings.ts'))};`,
-      `export { runtimeProbe } from ${JSON.stringify(join(runtime, 'observability.ts'))};`,
-      `export { attributeValueOf, assertSafeUrlAttribute, displayValue, removeNodes } from ${JSON.stringify(join(runtime, 'values.ts'))};`,
-      `import * as claimInvariants from ${JSON.stringify(join(runtime, 'claim-invariants.ts'))};`,
-      `export const { assertEachAnchor, assertEachEndMarker, assertElementInHtmlNamespace, assertStaticAttributeSeed, assertTextSlotMarker, assertWhenAnchor, assertWhenEndMarker, entrySeedMismatch, isEachEndMarker, isWhenEndMarker, leafClaimMismatch, leafRuntimeError, readEntryKeyMarker } = claimInvariants;`,
-      `import * as markers from ${JSON.stringify(join(runtime, 'markers.ts'))};`,
-      `export const { emitComment, entryKeyMarker, MARKERS, markerText, parseEachMarker, parseEntryKeyMarker, parseRangeMarker, parseTextSlotMarker, rangeMarker, textSlotMarker } = markers;`,
-      `export { encodeListKey, tryEncodeListKey } from ${JSON.stringify(join(runtime, 'list-key.ts'))};`,
-      `export { claimStaticSiblingRange, openStaticSiblingDirectory } from ${JSON.stringify(join(runtime, 'static-sibling-ranges.ts'))};`,
-      `export { abortInstancePass, beginInstancePass, endInstancePass, joinInstancePass, releaseChildInstance, releaseRetainedChildren, releaseUnderStructuralScope, retainChildInstance } from ${JSON.stringify(join(runtime, 'instance-ledger.ts'))};`,
-      `export { escapeText } from ${JSON.stringify(join(element, 'compiled/escape-text.ts'))};`,
-      `export { escapeAttrValue } from ${JSON.stringify(join(element, 'core/html-escape.ts'))};`,
-      `export { isMarkedStyleLinkNode } from ${JSON.stringify(join(element, 'compiled/style-link-tags.ts'))};`,
-      '',
-    ].join('\n'),
-  );
-  return shim;
-}
-
 async function buildBundle(input: {
   readonly name: string;
   readonly globalName: string;
@@ -164,34 +113,7 @@ async function buildBundle(input: {
       '',
     ].join('\n'),
   );
-  const result = await build({
-    configFile: false,
-    root: tempDir,
-    logLevel: 'silent',
-    resolve: {
-      alias: {
-        [GENERATED_LEAF_RUNTIME_SPECIFIER]: join(tempDir, 'runtime-shim.ts'),
-        [GENERATED_ELEMENT_SHELL_SPECIFIER]: join(element, 'compiled/generated-element/shell.ts'),
-      },
-    },
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry,
-        formats: ['iife'],
-        name: input.globalName,
-        fileName: () => `${input.name}.js`,
-      },
-    },
-  });
-  const output = Array.isArray(result)
-    ? result[0]!.output
-    : (result as { output: unknown[] }).output;
-  const chunk = (output as Array<{ type: string; code?: string }>).find(
-    (item) => item.type === 'chunk',
-  );
-  if (chunk?.code === undefined) throw new Error('the condition vertical produced no chunk');
+  const chunk = await buildGeneratedChunk(tempDir, entry, input.globalName);
   const file = join(tempDir, `${input.name}.js`);
   writeFileSync(file, chunk.code);
   return file;
@@ -215,7 +137,6 @@ async function openPage(bundle: string): Promise<Page> {
 
 beforeAll(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'oe-condition-props-'));
-  buildShim(tempDir);
   const mount = compileGeneratedElementIfAdmitted(MOUNT_SOURCE, MOUNT_FILE, {
     site: { tag: MOUNT_TAG },
   });

@@ -5,13 +5,14 @@
  * Each manifest lists the islands found on a page with their chunk URLs and strategies.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
 import { join } from 'pathe';
 import type { ComponentLayer } from '../../framework.ts';
 import { formatJson, normalizeSeparators } from '@openelement/element/build-utils';
 import { isValidTagName } from '@openelement/element/authoring';
 import { stableHash } from './ssg-helpers.ts';
-import { walkHtmlFileEntries } from '../html-files.ts';
+import { htmlOutputFiles, readHtmlOutput, writeHtmlOutput } from '../html-files.ts';
+import { resolveBuildOutputPath, writeBuildOutputFile } from '../build-output-path.ts';
 import {
   ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE,
   insertAfterHead,
@@ -63,14 +64,9 @@ export function extractCustomElementTags(html: string): string[] {
 /**
  * Output-relative HTML path → site route: 'index.html' → '/',
  * 'about/index.html' → '/about', 'about.html' → '/about'.
- * The single route derivation for every consumer that keys output files by
- * route: the island manifests and the Element runtime preload projection here,
- * the Site budget report (`www/tools/check-site-budget.ts`) and the build
- * evidence (`router/vite/build-plan.ts` collects `pages[].path` from emitted
- * documents) — audit S5-09 removed both private copies (Site budget round 1;
- * build-plan round 2, where the root page had already drifted to '/index'); a
- * new output-path consumer imports this function instead of re-spelling the
- * rule.
+ * Island manifests, runtime preload hints, site budget reports and the
+ * build plan's `pages[].path` all derive routes from emitted documents
+ * through this function. This keeps the root page consistently keyed by '/'.
  */
 export function routeFromRelativePath(relativePath: string): string {
   const rel = normalizeSeparators(relativePath).replace(/\.html$/, '');
@@ -106,15 +102,27 @@ export function generateIslandManifests(
   strategyMap: IslandStrategyMap = {},
   layerMap: IslandLayerMap = {},
   runtimePreloads: ReadonlyMap<string, readonly string[]> = new Map(),
+  publicFiles?: readonly string[],
 ): PageIslandManifest[] {
   const manifests: PageIslandManifest[] = [];
-  const pages: Array<{ absolutePath: string; relativePath: string; content: string }> = [];
+  const pages: Array<{
+    file: ReturnType<typeof htmlOutputFiles>[number];
+    route: string;
+    content: string;
+  }> = [];
+  const pathsByRoute = new Map<string, string>();
 
-  if (!existsSync(htmlDir)) return manifests;
-
-  // #710: single shared walker — deterministic order, dotfiles skipped.
-  for (const entry of walkHtmlFileEntries(htmlDir)) {
-    const html = readFileSync(entry.absolutePath, 'utf8');
+  for (const entry of htmlOutputFiles(htmlDir, publicFiles)) {
+    const route = routeFromRelativePath(entry.relativePath);
+    const previous = pathsByRoute.get(route);
+    if (previous !== undefined) {
+      throw new Error(
+        `Island manifest route ${JSON.stringify(route)} is shared by ` +
+          `${JSON.stringify(previous)} and ${JSON.stringify(entry.relativePath)}`,
+      );
+    }
+    pathsByRoute.set(route, entry.relativePath);
+    const html = readHtmlOutput(entry);
     const tags = extractCustomElementTags(html).sort();
 
     const islands: IslandManifestEntry[] = tags
@@ -127,15 +135,11 @@ export function generateIslandManifests(
       }));
 
     manifests.push({
-      route: routeFromRelativePath(entry.relativePath),
+      route,
       islands,
       builtAt: DETERMINISTIC_MANIFEST_TIMESTAMP,
     });
-    pages.push({
-      absolutePath: entry.absolutePath,
-      relativePath: entry.relativePath,
-      content: html,
-    });
+    pages.push({ file: entry, route, content: html });
   }
 
   // The preload links derive from the manifests just recorded; the page bytes
@@ -143,9 +147,9 @@ export function generateIslandManifests(
   if (runtimePreloads.size > 0) {
     const linksByRoute = runtimePreloadLinksByRoute(manifests, runtimePreloads);
     for (const page of pages) {
-      const links = linksByRoute.get(routeFromRelativePath(page.relativePath));
+      const links = linksByRoute.get(page.route);
       if (!links || page.content.includes(ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE)) continue;
-      writeFileSync(page.absolutePath, insertAfterHead(page.content, links), 'utf8');
+      writeHtmlOutput(page.file, insertAfterHead(page.content, links));
     }
   }
 
@@ -168,12 +172,20 @@ const PAGE_MANIFEST_FILE = /^page-[0-9a-f]{64}\.json$/;
  * client build ships no island manifest, and an incomplete Phase 2 skips the
  * pass — must not inherit the previous build's records.
  */
-export function resetIslandManifests(outputDir: string): void {
-  const manifestDir = join(outputDir, 'island-manifests');
+export function resetIslandManifests(outputDir: string, publicFiles: readonly string[] = []): void {
+  pruneIslandManifests(outputDir, new Set(publicFiles));
+}
+
+function pruneIslandManifests(outputDir: string, current: ReadonlySet<string>): void {
+  const manifestDir = resolveBuildOutputPath(outputDir, 'island-manifests', 'directory');
   if (!existsSync(manifestDir)) return;
   let foreignEntries = 0;
   for (const entry of readdirSync(manifestDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !PAGE_MANIFEST_FILE.test(entry.name)) {
+    if (
+      !entry.isFile() ||
+      !PAGE_MANIFEST_FILE.test(entry.name) ||
+      current.has(`island-manifests/${entry.name}`)
+    ) {
       foreignEntries++;
       continue;
     }
@@ -183,7 +195,7 @@ export function resetIslandManifests(outputDir: string): void {
   // directory: the zero-client output contract treats `island-manifests/`
   // itself as a client-delivery artifact, and a host file beside the records
   // keeps its directory.
-  if (foreignEntries === 0) rmSync(manifestDir, { recursive: true, force: true });
+  if (foreignEntries === 0) rmdirSync(manifestDir);
 }
 
 /**
@@ -200,32 +212,30 @@ export function resetIslandManifests(outputDir: string): void {
 export async function writeIslandManifests(
   outputDir: string,
   manifests: PageIslandManifest[],
+  publicFiles: readonly string[] = [],
 ): Promise<string[]> {
-  const written: string[] = [];
-  const manifestDir = join(outputDir, 'island-manifests');
-  mkdirSync(manifestDir, { recursive: true });
-
-  const current = new Set<string>();
-  for (const manifest of manifests) {
-    const hash = await stableHash(manifest.route);
-    const filename = `page-${hash}.json`;
-    writeFileSync(join(manifestDir, filename), formatJson(manifest), 'utf8');
-    written.push(`island-manifests/${filename}`);
-    current.add(filename);
-  }
-  let otherEntries = 0;
-  for (const entry of readdirSync(manifestDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !PAGE_MANIFEST_FILE.test(entry.name)) {
-      otherEntries++;
-      continue;
+  const current = new Set(publicFiles);
+  const records = await Promise.all(
+    manifests.map(async (manifest) => {
+      const hash = await stableHash(manifest.route);
+      return { path: `island-manifests/page-${hash}.json`, manifest };
+    }),
+  );
+  for (const { path, manifest } of records) {
+    if (current.has(path)) {
+      if (publicFiles.includes(path)) {
+        throw new Error(`Island manifest conflicts with public output at ${path}`);
+      }
+      throw new Error(
+        `Island manifest route ${JSON.stringify(manifest.route)} conflicts with another manifest at ${path}`,
+      );
     }
-    if (current.has(entry.name)) continue;
-    rmSync(join(manifestDir, entry.name), { force: true });
+    resolveBuildOutputPath(outputDir, path);
+    current.add(path);
   }
-  // The writer shipped no manifest and owns nothing here: leave no empty
-  // namespace behind (a host file beside the records keeps its directory).
-  if (current.size === 0 && otherEntries === 0) {
-    rmSync(manifestDir, { recursive: true, force: true });
+  for (const { path, manifest } of records) {
+    writeBuildOutputFile(outputDir, path, formatJson(manifest));
   }
-  return written;
+  pruneIslandManifests(outputDir, current);
+  return records.map(({ path }) => path);
 }

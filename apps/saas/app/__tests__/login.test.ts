@@ -3,9 +3,6 @@ import { assertRejectsIncludes } from '../../../../tests/lib/vitest-asserts.ts';
 import { isActionFailure, isOpenElementRedirect } from '@openelement/router';
 import { compileFunctionPage } from './compile-page.ts';
 
-// v0.44: route logic lives in app/route-logic/ so tests never evaluate the
-// authoring module's compile-time-only constructs; SSR assertions compile the
-// real page module through the server component compiler first.
 const {
   configuredOAuthProviders,
   createLoginAction,

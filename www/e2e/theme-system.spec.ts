@@ -192,8 +192,16 @@ test.describe('linked styles on the initial document', () => {
       'display',
       'contents',
     );
-    const token = page.locator('pre.shiki .shiki-token-function').first();
+    const token = page.locator('pre.shiki .hc-f').first();
     await expect(token).toHaveCSS('color', 'rgb(111, 66, 193)');
+    const plainCode = page.locator('pre.shiki .line').first();
+    await expect(plainCode).toHaveCSS(
+      'color',
+      await page
+        .locator('pre.shiki')
+        .first()
+        .evaluate((block) => getComputedStyle(block).color),
+    );
   });
 });
 

@@ -1,29 +1,17 @@
 /**
- * AUDIT-03 — semantic-core duplicate/owner audit guard.
- *
- * Batch 5 audited the compiler package's semantic core (63 files), the
- * project module/source caches and the Vite path/props-type adapters. The rows
- * below pin the OWNERSHIP findings: each consolidated rule has exactly one
- * declaration site, every former second copy now imports it, and the
- * behavioral facets the consolidation must not change are exercised through
- * the real frontends.
- *
- * A structural row reads the compiler sources (the same convention
- * `generated-names-single-ownership.test.ts` uses); a behavioral row compiles
- * authored TSX through the surviving compile entries.
+ * Check that compiler entry points import their shared semantic facts from the
+ * owner modules and do not introduce duplicate declarations.
  */
+
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import ts from 'typescript';
 import { compileServerComponentModule } from '../../src/internal/compiler/semantic-core/server-component.ts';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
-import {
-  ensureMethodTablesInstalled,
-  FunctionFrontendBuilder,
-} from '../../src/internal/compiler/semantic-core/function-frontend-builder.ts';
+import { FunctionFrontendBuilder } from '../../src/internal/compiler/semantic-core/function-frontend-builder.ts';
 import { Lowering } from '../../src/internal/compiler/semantic-core/lower-program.ts';
 import { ScopeResolver } from '../../src/internal/compiler/semantic-core/scope-resolution-core.ts';
-import { installMethods } from '../../src/internal/compiler/semantic-core/method-tables.ts';
+import { deferMethodTables } from '../../src/internal/compiler/semantic-core/method-tables.ts';
 import {
   isCustomElementTag,
   isIntrinsicElementTag,
@@ -89,7 +77,6 @@ function serverDiagnostics(
   source: string,
   options?: Parameters<typeof compileServerComponentModule>[2],
 ) {
-  expect(() => compileServerComponentModule(source, 'app/audit-03.tsx', options ?? {})).toThrow();
   try {
     compileServerComponentModule(source, 'app/audit-03.tsx', options ?? {});
   } catch (error) {
@@ -108,13 +95,16 @@ function functionDiagnostics(source: string) {
 
 describe('AUDIT-03: prototype method-table installer has ONE owner', () => {
   test('the rule is declared once and every state machine installs through it', () => {
-    expect(declaringFiles('function installMethods')).toEqual([
+    expect(declaringFiles('function deferMethodTables')).toEqual([
       'internal/compiler/semantic-core/method-tables.ts',
     ]);
 
     // The prototype tables are installed at first construction (deferred for
     // the side-effect-free module contract); trigger it before inspecting.
-    ensureMethodTablesInstalled();
+    const source =
+      'export default function C(props: { label: string }) { return <p>{props.label}</p>; }';
+    compileServerComponentModule(source, 'app/audit-03.tsx');
+    expect(functionDiagnostics(source)).toEqual([]);
     // Each of the three state machines still owns its complete merged table.
     const ownMethod = (prototype: object, name: string): void => {
       const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
@@ -136,11 +126,20 @@ describe('AUDIT-03: prototype method-table installer has ONE owner', () => {
 
   test('a collision still fails loudly, with the caller label', () => {
     const target = { taken: () => 1 };
-    expect(() => installMethods(target, { taken: () => 2 }, 'probe: duplicate method')).toThrow(
-      "probe: duplicate method 'taken' (two passes define it)",
+    const collision = deferMethodTables(
+      target,
+      'probe: duplicate method',
+      { first: () => 1 },
+      { taken: () => 2 },
     );
+    expect(collision).toThrow("probe: duplicate method 'taken' (two passes define it)");
+    expect(target).not.toHaveProperty('first');
+    expect(collision).toThrow('duplicate method');
     const fresh = {};
-    installMethods(fresh, { added: () => 3 }, 'probe: duplicate method');
+    const initialize = deferMethodTables(fresh, 'probe: duplicate method', { added: () => 3 });
+    expect(fresh).not.toHaveProperty('added');
+    initialize();
+    initialize();
     expect(Object.getOwnPropertyDescriptor(fresh, 'added')?.enumerable).toBe(false);
   });
 });

@@ -25,11 +25,6 @@
   },
   "historicalRecords": [
     {
-      "path": "docs/adr/ADR-0182-function-component-capability-api.md",
-      "lines": 1434,
-      "reason": "Append-only ADR decision record: the governing record may be amended but its history cannot be rewritten or relocated wholesale, so it is exempt from the docs ceiling and ratcheted at the recorded size instead (docs/architecture/file-size-policy.md, \"Append-only historical records\")."
-    },
-    {
       "path": "docs/adr/ADR-0160-architecture-debt-repayment.md",
       "lines": 1067,
       "reason": "Append-only ADR decision record: the governing record may be amended but its history cannot be rewritten or relocated wholesale, so it is exempt from the docs ceiling and ratcheted at the recorded size instead (docs/architecture/file-size-policy.md, \"Append-only historical records\")."

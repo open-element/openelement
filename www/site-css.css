@@ -20,6 +20,37 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* The desktop and mobile disclosures reuse the same navigation rows. */
+@layer utilities {
+  .oe-docs-nav-heading {
+    @apply flex items-center text-(length:--font-size-micro) font-extrabold tracking-[0.22em] text-muted-foreground uppercase select-none;
+  }
+
+  .oe-docs-nav-desktop .oe-docs-nav-heading {
+    @apply mt-6 mb-2 px-6;
+  }
+
+  .oe-docs-nav-desktop > :first-child > .oe-docs-nav-heading {
+    @apply mt-0;
+  }
+
+  .oe-docs-nav-mobile .oe-docs-nav-heading {
+    @apply mt-2 px-4 py-2;
+  }
+
+  .oe-docs-nav-link {
+    @apply mx-[0.7rem] my-[0.12rem] block rounded-lg border-l-2 border-l-transparent py-2 text-(length:--font-size-tiny) text-muted-foreground no-underline transition-[color,border-color,background] duration-150 ease-[ease] hover:bg-accent aria-[current=page]:border-l-primary aria-[current=page]:bg-primary/14 aria-[current=page]:font-[600] aria-[current=page]:text-primary;
+  }
+
+  .oe-docs-nav-desktop .oe-docs-nav-link {
+    @apply px-[0.8rem];
+  }
+
+  .oe-docs-nav-mobile .oe-docs-nav-link {
+    @apply pr-4 pl-8;
+  }
+}
+
 /* The role-table spellings (--surface-*, --edge-highlight, --border-strong,
    --nav-*) are owned by the site-wide role layer at the end of this sheet; the
    layer comes later at equal-or-higher specificity, so a declaration here
@@ -204,19 +235,18 @@ html {
   color: var(--shiki-foreground);
 }
 
-:where(:root) .shiki .shiki-foreground { color: var(--shiki-foreground); }
-:where(:root) .shiki .shiki-token-comment { color: var(--shiki-token-comment); }
-:where(:root) .shiki .shiki-token-punctuation { color: var(--shiki-token-punctuation); }
-:where(:root) .shiki .shiki-token-constant { color: var(--shiki-token-constant); }
-:where(:root) .shiki .shiki-token-string { color: var(--shiki-token-string); }
-:where(:root) .shiki .shiki-token-string-expression { color: var(--shiki-token-string-expression); }
-:where(:root) .shiki .shiki-token-keyword { color: var(--shiki-token-keyword); }
-:where(:root) .shiki .shiki-token-function { color: var(--shiki-token-function); }
-:where(:root) .shiki .shiki-token-parameter { color: var(--shiki-token-parameter); }
-:where(:root) .shiki .shiki-token-link { color: var(--shiki-token-link); }
-:where(:root) .shiki .shiki-token-inserted { color: var(--shiki-token-inserted); }
-:where(:root) .shiki .shiki-token-deleted { color: var(--shiki-token-deleted); }
-:where(:root) .shiki .shiki-token-changed { color: var(--shiki-token-changed); }
+:where(:root) .shiki .hc-c { color: var(--shiki-token-comment); }
+:where(:root) .shiki .hc-p { color: var(--shiki-token-punctuation); }
+:where(:root) .shiki .hc-n { color: var(--shiki-token-constant); }
+:where(:root) .shiki .hc-s { color: var(--shiki-token-string); }
+:where(:root) .shiki .hc-x { color: var(--shiki-token-string-expression); }
+:where(:root) .shiki .hc-k { color: var(--shiki-token-keyword); }
+:where(:root) .shiki .hc-f { color: var(--shiki-token-function); }
+:where(:root) .shiki .hc-a { color: var(--shiki-token-parameter); }
+:where(:root) .shiki .hc-l { color: var(--shiki-token-link); }
+:where(:root) .shiki .hc-i { color: var(--shiki-token-inserted); }
+:where(:root) .shiki .hc-d { color: var(--shiki-token-deleted); }
+:where(:root) .shiki .hc-m { color: var(--shiki-token-changed); }
 :where(:root) .shiki .shiki-italic { font-style: italic; }
 :where(:root) .shiki .shiki-bold { font-weight: bold; }
 :where(:root) .shiki .shiki-underline { text-decoration: underline; }

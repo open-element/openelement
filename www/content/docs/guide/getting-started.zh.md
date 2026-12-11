@@ -246,7 +246,11 @@ npm run preview
 
 ```bash
 OE_REPO=/absolute/path/to/openelement
-npm install "$OE_REPO/packages/protocol/openelement-protocol-1.0.0-alpha.18.tgz" "$OE_REPO/packages/element/openelement-element-1.0.0-alpha.18.tgz" "$OE_REPO/packages/compiler/openelement-compiler-1.0.0-alpha.18.tgz"
+OE_VERSION=$(node -p 'require(process.argv[1]).sourceVersion' "$OE_REPO/docs/release/release-state.json")
+npm install \
+  "$OE_REPO/packages/protocol/openelement-protocol-$OE_VERSION.tgz" \
+  "$OE_REPO/packages/element/openelement-element-$OE_VERSION.tgz" \
+  "$OE_REPO/packages/compiler/openelement-compiler-$OE_VERSION.tgz"
 ```
 
 本地候选中，可将示例 sidecar 改为 `export const openElement = { tag: 'proof-counter', hydrate: 'only', root: 'shadow' };`，仍需保留显式的 `generatedElementSite` 映射和注册。重新运行 `npm run build` 与 `npm run preview`。已发布 Alpha18 示例保留身份辅助函数；配合映射使用普通对象是候选能力，不代表已发布包支持它。

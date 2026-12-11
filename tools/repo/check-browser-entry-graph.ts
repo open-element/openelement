@@ -3,17 +3,8 @@
  *
  * Reads one or more `oe-browser-entry-graph.json` artifacts emitted by the
  * router client build (`packages/router/src/vite/internal/browser-entry-graph.ts`)
- * and evaluates the artifact's structural integrity chain plus the LIVE
- * predicates on each. The historical P1 predicate — no production browser
- * entry LOADS the generic Part Program executor's entry modules — RETIRED
- * empty on 2026-12-08 (audit RK-01): the executor it named was deleted in
- * Alpha17, so the denylist could never match and its MET was vacuous. The
- * retired table and its digest stay in the artifact as a fail-closed revision
- * marker (a pre-retirement artifact is UNPROVEN `gate-list-drift`, never MET).
- * The live gate is the Hono-absence predicate (the browser dependency graph
- * must not introduce Hono — no module of the `hono` PACKAGE, matched by
- * package identity, may be rendered into a chunk the browser can reach over
- * static, dynamic or implicit edges).
+ * and verifies that no module from the `hono` package is rendered into a chunk
+ * the browser can reach over static, dynamic or implicit edges.
  *
  * Read-only by construction: it opens the artifact files it is given, prints a
  * verdict, and exits. It writes nothing, has no registry state, and — on
@@ -30,8 +21,7 @@
  * - missing file, unreadable JSON, foreign/older schema, `status:
  *   "incomplete"`, malformed fields, absolute/query/backslash ids, dangling
  *   chunk references, unreachable chunks, ambiguous module/chunk attribution,
- *   an unparsed entry/chunk facade, a pre-retirement executor-entry
- *   table/digest (`gate-list-drift`), or a summary that disagrees with the
+ *   an unparsed entry/chunk facade, or diagnostics that disagree with the
  *   chunk facts → `UNPROVEN`, exit 2. Evidence cannot be claimed from an
  *   artifact that cannot carry it.
  * - at least one `hono`-package module rendered into a browser-reachable chunk
@@ -39,8 +29,7 @@
  * - otherwise → `MET`, exit 0 for that artifact.
  *
  * Report-only categories (executor support, server-private, authoring,
- * generated-leaf surface), parsed-only executor residues (always empty since
- * the predicate retired) and parsed-only Hono residues (a Hono module the build
+ * generated-leaf surface) and parsed-only Hono residues (a Hono module the build
  * parsed but rendered into no reachable chunk) are carried into `--json` and
  * the `--report <path>` artifact, but they never change the verdict.
  *
@@ -78,26 +67,18 @@ import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { emitMachinePayload, emitSummary, reportPathArg } from './checker-io.ts';
-import type {
-  BrowserEntryGraphEvaluation,
-  BrowserEntryGraphHonoEvaluation,
-  BrowserEntryGraphViolation,
-} from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
+import type { BrowserEntryGraphEvaluation } from '../../packages/router/src/vite/internal/browser-entry-graph-artifact.ts';
 import { readBrowserEntryGraph } from './browser-entry-graph-reader.ts';
 
 /** One artifact's checker result, as printed and as serialized by `--json`. */
 export interface BrowserEntryGraphCheckResult extends BrowserEntryGraphEvaluation {
   /** The artifact path exactly as the caller supplied it. */
   path: string;
-  /** Loaded `hono`-package modules (a non-empty list means VIOLATED). */
-  honoViolations: BrowserEntryGraphViolation[];
-  /** Report-only: parsed Hono modules rendered into no reachable chunk. */
-  parsedOnlyHonoResidues: string[];
 }
 
 /** The deterministic `--json` document (no timestamps, no absolute paths of its own). */
 export interface BrowserEntryGraphCheckReport {
-  format: 'openelement.browser-entry-graph-check/1';
+  format: 'openelement.browser-entry-graph-check/2';
   artifacts: BrowserEntryGraphCheckResult[];
   /** 0 = all MET; 1 = any VIOLATED; 2 = any UNPROVEN / usage error. */
   exitCode: 0 | 1 | 2;
@@ -142,8 +123,6 @@ function formatHumanResult(result: BrowserEntryGraphCheckResult): string[] {
         `${result.chunkCount} chunk(s), ${result.islandCount} island(s))`,
     );
   } else if (label === 'VIOLATED') {
-    // Only the live Hono predicate can produce VIOLATED: the executor-entry
-    // predicate retired empty on 2026-12-08 (audit RK-01).
     lines.push(
       `VIOLATED  ${result.path} — ${result.honoViolations.length} hono module(s) loaded ` +
         `in the browser entry graph`,
@@ -166,7 +145,6 @@ function formatHumanResult(result: BrowserEntryGraphCheckResult): string[] {
         `serverPrivate ${diagnostics.serverPrivate.length}, ` +
         `authoring ${diagnostics.authoring.length}, ` +
         `leafSurface ${diagnostics.leafSurface.length}; ` +
-        `parsed-only executor residues ${result.parsedOnlyExecutorResidues.length}; ` +
         `parsed-only hono residues ${result.parsedOnlyHonoResidues.length}`,
     );
     if (diagnostics.executorSupport.length > 0) {
@@ -244,22 +222,13 @@ export async function runBrowserEntryGraphCheck(
   const results: BrowserEntryGraphCheckResult[] = [];
   for (const artifactPath of artifactPaths) {
     const { evaluation } = await readBrowserEntryGraph(resolve(io.cwd, artifactPath));
-    // The reader types the evaluation at the P1 shape and synthesizes its own
-    // UNPROVEN record for an unreadable artifact; the Hono lists are present
-    // only on an evaluation the contract produced, so normalize them here.
-    const hono = evaluation as BrowserEntryGraphHonoEvaluation;
-    results.push({
-      path: artifactPath,
-      ...evaluation,
-      honoViolations: hono.honoViolations ?? [],
-      parsedOnlyHonoResidues: hono.parsedOnlyHonoResidues ?? [],
-    });
+    results.push({ path: artifactPath, ...evaluation });
   }
   const exitCode = summarizeExitCode(results);
 
   if (json) {
     const report: BrowserEntryGraphCheckReport = {
-      format: 'openelement.browser-entry-graph-check/1',
+      format: 'openelement.browser-entry-graph-check/2',
       artifacts: results,
       exitCode,
       summary: {
@@ -298,7 +267,7 @@ function summaryLine(results: readonly BrowserEntryGraphCheckResult[]): string {
   const exitCode = summarizeExitCode(results);
   const verdict =
     exitCode === 0
-      ? 'verdict: MET (the supplied artifacts are structurally complete and load no hono module; the executor-entry predicate is retired empty — this is not an app-completeness claim)'
+      ? 'verdict: MET (the supplied artifacts are structurally complete and load no hono module)'
       : exitCode === 1
         ? 'verdict: VIOLATED (at least one artifact loads a hono module)'
         : 'verdict: UNPROVEN (evidence is missing or incomplete; do not claim MET)';

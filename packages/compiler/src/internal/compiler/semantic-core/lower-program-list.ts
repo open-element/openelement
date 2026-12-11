@@ -44,10 +44,15 @@ export const listMethods = {
       callee.name.text !== 'map' ||
       expr.arguments.length !== 1
     ) {
-      this.fail(near, 'OEC9013', 'list Blocks support exactly this.<property>.map(...)');
+      this.fail(
+        near,
+        'OEC9013',
+        'list Blocks require a prop array, e.g. props.items.map(item => <li key={item.id}>{item.label}</li>)',
+      );
     }
     const signal = this.fieldAccess(callee.expression);
-    if (!signal) this.fail(near, 'OEC9013', 'list Blocks must map over this.<property>');
+    if (!signal)
+      this.fail(near, 'OEC9013', 'list Blocks must map over a declared prop, e.g. props.items');
     const arrow = expr.arguments[0];
     if (
       !ts.isArrowFunction(arrow) ||

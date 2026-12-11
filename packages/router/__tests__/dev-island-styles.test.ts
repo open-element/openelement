@@ -96,7 +96,7 @@ describe('dev generated-island declared styles', () => {
       registerIslandStyleDeclaration(styleContext, declaration);
       const buildStart = serverStyleAssetPlugin(styleContext).buildStart;
       if (typeof buildStart !== 'function') throw new Error('server style plugin lacks buildStart');
-      buildStart.call({} as never);
+      buildStart.call({} as never, { input: [] });
 
       const buildRequest = [...buildStyles(styleContext).requests.values()][0];
       expect(buildRequest, `${declaration.tagName} should have a build edge`).toBeDefined();

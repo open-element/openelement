@@ -48,17 +48,13 @@
  * module the pass's ROUTED stages touch, one build pass performs one read and
  * one analysis, plus the syntax-only parses — never a multiple per stage.
  *
- * What is deliberately NOT routed through the read memo (each named in
- * `docs/architecture/seams.md` under "Compiler module facts → Router graph
- * discovery" as REMAINING): a module no other stage of the pass reads — the
- * page-module style declaration's `readFileSync` in
- * `static-component-scanner.ts` and the server-component lane's resolver reads
- * in `server-component-host.ts`; and syntax-only parses that the pass's
- * `sourceFile`/`analyzeRouterModule` memos already serve (the `definePage(...)`
- * argument and the recipe barrel/re-export parse), so those cost no extra disk
- * read. Those readers are counted by their own consumers, not by
- * {@linkcode ScanPassStats}; routing one of them through the pass later is a
- * one-line change to `readScannedSource`, never a second authority.
+ * Single-consumer reads bypass the read memo. Their consumers count the
+ * page style declaration read in `static-component-scanner.ts` and the
+ * resolver reads in `server-component-host.ts` separately from
+ * {@linkcode ScanPassStats}. Use `readScannedSource` if another stage needs
+ * the same source. The `definePage(...)` argument and recipe re-export
+ * parses already reuse the `sourceFile` and `analyzeRouterModule` memos,
+ * so they require no additional disk reads.
  */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'pathe';

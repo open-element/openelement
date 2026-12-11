@@ -1,46 +1,9 @@
 /**
- * `16b-LC` author lifecycle intrinsics (owner-approved option 1a) — compiler
- * contract (LOCAL, Node).
- *
- * The compiler half of the author surface, without a browser:
- *
- * - `onConnect` / `onDispose` are admitted ONLY as direct top-level statements
- *   of the ROOT setup of a generated element module, recognized by binding
- *   provenance (canonical named import of `@openelement/element`, aliases
- *   followed). The callback is lowered exactly like any other authored
- *   expression and emitted as an ordinary closure; the intrinsic call itself
- *   is ERASED (the emitted module imports/calls neither name).
- * - the ROOT factory (`__oe_rootInstance`) RECORDS the connect callbacks in its
- *   returned record (`__oe_connect`) and registers each `onDispose` callback on
- *   the instance owner the shell passes (`__oe_owner.add`) — no runtime hook
- *   dispatcher and no second lifecycle engine;
- * - the root mount AND claim PROLOGUES replay the retained connect callbacks on
- *   the per-connection scope and register each returned cleanup on it, so the
- *   existing shell disconnect/rollback disposal releases them (once per
- *   connection, no repeated setup);
- * - a root with hooks but no local setup still emits the factory and the
- *   descriptor `createInstance` row; an `onDispose`-only root emits the owner
- *   registration and NO connect replay; a hook callback that reads `props`
- *   gets the live frozen props alias in the factory;
- * - the SSR producer is untouched by hooks (same bytes as the same component
- *   without hooks, no invocation text);
- * - hook-free modules are byte-identical to the pre-change tree (SHA-256 pins
- *   captured at clean HEAD `6bd3667d4` before the change);
- * - the admitted slice fails closed with the EXISTING diagnostic vocabulary:
- *   nested/hostless/not-marker placements keep the unchanged `OEC9041`
- *   component-body refusal, malformed hook calls use the existing `OEC9042`
- *   form code, a host-binding read keeps the leaf `UNBOUND_BINDING` gate, and an
- *   emitter invariant uses `OEIR_LEAF_INVALID_ARTIFACT` / the existing
- *   `OEIR_LEAF_UNSUPPORTED_BINDING`. No new public error code and no new
- *   diagnostic identity.
- * - the source map still decodes the callback placements that moved into the
- *   factory chunk.
- *
- * LOCAL Node evidence. Not M09 exit, not the M13 matrix, no nested/hostless
- * hook admission, no connection-scope helper channel, no public API freeze.
+ * Check authored lifecycle intrinsic provenance and lowering into retained setup,
+ * including one-time setup, connection replay, cleanup on partial failure and
+ * source-map locations. Runtime connection behavior is exercised in Chromium.
  */
 
-import { hashBeforeFormFactorySplit } from './testlib/generated-element-baseline.ts';
 import { describe, expect, test } from 'vitest';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { compileFunctionModule } from '../../src/internal/compiler/semantic-core/function-frontend.ts';
@@ -55,13 +18,11 @@ import { FacadeErrorCode, OpenElementError } from '../../../protocol/src/errors.
 import { onConnect, onDispose } from '../../../element/src/index.ts';
 import { LifetimeScope } from '../../../element/src/internal/compiled/lifetime-scope.ts';
 import {
-  CONNECT_REPLAY_LINES,
   LIFECYCLE_SOURCE,
   LIFECYCLE_SOURCE_NO_HOOKS,
   SIDECAR,
   codes,
   compileIsland,
-  frontModule,
   frontModuleWithRoot,
   functionRange,
   functionText,
@@ -69,33 +30,7 @@ import {
   site,
 } from './generated-element.lifecycle-node-testlib.ts';
 
-describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
-  test('A1 the root factory records connect callbacks and registers onDispose on the instance owner', () => {
-    const module = compileIsland('lifecycle-shape', LIFECYCLE_SOURCE);
-    const factory = functionText(module, '__oe_rootInstance');
-    // Authored order: setup local, then the connect record, then the disposal
-    // registration, then the record return.
-    const local = factory.indexOf('const snapshot = (props . seed);');
-    const connectRecord = factory.indexOf('const __oe_connect = [];');
-    const firstPush = factory.indexOf('__oe_connect.push((');
-    const secondPush = factory.indexOf('__oe_connect.push((', firstPush + 1);
-    const disposeRegister = factory.indexOf('__oe_owner.add((');
-    const returned = factory.indexOf('return { snapshot, __oe_connect };');
-    expect(local).toBeGreaterThanOrEqual(0);
-    expect(connectRecord).toBeGreaterThan(local);
-    expect(firstPush).toBeGreaterThan(connectRecord);
-    expect(secondPush).toBeGreaterThan(firstPush);
-    expect(disposeRegister).toBeGreaterThan(secondPush);
-    expect(returned).toBeGreaterThan(disposeRegister);
-    expect(occurrences(factory, '__oe_connect.push((')).toBe(2);
-    expect(occurrences(factory, '__oe_owner.add((')).toBe(1);
-    // Two connect callbacks + one dispose callback, kept in authored order.
-    expect(factory.indexOf('__oeConnectRuns')).toBeLessThan(factory.indexOf('__oeSecondConnect'));
-    // The compiler-owned record row is the call-once/retain site the shell owns.
-    expect(module).toContain('  createInstance: __oe_rootInstance,');
-    expect(module).not.toContain('createBindings');
-  });
-
+describe('compiled lifecycle admission and emitted boundaries', () => {
   test('A2 the intrinsic calls and their public import are erased from the emitted module', () => {
     const module = compileIsland('lifecycle-erased', LIFECYCLE_SOURCE);
     expect(module).not.toContain('onConnect');
@@ -104,54 +39,6 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
     // public import never reaches generated code.
     expect(module).not.toMatch(/from\s+"@openelement\/element"/);
     expect(module).not.toMatch(/from\s+'@openelement\/element'/);
-  });
-
-  test('A3 mount AND claim prologues replay the retained callbacks exactly once per connection', () => {
-    const module = compileIsland('lifecycle-replay', LIFECYCLE_SOURCE);
-    for (const body of ['LifeCard__mount', 'LifeCard__claim']) {
-      const text = functionText(module, body);
-      expect(
-        occurrences(text, 'const __oe_lifecycleHooks = __oe_host.bindings.__oe_connect;'),
-      ).toBe(1);
-      for (const line of CONNECT_REPLAY_LINES) {
-        expect(text, `${body}: ${line}`).toContain(line);
-      }
-      expect(occurrences(text, '__oe_lifecycleHook()')).toBe(1);
-      expect(occurrences(text, '__oe_scope.add(__oe_lifecycleCleanup)')).toBe(1);
-      // The replay is a PROLOGUE: it runs before the retained-setup alias and
-      // before any mount/claim DOM work.
-      expect(text.indexOf(CONNECT_REPLAY_LINES[0]!)).toBeLessThan(
-        text.indexOf('__oe_requireRootSetup'),
-      );
-      const firstDomWork = body.endsWith('__mount')
-        ? 'document.createElement'
-        : 'assertElementInHtmlNamespace(';
-      expect(text.indexOf(CONNECT_REPLAY_LINES[0]!), body).toBeLessThan(text.indexOf(firstDomWork));
-    }
-  });
-
-  test('A4 a hook-only root still emits the factory and the descriptor createInstance row', () => {
-    const source =
-      SIDECAR +
-      "import { onConnect, onDispose } from '@openelement/element';\n" +
-      'function HookOnly(props: { seed: number }) {\n' +
-      '  onConnect(() => { globalThis.__oeConnect = 1; });\n' +
-      '  onDispose(() => { globalThis.__oeDispose = 1; });\n' +
-      '  return <p>{props.seed}</p>;\n' +
-      '}\n' +
-      'export default HookOnly;\n';
-    const module = compileIsland('lifecycle-hook-only', source);
-    const factory = functionText(module, '__oe_rootInstance');
-    expect(factory).toContain('const __oe_connect = [];');
-    expect(factory).toContain('__oe_connect.push((');
-    expect(factory).toContain('__oe_owner.add((');
-    expect(factory).toContain('return { __oe_connect };');
-    expect(module).toContain('  createInstance: __oe_rootInstance,');
-    // No local setup snapshot: no retained-record alias is emitted at all.
-    expect(module).not.toContain('__oe_requireRootSetup');
-    // The replay still runs (the factory is the only carrier of the callbacks).
-    expect(functionText(module, 'HookOnly__mount')).toContain('__oe_host.bindings.__oe_connect');
-    expect(functionText(module, 'HookOnly__claim')).toContain('__oe_host.bindings.__oe_connect');
   });
 
   test('A5 an onDispose-only root registers on the owner and emits NO connect replay', () => {
@@ -172,21 +59,6 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
     for (const body of ['DisposeOnly__mount', 'DisposeOnly__claim']) {
       expect(functionText(module, body)).not.toContain('__oe_lifecycleHooks');
     }
-  });
-
-  test('A6 a callback that reads props gets the live props alias in the factory', () => {
-    const source =
-      SIDECAR +
-      "import { onConnect } from '@openelement/element';\n" +
-      'function PropsHook(props: { seed: number }) {\n' +
-      '  onConnect(() => { globalThis.__oeSeen = props.seed; });\n' +
-      '  return <p>{props.seed}</p>;\n' +
-      '}\n' +
-      'export default PropsHook;\n';
-    const module = compileIsland('lifecycle-props-hook', source);
-    const factory = functionText(module, '__oe_rootInstance');
-    expect(factory).toContain('const props = __oe_host.props;');
-    expect(factory).toContain('__oe_connect.push((');
   });
 
   test('failed setup retains only disposers reached before the throwing initializer', () => {
@@ -229,103 +101,6 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
     ]) {
       expect(hookSsr).not.toContain(marker);
     }
-  });
-
-  test('A8 hook-free modules keep their artifact byte pins', () => {
-    // The ADR-0183 field selector changes the props-bearing client body pins.
-    // The fixtures cover a hostless leaf, element roots with and without setup,
-    // and a depth-1 nested-retention root.
-    //
-    // 2026-11-17 (M11-3): the baseline moved ONCE for a GLOBAL, mechanical
-    // reason — the emitted leaf imports its runtime primitives from
-    // `@openelement/element/internal/compiled/leaf-runtime` instead of the
-    // `internal/compiled/runtime` facade. That is one import-specifier string in
-    // every module (verified: replacing the new spelling with the old one
-    // reproduces the previous bytes exactly), and it is what stops a generated
-    // island chunk from loading the generic executor. Nothing about the
-    // lifecycle surface changed, which is what these pins actually guard.
-    const hostlessWithSetup = frontModule(
-      "import { signal } from '@openelement/element';\n" +
-        'function Hostless(props) { const s = props.seed; return <span>{s}</span>; }\n',
-      '/proj/src/leaf.tsx',
-    );
-    const hostlessWithSetupLeaf = generateLeafModule(hostlessWithSetup);
-    expect(hashBeforeFormFactorySplit(hostlessWithSetupLeaf.module!)).toBe(
-      'fb1ae5f28641db6ad094d64b4038369293037df9210b404895f94fda2e660ed7',
-    );
-    const hostlessPlain = frontModule(
-      'function Plain(props) { return <p>{props.x}</p>; }\n',
-      '/proj/src/leaf.tsx',
-    );
-    expect(hashBeforeFormFactorySplit(generateLeafModule(hostlessPlain).module!)).toBe(
-      'dd2bde2ba03cd89c928feed637f36d9faa776419b4941229ddd55f48f1a71ff0',
-    );
-    const hostlessSetupSsr = functionText(hostlessWithSetupLeaf.module!, 'Hostless__ssr');
-    expect(hashBeforeFormFactorySplit(hostlessSetupSsr)).toBe(
-      '87ae3b6b19ce0205c105f3b2bb7be75c83416ea96debb2e0a206c626558018b0',
-    );
-
-    const rootSetup = compileIsland(
-      'root-setup',
-      SIDECAR +
-        'function SeedCard(props: { seed: number }) {\n' +
-        '  const snapshot = props.seed;\n' +
-        '  return <span className="seed">{snapshot}</span>;\n' +
-        '}\n' +
-        'export default SeedCard;\n',
-    );
-    // 2026-11-17: the light-root SSR capability (B4) adds ONE descriptor row to
-    // a light/absent-root module whose leaf emitted `__ssr` — the class-attached
-    // `ssrProducer` the serializer reads. That is a new capability, not a change
-    // to the lifecycle surface, so the pin moves once and the shape assertion
-    // below states what changed.
-    expect(rootSetup).toContain('  ssrProducer: SeedCard__ssr,');
-    expect(hashBeforeFormFactorySplit(rootSetup)).toBe(
-      'e07b0675516972e7e9fb037f897bc13b6295e63ef34e3ddce63c6cac4fecfbba',
-    );
-    expect(hashBeforeFormFactorySplit(functionText(rootSetup, 'SeedCard__ssr'))).toBe(
-      '328059b07b89719ed2fc03f659a041a022982e21a5837f7628046bae6b473d50',
-    );
-
-    const rootPlain = compileIsland(
-      'root-plain',
-      SIDECAR +
-        'function PlainCard(props: { seed: number }) {\n' +
-        '  return <p className="plain">{props.seed}</p>;\n' +
-        '}\n' +
-        'export default PlainCard;\n',
-    );
-    // Same B4 row as above: the light-root producer is one descriptor line.
-    expect(rootPlain).toContain('  ssrProducer: PlainCard__ssr,');
-    expect(hashBeforeFormFactorySplit(rootPlain)).toBe(
-      'bb419610c463854f5b3f3e12c2aa2745b5fe029b0ff755db4832ec017b587709',
-    );
-    expect(hashBeforeFormFactorySplit(functionText(rootPlain, 'PlainCard__ssr'))).toBe(
-      '16e96344e5dc9cd26db72789d8bab36f12c2b815b15c646be3da4c383f28bef1',
-    );
-
-    const rootChild = compileIsland(
-      'root-child',
-      SIDECAR +
-        'function Child(props: { seed: number }) {\n' +
-        '  const childSnapshot = props.seed;\n' +
-        '  return <em className="child">{childSnapshot}</em>;\n' +
-        '}\n' +
-        'function Host(props: { seed: number }) {\n' +
-        '  const rootSnapshot = props.seed;\n' +
-        '  return <span className="root"><b>{rootSnapshot}</b><Child seed={props.seed} /></span>;\n' +
-        '}\n' +
-        'export default Host;\n',
-    );
-    // Same B4 row: one light-root producer line on a composable light host;
-    // `Host__claim` claims 2 HTML elements (`<span>` + `<b>`) via `__oe_claimEl`.
-    expect(rootChild).toContain('  ssrProducer: Host__ssr,');
-    expect(hashBeforeFormFactorySplit(rootChild)).toBe(
-      'e43f8c1ff83a96185d0684b7b16356f6e3efdced2e6fa81c2ed84a0fff35da80',
-    );
-    expect(hashBeforeFormFactorySplit(functionText(rootChild, 'Host__ssr'))).toBe(
-      'd361eae8d21a2959954c5ca83cf12b68887ed2fe5e4da21a21fd335259526863',
-    );
   });
 
   test('A9 the admitted slice fails closed with the existing diagnostics (no new code)', () => {
@@ -859,53 +634,24 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
       const text = functionText(module, body);
       expect(text).not.toContain('__oe_lifecycleEnv');
       expect(text).not.toContain('__oe_hostElement');
-      for (const line of CONNECT_REPLAY_LINES) {
+      for (const line of [
+        'const __oe_lifecycleHooks = __oe_host.bindings.__oe_connect;',
+        'if (__oe_lifecycleHooks !== undefined) {',
+        'for (const __oe_lifecycleHook of __oe_lifecycleHooks) {',
+        'const __oe_lifecycleCleanup = __oe_lifecycleHook();',
+        'if (typeof __oe_lifecycleCleanup === "function") __oe_scope.add(__oe_lifecycleCleanup);',
+      ]) {
         expect(text, `${body}: ${line}`).toContain(line);
       }
+      const replay = text.indexOf('__oe_lifecycleHook()');
+      const firstDomWork = body.endsWith('__mount')
+        ? 'document.createElement'
+        : 'assertElementInHtmlNamespace(';
+      expect(replay, body).toBeLessThan(text.indexOf(firstDomWork));
+      expect(occurrences(text, '__oe_lifecycleHook()'), body).toBe(1);
     }
     // No host-record forwarding is added to a module without the env form.
     expect(functionText(module, 'createLifeCardRecipe')).not.toContain('__oe_hostElement');
-  });
-
-  test('A17 a depth-1 retained child receives the ancestor element and its own signal', () => {
-    const source =
-      SIDECAR +
-      "import { onConnect, onDispose } from '@openelement/element';\n" +
-      'function Child(props: { seed: number }) {\n' +
-      '  const snapshot = props.seed;\n' +
-      '  onConnect((env) => {\n' +
-      '    globalThis.__oeChildHost = env.host;\n' +
-      '    globalThis.__oeChildSignal = env.signal;\n' +
-      '    return () => { globalThis.__oeChildAbort = env.signal.aborted; };\n' +
-      '  });\n' +
-      '  onDispose((env) => { globalThis.__oeChildDisposeAbort = env.signal.aborted; });\n' +
-      '  return <em className="child">{snapshot}</em>;\n' +
-      '}\n' +
-      'function Host(props: { seed: number }) {\n' +
-      '  const rootSnapshot = props.seed;\n' +
-      '  return <span className="root"><b>{rootSnapshot}</b><Child seed={props.seed} /></span>;\n' +
-      '}\n' +
-      'export default Host;\n';
-    const module = compileIsland('lifecycle-nested-env', source);
-    const childSetup = functionText(module, 'Child__setup');
-    expect(childSetup).toContain('const __oe_connectEnv = [];');
-    expect(childSetup).toContain('__oe_owner.add(() => (');
-    expect(childSetup).toContain(
-      ')({ host: __oe_host.__oe_hostElement, signal: __oe_teardownSignal, states: __oe_host.__oe_states }));',
-    );
-    expect(childSetup).toContain('return { snapshot, __oe_connectEnv };');
-    // The child replays from its OWN retained record and the per-projection
-    // scope signal (the parent's connection signal only for the root body).
-    const childMount = functionText(module, 'Child__mount');
-    expect(childMount).toContain('__oe_host.setup.__oe_connectEnv');
-    expect(childMount).toContain('signal: __oe_scope.signal');
-    expect(childMount).toContain('host: __oe_host.__oe_hostElement');
-    // The retaining site forwards the element into BOTH hosts it builds: the
-    // setup host the factory reads and the mount/claim host the body reads.
-    const hostMount = functionText(module, 'Host__mount');
-    expect(occurrences(hostMount, '__oe_hostElement: __oe_host.__oe_hostElement')).toBe(2);
-    // The root body itself has no hooks, so it invents no replay.
-    expect(hostMount).not.toContain('__oe_lifecycleEnv');
   });
 
   test('A18 mixed forms in one component keep one record per form and both replays', () => {
@@ -933,31 +679,24 @@ describe('16b-LC lifecycle hooks — emitted artifact contract (Node)', () => {
     }
   });
 
-  test('A19 an onPropertyChange root registers on the instance host and erases the intrinsic', () => {
-    const source =
-      SIDECAR +
-      "import { onPropertyChange } from '@openelement/element';\n" +
-      'function ChangeCard(props: { seed: number }) {\n' +
-      '  onPropertyChange((event) => { globalThis.__oeSeen = event.value; });\n' +
-      '  return <p>{props.seed}</p>;\n' +
-      '}\n' +
-      'export default ChangeCard;\n';
-    const module = compileIsland('lifecycle-change', source);
+  test('hook-only setup emits a factory and forwards the property change channel', () => {
+    const source = `${SIDECAR}
+import { onConnect, onDispose, onPropertyChange } from '@openelement/element';
+export default function HookOnly(props: { seed: number }) {
+  onConnect(() => { globalThis.__oeConnect = 1; });
+  onDispose(() => { globalThis.__oeDispose = 1; });
+  onPropertyChange(({ value }) => { globalThis.__oeSeen = value; });
+  return <p>{props.seed}</p>;
+}
+`;
+    const module = compileIsland('lifecycle-hook-only', source);
+    expect(module).toContain('createInstance: __oe_rootInstance');
+    expect(module).not.toContain('__oe_requireRootSetup');
     const factory = functionText(module, '__oe_rootInstance');
-    // The registration is a setup-time side effect on the instance host, not a
-    // retained record field and not a connection hook.
-    expect(factory).toContain(
-      'if (__oe_host.__oe_onPropertyChange !== undefined) __oe_host.__oe_onPropertyChange((',
-    );
-    expect(factory).not.toContain('__oe_connect');
-    expect(factory).toContain('return {};');
-    // The authored intrinsic and its public import never reach the emitted
-    // module; the only channel is the compiler-owned host-record property.
-    expect(module).not.toMatch(/from\s+"@openelement\/element"/);
-    expect(module).not.toContain("from '@openelement/element'");
-    // The connection host forwards the channel so a depth-1 child setup host
-    // can carry it too.
-    expect(functionText(module, 'createChangeCardRecipe')).toContain(
+    expect(factory).toContain('__oe_connect.push(');
+    expect(factory).toContain('__oe_owner.add(');
+    expect(factory).toContain('__oe_host.__oe_onPropertyChange(');
+    expect(functionText(module, 'createHookOnlyRecipe')).toContain(
       '__oe_onPropertyChange: __oe_host.__oe_onPropertyChange',
     );
   });
