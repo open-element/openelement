@@ -921,6 +921,8 @@ test.each([
     };
     const server = await watchProps({ ...config, plugins: [...config.plugins, counter] }, hmr);
     const environments = [server.environments.client, server.environments.ssr];
+    // Both watcher delivery and the instrumented TypeScript transforms need time under coverage.
+    const waitForWatch = <T>(check: () => T) => vi.waitFor(check, 5_000);
     const types = () => Promise.all(environments.map(transformedPropertyType));
     const refuse = (message: string) =>
       Promise.all(
@@ -934,10 +936,10 @@ test.each([
         // The HMR-off declaration case checks the full lifecycle. Here the edit
         // exercises the HMR-enabled hooks with the same two transform caches.
         writeFileSync(global, declare('label: number'));
-        await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
+        await waitForWatch(async () => expect(await types()).toEqual(['number', 'number']));
         return;
       }
-      await vi.waitFor(() => expect(server.watcher.getWatched()[root]).toContain('unrelated.ts'));
+      await waitForWatch(() => expect(server.watcher.getWatched()[root]).toContain('unrelated.ts'));
       let sawUnrelated = false;
       server.watcher.on('change', (file) => {
         if (file === unrelated) sawUnrelated = true;
@@ -946,28 +948,28 @@ test.each([
         unrelated,
         augmentation ? 'const unrelated = 1;' : 'export const unrelated = 1;',
       );
-      await vi.waitFor(() => expect(sawUnrelated).toBe(true));
+      await waitForWatch(() => expect(sawUnrelated).toBe(true));
       expect(await types()).toEqual(['string', 'string']);
       expect(transforms).toBe(2);
 
       writeFileSync(global, declare('label: number'));
-      await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
+      await waitForWatch(async () => expect(await types()).toEqual(['number', 'number']));
 
       writeFileSync(added, declare('added: string'));
-      await vi.waitFor(() => refuse('typed member(s) without a sidecar entry: "added"'));
+      await waitForWatch(() => refuse('typed member(s) without a sidecar entry: "added"'));
       rmSync(added);
-      await vi.waitFor(async () => expect(await types()).toEqual(['number', 'number']));
+      await waitForWatch(async () => expect(await types()).toEqual(['number', 'number']));
 
       rmSync(global);
-      await vi.waitFor(() => refuse('the props type "CounterProps" is not declared'));
+      await waitForWatch(() => refuse('the props type "CounterProps" is not declared'));
       writeFileSync(global, declare('label: string'));
-      await vi.waitFor(async () => expect(await types()).toEqual(['string', 'string']));
+      await waitForWatch(async () => expect(await types()).toEqual(['string', 'string']));
 
       if (augmentation) {
         writeFileSync(unrelated, declare('added: string'));
-        await vi.waitFor(() => refuse('typed member(s) without a sidecar entry: "added"'));
+        await waitForWatch(() => refuse('typed member(s) without a sidecar entry: "added"'));
         writeFileSync(unrelated, 'const unrelated = 2;');
-        await vi.waitFor(async () => expect(await types()).toEqual(['string', 'string']));
+        await waitForWatch(async () => expect(await types()).toEqual(['string', 'string']));
       }
     } finally {
       await server.close();
