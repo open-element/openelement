@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import { DEV_SERVER_DEPENDENCY_OVERRIDES } from '../../packages/create/src/version.ts';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,7 +61,10 @@ export async function qualifyPackedAppLeg(spec: PackedAppLegSpec): Promise<void>
   );
   for (const tarball of tarballs) console.log(`  ${tarball.path}`);
 
-  const tmp = await mkdtemp(join(tmpdir(), `openelement-packaged-app-${leg}-`));
+  // Vite's watcher needs the long path when Windows TEMP uses an 8.3 alias (libuv #5010).
+  const tmp = await mkdtemp(
+    join(realpathSync.native(tmpdir()), `openelement-packaged-app-${leg}-`),
+  );
   let start: SessionOutcome | undefined;
   try {
     await cells.cell('install', [], async () => {

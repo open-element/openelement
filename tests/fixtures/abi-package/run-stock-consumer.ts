@@ -71,7 +71,10 @@ async function main(): Promise<void> {
       fail('Candidate error reference', `site:build exited ${docsBuild.code}`);
     const errorsPage = join(REPO_ROOT, 'www/dist-public/errors/index.html');
 
-    scratch = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'oe-abi-stock-')));
+    // The dev rows watch this tree. Native realpath expands Windows TEMP's 8.3 alias.
+    scratch = realpathSync.native(
+      mkdtempSync(join(realpathSync.native(tmpdir()), 'oe-abi-stock-')),
+    );
     evidence.scratch = scratch;
     console.log(`A18-04 I2/I3/I4/I5 stock consumer scratch: ${scratch}`);
     await assertPackedTarballsFresh([
