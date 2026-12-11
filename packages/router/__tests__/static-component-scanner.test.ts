@@ -17,6 +17,8 @@ import {
   StaticScanDiagnosticCode,
 } from '../src/vite/internal/ssg/static-component-scanner.ts';
 import { buildPageModuleFacts } from '../src/vite/internal/ssg/page-module-source.ts';
+import { createScanPass } from '../src/vite/internal/scan-pass.ts';
+import { createDirectScanSources } from '../src/vite/internal/scan-module-sources.ts';
 import type { ModuleWalkResolver } from '../src/vite/internal/module-graph-walk.ts';
 
 async function write(root: string, path: string, source: string): Promise<void> {
@@ -86,6 +88,37 @@ const insideRoot = (root: string, id: string): boolean => {
   const relative = relativePath(root, id);
   return relative === '' || (!relative.startsWith('..') && !isAbsolute(relative));
 };
+
+test('page styles use the same route snapshot as the walk until the next scan', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oe-page-snapshot-'));
+  try {
+    const file = 'app/routes/index.tsx';
+    const page = (style: string) => `
+      import { defineIslandConfig } from '@openelement/router';
+      export const openElement = defineIslandConfig({ tag: 'probe-page', styles: ['${style}'] });`;
+    await write(root, 'package.json', '{"name":"snapshot"}');
+    await write(root, file, page('./first.css'));
+    const scan = async (sources: ReturnType<typeof createScanPass>) => {
+      const result = await scanStaticComponents({
+        root,
+        routesDir: 'app/routes',
+        islandsDir: 'app/islands',
+        routes: ROUTES,
+        resolve: resolverFor(root),
+        sources,
+      });
+      return result.styleDeclarations.map((declaration) => declaration.specifiers);
+    };
+    const inputs = createDirectScanSources();
+    const pass = createScanPass(inputs);
+    await pass.readSource(join(root, file));
+    await write(root, file, page('./next.css'));
+    expect(await scan(pass)).toEqual([['./first.css']]);
+    expect(await scan(createScanPass(inputs))).toEqual([['./next.css']]);
+  } finally {
+    await rm(root, { recursive: true });
+  }
+});
 
 test('scanStaticComponents follows the local route graph deterministically', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oe-static-components-'));

@@ -12,7 +12,7 @@
  */
 
 import ts from 'typescript';
-import { isComponentTag } from './attribute-classification.ts';
+import { isValueIdentifier } from './expression-refusals.ts';
 import {
   bindingKey,
   CONTEXT_REFUSAL_FACTS,
@@ -161,56 +161,14 @@ export const analysisMethods = {
    */
   isValueReference(this: ScopeResolver, identifier: ts.Identifier): boolean {
     const parent = identifier.parent as ts.Node | undefined;
-    if (parent === undefined) return false;
-    if (ts.isPropertyAccessExpression(parent)) return parent.expression === identifier;
-    if (ts.isQualifiedName(parent)) return false;
-    if (ts.isPropertyAssignment(parent)) return parent.name !== identifier;
-    if (ts.isShorthandPropertyAssignment(parent)) return parent.name === identifier;
-    if (ts.isBindingElement(parent)) return false;
-    // A type-parameter declaration name is not a value position (A3 follow-up:
-    // generic arrows are admitted by the erasure set).
-    if (ts.isTypeParameterDeclaration(parent)) return false;
-    if (ts.isVariableDeclaration(parent)) return parent.name !== identifier;
-    if (ts.isParameter(parent)) return parent.name !== identifier;
-    if (
-      ts.isFunctionDeclaration(parent) ||
-      ts.isFunctionExpression(parent) ||
-      ts.isClassDeclaration(parent) ||
-      ts.isClassExpression(parent) ||
-      ts.isMethodDeclaration(parent) ||
-      ts.isPropertyDeclaration(parent) ||
-      ts.isGetAccessorDeclaration(parent) ||
-      ts.isSetAccessorDeclaration(parent)
-    ) {
+    // Keep scope-only exclusions separate from lowering. Detached names, type
+    // parameters and class fields are outside the resolver's value positions.
+    if (!parent || ts.isTypeParameterDeclaration(parent) || ts.isPropertyDeclaration(parent)) {
       return false;
     }
-    if (
-      ts.isImportClause(parent) ||
-      ts.isImportSpecifier(parent) ||
-      ts.isNamespaceImport(parent) ||
-      ts.isImportEqualsDeclaration(parent) ||
-      ts.isExportSpecifier(parent) ||
-      ts.isNamespaceExport(parent)
-    ) {
-      return false;
-    }
-    if (ts.isLabeledStatement(parent)) return false;
-    if (ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) return false;
-    if (ts.isJsxAttribute(parent)) return false;
-    if (ts.isJsxNamespacedName(parent)) return false;
-    if (ts.isMetaProperty(parent)) return false;
-    if (
-      ts.isJsxOpeningElement(parent) ||
-      ts.isJsxSelfClosingElement(parent) ||
-      ts.isJsxClosingElement(parent)
-    ) {
-      if (parent.tagName !== identifier) return false;
-      // `<Row/>` references a binding; `<div>`/`<my-el>` are intrinsic tags.
-      // The case rule is the ONE component-tag predicate, shared with the
-      // function frontend's `isValueIdentifier`.
-      return isComponentTag(identifier.text);
-    }
-    return true;
+    if (ts.isVariableDeclaration(parent) || ts.isParameter(parent))
+      return parent.name !== identifier;
+    return isValueIdentifier(identifier);
   },
 
   /** §5 captures: the read sits inside more function boundaries than the binding. */

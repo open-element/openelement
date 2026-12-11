@@ -1,7 +1,7 @@
 /** Binding proof for deferred native event callbacks that contain await. */
 import ts from 'typescript';
 import { classifyIntrinsicAttribute, isComponentTag } from './attribute-classification.ts';
-import { isValueIdentifier } from './expression-refusals.ts';
+import { isRuntimeBindingRead, isValueIdentifier } from './expression-refusals.ts';
 import { hasIslandPolicyStatement } from './island-policy-statement.ts';
 import { unwrapExpression, type ResolvedModule } from './scope-resolution-contract.ts';
 
@@ -31,20 +31,6 @@ function isNativeEventReference(node: ts.Identifier): boolean {
   const element = attribute.parent.parent;
   if (!ts.isIdentifier(element.tagName) || isComponentTag(element.tagName.text)) return false;
   return classifyIntrinsicAttribute(attribute.name.getText(), element.tagName.text) === 'event';
-}
-
-/** Intrinsic JSX tag names are literals. A JSX component tag is a lexical read. */
-function isRuntimeBindingRead(node: ts.Identifier): boolean {
-  const parent = node.parent;
-  if (
-    (ts.isJsxOpeningElement(parent) ||
-      ts.isJsxSelfClosingElement(parent) ||
-      ts.isJsxClosingElement(parent)) &&
-    parent.tagName === node
-  ) {
-    return isComponentTag(node.text);
-  }
-  return isValueIdentifier(node) || (ts.isBindingElement(parent) && parent.initializer === node);
 }
 
 /**

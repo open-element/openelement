@@ -8,7 +8,8 @@
  */
 
 import { escapeAttr, OpenElementError } from '@openelement/element';
-import { assertSafeStyleCss, stripCssComments } from '../../../internal/head-safety.ts';
+import postcss from 'postcss';
+import { assertSafeStyleCss } from '../../../internal/head-safety.ts';
 import { validateSafeUrl } from '../../head-injection.ts';
 
 function hasControlCharacters(value: string): boolean {
@@ -156,52 +157,30 @@ function crossoriginValue(
 
 export function minifyCriticalCss(css: string): string {
   assertNoControls(css, 'critical inline CSS');
-  let out = '';
-  let quote = '';
-  let escaped = false;
-  let pendingSpace = false;
-  const withoutComments = stripCssComments(
-    css,
-    'critical inline CSS',
-    'INVALID_CRITICAL_ASSETS',
-    ' ',
-  );
-
-  const flushSpace = (next: string): void => {
-    if (!pendingSpace) return;
-    const previous = out[out.length - 1] ?? '';
-    if (previous && !/[{[:,;>+~]/.test(previous) && !/[}]/.test(next)) out += ' ';
-    pendingSpace = false;
-  };
-
-  for (const char of withoutComments) {
-    if (quote) {
-      out += char;
-      if (escaped) escaped = false;
-      else if (char === '\\') escaped = true;
-      else if (char === quote) quote = '';
-      continue;
-    }
-    if (char === '"' || char === "'") {
-      flushSpace(char);
-      quote = char;
-      out += char;
-      continue;
-    }
-    if (/\s/.test(char)) {
-      pendingSpace = true;
-      continue;
-    }
-    if (/[{[:,;>+~]/.test(char) || char === '}') {
-      pendingSpace = false;
-      while (out.endsWith(' ')) out = out.slice(0, -1);
-      out += char;
-      continue;
-    }
-    flushSpace(char);
-    out += char;
+  // Only compact structural whitespace. Selectors, calc() expressions,
+  // custom property values and quoted text carry their own whitespace rules.
+  let root;
+  try {
+    root = postcss.parse(css, { from: undefined });
+  } catch (error) {
+    // Minification is optional. Leave already validated CSS intact if the
+    // installed parser cannot read a new CSS construct.
+    if (error instanceof postcss.CssSyntaxError) return css;
+    throw error;
   }
-  return out.trim();
+  root.raws.after = '';
+  root.walk((node) => {
+    node.raws.before = '';
+    if (node.type === 'comment') {
+      if (!node.text.startsWith('!')) node.remove();
+    } else if (node.type === 'decl') {
+      if (!node.prop.startsWith('--')) node.raws.between = ':';
+    } else if (node.type === 'rule' || node.type === 'atrule') {
+      node.raws.between = '';
+      node.raws.after = '';
+    }
+  });
+  return root.toString();
 }
 
 function safeUrl(value: unknown, context: string): string {

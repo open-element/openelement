@@ -36,6 +36,23 @@ test('plugin minifies only validated CSS bodies and preserves the input and head
   );
 });
 
+test('inline CSS compacts structure without merging descendant selectors or calc tokens', () => {
+  const css = '.card [data-price] { width: calc(100% + 2px); } .card :hover { color: red; }';
+  const raw = `<style>${css}</style>`;
+  const compact =
+    '<style>.card [data-price]{width:calc(100% + 2px);}.card :hover{color:red;}</style>';
+  for (const options of [
+    { headExtras: raw },
+    { inject: { headFragments: [raw] } },
+    { criticalAssets: { styles: [{ css }] } },
+  ])
+    expect(createOpenPluginState(options).headExtrasValue).toBe(compact);
+  expect(
+    createOpenPluginState({ criticalAssets: { styles: [{ css }], minifyInlineStyles: false } })
+      .headExtrasValue,
+  ).toBe(raw);
+});
+
 test('case folding cannot shift a style boundary after Unicode text', () => {
   expect(() =>
     createOpenPluginState({ headExtras: '<meta content="İ"><STYLE>p { color: red }</STYLE>' }),

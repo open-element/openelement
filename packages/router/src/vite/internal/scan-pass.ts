@@ -48,9 +48,8 @@
  * module the pass's ROUTED stages touch, one build pass performs one read and
  * one analysis, plus the syntax-only parses — never a multiple per stage.
  *
- * Single-consumer reads bypass the read memo. Their consumers count the
- * page style declaration read in `static-component-scanner.ts` and the
- * resolver reads in `server-component-host.ts` separately from
+ * Page style declarations reuse the walk's bytes. The server-component
+ * resolver reads in `server-component-host.ts` remain separate from
  * {@linkcode ScanPassStats}. Use `readScannedSource` if another stage needs
  * the same source. The `definePage(...)` argument and recipe re-export
  * parses already reuse the `sourceFile` and `analyzeRouterModule` memos,

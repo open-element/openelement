@@ -11,29 +11,47 @@
  */
 
 import { escapeAttr } from '@openelement/element/html';
+import { visitRenderedTags } from './rendered-html.ts';
 import type { PageIslandManifest } from './island-manifest.ts';
 
 /** Insert content immediately after the `<head>` opening tag (attributes allowed). */
 export function insertAfterHead(html: string, content: string): string {
-  // [^>]* instead of [\s\S]*?: the bounded match prevents backtracking
-  const headMatch = html.match(/<head(\s[^>]*)?>/i);
-  if (!headMatch) {
-    return html.startsWith('<!') || html.startsWith('<html')
-      ? html.replace(/(<(?:!DOCTYPE|html)[^>]*>)/i, `$1\n<head>\n  ${content}\n</head>`)
-      : `<head>\n  ${content}\n</head>\n${html}`;
+  let headEnd: number | undefined;
+  let htmlEnd: number | undefined;
+  visitRenderedTags(html, ({ name }, end) => {
+    if (name === 'html') {
+      htmlEnd = end;
+      return;
+    }
+    if (name === 'head') headEnd = end;
+    return false;
+  });
+  if (headEnd !== undefined) {
+    return html.slice(0, headEnd) + `\n  ${content}` + html.slice(headEnd);
   }
-  if (headMatch.index === undefined) {
-    throw new Error('insertAfterHead: matched <head> but index is undefined');
-  }
-  const headEnd = headMatch.index + headMatch[0].length;
-  return html.slice(0, headEnd) + `\n  ${content}` + html.slice(headEnd);
+  const offset = htmlEnd ?? /^\s*<!doctype\b[^>]*>/i.exec(html)?.[0].length ?? 0;
+  return html.slice(0, offset) + `<head>\n  ${content}\n</head>\n` + html.slice(offset);
 }
 
 /** Identifies runtime preload links so repeated projection is idempotent. */
-export const ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE = 'data-open-element-runtime-preload';
+const ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE = 'data-open-element-runtime-preload';
+
+/** Marker text in a comment or an article does not install a preload. */
+export function hasRuntimePreload(html: string): boolean {
+  if (!html.includes(ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE)) return false;
+  let found = false;
+  visitRenderedTags(html, ({ name, attributes }) => {
+    if (name === 'body') return false;
+    if (name === 'link' && attributes.has(ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE)) {
+      found = true;
+      return false;
+    }
+  });
+  return found;
+}
 
 /** One `<link rel="modulepreload">` projection line for a client chunk URL. */
-export function buildElementRuntimePreloadLink(runtimeUrl: string): string {
+function buildElementRuntimePreloadLink(runtimeUrl: string): string {
   return `<link rel="modulepreload" href="${escapeAttr(
     runtimeUrl,
   )}" ${ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE}>`;

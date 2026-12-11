@@ -215,8 +215,9 @@ function differential(source: string): {
   readonly mismatches: string[];
   readonly compared: number;
 } {
-  const module = resolveModule(parse(source), {
-    components: collectComponents(parse(source)),
+  const sourceFile = parse(source);
+  const module = resolveModule(sourceFile, {
+    components: collectComponents(sourceFile),
     importClassifier: runtimeClassifier(),
   });
   const oracle = createOracle(source);
@@ -343,6 +344,13 @@ describe('differential oracle: resolver binding targets vs TypeScript', () => {
     ) as { dependencies?: Record<string, string> };
     expect(manifest.dependencies?.typescript).toBe('6.0.3');
     expect(ts.version).toBe(manifest.dependencies?.typescript);
+  });
+
+  test('the differential fixture registers component parameters on the resolver tree', () => {
+    const { module } = differential('function C(props) { return <div>{props.title}</div>; }');
+    expect(module.bindings.find((binding) => binding.id.name === 'props')?.origin.form).toBe(
+      'prop-param',
+    );
   });
 
   for (const entry of CORPUS) {

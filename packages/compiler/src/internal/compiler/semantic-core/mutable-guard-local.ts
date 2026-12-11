@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { CODES, unwrap } from './component-body-grammar.ts';
-import { isValueIdentifier } from './expression-refusals.ts';
+import { isRuntimeBindingRead } from './expression-refusals.ts';
 import type { FunctionFrontendBuilder } from './function-frontend-builder.ts';
 import { isLifecycleIntrinsicSpecifier } from './function-frontend-support.ts';
 import {
@@ -25,13 +25,6 @@ export function isUpdate(
     (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
     (node.operator === ts.SyntaxKind.PlusPlusToken ||
       node.operator === ts.SyntaxKind.MinusMinusToken)
-  );
-}
-
-function isValueRead(node: ts.Identifier): boolean {
-  return (
-    isValueIdentifier(node) ||
-    (ts.isBindingElement(node.parent) && node.parent.initializer === node)
   );
 }
 
@@ -77,7 +70,7 @@ export function buildMutableGuardLocal(
       forbidden &&
       ts.isIdentifier(node) &&
       node.text === id.name &&
-      isValueRead(node) &&
+      isRuntimeBindingRead(node) &&
       host.resolved.resolveIdentifier(node)?.id === id
     ) {
       return node;
@@ -104,7 +97,7 @@ export function buildMutableGuardLocal(
     const start = node.getStart(host.sourceFile);
     const invalid = (child: ts.Node): ts.Node | undefined => {
       if (isAssignment(child) || isUpdate(child)) return child;
-      if (ts.isIdentifier(child) && isValueRead(child)) {
+      if (ts.isIdentifier(child) && isRuntimeBindingRead(child)) {
         const resolved = host.resolved.resolveIdentifier(child);
         if (
           resolved !== undefined &&

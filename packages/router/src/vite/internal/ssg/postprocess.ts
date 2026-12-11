@@ -1,49 +1,20 @@
 /**
- * Router tooling internal SSG post-processing.
- *
- * Pure Node.js fs operations for SSG output post-processing.
- * No Vite dependency - these functions only read/write files.
- *
- * Post-processing pipeline (called after SSG rendering):
- * 1. injectViewTransitionOptIn() - enable cross-page View Transitions
- * 2. injectSpeculationRules() - prefetch/prerender for navigation performance
- * 3. injectCspMeta() - Content-Security-Policy meta tag
- * 4. injectElementRuntimePreload() - the shared element-runtime chunk's
- *    modulepreload, only on pages whose island manifest is non-empty (B2)
- *
- * The island client script is NOT post-processed here: since #1471 the
- * document renderer embeds the final script tags at render time from the
- * client asset manifest (#1471 — identity-driven injection, no
- * chunk-name surgery, no HTML rewriting for scripts). The #1544 modulepreload
- * is a chunk-layout artifact the manifest pass owns, so this module writes it
- * from the same per-page manifests the build just recorded.
+ * Finalize static documents together so all additions share one read and write.
+ * Island preloads are owned by generateIslandManifests in the island pass.
  */
-
 import { closeSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'pathe';
 import { createLogger } from '@openelement/element';
 import { buildError, SsgRenderErrorCode } from '../../../internal/error-codes.ts';
 import { stylesheetLinkTag } from '../../head-injection.ts';
-import { htmlOutputFiles, readHtmlOutput, visitHtmlFiles, writeHtmlOutput } from '../html-files.ts';
+import { htmlOutputFiles, readHtmlOutput, writeHtmlOutput } from '../html-files.ts';
 import { readCanonicalRegularFile, resolveBuildOutputPath } from '../build-output-path.ts';
-import {
-  ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE,
-  insertAfterHead,
-  runtimePreloadLinksByRoute,
-} from './html-insertion.ts';
+import { insertAfterHead } from './html-insertion.ts';
 import { SSG_VIEW_TRANSITION_STYLE_PREFIX } from '../paths.ts';
 import { publicFileDigest } from '../publish-manifest.ts';
-import { type PageIslandManifest, routeFromRelativePath } from './island-manifest.ts';
 export { buildSpeculationRulesJson } from './speculation-rules.ts';
 
 const log = createLogger('postprocess');
-
-// Shared directory walker: visitHtmlFiles from ../html-files.ts (#710) —
-// walks the tree and applies a visitor to each HTML file. If the visitor
-// returns a string, the file is overwritten with that content; if it returns
-// null, the file is left unchanged.
-
-// ─── Public API ────────────────────────────────────────────────────────
 
 /**
  * Directives a `<meta>`-delivered policy cannot carry.
@@ -57,35 +28,6 @@ const log = createLogger('postprocess');
  * `<meta>`. The request-time path delivers a real header and carries all four.
  */
 const META_IGNORED_DIRECTIVES = ['frame-ancestors', 'report-uri', 'report-to', 'sandbox'] as const;
-
-/**
- * Inject CSP <meta> tag into all HTML files (SSG-only).
- *
- * For static sites, CSP is enforced via <meta http-equiv="Content-Security-Policy">
- * rather than HTTP headers. Two shapes have no meta delivery and are refused
- * with a code rather than shipped ineffective:
- *
- * - a REPORT-ONLY policy: `http-equiv` has no report-only pragma, so the only
- *   ways to deliver one are a real HTTP header (the request-time route does
- *   this) or the host's own header configuration;
- * - a policy carrying a directive from {@linkcode META_IGNORED_DIRECTIVES},
- *   which a meta-delivered policy ignores.
- *
- * Nonce-based CSP is NOT supported for SSG (nonces must be per-request and
- * unpredictable - impossible in static files).
- */
-export function injectCspMeta(
-  dir: string,
-  cspPolicy: string,
-  reportOnly = false,
-  nonce = false,
-): void {
-  const metaTag = cspMetaTag(cspPolicy, reportOnly, nonce);
-  visitHtmlFiles(dir, (content) => {
-    if (content.includes('http-equiv="Content-Security-Policy"')) return null;
-    return insertAfterHead(content, metaTag);
-  });
-}
 
 /** The static CSP `<meta>` tag, with the meta-delivery refusals applied. */
 function cspMetaTag(cspPolicy: string, reportOnly: boolean, nonce: boolean): string {
@@ -186,109 +128,11 @@ function viewTransitionLink(
   return stylesheetLinkTag(href);
 }
 
-/**
- * Inject the cross-document View Transition opt-in into all HTML files.
- *
- * The opt-in is the `@view-transition` at-rule (CSS View Transitions Level 2):
- * a document stylesheet declaring `navigation: auto` opts the current and
- * destination documents into a transition for a same-origin navigation. The
- * `<meta name="view-transition">` this used to write was the API's early
- * experimental spelling; the at-rule is what the specification defines, and it
- * is what engines now implement.
- *
- * Two facts the at-rule form lets this delivery state and the meta could not:
- *
- * - `prefers-reduced-motion: reduce` opts back out. A cross-document fade is
- *   motion the user asked not to be given, and honouring the preference is the
- *   default here.
- * - An engine without the at-rule ignores an unknown at-rule inside a
- *   stylesheet, exactly as it ignored the meta tag — no script, no feature
- *   detection, no runtime cost.
- *
- * One linked stylesheet opts in the pages prerendered by this run, regardless
- * of whether they have islands or a configured style engine. Keeping the link
- * at the start of the head lets later author styles retain cascade precedence.
- *
- * @see https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@view-transition
- */
-export function injectViewTransitionOptIn(
-  dir: string,
-  pages: readonly string[],
-  base: string,
-): string | undefined {
-  const htmlPages = htmlOutputFiles(
-    dir,
-    pages.map((page) => relative(dir, page)),
-  );
-  if (htmlPages.length === 0) return;
-
-  const assetPath = viewTransitionStylesheet(dir);
-  for (const page of htmlPages) {
-    const link = viewTransitionLink(join(dir, page.relativePath), dir, assetPath, base);
-    const content = readHtmlOutput(page);
-    if (!content.includes(link)) writeHtmlOutput(page, insertAfterHead(content, link));
-  }
-  return assetPath;
-}
-
-// ─── Speculation Rules API ────────────────────────────────────────────
-
 /** The Speculation Rules `<script>` block for a pre-built rules JSON string. */
 function speculationRulesTag(rulesJson: string): string | undefined {
   if (!rulesJson.trim()) return undefined;
   return `  <script type="speculationrules">\n  ${rulesJson}\n  </script>`;
 }
-
-/**
- * Inject Speculation Rules into all HTML files.
- *
- * The Speculation Rules API (Chrome 121+) enables the browser to
- * prefetch or prerender pages before the user navigates to them.
- * This makes navigation feel instant for SSG sites.
- *
- * Speculation Rules are declarative JSON in a <script type="speculationrules"> tag.
- * They have zero JavaScript runtime cost - the browser handles everything natively.
- *
- * Only Chromium-based browsers (Chrome, Edge) support this as of 2026.
- * Safari and Firefox silently ignore the script tag (graceful degradation).
- *
- * @param dir - Output directory containing HTML files
- * @param rulesJson - Pre-built speculation rules JSON string
- */
-export function injectSpeculationRules(dir: string, rulesJson: string): void {
-  const scriptTag = speculationRulesTag(rulesJson);
-  if (scriptTag === undefined) return;
-  visitHtmlFiles(dir, (content) => {
-    if (content.includes('<script type="speculationrules"')) return null;
-    return insertAfterHead(content, scriptTag);
-  });
-}
-
-// ─── Element-runtime modulepreload projection (#1544, B2) ─────────────
-
-export {
-  buildElementRuntimePreloadLink,
-  ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE,
-} from './html-insertion.ts';
-
-/** Preload runtime dependencies of islands due at page load or the first idle turn. */
-export function injectElementRuntimePreload(
-  dir: string,
-  pageManifests: readonly PageIslandManifest[],
-  runtimePreloads: ReadonlyMap<string, readonly string[]>,
-): void {
-  const linksByRoute = runtimePreloadLinksByRoute(pageManifests, runtimePreloads);
-  if (linksByRoute.size === 0) return;
-  for (const entry of htmlOutputFiles(dir)) {
-    const links = linksByRoute.get(routeFromRelativePath(entry.relativePath));
-    if (!links) continue;
-    const content = readHtmlOutput(entry);
-    if (content.includes(ELEMENT_RUNTIME_PRELOAD_ATTRIBUTE)) continue;
-    writeHtmlOutput(entry, insertAfterHead(content, links));
-  }
-}
-
-// ─── ONE document finalization pass ───────────────────────────────────
 
 /** The optional head additions one SSG document finalization pass composes. */
 export interface HtmlFinalizationOptions {
@@ -311,7 +155,7 @@ export interface HtmlFinalizationOptions {
  * requested head addition, and write only when something changed.
  *
  * Before this pass each addition walked the tree, read the file and rewrote
- * it again (view transitions, speculation rules, CSP, runtime preloads), so a
+ * it again (view transitions, speculation rules and CSP), so a
  * page was read AND rewritten once per consumer — the repeated-read defect
  * audit S5-04 records. The additions are applied in the SAME order the
  * per-consumer passes ran, so a page's final bytes are unchanged (each

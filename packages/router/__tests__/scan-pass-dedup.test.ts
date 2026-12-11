@@ -30,14 +30,9 @@
  * byte-identical where a control arm runs the same stages, so the pass can only
  * remove work, never change an answer.
  *
- * NOT routed through the pass (named in the seams row as REMAINING, each a
- * single reader of a module no other stage of the pass reads): the syntax-only
- * `definePage(...)` parse is served by the pass's AST memo (not a disk read of
- * its own), the page-module style-declaration `readFileSync` in
- * `static-component-scanner.ts`, the TypeScript barrel parse in
- * `recipe-component-edges.ts` (served by the pass's `sourceFile` memo), and the
- * server-component lane's resolver reads in `server-component-host.ts`. Those
- * are reader COUNT boundaries, not second copies of a module the walk read.
+ * The scanner's page styles use the same pass as the route scan. The
+ * static-component-scanner suite tests this with an edit between reads.
+ * The server-component resolver's own reads remain outside this counter.
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

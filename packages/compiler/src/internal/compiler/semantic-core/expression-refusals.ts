@@ -77,14 +77,7 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
   if (ts.isJsxAttribute(parent) || ts.isJsxNamespacedName(parent) || ts.isMetaProperty(parent)) {
     return false;
   }
-  // A JSX tag position: `<Row/>` references a binding (a value read), while an
-  // intrinsic `<div>` is a literal tag name, not a read. This mirrors the
-  // resolver's `isValueReference` so the function frontend's predicate and the
-  // scope resolver's predicate answer the tag position identically; both ask
-  // the ONE component-tag predicate (+ identity) instead of re-spelling the
-  // case rule. Before, an intrinsic tag identifier was classified as a value
-  // and a guarded local that happened to share an HTML tag's name could be
-  // refused as an escaped capture.
+  // A component tag references a binding. An intrinsic tag is literal.
   if (
     ts.isJsxOpeningElement(parent) ||
     ts.isJsxSelfClosingElement(parent) ||
@@ -93,6 +86,12 @@ export function isValueIdentifier(node: ts.Identifier): boolean {
     return parent.tagName === node && isComponentTag(node.text);
   }
   return true;
+}
+
+/** Escape checks also need the value read by a destructuring default. */
+export function isRuntimeBindingRead(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  return isValueIdentifier(node) || (ts.isBindingElement(parent) && parent.initializer === node);
 }
 
 /** An await is deferred only inside the proven listener's async body. */

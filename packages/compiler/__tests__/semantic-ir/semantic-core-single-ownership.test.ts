@@ -170,15 +170,12 @@ describe('AUDIT-03: tag grammar has ONE owner', () => {
     const frontend = readCompilerSource('semantic-core/function-frontend-node-tree.ts');
     expect(frontend).toContain('isComponentTag');
     expect(frontend).toContain("from './attribute-classification.ts'");
-    // The two value-read predicates answer the JSX tag position through the
-    // SAME component-tag predicate: no module re-spells the case rule for a
-    // value-read judgment.
-    for (const pass of ['expression-refusals.ts', 'scope-resolution-analysis.ts']) {
-      const source = readCompilerSource(`semantic-core/${pass}`);
-      expect(source, pass).toContain('isComponentTag');
-      expect(source, pass).toContain("from './attribute-classification.ts'");
-      expect(source, pass).not.toMatch(/\/\^\[A-Z\]\/u?\.test\(/);
-    }
+    const lowering = readCompilerSource('semantic-core/expression-refusals.ts');
+    expect(lowering).toContain("from './attribute-classification.ts'");
+    expect(lowering).toContain('isComponentTag(node.text)');
+    const scope = readCompilerSource('semantic-core/scope-resolution-analysis.ts');
+    expect(scope).toContain("from './expression-refusals.ts'");
+    expect(scope).toContain('isValueIdentifier(identifier)');
   });
 
   test('no module re-spells the tag case rule outside its owner and the declaration-name allowlist', () => {
