@@ -200,10 +200,10 @@ this repository asks of a new surface (P5 deletability, P8 single writer):
   a real `dist/server/{index.js,package.json}` loaded through
   `importRequestTimeServer` and served through `createFetchHandler` — the exact
   `serveFetch` entry `oe start` and `oe start --mode=preview` run.
-- **Real artifact + browser form** —
-  `tests/fixtures/router-request-time/e2e/private-artifacts.spec.ts` (chromium;
-  the fixture's e2e server uses the same `dispatchRequest`).
-- **Real CLI** — `oe start` over a fresh fixture build: `/server/index.js`,
+- **Real artifact + CLI form** — `packages/router/__tests__/production-route-ownership.test.ts`
+  exercises `oe start` over a fresh sealed fixture build, checks GET and
+  HEAD denial, and checks the public snapshot alongside the private output.
+- **Alpha15 CLI verification** — `oe start` over a fresh fixture build: `/server/index.js`,
   `/%73erver/index.js`, `/server/entry.js`, `/Server/index.js`, `/server/`,
   `/foo/../server/index.js`, `?cache=1` and a planted in-root `leaked.js`
   symlink all answer 404 (9 B `Not Found`), HEAD answers 404, while `/`,

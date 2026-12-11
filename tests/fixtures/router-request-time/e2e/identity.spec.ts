@@ -36,26 +36,3 @@ test('the browser carries the action cookie through PRG, isolated from a fresh c
     await Promise.all([signedIn.close(), anonymous.close()]);
   }
 });
-
-test('authorization uses the server binding and cannot personalize another request', async ({
-  request,
-}) => {
-  const token = 'fixture-node-token';
-  const [authorized, anonymous] = await Promise.all([
-    request.get('/set-header', { headers: { authorization: `Bearer ${token}` } }),
-    request.get('/set-header'),
-  ]);
-  for (const [response, identity] of [
-    [authorized, 'bearer'],
-    [anonymous, 'anonymous'],
-  ] as const) {
-    expect(response.status()).toBe(200);
-    expect(response.headers()['cache-control']).toBe('private, no-cache');
-    expect(response.headers()['set-cookie']).toBeUndefined();
-    const html = await response.text();
-    expect(html.replaceAll(/<!--oe:\/?t:\d+-->/g, '')).toContain(
-      `<p id="identity">${identity}</p>`,
-    );
-    expect(html).not.toContain(token);
-  }
-});

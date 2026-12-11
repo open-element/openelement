@@ -3,8 +3,8 @@
  * roster — one list, no second hand-written copy.
  *
  * Authority: `docs/release/release-state.json`. `tools/lib/release-roster.ts`
- * projects it, and the release gates consume the projection: the evidence
- * contract's dist-tag package set, the publish-priority order, and the packed
+ * projects it, and the release gates consume the projection in the
+ * publish-priority order and the packed
  * artifact policy partition. Consumer form: each derivation is checked against
  * the tracked JSON and against its own fail-closed behavior (an unranked
  * package, a dependency-order violation, a missing layering row).
@@ -24,7 +24,6 @@ import {
   NODE_FREE_PACKAGES,
   RUNTIME_FREE_PACKAGES,
 } from '../release/check-package-artifacts-policy.ts';
-import { RELEASE_PACKAGES } from '../release/evidence-bind-contract.ts';
 import type { PackageInfo } from '../lib/package-graph.ts';
 
 const repoRoot = join(import.meta.dirname!, '..', '..');
@@ -63,11 +62,6 @@ test('S4-07: the roster is exactly the tracked release-state roster', async () =
   );
   expect(new Set(RETAINED_PACKAGE_NAMES).size).toEqual(RETAINED_PACKAGE_NAMES.length);
   expect(RETAINED_PACKAGE_NAMES.length > 0).toBeTruthy();
-});
-
-test('S4-07: the release evidence package list IS the roster projection', () => {
-  expect(RELEASE_PACKAGES).toEqual(PUBLISHED_PACKAGE_NAMES);
-  expect(RELEASE_PACKAGES.length > 0).toBeTruthy();
 });
 
 test('S4-07: publish priority derives from the roster declaration order', () => {

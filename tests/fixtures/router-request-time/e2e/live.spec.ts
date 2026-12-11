@@ -55,15 +55,6 @@ test.describe('request-time rendering', () => {
     await page.goto('/');
     await expect(page.locator('#home-marker')).toHaveText('request-time fixture home');
   });
-
-  test('action route builds and responds to POST', async ({ request }) => {
-    const response = await request.post('/form', {
-      form: { message: 'hello-action' },
-    });
-    expect(response.ok()).toBe(true);
-    const html = await response.text();
-    expect(html).toContain('echo=hello-action');
-  });
 });
 
 test.describe('action protocol (ADR-0120, 0.42.0-alpha.2)', () => {

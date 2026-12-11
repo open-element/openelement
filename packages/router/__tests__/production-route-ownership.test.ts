@@ -20,6 +20,10 @@ import {
 } from '../../../tools/release/consumer-process-tree.ts';
 import { registerRequestTimeParityCases } from './request-time-parity-cases.ts';
 import {
+  PROOF_TOKEN,
+  registerProductionRequestTimeCases,
+} from './request-time-production-cases.ts';
+import {
   bootDevServer,
   bootNitroServer,
   type ServerHandle,
@@ -33,11 +37,13 @@ const browserFixture = join(ROOT, 'tests/fixtures/router-request-time');
 // bit in the production manifest independently of the emitted entry.
 const requestTimePages = [
   ['404', false],
+  ['awaited', false],
   ['boom', true],
   ['decoupled', false],
   ['fail-unserializable', true],
   ['form', true],
   ['live', false],
+  ['panel-dynamic', false],
   ['ping', true],
   ['set-header', true],
   ['shared', false],
@@ -71,7 +77,17 @@ beforeAll(async () => {
     'vite.config.ts',
     `import { openElement } from '@openelement/router/vite';
 export default {
-  plugins: openElement({
+  plugins: [{
+    name: 'fixture-build-note',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'fixture-build-note.txt',
+        source: 'fixture build workspace marker\\n',
+      });
+    },
+  }, ...openElement({
     layout: false,
     i18n: { locales: ['en', 'zh'], defaultLocale: 'en' },
     middleware: {
@@ -81,15 +97,18 @@ export default {
       },
       use: ['./app/middleware/outer.ts', './app/middleware/inner.ts'],
     },
-  }),
+  })],
 };`,
   );
-  await write('app/routes/index.tsx', page('Home', 'Static home'));
   await write('app/routes/docs/index.tsx', page('Docs', 'Default docs'));
   await write('app/routes/zh/docs.tsx', page('ZhDocs', 'Explicit zh docs'));
   await write('app/routes/news/pinned.tsx', page('Pinned', 'Explicit news'));
   await write('app/routes/zh/news/pinned.tsx', page('ZhPinned', 'Explicit zh news'));
   await write('public/api/items/one/index.html', '<p>A static file on the API path</p>');
+  await copyFile(
+    join(browserFixture, 'public/publish-proof.txt'),
+    join(root, 'public/publish-proof.txt'),
+  );
   await write(
     'app/routes/news/[slug].tsx',
     `import { definePage } from '@openelement/router';
@@ -107,9 +126,16 @@ export default definePage(News);`,
   // Stage the closed set of sources used by the HTTP contracts. Both Vite
   // runs see only local copies, including the component the dev test edits.
   for (const file of [
-    ...requestTimePages.flatMap(([name]) => [`routes/${name}.tsx`, `components/page-${name}.tsx`]),
+    ...requestTimePages.map(([name]) => `routes/${name}.tsx`),
+    ...requestTimePages.map(([name]) =>
+      name === 'awaited' ? 'components/awaited-value.tsx' : `components/page-${name}.tsx`,
+    ),
+    'routes/index.tsx',
+    'components/page-home.tsx',
     'islands/decoupled-view.tsx',
     'islands/live-counter.tsx',
+    'islands/probe-panel.css',
+    'islands/probe-panel.tsx',
     'lib/middleware-marker.ts',
     'middleware/inner.ts',
     'middleware/outer.ts',
@@ -206,32 +232,74 @@ test('oe build keeps file APIs private and dispatches them through the Nitro ent
   await checkPageOwners(send);
 });
 
-test('oe start serves file APIs and the sealed page documents', async () => {
+async function bootProductionServer(disableCsrf = false) {
   const port = await reservePort();
   const base = `http://127.0.0.1:${port}`;
-  await using server = await startConsumerProcess(process.execPath, [CLI, 'start'], {
-    cwd: root,
-    env: {
-      OPEN_ELEMENT_HOST: '127.0.0.1',
-      OPEN_ELEMENT_PORT: String(port),
-    },
-    serverPort: port,
-  });
+  const ambientCsrf = process.env.OPEN_ELEMENT_DISABLE_CSRF;
+  delete process.env.OPEN_ELEMENT_DISABLE_CSRF;
+  let server: Awaited<ReturnType<typeof startConsumerProcess>>;
+  try {
+    server = await startConsumerProcess(process.execPath, [CLI, 'start'], {
+      cwd: root,
+      env: {
+        NODE_ENV: 'production',
+        OPEN_ELEMENT_HOST: '127.0.0.1',
+        OPEN_ELEMENT_PORT: String(port),
+        REQUEST_TIME_PROOF_TOKEN: PROOF_TOKEN,
+        ...(disableCsrf ? { OPEN_ELEMENT_DISABLE_CSRF: '1' } : {}),
+      },
+      serverPort: port,
+    });
+  } finally {
+    if (ambientCsrf !== undefined) process.env.OPEN_ELEMENT_DISABLE_CSRF = ambientCsrf;
+  }
   try {
     await waitForConsumerServer(server, base, 'oe start', 10_000);
-    const send: Send = (path, init) => fetch(`${base}${path}`, init);
-    await checkApi(send);
-    for (const [file] of pages) {
-      for (const path of [`/${file}`, `/${file}/`]) {
-        const response = await send(path);
-        expect(response.status, path).toBe(200);
-        expect(await response.text(), path).toBe(await publicHtml(file));
-      }
-    }
   } catch (error) {
-    throw new Error(`oe start verification failed:\n${server.output()}`, { cause: error });
+    await server[Symbol.asyncDispose]();
+    throw error;
   }
-}, 20_000);
+  return {
+    base,
+    output: server.output,
+    close: () => server[Symbol.asyncDispose](),
+  };
+}
+
+describe('oe start: sealed output and request-time HTTP', () => {
+  let production: Awaited<ReturnType<typeof bootProductionServer>> | undefined;
+  const origin = () => production!.base;
+
+  beforeAll(async () => {
+    production = await bootProductionServer();
+  }, 20_000);
+
+  afterAll(async () => {
+    await production?.close();
+  });
+
+  test('oe start serves file APIs and the sealed page documents', async () => {
+    try {
+      const send: Send = (path, init) => fetch(`${origin()}${path}`, init);
+      await checkApi(send);
+      for (const [file] of pages) {
+        for (const path of [`/${file}`, `/${file}/`]) {
+          const response = await send(path);
+          expect(response.status, path).toBe(200);
+          expect(await response.text(), path).toBe(await publicHtml(file));
+        }
+      }
+    } catch (error) {
+      throw new Error(`oe start verification failed:\n${production?.output()}`, { cause: error });
+    }
+  });
+
+  registerProductionRequestTimeCases(
+    () => root,
+    origin,
+    () => bootProductionServer(true),
+  );
+});
 
 function publicHtml(path: string): Promise<string> {
   return readFile(join(root, 'dist-public', path, 'index.html'), 'utf8');

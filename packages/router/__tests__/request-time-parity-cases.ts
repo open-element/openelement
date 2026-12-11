@@ -3,10 +3,13 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 
-function formBody(fields: Record<string, string>): RequestInit {
+export function formBody(
+  fields: Record<string, string>,
+  headers?: Record<string, string>,
+): RequestInit {
   return {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
     body: new URLSearchParams(fields),
     redirect: 'manual',
   };
@@ -299,14 +302,18 @@ export function registerRequestTimeParityCases(
     }
   });
 
-  test('POST /form valid → 303 + Location', async () => {
+  test('POST /form valid → 303 + Location → GET 200 with the result', async () => {
     for (const [name, base] of Object.entries(both)) {
       const response = await fetch(`${base}/form`, formBody({ message: 'parity-check' }));
       expect(response.status, `${name}: POST /form valid status`).toEqual(303);
-      expect(response.headers.get('location'), `${name}: POST /form valid location`).toEqual(
-        '/form?echoed=parity-check',
-      );
+      const location = response.headers.get('location');
+      expect(location, `${name}: POST /form valid location`).toEqual('/form?echoed=parity-check');
       await response.body?.cancel();
+      const target = await fetch(`${base}${location}`, { redirect: 'manual' });
+      expect(target.status, `${name}: redirected GET /form status`).toBe(200);
+      expect(await target.text(), `${name}: redirected GET /form result`).toContain(
+        'echo=parity-check',
+      );
     }
   });
 
