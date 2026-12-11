@@ -160,3 +160,42 @@ test('bare discovery skips a browser-only legacy root and fails on a manifest de
   );
   expect(run.status, run.stderr).toEqual(0);
 });
+
+test.each([
+  ['import before default', { import: './i.js', default: './d.js' }, 'i'],
+  ['default before import', { default: './d.js', import: './i.js' }, 'd'],
+  ['require and import', { require: './r.js', import: './i.js' }, 'i'],
+  ['nested import', { node: { import: './i.js' }, default: './d.js' }, 'invalid'],
+  ['node', { node: './i.js', default: './d.js' }, 'i'],
+  ['generated channel', { types: './types.d.ts', default: './d.js' }, 'd'],
+  ['array fallback', ['./i.js', './d.js'], 'invalid'],
+  ['unsupported condition', { 'module-sync': './i.js', default: './d.js' }, 'invalid'],
+  ['no public channel', null, 'no-manifest'],
+  ['missing import target', { import: './absent.js', default: './d.js' }, 'transport'],
+] as const)(
+  'the supported manifest channel selects or explicitly declines %s',
+  async (_, entry, expected) => {
+    const app = mkdtempSync(join(tmpdir(), 'oe-export-order-'));
+    onTestFinished(() => rmSync(app, { recursive: true, force: true }));
+    const pkg = '@oe-probe/exports';
+    const root = join(app, 'node_modules', pkg);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({ name: pkg, type: 'module', exports: { './manifest': entry } }),
+    );
+    for (const id of ['i', 'd', 'r']) {
+      writeFileSync(
+        join(root, id + '.js'),
+        'export const manifest = ' +
+          JSON.stringify({ packageName: pkg, declarations: [], id }) +
+          ';',
+      );
+    }
+    for (const anchor of [{ packageRoot: root }, { from: app }, { from: app, packageRoot: root }]) {
+      const result = await loadPackageManifest(pkg, anchor);
+      if (expected !== 'i' && expected !== 'd') expect(result.status).toBe(expected);
+      else expect(result).toMatchObject({ status: 'ok', manifest: { id: expected } });
+    }
+  },
+);

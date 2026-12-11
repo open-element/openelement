@@ -6,7 +6,7 @@ import { createLogger } from '@openelement/element';
 import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { join, resolve } from 'pathe';
+import { join } from 'pathe';
 import { describeError, errorCause } from '../../../internal/error-codes-helpers.ts';
 import { buildError, PackageIslandErrorCode } from '../../../internal/error-codes.ts';
 import { type OpenElementPackageManifest } from '../../framework.ts';
@@ -171,12 +171,15 @@ export async function loadPackageManifest(
   pkg: string,
   anchor?: { from?: string; packageRoot?: string },
 ): Promise<PackageManifestLoad> {
-  const packageRoot = anchor?.packageRoot;
-  if (packageRoot !== undefined) {
-    const anchored = await importAnchoredManifestModule(packageRoot);
+  const from = anchor?.from;
+  const packageRoot = anchor?.packageRoot ?? (from && installedPackageRoot(from, pkg));
+  if (packageRoot) {
+    const anchored = await importAnchoredManifestModule(
+      packageRoot,
+      anchor?.packageRoot !== undefined,
+    );
     if (anchored !== undefined) return anchored;
   }
-  const from = anchor?.from;
   let appHasPackage = false;
   if (from !== undefined) {
     const requireFromApp = createRequire(join(from, 'package.json'));
@@ -237,76 +240,68 @@ export async function loadPackageManifest(
 }
 
 /**
- * Load the manifest module from the package's own directory: the
- * `exports['./manifest']` spelling first (the declared channel), the
- * conventional `manifest.{ts,js}` files as the fallback — the same files the
- * subpath contract names. Returns undefined when the package carries none, so
- * the caller can keep anchoring; a manifest that exists but is malformed
- * classifies as 'invalid' right here.
- *
- * A TypeScript target UNDER `node_modules` is skipped, not attempted: node
- * refuses to strip types there (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`)
- * — the published artifact contract stages a compiled `.js` manifest (the
- * release pipeline's compiled-pack staging), so a package whose only manifest
- * is TypeScript inside an install directory classifies as manifest-less with
- * that reason instead of failing the build on a node capability.
+ * The OE manifest channel supports a single module or flat Node ESM conditions.
+ * Leave general package resolution to the host. Never try a second branch
+ * because the selected module is missing. A walked package can also stage a
+ * compiled manifest.js next to a source-only TypeScript export.
  */
 async function importAnchoredManifestModule(
   packageRoot: string,
+  walked: boolean,
 ): Promise<PackageManifestLoad | undefined> {
-  const manifestPackageJsonPath = join(packageRoot, 'package.json');
-  const targets: string[] = [];
   try {
-    const parsed = JSON.parse(readFileSync(manifestPackageJsonPath, 'utf8')) as {
+    const metadata = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')) as {
       exports?: Record<string, unknown>;
     };
-    const entry = parsed.exports?.['./manifest'];
-    if (typeof entry === 'string') {
-      targets.push(resolve(packageRoot, entry));
-    } else if (entry !== undefined && typeof entry === 'object' && entry !== null) {
-      const conditional = entry as { default?: unknown; import?: unknown };
-      for (const spelling of [conditional.default, conditional.import]) {
-        if (typeof spelling === 'string') targets.push(resolve(packageRoot, spelling));
+    const entry = metadata.exports?.['./manifest'];
+    if (entry === undefined) {
+      if (!walked) return undefined;
+      for (const name of ['manifest.js', 'manifest.ts']) {
+        const file = join(packageRoot, name);
+        if (statSync(file, { throwIfNoEntry: false })) return await readManifestEntry(file);
+      }
+      return undefined;
+    }
+    if (entry === null) return { status: 'no-manifest', reason: 'does not export a manifest' };
+    let target: unknown = entry;
+    if (typeof entry === 'object' && !Array.isArray(entry)) {
+      target = undefined;
+      for (const [condition, value] of Object.entries(entry)) {
+        if (['types', 'require', 'browser'].includes(condition)) continue;
+        if (['node', 'import', 'default'].includes(condition)) target = value;
+        break;
       }
     }
-  } catch {
-    // An unreadable package.json: the conventional names decide below.
-  }
-  const declaredCount = targets.length;
-  targets.push(join(packageRoot, 'manifest.js'), join(packageRoot, 'manifest.ts'));
-  let skippedTypesUnderNodeModules = false;
-  let missingDeclaredTarget: unknown;
-  for (const [index, target] of targets.entries()) {
-    if (index === declaredCount && missingDeclaredTarget !== undefined) {
-      return { status: 'transport', error: missingDeclaredTarget };
+    if (
+      typeof target !== 'string' ||
+      !target.startsWith('./') ||
+      /[%?#\\]/.test(target) ||
+      target
+        .slice(2)
+        .split('/')
+        .some(
+          (part) => !part || part === '.' || part === '..' || part.toLowerCase() === 'node_modules',
+        )
+    ) {
+      return {
+        status: 'invalid',
+        reason:
+          'unsupported ./manifest export. Use a single relative JS file or a flat node/import/default map',
+      };
     }
-    try {
-      statSync(target);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
-        return { status: 'transport', error };
-      }
-      if (index < declaredCount && !isInstalledTypeScriptEntry(target)) {
-        missingDeclaredTarget ??= error;
-      }
-      continue;
+    // Preserve the app resolver's MODULE_NOT_FOUND cause for string exports.
+    if (!walked && typeof entry === 'string') return undefined;
+    const path = join(packageRoot, target);
+    if (isInstalledTypeScriptEntry(path)) {
+      const staged = join(packageRoot, 'manifest.js');
+      if (walked && statSync(staged, { throwIfNoEntry: false }))
+        return await readManifestEntry(staged);
+      return { status: 'no-manifest', reason: installedTypeScriptReason };
     }
-    if (isInstalledTypeScriptEntry(target)) {
-      // Node refuses to strip types under node_modules; the published
-      // artifact stages a compiled manifest. Skip — a compiled target later
-      // in the list still wins — and remember why nothing loaded.
-      skippedTypesUnderNodeModules = true;
-      log.debug(
-        `Skipping the manifest module "${target}": node cannot strip types under node_modules.`,
-      );
-      continue;
-    }
-    return await readManifestEntry(target);
+    return await readManifestEntry(path);
+  } catch (error) {
+    return { status: 'transport', error };
   }
-  if (skippedTypesUnderNodeModules) {
-    return { status: 'no-manifest', reason: installedTypeScriptReason };
-  }
-  return undefined;
 }
 
 /** One admitted manifest plus the content version it was read at (RK-08). */
