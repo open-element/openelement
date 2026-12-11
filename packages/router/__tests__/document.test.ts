@@ -180,17 +180,34 @@ test('resolvePageDocument: dangerouslyHeadFragments rejects blacklisted CSS in <
 });
 
 test('resolvePageDocument: dangerouslyHeadFragments accepts benign meta and style', () => {
+  const fragments = [
+    '<meta property="og:title" content="Notes">',
+    '<style media="print">p::after { content: "</stylesheet>"; }</StYlE\t\n >' +
+      '<meta name="theme-color" content="#000">',
+  ];
   const document = resolvePageDocument(
     {
-      dangerouslyHeadFragments: [
-        '<meta property="og:title" content="Notes">',
-        '<style media="print">body { color: black; }</style>',
-      ],
+      dangerouslyHeadFragments: fragments,
     },
     ctx(),
   );
-  expect(document.dangerouslyHeadFragments?.length).toEqual(2);
+  expect(document.dangerouslyHeadFragments).toEqual(fragments);
 });
+
+test.each(['</style/>', '</style title=">">'])(
+  'resolvePageDocument: rejects malformed style end tag %s',
+  (endTag) => {
+    assertThrowsIncludes(
+      () =>
+        resolvePageDocument(
+          ({ data }) => ({ dangerouslyHeadFragments: [String(data)] }),
+          ctx({ data: `<style>p { color: black; }${endTag}</style>` }),
+        ),
+      OpenElementError,
+      'head.dangerouslyHeadFragments',
+    );
+  },
+);
 
 test('resolvePageDocument: the JSON-LD channel does not relax the <script> ban on raw fragments', () => {
   // The structured channel is an ADDITIONAL path; the rejected raw channel

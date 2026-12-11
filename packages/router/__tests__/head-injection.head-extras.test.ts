@@ -45,6 +45,18 @@ test('case folding cannot shift a style boundary after Unicode text', () => {
   ).toThrow('Unsafe CSS');
 });
 
+test.each(['</style/></style>', '</style\u00a0>'])(
+  'configured head styles reject invalid closing syntax %s',
+  (endTags) => {
+    const fragment = `<style>p { color: black; }${endTags}`;
+    assertThrowsIncludes(() => buildHeadExtras({ headExtras: fragment }), OpenElementError);
+    assertThrowsIncludes(
+      () => createOpenPluginState({ inject: { headFragments: [fragment] } }),
+      OpenElementError,
+    );
+  },
+);
+
 test('extra script attributes cannot change the URL or undo the loading policy', () => {
   for (const key of ['src', 'SRC', 'sRc']) {
     expect(() =>

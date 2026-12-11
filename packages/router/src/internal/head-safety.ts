@@ -169,6 +169,27 @@ function assertStyleTag(attributes: string, css: string, context: string): void 
   }
 }
 
+/**
+ * HTML's RAWTEXT tokenizer recognizes a matching end tag name followed by
+ * ASCII whitespace, '/' or '>'. Require the first such candidate to have a
+ * conforming end-tag tail so parser recovery cannot change the CSS boundary.
+ */
+function findStyleEnd(
+  html: string,
+  from: number,
+  context: string,
+): { start: number; end: number } | undefined {
+  const candidate = /<\/style(?=[ \t\n\r\f/>])/gi;
+  candidate.lastIndex = from;
+  const match = candidate.exec(html);
+  if (!match) return undefined;
+
+  const tail = /[ \t\n\r\f]*>/y;
+  tail.lastIndex = candidate.lastIndex;
+  if (!tail.test(html)) rejectHeadFragment(context, 'malformed </style> end tag');
+  return { start: match.index, end: tail.lastIndex };
+}
+
 /** Transform only validated style bodies. Preserve all surrounding markup exactly. */
 export function assertTrustedHeadHtml(
   html: string,
@@ -177,7 +198,6 @@ export function assertTrustedHeadHtml(
 ): string {
   // Match directly against the original string. Unicode case folding can change offsets.
   const opening = /<style(?![\w-])/gi;
-  const closing = /<\/style\s*>/gi;
   let output = '';
   let copied = 0;
   for (let match = opening.exec(html); match; match = opening.exec(html)) {
@@ -211,8 +231,7 @@ export function assertTrustedHeadHtml(
         recoverable: false,
       });
     }
-    closing.lastIndex = tagEnd + 1;
-    const end = closing.exec(html);
+    const end = findStyleEnd(html, tagEnd + 1, context);
     if (!end) {
       throw new OpenElementError(`Unclosed <style> element in ${context}`, {
         code: 'UNSAFE_HEAD_INJECTION',
@@ -231,13 +250,13 @@ export function assertTrustedHeadHtml(
         },
       );
     }
-    const css = html.slice(tagEnd + 1, end.index);
+    const css = html.slice(tagEnd + 1, end.start);
     assertStyleTag(attrs, css, context);
     if (transformCss) {
       output += html.slice(copied, tagEnd + 1) + transformCss(css);
-      copied = end.index;
+      copied = end.start;
     }
-    opening.lastIndex = closing.lastIndex;
+    opening.lastIndex = end.end;
   }
   return copied === 0 ? html : output + html.slice(copied);
 }
@@ -245,7 +264,7 @@ export function assertTrustedHeadHtml(
 /** Top-level tags a request-data-reachable head fragment may contain. */
 const ALLOWLISTED_HEAD_FRAGMENT_TAGS = new Set(['meta', 'link', 'style']);
 
-/** One fail-closed rejection from the route head-fragment scanner. */
+/** One fail-closed rejection from a head-fragment scanner. */
 function rejectHeadFragment(context: string, detail: string): never {
   throw new OpenElementError(`Unsafe ${context}: ${detail}`, {
     code: 'UNSAFE_HEAD_INJECTION',
@@ -420,12 +439,10 @@ export function assertAllowlistedHeadFragment(fragment: string, context: string)
         'self-closing <style/> is not valid; style is a raw-text element and would swallow the rest of the fragment',
       );
     }
-    const closing = /<\/style[ \t\n\r\f]*>/gi;
-    closing.lastIndex = tagEnd + 1;
-    const end = closing.exec(fragment);
+    const end = findStyleEnd(fragment, tagEnd + 1, context);
     if (!end) rejectHeadFragment(context, 'unclosed <style> element');
-    assertStyleTag(attrs, fragment.slice(tagEnd + 1, end.index), context);
-    index = closing.lastIndex;
+    assertStyleTag(attrs, fragment.slice(tagEnd + 1, end.start), context);
+    index = end.end;
   }
 }
 
