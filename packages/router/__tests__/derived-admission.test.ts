@@ -158,7 +158,10 @@ async function writeComponentPackage(
       name: packageName,
       version: '1.0.0',
       type: 'module',
-      exports: { './widget': './src/widget.tsx', './manifest': './manifest.js' },
+      exports: {
+        './widget': './src/widget.tsx',
+        ...(options.manifest === null ? {} : { './manifest': './manifest.js' }),
+      },
     }),
   );
   await write(

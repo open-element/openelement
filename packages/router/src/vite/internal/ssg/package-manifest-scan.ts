@@ -3,16 +3,19 @@
  * the explicit `scanPackageManifests` severity policy derived from it.
  */
 import { createLogger } from '@openelement/element';
+import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'pathe';
-import { formatError } from '@openelement/element';
+import { describeError, errorCause } from '../../../internal/error-codes-helpers.ts';
 import { buildError, PackageIslandErrorCode } from '../../../internal/error-codes.ts';
 import { type OpenElementPackageManifest } from '../../framework.ts';
 import { installedPackageRoot } from '../package-identity.ts';
 import { importManifestModule, manifestValueVersion } from './manifest-module-source.ts';
 
 const log = createLogger('island-scan');
+const installedTypeScriptReason =
+  'the manifest module is TypeScript under node_modules, which a node-host scan cannot load';
 
 /**
  * One package's manifest load, classified. Both admission paths share it: the
@@ -104,17 +107,37 @@ async function readManifestEntry(entry: string): Promise<PackageManifestLoad> {
     const loaded = await importManifestModule(entry);
     return classifyManifestModule(loaded.module, loaded.version);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code === 'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING') {
-      return {
-        status: 'no-manifest',
-        reason:
-          'the manifest module is TypeScript under node_modules, which a node-host scan cannot load',
-      };
-    }
-    if (isBrowserOnlyPackageImportError(error)) {
-      return { status: 'no-manifest', reason: 'browser-only' };
+    if (
+      isInstalledTypeScriptEntry(entry) &&
+      (error as NodeJS.ErrnoException)?.code === 'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING'
+    ) {
+      return { status: 'no-manifest', reason: installedTypeScriptReason };
     }
     return { status: 'transport', error };
+  }
+}
+
+function isInstalledTypeScriptEntry(entry: string): boolean {
+  return /\.(?:[cm]?ts|tsx)$/.test(entry) && entry.replaceAll('\\', '/').includes('/node_modules/');
+}
+
+function isUnresolvedRequireSpecifier(error: unknown): boolean {
+  const failure = error as NodeJS.ErrnoException | undefined;
+  // A broken export target also reports MODULE_NOT_FOUND, but carries its package path.
+  return failure?.code === 'MODULE_NOT_FOUND' && failure.path === undefined;
+}
+
+async function readBarePackageEntry(
+  specifier: string,
+  legacyRoot = false,
+): Promise<PackageManifestLoad> {
+  try {
+    const mod = (await import(/* @vite-ignore */ specifier)) as Record<string, unknown>;
+    return classifyManifestModule(mod, manifestValueVersion(mod));
+  } catch (error) {
+    return legacyRoot && isBrowserOnlyPackageImportError(error)
+      ? { status: 'no-manifest', reason: 'browser-only' }
+      : { status: 'transport', error };
   }
 }
 
@@ -137,13 +160,12 @@ async function readManifestEntry(entry: string): Promise<PackageManifestLoad> {
  *   historical contract; an installed-router app resolves its own
  *   node_modules this way).
  *
- * Every ANCHORED read goes through the shared content-versioned reader
+ * Every anchored manifest read goes through the shared content-versioned reader
  * (`manifest-module-source.ts`): the recipe channel and the admission channel
  * import the same file URL for the same bytes, so one cannot cache-bust while
  * the other keeps the bytes it first imported (audit RK-08). There is no
- * per-caller token to forget. The legacy bare-specifier fallback below is the
- * ONE manifest read outside that reader — it has no readable file to hash, so
- * it versions by the imported value's own digest (`manifestValueVersion`).
+ * per-caller token to forget. The legacy bare-specifier fallback versions by the
+ * imported value's own digest (`manifestValueVersion`).
  */
 export async function loadPackageManifest(
   pkg: string,
@@ -151,73 +173,67 @@ export async function loadPackageManifest(
 ): Promise<PackageManifestLoad> {
   const packageRoot = anchor?.packageRoot;
   if (packageRoot !== undefined) {
-    const anchored = await importAnchoredManifestModule(pkg, packageRoot);
+    const anchored = await importAnchoredManifestModule(packageRoot);
     if (anchored !== undefined) return anchored;
   }
   const from = anchor?.from;
+  let appHasPackage = false;
   if (from !== undefined) {
-    let manifestEntry: string | undefined;
+    const requireFromApp = createRequire(join(from, 'package.json'));
     try {
-      manifestEntry = createRequire(join(from, 'package.json')).resolve(`${pkg}/manifest`);
+      return readManifestEntry(requireFromApp.resolve(`${pkg}/manifest`));
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException)?.code;
-      // require.resolve reports the same miss for an absent package and an
-      // absent subpath. Ask the host about the package at the same app root.
-      if (code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND') {
+      // The same unresolved specifier can mean an absent app dependency or
+      // an installed package with no subpath. A declared missing file carries
+      // the package path and remains a transport failure.
+      if (isUnresolvedRequireSpecifier(error)) {
         return installedPackageRoot(from, pkg) === undefined
           ? { status: 'missing-package' }
           : { status: 'no-manifest', reason: 'does not export a manifest' };
       }
-      // A require-condition mismatch may still resolve with import conditions below.
-    }
-    if (manifestEntry !== undefined) return readManifestEntry(manifestEntry);
-  }
-  let mod: Record<string, unknown>;
-  try {
-    // @vite-ignore suppresses Vite's unanalyzable-dynamic-import warning.
-    mod = (await import(/* @vite-ignore */ `${pkg}/manifest`)) as Record<string, unknown>;
-  } catch (subpathError) {
-    const code = (subpathError as NodeJS.ErrnoException)?.code ?? '';
-    const message = (subpathError as Error)?.message ?? '';
-    // A ./manifest miss has two environment shapes: native node raises
-    // ERR_PACKAGE_PATH_NOT_EXPORTED (or ERR_MODULE_NOT_FOUND for a package
-    // without an exports map), while a module-runner host re-wraps the
-    // same failure with no errno code and a `"./manifest" is not exported`
-    // message. Both mean "no ./manifest subpath export" — the root-entry
-    // fallback below is the answer — anything else fails loud.
-    const isMissingSubpathExport =
-      code === 'ERR_PACKAGE_PATH_NOT_EXPORTED' ||
-      code === 'ERR_MODULE_NOT_FOUND' ||
-      message.includes('"./manifest" is not exported');
-    if (!isMissingSubpathExport) {
-      return { status: 'transport', error: subpathError };
-    }
-    // ERR_MODULE_NOT_FOUND is ambiguous between "the package is not
-    // installed" and "the package is installed but carries no ./manifest
-    // file (no exports map)". The message separates them (see
-    // isMissingPackageImportError): a missing package fails here, before
-    // the root-entry fallback can run and bury the real cause under a
-    // second, unrelated-looking import failure.
-    if (isMissingPackageImportError(subpathError, pkg)) {
-      return { status: 'missing-package' };
-    }
-    try {
-      mod = (await import(/* @vite-ignore */ pkg)) as Record<string, unknown>;
-    } catch (e) {
-      if (isBrowserOnlyPackageImportError(e)) {
-        return {
-          status: 'no-manifest',
-          reason: 'browser-only',
-        };
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') {
+        return { status: 'transport', error };
       }
-      return { status: 'transport', error: e };
+      // The import conditions may expose a target unavailable to require.
+      appHasPackage = installedPackageRoot(from, pkg) !== undefined;
     }
   }
-  // The legacy bare-specifier path reaches no readable file before its import:
-  // its version is the imported value's own digest. Anchored reads (every
-  // workspace-linked package) carry the manifest FILE's content version, which
-  // is the form the dev restart gate compares.
-  return classifyManifestModule(mod, manifestValueVersion(mod));
+
+  // Resolve before importing so that only a miss in this lookup can trigger
+  // the legacy root path. A manifest's own dependency may have the same code.
+  const specifier = `${pkg}/manifest`;
+  let entry: string;
+  try {
+    entry = fileURLToPath(import.meta.resolve(specifier));
+  } catch (error) {
+    if (isMissingPackageImportError(error, pkg)) {
+      return appHasPackage
+        ? { status: 'no-manifest', reason: 'does not export a manifest' }
+        : { status: 'missing-package' };
+    }
+    if ((error as NodeJS.ErrnoException)?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') {
+      return readBarePackageEntry(pkg, true);
+    }
+    return { status: 'transport', error };
+  }
+  // Node can return a URL for an absent file. Only a package with no exports
+  // map has an implicit subpath, where an absent file means no manifest was
+  // declared. A declared target that cannot be read fails with its I/O error.
+  try {
+    if (statSync(entry, { throwIfNoEntry: false }) === undefined) {
+      const root = installedPackageRoot(import.meta.dirname!, pkg);
+      if (root !== undefined) {
+        const metadata = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+          exports?: unknown;
+        };
+        if (metadata.exports == null) return readBarePackageEntry(pkg, true);
+      }
+    }
+  } catch (error) {
+    return { status: 'transport', error };
+  }
+  return readBarePackageEntry(specifier);
 }
 
 /**
@@ -236,7 +252,6 @@ export async function loadPackageManifest(
  * that reason instead of failing the build on a node capability.
  */
 async function importAnchoredManifestModule(
-  pkg: string,
   packageRoot: string,
 ): Promise<PackageManifestLoad | undefined> {
   const manifestPackageJsonPath = join(packageRoot, 'package.json');
@@ -257,13 +272,26 @@ async function importAnchoredManifestModule(
   } catch {
     // An unreadable package.json: the conventional names decide below.
   }
-  for (const conventional of ['manifest.js', 'manifest.ts']) {
-    targets.push(resolve(packageRoot, conventional));
-  }
+  const declaredCount = targets.length;
+  targets.push(join(packageRoot, 'manifest.js'), join(packageRoot, 'manifest.ts'));
   let skippedTypesUnderNodeModules = false;
-  for (const target of targets) {
-    if (!existsSync(target)) continue;
-    if (/\.tsx?$/.test(target) && target.includes('/node_modules/')) {
+  let missingDeclaredTarget: unknown;
+  for (const [index, target] of targets.entries()) {
+    if (index === declaredCount && missingDeclaredTarget !== undefined) {
+      return { status: 'transport', error: missingDeclaredTarget };
+    }
+    try {
+      statSync(target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        return { status: 'transport', error };
+      }
+      if (index < declaredCount && !isInstalledTypeScriptEntry(target)) {
+        missingDeclaredTarget ??= error;
+      }
+      continue;
+    }
+    if (isInstalledTypeScriptEntry(target)) {
       // Node refuses to strip types under node_modules; the published
       // artifact stages a compiled manifest. Skip — a compiled target later
       // in the list still wins — and remember why nothing loaded.
@@ -276,11 +304,7 @@ async function importAnchoredManifestModule(
     return await readManifestEntry(target);
   }
   if (skippedTypesUnderNodeModules) {
-    return {
-      status: 'no-manifest',
-      reason:
-        'the manifest module is TypeScript under node_modules, which a node-host scan cannot load',
-    };
+    return { status: 'no-manifest', reason: installedTypeScriptReason };
   }
   return undefined;
 }
@@ -360,8 +384,8 @@ export async function scanPackageManifests(
     }
     throw buildError(
       'PACKAGE_SCAN_ERROR',
-      `Failed to scan package manifest from "${pkg}": ${formatError(load.error)}`,
-      { cause: load.error instanceof Error ? load.error : undefined },
+      `Failed to scan package manifest from "${pkg}": ${describeError(load.error)}`,
+      { cause: errorCause(load.error) },
     );
   }
 
@@ -373,7 +397,7 @@ export async function scanPackageManifests(
  * runtime error strings from failed dynamic imports.
  */
 function isBrowserOnlyPackageImportError(error: unknown): boolean {
-  const message = formatError(error);
+  const message = describeError(error);
   return /\b(window|document|HTMLElement|customElements|navigator)\b.*\bis not defined\b/i.test(
     message,
   );

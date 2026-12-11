@@ -140,16 +140,29 @@ function unwrap(expression: ts.Expression): ts.Expression {
   return expression;
 }
 
-/** Inspect direct module statements only. Preserve source text for diagnostics. */
+/** Inspect direct module expressions and variable initializers. */
 function findModuleExpressions(
   input: string | ts.SourceFile,
   matches: (expression: ts.Expression) => boolean,
 ): string[] {
   const source = typeof input === 'string' ? parseTypeScript(input) : input;
-  return source.statements
-    .filter(ts.isExpressionStatement)
-    .filter((statement) => matches(unwrap(statement.expression)))
-    .map((statement) => statement.getText(source).slice(0, 140));
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node) || ts.isClassLike(node)) return;
+    if (ts.isExpression(node) && matches(node)) {
+      found.push(node.getText(source).slice(0, 140));
+    }
+    ts.forEachChild(node, visit);
+  };
+  for (const statement of source.statements) {
+    if (ts.isExpressionStatement(statement)) visit(statement.expression);
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (declaration.initializer !== undefined) visit(declaration.initializer);
+      }
+    }
+  }
+  return found;
 }
 
 function isGlobalTarget(target: ts.Expression): boolean {

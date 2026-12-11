@@ -194,6 +194,8 @@ test('pack surface: module-scope global writes are found, nested ones are not', 
     'document.adoptedStyleSheets = [];',
     'Object.defineProperty(globalThis, "openElement", {});',
     "customElements['x'] = 1;",
+    'globalThis.x = 1, markReady();',
+    'Object.defineProperty(window, "x", { value: true }), init();',
   ];
   for (const line of offending) {
     const found = findModuleScopeGlobalWrites(line);
@@ -205,7 +207,7 @@ test('pack surface: module-scope global writes are found, nested ones are not', 
     'const n=1; window["x"];',
     'window["x"]();',
     'Object.defineProperty(local, "x", {});',
-    // This rule checks only direct module statements.
+    // Function bodies and standalone control-flow blocks are outside this scan.
     'function install() {\n  globalThis.customElements = {};\n}',
     'const install = () => {\n  window.__x = 1;\n};',
     'if (needsPolyfill()) {\n  document.x = 1;\n}',
@@ -287,6 +289,9 @@ test('pack surface: module-scope seam installs are found, deferred ones are not'
     '  installBlockBuilders(blockBuilders);',
     'const n = 1; installMore(n);',
     'installFoo/* note */(1);',
+    'installClaimExecutor(executor), markReady();',
+    'const installed = (installClaimExecutor(executor), true);',
+    'installClaimExecutor() && init();',
   ];
   for (const line of offending) {
     const found = findModuleScopeSeamInstalls(line);
@@ -296,9 +301,11 @@ test('pack surface: module-scope seam installs are found, deferred ones are not'
   const accepted = [
     'installFoo;',
     'local.installFoo();',
-    // This rule checks only direct module statements.
+    // Function bodies and standalone control-flow blocks are outside this scan.
     'function wire() {\n  installBlockBuilders(blockBuilders);\n}',
     'if (ready) {\n  installBlockBuilders(blockBuilders);\n}',
+    'const wire = () => (installBlockBuilders(blockBuilders), true);',
+    'const generated = `installBlockBuilders(blockBuilders);`;',
     // A factory call is not an install: it has no seam naming convention, and
     // Router's pure reachability imports must stay unflagged (#1425 scope).
     'createIslandScheduler({ log, win, doc });',

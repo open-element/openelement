@@ -38,6 +38,7 @@ import {
   setClientIslandUtilityTags,
 } from '../vite/internal/island-style-build-assets.ts';
 import { findBuildWorkspaceRootOrUndefined } from '../vite/workspace-alias.ts';
+import { VITE_CLIENT_MANIFEST } from '../vite/internal/client-output.ts';
 import { removeClientDeliveryArtifacts } from './build-client-graph.ts';
 import { RESOLVED_CLIENT_ENTRY_ID } from './build-client-plugins.ts';
 import type { ClientBuildResult, ClientBuildState } from './build-client-setup.ts';
@@ -97,7 +98,7 @@ export async function finalizeClientBuild(
 
   // The stylesheet-only placeholder can disappear during bundling. Its CSS
   // still has an asset record, but there's no browser entry to publish.
-  const manifestPath = join(clientOutDir, '.vite', 'manifest.json');
+  const manifestPath = join(clientOutDir, VITE_CLIENT_MANIFEST);
   const viteManifest =
     entryHasClientJs || styleIntegration?.provider.documentDelivery === 'graph-entry'
       ? await readViteClientManifest(manifestPath)

@@ -283,6 +283,10 @@ export function buildPlugin(
       );
       ctx.markComplete(1);
       ctx.buildPlan = createProductionBuildPlan(ctx);
+      const outputDir = join(
+        ctx.phase3.root || process.cwd(),
+        ctx.phase3.outDir || DEFAULT_OUT_DIR,
+      );
 
       // A route with no client JS can still need authored stylesheet emission.
       // Phase 2 decides whether to ship a client entry from the reachable graph.
@@ -295,13 +299,18 @@ export function buildPlugin(
       const resolveModule: ModuleWalkResolver = {
         resolve: (specifier, importer) => this.resolve(specifier, importer),
       };
-      const clientOutput =
+      const needsClientBuild =
         stylePlan ||
         ctx.phase1.islandTagNames.length > 0 ||
         ctx.phase1.packageIslandDecls.length > 0 ||
-        ctx.phase1.cachedRoutes.some((route) => route.type === 'page')
-          ? await runClientIslandBuild(ctx, resolveModule, stylePlan, compilerProject)
-          : null;
+        ctx.phase1.cachedRoutes.some((route) => route.type === 'page');
+      const clientOutput = needsClientBuild
+        ? await runClientIslandBuild(ctx, resolveModule, stylePlan, compilerProject)
+        : null;
+      if (!needsClientBuild) {
+        const { invalidateClientReports } = await import('./internal/client-output.ts');
+        invalidateClientReports(outputDir);
+      }
 
       // Phase 2 owns the document CSS and validates any declared entry before
       // returning. Both render targets see these same emitted links.
@@ -343,42 +352,35 @@ export function buildPlugin(
       }
 
       log.info('Build complete.');
-      ctx.buildArtifacts = collectBuildArtifacts(ctx.buildPlan);
-      writeBuildEvidence(ctx.buildPlan, ctx.buildArtifacts);
-      if (!ctx.buildArtifacts.success) {
-        throw new Error(`BuildPlan failed: ${ctx.buildArtifacts.errors.join('; ')}`);
-      }
-      const outputDir = join(
-        ctx.phase3.root || process.cwd(),
-        ctx.phase3.outDir || DEFAULT_OUT_DIR,
-      );
       const authored =
         config.build.copyPublicDir && config.publicDir && existsSync(config.publicDir)
           ? authoredPublicPaths(config.publicDir)
           : [];
       const { pages, viewTransitionStyle } = readSsgOutputManifest(outputDir);
+      const publicFiles = [
+        ...authored,
+        ...[...emittedPhase1Files].filter((name) => !isReservedPublicPath(name)),
+        ...(clientOutput?.files ?? []),
+        ...islandManifestFiles,
+        ...pages,
+        ...(viewTransitionStyle ? [viewTransitionStyle] : []),
+      ];
+      ctx.buildArtifacts = collectBuildArtifacts(ctx.buildPlan, publicFiles);
+      writeBuildEvidence(ctx.buildPlan, ctx.buildArtifacts);
+      if (!ctx.buildArtifacts.success) {
+        throw new Error(`BuildPlan failed: ${ctx.buildArtifacts.errors.join('; ')}`);
+      }
       const invokingProject = publishCliProject(config.plugins);
       // The one writer. This build is the pipeline's final producer for an
       // application build and seals a complete record; a pipeline that runs
       // further public producers after it (the Site build's Router step, via
       // --publish-partial) stages an INCOMPLETE record that every consumer
       // refuses until that pipeline's final producer re-seals it.
-      writePublishOutput(
-        outputDir,
-        [
-          ...authored,
-          ...[...emittedPhase1Files].filter((name) => !isReservedPublicPath(name)),
-          ...(clientOutput?.files ?? []),
-          ...islandManifestFiles,
-          ...pages,
-          ...(viewTransitionStyle ? [viewTransitionStyle] : []),
-        ],
-        {
-          complete: !publishesPartialRecord(),
-          invokingProject: invokingProject ?? config.root,
-          rememberOutput: invokingProject !== undefined,
-        },
-      );
+      writePublishOutput(outputDir, publicFiles, {
+        complete: !publishesPartialRecord(),
+        invokingProject: invokingProject ?? config.root,
+        rememberOutput: invokingProject !== undefined,
+      });
     },
   };
 }

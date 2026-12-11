@@ -41,6 +41,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseDiagnosticReport } from '@openelement/protocol/diagnostics';
 import { afterAll, expect, test } from 'vitest';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
@@ -298,7 +299,7 @@ async function writeProbeApp(
     join(appDir, 'node_modules', 'hono'),
   );
   await symlink(
-    join(REPO_ROOT, 'node_modules', 'tailwindcss'),
+    join(REPO_ROOT, 'packages', 'ui', 'node_modules', 'tailwindcss'),
     join(appDir, 'node_modules', 'tailwindcss'),
   );
   return appDir;
@@ -311,7 +312,11 @@ async function buildProbeApp(...args: Parameters<typeof writeProbeApp>): Promise
   code: number;
 }> {
   const appDir = await writeProbeApp(...args);
-  const build = spawn(process.execPath, [ROUTER_BUILD_CLI], { cwd: appDir });
+  return buildProbe(appDir);
+}
+
+async function buildProbe(appDir: string, ...flags: string[]) {
+  const build = spawn(process.execPath, [ROUTER_BUILD_CLI, ...flags], { cwd: appDir });
   let logs = '';
   build.stdout.on('data', (chunk) => (logs += chunk));
   build.stderr.on('data', (chunk) => (logs += chunk));
@@ -454,6 +459,43 @@ test('an imported element module whose manifest is invalid fails the build with 
   expect(logs, 'the manifest scan names the package and the defect').toContain(
     'Invalid manifest in @probe/broken',
   );
+}, 240_000);
+
+test('an explicitly listed package with a throwing manifest fails until the manifest is repaired', async () => {
+  const appDir = await writeProbeApp('explicit-probe-a', 'symlink', {
+    imports: [],
+    body: '    return <main><probe-widget>probe</probe-widget></main>;',
+  });
+  await writeComponentPackage(appDir, '@probe/a');
+  const manifestPath = join(appDir, 'node_modules', '@probe', 'a', 'manifest.js');
+  const manifest = await readFile(manifestPath, 'utf8');
+  const htmlPath = join(appDir, 'dist', 'index.html');
+  const renderedComponent = /<probe-widget[^>]*><template shadowrootmode="open"/;
+
+  const baseline = await buildProbe(appDir);
+  expect(baseline.code, baseline.logs).toEqual(0);
+  expect(await readFile(htmlPath, 'utf8')).toMatch(renderedComponent);
+
+  await writeFile(manifestPath, 'throw new ReferenceError("document is not defined");\n');
+  const failure = await buildProbe(appDir, '--diagnostics-file=manifest-diagnostics.json');
+  expect(failure.code, failure.logs).toEqual(1);
+  const report = parseDiagnosticReport(
+    await readFile(join(appDir, 'manifest-diagnostics.json'), 'utf8'),
+  );
+  expect(report.ok).toEqual(false);
+  expect(report.diagnostics).toContainEqual(
+    expect.objectContaining({
+      code: 'PACKAGE_SCAN_ERROR',
+      message: expect.stringMatching(/@probe\/a.*document is not defined/),
+      severity: 'error',
+      phase: 'build',
+    }),
+  );
+
+  await writeFile(manifestPath, manifest);
+  const recovery = await buildProbe(appDir);
+  expect(recovery.code, recovery.logs).toEqual(0);
+  expect(await readFile(htmlPath, 'utf8')).toMatch(renderedComponent);
 }, 240_000);
 
 test('two derived packages claiming one tag fail closed, and an explicit list resolves it', async () => {

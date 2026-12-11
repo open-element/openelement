@@ -323,7 +323,7 @@ export interface DevServer {
   readonly stop: () => Promise<void>;
 }
 
-export function startDevServer(appRoot: string, port: number): DevServer {
+export function startDevServer(appRoot: string, port: number, env = process.env): DevServer {
   const child = spawn(
     process.execPath,
     [
@@ -334,7 +334,7 @@ export function startDevServer(appRoot: string, port: number): DevServer {
       '127.0.0.1',
       '--strictPort',
     ],
-    { cwd: appRoot, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: appRoot, env, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   let output = '';
   child.stdout?.on('data', (chunk: Buffer) => {

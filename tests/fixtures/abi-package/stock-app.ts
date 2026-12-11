@@ -24,6 +24,7 @@ import {
   recordRow,
   restoreInstalledPackage,
   runStockBuild,
+  sha256File,
   type StockApp,
 } from './stock-consumer-support.ts';
 
@@ -72,6 +73,7 @@ export function assertInstallBoundary(app: StockApp): void {
 
 export function assertGreenBuild(app: StockApp): void {
   rmSync(join(app.root, 'dist'), { recursive: true, force: true });
+  const installedLeafHash = sha256File(app.leafModuleFile);
   const outcome = runStockBuild(app.root);
   must(
     outcome.ok,
@@ -89,10 +91,27 @@ export function assertGreenBuild(app: StockApp): void {
     );
   }
   const chunk = clientChunkText(app.root);
+  must(chunk.includes('src/leaf.tsx#Leaf'), 'the client bundle is missing the Leaf source label');
+  const graph = readJson<{
+    status: string;
+    reason?: string;
+    chunks: { modules: { id: string; renderedLength: number }[] }[];
+  }>(join(app.root, 'dist/client/.vite/oe-browser-entry-graph.json'));
   must(
-    chunk.includes('src/leaf.tsx#Leaf'),
-    'the client bundle does not carry the installed packaged module (source label missing)',
+    graph.status === 'complete' &&
+      graph.chunks.some(({ modules }) =>
+        modules.some(
+          ({ id, renderedLength }) =>
+            id === 'node_modules/@acme/leaf-kit/dist/leaf.js' && renderedLength > 0,
+        ),
+      ),
+    `the production client graph does not carry the installed Leaf module (graph: ${graph.reason ?? graph.status})`,
   );
+  must(
+    installedLeafHash === sha256File(app.leafModuleFile),
+    'the stock production build changed the installed Leaf module on disk',
+  );
+  record('production: client bundle uses the installed Leaf module and leaves its file unchanged');
   must(
     !chunk.includes('__vite-browser-external'),
     'the client bundle contains a browser-external stub',
