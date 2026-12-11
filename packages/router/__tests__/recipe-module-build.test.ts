@@ -37,7 +37,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Browser } from 'playwright';
+import type { Browser, BrowserType } from 'playwright';
 import { createServer } from 'vite';
 import { compileGeneratedElementCrossModuleIfAdmitted } from '@openelement/compiler';
 import ts from 'typescript';
@@ -45,6 +45,10 @@ import { serveFetch } from '../src/internal/node-http.ts';
 import { createFetchHandler, importRequestTimeServer } from '../src/vite/internal/static-serve.ts';
 import type { BrowserEntryGraphArtifact } from '../src/vite/internal/browser-entry-graph-artifact.ts';
 import { scanRecipeModuleGraph } from '../src/vite/internal/recipe-module-graph.ts';
+import {
+  registerCrossLaneRecipeCases,
+  writeCrossLaneRecipeRoutes,
+} from './shared-recipe-crosslane-cases.ts';
 
 const REPO_ROOT = join(import.meta.dirname!, '..', '..', '..');
 const ROUTER_BUILD_CLI = join(REPO_ROOT, 'packages', 'router', 'src', 'cli', 'build.ts');
@@ -171,8 +175,8 @@ async function runBuild(appDir: string): Promise<{ code: number; output: string 
   let output = '';
   build.stdout.on('data', (chunk) => (output += chunk));
   build.stderr.on('data', (chunk) => (output += chunk));
-  const code = await new Promise<number>((resolve) => build.on('exit', (c) => resolve(c ?? -1)));
-  return { code, output };
+  const [code] = await once(build, 'close');
+  return { code: code ?? -1, output };
 }
 
 /** The emitted client island chunks' concatenated bytes (dev-readable markers). */
@@ -195,7 +199,7 @@ function occurrences(haystack: string, needle: string): number {
 }
 
 const fixtureRoots: string[] = [];
-const bindingBrowsers: Browser[] = [];
+const bindingBrowsers = new Map<BrowserType, Browser>();
 
 let appDir: string;
 
@@ -241,12 +245,13 @@ export default definePage(ProofPage, { renderIntent: { mode: 'dynamic' } });
 export function ValuePage() { return <main><value-card></value-card></main>; }
 export default definePage(ValuePage, { renderIntent: { mode: 'dynamic' } });`,
   );
+  await writeCrossLaneRecipeRoutes(appDir);
   await buildBindingMatrix(appDir);
 }, 300_000);
 
 afterAll(async () => {
   try {
-    await Promise.all(bindingBrowsers.map((browser) => browser.close()));
+    await Promise.all([...bindingBrowsers.values()].map((browser) => browser.close()));
   } finally {
     if (bindingPreview) {
       const preview = bindingPreview;
@@ -298,32 +303,19 @@ test('request-time HTML links the composed and plain light islands’ own styles
   );
   expect(clientAssets.styles).toEqual(hrefs);
 
-  const serverMod = await importRequestTimeServer(join(distDir, 'server', 'index.js'));
-  const handler = createFetchHandler({ distDir, serverMod });
-  const server = serveFetch({ hostname: '127.0.0.1', port: 0, handler });
-  try {
-    await once(server, 'listening');
-    const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('No loopback address');
-    const response = await fetch(`http://127.0.0.1:${address.port}/`);
-    expect(response.status).toBe(200);
-    const html = await response.text();
-    const proofCard = html.match(
-      /<proof-card\b[^>]*data-oe-light[^>]*>[\s\S]*?<\/proof-card>/,
-    )?.[0];
-    expect(proofCard).toContain('class="child-label"');
-    expect(proofCard).toContain('from-parent');
-    expect(html).toContain('<article class="plain-card">plain control</article>');
-    const head = html.split('</head>')[0]!;
-    const styles = [
-      ...head.matchAll(/<link rel="stylesheet" href="([^"]+)" data-oe-static-styles/g),
-    ]
-      .map((match) => match[1])
-      .sort();
-    expect(styles).toEqual(hrefs);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
+  const origin = await bindingPreviewOrigin();
+  const response = await fetch(`${origin}/`);
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  const proofCard = html.match(/<proof-card\b[^>]*data-oe-light[^>]*>[\s\S]*?<\/proof-card>/)?.[0];
+  expect(proofCard).toContain('class="child-label"');
+  expect(proofCard).toContain('from-parent');
+  expect(html).toContain('<article class="plain-card">plain control</article>');
+  const head = html.split('</head>')[0]!;
+  const styles = [...head.matchAll(/<link rel="stylesheet" href="([^"]+)" data-oe-static-styles/g)]
+    .map((match) => match[1])
+    .sort();
+  expect(styles).toEqual(hrefs);
 });
 
 test('a value read from the component module does not make that module a recipe', async () => {
@@ -688,6 +680,7 @@ let bindingDist: string;
 let bindingServerText: string;
 let bindingGraph: BrowserEntryGraphArtifact;
 let bindingHandler: ReturnType<typeof createFetchHandler>;
+let bindingBuild: Awaited<ReturnType<typeof runBuild>>;
 let bindingPreview: ReturnType<typeof serveFetch> | undefined;
 const bindingOutputs = new Map<string, Awaited<ReturnType<typeof writeBinding>>>();
 
@@ -696,8 +689,8 @@ async function buildBindingMatrix(bindingProject: string): Promise<void> {
     bindingOutputs.set(fixture.slug, await writeBinding(bindingProject, fixture));
   }
   typecheckBindings([...bindingOutputs.values()].flatMap(({ inputs }) => inputs));
-  const result = await runBuild(bindingProject);
-  expect(result.code, result.output).toBe(0);
+  bindingBuild = await runBuild(bindingProject);
+  expect(bindingBuild.code, bindingBuild.output).toBe(0);
   bindingServerText = await ssrBundleText(bindingProject);
   bindingDist = join(bindingProject, 'dist');
   bindingGraph = JSON.parse(
@@ -904,6 +897,30 @@ test.each([
   120_000,
 );
 
+async function bindingPreviewOrigin(): Promise<string> {
+  if (!bindingPreview) {
+    bindingPreview = serveFetch({ hostname: '127.0.0.1', port: 0, handler: bindingHandler });
+    await once(bindingPreview, 'listening');
+  }
+  const address = bindingPreview.address();
+  if (address === null || typeof address === 'string') throw new Error('No loopback address');
+  return `http://127.0.0.1:${address.port}`;
+}
+
+async function bindingBrowser(engine: BrowserType): Promise<Browser> {
+  const active = bindingBrowsers.get(engine);
+  if (active) return active;
+  const browser = await engine.launch();
+  bindingBrowsers.set(engine, browser);
+  return browser;
+}
+
+registerCrossLaneRecipeCases(
+  () => ({ build: bindingBuild, dist: bindingDist, handler: bindingHandler }),
+  bindingPreviewOrigin,
+  bindingBrowser,
+);
+
 async function verifyBindingInBrowsers(
   path: string,
   tag: string,
@@ -912,25 +929,18 @@ async function verifyBindingInBrowsers(
   peer = false,
   deep = false,
 ): Promise<void> {
-  if (!bindingPreview) {
-    bindingPreview = serveFetch({ hostname: '127.0.0.1', port: 0, handler: bindingHandler });
-    await once(bindingPreview, 'listening');
-  }
-  const address = bindingPreview.address();
-  if (address === null || typeof address === 'string') throw new Error('No loopback address');
-  if (bindingBrowsers.length === 0) {
-    const { chromium, firefox, webkit } = await import('playwright');
-    const engines =
-      process.env.OE_BROWSER_MATRIX === 'full' ? [chromium, firefox, webkit] : [chromium];
-    for (const engine of engines) bindingBrowsers.push(await engine.launch());
-  }
-  for (const browser of bindingBrowsers) {
+  const origin = await bindingPreviewOrigin();
+  const { chromium, firefox, webkit } = await import('playwright');
+  const engines =
+    process.env.OE_BROWSER_MATRIX === 'full' ? [chromium, firefox, webkit] : [chromium];
+  for (const engine of engines) {
+    const browser = await bindingBrowser(engine);
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      const location = `http://127.0.0.1:${address.port}${path}`;
+      const location = `${origin}${path}`;
       const release = Promise.withResolvers<void>();
       let intercepted = false;
       await page.route(`**/client/${chunkFile}`, async (route) => {

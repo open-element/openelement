@@ -34,7 +34,7 @@ maps the historical TSX case identities to the applicable observations.
   `ref` and the context intrinsics in their admitted positions. Check the
   author APIs and their subpath declarations for callback signatures and
   placement. [Lifecycle intrinsics](../../packages/element/src/lifecycle.ts) ·
-  [Capability decisions](../adr/ADR-0182-function-component-capability-api.md)
+  [Capability decisions](../adr/ADR-0190-generated-component-capabilities.md)
 
 ## Admission and failures
 

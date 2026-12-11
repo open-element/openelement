@@ -70,7 +70,7 @@ export default defineConfig({
     // local gate and CI fail on an `.only` (projects inherit this root test
     // config unless they override the option).
     allowOnly: false,
-    // Suites share fixture outputs and bind server ports. Run files serially.
+    // Suites that share fixture outputs or bind fixed server ports run serially.
     fileParallelism: false,
     projects: [
       {
@@ -93,6 +93,11 @@ export default defineConfig({
           // imports, test-graph only).
           include: ['packages/compiler/__tests__/**/*.test.ts'],
           testTimeout: 20_000,
+          // Compiler fixture writes use per-test temporary roots. Keep the two
+          // isolated workers in a separate scheduling group from serial projects.
+          fileParallelism: true,
+          maxWorkers: 2,
+          sequence: { groupOrder: 1 },
         },
       },
       {

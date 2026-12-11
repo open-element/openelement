@@ -3,9 +3,8 @@
  *
  * The architecture-doc figures are measured with `gzip -9 -c <file>` (the file
  * name rides in the gzip header). `node:zlib` over the same bytes produces a
- * DIFFERENT, though equally real, count. The doc-figure gate and the
- * site-budget reporter must both use the documented rule; a second in-process
- * implementation would silently put a report row on a different measurement.
+ * DIFFERENT, though equally real, count. The doc figures must use the
+ * documented rule for both checks and reports.
  */
 import { expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -45,19 +44,10 @@ test('gzip rule: the documented file measurement is not the in-process byte coun
   }
 });
 
-test('S5-M03 structural guard: both Site checkers use the shared gzip rule', async () => {
+test('S5-M03 structural guard: doc figures use the shared gzip rule', async () => {
   const shared = await readFile(new URL('./gzip-measure.ts', import.meta.url), 'utf8');
   expect(shared).toContain('export async function gzip9FileBytes');
-  for (const [label, relative] of [
-    ['doc figures', '../check-doc-figures.ts'],
-    ['site budget', '../check-site-budget.ts'],
-  ] as const) {
-    const source = await readFile(new URL(relative, import.meta.url), 'utf8');
-    expect(source, `${label} must use the shared gzip rule`).toContain(
-      "from './lib/gzip-measure.ts'",
-    );
-    expect(source, `${label} must not own a second gzip implementation`).not.toMatch(
-      /gzipSync\(|spawnCommand\('gzip'/,
-    );
-  }
+  const source = await readFile(new URL('../check-doc-figures.ts', import.meta.url), 'utf8');
+  expect(source).toContain("from './lib/gzip-measure.ts'");
+  expect(source).not.toMatch(/gzipSync\(|spawnCommand\('gzip'/);
 });
