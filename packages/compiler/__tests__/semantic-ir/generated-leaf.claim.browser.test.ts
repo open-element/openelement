@@ -4,12 +4,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import {
-  SOURCE,
-  functionBody,
-  generatedModule,
-  harnessModule,
-} from './generated-leaf.claim.browser-testlib.ts';
+import { SOURCE, functionBody, generatedModule } from './generated-leaf.claim.browser-testlib.ts';
 
 describe('M07-2 claim emission (not browser qualification)', () => {
   test('mount writes stay unconditional and claim writes compare before touching the DOM', () => {
@@ -24,9 +19,8 @@ describe('M07-2 claim emission (not browser qualification)', () => {
     expect(boundClaim).toContain('hasAttribute(');
     expect(boundClaim).toContain('getAttribute(');
     expect(boundClaim).toContain('assertSafeUrlAttribute(');
-    expect(harnessModule(module, { exposeRangeClaims: true })).toContain(
-      'window.__oeRangeClaims.push(',
-    );
-    expect(module).not.toContain('window.__oeRangeClaims');
+    const deepClaim = functionBody(module, 'Deep__claim');
+    expect([...deepClaim.matchAll(/\bclaimStaticSiblingRange\(/gu)]).toHaveLength(2);
+    expect(module).not.toContain('observed-runtime');
   });
 });

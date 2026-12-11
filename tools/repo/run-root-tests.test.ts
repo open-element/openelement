@@ -2,29 +2,38 @@
  * S6-06 guard: the root `test` task's vitest project axis is DERIVED from
  * `vitest.config.ts`.
  *
- * The root `package.json` `test` script used to hand-list the ten node
- * projects — the third copy of the axis (the coverage gate's
- * `COVERAGE_PROJECTS` is the second, guarded by its own drift test) and the
- * only unguarded one. These tests run the derivation against the real config
- * and against configs with a newly added node project, and they refuse the
- * package.json wiring if the hand-list returns.
+ * The root `package.json` `test` script used to hand-list the Node projects.
+ * These tests exercise the derivation with the real config and with an added
+ * Node project, and reject a hand-maintained list in package.json.
  */
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { VITEST_CONFIG_PATH } from './check-coverage.ts';
-import { focusTests, rootTestProjects, vitestProjectArgs } from './run-root-tests.ts';
+import { openNodeTestProjects } from './vitest-node-projects.ts';
+import { focusTests, vitestProjectArgs } from './run-root-tests.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
-async function realConfig(): Promise<string> {
-  return await readFile(join(repoRoot, VITEST_CONFIG_PATH), 'utf8');
+async function resolvedProjects(root: string): Promise<string[]> {
+  const { vitest, projects } = await openNodeTestProjects(root);
+  await vitest.close();
+  return projects;
 }
 
-test('the root test axis is the config node-project set in config order', async () => {
-  const projects = rootTestProjects(await realConfig());
-  expect(projects).toEqual([
+async function withConfig<T>(source: string, run: (root: string) => Promise<T>): Promise<T> {
+  const root = await mkdtemp(join(tmpdir(), 'oe-vitest-projects-'));
+  try {
+    await writeFile(join(root, 'vitest.config.ts'), source);
+    return await run(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test('the root test axis is the resolved Node project set in config order', async () => {
+  expect(await resolvedProjects(repoRoot)).toEqual([
     'element',
     'compiler',
     'router',
@@ -36,43 +45,43 @@ test('the root test axis is the config node-project set in config order', async 
     'tests',
     'benchmarks',
   ]);
-  // The browser project is gated by its own package task, never by this axis.
-  expect(projects).not.toContain('element-browser');
-  expect(new Set(projects).size).toEqual(projects.length);
 });
 
-test('a node project added to the config appears without editing a second list', () => {
-  const config = [
-    'export default defineConfig({',
-    '  test: {',
-    '    projects: [',
-    "      { test: { name: 'alpha', include: ['a/**'] } },",
-    "      { test: { name: 'beta', include: ['b/**'] } },",
-    "      { test: { name: 'browser', browser: { enabled: true } } },",
-    '    ],',
-    '  },',
-    '});',
-  ].join('\n');
-  expect(rootTestProjects(config)).toEqual(['alpha', 'beta']);
+test('new Node projects resolve through Vitest without editing a second list', async () => {
+  const config =
+    "export default { test: { projects: [{ test: { name: 'alpha' } }, { test: { name: 'beta' } }] } }";
+  expect(await withConfig(config, resolvedProjects)).toEqual(['alpha', 'beta']);
 });
 
-test('an unparseable, empty-node or duplicate axis fails closed', () => {
-  expect(() => rootTestProjects('export default {}')).toThrow('silently empty root test axis');
-  const browserOnly = [
-    '  projects: [',
-    "    { test: { name: 'browser', browser: {",
-    '      enabled: true,',
-    '    } } },',
-    '  ],',
-  ].join('\n');
-  expect(() => rootTestProjects(browserOnly)).toThrow('silently empty root test axis');
-  const duplicate = [
-    '  projects: [',
-    "    { test: { name: 'alpha', include: ['a/**'] } },",
-    "    { test: { name: 'alpha', include: ['b/**'] } },",
-    '  ],',
-  ].join('\n');
-  expect(() => rootTestProjects(duplicate)).toThrow('duplicate vitest project name(s): alpha');
+test.each([
+  ['default only', "export default { test: { name: 'default' } }", /expected explicit, named Node/],
+  [
+    'empty list',
+    'export default { test: { projects: [] } }',
+    /No projects were found|expected explicit, named Node/i,
+  ],
+  [
+    'duplicate names',
+    "export default { test: { projects: [{ test: { name: 'alpha' } }, { test: { name: 'alpha' } }] } }",
+    /unique|duplicate/,
+  ],
+  ['malformed config', 'export default { test: { projects: } }', /parse|syntax|expected/i],
+])('the resolved Node axis refuses a %s', async (_label, config, failure) => {
+  await expect(withConfig(config, resolvedProjects)).rejects.toThrow(failure);
+});
+
+test('a browser-only project axis refuses without starting a browser', async () => {
+  const provider = fileURLToPath(import.meta.resolve('@vitest/browser-playwright'));
+  const config = `
+    import { playwright } from ${JSON.stringify(provider)};
+    export default { test: { projects: [{ test: {
+      name: 'browser',
+      browser: { enabled: true, provider: playwright(), instances: [{ browser: 'chromium' }] },
+    } }] } };
+  `;
+  await expect(withConfig(config, resolvedProjects)).rejects.toThrow(
+    'expected explicit, named Node test projects',
+  );
 });
 
 test('the spawned argv names one --project per derived project', () => {

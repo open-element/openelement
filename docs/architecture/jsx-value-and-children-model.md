@@ -70,8 +70,7 @@ Full-await server components have a separate definition. [Full await](./m14-full
 Run the consumer forms that observe the changed behavior. Repeated recipes and
 children should preserve independent ownership, ordered claim and sibling
 subscriptions. A failure must release acquired resources, and matching parsed
-HTML should retain node identity. [Composition browser test](../../packages/compiler/__tests__/semantic-ir/generated-leaf.composition-ssr.browser.test.ts) ·
-[Clean claim cases](../../packages/compiler/__tests__/semantic-ir/generated-leaf.claim.browser.clean-path-browser.test.ts) ·
+HTML should retain node identity. [Composition SSR and clean claim cases](../../packages/compiler/__tests__/semantic-ir/generated-leaf.claim.browser.clean-path-browser.test.ts) ·
 [Semantic verification](./alpha16-18-semantic-test-matrix.md)
 
 The [original design record](https://github.com/open-element/openelement/blob/f79f6aee973cc16dde06cde51c1978f262477259/docs/architecture/jsx-value-and-children-model.md)

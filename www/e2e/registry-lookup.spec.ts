@@ -1,9 +1,14 @@
+import process from 'node:process';
 import { expect, test } from '@playwright/test';
 import { apiReference } from '../app/data/_generated-api-reference.ts';
 
 const protocolExportCount = apiReference.packages
   .find(({ name }) => name === '@openelement/protocol')!
   .subpaths.reduce((sum, subpath) => sum + subpath.exports.length, 0);
+
+// macOS WebKit includes links in keyboard traversal with Option+Tab.
+const tabToLink = (browserName: string) =>
+  browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
 
 test('reference lookup lands on a readable export and makes its long signature keyboard scrollable', async ({
   page,
@@ -237,7 +242,10 @@ test('reference lookup pages through package matches and finds exports in a scro
   expect(await pane.evaluate((node) => node.scrollTop)).toBe(1746);
 });
 
-test('the package scope narrows aliases and can browse or clear a package', async ({ page }) => {
+test('the package scope narrows aliases and can browse or clear a package', async ({
+  page,
+  browserName,
+}) => {
   await page.goto('/reference/');
   const search = page.getByRole('search', { name: 'Find an exported symbol' });
   const lookup = search.getByRole('searchbox');
@@ -265,6 +273,29 @@ test('the package scope narrows aliases and can browse or clear a package', asyn
   await expect(search.getByRole('status')).toHaveText(
     `Showing 9–16 of ${protocolExportCount} matches.`,
   );
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await scope.selectOption('@openelement/element');
+  await lookup.fill('onConnect');
+  await search
+    .getByRole('link', { name: 'onConnect · @openelement/element · ./lifecycle' })
+    .click();
+  const alias = page.locator('#api-element-lifecycle-onConnect');
+  await expect(page).toHaveURL(/#api-element-lifecycle-onConnect$/);
+  await expect(alias).toBeFocused();
+  await expect(alias.locator('.ref-tags')).toContainText('public');
+  await expect(alias.locator(':scope > .ref-summary')).toContainText(
+    'Run a callback on each element connection',
+  );
+  await page.keyboard.press('Tab');
+  await expect(alias.locator('.ref-sig')).toBeFocused();
+  await page.keyboard.press(tabToLink(browserName));
+  const reference = alias.getByRole('link', { name: 'Full reference (root export)' });
+  await expect(reference).toBeFocused();
+  expect((await reference.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#api-element-root-onConnect$/);
+  await expect(page.locator('#api-element-root-onConnect')).toBeFocused();
 });
 
 test('the package scope is removed on disconnect and recreated once on reconnect', async ({
@@ -389,6 +420,7 @@ test('rendered export previews cover identical fragments in both languages', asy
 
 test('reference exposes original source disclosure from a fragment without JavaScript', async ({
   browser,
+  browserName,
   baseURL,
 }) => {
   const context = await browser.newContext({
@@ -414,6 +446,26 @@ test('reference exposes original source disclosure from a fragment without JavaS
       '/zh/guide/routing-and-data/#表单-action',
     );
     await expect(source).toContainText('CSRF 403');
+
+    await page.goto('/zh/reference/#api-element-lifecycle-onConnect');
+    const alias = page.locator('#api-element-lifecycle-onConnect');
+    await expect(alias.locator('.ref-name')).toBeInViewport();
+    await expect(alias.locator('.ref-container')).toHaveText('@openelement/element · ./lifecycle');
+    await expect(alias.locator('.ref-sig')).toContainText('AbortSignal');
+    const reference = alias.getByRole('link', { name: '完整说明（顶层导出）' });
+    await expect(reference).toHaveAttribute('href', '#api-element-root-onConnect');
+    await page.keyboard.press(tabToLink(browserName));
+    await expect(reference).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#api-element-root-onConnect$/);
+    const canonical = page.locator('#api-element-root-onConnect');
+    const canonicalDisclosure = canonical.getByText('英文源码说明', { exact: true });
+    await page.keyboard.press('Tab');
+    await expect(canonicalDisclosure).toBeFocused();
+    await page.keyboard.press('Enter');
+    const canonicalSource = canonical.locator('.ref-detail p[lang="en"]');
+    await expect(canonicalSource).toBeVisible();
+    await expect(canonicalSource).toContainText('runs the callback on every connection');
   } finally {
     await context.close();
   }

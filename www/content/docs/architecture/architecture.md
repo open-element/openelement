@@ -175,7 +175,7 @@ Measured on 2026-12-11 from the docs site's own build (`vp run site:build`). Tot
 | ---------------------- | --------------------------------------------------- |
 | Pre-rendered documents | 66 HTML files                                       |
 | URLs in `sitemap.xml`  | 64                                                  |
-| Total static output    | 11.1 MiB (11,615,969 B)                              |
+| Total static output    | 10.7 MiB (11,257,647 B)                              |
 | Island manifests       | 66 — one per page                                   |
 | Search index           | 32 pages per locale (en, zh), 64 fragments, 1.5 MiB |
 
@@ -184,7 +184,7 @@ Measured on 2026-12-11 from the docs site's own build (`vp run site:build`). Tot
 vp run site:build
 find www/dist -name '*.html' | wc -l  # 66
 grep -o '<loc>' www/dist/sitemap.xml | wc -l  # 64
-find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 11,615,969 B
+find www/dist -type f -exec wc -c {} + | awk '$NF != "total" { sum += $1 } END { print sum }'  # 11,257,647 B
 find www/dist/island-manifests -name '*.json' | wc -l  # 66
 cat www/dist/pagefind/pagefind-entry.json  # page_count 32 per locale
 find www/dist/pagefind/fragment -type f | wc -l  # 64

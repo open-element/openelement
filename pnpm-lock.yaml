@@ -433,9 +433,6 @@ importers:
 
   tests/fixtures/router-request-time:
     dependencies:
-      '@hono/node-server':
-        specifier: 2.1.6
-        version: 2.1.6(hono@4.13.16)
       '@openelement/element':
         specifier: workspace:*
         version: link:../../../packages/element
@@ -486,9 +483,6 @@ importers:
 
   tests/fixtures/router-ui-dogfood:
     dependencies:
-      '@hono/node-server':
-        specifier: 2.1.6
-        version: 2.1.6(hono@4.13.16)
       '@openelement/element':
         specifier: workspace:*
         version: link:../../../packages/element

@@ -13,7 +13,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.6",
     "@openelement/element": "workspace:*",
     "@openelement/router": "workspace:*",
     "@openelement/ui": "workspace:*",

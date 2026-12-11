@@ -3,53 +3,19 @@
  * Root `test` task — the vitest project axis is DERIVED, never hand-written
  * (audit S6-06).
  *
- * The root `package.json` `test` script used to spell the ten node projects as
- * a third hand-written copy of the axis declared in `vitest.config.ts` (the
- * coverage gate's `COVERAGE_PROJECTS` is the second copy, guarded by its own
- * drift test). A project added to the config silently left the root run — and
- * the missing project was invisible precisely because the run stayed green.
- *
- * This script reads `vitest.config.ts`, takes the regular `test` projects (the
- * browser-mode `element-browser` project is gated by its own package task, and
- * the coverage checker declares that rule), and runs vitest with one
- * `--project <name>` per discovered project. There is no project list to
- * maintain: adding a project to the config adds it here.
- *
- * Fail closed: an unparseable config, zero node projects, or duplicate project
- * names exits non-zero instead of running a smaller suite.
+ * Vitest resolves the explicit Node projects from the root configuration.
+ * Browser-mode projects run through their package tasks. Both the root
+ * run and coverage use the same selection.
  *
  * Usage: node tools/repo/run-root-tests.ts [--focus <repo-relative test files...>]
  */
-import { readFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { relative, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { extractVitestProjects, VITEST_CONFIG_PATH } from './check-coverage.ts';
+import { openNodeTestProjects } from './vitest-node-projects.ts';
 import { spawnCommand } from './node-command.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
-
-/** The node projects the root `test` task runs, in config order. */
-export function rootTestProjects(configText: string): string[] {
-  const projects = extractVitestProjects(configText);
-  const nodeProjects = projects.filter((project) => !project.browserEnabled);
-  if (nodeProjects.length === 0) {
-    throw new Error(
-      `${VITEST_CONFIG_PATH}: no node vitest project could be parsed — refusing to run a ` +
-        'silently empty root test axis',
-    );
-  }
-  const names = nodeProjects.map((project) => project.name);
-  const unique = new Set(names);
-  if (unique.size !== names.length) {
-    throw new Error(
-      `${VITEST_CONFIG_PATH}: duplicate vitest project name(s): ${names
-        .filter((name, index) => names.indexOf(name) !== index)
-        .join(', ')}`,
-    );
-  }
-  return names;
-}
 
 /** The `pnpm` argv that runs exactly the given projects (fail closed when empty). */
 export function vitestProjectArgs(projects: readonly string[]): string[] {
@@ -87,19 +53,19 @@ export function focusTests<T extends { moduleId: string; project: { name: string
 }
 
 async function main(): Promise<void> {
-  const configText = await readFile(join(repoRoot, VITEST_CONFIG_PATH), 'utf8');
-  const projects = rootTestProjects(configText);
-  if (process.argv[2] === '--focus') {
-    const { createVitest } = await import('vitest/node');
-    const vitest = await createVitest({ root: repoRoot, project: projects, watch: false });
-    try {
-      const specs = focusTests(await vitest.globTestSpecifications(), process.argv.slice(3));
+  const { vitest, projects } = await openNodeTestProjects(repoRoot);
+  try {
+    if (process.argv[2] === '--focus') {
+      const nodeSpecs = (await vitest.globTestSpecifications()).filter(({ project }) =>
+        projects.includes(project.name),
+      );
+      const specs = focusTests(nodeSpecs, process.argv.slice(3));
       await vitest.standalone();
       await vitest.runTestSpecifications(specs);
-    } finally {
-      await vitest.close();
+      return;
     }
-    return;
+  } finally {
+    await vitest.close();
   }
   const { code } = await spawnCommand('pnpm', {
     args: vitestProjectArgs(projects),

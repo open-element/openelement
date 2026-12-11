@@ -5,6 +5,10 @@ import { dirname, join } from 'node:path';
 import type { Browser, BrowserType } from 'playwright';
 import { expect, test } from 'vitest';
 import type { createFetchHandler } from '../src/vite/internal/static-serve.ts';
+import {
+  registerGeneratedPageRootCases,
+  writeGeneratedPageRootRoutes,
+} from './generated-page-root-cases.ts';
 
 const ISLAND_TAG = 'probe-live';
 const CROSSLANE_PATH = '/crosslane';
@@ -160,6 +164,7 @@ export default definePage(Page, { renderIntent: { mode: 'static' } });
 `,
   );
   await writeTypedRecipeRoute(app, true);
+  await writeGeneratedPageRootRoutes(app);
 }
 
 export function registerCrossLaneRecipeCases(
@@ -319,4 +324,6 @@ export function registerCrossLaneRecipeCases(
       await context.close();
     }
   }, 60_000);
+
+  registerGeneratedPageRootCases(fixture, previewOrigin, browserFor);
 }

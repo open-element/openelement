@@ -279,6 +279,7 @@ function renderReferenceGroupsHtml(
   const browseLabel = locale === 'zh' ? '随页面滚动此列表' : 'Scroll this list with the page';
   const sourceLabel = locale === 'zh' ? '英文源码说明' : 'Source notes';
   const optionsLabel = locale === 'zh' ? '参数选项和源码位置' : 'Options and source location';
+  const rootLabel = locale === 'zh' ? '顶层导出' : 'root export';
   const scopeHint =
     locale === 'zh' ? '↑ ↓ 选择 · Tab 查看 · Esc 返回' : '↑ ↓ Select · Tab inspect · Esc return';
   const escapeText = (value: string): string =>
@@ -323,24 +324,57 @@ function renderReferenceGroupsHtml(
       .join('; ');
   const groups = apiReference.packages
     .map((pkg) => {
+      // Keep each import entry searchable. Identical declarations share the
+      // full documentation from the first rendered entry in this package.
+      const documentedExports = new Map<string, { anchor: string; subpath: string }>();
       const rows = pkg.subpaths
         .flatMap((subpath) =>
           subpath.exports.map((exported) => {
+            const documentationKey = JSON.stringify([
+              exported.name,
+              exported.source.path,
+              exported.source.line,
+              exported.signature,
+              exported.summary,
+              exported.options.map(({ name, type, required, description }) => [
+                name,
+                type,
+                required,
+                description,
+              ]),
+            ]);
+            const documented = documentedExports.get(documentationKey);
+            if (!documented) {
+              documentedExports.set(documentationKey, {
+                anchor: exported.anchor,
+                subpath: subpath.label,
+              });
+            }
             const preview = apiReferencePreview(exported, locale);
             const functionLink =
               exported.anchor === 'api-router-root-definePage'
                 ? ` ${inlineLink(functionPageOverload, locale === 'zh' ? '查看函数重载' : 'See the function overload')}${locale === 'zh' ? '。' : '.'}`
                 : '';
-            const notes = preview === exported.summary ? '' : summaryHtml(exported.summary);
-            const options = optionLine(exported.options);
             const sourceLocation = `<span class="ref-source">${escapeText(exported.source.path)}:${exported.source.line}</span>`;
-            const details =
-              notes || options
-                ? `<details class="ref-detail"><summary class="ref-detail-toggle" data-pagefind-ignore>${notes ? sourceLabel : optionsLabel}</summary>` +
-                  (notes ? `<p class="ref-summary" lang="en">${notes}</p>` : '') +
+            const hasNotes = !!exported.summary && preview !== exported.summary;
+            let details = sourceLocation;
+            if (hasNotes || exported.options.length > 0) {
+              if (documented) {
+                const entry = documented.subpath === 'root' ? rootLabel : documented.subpath;
+                const label =
+                  locale === 'zh' ? `完整说明（${entry}）` : `Full reference (${entry})`;
+                details = `<a class="ref-detail-toggle inline-flex items-center underline" href="#${escapeAttribute(documented.anchor)}" data-pagefind-ignore>${escapeText(label)}</a>`;
+              } else {
+                const options = optionLine(exported.options);
+                details =
+                  `<details class="ref-detail"><summary class="ref-detail-toggle" data-pagefind-ignore>${hasNotes ? sourceLabel : optionsLabel}</summary>` +
+                  (hasNotes
+                    ? `<p class="ref-summary" lang="en">${summaryHtml(exported.summary)}</p>`
+                    : '') +
                   (options ? `<p class="ref-options">${options}</p>` : '') +
-                  `${sourceLocation}</details>`
-                : sourceLocation;
+                  `${sourceLocation}</details>`;
+              }
+            }
             const tags = [exported.kind, exported.stability]
               .filter(Boolean)
               .map((tag) => (locale === 'zh' ? (exportTags[tag] ?? tag) : tag))

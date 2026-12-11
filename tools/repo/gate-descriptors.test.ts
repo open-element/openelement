@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { gateStepLists } from './check-generator-gates.ts';
 import { expect, test } from 'vitest';
-import { rootTestProjects } from './run-root-tests.ts';
+import { openNodeTestProjects } from './vitest-node-projects.ts';
 import { parseGateStep } from './gate.ts';
 import {
   GATE_DESCRIPTORS,
@@ -73,14 +74,15 @@ function scriptsAt(path: string): Record<string, string> {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')).scripts;
 }
 
-test('verify checks tracked outputs before the site build and retains standalone coverage', () => {
+test('verify checks tracked outputs before the site build and retains standalone coverage', async () => {
   const scripts = scriptsAt('../../package.json');
   const root = gateStepLists(scripts, ['check', 'verify', 'saas:verify', 'site:build']);
   const source = gateStepLists(scriptsAt('./package.json'), ['gate:source']).get('gate:source')!;
   const standalone = [...source, ...root.get('saas:verify')!];
-  const projects = rootTestProjects(
-    readFileSync(new URL('../../vitest.config.ts', import.meta.url), 'utf8'),
+  const { vitest, projects } = await openNodeTestProjects(
+    fileURLToPath(new URL('../..', import.meta.url)),
   );
+  await vitest.close();
   expect(scripts.test).toBe('vp run --no-cache site:build && node tools/repo/run-root-tests.ts');
   expect(root.get('site:build')).toEqual(['@openelement/www#build']);
   const build = gateStepLists(scriptsAt('../../www/package.json'), ['build']).get('build')!;

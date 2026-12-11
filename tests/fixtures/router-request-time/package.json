@@ -11,7 +11,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.6",
     "@openelement/element": "workspace:*",
     "@openelement/router": "workspace:*",
     "@zag-js/combobox": "1.43.3",
